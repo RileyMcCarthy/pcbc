@@ -140,28 +140,46 @@ def symbol_props(text: str) -> dict[str, str]:
     return dict(_PROP.findall(block))
 
 
-def upgrade_symbol(src: Path, dst: Path, cli: Path | None) -> bool:
-    """kicad-cli sym upgrade → dst. False (and a plain copy) when kicad-cli is missing."""
-    if cli is not None:
-        run = subprocess.run([str(cli), "sym", "upgrade", "--force", "-o", str(dst), str(src)], capture_output=True, text=True)
-        if run.returncode == 0 and dst.exists():
-            return True
-    shutil.copyfile(src, dst)
-    return False
+def _cli_failure(what: str, run: subprocess.CompletedProcess) -> str:
+    tail = (run.stderr or run.stdout or "").strip().splitlines()
+    return f"kicad-cli {what} exited {run.returncode}" + (f": {tail[-1][-200:]}" if tail else "")
 
 
-def upgrade_footprint(src: Path, dst: Path, cli: Path | None) -> bool:
-    """kicad-cli fp upgrade → dst, minus the random uuids it sprinkles (KiCad regrows them)."""
-    if cli is not None:
-        with tempfile.TemporaryDirectory() as td:
-            out = Path(td) / "up.pretty"
-            run = subprocess.run([str(cli), "fp", "upgrade", "--force", "-o", str(out), str(src.parent)], capture_output=True, text=True)
-            made = out / src.name
-            if run.returncode == 0 and made.exists():
-                dst.write_text(_UUID_LINE.sub("", made.read_text()))
-                return True
+def upgrade_symbol(src: Path, dst: Path, cli: Path | None) -> str | None:
+    """kicad-cli sym upgrade → dst. None when upgraded; else why not (and dst is a plain copy of src).
+
+    The upgrade writes into a fresh directory and the result is copied over dst: `kicad-cli sym upgrade -o`
+    refuses an output that exists ("Output path must not conflict with existing path", exit 4, `--force`
+    or not), so a fetch into a part directory that already holds the symbol (restoring a gitignored STEP)
+    put easyeda2kicad's KiCad 5 symbol over the committed one and blamed a missing kicad-cli."""
+    if cli is None:
+        shutil.copyfile(src, dst)
+        return "kicad-cli not found"
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / dst.name
+        run = subprocess.run([str(cli), "sym", "upgrade", "--force", "-o", str(out), str(src)], capture_output=True, text=True)
+        if run.returncode == 0 and out.exists():
+            shutil.copyfile(out, dst)
+            return None
     shutil.copyfile(src, dst)
-    return False
+    return _cli_failure("sym upgrade", run)
+
+
+def upgrade_footprint(src: Path, dst: Path, cli: Path | None) -> str | None:
+    """kicad-cli fp upgrade → dst, minus the random uuids it sprinkles (KiCad regrows them). None when
+    upgraded; else why not (and dst is a plain copy of src)."""
+    if cli is None:
+        shutil.copyfile(src, dst)
+        return "kicad-cli not found"
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "up.pretty"
+        run = subprocess.run([str(cli), "fp", "upgrade", "--force", "-o", str(out), str(src.parent)], capture_output=True, text=True)
+        made = out / src.name
+        if run.returncode == 0 and made.exists():
+            dst.write_text(_UUID_LINE.sub("", made.read_text()))
+            return None
+    shutil.copyfile(src, dst)
+    return _cli_failure("fp upgrade", run)
 
 
 _PAD_BLOCK_HEAD = re.compile(r'\(pad\s+""\s+thru_hole\b')
@@ -264,8 +282,8 @@ def fetch_lcsc(
         dest.mkdir(parents=True, exist_ok=True)
         sym_name = f"{slug(mpn)}.kicad_sym"
         mod_name = mod_src.name
-        upgraded_sym = upgrade_symbol(sym_src, dest / sym_name, cli)
-        upgraded_mod = upgrade_footprint(mod_src, dest / mod_name, cli)
+        sym_failed = upgrade_symbol(sym_src, dest / sym_name, cli)
+        mod_failed = upgrade_footprint(mod_src, dest / mod_name, cli)
         # One model, STEP first (KiCad renders it; the .wrl is a legacy duplicate and 3D files are big).
         model_name = None
         src3d = step or wrl
@@ -301,8 +319,9 @@ def fetch_lcsc(
             )
         )
         wrote = True
-    if not upgraded_sym or not upgraded_mod:
-        report["findings"].append(("warn", "kicad-cli not found: files kept in easyeda2kicad's KiCad 5 format; install KiCad and re-run fetch --force"))
+    for kind, name, why in (("symbol", sym_name, sym_failed), ("footprint", mod_name, mod_failed)):
+        if why:
+            report["findings"].append(("warn", f"{kind} {name} kept in easyeda2kicad's KiCad 5 format: {why}"))
     return {
         "lcsc": lcsc_id,
         "dir": str(dest),

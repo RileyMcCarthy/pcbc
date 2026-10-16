@@ -233,6 +233,41 @@ def test_fetch_splits_upgrades_and_writes_part_py(tmp_path: Path):
     assert set(part.pins) == {"VIN", "GND", "EN", "SW"} and part.lcsc == "C191884"
 
 
+@pytest.mark.kicad
+def test_a_fetch_into_the_part_s_own_directory_restores_its_step_and_keeps_its_files(tmp_path: Path):
+    """The example parts keep their STEP out of git and `pcbc fetch` restores it (.gitignore). A fetch into a part
+    directory that already holds the upgraded symbol must leave the symbol and the footprint as they were and bring
+    the STEP back. `kicad-cli sym upgrade -o` refuses an existing output, and fetch used to put easyeda2kicad's
+    KiCad 5 symbol over the committed one, with a finding that blamed a missing kicad-cli."""
+    fake = _fake_easyeda2kicad(tmp_path)
+    into = tmp_path / "components"
+    first = fetch_lcsc("C191884", into, easyeda2kicad=str(fake))
+    d = Path(first["dir"])
+    sym, mod, step = d / "TPS1.kicad_sym", d / "SOT-23-4.kicad_mod", d / "SOT-23-4.step"
+    assert "(version 20211014)" not in sym.read_text(), "the first fetch did not upgrade the symbol"
+    before = {p.name: p.read_bytes() for p in (sym, mod)}
+    step.unlink()  # a fresh checkout: the STEP is gitignored
+    again = fetch_lcsc("C191884", into, easyeda2kicad=str(fake))
+    assert step.is_file()
+    assert {p.name: p.read_bytes() for p in (sym, mod)} == before
+    assert not [m for s, m in again["score"]["findings"] if "KiCad 5 format" in m], again["score"]["findings"]
+
+
+def test_a_failed_upgrade_says_what_kicad_cli_said(tmp_path: Path):
+    """A symbol kicad-cli did not upgrade is a finding that names kicad-cli's exit and message, not "not found"."""
+    from pcbc.source import upgrade_symbol
+
+    cli = tmp_path / "kicad-cli"
+    cli.write_text("#!/bin/sh\necho 'Output path must not conflict with existing path' >&2\nexit 4\n")
+    cli.chmod(cli.stat().st_mode | stat.S_IEXEC)
+    src, dst = tmp_path / "e.kicad_sym", tmp_path / "out.kicad_sym"
+    src.write_text("(kicad_symbol_lib (version 20211014))\n")
+    why = upgrade_symbol(src, dst, cli)
+    assert why == "kicad-cli sym upgrade exited 4: Output path must not conflict with existing path"
+    assert dst.read_text() == src.read_text()
+    assert upgrade_symbol(src, dst, None) == "kicad-cli not found"
+
+
 def test_cli_score_and_fetch(tmp_path: Path, capsys):
     d = _write_part(tmp_path / "good", _symbol(GOOD_PINS), _footprint(["1", "2", "3", "4"]))
     assert main(["score", str(d)]) == 0

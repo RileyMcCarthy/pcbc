@@ -354,3 +354,21 @@ def test_fetch_writes_the_measured_model_offset(tmp_path: Path):
     assert r["model"] == "XH.step"
     assert re.search(r'\(model "XH\.step"\s*\(offset\s*\(xyz 1\.25 2\.726 1\.8\)', text), text[text.find("(model"):]
     assert not any("3D model offset" in m for _s, m in r["score"]["findings"]), r["score"]["findings"]
+
+
+def test_part_py_text_keeps_fetched_text_out_of_the_code():
+    """part.py is run by `load()`, and its strings come from EasyEDA: a quote in an MPN or a newline in a category
+    is text in the written file, never a statement (a fetched file is data; nothing fetched is executed)."""
+    from pcbc.symbol import _pins_geom, extract_main_symbol
+
+    pins = _pins_geom(extract_main_symbol(_symbol(GOOD_PINS))[1])
+    evil = 'X", kind=__import__("os").system("echo PWNED") or "'
+    text = part_py_text(
+        mpn=evil, manufacturer='M"\nimport os', lcsc="C1", category="Cat\nRAN = True", symbol="S.kicad_sym",
+        footprint="F.kicad_mod", mod_text=_footprint(["1", "2", "3", "4"]), pins=pins,
+        report={"grade": "good", "score": 100},
+    )
+    ns: dict = {}
+    exec(text.replace("from pcbc import Component", "from pcbc.circuit import _library_component as Component"), ns)  # noqa: S102
+    assert "RAN" not in ns and "os" not in ns, text
+    assert ns["part"].mpn == evil and ns["part"].manufacturer == 'M"\nimport os' and ns["part"].kind == "ic", text

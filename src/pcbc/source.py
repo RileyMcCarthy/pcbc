@@ -345,26 +345,38 @@ def part_py_text(
             line = "#      "
         line += " " + it
     pin_lines.append(line)
-    cat = f"# {category}. " if category else "# "
-    head = f"{cat}Fetched from LCSC {lcsc} by pcbc fetch; library quality {report['grade']} ({report['score']}/100).\n"
+    cat = f"# {_comment(category)}. " if category else "# "
+    head = f"{cat}Fetched from LCSC {_comment(lcsc)} by pcbc fetch; library quality {report['grade']} ({report['score']}/100).\n"
     kind_line = '    kind="th",\n' if kind == "th" else ""
+    # Every string here came from the fetched files (EasyEDA's MPN, maker, category, file names), and `load()` runs
+    # part.py: each is written as a string literal and each comment as one line, so no fetched text is ever code.
     return (
         "from pcbc import Component\n\n"
         + head
-        + "\n".join(pin_lines)
+        + "\n".join(_comment(ln) for ln in pin_lines)
         + "\n"
         + "part = Component(\n"
-        + f'    name="{mpn}",\n'
-        + f'    prefix="{prefix}",\n'
-        + f'    mpn="{mpn}",\n'
-        + f'    manufacturer="{manufacturer}",\n'
-        + f'    lcsc="{lcsc}",\n'
-        + f'    footprint="{footprint}",\n'
-        + f'    symbol="{symbol}",\n'
+        + f"    name={_lit(mpn)},\n"
+        + f"    prefix={_lit(prefix)},\n"
+        + f"    mpn={_lit(mpn)},\n"
+        + f"    manufacturer={_lit(manufacturer)},\n"
+        + f"    lcsc={_lit(lcsc)},\n"
+        + f"    footprint={_lit(footprint)},\n"
+        + f"    symbol={_lit(symbol)},\n"
         + kind_line
         + body
         + ")\n"
     )
+
+
+def _lit(text: str) -> str:
+    """`text` as a Python string literal (a JSON string is one): a quote or a newline in fetched text stays text."""
+    return json.dumps(str(text), ensure_ascii=False)
+
+
+def _comment(text: str) -> str:
+    """`text` on one line: a control character (a newline) in fetched text would end the comment and start code."""
+    return re.sub(r"[\x00-\x1f\x7f]", " ", str(text))
 
 
 def _pin_sort_key(num: str) -> tuple:

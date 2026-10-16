@@ -43,6 +43,7 @@ from .route_geom import (
     box_grow,
     circle_shape,
     clears,
+    far_apart,
     gap,
     hull_dist2,
     q,
@@ -128,10 +129,17 @@ class Item:
     KiCad found two blocks open (the third refutation round, `tests/fixtures/thermal` at 0.35 W)."""
 
     def box(self) -> Box:
-        boxes = [aabb(s) for s in (self.copper, self.hole, self.mask) if s is not None]
-        if not boxes:
-            return (0.0, 0.0, 0.0, 0.0)
-        return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+        # Kept on the item once computed (an item is immutable; the cache is not a field, so equality,
+        # hashing, `replace` and the repr never see it).
+        got = self.__dict__.get("_box")
+        if got is None:
+            boxes = [aabb(s) for s in (self.copper, self.hole, self.mask) if s is not None]
+            if not boxes:
+                got = (0.0, 0.0, 0.0, 0.0)
+            else:
+                got = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+            object.__setattr__(self, "_box", got)
+        return got
 
     def at(self) -> Pt:
         """The item's centre, on the grid. Quantised like every other coordinate here, so a stub
@@ -549,10 +557,19 @@ class Scene:
     zone_rules: tuple[ZoneRule, ...] = ()  # the filled zones' own fill numbers, read off the board
     _cells: dict = field(default_factory=dict, repr=False)
     _max_r: float = 0.0  # the widest offset radius on the board; the query pad is built from it
+    verdicts: object = field(default=None, repr=False)
+    """The router's legality verdicts kept across links (`route_cost.Verdicts`), or None. `add` drops the
+    ones the new copper could change; a fork starts without any."""
+    _found: dict = field(default_factory=dict, repr=False)
+    """`query`'s answers by (layer, cell range), emptied whenever the index changes (`_index`). A search
+    asks the same few cell ranges again and again between two `add`s: the lattice step is a quarter of a
+    cell, and a via or a slack probe grows its box by the same `_MAX_NEED` pad every time (the waist
+    board, 2026-10-16: 7.0 M queries, 490 s of 2709 s)."""
 
     # -- the index -----------------------------------------------------------------------------
 
     def _index(self, items: Iterable[Item]) -> None:
+        self._found.clear()
         for it in items:
             x0, y0, x1, y1 = it.box()
             for layer in sorted(it.layers):
@@ -567,11 +584,18 @@ class Scene:
         a bucket answer is a superset and `clashes` does the exact test on what comes back.
         """
         x0, y0, x1, y1 = box_grow(box, pad)
+        i0, i1, j0, j1 = math.floor(x0 / CELL_MM), math.floor(x1 / CELL_MM), math.floor(y0 / CELL_MM), math.floor(y1 / CELL_MM)
+        key = (layer, i0, i1, j0, j1)
+        got = self._found.get(key)
+        if got is not None:
+            return got
         found: set[int] = set()
-        for cx in range(math.floor(x0 / CELL_MM), math.floor(x1 / CELL_MM) + 1):
-            for cy in range(math.floor(y0 / CELL_MM), math.floor(y1 / CELL_MM) + 1):
+        for cx in range(i0, i1 + 1):
+            for cy in range(j0, j1 + 1):
                 found.update(self._cells.get((layer, cx, cy), ()))
-        return tuple(sorted(found))
+        got = tuple(sorted(found))
+        self._found[key] = got
+        return got
 
     def add(self, items: Iterable[Item]) -> tuple[Item, ...]:
         """Copper written mid-run: appended with ids above every existing id, in emission order, so
@@ -584,6 +608,8 @@ class Scene:
         self.items = self.items + tuple(added)
         self._index(added)
         self._max_r = max([self._max_r] + [s.r for it in added for s in (it.copper, it.hole, it.mask) if s is not None])
+        if self.verdicts is not None:
+            self.verdicts.added(self, added)
         return tuple(added)
 
     def fork(self) -> "Scene":
@@ -592,7 +618,7 @@ class Scene:
         differential pair on a fork and adds it to the real scene only when every piece of it fits."""
         from dataclasses import replace as _replace
 
-        twin = _replace(self, _cells={k: list(v) for k, v in self._cells.items()})
+        twin = _replace(self, _cells={k: list(v) for k, v in self._cells.items()}, _found={}, verdicts=None)
         twin._max_r = self._max_r
         return twin
 
@@ -781,6 +807,10 @@ def _edge_clash(scene: Scene, shapes) -> Clash | None:
     return None
 
 
+def _union(a: Box, b: Box) -> Box:
+    return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+
+
 def _near(scene: Scene, layers: frozenset[str], box: Box, pad: float) -> list[int]:
     seen: set[int] = set()
     ids: list[int] = []
@@ -796,9 +826,12 @@ def clashes(scene: Scene, pieces: Sequence[Piece], net: str, *, ignore: frozense
     """Every rule of A.4 that every piece fails, in item order, applied in A.4's order."""
     out: list[Clash] = []
     pad = _max_r(scene) + _MAX_NEED
+    table = scene.table
+    floor = max(table.hole_to_copper(), table.hole_to_hole(), table.mask_bridge())
     for p in pieces:
         cu, hole, layers = _piece_shapes(scene, p)
         box = aabb(cu) if cu is not None else aabb(hole)
+        whole = box if hole is None or cu is None else _union(box, aabb(hole))
         for i in _near(scene, layers, box, pad):
             if i in ignore:
                 continue
@@ -807,7 +840,13 @@ def clashes(scene: Scene, pieces: Sequence[Piece], net: str, *, ignore: frozense
                 # A lane is crossed, not cleared (A.7): `lane_run_mm` is its own question, and the
                 # edge is containment rather than a pairwise distance.
                 continue
-            out.extend(_pair_clashes(scene.table, net, cu, hole, layers, 0.0, it))
+            # No rule of `_pair_clashes` asks for more than the largest of its numbers (plus `EPS_MM`,
+            # which `clears` adds), and every shape it compares lies inside these two boxes, radii
+            # included: boxes that far apart decide every rule as `clears` would (`far_apart`).
+            need = 0.0 if (net and it.net == net) else table.between(net, it.net)[0]
+            if far_apart(whole, it.box(), max(need, floor) + EPS_MM):
+                continue
+            out.extend(_pair_clashes(table, net, cu, hole, layers, 0.0, it))
         clash = _edge_clash(scene, (cu, hole))
         if clash is not None:
             out.append(clash)

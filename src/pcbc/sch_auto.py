@@ -384,11 +384,17 @@ def region_specs(design, region: Region, by: dict, kinds: dict[str, str], auto_o
         return pn.name if names.count(pn.name) == 1 else pn.number
 
     # Hangers at a node: the first part attached at each (part, pin) target, so a second one stacks along it.
+    # A core line that hangs its part at a pin of a net the part is not on (`to=` with `pin=` naming a pin of another
+    # net) is no hanger at that node: nothing is stacked along it (refute:sch-locks 2026-10-16: node's R_SDA written
+    # to="U4.SCK" crashed the layout here).
     first_at: dict[tuple[str, str], str] = {}
     for m, s in list(out.items()):
         s = auto_of.get(m, s) if s.anchor_kind() == "at" else s
         if s.to:
-            first_at.setdefault(tuple(s.to.split(".", 1)), m)
+            tref, _, tpin = s.to.partition(".")
+            tp = next((pn for pn in by[tref].pins if pn.name == tpin or pn.number == tpin), None) if tref in by else None
+            if tp is not None and tp.net and pin_on(m, tp.net) is not None:
+                first_at.setdefault((tref, tpin), m)
 
     # Second anchors (and, in a declared region, every other member an anchor would be): a connector below the
     # connector before it, an IC hung off its shared signal pin.

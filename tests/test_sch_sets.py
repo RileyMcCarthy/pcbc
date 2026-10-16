@@ -441,3 +441,39 @@ def test_two_unedited_gen_lines_pasted_together_are_accepted_and_change_nothing(
     again, rep2 = _emit(board)
     assert rep2["readability"]["hard"] == 0, rep2["readability"]["detail"]
     assert again == first
+
+
+@pytest.mark.parametrize(
+    "name,core,line,want",
+    [
+        ("node", True, 'SchPlace("R_SDA", to="U4.SCK")', "SchPlace('R_SDA'): no pin of R_SDA is on net 'SCL' like U4.SCK (have 1=3V3, 2=SDA)"),
+        ("node", False, 'SchPlace("R_SDA", to="U4.SCK")', "SchPlace('R_SDA'): no pin of R_SDA is on net 'SCL' like U4.SCK (have 1=3V3, 2=SDA)"),
+        ("c3_usb", True, 'SchPlace("R_EN", to="U1.IO9")', "SchPlace('R_EN'): no pin of R_EN is on net 'BOOT' like U1.IO9 (have 1=3V3, 2=EN)"),
+    ],
+)
+def test_an_attach_to_a_pin_of_a_net_the_part_is_not_on_is_refused_naming_its_line(tmp_path: Path, name: str, core: bool, line: str, want: str):
+    """refute:sch-locks (2026-10-16): such a line crashed the layout with an AttributeError (`region_specs` stacked the
+    next hanger at that node along a pin the line's part does not have on the net). docs/direction.md §7b: it is a
+    fact naming the line. Mutation: `first_at` records every core `to=` line again."""
+    from pcbc.language import check_board
+
+    board = _copy(tmp_path, name, core=core)
+    path = board.parent / "schematic.core.py"
+    old = path.read_text() if path.exists() else ""
+    path.write_text(old + line + "\n")
+    n = len((old + line).splitlines())
+    fails = check_board(board, pcb=False)
+    assert fails == [f"schematic: schematic.core.py:{n}: {want}, and no pin= names the pin to hang there"]
+
+
+def test_an_attach_with_pin_naming_a_pin_of_another_net_hangs_it_there(tmp_path: Path):
+    """The same line with `pin=` names the part's pin to hang at the node: accepted, and the sheet draws board.py's
+    netlist (no wire joins the two nets: `pcbc sch` reads it back with kicad-cli in the kicad suite)."""
+    from pcbc.language import check_board
+
+    board = _copy(tmp_path, "node")
+    path = board.parent / "schematic.core.py"
+    path.write_text(path.read_text() + 'SchPlace("R_SDA", to="U4.SCK", pin="2")\n')
+    assert check_board(board, pcb=False) == []
+    _sheet, rep = _emit(board)
+    assert rep["readability"]["hard"] == 0

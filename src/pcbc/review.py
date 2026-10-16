@@ -495,6 +495,7 @@ def render_html(
     bom_rows: list[list[str]],
     notes: list[str],
     sources: dict[str, tuple[str, str | None]] | None = None,
+    bodies: tuple[str, bool] | None = None,
 ) -> str:
     """The full review page (index.html): tabs, the schematic's zoom and drag, the interactive 3D view. A viewer that
     runs no JavaScript still switches its tabs (CSS) and gets a plain schematic; static.html (`render_static_html`) is
@@ -546,11 +547,16 @@ def render_html(
         f"""<script type="application/octet-stream" id="board-glb">{glb_b64}</script>
         <div id="board-3d" class="viewer3d" data-state="idle" hidden></div>
         <p class="viewer-error" id="board-3d-status" role="status" hidden></p>
-        <p class="hint" id="board-3d-hint" hidden>Drag to orbit, right-drag to pan, scroll to zoom. Chip footprints here have no STEP — pads and copper still show.</p>
+        <p class="hint" id="board-3d-hint" hidden>Drag to orbit, right-drag to pan, scroll to zoom.</p>
         {nojs_3d}"""
         if glb_b64
         else '<p class="empty">GLB export failed. 2D copper still reviews routing.</p>'
     )
+    if bodies is not None:
+        glb_block = (
+            f'<p class="{"viewer-error" if bodies[1] else "hint"}" id="board-3d-bodies">3D bodies: {html.escape(bodies[0])}</p>'
+            + glb_block
+        )
     if bom_rows:
         head, *body = bom_rows
         th = "".join(f"<th>{html.escape(c)}</th>" for c in head)
@@ -837,6 +843,7 @@ def render_static_html(
     stills: list[tuple[str, str, str]],
     bom_rows: list[list[str]],
     notes: list[str],
+    bodies: tuple[str, bool] | None = None,
 ) -> str:
     """The static review page (see above). `facts` are the header's (label, value, is_bad) lines; `stills` are
     (caption, mime, base64) 3D renders."""
@@ -862,6 +869,8 @@ def render_static_html(
         if shots
         else '<p class="empty">No 3D renders: kicad-cli pcb render made no picture (see report.json).</p>'
     )
+    if bodies is not None:
+        three = f'<p class="{"bad" if bodies[1] else "cap"}" id="bodies">3D bodies: {html.escape(bodies[0])}</p>' + three
     if bom_rows:
         head, *body = bom_rows
         th = "".join(f"<th>{html.escape(c)}</th>" for c in head)
@@ -891,7 +900,7 @@ def render_static_html(
   dl div {{ display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 8px; }}
   dt {{ color: var(--muted); }}
   dd {{ margin: 0; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }}
-  dl div.bad dd {{ color: var(--bad); }}
+  dl div.bad dd, p.bad {{ color: var(--bad); }}
   .toc {{ font-size: 14px; }}
   .toc a {{ color: var(--accent); }}
   figure {{ margin: 0 0 12px; }}
@@ -1028,7 +1037,7 @@ def static_page_problems(page: str, pictures: dict[str, int] | None = None) -> l
 
 
 def _static_facts(design, job, pcb: Path, layout: Path, stage: str | None, stale: str | None, gate: dict | None,
-                  result: dict, bom_rows: list[list[str]]) -> list[tuple[str, str, bool]]:
+                  result: dict, bom_rows: list[list[str]], bodies: tuple[str, bool] | None = None) -> list[tuple[str, str, bool]]:
     """The static page's status header: (label, value, is_bad)."""
     from .netcheck import expected_nets
 
@@ -1088,10 +1097,26 @@ def _static_facts(design, job, pcb: Path, layout: Path, stage: str | None, stale
         else "MISMATCH: " + "; ".join(netlist[:3]) if isinstance(netlist, list) else str(netlist),
         netlist != "verified",
     ))
+    if bodies is not None:
+        facts.append(("3D bodies", bodies[0], bodies[1]))
     facts.append(("Parts", f"{len(design.instances)} parts · {len(design.nets)} nets"
                   + (f" · BOM {max(len(bom_rows) - 1, 0)} lines" if bom_rows else ""), False))
     facts.append(("Board file", str(pcb), False))
     return facts
+
+
+def bodies_fact(no_body: dict[str, str] | None, parts: int) -> tuple[str, bool]:
+    """The 3D bodies line of both pages and the notes: (sentence, is_bad). `no_body` is `model3d.missing_bodies`
+    (None when there is no GLB to measure)."""
+    if no_body is None:
+        return "unchecked: no GLB was exported", True
+    if not no_body:
+        return f"every part has one ({parts} of {parts})", False
+    return (
+        f"{parts - len(no_body)} of {parts} parts; no 3D body: "
+        + "; ".join(f"{ref} ({why})" for ref, why in sorted(no_body.items())),
+        True,
+    )
 
 
 def _read(path: Path) -> str | None:
@@ -1211,9 +1236,15 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         return p.read_text(errors="replace") if p.exists() and p.stat().st_size > 80 else None
 
     glb_b64 = None
+    no_body: dict[str, str] | None = None
     if glb.exists() and glb.stat().st_size > 100:
         glb_b64 = base64.b64encode(glb.read_bytes()).decode("ascii")
         result["glb_bytes"] = glb.stat().st_size
+        from .model3d import missing_bodies
+
+        no_body = missing_bodies(pcb, glb, [i.ref for i in design.instances], _kicad_env(), shown_from=board.parent)
+    result["no_3d_body"] = no_body
+    bodies = bodies_fact(no_body, len(design.instances))
 
     gate = _copper_gate(design, pcb, stage, stale)
     notes = [
@@ -1235,6 +1266,7 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         _copper_note(design, pcb, stage, stale, gate),
         *([f"BOM: not shown — the fab package is not fresh ({stale or 'the build stopped before fab'})."] if stage != "fab" else []),
         "3D is kicad-cli pcb export glb (tracks, pads, silk, mask).",
+        f"3D bodies: {bodies[0]}.",
         (
             f"3D still renders (static.html): {len(stills)} of {len(STILL_VIEWS)} from kicad-cli pcb render."
             if len(stills) == len(STILL_VIEWS)
@@ -1260,12 +1292,13 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         glb_b64=glb_b64,
         bom_rows=bom_rows,
         notes=notes,
+        bodies=bodies,
     )
     html_path = out_dir / "index.html"
     html_path.write_text(html_text)
     static_text = render_static_html(
         title=board.stem,
-        facts=_static_facts(design, job, pcb, layout, stage, stale, gate, result, bom_rows),
+        facts=_static_facts(design, job, pcb, layout, stage, stale, gate, result, bom_rows, bodies),
         sch_svg=sch_svg_text,
         front_svg=_svg(front),
         back_svg=_svg(back),
@@ -1274,6 +1307,7 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         stills=stills,
         bom_rows=bom_rows,
         notes=notes,
+        bodies=bodies,
     )
     static_path = out_dir / "static.html"
     static_path.write_text(static_text, encoding="utf-8")

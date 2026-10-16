@@ -840,3 +840,131 @@ def test_review_renders_four_still_pictures_of_the_board(tmp_path):
         assert len(set(small)) > 10, "a picture, not a blank"
         seen.add(small)
     assert len(seen) == 4, "four different views"
+
+
+# ------------------------------------------------------------------------------------------------ 3D bodies
+# A fresh checkout has no STEP for the example parts (.gitignore: examples/**/*.step), kicad-cli's GLB export prints
+# "File not found" and exits 0, and the review used to say nothing (the marks refuter, 2026-10-16: buck J_IN, J_OUT, U1
+# and node J_LOAD, U4 had no body). The review measures the GLB and states every part without a body, with why.
+
+
+def _fp(ref: str, model: str | None = None, *, hide: bool = False, attr: str = "smd") -> str:
+    m = (f'\n\t\t(model "{model}"\n\t\t\t(offset (xyz 0 0 0))' + ("\n\t\t\t(hide yes)" if hide else "") + "\n\t\t)") if model else ""
+    return (f'\n\t(footprint "x:{ref}"\n\t\t(layer "F.Cu")\n\t\t(at 0 0 0)\n\t\t(property "Reference" "{ref}" (at 0 0 0) (layer "F.SilkS"))'
+            f"\n\t\t(attr {attr}){m}\n\t)")
+
+
+def test_every_part_without_a_3d_body_is_named_with_why(tmp_path):
+    from pcbc.model3d import missing_bodies
+
+    board_dir = tmp_path / "box"
+    pcb = board_dir / "layout" / "box" / "routed" / "layout.kicad_pcb"
+    pcb.parent.mkdir(parents=True)
+    (board_dir / "components").mkdir()
+    (board_dir / "components" / "a.step").write_text("ISO-10303-21;")
+    lib = tmp_path / "kicadlib"
+    (lib / "R.3dshapes").mkdir(parents=True)
+    (lib / "R.3dshapes" / "R.step").write_text("ISO-10303-21;")
+    pcb.write_text("(kicad_pcb (version 20260206)" + "".join([
+        _fp("A", "../../../components/a.step"),          # on disk, KiCad drew nothing from it
+        _fp("B", "../../../components/b.step"),          # not on disk (a gitignored STEP)
+        _fp("C"),                                        # no model at all (the ESP32-C6)
+        _fp("D", "${PCBC_TEST_UNSET_3D}/d.step"),        # a library variable that is not set
+        _fp("E", "../../../components/b.step", attr="smd dnp"),  # do not populate: the export leaves it out
+        _fp("F", "${KICAD10_3DMODEL_DIR}/R.3dshapes/R.step"),    # drawn
+        _fp("G", "../../../components/a.step", hide=True),        # hidden
+        _fp("FID1"),                                     # on the board, not a part of board.py
+    ]) + "\n)\n")
+    glb = tmp_path / "board.glb"
+    glb.write_bytes(_boxes_glb([("F", (0, 0, 0), (1, 1, 1), _KICAD_PAD)]))
+    env = {"KICAD10_3DMODEL_DIR": str(lib)}
+    got = missing_bodies(pcb, glb, ["A", "B", "C", "D", "E", "F", "G", "H"], env, shown_from=board_dir)
+    assert got == {
+        "A": "KiCad loaded no geometry from components/a.step",
+        "B": "components/b.step is not on disk",
+        "C": "its footprint names no 3D model",
+        "D": "${PCBC_TEST_UNSET_3D}/d.step: PCBC_TEST_UNSET_3D is not set",
+        "G": "its footprint's 3D model is hidden",
+    }, got
+
+
+def test_both_pages_state_the_parts_without_a_3d_body():
+    from pcbc.review import bodies_fact
+
+    bodies = bodies_fact({"J_IN": "components/JST/B2B-XH-A/X.step is not on disk", "U1": "its footprint names no 3D model"}, 13)
+    assert bodies == ("11 of 13 parts; no 3D body: J_IN (components/JST/B2B-XH-A/X.step is not on disk); "
+                      "U1 (its footprint names no 3D model)", True)
+    assert bodies_fact({}, 13) == ("every part has one (13 of 13)", False)
+    assert bodies_fact(None, 13)[1] is True
+    static = _static_text(bodies=bodies)
+    assert '<p class="bad" id="bodies">3D bodies: 11 of 13 parts; no 3D body: J_IN (components/JST/B2B-XH-A/X.step is not on disk)' in static
+    full = render_html(title="b", board_mm=(1.0, 1.0), layers=2, stackup="s", pcb_name="p", source_text=None, sch_svg=None,
+                       front_svg=None, back_svg=None, copper_svg=None, silk_svg=None, glb_b64="AAAA", bom_rows=[], notes=[],
+                       bodies=bodies)
+    assert '<p class="viewer-error" id="board-3d-bodies">3D bodies: 11 of 13 parts; no 3D body: J_IN' in full
+    assert "Chip footprints here have no STEP" not in full  # the old blanket claim, true of no board in particular
+
+
+@_pytest.mark.kicad
+def test_the_glb_kicad_writes_is_the_measure_of_which_parts_have_a_body(tmp_path):
+    """buck placed, its footprints' STEPs copied beside a copy of the board: KiCad draws every part whose model is on
+    disk, and the one whose STEP is taken away is named, with the path, and nothing else is."""
+    from conftest import placed_board
+    from pcbc.fab import kicad_cli
+    from pcbc.model3d import missing_bodies
+    from pcbc.review import _export_glb, _kicad_env
+
+    buck = _Path(__file__).resolve().parents[1] / "examples" / "buck" / "buck.py"
+    placed = placed_board("buck", buck)
+    work = tmp_path / "buck"
+    pcb = work / "layout" / "buck" / "placed" / "layout.kicad_pcb"
+    pcb.parent.mkdir(parents=True)
+    _shutil.copy(placed, pcb)
+    _shutil.copytree(buck.parent / "components", work / "components")
+    steps = sorted((work / "components").rglob("*.step"))
+    refs = _re.findall(r'\(property "Reference" "([^"]+)"', pcb.read_text())
+    parts = [r for r in refs if not r.startswith("FID")]
+
+    def measure() -> dict[str, str]:
+        glb = tmp_path / "board.glb"
+        step = _export_glb(kicad_cli(), pcb, glb)
+        assert step["returncode"] == 0, step
+        return missing_bodies(pcb, glb, parts, _kicad_env(), shown_from=work)
+
+    before = measure()
+    assert all(why.endswith("is not on disk") for why in before.values()), before  # a fresh checkout has no STEP
+    if not steps:
+        _pytest.skip("no example STEP on disk (a fresh checkout); `pcbc fetch` restores them")
+    gone = next(s for s in steps if "TPS54202" in str(s))
+    gone.unlink()
+    after = measure()
+    rel = gone.relative_to(work).as_posix()
+    assert after == {**before, "U1": f"{rel} is not on disk"}, after
+
+
+@_pytest.mark.kicad
+def test_the_review_of_a_board_whose_step_is_gone_says_so_on_both_pages_and_in_its_report(tmp_path, monkeypatch):
+    """review_job end to end on a copy of placed buck with the TPS54202's STEP taken away (still renders stubbed: they
+    are the slow part and say nothing about which bodies exist)."""
+    import pcbc.review as review
+    from conftest import placed_board
+
+    buck = _Path(__file__).resolve().parents[1] / "examples" / "buck" / "buck.py"
+    placed = placed_board("buck", buck)
+    work = tmp_path / "buck"
+    _shutil.copytree(placed.parents[3], work)
+    steps = sorted((work / "components").rglob("*.step"))
+    if not steps:
+        _pytest.skip("no example STEP on disk (a fresh checkout); `pcbc fetch` restores them")
+    gone = next(s for s in steps if "TPS54202" in str(s))
+    gone.unlink()
+    monkeypatch.setattr(review, "_render_stills", lambda cli, pcb, out_dir: ([], []))
+    r = review.review_job(work / "buck.py", open_html=False)
+    assert r["error"] is None and r["stage"] == "place", r
+    rel = gone.relative_to(work).as_posix()
+    assert r["no_3d_body"] == {"U1": f"{rel} is not on disk"}, r["no_3d_body"]
+    static = _Path(r["static_html"]).read_text()
+    full = _Path(r["html"]).read_text()
+    want = f"no 3D body: U1 ({rel} is not on disk)"
+    assert f'<div class="bad"><dt>3D bodies</dt><dd>' in static and want in static
+    assert '<p class="bad" id="bodies">' in static and '<p class="viewer-error" id="board-3d-bodies">' in full and want in full

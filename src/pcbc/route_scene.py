@@ -76,6 +76,7 @@ __all__ = [
     "lane_strips",
     "net_open",
     "net_runs",
+    "owned_planes",
     "pad_exits",
     "plane_targets",
 ]
@@ -348,6 +349,9 @@ class ZoneRule:
     layer: str
     pad_clearance: float
     min_thickness: float
+    connect: str = "solid"
+    """The pour's `connect_pads` mode (`Copper.connect`): `none` joins no pad, every other mode joins a
+    through-hole pad inside it (solid, by thermal spokes, or `thru_hole_only`)."""
 
 
 ANTIPAD_QUERY_MM = 3.0
@@ -1272,14 +1276,35 @@ def _touch(a: Item, b: Item) -> bool:
     return gap(a.copper, b.copper) <= 0.0
 
 
+def owned_planes(scene: Scene, net: str) -> frozenset[str]:
+    """The layers `net` owns as a plane: on a board of more than two copper layers, a layer a pour of `net`
+    covers (one that joins pads: not `connect="none"`) where no other net has a pour or a plane — so no
+    other net's copper may run there (`route_native.route_layers`) and nothing cuts the fill into pieces
+    but antipads. Every copper item of `net` on such a layer is joined by the pour: a through-hole pad's
+    barrel lands in it, as a via's does (`components`, `route_native._net_groups`).
+
+    A pour on a layer signals share (the back pour of a two-layer board) owns nothing: tracks of other
+    nets can cut it into islands, and a pad on it is joined only by copper the router lays or the tap
+    pattern's via (2026-10-16, the waist board: 26 DGND tracks between header pads already on the In2.Cu
+    plane, one of them 84.8 mm)."""
+    if len(scene.layers) <= 2:
+        return frozenset()
+    mine = {z.layer for z in scene.zone_rules if z.net == net and z.connect != "none"}
+    if not mine:
+        return frozenset()
+    taken = {z.layer for z in scene.zone_rules if z.net != net} | {L for n, L in scene.plane_of.items() if n != net}
+    return frozenset(L for L in mine if L not in taken and L in scene.layers)
+
+
 def components(scene: Scene, net: str) -> tuple[frozenset[str], ...]:
     """The net's pads grouped by what is actually connected to what, computed and never declared.
 
     Union-find over the net's pads, tracks and vias — two items join when their copper touches on a
     shared layer — plus the plane when `scene.plane_of` names a layer for this net: a pad joins the
-    plane when it has a via on the plane's layer, which is exactly what a tap is. So a pattern that
-    connected three of a net's four pads is honest by construction, and this is the structure R3's
-    maze core takes as its input.
+    plane when it has a via on the plane's layer, which is exactly what a tap is. On a layer the net
+    owns as a plane (`owned_planes`) every item with copper there joins it too: a through-hole pad's
+    barrel is in the plane as a via's is. So a pattern that connected three of a net's four pads is
+    honest by construction, and this is the structure R3's maze core takes as its input.
     """
     mine = [it for it in scene.items if it.net == net and it.kind in ("pad", "track", "via")]
     parent = list(range(len(mine)))
@@ -1308,6 +1333,11 @@ def components(scene: Scene, net: str) -> tuple[frozenset[str], ...]:
             for i, it in enumerate(mine):
                 if it.kind == "via" and plane in it.layers:
                     union(roots[0], i)
+    owned = owned_planes(scene, net)
+    if owned:
+        on = [i for i, it in enumerate(mine) if it.layers & owned]
+        for i in on[1:]:
+            union(on[0], i)
     groups: dict[int, set[str]] = {}
     for i, it in enumerate(mine):
         if it.kind != "pad":

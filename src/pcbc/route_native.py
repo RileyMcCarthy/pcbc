@@ -183,7 +183,7 @@ def zone_rules_of(pours) -> tuple:
         lays = (c.layer,) if c.layer else tuple(c.layers or ())
         if len(lays) != 1:
             continue
-        out.append(ZoneRule(net=c.net, layer=lays[0], pad_clearance=float(c.clearance or 0.0), min_thickness=float(c.min_thickness or 0.0)))
+        out.append(ZoneRule(net=c.net, layer=lays[0], pad_clearance=float(c.clearance or 0.0), min_thickness=float(c.min_thickness or 0.0), connect=c.connect or "thermal"))
     return tuple(out)
 
 
@@ -791,8 +791,9 @@ class ViaTerminal:
 def _net_groups(scene, net: str):
     """`route_scene.components` over the net's pads **and vias**: ((pad owner, pad block) -> group, via
     or track item id -> group). Two items join when their copper touches on a shared layer; every via on the net's plane
-    layer joins the plane."""
-    from .route_scene import _touch
+    layer joins the plane, and every item with copper on a layer the net owns as a plane (`route_scene.owned_planes`:
+    a through-hole pad's barrel) joins it there."""
+    from .route_scene import _touch, owned_planes
 
     mine = [it for it in scene.items if it.net == net and it.kind in ("pad", "track", "via")]
     parent = list(range(len(mine)))
@@ -821,6 +822,11 @@ def _net_groups(scene, net: str):
     plane = scene.plane_of.get(net)
     if plane is not None:
         on = [i for i, it in enumerate(mine) if it.kind == "via" and plane in it.layers]
+        for i in on[1:]:
+            union(on[0], i)
+    owned = owned_planes(scene, net)
+    if owned:
+        on = [i for i, it in enumerate(mine) if it.layers & owned]
         for i in on[1:]:
             union(on[0], i)
     pads = {(it.owner, it.block): find(i) for i, it in enumerate(mine) if it.kind == "pad"}

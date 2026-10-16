@@ -16,13 +16,14 @@ The order (`docs/native-plan.md` §3.4, as measured in step 5 — see `ORDER`):
 5. `stitch` (final): copper whose absence disconnects nothing; nothing routes after it.
 6. `route_relax.relax_pieces` (`relax=`): the string-pull over `RELAXABLE` pieces.
 
-A net the router cannot finish leaves **no copper at all** (`docs/direction.md` §5: "the nets it
-cannot route are absent from `layout.gen.py`"): every piece of that net — the links that did route, the
-fanout escapes, the taps and hops a pattern wrote for it — is dropped before the pieces become objects
-(`drop_unfinished`); only its `layout.core.py` lines stay, being the author's. Each failed link is
-reported as a move naming what the failed search hit most (each blocker named by the
-`board.py`/`layout.core.py` line that put it there), with a problem file beside it
-(`routed/unrouted/<net>-<k>.json`).
+A net the router cannot finish keeps the links that did route (2026-10-16; until then every piece of an
+unfinished net was dropped, reading `docs/direction.md` §5's "the nets it cannot route are absent from
+`layout.gen.py`" per net): one failed link no longer takes its whole net with it, so KiCad counts only the
+links really open and its DRC judges every piece the router did lay (the waist board: V3V3, V5 and VCM were
+108 of its 139 unconnected items, and their 523 dropped pieces were never checked). The build still fails
+and ships no fab package. Each open link is reported as an error naming its two ends, the layers it was
+searched on, and what the failed search hit most (each blocker named by the `board.py`/`layout.core.py`
+line that put it there), with a problem file beside it (`routed/unrouted/<net>-<k>.json`).
 
 Locked core copper is a routing terminal wherever it is free: each end of a core track or arc that
 touches no other copper of its net, and each layer of a core via that nothing of its net joins while the
@@ -291,7 +292,6 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
         out.stats["relax"] = got.stats
     mark("relax", "prune and merge")
     out.unrouted = sorted({f.net for f in out.failed})
-    owned, out.stats["unfinished_dropped"] = drop_unfinished(owned, out.unrouted)
     out.pieces, out.stats["dangling_removed"] = prune_dangling(design, job, placement.feet, _dedup_pieces(owned), core_pieces, poured)
     held = frozenset(qp(t.item.pt) for t in first_ends)
     out.pieces, out.stats["overlaps_merged"] = merge_overlaps(out.pieces, core_pieces, [it for it in scene.items if it.kind == "pad"], held, foreign=_foreign_pair(cs))
@@ -383,9 +383,6 @@ def core_end_states(sc, core, core_items, first, routed: dict, unrouted) -> list
     copper the stage hands on (core + its pieces, the pours as welds). One record per end:
 
     - `joined`: copper of its net touches it now (a via: on two layers or more);
-    - `dropped`: the router joined it, and its net is unfinished, so its generated copper — the link to
-      this end with it — is not on the board (`drop_unfinished`, `docs/direction.md` §5); the net's
-      moves finish it;
     - `unfinished`: its net is unfinished and this end is one of the links still missing (a move names it);
     - `nothing`: a spur — every other terminal of its net was already the lock's own copper;
     - `failed`: the router searched and found no path (`why` is its note);
@@ -409,28 +406,13 @@ def core_end_states(sc, core, core_items, first, routed: dict, unrouted) -> list
         if now:
             state = "joined"
         elif t.net in gone:
-            state = "dropped" if rec.get("route") == "linked" else "unfinished"
+            state = "lost" if rec.get("route") == "linked" else "unfinished"
         elif rec.get("route") in ("nothing", "failed"):
             state = rec["route"]
         else:
             state = "lost"
         out.append({"line": t.line, "net": t.net, "kind": t.kind, "at": [t.item.pt[0], t.item.pt[1]], "layers": sorted(t.layers), "owner": t.owner, "state": state, "why": rec.get("why", "")})
     return out
-
-
-def drop_unfinished(pieces, nets) -> tuple[list[Piece], dict]:
-    """(the pieces of every net but `nets`, {net: {kind: count} dropped}). A net the router could not
-    finish ships no generated copper at all (`docs/direction.md` §5), whoever wrote it — a routed link, a
-    fanout escape, a tap, a hop. Dropping a whole net cannot open or strand another net's copper: copper
-    of different nets never joins."""
-    gone = frozenset(nets)
-    keep = [p for p in pieces if p.net not in gone]
-    dropped: dict = {}
-    for p in pieces:
-        if p.net in gone:
-            d = dropped.setdefault(p.net, {})
-            d[p.kind] = d.get(p.kind, 0) + 1
-    return keep, {n: dict(sorted(v.items())) for n, v in sorted(dropped.items())}
 
 
 def _core_piece(c) -> list[Piece]:
@@ -1766,10 +1748,12 @@ def move_lines(design, job, out: RouteOut, problems_dir: str | None = None) -> l
         tail = f"  Problem file: {problems_dir}/{f.net}-{k}.json" if problems_dir else ""
         lines.append("\n".join(x for x in (head, way, why_rules, tail) if x))
     for net in sorted({f.net for f in out.failed}):
-        gone = (out.stats.get("unfinished_dropped") or {}).get(net)
-        if gone:
-            what = ", ".join(f"{n} {k}{'s' if n != 1 else ''}" for k, n in gone.items())
-            lines.append(f"{net}: unfinished, so none of its generated copper ({what}) is in layout.gen.py or on the board; the errors above name the links still missing.")
+        done, need = (out.links.get(net) or [0, 0])[:2]
+        missing = sum(1 for f in out.failed if f.net == net)
+        lines.append(
+            f"{net}: unfinished: {missing} link{'s' if missing != 1 else ''} open (the error{'s' if missing != 1 else ''} above, one per open link); "
+            f"the {done} of {need} that routed are in layout.gen.py and on the board, and KiCad's DRC judges them."
+        )
     return lines
 
 

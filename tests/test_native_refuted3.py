@@ -139,11 +139,11 @@ def test_a_lock_no_pad_reaches_is_the_locks_finding_not_an_unfinished_net(tmp_pa
 
 @pytest.mark.kicad
 def test_a_lock_on_an_unfinished_net_is_not_blamed(tmp_path: Path):
-    """c3_usb with a stub locked on `VBUS` from `C_VBUS.1`. `VBUS` is unfinished at baseline, so its
-    generated copper — the router's link to the stub's free end with it — is dropped (`drop_unfinished`),
-    and KiCad finds the stub's end open. That is the unfinished net, not the line and not pcbc: the refusal
-    carries VBUS's moves and says the link went with the net (it used to add "this is a pcbc bug"; the
-    third refutation round, locks major 2)."""
+    """c3_usb with a stub locked on `VBUS` from `C_VBUS.1`. `VBUS` is unfinished at baseline. Until 2026-10-16 its
+    generated copper — the router's link to the stub's free end with it — was dropped with the net and KiCad
+    found the stub's end open (the third refutation round, locks major 2: the refusal then said the link went
+    with the net, never "pcbc bug"). Now an unfinished net keeps the links that routed: the stub's end is
+    joined, KiCad finds nothing dangling on the line, and the build fails on VBUS's open links alone."""
     src = EXAMPLES / "c3_usb"
     board = tmp_path / "c3_usb.py"
     copy_board_file(board, src / "c3_usb.py")
@@ -152,10 +152,10 @@ def test_a_lock_on_an_unfinished_net_is_not_blamed(tmp_path: Path):
     result = build_job(board, upto="fab", force=True)
     err = result["error"] or ""
     assert result.get("unrouted") == ["VBUS"], result.get("unrouted")
-    assert "layout.core.py:1: track_dangling" in err and "was joined by a link that was dropped with the unfinished net VBUS" in err, err
+    assert "layout.core.py:1: track_dangling" not in err, err
     assert "pcbc bug" not in err, err
     states = {(e["line"], e["state"]) for e in _route(result)["route_stats"]["core_ends"]}
-    assert states == {("layout.core.py:1", "dropped")}, states
+    assert states == {("layout.core.py:1", "joined")}, states
 
 
 # --- the router's connectivity against KiCad's -----------------------------------------------------------

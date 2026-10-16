@@ -3301,6 +3301,13 @@ def _unreached(spec, cur: dict) -> bool:
     return abs(dx * d[1] - dy * d[0]) > 1e-3
 
 
+def _fully_posed(design: Design, parts: list) -> bool:
+    """Every part carries a `SchPlace(at=)`. The sheet is those poses: the search that lays the board out with the
+    locks removed is for a core that still leaves a part unposed."""
+    posed = {s.ref for s in design.sch_places if s.at is not None}
+    return bool(parts) and posed == {p.ref for p in parts}
+
+
 def _settle(design: Design, kinds: dict, limits: dict, wire_default: float, parts: list) -> dict:
     """The kept pass, with schematic.core.py's locks of drawn values (a region origin, a pose, a label, a power symbol, a
     text, the paper) applied only where they change the sheet.
@@ -3314,12 +3321,22 @@ def _settle(design: Design, kinds: dict, limits: dict, wire_default: float, part
     then poses, then names and symbols, then texts), are applied, and the rest are compared again with that sheet.
 
     Of the poses that differ, the ones that explain the others are applied first (`_causal_poses`): a pose that differs
-    only because a part placed before it moved is met once that part's pose holds."""
+    only because a part placed before it moved is met once that part's pose holds. A core that poses every part
+    (`_fully_posed`) is drawn at those poses in one pass."""
     import copy
 
     from .sch_gen import lock_bodies, object_lines, _pt
+    from .sch_score import score as _score
 
     locks = lock_bodies(design, parts)
+    if _fully_posed(design, parts):
+        # One draw at the written poses. Comparing them with a search that removes all of them places the whole
+        # board once per posed part (`_causal_poses`), which on a fully posed sheet does not change the poses.
+        cur = _draw_pass(design, kinds, {}, limits, wire_default, honor_at=True)
+        cur["vec"] = _score(cur["sheet"], cur["parts"], cur["lint"], paper=cur["paper"], region_boxes=cur["boxes"])
+        cur["applied"] = {key: spec for _stage, key, _body, spec in locks}
+        cur["relaxed_hard"] = cur["vec"]["hard"]
+        return cur
     applied: set[tuple] = set()
     history: list[dict] = []
     forced: set[str] = set()

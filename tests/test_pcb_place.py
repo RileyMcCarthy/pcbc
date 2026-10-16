@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import shutil
 from pathlib import Path
 
@@ -192,6 +193,69 @@ def test_a_part_placed_on_a_closed_row_keeps_out_of_the_lane(tmp_path: Path):
     ox, oy = _rotate(*_EDGE_OUT[side], u2.rot)
     past = {(1.0, 0.0): cb[0] >= kb[2] - 1e-6, (-1.0, 0.0): cb[2] <= kb[0] + 1e-6, (0.0, 1.0): cb[1] >= kb[3] - 1e-6, (0.0, -1.0): cb[3] <= kb[1] + 1e-6}
     assert past[(round(ox), round(oy))], f"the cap is beside U2's closed row, not out through its lane ({side})"
+
+
+def test_a_turned_closed_row_is_escaped_on_the_turned_side():
+    """A closed row's escape name is the footprint's own side. At rot=180 that side faces the
+    other way, and the cap still goes straight out from the pin, not across the body."""
+    from pcbc.css import Rect
+    from pcbc.model import PlaceSpec
+    from pcbc.pcb_place import _EDGE_OUT, _attach, _rotate
+
+    def place(rot: float):
+        pads = [Pad(str(i + 1), 5.0, -1.75 + 0.5 * i, 1.2, 0.3, "VDD" if i == 4 else "SIG") for i in range(8)]
+        ic = Foot("U1", (-6.0, -6.0, 6.0, 6.0), pads, at=(40.0, 40.0), rot=rot)
+        ic.closed = frozenset(p.num for p in pads)
+        ic.escape = {p.num: "right" for p in pads}
+        ic.keep = (-6.0, -6.0, 7.0, 6.0)
+        cap = Foot("C1", (-1.48, -0.73, 1.48, 0.73), [Pad("1", -0.775, 0, 0.9, 0.95, "VDD"), Pad("2", 0.775, 0, 0.9, 0.95, "GND")])
+        at, crot, note = _attach(PlaceSpec(ref="C1", to="U1.5", line=1), cap, ic, "VDD", [ic], [], Rect(-100, -100, 200, 200), {})
+        assert note is None, note
+        ox, oy = _rotate(*_EDGE_OUT["right"], rot)
+        expect = (math.copysign(1.0, ox), 0.0) if abs(ox) >= abs(oy) else (0.0, math.copysign(1.0, oy))
+        cb, kb = cap.world_box(at=at, rot=crot), ic.world_keep()
+        outside = {
+            (1.0, 0.0): cb[0] >= kb[2] - 1e-6,
+            (-1.0, 0.0): cb[2] <= kb[0] + 1e-6,
+            (0.0, 1.0): cb[1] >= kb[3] - 1e-6,
+            (0.0, -1.0): cb[3] <= kb[1] + 1e-6,
+        }
+        assert outside[expect], f"rot {rot:g}: cap {cb} is not out from keep {kb} along {expect}"
+        pin = ic.pad_world(pads[4])
+        cpad = cap.pad_world(cap.pads[0], at=at, rot=crot)
+        assert math.hypot(pin[0] - cpad[0], pin[1] - cpad[1]) < 4.0
+
+    place(0.0)
+    place(180.0)
+
+
+def test_a_named_pin_is_the_anchor_not_every_pad_of_its_net():
+    """EN tied to VIN's net is not where Place(to="U.VIN") sits. The cap goes out from the named pin."""
+    from pcbc.css import Rect
+    from pcbc.model import PlaceSpec
+    from pcbc.pcb_place import _attach
+
+    pads = [
+        Pad("5", -1.4, 1.0, 0.6, 0.24, "VBAT"),   # VIN, local left
+        Pad("6", 1.4, 1.0, 0.6, 0.24, "VBAT"),    # EN, same net, local right
+    ]
+    ic = Foot("U", (-1.95, -1.95, 1.95, 1.95), pads, at=(30.0, 22.0), rot=270.0)
+    ic.closed = frozenset({"5", "6"})
+    ic.escape = {"5": "left", "6": "right"}
+    # VIN's side keeps a wider lane than EN's, so EN's spot is the closer one: only the named
+    # pin keeps the cap on VIN (with every pad of the net searched, it lands 1.5 mm from EN).
+    ic.keep = (-3.5, -1.95, 1.95, 3.1)
+    cap = Foot("C", (-1.7, -0.98, 1.7, 0.98), [Pad("1", -0.95, 0, 1.0, 1.45, "VBAT"), Pad("2", 0.95, 0, 1.0, 1.45, "GND")])
+    at, rot, note = _attach(
+        PlaceSpec(ref="C", to="U.VIN", line=1), cap, ic, "VBAT", [ic], [], Rect(-50, -50, 200, 200), {}, named={"5"},
+    )
+    assert note is None, note
+    pin = ic.pad_world(pads[0])
+    other = ic.pad_world(pads[1])
+    cpad = cap.pad_world(cap.pads[0], at=at, rot=rot)
+    near = math.hypot(cpad[0] - pin[0], cpad[1] - pin[1])
+    far = math.hypot(cpad[0] - other[0], cpad[1] - other[1])
+    assert near < 4.0 and near < far, (near, far, at)
 
 
 def test_toward_overrides_the_side(tmp_path: Path):

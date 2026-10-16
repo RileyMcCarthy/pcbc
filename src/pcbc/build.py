@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import time
 from pathlib import Path
 
 from .circuit import check_design
@@ -1244,8 +1245,10 @@ def place_stage(design, board: Path, layout: Path, *, name: str, emit: bool) -> 
 def pcb_job(board: Path) -> dict:
     """The copper inner loop: check, place, emit the place-only board; the layout report as moves. No
     schematic, no routing."""
+    from . import progress
     from .pcb_place import validate
 
+    progress.note("place")
     board = Path(board).resolve()
     design = load_board(board)
     layout = layout_dir(board)
@@ -1316,6 +1319,26 @@ def _dangling_core_move(text_: str, kind: str, lines, ends) -> str:
     return f"{text_} — the route stage found no free end on this {what} (every end touched copper of its net) and KiCad finds one open (a pcbc defect)"
 
 
+def drc_counts(by_type: dict) -> dict:
+    """KiCad's DRC on the emitted board as counts: {"errors": {type: n}, "warnings": {type: n}, "unconnected": n}
+    (`netcheck._by_type`'s keys are `severity:type`, and `unconnected` for the ratsnest)."""
+    out: dict = {"errors": {}, "warnings": {}, "unconnected": int(by_type.get("unconnected") or 0)}
+    for k, n in sorted(by_type.items()):
+        sev, _, kind = k.partition(":")
+        if sev == "error":
+            out["errors"][kind] = n
+        elif sev == "warning":
+            out["warnings"][kind] = n
+    return out
+
+
+def drc_line(c: dict) -> str:
+    """`drc_counts` as one sentence for the build's error."""
+    errs = ", ".join(f"{n} {k}" for k, n in c["errors"].items()) or "none"
+    warn = sum(c["warnings"].values())
+    return f"KiCad DRC on the emitted board (every routed link of every net, the open nets' included): errors {errs}; {c['unconnected']} unconnected item(s); {warn} warning(s)"
+
+
 def _unconnected_nets(gate: dict) -> list[str]:
     return list(gate.get("unconnected_nets") or [])
 
@@ -1334,12 +1357,74 @@ def _clear_built(layout: Path) -> None:
             (routed / f).unlink()
 
 
+class _Clock:
+    """CPU and wall time per build stage (2026-10-16: the waist board's builds ran 1-12 h and nothing recorded
+    where). `start(name)` closes the stage before it; `close` stamps every step of the result with its own
+    numbers: `cpu_s` (this process), `wall_s`, `child_cpu_s` (kicad-cli and every other subprocess)."""
+
+    def __init__(self) -> None:
+        self.rows: dict[str, list[float]] = {}
+        self.cur: str | None = None
+        self.at = self._now()
+
+    @staticmethod
+    def _now() -> tuple[float, float, float]:
+        import os
+
+        t = os.times()
+        return (time.process_time(), time.monotonic(), t.children_user + t.children_system)
+
+    def start(self, name: str | None) -> None:
+        from . import progress
+
+        now = self._now()
+        if self.cur is not None:
+            row = self.rows.setdefault(self.cur, [0.0, 0.0, 0.0])
+            for k in range(3):
+                row[k] += now[k] - self.at[k]
+        self.cur, self.at = name, now
+        if name is not None:
+            progress.note(name)
+
+    def close(self, result: dict) -> dict:
+        self.start(None)
+        rec = {k: {"cpu_s": round(v[0], 3), "wall_s": round(v[1], 3), "child_cpu_s": round(v[2], 3)} for k, v in self.rows.items()}
+        for step in result.get("steps") or ():
+            st = step.get("stage")
+            mine = [k for k in rec if k == st or k.startswith(f"{st}:")]
+            if mine:
+                step["time"] = {k: rec[k] for k in mine}
+        result["time"] = {
+            "cpu_s": round(sum(v[0] for v in self.rows.values()), 3),
+            "wall_s": round(sum(v[1] for v in self.rows.values()), 3),
+            "child_cpu_s": round(sum(v[2] for v in self.rows.values()), 3),
+        }
+        return result
+
+
 def build_job(
     board: Path,
     *,
     upto: str = "fab",
     force: bool = False,
 ) -> dict:
+    """See `_build_job`; this records each stage's CPU and wall time on its step (`_Clock`)."""
+    clock = _Clock()
+    try:
+        result = _build_job(board, upto=upto, force=force, clock=clock)
+    finally:
+        clock.start(None)
+    return clock.close(result)
+
+
+def _build_job(
+    board: Path,
+    *,
+    upto: str = "fab",
+    force: bool = False,
+    clock: _Clock,
+) -> dict:
+    clock.start("load")
     board = Path(board).resolve()
     if upto not in STAGES:
         raise ValueError(f"upto must be one of {STAGES}")
@@ -1392,6 +1477,7 @@ def build_job(
         return result
 
     if "check" in plan:
+        clock.start("check")
         from .pcb_place import validate
 
         check_notes: list[str] = []
@@ -1414,6 +1500,7 @@ def build_job(
             return result
 
     if "sch" in plan:
+        clock.start("sch")
         step, err = sch_stage(design, board, layout, name=name)
         result["steps"].append(step)
         if err:
@@ -1422,6 +1509,7 @@ def build_job(
 
     placement = None
     if "place" in plan:
+        clock.start("place")
         # The route stage's own record goes first: a board routed from an earlier placement must not
         # be mistaken for this one.
         _unstamp(layout)
@@ -1438,6 +1526,7 @@ def build_job(
 
     routed = layout / "routed" / "layout.kicad_pcb"
     if "route" in plan:
+        clock.start("route")
         # M2: everything the route stage opens, runs and reads from the environment — the core file's
         # helpers and data files, the part files, pcbc's own code — is stamped as it was seen (`trace`).
         with tracing("route", root) as route_seen:
@@ -1482,6 +1571,7 @@ def build_job(
                 # M3: the gates judge the fixed point of KiCad's fill — one fill here, then the refill
                 # `check_copper` makes — so fab's refill of the board it is handed comes back vertex for
                 # vertex, and fab compares it exactly (`fab.fab_board_diff`).
+                clock.start("route:kicad gate")
                 kicad_drc(routed, refill=True)
                 gate = check_copper(design, routed)
                 # "verified" is KiCad's word and only this line may write it: DRC and the netlist on the
@@ -1616,7 +1706,9 @@ def build_job(
                 doc = roles_doc(routed.read_text(), step.get("refusals") or ())
                 # D.5 on the board the arbiter itself refilled and saved.
                 entry["planes"] = _plane_gate(routed.read_text(), doc, design)
-                if entry["planes"]["fails"]:
+                if entry["planes"]["fails"] and not unrouted:
+                    # With nets open the plane failure joins the other gates' findings below (`also`), so the
+                    # board's DRC counts are still reported beside the open links.
                     result["steps"].append(entry)
                     result["error"] = "the planes the taps weld to: " + "; ".join(entry["planes"]["fails"]) + _core_pour_blame(objs, entry["planes"]["fails"])
                     return result
@@ -1628,6 +1720,7 @@ def build_job(
                 result["error"] = f"kicad-cli is missing ({exc}): the emitted board was written and nothing judged it; install KiCad 10 and rebuild"
                 return result
             final_text = routed.read_text()
+            clock.start("route:gates")
             entry["_design"] = design
             entry = emitted_copper_bar(entry, final_text, doc)
             # Finding 16's census, asked of the emitted board (it was asked of the router's text).
@@ -1693,6 +1786,7 @@ def build_job(
                 ("a part's orientation is not marked on the silkscreen: ", entry["orientation"]["fails"]),
                 # KiCad's DRC flags silk on a mask opening only where they overlap; the fab's clearance is measured here.
                 ("the silkscreen is nearer a pad's mask opening than the fab prints: ", entry["orientation"]["silk_mask"]),
+                ("the planes the taps weld to: ", entry["planes"]["fails"]),
             ]
             if not unrouted:
                 for head, fl in gate_fails:
@@ -1709,7 +1803,14 @@ def build_job(
                 # `errors` is the name (docs/direction.md §7b); `moves` is kept, the same list, for the
                 # tools and tests that read the older key.
                 result["errors"] = result["moves"] = step.get("moves") or []
-                result["error"] = "unrouted: " + "; ".join(unrouted) + "\n" + "\n".join(step.get("moves") or []) + ("".join(f"\n  also: {a}" for a in also) if also else "")
+                # KiCad's DRC ran on the emitted board all the same: its counts are a fact of this build,
+                # reported with the open links (fab still refuses the board: no stamp, no package).
+                result["drc"] = drc_counts(entry.get("drc_by_type") or {})
+                result["error"] = (
+                    "unrouted: " + "; ".join(unrouted) + "\n" + "\n".join(step.get("moves") or [])
+                    + "\n" + drc_line(result["drc"])
+                    + ("".join(f"\n  also: {a}" for a in also) if also else "")
+                )
                 return result
             if not gate["ok"]:
                 result["error"] = "copper is not board.py's netlist, or fails KiCad DRC: " + "; ".join(gate["fails"])
@@ -1717,6 +1818,7 @@ def build_job(
             _stamp(layout, board, design, traced=route_seen.record(), outline=step.get("outline"))
 
     if "fab" in plan:
+        clock.start("fab")
         if not routed.exists():
             result["error"] = "fab needs the routed board (layout/<name>/routed/layout.kicad_pcb); run the route stage"
             return result

@@ -597,7 +597,9 @@ rotation and mirror).
 1. Locks resolve first, in file order (an attach line equal to the auto-layout's own spec is no lock here: it is
    met, and its part is placed in the auto-layout's order, §3.3; placing it first moved the parts after it, refute:lock
    2026-10-09):
-   1. pose locks and region anchors;
+   1. pose locks and region anchors (a posed part waits for every member of its region that a core attach line
+      places and that shares a net other than ground with it, unless that member's attach chain runs through a posed
+      part: where the pose line stands in the file never changes its turn, 2026-10-16);
    2. `below=`;
    3. attaches whose target is placed. A target may be an unlocked part: the auto-layout places it first.
 2. The auto-layout then places every unlocked part into its region, declared or inferred.
@@ -734,7 +736,9 @@ numbers. None proposes a value or a rewritten line.
 - **Unknown objects**, naming the line: a ref, a net or a region that does not exist; a pin a part does
   not have, listed with the pins it does have; a declared region name starting with `auto-`.
 - **Connectivity.** `SchLabel` or `SchPower` on a pin that is not on that net, or on the wrong kind of
-  net (§3.4). There is no wire, junction or no-connect vocabulary at all.
+  net (§3.4). There is no wire, junction or no-connect vocabulary at all. A `to=` attach to a pin of a net
+  its part has no pin on, with no `pin=`, is refused naming the line, the net and the part's pins with
+  their nets (2026-10-16; it used to crash the layout); with `pin=` the named pin hangs there.
 - **One home per fact**, naming both lines: two lines with one key (§3.1: `SchPlace` per ref, `SchRegion`
   per name, `SchText` per (ref, field), `SchLabel`/`SchPower` per (net, pin), `SchNet` per net, two
   `SchSheet`); a part in two regions' `members`; two region anchors in one region.
@@ -753,6 +757,9 @@ numbers. None proposes a value or a rewritten line.
 
 - A pose-locked part outside the paper, which can only be known once its region is placed, is a build
   error naming the line, the paper and the distance outside.
+- Two regions whose origins are locked (`SchRegion(at=)`) and whose frames overlap on the kept sheet are a
+  build error naming both lines, both origins, the overlap in mm and both frames (2026-10-16; drawn one
+  over the other, their wires met and the sheet failed as a netlist mismatch that named no line).
 - A non-zero hard number (§2.6) on a sheet with or without core is a build error from PR 5, naming the
   two objects and the overlap in mm (or the wire and the text). PR 4 enforces hard 0 only on the bench's
   auto pictures, because DS2's verbatim PR 1 core fails it (§2.7).
@@ -1322,3 +1329,54 @@ worse than hand from `schsets/tools/table.py`:
 the room); c3_usb wrong way up 1 > 0, upside-down power 4 > 2, wire 337.8 > 309.9, tight pairs 5 > 4 (core), area 1.20 x
 (auto); node wrong way up 1 > 0, wire 523.2 / 532.1 > 476.3, area 1.30 x (auto); DS2 label partner 197.4 / 208.7 > 158.6,
 wire 415.3 > 407.7 (core), area 1.42 x on both.
+
+## Status 2026-10-16 (fifth round: file order, wrong-net attaches, stacked origins, names across a rail)
+
+An independent check (`verify/sch-locks/`, real copies, real `pcbc sch`) broke the fourth round's invariant in two of
+200 sets and two of 142 order cases, and found three more defects.
+
+**Fixed.**
+
+1. **Where a pose line stands in the file never changes the sheet** (§3.5). node's and c3_usb's C_MCU_HF gen pose
+   written above C_MCU's attach line (or at the top of the file) was placed before C_MCU, explained off U1.3V3, and
+   moved eight objects (exit 0, hard 0); the same pose at the top with gen's `SchPower("3V3", pin="R_EN.1", ...)` line
+   was refused (hard 1). A posed part now waits for every member of its region that a core attach line places and
+   that shares a net other than ground with it (`sch_auto._place_region`, `wait_for`), unless that member's attach
+   chain runs through a posed part: the first form waited in a cycle (node-auto's C_3V3_HF and C_BME poses with gen's
+   attach lines for C_MCU and C_OPA, refused as "waits on a part that is never placed"; found by this round's own
+   sets run, 1 of 70).
+2. **A `to=` attach to a pin of a net its part is not on is refused naming the line** (§5): node's
+   `SchPlace("R_SDA", to="U4.SCK")` and c3_usb's `SchPlace("R_EN", to="U1.IO9")` crashed with an AttributeError in
+   `region_specs`. With `pin=` the line is accepted, as before.
+3. **Two locked region origins whose frames overlap are refused naming both lines** (§5): node's pwr and mcu both at
+   (217.17, 62.23) failed as a netlist mismatch (VBUS drawn into GND) naming no line.
+4. **Names on their own side of a rail.** A two-pin part's box runs to its pin ends, so a rail through a pin end lies
+   on the box's edge; `cut_off` now counts it, and the passive text placer takes a spot on the body's side
+   (node-auto's C_3V3_HF and C_MCU_HF, c3_usb-auto's C_3V3_HF were named above the 3V3 rail with the Value over the
+   next cap). `ambiguous_names` counts a Value nearer another body by more than 0.5 mm, as it did a Reference.
+5. **A supply pair exactly at the 15.24 mm power limit is wired**: `d <= limit` in floats left two pins 15.24 mm apart
+   (15.240000000000009) to a power symbol each.
+
+**Measured** (`verify/sch-round/`): the verifier's own harness (`h.py`, `order.py`, `drive.py`: real copies, `pcbc
+sch` with KiCad, a probe per sheet proving the copy's core is read) on the round's final code (8a4d9bd): every order
+case (a gen pose written before and after the attach line of the part it hangs off) on node, node-auto, c3_usb,
+c3_usb-auto, buck and ds2-auto, 110 of 110; random sets of gen and `# auto:` lines (sizes 2 to all; in place, top,
+bottom or random; a third under other hash seeds) on blinky, buck, c3_usb, c3_usb-auto, node, node-auto and ds2-auto,
+70 of 70 with seed 13 and 70 of 70 with seed 17. Each held: exit 0, hard 0, sheet byte-identical, every pasted line
+back. The verifier's repro cores: the order cases and the two-line ddmin core (hash seeds 0 and 1) give the base sheet;
+the stacked and partial origins and the three wrong-net cores are refused naming their lines.
+
+**Moved numbers** (the saved pictures, KiCad's SVG boxes): c3_usb.auto and node.auto name their 3V3 caps beside the
+body under the rail, four caps pushed one grid step out: extent area 30825.9 -> 31538.9 and 67586.2 -> 69588.0 mm²,
+wire 337.8 -> 342.9 and 532.1 -> 542.3 mm. node wires U4.VDD to C_BME at the 15.24 mm power limit: power symbols 51 ->
+50, wire 523.2 -> 535.9 mm. `ambiguous_names` counts Values now: buck 1 -> 2 (C_BOOT's Value 0.00 mm from U1), node
+2 -> 3 and node.auto 1 -> 2 (R_NTC's Value 0.00 mm from U5); ds2-auto counts C7's Value 0.26 mm from C8.
+
+**Not done**, named: DS2 with the owner's current `schematic.core.py` is refused on dev and here alike (hard 0 3 2:
+C4 over the ADC_TX label, C4 and R5 over the VDDA symbol at C4, AIN3 through the REFN_F label, VDDA through the VDDA
+symbol at J2); the suite's DS2 copy now always uses `DS2_SCH_CORE`. The `sch-raised-wire-limit` branch (a `SchNet`
+limit above the sheet default may wire around a symbol) is parked: on that core it removes the ADC_TX and AIN3
+findings and adds VSS through the GND symbol at U1, because AIN3's raised route takes that symbol's spot.
+From the same check, not addressed here: `SchPlace("C_BME", to="U4.VDD", gap=0)` is a hard finding (3V3 wire through
+the GND symbol at U4) that names no line, and a `SchPower` lock equal to nothing drawn (`side="top", stub=0` at
+C_VBUS.2) is accepted while gen writes `side="bottom"` tagged with the lock's line.

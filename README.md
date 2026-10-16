@@ -25,6 +25,8 @@ pcbc build board.py           check → sch → place → route → emit → gat
 
 Generics (`Resistor("R1", "1k", package="0402", …)`) use vendored KiCad chip lands. Footprint properties: `Value` = electrical, `Mpn` = reel, `LCSC` = JLC code.
 
+A part whose orientation matters (an IC, an LED, a diode, a polarised capacitor, a connector with a pin 1: `orient.need`) **is** the symbol and footprint pair `pcbc fetch` writes for its LCSC number, and every part with an LCSC number is registered against JLC's footprint when `board.py` loads; `pcbc check` fails on either before anything is placed (docs/direction.md §4d). So `Led()` is for the schematic loop only: `pcbc check` refuses it, and an LED is `load()`-ed like a chip.
+
 Schematic symbols come from `.kicad_sym` **as-is** (no compact rewrite). **The tool lays the sheet out from the
 netlist alone** (`sch_auto`): it groups parts into regions (anchors — ICs and connectors — with the passives that
 serve them, decoupling banks with their regulator, the most connected IC as the hub in the middle, every other region

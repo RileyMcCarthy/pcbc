@@ -384,11 +384,17 @@ def region_specs(design, region: Region, by: dict, kinds: dict[str, str], auto_o
         return pn.name if names.count(pn.name) == 1 else pn.number
 
     # Hangers at a node: the first part attached at each (part, pin) target, so a second one stacks along it.
+    # A core line that hangs its part at a pin of a net the part is not on (`to=` with `pin=` naming a pin of another
+    # net) is no hanger at that node: nothing is stacked along it (refute:sch-locks 2026-10-16: node's R_SDA written
+    # to="U4.SCK" crashed the layout here).
     first_at: dict[tuple[str, str], str] = {}
     for m, s in list(out.items()):
         s = auto_of.get(m, s) if s.anchor_kind() == "at" else s
         if s.to:
-            first_at.setdefault(tuple(s.to.split(".", 1)), m)
+            tref, _, tpin = s.to.partition(".")
+            tp = next((pn for pn in by[tref].pins if pn.name == tpin or pn.number == tpin), None) if tref in by else None
+            if tp is not None and tp.net and pin_on(m, tp.net) is not None:
+                first_at.setdefault((tref, tpin), m)
 
     # Second anchors (and, in a declared region, every other member an anchor would be): a connector below the
     # connector before it, an IC hung off its shared signal pin.
@@ -807,6 +813,38 @@ def _place_region(reg: Region, parts: list, specs: dict, by: dict, kinds: dict, 
 
     gen_order = {m: i for i, m in enumerate(specs_order(specs, reg.members))}
 
+    # A posed part is placed once every part of its region that a core attach line places and that shares a net other
+    # than ground with it is placed: on the sheet its pose was copied from, the line it replaced hung it off one of them,
+    # and where the pose line stands in the file says nothing of that (refute:sch-locks 2026-10-16: node's C_MCU_HF pose
+    # written above C_MCU's line was placed first, explained off U1.3V3, and moved eight objects). A part whose attach
+    # chain runs through a posed part is not waited for: it waits on that pose itself, and two poses waiting on each
+    # other's hangers never placed either (node-auto's C_3V3_HF and C_BME with C_MCU and C_OPA hung off them).
+    def _nets(r):
+        return {pn.net for pn in by[r].pins if pn.net and kinds.get(pn.net) != "ground"}
+
+    def _after_a_pose(q):
+        seen = set()
+        while q not in seen and q in specs:
+            seen.add(q)
+            s = specs[q]
+            t = (s.to or s.along or "").split(".", 1)[0] or s.below
+            if not t:
+                return False
+            if t in specs and specs[t].anchor_kind() == "at":
+                return True
+            q = t
+        return False
+
+    wait_for = {
+        m: [
+            q
+            for q in reg.members
+            if q != m and specs[q].source == "core" and specs[q].anchor_kind() in ("to", "along", "below") and _nets(q) & _nets(m) and not _after_a_pose(q)
+        ]
+        for m in reg.members
+        if specs[m].anchor_kind() == "at"
+    }
+
     def attach_all(pending: list[str], placed: list[str]) -> None:
         guard = 0
         while pending:
@@ -819,6 +857,8 @@ def _place_region(reg: Region, parts: list, specs: dict, by: dict, kinds: dict, 
                 s = specs[m]
                 kind = s.anchor_kind()
                 if kind == "at":
+                    if any(q in pending for q in wait_for.get(m, ())):
+                        continue
                     pose(m)
                     _explain(m, specs, by, placed, kinds, degree, auto_of or {})
                     placed.append(m)

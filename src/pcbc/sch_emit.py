@@ -2190,6 +2190,15 @@ def _place_box_text(sheet: _Sheet, part: Part, locks: dict | None = None) -> Non
     _occupy_text(sheet, part, r, v)
 
 
+def _between(v: float, text: float, body: float) -> bool:
+    """`v` lies past the text's edge and up to the body's box, its edge included: the box of a two-pin part runs to its
+    pin ends, so a rail through a pin end is on the box's edge and still between the name and the body
+    (refute:sch-locks 2026-10-16: node-auto's C_3V3_HF named across the 3V3 rail)."""
+    if text < body:
+        return text + _EPS < v < body + _EPS
+    return body - _EPS < v < text - _EPS
+
+
 def cut_off(segs, box: Box, body: Box):
     """The first wire (x0, y0, x1, y1, net) that runs between a text box and a body: across the shortest line from
     the text to the body, which then reads as a different part's name (refute:sheet 2026-10-09: DS2's R4 under the
@@ -2204,16 +2213,14 @@ def cut_off(segs, box: Box, body: Box):
     for seg in segs:
         x0, y0, x1, y1 = seg[:4]
         if abs(y0 - y1) < _EPS:  # horizontal wire
-            lo, hi = min(py, qy), max(py, qy)
-            if not (lo + _EPS < y0 < hi - _EPS):
+            if not _between(y0, qy, py):
                 continue
             t = (y0 - qy) / (py - qy)
             x = qx + t * (px - qx)
             if min(x0, x1) - _EPS <= x <= max(x0, x1) + _EPS:
                 return seg
         elif abs(x0 - x1) < _EPS:  # vertical wire
-            lo, hi = min(px, qx), max(px, qx)
-            if not (lo + _EPS < x0 < hi - _EPS):
+            if not _between(x0, qx, px):
                 continue
             t = (x0 - qx) / (px - qx)
             y = qy + t * (py - qy)
@@ -2754,7 +2761,9 @@ def _annotate(
                 if a.part is b.part:
                     continue
                 d = math.hypot(a.x - b.x, a.y - b.y)
-                if d <= limit:
+                # The limit itself is in reach: two pins 15.24 mm apart are 15.240000000000009 apart in floats
+                # (refute:sch-locks round, 2026-10-16: node-auto's 3V3 caps pushed one grid step apart lost their rail).
+                if d <= limit + _EPS:
                     edges.append((d, i, j))
         for _d, i, j in sorted(edges):
             if uf.find(i) == uf.find(j):
@@ -3481,6 +3490,7 @@ def _emit(design: Design, *, title: str, report: dict | None) -> str:
     # §2.6) and the best by that order is kept; a tie keeps the later pass, and
     # the loop stops at the first pass that is worse.
     best = _settle(design, kinds, limits, wire_default, parts)
+    _refuse_locked_frames(best)
     if best["lint"].get("lock_errors"):
         raise ValueError(best["lint"]["lock_errors"][0])
     if report is not None:
@@ -3514,6 +3524,47 @@ def _emit(design: Design, *, title: str, report: dict | None) -> str:
         # The sheet as primitives (docs/schematic-layout.md PR 6): what gen writes and the sch stage emits from.
         report["_prims"], report["_header"] = body, header
     return sheet_text(header, body)
+
+
+def _refuse_locked_frames(best: dict) -> None:
+    """Two regions whose origins schematic.core.py locks (`SchRegion(at=)`) and whose frames overlap on the kept sheet:
+    refused naming both lines, the origins and the overlap. The packer moves a region it places past every frame; two
+    locked origins it cannot move, and drawn one over the other their wires meet (refute:sch-locks 2026-10-16: node's pwr
+    and mcu both at (217.17, 62.23) drew VBUS into GND and failed as a netlist mismatch naming no line). A region drawn
+    without an outline is measured by its members' bodies."""
+    from itertools import combinations
+
+    from .sch_core import SCH_CORE_FILE
+
+    boxes = {b["name"]: (b["x0"], b["y0"], b["x1"], b["y1"]) for b in best["boxes"]}
+    by = {p.ref: p for p in best["parts"]}
+    locked = [r for r in best["layout"].regions if r.declared is not None and r.declared.at is not None]
+
+    def frame(reg):
+        if reg.name in boxes:
+            return boxes[reg.name]
+        bs = [world_aabb(by[m]) for m in reg.members if m in by]
+        return min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs), max(b[3] for b in bs)
+
+    for a, b in combinations(locked, 2):
+        fa, fb = frame(a), frame(b)
+        dx = min(fa[2], fb[2]) - max(fa[0], fb[0])
+        dy = min(fa[3], fb[3]) - max(fa[1], fb[1])
+        if dx > 1e-6 and dy > 1e-6:
+            first, second = sorted((a, b), key=lambda r: r.declared.line)
+
+            def at(r):
+                return f"({_fmt(r.declared.at[0])}, {_fmt(r.declared.at[1])})"
+
+            def box(r):
+                f = frame(r)
+                return f"{r.name} ({_fmt(f[0])}, {_fmt(f[1])})-({_fmt(f[2])}, {_fmt(f[3])})"
+
+            raise ValueError(
+                f"{SCH_CORE_FILE}:{first.declared.line} and {SCH_CORE_FILE}:{second.declared.line}: SchRegion({first.name!r}) is "
+                f"locked at {at(first)} and SchRegion({second.name!r}) at {at(second)}, and their frames overlap by "
+                f"{dx:.2f} x {dy:.2f} mm: {box(first)}, {box(second)}"
+            )
 
 
 def _number_power(prims: list) -> list:

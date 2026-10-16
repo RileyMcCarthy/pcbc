@@ -546,7 +546,14 @@ def ds2_dir() -> Path:
     text = ds2_migrate(text)
     if not (root / "layout.core.py").exists():
         text = ds2_part_a(text, root)
-    if not (root / SCH_CORE).exists():
+    # The suite's DS2 sheet is DS2_SCH_CORE (three regions, R3/R4/R5 in edge). Once the owner's file has moved its Sch*
+    # lines out, his schematic.core.py is his own work: on 2026-10-16 it hangs seven parts off U1 in adc and raises
+    # three nets' wire limits, and `pcbc sch` refuses it (hard 5). The temp copy gets DS2_SCH_CORE whatever his says,
+    # or every DS2 sheet test would grade his edits (three cases of test_one_gen_pose_copied_over_its_core_lines...
+    # failed at d732d5d and on dev for that reason alone).
+    if not any(ln.startswith(("SchPlace(", "SchRegion(")) for ln in text.splitlines()):
+        (root / SCH_CORE).write_text(DS2_SCH_CORE)
+    elif not (root / SCH_CORE).exists():
         text = ds2_sch(text, root)
     board.write_text(text)
     _DS2_COPY = root

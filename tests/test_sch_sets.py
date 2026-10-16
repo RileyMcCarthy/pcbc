@@ -627,3 +627,24 @@ def test_two_supply_pins_at_the_power_wire_limit_are_wired():
     sheet = lint["_sheet"]
     rail = [s for s in sheet.segs if s[4] == "3V3" and abs(s[1] - 29.21) < 1e-6 and abs(s[3] - 29.21) < 1e-6]
     assert [(min(s[0], s[2]), max(s[0], s[2])) for s in rail] == [(287.02, 302.26)], sheet.segs
+
+
+def test_two_poses_whose_hangers_hang_off_each_other_are_placed(tmp_path: Path):
+    """The round's own harness (sets, seed 13) broke the first form of `wait_for`: node-auto's C_3V3_HF and C_BME
+    poses with gen's attach lines for C_MCU (along C_3V3_HF.1) and C_OPA (along C_BME.1) — C_3V3_HF waited for C_OPA,
+    which waits for C_BME, which waited for C_MCU, which waits for C_3V3_HF, and check_board refused the core as
+    "SchPlace waits on a part that is never placed". A part whose attach chain runs through a posed part is not waited
+    for. Mutation: `_after_a_pose` returns False."""
+    from pcbc.language import check_board
+
+    board = _copy(tmp_path, "node", core=False)
+    first, rep = _emit(board)
+    gen = _gen(board, rep)
+    picks = [ln for ln in gen if ln.startswith(('SchRegion("auto-U2"', 'SchPlace("C_3V3_HF", at=', 'SchPlace("C_BME", at='))]
+    picks += [a for a in (_attach(ln) for ln in gen) if a and a.startswith(('SchPlace("C_MCU",', 'SchPlace("C_OPA",'))]
+    assert len(picks) == 5, picks
+    _paste(board.parent / "schematic.core.py", picks)
+    assert check_board(board, pcb=False) == []
+    again, rep2 = _emit(board)
+    assert rep2["readability"]["hard"] == 0, rep2["readability"]["detail"]
+    assert again == first

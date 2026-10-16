@@ -816,11 +816,13 @@ def _place_region(reg: Region, parts: list, specs: dict, by: dict, kinds: dict, 
     # A posed part is placed once every part of its region that a core attach line places and that shares a net other
     # than ground with it is placed: on the sheet its pose was copied from, the line it replaced hung it off one of them,
     # and where the pose line stands in the file says nothing of that (refute:sch-locks 2026-10-16: node's C_MCU_HF pose
-    # written above C_MCU's line was placed first, explained off U1.3V3, and moved eight objects).
+    # written above C_MCU's line was placed first, explained off U1.3V3, and moved eight objects). A part whose attach
+    # chain runs through a posed part is not waited for: it waits on that pose itself, and two poses waiting on each
+    # other's hangers never placed either (node-auto's C_3V3_HF and C_BME with C_MCU and C_OPA hung off them).
     def _nets(r):
         return {pn.net for pn in by[r].pins if pn.net and kinds.get(pn.net) != "ground"}
 
-    def _hangs_off(q, m):
+    def _after_a_pose(q):
         seen = set()
         while q not in seen and q in specs:
             seen.add(q)
@@ -828,7 +830,7 @@ def _place_region(reg: Region, parts: list, specs: dict, by: dict, kinds: dict, 
             t = (s.to or s.along or "").split(".", 1)[0] or s.below
             if not t:
                 return False
-            if t == m:
+            if t in specs and specs[t].anchor_kind() == "at":
                 return True
             q = t
         return False
@@ -837,7 +839,7 @@ def _place_region(reg: Region, parts: list, specs: dict, by: dict, kinds: dict, 
         m: [
             q
             for q in reg.members
-            if q != m and specs[q].source == "core" and specs[q].anchor_kind() in ("to", "along", "below") and _nets(q) & _nets(m) and not _hangs_off(q, m)
+            if q != m and specs[q].source == "core" and specs[q].anchor_kind() in ("to", "along", "below") and _nets(q) & _nets(m) and not _after_a_pose(q)
         ]
         for m in reg.members
         if specs[m].anchor_kind() == "at"

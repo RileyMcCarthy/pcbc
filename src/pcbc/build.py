@@ -1283,9 +1283,8 @@ def _dangling_core_move(text_: str, kind: str, lines, ends) -> str:
     """KiCad's `track_dangling` / `via_dangling` on a core line, worded from the route stage's own
     record of that line's free ends (`route_native.core_end_states`), never from the absence of a note:
 
-    - `dropped` / `unfinished`: the net is unfinished; its generated copper, a link to this end with it,
-      is not on the board (`docs/direction.md` §5), or this end is one of its missing links — a
-      consequence of the net's moves, not a fault of the line;
+    - `unfinished`: the net is unfinished and this end is one of its missing links — a consequence of
+      the net's errors, not a fault of the line;
     - `nothing`: a spur — nothing is left for the end to join, and KiCad calls an open end dangling;
     - `failed`: the router searched and found no path (its note is quoted);
     - `joined` / `lost` / no record: the stage says it joined the end (or found it joined), and KiCad
@@ -1293,10 +1292,6 @@ def _dangling_core_move(text_: str, kind: str, lines, ends) -> str:
     mine = [e for e in ends if e.get("line") in lines]
     what = "core via" if kind == "via_dangling" else "core track"
     states = {e["state"] for e in mine}
-    if "dropped" in states:
-        nets = sorted({e["net"] for e in mine if e["state"] == "dropped"})
-        at = "; ".join(e["owner"] for e in mine if e["state"] == "dropped")
-        return f"{text_} — this {what}'s free end ({at}) was joined by a link that was dropped with the unfinished net {', '.join(nets)} (the errors above); the line is not at fault"
     if "unfinished" in states:
         nets = sorted({e["net"] for e in mine if e["state"] == "unfinished"})
         at = "; ".join(e["owner"] for e in mine if e["state"] == "unfinished")
@@ -1771,9 +1766,8 @@ def _build_job(
 
             gate_fails = [
                 ("a path's copper meets its net outside its stations: ", junction_lines(entry["junctions"])),
-                # Postfix B7: an unrouted net's copper is withheld from the emitted board, so R-X4 on it would blame a
-                # link the router did lay ("no copper joins J_IN.1 to C_IN1.1") rather than the one that failed; the
-                # unrouted error states that net's failure.
+                # Postfix B7: R-X4 on an unrouted net would blame its order for the link that is open rather than
+                # name that link; the unrouted error states each open link of that net.
                 ("a declared path is not fed in its order: ", [f for f in entry["chains"]["fails"] if f.split(" ", 1)[0] not in unrouted]),
                 ("a differential pair is not coupled: ", entry["pairs"]["fails"]),
                 ("two grounds are tied at more than one point: ", entry["bridges"]["fails"]),

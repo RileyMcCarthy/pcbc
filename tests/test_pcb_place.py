@@ -242,7 +242,9 @@ def test_a_named_pin_is_the_anchor_not_every_pad_of_its_net():
     ic = Foot("U", (-1.95, -1.95, 1.95, 1.95), pads, at=(30.0, 22.0), rot=270.0)
     ic.closed = frozenset({"5", "6"})
     ic.escape = {"5": "left", "6": "right"}
-    ic.keep = (-1.95, -1.95, 1.95, 3.1)
+    # VIN's side keeps a wider lane than EN's, so EN's spot is the closer one: only the named
+    # pin keeps the cap on VIN (with every pad of the net searched, it lands 1.5 mm from EN).
+    ic.keep = (-3.5, -1.95, 1.95, 3.1)
     cap = Foot("C", (-1.7, -0.98, 1.7, 0.98), [Pad("1", -0.95, 0, 1.0, 1.45, "VBAT"), Pad("2", 0.95, 0, 1.0, 1.45, "GND")])
     at, rot, note = _attach(
         PlaceSpec(ref="C", to="U.VIN", line=1), cap, ic, "VBAT", [ic], [], Rect(-50, -50, 200, 200), {}, named={"5"},

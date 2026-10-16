@@ -259,7 +259,7 @@ def test_the_example_parts_report_their_known_faults():
     assert usb["grade"] != "bad", usb
     assert not any("no pad" in m for _s, m in usb["findings"]), usb
     assert any("A1B12" in m and "wider than" in m for _s, m in usb["findings"]), usb  # the library item the bar allows
-    ldo = score_part(root / "c3_usb" / "components" / "Diodes_Inc" / "AP2112K-3.3TRG1")
+    ldo = score_part(root / "c3_usb" / "components" / "DIODES" / "AP2112K-3.3TRG1")
     assert ldo["grade"] != "bad"
 
 

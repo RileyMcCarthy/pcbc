@@ -18,9 +18,9 @@ from pcbc import (
 )
 
 USBC = load("./components/HRO/TYPE-C-31-M-12")
-LDO = load("./components/Diodes_Inc/AP2112K-3.3TRG1")
+LDO = load("./components/DIODES/AP2112K-3.3TRG1")
 ESP32 = load("./components/Espressif/ESP32-C3-MINI-1-N4")
-ESD = load("./components/ST/USBLC6-2SC6")
+ESD = load("./components/UMW/USBLC6-2SC6")
 Button = load("./components/Omron/B3U-1000P")
 
 VBUS = Power("VBUS")

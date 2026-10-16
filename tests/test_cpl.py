@@ -13,8 +13,9 @@ from pcbc.cpl import cpl_csv, jlc_library, library_roots, plan, register, repo_c
 from pcbc.pads import PadSpec, pad_specs
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
-KICAD_SOT23_5 = EXAMPLES / "node" / "components" / "Diodes_Inc" / "AP2112K-3.3TRG1" / "SOT-23-5.kicad_mod"  # KiCad's library footprint
-KICAD_SOT23_6 = EXAMPLES / "node" / "components" / "ST" / "USBLC6-2SC6" / "SOT-23-6.kicad_mod"  # KiCad's library footprint
+LANDS = Path(__file__).resolve().parent / "fixtures" / "kicad_lands"  # the KiCad lands the examples had before §4d
+KICAD_SOT23_5 = LANDS / "SOT-23-5.kicad_mod"  # KiCad's library footprint
+KICAD_SOT23_6 = LANDS / "SOT-23-6.kicad_mod"  # KiCad's library footprint
 JLC_LMV321 = EXAMPLES / "node" / "components" / "TI" / "LMV321IDBVR" / "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BR.kicad_mod"  # JLC's, C7972
 JLC_TPS54202 = EXAMPLES / "buck" / "components" / "TI" / "TPS54202DDCR" / "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod"  # JLC's, C191884
 JLC_XH = EXAMPLES / "buck" / "components" / "JST" / "B2B-XH-A" / "CONN-TH_B2B-XH-A-LF-SN.kicad_mod"  # JLC's, C158012
@@ -132,8 +133,10 @@ def test_an_led_whose_jlc_symbol_names_no_cathode_is_a_fact(tmp_path: Path):
 def test_the_jlc_library_is_every_file_that_records_its_lcsc_number():
     lib = jlc_library([EXAMPLES / "node" / "components", EXAMPLES / "buck" / "components"])
     assert {"C7972", "C191884", "C158012", "C20917", "C92489", "C165948", "C177243"} <= set(lib)
-    # The AP2112K's and the USBLC6's symbols are JLC's (they record their LCSC numbers); their footprints are KiCad's.
-    assert lib["C51118"]["mod"] == [] and lib["C51118"]["sym"] and not (lib.get("C2687116") or {}).get("mod")
+    # The AP2112K's and the USBLC6's are the LCSC/EasyEDA pairs (§4d): footprint and symbol both record the number.
+    assert {"C51118", "C2687116", "C2838502"} <= set(lib)
+    for lc in ("C51118", "C2687116", "C2838502"):
+        assert len(lib[lc]["mod"]) == 1 and len(lib[lc]["sym"]) == 1, (lc, lib[lc])
     assert [p.name for p in lib["C7972"]["mod"]] == [JLC_LMV321.name]
     assert re.search(r"LMV321IDBVR\.kicad_sym$", str(lib["C7972"]["sym"][0]))
 
@@ -169,7 +172,7 @@ def test_kicads_led_registers_on_the_fetched_0603_leds():
 
 def test_the_esp32_c3_mini_registers_on_jlcs_footprint_without_a_turn():
     """The board's ESP32-C3-MINI footprint (KiCad's C6 land, no LCSC property) and JLC's for C2838502 are the same pads."""
-    board = EXAMPLES / "c3_usb" / "components" / "Espressif" / "ESP32-C3-MINI-1-N4" / "ESP32-C6-MINI-1.kicad_mod"
+    board = LANDS / "ESP32-C6-MINI-1.kicad_mod"
     (row,) = plan([_part("U1", "C2838502", (1.0, 2.0, 90.0), _specs(board), shape="triangle")], jlc_library(library_roots()))
     assert row["fact"] is None and row["theta"] == 0 and row["jlc"] == (1.0, 2.0, 90.0), row
 

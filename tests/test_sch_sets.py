@@ -604,3 +604,26 @@ def test_the_hf_caps_on_the_auto_sheets_are_named_on_their_own_side_of_the_rail(
             # No other body nearer by more than the score's 0.5 mm (C_MCU_HF's Reference ends 0.56 mm from C_BME's box
             # and 0.80 mm from its own: side by side, not across a rail).
             assert all(_gap(o.box, b) + 0.5 >= own for r, b in bodies.items() if r != ref), (ref, o.kind)
+
+
+def test_two_supply_pins_at_the_power_wire_limit_are_wired():
+    """A supply net is wired only by one straight run of at most 15.24 mm. Two pins 15.24 mm apart are
+    15.240000000000009 apart in floats (302.26 - 287.02), and `d <= limit` left them to a power symbol each: node-auto's
+    3V3 caps, pushed one grid step apart so their names clear the rail, lost the rail (4 extra symbols). Mutation:
+    `d <= limit` without `_EPS` in `_annotate`."""
+    from pcbc.sch_emit import Part, PinDef, _annotate
+
+    def cap(ref: str, x: float) -> Part:
+        box = (-1.016, -2.54, 1.016, 2.54)
+        return Part(
+            ref, "Device:C", ref, "c",
+            [PinDef("1", "1", 0.0, 3.81, 270, "3V3"), PinDef("2", "2", 0.0, -3.81, 90, "GND")],
+            x=x, y=33.02, core_bbox=box, body_bbox=box, bbox=box, hw=1.016, hh=2.54,
+        )
+
+    a, b = cap("C1", 287.02), cap("C2", 302.26)
+    assert b.x - a.x > 15.24
+    drawn, lint = _annotate([a, b], {"3V3": "power", "GND": "ground"}, {}, 25.4)
+    sheet = lint["_sheet"]
+    rail = [s for s in sheet.segs if s[4] == "3V3" and abs(s[1] - 29.21) < 1e-6 and abs(s[3] - 29.21) < 1e-6]
+    assert [(min(s[0], s[2]), max(s[0], s[2])) for s in rail] == [(287.02, 302.26)], sheet.segs

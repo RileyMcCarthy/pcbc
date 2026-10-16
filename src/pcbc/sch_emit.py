@@ -2761,7 +2761,9 @@ def _annotate(
                 if a.part is b.part:
                     continue
                 d = math.hypot(a.x - b.x, a.y - b.y)
-                if d <= limit:
+                # The limit itself is in reach: two pins 15.24 mm apart are 15.240000000000009 apart in floats
+                # (refute:sch-locks round, 2026-10-16: node-auto's 3V3 caps pushed one grid step apart lost their rail).
+                if d <= limit + _EPS:
                     edges.append((d, i, j))
         for _d, i, j in sorted(edges):
             if uf.find(i) == uf.find(j):

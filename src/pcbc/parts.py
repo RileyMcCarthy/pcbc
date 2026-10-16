@@ -103,12 +103,15 @@ def record_parts(design, board_dir: Path | None) -> None:
     if not todo:
         return
     library = library_for(design, board_dir)
-    seen: set[int] = set()
+    # One record per distinct part: every generic Resistor()/Capacitor() is its own Part, and node has 21 of them on
+    # four lands. Within one load the files cannot change, so equal keys are equal records.
+    done: dict[tuple, PartRecord] = {}
     for part in todo:
-        if id(part) in seen:
-            continue
-        seen.add(id(part))
-        part.record = record(part, library)
+        key = (str(part.origin), part.footprint, part.symbol, part.package, part.kind, part.prefix, (part.lcsc or "").strip().upper(),
+               tuple(sorted((n, tuple(map(str, pin.pads))) for n, pin in part.pins.items())))
+        if key not in done:
+            done[key] = record(part, library)
+        part.record = done[key]
 
 
 def facts(design) -> list[str]:

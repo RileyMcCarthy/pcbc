@@ -1,12 +1,12 @@
 {
- "ambiguous_names": 1,
+ "ambiguous_names": 2,
  "body_overlaps": 0,
- "extent_area": 67586.2,
+ "extent_area": 69588.0,
  "extent_mm": [
-  341.0,
+  351.1,
   198.2
  ],
- "fill_pct": 7.2,
+ "fill_pct": 7.0,
  "hard": 0,
  "label_partner_mm": 250.0,
  "labels": 28,
@@ -21,7 +21,7 @@
  "text_source": "kicad-svg",
  "tight_pairs": 5,
  "upside_down_power": 6,
- "wire_mm": 532.1,
+ "wire_mm": 542.3,
  "wire_over_pin": 0,
  "wire_overlaps": 0,
  "wire_through_text": 0,

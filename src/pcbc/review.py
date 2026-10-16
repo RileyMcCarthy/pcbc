@@ -453,6 +453,8 @@ def _outline_mm(pcb, job) -> tuple[float, float, str]:
 
 
 # The page's views: (section id, tab name). The first is shown when the page opens.
+# The last four are the files beside the pictures: schematic.core.py and the sch stage's schematic.gen.py,
+# then layout.core.py and the place stage's placed/layout.gen.py. board.py stays the circuit.
 TABS = (
     ("sch", "Schematic"),
     ("front", "Front copper"),
@@ -462,7 +464,18 @@ TABS = (
     ("three", "3D"),
     ("bom", "BOM"),
     ("src", "board.py"),
+    ("schcore", "schematic.core.py"),
+    ("schgen", "schematic.gen.py"),
+    ("placecore", "layout.core.py"),
+    ("placegen", "placed/layout.gen.py"),
 )
+# (section id, empty-state sentence) for the four source tabs `sources` fills. board.py is `source_text`.
+_SOURCE_EMPTY = {
+    "schcore": "No schematic.core.py beside the board. The sheet is the auto-layout.",
+    "schgen": "No schematic.gen.py. The sch stage writes it under layout/<board>/.",
+    "placecore": "No layout.core.py beside the board.",
+    "placegen": "No placed/layout.gen.py. pcbc pcb writes the placement there.",
+}
 
 
 def render_html(
@@ -481,6 +494,7 @@ def render_html(
     glb_b64: str | None,
     bom_rows: list[list[str]],
     notes: list[str],
+    sources: dict[str, tuple[str, str | None]] | None = None,
 ) -> str:
     """The full review page (index.html): tabs, the schematic's zoom and drag, the interactive 3D view. A viewer that
     runs no JavaScript still switches its tabs (CSS) and gets a plain schematic; static.html (`render_static_html`) is
@@ -491,11 +505,22 @@ def render_html(
             return f'<div class="plot">{svg}</div>'
         return f'<p class="empty">{html.escape(empty)}</p>'
 
-    src_block = (
-        f'<pre class="src">{html.escape(source_text)}</pre>'
-        if source_text
-        else '<p class="empty">No board.py</p>'
-    )
+    def src_block(text: str | None, missing: str, where: str = "") -> str:
+        cap = f'<p class="hint">{html.escape(where)}</p>' if where else ""
+        body = (
+            f'<pre class="src">{html.escape(text)}</pre>'
+            if text is not None
+            else f'<p class="empty">{html.escape(missing)}</p>'
+        )
+        return cap + body
+
+    src_block_board = src_block(source_text, "No board.py")
+    files = sources or {}
+    source_sections = []
+    for key, missing in _SOURCE_EMPTY.items():
+        where, text = files.get(key, ("", None))
+        source_sections.append(f'<section id="{key}">{src_block(text, missing, where)}</section>')
+    source_sections = "\n".join(source_sections)
     # Without JavaScript the schematic is a plain picture the width of the screen (the phone's own pinch zoom and scroll
     # work on it); the script turns it into the zoom-and-drag view, shows its buttons and its hint.
     sch_block = (
@@ -669,7 +694,8 @@ def render_html(
   <h3>Notes</h3>
   <ul>{notes_html}</ul>
 </section>
-<section id="src">{src_block}</section>
+<section id="src">{src_block_board}</section>
+{source_sections}
 {("<script>" + three_js() + "</script>" + chr(10) + "<script>" + GLB_VIEWER + "</script>") if glb_b64 else ""}
 <script>
   // The tabs need no script (radio buttons and CSS above). The script adds the schematic's zoom and drag.
@@ -1068,6 +1094,21 @@ def _static_facts(design, job, pcb: Path, layout: Path, stage: str | None, stale
     return facts
 
 
+def _read(path: Path) -> str | None:
+    return path.read_text() if path.is_file() else None
+
+
+def _review_sources(board: Path, layout: Path) -> dict[str, tuple[str, str | None]]:
+    """The four files the source tabs show: (absolute path, text or None when the file is absent)."""
+    pairs = {
+        "schcore": board.parent / "schematic.core.py",
+        "schgen": layout / "schematic.gen.py",
+        "placecore": board.parent / "layout.core.py",
+        "placegen": layout / "placed" / "layout.gen.py",
+    }
+    return {key: (str(path), _read(path)) for key, path in pairs.items()}
+
+
 def review_job(board: Path, *, open_html: bool = True) -> dict:
     board = Path(board).resolve()
     design = load_board(board)
@@ -1210,6 +1251,7 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         stackup=job.stackup,
         pcb_name=str(pcb),
         source_text=board.read_text(),
+        sources=_review_sources(board, layout),
         sch_svg=sch_svg_text,
         front_svg=_svg(front),
         back_svg=_svg(back),

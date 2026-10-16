@@ -514,3 +514,93 @@ def test_two_locked_region_origins_apart_are_drawn(tmp_path: Path):
     _paste(board.parent / "schematic.core.py", regs)
     again, rep2 = _emit(board)
     assert again == first
+
+
+# ------------------------------------------------------------------ names across a rail (refute:sch-locks 2026-10-16)
+
+
+def test_cut_off_counts_a_wire_on_the_edge_of_the_body_box():
+    """A two-pin part's box runs to its pin ends, so a rail through a pin end lies on the box's edge. refute:sch-locks
+    (2026-10-16, from KiCad's SVG): node-auto's C_3V3_HF named above the 3V3 rail that runs through its top pin end, and
+    DS2's C12 named left of the AIN3 wire that drops into its left pin end; cut_off needed the wire strictly inside and
+    found neither. Mutation: `_between` strict at the body's edge."""
+    from pcbc.sch_emit import cut_off
+
+    body = (297.92, 30.48, 301.52, 35.56)  # node-auto's C_3V3_HF, pin end to pin end
+    name = (302.47, 28.52, 311.18, 29.91)  # its Reference as KiCad drew it
+    rail = (299.72, 30.48, 312.42, 30.48, "3V3")
+    assert cut_off([rail], name, body) == rail
+    assert cut_off([rail], (302.47, 31.5, 311.18, 32.9), body) is None  # beside the body: the rail is not between
+    c12 = (39.37, 115.04, 44.45, 118.64)
+    drop = (39.37, 106.68, 39.37, 116.84, "AIN3")
+    assert cut_off([drop], (35.01, 116.0, 38.22, 117.3), c12) == drop
+    assert cut_off([(30.0, 106.68, 30.0, 120.0, "X")], (35.01, 116.0, 38.22, 117.3), c12) is None  # beyond the text
+
+
+def test_ambiguous_names_counts_a_value_nearer_another_body_than_its_own():
+    """refute:sch-locks (2026-10-16): node-auto's C_MCU_HF printed its Value 0.69 mm over C_BME and 11.2 mm from its own
+    body; the nearest-other-body test read only References. Mutation: the test limited to `o.kind == "ref"` again."""
+    from pcbc.sch_place import body_aabb
+    from pcbc.sch_score import score
+
+    _text, rep = _emit(EXAMPLES / "blinky" / "blinky.py")
+    sheet, parts = rep["_sheet"], rep["_parts"]
+    before = score(sheet, parts, rep, paper="A4")
+    assert not any("R1's Value" in a for a in before["_ambiguous"])
+    other = next(p for p in parts if p.ref != "R1")
+    ox0, oy0, ox1, oy1 = body_aabb(other)
+    val = next(o for o in sheet.occupants if o.owner == "R1" and o.kind == "value")
+    w, h = val.box[2] - val.box[0], val.box[3] - val.box[1]
+    val.box = (ox1 + 0.2, oy0, ox1 + 0.2 + w, oy0 + h)
+    after = score(sheet, parts, rep, paper="A4")
+    assert any(a.startswith(f"R1's Value is 0.20 mm from {other.ref} and ") for a in after["_ambiguous"]), after["_ambiguous"]
+
+
+def _between_any(segs, text, body) -> list:
+    """Independent of `cut_off`: the wires that cross the gap between a name's box and its part's body box, edges of the
+    body box included (a horizontal wire with y in the vertical gap and x over the overlap of the two boxes' spans, or
+    the vertical counterpart)."""
+    tx0, ty0, tx1, ty1 = text
+    bx0, by0, bx1, by1 = body
+    out = []
+    for x0, y0, x1, y1, net in segs:
+        if abs(y0 - y1) < 1e-6:
+            gap = (ty1, by0) if ty1 <= by0 else (by1, ty0) if ty0 >= by1 else None
+            span = (max(tx0, bx0), min(tx1, bx1))
+            if span[0] > span[1]:
+                span = (min(tx1, bx1), max(tx0, bx0))
+            if gap and gap[0] < y0 <= gap[1] + 1e-6 if ty1 <= by0 else gap and gap[0] - 1e-6 <= y0 < gap[1]:
+                if min(x0, x1) <= span[1] and max(x0, x1) >= span[0]:
+                    out.append((x0, y0, x1, y1, net))
+        elif abs(x0 - x1) < 1e-6:
+            gap = (tx1, bx0) if tx1 <= bx0 else (bx1, tx0) if tx0 >= bx1 else None
+            span = (max(ty0, by0), min(ty1, by1))
+            if span[0] > span[1]:
+                span = (min(ty1, by1), max(ty0, by0))
+            if gap and gap[0] < x0 <= gap[1] + 1e-6 if tx1 <= bx0 else gap and gap[0] - 1e-6 <= x0 < gap[1]:
+                if min(y0, y1) <= span[1] and max(y0, y1) >= span[0]:
+                    out.append((x0, y0, x1, y1, net))
+    return out
+
+
+@pytest.mark.parametrize("name,refs", [("node", ("C_3V3_HF", "C_MCU_HF")), ("c3_usb", ("C_3V3_HF",))])
+def test_the_hf_caps_on_the_auto_sheets_are_named_on_their_own_side_of_the_rail(tmp_path: Path, name: str, refs: tuple):
+    """refute:sch-locks (2026-10-16): with no core, node's C_3V3_HF and C_MCU_HF (c3_usb's C_3V3_HF) were named above
+    the 3V3 rail that runs through their top pin ends, the Value printed over the next cap. A spot with a wire between
+    the name and the body gives way to a clean one (`_place_passive_text`), which needs `cut_off` to see a wire on the
+    body box's edge. Checked here by an independent comparator, and each name nearer its own body than any other.
+    Mutation: `_between` strict at the body's edge."""
+    from pcbc.sch_place import body_aabb
+    from pcbc.sch_score import _gap
+
+    board = _copy(tmp_path, name, core=False)
+    _text, rep = _emit(board)
+    sheet, parts = rep["_sheet"], rep["_parts"]
+    bodies = {p.ref: body_aabb(p) for p in parts}
+    for ref in refs:
+        for o in [o for o in sheet.occupants if o.owner == ref and o.kind in ("ref", "value")]:
+            assert _between_any(sheet.segs, o.box, bodies[ref]) == [], (ref, o.kind, o.box)
+            own = _gap(o.box, bodies[ref])
+            # No other body nearer by more than the score's 0.5 mm (C_MCU_HF's Reference ends 0.56 mm from C_BME's box
+            # and 0.80 mm from its own: side by side, not across a rail).
+            assert all(_gap(o.box, b) + 0.5 >= own for r, b in bodies.items() if r != ref), (ref, o.kind)

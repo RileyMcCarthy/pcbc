@@ -2190,6 +2190,15 @@ def _place_box_text(sheet: _Sheet, part: Part, locks: dict | None = None) -> Non
     _occupy_text(sheet, part, r, v)
 
 
+def _between(v: float, text: float, body: float) -> bool:
+    """`v` lies past the text's edge and up to the body's box, its edge included: the box of a two-pin part runs to its
+    pin ends, so a rail through a pin end is on the box's edge and still between the name and the body
+    (refute:sch-locks 2026-10-16: node-auto's C_3V3_HF named across the 3V3 rail)."""
+    if text < body:
+        return text + _EPS < v < body + _EPS
+    return body - _EPS < v < text - _EPS
+
+
 def cut_off(segs, box: Box, body: Box):
     """The first wire (x0, y0, x1, y1, net) that runs between a text box and a body: across the shortest line from
     the text to the body, which then reads as a different part's name (refute:sheet 2026-10-09: DS2's R4 under the
@@ -2204,16 +2213,14 @@ def cut_off(segs, box: Box, body: Box):
     for seg in segs:
         x0, y0, x1, y1 = seg[:4]
         if abs(y0 - y1) < _EPS:  # horizontal wire
-            lo, hi = min(py, qy), max(py, qy)
-            if not (lo + _EPS < y0 < hi - _EPS):
+            if not _between(y0, qy, py):
                 continue
             t = (y0 - qy) / (py - qy)
             x = qx + t * (px - qx)
             if min(x0, x1) - _EPS <= x <= max(x0, x1) + _EPS:
                 return seg
         elif abs(x0 - x1) < _EPS:  # vertical wire
-            lo, hi = min(px, qx), max(px, qx)
-            if not (lo + _EPS < x0 < hi - _EPS):
+            if not _between(x0, qx, px):
                 continue
             t = (x0 - qx) / (px - qx)
             y = qy + t * (py - qy)

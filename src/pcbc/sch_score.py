@@ -293,8 +293,11 @@ def score(sheet, parts, report: dict, *, paper: str, region_boxes=(), occupants=
             continue
         own = _gap(o.box, bodies[o.owner])
         near = min(((_gap(o.box, b), r) for r, b in bodies.items() if r != o.owner), default=(99.0, ""))
-        if o.kind == "ref" and near[0] + 0.5 < own:
-            ambiguous[o.owner] = f"{o.owner}'s Reference is {near[0]:.2f} mm from {near[1]} and {own:.2f} mm from {o.owner}"
+        if near[0] + 0.5 < own:
+            # A Value as much as a Reference (refute:sch-locks 2026-10-16: node-auto's C_MCU_HF printed its 100nF 0.69 mm
+            # over C_BME and 11.2 mm from its own body).
+            field = "Reference" if o.kind == "ref" else "Value"
+            ambiguous[o.owner] = f"{o.owner}'s {field} is {near[0]:.2f} mm from {near[1]} and {own:.2f} mm from {o.owner}"
             continue
         # A name a wire separates from its body reads as the next part's (refute:sheet 2026-10-09: DS2's R4).
         seg = cut_off(sheet.segs, o.box, bodies[o.owner])

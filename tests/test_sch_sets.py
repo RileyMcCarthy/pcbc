@@ -390,3 +390,54 @@ def test_a_pose_tried_alone_that_explains_no_other_is_taken_back(tmp_path: Path)
     again, rep2 = _emit(board)
     assert again == first
     assert set(rep2["_applied_poses"]) == {"C_BME"}
+
+
+# ------------------------------------------------------------------ file order (refute:sch-locks 2026-10-16)
+
+
+def _core_with(core: Path, pose: str, above: str | None) -> None:
+    """The core with `pose` in place of the line of the same key, written directly above the first line starting with
+    `above` (None: in the replaced line's place)."""
+    k = _key(pose)
+    lines = [ln for ln in core.read_text().splitlines() if not (ln.startswith("Sch") and _key(ln) == k)]
+    if above is None:
+        old = core.read_text().splitlines()
+        i = next(i for i, ln in enumerate(old) if ln.startswith("Sch") and _key(ln) == k)
+        lines = old[:i] + [_body(pose)] + old[i + 1 :]
+    else:
+        i = next(i for i, ln in enumerate(lines) if ln.startswith(above))
+        lines = lines[:i] + [_body(pose)] + lines[i:]
+    core.write_text("\n".join(lines) + "\n")
+
+
+@pytest.mark.parametrize("name", ["node", "c3_usb"])
+@pytest.mark.parametrize("above", [None, 'SchPlace("C_MCU"', "SchRegion("])
+def test_a_pose_changes_nothing_wherever_its_line_stands_in_the_file(tmp_path: Path, name: str, above: str | None):
+    """refute:sch-locks (2026-10-16): C_MCU_HF's gen pose written over its attach line holds, but written above C_MCU's
+    attach line (or at the top of the file) it was placed before C_MCU, explained off U1.3V3, and moved eight objects
+    (exit 0, hard 0). The invariant: any set of gen lines in any order is a fixed point. A posed part is placed once
+    every core-attached member it shares a net other than ground with is placed (`sch_auto._place_region`'s
+    `wait_for`). Mutation: `wait_for = {}`."""
+    board = _copy(tmp_path, name)
+    first, rep = _emit(board)
+    pose = next(ln for ln in _gen(board, rep) if ln.startswith('SchPlace("C_MCU_HF", at='))
+    _core_with(board.parent / "schematic.core.py", pose, above)
+    again, rep2 = _emit(board)
+    assert rep2["readability"]["hard"] == 0, rep2["readability"]["detail"]
+    assert again == first
+
+
+def test_two_unedited_gen_lines_pasted_together_are_accepted_and_change_nothing(tmp_path: Path):
+    """refute:sch-locks (2026-10-16), the ddmin core of a failing set: node's C_MCU_HF pose at the top of the core with
+    gen's `SchPower("3V3", pin="R_EN.1", ...)` line at the bottom was refused (hard 1). Mutation: `wait_for = {}`."""
+    board = _copy(tmp_path, "node")
+    first, rep = _emit(board)
+    gen = _gen(board, rep)
+    pose = next(ln for ln in gen if ln.startswith('SchPlace("C_MCU_HF", at='))
+    power = next(ln for ln in gen if ln.startswith('SchPower("3V3", pin="R_EN.1"'))
+    core = board.parent / "schematic.core.py"
+    _core_with(core, pose, "SchRegion(")
+    core.write_text(core.read_text() + _body(power) + "\n")
+    again, rep2 = _emit(board)
+    assert rep2["readability"]["hard"] == 0, rep2["readability"]["detail"]
+    assert again == first

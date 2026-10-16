@@ -807,6 +807,36 @@ def _place_region(reg: Region, parts: list, specs: dict, by: dict, kinds: dict, 
 
     gen_order = {m: i for i, m in enumerate(specs_order(specs, reg.members))}
 
+    # A posed part is placed once every part of its region that a core attach line places and that shares a net other
+    # than ground with it is placed: on the sheet its pose was copied from, the line it replaced hung it off one of them,
+    # and where the pose line stands in the file says nothing of that (refute:sch-locks 2026-10-16: node's C_MCU_HF pose
+    # written above C_MCU's line was placed first, explained off U1.3V3, and moved eight objects).
+    def _nets(r):
+        return {pn.net for pn in by[r].pins if pn.net and kinds.get(pn.net) != "ground"}
+
+    def _hangs_off(q, m):
+        seen = set()
+        while q not in seen and q in specs:
+            seen.add(q)
+            s = specs[q]
+            t = (s.to or s.along or "").split(".", 1)[0] or s.below
+            if not t:
+                return False
+            if t == m:
+                return True
+            q = t
+        return False
+
+    wait_for = {
+        m: [
+            q
+            for q in reg.members
+            if q != m and specs[q].source == "core" and specs[q].anchor_kind() in ("to", "along", "below") and _nets(q) & _nets(m) and not _hangs_off(q, m)
+        ]
+        for m in reg.members
+        if specs[m].anchor_kind() == "at"
+    }
+
     def attach_all(pending: list[str], placed: list[str]) -> None:
         guard = 0
         while pending:
@@ -819,6 +849,8 @@ def _place_region(reg: Region, parts: list, specs: dict, by: dict, kinds: dict, 
                 s = specs[m]
                 kind = s.anchor_kind()
                 if kind == "at":
+                    if any(q in pending for q in wait_for.get(m, ())):
+                        continue
                     pose(m)
                     _explain(m, specs, by, placed, kinds, degree, auto_of or {})
                     placed.append(m)

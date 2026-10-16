@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import webbrowser
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from .compile import compile_design
@@ -380,6 +381,46 @@ def crop_svg_to_content(svg: str, *, pad_mm: float = 10.0, px_per_mm: float = 10
     return out
 
 
+def _shown(path: Path | str, base: Path) -> str:
+    """`path` as the pages print it: relative to the board.py directory (the pages are read on another machine, a
+    phone among them, where this machine's absolute paths mean nothing). A path outside it is printed whole."""
+    path, base = Path(path), Path(base)
+    try:
+        return path.resolve().relative_to(base.resolve()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+# The width every static-page picture states in its own `width`/`height` attributes: the content width of a 375 px
+# phone (16 px of padding either side). The page's CSS draws each picture the width of its column (the attributes give
+# the box its aspect ratio before the picture decodes); a viewer that applies no CSS draws it at this size, which fits
+# that phone, instead of at the picture's natural size (a sheet is 1431 px wide and more).
+PICTURE_ATTR_WIDTH = 343
+
+
+def _svg_aspect(svg: str) -> float | None:
+    """height / width of an SVG: its viewBox, else its width and height attributes."""
+    m = re.search(r'viewBox="\s*[-0-9.eE+]+[\s,]+[-0-9.eE+]+[\s,]+([0-9.eE+]+)[\s,]+([0-9.eE+]+)\s*"', svg)
+    if m and float(m.group(1)) > 0:
+        return float(m.group(2)) / float(m.group(1))
+    w = re.search(r'<svg\b[^>]*\swidth="([0-9.]+)', svg)
+    h = re.search(r'<svg\b[^>]*\sheight="([0-9.]+)', svg)
+    if w and h and float(w.group(1)) > 0:
+        return float(h.group(1)) / float(w.group(1))
+    return None
+
+
+def _size_attrs(aspect: float | None) -> str:
+    if not aspect:
+        return ""
+    return f' width="{PICTURE_ATTR_WIDTH}" height="{max(1, round(PICTURE_ATTR_WIDTH * aspect))}"'
+
+
+def inner_layers(layers: int) -> list[str]:
+    """The inner copper layers of a `layers`-layer board, in KiCad's names (In1.Cu ... In{n-2}.Cu)."""
+    return [f"In{k}.Cu" for k in range(1, max(layers - 1, 1))]
+
+
 # The board each fresh stage leaves, most finished first: `build.stale_reason`'s stage -> the file.
 _STAGE_PCB = {"fab": "fab/layout.kicad_pcb", "route": "routed/layout.kicad_pcb", "place": "placed/layout.kicad_pcb", "sch": "seed/layout.kicad_pcb", "seed": "seed/layout.kicad_pcb"}
 
@@ -496,6 +537,7 @@ def render_html(
     notes: list[str],
     sources: dict[str, tuple[str, str | None]] | None = None,
     bodies: tuple[str, bool] | None = None,
+    inner_svgs: list[tuple[str, str | None]] | None = None,
 ) -> str:
     """The full review page (index.html): tabs, the schematic's zoom and drag, the interactive 3D view. A viewer that
     runs no JavaScript still switches its tabs (CSS) and gets a plain schematic; static.html (`render_static_html`) is
@@ -534,6 +576,8 @@ def render_html(
         f'<div class="sch-stage" id="sch-stage">{sch_svg}</div>'
         '<p class="sch-hint" hidden>Scroll to zoom. Drag to move.</p>'
         "</div>"
+        '<p class="hint" id="sch-nojs">Without JavaScript this sheet does not zoom. static.html, written beside this page, '
+        "shows it again in crops a phone can read.</p>"
         if sch_svg
         else '<p class="hint">No schematic SVG. kicad-cli sch export svg failed.</p>'
     )
@@ -572,16 +616,23 @@ def render_html(
     # between them), a <label> for each in the nav, and CSS that shows the section whose radio is checked. Tapping a
     # label checks its radio natively, with no script and no change of URL fragment. The owner's phone app showed the
     # page with scripts off and the old script-only tabs stayed on the schematic.
+    # Inner copper (a 4-layer board's planes) gets a tab each, after the back copper.
+    inner = [(f"in{k}", layer, svg) for k, (layer, svg) in enumerate(inner_svgs or [], start=1)]
+    at = [k for k, _ in TABS].index("back") + 1
+    tabs = list(TABS[:at]) + [(key, layer) for key, layer, _ in inner] + list(TABS[at:])
+    inner_sections = "".join(
+        f'<section id="{key}">{panel_svg(svg, f"{layer} SVG missing — kicad-cli pcb export svg failed.")}</section>' for key, layer, svg in inner
+    )
     tab_state = "".join(
         f'<input type="radio" class="tab-state" name="view" id="tab-{key}" autocomplete="off"{" checked" if i == 0 else ""}/>'
-        for i, (key, _) in enumerate(TABS)
+        for i, (key, _) in enumerate(tabs)
     )
-    tab_labels = "".join(f'<label for="tab-{key}" data-tab="{key}">{html.escape(name)}</label>' for key, name in TABS)
+    tab_labels = "".join(f'<label for="tab-{key}" data-tab="{key}">{html.escape(name)}</label>' for key, name in tabs)
     tab_css = "\n".join(
         f'  #tab-{key}:checked ~ #{key} {{ display: block; }}\n'
         f'  #tab-{key}:checked ~ nav label[for="tab-{key}"] {{ color: var(--bg); background: var(--accent); border-color: var(--accent); }}\n'
         f'  #tab-{key}:focus-visible ~ nav label[for="tab-{key}"] {{ outline: 2px solid var(--ink); outline-offset: 2px; }}'
-        for key, _ in TABS
+        for key, _ in tabs
     )
 
     return f"""<!DOCTYPE html>
@@ -693,6 +744,7 @@ def render_html(
 <section id="front">{panel_svg(front_svg, "Front SVG missing — kicad-cli pcb export svg failed.")}</section>
 <section id="silk">{panel_svg(silk_svg, "Silk SVG missing.")}</section>
 <section id="back">{panel_svg(back_svg, "Back SVG missing.")}</section>
+{inner_sections}
 <section id="both">{panel_svg(copper_svg, "Combined copper SVG missing.")}</section>
 <section id="three">{glb_block}</section>
 <section id="bom">
@@ -709,6 +761,8 @@ def render_html(
   const schStage = document.getElementById("sch-stage");
   const schSvg = schView && schView.querySelector("svg");
   if (schView && schStage && schSvg) {{
+    const schNoJs = document.getElementById("sch-nojs");
+    if (schNoJs) schNoJs.hidden = true;
     schView.classList.add("zoomable");
     schView.querySelectorAll(".sch-tools, .sch-hint").forEach((el) => {{ el.hidden = false; }});
     let scale = 1;
@@ -827,6 +881,55 @@ STATIC_PICTURES = {"sch": 1, "front": 1, "back": 1, "silk": 1, "both": 1, "three
 STATIC_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'"
 
 
+def _static_sheet(sch_svg: str | None, pic) -> str:
+    """The static page's schematic: the whole sheet with the crops marked on it, then the crops (`sch_tiles`), each a
+    picture of its own. A sheet the phone shows readable whole is not cut."""
+    from .sch_tiles import TEXT_PX, cut
+
+    missing = "No schematic: kicad-cli sch export svg failed."
+    if not sch_svg or _svg_refs(sch_svg):
+        return pic(sch_svg, "Schematic", missing, "sch")
+    try:
+        c = cut(sch_svg)
+    except (ValueError, ET.ParseError) as exc:
+        return f'<p class="cap">The sheet could not be cut into crops ({html.escape(str(exc))}).</p>' + pic(sch_svg, "Schematic", missing, "sch")
+    if not c.tiles:
+        px = 341.0 / max(c.tile_mm[0], 1e-9) * c.text_mm
+        return (f'<p class="cap">The whole sheet: the width of a 375 px phone, its {c.text_mm:.2f} mm text is {px:.1f} CSS px tall.</p>'
+                + pic(c.overview, "Schematic", missing, "sch"))
+    labels = [label for label, _, _ in c.tiles]
+    cap = (f'<p class="cap">The whole sheet, then the sheet in {len(labels)} crops ({labels[0]} to {labels[-1]}, outlined on it), each '
+           f"drawn so its {c.text_mm:.2f} mm text is {TEXT_PX:g} CSS px tall on a 375 px phone. Neighbouring crops overlap by "
+           f"{c.overlap_mm[0]:.1f} mm across and {c.overlap_mm[1]:.1f} mm down, so each text is whole in at least one.</p>")
+    if c.long_texts:
+        cap += f'<p class="cap">Longer than that overlap, so a crop may cut them: {html.escape(", ".join(sorted(set(c.long_texts))))}.</p>'
+    links = " ".join(f'<a href="#sch-{label}">{label}</a>' for label in labels)
+    tiles = "".join(
+        f'<figure class="pic sch tile" id="sch-{label}"><img src="{_svg_uri(svg)}"{_size_attrs(_svg_aspect(svg))} '
+        f'alt="Schematic, crop {label}"/><figcaption>{label}</figcaption></figure>'
+        for label, svg, _ in c.tiles
+    )
+    return (cap + pic(c.overview, "Schematic, the whole sheet with its crops outlined", missing, "sch")
+            + f'<p class="toc crops">Crops: {links}</p><div class="tiles">{tiles}</div>')
+
+
+def _jpeg_aspect(b64: str) -> float | None:
+    """height / width of a base64 JPEG, read from its start-of-frame marker."""
+    import struct
+
+    data = base64.b64decode(b64)
+    i = 2
+    while i + 9 < len(data):
+        if data[i] != 0xFF:
+            return None
+        marker, length = data[i + 1], struct.unpack(">H", data[i + 2 : i + 4])[0]
+        if marker in (0xC0, 0xC1, 0xC2):
+            h, w = struct.unpack(">HH", data[i + 5 : i + 9])
+            return h / w if w else None
+        i += 2 + length
+    return None
+
+
 def _svg_uri(svg: str) -> str:
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
 
@@ -844,23 +947,35 @@ def render_static_html(
     bom_rows: list[list[str]],
     notes: list[str],
     bodies: tuple[str, bool] | None = None,
+    inner: list[tuple[str, str | None]] | None = None,
 ) -> str:
     """The static review page (see above). `facts` are the header's (label, value, is_bad) lines; `stills` are
-    (caption, mime, base64) 3D renders."""
+    (caption, mime, base64) 3D renders; `inner` is (layer, svg) for each inner copper layer, a section each."""
 
     def pic(svg: str | None, alt: str, missing: str, cls: str = "") -> str:
         if not svg or _svg_refs(svg):
             why = missing if not svg else f"{missing} (its SVG refers to something outside itself: {', '.join(_svg_refs(svg)[:3])})"
             return f'<p class="empty">{html.escape(why)}</p>'
-        return f'<figure class="pic{(" " + cls) if cls else ""}"><img src="{_svg_uri(svg)}" alt="{html.escape(alt)}"/></figure>'
+        return (f'<figure class="pic{(" " + cls) if cls else ""}"><img src="{_svg_uri(svg)}"{_size_attrs(_svg_aspect(svg))}'
+                f' alt="{html.escape(alt)}"/></figure>')
 
     facts_html = "".join(
         ('<div class="bad">' if bad else "<div>") + f"<dt>{html.escape(k)}</dt><dd>{html.escape(v)}</dd></div>"
         for k, v, bad in facts
     )
-    toc = " · ".join(f'<a href="#{key}">{html.escape(name)}</a>' for key, name in STATIC_SECTIONS)
+    sch_html = _static_sheet(sch_svg, pic)
+    inner_secs = [(f"in{k}", layer, svg) for k, (layer, svg) in enumerate(inner or [], start=1)]
+    sections = list(STATIC_SECTIONS)
+    at = [k for k, _ in sections].index("back") + 1
+    sections[at:at] = [(key, layer) for key, layer, _ in inner_secs]
+    toc = " · ".join(f'<a href="#{key}">{html.escape(name)}</a>' for key, name in sections)
+    inner_html = "".join(
+        f'<section id="{key}"><h2>Inner copper {html.escape(layer)}</h2>'
+        + pic(svg, f"Inner copper {layer}", f"No {layer} picture: kicad-cli pcb export svg failed.") + "</section>\n"
+        for key, layer, svg in inner_secs
+    )
     shots = "".join(
-        f'<figure class="pic shot"><img src="data:{mime};base64,{b64}" alt="{html.escape(caption)}: 3D render of the board"/>'
+        f'<figure class="pic shot"><img src="data:{mime};base64,{b64}"{_size_attrs(_jpeg_aspect(b64))} alt="{html.escape(caption)}: 3D render of the board"/>'
         f"<figcaption>{html.escape(caption)}</figcaption></figure>"
         for caption, mime, b64 in stills
     )
@@ -874,7 +989,9 @@ def render_static_html(
     if bom_rows:
         head, *body = bom_rows
         th = "".join(f"<th>{html.escape(c)}</th>" for c in head)
-        trs = "".join("<tr>" + "".join(f"<td>{html.escape(c)}</td>" for c in row) + "</tr>" for row in body)
+        # A cell breaks only between words, and after the commas of a designator list ("C_IN1,C_IN2"), never inside
+        # a part number or a footprint name; the table scrolls sideways inside its own box when it is wider.
+        trs = "".join("<tr>" + "".join(f"<td>{html.escape(c).replace(',', ',<wbr>')}</td>" for c in row) + "</tr>" for row in body)
         bom = f'<div class="table-wrap"><table><thead><tr>{th}</tr></thead><tbody>{trs}</tbody></table></div>'
     else:
         bom = '<p class="empty">No BOM: the fab package is not fresh (pcbc build writes fab/bom.csv).</p>'
@@ -907,14 +1024,19 @@ def render_static_html(
   .pic img {{ display: block; width: 100%; height: auto; max-height: 88vh; object-fit: contain; background: #0b0e0c;
     border: 1px solid var(--line); border-radius: 8px; }}
   .pic.sch img {{ background: #f4f0e4; }}
-  .shots {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; }}
+  .tiles {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }}
+  .tiles .pic img {{ max-height: none; }}
+  .crops a {{ display: inline-block; min-width: 2.6em; padding: 2px 0; }}
+  .shots {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }}
   figcaption {{ color: var(--muted); font-size: 13px; margin-top: 4px; }}
   .table-wrap {{ overflow-x: auto; }}
   table {{ border-collapse: collapse; width: 100%; font-size: 12px; }}
   th, td {{ border-bottom: 1px solid var(--line); text-align: left; padding: 5px 6px; vertical-align: top;
     font-family: ui-monospace, Menlo, monospace; }}
-  th {{ color: var(--accent); font-weight: 600; overflow-wrap: normal; }}
+  th, td {{ overflow-wrap: normal; word-break: normal; }}
+  th {{ color: var(--accent); font-weight: 600; }}
   ul {{ color: var(--muted); padding-left: 20px; }}
+  @media (max-width: 600px) {{ .shots {{ grid-template-columns: minmax(0, 1fr); }} }}
   @media (max-width: 480px) {{ dl div {{ grid-template-columns: 6.2em minmax(0, 1fr); gap: 6px; }} dd {{ font-size: 12px; }} }}
 </style>
 </head>
@@ -925,9 +1047,10 @@ def render_static_html(
   <dl>{facts_html}</dl>
   <p class="toc">{toc}</p>
 </header>
-<section id="sch"><h2>Schematic</h2>{pic(sch_svg, "Schematic", "No schematic: kicad-cli sch export svg failed.", "sch")}</section>
+<section id="sch"><h2>Schematic</h2>{sch_html}</section>
 <section id="front"><h2>Front copper</h2>{pic(front_svg, "Front copper and silkscreen", "No front copper picture: kicad-cli pcb export svg failed.")}</section>
 <section id="back"><h2>Back copper</h2><p class="cap">Seen from below (mirrored).</p>{pic(back_svg, "Back copper and silkscreen, mirrored", "No back copper picture: kicad-cli pcb export svg failed.")}</section>
+{inner_html}
 <section id="silk"><h2>Silkscreen</h2>{pic(silk_svg, "Front silkscreen", "No silkscreen picture: kicad-cli pcb export svg failed.")}</section>
 <section id="both"><h2>Both layers</h2>{pic(copper_svg, "Front and back copper", "No combined copper picture: kicad-cli pcb export svg failed.")}</section>
 <section id="three"><h2>3D</h2>{three}</section>
@@ -1027,7 +1150,7 @@ def static_page_problems(page: str, pictures: dict[str, int] | None = None) -> l
     Reader().feed(page)
     if f'http-equiv="Content-Security-Policy" content="{STATIC_CSP}"' not in page:
         problems.append("does not carry its Content-Security-Policy")
-    for key, _ in STATIC_SECTIONS:
+    for key in dict.fromkeys([k for k, _ in STATIC_SECTIONS] + list(pictures)):
         if key not in seen:
             problems.append(f"no section {key}")
     for key, want in pictures.items():
@@ -1037,7 +1160,8 @@ def static_page_problems(page: str, pictures: dict[str, int] | None = None) -> l
 
 
 def _static_facts(design, job, pcb: Path, layout: Path, stage: str | None, stale: str | None, gate: dict | None,
-                  result: dict, bom_rows: list[list[str]], bodies: tuple[str, bool] | None = None) -> list[tuple[str, str, bool]]:
+                  result: dict, bom_rows: list[list[str]], bodies: tuple[str, bool] | None = None,
+                  board_dir: Path | None = None) -> list[tuple[str, str, bool]]:
     """The static page's status header: (label, value, is_bad)."""
     from .netcheck import expected_nets
 
@@ -1101,7 +1225,7 @@ def _static_facts(design, job, pcb: Path, layout: Path, stage: str | None, stale
         facts.append(("3D bodies", bodies[0], bodies[1]))
     facts.append(("Parts", f"{len(design.instances)} parts · {len(design.nets)} nets"
                   + (f" · BOM {max(len(bom_rows) - 1, 0)} lines" if bom_rows else ""), False))
-    facts.append(("Board file", str(pcb), False))
+    facts.append(("Board file", _shown(pcb, board_dir) if board_dir is not None else str(pcb), False))
     return facts
 
 
@@ -1124,14 +1248,15 @@ def _read(path: Path) -> str | None:
 
 
 def _review_sources(board: Path, layout: Path) -> dict[str, tuple[str, str | None]]:
-    """The four files the source tabs show: (absolute path, text or None when the file is absent)."""
+    """The four files the source tabs show: (path relative to the board.py directory, text or None when the file is
+    absent)."""
     pairs = {
         "schcore": board.parent / "schematic.core.py",
         "schgen": layout / "schematic.gen.py",
         "placecore": board.parent / "layout.core.py",
         "placegen": layout / "placed" / "layout.gen.py",
     }
-    return {key: (str(path), _read(path)) for key, path in pairs.items()}
+    return {key: (_shown(path, board.parent), _read(path)) for key, path in pairs.items()}
 
 
 def review_job(board: Path, *, open_html: bool = True) -> dict:
@@ -1216,6 +1341,8 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         steps.append(_export_svg(cli, plot_pcb, silk_svg_path, "F.SilkS,Edge.Cuts"))
         steps.append(_export_svg(cli, plot_pcb, back, "B.Cu,B.SilkS,Edge.Cuts", mirror=True))
         steps.append(_export_svg(cli, plot_pcb, copper, "F.Cu,B.Cu,Edge.Cuts"))
+        for layer in inner_layers(job.layers):
+            steps.append(_export_svg(cli, plot_pcb, out_dir / f"{layer.replace('.', '_')}.svg", f"{layer},Edge.Cuts"))
         steps.append(_export_glb(cli, pcb, glb))
         sch_dir = out_dir / "sch"
         sch_dir.mkdir(exist_ok=True)
@@ -1247,6 +1374,9 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
     bodies = bodies_fact(no_body, len(design.instances))
 
     gate = _copper_gate(design, pcb, stage, stale)
+    # The full page's 3D tab is the GLB; the static page has none, so its notes do not speak of one.
+    glb_note = "3D is kicad-cli pcb export glb (tracks, pads, silk, mask)."
+    inner = [(layer, _svg(out_dir / f"{layer.replace('.', '_')}.svg")) for layer in inner_layers(job.layers)]
     notes = [
         f"{len(design.instances)} parts, {len(design.nets)} nets",
         "Schematic is pcbc emit from board.py (no default.net).",
@@ -1265,7 +1395,7 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         ),
         _copper_note(design, pcb, stage, stale, gate),
         *([f"BOM: not shown — the fab package is not fresh ({stale or 'the build stopped before fab'})."] if stage != "fab" else []),
-        "3D is kicad-cli pcb export glb (tracks, pads, silk, mask).",
+        glb_note,
         f"3D bodies: {bodies[0]}.",
         (
             f"3D still renders (static.html): {len(stills)} of {len(STILL_VIEWS)} from kicad-cli pcb render."
@@ -1281,7 +1411,7 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         board_mm=_outline_mm(pcb, job),
         layers=job.layers,
         stackup=job.stackup,
-        pcb_name=str(pcb),
+        pcb_name=_shown(pcb, board.parent),
         source_text=board.read_text(),
         sources=_review_sources(board, layout),
         sch_svg=sch_svg_text,
@@ -1293,12 +1423,13 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         bom_rows=bom_rows,
         notes=notes,
         bodies=bodies,
+        inner_svgs=inner,
     )
     html_path = out_dir / "index.html"
     html_path.write_text(html_text)
     static_text = render_static_html(
         title=board.stem,
-        facts=_static_facts(design, job, pcb, layout, stage, stale, gate, result, bom_rows, bodies),
+        facts=_static_facts(design, job, pcb, layout, stage, stale, gate, result, bom_rows, bodies, board.parent),
         sch_svg=sch_svg_text,
         front_svg=_svg(front),
         back_svg=_svg(back),
@@ -1306,15 +1437,16 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         copper_svg=_svg(copper),
         stills=stills,
         bom_rows=bom_rows,
-        notes=notes,
+        notes=[n for n in notes if n is not glb_note],
         bodies=bodies,
+        inner=inner,
     )
     static_path = out_dir / "static.html"
     static_path.write_text(static_text, encoding="utf-8")
     result["stills"] = len(stills)
     result["static_bytes"] = static_path.stat().st_size
     # What the static page is missing (a picture kicad-cli did not make, say), checked on the page as written.
-    result["static_problems"] = static_page_problems(static_text)
+    result["static_problems"] = static_page_problems(static_text, {**STATIC_PICTURES, **{f"in{k}": 1 for k in range(1, len(inner) + 1)}})
     (out_dir / "report.json").write_text(json.dumps(result, indent=2, default=str) + "\n")
     if open_html:
         webbrowser.open(html_path.as_uri())

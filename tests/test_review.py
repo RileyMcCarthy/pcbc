@@ -711,7 +711,11 @@ def test_the_static_page_has_no_script_and_every_picture_decodes():
     assert "<script" not in page.lower() and f'content="{STATIC_CSP}"' in page
     assert not _re.search(r"""(?:src|href)=["'](?!data:|#)""", page), "nothing but data: pictures and in-page anchors"
     imgs = _re.findall(r'<img src="data:(image/[\w+.-]+);base64,([A-Za-z0-9+/=]+)"', page)
-    assert [m for m, _ in imgs] == ["image/svg+xml"] * 5 + ["image/jpeg"] * 4
+    from pcbc.sch_tiles import cut
+
+    crops = len(cut(_SCH_SVG).tiles)  # the 200 mm sheet in crops a phone can read, after the whole sheet
+    assert crops > 1
+    assert [m for m, _ in imgs] == ["image/svg+xml"] * (5 + crops) + ["image/jpeg"] * 4
     for mime, b64 in imgs:
         data = base64.b64decode(b64)
         if mime == "image/svg+xml":
@@ -773,7 +777,10 @@ def test_the_static_page_shows_every_section_decoded_on_a_phone_and_a_desktop_wi
     assert r["ok"], r
     for name, vw in (("phone", 375), ("desktop", 1280)):
         v = r["views"][name]
-        assert v["scripts"] == 0 and v["images"] == v["decoded"] == 9 and v["scrollWidth"] == v["vw"] == vw, v
+        from pcbc.sch_tiles import cut
+
+        want = 9 + len(cut(_SCH_SVG).tiles)
+        assert v["scripts"] == 0 and v["images"] == v["decoded"] == want and v["scrollWidth"] == v["vw"] == vw, v
     assert (tmp_path / "shots" / "static-phone.png").stat().st_size > 1000
 
 
@@ -968,3 +975,149 @@ def test_the_review_of_a_board_whose_step_is_gone_says_so_on_both_pages_and_in_i
     want = f"no 3D body: U1 ({rel} is not on disk)"
     assert f'<div class="bad"><dt>3D bodies</dt><dd>' in static and want in static
     assert '<p class="bad" id="bodies">' in static and '<p class="viewer-error" id="board-3d-bodies">' in full and want in full
+    # Paths on the pages are the board.py directory's (the phone that reads them has none of this machine's paths).
+    for where in {str(work), str(work.resolve())}:
+        assert where not in static and where not in full, where
+    assert "<dt>Board file</dt><dd>layout/buck/placed/layout.kicad_pcb</dd>" in static
+    assert '<p class="hint">layout.core.py</p>' in full and '<p class="hint">layout/buck/placed/layout.gen.py</p>' in full
+    # The GLB is the full page's; the static page, which has none, does not speak of one.
+    assert "export glb" in full and "export glb" not in static
+
+
+# ------------------------------------------------------------------------------------------------ the phone schematic
+# The static page's sheet in crops (pcbc.sch_tiles; its own tests: test_sch_tiles.py, whose KiCad-shaped sheet these use).
+from test_sch_tiles import _kicad_sheet, _sheet_grid_texts  # noqa: E402
+
+
+def test_the_static_page_carries_the_whole_sheet_then_its_crops():
+    from pcbc.sch_tiles import cut
+
+    sheet = _kicad_sheet(300.0, 200.0, _sheet_grid_texts())
+    c = cut(sheet)
+    page = _static_text(sch_svg=sheet)
+    sch = page[page.index('<section id="sch">'):page.index('<section id="front">')]
+    assert sch.count("<img ") == 1 + len(c.tiles)
+    assert f"in {len(c.tiles)} crops" in sch and "1.27 mm text is 8 CSS px tall on a 375 px phone" in sch
+    for label, _, _ in c.tiles:
+        assert f'id="sch-{label}"' in sch and f'href="#sch-{label}"' in sch
+
+
+def _real_static(**over) -> str:
+    """The static page of a 300 x 200 mm KiCad-shaped sheet, its BOM and its 3D renders."""
+    return _static_text(sch_svg=_kicad_sheet(300.0, 200.0, _sheet_grid_texts()), **over)
+
+
+_PAGE_MUTANTS = {
+    # (how the page is made wrong, what the checker must say)
+    "no-crops": ("sch", "schematic texts are under 8 px in every picture they are whole in"),
+    "crops-at-4px": ("tiles4", "schematic texts are under 8 px in every picture they are whole in"),
+    "bom-wraps-anywhere": (lambda p: p.replace("  th, td {{ overflow-wrap: normal; word-break: normal; }}\n".replace("{{", "{").replace("}}", "}"), ""),
+                           "BOM cells break inside a word"),
+    "no-size-attrs": (lambda p: _re.sub(r' width="\d+" height="\d+"', "", p), "states no width and height attributes"),
+    "wrong-size-attrs": (lambda p: _re.sub(r' width="343" height="(\d+)"', lambda m: f' width="343" height="{int(m.group(1)) * 2}"', p, count=1),
+                         "not its own proportions"),
+    "renders-3-plus-1": (lambda p: p.replace("grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;",
+                                             "grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px;"),
+                         "the 3D renders sit in rows of 3 + 1"),
+}
+
+
+def test_the_static_page_of_a_wide_sheet_reads_at_8px_on_a_phone_with_scripts_off(tmp_path):
+    """Chrome, scripts off, a 375 px phone and a desktop: every text of the sheet is whole in a picture where it is at
+    least 8 CSS px tall (measured from the drawn SVG, not from pcbc's numbers), every picture states its size, no BOM
+    cell breaks inside a word, the 3D renders fill two rows of two on the desktop."""
+    r = _static_check(_static_page(tmp_path, _real_static()), "--shots", str(tmp_path / "shots"))
+    assert r["ok"], r["failures"]
+    phone = r["views"]["phone"]["schText"]
+    assert phone["smallest"] >= 8 * 0.97 and phone["overview"]["textPx"] < 2, phone  # whole sheet ~1.4 px; crops >= 8
+
+
+@_pytest.mark.parametrize("mutant", sorted(_PAGE_MUTANTS))
+def test_a_static_page_a_phone_cannot_read_fails_the_check(tmp_path, monkeypatch, mutant):
+    import pcbc.review as review
+    import pcbc.sch_tiles as tiles
+
+    how, want = _PAGE_MUTANTS[mutant]
+    if how == "sch":
+        monkeypatch.setattr(review, "_static_sheet", lambda svg, pic: pic(svg, "Schematic", "none", "sch"))
+        page = _real_static()
+    elif how == "tiles4":
+        monkeypatch.setattr(tiles, "TEXT_PX", 4.0)
+        monkeypatch.setattr(tiles.cut, "__kwdefaults__", {"phone_px": tiles.PHONE_PX, "text_px": 4.0, "aspect": tiles.TILE_ASPECT})
+        page = _real_static()
+    else:
+        page = how(_real_static())
+        assert page != _real_static(), "the mutation changed nothing"
+    r = _static_check(_static_page(tmp_path, page, f"{mutant}.html"))
+    assert not r["ok"] and any(want in f for f in r["failures"]), r.get("failures", r)
+
+
+def test_the_check_asks_for_the_inner_copper_sections(tmp_path):
+    r = _static_check(_static_page(tmp_path, _real_static()), "--inner", "2")
+    assert not r["ok"] and any("no section in1" in f for f in r["failures"]), r["failures"]
+    page = _real_static(inner=[("In1.Cu", _PCB_SVG), ("In2.Cu", _PCB_SVG)])
+    r = _static_check(_static_page(tmp_path, page, "inner.html"), "--inner", "2")
+    assert r["ok"], r["failures"]
+
+
+def test_inner_copper_gets_a_section_and_a_tab_and_the_static_check_counts_it():
+    from pcbc.review import STATIC_PICTURES, inner_layers, static_page_problems
+
+    assert inner_layers(2) == [] and inner_layers(4) == ["In1.Cu", "In2.Cu"] and inner_layers(6)[-1] == "In4.Cu"
+    page = _static_text(inner=[("In1.Cu", _PCB_SVG), ("In2.Cu", _PCB_SVG)])
+    assert '<section id="in1"><h2>Inner copper In1.Cu</h2>' in page and '<a href="#in2">In2.Cu</a>' in page
+    assert page.index('<section id="back">') < page.index('<section id="in1">') < page.index('<section id="silk">')
+    need = {**STATIC_PICTURES, "in1": 1, "in2": 1}
+    assert static_page_problems(page, need) == []
+    assert "no section in2" in static_page_problems(_static_text(inner=[("In1.Cu", _PCB_SVG)]), need)
+    full = render_html(title="b", board_mm=(1.0, 1.0), layers=4, stackup="s", pcb_name="p", source_text=None, sch_svg=None,
+                       front_svg=None, back_svg=None, copper_svg=None, silk_svg=None, glb_b64=None, bom_rows=[], notes=[],
+                       inner_svgs=[("In1.Cu", _PCB_SVG), ("In2.Cu", None)])
+    assert 'data-tab="in1">In1.Cu</label>' in full and '<section id="in1"><div class="plot">' in full
+    assert '<section id="in2"><p class="empty">In2.Cu SVG missing' in full and "#tab-in2:checked ~ #in2" in full
+
+
+def test_every_static_picture_states_its_size_and_bom_cells_break_only_between_words():
+    import base64
+
+    page = _real_static()
+    for m in _re.finditer(r'<img src="data:(image/[\w+.-]+);base64,([A-Za-z0-9+/=]+)"( width="(\d+)" height="(\d+)")?', page):
+        assert m.group(3), f"a {m.group(1)} picture without width and height"
+        w, h = int(m.group(4)), int(m.group(5))
+        data = base64.b64decode(m.group(2))
+        if m.group(1) == "image/svg+xml":
+            vb = [float(v) for v in _re.search(rb'viewBox="([^"]+)"', data).group(1).split()]
+            ratio = vb[3] / vb[2]
+        else:
+            import io
+
+            from PIL import Image
+
+            iw, ih = Image.open(io.BytesIO(data)).size
+            ratio = ih / iw
+        assert w == 343 and abs(h - 343 * ratio) <= 1, (w, h, ratio)
+    assert "<td>C1,<wbr>C2,<wbr>C3" in page and "th, td { overflow-wrap: normal; word-break: normal; }" in page
+
+
+@_pytest.mark.kicad
+def test_a_four_layer_board_s_review_shows_its_inner_copper(tmp_path, monkeypatch):
+    """node is 4 layers (GND on In1.Cu, 3V3 on In2.Cu): both pages show each inner layer as KiCad plots it."""
+    import pcbc.review as review
+    from conftest import placed_board
+
+    node = _Path(__file__).resolve().parents[1] / "examples" / "node" / "node.py"
+    work = tmp_path / "node"
+    _shutil.copytree(placed_board("node", node).parents[3], work)
+    monkeypatch.setattr(review, "_render_stills", lambda cli, pcb, out_dir: ([], []))
+    r = review.review_job(work / "node.py", open_html=False)
+    assert r["error"] is None, r
+    static = _Path(r["static_html"]).read_text()
+    full = _Path(r["html"]).read_text()
+    for k, layer in ((1, "In1.Cu"), (2, "In2.Cu")):
+        svg = (work / "layout" / "node" / "review" / f"{layer.replace('.', '_')}.svg").read_text()
+        assert "<path" in svg or "<polygon" in svg, f"{layer} plotted nothing"
+        sec = static[static.index(f'<section id="in{k}">'):]
+        sec = sec[:sec.index("</section>")]
+        assert f"Inner copper {layer}" in sec and "<img " in sec, sec[:300]
+        assert f'data-tab="in{k}">{layer}</label>' in full
+    assert not [p for p in r["static_problems"] if "in1" in p or "in2" in p], r["static_problems"]

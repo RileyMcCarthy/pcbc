@@ -146,7 +146,11 @@ def cmd_build(args: argparse.Namespace) -> int:
         "PCBC_STRICT_PATTERNS": getattr(args, "strict_patterns", False),
         "PCBC_STRICT_POWER": getattr(args, "strict_power", False),
     }
-    with _env({k: "1" for k, on in strict.items() if on}):
+    from .progress import beat
+
+    # Where the build is, on stderr, at every stage and at least every 30 s (`progress`): a build that runs
+    # for hours and dies says how far it got (2026-10-16: the waist board's build 29 left an empty log).
+    with _env({k: "1" for k, on in strict.items() if on}), beat():
         try:
             result = build_job(path, upto=args.upto, force=args.force)
         except ValueError as exc:
@@ -154,7 +158,7 @@ def cmd_build(args: argparse.Namespace) -> int:
             # traceback (third review T3).
             print(f"build: {exc}", file=sys.stderr)
             return 1
-    print(json.dumps(result, indent=2, default=str))
+    print(json.dumps(result, indent=2, default=str), flush=True)
     # On stderr as well as in the JSON: a rail that cannot carry its declared current is the one
     # thing a passing build says that a reader must not scroll past (`ampacity.power_moves`).
     for line in result.get("power") or []:
@@ -273,8 +277,11 @@ def cmd_pcb(args: argparse.Namespace) -> int:
     if not path.exists():
         print(f"no such file: {path}", file=sys.stderr)
         return 2
+    from .progress import beat
+
     try:
-        result = pcb_job(path)
+        with beat():
+            result = pcb_job(path)
     except ValueError as exc:
         print(f"placement: {exc}", file=sys.stderr)
         return 2
@@ -335,8 +342,11 @@ def cmd_route(args: argparse.Namespace) -> int:
         print("pcbc route today ships only --channels (the congestion map).", file=sys.stderr)
         print("To route a board, use: pcbc build --upto route", file=sys.stderr)
         return 2
+    from .progress import beat
+
     try:
-        result = pcb_job(path)
+        with beat():
+            result = pcb_job(path)
     except ValueError as exc:
         print(f"placement: {exc}", file=sys.stderr)
         return 2

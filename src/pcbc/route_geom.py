@@ -407,6 +407,37 @@ def aabb(s: Shape) -> Box:
     return (min(xs) - s.r, min(ys) - s.r, max(xs) + s.r, max(ys) + s.r)
 
 
+def pts_box(s: Shape) -> Box:
+    """The box of the shape's points alone (no offset radius), computed once per shape and kept on it.
+    A shape is immutable, so the box is a function of it; it is kept outside the dataclass fields, so
+    equality, hashing and the repr are untouched."""
+    got = s.__dict__.get("_pts_box")
+    if got is None:
+        xs = [p[0] for p in s.pts]
+        ys = [p[1] for p in s.pts]
+        got = (min(xs), min(ys), max(xs), max(ys))
+        object.__setattr__(s, "_pts_box", got)
+    return got
+
+
+FAR_MARGIN_MM = 1e-9
+"""What a box bound must clear by before it may answer for the exact distance (`far_apart`). The bound
+is mathematically below the true hull distance; the exact path's rounding is ~1e-15 mm on a 100 mm
+board, so a nanometre of margin leaves every verdict the exact path would give unchanged."""
+
+
+def far_apart(a: Box, b: Box, want: float) -> bool:
+    """Are two point boxes at least `want` + `FAR_MARGIN_MM` apart? Then the hulls inside them are too
+    (the hull distance is never below the box distance), so `hull_dist2(...) >= want ** 2` is True
+    without computing it. False means "not decided here", never "too near"."""
+    dx = max(a[0] - b[2], b[0] - a[2], 0.0)
+    dy = max(a[1] - b[3], b[1] - a[3], 0.0)
+    lim = want + FAR_MARGIN_MM
+    if lim <= 0.0:
+        return False
+    return dx * dx + dy * dy >= lim * lim
+
+
 def box_grow(box: Box, d: float) -> Box:
     """The box grown by `d` on every side."""
     x0, y0, x1, y1 = box
@@ -520,6 +551,8 @@ def clears(a: Shape, b: Shape, need: float) -> bool:
         # `stackup.clearance_min` (A.3), so `need` is never negative today; `clears` answers
         # correctly if one ever is, rather than inverting silently in R3's port.
         return True
+    if far_apart(pts_box(a), pts_box(b), want):
+        return True  # decided by the boxes; the exact test below would say the same (`far_apart`)
     return hull_dist2(a.pts, b.pts) >= want * want
 
 

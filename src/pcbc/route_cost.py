@@ -35,7 +35,7 @@ import math
 from dataclasses import dataclass, field
 
 from .route_emit import seg_piece, via_piece
-from .route_geom import MICRO_MM, aabb, clears, clip_len_in_box, hull_dist2, octile_path, qp, via_shape
+from .route_geom import MICRO_MM, aabb, clears, clip_len_in_box, far_apart, hull_dist2, octile_path, pts_box, qp, via_shape
 from .route_scene import _MAX_NEED, antipad_clash, blocked
 
 DIRS = ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1))
@@ -389,6 +389,43 @@ class Slack:
                 best, who = d, -1
         return best, who
 
+    def ok(self, x: float, y: float, half: float) -> bool:
+        """`at(x, y) >= half`, the same verdict, without the distances that cannot decide it: an item whose
+        point box is farther than `half` + its radius + what it is owed (`route_geom.far_apart`) cannot be
+        the one that brings `at` under `half`, and the first one that does ends the question."""
+        p = ((x, y),)
+        pb = (x, y, x, y)
+        rule = self.rule
+        inside = rule.in_allowed((x, y)) if rule is not None else True
+        for i in self.scene.query(self.layer, pb, self.pad):
+            if i in self.ignore:
+                continue
+            it = self.scene.items[i]
+            if it.kind in ("lane", "edge") or self.layer not in it.layers:
+                continue
+            same = bool(self.net) and it.net == self.net
+            if same and not inside and rule.foreign(it):
+                for sh in self._foreign_parts(i, it):
+                    if far_apart(pb, pts_box(sh), half + sh.r + rule.clearance):
+                        continue
+                    if math.sqrt(hull_dist2(p, sh.pts)) - sh.r - rule.clearance < half:
+                        return False
+                continue
+            if it.copper is not None and not same:
+                need = self.need(it.net)
+                sh = it.copper
+                if not far_apart(pb, pts_box(sh), half + sh.r + need) and math.sqrt(hull_dist2(p, sh.pts)) - sh.r - need < half:
+                    return False
+            if it.hole is not None and not same:
+                sh = it.hole
+                if not far_apart(pb, pts_box(sh), half + sh.r + self.h2c) and math.sqrt(hull_dist2(p, sh.pts)) - sh.r - self.h2c < half:
+                    return False
+        o = self.scene.outline
+        for d in (x - o[0], y - o[1], o[2] - x, o[3] - y):
+            if d < half:
+                return False
+        return True
+
     def at(self, x: float, y: float) -> float:
         best = math.inf
         p = ((x, y),)
@@ -460,6 +497,89 @@ def lattice_step(stack) -> float:
     return round(stack.track_min + stack.clearance_min, 6)
 
 
+# --- verdicts kept across links -------------------------------------------------------------------
+
+
+class Verdicts:
+    """Lattice-cell and via verdicts kept across the routers of one scene (`Scene.verdicts`), so a net's
+    second link does not judge again the cells its first link already judged (the waist board,
+    2026-10-16: the per-link caches were thrown away 247 times; on node half the cell and via verdicts
+    were repeats across links).
+
+    A verdict is a pure function of the scene near its point, of the net's numbers (the table's key)
+    and of `Scene._max_r` (the query pad). Copper is only ever added mid-route, so when `Scene.add`
+    writes an item every verdict whose query could have returned it is dropped — every point within
+    the table's radius of the item's box, the radius being the query pad plus one index cell, which is
+    how far `Scene.query` can reach — and a change of `_max_r` drops everything. Two kinds of item
+    cannot change a verdict of the net's own tables, so they drop nothing: copper of the net itself for
+    a cell (`Slack.ok` skips its own net when there is no junction rule, and a shared table never has
+    one), and copper of the net with no hole for a via (`route_scene._pair_clashes` judges a same-net
+    item by its hole alone, rule 3; `antipad_clash` asks only of holes). That is what makes the tables
+    last: every item a net's links add is the net's own. Only one net's tables are kept at a time
+    (`focus`): a net is routed once, and the tables of every net would not fit."""
+
+    BUCKET_MM = 2.0
+
+    def __init__(self, max_r: float):
+        self.max_r = max_r
+        self.net: str | None = None
+        self.tables: dict = {}  # key -> (radius, {bucket: {point key: verdict}})
+
+    def focus(self, net: str) -> None:
+        if net != self.net:
+            self.net = net
+            self.tables = {}
+
+    def table(self, key, radius: float) -> dict:
+        got = self.tables.get(key)
+        if got is None:
+            got = (radius, {})
+            self.tables[key] = got
+        return got[1]
+
+    @classmethod
+    def bucket(cls, p) -> tuple[int, int]:
+        return (math.floor(p[0] / cls.BUCKET_MM), math.floor(p[1] / cls.BUCKET_MM))
+
+    def added(self, scene, items) -> None:
+        if scene._max_r != self.max_r:
+            scene.verdicts = None
+            return
+        B = self.BUCKET_MM
+        for it in items:
+            x0, y0, x1, y1 = it.box()
+            own = bool(self.net) and it.net == self.net
+            for key, (radius, buckets) in self.tables.items():
+                if not buckets:
+                    continue
+                if own and (key[0] == "cell" or it.hole is None):
+                    continue
+                i0, i1 = math.floor((x0 - radius) / B), math.floor((x1 + radius) / B)
+                j0, j1 = math.floor((y0 - radius) / B), math.floor((y1 + radius) / B)
+                if (i1 - i0 + 1) * (j1 - j0 + 1) > len(buckets):
+                    for k in [k for k in buckets if i0 <= k[0] <= i1 and j0 <= k[1] <= j1]:
+                        del buckets[k]
+                else:
+                    for i in range(i0, i1 + 1):
+                        for j in range(j0, j1 + 1):
+                            buckets.pop((i, j), None)
+
+
+SHARE_VERDICTS = True
+"""Keep verdicts across links (`Verdicts`). A switch only so a test can route with and without and compare
+the copper: the answers must be the same either way."""
+
+
+def shared_verdicts(scene, net: str):
+    """The scene's `Verdicts`, focused on `net` (made when there is none)."""
+    v = scene.verdicts
+    if v is None:
+        v = Verdicts(scene._max_r)
+        scene.verdicts = v
+    v.focus(net)
+    return v
+
+
 # --- the router --------------------------------------------------------------------------------------
 
 
@@ -521,6 +641,23 @@ class Router:
         # most `constraints.PAD_NECK_MAX_MM` from the pad's edge, and then runs at full width (`_neck_ends`).
         self.necks: dict = {}
         self.allow_neck = False  # set by `link` for its second search only: a neck is a compromise, used only when no full-width route exists
+        # Verdicts shared with the other links of this net (`Verdicts`): only for a router whose answers
+        # depend on nothing but the scene and the net's numbers — no junction rule (it is the link's own),
+        # no ignored items.
+        self._cells_kept: dict = {}
+        self._vias_kept = None
+        if SHARE_VERDICTS and nc.rule is None and not self.ignore:
+            from .route_scene import ANTIPAD_QUERY_MM, CELL_MM
+
+            ver = shared_verdicts(scene, nc.net)
+            reach = scene._max_r + _MAX_NEED + CELL_MM  # `Slack.pad` and one index cell: as far as `Scene.query` looks
+            self._cells_kept = {L: ver.table(("cell", L, self.nc.width_on(L)), reach) for L in self.layers}
+            anti = [
+                2 * max(z.pad_clearance, scene.table.between(z.net, nc.net)[0]) + z.min_thickness + nc.via_dia + ANTIPAD_QUERY_MM
+                for z in scene.zone_rules
+                if z.net != nc.net and z.layer in scene.layers and z.min_thickness > 0.0
+            ]
+            self._vias_kept = ver.table(("via", nc.via_dia, nc.via_drill, self.exempt, tuple(scene.zone_rules)), max([nc.via_dia / 2.0 + reach, *(a + CELL_MM for a in anti)]))
 
     # -- legality --------------------------------------------------------------------------------
 
@@ -529,7 +666,15 @@ class Router:
         v = f.get((ix, iy))
         if v is None:
             p = self.lat.pt(ix, iy)
-            v = self.slack[L].at(p[0], p[1]) >= self.nc.width_on(L) / 2.0
+            kept = self._cells_kept.get(L)
+            if kept is not None:
+                b = Verdicts.bucket(p)
+                got = kept.get(b)
+                v = got.get((ix, iy)) if got is not None else None
+            if v is None:
+                v = self.slack[L].ok(p[0], p[1], self.nc.width_on(L) / 2.0)
+                if kept is not None:
+                    kept.setdefault(b, {})[(ix, iy)] = v
             f[(ix, iy)] = v
         return v
 
@@ -568,34 +713,48 @@ class Router:
         v = self.via_ok.get(at)
         if v is not None:
             return v
-        v = self._via_legal(at)
+        kept = self._vias_kept
+        got = None
+        if kept is not None:
+            b = Verdicts.bucket(at)
+            row = kept.get(b)
+            got = row.get(at) if row is not None else None
+        if got is None:
+            got = self._via_legal(at)
+            if kept is not None:
+                kept.setdefault(b, {})[at] = got
+        v, hit = got
+        if hit is not None:
+            # What blocked it is counted once per router, kept verdict or not, as the router's own
+            # cache always counted it (`last_hits` names a failed link's blockers).
+            self.last_hits[hit] = self.last_hits.get(hit, 0) + 1
         self.via_ok[at] = v
         return v
 
-    def _via_legal(self, at) -> bool:
+    def _via_legal(self, at) -> tuple[bool, int | None]:
+        """(the verdict, the id of the item `blocked` names when that is what refuses it)."""
         nc = self.nc
         p = via_piece(nc.net, "route", at, nc.via_dia, nc.via_drill)
         hit = blocked(self.scene, [p], nc.net, ignore=self.ignore)
         if hit is not None:
-            self.last_hits[hit.item.id] = self.last_hits.get(hit.item.id, 0) + 1
-            return False
+            return False, hit.item.id
         ring = via_shape(at, nc.via_dia)
         floor = self.scene.stack.clearance_min
         for it in self.smd:
             if not clears(ring, it.copper, floor):
-                return False  # a via in (or against) an SMD pad of its own net: fab refuses via-in-pad
+                return False, None  # a via in (or against) an SMD pad of its own net: fab refuses via-in-pad
         for ref, box, _span in self.lanes:
             if ref in self.exempt:
                 continue
             x0, y0, x1, y1 = box
             r = nc.via_dia / 2.0
             if at[0] + r > x0 and at[0] - r < x1 and at[1] + r > y0 and at[1] - r < y1:
-                return False
+                return False, None
         if antipad_clash(self.scene, at, nc.via_dia, nc.net, ignore=self.ignore) is not None:
-            return False
+            return False, None
         if self.junction is not None and self.junction.clashes(self.scene, [p], ignore=self.ignore) is not None:
-            return False
-        return True
+            return False, None
+        return True, None
 
     # -- the via group (§4.3) ----------------------------------------------------------------------
 
@@ -669,6 +828,17 @@ class Router:
             goal_cells.setdefault(L, []).append((jx, jy))
         allg = sorted({c for v in goal_cells.values() for c in v})
         goal_cells["*"] = allg
+        hmemo: dict = {}
+
+        def h(ix, iy, L) -> float:
+            # `_h` is a pure function of the cell for this search's goals; a cell is pushed once per
+            # (arrival direction, via count), so its value is kept (the waist board: 22 % of the CPU).
+            k = (ix, iy, L)
+            v = hmemo.get(k)
+            if v is None:
+                v = self._h(goal_cells, ix, iy, L)
+                hmemo[k] = v
+            return v
         pq: list = []
         seen: dict = {}
         seq = 0
@@ -678,10 +848,17 @@ class Router:
             st = (ix, iy, L, d0, 0)
             if c < seen.get(st, math.inf):
                 seen[st] = c
-                heapq.heappush(pq, (c + self._h(goal_cells, ix, iy, L), c, seq, st, None))
+                heapq.heappush(pq, (c + h(ix, iy, L), c, seq, st, None))
                 seq += 1
         came: dict = {}
         n = 0
+        # The loop's constants, computed once with the same expressions the loop used to evaluate per
+        # move (so every cost is the same float): the step per direction, the turn cost per (layer,
+        # arriving direction + 1, leaving direction) — an entry stub may arrive with no direction (-1).
+        steps = [self.step * SQ2 if (dx and dy) else self.step for dx, dy in DIRS]
+        turns = {L: [[nc.turn_on(_turn_k(d0, di), L) for di in range(8)] for d0 in range(-1, 8)] for L in self.layers}
+        banned, free, cell_free = self.banned, self.free, self.cell_free
+        nx, ny = lat.nx, lat.ny
         while pq:
             f, c, _s, st, par = heapq.heappop(pq)
             if st in came:
@@ -697,18 +874,22 @@ class Router:
             if n > self.budget:
                 self.expanded += n
                 return None
+            turn = turns[L][d0 + 1]
+            fL = free[L]
             for di, (dx, dy) in enumerate(DIRS):
                 jx, jy = ix + dx, iy + dy
-                if not (0 <= jx < lat.nx and 0 <= jy < lat.ny):
+                if not (0 <= jx < nx and 0 <= jy < ny):
                     continue
-                if (L, jx, jy) in self.banned or not self.cell_free(L, jx, jy):
+                if (L, jx, jy) in banned:
                     continue
-                stepc = self.step * SQ2 if (dx and dy) else self.step
-                nc2 = c + stepc + nc.turn_on(_turn_k(d0, di), L)
+                v = fL.get((jx, jy))
+                if not (cell_free(L, jx, jy) if v is None else v):
+                    continue
+                nc2 = c + steps[di] + turn[di]
                 ns = (jx, jy, L, di, nv)
                 if nc2 < seen.get(ns, math.inf) - 1e-12:
                     seen[ns] = nc2
-                    heapq.heappush(pq, (nc2 + self._h(goal_cells, jx, jy, L), nc2, seq, ns, st))
+                    heapq.heappush(pq, (nc2 + h(jx, jy, L), nc2, seq, ns, st))
                     seq += 1
             if nv < self.via_cap:
                 for L2 in self.layers:
@@ -727,7 +908,7 @@ class Router:
                             ns = (jx, jy, L2, gd, nv + 1)
                             if nc2 < seen.get(ns, math.inf) - 1e-12:
                                 seen[ns] = nc2
-                                heapq.heappush(pq, (nc2 + self._h(goal_cells, jx, jy, L2), nc2, seq, ns, st))
+                                heapq.heappush(pq, (nc2 + h(jx, jy, L2), nc2, seq, ns, st))
                                 seq += 1
                         continue
                     if not self.cell_free(L2, ix, iy):
@@ -738,7 +919,7 @@ class Router:
                     ns = (ix, iy, L2, d0, nv + 1)
                     if nc2 < seen.get(ns, math.inf) - 1e-12:
                         seen[ns] = nc2
-                        heapq.heappush(pq, (nc2 + self._h(goal_cells, ix, iy, L2), nc2, seq, ns, st))
+                        heapq.heappush(pq, (nc2 + h(ix, iy, L2), nc2, seq, ns, st))
                         seq += 1
         self.expanded += n
         return None

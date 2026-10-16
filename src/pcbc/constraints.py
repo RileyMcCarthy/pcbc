@@ -2635,11 +2635,22 @@ class ClearanceTable:
     _class_away: dict = field(default_factory=dict, repr=False, compare=False)
     _class_creepage: dict = field(default_factory=dict, repr=False, compare=False)
     _default_clearance: float = 0.0
+    _memo: dict = field(default_factory=dict, repr=False, compare=False)
+    """`between`'s answers by (net_a, net_b): the table is built once per board and never changes, and
+    the router asks the same pair millions of times (19.9 M calls on the waist board, 2026-10-16)."""
 
     # -- the pair question ---------------------------------------------------------------------
 
     def between(self, net_a: str, net_b: str) -> tuple[float, str]:
         """(mm, why) for copper on `net_a` against copper on `net_b`."""
+        key = (net_a, net_b)
+        got = self._memo.get(key)
+        if got is None:
+            got = self._between(net_a, net_b)
+            self._memo[key] = got
+        return got
+
+    def _between(self, net_a: str, net_b: str) -> tuple[float, str]:
         if net_a and net_a == net_b:
             return (0.0, "same net")
         # KiCad resolves a clearance from the two items' own net classes and gives an unassigned

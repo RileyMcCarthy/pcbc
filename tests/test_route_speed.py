@@ -184,12 +184,14 @@ def _free_spot(r: Router, L: str):
     raise AssertionError("no free spot")
 
 
-def test_kept_verdicts_are_dropped_under_foreign_copper_and_kept_under_the_nets_own(buck_routed, monkeypatch):
+@pytest.mark.parametrize("filled", [False, True], ids=["few-buckets", "board-wide"])
+def test_kept_verdicts_are_dropped_under_foreign_copper_and_kept_under_the_nets_own(buck_routed, monkeypatch, filled):
     """A router of `5V` judges a cell free and a via legal; a later router of `5V` asks again. After `5V`'s own
     track is laid over the spot the verdicts are still the kept ones (no new judgement: its own copper is
     not its obstacle); after `5V`'s own via is set beside it the via verdict is judged again (a hole is,
     rule 3); after a `GND` track is laid over the spot both are judged again and both are now refused, as
-    a router that keeps nothing says."""
+    a router that keeps nothing says. `board-wide`: the tables first hold verdicts over the whole board, so
+    the drop walks the buckets around the new copper rather than the table's keys (`Verdicts.added`)."""
     design, pl, out = buck_routed
     sc = out.scene.fork()
     nc = net_cost(sc.cs, "5V")
@@ -197,6 +199,13 @@ def test_kept_verdicts_are_dropped_under_foreign_copper_and_kept_under_the_nets_
     r1 = Router(sc, nc, sc.layers)
     ix, iy = _free_spot(r1, L)
     p = r1.lat.pt(ix, iy)
+    if filled:
+        for jx in range(0, r1.lat.nx, 4):
+            for jy in range(0, r1.lat.ny, 4):
+                for LL in sc.layers:
+                    r1.cell_free(LL, jx, jy)
+                r1.via_legal(r1.lat.pt(jx, jy))
+        assert len(sc.verdicts.tables[("cell", L, nc.width_on(L))][1]) > 60
     calls = {"ok": 0, "via": 0}
     ok, vl = Slack.ok, Router._via_legal
 
@@ -258,3 +267,49 @@ def test_buck_routes_the_same_with_and_without_kept_verdicts(buck_routed, monkey
     assert _pieces(out) == _pieces(plain)
     assert _fails(out) == _fails(plain)
     assert out.links == plain.links
+
+
+def _finished_digest(out) -> str:
+    import hashlib
+    import json
+
+    rows = [list(map(str, r)) for r in _pieces(out) if r[1] not in set(out.unrouted)]
+    return hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+
+
+BUCK_FINISHED = "b3ff79791be10ac6d26538acbd8ddb2b15ad168d6b365e433822856cd0314bd8"
+"""sha256 of buck's in-memory route, every piece of every finished net in order (`_finished_digest`), measured
+on dev 7a71641 before any speed-up (layout.gen.py there b6e08c08...) and unchanged by them. A change to the
+search's arithmetic (its heuristic, its turn costs) moves it."""
+
+
+def test_buck_finished_copper_is_the_copper_dev_routed(buck_routed):
+    design, pl, out = buck_routed
+    assert _finished_digest(out) == BUCK_FINISHED
+
+
+BUCK_SEARCHES = "3df70e4e14d60ea00fd13b1963bfa59537cb19a8c2325e3ab3c6b03525bda23b"
+"""sha256 of every A* search buck's route makes — the net, the router's expansion count after it, and the raw
+runs it returns before the pull — measured on dev 7a71641 before any speed-up and unchanged by them. The pull
+smooths most arithmetic slips away (a diagonal priced as a straight step leaves the finished copper as it
+was); the raw search and its expansion count do not."""
+
+
+def test_buck_searches_expand_and_return_what_dev_did(monkeypatch, tmp_path):
+    import hashlib
+    import json
+
+    got = []
+    plain = Router.astar
+
+    def astar(self, *a, **k):
+        r = plain(self, *a, **k)
+        got.append([self.nc.net, self.expanded, None if r is None else [[L, [list(p) for p in pts]] for L, pts in r]])
+        return r
+
+    monkeypatch.setattr(Router, "astar", astar)
+    d = load_board(BUCK)
+    pl = place(d, name="buck", base=tmp_path)
+    route_stage(d, pl.job, pl, name="buck")
+    assert len(got) == 11
+    assert hashlib.sha256(json.dumps(got).encode()).hexdigest() == BUCK_SEARCHES

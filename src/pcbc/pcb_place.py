@@ -786,7 +786,9 @@ def _relate(design, job, feet, placed, keepouts, regions, resolved, order, moves
         # A clear spot in an earlier limit wins while it is beside the pin (within DECAP_NEXT_MM, the decoupling rule's
         # reach); farther than that, the later limits are searched too and a spot nearer by more than DECAP_MM takes it
         # (c3_usb: I0 left U1's caps a clear spot 8.9 mm from U1.3V3, and the open board had one 1.6 mm away).
-        tpads = [feet[tref].pad_world(p) for p in feet[tref].pads if p.net == anet] or [feet[tref].center()]
+        # The pin Place(to=) names, not every other pin that happens to sit on the same net
+        # (the buck's EN is also VBAT; a cap anchored there is not on VIN).
+        tpads = [feet[tref].pad_world(p) for p in feet[tref].pads if p.net == anet and (not named or p.num in named)] or [feet[tref].center()]
 
         def reach(g):
             f = feet[spec.ref]
@@ -923,7 +925,8 @@ def _farads(value: str) -> float:
 
 
 def _attach(spec: PlaceSpec, part: Foot, target: Foot, net: str, placed: list[Foot], keepouts, content: Rect, regions, corridors=None, named=None, clear: float = EDGE_CLEAR) -> tuple[tuple[float, float], float, str | None]:
-    tpads = [p for p in target.pads if p.net == net]
+    # `named` is the pads of the pin Place(to=) names. Another pin on that net is not this anchor.
+    tpads = [p for p in target.pads if p.net == net and (not named or p.num in named)]
     apads = [p for p in part.pads if p.net == net]
     if not tpads or not apads:
         at = f"layout.core.py:{spec.line}: " if spec.line else ""
@@ -954,7 +957,13 @@ def _attach(spec: PlaceSpec, part: Foot, target: Foot, net: str, placed: list[Fo
             # A closed-row pad escapes straight out through its lane; a part beside the row
             # (R10 left of the DS2 Addon's TSSOP, on the row's own height) needs a hop that runs
             # along the lane under the pads between, and those pads then have no escape.
-            dirs = [_EDGE_OUT[target.escape[tp.num]]]
+            # `escape` names the footprint's own side. Turn it with the part: a TQFP at
+            # rot=180 still has "right" in its library frame, and the pin is then on the left.
+            ox, oy = _rotate(*_EDGE_OUT[target.escape[tp.num]], target.rot)
+            if abs(ox) >= abs(oy):
+                dirs = [(math.copysign(1.0, ox), 0.0)]
+            else:
+                dirs = [(0.0, math.copysign(1.0, oy))]
         else:
             dx, dy = tw[0] - tc[0], tw[1] - tc[1]
             first = (math.copysign(1.0, dx), 0.0) if abs(dx) >= abs(dy) else (0.0, math.copysign(1.0, dy))

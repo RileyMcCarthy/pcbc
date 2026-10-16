@@ -23,8 +23,8 @@
 //   * the schematic is readable as drawn: every stroked text of the sheet (KiCad's <g class="stroked-text">, a string
 //     with a capital or a digit) is whole inside at least one schematic picture (the whole sheet or a crop) in which its
 //     glyphs are at least --sch-text CSS px tall (default 8, less 3% for rounding): the height is the text's own
-//     stroke box (getBBox of the picture's SVG put in the page by DevTools, the smaller side, so a turned text counts
-//     its height too) times the picture's drawn scale (its CSS width over its viewBox width),
+//     stroke box (getBBox of the picture's SVG put in the page by DevTools; the smaller side, so a turned text counts
+//     its height too, or the larger side for a single character, which can be narrower than tall) times the picture's drawn scale (its CSS width over its viewBox width),
 //   * every <img> states width and height attributes in the picture's own proportions (a viewer that applies no CSS
 //     draws it at that size; with CSS they give its box its shape before it decodes),
 //   * no BOM cell breaks inside a word (each word of a cell, split at spaces and commas, lies on one line),
@@ -128,7 +128,9 @@ const READ = `(() => {
       const b = g.getBBox();
       const whole = b.x >= vb.x - 1e-3 && b.y >= vb.y - 1e-3 && b.x + b.width <= vb.x + vb.width + 1e-3 && b.y + b.height <= vb.y + vb.height + 1e-3;
       const key = text + "@" + (b.x + b.width / 2).toFixed(2) + "," + (b.y + b.height / 2).toFixed(2);
-      const px = Math.min(b.width, b.height) * scale;
+      // A text's height is the smaller side of its stroke box (a turned text is taller than wide); a single character
+      // ("1", a pin number) can be narrower than it is tall, so its height is the larger side.
+      const px = ([...text].length > 1 ? Math.min(b.width, b.height) : Math.max(b.width, b.height)) * scale;
       const t = sch.texts[key] || (sch.texts[key] = { text, best: 0, where: null });
       pic.texts++;
       if (whole && px > t.best) { t.best = px; t.where = img.alt; }

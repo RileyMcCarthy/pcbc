@@ -122,3 +122,14 @@ def test_every_text_of_a_real_example_sheet_is_whole_and_readable_in_a_crop(tmp_
     assert len(texts) > 50 and len(c.tiles) > 2 and not c.long_texts, (len(texts), len(c.tiles), c.long_texts)
     assert not bad, [(t.text, t.box) for t in bad[:5]]
     assert sorted((t.text, t.box) for t in sheet_texts(c.overview)) == sorted((t.text, t.box) for t in texts)
+
+
+def test_a_path_s_extent_covers_its_arcs_and_reads_relative_steps():
+    """Which crops a path goes into is its extent: an arc can bulge past its two ends (KiCad draws arcs in buck's
+    sheet) and a lowercase command steps from the last point."""
+    from pcbc.sch_tiles import _path_box
+
+    x0, y0, x1, y1 = _path_box("M10 10 A5 5 0 0 1 20 10")  # a half circle from (10,10) to (20,10), radius 5
+    assert x0 <= 10 and x1 >= 20 and y0 <= 5 and y1 >= 15, (x0, y0, x1, y1)
+    assert _path_box("m10 10 l5 5 l5 -5 h-20 v-3") == (0.0, 7.0, 20.0, 15.0)
+    assert _path_box("M 1,2\n3,4\n") == (1.0, 2.0, 3.0, 4.0)

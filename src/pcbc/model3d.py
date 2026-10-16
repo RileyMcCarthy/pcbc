@@ -24,13 +24,14 @@ under 0.07 mm (its bottom set on the board).
 from __future__ import annotations
 
 import json
+import os
 import re
 import struct
 import subprocess
 import tempfile
 from pathlib import Path
 
-__all__ = ["glb_boxes", "model_offset", "model_rotate"]
+__all__ = ["glb_boxes", "missing_bodies", "model_offset", "model_rotate"]
 
 Box = tuple[float, float, float, float, float, float]  # x0, y0, z0, x1, y1, z1 in the model frame (mm, y up)
 
@@ -152,3 +153,84 @@ def model_offset(model: Path, placed: Path, rotate: tuple[float, float, float], 
     dy = (p[1] + p[4]) / 2 - (m[1] + m[4]) / 2
     dz = p[2] - m[2]
     return (round(dx, 3) + 0.0, round(dy, 3) + 0.0, round(dz, 3) + 0.0), ""
+
+
+_MODEL_LINE = re.compile(r'\(model\s+"([^"]*)"')
+_VAR = re.compile(r"\$\{([A-Za-z0-9_]+)\}|\$\(([A-Za-z0-9_]+)\)")
+
+
+def _model_blocks(block: str) -> list[tuple[str, bool]]:
+    """(path as written, hidden) of every `(model ...)` in a footprint block."""
+    from .sexp import matching_paren
+
+    out = []
+    for m in _MODEL_LINE.finditer(block):
+        end = matching_paren(block, m.start())
+        body = block[m.start() : end + 1]
+        out.append((m.group(1), bool(re.search(r"\(hide\s+yes\)|\(hide\)", body))))
+    return out
+
+
+def _resolve(raw: str, pcb_dir: Path, env: dict[str, str]) -> tuple[Path | None, str | None]:
+    """(file KiCad would open, None) or (None, the variable that is not set)."""
+    for m in _VAR.finditer(raw):
+        name = m.group(1) or m.group(2)
+        if not env.get(name):
+            return None, name
+    path = Path(_VAR.sub(lambda m: env[m.group(1) or m.group(2)], raw))
+    return (path if path.is_absolute() else pcb_dir / path), None
+
+
+def missing_bodies(pcb: Path, glb: Path, refs, env: dict[str, str] | None = None, *, shown_from: Path | None = None) -> dict[str, str]:
+    """Every part of `refs` that has no 3D body in `glb` (a `kicad-cli pcb export glb` of `pcb`), with why, as facts:
+    the GLB is the measure (a part is drawn when a node named by its reference carries a mesh); the footprint's
+    `(model ...)` lines say why one is not. kicad-cli prints "File not found" and still exits 0 for a model that
+    is not on disk (the example parts' STEP files are gitignored), so its exit code says nothing about this.
+    A part not on the board, or marked do-not-populate (the export leaves those out), is not listed. Paths are
+    shown relative to `shown_from` (the board.py directory) when they lie under it, else as the footprint writes
+    them."""
+    from .sexp import board_footprint_spans, footprint_reference
+
+    env = dict(os.environ if env is None else env)
+    pcb = Path(pcb)
+    text = pcb.read_text()
+    drawn = set(glb_boxes(glb))
+    blocks: dict[str, str] = {}
+    for a, b in board_footprint_spans(text):
+        ref = footprint_reference(text[a:b])
+        if ref:
+            blocks[ref] = text[a:b]
+
+    def shown(raw: str, path: Path) -> str:
+        if shown_from is None or _VAR.search(raw):
+            return raw
+        rel = os.path.relpath(path.resolve(), Path(shown_from).resolve())
+        return raw if rel.startswith("..") else Path(rel).as_posix()
+
+    out: dict[str, str] = {}
+    for ref in sorted(refs):
+        block = blocks.get(ref)
+        if block is None or ref in drawn:
+            continue
+        if re.search(r"\(attr\b[^)]*\bdnp\b", block):
+            continue
+        models = _model_blocks(block)
+        if not models:
+            out[ref] = "its footprint names no 3D model"
+            continue
+        if all(hidden for _, hidden in models):
+            out[ref] = "its footprint's 3D model is hidden"
+            continue
+        whys = []
+        for raw, hidden in models:
+            if hidden:
+                continue
+            path, unset = _resolve(raw, pcb.parent, env)
+            if unset:
+                whys.append(f"{raw}: {unset} is not set")
+            elif not path.is_file():
+                whys.append(f"{shown(raw, path)} is not on disk")
+            else:
+                whys.append(f"KiCad loaded no geometry from {shown(raw, path)}")
+        out[ref] = "; ".join(whys)
+    return out

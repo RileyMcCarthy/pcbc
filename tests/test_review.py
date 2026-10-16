@@ -711,7 +711,11 @@ def test_the_static_page_has_no_script_and_every_picture_decodes():
     assert "<script" not in page.lower() and f'content="{STATIC_CSP}"' in page
     assert not _re.search(r"""(?:src|href)=["'](?!data:|#)""", page), "nothing but data: pictures and in-page anchors"
     imgs = _re.findall(r'<img src="data:(image/[\w+.-]+);base64,([A-Za-z0-9+/=]+)"', page)
-    assert [m for m, _ in imgs] == ["image/svg+xml"] * 5 + ["image/jpeg"] * 4
+    from pcbc.sch_tiles import cut
+
+    crops = len(cut(_SCH_SVG).tiles)  # the 200 mm sheet in crops a phone can read, after the whole sheet
+    assert crops > 1
+    assert [m for m, _ in imgs] == ["image/svg+xml"] * (5 + crops) + ["image/jpeg"] * 4
     for mime, b64 in imgs:
         data = base64.b64decode(b64)
         if mime == "image/svg+xml":
@@ -773,7 +777,10 @@ def test_the_static_page_shows_every_section_decoded_on_a_phone_and_a_desktop_wi
     assert r["ok"], r
     for name, vw in (("phone", 375), ("desktop", 1280)):
         v = r["views"][name]
-        assert v["scripts"] == 0 and v["images"] == v["decoded"] == 9 and v["scrollWidth"] == v["vw"] == vw, v
+        from pcbc.sch_tiles import cut
+
+        want = 9 + len(cut(_SCH_SVG).tiles)
+        assert v["scripts"] == 0 and v["images"] == v["decoded"] == want and v["scrollWidth"] == v["vw"] == vw, v
     assert (tmp_path / "shots" / "static-phone.png").stat().st_size > 1000
 
 
@@ -840,3 +847,277 @@ def test_review_renders_four_still_pictures_of_the_board(tmp_path):
         assert len(set(small)) > 10, "a picture, not a blank"
         seen.add(small)
     assert len(seen) == 4, "four different views"
+
+
+# ------------------------------------------------------------------------------------------------ 3D bodies
+# A fresh checkout has no STEP for the example parts (.gitignore: examples/**/*.step), kicad-cli's GLB export prints
+# "File not found" and exits 0, and the review used to say nothing (the marks refuter, 2026-10-16: buck J_IN, J_OUT, U1
+# and node J_LOAD, U4 had no body). The review measures the GLB and states every part without a body, with why.
+
+
+def _fp(ref: str, model: str | None = None, *, hide: bool = False, attr: str = "smd") -> str:
+    m = (f'\n\t\t(model "{model}"\n\t\t\t(offset (xyz 0 0 0))' + ("\n\t\t\t(hide yes)" if hide else "") + "\n\t\t)") if model else ""
+    return (f'\n\t(footprint "x:{ref}"\n\t\t(layer "F.Cu")\n\t\t(at 0 0 0)\n\t\t(property "Reference" "{ref}" (at 0 0 0) (layer "F.SilkS"))'
+            f"\n\t\t(attr {attr}){m}\n\t)")
+
+
+def test_every_part_without_a_3d_body_is_named_with_why(tmp_path):
+    from pcbc.model3d import missing_bodies
+
+    board_dir = tmp_path / "box"
+    pcb = board_dir / "layout" / "box" / "routed" / "layout.kicad_pcb"
+    pcb.parent.mkdir(parents=True)
+    (board_dir / "components").mkdir()
+    (board_dir / "components" / "a.step").write_text("ISO-10303-21;")
+    lib = tmp_path / "kicadlib"
+    (lib / "R.3dshapes").mkdir(parents=True)
+    (lib / "R.3dshapes" / "R.step").write_text("ISO-10303-21;")
+    pcb.write_text("(kicad_pcb (version 20260206)" + "".join([
+        _fp("A", "../../../components/a.step"),          # on disk, KiCad drew nothing from it
+        _fp("B", "../../../components/b.step"),          # not on disk (a gitignored STEP)
+        _fp("C"),                                        # no model at all (the ESP32-C6)
+        _fp("D", "${PCBC_TEST_UNSET_3D}/d.step"),        # a library variable that is not set
+        _fp("E", "../../../components/b.step", attr="smd dnp"),  # do not populate: the export leaves it out
+        _fp("F", "${KICAD10_3DMODEL_DIR}/R.3dshapes/R.step"),    # drawn
+        _fp("G", "../../../components/a.step", hide=True),        # hidden
+        _fp("FID1"),                                     # on the board, not a part of board.py
+    ]) + "\n)\n")
+    glb = tmp_path / "board.glb"
+    glb.write_bytes(_boxes_glb([("F", (0, 0, 0), (1, 1, 1), _KICAD_PAD)]))
+    env = {"KICAD10_3DMODEL_DIR": str(lib)}
+    got = missing_bodies(pcb, glb, ["A", "B", "C", "D", "E", "F", "G", "H"], env, shown_from=board_dir)
+    assert got == {
+        "A": "KiCad loaded no geometry from components/a.step",
+        "B": "components/b.step is not on disk",
+        "C": "its footprint names no 3D model",
+        "D": "${PCBC_TEST_UNSET_3D}/d.step: PCBC_TEST_UNSET_3D is not set",
+        "G": "its footprint's 3D model is hidden",
+    }, got
+
+
+def test_both_pages_state_the_parts_without_a_3d_body():
+    from pcbc.review import bodies_fact
+
+    bodies = bodies_fact({"J_IN": "components/JST/B2B-XH-A/X.step is not on disk", "U1": "its footprint names no 3D model"}, 13)
+    assert bodies == ("11 of 13 parts; no 3D body: J_IN (components/JST/B2B-XH-A/X.step is not on disk); "
+                      "U1 (its footprint names no 3D model)", True)
+    assert bodies_fact({}, 13) == ("every part has one (13 of 13)", False)
+    assert bodies_fact(None, 13)[1] is True
+    static = _static_text(bodies=bodies)
+    assert '<p class="bad" id="bodies">3D bodies: 11 of 13 parts; no 3D body: J_IN (components/JST/B2B-XH-A/X.step is not on disk)' in static
+    full = render_html(title="b", board_mm=(1.0, 1.0), layers=2, stackup="s", pcb_name="p", source_text=None, sch_svg=None,
+                       front_svg=None, back_svg=None, copper_svg=None, silk_svg=None, glb_b64="AAAA", bom_rows=[], notes=[],
+                       bodies=bodies)
+    assert '<p class="viewer-error" id="board-3d-bodies">3D bodies: 11 of 13 parts; no 3D body: J_IN' in full
+    assert "Chip footprints here have no STEP" not in full  # the old blanket claim, true of no board in particular
+
+
+@_pytest.mark.kicad
+def test_the_glb_kicad_writes_is_the_measure_of_which_parts_have_a_body(tmp_path):
+    """buck placed, its footprints' STEPs copied beside a copy of the board: KiCad draws every part whose model is on
+    disk, and the one whose STEP is taken away is named, with the path, and nothing else is."""
+    from conftest import placed_board
+    from pcbc.fab import kicad_cli
+    from pcbc.model3d import missing_bodies
+    from pcbc.review import _export_glb, _kicad_env
+
+    buck = _Path(__file__).resolve().parents[1] / "examples" / "buck" / "buck.py"
+    placed = placed_board("buck", buck)
+    work = tmp_path / "buck"
+    pcb = work / "layout" / "buck" / "placed" / "layout.kicad_pcb"
+    pcb.parent.mkdir(parents=True)
+    _shutil.copy(placed, pcb)
+    _shutil.copytree(buck.parent / "components", work / "components")
+    steps = sorted((work / "components").rglob("*.step"))
+    refs = _re.findall(r'\(property "Reference" "([^"]+)"', pcb.read_text())
+    parts = [r for r in refs if not r.startswith("FID")]
+
+    def measure() -> dict[str, str]:
+        glb = tmp_path / "board.glb"
+        step = _export_glb(kicad_cli(), pcb, glb)
+        assert step["returncode"] == 0, step
+        return missing_bodies(pcb, glb, parts, _kicad_env(), shown_from=work)
+
+    before = measure()
+    assert all(why.endswith("is not on disk") for why in before.values()), before  # a fresh checkout has no STEP
+    if not steps:
+        _pytest.skip("no example STEP on disk (a fresh checkout); `pcbc fetch` restores them")
+    gone = next(s for s in steps if "TPS54202" in str(s))
+    gone.unlink()
+    after = measure()
+    rel = gone.relative_to(work).as_posix()
+    assert after == {**before, "U1": f"{rel} is not on disk"}, after
+
+
+@_pytest.mark.kicad
+def test_the_review_of_a_board_whose_step_is_gone_says_so_on_both_pages_and_in_its_report(tmp_path, monkeypatch):
+    """review_job end to end on a copy of placed buck with the TPS54202's STEP taken away (still renders stubbed: they
+    are the slow part and say nothing about which bodies exist)."""
+    import pcbc.review as review
+    from conftest import placed_board
+
+    buck = _Path(__file__).resolve().parents[1] / "examples" / "buck" / "buck.py"
+    placed = placed_board("buck", buck)
+    work = tmp_path / "buck"
+    _shutil.copytree(placed.parents[3], work)
+    steps = sorted((work / "components").rglob("*.step"))
+    if not steps:
+        _pytest.skip("no example STEP on disk (a fresh checkout); `pcbc fetch` restores them")
+    gone = next(s for s in steps if "TPS54202" in str(s))
+    gone.unlink()
+    monkeypatch.setattr(review, "_render_stills", lambda cli, pcb, out_dir: ([], []))
+    r = review.review_job(work / "buck.py", open_html=False)
+    assert r["error"] is None and r["stage"] == "place", r
+    rel = gone.relative_to(work).as_posix()
+    assert r["no_3d_body"] == {"U1": f"{rel} is not on disk"}, r["no_3d_body"]
+    static = _Path(r["static_html"]).read_text()
+    full = _Path(r["html"]).read_text()
+    want = f"no 3D body: U1 ({rel} is not on disk)"
+    assert f'<div class="bad"><dt>3D bodies</dt><dd>' in static and want in static
+    assert '<p class="bad" id="bodies">' in static and '<p class="viewer-error" id="board-3d-bodies">' in full and want in full
+    # Paths on the pages are the board.py directory's (the phone that reads them has none of this machine's paths).
+    for where in {str(work), str(work.resolve())}:
+        assert where not in static and where not in full, where
+    assert "<dt>Board file</dt><dd>layout/buck/placed/layout.kicad_pcb</dd>" in static
+    assert '<p class="hint">layout.core.py</p>' in full and '<p class="hint">layout/buck/placed/layout.gen.py</p>' in full
+    # The GLB is the full page's; the static page, which has none, does not speak of one.
+    assert "export glb" in full and "export glb" not in static
+
+
+# ------------------------------------------------------------------------------------------------ the phone schematic
+# The static page's sheet in crops (pcbc.sch_tiles; its own tests: test_sch_tiles.py, whose KiCad-shaped sheet these use).
+from test_sch_tiles import _kicad_sheet, _sheet_grid_texts  # noqa: E402
+
+
+def test_the_static_page_carries_the_whole_sheet_then_its_crops():
+    from pcbc.sch_tiles import cut
+
+    sheet = _kicad_sheet(300.0, 200.0, _sheet_grid_texts())
+    c = cut(sheet)
+    page = _static_text(sch_svg=sheet)
+    sch = page[page.index('<section id="sch">'):page.index('<section id="front">')]
+    assert sch.count("<img ") == 1 + len(c.tiles)
+    assert f"in {len(c.tiles)} crops" in sch and "1.27 mm text is 8 CSS px tall on a 375 px phone" in sch
+    for label, _, _ in c.tiles:
+        assert f'id="sch-{label}"' in sch and f'href="#sch-{label}"' in sch
+
+
+def _real_static(**over) -> str:
+    """The static page of a 300 x 200 mm KiCad-shaped sheet, its BOM and its 3D renders."""
+    return _static_text(sch_svg=_kicad_sheet(300.0, 200.0, _sheet_grid_texts()), **over)
+
+
+_PAGE_MUTANTS = {
+    # (how the page is made wrong, what the checker must say)
+    "no-crops": ("sch", "schematic texts are under 8 px in every picture they are whole in"),
+    "crops-at-4px": ("tiles4", "schematic texts are under 8 px in every picture they are whole in"),
+    "bom-wraps-anywhere": (lambda p: p.replace("  th, td {{ overflow-wrap: normal; word-break: normal; }}\n".replace("{{", "{").replace("}}", "}"), ""),
+                           "BOM cells break inside a word"),
+    "no-size-attrs": (lambda p: _re.sub(r' width="\d+" height="\d+"', "", p), "states no width and height attributes"),
+    "wrong-size-attrs": (lambda p: _re.sub(r' width="343" height="(\d+)"', lambda m: f' width="343" height="{int(m.group(1)) * 2}"', p, count=1),
+                         "not its own proportions"),
+    "renders-3-plus-1": (lambda p: p.replace("grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;",
+                                             "grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px;"),
+                         "the 3D renders sit in rows of 3 + 1"),
+}
+
+
+def test_the_static_page_of_a_wide_sheet_reads_at_8px_on_a_phone_with_scripts_off(tmp_path):
+    """Chrome, scripts off, a 375 px phone and a desktop: every text of the sheet is whole in a picture where it is at
+    least 8 CSS px tall (measured from the drawn SVG, not from pcbc's numbers), every picture states its size, no BOM
+    cell breaks inside a word, the 3D renders fill two rows of two on the desktop."""
+    r = _static_check(_static_page(tmp_path, _real_static()), "--shots", str(tmp_path / "shots"))
+    assert r["ok"], r["failures"]
+    phone = r["views"]["phone"]["schText"]
+    assert phone["smallest"] >= 8 * 0.97 and phone["overview"]["textPx"] < 2, phone  # whole sheet ~1.4 px; crops >= 8
+
+
+@_pytest.mark.parametrize("mutant", sorted(_PAGE_MUTANTS))
+def test_a_static_page_a_phone_cannot_read_fails_the_check(tmp_path, monkeypatch, mutant):
+    import pcbc.review as review
+    import pcbc.sch_tiles as tiles
+
+    how, want = _PAGE_MUTANTS[mutant]
+    if how == "sch":
+        monkeypatch.setattr(review, "_static_sheet", lambda svg, pic: pic(svg, "Schematic", "none", "sch"))
+        page = _real_static()
+    elif how == "tiles4":
+        monkeypatch.setattr(tiles, "TEXT_PX", 4.0)
+        monkeypatch.setattr(tiles.cut, "__kwdefaults__", {"phone_px": tiles.PHONE_PX, "text_px": 4.0, "aspect": tiles.TILE_ASPECT})
+        page = _real_static()
+    else:
+        page = how(_real_static())
+        assert page != _real_static(), "the mutation changed nothing"
+    r = _static_check(_static_page(tmp_path, page, f"{mutant}.html"))
+    assert not r["ok"] and any(want in f for f in r["failures"]), r.get("failures", r)
+
+
+def test_the_check_asks_for_the_inner_copper_sections(tmp_path):
+    r = _static_check(_static_page(tmp_path, _real_static()), "--inner", "2")
+    assert not r["ok"] and any("no section in1" in f for f in r["failures"]), r["failures"]
+    page = _real_static(inner=[("In1.Cu", _PCB_SVG), ("In2.Cu", _PCB_SVG)])
+    r = _static_check(_static_page(tmp_path, page, "inner.html"), "--inner", "2")
+    assert r["ok"], r["failures"]
+
+
+def test_inner_copper_gets_a_section_and_a_tab_and_the_static_check_counts_it():
+    from pcbc.review import STATIC_PICTURES, inner_layers, static_page_problems
+
+    assert inner_layers(2) == [] and inner_layers(4) == ["In1.Cu", "In2.Cu"] and inner_layers(6)[-1] == "In4.Cu"
+    page = _static_text(inner=[("In1.Cu", _PCB_SVG), ("In2.Cu", _PCB_SVG)])
+    assert '<section id="in1"><h2>Inner copper In1.Cu</h2>' in page and '<a href="#in2">In2.Cu</a>' in page
+    assert page.index('<section id="back">') < page.index('<section id="in1">') < page.index('<section id="silk">')
+    need = {**STATIC_PICTURES, "in1": 1, "in2": 1}
+    assert static_page_problems(page, need) == []
+    assert "no section in2" in static_page_problems(_static_text(inner=[("In1.Cu", _PCB_SVG)]), need)
+    full = render_html(title="b", board_mm=(1.0, 1.0), layers=4, stackup="s", pcb_name="p", source_text=None, sch_svg=None,
+                       front_svg=None, back_svg=None, copper_svg=None, silk_svg=None, glb_b64=None, bom_rows=[], notes=[],
+                       inner_svgs=[("In1.Cu", _PCB_SVG), ("In2.Cu", None)])
+    assert 'data-tab="in1">In1.Cu</label>' in full and '<section id="in1"><div class="plot">' in full
+    assert '<section id="in2"><p class="empty">In2.Cu SVG missing' in full and "#tab-in2:checked ~ #in2" in full
+
+
+def test_every_static_picture_states_its_size_and_bom_cells_break_only_between_words():
+    import base64
+
+    page = _real_static()
+    for m in _re.finditer(r'<img src="data:(image/[\w+.-]+);base64,([A-Za-z0-9+/=]+)"( width="(\d+)" height="(\d+)")?', page):
+        assert m.group(3), f"a {m.group(1)} picture without width and height"
+        w, h = int(m.group(4)), int(m.group(5))
+        data = base64.b64decode(m.group(2))
+        if m.group(1) == "image/svg+xml":
+            vb = [float(v) for v in _re.search(rb'viewBox="([^"]+)"', data).group(1).split()]
+            ratio = vb[3] / vb[2]
+        else:
+            import io
+
+            from PIL import Image
+
+            iw, ih = Image.open(io.BytesIO(data)).size
+            ratio = ih / iw
+        assert w == 343 and abs(h - 343 * ratio) <= 1, (w, h, ratio)
+    assert "<td>C1,<wbr>C2,<wbr>C3" in page and "th, td { overflow-wrap: normal; word-break: normal; }" in page
+
+
+@_pytest.mark.kicad
+def test_a_four_layer_board_s_review_shows_its_inner_copper(tmp_path, monkeypatch):
+    """node is 4 layers (GND on In1.Cu, 3V3 on In2.Cu): both pages show each inner layer as KiCad plots it."""
+    import pcbc.review as review
+    from conftest import placed_board
+
+    node = _Path(__file__).resolve().parents[1] / "examples" / "node" / "node.py"
+    work = tmp_path / "node"
+    _shutil.copytree(placed_board("node", node).parents[3], work)
+    monkeypatch.setattr(review, "_render_stills", lambda cli, pcb, out_dir: ([], []))
+    r = review.review_job(work / "node.py", open_html=False)
+    assert r["error"] is None, r
+    static = _Path(r["static_html"]).read_text()
+    full = _Path(r["html"]).read_text()
+    for k, layer in ((1, "In1.Cu"), (2, "In2.Cu")):
+        svg = (work / "layout" / "node" / "review" / f"{layer.replace('.', '_')}.svg").read_text()
+        assert "<path" in svg or "<polygon" in svg, f"{layer} plotted nothing"
+        sec = static[static.index(f'<section id="in{k}">'):]
+        sec = sec[:sec.index("</section>")]
+        assert f"Inner copper {layer}" in sec and "<img " in sec, sec[:300]
+        assert f'data-tab="in{k}">{layer}</label>' in full
+    assert not [p for p in r["static_problems"] if "in1" in p or "in2" in p], r["static_problems"]

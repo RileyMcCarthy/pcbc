@@ -212,9 +212,24 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
     from .patterns import hard_refusals
     from .route_scene import build_scene
 
+    from . import progress
+
     t0 = time.perf_counter()
-    cs = job.constraints
+    cpu: dict[str, float] = {}
     out = RouteOut()
+    out.stats["cpu_s"] = cpu
+    c0 = [time.process_time()]
+
+    def mark(stage: str, nxt: str | None = None) -> None:
+        # The CPU this process spent since the last mark, booked to `stage`; `nxt` is announced (`progress`).
+        t = time.process_time()
+        cpu[stage] = round(cpu.get(stage, 0.0) + t - c0[0], 3)
+        c0[0] = t
+        if nxt is not None:
+            progress.note(f"route: {nxt}")
+
+    progress.note("route: scene")
+    cs = job.constraints
     scene = build_scene(design, job, cs, placement.feet)
     out.scene = scene
     core_items = [_core_piece(c) for c in core_cu]
@@ -236,29 +251,37 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
     def take(pieces) -> None:
         owned.extend(pieces)
 
+    mark("scene", "patterns (pre)")
     if patterns:
         plan = _pattern_stage(ctx_args, "pre", scene, (), out)
         take(plan.pieces)
+        mark("patterns_pre", "fanout")
         fan, notes = fanout_pieces(design, job, name, scene, claimed=plan.claimed)
         if fan:
             scene.add(scene.item_of(p) for p in fan)
         take(fan)
         out.fanout = notes
+        mark("fanout")
     poured = plane_pours(design, job, name) if pours else []
     out.pours = poured
     scene.zone_rules = tuple(scene.zone_rules) + zone_rules_of(poured)
+    mark("pours", "patterns (post)")
     if patterns:
         plan = _pattern_stage(ctx_args, "post", scene, tuple(owned), out)
         take(plan.pieces)
         fatal = hard_refusals(plan)
         if fatal:
             raise PatternRefused("pattern refused:\n" + "\n".join(r.move for r in fatal))
+        mark("patterns_post", "router")
     routed = route_nets(design, job, scene, name=name, out=out, how=order, core_tracks=core_tracks)
     take(routed)
+    mark("router", "patterns (final)")
     if patterns:
         plan = _pattern_stage(ctx_args, "final", scene, tuple(owned), out)
         take(plan.pieces)
+        mark("patterns_final")
     out.stats["route_ms"] = int(round((time.perf_counter() - t0) * 1000))
+    progress.note("route: relax")
     if relax and owned:
         from .route_relax import relax_pieces
 
@@ -266,6 +289,7 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
         owned = list(got.owned)
         out.notes += list(got.notes)
         out.stats["relax"] = got.stats
+    mark("relax", "prune and merge")
     out.unrouted = sorted({f.net for f in out.failed})
     owned, out.stats["unfinished_dropped"] = drop_unfinished(owned, out.unrouted)
     out.pieces, out.stats["dangling_removed"] = prune_dangling(design, job, placement.feet, _dedup_pieces(owned), core_pieces, poured)
@@ -280,6 +304,7 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
             out.notes.append(f"prune: cut the {r['net']} {r['reason']} track of {r['owner'] or 'no owner'} at {at} back to ({ta[0]:g},{ta[1]:g})->({tb[0]:g},{tb[1]:g}): {r['why']} (KiCad would call it dangling); what it joins stays joined")
             continue
         out.notes.append(f"prune: removed the {r['net']} {r['reason']} {r['kind']} of {r['owner'] or 'no owner'} at {at}: {r['why']} (KiCad would call it dangling; removing it opens nothing)")
+    mark("prune", "the router's own count of open links")
     final, core_items_now = final_scene(design, job, placement.feet, core_pieces, out.pieces, scene.zone_rules)
     out.stats["core_ends"] = core_end_states(final, core_pieces, core_items_now, first_ends, out.stats.get("core_ends") or {}, out.unrouted)
     # The router's own claim, per net, on the copper it hands on: how many links are still open,
@@ -293,6 +318,7 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
         raise AssertionError("the router reported " + ", ".join(lost) + " routed and its own copper leaves " + ", ".join(f"{n} {padded[n]}" for n in lost) + " link(s) between its pads open")
     out.stats["ms"] = int(round((time.perf_counter() - t0) * 1000))
     out.stats["census"] = _census(out.pieces)
+    mark("open_links")
     if problems is not None:
         write_problems(problems, design, job, scene, out)
     return out
@@ -1280,8 +1306,17 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
     todo = [n for n in nets if len({(it.owner, it.block) for it in scene.pads_of(n)}) >= 2 and (net_open(scene, n) or free_core_ends(scene, n, core_tracks))]
     order = order if order is not None else net_order(scene, todo, cs, how=how, constrained=constrained_nets(job, design))
     out.order = list(order)
+    from . import progress
+
+    net_cpu: dict[str, float] = out.stats.setdefault("cpu_nets", {})
+    link_cpu: list[dict] = out.stats.setdefault("link_cpu", [])
+    c_pairs = time.process_time()
+    progress.note("route: router", "differential pairs")
     made: list[Piece] = route_pairs(design, job, scene, out=out)
-    for net in order:
+    if out.stats.get("pairs"):
+        net_cpu["(pairs)"] = round(time.process_time() - c_pairs, 3)
+    for n_net, net in enumerate(order):
+        c_net = time.process_time()
         nc = net_cost(cs, net)
         layers = route_layers(scene, nc)
         terms, links, (find, union) = net_links(design, scene, net, core_tracks, cs)
@@ -1344,7 +1379,10 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
                 lnc = replace(lnc, rule=junction_rule(scene, cs, net, lk, lnc))
             llayers = route_layers(scene, lnc) if lk is not None else layers
             left = None if lnc.via_count_max is None else max(0, lnc.via_count_max - vias_used)
+            progress.note(None, f"net {net} ({n_net + 1} of {len(order)}), link {done + len(tried) + 1}: {terms[i].owner} -> {terms[j].owner}")
+            c_link = time.process_time()
             runs, r, reachable = _link(scene, lnc, llayers, terms[i], terms[j], left)
+            link_cpu.append({"net": net, "a": terms[i].owner, "b": terms[j].owner, "ok": runs is not None, "cpu_s": round(time.process_time() - c_link, 3), "expanded": r.expanded})
             if runs is None:
                 return fail(i, j, r, reachable, lnc, llayers, lk)
             pieces = _runs_to_pieces(net, lnc, runs, r.groups, link=(lk.key if (fielded and lk is not None) else ""), necks=r.necks)
@@ -1483,6 +1521,7 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
                 out.notes.append(note)
                 ends[end_key(t)] = {"route": "failed", "why": note}
         out.links[net] = [done, need]
+        net_cpu[net] = round(time.process_time() - c_net, 3)
     return made
 
 

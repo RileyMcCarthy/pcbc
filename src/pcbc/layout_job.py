@@ -609,7 +609,7 @@ def route_in_passes(design: Design, job, pl, *, name: str, core_cu: list[Copper]
             return any(adopt_key(b) == key for b in by_sig.get(signature(c), ()))
 
         missing = [c for c in core_cu if c.id not in locked_ids and not reproduced(c)]
-        passes.append({"locked": sorted(locked_ids), "reproduced": sorted(c.id for c in core_cu if c.id not in locked_ids and reproduced(c)), "missing": sorted(c.id for c in missing)})
+        passes.append({"locked": sorted(locked_ids), "reproduced": sorted(c.id for c in core_cu if c.id not in locked_ids and reproduced(c)), "missing": sorted(c.id for c in missing), "cpu_s": round(sum((rt.stats.get("cpu_s") or {}).values()), 3)})
         if not missing or len(passes) > LOCK_PASSES:
             return rt, produced, groups, passes
         want = locked_ids | {c.id for c in missing}

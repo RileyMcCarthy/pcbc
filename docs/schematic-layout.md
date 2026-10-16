@@ -672,7 +672,9 @@ How gen is written:
   - **Drawn values are compared, not imposed** (`sch_emit._settle`): the sheet is laid out with every lock of a drawn
     value (the paper, a region's `at=`, a `SchPlace(at=)`, `SchLabel`, `SchPower`, `SchText`) left out; a lock equal to
     the result is met, and gen names its line. Otherwise the locks that differ, of the earliest stage (paper and
-    origins, poses, names and symbols, texts), are applied, and the rest compared again.
+    origins, poses, names and symbols, texts), are applied, and the rest compared again. A core that poses every part
+    with `SchPlace(at=)` is drawn at those poses in one pass (`_fully_posed`): the stripped search places the board
+    once per posed part, and the poses are already the sheet.
   - **Of the poses that differ, the causes first** (`sch_emit._causal_poses`): in each region one is tried alone,
     the one whose pose put in place makes most of the region's other differing poses come out as locked (placement
     alone, with the pass's pushes; one `resolve` each), then one its part's own spec cannot reach, then placement order.

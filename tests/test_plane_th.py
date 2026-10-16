@@ -179,3 +179,14 @@ def test_a_pour_that_joins_no_pad_or_shares_its_layer_owns_nothing(tmp_path):
     assert owned_planes(sc, "GND") == frozenset()
     sc.zone_rules = (replace(z, connect="thermal"),)
     assert owned_planes(sc, "GND") == frozenset({"In1.Cu"})
+
+
+def test_a_core_pour_that_joins_no_pad_says_so_to_the_router():
+    """`route_native.zone_rules_of` carries a pour's `connect` into its `ZoneRule`, so a core `Pour` written
+    `connect="none"` is not taken for a plane that joins the pads inside it."""
+    from pcbc.model import Copper
+    from pcbc.route_native import zone_rules_of
+
+    pts = ((0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0))
+    rules = zone_rules_of([Copper("pour", "", "GND", layer="In1.Cu", points=pts, connect=c, clearance=0.2, min_thickness=0.1) for c in ("none", "solid", "thermal")])
+    assert [z.connect for z in rules] == ["none", "solid", "thermal"]

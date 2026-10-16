@@ -477,3 +477,40 @@ def test_an_attach_with_pin_naming_a_pin_of_another_net_hangs_it_there(tmp_path:
     assert check_board(board, pcb=False) == []
     _sheet, rep = _emit(board)
     assert rep["readability"]["hard"] == 0
+
+
+@pytest.mark.parametrize("pwr_at", [(217.17, 62.23), (236.22, 81.28)])
+def test_two_locked_region_origins_whose_frames_overlap_are_refused_naming_both_lines(tmp_path: Path, pwr_at: tuple):
+    """refute:sch-locks (2026-10-16): node's pwr and mcu regions both locked at (217.17, 62.23) were drawn one over the
+    other, VBUS's wires met GND's, and `pcbc sch` failed as a netlist mismatch naming no line of schematic.core.py.
+    Two locked origins whose frames overlap are a fact naming both lines, the origins and the overlap
+    (`sch_emit._refuse_locked_frames`); one locked a little off the other is refused the same way. Mutation: the
+    `_refuse_locked_frames(best)` call removed (the stacked sheet is then emitted)."""
+    board = _copy(tmp_path, "node")
+    core = board.parent / "schematic.core.py"
+    lines = core.read_text().splitlines()
+    i = next(i for i, ln in enumerate(lines) if ln.startswith('SchRegion("pwr"'))
+    j = next(i for i, ln in enumerate(lines) if ln.startswith('SchRegion("mcu"'))
+    lines[i] = lines[i][:-1] + f", at={pwr_at!r})"
+    lines[j] = lines[j][:-1] + ", at=(217.17, 62.23))"
+    core.write_text("\n".join(lines) + "\n")
+    with pytest.raises(ValueError) as exc:
+        _emit(board)
+    msg = str(exc.value)
+    assert msg.startswith(
+        f"schematic.core.py:{i + 1} and schematic.core.py:{j + 1}: SchRegion('pwr') is locked at ({pwr_at[0]}, {pwr_at[1]}) "
+        "and SchRegion('mcu') at (217.17, 62.23), and their frames overlap by "
+    ), msg
+    assert ": pwr (" in msg and ", mcu (" in msg
+
+
+def test_two_locked_region_origins_apart_are_drawn(tmp_path: Path):
+    """Every region line of node's gen pasted (every origin locked where the layout put it) changes nothing: the
+    refusal above is about frames that overlap, not about two locked origins."""
+    board = _copy(tmp_path, "node")
+    first, rep = _emit(board)
+    regs = [ln for ln in _gen(board, rep) if ln.startswith("SchRegion(")]
+    assert len(regs) == 6
+    _paste(board.parent / "schematic.core.py", regs)
+    again, rep2 = _emit(board)
+    assert again == first

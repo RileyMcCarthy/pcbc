@@ -432,7 +432,7 @@ def test_a_lock_against_the_auto_layouts_direction_does_not_close_a_loop(tmp_pat
     # placed from what the line names; the auto-layout's own attaches start from the rest, never from the locked part.
     from conftest import write_split
 
-    shutil.copytree(EXAMPLES / "buck" / "components", tmp_path / "components")
+    shutil.copytree(EXAMPLES / "buck" / "components", tmp_path / "components", dirs_exist_ok=True)
     board = tmp_path / "buck.py"
     write_split(board, (EXAMPLES / "buck" / "buck.py").read_text())
     (tmp_path / "schematic.core.py").write_text(lock + "\n")

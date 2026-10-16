@@ -23,7 +23,7 @@ LED_FETCHED = 'load("components/KENTO/KT-0603R")("D1", A=LED, K=GND)\n'
 
 def _board(tmp_path: Path, led: str, r1: str = 'Resistor("R1", "1k", package="0402", mpn="R", lcsc="C21190", p1=VCC, p2=LED)\n') -> Path:
     if "KENTO" in led:
-        shutil.copytree(KENTO, tmp_path / "components" / "KENTO" / "KT-0603R")
+        shutil.copytree(KENTO, tmp_path / "components" / "KENTO" / "KT-0603R", dirs_exist_ok=True)
     board = tmp_path / "b.py"
     write_split(board, HEAD + r1 + led + TAIL)
     return board

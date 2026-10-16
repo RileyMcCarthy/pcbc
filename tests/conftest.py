@@ -49,6 +49,12 @@ def _copy_core(board: Path, work: Path) -> None:
         core = Path(board).parent / name
         if core.exists():
             (work / name).write_text(core.read_text())
+    # The parts it loads (docs/direction.md §4d: an example's LED and chips are LCSC/EasyEDA pairs under its components/).
+    lib = Path(board).parent / "components"
+    if lib.is_dir() and not (Path(work) / "components").exists():
+        import shutil
+
+        shutil.copytree(lib, Path(work) / "components")
 
 
 def write_board(dir: Path, name: str = "board.py", *, board: str, core: str | None = None, sch: str | None = None) -> Path:

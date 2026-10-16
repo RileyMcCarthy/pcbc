@@ -1314,7 +1314,7 @@ def _with_parts(tmp_path: Path, name: str, text: str, parts: list[tuple[str, str
     """`text` as `<name>.py` beside copies of the example part folders it loads (`(example, "Vendor/PART")`)."""
     work = tmp_path / name
     for ex, part in parts:
-        shutil.copytree(EXAMPLES / ex / "components" / part, work / "components" / part)
+        shutil.copytree(EXAMPLES / ex / "components" / part, work / "components" / part, dirs_exist_ok=True)
     board = work / f"{name}.py"
     write_split(board, text)
     return board

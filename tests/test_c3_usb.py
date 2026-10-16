@@ -82,7 +82,7 @@ def test_c3_usb_upto_place(tmp_path: Path):
     import shutil
 
     src = BOARD.parent / "components"
-    shutil.copytree(src, tmp_path / "components")
+    shutil.copytree(src, tmp_path / "components", dirs_exist_ok=True)
     result = build_job(board, upto="place", force=True)
     assert result.get("error") is None, result
     layout = tmp_path / "layout" / "c3_usb"
@@ -100,7 +100,7 @@ def test_c3_usb_review(tmp_path: Path):
 
     board = tmp_path / "c3_usb.py"
     copy_board_file(board, BOARD)
-    shutil.copytree(BOARD.parent / "components", tmp_path / "components")
+    shutil.copytree(BOARD.parent / "components", tmp_path / "components", dirs_exist_ok=True)
     built = build_job(board, upto="place", force=True)
     assert built.get("error") is None, built
     result = review_job(board, open_html=False)

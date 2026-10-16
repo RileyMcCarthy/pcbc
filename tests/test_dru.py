@@ -605,7 +605,7 @@ def buck_routed(tmp_path_factory) -> tuple[Path, Path]:
     src = Path(__file__).resolve().parent / "fixtures" / "buck_netreq"
     board = work / "buck.py"
     copy_board_file(board, src / "buck.py")
-    shutil.copytree(src / "components", work / "components")
+    shutil.copytree(src / "components", work / "components", dirs_exist_ok=True)
     result = build_job(board, upto="route", force=True)
     assert result.get("error") is None, result.get("error")
     return board, work / "layout" / "buck" / "routed" / "layout.kicad_pcb"

@@ -134,8 +134,8 @@ def test_the_jlc_library_is_every_file_that_records_its_lcsc_number():
     lib = jlc_library([EXAMPLES / "node" / "components", EXAMPLES / "buck" / "components"])
     assert {"C7972", "C191884", "C158012", "C20917", "C92489", "C165948", "C177243"} <= set(lib)
     # The AP2112K's and the USBLC6's are the LCSC/EasyEDA pairs (§4d): footprint and symbol both record the number.
-    assert {"C51118", "C2687116", "C2838502"} <= set(lib)
-    for lc in ("C51118", "C2687116", "C2838502"):
+    assert {"C51118", "C2687116", "C2838502", "C2286"} <= set(lib)
+    for lc in ("C51118", "C2687116", "C2838502", "C2286"):
         assert len(lib[lc]["mod"]) == 1 and len(lib[lc]["sym"]) == 1, (lc, lib[lc])
     assert [p.name for p in lib["C7972"]["mod"]] == [JLC_LMV321.name]
     assert re.search(r"LMV321IDBVR\.kicad_sym$", str(lib["C7972"]["sym"][0]))

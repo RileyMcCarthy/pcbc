@@ -26,6 +26,41 @@ def test_review_html_has_schematic_layout_3d_tabs():
     assert "Board(width=40, height=25)" in page
     assert "default.net" not in page
     assert "pcb apply schematic" not in page
+    assert 'data-tab="schcore"' in page and 'data-tab="schgen"' in page
+    assert 'data-tab="placecore"' in page and 'data-tab="placegen"' in page
+    assert "No schematic.core.py beside the board." in page
+    assert "No placed/layout.gen.py." in page
+
+
+def test_the_review_page_shows_schematic_and_placement_core_and_gen():
+    """The source tabs carry the four files, and a missing one says so and names the path it looked for."""
+    page = render_html(
+        title="blinky",
+        board_mm=(40.0, 25.0),
+        layers=2,
+        stackup="jlcpcb_2l_1oz",
+        pcb_name="layout.kicad_pcb",
+        source_text="Board(layers=2)\n",
+        sch_svg=None,
+        front_svg=None,
+        back_svg=None,
+        copper_svg=None,
+        silk_svg=None,
+        glb_b64=None,
+        bom_rows=[],
+        notes=[],
+        sources={
+            "schcore": ("/boards/blinky/schematic.core.py", 'SchPlace("R1", to="U1.1")\n'),
+            "schgen": ("/boards/blinky/layout/blinky/schematic.gen.py", None),
+            "placecore": ("/boards/blinky/layout.core.py", 'Place("R1", to="D1.2")\n'),
+            "placegen": ("/boards/blinky/layout/blinky/placed/layout.gen.py", 'Place("R1", at=(8.93, 12.5), rot=0.0)\n'),
+        },
+    )
+    assert '<section id="schcore"><p class="hint">/boards/blinky/schematic.core.py</p><pre class="src">SchPlace(&quot;R1&quot;, to=&quot;U1.1&quot;)\n</pre></section>' in page
+    assert '<section id="schgen"><p class="hint">/boards/blinky/layout/blinky/schematic.gen.py</p><p class="empty">No schematic.gen.py. The sch stage writes it under layout/&lt;board&gt;/.</p></section>' in page
+    assert 'Place(&quot;R1&quot;, to=&quot;D1.2&quot;)' in page
+    assert "at=(8.93, 12.5)" in page
+    assert "No layout.core.py beside the board." not in page
 
 
 def test_the_review_page_inlines_a_pinned_three_js_and_its_3d_tab_has_no_request_in_it():
@@ -563,10 +598,12 @@ def test_every_tab_opens_with_a_tap_on_a_phone_with_and_without_javascript(tmp_p
     long board path wraps), the pictures fit the screen, ArrowRight on the focused tab moves on with a visible outline.
     Without JS: the schematic leaves pinch/scroll to the phone and the 3D tab shows its note, not an empty box. With
     JS: the zoom script runs and the interactive 3D view replaces the note and reaches "ready"."""
+    from pcbc.review import TABS
+
     r = _tabs(_full_page(tmp_path), *(["--nojs"] if js == "nojs" else []))
     assert r["ok"], r
     assert r["scriptsRan"] is (js == "js"), r
-    assert [t["tab"] for t in r["tabs"]] == ["sch", "front", "silk", "back", "both", "three", "bom", "src", "sch"], r
+    assert [t["tab"] for t in r["tabs"]] == [k for k, _ in TABS] + ["sch"], r
     three = next(t for t in r["tabs"] if t["tab"] == "three")["three"]
     if js == "nojs":
         assert three["note"] and not three["box"], r

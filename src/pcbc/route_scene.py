@@ -1562,9 +1562,9 @@ def plane_islands_of(scene: Scene, net: str, items: Sequence[Item], layers: Iter
         for i, it in enumerate(items):
             if it.net != net or L not in it.layers or it.copper is None or it.kind not in ("pad", "track", "via"):
                 continue
-            # A track is welded by a solid joint whatever the pads get; a pad or via under a thermal
-            # connection is reached by spokes across the thermal gap.
-            reach = 0.0 if it.kind == "track" else None
+            # A track or a via is welded by a solid joint whatever the pads get (KiCad's thermal relief is
+            # a pad's); a pad under a thermal connection is reached by spokes across the thermal gap.
+            reach = None if it.kind == "pad" else 0.0
             for k in sorted(fill.islands_of(it.copper, reach)):
                 out.append((i, (L, k)))
     return out

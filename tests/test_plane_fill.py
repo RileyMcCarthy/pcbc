@@ -85,9 +85,13 @@ def test_a_partial_pour_joins_only_the_pads_it_reaches_and_the_router_links_the_
     fill = plane_fill(sc, "GND", "In1.Cu")
     assert _island(fill, sc, "J2.2") == frozenset(), "the west-half pour stops at x=25 and J2.2 is at x 39.6..41.3"
     assert _island(fill, sc, "J1.2") and _island(fill, sc, "J1.2") == _island(fill, sc, "J3.2")
-    # the router did lay GND copper (to J2.2), and its own count of open links is 0
-    assert [p for p in out.pieces if p.net == "GND" and p.reason == "route"]
-    assert out.links["GND"][0] == out.links["GND"][1] >= 1, out.links.get("GND")
+    # the router laid GND copper to J2.2 (measured: 2 links, J2.2 and the tap's island), and its count of open links is 0
+    from pcbc.route_geom import gap
+
+    j2 = _pad(sc, "J2.2")
+    to_j2 = [it for it in sc.items if it.net == "GND" and it.kind in ("track", "via") and it.reason == "route" and it.layers & j2.layers and gap(it.copper, j2.copper) <= 0.0]
+    assert to_j2, "no routed GND copper reaches J2.2"
+    assert out.links["GND"] == [2, 2], out.links.get("GND")
     assert out.stats["open_links"].get("GND", 0) == 0
     assert "GND" not in out.unrouted
 
@@ -209,8 +213,12 @@ def test_kicad_fills_the_islands_the_model_predicts_and_finds_ground_connected(t
     result = build_job(board, upto="route", force=True)
     route = next(s for s in result["steps"] if s.get("stage") == "route")
     # the keepout split is the author's own cut: D.5 names it (two islands), and that is the build's only error
+    # KiCad's DRC counts are reported whichever way the route stage stops (refute2-router: the plane gate's
+    # early return gave `drc: null`)
+    assert result.get("drc") is not None and result["drc"]["unconnected"] == 0, result.get("drc")
     if mode == "keepout":
         assert "is 2 islands" in str(result.get("error")), result.get("error")
+        assert "KiCad DRC on the emitted board" in result["error"], result["error"]
     else:
         assert result.get("error") is None, result.get("error")
     assert route["open_links"]["router"] == route["open_links"]["kicad"] == {}, route["open_links"]
@@ -228,3 +236,23 @@ def test_kicad_fills_the_islands_the_model_predicts_and_finds_ground_connected(t
             if model[a] and model[b]:
                 assert (model[a] == model[b]) == (kicad[a] == kicad[b]), (a, b, model, kicad)
     assert len(_filled(text, "GND", "In1.Cu")) == {"full": 1, "partial": 1, "keepout": 2}[mode]
+
+
+def test_a_thermal_gap_reaches_a_pad_by_spokes_and_never_a_via(monkeypatch):
+    """Under a thermal connection the fill stops `thermal_gap` short of a pad and spokes cross it, so a pad
+    joins an island that comes within the gap; a via (and a track) is welded solid and joins only copper that
+    touches it. A synthetic fill: one copper cell 0.3 mm from a pad and from a via of the same size."""
+    import pcbc.route_scene as rs
+    from pcbc.route_geom import circle_shape
+
+    nx = ny = 40
+    label = [-1] * (nx * ny)
+    label[20 + 20 * nx] = 0  # the cell centred at (2.05, 2.05)
+    fill = rs.PlaneFill(net="GND", layer="In1.Cu", cell=0.1, x0=0.0, y0=0.0, nx=nx, ny=ny, label=tuple(label), reach=0.5)
+    pad = Item(0, "pad", "GND", frozenset({"In1.Cu"}), circle_shape(2.05, 1.45, 0.5), None, None, "P.1")
+    via = Item(1, "via", "GND", frozenset({"In1.Cu"}), circle_shape(2.05, 1.45, 0.5), None, None, "a via")
+    assert fill.islands_of(pad.copper) == frozenset({0})
+    assert fill.islands_of(pad.copper, 0.0) == frozenset()
+    monkeypatch.setattr(rs, "plane_fill", lambda scene, net, layer: fill)
+    got = rs.plane_islands_of(None, "GND", [pad, via], ["In1.Cu"])
+    assert got == [(0, ("In1.Cu", 0))], got

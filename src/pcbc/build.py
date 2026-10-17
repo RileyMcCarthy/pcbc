@@ -1573,6 +1573,10 @@ def _build_job(
                 # emitted board. `layout_check` (run inside `layout_job`) is a property check and never is.
                 entry["drc_warnings"] = gate["drc_warnings"]
                 entry["drc_by_type"] = gate.get("by_type")
+                # KiCad's DRC counts are a fact of every build that reached the arbiter, whichever way it
+                # then stops (the second refutation round: a plane split by a rule area and a net KiCad
+                # found open that the router called routed both returned with no counts).
+                result["drc"] = drc_counts(entry["drc_by_type"] or {})
                 entry["geometry"] = gate.get("geometry")
                 entry["soft"] = gate.get("soft")
                 entry["rules"] = gate.get("rules")
@@ -1705,7 +1709,7 @@ def _build_job(
                     # With nets open the plane failure joins the other gates' findings below (`also`), so the
                     # board's DRC counts are still reported beside the open links.
                     result["steps"].append(entry)
-                    result["error"] = "the planes the taps weld to: " + "; ".join(entry["planes"]["fails"]) + _core_pour_blame(objs, entry["planes"]["fails"])
+                    result["error"] = "the planes the taps weld to: " + "; ".join(entry["planes"]["fails"]) + _core_pour_blame(objs, entry["planes"]["fails"]) + "\n" + drc_line(result["drc"])
                     return result
             except KicadMissing as exc:
                 # KiCad is the arbiter: the router needs no KiCad and the board is emitted, but nothing
@@ -1807,7 +1811,7 @@ def _build_job(
                 )
                 return result
             if not gate["ok"]:
-                result["error"] = "copper is not board.py's netlist, or fails KiCad DRC: " + "; ".join(gate["fails"])
+                result["error"] = "copper is not board.py's netlist, or fails KiCad DRC: " + "; ".join(gate["fails"]) + "\n" + drc_line(result["drc"])
                 return result
             _stamp(layout, board, design, traced=route_seen.record(), outline=step.get("outline"))
 

@@ -187,6 +187,10 @@ def test_a_refused_route_moves_the_last_board_and_its_stamp_to_prev(tmp_path: Pa
     # No staging path survives into any file or stamp the build wrote.
     assert not [k for d in ("routed", "fab") for k, v in good[d].items() if b".stage-" in v] and b".stage-" not in good["stamp"]
     assert not [p for p in layout.iterdir() if p.name.startswith(".stage-")]
+    # fab's report.json names its paths relative to the layout directory, as an unstaged fab did (third review D3:
+    # two builds from two absolute paths write the same report).
+    report = good["fab"]["report.json"].decode()
+    assert str(tmp_path) not in report and str(tmp_path.resolve()) not in report and '"pcb": "fab/layout.kicad_pcb"' in report
     assert json.loads(good["routed"][EMITTED]) == {"gen": _sha(layout / "routed" / "layout.gen.py"), "routed": _sha(layout / "routed" / "layout.kicad_pcb")}
     put_core(tmp_path / "layout.core.py", 'Place("R1", at=(10, 10))\n')
     refused = build_job(board, upto="fab", force=True)
@@ -214,3 +218,23 @@ def test_a_staged_route_writes_its_model_paths_relative_to_the_routed_directory(
     for m in rel:
         target = Path(os.path.normpath(layout / "routed" / m))
         assert target.parent.is_dir() and str(target).startswith(str(tmp_path / "buck") + os.sep), m
+
+
+@pytest.mark.kicad
+def test_a_route_that_returns_refused_retires_the_place_only_board_and_the_package_made_from_the_older_route(tmp_path: Path, monkeypatch):
+    """The route stage's own refusal (not one at load): when its result is swapped in, the `pcbc pcb` board and the fab
+    package made from the route it replaces move to `.prev/` with it, so neither stands beside a board they are not."""
+    import pcbc.layout_job as lj
+
+    board = tmp_path / "blinky.py"
+    copy_board_file(board, BLINKY)
+    layout = tmp_path / "layout" / "blinky"
+    assert build_job(board, upto="fab", force=True).get("ok")
+    assert pcb_job(board).get("error") is None
+    fab, placed = _snapshot(layout / "fab"), _snapshot(layout / "placed")
+    assert fab and placed
+    monkeypatch.setattr(lj, "layout_job", lambda design, *, out, **k: {"pcb": str(out), "error": "refused by the test"})
+    refused = build_job(board, upto="fab", force=True)
+    assert "refused by the test" in str(refused["error"])
+    assert not (layout / "routed").exists() and not (layout / "fab").exists() and not (layout / "placed").exists()
+    assert _snapshot(layout / ".prev" / "fab") == fab and _snapshot(layout / ".prev" / "placed") == placed

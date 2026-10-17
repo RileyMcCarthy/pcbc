@@ -41,6 +41,21 @@ PROBES = sorted(FIX.glob("kicad10_primitives*.kicad_pcb"))
 DS2 = ds2_dir()
 
 
+
+_TIMING = ("time", "cpu_s")
+
+
+def _untimed(obj):
+    """`obj` without the CPU and wall-clock fields the build records (router-round 7bd852e/9bee253: a step's and the
+    result's `time`, each lock pass's `cpu_s`). They measure this run and are never the same twice, so a comparison
+    of two builds' results, or of a record against its expected value, leaves them out; every other field is
+    compared exactly."""
+    if isinstance(obj, dict):
+        return {k: _untimed(v) for k, v in obj.items() if k not in _TIMING}
+    if isinstance(obj, list):
+        return [_untimed(v) for v in obj]
+    return obj
+
 def _canon(node):
     """A primitive as a comparable value: numbers compared **exactly** (a ratio or an angle KiCad keeps
     as a double must not come back cut to six decimals), quoted and bare atoms kept apart, children
@@ -628,7 +643,7 @@ def test_a_refused_core_leaves_nothing_behind_and_an_edit_to_core_is_rebuilt(tmp
     again = build_job(board, upto="fab")
     assert again.get("ok") and "route" in again["plan"], again.get("error")
     assert next(s for s in again["steps"] if s["stage"] == "route")["core_objects"] == 1
-    assert build_job(board, upto="fab") == {**build_job(board, upto="fab"), "skipped": "fab"}
+    assert _untimed(build_job(board, upto="fab")) == _untimed({**build_job(board, upto="fab"), "skipped": "fab"})
 
 
 @pytest.mark.kicad
@@ -1082,7 +1097,7 @@ def test_a_board_py_edit_after_a_refused_route_is_placed_again_and_build_output_
     again = build_job(board, upto="fab")
     assert again.get("ok") and again["plan"][0] == "check" and "place" in again["plan"], (again.get("error"), again["plan"])
     assert abs(r1_x() - (before + 2.0)) < 1e-6, (before, r1_x())
-    assert build_job(board, upto="fab") == {**build_job(board, upto="fab"), "skipped": "fab"}
+    assert _untimed(build_job(board, upto="fab")) == _untimed({**build_job(board, upto="fab"), "skipped": "fab"})
     # m3: gen is build output; an edit or a deletion is stale from place, never "done"
     gen = layout / "routed" / "layout.gen.py"
     text = gen.read_text()
@@ -1762,7 +1777,7 @@ def test_a_pour_locked_verbatim_changes_nothing_else(tmp_path: Path):
         # A verbatim line is not a lock at all: the first pass routes with nothing locked, reproduces
         # every line, and adopts them (`lock_passes`), so the route is exactly the baseline's.
         ids = sorted(ln.rsplit('id="', 1)[1].split('"')[0] for ln in core.splitlines())
-        assert route["lock_passes"] == [{"locked": [], "reproduced": ids, "missing": []}] and route["adopted"] == ids and route["locked"] == [], route["lock_passes"]
+        assert _untimed(route["lock_passes"]) == [{"locked": [], "reproduced": ids, "missing": []}] and route["adopted"] == ids and route["locked"] == [], route["lock_passes"]
         got = Counter(signature(c) for c in decompile((board.parent / "layout" / "buck" / "routed" / "layout.kicad_pcb").read_text()).copper)
         assert got == base, (tag, list((base - got).elements())[:3], list((got - base).elements())[:3])
         (tmp_path / tag / "a").mkdir()
@@ -2182,7 +2197,7 @@ def test_a_gen_line_locked_alone_changes_nothing_else(tmp_path: Path):
     again = build_job(board, upto="route", force=True)
     assert again.get("error") is None, again
     route = next(s for s in again["steps"] if s["stage"] == "route")
-    assert route["lock_passes"] == [{"locked": [], "reproduced": ["via-987d5a93"], "missing": []}] and route["adopted"] == ["via-987d5a93"] and route["locked"] == []
+    assert _untimed(route["lock_passes"]) == [{"locked": [], "reproduced": ["via-987d5a93"], "missing": []}] and route["adopted"] == ["via-987d5a93"] and route["locked"] == []
     got = decompile((tmp_path / "layout" / "blinky" / "routed" / "layout.kicad_pcb").read_text())
     assert Counter(signature(c) for c in got.copper) == Counter(signature(c) for c in base.copper)
     assert {c.uuid for c in got.copper} == {c.uuid for c in base.copper} and route["drc_by_type"] == base_drc
@@ -2191,7 +2206,7 @@ def test_a_gen_line_locked_alone_changes_nothing_else(tmp_path: Path):
     put_core(tmp_path / "layout.core.py", 'Seg("LED", (5, 10), (9, 10), width=0.16, id="s1")\n')
     hand = build_job(board, upto="route", force=True)
     route = next(s for s in hand["steps"] if s["stage"] == "route")
-    assert route["lock_passes"] == [{"locked": [], "reproduced": [], "missing": ["s1"]}, {"locked": ["s1"], "reproduced": [], "missing": []}] and route["locked"] == ["s1"]
+    assert _untimed(route["lock_passes"]) == [{"locked": [], "reproduced": [], "missing": ["s1"]}, {"locked": ["s1"], "reproduced": [], "missing": []}] and route["locked"] == ["s1"]
     # Re-recorded 2026-09-25 (the second refutation round, major 2). This line used to assert that the
     # build refused the lock as `track_dangling` — which was the relaxer trimming the router's link to
     # one of the lock's two free ends, not the lock. Both free ends are routing terminals

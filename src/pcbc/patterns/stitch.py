@@ -1071,7 +1071,7 @@ def _thermal_specs(ctx: PatternCtx) -> tuple[StitchSpec, ...]:
     for budget in cs.thermals:
         prims = _land(ctx.scene, budget.ids)
         pitch, why = thermal_pitch(ctx.scene, budget.net, budget.via)
-        boxes = tuple(it.box() for it in prims)
+        boxes = _land_boxes(prims)
         sites = sites_lattice(ctx, boxes, pitch, budget.via[0]) if boxes else ()
         # Barrels of this net already inside the land — a `layout.core.py` array locked verbatim from
         # a previous build's `layout.gen.py` — are the array, or the start of it: they count toward
@@ -1108,6 +1108,24 @@ def _thermal_specs(ctx: PatternCtx) -> tuple[StitchSpec, ...]:
                 blocks=blocks,
             )
         )
+    return tuple(out)
+
+
+def _land_boxes(prims: tuple[Item, ...]) -> tuple:
+    """The boxes of a land's primitives the lattice walks: every primitive but one wholly inside another primitive of
+    the same pad, which adds no copper to be in. A custom pad's anchor is such a one: EasyEDA's ESP32-C3-MINI-1
+    (C2838502) draws pad 49's chamfered corner block as a 0.005 mm anchor circle under a 1.55 mm polygon, and the
+    anchor's own one-site grid put a barrel at the block's centre 0.495 mm from the polygon's 2 x 2 (0.295 mm hole to
+    hole against 0.5): the router's self-check stopped c3_usb, node and the thermal fixture as a pcbc bug."""
+    boxes = [(it.owner, it.block, it.box()) for it in prims]
+    out = []
+    for k, (owner, block, b) in enumerate(boxes):
+        inside = any(
+            j != k and o == owner and blk == block and c[0] <= b[0] and c[1] <= b[1] and b[2] <= c[2] and b[3] <= c[3] and (c != b or j < k)
+            for j, (o, blk, c) in enumerate(boxes)
+        )
+        if not inside:
+            out.append(b)
     return tuple(out)
 
 

@@ -666,6 +666,38 @@ def _moves(cur: tuple[Pt, ...]):
                 yield _straighten(tuple(cur[:i]) + sub + tuple(cur[j + 1 :])), sub
 
 
+def _stations(cs, net: str) -> frozenset:
+    """Every station pad of every declared `Path` of `net`."""
+    c = cs.by_net(net) if hasattr(cs, "by_net") else None
+    return frozenset(pid for ps in (getattr(c, "paths", None) or ()) for st in ps.stations for pid in st)
+
+
+def _dir(a: Pt, b: Pt) -> tuple[int, int]:
+    dx, dy = round((b[0] - a[0]) * 1e6), round((b[1] - a[1]) * 1e6)
+    return ((dx > 0) - (dx < 0), (dy > 0) - (dy < 0))
+
+
+def _busy_dirs(segs: list[dict], own: frozenset, centres: set) -> dict:
+    """{station pad centre: the directions other copper of the net leaves it by}."""
+    out: dict = {}
+    for s_ in segs:
+        if seg_key(s_["layer"], s_["start"], s_["end"], s_["width"]) in own:
+            continue
+        a, b = qp(s_["start"]), qp(s_["end"])
+        for u, v in ((a, b), (b, a)):
+            if u in centres and u != v:
+                out.setdefault(u, set()).add(_dir(u, v))
+    return out
+
+
+def _folds_onto(pts, busy: dict) -> bool:
+    """Does the run leave a station pad centre in `busy` by a direction other copper already leaves it by?"""
+    for end, nxt in ((pts[0], pts[1]), (pts[-1], pts[-2])):
+        if end in busy and end != nxt and _dir(end, nxt) in busy[end]:
+            return True
+    return False
+
+
 def chains_of(segs: list[dict], reason_of) -> tuple[list[Chain], list[dict]]:
     """Every maximal junction-free run, grouped by `(net, layer, width, reason)`, in a fixed order.
 
@@ -869,6 +901,12 @@ def relax_pieces(
         lpads = entry_pads(it for it in pads_by_net[chain.net] if chain.layer in it.layers)
         breaches = entry_breaches(cur, lpads)
         octo = is_octilinear(cur)
+        # A station pad of a declared Path left by two runs: a move may not fold this run's end onto the side the
+        # other run already leaves by, nor pull a run that passes through the station's centre past it (the
+        # junction would then be outside the pad, and the station would hang off its feed; the router keeps the
+        # two links apart, `Router._taken_sides`).
+        centres = {qp(it.at()) for it in lpads if it.owner in _stations(cs, chain.net)}
+        busy = _busy_dirs(others, own, centres)
         improved, passes = True, 0
         while improved and passes < _ITER_CAP:
             improved = False
@@ -883,6 +921,17 @@ def relax_pieces(
                     continue
                 if octo and not is_octilinear(cand):
                     tally["off_angle"] = tally.get("off_angle", 0) + 1
+                    continue
+                if busy and _folds_onto(cand, busy):
+                    tally["station_side"] = tally.get("station_side", 0) + 1
+                    continue
+                if any(v not in cand for v in cur if v in centres) or any(
+                    cand[k] in centres and _dir(cand[k], cand[k - 1]) == _dir(cand[k], cand[k + 1]) for k in range(1, len(cand) - 1)
+                ):
+                    # A run through a station pad's centre keeps it, and does not double back on itself there:
+                    # pulled past it or folded onto its own arriving leg, the copper would meet the station outside
+                    # the pad (the DS2 Addon's VDDA through C4.1, r2-grid).
+                    tally["station_side"] = tally.get("station_side", 0) + 1
                     continue
                 nb = entry_breaches(cand, lpads) if lpads else 0
                 if nb > breaches:

@@ -29,7 +29,7 @@ def test_review_html_has_schematic_layout_3d_tabs():
     assert 'data-tab="schcore"' in page and 'data-tab="schgen"' in page
     assert 'data-tab="placecore"' in page and 'data-tab="placegen"' in page
     assert "No schematic.core.py beside the board." in page
-    assert "No placed/layout.gen.py." in page
+    assert "No layout.gen.py: pcbc pcb writes placed/layout.gen.py, pcbc build writes routed/layout.gen.py." in page
 
 
 def test_the_review_page_shows_schematic_and_placement_core_and_gen():
@@ -979,7 +979,8 @@ def test_the_review_of_a_board_whose_step_is_gone_says_so_on_both_pages_and_in_i
     for where in {str(work), str(work.resolve())}:
         assert where not in static and where not in full, where
     assert "<dt>Board file</dt><dd>layout/buck/placed/layout.kicad_pcb</dd>" in static
-    assert '<p class="hint">layout.core.py</p>' in full and '<p class="hint">layout/buck/placed/layout.gen.py</p>' in full
+    assert '<p class="hint">layout.core.py</p>' in full and '<p class="hint">layout/buck/placed/layout.gen.py: the gen file the place stage emitted the reviewed board from (sha256 ' in full
+    assert '<label for="tab-placegen" data-tab="placegen">placed/layout.gen.py</label>' in full and r["gen"]["stale"] is None
     # The GLB is the full page's; the static page, which has none, does not speak of one.
     assert "export glb" in full and "export glb" not in static
 

@@ -183,6 +183,14 @@ def test_a_refused_route_moves_the_last_board_and_its_stamp_to_prev(tmp_path: Pa
     copy_board_file(board, BLINKY)
     layout = tmp_path / "layout" / "blinky"
     assert build_job(board, upto="fab", force=True).get("ok")
+    # The route's stamp records the directory its tools were handed by its canonical name, so a file that appears
+    # in routed/ afterwards is stale, as it was before the route was staged.
+    dirs = json.loads((layout / INPUTS).read_text())["traced"]["dirs"]
+    assert "layout/blinky/routed" in dirs and not [k for k in dirs if ".stage-" in k], sorted(dirs)
+    (layout / "routed" / "stray.txt").write_text("x\n")
+    assert stale_reason(layout, board)[1].startswith("layout/blinky/routed/stray.txt is beside a file a route-stage tool was handed")
+    (layout / "routed" / "stray.txt").unlink()
+    assert stale_reason(layout, board) == ("fab", None)
     good = {"routed": _snapshot(layout / "routed"), "fab": _snapshot(layout / "fab"), "stamp": (layout / INPUTS).read_bytes()}
     # No staging path survives into any file or stamp the build wrote.
     assert not [k for d in ("routed", "fab") for k, v in good[d].items() if b".stage-" in v] and b".stage-" not in good["stamp"]

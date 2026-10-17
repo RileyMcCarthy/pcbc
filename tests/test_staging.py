@@ -9,6 +9,7 @@ own record of it."""
 from __future__ import annotations
 
 import json
+import re
 import os
 import signal
 import subprocess
@@ -193,3 +194,23 @@ def test_a_refused_route_moves_the_last_board_and_its_stamp_to_prev(tmp_path: Pa
     assert not (layout / "routed").exists() and not (layout / "fab").exists() and not (layout / INPUTS).exists()
     assert _snapshot(layout / ".prev" / "routed") == {**good["routed"], INPUTS: good["stamp"]}
     assert _snapshot(layout / ".prev" / "fab") == good["fab"]
+
+
+def test_a_staged_route_writes_its_model_paths_relative_to_the_routed_directory(tmp_path: Path):
+    """The staging root is one level deeper than `routed/`; the route writes the footprints' 3D model paths
+    relative to where the board will sit (`layout_job(base=)`), so the swapped-in board's paths resolve."""
+    import shutil
+
+    from pcbc.language import load_board
+    from pcbc.layout_job import layout_job
+
+    shutil.copytree(ROOT / "tests" / "fixtures" / "declared" / "buck", tmp_path / "buck", ignore=shutil.ignore_patterns("layout"))
+    board = tmp_path / "buck" / "buck.py"
+    layout = tmp_path / "buck" / "layout" / "buck"
+    out = layout / ".stage-1-00000000" / "routed" / "layout.kicad_pcb"
+    layout_job(load_board(board), out=out, board=board, name="buck", base=layout / "routed")
+    rel = sorted(set(re.findall(r'\(model "(\.\./[^"]+)"', out.read_text())))
+    assert rel, "the fixture's own parts carry relative model paths"
+    for m in rel:
+        target = Path(os.path.normpath(layout / "routed" / m))
+        assert target.parent.is_dir() and str(target).startswith(str(tmp_path / "buck") + os.sep), m

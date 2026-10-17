@@ -135,6 +135,9 @@ def test_buck_router_copper_is_octilinear_and_enters_its_pads_straight(buck_rout
         if hit is not None:
             bad.append((p.net, p.reason, p.a, p.b, hit[1].owner))
     assert bad == []
+    # ... and the grid costs no completion: dev 2446c83 routes this fixture 15 of 16 links, VIN open, and so does this.
+    assert out.unrouted == ["VIN"]
+    assert (sum(d for d, _t in out.links.values()), sum(t for _d, t in out.links.values())) == (15, 16)
 
 
 def _breaches(out):
@@ -160,6 +163,9 @@ def test_c3_usb_taps_pairs_and_routes_keep_both_copper_rules(tmp_path):
     pl = place(design, name="c3_usb", base=tmp_path)
     out = route_stage(design, pl.job, pl, name="c3_usb")
     assert _breaches(out) == []
+    # dev 2446c83 routes this fixture 34 of 36 links, VBUS open; so does this.
+    assert out.unrouted == ["VBUS"]
+    assert (sum(d for d, _t in out.links.values()), sum(t for _d, t in out.links.values())) == (34, 36)
 
 
 def test_no_lattice_cell_stands_in_a_pad_of_its_own_net(buck_routed):

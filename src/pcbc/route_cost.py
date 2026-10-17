@@ -751,8 +751,6 @@ class Router:
         pads = self.own_pads.get(L)
         if pads and any(entry_breach((p.a, p.b), pads) is not None for p in ps):
             return False  # the grid rule: a pad of the net is entered along its axis through its centre
-        if self._stations() and self._meets_own(L, ps, ignore):
-            return False
         hit = blocked(self.scene, ps, self.nc.net, ignore=ignore)
         if hit is not None:
             self.last_hits[hit.item.id] = self.last_hits.get(hit.item.id, 0) + 1
@@ -1030,31 +1028,6 @@ class Router:
 
     AXIS_STUB_STEPS = 4
     """How many points along each axis of a pad, past its edge at half-lattice steps, a stub may turn at."""
-
-    def _meets_own(self, L, ps, ignore) -> bool:
-        """On a net with a declared `Path`: does this candidate touch the net's own track copper anywhere but at the
-        centre of one of this link's two terminal pads? Copper of a Path's net meets itself only in a station pad,
-        or the station hangs off its feed (`route_verify.chain_order`); a second link that crossed the first
-        outside the pad was the DS2 Addon's VDDA at C4.1 (r2-grid). Off-path nets are not asked."""
-        from .route_geom import gap, track_shape
-
-        terms = set(getattr(self, "_term_pads", {}) or ())
-        for p in ps:
-            shape = track_shape(p.a, p.b, p.w)
-            box = aabb(shape)
-            for i in self.scene.query(L, box, 0.0):
-                if i in ignore:
-                    continue
-                it = self.scene.items[i]
-                if it.kind != "track" or it.net != self.nc.net or L not in it.layers or it.copper is None:
-                    continue
-                if gap(shape, it.copper) > 0.0:
-                    continue
-                ends = {qp(x) for x in it.copper.pts}
-                if (qp(p.a) in terms and qp(p.a) in ends) or (qp(p.b) in terms and qp(p.b) in ends):
-                    continue
-                return True
-        return False
 
     def _sides_ok(self, L, pts) -> bool:
         """Does the run leave each station pad it starts or ends at by a side no earlier link of the net took

@@ -1249,3 +1249,15 @@ def test_the_constants_are_the_ones_the_rest_of_pcbc_uses():
 
     assert MICRO_MM == BAR_MICRO_MM == 0.2, "copper_bar.MICRO_MM and KiCad's track_segment_length"
     assert NM == 1e-6 and EPS_MM == 1e-4 and MAX_PTS == 16
+
+
+def test_a_stub_at_exactly_need_plus_eps_on_the_nm_grid_clears_whichever_way_the_last_bit_falls():
+    """`pad_exits` puts a stub at exactly `need + EPS_MM` from the pad beside its own. blinky's LED out of EasyEDA's
+    KT-0603R: D1.2's top edge 12.9, the 0.16 mm leg at 13.1801 — 0.2001 mm of air in nanometres, 0.20009999999999913
+    in double precision, so every hop candidate was refused at "0.2 of 0.2". KiCad's LED_0603 (edge 12.975, leg
+    13.2551) passed by the same last bit. A nanometre short is still refused."""
+    pad = rect_shape(30.45, 12.5, 0.8, 0.8)
+    assert clears(track_shape((31.75, 13.1801), (10.6702, 13.1801), 0.16), pad, 0.2)
+    assert clears(track_shape((31.75, 13.2551), (10.6702, 13.2551), 0.16), rect_shape(30.52, 12.5, 0.875, 0.95), 0.2)
+    assert not clears(track_shape((31.75, 13.18), (10.6702, 13.18), 0.16), pad, 0.2)
+    assert not clears(track_shape((31.75, 13.180099), (10.6702, 13.180099), 0.16), pad, 0.2)

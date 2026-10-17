@@ -150,6 +150,8 @@ def _blinky(tmp_path: Path) -> tuple[Path, Design]:
     board = tmp_path / "blinky.py"
     board.write_text((EXAMPLES / "blinky" / "blinky.py").read_text())
     (tmp_path / "layout.core.py").write_text((EXAMPLES / "blinky" / "layout.core.py").read_text())
+    # D1 is the KT-0603R pair blinky loads from its components/ (docs/direction.md §4d).
+    shutil.copytree(EXAMPLES / "blinky" / "components", tmp_path / "components", dirs_exist_ok=True)
     return board, load_board(board)
 
 
@@ -1272,6 +1274,7 @@ def test_every_line_of_layout_gen_the_header_does_not_name_can_be_locked(tmp_pat
     refused = set()
     board = tmp_path / "blinky.py"
     board.write_text((EXAMPLES / "blinky" / "blinky.py").read_text())
+    shutil.copytree(EXAMPLES / "blinky" / "components", tmp_path / "components", dirs_exist_ok=True)
     for ln in lines:
         ref = re.match(r'Place\("([^"]+)"', ln)
         core = own

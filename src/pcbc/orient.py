@@ -35,8 +35,12 @@ keeps it and gets nothing. Otherwise a mark is generated where the measurement f
 `gr_circle` dot `DOT_MIN`-`DOT_MAX` across (the marked pad's narrower side, then smaller), a filled `gr_poly`
 cathode bar `BAR_W` wide and the pad's width plus 0.2 mm long past the cathode pad's outer end, or a filled
 `gr_poly` `+` — a board primitive in `layout.gen.py` like any other (lockable by copying its line into
-`layout.core.py`). A required part with no legal spot fails the build with the fact: which part, which pad,
-and what blocked every spot tried. Only front-side parts are judged (pcbc prints no back silkscreen).
+`layout.core.py`). Where no spot clears a required part's own library outline (its `F.SilkS` drawings that are
+not marks: an EasyEDA LED's box drawn 0.3 mm off its pads leaves a cathode bar no spot within `GAP_MM`), that
+outline yields: the search runs again without it and, when it finds a spot, the outline is left out whole, with
+a note (cut only where the mark goes, a box is a bracket closed at the other terminal, which reads as that
+terminal's mark). Another part's silk and a board drawing never yield. A required part with no legal spot even
+so fails the build with the fact: which part, which pad, and what blocked every spot tried. Only front-side parts are judged (pcbc prints no back silkscreen).
 """
 
 from __future__ import annotations
@@ -718,11 +722,17 @@ def _blocker(ink, op, n, scene: Scene, tier: float) -> tuple[str, str] | None:
     return None
 
 
-def generate(op: dict, n: dict, scene: Scene) -> tuple[dict | None, dict]:
+def generate(op: dict, n: dict, scene: Scene, outline: tuple = ()) -> tuple[dict | None, dict]:
     """The best legal mark for `op` (a primitive) and a record `{"tried", "blocked": {kind: {what: count}},
-    "tier", "judge"}`. Clearance `AIM_MM` first, then the fab's; within a tier the biggest mark, then the one
-    clearest of every other pad (G5's margin, counted to 0.6 mm in `STEP`s), then the nearest its pad, then the
-    first on the search grid."""
+    "tier", "judge", "yielded"}`. Clearance `AIM_MM` first, then the fab's; within a tier the biggest mark, then the
+    one clearest of every other pad (G5's margin, counted to 0.6 mm in `STEP`s), then the nearest its pad, then the
+    first on the search grid.
+
+    `outline`: the scene keys of the part's own library outline (its `F.SilkS` drawings that are not marks,
+    `silk.is_mark`), given for a required mark. When no spot clears it, the search runs again without it: the part's
+    own outline yields to the mark it must carry (docs/direction.md §4c). It yields whole — an outline cut where the
+    mark goes is a bracket closed at the other terminal, which reads as that terminal's mark — so `"yielded"` is
+    then every key of it, which the caller leaves out (`plan`, `silk._orient_pass`), and `"blocked"` that search's."""
     line = scene.limits["line_mm"]
     clr = scene.limits["clearance_mm"]
     pad = next(p for p in op["pads"] if p["num"] == n["pad"])
@@ -732,29 +742,42 @@ def generate(op: dict, n: dict, scene: Scene) -> tuple[dict | None, dict]:
         reach += max(pad["box"][0] - bx[0], pad["box"][1] - bx[1], bx[2] - pad["box"][2], bx[3] - pad["box"][3])
     view = scene.local((pad["box"][0] - reach, pad["box"][1] - reach, pad["box"][2] + reach, pad["box"][3] + reach), op["ref"])
     cands = list(_candidates(op, n, line))
-    blocked: dict[str, dict[str, int]] = {}
     tiers = [AIM_MM, clr] if AIM_MM > clr else [clr]
-    for ti, tier in enumerate(tiers):
-        best = None
-        size_now = None
-        for (size, _g), prim in cands:
-            if best is not None and size != size_now:
-                break
-            ink = prim_ink(prim)
-            why = _blocker(ink, op, n, view, tier)
-            if why is not None:
-                if ti == len(tiers) - 1:
-                    blocked.setdefault(why[0], {}).setdefault(why[1], 0)
-                    blocked[why[0]][why[1]] += 1
-                continue
-            j = judge(ink, op, n, view)
-            key = (-min(round(min(j["margin"], 1.0) / STEP) * STEP, 0.6), round(j["gap"], 3))
-            if best is None or key < best[0]:
-                best = (key, prim, j)
-                size_now = size
-        if best is not None:
-            return best[1], {"tried": len(cands), "blocked": blocked, "tier": tier, "judge": best[2]}
-    return None, {"tried": len(cands), "blocked": blocked}
+
+    def search(view: Scene):
+        blocked: dict[str, dict[str, int]] = {}
+        for ti, tier in enumerate(tiers):
+            best = None
+            size_now = None
+            for (size, _g), prim in cands:
+                if best is not None and size != size_now:
+                    break
+                ink = prim_ink(prim)
+                why = _blocker(ink, op, n, view, tier)
+                if why is not None:
+                    if ti == len(tiers) - 1:
+                        blocked.setdefault(why[0], {}).setdefault(why[1], 0)
+                        blocked[why[0]][why[1]] += 1
+                    continue
+                j = judge(ink, op, n, view)
+                key = (-min(round(min(j["margin"], 1.0) / STEP) * STEP, 0.6), round(j["gap"], 3))
+                if best is None or key < best[0]:
+                    best = (key, prim, j)
+                    size_now = size
+            if best is not None:
+                return best[1], {"tried": len(cands), "blocked": blocked, "tier": tier, "judge": best[2], "yielded": []}
+        return None, {"tried": len(cands), "blocked": blocked, "yielded": []}
+
+    prim, rec = search(view)
+    keys = set(outline)
+    if prim is not None or not any(e[0] in keys for e in view.silk):
+        return prim, rec
+    view.silk = [e for e in view.silk if e[0] not in keys]
+    prim, rec = search(view)
+    rec["outline"] = True
+    if prim is not None:
+        rec["yielded"] = sorted(keys)
+    return prim, rec
 
 
 def words(prim_or_shape: dict) -> str:
@@ -788,12 +811,13 @@ def blocked_words(rec: dict) -> str:
 def fail_line(op: dict, n: dict, rec: dict, limits: dict) -> str:
     """The fact for a required part the plan found no mark for (docs/direction.md §7b: no proposal)."""
     what = {"dot": "pin-1 dot", "bar": "cathode bar", "plus": "+ sign"}[n["shape"]]
+    yielding = f", {op['ref']}'s own outline yielding" if rec.get("outline") else ""
     turns = "; ".join(f"turned {deg} degrees " + ", ".join(f"pad {a} ({pa}) lands on pad {b} ({pb})" for a, pa, b, pb in moved[:3]) for deg, moved in n["wrong"])
     return (
         f"{op['ref']}: no orientation mark: its pads fit {turns}, so the fab needs a {what} at pad {n['pad']}"
         f"{' (' + n['pin'] + ')' if n['pin'] else ''}; no spot is outside every part body, {limits['clearance_mm']:g} mm from every pad opening"
         f" and other silk, inside the board edge, {reach_words(op, n)} and {MARGIN_MM:g} mm nearer pad {n['pad']}"
-        f" than any other pad: of {rec['tried']} spots, {blocked_words(rec)}"
+        f" than any other pad{yielding}: of {rec['tried']} spots, {blocked_words(rec)}"
     )
 
 
@@ -860,7 +884,7 @@ def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, b
     scene = Scene(pads, bodies, [(i, who, owner, ink_of(s)) for i, (who, owner, s) in enumerate(printed)], board, limits, pins=None, under=under)
     scene.marked = {r for r, n in needs.items() if n["need"] != "none"}
     by_ref = {p["ref"]: p for p in parts}
-    out: dict = {"marks": [], "drop": [], "rows": [], "errors": [], "notes": []}
+    out: dict = {"marks": [], "drop": [], "rows": [], "errors": [], "notes": [], "yield": []}
 
     def refuse(i: int, fact: str, line_fact: str) -> None:
         """A library mark is left out with its fact (the place stage); on an emitted board, or a board drawing, the
@@ -937,7 +961,10 @@ def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, b
             else:
                 out["rows"].append({"ref": ref, "need": n["need"], "pad": n["pad"], "verdict": "none"})
             continue
-        prim, rec = generate(op, n, scene)
+        # A required mark's part's own library outline (its silk that is not a mark) yields when no spot clears it (§4c).
+        live = {e[0] for e in scene.silk}
+        outline = tuple(i for i, (_who, owner, s) in enumerate(printed) if owner == ref and i in live and not is_mark(s)) if n["need"] == "required" else ()
+        prim, rec = generate(op, n, scene, outline)
         if prim is None:
             if n["need"] == "required":
                 out["errors"].append(fail_line(op, n, rec, limits))
@@ -949,7 +976,18 @@ def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, b
         scene.add_silk(("mark", ref), f"{ref}'s orientation mark", prim_ink(prim))
         j = rec["judge"]
         out["marks"].append({"ref": ref, "pad": n["pad"], "shape": n["shape"], "prim": prim})
-        out["rows"].append({"ref": ref, "need": n["need"], "pad": n["pad"], "verdict": "generated", "mark": words(prim), "gap": round(j["gap"], 3), "margin": round(j["margin"], 3), "clearance": rec["tier"]})
+        row = {"ref": ref, "need": n["need"], "pad": n["pad"], "verdict": "generated", "mark": words(prim), "gap": round(j["gap"], 3), "margin": round(j["margin"], 3), "clearance": rec["tier"]}
+        if rec["yielded"]:
+            fact = (
+                f"{ref}: library outline not printed: no {role(n)} mark at pad {n['pad']} ({n['pin']}) clears it (G3) {reach_words(op, n)},"
+                f" so its {len(rec['yielded'])} outline strokes give way to the generated {words(prim)} (docs/direction.md §4c)"
+            )
+            for i in rec["yielded"]:
+                out["yield"].append((i, fact))
+                scene.drop_silk(i)
+            out["notes"].append(fact)
+            row["yielded"] = len(rec["yielded"])
+        out["rows"].append(row)
     return out
 
 
@@ -963,7 +1001,8 @@ def row_line(r: dict) -> str:
     if r["verdict"] == "kept":
         return f"{r['ref']}: orientation mark kept ({r['need']}): {r['mark']} at pad {r['pad']}, {r['gap']:.2f} mm from its opening, every other pad at least {r['margin']:.2f} mm further"
     if r["verdict"] == "generated":
-        return f"{r['ref']}: orientation mark generated ({r['need']}): a {r['mark']} at pad {r['pad']}, {r['gap']:.2f} mm from its opening, every other pad at least {r['margin']:.2f} mm further"
+        given = f"; {r['ref']}'s own library outline ({r['yielded']} strokes) is left out to make room" if r.get("yielded") else ""
+        return f"{r['ref']}: orientation mark generated ({r['need']}): a {r['mark']} at pad {r['pad']}, {r['gap']:.2f} mm from its opening, every other pad at least {r['margin']:.2f} mm further{given}"
     if r["verdict"] == "failed":
         return f"{r['ref']}: no orientation mark (required) at pad {r['pad']}"
     return f"{r['ref']}: no orientation mark ({r['need']}; none is required) at pad {r['pad']}"

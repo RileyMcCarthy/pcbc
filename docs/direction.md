@@ -191,7 +191,13 @@ holds the rules; the numbers are its constants. Decided:
   Otherwise the silk pass generates one, after the library silk and before the references (a reference is hidden
   before a mark is): a filled `gr_circle` dot (0.40-1.00 mm, the pad's narrower side first), a filled `gr_poly`
   cathode bar (0.30/0.25/0.20 mm wide, the pad's width + 0.2 long, past the cathode's outer end), or a filled
-  `gr_poly` `+`. **New primitive use, no new primitive**: these are ordinary board `gr_*` objects on F.SilkS in
+  `gr_poly` `+`. **A part's own outline yields to its required mark** (2026-10-17, the parts round's D1 blocker;
+the lead's rule, "a part's own body outline yields where its orientation mark must go"): when no spot clears the
+part's own library outline — its `F.SilkS` drawings that are not marks (`silk.is_mark`) — the search runs again
+without it, and if that finds a spot the outline is left out **whole**, with a note in the build report. Whole,
+because an outline cut only where the mark goes is a bracket closed at the other terminal, which is that
+terminal's mark in KiCad's convention (measured on C2286: the cut leaves the box closed at the anode). Another
+part's silk, a board drawing and an optional dot's part never yield. **New primitive use, no new primitive**: these are ordinary board `gr_*` objects on F.SilkS in
   `layout.gen.py` (one object, one KiCad primitive, §4), uuid from (board, part, pad); copying one into
   `layout.core.py` locks it — the pass then finds the part marked and generates nothing. The search is a grid
   (0.05 mm) over rings around the pad (or the body), ranked: clearance tier, biggest mark, the clearest of every
@@ -263,10 +269,13 @@ Owner, 2026-10-16 (approving the parts round, "yes to all 3"). Decided:
   the fact in `FAB_NOTES.md`, as §4c's refinement already said.
 - **Fetched text is data.** `pcbc fetch` writes the EasyEDA strings it puts in `part.py` (MPN, maker, category, pin
   names, file names) as string literals and one-line comments: `load()` runs `part.py`, and no fetched text may be code.
-- **Known consequence, open (2026-10-16).** EasyEDA's land for the examples' LED, C2286 (KT-0603R), draws its body
-  outline 0.3 mm from the pads with the cathode end chamfered, so §4c's generated cathode bar has no legal spot (all 351
-  candidates cross that silk) and the place stage fails on D1 in blinky, c3_usb and node. Whether a chamfered end (or
-  the outline's cathode-side stroke) counts as the cathode mark is a §4c rule the owner has not decided.
+- **Known consequence, resolved (2026-10-17).** EasyEDA's land for the examples' LED, C2286 (KT-0603R), draws its
+  body outline 0.3 mm from the pads (0.25 mm strokes, the cathode end chamfered), so §4c's generated cathode bar had
+  no legal spot (all 351 candidates crossed that silk) and the place stage failed on D1 in blinky, c3_usb and node.
+  Its other silk is no good mark: a 0.25 mm dot at pad 1's corner names the anode (left out, G6), and a bar-and-stub
+  glyph between the pads sits on the body (G4) and within 0.15 mm of pad 1 (trimmed). Whether a chamfered end
+  counts as a cathode mark stays undecided (the anode end carries the same plain stroke); instead §4c's outline
+  rule applies: the outline yields and the bar prints 0.20 mm past pad 2's opening.
 
 ## 5. Routing: in-house, deterministic, driven by the net's requirements
 

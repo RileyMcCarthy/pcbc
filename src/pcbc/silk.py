@@ -673,7 +673,8 @@ def silk_plan(parts: list[dict], board_mm: tuple[float, float], limits: dict, ex
 def _orient_pass(parts, all_silk, prov, out, report, extra, board, limits) -> None:
     """`orient.plan` over the library silk as it will print (`all_silk`, `prov`) and the board's own drawings
     (`extra`): a library mark that names another pin leaves `all_silk` and is left out of its footprint
-    (`trim`, with its fact); each generated mark joins `all_silk`, so the references keep clear of it."""
+    (`trim`, with its fact), as does a part's own outline that yields to its required mark (`plan`'s `yield`);
+    each generated mark joins `all_silk`, so the references keep clear of it."""
     from .orient import plan, prim_shape, row_line
 
     oparts = [p["orient"] for p in parts if p.get("orient")]
@@ -687,6 +688,12 @@ def _orient_pass(parts, all_silk, prov, out, report, extra, board, limits) -> No
         ref, index = prov[i]
         lib = next(s for p in parts if p["ref"] == ref for s in p["silk"] if s["index"] == index)
         out[ref]["trim"][index] = {"uuid": lib["uuid"], "width": lib["width"], "pieces": [], "mark": "another pin", "fact": fact}
+        gone.add(i)
+    for i, _fact in got["yield"]:
+        # A required mark's part's own outline, left out whole to make room for the mark (orient.generate).
+        ref, index = prov[i]
+        lib = next(s for p in parts if p["ref"] == ref for s in p["silk"] if s["index"] == index)
+        out[ref]["trim"][index] = {"uuid": lib["uuid"], "width": lib["width"], "pieces": [], "yielded": True}
         gone.add(i)
     keep = [k for k in range(len(all_silk)) if k not in gone]
     all_silk[:] = [all_silk[k] for k in keep]

@@ -790,3 +790,98 @@ def test_a_board_drawing_far_from_every_part_is_no_parts_mark():
     arc = graphic_shape("fp_arc", tuple(_arc_points((3.0, 11.2), (3.5, 11.7), (4.0, 11.2))), 0.15, False)
     report = _u1_with_core(arc)
     assert report["orient_errors"] == [] and [r["verdict"] for r in report["orient"]] == ["generated"], report["orient_errors"]
+
+
+# ------------------------------------------------------------------ a part's own outline yields to its required mark
+
+
+def _kt0603r():
+    """EasyEDA's land for C2286 (KT-0603R): A on pad 1 (right), K on pad 2 (left), 0.8 mm square pads."""
+    return [_pad("1", 0.75, 0.0, 0.8, 0.8), _pad("2", -0.75, 0.0, 0.8, 0.8)]
+
+
+# Its F.SilkS lines as `examples/blinky/components/KENTO/KT-0603R/LED-SMD_L1.6-W0.8-R-RD.kicad_mod` draws them
+# (0.25 mm strokes): the box 0.3 mm off the pads with the cathode end chamfered, and the glyph between the pads.
+KT_OUTLINE = (
+    ((-1.7, -0.4), (-1.7, 0.4)),
+    ((-1.7, 0.4), (-1.4, 0.7)),
+    ((-1.4, -0.7), (-1.7, -0.4)),
+    ((-1.4, 0.7), (-0.3, 0.7)),
+    ((-0.3, -0.7), (-1.4, -0.7)),
+    ((0.09, -0.4), (0.09, 0.38)),
+    ((0.09, 0.0), (-0.12, 0.0)),
+    ((0.2, -0.7), (1.47, -0.7)),
+    ((1.47, -0.7), (1.47, 0.7)),
+    ((1.47, 0.7), (0.2, 0.7)),
+)
+KT_PINS = {"A": ("1",), "K": ("2",)}
+
+
+def _lines(segs, w=0.25, first=0):
+    """Library `F.SilkS` lines in the footprint's own frame (`silk.drawings`' form)."""
+    return [{"tag": "fp_line", "index": first + i, "width": w, "fill": False, "pts": (a, b), "closed": False, "span": (0, 0), "uuid": f"l{first + i}"} for i, (a, b) in enumerate(segs)]
+
+
+def _kt(at=(10.0, 10.0, 0.0)):
+    specs = _kt0603r()
+    return _with(_op("D1", at, specs, pins=KT_PINS, body=(-0.8, -0.4, 0.8, 0.4), kind="led", prefix="D"), specs)
+
+
+@pytest.mark.parametrize("rot", [0.0, 90.0, 180.0, 270.0])
+def test_an_leds_own_outline_that_leaves_its_cathode_bar_no_spot_yields_whole(rot):
+    op = _kt((10.0, 10.0, rot))
+    decisions, report = _plan((op, _lines(KT_OUTLINE)))
+    assert report["orient_errors"] == []
+    (m,) = report["orient_marks"]
+    assert (m["ref"], m["pad"], m["shape"]) == ("D1", "2", "bar")
+    ink = prim_ink(m["prim"])
+    cathode, anode = (pad_box(sp, op["at"]) for sp in reversed(op["_specs"]))
+    assert 0.2 - 1e-6 <= dist(ink, box_ink(cathode)) <= 1.0 + 1e-6
+    assert dist(ink, box_ink(anode)) - dist(ink, box_ink(cathode)) >= MARGIN_MM
+    # Every outline stroke is left out (whole: cut where the bar goes, the box is a bracket closed at the anode).
+    trim = decisions["D1"]["trim"]
+    assert sorted(trim) == list(range(len(KT_OUTLINE))) and all(t["pieces"] == [] for t in trim.values())
+    assert sum(1 for t in trim.values() if t.get("yielded")) >= len(KT_OUTLINE) - 1  # the glyph's bar goes to pad 1's opening first
+    (row,) = report["orient"]
+    assert row["verdict"] == "generated" and row["yielded"] >= 9
+    assert any(n.startswith("D1: library outline not printed: no cathode mark at pad 2 (K) clears it (G3)") for n in report["notes"])
+    assert "own library outline" in report["orient_lines"][0]
+
+
+def test_an_outline_with_room_for_the_bar_outside_it_is_kept():
+    # KiCad's LED_0603 bracket (closed at the cathode, 0.735 mm off the axis): a bar fits past it, so it stays.
+    specs = _led_pads()
+    op = _with(_op("D1", (10.0, 10.0, 0.0), specs, pins=LED_PINS, body=(-0.8, -0.4, 0.8, 0.4), kind="led", prefix="D"), specs)
+    bracket = (((0.8, -0.735), (-1.485, -0.735)), ((-1.485, -0.735), (-1.485, 0.735)), ((-1.485, 0.735), (0.8, 0.735)))
+    decisions, report = _plan((op, _lines(bracket, w=0.12)))
+    assert report["orient_errors"] == [] and [r["verdict"] for r in report["orient"]] == ["generated"]
+    assert "yielded" not in report["orient"][0]
+    assert not any(t.get("yielded") for t in decisions["D1"]["trim"].values())
+    assert not any("outline not printed" in n for n in report["notes"])
+
+
+def test_another_parts_outline_never_yields():
+    # The same LED with no silk of its own, and a neighbour's (a resistor's) box drawn where its bar would go.
+    op = _kt()
+    wall = [_pad("1", 0.0, -3.0, 0.4, 0.4), _pad("2", 0.0, 3.0, 0.4, 0.4)]
+    nb = _with(_op("R9", (8.0, 10.0, 0.0), wall, pins={"1": ("1",), "2": ("2",)}, body=None, kind="generic", prefix="R"), wall)
+    box = _lines(tuple(((x, -0.7), (x, 0.7)) for x in (0.3, 0.5, 0.7)))  # R9's frame: x 8.3-8.7 on the board
+    _dec, report = _plan((op, []), (nb, box))
+    (err,) = report["orient_errors"]
+    assert err.startswith("D1: no orientation mark") and "cross other silk (R9's library silk)" in err
+    assert "own outline yielding" not in err
+
+
+def test_an_outline_in_the_way_of_an_optional_dot_does_not_yield():
+    # An IC whose pads fit one way only takes a pin-1 dot where there is room; its own 0.5 mm box drawn 0.75 mm off
+    # every pad, and a stroke between pins 1 and 2, leave no spot (inside, 0.5 mm free; outside, 1.15 mm from pad 1),
+    # and the box stays (no mark is required).
+    sot3 = [_pad("1", -0.95, 1.1, 0.6, 0.7), _pad("2", 0.95, 1.1, 0.6, 0.7), _pad("3", 0.0, -1.1, 0.6, 0.7)]
+    q = _with(_op("Q1", (10.0, 10.0, 0.0), sot3, pins={"G": ("1",), "S": ("2",), "D": ("3",)}, body=(-1.45, -0.65, 1.45, 0.65), prefix="Q"), sot3)
+    x0, y0, x1, y1 = -1.25 - 0.75, -1.45 - 0.75, 1.25 + 0.75, 1.45 + 0.75
+    box = (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0)), ((0.0, 0.75), (0.0, 1.45)))
+    decisions, report = _plan((q, _lines(box, w=0.5)))
+    assert report["orient_errors"] == [] and report["orient_marks"] == []
+    assert [r["verdict"] for r in report["orient"]] == ["none"]
+    assert not any(t.get("yielded") for t in decisions["Q1"]["trim"].values())
+    assert any(n.startswith("Q1: no pin-1 dot printed") for n in report["notes"])

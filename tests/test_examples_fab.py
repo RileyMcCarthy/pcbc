@@ -52,7 +52,11 @@ BAR = {
     # `detour` 2.51 -> **2.59** (`EN`, see DETOURS). `vias` 1 -> 0, `micro` 7 -> 1 and `angles`
     # 20 -> 4 fell. Measured by `scratchpad/native/record.py` (a native build of a copy of each board).
     "blinky": {"vias": 0, "off45": 0, "micro": 0, "detour": 1.03, "angles": 0},
-    "buck": {"vias": 0, "off45": 3, "micro": 1, "detour": 2.84, "angles": 8},
+    # 2026-10-17, the grid rules (direction.md §5d): `off45` 3 -> **0**, now a build error on any board; `micro` 1 -> **3**
+    # (rose, said here): a track enters a pad straight along its axis and jogs outside it, and where the pad's axis
+    # line is not on the router's lattice the jog leaves a leg under 0.2 mm that the tidy cannot rejoin octilinearly
+    # (on dev the tidy met the bound with off-angle joins, the 3 off45 legs).
+    "buck": {"vias": 0, "off45": 0, "micro": 3, "detour": 3.01, "angles": 8},  # detour 2.84 -> 3.01 (`EN`, 5.185 of 1.725 mm) on 2026-10-17
 }
 # **Re-recorded 2026-10-02 for docs/physics-subjects.md O2 (b)**: the vehicle buck declares no current (three plain
 # NetReqs), so no net has a via group, no spine and no power row. `detour` 2.59 -> **2.84** (`EN`, measured by
@@ -74,7 +78,7 @@ PLANES = {
     # (`route_native.plane_pours`). buck's is 31.95 mm2 smaller: the router takes B.Cu for its layer
     # changes where the old router kept to F.Cu.
     "blinky": {("GND", "B.Cu"): 942.54},
-    "buck": {("GND", "B.Cu"): 921.86},  # docs/physics-subjects.md O2 (b), re-measured 2026-10-02: the vehicle declares no current
+    "buck": {("GND", "B.Cu"): 922.0},  # 921.86 -> 922.0 mm2 2026-10-17, the grid rules' copper (direction.md §5d)
 }
 
 TAP_NECKED = {"blinky": 0, "buck": 0}  # docs/physics-subjects.md O2 (b), re-measured 2026-10-02: the vehicle declares no current
@@ -87,7 +91,9 @@ not a rule: the courtyard is an assembly keep-out and KiCad's DRC checks copper,
 
 DETOURS = {
     "blinky": {"LED": 1.03},
-    "buck": {"5V": 1.05, "BOOT": 1.0, "EN": 2.84, "FB": 1.0, "GND": 0.49, "SW": 1.56, "VIN": 1.21},  # docs/physics-subjects.md O2 (b), re-measured 2026-10-02: the vehicle declares no current
+    # Re-measured 2026-10-17 for the grid rules (direction.md §5d): 5V 1.05 -> 1.11, EN 2.84 -> 3.01, FB 1.0 -> 1.09,
+    # GND 0.49 -> 0.5, SW 1.56 -> 1.57 (straight pad entries and the 0.05 mm placement grid); BOOT and VIN held.
+    "buck": {"5V": 1.11, "BOOT": 1.0, "EN": 3.01, "FB": 1.09, "GND": 0.5, "SW": 1.57, "VIN": 1.21},
 }
 
 PASSIVE_PADS = {"blinky": 4, "buck": 18}
@@ -122,8 +128,8 @@ RUNGS = {"blinky": [], "buck": []}
 
 OWNS = {
     # (segments, vias) per `pcbc:` role on the emitted board.
-    "blinky": {"hop": (3, 0), "tap": (1, 1)},
-    "buck": {"route": (39, 5), "tap": (6, 6)},  # docs/physics-subjects.md O2 (b), re-measured 2026-10-02: the vehicle declares no current
+    "blinky": {"hop": (5, 0), "tap": (1, 1)},  # 3 -> 5 hop segments 2026-10-17: the relaxer's pulls of the LED hop enter a pad off its axis and are refused (direction.md §5d)
+    "buck": {"route": (58, 5), "tap": (6, 6)},  # 39 -> 58 route segments 2026-10-17: every pad entry is an axis stub plus its jog (direction.md §5d)
 }
 
 SOFT = {
@@ -165,7 +171,7 @@ LEFTOVER = {
     # (the spine's millimetres, the rest's) on each spined net; natively the rest is the router's own
     # `route` copper, which the bar counts as pattern copper, so the second number is 0.
     "blinky": {},
-    "buck": {"5V": (24.125, 0.0), "VIN": (25.69, 0.0)},  # docs/physics-subjects.md O2 (b), re-measured 2026-10-02: the vehicle declares no current (the spine is gone, so the router's copper)
+    "buck": {"5V": (25.483, 0.0), "VIN": (25.74, 0.0)},  # 5V 24.125 -> 25.483, VIN 25.69 -> 25.74 mm 2026-10-17: the grid rules' axis stubs (direction.md §5d)
 }
 
 RETURNS = {
@@ -669,14 +675,17 @@ def test_migrated_buck_carries_its_paths_and_names_the_switch_pinch():
     board = Path(__file__).resolve().parent / "fixtures" / "declared" / "buck" / "buck.py"
     out, result = routed_result("buck_declared", board)
     err = result.get("error") or ""
+    # Re-measured 2026-10-17 (the grid rules, direction.md §5d): the open link is J_IN.1 -> C_IN2.1 now, and C_IN2.1 ->
+    # C_IN1.1 routes; the 0.05 mm placement grid moved them (with `pcb_place.grid_pose` off, the router fails C_IN2.1 ->
+    # C_IN1.1 again, `test_route_cost.test_buck_routes_every_link_in_memory_and_the_same_twice`).
     assert err.startswith(
-        "unrouted: VIN\nVIN: C_IN2.1 (18.87,9.46) -> C_IN1.1 (17.91,11.446) (Path line 53) did not route at 0.459 mm on F.Cu, 0.541 mm on B.Cu + 0.2 mm clearance: "
+        "unrouted: VIN\nVIN: J_IN.1 (2.45,11.975) -> C_IN2.1 (18.9,9.45) (Path line 53) did not route at 0.459 mm on F.Cu, 0.541 mm on B.Cu + 0.2 mm clearance: "
         "no layer change has room for its 2-via group (flow-through, 1.3 mm pitch, 1.3 mm landing at 0.541 mm on both layers) and no single-layer route was found."
     ), err
     # Postfix B6: U1.3 is U1.VIN, the last station of the same Path, not off-path copper.
     assert "U1.3 [VIN, station U1.VIN of Path line 53, not an end of this link]" in err and "U1.3 [VIN, off-path copper]" not in err, err
-    # Postfix B7: VIN's copper is withheld (unfinished net), so R-X4 would blame link 1 (J_IN.1 -> C_IN2.1), which the
-    # router laid; the link that failed is C_IN2.1 -> C_IN1.1, and the unrouted line says so.
+    # Postfix B7: VIN's copper is withheld (unfinished net), so R-X4 would blame a link the router laid; the link that
+    # failed (J_IN.1 -> C_IN2.1 since 2026-10-17) is the one the unrouted line names.
     assert "not fed in its order" not in err, err
     text = out.read_text()
     design = load_board(board)

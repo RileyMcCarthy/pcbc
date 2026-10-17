@@ -277,10 +277,11 @@ def _finished_digest(out) -> str:
     return hashlib.sha256(json.dumps(rows).encode()).hexdigest()
 
 
-BUCK_FINISHED = "b3ff79791be10ac6d26538acbd8ddb2b15ad168d6b365e433822856cd0314bd8"
+BUCK_FINISHED = "238ae220c3bcdebeb3f2e076803de4c1a1744dad5250e634f94cbce9b41b5319"
 """sha256 of buck's in-memory route, every piece of every finished net in order (`_finished_digest`), measured
 on dev 7a71641 before any speed-up (layout.gen.py there b6e08c08...) and unchanged by them. A change to the
-search's arithmetic (its heuristic, its turn costs) moves it."""
+search's arithmetic (its heuristic, its turn costs) moves it. Re-measured 2026-10-17 for the grid rules
+(direction.md §5d: octile tidy, axis stubs into pads, the 0.05 mm placement grid); dev's was b3ff7979...bd8."""
 
 
 def test_buck_finished_copper_is_the_copper_dev_routed(buck_routed):
@@ -288,11 +289,12 @@ def test_buck_finished_copper_is_the_copper_dev_routed(buck_routed):
     assert _finished_digest(out) == BUCK_FINISHED
 
 
-BUCK_SEARCHES = "3df70e4e14d60ea00fd13b1963bfa59537cb19a8c2325e3ab3c6b03525bda23b"
+BUCK_SEARCHES = "f549956477baebd7cb9e224953b249d90d64d78c5e9f06d4a1f58b2f4c620535"
 """sha256 of every A* search buck's route makes — the net, the router's expansion count after it, and the raw
 runs it returns before the pull — measured on dev 7a71641 before any speed-up and unchanged by them. The pull
 smooths most arithmetic slips away (a diagonal priced as a straight step leaves the finished copper as it
-was); the raw search and its expansion count do not."""
+was); the raw search and its expansion count do not. Re-measured 2026-10-17 for the grid rules: 9 searches, not
+11 (dev's digest was 3df70e4e...a23b)."""
 
 
 def test_buck_searches_expand_and_return_what_dev_did(monkeypatch, tmp_path):
@@ -311,5 +313,5 @@ def test_buck_searches_expand_and_return_what_dev_did(monkeypatch, tmp_path):
     d = load_board(BUCK)
     pl = place(d, name="buck", base=tmp_path)
     route_stage(d, pl.job, pl, name="buck")
-    assert len(got) == 11
+    assert len(got) == 9
     assert hashlib.sha256(json.dumps(got).encode()).hexdigest() == BUCK_SEARCHES

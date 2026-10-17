@@ -262,12 +262,15 @@ def test_a_hop_that_walks_is_not_a_hop():
 
     c3_usb's `D1.2` and `R_LED.2` sit 1.336 mm apart with their exits 0.08 mm from crossing, so the
     only shape that clears goes round the outside. Taking it moved c3_usb's worst detour from 1.92 to
-    2.02 — a pinned bar number — for 1.36 mm of copper, so the hop refuses and KRT has it."""
+    2.02 — a pinned bar number — for 1.36 mm of copper, so the hop refuses and KRT has it.
+
+    Re-measured 2026-10-17: the 0.05 mm placement grid (direction.md §5d) put D1 and R_LED 0.06 and 0.02 mm further
+    apart, 1.375 mm, and the shortest fitting candidate runs 1.903x it; still refused on its detour."""
     plan, _d, _j, _t = _plan("c3_usb")
     assert sorted(plan.refused) == ["LED_A"], plan.refused
     assert plan.refused["LED_A"][0].move == (
-        "hop LED_A: D1.2 at (21.0525,11.45) cannot reach R_LED.2 at (19.74,11.2) on F.Cu.\n"
-        "  In the way: the shortest candidate that fits runs 1.929x the 1.336 mm between the pads, "
+        "hop LED_A: D1.2 at (21.1125,11.45) cannot reach R_LED.2 at (19.76,11.2) on F.Cu.\n"
+        "  In the way: the shortest candidate that fits runs 1.903x the 1.375 mm between the pads, "
         "past the 1.5x a hop may take (rule: detour)\n"
         "  Tried 4 x 3 exits x 3 link shapes = 36 candidates, 2 of them the shape of copper pcbc writes."
     ), plan.refused["LED_A"][0].move
@@ -278,11 +281,12 @@ def test_bucks_en_is_refused_and_the_refusal_is_a_move():
     """B.1 predicts `EN` refused, and it is — but not by `U1.4 [FB]`'s copper at 0.089 of 0.200 mm.
     That number is A.7's measurement of the **centre-to-centre** line, which a pattern never draws.
     `U1.5`'s only exit points down, away from `R_EN.2`, so no candidate has a shape at all; the
-    refusal says which exits exist, which is the fact the AI can act on."""
+    refusal says which exits exist, which is the fact the AI can act on. (2026-10-17: R_EN sits on the 0.05 mm
+    placement grid, direction.md §5d, so its pad is at (17.69,6.45), not (17.71,6.454).)"""
     plan, _d, _j, _t = _plan("buck")
     assert sorted(plan.refused) == ["BOOT", "EN"] and not plan.pieces, (plan.refused, len(plan.pieces))
     assert plan.refused["EN"][0].move == (
-        "hop EN: R_EN.2 at (17.71,6.454) cannot reach U1.5 at (16.46,7.66) on F.Cu.\n"
+        "hop EN: R_EN.2 at (17.69,6.45) cannot reach U1.5 at (16.46,7.66) on F.Cu.\n"
         "  In the way: no link fits between the exits these pads have on F.Cu (R_EN.2: left, up; U1.5: down) — "
         "every candidate doubled back on itself or left a leg under 0.2 mm (rule: no candidate)\n"
         "  Tried 2 x 1 exits x 3 link shapes = 6 candidates, 0 of them the shape of copper pcbc writes."
@@ -299,12 +303,14 @@ def test_past_hop_mm_only_the_straight_line_counts():
     plan, _d, _j, _t = _plan("node")
     # LED_A refuses on its detour (D1.2 to R_LED.2: 1.885x the 1.336 mm between them) since 2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before).
     assert sorted(plan.refused) == ["DRV", "LED_A"], plan.refused
-    assert plan.refused["LED_A"][0].rule == "no candidate" and "1.885x" in plan.refused["LED_A"][0].move
+    # 1.86x of 1.375 mm since 2026-10-17: D1 and R_LED on the 0.05 mm placement grid (direction.md §5d).
+    assert plan.refused["LED_A"][0].rule == "no candidate" and "1.86x" in plan.refused["LED_A"][0].move
     assert plan.refused["DRV"][0].rule == "not local" and "only the straight line between them counts" in plan.refused["DRV"][0].move
     assert HOP_MM == 6.0, "route.LOCAL_MM is 5.0; 6.0 catches node's CC2 at 4.13 mm with headroom (B.1)"
     scene, _d, _j, _t = _scene("node")
     a, b = terminals(scene, "CC2")
-    assert round(math.dist(a.at, b.at), 2) == 4.13, "B.1's own example of what HOP_MM has to catch"
+    # 4.15 mm since 2026-10-17 (4.13 before): R_CC2 on the 0.05 mm placement grid (direction.md §5d); still under HOP_MM.
+    assert round(math.dist(a.at, b.at), 2) == 4.15, "B.1's own example of what HOP_MM has to catch"
 
 
 @pytest.mark.skipif("ds2" not in ALL, reason="the DS2 Addon is not checked out here")
@@ -316,7 +322,9 @@ def test_the_ds2_addon_hops_exactly_its_ten_local_two_pad_nets():
     assert sorted(plan.done) == ["A0", "A1", "A2", "A3", "DRDY", "REFN", "REFP", "UART_RX", "UART_TX", "nRESET"], sorted(plan.done)
     assert sorted(plan.refused) == ["ADC_DRDY", "ADC_RX", "ADC_TX", "GPIO0", "GPIO1"], sorted(plan.refused)
     assert {r.rule for r in plan.refusals()} == {"not local"}, [(r.net, r.rule) for r in plan.refusals()]
-    assert round(sum(p.mm for p in plan.pieces), 4) == 23.7139, "docs/r2-measurements.md S4"
+    # 23.855 mm since 2026-10-17 (23.7139 before): the DS2's Place(to=) parts sit on the 0.05 mm placement grid
+    # (direction.md §5d); the same ten hops, each still one segment.
+    assert round(sum(p.mm for p in plan.pieces), 4) == 23.855, "docs/r2-measurements.md S4"
     singles = [n for n in plan.done if len([p for p in plan.pieces if p.net == n]) == 1]
     assert sorted(singles) == ["A0", "A1", "A2", "A3", "DRDY", "REFN", "REFP", "UART_RX", "UART_TX", "nRESET"], (
         "each is one segment: the stub, the link and the far stub are collinear and merge (B.0)"
@@ -1103,8 +1111,9 @@ def test_a_tap_refusal_is_a_move():
     res = tap_mod.run(ctx, spec)
     assert res.pieces == () and res.refusal is not None and not res.refusal.hard, res
     assert res.refusal.move.splitlines()[0] == (
-        # (25.3625,28.67) since 106876f, 2026-10-16: C_VBUS sits by U2.VIN's pad 1 (it was at (23.545,29.85)).
-        "tap GND: C_VBUS.2 at (25.3625,28.67) cannot reach the GND plane on In1.Cu with a 0.35/0.2 via "
+        # (25.3625,28.67) since 106876f, 2026-10-16: C_VBUS sits by U2.VIN's pad 1 (it was at (23.545,29.85)); (25.3625,
+        # 28.65) since 2026-10-17: its attach axis is on the 0.05 mm placement grid (direction.md §5d).
+        "tap GND: C_VBUS.2 at (25.3625,28.65) cannot reach the GND plane on In1.Cu with a 0.35/0.2 via "
         "(the fab's standard via: no Path declares a current into this pad of GND, and 0.527 A is what it carries)."
     ), res.refusal.move
     assert "Moves:" not in res.refusal.move and "Place(" not in res.refusal.move, res.refusal.move

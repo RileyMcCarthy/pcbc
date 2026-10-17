@@ -110,7 +110,12 @@ def test_buck_routes_every_link_in_memory_and_the_same_twice():
     Re-measured 2026-10-02 (docs/physics-subjects.md PR 3): VIN's current is its Path (line 69, through both input
     caps), the spine is deleted, and every net's own copper is the class floor. SW now routes; VIN's link
     C_IN2.1 -> C_IN1.1 does not (15 of 16 links; one 2-via group on VIN's J_IN.1 -> C_IN2.1). §10.1 of the design
-    predicted this (junction rule 2 holds the cells), and O5 keeps the rule and lets the failure stand."""
+    predicted this (junction rule 2 holds the cells), and O5 keeps the rule and lets the failure stand.
+
+    Re-measured 2026-10-17 (the grid rules, direction.md §5d): still 15 of 16, VIN still the open net, but the open
+    link is now J_IN.1 -> C_IN2.1 (the one that carried the 2-via group, so no group is laid) and C_IN2.1 ->
+    C_IN1.1 routes. The placement grid did it: with `pcb_place.grid_pose` switched off the same router fails
+    C_IN2.1 -> C_IN1.1 and lays the J_IN.1~C_IN2.1 group, as before (r2-grid)."""
     from pcbc.place_native import place
 
     assert BUDGET == 200000
@@ -121,7 +126,7 @@ def test_buck_routes_every_link_in_memory_and_the_same_twice():
         out = route_stage(design, pl.job, pl, name="buck")
         runs.append(out)
     a, b = runs
-    assert [(f.net, f.a, f.b) for f in a.failed] == [("VIN", "C_IN2.1", "C_IN1.1")] and a.unrouted == ["VIN"], [(f.net, f.a, f.b) for f in a.failed]
+    assert [(f.net, f.a, f.b) for f in a.failed] == [("VIN", "J_IN.1", "C_IN2.1")] and a.unrouted == ["VIN"], [(f.net, f.a, f.b) for f in a.failed]
     assert (sum(d for d, _t in a.links.values()), sum(t for _d, t in a.links.values())) == (15, 16), a.links
-    assert [(g["net"], g["link"], g["count"]) for g in a.stats["groups"]] == [("VIN", "J_IN.1~C_IN2.1", 2)], a.stats.get("groups")
+    assert [(g["net"], g["link"], g["count"]) for g in a.stats.get("groups", [])] == [], a.stats.get("groups")
     assert [repr(p) for p in a.pieces] == [repr(p) for p in b.pieces]

@@ -42,18 +42,20 @@ def _route(result: dict) -> dict:
 @pytest.mark.kicad
 def test_an_uncoupled_pair_stops_a_board_that_routes_everything(tmp_path: Path):
     """`build._pair_gate` on a board with nothing else wrong: every link routed, 0 DRC errors, the pair
-    routed as one object (`route_pairs`, a chain of one length on each half) and still 4.1065 mm
+    routed as one object (`route_pairs`, a chain of one length on each half) and still 4.1065 mm (now 4.0635)
     uncoupled where its two halves leave pads 4 mm apart. Against `uncoupled_mm=1` the build stops with
     the gate's sentence and writes no fab package; the same board against 40 mm reaches fab. Measured
-    2026-09-25 (`scratchpad/native/fix2/pair/`)."""
+    2026-09-25 (`scratchpad/native/fix2/pair/`). Re-measured 2026-10-17 with the grid rules (direction.md §5d:
+    each half joins its pads along their axes, the offsets exactly octilinear): 4.0635 mm uncoupled (29.3333 of
+    33.3968 and of 33.2288 mm coupled, skew 0.168 mm); it was 4.1065."""
     board = _copy(tmp_path, FIXTURES / "pair" / "pair.py")
     result = build_job(board, upto="fab", force=True)
     route = _route(result)
     assert not route.get("unrouted") and route["copper"] == "verified", (route.get("unrouted"), route.get("copper"))
     assert route["route_stats"]["pairs"] == {"D_N/D_P": [1, 1]}, route["route_stats"].get("pairs")
     err = result["error"] or ""
-    assert err.startswith("a differential pair is not coupled: pair D_N/D_P: ") and "uncoupled 4.1065 mm against 1" in err, err
-    assert route["pairs"]["pairs"]["D_N/D_P"]["uncoupled"] == 4.1065, route["pairs"]["pairs"]
+    assert err.startswith("a differential pair is not coupled: pair D_N/D_P: ") and "uncoupled 4.0635 mm against 1" in err, err
+    assert route["pairs"]["pairs"]["D_N/D_P"]["uncoupled"] == 4.0635, route["pairs"]["pairs"]
     assert len(route["pairs"]["fails"]) == 1 and not result.get("ok")
     assert not (tmp_path / "layout" / "pair" / "fab").exists(), "a board the pair gate stops ships no package"
 
@@ -63,7 +65,7 @@ def test_an_uncoupled_pair_stops_a_board_that_routes_everything(tmp_path: Path):
     result = build_job(board, upto="fab", force=True)
     assert result["error"] is None and result.get("ok"), result["error"]
     route = _route(result)
-    assert route["pairs"]["fails"] == [] and route["pairs"]["pairs"]["D_N/D_P"]["uncoupled"] == 4.1065, route["pairs"]
+    assert route["pairs"]["fails"] == [] and route["pairs"]["pairs"]["D_N/D_P"]["uncoupled"] == 4.0635, route["pairs"]
 
 
 # --- major 5: the thermal array's fab note --------------------------------------------------------

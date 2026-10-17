@@ -695,3 +695,24 @@ def test_a_lock_in_one_region_leaves_the_other_regions_as_they_were(tmp_path: Pa
     moved = sorted(r for r in base if base[r] != got[r])
     assert moved and all(base[r][0] == "mcu" for r in moved), moved
 
+
+def test_a_hard_finding_from_an_attach_lock_names_its_line(tmp_path: Path):
+    """refute2:sch (2026-10-17): a hard finding caused by an attach lock (`to=`/`along=`/`gap=`) never named its
+    schematic.core.py line: `build._applied_locks_fact` names only locks of drawn values. node's C_BME line written with
+    gap=0 puts U4's 3V3 and GND symbols over each other; the refusal now names that line, measured by laying the sheet
+    out without it (`sch_emit.relation_causes`). Mutation: `relation_causes` returns None (the fact is empty)."""
+    from pcbc.build import _relation_locks_fact
+
+    board = _copy(tmp_path, "node")
+    core = board.parent / "schematic.core.py"
+    lines = core.read_text().splitlines()
+    n = next(i for i, ln in enumerate(lines) if ln.startswith('SchPlace("C_BME"')) + 1
+    lines[n - 1] = 'SchPlace("C_BME", to="U4.VDD", gap=0)'
+    core.write_text("\n".join(lines) + "\n")
+    _sheet, rep = _emit(board)
+    assert rep["readability"]["hard"] == 2, rep["readability"]["detail"]
+    fact = _relation_locks_fact(load_board(board), rep)
+    assert fact == (
+        f'; the findings come from the relation lock at schematic.core.py:{n} (SchPlace("C_BME", to="U4.VDD", gap=0)): '
+        "without it 1 hard finding (pcbc's text boxes)"
+    )

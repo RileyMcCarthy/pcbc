@@ -834,7 +834,7 @@ def sch_stage(design, board: Path, layout: Path, *, name: str) -> tuple[dict, st
         if step["vector"].get("hard"):
             # §2.6 / PR 5: a hard readability number above 0 is a build error, on every sheet, stated as facts.
             facts = [f"{k}: {m}" for k, ms in (step.get("vector_detail") or {}).items() for m in ms]
-            return step, f"schematic is not readable ({step['vector']['hard']} hard finding{'s' if step['vector']['hard'] != 1 else ''}): " + "; ".join(facts) + _applied_locks_fact(report)
+            return step, f"schematic is not readable ({step['vector']['hard']} hard finding{'s' if step['vector']['hard'] != 1 else ''}): " + "; ".join(facts) + _applied_locks_fact(report) + _relation_locks_fact(design, report)
     _stamp_sch(layout, board, design, traced=seen.record())
     return step, None
 
@@ -851,6 +851,27 @@ def _applied_locks_fact(report: dict) -> str:
     lines = ", ".join(f"{SCH_CORE_FILE}:{n} ({label})" for n, label in applied)
     n = int(report.get("_relaxed_hard") or 0)
     return f"; this sheet applies the locks at {lines}, which differ from the sheet laid out without them; laid out without them it has {n} hard finding{'s' if n != 1 else ''} (pcbc's text boxes)"
+
+
+def _relation_locks_fact(design, report: dict) -> str:
+    """The relation lines of schematic.core.py (an attach `to=`/`along=`/`below=` the auto-layout would not write, a region
+    anchor's rotation or mirror) that the hard findings come from: the sheet laid out without each (`sch_emit.relation_causes`).
+    refute2:sch 2026-10-17: c3_usb's core plus `SchPlace("R_EN", to="U1.3V3")` failed on `wire VBUS runs through GND symbol
+    at U2` and named no line of the file."""
+    from .sch_core import SCH_CORE_FILE
+    from .sch_emit import relation_causes
+
+    vec = report.get("readability") or {}
+    found = relation_causes(design, int(vec.get("hard") or 0), vec.get("_involved"))
+    if not found:
+        return ""
+    if found.get("together"):
+        lines = ", ".join(f"{SCH_CORE_FILE}:{n} ({form})" for n, form, _h in found["lines"])
+        k = found["without_all"]
+        return (f"; laid out without the relation lines at {lines} together it has {k} hard finding{'s' if k != 1 else ''}, "
+                f"and without any one of them alone no fewer (pcbc's text boxes)")
+    parts = [f"{SCH_CORE_FILE}:{n} ({form}): without it {h} hard finding{'s' if h != 1 else ''}" for n, form, h in found["lines"]]
+    return "; the findings come from the relation lock" + ("s" if len(parts) > 1 else "") + " at " + "; ".join(parts) + " (pcbc's text boxes)"
 
 
 def _name_locked_off_paper(step: dict, report: dict) -> None:

@@ -3179,6 +3179,9 @@ def _run(design: Design, kinds: dict, limits: dict, wire_default: float) -> dict
             best = cur
         elif not cur.get("repacked"):
             break
+        stop = design.__dict__.get("_sch_stop_below")
+        if stop is not None and best["vec"]["hard"] < stop:
+            break  # `relation_causes` asks only whether the sheet gets below this many hard findings
         # What this pass drew for each region, as the frame the next pass packs (docs/schematic-layout.md §2.5).
         grown = dict(hints)
         for b in cur["boxes"]:
@@ -3421,6 +3424,83 @@ def _settle(design: Design, kinds: dict, limits: dict, wire_default: float, part
                     if rec["kind"] == kind and rec["net"] == key[1] and s.part.ref == key[2] and s.pin.number == key[3]:
                         rec["line"] = spec.line
         return best
+
+
+def _relation_lines(design: Design, parts: list, kinds: dict) -> list:
+    """The schematic.core.py SchPlace lines that lock a relation and change the layout: an attach (`to=`, `along=`,
+    `below=`) the auto-layout would not write for its part (`sch_auto.met_attaches`), and a region anchor that fixes a
+    rotation or mirror. A pose (`at=`) is a lock of a drawn value, named by `_settle`'s applied locks instead."""
+    from .sch_auto import met_attaches
+
+    by = {p.ref: p for p in parts}
+    _view, met = met_attaches(design, parts, kinds, by)
+    out = []
+    for s in design.sch_places:
+        if getattr(s, "source", "core") != "core" or not getattr(s, "line", 0):
+            continue
+        kind = s.anchor_kind()
+        if kind in ("to", "along", "below") and s.ref not in met:
+            out.append(s)
+        elif kind == "anchor" and (s.rotate_set or s.mirror):
+            out.append(s)
+    return out
+
+
+def relation_causes(design: Design, hard: int, involved: list | None = None) -> dict | None:
+    """Which relation lines of schematic.core.py (`_relation_lines`) a sheet's hard findings come from, by laying the
+    sheet out without them (pcbc's own text boxes): None when it has no such line or the sheet without all of them has
+    as many hard findings. Otherwise `{"lines": [(line, text, hard_without)], "without_all": n}`: each line that, left out
+    alone, lowers the hard count, or every line together when none does alone (refute2:sch 2026-10-17: a hard finding
+    raised by an attach lock named no line of schematic.core.py; the 2026-10-09 contract names the locks a finding
+    comes from). The lines tried alone are those of the regions the findings involve, when any is."""
+    from .sch_gen import _place_form
+    from .sch_score import score as _score
+
+    kinds = {n.name: n.kind for n in design.nets.values()}
+    parts = _parts_from_design(design, kinds)
+    lines = _relation_lines(design, parts, kinds)
+    if not lines or hard <= 0:
+        return None
+    limits = {n.net: float(n.wire_mm) for n in design.sch_nets}
+    wire_default = design.sch_sheet.wire_mm if design.sch_sheet is not None else 25.4
+
+    def hard_without(drop: list) -> int:
+        import copy
+
+        ids = {id(x) for x in drop}
+        run = copy.copy(design)
+        run.sch_places = [x for x in design.sch_places if id(x) not in ids]
+        run.__dict__["_sch_stop_below"] = hard
+        ps = _parts_from_design(run, kinds)
+        try:
+            best = _settle(run, kinds, limits, wire_default, ps)
+        except ValueError:
+            return hard
+        return int(best["vec"]["hard"])
+
+    # Tried alone: the lines that place a part the findings involve, or hang a part off one; else the lines of their
+    # regions; else every line. Each try lays the whole sheet out again (node: about 10 s), so not every line is tried.
+    refs = {r for group in (involved or ()) for r in group}
+
+    def target(x) -> str:
+        return (x.to or x.along or "").split(".", 1)[0] or (x.below or "")
+
+    tried = [x for x in lines if x.ref in refs or target(x) in refs]
+    if not tried:
+        region_of = {m: r.name for r in design.sch_regions for m in r.members}
+        near = {region_of.get(r) for r in refs if r in region_of}
+        tried = [x for x in lines if region_of.get(x.ref) in near] or lines
+    alone = []
+    for x in tried:
+        n = hard_without([x])
+        if n < hard:
+            alone.append((x.line, _place_form(x), n))
+    if alone:
+        return {"lines": sorted(alone)}
+    none = hard_without(lines)
+    if none >= hard:
+        return None
+    return {"lines": sorted((x.line, _place_form(x), none) for x in lines), "without_all": none, "together": True}
 
 
 def _lock_error_fact(err: str, tag: str, history: list[dict], applied: dict) -> str:

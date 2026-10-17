@@ -53,6 +53,12 @@ rules that keep it that way:
   That goes away when the in-house router replaces KRT; until then it is contained inside the route
   step; the emitted board's copper and drawings come only from Python, and its footprints,
   outline and setup come from the placed board, which is itself a stamped output.)
+- **Replaced whole, never destroyed first** (2026-10-17, owner-approved plan, after waist build 29 removed
+  `placed/` at its start and was killed ten hours later with nothing). A stage writes `placed/`, `routed/` or
+  `fab/` under a staging root and swaps it in only when the stage returns; the directory it replaces, and its
+  stamp, move to `.prev/` beside it. A refused stage still leaves nothing of the last build where a plain
+  build would call it done; a killed or crashed one leaves the last result and its stamp as they were
+  (`staging.py`).
 - **One writer of design content.** `emit` writes the final board from the two sources. Two later
   rewrites of the same file carry derived data only — KiCad's zone refill-and-save, and the uuid
   re-pin — and the build checks afterwards, field for field, that every layout object in the file

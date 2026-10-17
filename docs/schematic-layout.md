@@ -1412,6 +1412,10 @@ From the refuter's check of the fifth round (`verify/refute2-sch/`). Measurement
 3. **The owner's DS2 regions alone build** (R3, R4, R5 in adc; the suite's `DS2_SCH_CORE` has them in edge): it
    failed on `wire 3V3 runs through VDDA symbol at U1` with no other line; the boxed-in symbol now involves R5 (§2.5).
 
+**Moved numbers** (the saved pictures, KiCad's SVG boxes): the push moves R_CC1 and R_CC2 2.54 mm out on c3_usb,
+c3_usb.auto, node and node.auto, and J1's USB labels sit on a stub clear of its pin numbers: text crowding 6 -> 2
+(node.auto 7 -> 3), wire 337.8 -> 353.1, 342.9 -> 358.1, 535.9 -> 551.2 and 542.3 -> 557.5 mm; hard 0 on all four.
+
 **The owner's DS2 core** (his `schematic.core.py`, 40 lines) is not a dev regression: it gives the same 5 hard
 findings on d732d5d, 7a71641, b206fbe and 2446c83. It differs from `DS2_SCH_CORE` in R3/R4/R5's region, 28 SchPlace
 lines and 3 SchNet lines; `DS2_SCH_CORE` on his board.py is hard 0. Here it is still refused, now naming

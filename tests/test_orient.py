@@ -953,3 +953,18 @@ def test_a_core_bar_over_an_outline_with_room_past_it_does_not_make_it_yield():
     assert not any(t.get("yielded") for t in trim.values())
     assert trim[1]["pieces"] == [] and trim[0]["pieces"] and trim[2]["pieces"], trim
     assert not any("outline not printed" in n for n in report["notes"])
+
+
+def test_a_core_mark_clear_of_the_outline_leaves_it_whole():
+    # A layout.core.py dot past KT-0603R's chamfered end, 0.15 mm clear of the outline and within 1 mm of pad 2: the
+    # part's mark, and the outline it never touched stays as the library draws it.
+    op = _kt()
+    x = 7.82  # the dot x 7.62-8.02: 0.83 mm past pad 2's opening (x 8.85), 0.155 mm off the cathode stroke's ink (8.175)
+    core = _dot(x, 10.0, 0.40)
+    decisions, report = _plan_core(op, _lines(KT_OUTLINE), core)
+    assert report["orient_errors"] == [] and report["orient_marks"] == []
+    (row,) = report["orient"]
+    assert row["verdict"] == "kept" and row["mark"].startswith("layout.core.py:3") and "yielded" not in row, row
+    assert abs(row["gap"] - 0.83) < 1e-6, row
+    assert not any(t.get("yielded") for t in decisions["D1"]["trim"].values())
+    assert not any("outline not printed" in n for n in report["notes"])

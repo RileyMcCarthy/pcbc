@@ -874,7 +874,7 @@ def _relation_locks_fact(design, report: dict) -> str:
     def said(n: int, gone: int) -> str:
         of = found["of"]
         return (f"{gone} of the {of} hard finding{'s' if of != 1 else ''} pcbc's text boxes give {'is' if gone == 1 else 'are'} gone "
-                f"(the first such pass has {n} hard finding{'s' if n != 1 else ''})")
+                f"(that sheet has {n} hard finding{'s' if n != 1 else ''})")
 
     if found.get("together"):
         lines = ", ".join(f"{SCH_CORE_FILE}:{n} ({form})" for n, form, _h, _g in found["lines"])

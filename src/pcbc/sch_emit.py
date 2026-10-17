@@ -3181,8 +3181,8 @@ def _run(design: Design, kinds: dict, limits: dict, wire_default: float) -> dict
         elif not cur.get("repacked"):
             break
         stop = design.__dict__.get("_sch_stop_without")
-        if stop is not None and not stop <= _findings(best["vec"]):
-            break  # `relation_causes` asks only whether one of these findings goes
+        if stop is not None and best["vec"]["hard"] <= len(stop) and not stop <= _findings(best["vec"]):
+            break  # `relation_causes` asks only whether one of these findings goes, with no more findings than they are
         # What this pass drew for each region, as the frame the next pass packs (docs/schematic-layout.md §2.5).
         grown = dict(hints)
         for b in cur["boxes"]:
@@ -3462,13 +3462,14 @@ def _findings(vec: dict) -> frozenset:
 def relation_causes(design: Design, findings, involved: list | None = None, nets: set | None = None) -> dict | None:
     """Which locks of schematic.core.py a sheet's hard `findings` (pcbc's own facts, `sch_score`) come from, by laying
     the sheet out without them: the SchPlace lines of `_relation_lines`, and the `SchNet` wire limit of a net whose wire
-    a finding names (`nets`). A line is named when, left out alone, one of the findings is gone from the sheet; when no
-    line does that alone, every line is named together if leaving them all out does. None otherwise. Returns
+    a finding names (`nets`). A line is named when, left out alone, one of the findings is gone from the sheet and the
+    sheet has no more hard findings than `findings` (a pass laid out from scratch can have many more, and a different
+    sheet loses findings by being different); when no line does that alone, every line is named together if leaving them all out does. None otherwise. Returns
     `{"lines": [(line, text, hard_without, gone)], "of": len(findings)}` (refute2:sch 2026-10-17: a hard finding raised by
     an attach lock named no line of schematic.core.py; the 2026-10-09 contract names the locks a finding comes from).
 
     Each try lays the whole sheet out again (node: about 10 s a pass), so a try stops at its first pass without one of
-    the findings (its numbers are that pass's), and only the SchPlace lines that place a part the findings involve, or
+    the findings and with no more hard findings (its numbers are that pass's), and only the SchPlace lines that place a part the findings involve, or
     hang a part off one, are tried alone (else those of the findings' regions, else every line)."""
     import copy
 
@@ -3510,16 +3511,19 @@ def relation_causes(design: Design, findings, involved: list | None = None, nets
         region_of = {m: r.name for r in design.sch_regions for m in r.members}
         near = {region_of.get(r) for r in refs if r in region_of}
         tried = [x for x in places if region_of.get(x.ref) in near] or places
+    def takes(n: int, gone: int) -> bool:
+        return gone > 0 and 0 <= n <= len(findings)
+
     alone = []
     for x in tried + limits_of:
         n, gone = without([x])
-        if gone:
+        if takes(n, gone):
             alone.append((x.line, form(x), n, gone))
     if alone:
         return {"lines": sorted(alone), "of": len(findings)}
     every = places + limits_of
     n, gone = without(every)
-    if not gone:
+    if not takes(n, gone):
         return None
     return {"lines": sorted((x.line, form(x), n, gone) for x in every), "of": len(findings), "together": True}
 

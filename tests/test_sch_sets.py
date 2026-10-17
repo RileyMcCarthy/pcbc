@@ -715,7 +715,7 @@ def test_a_hard_finding_from_an_attach_lock_names_its_line(tmp_path: Path):
     fact = _relation_locks_fact(load_board(board), rep)
     assert fact == (
         f'; the findings come from the lock at schematic.core.py:{n} (SchPlace("C_BME", to="U4.VDD", gap=0)): '
-        "without it 1 of the 1 hard finding pcbc's text boxes give is gone (the first such pass has 2 hard findings)"
+        "without it 1 of the 1 hard finding pcbc's text boxes give is gone (that sheet has 1 hard finding)"
     )
 
 
@@ -800,6 +800,13 @@ def test_the_owners_ds2_core_names_the_lines_its_findings_come_from(tmp_path: Pa
     for named in ('schematic.core.py:25 (SchPlace("C5", to="U1.DVDD"))', 'schematic.core.py:27 (SchPlace("C4", to="U1.AVDD"))',
                   'schematic.core.py:38 (SchNet("AIN3", wire_mm=220))'):
         assert named in fact, fact
+    # A line is named only by a sheet with no more hard findings: a pass laid out from scratch has many (22 on this core
+    # with J2's line left out) and loses some of these by being another sheet (mutation: the count condition removed
+    # from `relation_causes` and from the loop's stop - J2's line is named off a 22-finding pass).
+    import re
+
+    counts = [int(k) for k in re.findall(r"that sheet has (\d+) hard finding", fact)]
+    assert counts and max(counts) <= rep["readability"]["hard"], fact
 
 
 def test_the_owners_ds2_core_without_the_three_named_lines_is_readable(tmp_path: Path):

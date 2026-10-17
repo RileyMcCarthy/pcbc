@@ -1012,8 +1012,7 @@ class Router:
                 got += 1
             if pad is None or L not in pad.layers:
                 continue
-            taken = self._taken_sides(pad, *qp(p), L)
-            for ex in (x for x in pad_exits(self.scene, pad, self.nc.width_on(L), L) if x.side not in taken):
+            for ex in pad_exits(self.scene, pad, self.nc.width_on(L), L):
                 stub = (qp(p), ex.at) if qp(p) != ex.at else (ex.at,)
                 for (ix, iy) in self.lat.near(ex.at, rings=2)[:6]:
                     if (ix, iy, L) in out or (L, ix, iy) in self.banned or not self.cell_free(L, ix, iy):
@@ -1028,63 +1027,6 @@ class Router:
 
     AXIS_STUB_STEPS = 4
     """How many points along each axis of a pad, past its edge at half-lattice steps, a stub may turn at."""
-
-    def _sides_ok(self, L, pts) -> bool:
-        """Does the run leave each station pad it starts or ends at by a side no earlier link of the net took
-        (`_taken_sides`)? The pull and the tidy may not fold a stub back onto a taken side."""
-        from .route_scene import _SIDE_ORDER, _SIDES
-
-        for end, nxt in ((pts[0], pts[1]), (pts[-1], pts[-2])) if len(pts) >= 2 else ():
-            pad = getattr(self, "_term_pads", {}).get(qp(end))
-            if pad is None:
-                continue
-            taken = self._taken_sides(pad, end[0], end[1], L)
-            if not taken:
-                continue
-            dx, dy = nxt[0] - end[0], nxt[1] - end[1]
-            for side in taken:
-                sx, sy = _SIDES[side]
-                if (sx and abs(dy) < 1e-9 and dx * sx > 0) or (sy and abs(dx) < 1e-9 and dy * sy > 0):
-                    return False
-        return True
-
-    def _taken_sides(self, pad, cx, cy, L) -> frozenset:
-        """For a station pad of a declared `Path` of this net: the axis directions out of its centre that a track of
-        the net already runs along on `L` (an earlier link's stub). A second link leaving by the same side would
-        share that stub, the overlap merge (`route_native.merge_overlaps`) would put the junction where they part,
-        outside the pad, and the station would hang off its feed (`route_verify.chain_order`; the DS2 Addon's VDDA
-        at C4.1, r2-grid). The second link leaves by another side, so the two meet inside the pad. Empty for any
-        other pad, and when no side is left (the caller then offers them all)."""
-        from .route_scene import _SIDE_ORDER, _SIDES
-
-        if pad is None or pad.owner not in self._stations():
-            return frozenset()
-        c = (int(round(cx * 1e6)), int(round(cy * 1e6)))
-        taken = set()
-        for i in self.scene.query(L, (cx, cy, cx, cy), 0.001):
-            it = self.scene.items[i]
-            if it.kind != "track" or it.net != self.nc.net or L not in it.layers or it.copper is None or len(it.copper.pts) != 2:
-                continue
-            a, b = ((int(round(x * 1e6)), int(round(y * 1e6))) for x, y in it.copper.pts)
-            for u, v in ((a, b), (b, a)):
-                if u != c:
-                    continue
-                dx, dy = v[0] - u[0], v[1] - u[1]
-                for side in _SIDE_ORDER:
-                    sx, sy = _SIDES[side]
-                    if (sx and dy == 0 and dx * sx > 0) or (sy and dx == 0 and dy * sy > 0):
-                        taken.add(side)
-        return frozenset(taken) if len(taken) < len(_SIDE_ORDER) else frozenset()
-
-    def _stations(self) -> frozenset:
-        """Every station pad of every declared `Path` of this net."""
-        got = getattr(self, "_station_set", None)
-        if got is None:
-            cs = getattr(self.scene, "cs", None)
-            c = cs.by_net(self.nc.net) if cs is not None and hasattr(cs, "by_net") else None
-            got = frozenset(pid for ps in (getattr(c, "paths", None) or ()) for st in ps.stations for pid in st)
-            self._station_set = got
-        return got
 
     def _axis_ends(self, p, pad, L, out) -> None:
         """The stubs out of a pad along its four axis directions: straight from the centre to a point on the axis at
@@ -1114,8 +1056,7 @@ class Router:
         cx, cy = qp(p)
         x0, y0, x1, y1 = aabb(pad.copper)
         rings = 3
-        taken = self._taken_sides(pad, cx, cy, L)
-        for side in (sd for sd in _SIDE_ORDER if sd not in taken):
+        for side in _SIDE_ORDER:
             dx, dy = _SIDES[side]
             edge = max((x1 - cx) if dx > 0 else (cx - x0) if dx < 0 else (y1 - cy) if dy > 0 else (cy - y0), 0.0)
             reached = 0
@@ -1256,7 +1197,7 @@ class Router:
                         if cand == pts or short_legs(cand) > nshort:
                             continue
                         cc = run_cost(cand, self.nc, L)
-                        if cc < best - 1e-9 and self._sides_ok(L, cand) and self.legal(L, cand):
+                        if cc < best - 1e-9 and self.legal(L, cand):
                             pts, best, nshort, moved = cand, cc, short_legs(cand), True
                             break
                     if moved:
@@ -1285,7 +1226,7 @@ class Router:
                         cand = _straight(_dedup(list(pts[: i - 1]) + list(mid) + list(pts[i + span + 1 :])))
                         if len(cand) < 2 or short_legs(cand) >= n or not is_octilinear(cand):
                             continue
-                        if self._sides_ok(L, cand) and self.legal(L, cand):
+                        if self.legal(L, cand):
                             pts, moved = cand, True
                             break
                     if moved:
@@ -1304,8 +1245,6 @@ class Router:
         best = None
         self.groups = []
         self.neck_facts: list[str] = []
-        # The station pads this link leaves or reaches, by centre: their taken sides hold for the pull too.
-        self._term_pads = {qp(x): pad for x, pad in ((a, pa), (b, pb)) if pad is not None}
         both = tuple(L for L in self.layers if (la is None or L in la) and (lb is None or L in lb))
         hits = dict(self.last_hits)
         if qp(a) != qp(b):
@@ -1345,8 +1284,7 @@ class Router:
 
             x0, y0, x1, y1 = aabb(pad.copper)
             out = []
-            taken = self._taken_sides(pad, p[0], p[1], L)
-            for side in (sd for sd in _SIDE_ORDER if sd not in taken):
+            for side in _SIDE_ORDER:
                 dx, dy = _SIDES[side]
                 edge = (x1 - p[0]) if dx > 0 else (p[0] - x0) if dx < 0 else (y1 - p[1]) if dy > 0 else (p[1] - y0)
                 out.append((p, qp((p[0] + dx * max(edge, 0.0), p[1] + dy * max(edge, 0.0)))))

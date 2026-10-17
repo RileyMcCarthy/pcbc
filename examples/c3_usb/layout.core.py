@@ -6,9 +6,7 @@
 Place("J1", edge="bottom", reason="USB-C at south edge")
 Place("U1", position="absolute", left=1, top=1, rot=90, reason="ESP32-C3-MINI antenna at west")
 Keepout("ANTENNA", position="absolute", left=0, top=0, width=4, height=15)
-# U2 is the LCSC/EasyEDA pair for C51118 (docs/direction.md §4d): its land is KiCad's SOT-23-5 turned 90 degrees, so
-# rot=270 keeps the pads where the KiCad land had them.
-Place("U2", at=(33.95, 11.7), rot=270, reason="LDO")
+Place("U2", at=(33.95, 11.7), rot=270, reason="LDO")  # C51118's EasyEDA land is KiCad's SOT-23-5 turned 90: rot=270 keeps its pads (§4d)
 Place("U3", to="J1.DP1", reason="USB ESD at the connector")
 Place("R_CC1", to="J1.CC1")
 Place("R_CC2", to="J1.CC2")

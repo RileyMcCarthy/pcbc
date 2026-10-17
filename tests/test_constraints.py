@@ -138,6 +138,11 @@ def test_the_five_boards_keep_todays_classes_and_nets(tmp_path: Path):
                     c["patterns"] = [x for x in c["patterns"] if x != "LOAD"]
             if c["name"] == "Default" and name == "node":
                 c["patterns"] = ["LOAD"]
+        # docs/direction.md §4d (the parts round): U2 is C51118's EasyEDA land, KiCad's SOT-23-5 turned 90 degrees, so
+        # its Place line sets rot=270 to keep the pads where KiCad's land had them; nothing else of a place moved.
+        for p in was["places"]:
+            if name in ("c3_usb", "node") and p["ref"] == "U2":
+                p.update(rot=270.0, rot_set=True)
         now = json.loads(json.dumps(compile_design(load_board(path)).to_dict()))
         assert "krt" not in now and "net_order" not in now
         for key in ("keepouts", "places", "regions", "planes"):

@@ -17,7 +17,7 @@ from pcbc import pcb_place
 from pcbc.language import load_board
 from pcbc.place_native import place
 from pcbc.route_cost import Router, net_cost
-from pcbc.route_geom import is_octilinear, octile_path, qp, rect_shape
+from pcbc.route_geom import MICRO_MM, is_octilinear, octile_path, qp, rect_shape
 from pcbc.route_grid import entry_breach, entry_pads, off_axis, on_axis_through, snap_octilinear
 from pcbc.route_native import route_stage
 from pcbc.route_pair import offset
@@ -159,7 +159,8 @@ def _breaches(out):
 def test_c3_usb_taps_pairs_and_routes_keep_both_copper_rules(tmp_path):
     """c3_usb on dev: 9 segments off angle (four of them its pair's offsets, 1 nm off 45) and 30 entries off axis,
     among them the U1.36 and U1.48 GND tap stubs running 0.05 mm beside U1.50's and U1.53's centre lines.
-    Mutations: the tap without its entry check; `route_pair.offset` without `snap_octilinear`."""
+    Mutations: the tap without its entry check; `route_pair.offset` without `snap_octilinear`; `Router._ends` without
+    its axis stubs (7 short legs)."""
     design = load_board(ROOT / "tests" / "fixtures" / "declared" / "c3_usb" / "c3_usb.py")
     pl = place(design, name="c3_usb", base=tmp_path)
     out = route_stage(design, pl.job, pl, name="c3_usb")
@@ -167,6 +168,9 @@ def test_c3_usb_taps_pairs_and_routes_keep_both_copper_rules(tmp_path):
     # dev 2446c83 routes this fixture 34 of 36 links, VBUS open; so does this.
     assert out.unrouted == ["VBUS"]
     assert (sum(d for d, _t in out.links.values()), sum(t for _d, t in out.links.values())) == (34, 36)
+    # Segments under MICRO_MM (KiCad's `track_segment_length` warning): 2 here, 7 without the two-leg axis stubs
+    # (`Router._axis_ends`), 0 on dev, whose tidy met the bound with off-angle joins.
+    assert sum(1 for p in out.pieces if p.kind == "seg" and p.mm < MICRO_MM) == 2
 
 
 def test_no_lattice_cell_stands_in_a_pad_of_its_own_net(buck_routed):

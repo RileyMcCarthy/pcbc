@@ -3446,61 +3446,67 @@ def _relation_lines(design: Design, parts: list, kinds: dict) -> list:
     return out
 
 
-def relation_causes(design: Design, hard: int, involved: list | None = None) -> dict | None:
-    """Which relation lines of schematic.core.py (`_relation_lines`) a sheet's hard findings come from, by laying the
-    sheet out without them (pcbc's own text boxes): None when it has no such line or the sheet without all of them has
-    as many hard findings. Otherwise `{"lines": [(line, text, hard_without)], "without_all": n}`: each line that, left out
-    alone, lowers the hard count, or every line together when none does alone (refute2:sch 2026-10-17: a hard finding
-    raised by an attach lock named no line of schematic.core.py; the 2026-10-09 contract names the locks a finding
-    comes from). The lines tried alone are those of the regions the findings involve, when any is."""
+def relation_causes(design: Design, hard: int, involved: list | None = None, nets: set | None = None) -> dict | None:
+    """Which relation lines of schematic.core.py a sheet's hard findings come from, by laying the sheet out without them
+    (pcbc's own text boxes): the SchPlace lines of `_relation_lines`, and the `SchNet` wire limit of a net whose wire a
+    finding names (`nets`). None when there is no such line, or the sheet without all of them has as many hard findings.
+    Otherwise `{"lines": [(line, text, hard_without)]}`: each line that, left out alone, lowers the hard count, or every
+    line with `"together": True` when none does alone (refute2:sch 2026-10-17: a hard finding raised by an attach lock
+    named no line of schematic.core.py; the 2026-10-09 contract names the locks a finding comes from).
+
+    Each try lays the whole sheet out again (node: about 10 s a pass), so a try stops at its first pass below `hard`
+    (`hard_without` is that pass's count, not the loop's best), and only the SchPlace lines that place a part the findings
+    involve, or hang a part off one, are tried alone (else those of the findings' regions, else every line)."""
+    import copy
+
     from .sch_gen import _place_form
-    from .sch_score import score as _score
 
     kinds = {n.name: n.kind for n in design.nets.values()}
     parts = _parts_from_design(design, kinds)
-    lines = _relation_lines(design, parts, kinds)
-    if not lines or hard <= 0:
+    places = _relation_lines(design, parts, kinds)
+    limits_of = [n for n in design.sch_nets if n.net in (nets or set()) and getattr(n, "line", 0)]
+    if (not places and not limits_of) or hard <= 0:
         return None
-    limits = {n.net: float(n.wire_mm) for n in design.sch_nets}
     wire_default = design.sch_sheet.wire_mm if design.sch_sheet is not None else 25.4
 
-    def hard_without(drop: list) -> int:
-        import copy
+    def form(x) -> str:
+        return f'SchNet("{x.net}", wire_mm={x.wire_mm:g})' if hasattr(x, "wire_mm") else _place_form(x)
 
+    def hard_without(drop: list) -> int:
         ids = {id(x) for x in drop}
         run = copy.copy(design)
         run.sch_places = [x for x in design.sch_places if id(x) not in ids]
+        run.sch_nets = [x for x in design.sch_nets if id(x) not in ids]
         run.__dict__["_sch_stop_below"] = hard
-        ps = _parts_from_design(run, kinds)
+        limits = {n.net: float(n.wire_mm) for n in run.sch_nets}
         try:
-            best = _settle(run, kinds, limits, wire_default, ps)
+            best = _settle(run, kinds, limits, wire_default, _parts_from_design(run, kinds))
         except ValueError:
             return hard
         return int(best["vec"]["hard"])
 
-    # Tried alone: the lines that place a part the findings involve, or hang a part off one; else the lines of their
-    # regions; else every line. Each try lays the whole sheet out again (node: about 10 s), so not every line is tried.
     refs = {r for group in (involved or ()) for r in group}
 
     def target(x) -> str:
         return (x.to or x.along or "").split(".", 1)[0] or (x.below or "")
 
-    tried = [x for x in lines if x.ref in refs or target(x) in refs]
+    tried = [x for x in places if x.ref in refs or target(x) in refs]
     if not tried:
         region_of = {m: r.name for r in design.sch_regions for m in r.members}
         near = {region_of.get(r) for r in refs if r in region_of}
-        tried = [x for x in lines if region_of.get(x.ref) in near] or lines
+        tried = [x for x in places if region_of.get(x.ref) in near] or places
     alone = []
-    for x in tried:
+    for x in tried + limits_of:
         n = hard_without([x])
         if n < hard:
-            alone.append((x.line, _place_form(x), n))
+            alone.append((x.line, form(x), n))
     if alone:
         return {"lines": sorted(alone)}
-    none = hard_without(lines)
+    every = places + limits_of
+    none = hard_without(every)
     if none >= hard:
         return None
-    return {"lines": sorted((x.line, _place_form(x), none) for x in lines), "without_all": none, "together": True}
+    return {"lines": sorted((x.line, form(x), none) for x in every), "together": True}
 
 
 def _lock_error_fact(err: str, tag: str, history: list[dict], applied: dict) -> str:

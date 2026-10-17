@@ -861,17 +861,20 @@ def _relation_locks_fact(design, report: dict) -> str:
     from .sch_core import SCH_CORE_FILE
     from .sch_emit import relation_causes
 
+    import re
+
     vec = report.get("readability") or {}
-    found = relation_causes(design, int(vec.get("hard") or 0), vec.get("_involved"))
+    nets = {m.group(1) for ms in (vec.get("detail") or {}).values() for f in ms for m in [re.match(r"wire (\S+) ", f)] if m}
+    found = relation_causes(design, int(vec.get("hard") or 0), vec.get("_involved"), nets)
     if not found:
         return ""
     if found.get("together"):
         lines = ", ".join(f"{SCH_CORE_FILE}:{n} ({form})" for n, form, _h in found["lines"])
-        k = found["without_all"]
-        return (f"; laid out without the relation lines at {lines} together it has {k} hard finding{'s' if k != 1 else ''}, "
+        k = found["lines"][0][2]
+        return (f"; laid out without the locks at {lines} together it has {k} hard finding{'s' if k != 1 else ''}, "
                 f"and without any one of them alone no fewer (pcbc's text boxes)")
     parts = [f"{SCH_CORE_FILE}:{n} ({form}): without it {h} hard finding{'s' if h != 1 else ''}" for n, form, h in found["lines"]]
-    return "; the findings come from the relation lock" + ("s" if len(parts) > 1 else "") + " at " + "; ".join(parts) + " (pcbc's text boxes)"
+    return "; the findings come from the lock" + ("s" if len(parts) > 1 else "") + " at " + "; ".join(parts) + " (pcbc's text boxes)"
 
 
 def _name_locked_off_paper(step: dict, report: dict) -> None:

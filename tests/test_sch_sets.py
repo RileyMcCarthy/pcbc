@@ -713,7 +713,7 @@ def test_a_hard_finding_from_an_attach_lock_names_its_line(tmp_path: Path):
     assert rep["readability"]["hard"] == 2, rep["readability"]["detail"]
     fact = _relation_locks_fact(load_board(board), rep)
     assert fact == (
-        f'; the findings come from the relation lock at schematic.core.py:{n} (SchPlace("C_BME", to="U4.VDD", gap=0)): '
+        f'; the findings come from the lock at schematic.core.py:{n} (SchPlace("C_BME", to="U4.VDD", gap=0)): '
         "without it 1 hard finding (pcbc's text boxes)"
     )
 
@@ -736,3 +736,66 @@ def test_ds2_with_the_owners_regions_and_no_other_line_is_readable(tmp_path: Pat
     _sheet, rep = _emit(board)
     assert rep["readability"]["hard"] == 0, rep["readability"]["detail"]
 
+
+# The owner's DS2 schematic.core.py as he migrated it (2026-10-10), verbatim: the lines below are his line numbers.
+DS2_OWNER_CORE = """\
+# Schematic: groups in order, parts hung off pins. The tool stacks the
+# headers, picks a free side, and fits each box.
+SchRegion("inputs", title="Inputs", col=0, members=("J2", "J5", "J4", "R6", "R7", "C7", "C8", "C9", "R8", "R9", "C10", "C11", "C12", "R1", "R2", "C1", "C2", "C3"))
+SchPlace("J2", mirror="y")
+SchPlace("J5", below="J2", mirror="y")
+SchPlace("J4", below="J5", mirror="y")
+SchPlace("R6", to="J2.3")
+SchPlace("R7", to="J2.4")
+SchPlace("C7", to="R6.2")
+SchPlace("C8", to="R6.2")
+SchPlace("C9", to="R7.2")
+SchPlace("R8", to="J5.1")
+SchPlace("R9", to="J5.2")
+SchPlace("C10", to="R8.2")
+SchPlace("C11", to="R8.2")
+SchPlace("C12", to="R9.2")
+SchPlace("R1", to="J4.1")
+SchPlace("R2", to="J4.2")
+SchPlace("C1", to="R1.2")
+SchPlace("C2", to="R1.2")
+SchPlace("C3", to="R2.2")
+
+SchRegion("adc", title="ADC", col=1, members=("U1", "C4", "C5", "C6", "R10", "R3", "R4", "R5"))
+SchPlace("U1")
+SchPlace("C5", to="U1.DVDD")
+SchPlace("C6", along="C5.1", side="bottom")
+SchPlace("C4", to="U1.AVDD")
+SchPlace("R10", to="U1.~{RESET}")
+SchPlace("R3", to="U1.RX")
+SchPlace("R4", to="U1.TX")
+SchPlace("R5", to="U1.GPIO2/~{DRDY}")
+
+SchRegion("edge", title="EdgeBoard", col=2, members=("J1", "J3"))
+SchPlace("J1", mirror="y")
+SchPlace("J3", below="J1", mirror="y")
+
+# The path is longer than the 25.4 mm sheet default, so these three are one wire each.
+SchNet("AIN3", wire_mm=220)
+SchNet("ADC_DRDY", wire_mm=40)
+SchNet("UART_TX", wire_mm=120)
+"""
+
+
+def test_the_owners_ds2_core_names_the_lines_its_findings_come_from(tmp_path: Path):
+    """refute2:sch (2026-10-17): the owner's DS2 core stops at sch with 5 hard findings, and the refusal named none of his
+    lines. Laid out without each (`sch_emit.relation_causes`), three lower the count: :25 `SchPlace("C5", to="U1.DVDD")`,
+    :27 `SchPlace("C4", to="U1.AVDD")` (C4 and C5 hung off U1's right side beside R3, R4 and R5) and :38
+    `SchNet("AIN3", wire_mm=220)` (one AIN3 wire into U1.6 past U1's left-side symbols and labels); a SchNet wire limit is a
+    lock as much as an attach. Mutation: no SchNet line is tried (`limits_of = []`) - :38 is not named."""
+    from pcbc.build import _relation_locks_fact
+
+    board = _ds2_copy(tmp_path)
+    (board.parent / "schematic.core.py").write_text(DS2_OWNER_CORE)
+    _sheet, rep = _emit(board)
+    assert rep["readability"]["hard"] == 6, rep["readability"]["detail"]  # pcbc's text boxes; KiCad's vector counts 5
+    fact = _relation_locks_fact(load_board(board), rep)
+    assert fact.startswith("; the findings come from the locks at "), fact
+    for named in ('schematic.core.py:25 (SchPlace("C5", to="U1.DVDD"))', 'schematic.core.py:27 (SchPlace("C4", to="U1.AVDD"))',
+                  'schematic.core.py:38 (SchNet("AIN3", wire_mm=220))'):
+        assert named in fact, fact

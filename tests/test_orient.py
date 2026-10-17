@@ -254,9 +254,12 @@ def test_node_bme280_gets_its_pin_1_dot_and_loses_the_librarys_pad_5_dot(tmp_pat
     # The emitted (place-only) board judged again: every part that needs a mark has one, none names another pin.
     got = check_text(emitted_text(design, pl, name="node"), design, LIMITS, board=pl.job.outline)
     assert got["fails"] == [], got["fails"]
-    verdicts = {r["ref"]: r["verdict"] for r in got["rows"]}
-    for ref in ("D1", "U1", "U3", "U4", "J_LOAD"):
-        assert verdicts[ref] == "printed", (ref, got["rows"])
+    verdicts = {r["ref"]: (r["need"], r["verdict"]) for r in got["rows"]}
+    for ref in ("D1", "U3", "U4", "J_LOAD"):
+        assert verdicts[ref] == ("required", "printed"), (ref, got["rows"])
+    # The fetched ESP32-C3-MINI land (C2838502) fits one way only: its dot is optional, and no spot names pad 1 by 0.2 mm.
+    assert verdicts["U1"] == ("optional", "none"), got["rows"]
+    assert any(n.startswith("U1: no pin-1 dot printed (its pads fit one way only, so none is required)") for n in pl.notes), pl.notes
 
 
 def _owner(pl, g):
@@ -279,7 +282,7 @@ def _owner(pl, g):
     return best[1:]
 
 
-@pytest.mark.parametrize("name, need_marks", [("blinky", {"D1"}), ("buck", {"J_IN", "J_OUT", "U1"}), ("c3_usb", {"D1", "U1", "U3"})])
+@pytest.mark.parametrize("name, need_marks", [("blinky", {"D1"}), ("buck", {"J_IN", "J_OUT", "U1"}), ("c3_usb", {"D1", "U3"})])
 def test_every_required_part_of_the_examples_is_marked_on_the_placed_board(tmp_path: Path, name: str, need_marks: set):
     from pcbc.place_native import emitted_text
 
@@ -321,14 +324,14 @@ def test_the_generated_bar_is_a_gen_line_and_the_built_board_passes_the_gate(bli
 
 @pytest.mark.kicad
 def test_fab_registers_blinkys_led_on_jlcs_footprint(blinky_built):
-    """docs/direction.md §4c: the CPL gives each part's rotation in JLC's own footprint's frame. blinky's LED is KiCad's
-    LED_0603; JLC's for C2286 (fetched into the checkout's components/) has its cathode on pad 2, and that lands on
-    KiCad's cathode at the same rotation. R1, its own turned self, keeps KiCad's rotation, with the fact in the notes."""
+    """docs/direction.md §4c/§4d: the CPL gives each part's rotation in JLC's own footprint's frame. blinky's LED is the
+    KT-0603R LCSC/EasyEDA pair (C2286), so its footprint is JLC's own and its rotation is KiCad's, registered when
+    board.py loaded. R1, its own turned self, keeps KiCad's rotation, with the fact in the notes."""
     dst, res = blinky_built
     assert res.get("error") is None, res.get("error")
     notes = (dst / "layout" / "blinky" / "fab" / "FAB_NOTES.md").read_text()
     assert "## Placement (CPL)" in notes
-    assert "D1 (C2286):" in notes and "on JLC's pad 2" in notes and "turned 0 degrees" in notes
+    assert "- D1 (C2286): rotation 90, KiCad's: the board footprint is JLC's own for C2286 (its LCSC Part)" in notes, notes
     assert "- R1 (C21190): CPL rotation not registered: no JLC footprint for C21190 on disk" in notes and "turned 180 degrees the part is itself" in notes
     assert any(line.startswith("D1,") for line in (dst / "layout" / "blinky" / "fab" / "cpl.csv").read_text().splitlines())
 
@@ -351,14 +354,19 @@ def test_a_mark_moved_to_the_anode_or_deleted_fails_the_emitted_board_check(blin
             break
     poly = text[j:end]
     gone = check_text(text[:j] + text[end:], design, LIMITS)["fails"]
-    assert len(gone) == 1 and gone[0].startswith("D1: no orientation mark printed: no cathode mark at pad 1"), gone
-    # Mirrored about the part's centre: the same bar, past the anode.
+    assert len(gone) == 1 and gone[0].startswith("D1: no orientation mark printed: no cathode mark at pad 2"), gone
+    # Mirrored about the part's centre along its pads' axis (D1 sits at 90 degrees: the axis is y): the same bar, past
+    # the anode.
     from pcbc.sexp import board_footprint_spans, footprint_at, footprint_reference
 
-    cx = next(footprint_at(text[a:b])[0] for a, b in board_footprint_spans(text) if footprint_reference(text[a:b]) == "D1")
-    moved = re.sub(r"\(xy ([-0-9.]+) ([-0-9.]+)\)", lambda q: f"(xy {2 * cx - float(q.group(1)):.4f} {q.group(2)})", poly)
+    cx, cy, rot = next(footprint_at(text[a:b]) for a, b in board_footprint_spans(text) if footprint_reference(text[a:b]) == "D1")
+    if round(rot) % 180 == 90:
+        moved = re.sub(r"\(xy ([-0-9.]+) ([-0-9.]+)\)", lambda q: f"(xy {q.group(1)} {2 * cy - float(q.group(2)):.4f})", poly)
+    else:
+        moved = re.sub(r"\(xy ([-0-9.]+) ([-0-9.]+)\)", lambda q: f"(xy {2 * cx - float(q.group(1)):.4f} {q.group(2)})", poly)
+    assert moved != poly
     fails = check_text(text[:j] + moved + text[end:], design, LIMITS)["fails"]
-    assert any("is nearest its pad 2" in f for f in fails), fails
+    assert any("is nearest its pad 1" in f for f in fails), fails
 
 
 @pytest.mark.kicad
@@ -378,17 +386,29 @@ def test_a_core_mark_naming_the_anode_fails_the_build(tmp_path: Path):
     assert again.get("error") is None, again.get("error")
     gen2 = (dst / "layout" / "blinky" / "routed" / "layout.gen.py").read_text()
     assert not [ln for ln in gen2.splitlines() if ln.startswith("Poly(") and 'layer="F.SilkS"' in ln]
-    # The same line moved past the anode names the wrong pin: refused, naming the line.
+    # Locked, the bar keeps the board it was generated on: KT-0603R's outline, which leaves the bar no spot, yields to it
+    # whole on both (§4c), and the two boards' D1 silk is the same: none of the library's.
+    from pcbc.sexp import board_footprint_spans, footprint_reference
+    from pcbc.silk import drawings
+
+    def d1_silk(board: Path) -> list:
+        t = board.read_text()
+        return next(drawings(t[a:b], "F.SilkS") for a, b in board_footprint_spans(t) if footprint_reference(t[a:b]) == "D1")
+
+    assert d1_silk(dst / "layout" / "blinky" / "routed" / "layout.kicad_pcb") == []
+    # The same line moved past the anode names the wrong pin: refused, naming the line. D1 sits at 90 degrees, so its
+    # pads' axis is y.
     pts = [tuple(map(float, p)) for p in re.findall(r"\(([-0-9.]+), ([-0-9.]+)\)", line.split("width=")[0])]
-    cx = sum(p[0] for p in pts) / len(pts)
+    cy = sum(p[1] for p in pts) / len(pts)
     d1 = next(ln for ln in gen.splitlines() if ln.startswith('Place("D1"'))
-    px = float(re.search(r"at=\(([-0-9.]+),", d1).group(1))
-    flipped = re.sub(r"\(([-0-9.]+), ([-0-9.]+)\)", lambda q: f"({2 * px - float(q.group(1)):.4f}, {q.group(2)})", line.split("width=")[0]) + "width=" + line.split("width=", 1)[1]
-    assert abs(2 * px - cx - cx) > 1.0
+    assert "rot=90.0" in d1, d1
+    py = float(re.search(r"at=\([-0-9.]+, ([-0-9.]+)\)", d1).group(1))
+    flipped = re.sub(r"\(([-0-9.]+), ([-0-9.]+)\)", lambda q: f"({q.group(1)}, {2 * py - float(q.group(2)):.4f})", line.split("width=")[0]) + "width=" + line.split("width=", 1)[1]
+    assert abs(2 * py - cy - cy) > 1.0
     core.write_text(core.read_text().replace(line, flipped))
     bad = build_job(dst / "blinky.py", upto="route", force=True)
     assert not bad.get("ok")
-    assert "orientation: layout.core.py:" in bad["error"] and "of D1 is nearest its pad 2" in bad["error"], bad["error"]
+    assert "orientation: layout.core.py:" in bad["error"] and "of D1 is nearest its pad 1" in bad["error"], bad["error"]
 
 
 @pytest.mark.kicad
@@ -402,7 +422,7 @@ def test_the_route_gate_judges_the_emitted_board_not_the_plan(tmp_path: Path, mo
     monkeypatch.setattr(pn, "mark_graphics", lambda marks, name: [])
     res = build_job(dst / "blinky.py", upto="route", force=True)
     assert not res.get("ok")
-    assert res["error"].startswith("a part's orientation is not marked on the silkscreen: D1: no orientation mark printed: no cathode mark at pad 1"), res["error"]
+    assert res["error"].startswith("a part's orientation is not marked on the silkscreen: D1: no orientation mark printed: no cathode mark at pad 2"), res["error"]
 
 
 # ------------------------------------------------------------------ round 2: G2-G5 on a layout.core.py mark, each rule by itself
@@ -636,8 +656,9 @@ def test_the_place_stage_refuses_a_required_part_with_no_legal_spot(tmp_path: Pa
     from pcbc.build import build_job
 
     res = build_job(_noroom(tmp_path), upto="place", force=True)
-    assert res.get("error", "").startswith("orientation: D1: no orientation mark: its pads fit turned 180 degrees pad 1 (K) lands on pad 2 (A)"), res.get("error")
-    assert "R1.1" in res["error"]
+    assert res.get("error", "").startswith("orientation: D1: no orientation mark: its pads fit turned 180 degrees pad 1 (A) lands on pad 2 (K)"), res.get("error")
+    # Even with KT-0603R's own outline out of the way (it yields only to a mark that then fits), R1's pad blocks every spot.
+    assert "D1's own outline yielding: of 351 spots, 351 cross a pad opening (R1.1)" in res["error"], res["error"]
 
 
 def test_the_layout_job_refuses_a_required_part_with_no_legal_spot(tmp_path: Path):

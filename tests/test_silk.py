@@ -403,6 +403,24 @@ def test_a_pin1_mark_touching_a_pad_opening_moves_clear_and_is_never_dropped():
     assert [r["ref"] for r in report["marks_moved"]] == ["U1"] and report["marks_dropped"] == []
 
 
+def test_fab_reads_a_moved_near_closed_arc_mark_as_printed():
+    """node U2's EasyEDA SOT-23-5 (C51118) draws its pin-1 ring as an arc whose ends are 2.45 um apart. Moved clear of
+    pad 1, it is written to 0.1 um (`_translate`), and its sampled points then sit up to 3 um off the library's offsets:
+    fab's reading of the board (`unprinted_marks`) took the moved ring for one left out and wrote "no spot", a fact the
+    place stage never stated. The ring is on the board; nothing is unprinted."""
+    from pcbc.silk import unprinted_marks
+
+    arc = '\t\t(fp_arc (start -1.78245 1.519975) (mid -1.778775 1.280006) (end -1.78 1.52) (stroke (width 0.25) (type solid)) (layer "F.SilkS"))\n'
+    pads = [(-1.0, 1.2, 0.6, 0.8), (1.0, 1.2, 0.6, 0.8), (0.0, -1.2, 0.6, 0.8)]
+    text = _board(_fp("U2", 10, 10, 3.0, 3.0, pads, silk=arc))
+    shapes = drawings(text[text.index("(footprint"):], "F.SilkS")
+    moved = text.replace("(start -1.78245 1.519975) (mid -1.778775 1.280006) (end -1.78 1.52)", "(start -2.0081 0.5458) (mid -2.0044 0.3058) (end -2.0056 0.5458)")
+    assert unprinted_marks(moved, {"U2": shapes}, LIMITS) == []
+    # Moved 0.01 mm out of shape (one end only), it is no longer the library's ring.
+    bent = moved.replace("(end -2.0056 0.5458)", "(end -2.0156 0.5458)")
+    assert len(unprinted_marks(bent, {"U2": shapes}, LIMITS)) == 1
+
+
 def test_a_mark_with_no_legal_spot_is_left_out_as_a_fact_that_fab_reads_off_the_board():
     """With pads all round it (none of 16 directions clears within MARK_MOVE_MM), the mark is left out, the plan's notes
     say so, and fab's reading of the board (`unprinted_marks`, against the part's library drawings) says the same."""
@@ -421,13 +439,19 @@ def test_a_mark_with_no_legal_spot_is_left_out_as_a_fact_that_fab_reads_off_the_
     assert unprinted_marks(text, {"U9": shapes}, LIMITS) == [], "the library's own board carries it"
 
 
-@pytest.mark.parametrize("name, dropped", [("buck", ["U1", "U1", "L1"]), ("c3_usb", []), ("node", ["U4", "U4", "U5"])])
+@pytest.mark.parametrize(
+    "name, dropped",
+    [("buck", ["U1", "U1", "L1"]), ("c3_usb", ["U1", "U1", "D1"]), ("node", ["U2", "U1", "U1", "U4", "U4", "U5", "D1"])],
+)
 def test_the_examples_print_every_pin1_mark_their_libraries_draw(tmp_path: Path, name: str, dropped: list):
-    """refute:silk on the examples: buck U1's circle and dot, the ESP32's triangle (c3_usb, node U1) and node U4/U5/Q1's
-    dots were left out, and nothing said why. Every mark is printed, moved where it touched a pad opening, unless it
-    would mislead (docs/direction.md §4c): node U5's zero-area polygon; a dot nearer another part's pad than any of its
-    own, or as near — buck U1's two (by L1's pad), L1's (by J_IN's housing), node U4's outside dot at pad 5's corner and
-    its vent dot (by the I2C pull-ups') — each a fact, and fab's reading of the board states the same fact, not "no spot"."""
+    """refute:silk on the examples: buck U1's circle and dot, the ESP32's triangle and node U4/U5/Q1's dots were left
+    out, and nothing said why. Every mark is printed, moved where it touched a pad opening, unless it would mislead
+    (docs/direction.md §4c): node U5's zero-area polygon; a dot nearer another part's pad than any of its own, or as
+    near — buck U1's two (by L1's pad), L1's (by J_IN's housing), node U4's outside dot at pad 5's corner and its vent
+    dot (by the I2C pull-ups'), the fetched ESP32-C3-MINI's 0.45 mm dot (by C_MCU_HF), node U2's dot (by C_VBUS) —;
+    a dot nearest another pin of its part — the ESP32's 0.21 mm dot (pad 53), KT-0603R's dot at pad 1, the anode
+    (c3_usb) —; and a dot as near both of D1's pads (node). Each a fact, and fab's reading of the board states the same
+    fact, not "no spot" (node U2's moved ring, an arc whose ends are 2.45 um apart, is read as printed)."""
     import shutil
 
     from pcbc.language import load_board
@@ -450,6 +474,11 @@ def test_the_examples_print_every_pin1_mark_their_libraries_draw(tmp_path: Path,
     assert lines == [n for n in pl.notes if "silkscreen mark not printed" in n], (lines, pl.notes)
     for ln in lines:
         assert "no spot" not in ln, ln
-        if ln.startswith(("U4", "L1")) or ln.startswith("U1"):
+        if " mark is nearest pad " in ln:
+            # A dot nearest another pad of its part names that pin (G6): the ESP32's at pad 53, D1's at the anode.
+            assert ln.endswith(("U1's pin 1 is pad 1", "D1's cathode is pad 2")), ln
+        elif "names no pin" in ln:
+            assert ln.startswith("D1:") and ln.endswith("(G5: 0.2 mm nearer one)"), ln
+        elif not ln.startswith("U5:"):
             # A dot nearer another part's pad, or as near, names that part or none (refute:fab 2026-10-08).
             assert ln.endswith("(G5)") and ("another part's pin" in ln or "names no part" in ln), ln

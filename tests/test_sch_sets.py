@@ -716,3 +716,23 @@ def test_a_hard_finding_from_an_attach_lock_names_its_line(tmp_path: Path):
         f'; the findings come from the relation lock at schematic.core.py:{n} (SchPlace("C_BME", to="U4.VDD", gap=0)): '
         "without it 1 hard finding (pcbc's text boxes)"
     )
+
+
+DS2_OWNER_REGIONS = """\
+SchRegion("inputs", title="Inputs", col=0, members=("J2", "J5", "J4", "R6", "R7", "C7", "C8", "C9", "R8", "R9", "C10", "C11", "C12", "R1", "R2", "C1", "C2", "C3"))
+SchRegion("adc", title="ADC", col=1, members=("U1", "C4", "C5", "C6", "R10", "R3", "R4", "R5"))
+SchRegion("edge", title="EdgeBoard", col=2, members=("J1", "J3"))
+"""
+
+
+def test_ds2_with_the_owners_regions_and_no_other_line_is_readable(tmp_path: Path):
+    """refute2:sch (2026-10-17): the owner's DS2 core puts R3, R4 and R5 in region adc (the suite's DS2_SCH_CORE has them
+    in edge). With his three SchRegion lines alone the sheet failed on `wire 3V3 runs through VDDA symbol at U1`: U1's
+    3V3 and VDDA symbols on DVDD and AVDD (adjacent pins) had no clean spot between R5, hung down off GPIO2/DRDY 12.7 mm
+    out, and the AIN labels below, and the repair loop moved nothing (U1 is not movable). A boxed-in power symbol now
+    involves the hangers of its part within `sch_score.HAT_ROOM`. Mutation: HAT_ROOM = 0 (no hanger is involved) - hard 1."""
+    board = _ds2_copy(tmp_path)
+    (board.parent / "schematic.core.py").write_text(DS2_OWNER_REGIONS)
+    _sheet, rep = _emit(board)
+    assert rep["readability"]["hard"] == 0, rep["readability"]["detail"]
+

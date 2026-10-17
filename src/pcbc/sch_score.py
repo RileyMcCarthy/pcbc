@@ -364,8 +364,22 @@ def score(sheet, parts, report: dict, *, paper: str, region_boxes=(), occupants=
     # 3V3 part, and pwr's C_VBUS and C_3V3 came out wrong way up with VBUS through U2's GND symbol).
     involved += [(*_joined_by(sheet.segs, seg, parts, on_net.get(net, [])), o.owner.split(".", 1)[0]) for net, o, seg in through_segs]
     involved += [(*_joined_by(sheet.segs, (*a, net), parts, on_net.get(net, [])), pin.split(".", 1)[0]) for net, a, pin in over_pin]
+    # A power symbol with no clean spot is boxed in by the parts hung off its own part near it: they are involved too, so
+    # the loop gives the symbol room (refute2:sch 2026-10-17: the owner's DS2, U1's 3V3 and VDDA symbols on DVDD and
+    # AVDD between R5, hung down from GPIO2/DRDY 12.7 mm out, and the AIN labels below).
+    hats = [o for _net, o, _seg in through_segs if o.kind == "hat"] + [x for a, b, _ov in collisions for x in (a, b) if x.kind == "hat"]
+    for o in hats:
+        ref = o.owner.split(".", 1)[0]
+        cx, cy = (o.box[0] + o.box[2]) / 2.0, (o.box[1] + o.box[3]) / 2.0
+        near = [p.ref for p in parts if getattr(p, "attach_ref", None) == ref and p.ref in bodies
+                and math.hypot((bodies[p.ref][0] + bodies[p.ref][2]) / 2.0 - cx, (bodies[p.ref][1] + bodies[p.ref][3]) / 2.0 - cy) <= HAT_ROOM]
+        if near:
+            involved.append((*near, ref))
     vec["_involved"] = involved
     return vec
+
+
+HAT_ROOM = 15.24  # mm from a boxed-in power symbol within which the hangers of its part are involved
 
 
 def _on_seg(px: float, py: float, x0: float, y0: float, x1: float, y1: float, eps: float = 1e-3) -> bool:

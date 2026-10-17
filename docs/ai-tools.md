@@ -1,0 +1,271 @@
+# AI tools: the router as a call, the AI as the driver (trial design)
+
+Written 2026-10-17 for the trial the owner asked for ("Yes" to: give the AI good per-net tools, the AI drives
+placement and routing judgement, the tool does the geometry, fast checks in the loop, SPICE as the final behavioural
+check; measure it against the batch generator). `docs/direction.md` wins over this document: §2 (two layout
+sources, `board.py` and `layout.core.py`; `layout.gen.py` is generated), §7 (the AI drives where judgement is
+needed), §7b (errors are facts, never suggestions), §8 (only a KiCad-backed check says `verified`).
+
+Every number below names the command and the log that produced it. Logs:
+`~/.claude/projects/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/verify/trial/design/`
+(called `trial/design/` below). The boards were scratch copies of `examples/` at dev `2446c83`
+(`rsync -a --exclude layout`), with `pcbc.__file__` in this worktree (`trial/design/provenance.txt`).
+
+---
+
+## 1. The hypothesis, and what it is measured against
+
+The batch generator (`pcbc build`: auto-place, then the router over every open net in `net_order`) fails on
+judgement: decap order, connector orientation, header escape, route order. Each AI iteration on a big board is a
+full rebuild (the waist board: 1-12 h). The proposal: the router becomes a **tool the AI calls per link** in
+seconds. The AI decides topology, order, waypoints and moves. The tool lays legal geometry under the net's own
+physics (`NetReq`, `Path`, `Pair`). It answers with copper, or with a fact that names what blocks and where.
+
+**Baseline: the batch result on dev.** `pcbc build <board> --upto route`, run twice: once in the integrate journal
+(`verify/integrate/boards/summary.txt`) and once here (`trial/design/build-*.json`, `build-*.stderr`). Both runs
+gave the same open links:
+
+| board | open links after a full build | route stage CPU |
+|---|---|---|
+| buck | VIN `J_IN.1 -> C_IN2.1` (Path line 53): "no layer change has room for its 2-via group" | 11.1 s, of which VIN 8.9 s |
+| c3_usb | VBUS `J1.B4A9 -> U2.1` (Path line 209), VBUS `J1.B4A9 -> J1.A4B9` (station J1.VBUS) | 5.0 s |
+| node | VBUS `J1.A4B9 -> U2.1` (Path line 66), VBUS `J1.A4B9 -> J1.B4A9`, VBUS `U2.3 -> U3.5`; USB_DP `J1.A6 -> J1.B6` | 25.0 s |
+
+Seven links in total. Because a net with an open link ships none of its generated copper (`route_native.drop_unfinished`),
+each board fails the build on these links alone.
+
+## 2. Where the tool sits
+
+| What | Who writes it | Read by the build? |
+|---|---|---|
+| `board.py` | the AI | yes (source) |
+| `layout.core.py` | the AI. `pcbc tool commit` writes its lines on the AI's command, and they are the AI's locks | yes (source) |
+| `layout/<name>/routed/layout.gen.py` | the build | the build writes it and stamps it; the tool reads it as obstacles (§7, Q1) |
+| `layout/<name>/tool/` (session) | the tool | **never**. It is scratch: `build._clear_built` does not touch it, and nothing in a build opens it |
+
+The tool never writes `layout.gen.py`, the emitted board or a stamp. Its only lasting output is `layout.core.py`
+lines, and it writes them only through `commit`. A later `pcbc build` reproduces what the AI committed, or fails
+with the build's own facts. That build is the judge, and the session is not.
+
+## 3. The session
+
+`pcbc tool open <board.py> [--from gen|core]` loads the board once:
+
+1. `language.load_board` (board.py and layout.core.py), then `place_native.place`, which is the build's own placement.
+2. `layout_job.load_core` and `layout_emit.stamp`. Core copper becomes locked pieces (`route_native._core_piece`).
+3. With `--from gen` (the default): the last build's `layout.gen.py` is loaded with `language.load_layout(source="gen")`
+   and becomes pieces. Each piece of a path link keeps its link key, read back from its role group
+   (`pcbc:<reason>:<link key>`, `route_native.to_objects`), so the junction rule (`route_scene.JunctionRule`) sees
+   the same copper the build's router saw. The group names only a link key, so a fanout or tap stub's `@<pad>` key
+   cannot be recovered from it. Such a stub comes back as the net's own copper, and the trial records any link
+   whose verdict changes because of that. The route stamp
+   must match the current inputs (`build.stale_reason`). If it does not, `open` fails and names the stale file.
+   With `--from core` the session has only pads and core copper. Every net is open, and nothing waits on a build.
+   That suits a board whose build takes hours.
+
+**What persists, and where.** All of it lives under `layout/<name>/tool/`:
+
+- `session.pkl` holds the placement the router reads: `job` (a `CompiledJob`), `feet` and `poses`. It also holds every
+  session piece with its handle and origin, and the Place overlay (§4.5).
+- `session.json` holds the stamp: the shas of `board.py`, `layout.core.py` and the part files (`build._inputs`), plus
+  the shas of the gen file and the core text the session last wrote. Any drift refuses the next call and names the file.
+- `journal.jsonl` gets one line per call: the command, its arguments, the result and its wall time. This is the trial's
+  measurement, and it is the call order that makes a session reproducible (the router is deterministic, so the same
+  journal gives the same copper).
+
+**Handles.** Every piece has a handle the AI can name. `g<line>` is a `layout.gen.py` line. `c<line>` is a
+`layout.core.py` line. `t<n>.<k>` is piece k of tool call n, and `t<n>` is the whole call.
+A link is written `NET:A->B` (`VIN:J_IN.1->C_IN2.1`). `NET` alone means every open link of the net, in
+`route_native.net_links` order. `NET#k` is the k-th open link that `state` lists.
+
+**How a call stays fast.** Placement is the only expensive step, so a call never runs it again. `move` is the one
+exception, and it runs it on purpose. Each call reloads `board.py`, which takes 0.03-0.05 s and supplies the circuit,
+paths and lines that the facts name. It unpickles the placement in 0.001-0.004 s. It rebuilds the scene from feet, core
+and session pieces with `route_native.final_scene`, in 0.002-0.011 s. Rebuilding the scene each time means `rip` needs
+no remove operation on `Scene`, and no stale index or `Verdicts` cache can survive a change. Measured on the three
+boards (`trial/design/spike-*.json`, `spike_latency.py`):
+
+| step | buck | c3_usb | node |
+|---|---|---|---|
+| `load_board` | 0.031 s | 0.045 s | 0.045 s |
+| `place` (open and move only) | 3.32 s | 4.81 s | 6.53 s |
+| load gen + pieces | 0.008 s | 0.039 s | 0.050 s |
+| scene (`final_scene`) | 0.002 s | 0.010 s | 0.011 s |
+| pickle dump / load (bytes) | 0.7 / 1.0 ms (68 KB) | 2.7 / 1.8 ms (164 KB) | 3.2 / 3.6 ms (294 KB) |
+| `net_links` | 0.006 s | 0.007 s | 0.007 s |
+| `audit` (every clearance) | 0.004 s | 0.022 s | 0.021 s |
+
+A daemon process is not needed. Without it, a session survives a crash, and two shells cannot share state by accident.
+
+## 4. The calls
+
+Every call is `pcbc tool <cmd> <board.py> ...` and prints one JSON document on stdout. A refusal exits 1 with
+`{"ok": false, "facts": [...]}`. Every fact states what, where (x,y and layer), the measured numbers, and the
+`board.py` or `layout.core.py` line responsible. No fact proposes an edit (§7b).
+
+### 4.1 `state`
+This call lists the open links (`route_native.net_links`, filtered by `open_links(pads_only=True)`). Each comes with its
+link spec, both ends with their coordinates, and the physics it will be held to: width per layer, clearance, the via
+group, the via budget and `length_mm` (`route_cost.net_cost` and `link_nc`). It also lists the session's pieces by
+origin and the overlay moves. It reuses everything listed and adds nothing new.
+
+### 4.2 `route <link> [--layers L,..] [--width W] [--vias-max N] [--waypoints "x,y[@L];..."] [--avoid x0,y0,x1,y1[@L]]... [--budget N] [--dry]`
+This call lays one link under the link's own physics. It is the search that `route_nets.lay()` runs, lifted out of the
+closure: `link_nc`, then `junction_rule`, then `route_layers`, then `Router.link`, then `_runs_to_pieces`. So the batch
+and the tool cannot drift apart: they are one function.
+
+- **The options narrow the physics. They never loosen it.** `--layers` must be a subset of the link's allowed layers.
+  `--width` must be at least the compiled width on each layer. `--vias-max` must be at most the path's budget. A value
+  outside these limits is a fact that names the Path or NetReq line and its compiled number. It is not clamped.
+- **`--waypoints`** split the link into legs: a to w1, w1 to w2, and so on to b. Each leg is a `Router.link` between
+  `_Point` terminals. `@L` fixes the layer of the leg leaving a waypoint. A layer change at a waypoint places the
+  link's via, or its via group (`Router.group_plan`), there, and the via is judged like any other.
+- **`--avoid`** adds a temporary keepout `Item` to a `Scene.fork()`. The copper is still judged against the real scene.
+- **`--budget`** caps node expansions. The tool's default is 50,000. The batch uses `route_cost.BUDGET` = 200,000, and
+  that whole budget is what buck's VIN link exhausts: 10.07 s and 200,001 expansions on its own
+  (`spike-buck.json`). The searches that fail early cost 0.006-0.032 s (c3_usb VBUS, 13 expansions; node VBUS, 108;
+  node USB_DP, 0).
+- **On success** the pieces join the session as `t<n>`, unless `--dry`. The result reports the handles, the pieces
+  (layer, ends, width; via at, size, drill), the length per layer, the vias used against the budget, the cost, the
+  links it closes, and `route_verify.verify_copper` over the new pieces (empty when sound).
+- **On failure** the result is the build's `Failed` record and its `move_lines` text. On top of that, each blocker
+  carries its handle, kind, net, layers, box (x0,y0,x1,y1) and hit count, plus `_source_of`'s line. A problem file is
+  written in `write_problems`' format, so a failure becomes a fixture. The spike already shows what these facts look like:
+  buck VIN is held by `layout.gen.py:56 [5V]` (463 hits), the board edge (412), `L1.1 [SW]` (238), the `FID2_mask`
+  keepout (224) and `L1.2 [5V]` (219). node USB_DP cannot leave its pad, which is held by `layout.gen.py:257
+  [USB_DN]`. node VBUS is held by `J1.B8`, `R_CC1.1 [CC1]` and `layout.gen.py:119 [GND]`.
+- **Pairs.** A link between two pair stations is laid as one object (`route_pair.route_pair_link`, direction §5).
+  A link inside one half (node's `J1.A6 -> J1.B6`, the USB-C flip jumper) is a single-net link, and the result says
+  which of the two it was.
+
+### 4.3 `blockers <link>` and `channels [--region x0,y0,x1,y1]`
+`blockers` answers "what would I rip or move". It lays the link on a scene that holds only pads, the board edge,
+keepouts and core copper (`build_scene` plus the core pieces; `--ignore-core` drops the core too), under the same physics. It
+then judges every piece of that ideal copper against the full session scene with `route_scene.clashes`. The result
+is every item in the way, each with its handle, source line, box, layer and the gap it has against the gap it needs. It also
+gives the ideal length and via count. If even the ideal route fails, the obstacle is placement (pads, edge,
+keepouts), and the fact is that `Failed` record. The new code is only the stripped scene and the per-piece clash list.
+
+`channels` is the existing congestion map (`route_channel.channels`, `pcbc route --channels`) run over the session
+scene. It reports every gate between two obstacles with the tracks it fits, plus the sealed pads. It is reused as it is.
+
+### 4.4 `rip <handle|net|link>...`
+This call removes session pieces of origin `g` or `t`, then rebuilds the scene. It reports the links that are now open
+(the `open_links` before and after). A `c<line>` is the AI's lock in its own file, and `rip` refuses it with that fact:
+the AI edits `layout.core.py` itself.
+
+### 4.5 `move <ref> (--by dx,dy | --at x,y | --rot R | --to REF.PIN [--toward ..] [--gap G])`
+This call rewrites that part's `Place()` in the session's **overlay**: a copy of `layout.core.py` with the same line
+numbers, so every fact names the AI's real line. It then runs placement again. `--by` and `--at` become
+`at=(x, y)` from the resolved pose. `--rot` keeps the part's anchor. `--to` and `--toward` keep the relation form.
+`place` gets one new argument, `language.load_board(..., core_path=)`. The placement rules are checked again
+exactly as the build checks them: `layout_report`, `route_aware_report`, `corridor_errors` (a path exit blocked by
+placement), the orientation-mark errors (`orient_errors`), and `check.check_text` on the in-memory place-only board.
+
+The result is every pose that changed. That includes each part placed `to=` the moved one, transitively, because it
+moves too. It also includes the placement facts, the session pieces that now clash (`audit`), and the links that
+opened. The call rips nothing on its own. A move that `place` refuses leaves the overlay unchanged and returns the
+refusal. Cost: one placement, 3.3-6.5 s. A cProfile of node's `place` (`trial/design/place-profile-node.txt`) puts
+77 % of it in `pcb_place._attach` / `_clashes` (3.3 M `world_box` calls) and 21 % in the orientation pass. An index there
+would make `move` cheaper, but that is outside this trial.
+
+### 4.6 `check` (in-process, about 0.3 s)
+- **Connectivity**: `open_links(pads_only=True)` per net (0.12 s on node), against the result at `open`.
+- **Clearance**: `route_scene.audit` over all copper (0.004-0.022 s), plus `verify_copper` on the session's own pieces
+  (octilinear legs, fanout lanes, via rules).
+- **Path physics**: the session's copper is emitted **in memory** (`to_objects`, then `emit_board` onto `Placement.text`:
+  0.075 s for the base, 0.015 s for the emit on node). The build's text gates then run on it unchanged: chains, pairs,
+  junctions (`path_junctions`), pad necks, `path_lengths`, barrels and thermal. These gates already judge core
+  copper by topology (`route_verify.core_link_items`), so a committed line is judged exactly as it will be after the
+  build. The chain and pair gates took 0.055 s and 0.005 s on node. The gate list moves out of `build._build_job` into
+  one function that the build and the tool both call. The plane gate needs KiCad's fill, so it runs in `kicad` and
+  not here.
+- `check` never says `verified` (§8). It says `in-process: clean` or lists the facts.
+
+### 4.7 `kicad` (the arbiter, about 7-8 s)
+This call writes the session's board to `layout/<name>/tool/board.kicad_pcb` with its sidecars (`project.write_sidecars`).
+It then runs `netcheck.check_copper` (KiCad DRC with refill, and the unconnected count) and the plane gate. The batch's
+KiCad gate cost 5.9-7.6 s of wall time per board (`verify/integrate/boards/summary.txt`). The result is KiCad's own
+violations, each tied to the session handle at its coordinates.
+
+### 4.8 `show <region|net|link> [--layers ..] [--px 40]` → PNG
+This call draws straight from the scene items, with no KiCad call: every `Item` is a `route_geom.Shape` (a hull plus
+a radius), drawn with PIL, which is already in the venv. The picture shows the board edge, the pads coloured by net
+(the named net bright), the tracks and vias per layer, the keepouts hatched, and ratsnest lines for the named net's
+open links. It also outlines the last failure's or `blockers`' items, numbered as in their JSON. A 1 mm tick grid with
+labelled coordinates lets the AI read a waypoint off the picture. A net or link frames the box around its pads plus
+2 mm. The call returns the file path. The picture helps the AI make a judgement. A fact never depends on it (§7).
+
+### 4.9 `commit [--nets N,..] [--dry]`
+This call writes the AI's accepted state into `layout.core.py` as the AI's locks:
+
+- **Moves**: each overlay `Place()` line is replaced at its line number. A `Place()` that spans several lines is
+  refused, with a fact naming those lines.
+- **Copper**: every net the session touched (routed or ripped), as `Seg(...)` and `Via(...)` lines. Every number is
+  explicit (layer, width, size, drill), with `locked=True` and `id="tool-<net>-<k>"`. They go in one block after a
+  comment that names the journal entries they came from. It is the **whole net's** session copper, not only the AI's
+  link. On the next build the generator routes every unlocked piece again in its own order, so locking only
+  the new link would hand the rest of that net to a search the session never judged. `--nets` narrows the set.
+- Before writing, the new core text loads through the build's own core refusals in-process: `load_core`, `stamp`,
+  `layout_check.check_layout` (board minimums) and `layout_job._clearance_clashes`. KiCad's round trip of every line
+  (`core_probe`) stays in the build. `--dry` prints the lines and the facts, and writes nothing.
+- The session records the core sha it wrote, so its own write is not drift. The next step is always
+  `pcbc build --upto route`. A build that finishes leaves a fresh stamped gen for `tool open`.
+
+### 4.10 `spice` (the last behavioural check, after the build)
+On the build's emitted board (`layout/<name>/routed/layout.kicad_pcb`, checked against its stamp), this call runs bench
+B1 of `docs/spice-stage.md`. Each `Path(amps=)` net's as-built copper becomes a resistor network: a segment is
+ρL/(w·t) at the stackup's copper thickness, and a via is its barrel. Sources and sinks sit at the stations, at the
+declared amps (`{station: A}` draws included). The bench runs as `ngspice -b` with `.op` (ngspice is at
+`/opt/homebrew/bin/ngspice`). It judges every piece's solved current against the rating from the same function that
+sized it (`current_width_mm` without its floor, `via_amps`). The verdict per path is ok, a fact per over-rated
+piece, or "not checked: <why>". Nothing like this is in `src/pcbc` today (a grep for ngspice finds none). This call is
+the trial's one wholly new check, and only bench B1 is built: the nets the trial touches (buck VIN, VBUS on c3_usb
+and node) are all `Path(amps=)` nets.
+
+## 5. Reused, changed, new
+
+| | What |
+|---|---|
+| **Reused as it is** | `place_native.place`, `layout_job.load_core`, `layout_emit.stamp`, `language.load_layout`, `route_native.{final_scene, _core_piece, net_links, route_layers, _link, _runs_to_pieces, open_links, to_objects, write_problems, move_lines, _source_of, zone_rules_of}`, `route_cost.{Router, net_cost, link_nc}`, `route_scene.{build_scene, Scene.fork, clashes, audit, junction_rule}`, `route_pair.route_pair_link`, `route_verify.{verify_copper, core_link_items, path_junctions, pad_necks, path_lengths}`, `route_channel.channels`, `layout_emit.emit_board`, `netcheck.check_copper`, `layout_check.check_layout`, `build.{_inputs, stale_reason, _chain_gate, _pair_gate, ...}` |
+| **Changed (no change in behaviour, existing route tests pin it)** | `route_native.route_nets`: `lay()` and `fail()` lifted out of the closure into `route_link()` / `link_failure()`, which the tool calls. `build._build_job`: the text gates become one `text_gates(text, doc, design, notes)`. `language.load_board`: gains `core_path=` for the overlay |
+| **New** | `src/pcbc/tool.py`: session, stamp, journal, handles, `state` `route` `blockers` `rip` `move` `check` `kicad` `commit`. `src/pcbc/tool_show.py` (PIL). `src/pcbc/tool_spice.py` (bench B1). `cli.py`: the `tool` subparser. `tests/test_tool.py`: targeted tests on scratch copies (open/route/rip round trip; the refusals for width, layers and vias outside the physics; commit, then `load_core` accepts the lines, and they rebuild the same pieces) |
+
+## 6. The trial
+
+For each of buck, c3_usb and node (scratch copies; the build from §1 provides their gen), the AI runs:
+`open`, then `state`, then per open link it chooses among `blockers` / `show` / `channels`, `route` with waypoints, `rip`
+and `move`, then `check` until clean, then `kicad`, then `commit`, then `pcbc build --upto route`, then `spice`. The
+AI's judgement is its own. The tool only answers.
+
+Measured per board and recorded in `trial/<label>/`:
+
+- links closed by the final build (KiCad `unconnected` and DRC errors), against the batch's 1 / 2 / 4 open;
+- regressions: any link the batch closed that the final build leaves open, and any new DRC error;
+- path gates (chains, pairs, junctions, necks, lengths) and the SPICE B1 verdicts on the touched nets;
+- cost: tool calls, their total wall time from the journal, and the number of full builds (the claim is one build per
+  commit, not one build per AI iteration);
+- for the touched nets, length, vias and deg/mm against what the batch made of the same nets on boards where it routed them.
+
+The hypothesis holds if all seven links close with 0 DRC errors, the path gates and B1 pass, nothing regresses,
+and each board needs one build after its commit.
+
+## 7. Open questions, stated as facts for the lead
+
+- **Q1. The session reads `layout.gen.py` as obstacles.** §2 says no stage takes a fact out of gen to decide
+  anything *for this build*. The session is not a build, its gen input is stamped, and what it writes is only
+  `layout.core.py` lines, which the next build judges in full. The alternative, `--from core`, means routing every
+  net in the session, which is the batch's cost (5-25 s here, hours on the waist board). The lead or the owner decides
+  whether `--from gen` is allowed as the default.
+- **Q2. Core copper has no link key in the build's router.** A core piece enters the build's scene with `link=""`
+  (`_core_piece`), so on a net whose paths carry a field the junction rule treats it as off-path copper while the
+  build routes that net's remaining links. The build's gates give it its links by topology (`core_link_items`).
+  Committing the whole net (§4.9) leaves the build nothing on that net to route. The trial measures whether that is enough.
+- **Q3. Gen changes after a commit.** The generator routes again every net the AI did not lock, around the new locks,
+  so its copper can differ from what the session showed. The build is the judge, and the trial records every such
+  difference.
+- **Q4. Pad necks in core.** A session piece at a pad neck is narrower than its path, but not narrower than the board's
+  `track_min` (`layout_check`'s refusal). The emitted-board neck rule (`pad_necks`) judges it as it judges the
+  router's, and the trial confirms that on buck VIN's 2-via group exit.
+- **Q5. Concurrency.** Another workflow is merging into dev while this one runs. §5's three in-place changes are kept to
+  pure extractions, so they rebase cleanly.

@@ -1612,6 +1612,15 @@ def _build_job(
                     drift += diff_objects(objs["poses"], back.poses, what="the board KiCad saved (pose)")
                     if drift:
                         fails.append("the emitted board is not the layout Python it was written from: " + "; ".join(drift[:6]))
+                # The grid rules (owner, 2026-10-17), asked of the board KiCad saved: every track segment exactly 0, 45
+                # or 90 degrees, and every entry into a pad of the segment's net straight along a pad axis through the
+                # pad's centre. One failure per segment, naming its line (`route_grid.board_grid_failures`).
+                from .route_grid import board_grid_failures
+
+                where_by_uuid = {uuid_of(o, name): o.where for o in (objs or {}).get("copper", ()) if o.where} if objs is not None else {}
+                grid_fails = board_grid_failures(routed.read_text(), where_of=where_by_uuid.get)
+                entry["grid"] = {"failures": len(grid_fails), "off_angle": sum(1 for f in grid_fails if " deg off " in f), "pad_entry": sum(1 for f in grid_fails if " enters pad " in f)}
+                fails += grid_fails
                 if placed_text is not None:
                     # ... and nothing but the layout objects: every footprint and pad, the setup, the
                     # layers and the nets as KiCad saved the placed board (the second review's m5).

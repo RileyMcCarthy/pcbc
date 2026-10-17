@@ -885,3 +885,50 @@ def test_an_outline_in_the_way_of_an_optional_dot_does_not_yield():
     assert [r["verdict"] for r in report["orient"]] == ["none"]
     assert not any(t.get("yielded") for t in decisions["Q1"]["trim"].values())
     assert any(n.startswith("Q1: no pin-1 dot printed") for n in report["notes"])
+
+
+def _plan_core(op, shapes, core):
+    pads = [b for b in (pad_box(sp, op["at"]) for sp in op["_specs"]) if b is not None]
+    return silk_plan([silk_part(op["ref"], op["at"], op["body"], shapes, pads, orient=op)], (0.0, 0.0, 30.0, 30.0), LIMITS, [("layout.core.py:3", core)])
+
+
+def _core_of(prim):
+    """A generated mark copied into layout.core.py (a lock), as a world silk shape."""
+    from pcbc.orient import graphic_shape
+
+    return graphic_shape("fp_poly", prim["pts"], prim["width"], True)
+
+
+def test_the_generated_bar_locked_into_layout_core_keeps_the_outline_yielding():
+    # The gen line copied into layout.core.py is a lock: the same bar is the part's mark, and the outline it was
+    # generated over yields to it again (no spot clears that outline), so nothing else is generated.
+    op = _kt()
+    _dec, report = _plan((op, _lines(KT_OUTLINE)))
+    (m,) = report["orient_marks"]
+    decisions, again = _plan_core(_kt(), _lines(KT_OUTLINE), _core_of(m["prim"]))
+    assert again["orient_errors"] == [] and again["orient_marks"] == []
+    (row,) = again["orient"]
+    # The core bar's own trim (`silk._trim` keeps library silk clear of board drawings) took the cathode end; the
+    # rest of the outline, the box closed at the anode, yields as it did to the generated bar.
+    assert row["verdict"] == "kept" and row["mark"].startswith("layout.core.py:3") and row["yielded"] >= 3
+    trim = decisions["D1"]["trim"]
+    assert sorted(trim) == list(range(len(KT_OUTLINE))) and all(t["pieces"] == [] for t in trim.values())
+    assert "own library outline" in again["orient_lines"][0]
+    assert any(n.startswith("D1: library outline not printed") and "give way to layout.core.py:3" in n for n in again["notes"])
+
+
+def test_a_core_bar_over_an_outline_with_room_past_it_does_not_make_it_yield():
+    # KiCad's bracket leaves a bar a spot past it, so a core bar drawn over the bracket's cathode stroke cuts the bracket
+    # where it crosses (`silk._trim`, as any board drawing does) and nothing more: the rest of the bracket prints.
+    specs = _led_pads()
+    op = _with(_op("D1", (10.0, 10.0, 0.0), specs, pins=LED_PINS, body=(-0.8, -0.4, 0.8, 0.4), kind="led", prefix="D"), specs)
+    bracket = (((0.8, -0.735), (-1.485, -0.735)), ((-1.485, -0.735), (-1.485, 0.735)), ((-1.485, 0.735), (0.8, 0.735)))
+    core = _core_of({"pts": ((8.35, 9.5), (8.5, 9.5), (8.5, 10.5), (8.35, 10.5)), "width": 0.15})
+    decisions, report = _plan_core(op, _lines(bracket, w=0.12), core)
+    assert report["orient_errors"] == [] and report["orient_marks"] == []
+    (row,) = report["orient"]
+    assert row["verdict"] == "kept" and "yielded" not in row
+    trim = decisions["D1"]["trim"]
+    assert not any(t.get("yielded") for t in trim.values())
+    assert trim[1]["pieces"] == [] and trim[0]["pieces"] and trim[2]["pieces"], trim
+    assert not any("outline not printed" in n for n in report["notes"])

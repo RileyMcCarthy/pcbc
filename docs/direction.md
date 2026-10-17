@@ -197,7 +197,9 @@ part's own library outline — its `F.SilkS` drawings that are not marks (`silk.
 without it, and if that finds a spot the outline is left out **whole**, with a note in the build report. Whole,
 because an outline cut only where the mark goes is a bracket closed at the other terminal, which is that
 terminal's mark in KiCad's convention (measured on C2286: the cut leaves the box closed at the anode). Another
-part's silk, a board drawing and an optional dot's part never yield. **New primitive use, no new primitive**: these are ordinary board `gr_*` objects on F.SilkS in
+part's silk, a board drawing and an optional dot's part never yield. The generated mark locked (its `layout.gen.py`
+line copied into `layout.core.py`) keeps that board: a board drawing already cuts the library silk it crosses
+(`silk._trim`), and where the part's outline, uncut, leaves no spot, the rest of it yields whole to the core mark too. **New primitive use, no new primitive**: these are ordinary board `gr_*` objects on F.SilkS in
   `layout.gen.py` (one object, one KiCad primitive, §4), uuid from (board, part, pad); copying one into
   `layout.core.py` locks it — the pass then finds the part marked and generates nothing. The search is a grid
   (0.05 mm) over rings around the pad (or the body), ranked: clearance tier, biggest mark, the clearest of every

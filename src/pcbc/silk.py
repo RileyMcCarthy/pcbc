@@ -551,9 +551,14 @@ def silk_plan(parts: list[dict], board_mm: tuple[float, float], limits: dict, ex
     all_silk: list[dict] = []  # every library drawing as it will print: trimmed, in the world frame
     prov: list[tuple[str, int]] = []  # (ref, library drawing index) of each `all_silk` entry
     parts = [{**p, "silk": [_widen(s, limits["line_mm"]) for s in p["silk"]]} for p in parts]
+    drawn: dict[str, list[dict]] = {}  # a part's outline as it prints with no board drawing cut out of it (`orient.plan`)
     for p in sorted(parts, key=lambda p: (-p["span"], p["ref"])):
-        kept = [b for s in all_silk for b in _seg_boxes(s, clr)] + [b for _w, s in extra for b in _seg_boxes(s, clr)]
-        trim = _trim(p, all_pads, board, clr, kept)
+        kept_lib = [b for s in all_silk for b in _seg_boxes(s, clr)]
+        trim = _trim(p, all_pads, board, clr, kept_lib + [b for _w, s in extra for b in _seg_boxes(s, clr)])
+        if extra and p.get("orient"):
+            bare = _trim(p, all_pads, board, clr, kept_lib)
+            if bare != trim:
+                drawn[p["ref"]] = [w for s in p["silk"] if not is_mark(s) for w in _printed(p, s, bare.get(s["index"]))]
         out[p["ref"]] = {"trim": trim}
         if trim:
             report["trimmed"].append(
@@ -565,20 +570,11 @@ def silk_plan(parts: list[dict], board_mm: tuple[float, float], limits: dict, ex
                 }
             )
         for s in p["silk"]:
-            t = trim.get(s["index"])
-            if t is not None and t.get("move"):
-                all_silk.append(_shifted(s, *_rot_pt(t["move"][0], t["move"][1], p["at"][2])))
+            for w in _printed(p, s, trim.get(s["index"])):
+                all_silk.append(w)
                 prov.append((p["ref"], s["index"]))
-            elif t is None or t["pieces"] is None:
-                all_silk.append(s)
-                prov.append((p["ref"], s["index"]))
-            else:
-                for a, b in trim[s["index"]]["pieces"]:
-                    piece = {**s, "tag": "fp_line", "fill": False, "closed": False, "pts": (a, b)}
-                    all_silk.append(_world(piece, p["at"]))
-                    prov.append((p["ref"], s["index"]))
     if any(p.get("orient") for p in parts):
-        _orient_pass(parts, all_silk, prov, out, report, extra, board, limits)
+        _orient_pass(parts, all_silk, prov, out, report, extra, board, limits, drawn)
     all_silk += [s for _w, s in extra]
     report["trimmed"].sort(key=lambda r: r["ref"])
     report["marks_moved"] = []
@@ -670,7 +666,16 @@ def silk_plan(parts: list[dict], board_mm: tuple[float, float], limits: dict, ex
     return out, report
 
 
-def _orient_pass(parts, all_silk, prov, out, report, extra, board, limits) -> None:
+def _printed(p: dict, s: dict, t: dict | None) -> list[dict]:
+    """Library drawing `s` of part `p` as it prints under its trim `t` (`_trim`'s entry, None: kept whole), world frame."""
+    if t is not None and t.get("move"):
+        return [_shifted(s, *_rot_pt(t["move"][0], t["move"][1], p["at"][2]))]
+    if t is None or t["pieces"] is None:
+        return [s]
+    return [_world({**s, "tag": "fp_line", "fill": False, "closed": False, "pts": (a, b)}, p["at"]) for a, b in t["pieces"]]
+
+
+def _orient_pass(parts, all_silk, prov, out, report, extra, board, limits, drawn=None) -> None:
     """`orient.plan` over the library silk as it will print (`all_silk`, `prov`) and the board's own drawings
     (`extra`): a library mark that names another pin leaves `all_silk` and is left out of its footprint
     (`trim`, with its fact), as does a part's own outline that yields to its required mark (`plan`'s `yield`);
@@ -682,7 +687,7 @@ def _orient_pass(parts, all_silk, prov, out, report, extra, board, limits) -> No
     known = {op["ref"] for op in oparts}
     pads += [(p["ref"], "", b) for p in parts if p["ref"] not in known for b in p["pads"]]
     printed = [(f"{ref}'s library silk", ref, s) for s, (ref, _i) in zip(all_silk, prov)] + [(w, None, s) for w, s in extra]
-    got = plan(oparts, printed, pads, board, limits)
+    got = plan(oparts, printed, pads, board, limits, drawn=drawn)
     gone = set()
     for i, fact in got["drop"]:
         ref, index = prov[i]

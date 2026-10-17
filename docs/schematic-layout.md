@@ -738,7 +738,10 @@ numbers. None proposes a value or a rewritten line.
 - **Connectivity.** `SchLabel` or `SchPower` on a pin that is not on that net, or on the wrong kind of
   net (§3.4). There is no wire, junction or no-connect vocabulary at all. A `to=` attach to a pin of a net
   its part has no pin on, with no `pin=`, is refused naming the line, the net and the part's pins with
-  their nets (2026-10-16; it used to crash the layout); with `pin=` the named pin hangs there.
+  their nets (2026-10-16; it used to crash the layout). With `pin=` the named pin must be on the target's net, and a
+  `to=` or `along=` target must be on a net: a `pin=` naming a pin of another net, or a no-connect target, is refused
+  naming the line, both nets and the part's pins (2026-10-17; it was accepted, the part hung elsewhere, and gen tagged
+  that pose with the line).
 - **One home per fact**, naming both lines: two lines with one key (§3.1: `SchPlace` per ref, `SchRegion`
   per name, `SchText` per (ref, field), `SchLabel`/`SchPower` per (net, pin), `SchNet` per net, two
   `SchSheet`); a part in two regions' `members`; two region anchors in one region.

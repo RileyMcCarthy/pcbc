@@ -466,17 +466,32 @@ def test_an_attach_to_a_pin_of_a_net_the_part_is_not_on_is_refused_naming_its_li
     assert fails == [f"schematic: schematic.core.py:{n}: {want}, and no pin= names the pin to hang there"]
 
 
-def test_an_attach_with_pin_naming_a_pin_of_another_net_hangs_it_there(tmp_path: Path):
-    """The same line with `pin=` names the part's pin to hang at the node: accepted, and the sheet draws board.py's
-    netlist (no wire joins the two nets: `pcbc sch` reads it back with kicad-cli in the kicad suite)."""
+@pytest.mark.parametrize(
+    "line,want",
+    [
+        # pin= naming a pin of another net: R_SDA.2 is SDA, U4.SCK is SCL.
+        ('SchPlace("R_SDA", to="U4.SCK", pin="2")', "SchPlace('R_SDA'): to='U4.SCK' is on net SCL, and pin='2' names R_SDA.2, which is on net SDA; the hanging pin and its target are on one net (R_SDA's pins: 1=3V3, 2=SDA)"),
+        ('SchPlace("R_EN", to="U1.IO9", pin="2")', "SchPlace('R_EN'): to='U1.IO9' is on net BOOT, and pin='2' names R_EN.2, which is on net EN; the hanging pin and its target are on one net (R_EN's pins: 1=3V3, 2=EN)"),
+        # A no-connect target, with pin=, without it, and as along=.
+        ('SchPlace("R_LED", to="U1.IO2", pin="1")', "SchPlace('R_LED'): to='U1.IO2' names U1.IO2, a pin on no net (a no-connect); a part hangs at a pin of a net it has a pin on (R_LED's pins: 1=LED, 2=LED_A)"),
+        ('SchPlace("R_LED", to="U1.IO2")', "SchPlace('R_LED'): to='U1.IO2' names U1.IO2, a pin on no net (a no-connect); a part hangs at a pin of a net it has a pin on (R_LED's pins: 1=LED, 2=LED_A)"),
+        ('SchPlace("R_LED", along="U1.IO2", side="bottom")', "SchPlace('R_LED'): along='U1.IO2' names U1.IO2, a pin on no net (a no-connect); a part hangs at a pin of a net it has a pin on (R_LED's pins: 1=LED, 2=LED_A)"),
+    ],
+)
+def test_an_attach_whose_relation_no_pose_meets_is_refused_naming_its_line(tmp_path: Path, line: str, want: str):
+    """refute2:sch (2026-10-17): `pin=` naming a pin of another net, or a `to=`/`along=` target on no net, was accepted:
+    the part hung elsewhere (R_SDA off the SDA wire at U4.SDI) and gen tagged that pose `# locked:` with the line, though
+    the relation it states (the hanging pin on the target's net) was not met. docs/direction.md §7b: a fact naming the
+    line, the nets and the part's pins. Mutation: `_refuse_unmet_relation` returns at once (every case is accepted)."""
     from pcbc.language import check_board
 
     board = _copy(tmp_path, "node")
     path = board.parent / "schematic.core.py"
-    path.write_text(path.read_text() + 'SchPlace("R_SDA", to="U4.SCK", pin="2")\n')
-    assert check_board(board, pcb=False) == []
-    _sheet, rep = _emit(board)
-    assert rep["readability"]["hard"] == 0
+    old = path.read_text()
+    path.write_text(old + line + "\n")
+    n = len((old + line).splitlines())
+    fails = check_board(board, pcb=False)
+    assert fails == [f"schematic: schematic.core.py:{n}: {want}"]
 
 
 @pytest.mark.parametrize("pwr_at", [(217.17, 62.23), (236.22, 81.28)])

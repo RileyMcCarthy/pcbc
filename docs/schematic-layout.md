@@ -322,6 +322,11 @@ hunts and text with nowhere to go. That is why §2.6 scores those.
 - Today's 4-pass loop stays: when a net name does not fit on its wire, the downstream part slides 2.54 mm,
   up to 5.08 mm. It moves attach-locked parts along their axis and never a pose-locked part (§3.3).
 - The pass count goes up to 8.
+- A hard finding involves parts, and the loop flips them (their next pose) and then pushes them out. A wire's
+  finding involves the parts that wire piece joins, never every part on its net: a rail drawn with power symbols has
+  pieces in other regions (2026-10-17: c3_usb's `R_EN` locked to U1.3V3 flipped pwr's caps). A power symbol in a
+  finding also involves the parts hung off its own part within 15.24 mm, and those are pushed out along their attach,
+  not flipped: a flip stands them in the same spot (2026-10-17: R5 boxing in U1's 3V3 and VDDA symbols on DS2).
 - The loop keeps the best pass by the order in §2.6. **Ties keep the later pass**, and the loop stops at
   the first pass that is worse than the one before, both as today (`best` uses `<=`).
 
@@ -764,7 +769,11 @@ numbers. None proposes a value or a rewritten line.
   build error naming both lines, both origins, the overlap in mm and both frames (2026-10-16; drawn one
   over the other, their wires met and the sheet failed as a netlist mismatch that named no line).
 - A non-zero hard number (§2.6) on a sheet with or without core is a build error from PR 5, naming the
-  two objects and the overlap in mm (or the wire and the text). PR 4 enforces hard 0 only on the bench's
+  two objects and the overlap in mm (or the wire and the text). It also names the locks of schematic.core.py the
+  findings come from: a pose or other drawn value that differs from the sheet laid out without it (2026-10-09), and
+  an attach line the auto-layout would not write, a region anchor's rotate/mirror, or the `SchNet` limit of a net a
+  finding's wire is on, each one that, left out alone, takes one of the findings off the sheet (2026-10-17;
+  `sch_emit.relation_causes`). When none does alone, all are named together if leaving them all out does. PR 4 enforces hard 0 only on the bench's
   auto pictures, because DS2's verbatim PR 1 core fails it (§2.7).
 - Before that, the lint messages that carry advice are rewritten as facts (PR 2):
   `"lengthen the pins or hide numbers"` (also removed from the score, §2.6) and
@@ -1383,3 +1392,32 @@ findings and adds VSS through the GND symbol at U1, because AIN3's raised route 
 From the same check, not addressed here: `SchPlace("C_BME", to="U4.VDD", gap=0)` is a hard finding (3V3 wire through
 the GND symbol at U4) that names no line, and a `SchPower` lock equal to nothing drawn (`side="top", stub=0` at
 C_VBUS.2) is accepted while gen writes `side="bottom"` tagged with the lock's line.
+
+## Status 2026-10-17 (sixth round: lock facts, unmet relations, the owner's DS2)
+
+From the refuter's check of the fifth round (`verify/refute2-sch/`). Measurements in `verify/r2-sch/`.
+
+**Fixed.**
+
+1. **A hard finding names the attach or wire-limit lock it comes from** (§5). c3_usb's core plus
+   `SchPlace("R_EN", to="U1.3V3")` above C_MCU's line failed on `wire VBUS runs through GND symbol at U2`, naming no
+   line; node's C_BME written `gap=0` the same. The loop now repairs only the parts a wire joins (§2.5), so the R_EN
+   lock (met: R_EN.1 is 3V3) gives hard 0 and every part outside mcu keeps its base pose; node's C_BME `gap=0` is
+   refused naming schematic.core.py:10. A line is named when the sheet laid out without it lacks one of the findings
+   and has no more hard findings; the search lays the sheet out once per line it tries, stopping at the first such
+   pass: node +15 s, the owner's DS2 about +50 s, only on a failing sheet.
+2. **A relation no pose can meet is refused** (§5): `pin=` naming a pin of another net than the target's, and a
+   `to=`/`along=` target on no net. node's `SchPlace("R_SDA", to="U4.SCK", pin="2")` was accepted, R_SDA hung off
+   the SDA wire, and gen tagged that pose with the line.
+3. **The owner's DS2 regions alone build** (R3, R4, R5 in adc; the suite's `DS2_SCH_CORE` has them in edge): it
+   failed on `wire 3V3 runs through VDDA symbol at U1` with no other line; the boxed-in symbol now involves R5 (§2.5).
+
+**The owner's DS2 core** (his `schematic.core.py`, 40 lines) is not a dev regression: it gives the same 5 hard
+findings on d732d5d, 7a71641, b206fbe and 2446c83. It differs from `DS2_SCH_CORE` in R3/R4/R5's region, 28 SchPlace
+lines and 3 SchNet lines; `DS2_SCH_CORE` on his board.py is hard 0. Here it is still refused, now naming
+schematic.core.py:25 (`SchPlace("C5", to="U1.DVDD")`, 3 of 5 findings gone without it), :27
+(`SchPlace("C4", to="U1.AVDD")`, 4 of 5) and :38 (`SchNet("AIN3", wire_mm=220)`), and :4 and :15, whose absence
+trades one finding for another. With :25, :27 and :38 blank the sheet is hard 0 (KiCad's vector) and `pcbc build`
+reaches fab. The tool does not yet meet C4 and C5 hung in line with U1's AVDD and DVDD pins beside R3, R4 and R5 on
+the same side, nor one AIN3 wire into U1.6 between U1's VSS and labels: `verify/r2-sch/ds2.md`.
+

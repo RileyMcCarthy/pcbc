@@ -48,7 +48,7 @@ def test_placed_board_fails_the_copper_gate_as_unconnected(tmp_path: Path):
 
     board = tmp_path / "c3_usb.py"
     copy_board_file(board, C3_USB)
-    shutil.copytree(C3_USB.parent / "components", tmp_path / "components")
+    shutil.copytree(C3_USB.parent / "components", tmp_path / "components", dirs_exist_ok=True)
     result = build_job(board, upto="place", force=True)
     assert result.get("error") is None, result
     placed = tmp_path / "layout" / "c3_usb" / "placed" / "layout.kicad_pcb"
@@ -88,7 +88,7 @@ def test_a_pair_is_its_pair_line_and_pair_false_is_no_longer_a_net_field(tmp_pat
     from pcbc.language import check_board, load_board
 
     src = Path(__file__).resolve().parent.parent / "examples" / "c3_usb"
-    shutil.copytree(src / "components", tmp_path / "components")
+    shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)
     line = 'Pair("USB_DP", "USB_DN", kind="usb_hs", z_diff_ohm=90)'
     text = (src / "c3_usb.py").read_text()
     assert text.count(line) == 1

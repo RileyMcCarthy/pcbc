@@ -116,7 +116,7 @@ def test_report_holds_copper_off_the_edge_and_nets_to_their_max_mm(tmp_path: Pat
     ])
     import shutil
 
-    shutil.copytree(EXAMPLES / "buck" / "components", tmp_path / "components")
+    shutil.copytree(EXAMPLES / "buck" / "components", tmp_path / "components", dirs_exist_ok=True)
     result = pcb_job(board)
     text = "\n".join(result["layout_report"])
     assert "SW: " in text and "NetReq max_mm=6" in text, result["layout_report"]
@@ -158,7 +158,7 @@ def test_fiducials_take_free_corners_and_are_kept_clear(tmp_path: Path):
 
     board = tmp_path / "node.py"
     copy_board_file(board, EXAMPLES / "node" / "node.py")
-    shutil.copytree(EXAMPLES / "node" / "components", tmp_path / "components")
+    shutil.copytree(EXAMPLES / "node" / "components", tmp_path / "components", dirs_exist_ok=True)
     result = pcb_job(board)
     assert result.get("error") is None, result
     text = Path(result["placed"]).read_text()

@@ -2,7 +2,7 @@
 # buffered by an op-amp into an ADC pin, and a MOSFET switching a load.
 # 33 parts - the hardest sheet so far. The AI writes the netlist; the tool
 # draws the sheet (schematic.core.py locks what it should not move).
-from pcbc import Board, Capacitor, Path, Ground, Led, Net, NetReq, Pair, Power, Resistor, Thermal, load
+from pcbc import Board, Capacitor, Path, Ground, Net, NetReq, Pair, Power, Resistor, Thermal, load
 
 VBUS, V33, GND = Power("VBUS"), Power("3V3"), Ground("GND")
 USB_DP, USB_DN, CC1, CC2 = Net("USB_DP"), Net("USB_DN"), Net("CC1"), Net("CC2")
@@ -12,8 +12,8 @@ T_DIV, T_OUT = Net("T_DIV"), Net("T_OUT")
 GATE, DRV, LOAD = Net("GATE"), Net("DRV"), Net("LOAD")
 
 USBC = load("components/HRO/TYPE-C-31-M-12")
-ESD = load("components/ST/USBLC6-2SC6")
-LDO = load("components/Diodes_Inc/AP2112K-3.3TRG1")
+ESD = load("components/UMW/USBLC6-2SC6")
+LDO = load("components/DIODES/AP2112K-3.3TRG1")
 MCU = load("components/Espressif/ESP32-C3-MINI-1-N4")
 SW = load("components/Omron/B3U-1000P")
 BME = load("components/Bosch/BME280")
@@ -55,7 +55,7 @@ Capacitor("C_MCU_HF", "100nF", mpn="CL05B104KO5NNNC", lcsc="C1525", p1=V33, p2=G
 Capacitor("C_EN", "1uF", mpn="CL05A105KA5NQNC", lcsc="C52923", p1=EN, p2=GND, **c)
 Capacitor("C_BME", "100nF", mpn="CL05B104KO5NNNC", lcsc="C1525", p1=V33, p2=GND, **c)
 Capacitor("C_OPA", "100nF", mpn="CL05B104KO5NNNC", lcsc="C1525", p1=V33, p2=GND, **c)
-Led("D1", "red", package="0603", mpn="KT-0603R", lcsc="C72043", manufacturer="Kento", a=LED_A, k=GND)
+load("components/KENTO/KT-0603R")("D1", A=LED_A, K=GND)  # KT-0603R, Kento red 0603, C2286: the LCSC/EasyEDA pair (§4d)
 
 Board(layers=4, stackup="jlcpcb_4l_1oz", planes=[("GND", "In1.Cu"), ("3V3", "In2.Cu")])
 

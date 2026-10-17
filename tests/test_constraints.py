@@ -262,7 +262,7 @@ def test_a_controlled_pair_on_four_layers_wants_its_plane_declared(tmp_path: Pat
     """F.6 at compile: node with planes=[] is refused before any geometry."""
     src = (EXAMPLES / "node" / "node.py").read_text().replace('planes=[("GND", "In1.Cu"), ("3V3", "In2.Cu")]', "planes=[]")
     write_split(tmp_path / "node.py", src)
-    shutil.copytree(EXAMPLES / "node" / "components", tmp_path / "components")
+    shutil.copytree(EXAMPLES / "node" / "components", tmp_path / "components", dirs_exist_ok=True)
     assert compile_constraints(load_board(tmp_path / "node.py")).refusals == (
         'USB_DP: 90 ohm on F.Cu (Pair line 62) has no reference plane: In1.Cu, the layer next to F.Cu, is not in Board(planes=)',
         # S6: the second statement on the board that needs a plane. A `Thermal()` array's whole job

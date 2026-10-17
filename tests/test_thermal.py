@@ -60,7 +60,7 @@ def _variant(tmp_path: Path, name: str, *edits: tuple[str, str]) -> Path:
             (tmp_path / cname).write_text(core.read_text())
     edit_board(tmp_path / f"{name}.py", edits, every=True)
     if (_board(name).parent / "components").exists() and not (tmp_path / "components").exists():
-        shutil.copytree(_board(name).parent / "components", tmp_path / "components")
+        shutil.copytree(_board(name).parent / "components", tmp_path / "components", dirs_exist_ok=True)
     return tmp_path / f"{name}.py"
 
 

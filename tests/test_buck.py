@@ -72,7 +72,7 @@ def test_a_taken_lane_is_reported(tmp_path: Path):
     import shutil
 
     src = BOARD.read_text()
-    shutil.copytree(BOARD.parent / "components", tmp_path / "components")
+    shutil.copytree(BOARD.parent / "components", tmp_path / "components", dirs_exist_ok=True)
     board = tmp_path / "buck.py"
     # Ask for the connector on the inductor's side of the cap: its wire would
     # run through the cap, and there is no distance at which that is not so.

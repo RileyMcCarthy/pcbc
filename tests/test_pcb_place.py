@@ -27,7 +27,7 @@ def _c3(tmp_path: Path, place_block: str) -> Path:
     board.write_text(C3_USB.read_text())
     (tmp_path / "layout.core.py").write_text("Outline(width=40, height=30)\n" + place_block)
     (tmp_path / "schematic.core.py").write_text((C3_USB.parent / "schematic.core.py").read_text())
-    shutil.copytree(C3_USB.parent / "components", tmp_path / "components")
+    shutil.copytree(C3_USB.parent / "components", tmp_path / "components", dirs_exist_ok=True)
     return board
 
 

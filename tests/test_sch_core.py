@@ -214,7 +214,7 @@ def _copy_example(tmp_path: Path, name: str) -> Path:
         if (EXAMPLES / name / f).exists():
             shutil.copy(EXAMPLES / name / f, dst / f)
     if (EXAMPLES / name / "components").exists():
-        shutil.copytree(EXAMPLES / name / "components", dst / "components")
+        shutil.copytree(EXAMPLES / name / "components", dst / "components", dirs_exist_ok=True)
     return dst / f"{name}.py"
 
 

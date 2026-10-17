@@ -1271,7 +1271,7 @@ SchPlace("R4", left=100, top=60)"""
 
 F2C = """from pcbc import *
 X = Power("X"); GND = Ground("GND")
-ESD = load("components/ST/USBLC6-2SC6")
+ESD = load("components/UMW/USBLC6-2SC6")
 ESD("U3", GND=GND, VBUS="VB", **{"I/O1": X, "I/O2": "IO2"})
 Resistor("R0", "0R", package="1206", mpn="X", lcsc="C1", p1="VIN", p2=X)
 Resistor("R1", "1.6", package="1206", mpn="X", lcsc="C1", p1=X, p2=GND)
@@ -1314,7 +1314,7 @@ def _with_parts(tmp_path: Path, name: str, text: str, parts: list[tuple[str, str
     """`text` as `<name>.py` beside copies of the example part folders it loads (`(example, "Vendor/PART")`)."""
     work = tmp_path / name
     for ex, part in parts:
-        shutil.copytree(EXAMPLES / ex / "components" / part, work / "components" / part)
+        shutil.copytree(EXAMPLES / ex / "components" / part, work / "components" / part, dirs_exist_ok=True)
     board = work / f"{name}.py"
     write_split(board, text)
     return board
@@ -1385,7 +1385,7 @@ def test_the_balance_rule_reads_a_station_by_its_pads_not_its_spelling(tmp_path:
     line 11 leaves `U3.1` with 1 A. The balance rule keyed stations by their written pad tuples, so ("U3.1",) and
     ("U3.1", "U3.6") were two stations and 1 A ran in Path line 10's 0.25 mm link. Writing `U3.I/O1` both times was
     already refused; both spellings now are."""
-    (refusal,) = _cs(_with_parts(tmp_path, "f2c", F2C, [("c3_usb", "ST")])).refusals
+    (refusal,) = _cs(_with_parts(tmp_path, "f2c", F2C, [("c3_usb", "UMW")])).refusals
     assert refusal.startswith(
         "X: Path line 11 leaves U3.I/O1 (also written U3.1, which shares its pads) with 1 A, and Path line 10 brings 0.1 A to it, "
         "the only Path that enters U3.I/O1; currents at a station must balance"

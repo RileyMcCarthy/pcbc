@@ -222,7 +222,7 @@ holds the rules; the numbers are its constants. Decided:
   JLC's footprint, same `LCSC Part`) names the cathode. The CPL's rotation is KiCad's plus the turn, its centre
   KiCad's plus the shift turned with the part. **No JLC footprint on disk, pads that land at no turn or at two, a JLC
   symbol naming no cathode: a fact naming the part, its LCSC number and what is missing** (§7b). For a part whose
-  orientation matters (it needs or gets a mark) fab fails on it. A part that is its own turned self (G1: a
+  orientation matters (it needs or gets a mark) it fails — at load since §4d, no longer at fab. A part that is its own turned self (G1: a
   resistor, a ceramic capacitor, a plain header, a two-terminal switch) keeps KiCad's rotation with the fact in the
   notes: turned 180 degrees it is the same part, and turned 90 no terminal lands on a pad (G1 measures both), so a
   zero 90 degrees off is a misfit JLC's placement preview shows, not a wrong part. (Refinement of the round-2 spec,
@@ -233,6 +233,40 @@ holds the rules; the numbers are its constants. Decided:
   KiCad does not ship (the ESP32-C6-MINI-1's) is shown as no body.
 - **Out, for now:** back-side parts (pcbc prints no back silkscreen; noted, not judged; their CPL is a fact); arms
   of a cathode `⊔` (the library bracket supplies them; the bar alone is one-ended).
+
+## 4d. Parts: a part whose orientation matters is the LCSC/EasyEDA pair, registered when it loads
+
+Owner, 2026-10-16 (approving the parts round, "yes to all 3"). Decided:
+
+- **Which parts.** Orientation matters exactly where §4c G1 says it does — `orient.need`, read off the part's own
+  footprint (pads and body) and its symbol's pin names: an IC, an LED, a diode, a polarised capacitor, a connector
+  with a pin 1 or a keyed housing (G1 "required"), and an IC whose pads fit one way only (G1 "optional": it takes a
+  pin-1 dot). Such a part **is** the symbol and footprint pair `pcbc fetch C…` writes for its LCSC number: both files
+  record `(property "LCSC Part" "C…")` equal to the part's `lcsc=`, and every symbol pin has a pad (`pcbc score`, which
+  `check_design` already holds every library part to). A KiCad-library land, a hand-drawn one, a symbol from
+  elsewhere, a `Led()` (its pins are pcbc's, its land KiCad's), or no LCSC number at all: a fact naming the part, the
+  rule (which turn of its pads lands which pin on another) and what each file records. Generic resistors and
+  capacitors (`Resistor()`, `Capacitor()`) keep KiCad's lands: G1 finds them their own turned self.
+- **Registration moves from fab to load.** When `board.py` loads, every part with an LCSC number is registered against
+  JLC's footprint for that number (`cpl.registration`, the §4c rule unchanged: pads paired by number, a cathode or `+`
+  by JLC's symbol, exactly one quarter turn landing) and the result is stored on the part (`Part.record`,
+  `parts.record`). `pcbc check`, and the build's check stage, fail on it before anything is placed. Fab composes the
+  stored turn and shift with where the board put the part (`cpl.stored_rows`) and decides nothing about JLC's
+  footprint; a part with no stored record fails there. Back-side parts stay a fab fact: the side is a placement fact.
+- **What fails at load.** A part whose orientation matters and is not its pair (above). A part whose orientation
+  matters and does not register (with the pair it is JLC's own footprint, so it always does). **Any** part whose JLC
+  footprint is on disk and lands on its pads at no quarter turn: a wrong land (a 0402 board land for a part JLC
+  lists as an 0805) — before this, such a passive was a note. A part that is its own turned self whose JLC footprint
+  lands at two turns (pads sharing a number) is registered at the unturned landing, either being the same part. Not a
+  failure: a part that is its own turned self with no JLC footprint on disk (every generic chip resistor and capacitor
+  today — no JLC footprint for one is fetched, and none is fetched without a reason); it keeps KiCad's rotation with
+  the fact in `FAB_NOTES.md`, as §4c's refinement already said.
+- **Fetched text is data.** `pcbc fetch` writes the EasyEDA strings it puts in `part.py` (MPN, maker, category, pin
+  names, file names) as string literals and one-line comments: `load()` runs `part.py`, and no fetched text may be code.
+- **Known consequence, open (2026-10-16).** EasyEDA's land for the examples' LED, C2286 (KT-0603R), draws its body
+  outline 0.3 mm from the pads with the cathode end chamfered, so §4c's generated cathode bar has no legal spot (all 351
+  candidates cross that silk) and the place stage fails on D1 in blinky, c3_usb and node. Whether a chamfered end (or
+  the outline's cathode-side stroke) counts as the cathode mark is a §4c rule the owner has not decided.
 
 ## 5. Routing: in-house, deterministic, driven by the net's requirements
 

@@ -44,7 +44,7 @@ def _buck(tmp_path: Path, core: str) -> Path:
     src = EXAMPLES / "buck"
     board = tmp_path / "buck.py"
     copy_board_file(board, src / "buck.py")
-    shutil.copytree(src / "components", tmp_path / "components")
+    shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)
     put_core(tmp_path / "layout.core.py", core)
     return board
 
@@ -58,7 +58,7 @@ def _thermal(tmp_path: Path, watts: float | None, core: str = "") -> Path:
         text = text.replace('Thermal("U1.49", watts=1.0)', f'Thermal("U1.49", watts={watts})')
     board = tmp_path / "thermal.py"
     write_split(board, text)
-    shutil.copytree(EXAMPLES / "c3_usb" / "components" / "Espressif", tmp_path / "components" / "Espressif")
+    shutil.copytree(EXAMPLES / "c3_usb" / "components" / "Espressif", tmp_path / "components" / "Espressif", dirs_exist_ok=True)
     if core:
         put_core(tmp_path / "layout.core.py", core)
     return board
@@ -147,7 +147,7 @@ def test_a_lock_on_an_unfinished_net_is_not_blamed(tmp_path: Path):
     src = EXAMPLES / "c3_usb"
     board = tmp_path / "c3_usb.py"
     copy_board_file(board, src / "c3_usb.py")
-    shutil.copytree(src / "components", tmp_path / "components")
+    shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)
     put_core(tmp_path / "layout.core.py", 'Seg("VBUS", (30.618, 10.25), (30.618, 7.5), width=0.4, layer="F.Cu")\n')
     result = build_job(board, upto="fab", force=True)
     err = result["error"] or ""

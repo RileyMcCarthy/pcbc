@@ -300,7 +300,7 @@ def test_check_constraints_on_an_example_prints_every_number_with_its_source(tmp
     src = Path(__file__).resolve().parent.parent / "examples" / "buck"
     board = tmp_path / "buck.py"
     copy_board_file(board, src / "buck.py")
-    shutil.copytree(src / "components", tmp_path / "components")
+    shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)
     assert main(["check", str(board), "--constraints"]) == 0
     out = capsys.readouterr().out.splitlines()
     lines = out[1:]

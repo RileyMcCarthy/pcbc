@@ -8,7 +8,7 @@ from pcbc import (
     Capacitor,
     Path,
     Ground,
-    Led,
+    # no Led(): D1 is the LCSC/EasyEDA pair, loaded like every part whose orientation matters
     Net,
     NetReq, Pair,
     Power,
@@ -18,9 +18,9 @@ from pcbc import (
 )
 
 USBC = load("./components/HRO/TYPE-C-31-M-12")
-LDO = load("./components/Diodes_Inc/AP2112K-3.3TRG1")
+LDO = load("./components/DIODES/AP2112K-3.3TRG1")
 ESP32 = load("./components/Espressif/ESP32-C3-MINI-1-N4")
-ESD = load("./components/ST/USBLC6-2SC6")
+ESD = load("./components/UMW/USBLC6-2SC6")
 Button = load("./components/Omron/B3U-1000P")
 
 VBUS = Power("VBUS")
@@ -189,15 +189,15 @@ Resistor(
     p1=LED,
     p2=LED_A,
 )
-Led(
+# D1 is KT-0603R, Kento red 0603, LCSC C2286 (C72043 is an Everlight 19-217/GHC: docs/spice-stage.md
+# survey 4). Its orientation matters, so it is the LCSC/EasyEDA symbol and footprint pair
+# `pcbc fetch C2286` writes (docs/direction.md §4d): A on pad 1, K on pad 2, the reverse of
+# KiCad's LED_0603, which the board names by pin, not by pad.
+D_RED = load("./components/KENTO/KT-0603R")
+D_RED(
     "D1",
-    "red",
-    package="0603",
-    mpn="KT-0603R",
-    lcsc="C2286",
-    manufacturer="Kento",
-    a=LED_A,
-    k=GND,
+    A=LED_A,
+    K=GND,
 )
 
 Board(layers=2, stackup="jlcpcb_2l_1oz")

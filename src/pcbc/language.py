@@ -2833,6 +2833,12 @@ def load_board(path: str | pathlib.Path, core: bool = True, schematic_core: bool
         finally:
             _board_exec = False
             local = _local_modules(path.parent, set(sys.modules) - before)
+        if not _refused:
+            # docs/direction.md §4d: each part's library facts and its registration against JLC's footprint, decided
+            # here (the files it reads are stamped with the load) and stored on the part; `check_design` fails on them.
+            from .parts import record_parts
+
+            record_parts(_doc(), path.parent)
     if _refused:
         text = _refusals_text(path.name)
         _refused.clear()

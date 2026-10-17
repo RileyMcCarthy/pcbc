@@ -390,5 +390,15 @@ def stored_rows(text: str, design) -> list[dict]:
         inst = insts.get(ref)
         rec = getattr(inst.part, "record", None) if inst is not None else None
         reg = rec.registration if rec is not None else None
-        rows.append(placed_row(ref, at, footprint_side(block), reg, footprint_props(block).get("LCSC", "")))
+        lcsc = footprint_props(block).get("LCSC", "")
+        m = re.match(r'\(footprint\s+"([^"]*)"', block.lstrip())
+        name = (m.group(1) if m else "").rsplit(":", 1)[-1]
+        if rec is not None and rec.footprint and name != Path(rec.footprint).stem:
+            # The stored turn is the footprint's that was registered: on another footprint it says nothing (refute2-parts).
+            row = placed_row(ref, at, footprint_side(block), None, lcsc)
+            row["fact"] = f"{ref} ({(lcsc or 'no LCSC').strip().upper()}): CPL rotation not registered: the board's footprint is {name or 'unnamed'}, and the one registered when board.py loaded is {Path(rec.footprint).stem}"
+            row["fails"] = True
+            rows.append(row)
+            continue
+        rows.append(placed_row(ref, at, footprint_side(block), reg, lcsc))
     return sorted(rows, key=lambda r: r["ref"])

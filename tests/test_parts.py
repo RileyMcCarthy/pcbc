@@ -166,7 +166,7 @@ def test_every_part_carries_its_record_once_loaded(tmp_path: Path):
 
 
 FAB_BOARD = """(kicad_pcb
-\t(footprint "LED"
+\t(footprint "pcbc:LED-SMD_L1.6-W0.8-R-RD"
 \t\t(layer "F.Cu")
 \t\t(at 10 20 90)
 \t\t(property "Reference" "D1")
@@ -209,6 +209,20 @@ def test_fab_fails_a_part_with_no_stored_record(tmp_path: Path):
         i.part.record = None
     (row,) = stored_rows(FAB_BOARD, design)
     assert row["fails"] and row["fact"] == "D1 (C2286): CPL rotation not registered: its part was not registered when board.py loaded"
+
+
+def test_fab_fails_a_part_whose_board_footprint_is_not_the_one_registered(tmp_path: Path):
+    """The stored turn is the registered footprint's: a board that carries another footprint for the part (KiCad's
+    LED_0603 where board.py loaded KT-0603R's EasyEDA land) gets no rotation from it, and the row fails with the fact."""
+    from pcbc.cpl import stored_rows
+    from pcbc.language import load_board
+
+    design = load_board(_board(tmp_path, LED_FETCHED))
+    (row,) = stored_rows(FAB_BOARD.replace("pcbc:LED-SMD_L1.6-W0.8-R-RD", "pcbc:LED_0603_1608Metric"), design)
+    assert row["fails"] and row["jlc"] == (10.0, 20.0, 90.0) and row["theta"] is None
+    assert row["fact"] == "D1 (C2286): CPL rotation not registered: the board's footprint is LED_0603_1608Metric, and the one registered when board.py loaded is LED-SMD_L1.6-W0.8-R-RD"
+    (ok,) = stored_rows(FAB_BOARD, design)
+    assert not ok["fails"] and ok["fact"] is None
 
 
 def test_pcbc_check_prints_the_fact(tmp_path: Path, capsys):

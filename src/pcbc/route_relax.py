@@ -46,7 +46,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from .route_emit import Piece, seg_key, seg_piece
-from .route_geom import MICRO_MM, Pt, Shape, circle_shape, gap, hull_dist2, octile_path, qp, track_shape, via_shape
+from .route_geom import MICRO_MM, Pt, Shape, circle_shape, gap, hull_dist2, is_octilinear, octile_path, qp, track_shape, via_shape
+from .route_grid import entry_breaches, entry_pads
 from .route_scene import blocked, build_scene, components
 from .sexp import stable_uuid
 
@@ -863,6 +864,11 @@ def relax_pieces(
         )
         cur = _straighten(chain.pts)
         best = quality(cur, ends)
+        # The grid rules (owner, 2026-10-17): a pulled run stays 0/45/90 and enters a pad of its net only along a
+        # pad axis through the pad's centre; a move that breaks either is refused, never traded for length.
+        lpads = entry_pads(it for it in pads_by_net[chain.net] if chain.layer in it.layers)
+        breaches = entry_breaches(cur, lpads)
+        octo = is_octilinear(cur)
         improved, passes = True, 0
         while improved and passes < _ITER_CAP:
             improved = False
@@ -875,6 +881,13 @@ def relax_pieces(
                 if score >= best:
                     tally["cost"] = tally.get("cost", 0) + 1
                     continue
+                if octo and not is_octilinear(cand):
+                    tally["off_angle"] = tally.get("off_angle", 0) + 1
+                    continue
+                nb = entry_breaches(cand, lpads) if lpads else 0
+                if nb > breaches:
+                    tally["pad_entry"] = tally.get("pad_entry", 0) + 1
+                    continue
                 if not hold.ok(cand, chain.width, tally):
                     continue
                 if drawn is not None:
@@ -886,6 +899,7 @@ def relax_pieces(
                         tally["junction"] = tally.get("junction", 0) + 1
                         continue
                 cur, best, improved = cand, score, True
+                breaches = nb
                 stats["accepts"] += 1
                 break
         stats["passes"] += passes

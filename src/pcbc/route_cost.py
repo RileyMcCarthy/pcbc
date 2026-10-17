@@ -35,7 +35,8 @@ import math
 from dataclasses import dataclass, field
 
 from .route_emit import seg_piece, via_piece
-from .route_geom import MICRO_MM, aabb, clears, clip_len_in_box, far_apart, hull_dist2, octile_path, pts_box, qp, via_shape
+from .route_geom import MICRO_MM, aabb, clears, clip_len_in_box, far_apart, hull_dist2, is_octilinear, octile_path, pts_box, qp, via_shape
+from .route_grid import entry_breach, entry_pads, inside as _inside_shape
 from .route_scene import _MAX_NEED, antipad_clash, blocked
 
 DIRS = ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1))
@@ -292,6 +293,11 @@ def run_cost(pts, nc: NetCost, layer: str | None = None) -> float:
     return c
 
 
+def _sharp(pts) -> bool:
+    """Does the polyline turn by more than 90 degrees anywhere (a doubling back)?"""
+    return any(_ang(pts[i - 1], pts[i], pts[i + 1]) > 90.5 for i in range(1, len(pts) - 1))
+
+
 def _dedup(pts):
     out = []
     for p in pts:
@@ -464,6 +470,41 @@ class Slack:
         return best
 
 
+def own_entry_pads(scene, net: str, layer: str) -> tuple:
+    """`route_grid.entry_pads` of the net's pads on `layer`, kept on the scene (pads never change in a scene)."""
+    if not net:
+        return ()
+    memo = scene.__dict__.setdefault("_own_entry_pads", {})
+    got = memo.get((net, layer))
+    if got is None:
+        got = memo[(net, layer)] = entry_pads(it for it in scene.pads_of(net) if layer in it.layers)
+    return got
+
+
+def own_pad_cells(scene, lat, net: str, layer: str) -> frozenset:
+    """The lattice cells whose point lies inside the copper of a pad of `net` on `layer`: no lattice move
+    stands in a pad of its own net (the grid rule on pads; `Router.cell_free`). Kept on the scene per
+    (net, layer, lattice), since pads never change while a scene routes."""
+    if not net:
+        return frozenset()
+    memo = scene.__dict__.setdefault("_own_pad_cells", {})
+    key = (net, layer, lat.step, lat.x0, lat.y0, lat.nx, lat.ny)
+    got = memo.get(key)
+    if got is not None:
+        return got
+    cells = set()
+    for it in scene.pads_of(net):
+        if layer not in it.layers or it.copper is None:
+            continue
+        x0, y0, x1, y1 = aabb(it.copper)
+        for ix in range(max(0, math.ceil((x0 - lat.x0) / lat.step - 1e-9)), min(lat.nx - 1, math.floor((x1 - lat.x0) / lat.step + 1e-9)) + 1):
+            for iy in range(max(0, math.ceil((y0 - lat.y0) / lat.step - 1e-9)), min(lat.ny - 1, math.floor((y1 - lat.y0) / lat.step + 1e-9)) + 1):
+                if _inside_shape(it.copper, lat.pt(ix, iy)):
+                    cells.add((ix, iy))
+    got = memo[key] = frozenset(cells)
+    return got
+
+
 @dataclass
 class Lattice:
     step: float
@@ -628,6 +669,12 @@ class Router:
         self.expanded = 0
         self.lanes = [(it.owner.split(" ")[0], aabb(it.copper), min(aabb(it.copper)[2] - aabb(it.copper)[0], aabb(it.copper)[3] - aabb(it.copper)[1])) for it in scene.items if it.kind == "lane" and it.copper is not None]
         self.smd = [it for it in scene.items if it.kind == "pad" and it.net == nc.net and it.hole is None and it.copper is not None]
+        # The grid rule on pads (owner, 2026-10-17): copper enters a pad of its own net straight, along a pad
+        # axis through the pad's centre, and jogs outside it. `legal` refuses any other entry
+        # (`route_grid.entry_breach`), and the lattice has no cell inside a pad of the net (`own_pad_cells`):
+        # a pad is reached only by the axis stubs `_ends` builds, never by a lattice move across it.
+        self.own_pads = {L: own_entry_pads(scene, nc.net, L) for L in self.layers}
+        self.pad_cells = {L: own_pad_cells(scene, self.lat, nc.net, L) for L in self.layers}
         self.last_hits: dict[int, int] = {}
         # A layer change carrying a current places its via group (§4.3): a flow-through line, laid as
         # one macro move of the search. One barrel holds it otherwise, as before.
@@ -664,6 +711,8 @@ class Router:
     def cell_free(self, L, ix, iy) -> bool:
         f = self.free[L]
         v = f.get((ix, iy))
+        if v is None and (ix, iy) in self.pad_cells[L]:
+            v = f[(ix, iy)] = False
         if v is None:
             p = self.lat.pt(ix, iy)
             kept = self._cells_kept.get(L)
@@ -697,6 +746,11 @@ class Router:
         for p in ps:
             if not self._lane_ok(p.a, p.b, L, p.w):
                 return False
+        if any(not is_octilinear((p.a, p.b)) for p in ps):
+            return False  # the grid rule: every segment 0, 45 or 90 degrees, exactly
+        pads = self.own_pads.get(L)
+        if pads and any(entry_breach((p.a, p.b), pads) is not None for p in ps):
+            return False  # the grid rule: a pad of the net is entered along its axis through its centre
         hit = blocked(self.scene, ps, self.nc.net, ignore=ignore)
         if hit is not None:
             self.last_hits[hit.item.id] = self.last_hits.get(hit.item.id, 0) + 1
@@ -937,7 +991,11 @@ class Router:
         out = {}
         for L in (self.layers if only is None else tuple(x for x in self.layers if x in only)):
             got = 0
-            for (ix, iy) in self.lat.near(p, rings=3):
+            if pad is not None and L in pad.layers:
+                # A pad is left along one of its axes through its centre, and turns only outside it (the
+                # grid rule on pads): the stubs from its centre straight out past its edge, then on to a cell.
+                self._axis_ends(p, pad, L, out)
+            for (ix, iy) in (() if pad is not None and L in pad.layers else self.lat.near(p, rings=3)):
                 if got >= 6:
                     break
                 if (L, ix, iy) in self.banned or not self.cell_free(L, ix, iy):
@@ -966,6 +1024,71 @@ class Router:
                     out[(ix, iy, L)] = (pts, run_cost(pts, self.nc, L), _dir8(pts[-2], pts[-1]))
             self._neck_ends(p, pad, L, out)
         return out
+
+    AXIS_STUB_STEPS = 4
+    """How many points along each axis of a pad, past its edge at half-lattice steps, a stub may turn at."""
+
+    def _axis_ends(self, p, pad, L, out) -> None:
+        """The stubs out of a pad along its four axis directions: straight from the centre to a point on the axis at
+        or past the pad's edge (the copper's own box), then on to a lattice cell. The turn is outside the pad by
+        construction and `legal` (with `route_grid.entry_breach`) is the judge.
+
+        Two kinds, in this order. First the two-leg stubs: the straight run goes exactly as far as puts the cell on
+        a 45 degree line (or on the axis itself) from the turn, so the stub is one straight leg and one diagonal and
+        no leg is under `MICRO_MM` (the min-leg rule, which the dev tidy used to meet by joining vertices at
+        whatever angle they made); at most six per side. Then the turn at the edge (and half lattice steps past it)
+        with the octile path on to a nearby cell, kept for a cell when it is cheaper than the first kind's stub
+        there; its short leg is the tidy's to spend. Measured on the three boards (r2-grid wip6 -> wip8), the first
+        kind took KiCad's `track_segment_length` warnings from 4/4/9 to 2/1/4 on buck/c3_usb/node."""
+        from .route_scene import _SIDE_ORDER, _SIDES
+
+        cx, cy = qp(p)
+        x0, y0, x1, y1 = aabb(pad.copper)
+        rings = 3
+        for side in _SIDE_ORDER:
+            dx, dy = _SIDES[side]
+            edge = max((x1 - cx) if dx > 0 else (cx - x0) if dx < 0 else (y1 - cy) if dy > 0 else (cy - y0), 0.0)
+            reached = 0
+            e0 = qp((cx + dx * edge, cy + dy * edge))
+            for (ix, iy) in self.lat.near(e0, rings=rings + 1):
+                if (ix, iy, L) in out or (L, ix, iy) in self.banned or not self.cell_free(L, ix, iy):
+                    continue
+                c = self.lat.pt(ix, iy)
+                along = (c[0] - cx) * dx + (c[1] - cy) * dy  # how far out the cell is, along the axis
+                across = abs((c[0] - cx) * dy - (c[1] - cy) * dx)  # how far off the axis line
+                s = along - across  # the turn that puts the cell on a 45 degree line from it
+                if s < edge - 1e-9:
+                    continue
+                e = qp((cx + dx * s, cy + dy * s))
+                pts = _dedup([(cx, cy), e, c])
+                if len(pts) < 2 or not is_octilinear(pts) or short_legs(pts) or _sharp(pts):
+                    continue
+                if not self.legal(L, pts):
+                    continue
+                out[(ix, iy, L)] = (pts, run_cost(pts, self.nc, L), _dir8(pts[-2], pts[-1]))
+                reached += 1
+                if reached >= 6:
+                    break
+            for j in range(self.AXIS_STUB_STEPS):
+                s = edge + j * self.step / 2.0
+                e = qp((cx + dx * s, cy + dy * s))
+                for (ix, iy) in self.lat.near(e, rings=1)[:4]:
+                    if (L, ix, iy) in self.banned or not self.cell_free(L, ix, iy):
+                        continue
+                    c = self.lat.pt(ix, iy)
+                    for diag in (True, False):
+                        tail = [] if c == e else list(octile_path(e, c, diagonal_first=diag))
+                        pts = _straight(_dedup([(cx, cy), e, *tail]))
+                        if len(pts) < 2 or _sharp(pts):
+                            continue
+                        cost = run_cost(pts, self.nc, L)
+                        had = out.get((ix, iy, L))
+                        if had is not None and had[1] <= cost:
+                            break
+                        if not self.legal(L, pts):
+                            continue
+                        out[(ix, iy, L)] = (pts, cost, _dir8(pts[-2], pts[-1]))
+                        break
 
     def _neck_ends(self, p, pad, L, out) -> None:
         """Decision 1: the stubs out of a pad narrower than this link's width on `L`, each a neck at the pad's
@@ -1076,17 +1199,28 @@ class Router:
 
     def tidy(self, L, pts):
         """Spend cost, if it must, to satisfy the min-leg rule: a bound outranks the objective."""
-        for _ in range(12):
+        for _ in range(24):
             n = short_legs(pts)
             if n == 0 or len(pts) < 3:
                 return pts
             moved = False
-            for i in range(1, len(pts) - 1):
-                cand = _straight(_dedup(list(pts[:i]) + list(pts[i + 1 :])))
-                if len(cand) < 2 or short_legs(cand) >= n:
-                    continue
-                if self.legal(L, cand):
-                    pts, moved = cand, True
+            # A window of one to three interior vertices dropped and the two vertices either side joined by an
+            # octile path, never by a straight line at whatever angle they make (the grid rule: every segment 0,
+            # 45 or 90 degrees). One vertex first, as before; a short leg between two corners needs both gone.
+            for span in (1, 2, 3):
+                for i in range(1, len(pts) - span):
+                    a, b = qp(pts[i - 1]), qp(pts[i + span])
+                    for diag in (True, False):
+                        mid = octile_path(a, b, diagonal_first=diag) if a != b else (a,)
+                        cand = _straight(_dedup(list(pts[: i - 1]) + list(mid) + list(pts[i + span + 1 :])))
+                        if len(cand) < 2 or short_legs(cand) >= n or not is_octilinear(cand):
+                            continue
+                        if self.legal(L, cand):
+                            pts, moved = cand, True
+                            break
+                    if moved:
+                        break
+                if moved:
                     break
             if not moved:
                 return pts
@@ -1103,12 +1237,12 @@ class Router:
         both = tuple(L for L in self.layers if (la is None or L in la) and (lb is None or L in lb))
         if qp(a) != qp(b):
             for L in both:
-                for diag in (True, False):
-                    pts = octile_path(qp(a), qp(b), diagonal_first=diag)
+                for c, pts in self._direct(a, b, pa, pb, L):
+                    if best is not None and c >= best[0]:
+                        break
                     if short_legs(pts) == 0 and self.legal(L, pts):
-                        c = run_cost(pts, self.nc, L)
-                        if best is None or c < best[0]:
-                            best = (c, [(L, pts)])
+                        best = (c, [(L, pts)])
+                        break
         if best is not None:
             return best[1]
         got = self._search(a, b, la=la, lb=lb, pa=pa, pb=pb)
@@ -1120,6 +1254,40 @@ class Router:
             got = self._search(a, b, la=la, lb=lb, pa=pa, pb=pb)
             if got is None:
                 self.neck_facts = [f for x, pad in ((a, pa), (b, pb)) if pad is not None for f in self._neck_short(x, pad)]
+        return got
+
+    def _direct(self, a, b, pa, pb, L):
+        """The single-layer paths straight from a to b, cheapest first, as (cost, pts): the octile paths between
+        them, and for a pad end its four axis exits (centre to the pad's edge along an axis, the turn outside the
+        pad, the grid rule on pads) joined by an octile path. `legal` still judges each."""
+
+        def exits(p, pad):
+            p = qp(p)
+            if pad is None or L not in pad.layers or pad.copper is None:
+                return [(p,)]
+            from .route_scene import _SIDE_ORDER, _SIDES
+
+            x0, y0, x1, y1 = aabb(pad.copper)
+            out = []
+            for side in _SIDE_ORDER:
+                dx, dy = _SIDES[side]
+                edge = (x1 - p[0]) if dx > 0 else (p[0] - x0) if dx < 0 else (y1 - p[1]) if dy > 0 else (p[1] - y0)
+                out.append((p, qp((p[0] + dx * max(edge, 0.0), p[1] + dy * max(edge, 0.0)))))
+            return out
+
+        seen = set()
+        got = []
+        for h in exits(a, pa):
+            for t in exits(b, pb):
+                ha, tb = h[-1], t[-1]
+                mids = [()] if ha == tb else [octile_path(ha, tb, diagonal_first=d) for d in (True, False)]
+                for mid in mids:
+                    pts = _straight(_dedup([*h, *mid, *reversed(t)]))
+                    if len(pts) < 2 or pts in seen or _sharp(pts) or not is_octilinear(pts):
+                        continue
+                    seen.add(pts)
+                    got.append((run_cost(pts, self.nc, L), pts))
+        got.sort(key=lambda cp: (cp[0], cp[1]))
         return got
 
     NECK_PROBE_MM = 5.0

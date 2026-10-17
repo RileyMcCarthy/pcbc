@@ -44,6 +44,7 @@ OUTLINE_GAP = 0.05  # a reference's box off another part's outline
 MIN_PIECE = 0.1  # a trimmed silk line shorter than this is left out
 MARK_MM = 2.0  # a round, polygon or filled silk drawing no wider than this is a pin-1 or polarity mark
 MARK_MOVE_MM = 1.0  # how far a mark may move off its library spot to clear a pad opening, other silk or the edge
+SAME_MM = 0.005  # fab's reading of the board: a library mark is on it when every point sits this near its library offset
 _DRAWINGS = ("fp_line", "fp_rect", "fp_poly", "fp_circle", "fp_arc")
 _EPS = 0.005
 
@@ -510,14 +511,18 @@ def unprinted_marks(text: str, lib_shapes: dict[str, tuple], limits: dict, reaso
         ref = footprint_reference(block) or "?"
         have = drawings(block, "F.SilkS")
 
-        def rel(sh):
-            x0, y0 = sh["pts"][0]
-            return [(round(x - x0, 3), round(y - y0, 3)) for x, y in sh["pts"]]
+        def same(h, s) -> bool:
+            # The same drawing, moved or not: every point at the same offset from the first, within `SAME_MM` (a moved
+            # mark is written to 0.1 um, `_translate`; a near-closed arc's samples then shift by up to 3 um, node U2's).
+            if h["tag"] != s["tag"] or h["fill"] != s["fill"] or len(h["pts"]) != len(s["pts"]):
+                return False
+            (hx, hy), (sx, sy) = h["pts"][0], s["pts"][0]
+            return all(abs((a[0] - hx) - (b[0] - sx)) <= SAME_MM and abs((a[1] - hy) - (b[1] - sy)) <= SAME_MM for a, b in zip(h["pts"], s["pts"]))
 
         for s in lib_shapes.get(ref, ()):
             if not is_mark(s):
                 continue
-            if any(h["tag"] == s["tag"] and h["fill"] == s["fill"] and rel(h) == rel(s) for h in have):
+            if any(same(h, s) for h in have):
                 continue
             degenerate = s["fill"] and s["tag"] == "fp_poly" and _area(list(s["pts"])) < 1e-4 and s["width"] < limits["line_mm"] - 1e-9
             other = reason(ref, s) if reason is not None and not degenerate else None

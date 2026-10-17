@@ -127,9 +127,10 @@ def test_components_and_the_routers_groups_follow_the_islands(tmp_path):
 
 
 def test_a_neck_thinner_than_min_thickness_splits_the_fill(tmp_path):
-    """Two rows of foreign vias across the board leave a gap; KiCad deletes a neck under `min_thickness`, so
-    the model must too. The gap is set just under, then well over, the zone's 0.2 mm `min_thickness` after
-    both antipads: one island becomes two only in the first case."""
+    """A column of foreign vias across the board leaves one gap; KiCad deletes a neck under `min_thickness`, so
+    the model must too. The zone's `min_thickness` is set to 0.5 mm (so the cell's own half-diagonal, 0.07 mm,
+    cannot stand in for it) and the gap, antipad to antipad, just under it and then twice it: one island
+    becomes two only in the first case."""
     out = _route(_variant(tmp_path, "full"))
     base = out.scene
     (z,) = [z for z in base.zone_rules if z.net == "GND" and z.layer == "In1.Cu"]
@@ -139,7 +140,7 @@ def test_a_neck_thinner_than_min_thickness_splits_the_fill(tmp_path):
 
     def wall(gap: float) -> int:
         sc = base.fork()
-        sc.zone_rules = tuple(replace_min(r, 0.2) for r in sc.zone_rules)
+        sc.zone_rules = tuple(replace_min(r, 0.5) for r in sc.zone_rules)
         # a column of vias at x=25 whose antipads overlap, with one opening at y=18 `gap` wide antipad to antipad
         step = 1.8 * reach
         ys, y = [], 18.0 - reach - gap / 2.0
@@ -153,8 +154,8 @@ def test_a_neck_thinner_than_min_thickness_splits_the_fill(tmp_path):
         sc.add([Item(0, "via", "A", frozenset(sc.layers), via_shape((x, v), dia), via_shape((x, v), 0.3), None, f"wall via {k}") for k, v in enumerate(ys)])
         return plane_fill(sc, "GND", "In1.Cu").islands()
 
-    assert wall(0.19) == 2
-    assert wall(0.6) == 1
+    assert wall(0.45) == 2
+    assert wall(1.0) == 1
 
 
 def replace_min(r: ZoneRule, m: float) -> ZoneRule:
@@ -253,6 +254,10 @@ def test_a_thermal_gap_reaches_a_pad_by_spokes_and_never_a_via(monkeypatch):
     via = Item(1, "via", "GND", frozenset({"In1.Cu"}), circle_shape(2.05, 1.45, 0.5), None, None, "a via")
     assert fill.islands_of(pad.copper) == frozenset({0})
     assert fill.islands_of(pad.copper, 0.0) == frozenset()
+    # A cell in the corner of a round pad's box is not on the pad: 0.136 mm of air from its copper.
+    corner = circle_shape(1.6, 1.6, 1.0)  # box 1.1..2.1; the copper cell's centre (2.05, 2.05) is inside the box grown by half a cell
+    assert fill.islands_of(corner, 0.0) == frozenset()
+    assert fill.islands_of(circle_shape(1.7, 1.7, 1.0), 0.0) == frozenset({0})  # its copper overlaps the cell
     monkeypatch.setattr(rs, "plane_fill", lambda scene, net, layer: fill)
     got = rs.plane_islands_of(None, "GND", [pad, via], ["In1.Cu"])
     assert got == [(0, ("In1.Cu", 0))], got

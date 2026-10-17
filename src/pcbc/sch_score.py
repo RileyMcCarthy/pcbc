@@ -374,12 +374,13 @@ def score(sheet, parts, report: dict, *, paper: str, region_boxes=(), occupants=
         near = [p.ref for p in parts if getattr(p, "attach_ref", None) == ref and p.ref in bodies
                 and math.hypot((bodies[p.ref][0] + bodies[p.ref][2]) / 2.0 - cx, (bodies[p.ref][1] + bodies[p.ref][3]) / 2.0 - cy) <= HAT_ROOM]
         if near:
-            involved.append((*near, ref))
+            involved.append((PUSH, *near, ref))
     vec["_involved"] = involved
     return vec
 
 
 HAT_ROOM = 15.24  # mm from a boxed-in power symbol within which the hangers of its part are involved
+PUSH = "#push"  # an `_involved` group whose parts the layout loop pushes out rather than flips: they give a symbol room
 
 
 def _on_seg(px: float, py: float, x0: float, y0: float, x1: float, y1: float, eps: float = 1e-3) -> bool:

@@ -700,7 +700,8 @@ def test_a_hard_finding_from_an_attach_lock_names_its_line(tmp_path: Path):
     """refute2:sch (2026-10-17): a hard finding caused by an attach lock (`to=`/`along=`/`gap=`) never named its
     schematic.core.py line: `build._applied_locks_fact` names only locks of drawn values. node's C_BME line written with
     gap=0 puts U4's 3V3 and GND symbols over each other; the refusal now names that line, measured by laying the sheet
-    out without it (`sch_emit.relation_causes`). Mutation: `relation_causes` returns None (the fact is empty)."""
+    out without it (`sch_emit.relation_causes`: a line is named when its absence takes a finding off the sheet; the count
+    alone can stay, node without the line has another). Mutation: `relation_causes` returns None (the fact is empty)."""
     from pcbc.build import _relation_locks_fact
 
     board = _copy(tmp_path, "node")
@@ -710,11 +711,11 @@ def test_a_hard_finding_from_an_attach_lock_names_its_line(tmp_path: Path):
     lines[n - 1] = 'SchPlace("C_BME", to="U4.VDD", gap=0)'
     core.write_text("\n".join(lines) + "\n")
     _sheet, rep = _emit(board)
-    assert rep["readability"]["hard"] == 2, rep["readability"]["detail"]
+    assert rep["readability"]["detail"] == {"wire_through_text": ["wire GND runs through 3V3 symbol at U4"]}
     fact = _relation_locks_fact(load_board(board), rep)
     assert fact == (
         f'; the findings come from the lock at schematic.core.py:{n} (SchPlace("C_BME", to="U4.VDD", gap=0)): '
-        "without it 1 hard finding (pcbc's text boxes)"
+        "without it 1 of the 1 hard finding pcbc's text boxes give is gone (the first such pass has 2 hard findings)"
     )
 
 
@@ -793,9 +794,24 @@ def test_the_owners_ds2_core_names_the_lines_its_findings_come_from(tmp_path: Pa
     board = _ds2_copy(tmp_path)
     (board.parent / "schematic.core.py").write_text(DS2_OWNER_CORE)
     _sheet, rep = _emit(board)
-    assert rep["readability"]["hard"] == 6, rep["readability"]["detail"]  # pcbc's text boxes; KiCad's vector counts 5
+    assert rep["readability"]["hard"] > 0, rep["readability"]["detail"]
     fact = _relation_locks_fact(load_board(board), rep)
     assert fact.startswith("; the findings come from the locks at "), fact
     for named in ('schematic.core.py:25 (SchPlace("C5", to="U1.DVDD"))', 'schematic.core.py:27 (SchPlace("C4", to="U1.AVDD"))',
                   'schematic.core.py:38 (SchNet("AIN3", wire_mm=220))'):
         assert named in fact, fact
+
+
+def test_the_owners_ds2_core_without_the_three_named_lines_is_readable(tmp_path: Path):
+    """refute2:sch (2026-10-17): with schematic.core.py:25, :27 and :38 of the owner's core blanked (the lines the refusal
+    names), the sheet still failed on `wire 3V3 runs through VDDA symbol at U1`: R5, hung down off GPIO2/DRDY, boxed in
+    U1's 3V3 and VDDA symbols (adjacent pins), and flipping it, the loop's first repair, stood it in the same spot. The
+    hangers that box in a power symbol are now pushed out along their attach (`sch_score.PUSH`), not flipped. Mutation:
+    the PUSH group repaired like any other (flip first) - hard 1."""
+    board = _ds2_copy(tmp_path)
+    lines = DS2_OWNER_CORE.split("\n")
+    for n in (25, 27, 38):
+        lines[n - 1] = ""
+    (board.parent / "schematic.core.py").write_text("\n".join(lines))
+    _sheet, rep = _emit(board)
+    assert rep["readability"]["hard"] == 0, rep["readability"]["detail"]

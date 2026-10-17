@@ -253,12 +253,14 @@ def score(sheet, parts, report: dict, *, paper: str, region_boxes=(), occupants=
     from .sch_emit import _graphic_box, _seg_box
 
     through: list[tuple[str, object]] = []
+    through_segs: list[tuple[str, object, tuple]] = []
     for x0, y0, x1, y1, net in sheet.segs:
         for o in occ:
             text_hit = o.kind in TEXT_KINDS | {"pin"} and o.net != net and max(_area(_seg_box(x0, y0, x1, y1), bx) for bx in _boxes(o)) > COLLIDE_MM2
             sym_hit = o.kind == "hat" and seg_through_box(x0, y0, x1, y1, _graphic_box(o) if getattr(o, "text_box", None) is None else o.box)
             if text_hit or sym_hit:
                 through.append((net, o))
+                through_segs.append((net, o, (x0, y0, x1, y1, net)))
     from .sch_emit import over_pin_line, pin_lines
 
     over_pin = [(net, (x0, y0, x1, y1), ln[4]) for x0, y0, x1, y1, net in sheet.segs for ln in pin_lines(parts) if over_pin_line(x0, y0, x1, y1, ln)]
@@ -356,10 +358,52 @@ def score(sheet, parts, report: dict, *, paper: str, region_boxes=(), occupants=
         for pn in p.pins:
             if pn.net:
                 on_net.setdefault(pn.net, []).append(p.ref)
-    involved += [(*on_net.get(net, []), o.owner.split(".", 1)[0]) for net, o in through]
-    involved += [(*on_net.get(net, []), pin.split(".", 1)[0]) for net, _a, pin in over_pin]
+    # A wire's finding involves the parts that wire joins, not every part on its net: on a sheet that draws a rail with
+    # power symbols, the net's other pieces are other regions' parts, and flipping them is no repair (refute2:sch
+    # 2026-10-17: c3_usb's R_EN locked to U1.3V3 put a 3V3 wire through a name in the mcu region, the loop flipped every
+    # 3V3 part, and pwr's C_VBUS and C_3V3 came out wrong way up with VBUS through U2's GND symbol).
+    involved += [(*_joined_by(sheet.segs, seg, parts, on_net.get(net, [])), o.owner.split(".", 1)[0]) for net, o, seg in through_segs]
+    involved += [(*_joined_by(sheet.segs, (*a, net), parts, on_net.get(net, [])), pin.split(".", 1)[0]) for net, a, pin in over_pin]
     vec["_involved"] = involved
     return vec
+
+
+def _on_seg(px: float, py: float, x0: float, y0: float, x1: float, y1: float, eps: float = 1e-3) -> bool:
+    """(px, py) lies on the segment, ends included."""
+    if abs((x1 - x0) * (py - y0) - (y1 - y0) * (px - x0)) > eps * max(1.0, math.hypot(x1 - x0, y1 - y0)):
+        return False
+    return min(x0, x1) - eps <= px <= max(x0, x1) + eps and min(y0, y1) - eps <= py <= max(y0, y1) + eps
+
+
+def _joined_by(segs, seg, parts, fallback: list[str]) -> list[str]:
+    """The parts whose pin ends lie on the drawn wire piece `seg` belongs to (its segments of one net that touch, end on
+    end or end on segment). `fallback` (every part on the net) when no pin end is found on it."""
+    from .sch_place import pin_world
+
+    net = seg[4]
+    mine = [s for s in segs if s[4] == net]
+    comp = [seg]
+    seen = {tuple(seg)}
+    i = 0
+    while i < len(comp):
+        a = comp[i]
+        i += 1
+        for b in mine:
+            if tuple(b) in seen:
+                continue
+            if any(_on_seg(px, py, *b[:4]) for px, py in ((a[0], a[1]), (a[2], a[3]))) or any(_on_seg(px, py, *a[:4]) for px, py in ((b[0], b[1]), (b[2], b[3]))):
+                seen.add(tuple(b))
+                comp.append(b)
+    out: list[str] = []
+    for p in parts:
+        for pn in p.pins:
+            if pn.net != net:
+                continue
+            px, py = pin_world(p, pn)
+            if any(_on_seg(px, py, *c[:4]) for c in comp):
+                out.append(p.ref)
+                break
+    return out or list(fallback)
 
 
 def _off_fact(ref: str, b, paper: str, pw: float, ph: float, tb) -> str:

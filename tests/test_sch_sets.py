@@ -663,3 +663,35 @@ def test_two_poses_whose_hangers_hang_off_each_other_are_placed(tmp_path: Path):
     again, rep2 = _emit(board)
     assert rep2["readability"]["hard"] == 0, rep2["readability"]["detail"]
     assert again == first
+
+
+def test_a_lock_in_one_region_leaves_the_other_regions_as_they_were(tmp_path: Path):
+    """refute2:sch (2026-10-17): c3_usb's core plus `SchPlace("R_EN", to="U1.3V3")` above C_MCU's line (R_EN.1 is 3V3,
+    so the relation is met) failed on `wire VBUS runs through GND symbol at U2`: the lock is in region mcu, but a hard
+    finding on a 3V3 wire there sent every part on net 3V3 to the repair loop, pwr's C_VBUS and C_3V3 among them, and
+    they came out wrong way up. A wire's finding now involves the parts that wire piece joins (`sch_score._joined_by`):
+    the sheet has no hard finding and every part outside mcu keeps its base pose. Mutation: `_joined_by` returns its
+    `fallback` (every part on the net) - hard 1 again, C_VBUS and C_3V3 move."""
+    def poses(board):
+        _sheet, rep = _emit(board)
+        lay = rep["_layout"]
+        origin = {r.name: r.origin for r in lay.regions}
+        return rep, {
+            p["ref"]: (lay.region_of[p["ref"]].name, round(p["x"] - origin[lay.region_of[p["ref"]].name][0], 2),
+                       round(p["y"] - origin[lay.region_of[p["ref"]].name][1], 2), p["rot"], p["mirror"])
+            for p in rep["parts"]
+        }
+
+    base_rep, base = poses(_copy(tmp_path / "a", "c3_usb"))
+    board = _copy(tmp_path / "b", "c3_usb")
+    core = board.parent / "schematic.core.py"
+    lines = core.read_text().splitlines()
+    i = next(i for i, ln in enumerate(lines) if ln.startswith('SchPlace("C_MCU"'))
+    lines.insert(i, 'SchPlace("R_EN", to="U1.3V3")')
+    core.write_text("\n".join(lines) + "\n")
+    rep, got = poses(board)
+    assert base_rep["readability"]["hard"] == 0
+    assert rep["readability"]["hard"] == 0, rep["readability"]["detail"]
+    moved = sorted(r for r in base if base[r] != got[r])
+    assert moved and all(base[r][0] == "mcu" for r in moved), moved
+

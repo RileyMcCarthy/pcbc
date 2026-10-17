@@ -151,8 +151,10 @@ def test_a_killed_build_leaves_the_last_good_route_and_placement_and_a_log_of_ho
     with open(log, "w") as fh:
         p = subprocess.Popen([sys.executable, "-c", _stall_script(board, where)], stdout=fh, stderr=subprocess.STDOUT, env=env, cwd=tmp_path)
         try:
-            # A heartbeat line while the router stands still in its search: the log moves without the build moving.
-            _wait_for(lambda: where.exists() and "| route: router: net LED (1 of 2), link 1: R1.2 -> D1.1\npcbc alive " in log.read_text())
+            _wait_for(where.exists)
+            # Within seconds of the router standing still, its stage line and a heartbeat after it are in the file:
+            # each line is written as it is made, not when a buffer fills (8 KiB of heartbeats is half a minute here).
+            _wait_for(lambda: "| route: router: net LED (1 of 2), link 1: R1.2 -> D1.1\npcbc alive " in log.read_text(), timeout=10.0)
         finally:
             p.send_signal(signal.SIGKILL)
             p.wait(timeout=60)

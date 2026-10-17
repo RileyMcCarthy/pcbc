@@ -309,7 +309,10 @@ def test_derived_buck_places_as_the_design_measured_it(tmp_path: Path):
         # Re-recorded 2026-10-07: c3_usb 28.21 -> 28.89 high, because U1's decoupling caps now stand beside U1.3V3 (1.61
         # and 2.39 mm, as on the declared board) where I0 left them 8.9 and 9.5 mm away; node 56.69 -> 56.70 wide, because
         # a fixed line is on the 0.01 mm grid, outward (U4's pad floor was 56.6935, which froze 0.0035 mm inside it).
-        ("c3_usb", (36.45, 28.89)),
+        # Re-measured 2026-10-16 (integrate, verify/integrate/suite.log): c3_usb 28.89 -> 28.21 high, since 106876f anchors a
+        # Place(to=) on the pads of the pin it names (U2.VIN is pad 1, not EN's pad 3 on the same net; U3 sits by J1.DP1's A6, not
+        # DP2's B6): C_VBUS_HF, U3 and J1's group moved, and the fit is 0.68 mm lower.
+        ("c3_usb", (36.45, 28.21)),
         ("node", (56.7, 45.94)),
     ],
 )
@@ -333,13 +336,15 @@ def test_the_examples_derived_placement_matches_b7(tmp_path: Path, name: str, wa
     [
         ("U4", 2.0, {"C_BME": 2.0, "FID1": 2.0, "FID3": 1.0, "J1": 1.0, "J_LOAD": 2.0, "Q1": 2.0, "R_CC1": 1.0, "R_CC2": 1.0, "R_G": 2.0, "R_PD": 2.0, "R_SCL": 2.0, "R_SDA": 2.0, "U3": 1.0, "U4": 2.0}),
         ("U2", 3.0, {"C_3V3": 3.0, "C_3V3_HF": 3.0, "C_VBUS": 3.0, "C_VBUS_HF": 3.0, "U2": 3.0}),
-        ("U2", -6.0, {"C_3V3": 6.0, "C_3V3_HF": 6.0, "C_VBUS": 6.0, "C_VBUS_HF": 6.0, "FID1": 2.46, "FID2": 2.46, "J1": 2.46, "R_CC1": 2.46, "R_CC2": 2.46, "U2": 6.0, "U3": 2.46}),
+        # Re-measured 2026-10-16 (integrate): J1's group docks 3.6 mm higher, was 2.46, since 106876f (a Place(to=) on the pads
+        # of the pin it names: node's C_VBUS and C_VBUS_HF sit by U2.VIN's pad 1, U3 by J1.DP1's A6).
+        ("U2", -6.0, {"C_3V3": 6.0, "C_3V3_HF": 6.0, "C_VBUS": 6.0, "C_VBUS_HF": 6.0, "FID1": 3.6, "FID2": 3.6, "J1": 3.6, "R_CC1": 3.6, "R_CC2": 3.6, "U2": 6.0, "U3": 3.6}),
     ],
 )
 def test_moving_one_anchor_moves_its_own_tree_and_only_the_groups_it_sets(tmp_path: Path, ref: str, dx: float, moved: dict):
     """B.2 "Stability", pinned on node: a group moves rigidly, and only when the anchor sets I0's span (the group's
     centre) or I's side (its docking depth). U4 +2 mm moves J_LOAD's group 2.0 and J1's 1.0 (half the span change); U2
-    +3 mm moves its four caps only; U2 -6 mm docks J1's group 2.46 mm higher."""
+    +3 mm moves its four caps only; U2 -6 mm docks J1's group 3.6 mm higher (2.46 before 106876f)."""
     import math
 
     at = {"U4": (54.75, 5.25), "U2": (28.05, 31.3)}[ref]
@@ -349,7 +354,8 @@ def test_moving_one_anchor_moves_its_own_tree_and_only_the_groups_it_sets(tmp_pa
     b = {p.ref: p.at for p in pb.poses}
     got = {r: round(math.hypot(b[r][0] - a[r][0], b[r][1] - a[r][1]), 2) for r in a if math.hypot(b[r][0] - a[r][0], b[r][1] - a[r][1]) > 0.01}
     assert got == moved
-    assert pb.job.derived.fixed["bottom"] == (43.48 if dx == -6.0 else 45.94)
+    # 42.34 at U2 -6 mm since 106876f (45.94 less the 3.6 mm J1's group docks; 43.48 before), re-measured 2026-10-16.
+    assert pb.job.derived.fixed["bottom"] == (42.34 if dx == -6.0 else 45.94)
 
 
 def test_the_derivation_is_deterministic_from_two_directories(tmp_path: Path):

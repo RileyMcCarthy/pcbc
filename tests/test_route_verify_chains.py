@@ -259,7 +259,9 @@ def test_the_pair_chains_are_the_routers_now_and_a_violated_one_is_fatal():
     # VBUS are unfinished (`open`: the build stops on `unrouted:` first), c3_usb's 3V3 and node's LOAD hold, and node's
     # 3V3 Path is on its pour (`poured`, a note and no verdict).
     for name, want in (
-        ("c3_usb", {"VBUS": "open", "3V3": "held", "USB_DP": "spur", "USB_DN": "held"}),
+        # Re-measured 2026-10-16 (integrate): c3_usb's USB_DP holds since 106876f, which anchors U3 on J1.DP1's own pad A6
+        # (it was a spur, the J1 -> U3 link reaching U3.1 off the feed); the gate fails on VBUS alone.
+        ("c3_usb", {"VBUS": "open", "3V3": "held", "USB_DP": "held", "USB_DN": "held"}),
         ("node", {"VBUS": "open", "LOAD": "held", "USB_DP": "held", "USB_DN": "held", "3V3": "poured"}),
     ):
         got = {r.net: r for r in _ask(name)}
@@ -308,9 +310,9 @@ def test_the_tolerance_decides_nothing_on_any_board_in_this_repo():
             assert {r.net: r.verdict for r in _ask(name, floor=tol)} == base, (name, tol, base)
     if HAS_DS2:
         assert base == {"VDDA": "held"}, base
-    for name, net, below, above in (("c3_usb", "USB_DP", 0.4774, 0.4776),):
-        assert {r.net: r.verdict for r in _ask(name, floor=below)}[net] == "spur", (name, net, below, "still a spur a tenth of a micron below")
-        assert {r.net: r.verdict for r in _ask(name, floor=above)}[net] == "held", (name, net, above, "the dilated pad has swallowed the spur")
+    # Re-measured 2026-10-16 (integrate): c3_usb's USB_DP, the one spur and the one flip (0.4775 mm), holds since 106876f
+    # anchors U3 on J1.DP1's own pad A6, so no board here has a spur left to flip, and every verdict holds at every tolerance.
+    assert {r.net: r.verdict for r in _ask("c3_usb", floor=0.0)} == {"VBUS": "open", "3V3": "held", "USB_DP": "held", "USB_DN": "held"}, "no spur left on c3_usb"
     assert {r.net: r.verdict for r in _ask("node", floor=6.0)} == {"VBUS": "open", "LOAD": "held", "USB_DP": "held", "USB_DN": "held", "3V3": "poured"}, "node's held chains have no flip to find"
 
 

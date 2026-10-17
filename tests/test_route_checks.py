@@ -162,8 +162,10 @@ def test_stock_c3_usb_pair_airwires_agree_within_the_skew_budget(stock):
     _design, _job, ctx = _placed(board)
     dp = _mst_mm([(x, y) for _r, _n, x, y, _w, _h in ctx.pads_on["USB_DP"]])
     dn = _mst_mm([(x, y) for _r, _n, x, y, _w, _h in ctx.pads_on["USB_DN"]])
-    assert (round(dp, 3), round(dn, 3)) == (24.175, 24.079), "c3_usb as placed: MST of the 5 pads of each member (J1 A6/B6, U3 1/6, U1 27; measured 2026-09-20; 24.398 / 24.217 while decision 4's corridor ran to the board edge, 2026-10-01, and U3 back in place since 2026-10-02)"
-    assert round(dp - dn, 3) == 0.096, "spread 0.096 mm under the 0.5 mm budget (preset usb_hs, TI usb_layout_basics)"
+    # Re-measured 2026-10-16 (integrate, verify/integrate/suite.log): 24.488 / 24.368, spread 0.119, since 106876f anchors U3 on
+    # J1.DP1's own pad A6 (it was by either DP pad; 24.175 / 24.079, spread 0.096, from 2026-10-02).
+    assert (round(dp, 3), round(dn, 3)) == (24.488, 24.368), "c3_usb as placed: MST of the 5 pads of each member (J1 A6/B6, U3 1/6, U1 27; measured 2026-09-20; 24.398 / 24.217 while decision 4's corridor ran to the board edge, 2026-10-01, 24.175 / 24.079 from 2026-10-02 until 106876f, 2026-10-16)"
+    assert round(dp - dn, 3) == 0.119, "spread 0.119 mm under the 0.5 mm budget (preset usb_hs, TI usb_layout_basics)"
     assert not any("airwires" in m for m in check_airwires(ctx)), "the skew half stays silent"
     # F.1's other half does not: the pair has no length budget at all, and 0.096 mm of MST spread is
     # not evidence that it needs none. node's routed skew is 11.9196 mm against 0.5 on a board whose

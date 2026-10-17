@@ -1103,7 +1103,8 @@ def test_a_tap_refusal_is_a_move():
     res = tap_mod.run(ctx, spec)
     assert res.pieces == () and res.refusal is not None and not res.refusal.hard, res
     assert res.refusal.move.splitlines()[0] == (
-        "tap GND: C_VBUS.2 at (23.545,29.85) cannot reach the GND plane on In1.Cu with a 0.35/0.2 via "
+        # (25.3625,28.67) since 106876f, 2026-10-16: C_VBUS sits by U2.VIN's pad 1 (it was at (23.545,29.85)).
+        "tap GND: C_VBUS.2 at (25.3625,28.67) cannot reach the GND plane on In1.Cu with a 0.35/0.2 via "
         "(the fab's standard via: no Path declares a current into this pad of GND, and 0.527 A is what it carries)."
     ), res.refusal.move
     assert "Moves:" not in res.refusal.move and "Place(" not in res.refusal.move, res.refusal.move

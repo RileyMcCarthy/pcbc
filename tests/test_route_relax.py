@@ -199,7 +199,7 @@ def test_two_chains_joined_only_by_a_crossing_stay_joined_and_orphan_no_copper()
     group either way, because it groups pads and the orphan has none. That is the `track_dangling
     1 -> 2` both prototypes died of."""
     design, job, text = _blinky()
-    run = [(9.305, 12.315), (20.0, 12.315), (20.0, 20.0), (31.08875, 20.0), (31.08875, 12.24375)]
+    run = [(9.305, 12.315), (20.0, 12.315), (20.0, 20.0), (31.73125, 20.0), (31.73125, 12.24375)]
     spur = [(24.0, 16.0), (20.5, 16.0), (16.0, 16.0), (16.0, 8.0)]  # meets the run only at (20, 16)
     pieces = [_seg("LED", p, q) for p, q in zip(run, run[1:])] + [_seg("LED", p, q) for p, q in zip(spur, spur[1:])]
     rows = [{"net": s.net, "layer": s.layer, "start": s.a, "end": s.b, "width": s.w, "length": s.mm, "locked": False} for s in pieces]
@@ -229,11 +229,11 @@ def test_orphan_copper_measures_millimetres_because_a_count_gives_the_guard_slac
     for. Length is what tidying does not change and setting a run adrift does.
     """
     design, job, text = _blinky()
-    joined = [_seg("LED", (9.305, 12.315), (31.08875, 12.24375))]
+    joined = [_seg("LED", (9.305, 12.315), (31.73125, 12.24375))]
     adrift = joined + [_seg("LED", (20.0, 20.0), (24.0, 20.0))]  # touches neither pad nor the run
     for pieces, want in ((joined, 0.0), (adrift, 4.0)):
         scene = _after(design, job, text, pieces)
-        assert [sorted(g) for g in components(scene, "LED")] == [["D1.2", "R1.2"]], "the pads are one group either way"
+        assert [sorted(g) for g in components(scene, "LED")] == [["D1.1", "R1.2"]], "the pads are one group either way"
         assert orphan_copper(scene, "LED") == want, "4.0 mm of centreline"
     # The count version's blind spot, made concrete: an island that tidies from many legs to one
     # loses items and keeps its millimetres, so a count leaves slack and a length does not.
@@ -372,13 +372,15 @@ def _staircase(a, b, n=8):
 
 
 def test_a_staircase_between_two_pads_collapses_and_the_net_stays_one_component():
-    design, job, text = _blinky()  # LED runs from R1.2 at (9.44, 12.5) to D1.2 at (31.3075, 12.5)
-    pts = _staircase((9.44, 12.5), (31.3075, 16.0)) + [(31.3075, 12.5)]
+    # LED runs from R1.2 at (9.44, 12.5) to D1.1 at (31.95, 12.5): KT-0603R's A is pad 1 (the parts round, 2026-10-17;
+    # KiCad's LED_0603 put A on pad 2 at (31.3075, 12.5)).
+    design, job, text = _blinky()
+    pts = _staircase((9.44, 12.5), (31.95, 16.0)) + [(31.95, 12.5)]
     pieces = [_seg("LED", p, q) for p, q in zip(pts, pts[1:])]
     got = _relax(design, job, text, pieces)
     assert got.stats["segments_in"] == len(pieces) and got.stats["segments_out"] < len(pieces) / 3
     after = _after(design, job, text, got.owned)
-    assert [sorted(g) for g in components(after, "LED")] == [["D1.2", "R1.2"]], "the pads are still one component"
+    assert [sorted(g) for g in components(after, "LED")] == [["D1.1", "R1.2"]], "the pads are still one component"
     assert got.stats["skipped_segments"] == 0 and got.stats["moved"] == 1
     assert {p.reason for p in got.owned} == {"leftover"}
 
@@ -387,7 +389,7 @@ def test_two_runs_of_the_same_board_are_byte_identical():
     """The determinism argument of `docs/quality-plan.md` section 6: a fixed chain order, a fixed
     scan order, first-accept, and every coordinate through `route_geom.q` exactly once."""
     design, job, text = _blinky()
-    pts = _staircase((9.44, 12.5), (31.3075, 16.0)) + [(31.3075, 12.5)]
+    pts = _staircase((9.44, 12.5), (31.95, 16.0)) + [(31.95, 12.5)]
     pieces = [_seg("LED", p, q) for p, q in zip(pts, pts[1:])]
     assert _relax(design, job, text, pieces).owned == _relax(design, job, text, pieces).owned
 
@@ -398,12 +400,12 @@ def test_a_mid_span_contact_survives_and_the_endpoint_only_design_would_have_los
     where the run has no vertex at all, so nothing an endpoint rule can see holds it — and pulling
     the run straight between its two ends would leave the stub welded to nothing."""
     design, job, text = _blinky()
-    pts = _staircase((9.44, 12.5), (20.0, 16.0)) + _staircase((20.0, 16.0), (31.3075, 12.5))[1:]
+    pts = _staircase((9.44, 12.5), (20.0, 16.0)) + _staircase((20.0, 16.0), (31.95, 12.5))[1:]
     run = [_seg("LED", p, q) for p, q in zip(pts, pts[1:])]
     stub = _seg("LED", (20.0, 18.0), (20.0, 16.0))  # lands on the run away from every vertex of it
     got = _relax(design, job, text, run + [stub])
     after = _after(design, job, text, got.owned)
-    assert [sorted(g) for g in components(after, "LED")] == [["D1.2", "R1.2"]]
+    assert [sorted(g) for g in components(after, "LED")] == [["D1.1", "R1.2"]]
     stub_shape = track_shape((20.0, 18.0), (20.0, 16.0), 0.2)
 
     kept = [{"start": p.a, "end": p.b, "width": p.w} for p in got.owned if p.net == "LED" and p.kind == "seg"]
@@ -417,7 +419,7 @@ def test_a_spine_is_not_rewritten_even_when_it_is_the_worst_copper_on_the_board(
     """C4. `build._guard_gate` and friends rebuild a `Piece` from the sidecar's geometry and
     re-check semantics that were true by construction, so a moved one is no longer what it was."""
     design, job, text = _blinky()
-    pts = _staircase((9.44, 12.5), (31.3075, 16.0)) + [(31.3075, 12.5)]
+    pts = _staircase((9.44, 12.5), (31.95, 16.0)) + [(31.95, 12.5)]
     pieces = [_seg("LED", p, q, reason="spine") for p, q in zip(pts, pts[1:])]
     got = _relax(design, job, text, pieces)
     assert got.stats["skipped_segments"] == len(pieces) and got.stats["segments_out"] == len(pieces)
@@ -428,7 +430,7 @@ def test_a_relaxed_tap_keeps_its_reason():
     """A relaxed piece is still what its pattern wrote it as: its role group (`pcbc:tap:...`) is where
     the gates read it, so pcbc's own copper would read as another's the moment it moved."""
     design, job, text = _blinky()
-    pts = _staircase((9.44, 12.5), (31.3075, 16.0)) + [(31.3075, 12.5)]
+    pts = _staircase((9.44, 12.5), (31.95, 16.0)) + [(31.95, 12.5)]
     pieces = [_seg("LED", p, q, reason="tap") for p, q in zip(pts, pts[1:])]
     got = _relax(design, job, text, pieces)
     assert {p.reason for p in got.owned} == {"tap"}

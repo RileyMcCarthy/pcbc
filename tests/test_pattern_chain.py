@@ -215,18 +215,19 @@ a current on a pour, node's 3V3: the pour is the copper between its stations, an
 field (a current here: c3_usb's VBUS and 3V3, node's VBUS and LOAD) is the router's, whose links have their own widths:
 a chain writes at the class width (node's 1 A LOAD was drawn at the 0.16 mm floor, measured 2026-10-02)."""
 
-CHAIN_OWNS = {"blinky": (0, 0.0), "buck": (9, 3.237), "c3_usb": (16, 14.646), "node": (35, 19.692), "ds2": (13, 16.373)}  # node (28, 17.759) until 2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before)  # node (29, 20.909) while the chain drew LOAD's 1 A link at the class floor (2026-10-02, fixed the same day)  # c3_usb (18, 15.024), node (26, 17.493) while decision 4's corridor ran to the board edge (2026-10-01); checkpoint placement again since 2026-10-02
+CHAIN_OWNS = {"blinky": (0, 0.0), "buck": (9, 3.237), "c3_usb": (14, 12.785), "node": (23, 16.623), "ds2": (13, 16.373)}  # c3_usb (16, 14.646), node (35, 19.692) until the parts round (2026-10-17): U1 is EasyEDA's ESP32-C3-MINI-1 land (its pads sit 0.25 mm from KiCad's ESP32-C6's in x and y), U2/U3 EasyEDA's/UMW's, D1 KT-0603R's; measured with route_geom.FLOAT_MM at 0 too, so the lands moved them  # node (28, 17.759) until 2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before)  # node (29, 20.909) while the chain drew LOAD's 1 A link at the class floor (2026-10-02, fixed the same day)  # c3_usb (18, 15.024), node (26, 17.493) while decision 4's corridor ran to the board edge (2026-10-01); checkpoint placement again since 2026-10-02
 """`(segments, mm)` this pattern writes on each placed board, exact. A chain that stops claiming a net
 shows up here before it shows up anywhere else."""
 
 CHAIN_LINKS = {
     "blinky": {},
     "buck": {"5V": (0, 4, 0.0), "FB": (2, 2, 1.0955), "SW": (0, 2, 0.0), "VIN": (0, 4, 0.0)},  # 5V, VIN since 2026-10-02 (physics-subjects PR 3); FB 2 of 2 since PR 5
-    "c3_usb": {"BOOT": (2, 2, 1.1046), "EN": (3, 3, 1.5245)},  # VBUS and 3V3 carry a current: the router's  # EN 1.3702 on 2026-10-01 only (decision 4's corridor to the board edge moved C_EN)
+    "c3_usb": {"BOOT": (2, 2, 1.1109), "EN": (3, 3, 1.6221)},  # BOOT 1.1046, EN 1.5245 until the parts round (2026-10-17)  # VBUS and 3V3 carry a current: the router's  # EN 1.3702 on 2026-10-01 only (decision 4's corridor to the board edge moved C_EN)
     "node": {
         # VBUS and LOAD carry a current: the router's (skipped since 2026-10-02)
-        "BOOT": (2, 2, 1.1046), "EN": (2, 3, 0.8531), "GATE": (1, 2, 0.9063), "SCL": (0, 2, 0.0),  # EN 1.532 on 2026-10-01 only
-        "SDA": (0, 2, 0.0), "T_DIV": (2, 2, 1.3633), "T_OUT": (2, 2, 1.2975),
+        "BOOT": (2, 2, 1.1109), "EN": (2, 3, 0.8441), "GATE": (1, 2, 0.9063), "SCL": (0, 2, 0.0),  # EN 1.532 on 2026-10-01 only
+        "SDA": (0, 2, 0.0), "T_DIV": (2, 2, 0.9526), "T_OUT": (2, 2, 1.0),
+        # BOOT 1.1046, EN 0.8531, T_DIV 1.3633, T_OUT 1.2975 until the parts round (2026-10-17): the module's EasyEDA land
         # EN (3, 3, 1.5648), T_DIV (2, 2, 0.951), T_OUT (0, 2, 0.0) until 2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before)
     },
     # Every ds2 number here is a zero or a fragment, and that is the slice's finding rather than a
@@ -459,15 +460,16 @@ def test_the_no_stub_rule_fires_on_a_later_stop_and_leaves_the_order_the_pads_gi
     assert res.pieces == (), "B.0: a pattern emits nothing at all when nothing clears"
     assert res.refusal is not None and res.refusal.rule == "no_stub" and res.refusal.what == "SW_RST.1->U1.8", res.refusal
     assert res.refusal.move.splitlines() == [
-        "chain EN: link 1 of 3, SW_RST.1 at (13.1,18.85) cannot reach U1.8 at (13.85,13.75) on F.Cu at 0.16 mm "
+        # Positions since the parts round (2026-10-17): U1.8 on EasyEDA's ESP32-C3-MINI-1 land, its EN group with it.
+        "chain EN: link 1 of 3, SW_RST.1 at (13.6,17.3) cannot reach U1.8 at (13.6,13.5) on F.Cu at 0.16 mm "
         "(4 pads on their own principal axis).",
-        "  In the way: R_EN.2 [EN] at 13.85,15.37 is a later stop on this chain, and every candidate leaves it "
+        "  In the way: R_EN.2 [EN] at 13.6,14.87 is a later stop on this chain, and every candidate leaves it "
         "-0.215 mm of the 0.207 mm a chain keeps off a stop it has not reached yet — so this link would run past it "
         "and the feed would come back, which is the stub B.2 forbids: a chain goes through its pads in order "
         "(rule: no_stub)",
         "  Nothing of this chain is down: link 1 of 3 is its first, and a chain is an order pcbc does not re-order "
         "to close",
-        f"  Tried 13 candidates of at most 3 x {MAX_PER_LINK}.",
+        f"  Tried 9 candidates of at most 3 x {MAX_PER_LINK}.",
     ], res.refusal.move
 
 
@@ -514,7 +516,8 @@ def test_r_x4s_distance_is_the_process_floor_and_blocked_could_not_have_been_ask
         if clash is None:
             continue
         fired += 1
-        assert clash.rule == "no_stub" and clash.item.owner == "R_EN.2", clash
+        # A later stop, whichever the candidate passes first: R_EN.2, or C_EN.1 beyond it since the parts round's lands.
+        assert clash.rule == "no_stub" and clash.item.owner in ("R_EN.2", "C_EN.1"), clash
         assert clash.need == round(stub_need(scene, bad.width), 4) and clash.have < clash.need, clash
         # The same pieces, the same pad in scope, and `blocked` reports nothing about it.
         reported = [c for c in (blocked(scene, pieces, "EN", ignore=mine),) if c is not None]

@@ -530,8 +530,8 @@ DS2_BAR = {"segments": 158, "vias": 0, "off45": 5, "micro": 1, "mm": 421.4, "det
 """The DS2 Addon's copper bar on the native router's emitted board (`copper_bar` totals), re-recorded
 2026-09-25 (`scratchpad/native/fix2/measure_r.py`; the KRT-era numbers, 315 segments / 17 leftover vias /
 508.3 mm, are the old router's and say nothing about this one). Ceilings, like `test_examples_fab.BAR`.
-The board stops at `REFN_F` (unrouted; its generated copper is dropped, `route_native.drop_unfinished`), so
-routing `REFN_F` will raise `segments` and `mm`, and that move should be read. `vias` is `vias_leftover`:
+The board stops at `REFN_F` (unrouted; until 2026-10-16 its generated copper was dropped, now its routed links
+stay, `docs/direction.md` §5), so routing `REFN_F` will raise `segments` and `mm`, and that move should be read. `vias` is `vias_leftover`:
 copper no `pcbc:` group names, none natively. The worst detour is `ADC_TX`, 2.48. Re-recorded 2026-09-26
 (`scratchpad/native/fix3/acc/table.md`): 144 -> 142 segments and 415.3 -> 411.9 mm, exactly the 3.487 mm the
 third refutation round measured laid over same-net copper (two segments dropped, one cut back;

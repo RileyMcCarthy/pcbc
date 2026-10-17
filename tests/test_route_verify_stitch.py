@@ -519,7 +519,10 @@ def test_the_two_cluster_walks_agree_on_every_via_of_every_board():
     # ds2 26 on 2026-10-01 only, while decision 4's corridor ran to the board edge and moved C4-C6; 24 again since 2026-10-02.
     # Re-measured 2026-10-02 (docs/physics-subjects.md): buck 14 -> 11 (the vehicle declares no current: no groups),
     # node 82 -> 83 (U2.VOUT's second tap via, PR 8), ds2 24 -> 28 (PR 5: the analog pins fan out and change layer).
-    want = {n: c for n, c in (("blinky", 1), ("buck", 11), ("c3_usb", 53), ("node", 83), ("ds2", 28)) if n in BOARDS}
+    # Re-measured 2026-10-17 (an unfinished net keeps its routed links, 412f274, owner-approved): c3_usb 53 -> 55, its
+    # two VBUS router vias at (18.7, 18.6385) and (17.572, 21.128) now stay with VBUS's routed links (they were dropped
+    # with the whole net); node holds at 83 (its VBUS links that routed lay no via). verify/r2-planes/logs/via-counts.log.
+    want = {n: c for n, c in (("blinky", 1), ("buck", 11), ("c3_usb", 55), ("node", 83), ("ds2", 28)) if n in BOARDS}
     assert seen == want, (seen, want, "every via on every board, and blinky has one now")
 
 
@@ -552,6 +555,13 @@ def test_this_is_not_the_same_question_as_the_bottlenecks_kind():
     # 1.231 A. c3_usb's 3V3 (Path line 210, 0.5 A) is a via bottleneck, 0.871 A, `ok`, and the census owes no rung.
     node = power_bottlenecks(compile_design(load_board(_board("node"))), _text("node"))
     assert (node["VBUS (Path line 66)"]["kind"], node["VBUS (Path line 66)"]["verdict"]) == ("open", "open"), node
+    # Since 412f274 an unfinished net keeps its routed links: J1.A4B9 -> U2.1 routed, and the station's other pad
+    # J1.B4A9 joins nothing (its station join to J1.A4B9 and its link to U3.5 are the two open links the route stage
+    # reports; KiCad: VBUS 3 clusters, J1.B4A9 alone). The walk used to take the best path from either pad of the
+    # station and called the row "0.4 mm track, ok, carries 1.231 A" (the integrate round, 2026-10-17). A station is
+    # all of its pads, so the row is open.
+    assert "J1.B4A9 joins nothing of the other side" in node["VBUS (Path line 66)"]["where"], node["VBUS (Path line 66)"]
+    assert node["VBUS (Path line 66)"]["carries"] == 0.0, node["VBUS (Path line 66)"]
     assert (node["LOAD (Path line 69)"]["kind"], node["LOAD (Path line 69)"]["carries"], node["LOAD (Path line 69)"]["verdict"]) == ("track", 1.231, "ok"), node
     c3 = power_bottlenecks(compile_design(load_board(_board("c3_usb"))), _text("c3_usb"))
     assert (c3["VBUS (Path line 209)"]["kind"], c3["VBUS (Path line 209)"]["verdict"]) == ("open", "open"), c3

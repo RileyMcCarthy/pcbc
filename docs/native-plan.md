@@ -86,7 +86,7 @@ before`) and fixed; each is pinned in `tests/test_native_refuted.py` or the test
     removes every piece of every net with a failed link — routed links, fanout escapes, taps, hops —
     before the pieces become objects; its `layout.core.py` lines stay. A closing move line says how
     much was dropped. c3_usb and node had 13 and 14 `VBUS` object lines in `layout.gen.py`; now 0.
-    *Superseded 2026-10-16 (branch router-round; awaits the owner's word on `docs/direction.md` §5):* an
+    *Superseded 2026-10-16, approved by the owner 2026-10-17 (`docs/direction.md` §5 amended):* an
     unfinished net keeps the links that routed, so one failed link no longer opens its whole net (the waist
     board: V3V3, V5 and VCM were 108 of 139 unconnected items, and their copper was never DRC-checked). The
     build still fails and ships no fab package; there is one error per open link and a closing line per net

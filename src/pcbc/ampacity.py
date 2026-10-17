@@ -379,7 +379,15 @@ def _pour_joints(row: Bottleneck, nodes: list[Node], amps: float) -> Bottleneck:
 
 
 def _walk_pairs(row: Bottleneck, nodes: list[Node], pairs) -> Bottleneck:
-    """The worst widest path between each given pair's two sides (pad-set pairs)."""
+    """The worst widest path between each given pair's two sides (pad-set pairs).
+
+    A pair is **open** — never measured, never `ok` — when any pad of either side (every copper block of
+    it) has no copper path to the other side at all: a station is all of its pads, and a pad that joins
+    nothing carries none of the current the row is about. Until 2026-10-17 the walk took the best path from
+    *any* pad of a side, so node's `VBUS (Path line 66)` read "0.4 mm track, ok, carries 1.231 A" through
+    J1.B4A9 while its link from J1.A4B9 was not routed (an unfinished net keeps its routed links since
+    412f274, so a half-joined station is now on the board). A pad the board text does not draw on the
+    walked layers is open too: a check never passes copper it could not see."""
     by_pad: dict[str, list[tuple]] = {}
     for n in nodes:
         if n.key[0] == "pad":
@@ -393,12 +401,17 @@ def _walk_pairs(row: Bottleneck, nodes: list[Node], pairs) -> Bottleneck:
     for a_side, b_side in pairs:
         src = [k for pid in a_side for k in by_pad.get(pid, ())]
         dst = [k for pid in b_side for k in by_pad.get(pid, ())]
-        if not src or not dst:
-            continue
+        tag = f"{'/'.join(a_side)}->{'/'.join(b_side) if len(b_side) <= 3 else b_side[0] + '/...'}"
+        blind = [pid for pid in (*a_side, *b_side) if not by_pad.get(pid)]
+        if blind:
+            return Bottleneck(**{**asdict(row), "carries": 0.0, "kind": "open", "where": f"{tag} ({', '.join(blind)} has no copper on the walked layers)"})
         best = widest_path(adj, amps, src)
+        back = widest_path(adj, amps, dst)
+        cut = [pid for pid in a_side if any(k not in back for k in by_pad[pid])] + [pid for pid in b_side if any(k not in best for k in by_pad[pid])]
+        if cut:
+            return Bottleneck(**{**asdict(row), "carries": 0.0, "kind": "open", "where": f"{tag} ({', '.join(cut)} joins nothing of the other side)"})
         hit = [best[k] for k in dst if k in best]
         got = max(hit) if hit else -1.0
-        tag = f"{'/'.join(a_side)}->{'/'.join(b_side) if len(b_side) <= 3 else b_side[0] + '/...'}"
         if worst is None or got < worst[0]:
             worst = (got, tag)
     if worst is None:
@@ -589,8 +602,8 @@ def power_moves(
         head = f"{name}: "
         if r["verdict"] == "open":
             out.append(
-                head + f"declared {r['amps']:g} A and no copper joins {r['where']}; the route left "
-                f"the rail in two pieces (a pcbc defect)"
+                head + f"declared {r['amps']:g} A and no copper joins {r['where']}, so its current is not "
+                f"measured; the route stage's errors name each link it left open"
             )
             continue
         carries = r["carries"] or 0.0

@@ -176,7 +176,10 @@ RETURNS = {
     "buck": (),
     "c3_usb": (
         ("USB_DP", (19.604, 21.382), "lost", 2.8041),
-        ("USB_DP", (20.874, 20.366), "lost", 1.96),
+        # Re-measured 2026-10-16 (integrate, verify/integrate/measure-repin.log): (21.89, 20.366), 1.646 mm to the GND
+        # via at (23.1999, 21.3628); was (20.874, 20.366), 1.96. 106876f anchors a Place(to=) on the pads of the pin it
+        # names, which moves C_3V3, C_VBUS, C_VBUS_HF, J1, U3, R_CC1 and R_CC2, and with U3 its USB_DP join.
+        ("USB_DP", (21.89, 20.366), "lost", 1.646),
     ),
     "node": (),
     "ds2": (),
@@ -206,8 +209,9 @@ UNFINISHED_PLANES = {
     # four-layer pours in this repo: the plane gate (`build._plane_gate`) is asked of them on every
     # build even though the board stops at `VBUS`, and this is the only place that answer is held
     # (the second refutation round, major 4: inner-layer island blindness passed the suite).
-    # 1070.36 before VBUS and 3V3 became Paths (physics-subjects PR 3), re-measured 2026-10-02; 1053.82 until 2026-10-16, when
-    # the unfinished VBUS began to keep the links that routed (their B.Cu copper takes 3.01 mm2 of the pour).
+    # c3_usb: 1050.81 with both 106876f (a Place(to=) anchors on its named pin; U3, J1 and five passives moved: 1053.82 ->
+    # 1053.27, verify/integrate/measure-repin.log) and 412f274 (the unfinished VBUS keeps the links that routed; their B.Cu
+    # copper takes 2.46 mm2 of the pour), 2026-10-16; 1053.82 from 2026-10-02; 1070.36 before VBUS and 3V3 became Paths.
     "c3_usb": {"GND B.Cu": (1, 1050.81)},
     "node": {"3V3 In2.Cu": (1, 2517.18), "GND In1.Cu": (1, 2544.56)},  # GND 2545.0 before physics-subjects PR 3-8 (re-measured 2026-10-02)
 }
@@ -254,7 +258,7 @@ def test_example_builds_to_fab(tmp_path: Path, name: str):
     board = tmp_path / f"{name}.py"
     copy_board_file(board, src / f"{name}.py")
     if (src / "components").exists():
-        shutil.copytree(src / "components", tmp_path / "components")  # blinky's two parts carry no 3D models
+        shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)  # blinky's two parts carry no 3D models
     result = build_job(board, upto="fab", force=True)
     assert result.get("error") is None, result.get("error")
     # The copper bar, recorded when the plan last changed: a change that makes copper uglier
@@ -574,7 +578,7 @@ def test_an_unfinished_example_is_a_move_and_never_a_package(tmp_path: Path, nam
     src = EXAMPLES / name
     board = tmp_path / f"{name}.py"
     copy_board_file(board, src / f"{name}.py")
-    shutil.copytree(src / "components", tmp_path / "components")
+    shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)
     result = build_job(board, upto="fab", force=True)
     err = str(result.get("error"))
     assert err.startswith("unrouted: VBUS") and "Traceback" not in err, err

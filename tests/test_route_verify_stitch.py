@@ -218,11 +218,14 @@ def test_the_nearest_reference_net_via_on_either_board_is_2_2472_mm_away():
     # being c3_usb's `USB_DP` via at (20.874,20.366) to the GND via at (21.8,18.6385). The margin
     # over `RETURN_MM` shrank from 2.25x to 1.96x and is still a margin; the test name keeps the KRT
     # number because the argument never rested on it.
+    # Re-measured 2026-10-16 (verify/integrate/measure-repin.log): 1.646 and 2.8041, the nearest now c3_usb's USB_DP via
+    # at (21.89,20.366) to the GND via at (23.1999,21.3628): 106876f anchors a Place(to=) on its named pin and U3 moved
+    # 1.275 mm right. 1.65x `RETURN_MM`, still a margin.
     near = []
     for name in ("c3_usb", "node"):
         near += [r.near[2] for r in return_vias(_text(name), _cs(name)) if r.near]
     # (2.0732 on 2026-10-01 only, while decision 4's corridor ran to the board edge and moved U3.)
-    assert len(near) == 2 and round(min(near), 4) == 1.96, sorted(near)
+    assert len(near) == 2 and round(min(near), 4) == 1.646, sorted(near)
     assert min(near) > RETURN_MM, "not one of them has a reference-net via inside the threshold"
     for name, pitch in (("c3_usb", 0.8), ("node", 0.7)):
         cs = _cs(name)
@@ -246,7 +249,8 @@ def test_the_threshold_decides_nothing_on_any_board_in_this_repo(monkeypatch):
     # 2.2472 is the nearest reference-net via on any board, re-measured 2026-09-21 (it was 1.6279 on
     # the stale artifacts). The sweep steps over it and past it by 4x and nothing moves.
     # Re-recorded 2026-09-25: 1.96 is the nearest on the native router's copper, and is swept too.
-    for tol in (0.0, 0.5, 0.7, 0.8, 1.0, 1.96, 2.0732, 2.2472, 3.0, 5.0, 10.0):
+    # 1.646 since 2026-10-16 (106876f), swept too.
+    for tol in (0.0, 0.5, 0.7, 0.8, 1.0, 1.646, 1.96, 2.0732, 2.2472, 3.0, 5.0, 10.0):
         monkeypatch.setattr(rv, "RETURN_MM", tol)
         for name in BOARDS:
             got = tuple(r.verdict for r in return_vias(_text(name), _cs(name)))
@@ -458,7 +462,10 @@ def test_a_poured_rail_is_exempt_and_the_exemption_is_what_keeps_the_count_hones
     # U2.VOUT's joint is two tap vias now). The amps are the arithmetic's, not a declaration (no net carries one).
     # Re-measured 2026-10-03: node's 3V3 17 clusters (was 16), largest 2, since the silkscreen no longer re-places a part whose
     # reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before); GND 41 / 10 unchanged.
-    for name, net, amps, groups, biggest in (("buck", "GND", 2.0, 6, 1), ("node", "GND", 1.0, 41, 10), ("node", "3V3", 1.0, 17, 2)):
+    # Re-measured 2026-10-16 (verify/integrate/measure-repin.log, the same at 7a71641 and after the router merge): node's
+    # GND 40 clusters (was 41), largest 10, and 3V3 18 (was 17), largest 1 (was 2), since 106876f anchors a Place(to=) on
+    # the pads of the pin it names (node's C_BME, C_VBUS, C_VBUS_HF, U3, R_CC1 and R_CC2 moved).
+    for name, net, amps, groups, biggest in (("buck", "GND", 2.0, 6, 1), ("node", "GND", 1.0, 40, 10), ("node", "3V3", 1.0, 18, 1)):
         text = _text(name)
         cs = _cs(name)
         assert net in {n for n, _lay in poured_planes(text)}, (name, net)

@@ -1100,6 +1100,17 @@ class Router:
         kind took KiCad's `track_segment_length` warnings from 4/4/9 to 2/1/4 on buck/c3_usb/node."""
         from .route_scene import _SIDE_ORDER, _SIDES
 
+        # What refuses these stubs is not what blocked the search: a stuck pad's error names what holds the cells
+        # around it (`route_native._escape_blockers`, the refuters' buck33), so the stubs' refusals are not counted.
+        hits = dict(self.last_hits)
+        try:
+            self._axis_stubs(p, pad, L, out)
+        finally:
+            self.last_hits = hits
+
+    def _axis_stubs(self, p, pad, L, out) -> None:
+        from .route_scene import _SIDE_ORDER, _SIDES
+
         cx, cy = qp(p)
         x0, y0, x1, y1 = aabb(pad.copper)
         rings = 3
@@ -1296,6 +1307,7 @@ class Router:
         # The station pads this link leaves or reaches, by centre: their taken sides hold for the pull too.
         self._term_pads = {qp(x): pad for x, pad in ((a, pa), (b, pb)) if pad is not None}
         both = tuple(L for L in self.layers if (la is None or L in la) and (lb is None or L in lb))
+        hits = dict(self.last_hits)
         if qp(a) != qp(b):
             for L in both:
                 for c, pts in self._direct(a, b, pa, pb, L):
@@ -1306,6 +1318,9 @@ class Router:
                         break
         if best is not None:
             return best[1]
+        # The direct paths are tried before the search and are not it: a failed link names what blocked the search
+        # (more direct candidates are tried than on dev, one per pair of axis exits, and their refusals are not that).
+        self.last_hits = hits
         got = self._search(a, b, la=la, lb=lb, pa=pa, pb=pb)
         if got is None and self.nc.link and (pa is not None or pb is not None) and self._narrow_pad(pa, pb):
             # Decision 1: only when no full-width route exists does the link leave (or reach) a pad narrower

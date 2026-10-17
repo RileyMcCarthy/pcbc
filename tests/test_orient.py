@@ -908,9 +908,10 @@ def test_an_outline_in_the_way_of_an_optional_dot_does_not_yield():
     assert any(n.startswith("Q1: no pin-1 dot printed") for n in report["notes"])
 
 
-def _plan_core(op, shapes, core):
+def _plan_core(op, shapes, core, *more):
     pads = [b for b in (pad_box(sp, op["at"]) for sp in op["_specs"]) if b is not None]
-    return silk_plan([silk_part(op["ref"], op["at"], op["body"], shapes, pads, orient=op)], (0.0, 0.0, 30.0, 30.0), LIMITS, [("layout.core.py:3", core)])
+    extra = [("layout.core.py:3", core)] + [(f"layout.core.py:{4 + k}", m) for k, m in enumerate(more)]
+    return silk_plan([silk_part(op["ref"], op["at"], op["body"], shapes, pads, orient=op)], (0.0, 0.0, 30.0, 30.0), LIMITS, extra)
 
 
 def _core_of(prim):
@@ -968,3 +969,32 @@ def test_a_core_mark_clear_of_the_outline_leaves_it_whole():
     assert abs(row["gap"] - 0.83) < 1e-6, row
     assert not any(t.get("yielded") for t in decisions["D1"]["trim"].values())
     assert not any("outline not printed" in n for n in report["notes"])
+
+
+def test_a_core_mark_clear_of_the_outline_leaves_it_be_when_another_core_line_cuts_it():
+    # The same dot, and a layout.core.py line (no mark) across the outline's anode end, which cuts that stroke as any
+    # board drawing does: the outline yields only to a mark that cut it, so the rest of it stays.
+    from pcbc.orient import graphic_shape
+
+    op = _kt()
+    line = graphic_shape("fp_line", ((11.0, 10.4), (11.0, 11.4)), 0.15, False)
+    decisions, report = _plan_core(op, _lines(KT_OUTLINE), _dot(7.82, 10.0, 0.40), line)
+    assert report["orient_errors"] == []
+    (row,) = report["orient"]
+    assert row["verdict"] == "kept" and "yielded" not in row, row
+    trim = decisions["D1"]["trim"]
+    assert trim[9]["pieces"] and not any(t.get("yielded") for t in trim.values()), trim
+    assert trim.get(0) is None, "the cathode stroke prints whole"
+
+
+def test_the_parts_own_marks_do_not_yield_with_its_outline():
+    # A library dot under pad 2 (the cathode) too small to be the mark (0.35 mm, G2) is no outline: it stays printed
+    # while the outline yields to the generated bar.
+    op = _kt()
+    dot = _circle(-0.75, -0.8, 0.1, w=0.15, uid="d")
+    dot["index"] = len(KT_OUTLINE)
+    decisions, report = _plan((op, _lines(KT_OUTLINE) + [dot]))
+    assert report["orient_errors"] == [] and [r["verdict"] for r in report["orient"]] == ["generated"]
+    trim = decisions["D1"]["trim"]
+    assert all(trim[i]["pieces"] == [] for i in range(len(KT_OUTLINE)))
+    assert not (trim.get(len(KT_OUTLINE)) or {}).get("yielded") and (trim.get(len(KT_OUTLINE)) or {}).get("pieces") != [], trim.get(len(KT_OUTLINE))

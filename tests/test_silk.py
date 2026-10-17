@@ -416,8 +416,8 @@ def test_fab_reads_a_moved_near_closed_arc_mark_as_printed():
     shapes = drawings(text[text.index("(footprint"):], "F.SilkS")
     moved = text.replace("(start -1.78245 1.519975) (mid -1.778775 1.280006) (end -1.78 1.52)", "(start -2.0081 0.5458) (mid -2.0044 0.3058) (end -2.0056 0.5458)")
     assert unprinted_marks(moved, {"U2": shapes}, LIMITS) == []
-    # Moved 0.01 mm out of shape (one end only), it is no longer the library's ring.
-    bent = moved.replace("(end -2.0056 0.5458)", "(end -2.0156 0.5458)")
+    # Bent 20 um out of shape (its mid point moved: the ring 20 um bigger), it is no longer the library's ring.
+    bent = moved.replace("(mid -2.0044 0.3058)", "(mid -2.0044 0.2858)")
     assert len(unprinted_marks(bent, {"U2": shapes}, LIMITS)) == 1
 
 

@@ -229,15 +229,17 @@ def test_every_pad_of_a_thermal_land_takes_a_barrel(tmp_path: Path):
 def test_a_bare_thermal_pad_is_refused_with_its_blocker(tmp_path: Path):
     """A 3V3 track locked on B.Cu under the land's ninth pad takes every site in it. The pad carries no
     barrel, and the build stops with the gate's sentence, the pattern's note naming the locked line that
-    emptied it, and the moves (it is a lock, so moving it is the author's edit)."""
-    board = _thermal(tmp_path, 0.35, 'Seg("3V3", (10.0, 15.225), (11.65, 15.225), width=0.3, layer="B.Cu")\n')
+    emptied it, and the moves (it is a lock, so moving it is the author's edit). The ninth pad of EasyEDA's land
+    (C2838502) is centred at (10.57, 14.98) on this board (KiCad's was at (10.825, 15.225)): the track runs through
+    its centre row as it ran through KiCad's, from 0.825 mm before the pad's centre to 0.825 mm past it."""
+    board = _thermal(tmp_path, 0.35, 'Seg("3V3", (9.745, 14.98), (11.395, 14.98), width=0.3, layer="B.Cu")\n')
     result = build_job(board, upto="fab", force=True)
     err = result["error"] or ""
     assert err.startswith("a thermal land is not served: thermal U1.49: 9 of 9 barrel(s)"), err
-    assert "8 of its 9 pads with one" in err and "1 of its 9 pads carry no barrel ((10.825,15.225))" in err, err
+    assert "8 of its 9 pads with one" in err and "1 of its 9 pads carry no barrel ((10.57,14.98))" in err, err
     assert "worst blocker layout.core.py:1 [3V3]" in err and "Moves:" not in err, err
     (row,) = _route(result)["thermal"]["arrays"]
-    assert row["verdict"] == "bare" and row["bare"] == [[10.825, 15.225]], row
+    assert row["verdict"] == "bare" and row["bare"] == [[10.57, 14.98]], row
 
 
 @pytest.mark.kicad

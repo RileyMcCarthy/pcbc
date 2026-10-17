@@ -140,8 +140,10 @@ def test_the_budget_is_computed_from_board_py_alone():
 
 
 def test_the_three_boards_with_no_land_declare_nothing_and_could_not():
-    """Structural, not a choice: `pad_prop_heatsink` appears on **eighteen** pads in this repo and
-    every one of them is one of the two ESP32 lands.
+    """Structural, not a choice: since the examples' ESP32-C3-MINI is EasyEDA's land (C2838502, docs/direction.md
+    §4d), **no** example pad carries `pad_prop_heatsink` — KiCad's land declared it on all nine blocks, EasyEDA's on
+    none — so a land is a land on these boards by its width (`not_a_land`'s other half), and the three boards with no
+    `Thermal()` still declare none.
 
     buck is the case that proves the refusal rather than the absence: its largest SMD pad is `L1.1`,
     1.2 x 1.45 mm — wider in one axis than a block of node's heatsink — and it is an inductor
@@ -154,7 +156,7 @@ def test_the_three_boards_with_no_land_declare_nothing_and_could_not():
         assert compile_constraints(design).thermals == () or name in LANDS, name
         pads = board_pads(placed_board(name, _board(name)).read_text())
         heat = sorted({f"{g.ref}.{g.num}" for g in pads if "pad_prop_heatsink" in g.prop})
-        assert heat == (["U1.49"] if name in LANDS else []), (name, heat)
+        assert heat == [], (name, heat)
         if name == "buck":
             widest = max(pads, key=lambda g: min(g.box()[2] - g.box()[0], g.box()[3] - g.box()[1]))
             assert widest.ref in passive_refs(design), (widest.id, "buck's biggest land is a passive's")
@@ -305,7 +307,8 @@ def test_a_pad_that_is_not_a_land_is_the_patterns_refusal_and_it_names_the_land_
     assert res.pieces == () and res.refusal is not None
     assert res.refusal.rule == "not_a_land" and res.refusal.pattern == "thermal", res.refusal
     assert "none of them carries pad_prop_heatsink" in res.refusal.move, res.refusal.move
-    assert res.refusal.move.endswith("U1's pad_prop_heatsink pad is U1.49."), res.refusal.move
+    # EasyEDA's ESP32-C3-MINI land declares no heatsink pad (KiCad's declared U1.49), and the move says so.
+    assert res.refusal.move.endswith("U1 declares no pad_prop_heatsink pad."), res.refusal.move
     assert "U1.3 draws 1 primitive(s), the widest 0.4 x 0.8 mm" in res.refusal.move, res.refusal.move
     assert "0.4 mm across will not hold two 0.5 mm rings at the 0.800101 mm this board's antipads allow, which needs 1.3001 mm" in res.refusal.move, res.refusal.move
     # And the land itself is not refused, which is the other half of the `and`.
@@ -402,15 +405,23 @@ def test_the_lattice_covers_every_primitive_of_the_land_and_not_its_bounding_box
     for name, pitch, dia in (("c3_usb", 0.800101, 0.5), ("node", 0.850101, 0.35)):
         ctx = _ctx(name)
         prims = st._land(ctx.scene, ctx.cs.thermals[0].ids)
-        assert len(prims) == 9, name
-        boxes = [it.box() for it in prims]
-        assert all(round(b[2] - b[0], 4) == round(b[3] - b[1], 4) == 1.45 for b in boxes), name
+        # EasyEDA's land (C2838502): eight 1.45 mm blocks and, at the module's pin-1 corner, a custom pad drawn as a
+        # 0.005 mm anchor under a chamfered 1.55 mm polygon (1.45 plus its 0.1 mm stroke): ten primitives, nine pads.
+        assert len(prims) == 10 and len({it.block for it in prims}) == 9, name
+        boxes = st._land_boxes(prims)
+        assert sorted(round(b[2] - b[0], 4) for b in boxes) == [1.45] * 8 + [1.55], name
+        assert all(round(b[2] - b[0], 4) == round(b[3] - b[1], 4) for b in boxes), name
         sites = st.sites_lattice(ctx, tuple(boxes), pitch, dia)
         assert len(sites) == 36, (name, len(sites))
-        assert 1 + math.floor((1.45 - dia) / pitch) == 2, (name, "two per axis, nine blocks")
+        assert 1 + math.floor((1.45 - dia) / pitch) == 2 == 1 + math.floor((1.55 - dia) / pitch), (name, "two per axis, nine blocks")
         # Every site inside one block, with its whole ring: the array is via-in-pad by construction.
         for at in sites:
             assert any(b[0] <= at[0] - dia / 2 and at[0] + dia / 2 <= b[2] and b[1] <= at[1] - dia / 2 and at[1] + dia / 2 <= b[3] for b in boxes), (name, at)
+        # And inside the copper, not only its box: the corner block's chamfer takes one of its four sites.
+        spec = st._thermal_specs(ctx)[0]
+        gone = [at for at in st.sites_lattice(ctx, tuple(boxes), st.thermal_pitch(ctx.scene, "GND", spec.via)[0], spec.via[0]) if at not in spec.sites]
+        assert len(spec.sites) == 35 and len(gone) == 1, (name, len(spec.sites), gone)
+        assert not any(st._ring_inside(it.copper, gone[0], spec.via[0] / 2) for it in prims), (name, gone)
 
 
 def test_the_order_is_rank_major_so_the_first_nine_are_one_per_block():
@@ -418,15 +429,10 @@ def test_the_order_is_rank_major_so_the_first_nine_are_one_per_block():
     QFN land does. Block-major would put the first four barrels in the first block."""
     ctx = _ctx("c3_usb")
     spec = st._thermal_specs(ctx)[0]
-    prims = st._land(ctx.scene, ctx.cs.thermals[0].ids)
-    boxes = [it.box() for it in prims]
-
-    def which(at):
-        return next(i for i, b in enumerate(boxes) if b[0] <= at[0] <= b[2] and b[1] <= at[1] <= b[3])
-
-    assert sorted(which(at) for at in spec.sites[:9]) == list(range(9)), "rank 0 is one site per block"
-    assert sorted(which(at) for at in spec.sites[9:18]) == list(range(9)), "then rank 1, in the same block order"
-    assert spec.need == 9 and spec.bound == 36 and spec.required is False
+    assert sorted(st._block_of(spec, at) for at in spec.sites[:9]) == list(range(9)), "rank 0 is one site per block"
+    assert sorted(st._block_of(spec, at) for at in spec.sites[9:18]) == list(range(9)), "then rank 1, in the same block order"
+    # 35, not 2 x 2 x 9: the chamfered corner block holds three rings (test above).
+    assert spec.need == 9 and spec.bound == 35 and spec.required is False
 
 
 def test_the_sites_clear_each_other_by_construction_within_one_call():
@@ -469,10 +475,10 @@ def test_a_short_array_is_a_note_and_never_a_refusal_and_the_note_names_the_bloc
     greedy = st.StitchSpec(**{**spec.__dict__, "need": 40})
     res = st.run(ctx, greedy)
     assert res.refusal is None, res.refusal
-    assert len(res.pieces) == 36 and len(res.notes) == 1, (len(res.pieces), res.notes)
+    assert len(res.pieces) == 35 and len(res.notes) == 1, (len(res.pieces), res.notes)
     note = res.notes[0]
-    assert note.startswith("style: stitch U1.49: 36 of 40 placed, ") and "C of 10 C (inside its budget)" in note, note
-    assert "all 36 sites tried" in note and "the land has no more room" in note, note
+    assert note.startswith("style: stitch U1.49: 35 of 40 placed, ") and "C of 10 C (inside its budget)" in note, note
+    assert "all 35 sites tried" in note and "the land has no more room" in note, note
 
 
 def test_fill_places_every_site_that_fits_instead_of_the_budgets_count(tmp_path: Path):
@@ -485,8 +491,8 @@ def test_fill_places_every_site_that_fits_instead_of_the_budgets_count(tmp_path:
     scene = scene_from_text(design, job, job.constraints, text)
     ctx = PatternCtx(scene=scene, design=design, job=job, cs=job.constraints, board="c3_usb", stage="final")
     spec = st._thermal_specs(ctx)[0]
-    assert job.constraints.thermals[0].need == 9 and spec.need == 36 == spec.bound
-    assert len(st.run(ctx, spec).pieces) == 36
+    assert job.constraints.thermals[0].need == 9 and spec.need == 35 == spec.bound
+    assert len(st.run(ctx, spec).pieces) == 35
 
 
 # --- via-in-pad, reconciled ------------------------------------------------------------------------
@@ -626,12 +632,13 @@ def test_the_gate_can_fail_and_it_fails_on_the_thing_nothing_else_can_see():
     assert (ok.got, ok.in_pad, ok.in_plane, ok.plane) == (9, 9, 0, "B.Cu"), ok
     assert ok.verdict == "adrift", "no filled zone yet, so nine barrels reach the land and nothing else"
     # **One per block, which is what a hand layout does** — and it is true here because nothing is in
-    # the way. The closest pair is the *block* pitch, 1.975 mm, not the lattice's 0.800101: rank 0 is
+    # the way. The closest pair is the *block* pitch, 1.97 mm (EasyEDA's land sets its blocks 1.97 and 1.98 mm
+    # apart; KiCad's at 1.975), not the lattice's 0.800101: rank 0 is
     # one site in each of the nine blocks and an array needing nine never reaches rank 1. On the real
     # routed board three of the nine step to a second site in their neighbour's block, because KRT
     # runs the USB pair under the module on B.Cu and takes one column's rank-0 sites
     # (`test_examples_fab.py::THERMAL` pins the 0.800101 that results).
-    assert ok.pitch_mm == 1.975, ok.pitch_mm
+    assert ok.pitch_mm == 1.97, ok.pitch_mm
     # And the half nothing else can see: a barrel that is not under the land at all.
     adrift = list(good[:-1]) + [via_piece("GND", "thermal", (2.0, 2.0), 0.5, 0.3, owner="U1.49")]
     (bad,) = thermal_budget(write_pieces(placed_board("c3_usb", _board("c3_usb")).read_text(), adrift), adrift, job.constraints)

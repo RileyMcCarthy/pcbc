@@ -164,8 +164,10 @@ def test_stock_c3_usb_pair_airwires_agree_within_the_skew_budget(stock):
     dn = _mst_mm([(x, y) for _r, _n, x, y, _w, _h in ctx.pads_on["USB_DN"]])
     # Re-measured 2026-10-16 (integrate, verify/integrate/suite.log): 24.488 / 24.368, spread 0.119, since 106876f anchors U3 on
     # J1.DP1's own pad A6 (it was by either DP pad; 24.175 / 24.079, spread 0.096, from 2026-10-02).
-    assert (round(dp, 3), round(dn, 3)) == (24.488, 24.368), "c3_usb as placed: MST of the 5 pads of each member (J1 A6/B6, U3 1/6, U1 27; measured 2026-09-20; 24.398 / 24.217 while decision 4's corridor ran to the board edge, 2026-10-01, 24.175 / 24.079 from 2026-10-02 until 106876f, 2026-10-16)"
-    assert round(dp - dn, 3) == 0.119, "spread 0.119 mm under the 0.5 mm budget (preset usb_hs, TI usb_layout_basics)"
+    # Re-measured 2026-10-17 (the parts round, docs/direction.md §4d): 24.813 / 24.693, spread 0.12, with U3 on UMW's USBLC6
+    # land at 90 degrees by J1.DP1 and J1's group 1.8 mm lower.
+    assert (round(dp, 3), round(dn, 3)) == (24.813, 24.693), "c3_usb as placed: MST of the 5 pads of each member (J1 A6/B6, U3 1/6, U1 27; measured 2026-09-20; 24.398 / 24.217 while decision 4's corridor ran to the board edge, 2026-10-01, 24.175 / 24.079 from 2026-10-02 until 106876f, 2026-10-16)"
+    assert round(dp - dn, 3) == 0.12, "spread 0.12 mm under the 0.5 mm budget (preset usb_hs, TI usb_layout_basics)"
     assert not any("airwires" in m for m in check_airwires(ctx)), "the skew half stays silent"
     # F.1's other half does not: the pair has no length budget at all, and 0.096 mm of MST spread is
     # not evidence that it needs none. node's routed skew is 11.9196 mm against 0.5 on a board whose
@@ -179,8 +181,8 @@ def test_a_moved_esd_part_skews_the_pair_and_the_move_says_how_much_serpentine(t
     board = _copy(tmp_path / "c3", _example("c3_usb"), [('Place("U3", to="J1.DP1", reason="USB ESD at the connector")', 'Place("U3", position="absolute", left=30, top=18, rot=90)')])
     moves, _notes = _report(board)
     assert (
-        "USB_DN/USB_DP: airwires 36.6 and 34.5 mm differ by 2.1 mm, over the skew budget 0.5 mm (preset usb_hs)"
-    ) in moves, "measured on the copy: U3 at (30, 18) turned 90 puts its DN pads 2.1 mm farther along; the warning states the spread and the budget, and no edit (docs/direction.md §7b)"
+        "USB_DN/USB_DP: airwires 34.6 and 33.9 mm differ by 0.8 mm, over the skew budget 0.5 mm (preset usb_hs)"
+    ) in moves, "measured on the copy: U3 (UMW's USBLC6 land since the parts round; 2.1 mm on KiCad's SOT-23-6) at (30, 18) turned 90 puts its DN pads 0.8 mm farther along; the warning states the spread and the budget, and no edit (docs/direction.md §7b)"
 
 
 def test_the_whole_nets_airwire_is_held_to_max_mm(tmp_path: Path, stock):
@@ -211,8 +213,8 @@ def test_a_fast_kind_with_no_budget_is_a_move_naming_the_span_nobody_checked(sto
     # docs/physics-subjects.md E21 (PR 5, PR 6): the line names the subjects that may carry a length budget, as a fact:
     # the member's Path, and the Pair line that may write one length for both members.
     assert (
-        "USB_DP: 39.1 mm of airwire (MST of 5 pads, edge to edge) and no budget checks it: no length_mm= on Path line 70 or Pair line 62"
-    ) in moves, "node as placed, measured 2026-09-22: USB_DP 39.124 mm, USB_DN 38.971 mm"
+        "USB_DP: 39.2 mm of airwire (MST of 5 pads, edge to edge) and no budget checks it: no length_mm= on Path line 70 or Pair line 62"
+    ) in moves, "node as placed, re-measured 2026-10-17 on the parts round's lands (U3 UMW's USBLC6): USB_DP 39.2 mm, USB_DN 39.0 mm (39.124 / 38.971 on KiCad's, 2026-09-22)"
     assert sum("no budget checks it" in m for m in moves) == 2, moves
     for name in ("blinky", "buck"):
         assert not any("no budget checks it" in m for m in stock[name][1]), f"{name} declares no fast kind"
@@ -229,9 +231,9 @@ def test_declaring_the_budget_turns_the_move_into_the_ordinary_over_budget_one(t
     moves, _notes = _report(board)
     assert not any("no budget checks it" in m for m in moves)
     assert (
-        "USB_DP path J1.B6 -> U3.6 -> U1.27 (Path line 70): 39.5 mm between stations, over length_mm=30 on Pair line 62; "
+        "USB_DP path J1.B6 -> U3.6 -> U1.27 (Path line 70): 39.3 mm between stations, over length_mm=30 on Pair line 62; "
         "0.2288 mm wide on F.Cu, clearance 0.18 mm; U1.27 is the farthest station (layout.core.py:8 places U1)"
-    ) in moves, "node with length_mm=30 on the pair, measured 2026-10-02"
+    ) in moves, "node with length_mm=30 on the pair, re-measured 2026-10-17 on the parts round's lands (39.5 on KiCad's, 2026-10-02)"
 
 
 def test_a_derived_routed_length_is_a_placement_budget_one_stage_early(tmp_path: Path):
@@ -254,11 +256,11 @@ def test_a_derived_routed_length_is_a_placement_budget_one_stage_early(tmp_path:
     board = _copy(tmp_path / "node", src, [(hook, hook + '\nNetReq("SDA", "SCL", kind="i2c", pf_max=33)')])
     moves, _notes = _report(board)
     assert (
-        'SDA: 38.5 mm of airwire (MST of 3 pads, edge to edge) over max_mm=32.9768 '
+        'SDA: 38.7 mm of airwire (MST of 3 pads, edge to edge) over max_mm=32.9768 '
         '(routed length i2c_capacitance 33 pF (NetReq line 69) - 10 pF x 3 pins on the busiest line '
         'at 0.091 pF/mm (0.16 mm F.Cu), and the MST is a lower bound on it); '
         "the route is longer still; R_SDA is the pad farthest from the rest (layout.core.py:30 attaches R_SDA to U4.SDI); U1.IO4 is the nearest IC pin on SDA"
-    ) in moves, "node + i2c at pf_max=33, measured 2026-09-22"
+    ) in moves, "node + i2c at pf_max=33, re-measured 2026-10-17 on the parts round's lands (38.5 on KiCad's, 2026-09-22)"
     assert not any(m.startswith(("SDA:", "SCL:")) and "no budget checks it" in m for m in moves), "i2c is budgeted, not unbudgeted"
 
 
@@ -477,10 +479,14 @@ def test_a_keepout_under_a_pair_pad_is_a_move(tmp_path: Path):
 
 # ---------------------------------------------------------------- F.7 isolation
 
+# An optocoupler's orientation matters (its pads fit turned 180 degrees), so since the parts round (docs/direction.md §4d)
+# the fixture is an LCSC pair as `pcbc fetch` writes one: footprint and symbol both record its LCSC Part, and the
+# footprint, being JLC's own for C0, registers at 0.
 OPTO_MOD = """(footprint "SOP-4"
 \t(version 20240108)
 \t(generator "pcbc-test")
 \t(layer "F.Cu")
+\t(property "LCSC Part" "C0" (at 0 0 0) (layer "F.Fab") (hide yes) (effects (font (size 1.27 1.27))))
 \t(attr smd)
 \t(fp_rect (start -5.2 -2.2) (end 5.2 2.2) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
 \t(fp_rect (start -2.2 -2.0) (end 2.2 2.0) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))
@@ -499,6 +505,7 @@ OPTO_SYM = """(kicad_symbol_lib
     (property "Reference" "U" (id 0) (at 0 7.62 0) (effects (font (size 1.27 1.27))))
     (property "Value" "OPTO" (id 1) (at 0 -7.62 0) (effects (font (size 1.27 1.27))))
     (property "Footprint" "SOP-4" (id 2) (at 0 -10.16 0) (effects (font (size 1.27 1.27)) hide))
+    (property "LCSC Part" "C0" (id 3) (at 0 -12.7 0) (effects (font (size 1.27 1.27)) hide))
     (symbol "OPTO_0_1"
       (rectangle (start -5.08 5.08) (end 5.08 -5.08) (stroke (width 0) (type default)) (fill (type background)))
       (pin passive line (at -7.62 2.54 0) (length 2.54) (name "A" (effects (font (size 1.27 1.27)))) (number "1" (effects (font (size 1.27 1.27)))))
@@ -594,7 +601,9 @@ def test_a_move_never_asks_the_ai_to_undo_its_own_floorplan(tmp_path: Path):
     assert len(airwire) == 3, airwire
     assert len([m for m in moves if "no budget checks it" in m]) == 2
     named = {m.split("; ")[2].split(" is the pad farthest")[0] for m in airwire}
-    assert named == {"R_BOOT", "D1", "U3"}, named
+    # Re-measured 2026-10-17 (the parts round): D1 (KT-0603R's land, at 90 degrees by R_LED) is no longer the farthest pad of
+    # GND; C_MCU is. Neither is the floorplan: U1 and J1 are never named.
+    assert named == {"R_BOOT", "C_MCU", "U3"}, named
     assert not any('Place("' in m for m in airwire), "a fact, never a Place() line (docs/direction.md §7b)"
 
 

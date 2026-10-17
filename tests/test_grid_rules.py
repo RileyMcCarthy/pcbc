@@ -122,7 +122,8 @@ def test_tidy_joins_the_dropped_vertex_by_an_octile_path(buck_routed):
 def test_buck_router_copper_is_octilinear_and_enters_its_pads_straight(buck_routed):
     """Every piece the route stage hands on is 0/45/90 and enters the pads of its net along a pad axis through the
     centre. Dev: 4 segments off angle and 10 entries off axis on buck. Mutations: `Router.legal` without the
-    entry check; `Router._ends` with the dev 3-ring stubs from a pad's centre; each leaves an entry breach."""
+    entry check (an entry breach); `Router._ends` without its axis stubs (links lost). The dev 3-ring stubs from a
+    pad's centre put back beside them change nothing: `legal` refuses every one that breaks the rule."""
     _design, _pl, out = buck_routed
     sc = out.scene
     bad = []

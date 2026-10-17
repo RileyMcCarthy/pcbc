@@ -988,12 +988,17 @@ def _attach(spec: PlaceSpec, part: Foot, target: Foot, net: str, placed: list[Fo
                         d0 = (edge - (tw[1] + near - ao[1])) * e[1]
                     d0 = max(d0, 0.0)
                     side = (-e[1], e[0])  # across the attach direction: beside whoever took the spot first
+                    # The first clear spot at the least distance, lateral 0 first: the pad on its partner pin's line (a
+                    # straight run) whenever that spot is clear at that distance (the grid rule, owner 2026-10-17). A
+                    # straight run searched one step or the whole reach farther out, priced against the jog it saves,
+                    # was measured and refused: node's D1 and U4 lost every orientation-mark spot and buck lost its EN
+                    # link (2026-10-17, r2-grid wip4/wip5).
                     found = None
                     d = d0
                     while found is None and d <= d0 + _REACH + 1e-9:
                         for lat in _laterals():
                             aw = (tw[0] + e[0] * d + side[0] * lat, tw[1] + e[1] * d + side[1] * lat)
-                            at = (aw[0] - ao[0], aw[1] - ao[1])
+                            at = grid_pose((aw[0] - ao[0], aw[1] - ao[1]), e, aligned=(lat == 0.0))
                             box = (at[0] + cb[0], at[1] + cb[1], at[0] + cb[2], at[1] + cb[3])
                             keep = (at[0] + ck[0], at[1] + ck[1], at[0] + ck[2], at[1] + ck[3])
                             clash = _clashes(box, keep, others, keepouts, limit, gap)
@@ -1038,6 +1043,35 @@ def _attach(spec: PlaceSpec, part: Foot, target: Foot, net: str, placed: list[Fo
         f"{spec.ref}: no clear spot next to {spec.to} within {_REACH:g} mm: {what} in the way; it stands at "
         f"({at[0]:g},{at[1]:g}) rotated {rot:g}"
     )
+
+
+PLACE_GRID_MM = 0.05
+"""The placement grid (owner, 2026-10-17): a part the generator places has its origin on multiples of this, in
+90 degree steps. A coordinate a `Place()` writes is a lock and is never moved onto it (§6)."""
+
+
+def _on_grid(v: float, toward: float = 0.0) -> float:
+    """`v` on the placement grid: the nearest grid line, or with `toward` (+1/-1) the first one at or past `v`
+    that way."""
+    n = v / PLACE_GRID_MM
+    k = math.ceil(n - 1e-6) if toward > 0 else math.floor(n + 1e-6) if toward < 0 else round(n)
+    return round(k * PLACE_GRID_MM, 6) + 0.0
+
+
+def grid_pose(at, e, *, aligned: bool) -> tuple[float, float]:
+    """A `Place(to=)` candidate origin on the placement grid. Along the attach direction `e` it moves outward to the
+    next grid line (never toward the target, so the courtyard gap only grows). Across it, an `aligned` candidate
+    (the part's pad on the line through its partner pin, a straight run) keeps that line exactly, on the grid or
+    not: the owner's rule puts the partner pin's straight run first; any other candidate is put on the nearest
+    grid line."""
+    x, y = at
+    if e[0]:
+        x = _on_grid(x, e[0])
+        y = round(y, 6) if aligned else _on_grid(y)
+    else:
+        y = _on_grid(y, e[1])
+        x = round(x, 6) if aligned else _on_grid(x)
+    return (x, y)
 
 
 def _laterals(reach: float = 4.0):

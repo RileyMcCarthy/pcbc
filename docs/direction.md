@@ -347,6 +347,30 @@ already defined."*
   model files are not committed (a hash lock is). Details: `docs/spice-stage.md`, "Defaults".
 - The engine is ngspice (installed; KiCad ships the same library). The design is `docs/spice-stage.md`.
 
+## 5d. The grid: 0/45/90 copper, straight pad entries, parts on 0.05 mm
+
+Owner, 2026-10-17 (*"yes, do all three after this round"*). Measured on dev 2446c83 before: buck 4 of 45 segments,
+c3_usb 9 of 137 and node 8 of 122 were off 0/45/90 (3 to 13 degrees, and 1 nm on c3_usb's pair offsets), nearly
+all the last hop into a pad, made by the router's min-leg tidy joining two vertices by a straight line.
+
+- **Every track segment is exactly 0, 45 or 90 degrees**, on integer nanometres. The router builds every run from
+  octile paths (`route_cost.Router.tidy` drops a vertex and rejoins its neighbours by an octile path; `legal`
+  refuses anything else; a pair's offsets and cuts are re-made exact, `route_grid.snap_octilinear`). The build
+  checks the board KiCad saved and an off-angle segment is an error naming its `layout.gen.py` (or core) line
+  with the measured angle (`route_grid.board_grid_failures`).
+- **A track enters a pad of its net straight, along a pad axis through the pad's centre; any jog is outside the
+  pad.** The router's graph reaches a pad only by its axis stubs (centre to edge along an axis, then the turn);
+  no lattice cell stands inside a pad of the net. Tap stubs, the relaxer and the direct pad-to-pad paths obey
+  the same judge (`route_grid.entry_breach`), and the build checks the emitted board with it. A custom pad's
+  anchor primitive lying inside its own copper polygon is not a pad anyone enters (`route_grid.entry_pads`).
+- **Parts the generator places sit on a 0.05 mm grid in 90 degree steps.** A `Place(to=)` part moves outward
+  along its attach direction to the next grid line; across it, a spot with its pad on the partner pin's line (a
+  straight run) keeps that line exactly, on the grid or not, and any other spot is on the grid. The straight
+  run is taken whenever its spot is clear at the nearest attach distance (lateral 0 is tried first). Searching
+  it farther out, priced against the jog it saves, was measured and refused: node's D1 and U4 lost every
+  orientation-mark spot and buck lost a link (2026-10-17). A coordinate a `Place()` writes, an edge anchor and a rotation set by `rotate=` are locks and are never moved
+  onto the grid (§6).
+
 ## 6. Placement: declared is authoritative, undeclared is solved
 
 - A `Place()` the AI wrote is never moved by the tool. Greedy, file order, fail with an error —

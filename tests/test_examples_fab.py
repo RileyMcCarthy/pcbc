@@ -258,7 +258,7 @@ def test_example_builds_to_fab(tmp_path: Path, name: str):
     board = tmp_path / f"{name}.py"
     copy_board_file(board, src / f"{name}.py")
     if (src / "components").exists():
-        shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)  # blinky's two parts carry no 3D models
+        shutil.copytree(src / "components", tmp_path / "components")  # blinky's two parts carry no 3D models
     result = build_job(board, upto="fab", force=True)
     assert result.get("error") is None, result.get("error")
     # The copper bar, recorded when the plan last changed: a change that makes copper uglier
@@ -578,7 +578,7 @@ def test_an_unfinished_example_is_a_move_and_never_a_package(tmp_path: Path, nam
     src = EXAMPLES / name
     board = tmp_path / f"{name}.py"
     copy_board_file(board, src / f"{name}.py")
-    shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)
+    shutil.copytree(src / "components", tmp_path / "components")
     result = build_job(board, upto="fab", force=True)
     err = str(result.get("error"))
     assert err.startswith("unrouted: VBUS") and "Traceback" not in err, err

@@ -666,6 +666,12 @@ def _moves(cur: tuple[Pt, ...]):
                 yield _straighten(tuple(cur[:i]) + sub + tuple(cur[j + 1 :])), sub
 
 
+def _through(cs, net: str) -> bool:
+    """Does `net` have a path through a one-pad station (`constraints.Constraint.through_paths`)?"""
+    c = cs.by_net(net) if hasattr(cs, "by_net") else None
+    return bool(c is not None and c.through_paths())
+
+
 def chains_of(segs: list[dict], reason_of) -> tuple[list[Chain], list[dict]]:
     """Every maximal junction-free run, grouped by `(net, layer, width, reason)`, in a fixed order.
 
@@ -842,8 +848,8 @@ def relax_pieces(
     for chain in chains:
         others = by_nl[(chain.net, chain.layer)]
         rule = None
-        if hasattr(cs, "fielded") and cs.fielded(chain.net):
-            # §3.2: a pulled run keeps the junction rules the router laid it under.
+        if hasattr(cs, "fielded") and (cs.fielded(chain.net) or _through(cs, chain.net)):
+            # §3.2: a pulled run keeps the junction rules the router laid it under (a through path's link too).
             from .route_cost import net_cost
             from .route_scene import junction_rule
 

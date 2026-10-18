@@ -380,6 +380,13 @@ class Constraint:
         rules and the off-path report apply (§4.2)."""
         return any(p.fielded for p in self.paths)
 
+    def through_paths(self) -> tuple["PathSpec", ...]:
+        """The paths of this net with an intermediate station of one pad: the feed runs through that pad, so the
+        path's links meet one another only inside their own station pads (R-X4, `route_verify.chain_order`;
+        `route_scene.junction_rule`). With every link reaching a pad along its axis, a second link at a station took
+        the first's stub and the station hung off its feed (the DS2 Addon's VDDA through C4.1, r2/r3-grid)."""
+        return tuple(p for p in self.paths if len(p.stations) >= 3 and any(len(st) == 1 for st in p.stations[1:-1]))
+
     def structural(self) -> bool:
         """Is this net's copper structural — a pair member, a sensitive net kind (`SENSITIVE_KINDS`), or a net whose one
         Path is the whole node and may not change layer (`vias=False`) or has one layer? Those route first and the

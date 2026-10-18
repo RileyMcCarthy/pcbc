@@ -384,7 +384,11 @@ class Constraint:
         """The paths of this net with an intermediate station of one pad: the feed runs through that pad, so the
         path's links meet one another only inside their own station pads (R-X4, `route_verify.chain_order`;
         `route_scene.junction_rule`). With every link reaching a pad along its axis, a second link at a station took
-        the first's stub and the station hung off its feed (the DS2 Addon's VDDA through C4.1, r2/r3-grid)."""
+        the first's stub and the station hung off its feed (the DS2 Addon's VDDA through C4.1, r2/r3-grid). A pair member's
+        paths are not among them: the pair is routed as one object (`route_pairs`), its joins read `held` on c3_usb and
+        node without the rule, and with it c3_usb's USB_DN changed layer twice more at U3 to keep off its own trunk."""
+        if self.pair is not None or self.autoroute == "diff_pair":
+            return ()
         return tuple(p for p in self.paths if len(p.stations) >= 3 and any(len(st) == 1 for st in p.stations[1:-1]))
 
     def structural(self) -> bool:

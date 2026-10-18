@@ -495,7 +495,9 @@ def _outline_mm(pcb, job) -> tuple[float, float, str]:
 
 # The page's views: (section id, tab name). The first is shown when the page opens.
 # The last four are the files beside the pictures: schematic.core.py and the sch stage's schematic.gen.py,
-# then layout.core.py and the place stage's placed/layout.gen.py. board.py stays the circuit.
+# then layout.core.py and the gen file the reviewed board was emitted from (`review_gen`): routed/layout.gen.py
+# after `pcbc build`, placed/layout.gen.py after `pcbc pcb`; the tab is named by the one shown. board.py stays the
+# circuit.
 TABS = (
     ("sch", "Schematic"),
     ("front", "Front copper"),
@@ -508,14 +510,14 @@ TABS = (
     ("schcore", "schematic.core.py"),
     ("schgen", "schematic.gen.py"),
     ("placecore", "layout.core.py"),
-    ("placegen", "placed/layout.gen.py"),
+    ("placegen", "layout.gen.py"),
 )
 # (section id, empty-state sentence) for the four source tabs `sources` fills. board.py is `source_text`.
 _SOURCE_EMPTY = {
     "schcore": "No schematic.core.py beside the board. The sheet is the auto-layout.",
     "schgen": "No schematic.gen.py. The sch stage writes it under layout/<board>/.",
     "placecore": "No layout.core.py beside the board.",
-    "placegen": "No placed/layout.gen.py. pcbc pcb writes the placement there.",
+    "placegen": "No layout.gen.py: pcbc pcb writes placed/layout.gen.py, pcbc build writes routed/layout.gen.py.",
 }
 
 
@@ -535,7 +537,7 @@ def render_html(
     glb_b64: str | None,
     bom_rows: list[list[str]],
     notes: list[str],
-    sources: dict[str, tuple[str, str | None]] | None = None,
+    sources: dict[str, tuple] | None = None,
     bodies: tuple[str, bool] | None = None,
     inner_svgs: list[tuple[str, str | None]] | None = None,
 ) -> str:
@@ -560,8 +562,14 @@ def render_html(
     src_block_board = src_block(source_text, "No board.py")
     files = sources or {}
     source_sections = []
+    labels: dict[str, str] = {}
     for key, missing in _SOURCE_EMPTY.items():
-        where, text = files.get(key, ("", None))
+        # (where, text) or (where, text, why it is not shown, tab label): a stale gen file is named, not shown.
+        where, text, *more = files.get(key, ("", None))
+        if more and more[0]:
+            missing = more[0]
+        if len(more) > 1 and more[1]:
+            labels[key] = more[1]
         source_sections.append(f'<section id="{key}">{src_block(text, missing, where)}</section>')
     source_sections = "\n".join(source_sections)
     # Without JavaScript the schematic is a plain picture the width of the screen (the phone's own pinch zoom and scroll
@@ -619,7 +627,7 @@ def render_html(
     # Inner copper (a 4-layer board's planes) gets a tab each, after the back copper.
     inner = [(f"in{k}", layer, svg) for k, (layer, svg) in enumerate(inner_svgs or [], start=1)]
     at = [k for k, _ in TABS].index("back") + 1
-    tabs = list(TABS[:at]) + [(key, layer) for key, layer, _ in inner] + list(TABS[at:])
+    tabs = [(key, labels.get(key, name)) for key, name in [*TABS[:at], *[(key, layer) for key, layer, _ in inner], *TABS[at:]]]
     inner_sections = "".join(
         f'<section id="{key}">{panel_svg(svg, f"{layer} SVG missing — kicad-cli pcb export svg failed.")}</section>' for key, layer, svg in inner
     )
@@ -1247,16 +1255,76 @@ def _read(path: Path) -> str | None:
     return path.read_text() if path.is_file() else None
 
 
-def _review_sources(board: Path, layout: Path) -> dict[str, tuple[str, str | None]]:
+def review_gen(layout: Path, pcb: Path | None, base: Path) -> dict:
+    """The gen file the reviewed board was emitted from, checked against the build's own record of it
+    (2026-10-17: the tab showed `placed/layout.gen.py` whatever board was reviewed, so after `pcbc build` it showed
+    an older placement than the routed board on the same page):
+
+    - a `routed/` or `fab/` board: `routed/layout.gen.py`, against the route stage's stamp (`inputs.json`), or,
+      when the route stopped unfinished and wrote none, against what it recorded it emitted (`routed/emitted.json`);
+    - a `placed/` board (`pcbc pcb`, `--upto place`): `placed/layout.gen.py`, against `placed/inputs.json`.
+
+    The record must hold the gen file's sha256 **and** the board's (for a fab board, the routed board it was made
+    from): either one different and the file is stale — named with both hashes, never shown. Returns
+    {"path", "stage", "record", "sha", "stale", "text"}; `text` is None whenever `stale` is set."""
+    from .build import EMITTED, INPUTS, _read_stamp, _sha
+
+    out: dict = {"path": None, "stage": None, "record": None, "sha": None, "stale": None, "text": None}
+    if pcb is None:
+        out["stale"] = "no board is reviewed, so no gen file is"
+        return out
+    try:
+        top = Path(pcb).resolve().relative_to(Path(layout).resolve()).parts[0]
+    except ValueError:
+        top = None
+    if top in ("routed", "fab"):
+        gen, board_pcb, out["stage"] = layout / "routed" / "layout.gen.py", layout / "routed" / "layout.kicad_pcb", "route"
+        rec, out["record"] = _read_stamp(layout / INPUTS), "inputs.json"
+        if rec is None:
+            rec, out["record"] = _read_stamp(layout / "routed" / EMITTED), f"routed/{EMITTED}"
+        board_key = "routed"
+    elif top == "placed":
+        gen, board_pcb, out["stage"] = layout / "placed" / "layout.gen.py", layout / "placed" / "layout.kicad_pcb", "place"
+        rec, out["record"] = _read_stamp(layout / "placed" / INPUTS), f"placed/{INPUTS}"
+        board_key = "placed"
+    else:
+        out["stale"] = f"the reviewed board {_shown(pcb, base)} is not emitted from a gen file"
+        return out
+    shown = _shown(gen, base)
+    out["path"] = shown
+    have = _sha(gen)
+    out["sha"] = have
+    if rec is None:
+        out["stale"] = f"{shown} is not shown: the {out['stage']} stage left no record of the gen file it wrote, so nothing says it is the one the reviewed board was emitted from"
+    elif have is None:
+        out["stale"] = f"{shown} is missing: the {out['stage']} stage's record ({out['record']}) says it wrote {str(rec.get('gen'))[:12]}"
+    elif rec.get("gen") != have:
+        out["stale"] = f"{shown} is stale and not shown: its sha256 is {have[:12]}, and the {out['stage']} stage's record ({out['record']}) says it wrote {str(rec.get('gen'))[:12]} (edited, or written by another build); run pcbc build"
+    elif rec.get(board_key) != _sha(board_pcb):
+        out["stale"] = f"{shown} is stale and not shown: it is the one the {out['stage']} stage's record ({out['record']}) names, but that record's board is {str(rec.get(board_key))[:12]} and {_shown(board_pcb, base)} is {str(_sha(board_pcb))[:12]}, so the reviewed board was not emitted from it; run pcbc build"
+    else:
+        out["text"] = _read(gen)
+    return out
+
+
+def _review_sources(board: Path, layout: Path, pcb: Path | None = None, gen: dict | None = None) -> dict[str, tuple]:
     """The four files the source tabs show: (path relative to the board.py directory, text or None when the file is
-    absent)."""
+    absent). The gen tab is `review_gen`'s: (path, text, why it is not shown, the tab's name)."""
     pairs = {
         "schcore": board.parent / "schematic.core.py",
         "schgen": layout / "schematic.gen.py",
         "placecore": board.parent / "layout.core.py",
-        "placegen": layout / "placed" / "layout.gen.py",
     }
-    return {key: (_shown(path, board.parent), _read(path)) for key, path in pairs.items()}
+    out: dict[str, tuple] = {key: (_shown(path, board.parent), _read(path)) for key, path in pairs.items()}
+    g = gen if gen is not None else review_gen(layout, pcb, board.parent)
+    if g["path"] is None:
+        out["placegen"] = ("", None, g["stale"], None)
+    else:
+        who = "the route stage" if g["stage"] == "route" else "the place stage"
+        rel = Path(g["path"]).parent.name + "/layout.gen.py"
+        hint = f"{g['path']}: the gen file {who} emitted the reviewed board from" + (f" (sha256 {g['sha'][:12]}, as {g['record']} records it)" if not g["stale"] else "")
+        out["placegen"] = (hint, g["text"], g["stale"], rel)
+    return out
 
 
 def review_job(board: Path, *, open_html: bool = True) -> dict:
@@ -1373,6 +1441,9 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
     result["no_3d_body"] = no_body
     bodies = bodies_fact(no_body, len(design.instances))
 
+    # The gen tab: the gen file this board was emitted from, checked against the build's record (`review_gen`).
+    gen_rec = review_gen(layout, pcb, board.parent)
+    result["gen"] = {k: gen_rec[k] for k in ("path", "stage", "record", "sha", "stale")}
     gate = _copper_gate(design, pcb, stage, stale)
     # The full page's 3D tab is the GLB; the static page has none, so its notes do not speak of one.
     glb_note = "3D is kicad-cli pcb export glb (tracks, pads, silk, mask)."
@@ -1394,6 +1465,7 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
             + "; ".join(result["readability"])
         ),
         _copper_note(design, pcb, stage, stale, gate),
+        *([f"Gen file: {gen_rec['stale']}."] if gen_rec["stale"] else []),
         *([f"BOM: not shown — the fab package is not fresh ({stale or 'the build stopped before fab'})."] if stage != "fab" else []),
         glb_note,
         f"3D bodies: {bodies[0]}.",
@@ -1413,7 +1485,7 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         stackup=job.stackup,
         pcb_name=_shown(pcb, board.parent),
         source_text=board.read_text(),
-        sources=_review_sources(board, layout),
+        sources=_review_sources(board, layout, pcb, gen_rec),
         sch_svg=sch_svg_text,
         front_svg=_svg(front),
         back_svg=_svg(back),

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
 import time
 from pathlib import Path
 
@@ -834,7 +833,7 @@ def sch_stage(design, board: Path, layout: Path, *, name: str) -> tuple[dict, st
         if step["vector"].get("hard"):
             # §2.6 / PR 5: a hard readability number above 0 is a build error, on every sheet, stated as facts.
             facts = [f"{k}: {m}" for k, ms in (step.get("vector_detail") or {}).items() for m in ms]
-            return step, f"schematic is not readable ({step['vector']['hard']} hard finding{'s' if step['vector']['hard'] != 1 else ''}): " + "; ".join(facts) + _applied_locks_fact(report)
+            return step, f"schematic is not readable ({step['vector']['hard']} hard finding{'s' if step['vector']['hard'] != 1 else ''}): " + "; ".join(facts) + _applied_locks_fact(report) + _relation_locks_fact(design, report)
     _stamp_sch(layout, board, design, traced=seen.record())
     return step, None
 
@@ -851,6 +850,37 @@ def _applied_locks_fact(report: dict) -> str:
     lines = ", ".join(f"{SCH_CORE_FILE}:{n} ({label})" for n, label in applied)
     n = int(report.get("_relaxed_hard") or 0)
     return f"; this sheet applies the locks at {lines}, which differ from the sheet laid out without them; laid out without them it has {n} hard finding{'s' if n != 1 else ''} (pcbc's text boxes)"
+
+
+def _relation_locks_fact(design, report: dict) -> str:
+    """The locks of schematic.core.py the hard findings come from: a relation line (an attach `to=`/`along=`/`below=` the
+    auto-layout would not write, a region anchor's rotation or mirror) or a `SchNet` wire limit of a net a finding names,
+    each one that, left out, takes one of the findings off the sheet (`sch_emit.relation_causes`). refute2:sch
+    2026-10-17: c3_usb's core plus `SchPlace("R_EN", to="U1.3V3")` failed on `wire VBUS runs through GND symbol at U2`
+    and named no line of the file."""
+    import re
+
+    from .sch_core import SCH_CORE_FILE
+    from .sch_emit import relation_causes
+
+    vec = report.get("readability") or {}
+    facts = [f for ms in (vec.get("detail") or {}).values() for f in ms]
+    nets = {m.group(1) for f in facts for m in [re.match(r"wire (\S+) ", f)] if m}
+    found = relation_causes(design, facts, vec.get("_involved"), nets)
+    if not found:
+        return ""
+
+    def said(n: int, gone: int) -> str:
+        of = found["of"]
+        return (f"{gone} of the {of} hard finding{'s' if of != 1 else ''} pcbc's text boxes give {'is' if gone == 1 else 'are'} gone "
+                f"(that sheet has {n} hard finding{'s' if n != 1 else ''})")
+
+    if found.get("together"):
+        lines = ", ".join(f"{SCH_CORE_FILE}:{n} ({form})" for n, form, _h, _g in found["lines"])
+        _n, _f, h, g = found["lines"][0]
+        return f"; laid out without the locks at {lines} together ({said(h, g)}), and without any one of them alone none goes"
+    parts = [f"{SCH_CORE_FILE}:{n} ({form}): without it {said(h, g)}" for n, form, h, g in found["lines"]]
+    return "; the findings come from the lock" + ("s" if len(parts) > 1 else "") + " at " + "; ".join(parts)
 
 
 def _name_locked_off_paper(step: dict, report: dict) -> None:
@@ -903,16 +933,17 @@ def _name_applied_poses(step: dict, posed: dict, region_of: dict | None = None) 
         step["readability"] = [named(m) for m in step["readability"]]
 
 
-def _stamp_place(layout: Path, board: Path, design, traced: dict | None = None) -> None:
+def _stamp_place(layout: Path, board: Path, design, traced: dict | None = None, placed_dir: Path | None = None) -> None:
     """`layout/<name>/placed/inputs.json`, written only when the place stage **emitted** its board
     (`--upto place`, `pcbc pcb`): the hashes of `board.py`, its local modules and part files, of the
     place-only board and its `layout.gen.py`, and of the sidecars beside it. No later stage reads
     these files (the route stage places again, in memory); the stamp is so that a hand edit of the
     place-only board is stale, never reviewed as the build's."""
     now = _inputs(board, design)
-    placed = layout / "placed" / "layout.kicad_pcb"
+    pdir = Path(placed_dir) if placed_dir is not None else layout / "placed"
+    placed = pdir / "layout.kicad_pcb"
     _write_stamp(
-        layout / "placed" / INPUTS,
+        pdir / INPUTS,
         {
             "board": now["board"],
             "parts": now["parts"],
@@ -921,7 +952,7 @@ def _stamp_place(layout: Path, board: Path, design, traced: dict | None = None) 
             "core": now["core"],
             "core_reads": now["core_reads"],
             "placed": _sha(placed),
-            "gen": _sha(layout / "placed" / "layout.gen.py"),
+            "gen": _sha(pdir / "layout.gen.py"),
             "sidecars": _sidecars(placed),
             "traced": traced,
         },
@@ -957,16 +988,29 @@ def _sidecar_drift(pcb: Path, was: dict | None) -> str | None:
     return None
 
 
+EMITTED = "emitted.json"
+
+
+def _write_emitted(routed_dir: Path) -> None:
+    """`routed/emitted.json`: the gen file and the board the route stage left, by content, written for every
+    route that emitted one — finished or not. It is not a stamp (only `inputs.json` says a route is done);
+    it is what review checks the gen file it shows against when the route stopped unfinished and wrote
+    no stamp (2026-10-17)."""
+    gen, pcb = Path(routed_dir) / "layout.gen.py", Path(routed_dir) / "layout.kicad_pcb"
+    if gen.exists() or pcb.exists():
+        _write_stamp(Path(routed_dir) / EMITTED, {"gen": _sha(gen), "routed": _sha(pcb)})
+
+
 def _unstamp(layout: Path) -> None:
     if (layout / INPUTS).exists():
         (layout / INPUTS).unlink()
 
 
-def fab_outputs(layout: Path) -> dict[str, str | None]:
+def fab_outputs(layout: Path, fab_dir: Path | None = None) -> dict[str, str | None]:
     """Every file under `layout/<name>/fab/` but the stamp itself, by content, keyed by its path
     relative to `fab/`: the fab board, the Gerbers, the drill files and their maps, the BOM, the CPL,
     the DRC report, the notes and the report."""
-    fab = layout / "fab"
+    fab = Path(fab_dir) if fab_dir is not None else layout / "fab"
     if not fab.is_dir():
         return {}
     # Only the stamp itself, by its path: a file named `inputs.json` anywhere else under `fab/` is a
@@ -975,17 +1019,13 @@ def fab_outputs(layout: Path) -> dict[str, str | None]:
     return {p.relative_to(fab).as_posix(): _sha(p) for p in sorted(fab.rglob("*")) if p.is_file() and p.relative_to(fab).as_posix() != INPUTS}
 
 
-def _stamp_fab(layout: Path, traced: dict | None = None) -> None:
+def _stamp_fab(layout: Path, traced: dict | None = None, fab_dir: Path | None = None) -> None:
     """`layout/<name>/fab/inputs.json`: the routed board the fab package was made from and every file
     the fab stage wrote (`fab_outputs`), by content, written when it succeeds. A fab board narrowed by
     hand, a deleted Gerber or drill file, is stale from fab, never "skipped: fab, ok" (third review
     A4/T4)."""
-    _write_stamp(layout / "fab" / INPUTS, {"routed": _sha(layout / "routed" / "layout.kicad_pcb"), "outputs": fab_outputs(layout), "traced": traced})
-
-
-def _unstamp_fab(layout: Path) -> None:
-    if (layout / "fab" / INPUTS).exists():
-        (layout / "fab" / INPUTS).unlink()
+    fab = Path(fab_dir) if fab_dir is not None else layout / "fab"
+    _write_stamp(fab / INPUTS, {"routed": _sha(layout / "routed" / "layout.kicad_pcb"), "outputs": fab_outputs(layout, fab), "traced": traced})
 
 
 NEVER_EDITED = "it is build output, never edited"
@@ -1176,23 +1216,19 @@ def _place_outline(placement) -> dict | None:
     return {"source": "derived", "rect": list(d.fit), "R": list(d.R), "sides": d.sides, "line": line(d, d.fit, d.sides, placement_only=True), "A": d.A, "m": d.m}
 
 
-def place_stage(design, board: Path, layout: Path, *, name: str, emit: bool) -> tuple[dict, object, str | None]:
+def place_stage(design, board: Path, layout: Path, *, name: str, emit: bool, out_dir: Path | None = None) -> tuple[dict, object, str | None]:
     """The place stage: `place_native.place` in memory, the place-only board checked in memory. With
     `emit` (`--upto place`, `pcbc pcb`) it is also **emitted** — `placed/layout.gen.py` and
     `placed/layout.kicad_pcb`, written by the same `emit_board` the route stage uses — and stamped; no
-    later stage reads them. Returns (the step record, the placement, the error or None)."""
-    import shutil
-
+    later stage reads them. `out_dir` is where they are written: the staged `placed/` (`staging.Stage`),
+    which the caller swaps in when this returns. Nothing here removes the canonical `placed/`: a full
+    build leaves it standing until its route is swapped in (2026-10-17: the waist board's build 29 removed
+    it at the start and was killed hours later with nothing). Returns (the step record, the placement,
+    the error or None)."""
     from .check import check_text
     from .place_native import emitted_text, place
 
-    placed_dir = layout / "placed"
-    if (placed_dir / INPUTS).exists():
-        (placed_dir / INPUTS).unlink()
-    if not emit and placed_dir.exists():
-        # A full build writes no place-only board (the route stage places again, in memory); one left
-        # by an earlier `--upto place` is not this build's and goes, so the tree is the sources'.
-        shutil.rmtree(placed_dir)
+    placed_dir = Path(out_dir) if out_dir is not None else layout / "placed"
     placement = place(design, name=name, base=layout / "routed")
     step: dict = {
         "stage": "place",
@@ -1217,9 +1253,7 @@ def place_stage(design, board: Path, layout: Path, *, name: str, emit: bool) -> 
         from .layout_emit import stamp
         from .project import write_sidecars
 
-        if placed_dir.exists():
-            shutil.rmtree(placed_dir)
-        placed_dir.mkdir(parents=True)
+        placed_dir.mkdir(parents=True, exist_ok=True)
         copper = stamp(design, placement.copper)
         graphics = [*placement.graphics, *placement.marks]
         assign_ids(copper, set(), graphics)
@@ -1264,10 +1298,17 @@ def pcb_job(board: Path) -> dict:
     job = compile_design(design)
     result["constraints"] = job.constraints.to_dict() if job.constraints is not None else None
     result["rules"] = rules_summary(job)
-    with tracing("place", board.parent) as place_seen:
-        step, _placement, err = place_stage(design, board, layout, name=name, emit=True)
-    if not err:
-        _stamp_place(layout, board, design, traced=place_seen.record())
+    from .staging import Stage
+
+    # Staged (`staging.Stage`): the last good `placed/` stays until this placement is written whole.
+    with Stage(layout / "placed") as st:
+        st.keep(result)
+        with tracing("place", board.parent) as place_seen:
+            step, _placement, err = place_stage(design, board, layout, name=name, emit=True, out_dir=st.dir)
+        st.keep(step)
+        if not err:
+            st.fix_files()
+            _stamp_place(layout, board, design, traced=st.fix(place_seen.record()), placed_dir=st.dir)
     result["placed"] = str(layout / "placed" / "layout.kicad_pcb")
     result["layout_report"] = step.get("layout", [])
     result["layout_notes"] = step.get("notes", [])
@@ -1344,17 +1385,13 @@ def _unconnected_nets(gate: dict) -> list[str]:
 
 
 def _clear_built(layout: Path) -> None:
-    """The place, route and fab outputs and their stamps: what a refused source must not leave standing."""
-    import shutil
+    """The place, route and fab outputs and their stamps: what a refused source must not leave standing.
+    Each is moved to `.prev/` (`staging.retire`), the fallback, never deleted."""
+    from .staging import retire
 
-    _unstamp(layout)
+    retire(layout / "routed", record=layout / INPUTS)
     for sub in ("placed", "fab"):
-        if (layout / sub).exists():
-            shutil.rmtree(layout / sub)
-    routed = layout / "routed"
-    for f in ("layout.kicad_pcb", "layout.gen.py"):
-        if (routed / f).exists():
-            (routed / f).unlink()
+        retire(layout / sub)
 
 
 class _Clock:
@@ -1507,44 +1544,66 @@ def _build_job(
             result["error"] = err
             return result
 
+    from .staging import Stage
+
     placement = None
     if "place" in plan:
         clock.start("place")
-        # The route stage's own record goes first: a board routed from an earlier placement must not
-        # be mistaken for this one.
-        _unstamp(layout)
-        with tracing("place", root) as place_seen:
-            step, placement, err = place_stage(design, board, layout, name=name, emit=upto == "place")
-        result["steps"].append(step)
-        if step.get("outline") and upto == "place":
-            result["outline"] = step["outline"]
-        if err:
-            result["error"] = err
-            return result
         if upto == "place":
-            _stamp_place(layout, board, design, traced=place_seen.record())
+            # `--upto place` emits `placed/`, staged (`staging.Stage`): the last good one stays until this one
+            # is written whole. The route stage's own record goes when it is swapped in: a board routed from
+            # an earlier placement must not be mistaken for this one.
+            from .staging import Stage
+
+            with Stage(layout / "placed") as st:
+                st.keep(result)
+                st.then(lambda: _unstamp(layout))
+                with tracing("place", root) as place_seen:
+                    step, placement, err = place_stage(design, board, layout, name=name, emit=True, out_dir=st.dir)
+                st.keep(step)
+                result["steps"].append(step)
+                if step.get("outline"):
+                    result["outline"] = step["outline"]
+                if err:
+                    result["error"] = err
+                    return result
+                st.fix_files()
+                _stamp_place(layout, board, design, traced=st.fix(place_seen.record()), placed_dir=st.dir)
+        else:
+            # A full build writes no place-only board (the route stage places again, in memory) and
+            # touches no stage output here: they are replaced when the route is swapped in.
+            with tracing("place", root) as place_seen:
+                step, placement, err = place_stage(design, board, layout, name=name, emit=False)
+            result["steps"].append(step)
+            if err:
+                result["error"] = err
+                return result
 
     routed = layout / "routed" / "layout.kicad_pcb"
     if "route" in plan:
         clock.start("route")
         # M2: everything the route stage opens, runs and reads from the environment — the core file's
         # helpers and data files, the part files, pcbc's own code — is stamped as it was seen (`trace`).
-        with tracing("route", root) as route_seen:
-            # A route that fails must not leave the last build's board, gen or Gerbers standing where a
-            # plain `pcbc build` would call them done (`_done`): this stage's outputs go first, and the
-            # fab outputs made from them with them.
-            _unstamp(layout)
-            if (layout / "fab").exists():
-                import shutil
+        with tracing("route", root) as route_seen, Stage(layout / "routed", record=layout / INPUTS) as st:
+            # Staged (`staging.Stage`): the route writes `routed/` under a staging root, and it replaces the
+            # canonical one only when this stage returns — finished, refused or unfinished. The `routed/` it
+            # replaces moves to `.prev/` with its stamp, and the place-only board and the fab package made
+            # from the older board go there with it, so a route that fails leaves nothing of the last build
+            # where a plain `pcbc build` would call it done (`_done`), and a build that is killed or crashes
+            # leaves the last result, stamp and all, exactly as it was (2026-10-17: waist build 29).
+            from .staging import retire
 
-                shutil.rmtree(layout / "fab")
+            st.keep(result)
+            st.last(lambda: _write_emitted(st.dir))
+            st.then(lambda: (retire(layout / "fab"), retire(layout / "placed")))
+            routed = st.dir / "layout.kicad_pcb"
             # The route stage is `layout_job`: place (again, in memory, when this run did not), route,
             # write `layout.gen.py`, emit. Every gate from here down reads that emitted board, which is
             # also what fab reads.
             from .layout_job import layout_job, roles_doc
 
             try:
-                step = layout_job(design, out=routed, board=board, name=name, placement=placement)
+                step = layout_job(design, out=routed, board=board, name=name, placement=placement, base=layout / "routed")
             except ValueError as exc:
                 # Every refusal is returned, never raised (fifth review, C3).
                 step = {"pcb": str(routed), "error": f"the route stage stopped: {exc}"}
@@ -1824,34 +1883,40 @@ def _build_job(
             if not gate["ok"]:
                 result["error"] = "copper is not board.py's netlist, or fails KiCad DRC: " + "; ".join(gate["fails"])
                 return result
-            _stamp(layout, board, design, traced=route_seen.record(), outline=step.get("outline"))
+            # The stamp is written after the swap (it lies outside `routed/`), from the record of the
+            # staged files with every staged path written as its canonical one.
+            traced = st.fix(route_seen.record())
+            st.then(lambda: _stamp(layout, board, design, traced=traced, outline=step.get("outline")))
 
+    routed = layout / "routed" / "layout.kicad_pcb"
     if "fab" in plan:
         clock.start("fab")
         if not routed.exists():
             result["error"] = "fab needs the routed board (layout/<name>/routed/layout.kicad_pcb); run the route stage"
             return result
         job = compile_design(design)
-        # The fab package's own record goes first and is written again only when this fab succeeds,
-        # and the whole directory goes: the fab stamp records every file under `fab/`.
-        _unstamp_fab(layout)
-        if (layout / "fab").exists():
-            import shutil
+        # Staged (`staging.Stage`): the package is written whole under a staging root, stamped there when
+        # this fab succeeds (the stamp records every file under `fab/`), and swapped in when the stage
+        # returns; the package it replaces goes to `.prev/fab`. A killed fab leaves the last one standing.
+        from .staging import Stage
 
-            shutil.rmtree(layout / "fab")
-        with tracing("fab", root) as fab_seen:
-            step = fab_job(job, routed, out_dir=layout / "fab", design=design)
-        # `power` is a move, not a gate (`ampacity.power_moves`); `--strict-power` makes it stop the build.
-        moves = step.get("power_moves") or []
-        result["steps"].append(
-            {"stage": "fab", "fab": step.get("fab"), "power": moves, "error": step.get("error")}
-        )
-        if moves:
-            result["power"] = moves
-        if step.get("error"):
-            result["error"] = step["error"]
-            return result
-        _stamp_fab(layout, traced=fab_seen.record())
+        with Stage(layout / "fab") as st:
+            st.keep(result)
+            with tracing("fab", root) as fab_seen:
+                step = fab_job(job, routed, out_dir=st.dir, design=design, report_root=layout)
+            st.keep(step)
+            # `power` is a move, not a gate (`ampacity.power_moves`); `--strict-power` makes it stop the build.
+            moves = step.get("power_moves") or []
+            result["steps"].append(
+                {"stage": "fab", "fab": step.get("fab"), "power": moves, "error": step.get("error")}
+            )
+            if moves:
+                result["power"] = moves
+            if step.get("error"):
+                result["error"] = step["error"]
+                return result
+            st.fix_files()
+            _stamp_fab(layout, traced=st.fix(fab_seen.record()), fab_dir=st.dir)
 
     result["ok"] = True
     return result

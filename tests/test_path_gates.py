@@ -38,16 +38,18 @@ SEG = re.compile(r'\(segment\s*\(start ([-0-9.]+) ([-0-9.]+)\)\s*\(end ([-0-9.]+
 VIA = re.compile(r'\(via\s*\(at ([-0-9.]+) ([-0-9.]+)\)(?:.|\n)*?\(uuid "([^"]+)"\)\s*\)')
 
 
+# On the 0.05 mm grid (r3-grid, docs/direction.md §5d): each checkpoint pose of 2026-10-01 moved with U1 (left=15, top=8 now
+# resolves to (16.5, 8.85), +0.04 mm each way) and put on its nearest grid point.
 PRE_D14_PLACES = (
-    ('\nPlace("C_IN1", to="U1.VIN")', '\nPlace("C_IN1", at=(16.46, 11.676), rot=180)'),
-    ('\nPlace("C_IN2", to="U1.VIN")', '\nPlace("C_IN2", at=(19.82, 9.46), rot=0)'),
-    ('\nPlace("L1", to="U1.SW")', '\nPlace("L1", at=(22.84, 13.996), rot=180)'),
-    ('\nPlace("C_OUT1", to="L1.2")', '\nPlace("C_OUT1", at=(29.082, 13.996), rot=0)'),
-    ('\nPlace("C_OUT2", to="L1.2")', '\nPlace("C_OUT2", at=(29.082, 16.246), rot=0)'),
-    ('\nPlace("C_BOOT", to="U1.BOOT")', '\nPlace("C_BOOT", at=(15.99, 6.464), rot=0)'),
-    ('\nPlace("R_EN", to="U1.EN")', '\nPlace("R_EN", at=(18.22, 6.454), rot=180)'),
-    ('\nPlace("R_FB_TOP", to="U1.FB")', '\nPlace("R_FB_TOP", at=(19.05, 7.66), rot=180)'),
-    ('\nPlace("R_FB_BOT", to="U1.FB")', '\nPlace("R_FB_BOT", at=(20.42, 6.454), rot=0)'),
+    ('\nPlace("C_IN1", to="U1.VIN")', '\nPlace("C_IN1", at=(16.5, 11.7), rot=180)'),
+    ('\nPlace("C_IN2", to="U1.VIN")', '\nPlace("C_IN2", at=(19.85, 9.5), rot=0)'),
+    ('\nPlace("L1", to="U1.SW")', '\nPlace("L1", at=(22.9, 14.05), rot=180)'),
+    ('\nPlace("C_OUT1", to="L1.2")', '\nPlace("C_OUT1", at=(29.1, 14.05), rot=0)'),
+    ('\nPlace("C_OUT2", to="L1.2")', '\nPlace("C_OUT2", at=(29.1, 16.3), rot=0)'),
+    ('\nPlace("C_BOOT", to="U1.BOOT")', '\nPlace("C_BOOT", at=(16.05, 6.5), rot=0)'),
+    ('\nPlace("R_EN", to="U1.EN")', '\nPlace("R_EN", at=(18.25, 6.5), rot=180)'),
+    ('\nPlace("R_FB_TOP", to="U1.FB")', '\nPlace("R_FB_TOP", at=(19.1, 7.7), rot=180)'),
+    ('\nPlace("R_FB_BOT", to="U1.FB")', '\nPlace("R_FB_BOT", at=(20.45, 6.5), rot=0)'),
 )
 """buck's relation-placed parts where the checkpoint build of 2026-10-01 put them (before decision 4)."""
 

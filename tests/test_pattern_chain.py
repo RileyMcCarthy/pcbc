@@ -95,23 +95,25 @@ def _ctx(name: str) -> PatternCtx:
     return PatternCtx(scene=scene, design=design, job=job, cs=job.constraints, board=_uuid_name(name), stage="mid")
 
 
+# On the 0.05 mm grid (r3-grid, docs/direction.md §5d): each pre-decision-4 pose at its nearest grid point, J1's three
+# (U3, R_CC1, R_CC2) first moved with J1, which docks 0.02 mm higher on the grid.
 _C3_PRE_D4 = (
-    ('\nPlace("U3", to="J1.DP1"', '\nPlace("U3", at=(19.6125, 18.6385), rot=180'),
-    ('\nPlace("R_CC1", to="J1.CC1"', '\nPlace("R_CC1", at=(15.99, 19.8685), rot=180'),
-    ('\nPlace("R_CC2", to="J1.CC2"', '\nPlace("R_CC2", at=(22.75, 19.4085), rot=90'),
-    ('\nPlace("C_VBUS_HF", to="U2.VIN"', '\nPlace("C_VBUS_HF", at=(30.863, 12.17), rot=90'),
-    ('\nPlace("C_VBUS", to="U2.VIN"', '\nPlace("C_VBUS", at=(29.843, 10.25), rot=180'),
-    ('\nPlace("C_3V3_HF", to="U2.VOUT"', '\nPlace("C_3V3_HF", at=(36.66, 11.23), rot=270'),
-    ('\nPlace("C_3V3", to="U2.VOUT"', '\nPlace("C_3V3", at=(35.8625, 9.07), rot=0'),
-    ('\nPlace("C_MCU_HF", to="U1.3V3"', '\nPlace("C_MCU_HF", at=(9.37, 15.36), rot=180'),
-    ('\nPlace("C_MCU", to="U1.3V3"', '\nPlace("C_MCU", at=(11.35, 16.38), rot=270'),
-    ('\nPlace("R_EN", to="U1.EN"', '\nPlace("R_EN", at=(13.34, 15.37), rot=0'),
-    ('\nPlace("C_EN", to="U1.EN"', '\nPlace("C_EN", at=(15.58, 15.36), rot=0'),
+    ('\nPlace("U3", to="J1.DP1"', '\nPlace("U3", at=(19.6, 18.6), rot=180'),
+    ('\nPlace("R_CC1", to="J1.CC1"', '\nPlace("R_CC1", at=(16, 19.85), rot=180'),
+    ('\nPlace("R_CC2", to="J1.CC2"', '\nPlace("R_CC2", at=(22.75, 19.4), rot=90'),
+    ('\nPlace("C_VBUS_HF", to="U2.VIN"', '\nPlace("C_VBUS_HF", at=(30.85, 12.15), rot=90'),
+    ('\nPlace("C_VBUS", to="U2.VIN"', '\nPlace("C_VBUS", at=(29.85, 10.25), rot=180'),
+    ('\nPlace("C_3V3_HF", to="U2.VOUT"', '\nPlace("C_3V3_HF", at=(36.65, 11.25), rot=270'),
+    ('\nPlace("C_3V3", to="U2.VOUT"', '\nPlace("C_3V3", at=(35.85, 9.05), rot=0'),
+    ('\nPlace("C_MCU_HF", to="U1.3V3"', '\nPlace("C_MCU_HF", at=(9.35, 15.35), rot=180'),
+    ('\nPlace("C_MCU", to="U1.3V3"', '\nPlace("C_MCU", at=(11.35, 16.4), rot=270'),
+    ('\nPlace("R_EN", to="U1.EN"', '\nPlace("R_EN", at=(13.35, 15.35), rot=0'),
+    ('\nPlace("C_EN", to="U1.EN"', '\nPlace("C_EN", at=(15.6, 15.35), rot=0'),
     ('\nPlace("SW_RST", to="U1.EN"', '\nPlace("SW_RST", at=(13.1, 20.55), rot=270'),
-    ('\nPlace("R_BOOT", to="U1.IO9"', '\nPlace("R_BOOT", at=(18.77, 4.36), rot=90'),
+    ('\nPlace("R_BOOT", to="U1.IO9"', '\nPlace("R_BOOT", at=(18.75, 4.35), rot=90'),
     ('\nPlace("SW_BOOT", to="U1.IO9"', '\nPlace("SW_BOOT", at=(19.95, 8.05), rot=270'),
-    ('\nPlace("R_LED", to="U1.IO10"', '\nPlace("R_LED", at=(19.23, 11.2), rot=0'),
-    ('\nPlace("D1", to="R_LED.2"', '\nPlace("D1", at=(21.84, 11.45), rot=180'),
+    ('\nPlace("R_LED", to="U1.IO10"', '\nPlace("R_LED", at=(19.25, 11.2), rot=0'),
+    ('\nPlace("D1", to="R_LED.2"', '\nPlace("D1", at=(21.85, 11.45), rot=180'),
 )
 """Every part c3_usb attaches with Place(to=), declared where the relation placer put it before decision 4
 (2026-10-01; placement now keeps the USB pair's exit corridors at J1 and U1 clear and moved four of them), so the

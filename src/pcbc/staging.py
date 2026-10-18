@@ -96,6 +96,34 @@ def retire(final: Path, *, record: Path | None = None) -> Path | None:
     return prev
 
 
+_RENAME_SWAP = 0x2  # macOS <stdio.h>: renamex_np's RENAME_SWAP
+_RENAME_EXCHANGE = 0x2  # Linux <linux/fs.h>: renameat2's RENAME_EXCHANGE
+_AT_FDCWD = -100
+
+
+def exchange(a: Path, b: Path) -> bool:
+    """Swap the two paths in one atomic step (`renamex_np(RENAME_SWAP)` on macOS, `renameat2(RENAME_EXCHANGE)` on
+    Linux). False, with nothing changed, where the system or the file system cannot."""
+    import ctypes
+    import ctypes.util
+    import sys
+
+    try:
+        libc = ctypes.CDLL(ctypes.util.find_library("c") or None, use_errno=True)
+        fa, fb = os.fsencode(str(a)), os.fsencode(str(b))
+        if sys.platform == "darwin":
+            fn = libc.renamex_np
+            fn.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+            return fn(fa, fb, _RENAME_SWAP) == 0
+        if sys.platform.startswith("linux"):
+            fn = libc.renameat2
+            fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+            return fn(_AT_FDCWD, fa, _AT_FDCWD, fb, _RENAME_EXCHANGE) == 0
+    except (AttributeError, OSError):
+        return False
+    return False
+
+
 def _retoken(value, old: str, new: str, tail: str | None = None):
     """`value` with `old` written as `new` in every string, in place where it is a dict or a list; with `tail`, a
     string that ends in it loses it too (`FileStage`: the staging root is the canonical directory itself, so the
@@ -184,13 +212,55 @@ class Stage:
         self.fix_files()
         for fn in self.before:
             fn()
-        retire(self.final, record=self.record)
-        if any(self.dir.iterdir()):
-            os.replace(self.dir, self.final)
+        staged_record = self.root / self.record.name if self.record is not None else None
+        if any(self.dir.iterdir()) and self.final.is_dir():
+            # The record leaves first (the canonical directory is then unstamped, never stamped for a directory it
+            # does not describe); the directories are exchanged in one step where the system can (`exchange`), so a
+            # kill between two renames never leaves no canonical directory (refute2:infra 2026-10-18: a kill between
+            # `retire`'s rename and the staged one left no `routed/` and no stamp, and the next build swept the
+            # complete staged route); then the stage's own record, written beside its directory, comes in.
+            tmp_record = None
+            if self.record is not None and Path(self.record).exists():
+                (self.layout / PREV).mkdir(exist_ok=True)
+                tmp_record = self.layout / PREV / f".{self.final.name}.inputs.json"
+                os.replace(self.record, tmp_record)
+            if exchange(self.dir, self.final):
+                self._take_record(staged_record)
+                prev = self.layout / PREV / self.final.name
+                if prev.exists():
+                    shutil.rmtree(prev)
+                prev.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(self.dir, prev)  # the old directory, now at the staged path
+                if tmp_record is not None:
+                    os.replace(tmp_record, prev / "inputs.json")
+            else:
+                if tmp_record is not None:
+                    os.replace(tmp_record, self.record)
+                retire(self.final, record=self.record)
+                os.replace(self.dir, self.final)
+                self._take_record(staged_record)
+        else:
+            retire(self.final, record=self.record)
+            if any(self.dir.iterdir()):
+                os.replace(self.dir, self.final)
+                self._take_record(staged_record)
         self._drop()
         self.committed = True
         for fn in self.after:
             fn()
+
+    def _take_record(self, staged: Path | None) -> None:
+        """The stage's record of its directory (the route's `inputs.json`, which lies outside `routed/`), written into
+        the staging root by the stage (`record_path`) and moved in just after the directory it describes."""
+        if staged is not None and staged.is_file():
+            os.replace(staged, self.record)
+
+    def record_path(self) -> Path:
+        """Where the stage writes its record of `dir` (`record`'s name, in the staging root): `commit` moves it into
+        place right after the directory, so no step of the stage runs between the swap and the stamp."""
+        if self.record is None:
+            raise ValueError("this stage has no record")
+        return self.root / Path(self.record).name
 
     def discard(self) -> None:
         self._drop()

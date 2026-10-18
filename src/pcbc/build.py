@@ -992,14 +992,17 @@ def _stamp_place(layout: Path, board: Path, design, traced: dict | None = None, 
     )
 
 
-def _stamp(layout: Path, board: Path, design=None, traced: dict | None = None, outline: dict | None = None) -> None:
+def _stamp(layout: Path, board: Path, design=None, traced: dict | None = None, outline: dict | None = None,
+           routed_dir: Path | None = None, out: Path | None = None) -> None:
     """`layout/<name>/inputs.json`: what the route stage consumed (`board.py`, `layout.core.py`, the
     part files, the local modules) and what it wrote (`layout.gen.py`, the emitted board after the
     copper gate's save and uuid pinning, and the sidecars beside it), by content, and what it was
     seen to read and run (`traced`, which carries the hash of pcbc's own code). A plain build compares
     every one of these."""
     now = _inputs(board, design)
-    routed = layout / "routed"
+    # `routed_dir`/`out`: the staged `routed/` and the stamp's place in the staging root (`Stage.record_path`), which
+    # the commit moves in right after the directory it describes.
+    routed = Path(routed_dir) if routed_dir is not None else layout / "routed"
     now["gen"] = _sha(routed / "layout.gen.py")
     now["routed"] = _sha(routed / "layout.kicad_pcb")
     now["sidecars"] = _sidecars(routed / "layout.kicad_pcb")
@@ -1007,7 +1010,7 @@ def _stamp(layout: Path, board: Path, design=None, traced: dict | None = None, o
     if outline:
         # The outline the route stage drew (O on a derived board): later stages read it here and on Edge.Cuts (B.4).
         now["outline"] = {"source": outline.get("source"), "rect": outline.get("rect")}
-    _write_stamp(layout / INPUTS, now)
+    _write_stamp(Path(out) if out is not None else layout / INPUTS, now)
 
 
 def _sidecar_drift(pcb: Path, was: dict | None) -> str | None:
@@ -1930,11 +1933,13 @@ def _build_job(
             if not gate["ok"]:
                 result["error"] = "copper is not board.py's netlist, or fails KiCad DRC: " + "; ".join(gate["fails"])
                 return result
-            # The stamp is written after the swap (it lies outside `routed/`), from the record of the
-            # staged files with every staged path written as its canonical one.
+            # The stamp lies outside `routed/`: written from the staged files into the staging root just before the
+            # swap, with every staged path written as its canonical one, and moved in right after the directory
+            # (`Stage.record_path`; refute2:infra 2026-10-18: written after the swap, a kill in the 3 ms between left
+            # a finished route unstamped, and review called it unfinished).
             traced = st.fix(route_seen.record())
             finished.append(True)
-            st.then(lambda: _stamp(layout, board, design, traced=traced, outline=step.get("outline")))
+            st.last(lambda: _stamp(layout, board, design, traced=traced, outline=step.get("outline"), routed_dir=st.dir, out=st.record_path()))
 
     routed = layout / "routed" / "layout.kicad_pcb"
     if "fab" in plan:

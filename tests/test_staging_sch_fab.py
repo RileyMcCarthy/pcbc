@@ -310,3 +310,49 @@ def test_review_reviews_an_unfinished_routes_board_only_as_emitted_and_checks_th
     pcb.write_text(pcb.read_text() + "\n")
     r = review_job(board, open_html=False)
     assert r["pcb"] is None and "is not the board the route stage emitted" in r["error"] and "routed/emitted.json records" in r["error"], r
+
+
+# ------------------------------------------------------------------------------------------- the swap, one step
+
+
+@pytest.mark.skipif(sys.platform not in ("darwin",) and not sys.platform.startswith("linux"), reason="renamex_np / renameat2")
+def test_exchange_swaps_two_directories_in_one_step(tmp_path: Path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / "x").write_text("a\n")
+    (tmp_path / "b").mkdir()
+    (tmp_path / "b" / "x").write_text("b\n")
+    assert staging.exchange(tmp_path / "a", tmp_path / "b")
+    assert (tmp_path / "a" / "x").read_text() == "b\n" and (tmp_path / "b" / "x").read_text() == "a\n"
+    assert not staging.exchange(tmp_path / "a", tmp_path / "missing") and (tmp_path / "a" / "x").read_text() == "b\n"
+
+
+@pytest.mark.skipif(sys.platform not in ("darwin",) and not sys.platform.startswith("linux"), reason="renamex_np / renameat2")
+def test_a_stage_never_leaves_its_directory_absent_and_its_record_arrives_right_after_it(tmp_path: Path, monkeypatch):
+    """refute2:infra's minor defects: the swap was two renames (a kill between them left no `routed/` and no stamp), and
+    the route stamp was written after the swap (3 ms in which a finished route read as unfinished). Now the directories
+    are exchanged in one step, and the stage's record, written into the staging root, is the next rename."""
+    layout = tmp_path / "layout" / "b"
+    (layout / "routed").mkdir(parents=True)
+    (layout / "routed" / "layout.gen.py").write_text("old\n")
+    (layout / INPUTS).write_text('{"gen": "old"}\n')
+    seen: list[tuple[str, bool, str | None, str | None]] = []
+    real = os.replace
+
+    def spy(src, dst):
+        gen = layout / "routed" / "layout.gen.py"
+        stamp = layout / INPUTS
+        seen.append((Path(dst).name, (layout / "routed").is_dir(), gen.read_text() if gen.exists() else None, stamp.read_text() if stamp.exists() else None))
+        return real(src, dst)
+
+    monkeypatch.setattr(staging.os, "replace", spy)
+    with staging.Stage(layout / "routed", record=layout / INPUTS) as st:
+        (st.dir / "layout.gen.py").write_text("new\n")
+        st.last(lambda: st.record_path().write_text('{"gen": "new"}\n'))
+    # The canonical directory is there at every rename of the commit.
+    assert seen and all(present for _, present, _, _ in seen), seen
+    # The old record left before the directories were exchanged; the new one came in next, with the new directory in place.
+    assert seen[0][0] == ".routed.inputs.json" and seen[0][2] == "old\n" and seen[0][3] == '{"gen": "old"}\n', seen
+    assert seen[1] == (INPUTS, True, "new\n", None), seen
+    assert (layout / INPUTS).read_text() == '{"gen": "new"}\n' and (layout / "routed" / "layout.gen.py").read_text() == "new\n"
+    assert (layout / ".prev" / "routed" / "layout.gen.py").read_text() == "old\n" and (layout / ".prev" / "routed" / INPUTS).read_text() == '{"gen": "old"}\n'
+    assert not st.root.exists() and not (layout / ".prev" / ".routed.inputs.json").exists()

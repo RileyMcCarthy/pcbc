@@ -294,9 +294,12 @@ def test_derived_edge_groups_dock_on_the_grid(tmp_path):
     the docking line not taken from where the rounded move left the group."""
     from conftest import copy_board_file
 
+    import shutil
+
     src = ROOT / "examples" / "c3_usb" / "c3_usb.py"
     board = tmp_path / "c3_usb.py"
     copy_board_file(board, src)
+    shutil.copytree(src.parent / "components", tmp_path / "components")
     pl = place(load_board(board), name="c3_usb", base=tmp_path)
     assert pl.error is None and pl.grid_errors == [], (pl.error, pl.grid_errors)
     poses = {p.ref: p for p in pl.poses}

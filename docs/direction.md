@@ -369,13 +369,22 @@ all the last hop into a pad, made by the router's min-leg tidy joining two verti
   no lattice cell stands inside a pad of the net. Tap stubs, the relaxer and the direct pad-to-pad paths obey
   the same judge (`route_grid.entry_breach`), and the build checks the emitted board with it. A custom pad's
   anchor primitive lying inside its own copper polygon is not a pad anyone enters (`route_grid.entry_pads`).
-- **Parts the generator places sit on a 0.05 mm grid in 90 degree steps.** A `Place(to=)` part moves outward
-  along its attach direction to the next grid line; across it, a spot with its pad on the partner pin's line (a
-  straight run) keeps that line exactly, on the grid or not, and any other spot is on the grid. The straight
-  run is taken whenever its spot is clear at the nearest attach distance (lateral 0 is tried first). Searching
-  it farther out, priced against the jog it saves, was measured and refused: node's D1 and U4 lost every
-  orientation-mark spot and buck lost a link (2026-10-17). A coordinate a `Place()` writes, an edge anchor and a rotation set by `rotate=` are locks and are never moved
-  onto the grid (§6).
+- **Every part's origin sits on the 0.05 mm grid, in 90 degree steps** (r3, 2026-10-18: r2 held only the parts the
+  generator chose, and every board's CPL had origins off it). Decided on integer nanometres.
+  - What the generator chooses goes on the grid: a `Place(to=)` part moves outward along its attach direction to the
+    next grid line and across it to the nearest one, a straight run's line included (the run is the search's first
+    choice; where the partner pin's line is off the grid the pads sit under half a step apart and the router's jog is
+    outside both, `pcb_place.grid_pose`); fiducials step inward onto it; a derived outline's edge groups move by whole
+    grid steps, docking one step at a time and standing inside the fixed line by under one step.
+  - A `Place()` written in CSS terms resolves onto the grid away from the side its box is written against: `left=8`
+    puts the courtyard's left edge at 8 and the origin on the next grid line to the right of that, so the box keeps
+    at least what the line wrote and moves under one step; `right=`/`bottom=` the other way; a centred box to the
+    nearest line; an `edge=` part inward, so its inset only grows (`pcb_place.css_grid`). This is how such a line
+    resolves, not a move of it (§6).
+  - An origin a `Place()` writes itself, `at=(x, y)` or `from_box="origin"`, is a lock and is never moved: off the grid,
+    or a rotation off 90 degree steps, the place stage refuses it, naming its `layout.core.py` line and the nearest
+    origin on the grid (`pcb_place.pose_grid_failures`). The route stage asks the same of every footprint of the board
+    KiCad saved (`route_grid.board_grid_failures`), with the segment rules above, open nets or not.
 
 ## 6. Placement: declared is authoritative, undeclared is solved
 

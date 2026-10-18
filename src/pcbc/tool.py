@@ -1642,17 +1642,17 @@ FIELDS: dict[str, tuple[str, str]] = {
     "route.error": ("reported", "the build's error: its parts are the facts the fields below compare (unrouted, moves, the DRC counts, every gate's `also:` line)"),
     "route.place": ("reported", "the place stage's notes about the layout, carried into the route step; facts, not failures"),
     "route.core_objects": ("reported", "the number of core objects: it grows with every line a commit writes, by definition"),
-    "route.outline": ("ranked", "`outline`: the board's rect may not grow on any side (a commit's copper or Place moving a derived edge out is a larger board); its `source` is board.py's"),
+    "route.outline": ("reported", "a derived outline follows the parts and the copper, and a commit's Place lines move parts on purpose (a 0.5 mm move of blinky's D1 grows it 2.7 mm); the preview states every edge the build moves (`changes`: \"the board: the build's Edge.Cuts spans ...\") and a commit writes only a build the session showed; its `source` is board.py's"),
     "route.notes_outline": ("reported", "notes on the derived outline's sides; the rect is ranked"),
     "route.lock_passes": ("reported", "the adoption passes: the last one locks every core line by construction (`layout_job.route_in_passes`)"),
     "route.adopted": ("reported", "which gen lines a core line adopted: bookkeeping of the locks"),
     "route.locked": ("reported", "the locks the last pass held: bookkeeping"),
     "route.fanout": ("reported", "the escape vias the fanout laid; their copper is judged by every gate"),
     "route.patterns": ("reported", "a census of the patterns' copper (segments, vias, mm)"),
-    "route.pattern_moves": ("ranked", "`refusals`: one line per pattern refusal; a refusal the baseline does not have is ranked by its key"),
+    "route.pattern_moves": ("reported", "as `route.refusals`"),
     "route.omitted": ("reported", "what each Omit kept out; an Omit that keeps nothing out is refused by `noop_omits`"),
     "route.notes": ("reported", "style notes; every one that states a failure is also a gate's fact"),
-    "route.refusals": ("ranked", "`refusals`: each pattern refusal by (pattern, net, what, rule); a new one refuses (round 6's R1node: a reserve made `tap GND: U1.49` refuse)"),
+    "route.refusals": ("reported", "a pattern's refusal hands its link to the router: the copper laid instead is judged by every gate, and a link nothing lays is ranked as `unrouted`, `router_open` and `unconnected` (round 6's R1node: `tap GND: U1.49` refused, GND 55 open). A refusal on a net the commit's own lines join is no defect (blinky: `hop LED` finds no candidate beside the AI's locked LED); carried as `refusals`"),
     "route.refused": ("reported", "the refusals counted per pattern; ranked one by one as `refusals`"),
     "route.pattern_links": ("reported", "links the patterns joined, a census"),
     "route.links": ("reported", "[routed, total] links per net in the router's plan; the open ones are ranked as `router_open` and `unconnected`"),
@@ -1701,7 +1701,7 @@ FIELDS: dict[str, tuple[str, str]] = {
     "build.plan": ("must-not-change", "the stages run; every commit's build runs to the route stage"),
     "build.steps": ("reported", "the stages' records, classified one by one here"),
     "build.error": ("reported", "the route step's error, its parts compared as above"),
-    "build.outline": ("ranked", "as `route.outline`"),
+    "build.outline": ("reported", "as `route.outline`"),
     "build.gen": ("reported", "a path"),
     "build.unrouted": ("ranked", "as `route.unrouted`"),
     "build.errors": ("reported", "as `route.moves`"),
@@ -1767,8 +1767,8 @@ def verdict_profile(ctx: Ctx, out: dict, text: str) -> dict:
         KiCad's fill (`pad_parts`); `rules`: each pcbc rule's hits; `power`: what each declared rail's copper carries
         and its verdict (fab's ledger); `returns`: per net and verdict the vias whose return is not served, and the
         mispredicted ones; `bar`: per net the segments off 0/45/90 degrees and the micro ones; `slots`: same-net
-        slivers per net and layer; `refusals`: each pattern refusal's key; `unrouted`; `outline`: the board's rect;
-        `layout_check`: the property check's fails; `router`.
+        slivers per net and layer; `unrouted`; `layout_check`: the property check's fails; `router`. `outline` (the
+        board's rect) and `refusals` (each pattern refusal's key) are carried to be read.
     `area_mm2` (each plane's filled area), `unconnected_lines` (the build's lines for KiCad's unconnected items, which
     name items KiCad does not choose alike from run to run) and `build_error` are carried to be read, not ranked."""
     e = out["entry"]
@@ -1813,7 +1813,7 @@ def verdict_profile(ctx: Ctx, out: dict, text: str) -> dict:
         "thermal": thermal,
         "joints": joints,
         "parts": pad_parts(ctx.scene, fill_islands(text)),
-        "rules": {k: n for k, n in sorted((e.get("rules") or {}).items()) if n},
+        "rules": {k: n for k, n in sorted((e.get("rules") or {}).items()) if n and k != "pcbc_canary"},  # the canary fires on purpose
         "power": dict((e.get("fab") or {}).get("bottleneck") or {}),
         "returns": dict(sorted(returns.items())),
         "bar": dict(sorted(bar.items())),
@@ -1903,7 +1903,7 @@ def judge(base: dict, cand: dict, lines=None) -> dict:
     numbered otherwise) takes every core line. An item the baseline has not that names no core line is the router's
     copper moving, and is held by the counts. Then the fields of fab's gates and the build's ledgers (`FIELDS`): rule
     hits, what each rail carries and its verdict, vias whose return is not served, segments off 0/45/90 and micro ones,
-    same-net slivers, pattern refusals, unrouted nets, the board's rect and the property check's fails."""
+    same-net slivers, unrouted nets and the property check's fails."""
     worse, same, better = [], [], []
     bset = set(base.get("gate", ()))
     bkey: dict[str, list[str]] = {}
@@ -1987,33 +1987,37 @@ def judge(base: dict, cand: dict, lines=None) -> dict:
     worse += _count_rows("returns", lambda k, n, was: f"returns: {n} via(s) on {k.split(' ', 1)[0]} whose return is {k.split(' ', 1)[1]} on this commit's build, {was} on {AS_IS} (route_verify.return_vias)", base, cand)
     worse += _count_rows("bar", lambda k, n, was: f"{k.split(' ', 1)[0]}: {n} {'segment(s) off 0/45/90 degrees' if k.endswith('off45') else 'micro segment(s)'} on this commit's build, {was} on {AS_IS} (copper_bar)", base, cand)
     worse += _count_rows("slots", lambda k, n, was: f"{k.split(' ', 1)[0]}: {n} same-net sliver(s) on {k.split(' ', 1)[1]} on this commit's build, {was} on {AS_IS} (route_verify.same_net_slots)", base, cand)
-    for r in sorted(set(cand.get("refusals") or ()) - set(base.get("refusals") or ())):
-        worse.append({"key": f"refusal:{r}", "kind": "new", "fact": f"a pattern refuses: {r}, on this commit's build; {AS_IS} has no such refusal", "baseline": None})
     for n in sorted(set(cand.get("unrouted") or ()) - set(base.get("unrouted") or ())):
         worse.append({"key": f"unrouted:{n}", "kind": "new", "fact": f"{n} is unrouted on this commit's build; {AS_IS} routes it", "baseline": None})
     for f in sorted(set(cand.get("layout_check") or ()) - set(base.get("layout_check") or ())):
         worse.append({"key": f"layout_check:{_mask(f)}", "kind": "new", "fact": f"layout_check: {f}", "baseline": None})
-    bo, co = base.get("outline") or [], cand.get("outline") or []
-    if len(bo) == 4 and len(co) == 4:
-        out_by = [round(bo[0] - co[0], 4), round(bo[1] - co[1], 4), round(co[2] - bo[2], 4), round(co[3] - bo[3], 4)]
-        grown = [f"{side} by {d:g} mm" for side, d in zip(("left", "top", "right", "bottom"), out_by) if d > 1e-3]
-        if grown:
-            worse.append({"key": "outline", "kind": "outline", "fact": f"the board grows on this commit's build: {', '.join(grown)} (its rect {co}; {AS_IS}: {bo})", "baseline": None})
     if base.get("router") and cand.get("router") != base.get("router"):
         worse.append({"key": "router", "kind": "changed", "fact": f"the build's router is {cand.get('router')!r}; {AS_IS}: {base.get('router')!r}", "baseline": None})
     gone = [f for f in base.get("gate", ()) if f not in seen]
     return {"worse": worse, "same": same, "better": better, "gone": gone}
 
 
+MEASURED_TYPES = ("length_out_of_range", "skew_out_of_range", "diff_pair_uncoupled_length_too_long", "diff_pair_gap_out_of_range", "too_many_vias")
+"""KiCad's DRC types that read a path rule's number (a length, a skew, an uncoupled length, a gap, a via count): the
+item names the net's copper and its measure, so a commit that improves the number still makes a new item. They are
+ranked by the gates that state those numbers (`MEASURES`: the length, pair and via budget gates) and by count, not item
+by item. KiCad's canary rule (`pcbc_canary`) fires on purpose wherever the canary net has copper: it proves the rule
+file parses (`netcheck.check_copper`), and its item is never a defect."""
+
+
 def _item_rows(base: dict, cand: dict, lines=None) -> list[dict]:
     """KiCad's DRC items the candidate has more of than the baseline (by `drc_items` identity, counted), that name an
-    object of a commit line (`lines`; None: any core line): one row each, naming the lines and the item."""
+    object of a commit line (`lines`; None: any core line): one row each, naming the lines and the item. The types
+    that read a path rule's number and the canary are left to their gates and counts (`MEASURED_TYPES`)."""
     from collections import Counter
 
     have = Counter(it["id"] for it in base.get("drc_items") or ())
     rows: list[dict] = []
     nth: Counter = Counter()
     for it in cand.get("drc_items") or ():
+        kind = it["id"].split(" | ", 1)[0].partition(":")[2]
+        if kind in MEASURED_TYPES or "rule 'pcbc_canary'" in (it.get("text") or ""):
+            continue
         if have[it["id"]] > 0:
             have[it["id"]] -= 1
             continue

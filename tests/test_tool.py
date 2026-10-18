@@ -739,7 +739,12 @@ def test_the_build_of_trial2s_committed_feedback_passes(tmp_path):
     _ok(["open", str(board), "--from", "core"])
     assert not [f for f in _ok(["check", str(board)])["facts"] if f.startswith("a path's copper meets its net")]
     out = build_job(board, upto="route")
-    assert out.get("ok"), out.get("error")
+    # Round 3 (tools): fab's text gates run at the route stage, and this file's 0.16 mm 5V copper between L1.2 and
+    # C_OUT1.1 is fab's ampacity refusal; fab refused it word for word at 619f667, after a route stage that passed
+    # (verify/r3-tools/trial2-fab/). The junction rule, gap 4's question, holds.
+    fab_fact = "5V Path line 48's link L1.2~C_OUT1.1: copper 0.16 mm on F.Cu from (12.6,18.94) to (13.21,18.33) < the 0.781 mm the link needs on F.Cu"
+    assert out.get("error", "").startswith("copper cannot carry its declared current (fab's ampacity gate): " + fab_fact), out.get("error")
+    assert "a path's copper meets its net" not in out["error"]
 
 
 # --- trial 4: the four defects the round-3 checker found ------------------------------------------------------------
@@ -1521,8 +1526,10 @@ def test_judge_compares_drc_items_by_identity_and_every_ledger_field():
     what it is (severity, type, the items it names by description and position): one the baseline has not, on a commit
     line, refuses whatever the count. One on no core line is the router's copper moving, held by the counts. Then the
     fields the build reports that the judge never read (`tool.FIELDS`): rule hits, what each rail carries, returns not
-    served, segments off 0/45/90 and micro ones, same-net slivers, pattern refusals, unrouted nets, the board's rect, the
-    property check's fails, the router."""
+    served, segments off 0/45/90 and micro ones, same-net slivers, unrouted nets, the property check's fails, the
+    router. A pattern's refusal is read, not ranked: the router lays the link instead, or the open link is ranked. The board's rect is read, not ranked: a Place move grows a derived outline on
+    purpose (blinky's D1 by 0.5 mm: 2.7 mm), and the preview states it. KiCad's items that read a path rule's number
+    (a length, a skew) and the canary are left to their gates and counts: a shorter feedback path is a new item too."""
     from pcbc.tool import judge
 
     item = lambda i, *ls: {"id": i, "lines": list(ls), "text": f"track_angle: {i[:40]}"}
@@ -1535,6 +1542,11 @@ def test_judge_compares_drc_items_by_identity_and_every_ledger_field():
     assert [r["key"] for r in judge(base, swap)["worse"]] == [r["key"] for r in rows], "an attribution build (lines=None) takes every core line"
     moved = _profile(drc={"warning:track_angle": 2}, drc_items=[item(S1_SW), item(S1_SW.replace("15.224", "15.900"))])
     assert judge(base, moved, set())["worse"] == [], "the router's copper moving (no core line) is held by the counts"
+    measured = "warning:length_out_of_range | Pad 1 [5V] of R_FB_TOP on F.Cu @ (20.000,8.000) | Track [5V] on F.Cu, length 3.0000 mm @ (19.750,9.000)"
+    shorter = _profile(drc={"warning:track_angle": 2, "warning:length_out_of_range": 1}, drc_items=[item(S1_SW), item(S1_SW.replace("15.224", "15.300")), item(measured, "layout.core.py:23")])
+    assert [r["key"] for r in judge({**base, "drc": {**base["drc"], "warning:length_out_of_range": 1}}, shorter, {"layout.core.py:23"})["worse"]] == [], "a path rule's number is its gate's"
+    canary = {"id": "warning:length_out_of_range | Track [LED] on F.Cu, length 1.8125 mm @ (12.000,12.000)", "lines": ["layout.core.py:7"], "text": "length_out_of_range: Track length out of range (rule 'pcbc_canary' max length 0.0010 mm; actual 1.8125 mm)"}
+    assert judge(base, {**base, "drc_items": [*base["drc_items"], canary]}, {"layout.core.py:7"})["worse"] == [], "the canary fires on purpose"
     same_item_on_a_lock = _profile(drc={"warning:track_angle": 2}, drc_items=[item(S1_SW, "layout.core.py:23"), item(S1_SW.replace("15.224", "15.300"))])
     assert judge(base, same_item_on_a_lock, {"layout.core.py:23"})["worse"] == [], "a gen line locked verbatim carries the baseline's item"
 
@@ -1547,7 +1559,7 @@ def test_judge_compares_drc_items_by_identity_and_every_ledger_field():
                      bar={"GND off45": 1, "EN off45": 1, "EN micro": 1}, slots={"GND F.Cu": 2}, refusals=["hop BOOT: C_BOOT.1 at (15.51,6.464) (no candidate)", "tap GND: U1.49 (via_in_pad)"],
                      unrouted=["VIN", "GND"], outline=[2.31, 4.5, 29.12, 24.68], layout_check=["EN: a dangling end"], router="krt")
     got = sorted(r["key"] for r in judge(base, worse)["worse"])
-    assert got == ["bar:EN micro", "bar:EN off45", "layout_check:EN: a dangling end", "outline", "power:5V (Path line 48)", "refusal:tap GND: U1.49 (via_in_pad)", "returns:USB_DP lost",
+    assert got == ["bar:EN micro", "bar:EN off45", "layout_check:EN: a dangling end", "power:5V (Path line 48)", "returns:USB_DP lost",
                    "router", "rules:pcbc_geometry_angles", "slots:GND F.Cu", "unrouted:GND"], got
     better = _profile(**{**base, "rules": {}, "power": {"5V (Path line 48)": {**rail, "carries": 2.5}}, "returns": {}, "bar": {}, "slots": {}, "refusals": [], "unrouted": [],
                          "outline": [2.4, 4.9, 29.0, 24.6]})

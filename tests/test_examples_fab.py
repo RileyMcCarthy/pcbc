@@ -183,12 +183,14 @@ RETURNS = {
     # at `U3`, both `lost` (two layers, one pour on B.Cu: a via onto B.Cu leaves the reference).
     "blinky": (),
     "buck": (),
+    # Re-measured 2026-10-18 (r3-grid): four, all `lost`. USB_DN's join at U3 changes layer twice since the grid rules
+    # (grid-r2's straight pad entries: its build carries the same two USB_DN vias), and USB_DP's two moved with J1 and U3
+    # on the 0.05 mm grid. Were USB_DP (19.604, 21.382) 2.8041 and (21.89, 20.366) 1.646 (2026-10-16).
     "c3_usb": (
-        ("USB_DP", (19.604, 21.382), "lost", 2.8041),
-        # Re-measured 2026-10-16 (integrate, verify/integrate/measure-repin.log): (21.89, 20.366), 1.646 mm to the GND
-        # via at (23.1999, 21.3628); was (20.874, 20.366), 1.96. 106876f anchors a Place(to=) on the pads of the pin it
-        # names, which moves C_3V3, C_VBUS, C_VBUS_HF, J1, U3, R_CC1 and R_CC2, and with U3 its USB_DP join.
-        ("USB_DP", (21.89, 20.366), "lost", 1.646),
+        ("USB_DN", (20.874, 18.08), "lost", 2.2859),
+        ("USB_DN", (20.874, 20.112), "lost", 2.6361),
+        ("USB_DP", (20.112, 23.668), "lost", 3.8594),
+        ("USB_DP", (21.636, 20.874), "lost", 1.6355),
     ),
     "node": (),
     "ds2": (),
@@ -201,7 +203,7 @@ PARALLEL = {
     # its LOAD changes no layer; c3_usb's 3V3 (0.5 A, Path line 268) changes layer twice through one 0.4 mm barrel.
     "blinky": {},
     "buck": {},
-    "c3_usb": {"3V3": (((9.952, 12.746), 1, 1), ((34.082, 11.476), 1, 1))},
+    "c3_usb": {"3V3": (((10.206, 12.492), 1, 1), ((31.542, 9.952), 1, 1))},  # r3-grid; ((9.952, 12.746), (34.082, 11.476)) before
     "node": {},
     "ds2": {},
 }

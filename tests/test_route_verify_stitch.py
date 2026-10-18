@@ -157,7 +157,7 @@ def test_the_one_board_that_has_a_population_has_one_verdict_and_it_is_the_stack
     # (was five on KRT's copper), both `USB_DP` vias of the single-net joins at `U3`, and both are
     # still `lost` — the verdict is the stackup's, so the count moved and the verdict did not.
     c3 = return_vias(_text("c3_usb"), _cs("c3_usb"))
-    assert len(c3) == 2 and {r.verdict for r in c3} == {"lost"}, c3
+    assert len(c3) == 4 and {r.verdict for r in c3} == {"lost"}, c3  # four since r3-grid (`RETURNS`)
     assert {(r.from_ref, r.to_ref) for r in c3} == {(("B.Cu", "GND"), None)}, c3
     assert all("cannot be its own reference" in r.why for r in c3), [r.why for r in c3]
 
@@ -225,7 +225,8 @@ def test_the_nearest_reference_net_via_on_either_board_is_2_2472_mm_away():
     for name in ("c3_usb", "node"):
         near += [r.near[2] for r in return_vias(_text(name), _cs(name)) if r.near]
     # (2.0732 on 2026-10-01 only, while decision 4's corridor ran to the board edge and moved U3.)
-    assert len(near) == 2 and round(min(near), 4) == 1.646, sorted(near)
+    # Re-measured 2026-10-18 (r3-grid): four, 1.6355 the nearest (c3_usb's USB_DP via at (21.636,20.874)).
+    assert len(near) == 4 and round(min(near), 4) == 1.6355, sorted(near)
     assert min(near) > RETURN_MM, "not one of them has a reference-net via inside the threshold"
     for name, pitch in (("c3_usb", 0.8), ("node", 0.7)):
         cs = _cs(name)
@@ -250,7 +251,7 @@ def test_the_threshold_decides_nothing_on_any_board_in_this_repo(monkeypatch):
     # the stale artifacts). The sweep steps over it and past it by 4x and nothing moves.
     # Re-recorded 2026-09-25: 1.96 is the nearest on the native router's copper, and is swept too.
     # 1.646 since 2026-10-16 (106876f), swept too.
-    for tol in (0.0, 0.5, 0.7, 0.8, 1.0, 1.646, 1.96, 2.0732, 2.2472, 3.0, 5.0, 10.0):
+    for tol in (0.0, 0.5, 0.7, 0.8, 1.0, 1.6355, 1.646, 1.96, 2.0732, 2.2472, 3.0, 5.0, 10.0):
         monkeypatch.setattr(rv, "RETURN_MM", tol)
         for name in BOARDS:
             got = tuple(r.verdict for r in return_vias(_text(name), _cs(name)))
@@ -366,7 +367,8 @@ def test_the_planes_a_check_reads_are_the_ones_the_file_has_and_not_the_ones_it_
         assert poured_planes(text) == tuple(sorted(plane_targets(job))), (name, poured_planes(text), plane_targets(job))
     blinky = _text("blinky")
     assert plane_targets(compile_design(load_board(_board("blinky")))) == (("GND", "B.Cu"),), "the compiled job promises a pour"
-    assert "(zone" in blinky and blinky.count("(segment") == 4, "and a board pcbc built keeps that promise"
+    # 6 segments since r3-grid (4 before): blinky's hop is five legs with R1 and D1 on the 0.05 mm grid, and the tap's stub.
+    assert "(zone" in blinky and blinky.count("(segment") == 6, "and a board pcbc built keeps that promise"
     assert poured_planes(blinky) == (("GND", "B.Cu"),), "so the file and the job agree"
     # The promise broken, which is what the check exists for and what no board in the repo supplies
     # any more: the same file with its zones cut out still compiles to a promised pour.
@@ -465,7 +467,8 @@ def test_a_poured_rail_is_exempt_and_the_exemption_is_what_keeps_the_count_hones
     # Re-measured 2026-10-16 (verify/integrate/measure-repin.log, the same at 7a71641 and after the router merge): node's
     # GND 40 clusters (was 41), largest 10, and 3V3 18 (was 17), largest 1 (was 2), since 106876f anchors a Place(to=) on
     # the pads of the pin it names (node's C_BME, C_VBUS, C_VBUS_HF, U3, R_CC1 and R_CC2 moved).
-    for name, net, amps, groups, biggest in (("buck", "GND", 2.0, 6, 1), ("node", "GND", 1.0, 40, 10), ("node", "3V3", 1.0, 18, 1)):
+    # r3-grid (2026-10-18): node's GND 41 clusters (was 40), every origin on the 0.05 mm grid.
+    for name, net, amps, groups, biggest in (("buck", "GND", 2.0, 6, 1), ("node", "GND", 1.0, 41, 10), ("node", "3V3", 1.0, 18, 1)):
         text = _text(name)
         cs = _cs(name)
         assert net in {n for n, _lay in poured_planes(text)}, (name, net)
@@ -519,7 +522,8 @@ def test_the_two_cluster_walks_agree_on_every_via_of_every_board():
     # ds2 26 on 2026-10-01 only, while decision 4's corridor ran to the board edge and moved C4-C6; 24 again since 2026-10-02.
     # Re-measured 2026-10-02 (docs/physics-subjects.md): buck 14 -> 11 (the vehicle declares no current: no groups),
     # node 82 -> 83 (U2.VOUT's second tap via, PR 8), ds2 24 -> 28 (PR 5: the analog pins fan out and change layer).
-    want = {n: c for n, c in (("blinky", 1), ("buck", 11), ("c3_usb", 53), ("node", 83), ("ds2", 28)) if n in BOARDS}
+    # r3-grid (2026-10-18): c3_usb 53 -> 55, USB_DN's two vias at U3 (`RETURNS`).
+    want = {n: c for n, c in (("blinky", 1), ("buck", 11), ("c3_usb", 55), ("node", 83), ("ds2", 28)) if n in BOARDS}
     assert seen == want, (seen, want, "every via on every board, and blinky has one now")
 
 
@@ -592,12 +596,13 @@ def test_the_lines_say_what_is_there_including_when_nothing_is():
     ]
     # Re-recorded 2026-09-25 for the native router: c3_usb's two `USB_DP` vias (was five).
     ret = return_lines(return_vias(_text("c3_usb"), _cs("c3_usb")))
+    # r3-grid: four (`RETURNS`), the first USB_DN's.
     assert ret[0] == (
-        "USB_DP via at (19.604,21.382) F.Cu->B.Cu [lost]: the via lands the copper in the GND pour's own layer "
+        "USB_DN via at (20.874,18.08) F.Cu->B.Cu [lost]: the via lands the copper in the GND pour's own layer "
         "(B.Cu), which cannot be its own reference; F.Cu was referenced to GND on B.Cu and there is no "
-        "second plane to reach; nearest GND via 2.8041 mm away at (16.7999,21.3628)"
+        "second plane to reach; nearest GND via 2.2859 mm away at (23.1,18.6)"
     ), ret[0]
-    assert ret[-1] == "returns: 2 via(s) on a referenced net — 2 lost", ret[-1]
+    assert ret[-1] == "returns: 4 via(s) on a referenced net — 4 lost", ret[-1]
 
 
 @pytest.mark.parametrize("name", BOARDS)
@@ -659,7 +664,7 @@ def test_the_recorded_dicts_cover_every_board_and_are_internally_consistent():
     # stale `examples/**/layout/` artifact's and a fresh build gives it none (see `RETURNS`). The
     # `net_change` verdict survives in `RULES`, which is compiled from `board.py` and needs no copper.
     # Re-recorded 2026-09-25 for the native router: two (was five on KRT's copper), both c3_usb's.
-    assert sum(len(v) for v in RETURNS.values()) == 2, "two signal vias on a referenced net, in total"
+    assert sum(len(v) for v in RETURNS.values()) == 4, "four signal vias on a referenced net, in total (two before r3-grid)"
     assert {v for rows in RETURNS.values() for _net, _at, v, _mm in rows} == {"lost"}
     assert "net_change" in {r for rules in RULES.values() for r in rules.values()}, (
         "the verdict with no copper behind it is still the compiler's, and node is the board that carries it"

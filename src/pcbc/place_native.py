@@ -48,11 +48,23 @@ class Placement:
     feet: tuple = ()  # `foot_native.posed_feet(design, poses)`: what the router and the placer read the parts from
     marks: list = field(default_factory=list)  # the orientation marks the silk pass generated (`orient`): `gr_*` on F.SilkS
     orient_errors: list = field(default_factory=list)  # facts: a required mark with no legal spot, a core mark naming another pin
+    grid_errors: list = field(default_factory=list)  # facts: a part's origin off the 0.05 mm grid or turned off 90 deg steps
 
     @property
     def orient_error(self) -> str | None:
         """The build's refusal for `orient_errors` (docs/direction.md §4c), or None."""
         return ("orientation: " + "; ".join(self.orient_errors)) if self.orient_errors else None
+
+    @property
+    def grid_error(self) -> str | None:
+        """The build's refusal for `grid_errors` (docs/direction.md §5d), or None."""
+        return ("placement grid: " + "; ".join(self.grid_errors)) if self.grid_errors else None
+
+    @property
+    def refusal(self) -> str | None:
+        """Every refusal of a placement that is otherwise made (the grid's, then the orientation's), or None."""
+        got = [e for e in (self.grid_error, self.orient_error) if e]
+        return "; ".join(got) if got else None
     _emit: tuple | None = field(default=None, repr=False)
     _text: str | None = field(default=None, repr=False)
 
@@ -413,6 +425,11 @@ def place(design: Design, *, name: str, base: Path | None = None) -> Placement:
     # A polarised part with no mark the fab can read is not a fab-ready board (docs/direction.md §4c): the build's place
     # stage refuses it (`orient_error`); `place` itself stays a placement (its outline and pose facts are `error`).
     out.orient_errors = list(silk.get("orient_errors", []))
+    # docs/direction.md §5d (owner, 2026-10-17): every part on the 0.05 mm grid in 90 deg steps. The generator puts its own
+    # choices there; an origin a Place() line writes off it is that line's fact.
+    from .pcb_place import pose_grid_failures
+
+    out.grid_errors = pose_grid_failures(poses, specs)
     if missing:
         out.error = "missing refs: " + ", ".join(missing)
     else:

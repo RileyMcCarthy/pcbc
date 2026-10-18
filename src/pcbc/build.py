@@ -1268,10 +1268,11 @@ def place_stage(design, board: Path, layout: Path, *, name: str, emit: bool, out
         pcb.write_text(emit_board(placement.text, placement.poses, copper, graphics, design=design, board=name))
         step["pcb"] = str(pcb)
         step["gen"] = str(placed_dir / "layout.gen.py")
-    if placement.orient_error:
-        # docs/direction.md §4c: a part whose orientation matters with no mark the fab can read. The place-only board is
-        # still written (`--upto place`, `pcbc pcb`: the facts name what is on it), never stamped.
-        step["error"] = placement.orient_error
+    if placement.refusal:
+        # docs/direction.md §4c: a part whose orientation matters with no mark the fab can read; §5d: a part off the 0.05 mm
+        # grid. The place-only board is still written (`--upto place`, `pcbc pcb`: the facts name what is on it), never
+        # stamped.
+        step["error"] = placement.refusal
         return step, placement, step["error"]
     return step, placement, None
 
@@ -1671,14 +1672,20 @@ def _build_job(
                     drift += diff_objects(objs["poses"], back.poses, what="the board KiCad saved (pose)")
                     if drift:
                         fails.append("the emitted board is not the layout Python it was written from: " + "; ".join(drift[:6]))
-                # The grid rules (owner, 2026-10-17), asked of the board KiCad saved: every track segment exactly 0, 45
-                # or 90 degrees, and every entry into a pad of the segment's net straight along a pad axis through the
-                # pad's centre. One failure per segment, naming its line (`route_grid.board_grid_failures`).
+                # The grid rules (owner, 2026-10-17), asked of the board KiCad saved: every footprint origin on the 0.05 mm
+                # grid in 90 deg steps, every track segment exactly 0, 45 or 90 degrees, and every entry into a pad of the
+                # segment's net straight along a pad axis through the pad's centre. One failure per footprint or segment,
+                # naming its line (`route_grid.board_grid_failures`), open nets or not.
                 from .route_grid import board_grid_failures
 
                 where_by_uuid = {uuid_of(o, name): o.where for o in (objs or {}).get("copper", ()) if o.where} if objs is not None else {}
-                grid_fails = board_grid_failures(routed.read_text(), where_of=where_by_uuid.get)
-                entry["grid"] = {"failures": len(grid_fails), "off_angle": sum(1 for f in grid_fails if " deg off " in f), "pad_entry": sum(1 for f in grid_fails if " enters pad " in f)}
+                grid_fails = board_grid_failures(routed.read_text(), where_of=where_by_uuid.get, specs=getattr(design, "places", ()))
+                entry["grid"] = {
+                    "failures": len(grid_fails),
+                    "origin": sum(1 for f in grid_fails if "placement grid" in f or "no multiple of 90" in f),
+                    "off_angle": sum(1 for f in grid_fails if " deg off " in f),
+                    "pad_entry": sum(1 for f in grid_fails if " enters pad " in f),
+                }
                 fails += grid_fails
                 if placed_text is not None:
                     # ... and nothing but the layout objects: every footprint and pad, the setup, the

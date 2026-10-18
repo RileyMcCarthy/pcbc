@@ -1,4 +1,5 @@
-"""The two copper grid rules (owner, 2026-10-17), as one judge shared by the router and the emitted-board gate.
+"""The grid rules (owner, 2026-10-17), as one judge shared by the router and the emitted-board gate: two for copper
+below, and every footprint origin on the 0.05 mm placement grid in 90 degree steps (`pcb_place.pose_grid_failures`).
 
 1. **Every track segment is exactly 0, 45 or 90 degrees**, decided on integer nanometres (`off_axis`): a
    segment whose two deltas are neither zero nor equal in size is off-angle, however small the tilt. The
@@ -146,20 +147,23 @@ def entry_breaches(pts: Sequence[Pt], pads: Iterable) -> int:
     return n
 
 
-def board_grid_failures(text: str, where_of=None) -> list[str]:
-    """The two rules asked of an emitted board: one failure per segment, naming its `layout.gen.py` (or
-    `layout.core.py`) line when `where_of(uuid)` knows it, with the measured angle or the pad entered."""
+def board_grid_failures(text: str, where_of=None, specs=()) -> list[str]:
+    """The grid rules asked of an emitted board: one failure per footprint whose origin is off the 0.05 mm placement
+    grid or turned off 90 degree steps (naming its `Place()` line when `specs` has one), and one per segment, naming its
+    `layout.gen.py` (or `layout.core.py`) line when `where_of(uuid)` knows it, with the measured angle or the pad
+    entered."""
     from .ampacity import board_pad_geoms
     from .gen import decompile
+    from .pcb_place import pose_grid_failures
     from .route_scene import pad_items
 
     back = decompile(text)
+    out: list[str] = [f"footprint {f}" if not f.startswith("layout.") else f for f in pose_grid_failures(back.poses, specs)]
     items = pad_items(board_pad_geoms(text), ("F.Cu", "B.Cu", "In1.Cu", "In2.Cu"))
     by_net: dict[str, list] = {}
     for it in items:
         if it.net:
             by_net.setdefault(it.net, []).append(it)
-    out: list[str] = []
     for c in back.copper:
         if c.kind != "seg" or c.a is None or c.b is None:
             continue

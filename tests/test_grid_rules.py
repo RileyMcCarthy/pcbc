@@ -189,28 +189,160 @@ def test_no_lattice_cell_stands_in_a_pad_of_its_own_net(buck_routed):
 # --- placement --------------------------------------------------------------------------------------
 
 
-def test_grid_pose_puts_the_attach_axis_on_the_grid_and_keeps_an_aligned_run():
-    """Mutation: `grid_pose` returning its input (dev) leaves 16.4833 on no grid line."""
-    x, y = pcb_place.grid_pose((16.4833, 8.8312), (1.0, 0.0), aligned=True)
-    assert x == 16.5 and y == 8.8312  # outward along +x to the next line; the partner pin's line kept
-    x, y = pcb_place.grid_pose((16.4833, 8.8312), (-1.0, 0.0), aligned=False)
-    assert x == 16.45 and y == 8.85
-    x, y = pcb_place.grid_pose((3.01, 7.2001), (0.0, -1.0), aligned=False)
-    assert x == 3.0 and y == 7.2
+def test_grid_pose_puts_the_attach_axis_outward_and_the_cross_axis_on_the_grid():
+    """r3: the origin is always on the grid, a straight run's line included (the grid is a gate; r2 kept an aligned
+    run's off-grid line). Mutations: `grid_pose` returning its input (dev) leaves 16.4833 on no grid line; r2's
+    aligned branch keeps y = 8.8312."""
+    x, y = pcb_place.grid_pose((16.4833, 8.8312), (1.0, 0.0))
+    assert (x, y) == (16.5, 8.85)  # outward along +x to the next line; across, the nearest
+    x, y = pcb_place.grid_pose((16.4833, 8.8312), (-1.0, 0.0))
+    assert (x, y) == (16.45, 8.85)
+    x, y = pcb_place.grid_pose((3.01, 7.2001), (0.0, -1.0))
+    assert (x, y) == (3.0, 7.2)
+    x, y = pcb_place.grid_pose((3.01, 7.2001), (0.0, 1.0))
+    assert (x, y) == (3.0, 7.25)
 
 
-def test_buck_relations_sit_on_the_grid_or_on_their_partner_pin(buck_routed):
-    """Every `Place(to=)` part of buck: its origin on the 0.05 mm grid along the attach axis, rotation a multiple of
-    90, and across the axis either on the grid or with its pad on the partner pin's line."""
-    design, pl, _out = buck_routed
-    rel = {p.ref: p for p in pl.job.places if getattr(p, "to", None)}
-    assert rel
+def test_on_grid_nm_is_exact_on_nanometres():
+    """Mutation: a float modulo (`v % 0.05`) calls 0.15 and 12.7 off the grid."""
+    for v in (0.0, 0.05, 0.15, 12.7, -3.35, 56.6, 1e3):
+        assert pcb_place.on_grid_nm(v), v
+    for v in (0.0001, 8.93, 12.396, 18.8875, -0.025, 0.049999):
+        assert not pcb_place.on_grid_nm(v), v
+
+
+def test_pose_grid_failures_names_the_place_line_and_the_nearest_grid_origin():
+    """Mutations: `on_grid_nm` always True (no failure); the 90 degree test dropped (the 45 deg pose passes)."""
+    from pcbc.model import PlaceSpec, Pose
+
+    specs = [PlaceSpec(ref="R1", line=3), PlaceSpec(ref="D1", line=4)]
+    poses = [Pose("R1", (8.93, 12.5), 0.0, "F.Cu", True), Pose("D1", (11.55, 12.5), 180.0, "F.Cu", False), Pose("FID1", (9.0, 15.8), 0.0, "F.Cu", False), Pose("U9", (1.0, 1.0), 45.0, "F.Cu", False)]
+    got = pcb_place.pose_grid_failures(poses, specs)
+    assert len(got) == 2, got
+    assert got[0].startswith("layout.core.py:3: Place('R1') puts R1's origin at (8.93, 12.5), off the 0.05 mm placement grid"), got[0]
+    assert "nearest origin on it is (8.95, 12.5), +0.02 mm in x and +0 mm in y" in got[0], got[0]
+    assert got[1].startswith("U9 turns U9 45 deg, which is no multiple of 90"), got[1]
+
+
+def test_a_css_box_resolves_onto_the_grid_away_from_its_written_side():
+    """§5d: `left=8` puts the courtyard's left edge at 8 and the origin on the next grid line right of where that
+    leaves it (the box keeps at least 8); `right=` the next one left; a centred box the nearest line; an `edge=` part
+    steps inward. Mutations: `css_grid` returning its input (dev, r2); the left/right direction swapped (the box
+    crosses its written line); the inward edge snap turned outward."""
+    from pcbc.model import PlaceSpec
+
+    css = pcb_place.css_grid
+    assert css((8.93, 12.5), PlaceSpec(ref="R1", position="absolute", left=8, top=12.03)) == (8.95, 12.5)
+    assert css((16.46, 8.81), PlaceSpec(ref="U1", position="absolute", left=15, top=8)) == (16.5, 8.85)
+    assert css((35.07, 6.47), PlaceSpec(ref="R3", position="absolute", right=4, top=6)) == (35.05, 6.5)
+    assert css((20.18, 11.46), PlaceSpec(ref="R", position="absolute", left=5, bottom=2)) == (20.2, 11.45)
+    assert css((20.18, 11.46), PlaceSpec(ref="R", position="absolute", margin_left="auto", margin_right="auto", left=0, right=0, top=1)) == (20.2, 11.5)
+    assert css((1.234, 7.31), PlaceSpec(ref="J", edge="left")) == (1.25, 7.3)
+    assert css((44.987, 7.31), PlaceSpec(ref="J", edge="right")) == (44.95, 7.3)
+    assert css((12.34, 1.01), PlaceSpec(ref="J", edge="top")) == (12.35, 1.05)
+    assert css((12.34, 23.12), PlaceSpec(ref="J", edge="bottom")) == (12.35, 23.1)
+    assert css((13.77, 23.12), PlaceSpec(ref="J", edge="bottom", left=12)) == (13.8, 23.1)
+    assert css((13.77, 23.12), PlaceSpec(ref="J", edge="bottom", right=8)) == (13.75, 23.1)
+
+
+def test_an_origin_the_line_writes_is_kept_as_written():
+    """`at=` and `from_box="origin"` write the origin itself: a lock, never moved (the gate names it instead).
+    Mutation: `css_grid` snapping those too."""
+    from pcbc.model import PlaceSpec
+
+    assert pcb_place.css_grid((33.97, 11.7), PlaceSpec(ref="U2", at=(33.97, 11.7))) == (33.97, 11.7)
+    assert pcb_place.css_grid((8.93, 12.5), PlaceSpec(ref="R1", position="absolute", from_box="origin", left=8.93, top=12.5)) == (8.93, 12.5)
+
+
+def test_fiducial_spots_stand_on_the_grid_inward():
+    """Mutation: the inward snap dropped from `fiducial_spots` (a 25.43 mm board puts FID at y=21.43)."""
+    spots = pcb_place.fiducial_spots((0.0, 0.0, 47.03, 25.43), [])
+    assert len(spots) == 3
+    for _ref, x, y in spots:
+        assert pcb_place.on_grid_nm(x) and pcb_place.on_grid_nm(y), spots
+    assert spots[0][1:] == (43.0, 4.0) and spots[1][1:] == (43.0, 21.4)
+
+
+def test_every_buck_part_sits_on_the_grid_in_90_degree_steps(buck_routed):
+    """Every pose of the declared buck (relations, edge parts, the anchor, fiducials): origin on the 0.05 mm grid on
+    integer nanometres, rotation a multiple of 90, and the placement refuses nothing for the grid. Mutations: the
+    snap in `edge_grid` or in `grid_pose` dropped (an origin off the grid)."""
+    _design, pl, _out = buck_routed
+    assert pl.grid_errors == []
     for pose in pl.poses:
-        if pose.ref not in rel:
-            continue
         assert round(pose.rot) % 90 == 0, pose
-        on = [abs(v / 0.05 - round(v / 0.05)) < 1e-6 for v in pose.at]
-        assert any(on), pose  # the attach axis at least
+        assert pcb_place.on_grid_nm(pose.at[0]) and pcb_place.on_grid_nm(pose.at[1]), pose
+
+
+def test_a_derived_board_puts_every_part_on_the_grid(tmp_path):
+    """blinky has no Outline(): its fiducials and its relation are the derived placement's (B.2). Mutation: the inward
+    snap dropped from `outline._fiducials` (FID at x=9.02)."""
+    from conftest import copy_board_file
+
+    board = tmp_path / "blinky.py"
+    copy_board_file(board, BLINKY)
+    pl = place(load_board(board), name="blinky", base=tmp_path)
+    assert pl.error is None and pl.grid_errors == [], (pl.error, pl.grid_errors)
+    assert {p.ref for p in pl.poses} >= {"R1", "D1", "FID1", "FID2", "FID3"}
+    for pose in pl.poses:
+        assert pcb_place.on_grid_nm(pose.at[0]) and pcb_place.on_grid_nm(pose.at[1]), pose
+
+
+def test_derived_edge_groups_dock_on_the_grid(tmp_path):
+    """c3_usb, derived outline: J1 (edge="bottom") is shaped, docked and moved to the fixed line as a group; every one
+    of its group's origins stays on the grid. Mutations: `outline.move` moving by the raw distance (J1 at y=23.12);
+    the docking line not taken from where the rounded move left the group."""
+    from conftest import copy_board_file
+
+    src = ROOT / "examples" / "c3_usb" / "c3_usb.py"
+    board = tmp_path / "c3_usb.py"
+    copy_board_file(board, src)
+    pl = place(load_board(board), name="c3_usb", base=tmp_path)
+    assert pl.error is None and pl.grid_errors == [], (pl.error, pl.grid_errors)
+    poses = {p.ref: p for p in pl.poses}
+    assert "J1" in poses
+    for pose in pl.poses:
+        assert pcb_place.on_grid_nm(pose.at[0]) and pcb_place.on_grid_nm(pose.at[1]), pose
+
+
+@pytest.mark.kicad
+def test_an_off_grid_lock_fails_the_place_stage_naming_its_line(tmp_path: Path):
+    """§7b: a Place() that writes an origin off the grid (`at=`) is that line's fact, and the place stage
+    refuses it (the place-only board still written for `--upto place`). Mutation: `grid_errors` not set by `place`
+    (the build goes on)."""
+    from conftest import copy_board_file
+
+    from pcbc.build import build_job
+
+    board = tmp_path / "blinky.py"
+    copy_board_file(board, BLINKY)
+    core = tmp_path / "layout.core.py"
+    text = core.read_text()
+    assert 'Place("R1", position="absolute", left=8, top=12.03,' in text
+    core.write_text(text.replace('Place("R1", position="absolute", left=8, top=12.03,', 'Place("R1", at=(8.93, 12.5),'))
+    result = build_job(board, upto="place", force=True)
+    err = result.get("error") or ""
+    assert err.startswith("placement grid: layout.core.py:3: Place('R1') puts R1's origin at (8.93, 12.5), off the 0.05 mm placement grid"), err
+    assert "(8.95, 12.5)" in err
+    assert (tmp_path / "layout" / "blinky" / "placed" / "layout.kicad_pcb").exists()
+
+
+def test_the_board_gate_names_an_off_grid_footprint():
+    """The routed-board judge reads every footprint origin from the board text, not from the placement. Mutation:
+    `board_grid_failures` not asking `pose_grid_failures` (nothing named)."""
+    from pcbc.model import PlaceSpec
+    from pcbc.route_grid import board_grid_failures
+
+    text = (
+        '(kicad_pcb (version 20240108) (generator "pcbc")\n'
+        '  (footprint "R" (layer "F.Cu") (uuid "00000000-0000-0000-0000-000000000001") (at 8.93 12.5)\n'
+        '    (property "Reference" "R1" (at 0 0 0) (layer "F.SilkS") (uuid "00000000-0000-0000-0000-000000000002")))\n'
+        '  (footprint "R" (layer "F.Cu") (uuid "00000000-0000-0000-0000-000000000003") (at 9.05 12.5 90)\n'
+        '    (property "Reference" "R2" (at 0 0 0) (layer "F.SilkS") (uuid "00000000-0000-0000-0000-000000000004")))\n'
+        ")\n"
+    )
+    got = board_grid_failures(text, specs=[PlaceSpec(ref="R1", line=7)])
+    assert len(got) == 1 and got[0].startswith("layout.core.py:7: Place('R1') puts R1's origin at (8.93, 12.5)"), got
 
 
 # --- the emitted-board gate -------------------------------------------------------------------------
@@ -269,4 +401,4 @@ def test_blinky_builds_with_no_grid_failure(tmp_path: Path):
     result = build_job(board, upto="route", force=True)
     assert result.get("error") is None, result
     route = next(s for s in result["steps"] if s["stage"] == "route")
-    assert route["grid"] == {"failures": 0, "off_angle": 0, "pad_entry": 0}
+    assert route["grid"] == {"failures": 0, "origin": 0, "off_angle": 0, "pad_entry": 0}

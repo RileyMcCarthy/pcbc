@@ -144,7 +144,7 @@ def test_commit_then_build_reproduces_the_committed_copper(buck_built, tmp_path)
     assert rip["open_after"] == {"EN": 1}
     gen_en = _ok(["route", str(board), "EN", "--dry"])["routed"][0]["length_mm"]
     # a waypoint makes the AI's EN differ from the one the batch made
-    res = _ok(["route", str(board), "EN", "--waypoints", "17.7,5.3"])
+    res = _ok(["route", str(board), "EN", "--waypoints", "16.6,7.0@B.Cu"])  # every bend 45 degrees: no new KiCad track_angle item
     assert res["routed"][0]["length_mm"] != gen_en
     mine = sorted((p["kind"], p.get("layer"), tuple(p.get("a") or p.get("at")), tuple(p["b"]) if p.get("b") else None, p.get("w") or p.get("size")) for p in res["routed"][0]["pieces"])
     _ok(["preview", str(board)])
@@ -476,7 +476,7 @@ def test_commit_writes_only_a_build_the_session_shows(tmp_path):
     gnd = [e.h for e in pickle.loads((session_dir(board) / "session.pkl").read_bytes()).entries if e.piece.net == "GND"]
     _ok(["rip", str(board), *gnd])
     _ok(["rip", str(board), "LED"])
-    _ok(["route", str(board), "LED", "--waypoints", "10.1,13.6", "--reserve-via", "10.1,12.5"])
+    _ok(["route", str(board), "LED", "--waypoints", "10.4,13.2;9.8,13.2", "--reserve-via", "10.1,12.5"])  # 45-degree bends (a 90-degree one is a new KiCad track_angle item, which a commit refuses)
     code, first = run(["commit", str(board)])
     assert code == 1 and first["facts"][0].startswith("nothing was written"), first
     assert any(f.startswith("GND: the build lays 1 track") and "tap" in f for f in first["facts"]), first["facts"]
@@ -617,7 +617,7 @@ def test_a_reserved_via_spot_is_held_and_committed(tmp_path):
     _ok(["open", str(board), "--from", "core"])
     straight = _ok(["route", str(board), "LED", "--layers", "F.Cu", "--dry"])["routed"][0]["pieces"]
     assert any(p["kind"] == "seg" and p["a"][1] == p["b"][1] == 12.5 for p in straight), "the straight line runs along y=12.5"
-    got = _ok(["route", str(board), "LED", "--layers", "F.Cu", "--reserve-via", "10.1,12.5"])
+    got = _ok(["route", str(board), "LED", "--layers", "F.Cu", "--reserve-via", "10.1,12.5", "--waypoints", "10.4,13.2;9.8,13.2"])  # 45-degree bends: no new KiCad track_angle item
     (r,) = got["reserved"]
     assert r["kept"] and r["h"].startswith("r")
     need = r["size"] / 2 + r["clearance"]
@@ -628,7 +628,7 @@ def test_a_reserved_via_spot_is_held_and_committed(tmp_path):
         assert d >= need - 1e-6, (p, d, need)
     assert _ok(["state", str(board)])["reserved"] == [{"h": r["h"], "net": "LED", "at": [10.1, 12.5]}]
     # a reservation over copper already down is refused
-    code, res = run(["reserve", str(board), "10.7525,12.0", "--net", "LED"])
+    code, res = run(["reserve", str(board), "10.1,13.2", "--net", "LED"])
     assert code == 1 and "overlaps copper already down" in res["facts"][0]
     _ok(["preview", str(board)])
     com = _ok(["commit", str(board)])
@@ -844,7 +844,8 @@ def test_commit_shows_a_re_placement_and_refuses_while_check_has_a_fact(tmp_path
     tool does about such a build: (1) the first commit writes nothing and names every part the build places elsewhere
     (J_IN moved from y 8.285 to 10.7621 in the checker's run), and the session shows that placement from then on; (2)
     `check` then names the 5V track the build lays inside the spot ("copper: g.. [5V] against r..", KiCad's
-    items_not_allowed), and a commit, dry or not, refuses while it stands and writes nothing."""
+    items_not_allowed), and a commit, dry or not, refuses while it stands and writes nothing: the build's verdict (trial
+    6) has KiCad's items_not_allowed error, new against the build of the file as it is."""
     import pcbc.outline as ol
     import pcbc.route_relax as rr
 
@@ -870,12 +871,15 @@ def test_commit_shows_a_re_placement_and_refuses_while_check_has_a_fact(tmp_path
     chk = _ok(["check", str(board)])
     clash = [f for f in chk["facts"] if f.startswith("copper: g") and "[5V] against r" in f]
     assert clash, chk["facts"]
+    # the commit's verdict is the build's (trial 6): KiCad's DRC names the track in the rule area, and counts it
     code, dry = run(["commit", str(board), "--dry"])
-    new = " (new: the build of layout.core.py as it is has no such fact); the commit's one group of lines: "
-    assert code == 1 and all(any(x.startswith(f + new) for x in dry["facts"]) for f in clash), dry
+    cause = f"the commit's one group of lines: the locks of call t1, layout.core.py:{dry['first_line']} (r1.1) as the commit writes them"
+    want = ["items_not_allowed: Items not allowed (new: the build of layout.core.py as it is has no such fact); " + cause,
+            "KiCad DRC: 1 error item(s) of type items_not_allowed on this commit's build, 0 on the build of layout.core.py as it is (worse than the build of layout.core.py as it is); " + cause]
+    assert code == 1 and all(w in dry["facts"] for w in want), dry["facts"]
     code, res = run(["commit", str(board)])
     assert code == 1 and res["facts"][0] == "nothing was written: the build of this commit has facts the build of layout.core.py as it is does not have, or has them worse", res["facts"]
-    assert all(any(x.startswith(f + new) for x in res["facts"]) for f in clash), res["facts"]
+    assert res["facts"][1:] == dry["facts"], res["facts"]
     assert (board.parent / "layout.core.py").read_text() == before
 
 
@@ -1054,7 +1058,7 @@ def test_commit_refuses_a_fact_its_lock_makes_worse_on_another_net(buck_built, t
     assert f.startswith(FEEDBACK_LONGER + "28.894 mm") and f"(worse: the build of layout.core.py as it is has: {FEEDBACK_LONGER}28.745 mm" in f, f
     assert f.endswith(f"the commit's one group of lines: the locks of call t2, layout.core.py:{com['first_line']} ({r['h']}) as the commit writes them"), f
     assert dry["facts"] == com["facts"][1:], "dry says what the commit says"
-    assert com["baseline"]["source"] == "open (the last build's gen)" and com["worse"][0]["kind"] == "worse"
+    assert com["baseline"]["source"].startswith("built at call t") and com["worse"][0]["kind"] == "worse"
 
 
 def test_commit_judges_open_links_and_reserve_refuses_another_nets_pad(buck_built, tmp_path):
@@ -1077,7 +1081,7 @@ def test_commit_judges_open_links_and_reserve_refuses_another_nets_pad(buck_buil
     assert code == 1 and core.read_text() == before, com
     opened = [f for f in com["facts"] if f.startswith("open: EN: ")]
     call = r["h"].split(".")[0][1:]
-    assert opened == [f"open: EN: the build of layout.core.py as it is joins R_EN.2, U1.5; this commit's build leaves them apart in 2 groups (R_EN.2 | U1.5) (new); the commit's one group of lines: the locks of call t{call}, layout.core.py:{com['first_line']} ({r['h']}) as the commit writes them"], com["facts"]
+    assert opened == [f"open: EN: the build of layout.core.py as it is joins R_EN.2, U1.5; this commit's build leaves them apart in 2 groups (R_EN.2 | U1.5), on KiCad's fill (new); the commit's one group of lines: the locks of call t{call}, layout.core.py:{com['first_line']} ({r['h']}) as the commit writes them"], com["facts"]
 
 
 def test_a_reservation_past_a_fixed_side_is_refused_and_past_a_free_side_shows_the_outline(buck_built, tmp_path):
@@ -1128,9 +1132,14 @@ def test_commit_names_the_lock_that_opens_cc2_and_breaks_usb_dp(c3_built, tmp_pa
     assert code == 1 and core.read_text() == before, com
     hop_line = next(n for n, ln in enumerate(com["lines"], com["first_line"]) if ln == "Omit('hop', 'J1.B5')")
     cause = f"it goes when these are left out (a build without each group of the commit's lines in turn): the locks of call t2, layout.core.py:{hop_line} ({hop}) as the commit writes them"
+    worse = "(worse than the build of layout.core.py as it is)"
     assert com["facts"][1:] == [
         f"{R_X4_USB_DP} (new: the build of layout.core.py as it is has no such fact); {cause}",
-        f"open: CC2: the build of layout.core.py as it is joins J1.B5, R_CC2.1; this commit's build leaves them apart in 2 groups (J1.B5 | R_CC2.1) (new); {cause}",
+        f"KiCad DRC: 26 warning item(s) of type track_angle on this commit's build, 16 on the build of layout.core.py as it is {worse}; {cause}",
+        f"KiCad DRC: 1 warning item(s) of type track_segment_length on this commit's build, 0 on the build of layout.core.py as it is {worse}; {cause}",
+        f"KiCad: 1 unconnected item(s) on CC2 on this commit's build, 0 on the build of layout.core.py as it is {worse}; {cause}",
+        f"the router leaves 1 open link(s) on CC2 on this commit's build, 0 on the build of layout.core.py as it is {worse}; {cause}",
+        f"open: CC2: the build of layout.core.py as it is joins J1.B5, R_CC2.1; this commit's build leaves them apart in 2 groups (J1.B5 | R_CC2.1), on KiCad's fill (new); {cause}",
     ], com["facts"]
     assert [b["group"] for b in com["attribution"]["builds"]] == ["the locks of call t1", "the locks of call t2", "the locks of call t4", "the locks of call t5"]
     assert [r["fact"].split(":", 1)[0] for r in com["facts_changed_not_worse"]] == ["a differential pair is not coupled"], com["facts_changed_not_worse"]
@@ -1221,3 +1230,234 @@ def test_a_four_layer_reserved_spot_comes_back_as_the_same_line(tmp_path):
     back = _ok(["uncommit", str(board), f"c{n}"])
     assert back["uncommitted"][0]["h"].startswith("r")
     assert _dry_lines(board) == [line]
+
+
+# --- trial 6: the commit's verdict is the build's own (docs/ai-tools.md §13) ---------------------------------------
+
+
+def _profile(**kw):
+    base = {"gate": [], "drc": {}, "unconnected": {}, "router_open": {}, "islands": {}, "thermal": {}, "joints": {}, "parts": {}, "core_drc_notes": []}
+    return {**base, **kw}
+
+
+def test_judge_ranks_every_field_of_the_builds_verdict():
+    """Round-5 checker: the commit compared a subset of the build's verdict, so a commit could add KiCad DRC items,
+    unconnected items, plane islands, a worse thermal land or a weaker pour joint and write. `judge` compares the
+    build's verdict field by field: a count larger, a plane gone, a land's verdict lower or its barrels fewer, a joint's
+    vias fewer or its amps less refuse; the same or better does not."""
+    from pcbc.tool import judge
+
+    land = {"verdict": "served", "got": 12, "want": 12, "rise_c": 9.75, "budget_c": 10.0}
+    joint = {"vias": 2, "needed": 2, "carries": 1.054, "amps": 1.0, "line": 79}
+    base = _profile(drc={"warning:track_angle": 2, "warning:lib_footprint_issues": 12}, unconnected={"VIN": 4}, router_open={"VIN": 4},
+                    islands={"GND B.Cu": 1, "3V3 In2.Cu": 1}, thermal={"U1.49": land}, joints={"3V3 U2.VOUT": joint},
+                    core_drc_notes=["layout.core.py:7: track_angle: an old one"])
+    same = judge(base, base)
+    assert same["worse"] == [], "the baseline against itself"
+    cand = _profile(drc={"warning:track_angle": 10, "warning:lib_footprint_issues": 12, "error:clearance": 1}, unconnected={"VIN": 4, "GND": 1}, router_open={"VIN": 5},
+                    islands={"GND B.Cu": 2}, thermal={"U1.49": {**land, "verdict": "short", "got": 11, "rise_c": 10.1}}, joints={"3V3 U2.VOUT": {**joint, "vias": 1, "carries": 0.527}},
+                    core_drc_notes=["layout.core.py:7: track_angle: an old one", "layout.core.py:24, layout.core.py:25: track_angle: Track angle (actual 90.000°)"])
+    got = {w["key"]: w["fact"] for w in judge(base, cand)["worse"]}
+    assert sorted(got) == ["drc:error:clearance", "drc:warning:track_angle", "islands:3V3 In2.Cu", "islands:GND B.Cu", "joint:3V3 U2.VOUT", "router_open:VIN", "thermal:U1.49", "unconnected:GND"], got
+    assert got["drc:warning:track_angle"] == ("KiCad DRC: 10 warning item(s) of type track_angle on this commit's build, 2 on the build of layout.core.py as it is; "
+                                               "on core lines: layout.core.py:24, layout.core.py:25: track_angle: Track angle (actual 90.000°)")
+    assert got["unconnected:GND"] == "KiCad: 1 unconnected item(s) on GND on this commit's build, 0 on the build of layout.core.py as it is"
+    assert got["islands:GND B.Cu"] == "the GND plane on B.Cu is 2 islands on this commit's build, 1 on the build of layout.core.py as it is (D.5)"
+    assert got["islands:3V3 In2.Cu"] == "the 3V3 plane on In2.Cu is not filled on this commit's build; the build of layout.core.py as it is fills it in 1 island(s)"
+    assert got["thermal:U1.49"].startswith("thermal U1.49: 11 of 12 barrel(s), 10.1 C of a 10 C budget (short) on this commit's build; the build of layout.core.py as it is has 12, 9.75 C (served)")
+    assert got["joint:3V3 U2.VOUT"].startswith("the joint of 3V3 U2.VOUT to its pour (Path line 79): 1 via(s) carrying 0.527 A")
+    # fewer barrels with the verdict unchanged, and a joint carrying less with as many vias, are worse too
+    v = judge(base, {**base, "thermal": {"U1.49": {**land, "got": 13, "want": 12}}, "joints": {"3V3 U2.VOUT": {**joint, "carries": 1.0}}})["worse"]
+    assert [w["key"] for w in v] == ["joint:3V3 U2.VOUT"], v
+    v = judge(base, {**base, "thermal": {"U1.49": {**land, "got": 11, "want": 11}}})["worse"]
+    assert [w["key"] for w in v] == ["thermal:U1.49"], v
+    # better is not worse: fewer DRC items, fewer unconnected, more vias
+    better = _profile(drc={"warning:track_angle": 1}, unconnected={"VIN": 3}, router_open={"VIN": 3}, islands={"GND B.Cu": 1, "3V3 In2.Cu": 1},
+                      thermal={"U1.49": land}, joints={"3V3 U2.VOUT": {**joint, "vias": 3, "carries": 1.5}})
+    assert judge(base, better)["worse"] == []
+
+
+T10_WAYPOINTS = "20.6,5.9@B.Cu;20.6,7.25@B.Cu;22.3,7.25@B.Cu;22.3,5.9@B.Cu;20.6,5.9@B.Cu"
+"""Round-5 checker, T10buck: FB laid as a closed loop on B.Cu round R_FB_BOT's pads, beside the locked g41/g77."""
+
+
+@pytest.mark.kicad
+def test_commit_judges_kicads_fill_and_counts_on_buck(buck_built, tmp_path):
+    """Round-5 checker, T10buck: FB re-routed as a loop on B.Cu beside two locked GND pieces split the B.Cu GND plane in
+    two and left R_FB_BOT.2 on the cut-off island. The session's own `pcbc tool kicad` said so; the commit wrote it
+    (`pad_parts` joined every GND item on B.Cu through the pour, and the plane gate, the islands, KiCad's unconnected
+    items and its DRC counts were not compared). The commit's verdict is now the build's own, KiCad's fill included,
+    and it names the two groups whose absence each clears the cut."""
+    from pcbc.tool import _ctx, fill_islands, pad_parts
+
+    board = _built_copy(buck_built[0], tmp_path)
+    core = board.parent / "layout.core.py"
+    before = core.read_text()
+    _ok(["open", str(board)])
+    _ok(["lock", str(board), "g41", "g77"])
+    _ok(["rip", str(board), "FB"])
+    _ok(["route", str(board), "FB:R_FB_TOP.2->U1.4", "--layers", "F.Cu"])
+    _ok(["route", str(board), "FB:R_FB_BOT.1->R_FB_TOP.2", "--waypoints", T10_WAYPOINTS])
+    assert _ok(["preview", str(board)])["changes"] == []
+    code, com = run(["commit", str(board)])
+    assert code == 1 and core.read_text() == before, com
+    assert com["facts"][0] == "nothing was written: the build of this commit has facts the build of layout.core.py as it is does not have, or has them worse"
+    first = com["first_line"]
+    lock = f"the locks of call t1, layout.core.py:{first + 12}-{first + 13} (t1.1, t1.2) as the commit writes them"
+    loop = f"the locks of call t4, layout.core.py:{first + 1}-{first + 11} ("
+    both = "it goes when these are left out (a build without each group of the commit's lines in turn): "
+    by_head = {f.split(" (", 1)[0]: f for f in com["facts"][1:]}
+    for head in ("the planes the taps weld to: the GND plane on B.Cu is 2 islands, so a fragment has been cut off it",
+                 "KiCad: 1 unconnected item(s) on GND on this commit's build, 0 on the build of layout.core.py as it is",
+                 "the GND plane on B.Cu is 2 islands on this commit's build, 1 on the build of layout.core.py as it is"):
+        f = by_head.get(head)
+        assert f is not None and f"{both}{lock}; {loop}" in f and "call t3" not in f, (head, com["facts"])
+    (opened,) = [f for f in com["facts"] if f.startswith("open: GND: ")]
+    assert "this commit's build leaves them apart in 2 groups (C_IN1.2, C_IN2.2, C_OUT1.2, C_OUT2.2 +3 more | R_FB_BOT.2), on KiCad's fill" in opened, opened
+    (drc,) = [f for f in com["facts"] if f.startswith("KiCad DRC: ")]
+    assert drc.startswith("KiCad DRC: 16 warning item(s) of type track_angle on this commit's build, 2 on the build of layout.core.py as it is; on core lines: layout.core.py:"), drc
+    assert com["baseline"]["source"].startswith("built at call t") and com["time"]["candidate_verdict_s"] > 0
+    # the pour joins an item only where KiCad's fill reaches it: R_FB_BOT.2 is apart on the fill, joined without it
+    ctx = _ctx(board)
+    filled = Path(ctx.st.preview["board"]).read_text()
+    assert "GND" not in pad_parts(ctx.scene), "unfilled, the B.Cu pour joins every GND item on B.Cu"
+    assert pad_parts(ctx.scene, fill_islands(filled))["GND"][1] == ["R_FB_BOT.2"]
+
+
+@pytest.mark.kicad
+def test_an_omit_that_keeps_nothing_out_is_not_written(buck_built, tmp_path):
+    """Round-5 checker, T5bnode (minor): the build noted that an Omit kept nothing out, and the commit wrote it as a
+    line. EN is not a plane net, so the tap pattern lays nothing for R_EN.1: `Omit('tap', 'R_EN.1')` holds nothing, and
+    the commit refuses it, naming the line and the lock."""
+    board = _built_copy(buck_built[0], tmp_path)
+    core = board.parent / "layout.core.py"
+    before = core.read_text()
+    _ok(["open", str(board)])
+    (o,) = _ok(["omit", str(board), "tap:R_EN.1"])["omitted"]
+    pv = _ok(["preview", str(board)])
+    n = len(before.rstrip("\n").split("\n")) + 3
+    note = f"layout.core.py:{n}: Omit('tap', 'R_EN.1') kept nothing out: the tap pattern lays no copper whose role is R_EN.1 on this board"
+    assert pv["omit_notes"] == [note], pv["omit_notes"]
+    code, dry = run(["commit", str(board), "--dry"])
+    code2, com = run(["commit", str(board)])
+    fact = f"{note} (the absence lock {o['h']}); an Omit is written only where the build would lay the copper it names"
+    assert code == 1 and dry["facts"] == [fact], dry
+    assert code2 == 1 and com["facts"] == ["nothing was written", fact] and core.read_text() == before, com
+
+
+def _tvia(board, at):
+    return next(h for a, h in _thermal(board) if a == at)
+
+
+@pytest.mark.kicad
+def test_commit_refuses_a_thermal_land_left_bare_or_with_no_barrel(c3_built, tmp_path):
+    """Round-5 checker, C2c3 and T1node: an Omit of the only barrel of a pad of U1.49 (bare, a fatal fact of the build's
+    thermal gate) and an Omit of the whole array (0 of 9 barrels, 116.97 C on node's 10 C budget) were written; and the
+    build's thermal gate made no fact of a land with no barrel at all. Both are refused now, and the build fails on the
+    second as it does on the first."""
+    from pcbc.build import build_job
+
+    board = _built_copy(c3_built[0], tmp_path)
+    core = board.parent / "layout.core.py"
+    before = core.read_text()
+    _ok(["open", str(board)])
+    (o,) = _ok(["omit", str(board), _tvia(board, (11.8499, 7.45))])["omitted"]
+    _ok(["preview", str(board)])
+    code, com = run(["commit", str(board)])
+    cause = f"the commit's one group of lines: the locks of call t1, layout.core.py:{com['first_line']} ({o['h']}) as the commit writes them"
+    assert code == 1 and core.read_text() == before, com
+    assert com["facts"][1:] == [
+        "a thermal land is not served: thermal U1.49: 8 of 9 barrel(s) on GND, 8 inside the land, 8 of its 9 pads with one and 8 inside the GND zone on B.Cu, closest pair 1.975 mm — 28.89 K/W, 10.11 C of a 10 C budget (bare): 1 of its 9 pads carry no barrel ((12.25,7.85)) (new: the build of layout.core.py as it is has no such fact); " + cause,
+        "thermal U1.49: 8 of 9 barrel(s), 10.11 C of a 10 C budget (bare) on this commit's build; the build of layout.core.py as it is has 9, 8.99 C (served) (worse than the build of layout.core.py as it is); " + cause,
+    ], com["facts"]
+    _ok(["rip", str(board), o["h"]])
+    (o,) = _ok(["omit", str(board), "thermal:U1.49"])["omitted"]
+    _ok(["preview", str(board)])
+    none = "a thermal land is not served: thermal U1.49: 0 of 9 barrel(s) on GND, 0 inside the land, 0 of its 9 pads with one and 0 inside the GND zone on B.Cu, closest pair 0 mm — 0 K/W, "
+    gates = _ok(["kicad", str(board)])["gates"]["a thermal land is not served"]
+    assert len(gates) == 1 and gates[0].endswith("(none): none of its 9 pad(s) carries a barrel"), gates
+    code, com = run(["commit", str(board)])
+    assert code == 1 and core.read_text() == before, com
+    assert len(com["facts"]) == 3 and com["facts"][1].startswith(none) and "(none): none of its 9 pad(s) carries a barrel (new: " in com["facts"][1], com["facts"]
+    assert com["facts"][2].startswith("thermal U1.49: 0 of 9 barrel(s), ") and "(none) on this commit's build; the build of layout.core.py as it is has 9, 8.99 C (served)" in com["facts"][2], com["facts"]
+    # the build: an Omit of the whole array is a fact it fails on, with nets open or not
+    core.write_text(before + "Omit('thermal', 'U1.49')\n")
+    out = build_job(board, upto="route")
+    assert any(line.startswith("  also: " + none) and "(none): none of its 9 pad(s) carries a barrel" in line for line in out["error"].split("\n")), out["error"]
+
+
+@pytest.fixture(scope="module")
+def node_built(tmp_path_factory):
+    from pcbc.build import build_job
+
+    board = _copy("node", tmp_path_factory.mktemp("node"))
+    res = build_job(board, upto="route")
+    assert res.get("unrouted") == ["USB_DP", "VBUS"], res.get("error")
+    return board, res
+
+
+@pytest.mark.kicad
+def test_commit_refuses_a_weaker_pour_joint_and_a_short_land_on_node(node_built, tmp_path):
+    """Round-5 checker, T5bnode: `omit tap:U2.5` and `via --from U2.5` halved 3V3's joint to its pour (2 vias, 1.054 A, to
+    0 vias) and the commit wrote it: the pour joint gate reads the fill, and was not compared. The commit refuses it now,
+    naming the Omit as the group whose absence clears it. The build said the Omit kept nothing out: it held the tap in
+    the first adoption pass, and the pass after it found U2.5 welded by the locked via; the build now lists it as held.
+    Then an Omit of one of the two barrels of a pad of U1.49: the land is short (11 of 12), which the build reports and
+    does not fail on, and the commit refuses it by the land's field: its verdict lower and a barrel fewer."""
+    board = _built_copy(node_built[0], tmp_path)
+    core = board.parent / "layout.core.py"
+    before = core.read_text()
+    _ok(["open", str(board)])
+    (o,) = _ok(["omit", str(board), "tap:U2.5"])["omitted"]
+    _ok(["via", str(board), "28.261,30.35", "--net", "3V3", "--from", "U2.5"])
+    pv = _ok(["preview", str(board)])
+    assert pv["omit_notes"] == [] and [(x["pattern"], x["owner"], x["pass"]) for x in pv["omitted"]] == [("tap", "U2.5", 1)], pv
+    code, com = run(["commit", str(board)])
+    assert code == 1 and core.read_text() == before, com
+    cause = f"it goes when these are left out (a build without each group of the commit's lines in turn): the locks of call t1, layout.core.py:{com['first_line'] + 2} ({o['h']}) as the commit writes them"
+    assert com["facts"][1:] == [
+        "a joint to a pour carries less than its station draws: Path(\"3V3\") line 79: U2.VOUT supplies 1 A, and its joint to the 3V3 pour on In2.Cu is 0 vias (0.35/0.2 mm; via_barrel 0.527 A at 10 C) (new: the build of layout.core.py as it is has no such fact); " + cause,
+        "the joint of 3V3 U2.VOUT to its pour (Path line 79): 0 via(s) carrying 0 A of the 1 A it supplies on this commit's build; the build of layout.core.py as it is has 2 via(s), 1.054 A (worse than the build of layout.core.py as it is); " + cause,
+    ], com["facts"]
+    _ok(["rip", str(board), o["h"], "t2"])
+    (o,) = _ok(["omit", str(board), _tvia(board, (10.7001, 9.4))])["omitted"]
+    _ok(["preview", str(board)])
+    code, com = run(["commit", str(board)])
+    assert code == 1 and core.read_text() == before, com
+    assert com["baseline"]["source"].startswith("built at call t") and com.get("cached") is None
+    (f,) = com["facts"][1:]
+    assert f.startswith("thermal U1.49: 11 of 12 barrel(s), ") and "(short) on this commit's build; the build of layout.core.py as it is has 12, 9.75 C (served) (worse than the build of layout.core.py as it is); the commit's one group of lines: " in f, f
+
+
+def test_verdict_profile_is_the_builds_verdict_and_reads_kicads_unconnected_lines():
+    """The profile a commit compares is the build's verdict (`build.route_verdict`'s gates and KiCad's checks) as fields.
+    The build's lines for KiCad's unconnected items are read, not compared: which two items KiCad names for a missing
+    link differs between runs on one board (trial 6, measured on T10buck's candidate), and their count is compared by net."""
+    from types import SimpleNamespace
+
+    from pcbc.tool import verdict_profile
+
+    ctx = SimpleNamespace(scene=SimpleNamespace(items=[], zone_rules=()))
+    out = {
+        "entry": {
+            "drc_by_type": {"unconnected": 5, "warning:track_angle": 16},
+            "open_links": {"router": {"VIN": 4}, "kicad": {"GND": 1, "VIN": 4}},
+            "planes": {"islands": {"GND B.Cu": 2}, "area_mm2": {"GND B.Cu": 470.33}, "fails": []},
+            "thermal": {"arrays": [{"pad": "U1.49", "verdict": "none", "got": 0, "want": 12, "rise_c": 116.97, "budget_c": 10.0}]},
+            "pour_joints": [{"net": "3V3", "line": 79, "station": "U2.VOUT", "amps": 1.0, "needed": 2, "vias": 0, "carries": 0.0}],
+            "core_drc_notes": ["layout.core.py:24: track_angle: x"],
+        },
+        "gate_fails": [("the planes the taps weld to: ", ["the GND plane on B.Cu is 2 islands"]), ("a thermal land is not served: ", ["thermal U1.49: none"]), ("a guard is not welded to its pour: ", [])],
+        "copper_fails": ["layout.core.py:32: unconnected: Missing connection between items", "5 unconnected item(s): Missing connection between items",
+                         "KiCad reports GND unconnected and the router reported them routed; core lines on them: layout.core.py:31, layout.core.py:32"],
+        "error": "unrouted: VIN",
+        "unrouted": ["VIN"],
+    }
+    p = verdict_profile(ctx, out, "")
+    assert p["gate"] == ["the planes the taps weld to: the GND plane on B.Cu is 2 islands", "a thermal land is not served: thermal U1.49: none",
+                         "KiCad reports GND unconnected and the router reported them routed; core lines on them: layout.core.py:31, layout.core.py:32"], p["gate"]
+    assert p["unconnected_lines"] == out["copper_fails"][:2]
+    assert (p["drc"], p["unconnected"], p["router_open"], p["islands"]) == ({"warning:track_angle": 16}, {"GND": 1, "VIN": 4}, {"VIN": 4}, {"GND B.Cu": 2})
+    assert p["thermal"] == {"U1.49": {"verdict": "none", "got": 0, "want": 12, "rise_c": 116.97, "budget_c": 10.0}}
+    assert p["joints"] == {"3V3 U2.VOUT": {"vias": 0, "needed": 2, "carries": 0.0, "amps": 1.0, "line": 79}}
+    assert p["parts"] == {} and p["area_mm2"] == {"GND B.Cu": 470.33} and p["unrouted"] == ["VIN"]

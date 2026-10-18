@@ -34,6 +34,7 @@ import hashlib
 import json
 import math
 import pickle
+import re
 import sys
 import time
 from dataclasses import dataclass, field, replace
@@ -42,7 +43,7 @@ from pathlib import Path
 TOOL_DIR = "tool"
 BUDGET = 50_000
 """The tool's default cap on a search's node expansions (the batch's is `route_cost.BUDGET`, 200,000)."""
-VERSION = 4
+VERSION = 5
 RESERVE_KEEPOUT = {"tracks": "not_allowed", "vias": "not_allowed", "pads": "allowed", "copperpour": "allowed", "footprints": "allowed"}
 """A reserved via spot's rule area: no track and no via of any net inside it (a pour may fill it)."""
 
@@ -98,7 +99,7 @@ class State:
     preview: dict = field(default_factory=dict)  # {fp, source, ...}: what the shown generated copper is the build of
     staged: list = field(default_factory=list)  # layout.core.py lines `uncommit` took back: the next commit removes them
     omits: list = field(default_factory=list)  # absence locks: {h, pattern, owner, net, call, at}: `Omit()` lines commit writes
-    baseline: dict = field(default_factory=dict)  # `board_profile` of the build of layout.core.py as it is on disk, and its sha
+    baseline: dict = field(default_factory=dict)  # `verdict_profile` of the build of layout.core.py as it is on disk, and its sha
     verdict: dict = field(default_factory=dict)  # the last `commit_verdict`, keyed by what it judged (the board shown, the baseline)
     version: int = VERSION
 
@@ -1466,17 +1467,50 @@ def _clash_fact(c: dict) -> str:
     return f"{c['rule']}: {c['a']['h'] or c['a']['owner']} [{c['a']['net']}] against {c['b']['h'] or c['b']['owner']} [{c['b']['net']}] at {c['at']}: {c['have_mm']} mm of {c['need_mm']} mm ({c['why']})"
 
 
-def _clash_key(c: dict) -> str:
-    """A clearance fact by what it is between, handles aside (a generated piece's handle is a gen line, which moves from
-    one build to the next): the rule and each side's kind, net, layers and box."""
-    side = lambda d: (d["kind"], d["net"] or "", tuple(d["layers"]), tuple(d["box"]))  # noqa: E731
-    return repr((c["rule"], tuple(sorted([side(c["a"]), side(c["b"])]))))
+def _touches_poly(shape, poly, edges) -> bool:
+    """Does a convex copper shape (`route_geom.Shape`: its hull plus a radius) touch one filled polygon of KiCad's fill
+    (any outline, seams included)? A hull point inside it, or an edge within the radius of the hull."""
+    from .route_geom import aabb, hull_dist2
+    from .route_verify import _in_poly
+
+    x0, y0, x1, y1 = aabb(shape)
+    if any(_in_poly(poly, p) for p in shape.pts):
+        return True
+    r2 = shape.r * shape.r
+    for (ax, ay), (bx, by) in edges:
+        if max(ax, bx) < x0 or min(ax, bx) > x1 or max(ay, by) < y0 or min(ay, by) > y1:
+            continue
+        if hull_dist2(((ax, ay), (bx, by)), shape.pts) <= r2:
+            return True
+    return False
 
 
-def pad_parts(sc) -> dict[str, list[list[str]]]:
+def fill_islands(text: str) -> dict[tuple[str, str], list]:
+    """{(net, layer): [(the island's outline, its bounding box, its edges)]}: the filled polygons of a board KiCad
+    filled and saved (`route_verify.zones`), one per island."""
+    from .route_verify import zones
+
+    out: dict = {}
+    for z in zones(text):
+        for poly in z.polys:
+            if len(poly) < 3:
+                continue
+            xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+            edges = list(zip(poly, poly[1:] + poly[:1]))
+            out.setdefault((z.net, z.layer), []).append((poly, (min(xs), min(ys), max(xs), max(ys)), edges))
+    return out
+
+
+def pad_parts(sc, fill: dict | None = None) -> dict[str, list[list[str]]]:
     """{net: its pads in groups, one group per piece of copper that joins them} for every net whose pads are not all
-    joined: `route_native.open_links(pads_only=True)`'s union, kept as groups of pads (a pour joins the net's copper on
-    its layer, a `(pad ...)` is one item)."""
+    joined: `route_native.open_links(pads_only=True)`'s union, kept as groups of pads (a `(pad ...)` is one item).
+
+    With `fill` (`fill_islands` of the board KiCad filled), a pour joins an item only where its fill reaches it: each
+    island of a net's fill on a layer is one piece of copper, and it joins the items of that net on that layer whose
+    copper it touches. Without it (the in-process board, no fill), a pour joins every item of its net on its layer.
+    (ai-tools trial 5's checker, T10buck: R_FB_BOT.2 was judged joined through the B.Cu GND pour while KiCad's fill of
+    that pour came back as 2 islands and KiCad counted GND unconnected.)"""
+    from .route_geom import aabb
     from .route_native import _uf
     from .route_scene import _touch
 
@@ -1484,13 +1518,13 @@ def pad_parts(sc) -> dict[str, list[list[str]]]:
     for it in sc.items:
         if it.net and it.kind in ("pad", "track", "via") and it.copper is not None:
             by_net.setdefault(it.net, []).append(it)
-    poured: dict[str, set] = {}
-    for z in sc.zone_rules:
-        poured.setdefault(z.net, set()).add(z.layer)
     out: dict[str, list[list[str]]] = {}
     for net, mine in sorted(by_net.items()):
-        find, union = _uf(len(mine) + len(poured.get(net, ())))
-        pour_ix = {L: len(mine) + k for k, L in enumerate(sorted(poured.get(net, ())))}
+        if fill is None:
+            islands = [(L, None) for L in sorted({z.layer for z in sc.zone_rules if z.net == net})]
+        else:
+            islands = [(L, isl) for (n, L), isls in sorted(fill.items()) if n == net for isl in isls]
+        find, union = _uf(len(mine) + len(islands))
         first: dict[tuple, int] = {}
         for i, a in enumerate(mine):
             if a.kind == "pad":
@@ -1499,9 +1533,20 @@ def pad_parts(sc) -> dict[str, list[list[str]]]:
                     union(first[key], i)
                 else:
                     first[key] = i
-            for L in a.layers:
-                if L in pour_ix:
-                    union(pour_ix[L], i)
+            box = None
+            for k, (L, isl) in enumerate(islands):
+                if L not in a.layers:
+                    continue
+                if isl is None:
+                    union(len(mine) + k, i)
+                    continue
+                poly, (px0, py0, px1, py1), edges = isl
+                box = box or aabb(a.copper)
+                r = a.copper.r
+                if box[2] + r < px0 or box[0] - r > px1 or box[3] + r < py0 or box[1] - r > py1:
+                    continue
+                if _touches_poly(a.copper, poly, edges):
+                    union(len(mine) + k, i)
             for j in range(i + 1, len(mine)):
                 if _touch(a, mine[j]):
                     union(i, j)
@@ -1519,17 +1564,55 @@ def pad_parts(sc) -> dict[str, list[list[str]]]:
     return out
 
 
-def board_profile(ctx: Ctx) -> dict:
-    """What a commit is judged by on the board the session shows: `check`'s gate facts, its clearance facts (keyed by
-    what they are between, `_clash_key`) and the pads of each net that copper leaves apart (`pad_parts`)."""
-    doc = cmd_check(ctx, None)
-    clear = {}
-    for c in doc["clearance"]:
-        clear.setdefault(_clash_key(c), _clash_fact(c))
-    texts = set(clear.values())
-    stale = _stale_fact(ctx)
-    gate = [f for f in doc["facts"] if not f.startswith(OPEN_FACT) and f != stale and f not in texts]
-    return {"gate": gate, "clear": sorted([k, f] for k, f in clear.items()), "parts": pad_parts(ctx.scene), "open": dict(doc["open"])}
+UNCONNECTED_LINE = re.compile(r"^(?:\d+ unconnected item\(s\): |layout\.core\.py:\d+(?:, layout\.core\.py:\d+)*: unconnected: )")
+"""The build's lines for KiCad's unconnected items: its count (`N unconnected item(s): ...`) and an item on a core line's
+object (`layout.core.py:N: unconnected: ...`)."""
+
+THERMAL_RANK = {"served": 0, "short": 1, "bare": 2, "none": 3, "adrift": 4}
+"""A thermal land's verdicts (`route_verify.ThermalArray.verdict`), best first: a commit may not move a land down."""
+
+
+def verdict_profile(ctx: Ctx, out: dict, text: str) -> dict:
+    """What a commit is judged by: the build's own verdict (`build.route_verdict`, every gate run) on a board the build
+    of a layout.core.py made, as fields a second build's can be compared with field by field —
+      `gate`: every fact the verdict states: each text gate's facts (path physics, thermal lands, pour joints, guards,
+        plane stitches, the plane gate, ...), one line per fact, and KiCad's and the build's own checks (the netlist
+        against board.py's, DRC errors, the emitted board against its Python, the router's open nets against KiCad's);
+      `drc`: KiCad's DRC items by severity and type (warnings included); `unconnected`: KiCad's unconnected items by
+        net; `router_open`: the router's open links by net; `islands`: the filled planes' islands, by net and layer;
+      `thermal`: each land's verdict and barrels; `joints`: each station's joint to its pour, in vias and amps;
+      `parts`: the pads of each net, grouped by the copper that joins them on KiCad's fill (`pad_parts`).
+    `area_mm2` (each plane's filled area), `unconnected_lines` (the build's lines for KiCad's unconnected items, which
+    name items KiCad does not choose alike from run to run) and `build_error` are carried to be read, not ranked."""
+    e = out["entry"]
+    facts = [head + f for head, fl in out.get("gate_fails") or () for f in fl] + list(out.get("copper_fails") or ())
+    seen: set = set()
+    facts = [f for f in facts if not (f in seen or seen.add(f))]
+    # KiCad's unconnected items are counted by net (`unconnected`, and `parts` names the pads): which two items an
+    # item names is not stable between two runs of KiCad on the same board (measured, trial 6: T10buck's candidate,
+    # built twice, named a core line's via in one run and not in the other), so their lines are read, not compared.
+    loose = [f for f in facts if UNCONNECTED_LINE.match(f)]
+    gate = [f for f in facts if not UNCONNECTED_LINE.match(f)]
+    by_type = dict(e.get("drc_by_type") or {})
+    links = e.get("open_links") or {}
+    planes = e.get("planes") or {}
+    thermal = {a["pad"]: {"verdict": a["verdict"], "got": a["got"], "want": a["want"], "rise_c": a["rise_c"], "budget_c": a["budget_c"]} for a in (e.get("thermal") or {}).get("arrays") or ()}
+    joints = {f"{j['net']} {j['station']}": {"vias": j["vias"], "needed": j["needed"], "carries": j["carries"], "amps": j["amps"], "line": j.get("line")} for j in e.get("pour_joints") or ()}
+    return {
+        "gate": gate,
+        "drc": {k: n for k, n in sorted(by_type.items()) if k != "unconnected"},
+        "unconnected": dict(sorted((links.get("kicad") or {}).items())),
+        "router_open": dict(sorted((links.get("router") or {}).items())),
+        "islands": dict(planes.get("islands") or {}),
+        "thermal": thermal,
+        "joints": joints,
+        "parts": pad_parts(ctx.scene, fill_islands(text)),
+        "core_drc_notes": list(e.get("core_drc_notes") or ()),
+        "unconnected_lines": loose,
+        "area_mm2": dict(planes.get("area_mm2") or {}),
+        "unrouted": list(out.get("unrouted") or ()),
+        "build_error": (out.get("error") or "")[:2000],
+    }
 
 
 _NUM = None
@@ -1571,12 +1654,32 @@ def _measures(f: str):
     return out
 
 
+AS_IS = "the build of layout.core.py as it is"
+
+
+def _count_rows(field: str, what, base: dict, cand: dict) -> list[dict]:
+    """A count of the verdict (`drc`, `unconnected`, `router_open`, `islands`) larger than the baseline's: one row per
+    key. A plane the baseline fills and the candidate does not is a row too."""
+    rows = []
+    b, c = base.get(field) or {}, cand.get(field) or {}
+    for k, n in sorted(c.items()):
+        was = b.get(k, 1 if field == "islands" else 0)
+        if n > was:
+            rows.append({"key": f"{field}:{k}", "kind": "count", "fact": what(k, n, b.get(k, 0)), "baseline": None})
+    if field == "islands":
+        for k in sorted(set(b) - set(c)):
+            rows.append({"key": f"{field}:{k}", "kind": "count", "fact": f"the {k.replace(' ', ' plane on ', 1)} is not filled on this commit's build; {AS_IS} fills it in {b[k]} island(s)", "baseline": None})
+    return rows
+
+
 def judge(base: dict, cand: dict) -> dict:
-    """The candidate's facts against the baseline's (the build of layout.core.py as it is): `worse` (new, a larger
-    number, a fact of an unranked gate that changed, a new clearance fact, pads joined in the baseline that the
-    candidate leaves apart), `same` (present and unchanged in the baseline), `better` (the same fact with no number
-    larger), `gone` (a baseline fact the candidate does not have). Each `worse` row carries a key that names the fact
-    across builds (`attribute`)."""
+    """The candidate's verdict against the baseline's (the build of layout.core.py as it is), field by field
+    (`verdict_profile`). `worse`: a gate fact that is new, has a larger number, or (an unranked gate's) changed; a DRC
+    item type, a net's unconnected items or open links, or a plane's islands counted more; a thermal land whose verdict
+    is lower or that has fewer barrels; a station's joint to its pour with fewer vias or carrying less; pads the
+    baseline's copper joins and the candidate's leaves apart. `same` (a gate fact present and unchanged in the
+    baseline), `better` (the same fact with no number larger), `gone` (a baseline fact the candidate does not have).
+    Each `worse` row carries a key that names it across builds (`attribute`)."""
     worse, same, better = [], [], []
     bset = set(base.get("gate", ()))
     bkey: dict[str, list[str]] = {}
@@ -1609,12 +1712,32 @@ def judge(base: dict, cand: dict) -> dict:
             better.append({"fact": f, "baseline": best[1]})
         else:
             worse.append({"key": "gate:" + k, "kind": best[0], "fact": f, "baseline": best[1]})
-    bclear = {k for k, _f in base.get("clear", ())}
-    for k, f in cand.get("clear", ()):
-        if k in bclear:
-            same.append(f)
-        else:
-            worse.append({"key": "clear:" + k, "kind": "new", "fact": f, "baseline": None})
+    # KiCad's counts. A DRC item a core line's object carries is named by that line (`core_drc_notes`): the notes the
+    # baseline has not are quoted with the count they raise.
+    bnotes = {_mask(x) for x in base.get("core_drc_notes", ())}
+    notes = [x for x in cand.get("core_drc_notes", ()) if _mask(x) not in bnotes]
+
+    def drc_fact(k, n, was):
+        sev, _, kind = k.partition(":")
+        said = [x for x in notes if f": {kind}: " in x]
+        return f"KiCad DRC: {n} {sev} item(s) of type {kind} on this commit's build, {was} on {AS_IS}" + (f"; on core lines: {'; '.join(said[:4])}" + (f" (+{len(said) - 4} more)" if len(said) > 4 else "") if said else "")
+
+    worse += _count_rows("drc", drc_fact, base, cand)
+    worse += _count_rows("unconnected", lambda k, n, was: f"KiCad: {n} unconnected item(s) on {k} on this commit's build, {was} on {AS_IS}", base, cand)
+    worse += _count_rows("router_open", lambda k, n, was: f"the router leaves {n} open link(s) on {k} on this commit's build, {was} on {AS_IS}", base, cand)
+    worse += _count_rows("islands", lambda k, n, was: f"the {k.replace(' ', ' plane on ', 1)} is {n} islands on this commit's build, {was} on {AS_IS} (D.5)", base, cand)
+    for pad, t in sorted((cand.get("thermal") or {}).items()):
+        b = (base.get("thermal") or {}).get(pad)
+        if b is None:
+            continue
+        if THERMAL_RANK.get(t["verdict"], 9) > THERMAL_RANK.get(b["verdict"], 9) or t["got"] < b["got"]:
+            worse.append({"key": f"thermal:{pad}", "kind": "thermal", "fact": f"thermal {pad}: {t['got']} of {t['want']} barrel(s), {t['rise_c']:g} C of a {t['budget_c']:g} C budget ({t['verdict']}) on this commit's build; {AS_IS} has {b['got']}, {b['rise_c']:g} C ({b['verdict']})", "baseline": None})
+    for k, j in sorted((cand.get("joints") or {}).items()):
+        b = (base.get("joints") or {}).get(k)
+        if b is None:
+            continue
+        if j["vias"] < b["vias"] or j["carries"] < b["carries"] - 1e-6:
+            worse.append({"key": f"joint:{k}", "kind": "joint", "fact": f"the joint of {k} to its pour (Path line {j.get('line')}): {j['vias']} via(s) carrying {j['carries']:g} A of the {j['amps']:g} A it supplies on this commit's build; {AS_IS} has {b['vias']} via(s), {b['carries']:g} A", "baseline": None})
     bparts = base.get("parts", {})
     for net, groups in sorted(cand.get("parts", {}).items()):
         where = {p: k for k, g in enumerate(groups) for p in g}
@@ -1626,7 +1749,7 @@ def judge(base: dict, cand: dict) -> dict:
             parts = [sorted(p for p in old if where.get(p) == k) for k in split]
             show = " | ".join(", ".join(g[:4]) + (f" +{len(g) - 4} more" if len(g) > 4 else "") for g in parts)
             joined = ", ".join(old[:6]) + (f" +{len(old) - 6} more" if len(old) > 6 else "")
-            worse.append({"key": f"open:{net}:{old!r}", "kind": "open", "fact": f"open: {net}: the build of layout.core.py as it is joins {joined}; this commit's build leaves them apart in {len(parts)} groups ({show})", "baseline": None})
+            worse.append({"key": f"open:{net}:{old!r}", "kind": "open", "fact": f"open: {net}: {AS_IS} joins {joined}; this commit's build leaves them apart in {len(parts)} groups ({show}), on KiCad's fill", "baseline": None})
     gone = [f for f in base.get("gate", ()) if f not in seen]
     return {"worse": worse, "same": same, "better": better, "gone": gone}
 
@@ -1681,22 +1804,68 @@ def _variant_ctx(ctx: Ctx, name: str, *, calls=(), restore=(), staged=None, base
     return Ctx(ctx.board, design, st, core_cu, core_gr, sc, handles, core_tracks, 0.0, base=text)
 
 
-def _built_profile(ctx2: Ctx, name: str) -> dict:
-    """The build of a variant (`build_of`, under `tool/variants/<name>/`), shown in its session copy, profiled."""
+STEP_FILE = "step.pkl"
+VERDICT_FILE = "verdict.json"
+
+
+def build_verdict(ctx: Ctx, d: Path, design=None) -> dict:
+    """The build's own verdict on the board `build_of` wrote under `d`: `build.route_verdict`, the function the build
+    runs after its route stage (KiCad's fill and DRC, the netlist, the emitted board against its Python, the router's
+    open links against KiCad's, the plane gate, every text gate), with `complete` so every gate runs; as
+    `verdict_profile`'s fields, on `ctx` (which shows that build). It refills and saves the board as the build does.
+    Run once per build: the profile is kept beside it (`verdict.json`), and `build_of` empties the directory it builds
+    into. A board with no KiCad has no verdict, and a commit is refused."""
+    from .build import route_verdict
+    from .language import load_board
+
+    cache = d / VERDICT_FILE
+    if cache.exists():
+        return json.loads(cache.read_text())
     t0 = time.perf_counter()
-    got = build_of(ctx2, d=session_dir(ctx2.board) / "variants" / name / "build")
+    step = pickle.loads((d / STEP_FILE).read_bytes())
+    if design is None:
+        design = load_board(ctx.board, core_path=d / "core" / "layout.core.py")
+    objs = step.pop("layout_objects", None)
+    placed = step.pop("placed_text", None)
+    entry = {"stage": "route", **step}
+    entry.pop("copper_uuids", None)
+    out = route_verdict(design, d / "layout.kicad_pcb", step, entry, name=ctx.st.name, objs=objs, placed_text=placed, complete=True)
+    if out.get("kicad_missing"):
+        raise Refused([f"a commit is judged by the build's own verdict, and the build's verdict needs KiCad: {out['error']}"])
+    prof = verdict_profile(ctx, out, (d / "layout.kicad_pcb").read_text())
+    prof["verdict_s"] = _r(time.perf_counter() - t0, 3)
+    cache.write_text(json.dumps(prof, default=str))
+    return prof
+
+
+def _built_profile(ctx2: Ctx, name: str) -> dict:
+    """The build of a variant (`build_of`, under `tool/variants/<name>/build/`), shown in its session copy, and the
+    build's verdict on it (`build_verdict`)."""
+    t0 = time.perf_counter()
+    d = session_dir(ctx2.board) / "variants" / name / "build"
+    got = build_of(ctx2, d=d)
     step = got.get("step") or {}
     err = got.get("error") or step.get("error")
     if err:
         return {"error": str(err), "s": _r(time.perf_counter() - t0, 3)}
     adopt(ctx2, got)
-    return {**board_profile(ctx2), "s": _r(time.perf_counter() - t0, 3)}
+    return {**build_verdict(ctx2, d, design=got["design"]), "s": _r(time.perf_counter() - t0, 3)}
+
+
+def candidate_profile(ctx: Ctx) -> dict:
+    """The build's verdict on the board the session shows (its preview: the build of the file the commit writes). A
+    session showing the last build (`open`, no lock since) shows the build of the file as it is: the baseline."""
+    pv = ctx.st.preview or {}
+    if pv.get("source") == "build":
+        return baseline_profile(ctx)[0]
+    return build_verdict(ctx, Path(pv["board"]).parent)
 
 
 def baseline_profile(ctx: Ctx) -> tuple[dict, str]:
-    """The profile of the build of layout.core.py as it is on disk: the one the session holds (`open` from the last
-    build's gen, or the last commit's preview), or, when it holds none for this file (`open --from core`), a build of
-    it now (`tool/variants/baseline/`). Returns (the profile, where it came from)."""
+    """The build's verdict on the build of layout.core.py as it is on disk, kept per file sha: the one the session
+    holds (the last commit's: the verdict on its preview, which is the build of the file it wrote), or else a build of
+    the file now (`tool/variants/baseline/`, `build_of` and `build_verdict`: the route stage and KiCad, once per file).
+    Returns (the profile, where it came from)."""
     real = ctx.board.parent / "layout.core.py"
     rtext = real.read_text() if real.exists() else ""
     sha = _sha_text(rtext)
@@ -1765,10 +1934,12 @@ def attribute(ctx: Ctx, groups: list[dict], base: dict, worse: list[dict]) -> di
 
 def commit_verdict(ctx: Ctx, rows) -> dict:
     """A commit judged by difference (the lead, trial 4): the build the commit makes (the board the session shows, its
-    preview) against the build of layout.core.py without this commit's lines (the baseline). Every fact that is new or
-    worse there, on any net, refuses, with the lines that make it; a fact present and unchanged in the baseline does not.
-    (Trial 4's checker: a split by net name let a commit's own Omit open CC2 and put R-X4 on USB_DP, and a reservation
-    lengthen the 5V feedback, all written with ok:true.)"""
+    preview) against the build of layout.core.py without this commit's lines (the baseline). Both are judged by the
+    build's own verdict (`build_verdict`: the function the build runs after its route stage, KiCad's fill and DRC
+    included; the lead, trial 6), compared field by field (`judge`). Every field that is new or worse there, on any
+    net, refuses, with the lines that make it; a fact present and unchanged in the baseline does not. (Trial 4's
+    checker: a split by net name let a commit's own Omit open CC2; trial 5's: a subset of the build's gates let a
+    commit split a plane, bare a thermal land, halve a pour joint and add DRC warnings, all written with ok:true.)"""
     base, src = baseline_profile(ctx)
     key = [fingerprint(ctx), (ctx.st.preview or {}).get("gen") or "", base.get("core", "")]
     if (ctx.st.verdict or {}).get("key") == key:
@@ -1779,16 +1950,18 @@ def commit_verdict(ctx: Ctx, rows) -> dict:
 
 
 def _commit_verdict(ctx: Ctx, rows, base: dict, src: str) -> dict:
-    cand = board_profile(ctx)
+    cand = candidate_profile(ctx)
     v = judge(base, cand)
-    doc = {"baseline": {"source": src, "core": base.get("core", "")[:12]}, "facts_in_the_baseline": v["same"], "facts_changed_not_worse": v["better"], "facts_the_commit_clears": v["gone"], "profile": cand}
+    measured = {k: {"now": a, "baseline": (base.get("area_mm2") or {}).get(k)} for k, a in sorted((cand.get("area_mm2") or {}).items()) if a != (base.get("area_mm2") or {}).get(k)}
+    doc = {"baseline": {"source": src, "core": base.get("core", "")[:12]}, "facts_in_the_baseline": v["same"], "facts_changed_not_worse": v["better"], "facts_the_commit_clears": v["gone"],
+           "measured_not_ranked": {"plane_area_mm2": measured}, "time": {"baseline_s": base.get("s"), "baseline_verdict_s": base.get("verdict_s"), "candidate_verdict_s": cand.get("verdict_s")}, "profile": cand}
     if not v["worse"]:
         return {**doc, "refuse": []}
     groups = commit_groups(ctx, rows)
     att = attribute(ctx, groups, base, v["worse"]) if groups else {"causes": {w["key"]: [] for w in v["worse"]}, "builds": [], "how": "no lines"}
     facts, rows_out = [], []
     for w in v["worse"]:
-        what = {"new": "new: the build of layout.core.py as it is has no such fact", "worse": f"worse: the build of layout.core.py as it is has: {w['baseline']}", "changed": f"changed, and this gate's numbers are not ranked: the build of layout.core.py as it is has: {w['baseline']}", "open": "new"}[w["kind"]]
+        what = {"new": "new: the build of layout.core.py as it is has no such fact", "worse": f"worse: the build of layout.core.py as it is has: {w['baseline']}", "changed": f"changed, and this gate's numbers are not ranked: the build of layout.core.py as it is has: {w['baseline']}", "open": "new"}.get(w["kind"], "worse than the build of layout.core.py as it is")
         cs = [groups[k] for k in att["causes"].get(w["key"], [])]
         if att["how"] == "one group":
             why = f"the commit's one group of lines: {_lines_said(cs[0])}"
@@ -1798,6 +1971,7 @@ def _commit_verdict(ctx: Ctx, rows, base: dict, src: str) -> dict:
             why = f"it stays when any one of the commit's {len(groups)} groups of lines is left out (a build without each in turn): " + "; ".join(_lines_said(g) for g in groups)
         facts.append(f"{w['fact']} ({what}); {why}")
         rows_out.append({**{k: w[k] for k in ("kind", "fact", "baseline")}, "lines": [x for g in cs for x in g["lines"]], "groups": [g["label"] for g in cs]})
+    doc["time"]["attribution_s"] = _r(sum(b.get("s") or 0 for b in att["builds"]), 3)
     return {**doc, "refuse": facts, "worse": rows_out, "attribution": {"how": att["how"], "builds": att["builds"]}}
 
 
@@ -1960,6 +2134,9 @@ def build_of(ctx: Ctx, d: Path | None = None) -> dict:
     kept = _frozen(pl)
     t_place = time.perf_counter() - t0
     step = layout_job(design, out=d / "layout.kicad_pcb", board=ctx.board, name=st.name, placement=pl)
+    if not step.get("error"):
+        # The build's verdict on this board (`build_verdict`) reads the route stage's own record, as the build does.
+        (d / STEP_FILE).write_bytes(pickle.dumps(step, protocol=5))
     return {"step": step, "text": text, "rows": rows, "placement": kept, "design": design, "gen": d / "layout.gen.py", "board": d / "layout.kicad_pcb", "place_s": _r(t_place, 3), "route_s": _r(time.perf_counter() - t0 - t_place, 3)}
 
 
@@ -1988,7 +2165,8 @@ def adopt(ctx: Ctx, got: dict) -> dict:
     ctx.core_cu, ctx.core_gr = _core(ctx.design, ctx.board, st)
     ctx.scene, ctx.handles, ctx.core_tracks = _scene(ctx.design, st, ctx.core_cu)
     step = got["step"]
-    st.preview = {"fp": fingerprint(ctx), "source": "preview", "call": st.calls, "unrouted": sorted(step.get("unrouted") or []), "moves": list(step.get("moves") or []), "gen": str(got["gen"]), "board": str(got["board"]), "core": _sha_text(got["text"])}
+    st.preview = {"fp": fingerprint(ctx), "source": "preview", "call": st.calls, "unrouted": sorted(step.get("unrouted") or []), "moves": list(step.get("moves") or []), "gen": str(got["gen"]), "board": str(got["board"]), "core": _sha_text(got["text"]),
+                  "omit_notes": [x for x in (step.get("notes") or []) if "Omit(" in x and "kept nothing out" in x]}
 
     def by_net(objs, handle=True):
         out: dict = {}
@@ -2210,6 +2388,22 @@ def _commit_lines(ctx: Ctx, text: str, board: Path) -> list[str]:
     return facts
 
 
+def noop_omits(ctx: Ctx, rows) -> list[str]:
+    """The commit's Omit lines that the build of it says keep nothing out (the preview's notes, which name the line in
+    the candidate): an absence lock with nothing to hold out is not a lock, and is not written (ai-tools trial 5's
+    checker, T5bnode: `Omit('tap', 'U2.5')` was written as a no-op after `via --from U2.5` replaced the tap)."""
+    import re
+
+    by_line = {n: h for n, h, _x in rows}
+    out = []
+    for note in (ctx.st.preview or {}).get("omit_notes") or ():
+        m = re.match(r"layout\.core\.py:(\d+): ", note)
+        h = by_line.get(int(m.group(1))) if m else None
+        if h is not None:
+            out.append(f"{note} (the absence lock {h}); an Omit is written only where the build would lay the copper it names")
+    return out
+
+
 def cmd_commit(ctx: Ctx, a) -> dict:
     """Write the session's locks — every tool piece, every reserved via spot, the overlay's moves — into
     `layout.core.py`, as the candidate text `preview` built. A commit writes only a file whose build the session
@@ -2244,6 +2438,7 @@ def cmd_commit(ctx: Ctx, a) -> dict:
         facts = [] if preview_current(ctx) else [_stale_fact(ctx) + "; a commit runs that build first and writes nothing if it lays copper or places parts the session did not show"]
         extra: dict = {}
         if not facts:
+            facts += noop_omits(ctx, rows)
             ver = commit_verdict(ctx, rows)
             extra = {k: v for k, v in ver.items() if k not in ("refuse", "profile")}
             facts += ver["refuse"]
@@ -2260,10 +2455,12 @@ def cmd_commit(ctx: Ctx, a) -> dict:
         doc["preview"] = {"call": f"t{st.calls}", "unrouted": st.preview["unrouted"], "moves": st.preview["moves"], "changes": changes, "time": {"place_s": got["place_s"], "route_s": got["route_s"]}}
         if changes:
             return {**doc, "ok": False, "facts": ["nothing was written: the build of these locks makes copper the session did not show, and the session shows it now (`pcbc tool state`, `show`, `check`); the same commit again writes it"] + changes}
+    noop = noop_omits(ctx, rows)
     ver = commit_verdict(ctx, rows)  # the board the build of this file makes (the preview's) against the build of the file as it is
     doc.update({k: v for k, v in ver.items() if k not in ("refuse", "profile")})
-    if ver["refuse"]:
-        return {**doc, "ok": False, "facts": ["nothing was written: the build of this commit has facts the build of layout.core.py as it is does not have, or has them worse"] + ver["refuse"]}
+    if ver["refuse"] or noop:
+        head = ["nothing was written: the build of this commit has facts the build of layout.core.py as it is does not have, or has them worse"] if ver["refuse"] else ["nothing was written"]
+        return {**doc, "ok": False, "facts": head + noop + ver["refuse"]}
     facts = _commit_lines(ctx, text, board)  # on the placement the build makes of this file (the preview's)
     if facts:
         return {**doc, "ok": False, "facts": facts}
@@ -2771,11 +2968,8 @@ def cmd_open(board: Path, a) -> dict:
         # the session shows is the build of its (no) locks, until a lock changes.
         ctx = Ctx(board, design, st, core_cu, _gr, sc, handles, _ct, 0.0)
         st.preview = {"fp": fingerprint(ctx), "source": "build", "gen": str(gen)}
-        # ...and so the baseline a commit is judged against: the build of layout.core.py as it is (`commit_verdict`).
-        t0 = time.perf_counter()
-        real = board.parent / "layout.core.py"
-        st.baseline = {**board_profile(ctx), "core": _sha_text(real.read_text() if real.exists() else ""), "source": "open (the last build's gen)"}
-        t["baseline_s"] = _r(time.perf_counter() - t0)
+        # The baseline a commit is judged against is the build's verdict on the build of layout.core.py as it is, KiCad
+        # included (`baseline_profile`): the first commit (or `commit --dry`) builds it, once per file sha.
     _save(board, st, {"inputs": _inputs_now(board, design), "gen": _sha(gen) if src == "gen" else None, "from": src, "opened": time.strftime("%Y-%m-%dT%H:%M:%S") + f".{time.time_ns() % 1_000_000_000:09d}"})
     return {"ok": True, "board": name, "from": src, "pieces": len(st.entries), "open": st.open0, "notes": notes, "time": t, "session": str(d),
             "preview_current": bool(st.preview), "generated": _generated_doc(st)}

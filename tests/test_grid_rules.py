@@ -482,3 +482,19 @@ def test_a_path_through_a_one_pad_station_keeps_its_links_apart():
     assert tree is not None and tree.foreign_links == frozenset({"J2.1~C4.1", "C4.1~U1.12"}) and len(tree.allowed) == 3
     # A net with no such path is untouched.
     assert junction_rule(scene, cs, "AIN3", None, nc) is None
+
+
+def test_the_min_leg_rule_forgives_one_sub_grid_jog_and_nothing_else():
+    """A pad on the 0.05 mm grid stands up to half a step off a 2.54 mm header pin's line; the straight run between them
+    jogs by that much (DS2 Addon: J2.4 at x=1.29, R7.1 at x=1.3). Mutations: `short_legs_beyond_jog` forgiving nothing
+    (the DS2 Addon's A1, REFP and UART_TX hops are refused); forgiving any short leg."""
+    from pcbc.route_cost import short_legs
+    from pcbc.route_geom import legs_ok
+
+    run = ((1.29, 12.7), (1.29, 14.1514), (1.3, 14.1614), (1.3, 14.9375))  # A1 as the hop writes it
+    assert legs_ok(run) and short_legs(run) == 0
+    assert not legs_ok(((0.0, 0.0), (0.06, 0.06), (0.06, 5.0)))  # the jog as the first leg
+    assert not legs_ok(((0.0, 0.0), (0.0, 5.0), (0.06, 5.06), (0.06, 9.0)))  # 0.06 across: over one grid step
+    assert not legs_ok(((0.0, 0.0), (0.0, 5.0), (0.0, 5.1), (0.02, 5.12), (0.02, 9.0)))  # a straight short leg
+    two = ((0.0, 0.0), (0.0, 5.0), (0.02, 5.02), (0.02, 9.0), (0.04, 9.02), (0.04, 12.0))
+    assert not legs_ok(two) and short_legs(two) == 1  # one forgiven, the second is not

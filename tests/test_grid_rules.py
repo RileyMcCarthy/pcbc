@@ -288,22 +288,24 @@ def test_a_derived_board_puts_every_part_on_the_grid(tmp_path):
         assert pcb_place.on_grid_nm(pose.at[0]) and pcb_place.on_grid_nm(pose.at[1]), pose
 
 
-def test_derived_edge_groups_dock_on_the_grid(tmp_path):
-    """c3_usb, derived outline: J1 (edge="bottom") is shaped, docked and moved to the fixed line as a group; every one
-    of its group's origins stays on the grid. Mutations: `outline.move` moving by the raw distance (J1 at y=23.12);
-    the docking line not taken from where the rounded move left the group."""
-    from conftest import copy_board_file
-
+@pytest.mark.parametrize("name", ["c3_usb", "node"])
+def test_derived_edge_groups_dock_on_the_grid(tmp_path, name):
+    """Derived outlines: an edge part (c3_usb's and node's J1 at the bottom, node's J_LOAD at the right) is shaped,
+    docked and moved to the fixed line with its group; every origin stays on the grid. Mutations: `outline.move`
+    moving by the raw distance (node's J_LOAD group at x=52.9565, r3-grid mutations); the edge part shaped off the
+    grid (J1 at y=23.12)."""
     import shutil
 
-    src = ROOT / "examples" / "c3_usb" / "c3_usb.py"
-    board = tmp_path / "c3_usb.py"
+    from conftest import copy_board_file
+
+    src = ROOT / "examples" / name / f"{name}.py"
+    board = tmp_path / f"{name}.py"
     copy_board_file(board, src)
-    shutil.copytree(src.parent / "components", tmp_path / "components")
-    pl = place(load_board(board), name="c3_usb", base=tmp_path)
+    if (src.parent / "components").is_dir():
+        shutil.copytree(src.parent / "components", tmp_path / "components")
+    pl = place(load_board(board), name=name, base=tmp_path)
     assert pl.error is None and pl.grid_errors == [], (pl.error, pl.grid_errors)
-    poses = {p.ref: p for p in pl.poses}
-    assert "J1" in poses
+    assert "J1" in {p.ref for p in pl.poses}
     for pose in pl.poses:
         assert pcb_place.on_grid_nm(pose.at[0]) and pcb_place.on_grid_nm(pose.at[1]), pose
 

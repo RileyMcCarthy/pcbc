@@ -197,6 +197,8 @@ labelled coordinates lets the AI read a waypoint off the picture. A net or link 
 2 mm. The call returns the file path. The picture helps the AI make a judgement. A fact never depends on it (§7).
 
 ### 4.9 `commit [--nets N,..] [--dry]`
+(Trial 6 changed how a commit is judged: §13. It is the build's own verdict, KiCad's fill and DRC included, on the
+build of the file it writes and on the build of the file as it is, compared field by field.)
 (Trial 3 changed what `commit` writes and when: §10.1. It writes the AI's locks only — tool pieces, reserved via
 spots, moves — and only a file whose build the session shows. The text below is the design trials 1 and 2 ran.)
 
@@ -1138,9 +1140,231 @@ All 15 are caught (`mutation/run.txt`), each on an assertion of its test (`mutat
 - **The gates that read a pour's fill are not compared.** These are the thermal land, the guard, the plane stitch, the
   pour joint and the plane gate. `check` lists them under `needs_fill`, and only KiCad's filled board judges them. So an
   Omit that leaves a thermal array short of its budget is not refused by the commit; `pcbc tool kicad` and the build say
-  so.
+  so. (Superseded by §13: the commit's verdict is now the build's own, KiCad's fill included. The round-5 checker also
+  measured this bullet's last claim false for a land with no barrel at all, T1node.)
 - **Unranked gates refuse on any change.** A junction fact, an R-X4 fact or a neck refusal whose text changed, even to
   something better, refuses. Its numbers are not ordered by "worse". Only the routed length, the pair's uncoupled length
   and skew, and the via count are ranked.
 - **The multi-pad station rule** (the USB-C VBUS jumper) is unchanged, and so is the open jumper it leaves: it is in the
   baseline and unchanged.
+
+## 13. Trial 6: the commit's verdict is the build's own (2026-10-18)
+
+The round-5 checker (`verify/trial5/indep/`, its verdict in the workflow journal) got five commits written with
+`ok: true` on fresh buck, c3_usb and node whose builds were worse than their baseline: a GND plane split in two with a
+pad on the cut-off island (T10buck), a thermal land with a bare pad (T4node, C2c3), a regulator's pour joint gone from
+2 vias to 0 (T5bnode) and KiCad's track_angle warnings from 2 to 10 (T8buck). On T1node an Omit of a whole thermal array
+was written, and no gate anywhere reported it. Each round so far found one more gate the commit did not compare.
+The lead's root-cause decision: **the commit's verdict is the build's own complete verdict**, the same function list
+the build runs after its route stage, computed for the candidate and for the baseline and diffed field by field. No
+re-implemented subset. Logs for this section are under `verify/trial6/` (`batch/`, `cases/`, `stability/`, `tests/`,
+`mutation/`). `pcbc.__file__` is in this worktree (`provenance.txt`). Every case is one fresh `pcbc tool` process per
+call (`drive.py`), on a fresh copy of the batch-built board (`case.sh`); the case names are the checker's.
+
+### 13.1 One verdict function, for the build and the commit
+
+- **`build.route_verdict`** is the build's verdict after `layout_job`, lifted out of `_build_job` unchanged. It runs
+  KiCad's fill and DRC (`kicad_drc`, `check_copper`): the netlist against board.py's, DRC items, unconnected items by
+  net. It checks the emitted board against the layout Python it was written from, and against the placed board outside
+  the layout objects. It names core lines on KiCad's items, compares the router's open links with KiCad's, and runs the
+  plane gate (D.5), the copper census and every text gate (`text_gates`: chains, pairs, junctions, thermal lands,
+  guards, plane stitches, path lengths, pour joints, via budgets, orientation marks, silk). The build calls it.
+  `pcbc tool commit` calls it with `complete=True`, which runs every gate even where the build stops at the plane
+  gate's error; the error itself is the same.
+- **Nothing the batch builds moved** (`batch/compare.txt`). buck, c3_usb and node built with this code give build
+  records equal to trial 5's except for CPU times, keys in the same order. Their gens are `ea9ecfd0`, `752290e0` and
+  `51d9d7d8`, byte for byte (`batch/gen-shas.txt`).
+
+### 13.2 What a commit compares (`tool.verdict_profile`, `tool.judge`)
+
+A commit's verdict compares two builds, each judged by `route_verdict`:
+- **The candidate.** This is the preview's build: the file the commit writes, built by the build's own route stage
+  (`build_of`). Its route record is kept beside it (`tool/preview/step.pkl`). Its verdict runs at the first `commit`
+  or `commit --dry` and is kept (`verdict.json`).
+- **The baseline.** This is the build of `layout.core.py` as it is on disk (`tool/variants/baseline/build/`), kept per
+  file sha. It is built at the first commit of a session. After a commit, the candidate's verdict becomes the next
+  baseline, since it is the build of the file just written. `open` no longer profiles a baseline in process.
+
+Each verdict becomes fields, and `judge` compares them field by field. A field that is new or worse refuses, on any net:
+
+| field | what it holds | worse is |
+|---|---|---|
+| `gate` | every fact line of the verdict: each text gate's facts, one line per fact (the fill gates included: the plane gate, thermal lands, guards, plane stitches, pour joints), and KiCad's and the build's own checks | a new fact; a larger number on a ranked gate (`MEASURES`: length, uncoupled, skew, via count); a changed fact on an unranked gate |
+| `drc` | KiCad's DRC items by `severity:type`, warnings included | a count larger, or a type the baseline has none of |
+| `unconnected` | KiCad's unconnected items by net | a count larger |
+| `router_open` | the router's open links by net | a count larger |
+| `islands` | the filled planes' islands by net and layer | more islands, or a plane the baseline fills and the candidate does not |
+| `thermal` | each land's verdict (served, short, bare, none, adrift) and barrels | a lower verdict, or fewer barrels |
+| `joints` | each station's joint to its pour: vias and amps carried | fewer vias, or less carried |
+| `parts` | the pads of each net, grouped by the copper that joins them on KiCad's fill (`pad_parts`) | pads the baseline joins and the candidate leaves apart |
+
+Some fields are carried in the result to be read, and are not ranked:
+- `area_mm2`: each plane's filled area. The build reports it and gates on none of it. A commit's changes are listed
+  under `measured_not_ranked`.
+- `core_drc_notes`: the build's notes naming the core lines a DRC item lies on. The ones the baseline lacks are quoted
+  in the DRC fact they raise, so the fact names the lines.
+- `unconnected_lines`: the build's lines for KiCad's unconnected items. **Which two items KiCad names for a missing link
+  is not stable between runs on the same board** (`stability/unconnected_items.txt`). T10buck's candidate was emitted
+  once and judged on two copies, four times over. In runs 1 and 3 one copy got `layout.core.py:32: unconnected: Missing
+  connection between items` and the other did not. The count per net is the same in every run, and it is compared.
+- On buck and c3_usb, three runs of the verdict on one emitted board gave every compared field equal
+  (`stability/<board>.json`).
+
+`pad_parts` now joins a pour's items only where KiCad's fill reaches them. Each filled island of a net on a layer is one
+piece of copper (`fill_islands`, off the saved board). It joins the items of that net on that layer whose copper it
+touches: a hull point inside the island, or an island edge within the item's radius. Without a fill (`check`'s
+in-process board) a pour still joins every item of its net on its layer, as before. On T10buck's candidate the unfilled
+union joins GND whole, and the fill leaves R_FB_BOT.2 apart.
+
+The attribution is unchanged in method: with one group of lines the cause is that group. With several, the candidate is
+built without each group in turn, and each of those builds is judged by the same verdict, KiCad included.
+
+KiCad is needed: a commit with no `kicad-cli` is refused with the build's own KiCad-missing error. The in-process
+`check` is unchanged. It is the session's quick look, and the commit no longer reads it.
+
+### 13.3 Two build fixes (shared code, merges to dev with ai-tools)
+
+- **A Thermal() land with no barrel is a fact** (`build._thermal_gate`, verdict `none`). Before, only `bare` (a pad of a
+  land with none) and `adrift` were rows, and a land with 0 barrels was neither, since `got == 0` is `none` before
+  `bare` is asked. T1node's `Omit('thermal', 'U1.49')` left 0 of 12 barrels, 116.97 C on a 10 C budget, and the build,
+  `pcbc tool kicad` and the commit said nothing. Now `kicad`'s gates and the build's error carry it: "a thermal land is
+  not served: thermal U1.49: 0 of 12 barrel(s) ... 116.97 C of a 10 C budget (none): none of its 9 pad(s) carries a
+  barrel".
+- **What an Omit kept out spans every adoption pass** (`layout_job._omits_of_every_pass`).
+  - The checker's T5bnode premise was false. The build noted "`Omit('tap', 'U2.5')` kept nothing out", but measured,
+    the Omit changes the build. Without that one line, the build lays the joint's second via at (31.414,30.35) and the
+    joint carries 1.054 A on 2 vias. With it, 0 vias.
+  - The cause: in pass 1 the Omit held out the tap (4 pieces, the locked via's copper among them). So the core lines
+    were not reproduced, and pass 2 locked them. Pass 2's tap pattern then found U2.5 already welded by the locked via,
+    laid nothing, and matched no Omit.
+  - The route's `omitted` now lists each Omit with the pass it held in (`"pass": 1`). The "kept nothing out" note is
+    only for an Omit no pass held. An Omit that is truly a no-op is refused at commit (§13.4).
+
+### 13.4 An Omit that keeps nothing out is not written
+
+The preview keeps the build's "kept nothing out" notes (`st.preview["omit_notes"]`). A commit, dry or not, refuses an
+Omit the note names, with the note, the line in the candidate and the lock: "layout.core.py:N: Omit('tap', 'R_EN.1')
+kept nothing out: the tap pattern lays no copper whose role is R_EN.1 on this board (the absence lock o1.1); an Omit is
+written only where the build would lay the copper it names" (`test_an_omit_that_keeps_nothing_out_is_not_written`,
+buck: EN is not a plane net, so no tap is laid for R_EN.1). T5bnode's Omit is not such a line (§13.3), and it is refused
+for what it does: the joint.
+
+### 13.5 The checker's cases, driven again (`cases/`, `cases/summary.txt`)
+
+Every case was run on a fresh copy of the batch-built board. Each commit was refused, and nothing was written. The BUILD
+after each one builds the batch's gen byte for byte (`752290e0`, `51d9d7d8`, `ea9ecfd0`). The facts are the commit's own
+(`cases/<case>/NNN-commit.json`).
+
+| case | what the commit says now | the lines it names |
+|---|---|---|
+| T10buck: lock g41 g77, rip FB, FB on F.Cu, FB's loop on B.Cu | the plane gate's fact (GND B.Cu 2 islands, D.5), new; "KiCad reports GND unconnected and the router reported them routed", new; KiCad DRC track_angle 16 against 2, quoting the core lines of each 90 degree corner; KiCad GND unconnected 1 against 0; the GND B.Cu plane 2 islands against 1; "open: GND: ... apart in 2 groups (C_IN1.2, C_IN2.2, C_OUT1.2, C_OUT2.2 +3 more \| R_FB_BOT.2), on KiCad's fill" | three builds without one group each. The cut goes without t1 (the locked g41/g77, `layout.core.py:31-32`) or without t4 (the loop, `layout.core.py:20-30`); it stays without t3. The DRC count goes only without t4 |
+| T8buck: rip FB, FB on F.Cu, FB's waypoint loop on B.Cu | KiCad DRC track_angle 10 against 2, quoting the core lines, the 0.477 degree fold among them | t3, `layout.core.py:20-29` (two builds) |
+| T4node: `omit g100` | "a thermal land is not served: thermal U1.49: 11 of 12 ... (bare): 1 of its 9 pads carry no barrel ((12.25,5.875))", new; the land 11 barrels, 10.63 C (bare) against 12, 9.75 C (served) | o1.1, `layout.core.py:41` |
+| C2c3: `omit g75` | the same gate's fact, 8 of 9 (bare) at (12.25,7.85), new; the land 8 barrels, 10.11 C against 9, 8.99 C (served) | o1.1, `layout.core.py:28` |
+| T1node: `omit thermal:U1.49` | "a thermal land is not served: thermal U1.49: 0 of 12 ... 116.97 C of a 10 C budget (none): none of its 9 pad(s) carries a barrel", new (the §13.3 gate); the land 0 barrels against 12 | o1.1, `layout.core.py:41` |
+| T5bnode: `omit tap:U2.5`, `via 28.261,30.35 --net 3V3 --from U2.5` | "a joint to a pour carries less than its station draws: Path("3V3") line 79: U2.VOUT supplies 1 A, and its joint to the 3V3 pour on In2.Cu is 0 vias", new; the joint 0 vias, 0 A against 2 vias, 1.054 A. The preview lists the Omit as held in pass 1 and notes nothing kept out | two builds: it goes without t1, the Omit (o1.1, `layout.core.py:43`), and stays without t2 |
+
+**Latency.** Each figure is a fresh CLI process, KiCad included, from `calls.log` and the commit's own `time`. No other
+job of this trial ran meanwhile; the machine's load average was not recorded.
+
+| case | groups | first commit (wall) | baseline: build + verdict | candidate verdict | attribution builds | the same commit again |
+|---|---|---|---|---|---|---|
+| C2c3 (c3_usb) | 1 | 20.0 s | 13.9 s (verdict 5.7 s) | 5.7 s | — | 0.39 s (cached) |
+| T4node (node) | 1 | 37.1 s | 30.4 s (6.3 s) | 6.2 s | — | 0.39 s |
+| T1node (node) | 1 | 36.9 s | 30.4 s (6.3 s) | 6.1 s | — | 0.40 s |
+| T8buck (buck) | 2 | 66.8 s | 15.3 s (5.3 s) | 5.3 s | 45.8 s (22.9 + 22.9) | 0.38 s |
+| T10buck (buck) | 3 | 96.9 s | 15.3 s (5.2 s) | 5.3 s | 75.8 s (22.9 + 30.1 + 22.9) | 0.38 s |
+| T5bnode (node) | 2 | 116.6 s | 30.4 s (6.2 s) | 6.3 s | 79.4 s (49.1 + 30.3) | 0.40 s |
+
+- **The cost has three parts.** The baseline is a route stage plus a KiCad verdict, once per file sha in a session. The
+  candidate's verdict is one KiCad run, 5.2-6.3 s. A refused commit with several groups adds one route stage plus one
+  KiCad run per group.
+- **A preview is unchanged:** a route stage with no KiCad, 8.6 s (c3_usb) to 43 s (node).
+- **Against trial 5:** its commit profiled the session in process in about 1-3 s, and its attribution builds ran no
+  KiCad.
+
+**A commit that writes** (`cases/W1buck`, buck): `rip EN`, `route EN --waypoints 16.6,7.0@B.Cu` (every bend 45
+degrees), `preview`, then commit.
+- `commit --dry` took 20.96 s: the baseline 15.35 s, of which its verdict was 5.27 s, and the candidate's verdict 5.20 s.
+  Nothing was worse, so the commit wrote; it took 0.43 s, because the verdict was cached.
+- The BUILD after it writes the preview's gen, `33ec9cbd`, byte for byte.
+- Every compared count of the BUILD's own record equals the commit's candidate verdict: DRC by type, KiCad's and the
+  router's open links per net, the islands and the plane area. The BUILD's "also" lines are the candidate's gate
+  facts (`cases/W1buck/compare.txt`).
+
+### 13.6 Tests and mutations (`tests/`, `mutation/`)
+
+New tests in `tests/test_tool.py`:
+
+| test | the checker's case |
+|---|---|
+| `test_judge_ranks_every_field_of_the_builds_verdict` | every ranked field, worse and not worse, on synthetic verdicts (no build) |
+| `test_verdict_profile_is_the_builds_verdict_and_reads_kicads_unconnected_lines` | the profile of a verdict; KiCad's unconnected-item lines read, not compared |
+| `test_commit_judges_kicads_fill_and_counts_on_buck` | T10buck (with T8buck's DRC count) and `pad_parts` on the fill |
+| `test_an_omit_that_keeps_nothing_out_is_not_written` | T5bnode's minor finding, on a true no-op |
+| `test_commit_refuses_a_thermal_land_left_bare_or_with_no_barrel` | C2c3 and T1node, on c3_usb; the build fails on `Omit('thermal', 'U1.49')` |
+| `test_commit_refuses_a_weaker_pour_joint_and_a_short_land_on_node` | T5bnode, and a land made short (11 of 12, verdict `short`, no gate fact) |
+
+Changed tests:
+- `test_commit_then_build_reproduces_the_committed_copper`, `test_commit_writes_only_a_build_the_session_shows` and
+  `test_a_reserved_via_spot_is_held_and_committed` now route with 45 degree bends. Their old routes (EN at waypoint
+  17.7,5.3; LED round the spot at 10.1,12.5) turn 90 degrees, which is a new KiCad track_angle warning, and the commit
+  now refuses it. The over-copper reservation probe moved with the route, from 10.7525,12.0 to 10.1,13.2.
+- `test_commit_shows_a_re_placement_and_refuses_while_check_has_a_fact`: the refusal is KiCad's `items_not_allowed`
+  error and its count, not the in-process clash. `check` still names the clash.
+- `test_commit_refuses_a_fact_its_lock_makes_worse_on_another_net`: the baseline is built at the first commit.
+- `test_commit_judges_open_links_and_reserve_refuses_another_nets_pad` and
+  `test_commit_names_the_lock_that_opens_cc2_and_breaks_usb_dp`: the open fact says "on KiCad's fill". The hop's Omit on
+  c3_usb also raises KiCad's track_angle count (26 against 16), its track_segment_length count (1 against 0), and
+  CC2's unconnected and open counts. The same build without that Omit clears every one of them.
+
+Results:
+- `tests/pytest-tool.txt`: `test_tool.py` with KiCad, 50 passed (at `db44f32`).
+- `tests/pytest-related.txt`: `test_thermal`, `test_stitch`, `test_patterns`, `test_pattern_chain`, `test_path_placement`,
+  `test_route_verify_stitch`, `test_build_blinky`, `test_board_outline`, `test_route_relax` and `test_layout_roundtrip`
+  with KiCad, 401 passed.
+
+Every fix is pinned by a test that fails under its mutation (`mutate.py`, `mutation/mutations.json`, one log per
+mutation). All twelve are caught (`mutation/run.txt`):
+
+| mutation | caught by |
+|---|---|
+| Q1 the build's thermal gate makes no fact of a land with no barrel | `test_commit_refuses_a_thermal_land_left_bare_or_with_no_barrel` (`kicad`'s gates have no thermal fact) |
+| Q2 `pad_parts` joins a pour's items whatever KiCad's fill reaches | `test_commit_judges_kicads_fill_and_counts_on_buck` (no "open: GND" fact) |
+| Q3 KiCad's DRC items by type are not compared | `test_judge_ranks_every_field_of_the_builds_verdict` |
+| Q4 KiCad's unconnected items by net are not compared | `test_judge_ranks_every_field_of_the_builds_verdict` |
+| Q5 the planes' islands are not compared | `test_judge_ranks_every_field_of_the_builds_verdict` |
+| Q6 a thermal land's verdict and barrels are not compared | `test_judge_ranks_every_field_of_the_builds_verdict` |
+| Q7 a station's joint to its pour is not compared | `test_judge_ranks_every_field_of_the_builds_verdict` |
+| Q8 the verdict leaves out the gates that read a fill (trial 5's subset) | `test_commit_judges_kicads_fill_and_counts_on_buck` |
+| Q9 an Omit that keeps nothing out is written | `test_an_omit_that_keeps_nothing_out_is_not_written` |
+| Q10 an Omit held in an earlier adoption pass is noted as keeping nothing out | `test_commit_refuses_a_weaker_pour_joint_and_a_short_land_on_node` |
+| Q11 KiCad's unconnected-item lines are compared as facts | `test_verdict_profile_is_the_builds_verdict_and_reads_kicads_unconnected_lines` |
+| Q12 the candidate's verdict is the baseline's (nothing the commit makes is judged) | `test_commit_judges_kicads_fill_and_counts_on_buck` |
+
+Each mutation runs its tests with `-x`, so the first test listed for it is the one that fails. Q3-Q7 are also each
+asserted on a board: T10buck's DRC, unconnected and islands facts, c3_usb's thermal fact, and node's joint and short
+land.
+
+### 13.7 Facts for the lead, not changed here
+
+- **The commit now costs a build of the baseline and KiCad on each side.**
+  - Measured (§13.5): one route stage plus a KiCad verdict for the baseline, once per file sha, and 5-6 s of KiCad for
+    the candidate. A refusal with several groups adds a route stage and a KiCad run per group: 46-79 s on buck and node
+    for two or three groups.
+  - A board whose route stage takes hours pays that per file and per group. Asking the same commit again costs 0.4 s
+    (cached).
+- **The AI's own routes are held to the baseline's DRC warning counts.** The router lays 90 degree corners that KiCad's
+  `pcbc_geometry_angles` rule (135 degrees minimum) reports as track_angle warnings. The batch boards carry 2 (buck),
+  16 (c3_usb) and 8 (node) of them. Three earlier tests' routes turned 90 degrees and are now refused. The routes in
+  their place use waypoints that bend 45 degrees.
+- **KiCad's unconnected items do not name the same items run to run** (§13.2). Their counts by net are compared, and the
+  build's line per item is read. The build itself still prints those lines in its error.
+- **`complete=True` is untested on these boards.** It runs every gate past the plane gate's error, and that path is only
+  taken on a board with no open net and a plane failure. buck, c3_usb and node all have open nets, so the build never
+  stops there on them.
+- **Unranked gates still refuse on any change** (§12.8), and the plane area is read, not ranked. The build gates on none
+  of it, and a commit that removes plane area while keeping the islands writes.
+- **`check` and `kicad` are unchanged in kind.** `check` is the in-process quick look (its `needs_fill` list stands).
+  `kicad` judges the session's own emitted board. Only the commit runs the build's verdict, on the build's board.
+- **The multi-pad station tee is not implemented here** (as asked). Its open jumper is in every baseline and unchanged.

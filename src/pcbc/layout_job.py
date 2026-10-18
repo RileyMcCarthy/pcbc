@@ -797,6 +797,7 @@ def layout_job(design: Design, *, out: Path, board: Path, name: str | None = Non
             "fanout": rt.fanout,
             "patterns": rt.stats.get("census", {}),
             "pattern_moves": rt.pattern_moves,
+            "omitted": rt.omitted,
             "notes": rt.notes,
             "refusals": rt.refusals,
             "refused": dict(sorted(rt.refused.items())),

@@ -24,7 +24,7 @@ from typing import Sequence
 from ..compile import CompiledJob
 from ..constraints import ConstraintSet
 from ..model import Design
-from ..route_emit import Piece, census as _census, seg_piece
+from ..route_emit import Piece, census as _census, role_of, seg_piece
 from ..route_geom import Pt, is_octilinear, legs_ok, octant, qp, turn_ok
 from ..route_scene import Clash, Exit, Item, Scene, net_open, pad_exits
 from ..sexp import stable_uuid
@@ -183,6 +183,8 @@ class PatternPlan:
     (findings 5, 8, 15, 17)."""
     wall_ms: int = 0
     scene: Scene | None = None
+    omitted: tuple = ()
+    """What `layout.core.py`'s `Omit()` lines kept out of this stage: `{line, pattern, owner, net, pieces}` per result."""
 
     def refusals(self) -> tuple[Refusal, ...]:
         return tuple(r for net in sorted(self.refused) for r in self.refused[net])
@@ -624,6 +626,11 @@ def pattern_copper(
     refused: dict[str, list[Refusal]] = {}
     claimed: set[str] = set()
     links: dict[str, dict[str, list]] = {}
+    omitted: list[dict] = []
+    # The AI's absence locks (`Omit()` in layout.core.py): a result whose copper has an omitted role is not written,
+    # and the copper it would have joined is left to the router and the build's gates (ai-tools trial 3: a generated
+    # tap could not be removed for good; a rip lasted until the next build).
+    omits = {(o.pattern, o.owner): o for o in getattr(design, "omits", ()) or ()}
     mods = _modules()
     for reason in _STAGES[stage]:
         mod = mods[reason]
@@ -636,6 +643,12 @@ def pattern_copper(
         connects = mod.CONNECTS
         for spec in mod.specs(ctx):
             res = _no_banned_vias(ctx, reason, mod.run(ctx, spec))
+            hit = sorted({(o.line, o.owner) for o in (omits.get((reason, role_of(p))) for p in res.pieces) if o is not None}) if omits else []
+            if hit:
+                for line, owner in hit:
+                    omitted.append({"line": line, "pattern": reason, "owner": owner, "net": res.net, "pieces": len(res.pieces)})
+                notes.append(f"omit: {reason} {res.net}: {len(res.pieces)} piece(s) for {', '.join(o for _l, o in hit)} not written: " + "; ".join(f"layout.core.py:{line} Omit({reason!r}, {owner!r})" for line, owner in hit))
+                continue
             if res.links != (0, 0) or res.coverage:
                 links.setdefault(reason, {})[res.net] = [res.links[0], res.links[1], res.coverage]
             if res.pieces:
@@ -662,6 +675,7 @@ def pattern_copper(
         links={r: dict(sorted(v.items())) for r, v in sorted(links.items())},
         wall_ms=int(round((time.perf_counter() - t0) * 1000)),
         scene=scene,
+        omitted=tuple(omitted),
     )
     if verify:
         from ..route_verify import verify_copper

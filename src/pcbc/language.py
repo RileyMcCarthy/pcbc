@@ -37,6 +37,7 @@ from .model import (  # noqa: E402 — extended below
     GuardReq,
     IsolationReq,
     KeepoutSpec,
+    OmitSpec,
     Net,
     NetReqSpec,
     OutlineSpec,
@@ -65,7 +66,7 @@ _sch_path: str | None = None  # the schematic.core.py `sch_core.load_sch_core` i
 # layout namespace, and it is refused at the line that called it. The geometry constructors (`Place`,
 # `Region`, `Keepout`, `Outline`) are `layout.core.py`'s (docs/direction.md §2, 2026-10-03), and only its.
 _LAYOUT_CALLERS = frozenset({"Seg", "Arc", "Via", "_copper", "_drawing", "_gid", "_gen_place"})
-_CORE_CALLERS = frozenset({"Place", "Region", "Keepout", "Outline"})
+_CORE_CALLERS = frozenset({"Place", "Region", "Keepout", "Outline", "Omit"})
 
 # `board.py` is executing (`load_board`): a geometry constructor reached by any path records a refusal
 # here and puts nothing into the design; `load_board` raises them all once the file has run.
@@ -159,6 +160,7 @@ def _refusals_text(name: str) -> str:
         "Place": lambda lab: f"{lab} is placement; placement is {core}, and {name} holds the circuit and its physics only",
         "Region": lambda lab: f"{lab} is geometry; Regions are {core}",
         "Keepout": lambda lab: f"{lab} is geometry; keepouts are {core}",
+        "Omit": lambda lab: f"{lab} is a lock of the layout; absence locks are {core}",
         "Outline": lambda lab: f"{lab} is geometry; a declared outline is {core}",
         "Board": lambda lab: f"{lab}: the outline is geometry; a declared outline is Outline() in layout.core.py (next to {name}); Board() takes layers, stackup, planes, pcb and net_order",
         "NetWire": lambda lab: f"{lab}: the schematic wire limit is schematic layout; it is SchNet() in schematic.core.py beside {name}",
@@ -168,7 +170,7 @@ def _refusals_text(name: str) -> str:
 
     what.update({c: sch for c in SCH_NAMES})
     parts: list[str] = []
-    for construct in ("Board", "Outline", "Region", "Keepout", "Place", "NetWire", *SCH_NAMES):
+    for construct in ("Board", "Outline", "Region", "Keepout", "Omit", "Place", "NetWire", *SCH_NAMES):
         got = [(ln, lab) for c, ln, lab in _refused if c == construct]
         if not got:
             continue
@@ -484,6 +486,33 @@ def Keepout(
     if spec.box is not None:
         spec.box = (float(spec.box[0]), float(spec.box[1]), float(spec.box[2]), float(spec.box[3]))
     _doc().keepouts.append(spec)
+    return spec
+
+
+OMIT_PATTERNS = ("chain", "hop", "stitch", "tap")
+"""The patterns an `Omit()` may name (`patterns._modules`): the build's generated pattern copper."""
+
+
+def Omit(pattern: str, owner: str, *, reason: str = "") -> OmitSpec:
+    """An absence lock: the build writes no copper of `pattern` whose role is `owner` (the `<owner>` of the
+    `pcbc:<pattern>:<owner>` group gen writes; a tap's is its pad, `Omit("tap", "C_IN1.2")`). `layout.core.py`'s: a
+    generated pattern item the AI removed stays removed (`pcbc tool omit`), and what it joined is judged as any open
+    link is. A lock of a pattern item at a new spot is ordinary core copper (`Seg`/`Via`): the pattern skips a pad
+    that copper already welds."""
+    if _refuse_in_board("Omit", f"Omit({pattern!r}, {owner!r})"):
+        return None  # type: ignore[return-value]
+    where = _where()
+    who = f"{where + ': ' if where else ''}Omit({pattern!r}, {owner!r})"
+    if pattern not in OMIT_PATTERNS:
+        raise ValueError(f"{who}: {pattern!r} is not a pattern of the build ({', '.join(OMIT_PATTERNS)}); the router's own copper is laid per link, and a lock of what replaces it is core copper")
+    if not isinstance(owner, str) or not owner.strip():
+        raise ValueError(f"{who}: the owner is the <owner> of the pcbc:{pattern}:<owner> group gen writes (a pad such as 'C_IN1.2'), a non-empty string")
+    line = _line()
+    for o in _doc().omits:
+        if (o.pattern, o.owner) == (pattern, owner):
+            raise ValueError(f"{who}: the same absence lock as layout.core.py:{o.line}")
+    spec = OmitSpec(str(pattern), str(owner), reason=str(reason), source=_layout_source, line=line)
+    _doc().omits.append(spec)
     return spec
 
 
@@ -2773,6 +2802,7 @@ def load_board(path: str | pathlib.Path, core: bool = True, schematic_core: bool
         "Board": Board,
         "Place": Place,
         "Keepout": Keepout,
+        "Omit": Omit,
         "Region": Region,
         "Outline": Outline,
         "NetReq": NetReq,
@@ -2933,7 +2963,7 @@ def _local_modules(root: pathlib.Path, names: set[str]) -> list[str]:
 # something was written into the design some other way (`pcbc.language._doc().sch_regions.append(...)`), and is
 # refused the same, by inspecting the design (docs/schematic-layout.md §1.2: every import path).
 _SCH_STATE = ("sch_places", "sch_regions", "sch_sheet", "sch_nets", "sch_texts", "sch_labels", "sch_powers")
-_PCB_STATE = ("places", "keepouts", "regions", "outline", "poses")
+_PCB_STATE = ("places", "keepouts", "regions", "outline", "poses", "omits")
 
 
 def _refuse_layout_state(design: Design, path: pathlib.Path) -> None:
@@ -3028,12 +3058,12 @@ def _gen_place(ref: str, *, at: tuple[float, float], rot: float = 0.0, layer: st
 # path (`import pcbc.language as L`) is refused, not merged. `places`, `keepouts`, `regions` and `outline`
 # are `layout.core.py`'s (docs/direction.md §2): `layout.gen.py` may not change them either.
 _BOARD_FIELDS = ("board", "netreqs", "pairs", "buses", "paths", "loops", "isolations", "guards", "bridges", "thermals", "nets", "instances", "sch_places", "sch_regions", "sch_sheet", "sch_nets", "sch_texts", "sch_labels", "sch_powers")
-_CORE_FIELDS = ("places", "keepouts", "regions", "outline")
+_CORE_FIELDS = ("places", "keepouts", "regions", "outline", "omits")
 _LAYOUT_NAMES = ("Seg", "Arc", "Via", "Pour", "Line", "Rect", "Circle", "DrawArc", "Poly", "Curve", "Text", "TextBox", "Dimension", "Group", "Image", "Table", "Barcode", "Target", "Point", "Generated")
 
 
 _BOARD_NAMES = ("Board", "NetReq", "Pair", "Bus", "Chain", "Path", "Loop", "Isolation", "Guard", "Bridge", "Thermal", "Net", "Power", "Ground", "Resistor", "Capacitor", "Led", "Component", "load")
-_CORE_NAMES = ("Place", "Region", "Keepout", "Outline")
+_CORE_NAMES = ("Place", "Region", "Keepout", "Outline", "Omit")
 
 
 def _board_only(name: str, file: str, owner: str = "board.py"):

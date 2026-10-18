@@ -873,14 +873,17 @@ def _resolve_derived(design, job, board, regions, feet, libs, keepouts, order, m
     def relations(specs, limits):
         _relate(design, job, feet, placed, keepouts, regions, resolved, order, moves, settle, specs, limits)
 
-    # A core rule area (`Pour(None, keepout=...)`) counts toward the derived outline as a Keepout does (docs/board-outline.md
-    # A.5, B.1): it is in I, an edge group docks outside it, its face may fix a side, and the fit holds it. It reached only
-    # the post-route fit before, so one past a side an edge part fixes was left wholly outside Edge.Cuts with no word
-    # (refute:outline 2026-10-07).
+    # A core rule area (`Pour(None, keepout=...)`) follows KiCad's flags (docs/board-outline.md A.5). One that keeps
+    # footprints out (`footprints: not_allowed`) is a placement keepout as a Keepout is: it is in I, an edge group docks
+    # outside it, and its face may fix a side (refute:outline 2026-10-07). One that restricts only routing (tracks, vias,
+    # pads, pours: a reserved via spot, `pcbc tool reserve`) moves no part (ai-tools trial 3: a reservation re-placed
+    # 11 parts of c3_usb). Every one counts toward the fit below, and one past a fixed side is the B.5-5 fact
+    # (`fixed_side_breach`), never left outside Edge.Cuts with no word.
     rules = ol.rule_areas(design)
+    place_rules = [(k, b) for k, b in rules if k.footprints]
     ctx = SimpleNamespace(
-        job=job, feet=feet, placed=placed, resolved=resolved, keepouts=keepouts + [b for _k, b in rules],
-        keepout_specs=list(job.keepouts) + [k for k, _b in rules],
+        job=job, feet=feet, placed=placed, resolved=resolved, keepouts=keepouts + [b for _k, b in place_rules],
+        keepout_specs=list(job.keepouts) + [k for k, _b in place_rules],
         region_boxes=[(r.x0, r.y0, r.x1, r.y1) for r in regions.values()], regions=regions, region_specs=list(job.regions),
         edge_clear=edge_clear(job),
         anchor=anchor, relations=relations, settle=lambda spec, at, rot: settle(spec, at, rot),

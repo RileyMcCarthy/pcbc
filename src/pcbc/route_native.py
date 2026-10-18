@@ -135,6 +135,7 @@ class RouteOut:
     stats: dict = field(default_factory=dict)
     scene: object = None
     order: list[str] = field(default_factory=list)
+    omitted: list[dict] = field(default_factory=list)  # what each `Omit()` kept out: {line, pattern, owner, net, pieces}
 
 
 # --- pours ------------------------------------------------------------------------------------------
@@ -203,6 +204,7 @@ def _pattern_stage(ctx_args, stage, scene, owned, out: RouteOut):
         out.refused[pattern] = out.refused.get(pattern, 0) + n
     for r, v in plan.links.items():
         out.pattern_links.setdefault(r, {}).update(v)
+    out.omitted += list(plan.omitted)
     return plan
 
 
@@ -282,11 +284,14 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
         take(plan.pieces)
         mark("patterns_final")
     out.stats["route_ms"] = int(round((time.perf_counter() - t0) * 1000))
+    for o in getattr(design, "omits", ()) or ():
+        if patterns and not any(x["line"] == o.line and x["pattern"] == o.pattern and x["owner"] == o.owner for x in out.omitted):
+            out.notes.append(f"layout.core.py:{o.line}: Omit({o.pattern!r}, {o.owner!r}) kept nothing out: the {o.pattern} pattern lays no copper whose role is {o.owner} on this board")
     progress.note("route: relax")
     if relax and owned:
         from .route_relax import relax_pieces
 
-        got = relax_pieces(design, job, cs, placement.feet, name, owned=owned, core=core_pieces, pours=poured)
+        got = relax_pieces(design, job, cs, placement.feet, name, owned=owned, core=core_pieces, pours=poured, walls=core_cu)
         owned = list(got.owned)
         out.notes += list(got.notes)
         out.stats["relax"] = got.stats
@@ -1639,6 +1644,7 @@ def to_objects(pieces, board: str) -> tuple[list, list]:
     written locked (as it always was); the router's is not."""
     from .model import Copper, Graphic
     from .place_native import geometry_uuids
+    from .route_emit import role_of
     from .sexp import stable_uuid
 
     copper = []
@@ -1653,7 +1659,7 @@ def to_objects(pieces, board: str) -> tuple[list, list]:
     for p, c in zip(pieces, copper):
         # A path link's copper is its own role, `pcbc:route:<link key>` (docs/net-path-physics.md §4.2):
         # the emitted-board checks find a path's copper by it. Off-path copper keeps the net.
-        role = p.link if (p.link and not p.link.startswith("@")) else (p.owner or p.net)
+        role = role_of(p)
         members = by_role.setdefault((p.reason, role), [])
         if c.uuid not in members:
             members.append(c.uuid)

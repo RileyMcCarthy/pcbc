@@ -818,8 +818,8 @@ def test_the_build_keeps_out_of_a_reserved_spot_and_places_buck_as_shown(tmp_pat
     (1) The build placed buck again around the spot (J_IN, R_EN and five more parts moved): it now places every part
     where the session shows it. (2) The build's relax pulled the 5V run taut through the spot (KiCad: items_not_allowed),
     because its scene had no core rule areas: no generated copper enters it now, and the commit writes. The batch's own
-    fact (the generated 5V feedback is longer than its 15 mm budget, which the build fails on) is on a net no lock of
-    this commit is on: reported, not refused."""
+    fact (the generated 5V feedback is longer than its 15 mm budget, which the build fails on) is in the build of
+    layout.core.py as it is, unchanged: reported, not refused (trial 5: a commit is judged by difference)."""
     from pcbc.route_geom import gap, track_shape, via_shape
 
     board, st0 = _buck_reserved(tmp_path)
@@ -834,7 +834,7 @@ def test_the_build_keeps_out_of_a_reserved_spot_and_places_buck_as_shown(tmp_pat
     chk = _ok(["check", str(board)])
     assert not [c for c in chk["clearance"] if (c["a"]["h"] or "")[:1] == "r" or (c["b"]["h"] or "")[:1] == "r"], chk["clearance"]
     com = _ok(["commit", str(board)])
-    assert any(f.startswith("a path is longer than its length_mm: 5V path C_OUT1.1 -> R_FB_TOP.1") for f in com["facts_not_this_commits"]), com
+    assert any(f.startswith("a path is longer than its length_mm: 5V path C_OUT1.1 -> R_FB_TOP.1") for f in com["facts_in_the_baseline"]), com
     assert "name='tool-reserve-GND'" in (board.parent / "layout.core.py").read_text()
 
 
@@ -871,9 +871,11 @@ def test_commit_shows_a_re_placement_and_refuses_while_check_has_a_fact(tmp_path
     clash = [f for f in chk["facts"] if f.startswith("copper: g") and "[5V] against r" in f]
     assert clash, chk["facts"]
     code, dry = run(["commit", str(board), "--dry"])
-    assert code == 1 and all(f in dry["facts"] for f in clash), dry
+    new = " (new: the build of layout.core.py as it is has no such fact); the commit's one group of lines: "
+    assert code == 1 and all(any(x.startswith(f + new) for x in dry["facts"]) for f in clash), dry
     code, res = run(["commit", str(board)])
-    assert code == 1 and res["facts"][0] == "nothing was written: `check` has facts on the board this commit's build makes" and all(f in res["facts"] for f in clash), res["facts"]
+    assert code == 1 and res["facts"][0] == "nothing was written: the build of this commit has facts the build of layout.core.py as it is does not have, or has them worse", res["facts"]
+    assert all(any(x.startswith(f + new) for x in res["facts"]) for f in clash), res["facts"]
     assert (board.parent / "layout.core.py").read_text() == before
 
 
@@ -1003,3 +1005,218 @@ def test_relax_keeps_out_of_a_core_rule_area(tmp_path):
     text = (board.parent / "out.kicad_pcb").read_text()
     inside = [(c.net, c.kind) for c in decompile(text).copper if c.kind in ("seg", "via") and gap(track_shape(c.a, c.b, c.width) if c.kind == "seg" else via_shape(c.at, c.size), area) < -1e-6]
     assert inside == [], inside
+
+
+# --- trial 5: the round-4 checker's findings (docs/ai-tools.md §12) -------------------------------------------------
+
+
+def _built_copy(src, tmp_path):
+    """A copy of a batch-built board (mtimes kept, so `open` reads its gen), without a tool session."""
+    board = tmp_path / src.parent.name / src.name
+    shutil.copytree(src.parent, board.parent)
+    shutil.rmtree(session_dir(board), ignore_errors=True)
+    return board
+
+
+def _session(board):
+    return pickle.loads((session_dir(board) / "session.pkl").read_bytes())
+
+
+def _role(board, reason, owner):
+    from pcbc.route_emit import role_of
+
+    return sorted((e.h for e in _session(board).entries if e.origin == "g" and e.piece.reason == reason and role_of(e.piece) == owner), key=lambda h: int(h[1:]))
+
+
+BUCK_TAP_SPOT = (17.91, 14.2231)
+"""buck: the via of the batch's C_IN1.2 GND tap (gen lines 40, 75); the round-4 checker's buckA reserved its spot."""
+FEEDBACK_LONGER = "a path is longer than its length_mm: 5V path C_OUT1.1 -> R_FB_TOP.1 (Path line 50): "
+
+
+def test_commit_refuses_a_fact_its_lock_makes_worse_on_another_net(buck_built, tmp_path):
+    """Round-4 checker, buckA: a GND reservation at the ripped C_IN1.2 tap's spot lengthened the batch's 5V feedback from
+    28.745 to 28.894 mm, and commit wrote it with the fact under facts_not_this_commits (no lock is on 5V). A commit is
+    now judged by difference: against the build of layout.core.py as it is, a fact that is worse refuses on any net, and
+    names the commit's lines that make it; the baseline's own fact, unchanged, does not."""
+    board = _built_copy(buck_built[0], tmp_path)
+    core = board.parent / "layout.core.py"
+    before = core.read_text()
+    _ok(["open", str(board)])
+    _ok(["rip", str(board), *_role(board, "tap", "C_IN1.2")])
+    res = _ok(["reserve", str(board), f"{BUCK_TAP_SPOT[0]:g},{BUCK_TAP_SPOT[1]:g}", "--net", "GND"])
+    (r,) = res["reserved"]
+    _ok(["preview", str(board)])
+    code, dry = run(["commit", str(board), "--dry"])
+    code2, com = run(["commit", str(board)])
+    assert code == 1 and code2 == 1 and core.read_text() == before, (dry, com)
+    assert com["facts"][0].startswith("nothing was written: the build of this commit has facts the build of layout.core.py as it is does not have, or has them worse")
+    (f,) = com["facts"][1:]
+    assert f.startswith(FEEDBACK_LONGER + "28.894 mm") and f"(worse: the build of layout.core.py as it is has: {FEEDBACK_LONGER}28.745 mm" in f, f
+    assert f.endswith(f"the commit's one group of lines: the locks of call t2, layout.core.py:{com['first_line']} ({r['h']}) as the commit writes them"), f
+    assert dry["facts"] == com["facts"][1:], "dry says what the commit says"
+    assert com["baseline"]["source"] == "open (the last build's gen)" and com["worse"][0]["kind"] == "worse"
+
+
+def test_commit_judges_open_links_and_reserve_refuses_another_nets_pad(buck_built, tmp_path):
+    """Round-4 checker, buckB: a reservation over R_EN.2 left EN unrouted in the build, and commit wrote it (open links were
+    never judged). Pads the baseline's build joins and the commit's build leaves apart now refuse, naming the pads and the
+    lines; and a spot over a pad of another net is refused at `reserve`, naming the pad."""
+    board = _built_copy(buck_built[0], tmp_path)
+    core = board.parent / "layout.core.py"
+    before = core.read_text()
+    _ok(["open", str(board)])
+    _ok(["rip", str(board), "EN"])
+    code, res = run(["reserve", str(board), "17.7,6.454", "--net", "GND"])
+    (f,) = res["facts"]
+    assert code == 1 and f.startswith("a reserved via spot at (17.7,6.454) (0.5 mm via + 0.2 mm clearance) covers a pad of another net: ") and "pad R_EN.2 [EN] by " in f, res
+    assert _session(board).reserves == [], "nothing is held"
+    (r,) = _ok(["reserve", str(board), "17.7,6.454", "--net", "EN"])["reserved"]  # its own net's pad: the commit judges what it does
+    _ok(["preview", str(board)])
+    code, com = run(["commit", str(board)])
+    assert code == 1 and core.read_text() == before, com
+    opened = [f for f in com["facts"] if f.startswith("open: EN: ")]
+    call = r["h"].split(".")[0][1:]
+    assert opened == [f"open: EN: the build of layout.core.py as it is joins R_EN.2, U1.5; this commit's build leaves them apart in 2 groups (R_EN.2 | U1.5) (new); the commit's one group of lines: the locks of call t{call}, layout.core.py:{com['first_line']} ({r['h']}) as the commit writes them"], com["facts"]
+
+
+def test_a_reservation_past_a_fixed_side_is_refused_and_past_a_free_side_shows_the_outline(buck_built, tmp_path):
+    """Round-4 checker, buckC/buckE/buckF: a spot past the right side J_OUT fixes was accepted and refused only at preview;
+    a spot past the free bottom side grew Edge.Cuts, and the preview gave the routing box's change (0.8 mm for 2.28) or
+    nothing (0.18 mm). The first is refused at `reserve`; the second is shown as the outline the build draws."""
+    board = _built_copy(buck_built[0], tmp_path)
+    _ok(["open", str(board)])
+    code, res = run(["reserve", str(board), "30.5,15", "--net", "GND"])
+    assert code == 1 and res["facts"] == ["a reserved via spot at (30.5,15) (0.5 mm via + 0.2 mm clearance): rule area Pour(None, keepout=...) 'tool-reserve-GND' reaches x=30.95, outside the right edge at x=29.12 that J_OUT (edge=\"right\", layout.core.py:7) sets"], res
+    _ok(["reserve", str(board), "15,24.4", "--net", "GND"])
+    pv = _ok(["preview", str(board)])
+    assert "the board: the build's Edge.Cuts spans (2.31,4.89)-(29.12,24.86), the session showed (2.31,4.89)-(29.12,24.68) (bottom +0.18 mm; + is outward)" in pv["changes"], pv["changes"]
+    assert pv["edges"]["grown_mm"] == {"bottom": 0.18}
+    again = _ok(["preview", str(board)])
+    assert again["changes"] == [] and again["edges"] is None, "shown: the same build again changes nothing"
+
+
+@pytest.fixture(scope="module")
+def c3_built(tmp_path_factory):
+    from pcbc.build import build_job
+
+    board = _copy("c3_usb", tmp_path_factory.mktemp("c3"))
+    res = build_job(board, upto="route")
+    assert res.get("unrouted") == ["VBUS"], res.get("error")
+    return board, res
+
+
+R_X4_USB_DP = "a declared path is not fed in its order: USB_DP path J1.A6 -> U3.1 -> U1.27 (Path line 214): the copper joins J1.A6 to U1.27 without crossing U3.1's pad, so U3.1 hangs off the feed, not in it (R-X4)"
+
+
+def test_commit_names_the_lock_that_opens_cc2_and_breaks_usb_dp(c3_built, tmp_path):
+    """Round-4 checker, c3A: four groups of locks (an Omit of U1.50's tap, an Omit of J1.B5's hop, a GND via from
+    C_3V3.2, three reservations). The commit's build left CC2 open and put R-X4 on USB_DP; commit wrote it, the R-X4 fact
+    under facts_not_this_commits, CC2 not judged. Now both refuse, and a build without each group in turn names the hop's
+    Omit as the one whose absence clears both. The batch's own pair-coupling fact, smaller here, does not refuse."""
+    board = _built_copy(c3_built[0], tmp_path)
+    core = board.parent / "layout.core.py"
+    before = core.read_text()
+    _ok(["open", str(board)])
+    _ok(["omit", str(board), "tap:U1.50"])
+    hop = _ok(["omit", str(board), "hop:J1.B5"])["omitted"][0]["h"]
+    _ok(["rip", str(board), *_role(board, "tap", "C_3V3.2")])
+    _ok(["via", str(board), "33.5375,6.9", "--net", "GND", "--from", "C_3V3.2"])
+    _ok(["reserve", str(board), "26,4", "6,20", "28,24", "--net", "GND"])
+    _ok(["preview", str(board)])
+    code, com = run(["commit", str(board)])
+    assert code == 1 and core.read_text() == before, com
+    hop_line = next(n for n, ln in enumerate(com["lines"], com["first_line"]) if ln == "Omit('hop', 'J1.B5')")
+    cause = f"it goes when these are left out (a build without each group of the commit's lines in turn): the locks of call t2, layout.core.py:{hop_line} ({hop}) as the commit writes them"
+    assert com["facts"][1:] == [
+        f"{R_X4_USB_DP} (new: the build of layout.core.py as it is has no such fact); {cause}",
+        f"open: CC2: the build of layout.core.py as it is joins J1.B5, R_CC2.1; this commit's build leaves them apart in 2 groups (J1.B5 | R_CC2.1) (new); {cause}",
+    ], com["facts"]
+    assert [b["group"] for b in com["attribution"]["builds"]] == ["the locks of call t1", "the locks of call t2", "the locks of call t4", "the locks of call t5"]
+    assert [r["fact"].split(":", 1)[0] for r in com["facts_changed_not_worse"]] == ["a differential pair is not coupled"], com["facts_changed_not_worse"]
+    # released, the same commit writes: nothing is worse than the baseline
+    _ok(["rip", str(board), hop])
+    _ok(["preview", str(board)])
+    com = _ok(["commit", str(board)])
+    assert not com.get("worse") and "Omit('tap', 'U1.50')" in core.read_text()
+
+
+def _thermal(board):
+    return sorted(((round(e.piece.a[0], 4), round(e.piece.a[1], 4)), e.h) for e in _session(board).entries if e.origin == "g" and e.piece.reason == "thermal")
+
+
+def test_a_thermal_via_is_omitted_or_moved_and_the_array_stays(c3_built, tmp_path, monkeypatch):
+    """Round-4 checker, nodeA/nodeC (the ESP32-C3-MINI's land, U1.49, on c3_usb here): a thermal via could not be omitted
+    (`omit g93` and `omit thermal:U1.49` refused), and a GND via locked at its site re-arranged the array (the pad took its
+    next site, the array dropped its last). `omit g<line>` now holds `Omit('thermal', 'U1.49', at=...)`: the build lays
+    the array without that one via and every other via where it was; a via locked on a site of the lattice takes that
+    slot (on a site the array does not use, it stands in for the array's last); and `thermal:U1.49` is the whole array."""
+    import pcbc.patterns.stitch as stitch
+
+    sites = []
+    real = stitch._thermal_specs
+    monkeypatch.setattr(stitch, "_thermal_specs", lambda ctx: tuple(sites.append(sp.sites) or sp for sp in real(ctx)))
+    board = _built_copy(c3_built[0], tmp_path)
+    _ok(["open", str(board)])
+    arr = _thermal(board)
+    assert len(arr) >= 9, arr
+    (at, h) = arr[1]
+    om = _ok(["omit", str(board), h])
+    (row,) = om["omitted"]
+    assert (row["pattern"], row["owner"], row["removed"]) == ("thermal", "U1.49", [h]) and row["line"] == f"Omit('thermal', 'U1.49', at=({at[0]!r}, {at[1]!r}))", row
+    pv = _ok(["preview", str(board)])
+    assert pv["changes"] == [] and [(o["pattern"], o["owner"], tuple(o["at"])) for o in pv["omitted"]] == [("thermal", "U1.49", at)], pv
+    assert [a for a, _h in _thermal(board)] == [a for a, _h in arr if a != at], "the array without that via, every other via where it was"
+    # moved: the AI's via on that site takes its slot (the Omit released first), and the array is the same around it
+    _ok(["rip", str(board), row["h"]])
+    lock = _ok(["via", str(board), f"{at[0]:g},{at[1]:g}", "--net", "GND"])["call"]
+    _ok(["preview", str(board)])
+    assert [a for a, _h in _thermal(board)] == [a for a, _h in arr if a != at]
+    # on a site of the lattice the array does not use: the lock is one of the array's barrels, and none is added
+    lattice = [tuple(round(v, 4) for v in x) for x in sites[-1]]
+    free = next(x for x in lattice if x not in {a for a, _h in arr})
+    _ok(["rip", str(board), lock])
+    _ok(["via", str(board), f"{free[0]:g},{free[1]:g}", "--net", "GND"])
+    _ok(["preview", str(board)])
+    now = [a for a, _h in _thermal(board)]
+    assert len(now) == len(arr) - 1 and set(now) < {a for a, _h in arr}, (now, free)
+    # the whole array
+    code, res = run(["omit", str(board), "thermal:U9.49"])
+    assert code == 1 and res["facts"] == ["thermal:U9.49: c3_usb.py has no part U9"], res
+    _ok(["omit", str(board), "thermal:U1.49"])
+    pv = _ok(["preview", str(board)])
+    assert _thermal(board) == [] and pv["omitted"][0]["pattern"] == "thermal" and pv["omitted"][0]["pieces"] == len(arr) - 1
+
+
+def test_an_omit_naming_no_pad_is_refused_at_the_tool_and_at_load(tmp_path):
+    """Round-4 checker, nodeC: `omit tap:NOPE.1` was held with no net and committed; the build only noted it kept nothing
+    out. The tool refuses it, and so does the core load, naming the line."""
+    from pcbc.language import load_board
+
+    board = _copy("blinky", tmp_path)
+    _ok(["open", str(board), "--from", "core"])
+    code, res = run(["omit", str(board), "tap:NOPE.1"])
+    assert code == 1 and res["facts"] == ["tap:NOPE.1: blinky.py has no part NOPE"], res
+    code, res = run(["omit", str(board), "tap:D1.7"])
+    assert code == 1 and res["facts"] == ["tap:D1.7: D1 has no pad '7'"], res
+    core = board.parent / "layout.core.py"
+    n = len(core.read_text().splitlines()) + 1
+    core.write_text(core.read_text() + "Omit('tap', 'NOPE.1')\n")
+    with pytest.raises(ValueError, match=rf"layout.core.py:{n}: Omit\('tap', 'NOPE.1'\): blinky.py has no part NOPE"):
+        load_board(board)
+
+
+def test_a_four_layer_reserved_spot_comes_back_as_the_same_line(tmp_path):
+    """Round-4 checker, nodeB: uncommit and commit again of a reserved spot on node (four layers) rewrote its line with the
+    layers in KiCad's order (F, B, In1, In2). The line comes back as written."""
+    from pcbc.tool import RESERVE_KEEPOUT, reserve_pts
+
+    board = _copy("node", tmp_path)
+    core = board.parent / "layout.core.py"
+    pts = ", ".join(f"({x!r}, {y!r})" for x, y in reserve_pts((40.0, 30.0), 0.35, 0.2))
+    line = f"Pour(None, layers=('F.Cu', 'In1.Cu', 'In2.Cu', 'B.Cu'), points=({pts}), keepout={RESERVE_KEEPOUT!r}, name='tool-reserve-GND', id='tool-reserve-GND-r4.1')"
+    core.write_text(core.read_text() + "\n# pcbc tool commit: GND — the session's locks (journal calls t4)\n" + line + "\n")
+    n = len(core.read_text().splitlines())
+    _ok(["open", str(board), "--from", "core"])
+    back = _ok(["uncommit", str(board), f"c{n}"])
+    assert back["uncommitted"][0]["h"].startswith("r")
+    assert _dry_lines(board) == [line]

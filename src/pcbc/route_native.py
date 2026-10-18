@@ -286,7 +286,10 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
     out.stats["route_ms"] = int(round((time.perf_counter() - t0) * 1000))
     for o in getattr(design, "omits", ()) or ():
         if patterns and not any(x["line"] == o.line and x["pattern"] == o.pattern and x["owner"] == o.owner for x in out.omitted):
-            out.notes.append(f"layout.core.py:{o.line}: Omit({o.pattern!r}, {o.owner!r}) kept nothing out: the {o.pattern} pattern lays no copper whose role is {o.owner} on this board")
+            at = getattr(o, "at", None)
+            what = f"Omit({o.pattern!r}, {o.owner!r}" + (f", at=({at[0]:g}, {at[1]:g}))" if at is not None else ")")
+            role = f"{o.owner}" + (f" at ({at[0]:g},{at[1]:g})" if at is not None else "")
+            out.notes.append(f"layout.core.py:{o.line}: {what} kept nothing out: the {o.pattern} pattern lays no copper whose role is {role} on this board")
     progress.note("route: relax")
     if relax and owned:
         from .route_relax import relax_pieces

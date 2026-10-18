@@ -213,7 +213,7 @@ class Graphic:
 @dataclass
 class OmitSpec:
     """An absence lock in `layout.core.py`: the build writes no copper of the pattern `pattern` (tap, hop, stitch,
-    chain) whose role is `owner`, the `<owner>` of the `pcbc:<pattern>:<owner>` group gen writes for it (a tap's is its
+    chain, thermal) whose role is `owner`, the `<owner>` of the `pcbc:<pattern>:<owner>` group gen writes for it (a tap's is its
     pad, `C_IN1.2`). The pattern's other copper is laid as before; what the omitted copper joined is the router's and
     the build's to judge like any other open link."""
 
@@ -222,6 +222,7 @@ class OmitSpec:
     reason: str = ""
     source: str = "core"
     line: int = 0  # layout.core.py line of the Omit()
+    at: tuple | None = None  # pattern "thermal": the one via of the array at this site (None: the whole array)
 
 
 @dataclass

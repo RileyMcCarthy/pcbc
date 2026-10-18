@@ -42,7 +42,7 @@ from pathlib import Path
 TOOL_DIR = "tool"
 BUDGET = 50_000
 """The tool's default cap on a search's node expansions (the batch's is `route_cost.BUDGET`, 200,000)."""
-VERSION = 3
+VERSION = 4
 RESERVE_KEEPOUT = {"tracks": "not_allowed", "vias": "not_allowed", "pads": "allowed", "copperpour": "allowed", "footprints": "allowed"}
 """A reserved via spot's rule area: no track and no via of any net inside it (a pour may fill it)."""
 
@@ -97,7 +97,9 @@ class State:
     reserves: list = field(default_factory=list)  # reserved via spots: {h, net, at, size, clearance, layers, pts, call}
     preview: dict = field(default_factory=dict)  # {fp, source, ...}: what the shown generated copper is the build of
     staged: list = field(default_factory=list)  # layout.core.py lines `uncommit` took back: the next commit removes them
-    omits: list = field(default_factory=list)  # absence locks: {h, pattern, owner, net, call, ident}: `Omit()` lines commit writes
+    omits: list = field(default_factory=list)  # absence locks: {h, pattern, owner, net, call, at}: `Omit()` lines commit writes
+    baseline: dict = field(default_factory=dict)  # `board_profile` of the build of layout.core.py as it is on disk, and its sha
+    verdict: dict = field(default_factory=dict)  # the last `commit_verdict`, keyed by what it judged (the board shown, the baseline)
     version: int = VERSION
 
 
@@ -159,6 +161,7 @@ class Ctx:
     core_tracks: list
     wall0: float
     cache: dict = field(default_factory=dict)  # candidate core text -> its loaded objects (`candidate_core`)
+    base: str | None = None  # a variant's layout.core.py text in place of the session's (`_variant_ctx`)
 
 
 def _core(design, board: Path, st: State):
@@ -305,7 +308,8 @@ def _base_core_text(board: Path, staged=()) -> str:
 
 
 def omit_line(o: dict) -> str:
-    return f"Omit({o['pattern']!r}, {o['owner']!r})"
+    at = o.get("at")
+    return f"Omit({o['pattern']!r}, {o['owner']!r}" + (f", at=({_fmt(at[0])}, {_fmt(at[1])}))" if at is not None else ")")
 
 
 def candidate_text(ctx: "Ctx", entries=None, reserves=None) -> tuple[str, list]:
@@ -315,7 +319,7 @@ def candidate_text(ctx: "Ctx", entries=None, reserves=None) -> tuple[str, list]:
     st = ctx.st
     ents = st.entries if entries is None else entries
     res = st.reserves if reserves is None else reserves
-    text = _base_core_text(ctx.board, st.staged)
+    text = ctx.base if ctx.base is not None else _base_core_text(ctx.board, st.staged)
     mine = [e for e in ents if e.origin == "t"]
     taken = {o.id for o in [*ctx.core_cu, *ctx.core_gr]}
     rows: list[tuple[str, str]] = []
@@ -1051,8 +1055,8 @@ def cmd_state(ctx: Ctx, a) -> dict:
         "generated": _generated_doc(ctx.st),
         "locks": {n: sorted((e.h for e in ctx.st.entries if e.origin == "t" and e.piece.net == n), key=_hkey) for n in sorted({e.piece.net for e in ctx.st.entries if e.origin == "t"})},
         "reserved": [{"h": r["h"], "net": r["net"], "at": list(r["at"])} for r in ctx.st.reserves],
-        "omitted": [{"h": o["h"], "pattern": o["pattern"], "owner": o["owner"], "net": o["net"]} for o in ctx.st.omits]
-        + [{"h": f"c{o.line}", "pattern": o.pattern, "owner": o.owner} for o in getattr(ctx.design, "omits", ()) if o.source == "core"],
+        "omitted": [{"h": o["h"], "pattern": o["pattern"], "owner": o["owner"], "net": o["net"], **({"at": list(o["at"])} if o.get("at") else {})} for o in ctx.st.omits]
+        + [{"h": f"c{o.line}", "pattern": o.pattern, "owner": o.owner, **({"at": list(o.at)} if getattr(o, "at", None) else {})} for o in getattr(ctx.design, "omits", ()) if o.source == "core"],
         "staged": ctx.st.staged,
         "preview": _preview_doc(ctx),
         "moves": ctx.st.moved,
@@ -1455,41 +1459,346 @@ FILL_GATES = (
 """The text gates that read a pour's fill: on the in-memory board (pours unfilled) they are not facts."""
 CHAIN_GATE = "a declared path is not fed in its order: "
 OPEN_FACT = "open: "
-"""`check`'s connectivity line. A commit does not refuse on it: a commit may hold part of the work (the build reports
-every open link as unrouted), and the USB-C VBUS jumper stays open under the owner's rule."""
+"""`check`'s connectivity line. A commit judges connectivity pad by pad against its baseline (`judge`), not this count."""
 
 
-def _nets_named(text: str, nets) -> set:
+def _clash_fact(c: dict) -> str:
+    return f"{c['rule']}: {c['a']['h'] or c['a']['owner']} [{c['a']['net']}] against {c['b']['h'] or c['b']['owner']} [{c['b']['net']}] at {c['at']}: {c['have_mm']} mm of {c['need_mm']} mm ({c['why']})"
+
+
+def _clash_key(c: dict) -> str:
+    """A clearance fact by what it is between, handles aside (a generated piece's handle is a gen line, which moves from
+    one build to the next): the rule and each side's kind, net, layers and box."""
+    side = lambda d: (d["kind"], d["net"] or "", tuple(d["layers"]), tuple(d["box"]))  # noqa: E731
+    return repr((c["rule"], tuple(sorted([side(c["a"]), side(c["b"])]))))
+
+
+def pad_parts(sc) -> dict[str, list[list[str]]]:
+    """{net: its pads in groups, one group per piece of copper that joins them} for every net whose pads are not all
+    joined: `route_native.open_links(pads_only=True)`'s union, kept as groups of pads (a pour joins the net's copper on
+    its layer, a `(pad ...)` is one item)."""
+    from .route_native import _uf
+    from .route_scene import _touch
+
+    by_net: dict[str, list] = {}
+    for it in sc.items:
+        if it.net and it.kind in ("pad", "track", "via") and it.copper is not None:
+            by_net.setdefault(it.net, []).append(it)
+    poured: dict[str, set] = {}
+    for z in sc.zone_rules:
+        poured.setdefault(z.net, set()).add(z.layer)
+    out: dict[str, list[list[str]]] = {}
+    for net, mine in sorted(by_net.items()):
+        find, union = _uf(len(mine) + len(poured.get(net, ())))
+        pour_ix = {L: len(mine) + k for k, L in enumerate(sorted(poured.get(net, ())))}
+        first: dict[tuple, int] = {}
+        for i, a in enumerate(mine):
+            if a.kind == "pad":
+                key = (a.owner, a.block)
+                if key in first:
+                    union(first[key], i)
+                else:
+                    first[key] = i
+            for L in a.layers:
+                if L in pour_ix:
+                    union(pour_ix[L], i)
+            for j in range(i + 1, len(mine)):
+                if _touch(a, mine[j]):
+                    union(i, j)
+        blocks: dict[str, set] = {}
+        for a in mine:
+            if a.kind == "pad":
+                blocks.setdefault(a.owner, set()).add(a.block)
+        groups: dict[int, set] = {}
+        for i, a in enumerate(mine):
+            if a.kind == "pad":
+                # A pad number drawn as several pads is several items: each is named by its block only then.
+                groups.setdefault(find(i), set()).add(a.owner if len(blocks[a.owner]) == 1 else f"{a.owner}[{a.block}]")
+        if len(groups) > 1:
+            out[net] = sorted(sorted(g) for g in groups.values())
+    return out
+
+
+def board_profile(ctx: Ctx) -> dict:
+    """What a commit is judged by on the board the session shows: `check`'s gate facts, its clearance facts (keyed by
+    what they are between, `_clash_key`) and the pads of each net that copper leaves apart (`pad_parts`)."""
+    doc = cmd_check(ctx, None)
+    clear = {}
+    for c in doc["clearance"]:
+        clear.setdefault(_clash_key(c), _clash_fact(c))
+    texts = set(clear.values())
+    stale = _stale_fact(ctx)
+    gate = [f for f in doc["facts"] if not f.startswith(OPEN_FACT) and f != stale and f not in texts]
+    return {"gate": gate, "clear": sorted([k, f] for k, f in clear.items()), "parts": pad_parts(ctx.scene), "open": dict(doc["open"])}
+
+
+_NUM = None
+
+
+def _mask(f: str) -> str:
+    """A fact with its numbers written as `#` (not the digits of a name: `J1.A6`, `USB_DP`, `R_FB_TOP.1` stay): one gate's
+    fact about one thing, whatever it measures."""
     import re
 
-    return {n for n in nets if re.search(r"(?<![\w.+-])" + re.escape(n) + r"(?![\w+-])", text)}
+    global _NUM
+    if _NUM is None:
+        _NUM = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?![\w])")
+    return _NUM.sub("#", f)
 
 
-def commit_facts(ctx: Ctx) -> tuple[list[str], list[str]]:
-    """`check`'s facts on the board the session shows (the build of the candidate), split as a commit judges them:
-    (the facts it refuses on, the facts it reports and does not refuse on).
+MEASURES = {
+    "a path is longer than its length_mm": (r"([\d.]+) mm of routed copper",),
+    "a differential pair is not coupled": (r"uncoupled ([\d.]+) mm", r"skew ([\d.]+) mm"),
+    "a via budget is exceeded": (r"(\d+) vias count against",),
+}
+"""The gates whose facts carry a number that grows as the board gets worse (the routed length, the uncoupled length
+and the skew, the via count). A fact of another gate that changes is judged a change, not ranked."""
 
-    Refused: every clearance fact (KiCad's DRC fails each one: ai-tools trial 3, buck, `check` named a generated 5V
-    track inside a reserved spot and the commit wrote anyway); every gate fact that names a net a lock of this commit
-    is on (a tool piece, a reserved spot, an absence lock); and every gate fact that names no net of the board.
-    Reported only: a gate fact on nets no lock of the commit is on, which the build of the file has without this
-    commit's say (c3_usb's batch build fails its USB_DN/USB_DP coupling gate, and refusing it would refuse every
-    commit on that board). Not judged here: the open links (`OPEN_FACT`) and staleness (commit runs the preview)."""
-    doc = cmd_check(ctx, None)
-    st = ctx.st
-    mine = {e.piece.net for e in st.entries if e.origin == "t"} | {r["net"] for r in st.reserves} | {o["net"] for o in st.omits if o["net"]}
-    nets = set(getattr(ctx.design, "nets", {}) or ())
-    clear = {f for f in doc["facts"] if any(f.startswith(f"{c['rule']}: ") and f"at {c['at']}" in f for c in doc["clearance"])}
-    refuse, kept = [], []
-    for f in doc["facts"]:
-        if f.startswith(OPEN_FACT) or f == _stale_fact(ctx):
+
+def _measures(f: str):
+    import re
+
+    head = f.split(": ", 1)[0]
+    pats = MEASURES.get(head)
+    if pats is None:
+        return None
+    out = []
+    for pat in pats:
+        m = re.search(pat, f)
+        if m is None:
+            return None
+        out.append(float(m.group(1)))
+    return out
+
+
+def judge(base: dict, cand: dict) -> dict:
+    """The candidate's facts against the baseline's (the build of layout.core.py as it is): `worse` (new, a larger
+    number, a fact of an unranked gate that changed, a new clearance fact, pads joined in the baseline that the
+    candidate leaves apart), `same` (present and unchanged in the baseline), `better` (the same fact with no number
+    larger), `gone` (a baseline fact the candidate does not have). Each `worse` row carries a key that names the fact
+    across builds (`attribute`)."""
+    worse, same, better = [], [], []
+    bset = set(base.get("gate", ()))
+    bkey: dict[str, list[str]] = {}
+    for f in base.get("gate", ()):
+        bkey.setdefault(_mask(f), []).append(f)
+    seen = set()
+    for f in cand.get("gate", ()):
+        if f in bset:
+            same.append(f)
+            seen.add(f)
             continue
-        named = _nets_named(f.split(": ", 1)[1] if ": " in f else f, nets)
-        if f in clear or not named or (named & mine):
-            refuse.append(f)
+        k = _mask(f)
+        was = bkey.get(k)
+        if not was:
+            worse.append({"key": "gate:" + k, "kind": "new", "fact": f, "baseline": None})
+            continue
+        mf = _measures(f)
+        rank = []
+        for b in was:
+            mb = _measures(b)
+            if mf is None or mb is None or len(mf) != len(mb):
+                rank.append(("changed", b))
+            elif any(x > y + 1e-4 for x, y in zip(mf, mb)):
+                rank.append(("worse", b))
+            else:
+                rank.append(("better", b))
+        best = next((r for r in rank if r[0] == "better"), rank[0])
+        seen.add(best[1])
+        if best[0] == "better":
+            better.append({"fact": f, "baseline": best[1]})
         else:
-            kept.append(f)
-    return refuse, kept
+            worse.append({"key": "gate:" + k, "kind": best[0], "fact": f, "baseline": best[1]})
+    bclear = {k for k, _f in base.get("clear", ())}
+    for k, f in cand.get("clear", ()):
+        if k in bclear:
+            same.append(f)
+        else:
+            worse.append({"key": "clear:" + k, "kind": "new", "fact": f, "baseline": None})
+    bparts = base.get("parts", {})
+    for net, groups in sorted(cand.get("parts", {}).items()):
+        where = {p: k for k, g in enumerate(groups) for p in g}
+        olds = bparts.get(net) or [sorted(where)]  # a net the baseline joins whole: its pads are one group
+        for old in olds:
+            split = sorted({where[p] for p in old if p in where})
+            if len(split) < 2:
+                continue
+            parts = [sorted(p for p in old if where.get(p) == k) for k in split]
+            show = " | ".join(", ".join(g[:4]) + (f" +{len(g) - 4} more" if len(g) > 4 else "") for g in parts)
+            joined = ", ".join(old[:6]) + (f" +{len(old) - 6} more" if len(old) > 6 else "")
+            worse.append({"key": f"open:{net}:{old!r}", "kind": "open", "fact": f"open: {net}: the build of layout.core.py as it is joins {joined}; this commit's build leaves them apart in {len(parts)} groups ({show})", "baseline": None})
+    gone = [f for f in base.get("gate", ()) if f not in seen]
+    return {"worse": worse, "same": same, "better": better, "gone": gone}
+
+
+def _session_base(ctx: Ctx, restore=(), staged=None) -> str:
+    """The session's layout.core.py text (the overlay, its moves) with `restore`'s lines put back as the file has them,
+    and the staged lines (`staged`, default the session's) removed."""
+    real = ctx.board.parent / "layout.core.py"
+    rtext = real.read_text() if real.exists() else ""
+    ov = _overlay(ctx.board)
+    lines = (ov.read_text() if ov.exists() else rtext).split("\n")
+    rlines = rtext.split("\n")
+    for ln in restore:
+        if 1 <= ln <= len(lines) and ln <= len(rlines):
+            lines[ln - 1] = rlines[ln - 1]
+    drop = set(ctx.st.staged if staged is None else staged)
+    return "\n".join(t for i, t in enumerate(lines, 1) if i not in drop)
+
+
+def _variant_ctx(ctx: Ctx, name: str, *, calls=(), restore=(), staged=None, base: str | None = None, locks: bool = True) -> Ctx:
+    """A copy of the session with some of the commit's lines left out: the locks of `calls`, the moves whose lines are
+    `restore`d, the staged lines kept (`staged=[]`), or, with `base` and `locks=False`, the file as it is and no lock."""
+    from .language import load_board
+
+    st = pickle.loads(pickle.dumps(ctx.st, protocol=5))
+    drop = set(calls)
+    if not locks:
+        st.entries = [e for e in st.entries if e.origin != "t"]
+        st.reserves, st.omits, st.moved = [], [], {}
+    else:
+        st.entries = [e for e in st.entries if not (e.origin == "t" and e.call in drop)]
+        st.reserves = [r for r in st.reserves if r.get("call") not in drop]
+        st.omits = [o for o in st.omits if o.get("call") not in drop]
+    if staged is not None:
+        st.staged = list(staged)
+        # The staged lines are back in the file's text: the locks `uncommit` made of them, unchanged since, are those
+        # very lines, so they go from the session copy (else the variant would hold each twice).
+        back = {int(ln) for ln in restore}
+        st.entries = [e for e in st.entries if not (e.origin == "t" and e.link.startswith("uncommit layout.core.py:") and int(e.link.rsplit(":", 1)[1]) in back and e.ident_piece == e.piece)]
+        st.reserves = [r for r in st.reserves if r.get("line") not in back]
+        st.omits = [o for o in st.omits if o.get("line") not in back]
+    text = base if base is not None else _session_base(ctx, restore=restore, staged=staged)
+    d = session_dir(ctx.board) / "variants" / name / "core"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "layout.core.py").write_text(text)
+    try:
+        design = load_board(ctx.board, core_path=d / "layout.core.py")
+    except ValueError as exc:
+        raise Refused([f"layout.core.py without {name} does not load: {exc}"])
+    core_cu, core_gr = _core(design, ctx.board, st)
+    sc, handles, core_tracks = _scene(design, st, core_cu)
+    return Ctx(ctx.board, design, st, core_cu, core_gr, sc, handles, core_tracks, 0.0, base=text)
+
+
+def _built_profile(ctx2: Ctx, name: str) -> dict:
+    """The build of a variant (`build_of`, under `tool/variants/<name>/`), shown in its session copy, profiled."""
+    t0 = time.perf_counter()
+    got = build_of(ctx2, d=session_dir(ctx2.board) / "variants" / name / "build")
+    step = got.get("step") or {}
+    err = got.get("error") or step.get("error")
+    if err:
+        return {"error": str(err), "s": _r(time.perf_counter() - t0, 3)}
+    adopt(ctx2, got)
+    return {**board_profile(ctx2), "s": _r(time.perf_counter() - t0, 3)}
+
+
+def baseline_profile(ctx: Ctx) -> tuple[dict, str]:
+    """The profile of the build of layout.core.py as it is on disk: the one the session holds (`open` from the last
+    build's gen, or the last commit's preview), or, when it holds none for this file (`open --from core`), a build of
+    it now (`tool/variants/baseline/`). Returns (the profile, where it came from)."""
+    real = ctx.board.parent / "layout.core.py"
+    rtext = real.read_text() if real.exists() else ""
+    sha = _sha_text(rtext)
+    b = ctx.st.baseline or {}
+    if b.get("core") == sha and "gate" in b:
+        return b, b.get("source", "held")
+    prof = _built_profile(_variant_ctx(ctx, "baseline", base=rtext, locks=False, staged=[]), "baseline")
+    if prof.get("error"):
+        raise Refused([f"the build of layout.core.py as it is (the baseline a commit is judged against) refuses: {prof['error']}"])
+    ctx.st.baseline = {**prof, "core": sha, "source": f"built at call t{ctx.st.calls} ({prof['s']} s)"}
+    return ctx.st.baseline, ctx.st.baseline["source"]
+
+
+def commit_groups(ctx: Ctx, rows) -> list[dict]:
+    """The commit's change, in groups a build can leave out one at a time: the locks of each tool call (as the lines the
+    commit writes, by their line in the candidate), each move (its Place line), and the lines `uncommit` staged."""
+    st = ctx.st
+    call_of = {e.h: e.call for e in st.entries if e.origin == "t"}
+    call_of.update({r["h"]: r.get("call", 0) for r in st.reserves})
+    call_of.update({o["h"]: o.get("call", 0) for o in st.omits})
+    groups: dict = {}
+    for n, h, line in rows:
+        c = call_of.get(h, 0)
+        g = groups.setdefault(("call", c), {"label": f"the locks of call t{c}", "calls": [c], "lines": []})
+        g["lines"].append({"line": n, "h": h, "text": line})
+    out = [groups[k] for k in sorted(groups)]
+    for ref, m in sorted(st.moved.items()):
+        out.append({"label": f"the move of {ref}", "restore": [m["line"]], "lines": [{"line": m["line"], "h": "", "text": m["place"]}]})
+    if st.staged:
+        real = ctx.board.parent / "layout.core.py"
+        rl = (real.read_text() if real.exists() else "").split("\n")
+        out.append({"label": "the lines uncommit takes out", "staged": [], "restore": list(st.staged), "lines": [{"line": ln, "h": "", "text": rl[ln - 1]} for ln in st.staged if ln <= len(rl) and rl[ln - 1].strip()]})
+    return out
+
+
+def _lines_said(g: dict) -> str:
+    ns = [x["line"] for x in g["lines"]]
+    span = f"layout.core.py:{ns[0]}" if len(ns) == 1 else (f"layout.core.py:{ns[0]}-{ns[-1]}" if ns == list(range(ns[0], ns[-1] + 1)) else "layout.core.py:" + ",".join(map(str, ns)))
+    hs = [x["h"] for x in g["lines"] if x["h"]]
+    return f"{g['label']}, {span}" + (f" ({', '.join(hs)})" if hs else "") + (" as the commit writes them" if "calls" in g else (" as the file has them" if "staged" in g else ""))
+
+
+def attribute(ctx: Ctx, groups: list[dict], base: dict, worse: list[dict]) -> dict:
+    """Which of the commit's groups make each worse fact: with one group, that group (the baseline is the file without
+    it); with several, a build of the candidate without each group in turn, and the groups whose absence clears the
+    fact. Returns {"causes": {key: [group index]}, "builds": [...]}."""
+    causes: dict = {w["key"]: [] for w in worse}
+    builds = []
+    if len(groups) == 1:
+        for w in worse:
+            causes[w["key"]] = [0]
+        return {"causes": causes, "builds": builds, "how": "one group"}
+    for k, g in enumerate(groups):
+        ctx2 = _variant_ctx(ctx, f"without-{k + 1}", calls=g.get("calls", ()), restore=g.get("restore", ()), staged=g.get("staged"))
+        prof = _built_profile(ctx2, f"without-{k + 1}")
+        if prof.get("error"):
+            builds.append({"group": g["label"], "error": prof["error"], "s": prof["s"]})
+            continue
+        left = {w["key"] for w in judge(base, prof)["worse"]}
+        builds.append({"group": g["label"], "worse_left": sorted(left), "s": prof["s"]})
+        for w in worse:
+            if w["key"] not in left:
+                causes[w["key"]].append(k)
+    return {"causes": causes, "builds": builds, "how": "a build without each group"}
+
+
+def commit_verdict(ctx: Ctx, rows) -> dict:
+    """A commit judged by difference (the lead, trial 4): the build the commit makes (the board the session shows, its
+    preview) against the build of layout.core.py without this commit's lines (the baseline). Every fact that is new or
+    worse there, on any net, refuses, with the lines that make it; a fact present and unchanged in the baseline does not.
+    (Trial 4's checker: a split by net name let a commit's own Omit open CC2 and put R-X4 on USB_DP, and a reservation
+    lengthen the 5V feedback, all written with ok:true.)"""
+    base, src = baseline_profile(ctx)
+    key = [fingerprint(ctx), (ctx.st.preview or {}).get("gen") or "", base.get("core", "")]
+    if (ctx.st.verdict or {}).get("key") == key:
+        return {**ctx.st.verdict["result"], "cached": f"the verdict of call t{ctx.st.verdict['call']} (the same board and baseline)"}
+    out = _commit_verdict(ctx, rows, base, src)
+    ctx.st.verdict = {"key": key, "call": ctx.st.calls, "result": out}
+    return out
+
+
+def _commit_verdict(ctx: Ctx, rows, base: dict, src: str) -> dict:
+    cand = board_profile(ctx)
+    v = judge(base, cand)
+    doc = {"baseline": {"source": src, "core": base.get("core", "")[:12]}, "facts_in_the_baseline": v["same"], "facts_changed_not_worse": v["better"], "facts_the_commit_clears": v["gone"], "profile": cand}
+    if not v["worse"]:
+        return {**doc, "refuse": []}
+    groups = commit_groups(ctx, rows)
+    att = attribute(ctx, groups, base, v["worse"]) if groups else {"causes": {w["key"]: [] for w in v["worse"]}, "builds": [], "how": "no lines"}
+    facts, rows_out = [], []
+    for w in v["worse"]:
+        what = {"new": "new: the build of layout.core.py as it is has no such fact", "worse": f"worse: the build of layout.core.py as it is has: {w['baseline']}", "changed": f"changed, and this gate's numbers are not ranked: the build of layout.core.py as it is has: {w['baseline']}", "open": "new"}[w["kind"]]
+        cs = [groups[k] for k in att["causes"].get(w["key"], [])]
+        if att["how"] == "one group":
+            why = f"the commit's one group of lines: {_lines_said(cs[0])}"
+        elif cs:
+            why = "it goes when these are left out (a build without each group of the commit's lines in turn): " + "; ".join(_lines_said(g) for g in cs)
+        else:
+            why = f"it stays when any one of the commit's {len(groups)} groups of lines is left out (a build without each in turn): " + "; ".join(_lines_said(g) for g in groups)
+        facts.append(f"{w['fact']} ({what}); {why}")
+        rows_out.append({**{k: w[k] for k in ("kind", "fact", "baseline")}, "lines": [x for g in cs for x in g["lines"]], "groups": [g["label"] for g in cs]})
+    return {**doc, "refuse": facts, "worse": rows_out, "attribution": {"how": att["how"], "builds": att["builds"]}}
 
 
 def cmd_check(ctx: Ctx, a) -> dict:
@@ -1532,7 +1841,7 @@ def cmd_check(ctx: Ctx, a) -> dict:
         facts.append(_stale_fact(ctx))
     if now:
         facts.append(OPEN_FACT + ", ".join(f"{n} {k}" for n, k in sorted(now.items())))
-    facts += [f"{c['rule']}: {c['a']['h'] or c['a']['owner']} [{c['a']['net']}] against {c['b']['h'] or c['b']['owner']} [{c['b']['net']}] at {c['at']}: {c['have_mm']} mm of {c['need_mm']} mm ({c['why']})" for c in clash]
+    facts += [_clash_fact(c) for c in clash]
     facts += [f"{h}: {x}" for h, fl in fails.items() for x in fl]
     return {
         "ok": True,
@@ -1620,7 +1929,7 @@ def _obj_doc(o) -> dict:
     return {"kind": o.kind, "net": o.net, "layer": o.layer or list(o.layers or ())}
 
 
-def build_of(ctx: Ctx) -> dict:
+def build_of(ctx: Ctx, d: Path | None = None) -> dict:
     """The build of the candidate, in process: `layout.core.py` as `commit` would write it, placed (`place_native.place`,
     as the build places it: core copper sets a derived outline's routing box) and routed by `layout_job`, the build's
     own route stage — patterns, fanout, taps, the router, stitching, relax, prune, merge, the adoption passes, the
@@ -1636,7 +1945,7 @@ def build_of(ctx: Ctx) -> dict:
     st = ctx.st
     t0 = time.perf_counter()
     text, rows = candidate_text(ctx)
-    d = session_dir(ctx.board) / "preview"
+    d = session_dir(ctx.board) / "preview" if d is None else Path(d)
     if d.exists():
         shutil.rmtree(d)
     (d / "core").mkdir(parents=True)
@@ -1670,6 +1979,7 @@ def adopt(ctx: Ctx, got: dict) -> dict:
     removed_rest = [before_rest[k] for k in before_rest if k not in after_rest]
     pl = got["placement"]
     placed = placement_changes(st, pl)
+    edges = edge_change(st.rest_gr, gr_rest)
     st.placement = pl
     st.job, st.feet, st.poses, st.base_text = pl.job, pl.feet, list(pl.poses), pl.text
     st.entries = [e for e in st.entries if e.origin != "g"] + entries
@@ -1690,7 +2000,54 @@ def adopt(ctx: Ctx, got: dict) -> dict:
             out.setdefault(o.net or "", []).append(row)
         return out
 
-    return {"added": by_net(added), "removed": by_net(removed), "pours_added": by_net(added_rest, False), "pours_removed": by_net(removed_rest, False), "placed": placed}
+    return {"added": by_net(added), "removed": by_net(removed), "pours_added": by_net(added_rest, False), "pours_removed": by_net(removed_rest, False), "placed": placed, "edges": edges}
+
+
+def _edge_rows(gr) -> list[tuple]:
+    """The board's Edge.Cuts drawings as (kind, their points), sorted: what the outline is, uuids aside."""
+    out = []
+    for g in gr:
+        if getattr(g, "layer", None) != "Edge.Cuts":
+            continue
+        pts = []
+        for k in sorted(g.f):
+            v = g.f[k]
+            if isinstance(v, (tuple, list)) and len(v) == 2 and all(isinstance(x, (int, float)) for x in v):
+                pts.append((k, (round(float(v[0]), 4), round(float(v[1]), 4))))
+            elif k == "pts" and isinstance(v, (tuple, list)):
+                from .layout_prims import flat_points
+
+                pts.append((k, tuple((round(x, 4), round(y, 4)) for x, y in flat_points(v))))
+        out.append((g.kind, tuple(pts)))
+    return sorted(out)
+
+
+def _rows_box(rows):
+    xs, ys = [], []
+    for _kind, pts in rows:
+        for _k, v in pts:
+            for x, y in (v if v and isinstance(v[0], tuple) else (v,)):
+                xs.append(x)
+                ys.append(y)
+    return (min(xs), min(ys), max(xs), max(ys)) if xs else None
+
+
+def edge_change(old_gr, new_gr) -> dict | None:
+    """The board outline the build draws against the one the session showed: Edge.Cuts, drawing for drawing. None when
+    they are the same. The routing box is not the outline (ai-tools trial 4, buckE: a reservation past the free bottom
+    side moved the routing box 0.8 mm and Edge.Cuts 2.28 mm, and the preview said only the first; buckF moved Edge.Cuts
+    0.18 mm with the routing box unchanged, and the preview said nothing)."""
+    a, b = _edge_rows(old_gr), _edge_rows(new_gr)
+    if a == b:
+        return None
+    ba, bb = _rows_box(a), _rows_box(b)
+    sides = {}
+    if ba and bb:
+        for k, side in enumerate(("left", "top", "right", "bottom")):
+            d = round(bb[k] - ba[k], 4)
+            if abs(d) > 1e-4:
+                sides[side] = d if side in ("right", "bottom") else -d
+    return {"was": [list(x) for x in a], "now": [list(x) for x in b], "box_was": list(ba) if ba else None, "box_now": list(bb) if bb else None, "grown_mm": sides}
 
 
 def placement_changes(st, pl) -> list[dict]:
@@ -1720,6 +2077,12 @@ def _pose_text(d) -> str:
 
 def _change_lines(diff: dict) -> list[str]:
     out = []
+    ed = diff.get("edges")
+    if ed:
+        def box(b):
+            return "nothing" if not b else f"({b[0]:g},{b[1]:g})-({b[2]:g},{b[3]:g})"
+        moved = ", ".join(f"{side} {'+' if d > 0 else ''}{d:g} mm" for side, d in ed["grown_mm"].items()) or "the same extent, other drawings"
+        out.append(f"the board: the build's Edge.Cuts spans {box(ed['box_now'])}, the session showed {box(ed['box_was'])} ({moved}; + is outward)")
     for row in diff.get("placed") or ():
         if row["ref"] == "outline":
             out.append(f"the board: the build's routing box is {tuple(row['now'] or ())}, the session showed {tuple(row['was'] or ())} (a derived outline: the parts and the core copper set it)")
@@ -1851,7 +2214,9 @@ def cmd_commit(ctx: Ctx, a) -> dict:
     """Write the session's locks — every tool piece, every reserved via spot, the overlay's moves — into
     `layout.core.py`, as the candidate text `preview` built. A commit writes only a file whose build the session
     shows: when the preview is not current it is run here first, and if the build lays anything the session did
-    not show, nothing is written; the session then shows it, and the same commit again writes."""
+    not show, nothing is written; the session then shows it, and the same commit again writes. It writes only a build
+    no worse than the build of the file as it is (`commit_verdict`): a fact that is new or worse there, on any net,
+    refuses, naming the commit's lines that make it."""
     st = ctx.st
     board = ctx.board
     real = board.parent / "layout.core.py"
@@ -1872,16 +2237,18 @@ def cmd_commit(ctx: Ctx, a) -> dict:
     text, rows = candidate_text(ctx)
     doc = {"ok": True, "dry": bool(a.dry), "nets": nets, "moves": st.moved, "lines": [x for _n, _h, x in rows], "first_line": rows[0][0] if rows else 0, "facts": []}
     if a.dry:
-        # A dry commit runs no build (`preview` does, and places the board again as the build will). It says ok only
-        # when the real commit would write: the preview is current (so the board judged is the build's), `check` has no
-        # fact but the open links, and the in-process core refusals pass. With a stale preview it cannot know, and says so.
+        # A dry commit runs no build of the candidate (`preview` does, and places the board again as the build will). It
+        # says ok only when the real commit would write: the preview is current (so the board judged is the build's), the
+        # verdict by difference refuses nothing (`commit_verdict`: it may build the baseline, and the candidate without
+        # each group of its lines), and the in-process core refusals pass. With a stale preview it cannot know, and says so.
         facts = [] if preview_current(ctx) else [_stale_fact(ctx) + "; a commit runs that build first and writes nothing if it lays copper or places parts the session did not show"]
-        kept: list[str] = []
+        extra: dict = {}
         if not facts:
-            refuse, kept = commit_facts(ctx)
-            facts += refuse
+            ver = commit_verdict(ctx, rows)
+            extra = {k: v for k, v in ver.items() if k not in ("refuse", "profile")}
+            facts += ver["refuse"]
         facts += _commit_lines(ctx, text, board)
-        return {**doc, "ok": not facts, "facts": facts, "facts_not_this_commits": kept, "preview": _preview_doc(ctx)}
+        return {**doc, **extra, "ok": not facts, "facts": facts, "preview": _preview_doc(ctx)}
     if not preview_current(ctx):
         got = build_of(ctx)
         step = got.get("step") or {}
@@ -1893,15 +2260,17 @@ def cmd_commit(ctx: Ctx, a) -> dict:
         doc["preview"] = {"call": f"t{st.calls}", "unrouted": st.preview["unrouted"], "moves": st.preview["moves"], "changes": changes, "time": {"place_s": got["place_s"], "route_s": got["route_s"]}}
         if changes:
             return {**doc, "ok": False, "facts": ["nothing was written: the build of these locks makes copper the session did not show, and the session shows it now (`pcbc tool state`, `show`, `check`); the same commit again writes it"] + changes}
-    facts, kept = commit_facts(ctx)  # the board the build of this file makes (the preview's), judged as `check` judges it
-    doc["facts_not_this_commits"] = kept
-    if facts:
-        return {**doc, "ok": False, "facts": ["nothing was written: `check` has facts on the board this commit's build makes"] + facts}
+    ver = commit_verdict(ctx, rows)  # the board the build of this file makes (the preview's) against the build of the file as it is
+    doc.update({k: v for k, v in ver.items() if k not in ("refuse", "profile")})
+    if ver["refuse"]:
+        return {**doc, "ok": False, "facts": ["nothing was written: the build of this commit has facts the build of layout.core.py as it is does not have, or has them worse"] + ver["refuse"]}
     facts = _commit_lines(ctx, text, board)  # on the placement the build makes of this file (the preview's)
     if facts:
         return {**doc, "ok": False, "facts": facts}
     doc["unrouted"] = st.preview.get("unrouted", [])
     real.write_text(text)
+    # The file written is the candidate the preview built: its profile is the next commit's baseline.
+    st.baseline = {**ver["profile"], "core": _sha_text(text), "source": f"the commit of call t{st.calls}"}
     if ov.exists():
         ov.unlink()
     committed = {h for _n, h, _x in rows}
@@ -1935,6 +2304,16 @@ def _core_calls(text: str) -> dict[int, tuple]:
             for ln in range(node.lineno, node.end_lineno + 1):
                 out[ln] = (c.func.id, first, kws, node.lineno == node.end_lineno, node.lineno, node.end_lineno)
     return out
+
+
+def _literal(node):
+    """A core line keyword's literal value, or None when it is not one."""
+    if node is None:
+        return None
+    try:
+        return ast.literal_eval(node)
+    except ValueError:
+        return None
 
 
 def _is_reserve_call(name: str, kws: dict) -> bool:
@@ -2019,7 +2398,7 @@ def cmd_uncommit(ctx: Ctx, a) -> dict:
                 raise Refused([f"layout.core.py:{ln}: the session's core has no Omit at this line"])
             h = f"o{n}.{k}"
             pad = next((it for it in ctx.scene.items if it.kind == "pad" and it.owner == o.owner), None)
-            st.omits.append({"h": h, "pattern": o.pattern, "owner": o.owner, "net": pad.net if pad is not None else "", "call": n})
+            st.omits.append({"h": h, "pattern": o.pattern, "owner": o.owner, "net": pad.net if pad is not None else _omit_net(ctx, o.pattern, o.owner), "call": n, "at": getattr(o, "at", None), "line": ln})
             back.append({"line": ln, "h": h, "text": lines[ln - 1]})
             continue
         c = by_line.get(ln)
@@ -2032,7 +2411,11 @@ def cmd_uncommit(ctx: Ctx, a) -> dict:
             pts = tuple(tuple(p) for p in flat_points(c.points))
             net = str(c.name)[len("tool-reserve-"):]
             at = (round(sum(p[0] for p in pts) / len(pts), 4), round(sum(p[1] for p in pts) / len(pts), 4))
-            st.reserves.append({"h": h, "net": net, "at": at, "size": None, "clearance": None, "layers": tuple(c.layers or ((c.layer,) if c.layer else ("F.Cu", "B.Cu"))), "pts": pts, "call": n, "ident": ident})
+            # The line's own layers and points, as written, so a spot committed again unchanged is the same line (ai-tools
+            # trial 4, nodeB: the stamped object's layers come back in KiCad's order, F, B, In1, In2, and the line changed).
+            lays = _literal(kws.get("layers")) or tuple(c.layers or ((c.layer,) if c.layer else ("F.Cu", "B.Cu")))
+            pts = tuple(tuple(p) for p in (_literal(kws.get("points")) or pts))
+            st.reserves.append({"h": h, "net": net, "at": at, "size": None, "clearance": None, "layers": tuple(lays), "pts": pts, "call": n, "ident": ident, "line": ln})
         else:
             from .route_native import _core_piece
 
@@ -2077,9 +2460,26 @@ def _reserve(ctx: Ctx, net: str, at, size: float, clearance: float, n: int, k: i
     it = _reserve_item(r, sc)
     from .route_geom import gap
 
+    spot = f"a reserved via spot at ({at[0]:g},{at[1]:g}) ({size:g} mm via + {clearance:g} mm clearance)"
     hit = [f"{ctx.handles.get(o.id) or o.label()} [{o.net}]" for o in sc.items if o.kind in ("track", "via") and o.copper is not None and (o.layers & it.layers) and gap(o.copper, it.copper) < -1e-9]
     if hit:
-        raise Refused([f"a reserved via spot at ({at[0]:g},{at[1]:g}) ({size:g} mm via + {clearance:g} mm clearance) overlaps copper already down: " + ", ".join(hit[:8])])
+        raise Refused([f"{spot} overlaps copper already down: " + ", ".join(hit[:8])])
+    # A pad of another net inside the spot: the via the spot holds room for would be under its clearance from that pad,
+    # and the rule area would keep every track off the pad (ai-tools trial 4, buckB: a spot over R_EN.2 left EN unrouted).
+    pads = sorted({(o.owner, o.net, round(-gap(o.copper, it.copper), 4)) for o in sc.items if o.kind == "pad" and o.net != net and o.copper is not None and (o.layers & it.layers) and gap(o.copper, it.copper) < -1e-9})
+    if pads:
+        raise Refused([f"{spot} covers a pad of another net: " + ", ".join(f"pad {o} [{n or 'no net'}] by {d:g} mm" for o, n, d in pads[:8]) + f"; a {net} via there would be inside that pad's clearance, and the rule area keeps every track off it"])
+    # A spot past a fixed side of a derived outline would lie outside Edge.Cuts: the build refuses it (B.5-5), so it is
+    # refused here, at the call that makes it (ai-tools trial 4, buckC/buckD: accepted, refused only at the preview).
+    job = ctx.st.job
+    if getattr(job, "derived", None) is not None:
+        from types import SimpleNamespace
+
+        from .outline import fixed_side_breach
+
+        why = fixed_side_breach(job, [SimpleNamespace(kind="pour", keepout=RESERVE_KEEPOUT, points=r["pts"], where=spot, name=f"tool-reserve-{net}")])
+        if why:
+            raise Refused([why])
     return r
 
 
@@ -2103,48 +2503,90 @@ def cmd_reserve(ctx: Ctx, a) -> dict:
     return {"ok": True, "call": f"t{n}", "reserved": [{"h": r["h"], "net": r["net"], "at": list(r["at"]), "size": r["size"], "clearance": r["clearance"], "outline": [list(p) for p in r["pts"]]} for r in got]}
 
 
+def _omit_net(ctx: Ctx, pattern: str, owner: str) -> str:
+    """The net an absence lock is on: its pad's (a tap, hop, chain or thermal array), or the first word of a stitch's
+    owner."""
+    from .language import PAD_OWNED
+
+    if pattern in PAD_OWNED:
+        pad = next((it for it in ctx.scene.items if it.kind == "pad" and it.owner == owner.split("@", 1)[0]), None)
+        return pad.net if pad is not None else ""
+    return owner.split(" ", 1)[0]
+
+
+def _omit_drops(e, pattern: str, owner: str, at) -> bool:
+    """Is this session piece copper the absence lock keeps out: its pattern and role, and with `at` (a thermal array's
+    one via) the via at that site."""
+    from .language import OMIT_AT_MM
+    from .route_emit import role_of
+
+    if e.origin != "g" or e.piece.reason != pattern or role_of(e.piece) != owner:
+        return False
+    return at is None or (e.piece.kind == "via" and math.dist(e.piece.a, at) <= OMIT_AT_MM)
+
+
 def cmd_omit(ctx: Ctx, a) -> dict:
     """An absence lock: a generated pattern item (a `g` handle, or `PATTERN:OWNER`) the build is not to lay again.
     The session drops every generated piece of that role at once; `commit` writes `Omit(pattern, owner)` into
     layout.core.py, and the build's pattern stage honours it (ai-tools trial 3: a ripped GND tap came back at the next
-    preview). `rip o<n>.<k>` releases it."""
-    from .language import OMIT_PATTERNS
+    preview). A thermal array's via (`g<line>`) is one via, `Omit('thermal', PAD, at=(x, y))`: the array is laid as
+    before without it; `thermal:PAD` is the whole array (ai-tools trial 4: neither could be named). The owner is checked
+    as the core load checks it (a pad of the board; a stitch's net). `rip o<n>.<k>` releases it."""
+    from types import SimpleNamespace
+
+    from .language import OMIT_PATTERNS, _omit_owner_fact
     from .route_emit import role_of
 
     st = ctx.st
     n = st.calls
     want, facts = [], []
     for w in a.what:
+        at = None
         if w[:1] == "g" and w[1:].isdigit():
             e = next((e for e in st.entries if e.h == w), None)
             if e is None:
                 facts.append(f"{w}: no generated piece of the session has this handle")
                 continue
             if e.piece.reason not in OMIT_PATTERNS:
-                facts.append(f"{w}: {e.piece.reason} copper of {e.piece.net} (group pcbc:{e.piece.reason}:{role_of(e.piece)}) is not a pattern item; the build lays a link's copper per link (`rip` it and lock what replaces it)")
+                if e.piece.reason == "route":
+                    facts.append(f"{w}: route copper of {e.piece.net} (group pcbc:route:{role_of(e.piece)}) is not a pattern item; the build lays a link's copper per link (`rip` it and lock what replaces it)")
+                else:
+                    facts.append(f"{w}: {e.piece.reason} copper of {e.piece.net} (group pcbc:{e.piece.reason}:{role_of(e.piece)}): an absence lock names copper of {', '.join(OMIT_PATTERNS)}, and the build has no Omit of {e.piece.reason} copper")
                 continue
-            key = (e.piece.reason, role_of(e.piece), e.piece.net)
+            if e.piece.reason == "thermal":
+                if e.piece.kind != "via":
+                    facts.append(f"{w}: a thermal array's copper is its vias, and {w} is a {e.piece.kind}")
+                    continue
+                at = (round(e.piece.a[0], 4), round(e.piece.a[1], 4))
+            key = (e.piece.reason, role_of(e.piece), e.piece.net, at)
         elif ":" in w and w.split(":", 1)[0] in OMIT_PATTERNS:
             pat, owner = w.split(":", 1)
+            bad = _omit_owner_fact(ctx.design, SimpleNamespace(pattern=pat, owner=owner, line="(this call)"), ctx.board.name)
+            if bad:
+                # ai-tools trial 4, nodeC: `omit tap:NOPE.1` was held and committed (with no net), and the build only noted
+                # that it kept nothing out.
+                facts.append(f"{w}: " + bad.split(": ", 2)[-1])
+                continue
             got = [e for e in st.entries if e.origin == "g" and e.piece.reason == pat and role_of(e.piece) == owner]
-            pad = next((it for it in ctx.scene.items if it.kind == "pad" and it.owner == owner), None)
-            key = (pat, owner, got[0].piece.net if got else (pad.net if pad is not None else ""))
+            key = (pat, owner, got[0].piece.net if got else _omit_net(ctx, pat, owner), None)
         else:
             facts.append(f"{w}: an absence lock names a generated piece (g<line>) or PATTERN:OWNER ({', '.join(OMIT_PATTERNS)})")
             continue
-        if any((o["pattern"], o["owner"]) == key[:2] for o in st.omits) or any((o.pattern, o.owner) == key[:2] for o in getattr(ctx.design, "omits", ())):
-            facts.append(f"{w}: {key[0]}:{key[1]} is already an absence lock")
+        same = lambda p_, o_, at_: (p_, o_, at_) == (key[0], key[1], key[3])  # noqa: E731
+        if any(same(o["pattern"], o["owner"], o.get("at")) for o in st.omits) or any(same(o.pattern, o.owner, getattr(o, "at", None)) for o in getattr(ctx.design, "omits", ())):
+            facts.append(f"{w}: {key[0]}:{key[1]}" + (f" at ({key[3][0]:g},{key[3][1]:g})" if key[3] else "") + " is already an absence lock")
         elif key not in want:
             want.append(key)
     if facts:
         raise Refused(facts)
     rows, gone = [], []
-    for k, (pat, owner, net) in enumerate(want, 1):
+    for k, (pat, owner, net, at) in enumerate(want, 1):
         h = f"o{n}.{k}"
-        drop = [e.h for e in st.entries if e.origin == "g" and e.piece.reason == pat and role_of(e.piece) == owner]
-        st.omits.append({"h": h, "pattern": pat, "owner": owner, "net": net, "call": n})
+        drop = [e.h for e in st.entries if _omit_drops(e, pat, owner, at)]
+        o = {"h": h, "pattern": pat, "owner": owner, "net": net, "call": n, "at": at}
+        st.omits.append(o)
         gone += drop
-        rows.append({"h": h, "pattern": pat, "owner": owner, "net": net, "removed": sorted(drop, key=_hkey), "line": omit_line({"pattern": pat, "owner": owner})})
+        rows.append({"h": h, "pattern": pat, "owner": owner, "net": net, **({"at": list(at)} if at else {}), "removed": sorted(drop, key=_hkey), "line": omit_line(o)})
     before = _open_counts(ctx.scene)
     st.entries = [e for e in st.entries if e.h not in set(gone)]
     st.touched.update({r["net"] for r in rows if r["net"]})
@@ -2329,6 +2771,11 @@ def cmd_open(board: Path, a) -> dict:
         # the session shows is the build of its (no) locks, until a lock changes.
         ctx = Ctx(board, design, st, core_cu, _gr, sc, handles, _ct, 0.0)
         st.preview = {"fp": fingerprint(ctx), "source": "build", "gen": str(gen)}
+        # ...and so the baseline a commit is judged against: the build of layout.core.py as it is (`commit_verdict`).
+        t0 = time.perf_counter()
+        real = board.parent / "layout.core.py"
+        st.baseline = {**board_profile(ctx), "core": _sha_text(real.read_text() if real.exists() else ""), "source": "open (the last build's gen)"}
+        t["baseline_s"] = _r(time.perf_counter() - t0)
     _save(board, st, {"inputs": _inputs_now(board, design), "gen": _sha(gen) if src == "gen" else None, "from": src, "opened": time.strftime("%Y-%m-%dT%H:%M:%S") + f".{time.time_ns() % 1_000_000_000:09d}"})
     return {"ok": True, "board": name, "from": src, "pieces": len(st.entries), "open": st.open0, "notes": notes, "time": t, "session": str(d),
             "preview_current": bool(st.preview), "generated": _generated_doc(st)}

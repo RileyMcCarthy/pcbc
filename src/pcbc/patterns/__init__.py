@@ -17,11 +17,13 @@ five rules and the exits, `route_emit` owns the pieces; this module owns the *or
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field, replace
 from typing import Sequence
 
 from ..compile import CompiledJob
+from ..language import OMIT_AT_MM
 from ..constraints import ConstraintSet
 from ..model import Design
 from ..route_emit import Piece, census as _census, role_of, seg_piece
@@ -630,7 +632,11 @@ def pattern_copper(
     # The AI's absence locks (`Omit()` in layout.core.py): a result whose copper has an omitted role is not written,
     # and the copper it would have joined is left to the router and the build's gates (ai-tools trial 3: a generated
     # tap could not be removed for good; a rip lasted until the next build).
-    omits = {(o.pattern, o.owner): o for o in getattr(design, "omits", ()) or ()}
+    # Keyed by the pattern of the role group the copper is written under (`pcbc:<pattern>:<owner>`, the piece's reason):
+    # a thermal array is the stitch module's, in `pcbc:thermal:` groups (ai-tools trial 4: `Omit` could not name one).
+    # An Omit of one via of an array (`at=`) is the array's own to honour (`stitch._thermal_specs`).
+    omits = {(o.pattern, o.owner): o for o in getattr(design, "omits", ()) or () if getattr(o, "at", None) is None}
+    at_omits = [o for o in getattr(design, "omits", ()) or () if getattr(o, "at", None) is not None]
     mods = _modules()
     for reason in _STAGES[stage]:
         mod = mods[reason]
@@ -643,12 +649,16 @@ def pattern_copper(
         connects = mod.CONNECTS
         for spec in mod.specs(ctx):
             res = _no_banned_vias(ctx, reason, mod.run(ctx, spec))
-            hit = sorted({(o.line, o.owner) for o in (omits.get((reason, role_of(p))) for p in res.pieces) if o is not None}) if omits else []
+            hit = sorted({(o.line, o.pattern, o.owner) for o in (omits.get((p.reason, role_of(p))) for p in res.pieces) if o is not None}) if omits else []
             if hit:
-                for line, owner in hit:
-                    omitted.append({"line": line, "pattern": reason, "owner": owner, "net": res.net, "pieces": len(res.pieces)})
-                notes.append(f"omit: {reason} {res.net}: {len(res.pieces)} piece(s) for {', '.join(o for _l, o in hit)} not written: " + "; ".join(f"layout.core.py:{line} Omit({reason!r}, {owner!r})" for line, owner in hit))
+                for line, pat, owner in hit:
+                    omitted.append({"line": line, "pattern": pat, "owner": owner, "net": res.net, "pieces": len(res.pieces)})
+                notes.append(f"omit: {hit[0][1]} {res.net}: {len(res.pieces)} piece(s) for {', '.join(o for _l, _p, o in hit)} not written: " + "; ".join(f"layout.core.py:{line} Omit({pat!r}, {owner!r})" for line, pat, owner in hit))
                 continue
+            for o in at_omits:
+                if o.pattern == getattr(spec, "carrier", None) and o.owner == getattr(spec, "owner", None) and any(math.dist(o.at, s_) <= OMIT_AT_MM for s_ in getattr(spec, "omitted", ())):
+                    omitted.append({"line": o.line, "pattern": o.pattern, "owner": o.owner, "at": list(o.at), "net": res.net, "pieces": 1})
+                    notes.append(f"omit: {o.pattern} {res.net}: the via of {o.owner} at ({o.at[0]:g},{o.at[1]:g}) not written: layout.core.py:{o.line} Omit({o.pattern!r}, {o.owner!r}, at=({o.at[0]:g}, {o.at[1]:g}))")
             if res.links != (0, 0) or res.coverage:
                 links.setdefault(reason, {})[res.net] = [res.links[0], res.links[1], res.coverage]
             if res.pieces:

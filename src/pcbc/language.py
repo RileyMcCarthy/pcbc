@@ -489,29 +489,49 @@ def Keepout(
     return spec
 
 
-OMIT_PATTERNS = ("chain", "hop", "stitch", "tap")
-"""The patterns an `Omit()` may name (`patterns._modules`): the build's generated pattern copper."""
+OMIT_PATTERNS = ("chain", "hop", "stitch", "tap", "thermal")
+"""The patterns an `Omit()` may name: the `<pattern>` of the `pcbc:<pattern>:<owner>` role groups the build's generated
+pattern copper is written under (`patterns._modules`; a thermal array's vias are the stitch module's, in `pcbc:thermal:`
+groups)."""
+
+OMIT_AT_MM = 1e-3
+"""How near a thermal array's lattice site an `Omit(..., at=)` names it (the gen writes a via's centre at 0.1 um)."""
+
+PAD_OWNED = ("chain", "hop", "tap", "thermal")
+"""The patterns whose role owner is a pad of the board (`REF.PAD`): a tap's pad, a hop's or a chain's first terminal, a
+thermal array's land. A stitch's owner names its net (`"VBUS via at (28,33.4)"`, `"GND on F.Cu + B.Cu"`)."""
 
 
-def Omit(pattern: str, owner: str, *, reason: str = "") -> OmitSpec:
+def Omit(pattern: str, owner: str, *, at=None, reason: str = "") -> OmitSpec:
     """An absence lock: the build writes no copper of `pattern` whose role is `owner` (the `<owner>` of the
     `pcbc:<pattern>:<owner>` group gen writes; a tap's is its pad, `Omit("tap", "C_IN1.2")`). `layout.core.py`'s: a
     generated pattern item the AI removed stays removed (`pcbc tool omit`), and what it joined is judged as any open
     link is. A lock of a pattern item at a new spot is ordinary core copper (`Seg`/`Via`): the pattern skips a pad
-    that copper already welds."""
+    that copper already welds.
+
+    `at=(x, y)` names one via of a thermal array (`Omit("thermal", "U1.49", at=(9.8499, 7.4249))`): the array is laid
+    as before with no via at that site of its lattice (ai-tools trial 4: a thermal via could not be removed, and a
+    locked via beside it re-arranged the array). Without `at` the whole array goes. The owner of a tap, hop, chain or
+    thermal array is a pad of the board, which load checks once the parts are known (`_load_core_into`)."""
     if _refuse_in_board("Omit", f"Omit({pattern!r}, {owner!r})"):
         return None  # type: ignore[return-value]
     where = _where()
-    who = f"{where + ': ' if where else ''}Omit({pattern!r}, {owner!r})"
+    who = f"{where + ': ' if where else ''}Omit({pattern!r}, {owner!r}{'' if at is None else f', at={at!r}'})"
     if pattern not in OMIT_PATTERNS:
         raise ValueError(f"{who}: {pattern!r} is not a pattern of the build ({', '.join(OMIT_PATTERNS)}); the router's own copper is laid per link, and a lock of what replaces it is core copper")
     if not isinstance(owner, str) or not owner.strip():
         raise ValueError(f"{who}: the owner is the <owner> of the pcbc:{pattern}:<owner> group gen writes (a pad such as 'C_IN1.2'), a non-empty string")
+    if at is not None:
+        if pattern != "thermal":
+            raise ValueError(f"{who}: at= names one via of a thermal array; a {pattern} item is one role, named by its owner alone")
+        if not (isinstance(at, (tuple, list)) and len(at) == 2):
+            raise ValueError(f"{who}: at= is a point (x, y)")
+        at = (_finite(at[0], f"{who} at x"), _finite(at[1], f"{who} at y"))
     line = _line()
     for o in _doc().omits:
-        if (o.pattern, o.owner) == (pattern, owner):
+        if (o.pattern, o.owner, o.at) == (pattern, owner, at):
             raise ValueError(f"{who}: the same absence lock as layout.core.py:{o.line}")
-    spec = OmitSpec(str(pattern), str(owner), reason=str(reason), source=_layout_source, line=line)
+    spec = OmitSpec(str(pattern), str(owner), reason=str(reason), source=_layout_source, line=line, at=at)
     _doc().omits.append(spec)
     return spec
 
@@ -2923,6 +2943,31 @@ def _load_core_into(design: Design, path: pathlib.Path, core_path: str | pathlib
         if _FID.fullmatch(p.ref):
             raise ValueError(f"{CORE_FILE}:{p.line}: Place({p.ref!r}): {p.ref} is a fiducial the build places, and {path.name} has no part {p.ref}")
         raise ValueError(f"{CORE_FILE}:{p.line}: Place({p.ref!r}): {path.name} has no part {p.ref}")
+    bad = [_omit_owner_fact(design, o, path.name) for o in design.omits]
+    bad = [b for b in bad if b]
+    if bad:
+        # ai-tools trial 4: `Omit('tap', 'NOPE.1')` was committed and the build only noted it "kept nothing out".
+        raise ValueError("; ".join(bad))
+
+
+def _omit_owner_fact(design: Design, o, board_name: str) -> str | None:
+    """The fact when an `Omit()`'s owner names nothing of the board: a pad (`REF.PAD`) for a tap, hop, chain or thermal
+    array, a net (its owner's first word) for a stitch. None when it does."""
+    who = f"{CORE_FILE}:{o.line}: Omit({o.pattern!r}, {o.owner!r})"
+    if o.pattern in PAD_OWNED:
+        ref, _dot, pad = o.owner.split("@", 1)[0].partition(".")
+        inst = next((i for i in design.instances if i.ref == ref), None)
+        if inst is None:
+            return f"{who}: {board_name} has no part {ref}"
+        pads = {str(x) for pin in inst.part.pins.values() for x in pin.pads} | set(inst.pins)
+        if not pad or pad not in pads:
+            return f"{who}: {ref} has no pad {pad!r}" if pad else f"{who}: the owner of a {o.pattern} is a pad, REF.PAD"
+        return None
+    net = o.owner.split(" ", 1)[0]
+    nets = {n for i in design.instances for n in i.pins.values() if n}
+    if net not in nets:
+        return f"{who}: the owner of a stitch begins with its net, and {board_name} has no net {net!r}"
+    return None
 
 
 def _local_modules(root: pathlib.Path, names: set[str]) -> list[str]:

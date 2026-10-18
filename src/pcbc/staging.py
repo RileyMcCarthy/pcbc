@@ -22,6 +22,9 @@ The staging root sits one level below `layout/<name>/` so every file keeps its o
 layout.kicad_pcb`); each path a stage records while staged is rewritten to its canonical form at commit
 (`Stage.fix` on the result and the stamp's trace record, `Stage.fix_files` on the text files written),
 so a staged build stamps, reports and writes the same bytes as before.
+
+The sch stage's outputs are files in `layout/<name>/` itself, not a directory: `FileStage` stages them the same
+way, one file at a time, with the stamp moved out first and in last (2026-10-18).
 """
 
 from __future__ import annotations
@@ -93,23 +96,30 @@ def retire(final: Path, *, record: Path | None = None) -> Path | None:
     return prev
 
 
-def _retoken(value, old: str, new: str):
+def _retoken(value, old: str, new: str, tail: str | None = None):
+    """`value` with `old` written as `new` in every string, in place where it is a dict or a list; with `tail`, a
+    string that ends in it loses it too (`FileStage`: the staging root is the canonical directory itself, so the
+    directory a tool was handed, `layout/<name>/.stage-<pid>-<hex>`, is written `layout/<name>`)."""
     if isinstance(value, str):
-        return value.replace(old, new) if old in value else value
+        if old in value:
+            value = value.replace(old, new)
+        if tail and value.endswith(tail):
+            value = value[: -len(tail)]
+        return value
     if isinstance(value, dict):
         for k in list(value):
             v = value[k]
-            nk = _retoken(k, old, new) if isinstance(k, str) else k
-            nv = _retoken(v, old, new)
+            nk = _retoken(k, old, new, tail) if isinstance(k, str) else k
+            nv = _retoken(v, old, new, tail)
             if nk != k:
                 del value[k]
             value[nk] = nv
         return value
     if isinstance(value, list):
-        value[:] = [_retoken(v, old, new) for v in value]
+        value[:] = [_retoken(v, old, new, tail) for v in value]
         return value
     if isinstance(value, tuple):
-        return tuple(_retoken(v, old, new) for v in value)
+        return tuple(_retoken(v, old, new, tail) for v in value)
     return value
 
 
@@ -199,3 +209,57 @@ class Stage:
         else:
             self.discard()
         return False
+
+
+class FileStage(Stage):
+    """A stage whose outputs are files lying directly in `layout/<name>/`, not a directory of their own: the sch
+    stage's `schematic.kicad_sch`, `schematic.gen.py` and their stamp `schematic.inputs.json` (refute2:infra
+    2026-10-18: the sch stage deleted its stamp first and rewrote the sheet and gen in place, so a build killed 1 s
+    into it left the stamp gone and gen a first draft, which review then showed without a warning).
+
+    `st.dir` is the staging root itself, so a staged file keeps its own name one level down
+    (`layout/<name>/.stage-<pid>-<hex>/schematic.kicad_sch`) and `fix` writes it as its canonical path. The stage
+    writes its stamp there too (`record`, a file name), from the staged bytes. At `commit` the files this stage
+    `owns` (its outputs, and strays it does not keep, such as a `.kicad_pro` beside the sheet) and its stamp move to
+    `layout/<name>/.prev/<name>/`, the stamp first; every staged file is renamed into place, and the staged stamp
+    last. A kill between those renames leaves the canonical files unstamped (stale), never stamped for files that
+    are not the ones it names. A stage that raises or is killed changes nothing canonical, as `Stage`."""
+
+    def __init__(self, layout: Path, *, name: str, owns: tuple[str, ...], record: str):
+        self.owns = tuple(owns)
+        self.record_name = record
+        super().__init__(Path(layout) / name)
+        # The staged files sit in the root itself: no `<name>/` directory below it.
+        self.dir.rmdir()
+        self.dir = self.root
+
+    def fix(self, value):
+        return _retoken(value, self.token, "", tail="/" + self.root.name)
+
+    def commit(self) -> None:
+        for r in self.results:
+            self.fix(r)
+        self.fix_files()
+        for fn in self.before:
+            fn()
+        stamp = self.root / self.record_name
+        staged = sorted(p for p in self.root.iterdir() if p.is_file() and p != stamp)
+        old = [self.layout / n for n in self.owns if (self.layout / n).is_file()]
+        canon_stamp = self.layout / self.record_name
+        if old or canon_stamp.exists():
+            prev = self.layout / PREV / self.final.name
+            if prev.exists():
+                shutil.rmtree(prev)
+            prev.mkdir(parents=True)
+            if canon_stamp.exists():
+                os.replace(canon_stamp, prev / self.record_name)
+            for p in old:
+                os.replace(p, prev / p.name)
+        for p in staged:
+            os.replace(p, self.layout / p.name)
+        if stamp.exists():
+            os.replace(stamp, canon_stamp)
+        self._drop()
+        self.committed = True
+        for fn in self.after:
+            fn()

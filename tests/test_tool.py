@@ -61,11 +61,15 @@ def test_route_with_a_waypoint(tmp_path):
     pts = {tuple(p[k]) for p in row["pieces"] if p["kind"] == "seg" for k in ("a", "b")}
     assert (10.1, 13.6) in pts, "the copper passes the waypoint"
     assert res["open_after"] == 0
+    code, chk = run(["check", str(board)])
+    assert chk["verdict"] != "in-process: clean" and chk["facts"][0].startswith("the session shows no generated copper"), "no build of the locks shown yet"
+    pv = _ok(["preview", str(board)])
+    assert pv["generated"]["LED"] == {"hop": 1}, "the build's hop lays D1.2 -> R1.2 beside the lock (ai-tools.md §8.3 Q3), and the session shows it"
     chk = _ok(["check", str(board)])
     assert chk["verdict"] == "in-process: clean", chk["facts"]
-    # rip by the call's handle opens the link again
+    # rip by the call's handle: the generated hop still joins LED
     rip = _ok(["rip", str(board), res["call"]])
-    assert rip["open_after"] == {"LED": 1}
+    assert rip["open_after"] == {"LED": 0} and rip["preview_current"] is False
 
 
 def test_options_narrow_and_never_loosen(tmp_path):
@@ -97,7 +101,10 @@ def test_move_rewrites_the_overlay_and_commit_writes_it(tmp_path):
     real = (board.parent / "layout.core.py").read_text()
     assert "Place('D1', at=" not in real, "the move lives in the overlay until commit"
     _ok(["route", str(board), "LED"])
-    com = _ok(["commit", str(board)])
+    code, first = run(["commit", str(board)])
+    assert code == 1 and first["facts"][0].startswith("nothing was written: the build of these locks makes copper the session did not show"), first
+    assert "Place('D1', at=" not in (board.parent / "layout.core.py").read_text()
+    com = _ok(["commit", str(board)])  # the session shows that build now: the same commit writes
     text = (board.parent / "layout.core.py").read_text()
     assert "Place('D1', at=" in text and all(line in text for line in com["lines"])
     assert not (session_dir(board) / "overlay" / "layout.core.py").exists()
@@ -132,9 +139,12 @@ def test_commit_then_build_reproduces_the_committed_copper(buck_built, tmp_path)
     res = _ok(["route", str(board), "EN", "--waypoints", "17.7,5.3"])
     assert res["routed"][0]["length_mm"] != gen_en
     mine = sorted((p["kind"], p.get("layer"), tuple(p.get("a") or p.get("at")), tuple(p["b"]) if p.get("b") else None, p.get("w") or p.get("size")) for p in res["routed"][0]["pieces"])
+    _ok(["preview", str(board)])
     com = _ok(["commit", str(board)])
     assert com["nets"] == ["EN"] and len(com["lines"]) == len(mine)
     out = build_job(board, upto="route")
+    lay = board.parent / "layout" / "buck"
+    assert (lay / "routed" / "layout.gen.py").read_bytes() == (lay / "tool" / "preview" / "layout.gen.py").read_bytes(), "the build's gen is the session's"
     assert out.get("unrouted") == base.get("unrouted"), "nothing the batch routed regresses"
     assert (out.get("drc") or {}).get("errors") == {}
     pcb = decompile((board.parent / "layout" / "buck" / "routed" / "layout.kicad_pcb").read_text())
@@ -199,8 +209,9 @@ def test_a_committed_path_length_is_measured(tmp_path):
     laid = sum(got["routed"][0]["length_mm"].values())
     before = _ok(["check", str(board)])["lengths"]
     assert [(r["line"], round(r["routed_mm"], 2)) for r in before if r["net"] == "5V"] == [(50, round(laid, 2))]
-    _ok(["commit", str(board), "--nets", "5V"])
-    assert "id='tool-5V-1'" in (board.parent / "layout.core.py").read_text()
+    lines = _ok(["commit", str(board), "--nets", "5V", "--dry"])["lines"]
+    core = board.parent / "layout.core.py"
+    core.write_text(core.read_text() + "\n".join(lines) + "\n")  # the lines `commit` writes, without its build
     _ok(["open", str(board), "--from", "core"])
     after = _ok(["check", str(board)])["lengths"]
     assert [(r["line"], round(r["routed_mm"], 2)) for r in after if r["net"] == "5V"] == [(50, round(laid, 2))], "the committed copper is the path's"
@@ -426,3 +437,276 @@ def test_a_path_length_counts_a_shared_piece_once(monkeypatch):
     path = NS(length_mm=8.0, links=(NS(key="a~b", join=False), NS(key="b~c", join=False)), line=7, written=("a", "b", "c"), kind=None, length_src="Path line 7")
     (row,) = path_lengths("", NS(constraints=[NS(net="N", paths=[path])]))
     assert row["routed_mm"] == 9.0
+
+
+# --- trial 3: the four gaps trial 2 found (docs/ai-tools.md §10) ---------------------------------------------
+
+
+def _blinky_built(tmp_path):
+    """blinky as the batch builds it, opened from its gen: GND's two taps and LED's hop are generated copper."""
+    from pcbc.build import build_job
+
+    board = _copy("blinky", tmp_path)
+    assert build_job(board, upto="route").get("ok")
+    return board
+
+
+@pytest.mark.kicad
+def test_commit_writes_only_a_build_the_session_shows(tmp_path):
+    """Gap 1: c3_usb's build re-laid a GND tap the session had ripped and moved a USB_DP leg 0.51 mm round it; the
+    session never saw either. A commit now writes only a layout.core.py whose build the session shows: when the
+    generated copper shown is not the build of the locks, it runs the build's own route stage first, and if that
+    lays anything the session did not show, it writes nothing and shows it. After the commit the build's gen is the
+    session's, byte for byte, and so is every copper node of the board."""
+    from pcbc.build import build_job
+    from pcbc.gen import decompile
+
+    board = _blinky_built(tmp_path)
+    opened = _ok(["open", str(board)])
+    assert opened["generated"] == {"GND": {"tap": 2}, "LED": {"hop": 1}} and opened["preview_current"]
+    # rip the generated GND tap (as c3_usb's session did), and lay LED round a reserved spot
+    gnd = [e.h for e in pickle.loads((session_dir(board) / "session.pkl").read_bytes()).entries if e.piece.net == "GND"]
+    _ok(["rip", str(board), *gnd])
+    _ok(["rip", str(board), "LED"])
+    _ok(["route", str(board), "LED", "--waypoints", "10.1,13.6", "--reserve-via", "10.1,12.5"])
+    code, first = run(["commit", str(board)])
+    assert code == 1 and first["facts"][0].startswith("nothing was written"), first
+    assert any(f.startswith("GND: the build lays 1 track") and "tap" in f for f in first["facts"]), first["facts"]
+    assert "pcbc tool commit" not in (board.parent / "layout.core.py").read_text()
+    state = _ok(["state", str(board)])
+    assert state["generated"]["GND"] == {"tap": 2} and state["preview"]["current"], "the session shows the tap the build lays"
+    assert _ok(["check", str(board)])["verdict"] == "in-process: clean"
+    _ok(["commit", str(board)])
+    ctx = __import__("pcbc.tool", fromlist=["_ctx"])._ctx(board)
+    from pcbc.tool import session_text
+
+    shown, _h = session_text(ctx)
+    out = build_job(board, upto="route")
+    assert out.get("ok"), out.get("error")
+    lay = board.parent / "layout" / "blinky"
+    assert (lay / "routed" / "layout.gen.py").read_bytes() == (lay / "tool" / "preview" / "layout.gen.py").read_bytes()
+    built = (lay / "routed" / "layout.kicad_pcb").read_text()
+    key = lambda t: sorted(repr((c.kind, c.net, c.layer, c.a, c.b, c.at, c.width, c.size, c.drill, c.layers, c.uuid)) for c in decompile(t).copper if c.kind in ("seg", "via", "arc"))  # noqa: E731
+    assert key(shown) == key(built), "every track and via the build laid is one the session showed, and no other"
+    # the reserved spot, committed as a core rule area, is kept clear by the build too (its hop would run through it)
+    from pcbc.route_geom import gap, track_shape, via_shape
+
+    spot = via_shape((10.1, 12.5), 0.5 + 2 * 0.16)
+    near = [c for c in decompile(built).copper if c.kind == "seg" and gap(track_shape(c.a, c.b, c.width), spot) < -1e-6]
+    assert near == [], near
+
+
+def test_preview_shows_what_the_build_lays_and_a_lock_takes_it(tmp_path):
+    """Gap 1, in process (no KiCad): `preview` replaces the generated copper with the build's of the session's locks,
+    so `state`, `show` and `check` see it; `lock` takes a generated piece as the AI's own, which `commit` writes."""
+    board = _copy("blinky", tmp_path)
+    _ok(["open", str(board), "--from", "core"])
+    assert _ok(["state", str(board)])["preview"]["current"] is False
+    pv = _ok(["preview", str(board)])
+    assert pv["generated"] == {"GND": {"tap": 2}, "LED": {"hop": 1}}, pv["generated"]
+    assert any(c.startswith("LED: the build lays 1 track (g") for c in pv["changes"]), pv["changes"]
+    st = _ok(["state", str(board)])
+    assert st["preview"]["current"] and st["open"] == [] and st["generated"]["LED"] == {"hop": 1}
+    hop = next(e.h for e in pickle.loads((session_dir(board) / "session.pkl").read_bytes()).entries if e.piece.net == "LED")
+    lk = _ok(["lock", str(board), hop])
+    assert list(lk["locked"]) == [hop] and lk["locked"][hop].startswith("t")
+    dry = _ok(["commit", str(board), "--dry"])
+    assert [ln.split(",")[0] for ln in dry["lines"]] == ["Seg('LED'"], dry["lines"]
+    code, res = run(["lock", str(board), lk["locked"][hop]])
+    assert code == 1 and "already the AI's" in res["facts"][0]
+
+
+def test_preview_places_the_candidate_as_the_build_does(tmp_path, monkeypatch):
+    """Gap 1: the build places the board from the layout.core.py it reads, and a derived outline's routing box holds
+    the core copper (`pcb_place`), so the preview places again from the candidate, locks included, not from the
+    session's placement."""
+    import pcbc.place_native as pn
+
+    board = _copy("blinky", tmp_path)
+    _ok(["open", str(board), "--from", "core"])
+    _ok(["route", str(board), "LED"])
+    seen = []
+    real = pn.place
+    monkeypatch.setattr(pn, "place", lambda design, **k: seen.append(sorted(c.id for c in design.copper if c.source == "core")) or real(design, **k))
+    _ok(["preview", str(board)])
+    assert len(seen) == 1 and seen[0] and all(i.startswith("tool-LED-t") for i in seen[0]), seen
+
+
+def test_commit_nets_refuses_a_lock_it_leaves_out(tmp_path):
+    """Gap 2: a commit is the whole of the session's locks, so its build is the board the session shows; `--nets`
+    names them, and a lock outside it is a fact, not a silent omission the build would then route over."""
+    board = _copy("blinky", tmp_path)
+    _ok(["open", str(board), "--from", "core"])
+    _ok(["route", str(board), "LED"])
+    _ok(["reserve", str(board), "14.5,9.5", "--net", "GND"])
+    code, res = run(["commit", str(board), "--nets", "LED", "--dry"])
+    assert code == 1 and "these are outside --nets: GND (r" in res["facts"][0], res
+    code, res = run(["commit", str(board), "--nets", "VCC", "--dry"])
+    assert code == 1 and res["facts"][0] == "--nets VCC: the session holds no lock on it"
+
+
+def test_uncommit_takes_lines_back_into_the_session(tmp_path):
+    """Gap 2: undoing or narrowing a commit took a hand edit of layout.core.py. `uncommit NET` / `uncommit c<a>-c<b>`
+    takes the lines back out of the file into the session as tool pieces (journaled), where they can be ripped or
+    committed again; a Place line or a multi-line call is refused with its line."""
+    import json
+
+    board = _copy("blinky", tmp_path)
+    core = board.parent / "layout.core.py"
+    before = core.read_text()
+    _ok(["open", str(board), "--from", "core"])
+    _ok(["route", str(board), "LED"])
+    _ok(["preview", str(board)])
+    com = _ok(["commit", str(board)])
+    first, n = com["first_line"], len(com["lines"])
+    assert all(ln in core.read_text() for ln in com["lines"])
+    code, res = run(["uncommit", str(board), "c3-c4"])
+    assert code == 1 and "layout.core.py:3: Place(...) is not a Seg, a Via or a reserved via spot" in res["facts"][0]
+    got = _ok(["uncommit", str(board), f"c{first}-c{first + n - 1}"])
+    assert [r["line"] for r in got["uncommitted"]] == list(range(first, first + n))
+    assert core.read_text() == before, "the lines and their commit header are gone, nothing else"
+    st = _ok(["state", str(board)])
+    assert st["locks"] == {"LED": [r["h"] for r in got["uncommitted"]]} and st["open"] == []
+    rows = [json.loads(x) for x in (session_dir(board) / "journal.jsonl").read_text().splitlines()]
+    assert rows[-2]["cmd"] == "uncommit" and rows[-2]["result"]["removed_lines"] == got["removed_lines"]
+    # by net, after committing again; then rip: the net is open and the file is as it was
+    _ok(["preview", str(board)])
+    _ok(["commit", str(board)])
+    _ok(["uncommit", str(board), "LED"])
+    _ok(["rip", str(board), *[h for h in _ok(["state", str(board)])["locks"]["LED"]]])
+    assert core.read_text() == before and _ok(["state", str(board)])["open"][0]["link"].startswith("LED:")
+
+
+def test_a_reserved_via_spot_is_held_and_committed(tmp_path):
+    """Gap 3: no way to keep a future via's spot clear. `route --reserve-via x,y` holds a rule area (the via's
+    copper grown by its clearance) in the scene for the search and every later one; `commit` writes it as a core
+    rule area, which the build's router keeps out of like any other; `uncommit` gives it back."""
+    import math
+
+    board = _copy("blinky", tmp_path)
+    _ok(["open", str(board), "--from", "core"])
+    straight = _ok(["route", str(board), "LED", "--layers", "F.Cu", "--dry"])["routed"][0]["pieces"]
+    assert any(p["kind"] == "seg" and p["a"][1] == p["b"][1] == 12.5 for p in straight), "the straight line runs along y=12.5"
+    got = _ok(["route", str(board), "LED", "--layers", "F.Cu", "--reserve-via", "10.1,12.5"])
+    (r,) = got["reserved"]
+    assert r["kept"] and r["h"].startswith("r")
+    need = r["size"] / 2 + r["clearance"]
+    for p in got["routed"][0]["pieces"]:
+        a, b = p["a"], p["b"]
+        t = max(0.0, min(1.0, ((10.1 - a[0]) * (b[0] - a[0]) + (12.5 - a[1]) * (b[1] - a[1])) / max(1e-12, (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2)))
+        d = math.dist((10.1, 12.5), (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))) - p["w"] / 2
+        assert d >= need - 1e-6, (p, d, need)
+    assert _ok(["state", str(board)])["reserved"] == [{"h": r["h"], "net": "LED", "at": [10.1, 12.5]}]
+    # a reservation over copper already down is refused
+    code, res = run(["reserve", str(board), "10.7525,12.0", "--net", "LED"])
+    assert code == 1 and "overlaps copper already down" in res["facts"][0]
+    _ok(["preview", str(board)])
+    com = _ok(["commit", str(board)])
+    (line,) = [ln for ln in com["lines"] if ln.startswith("Pour(None")]
+    assert "name='tool-reserve-LED'" in line and "'tracks': 'not_allowed'" in line
+    # reopened from core, the committed rule area is a core line; `uncommit` gives it back as a reservation
+    _ok(["open", str(board), "--from", "core"])
+    n = next(k for k, ln in enumerate((board.parent / "layout.core.py").read_text().splitlines(), 1) if ln.startswith("Pour(None"))
+    back = _ok(["uncommit", str(board), f"c{n}"])
+    assert back["uncommitted"][0]["h"].startswith("r") and _ok(["state", str(board)])["reserved"][0]["at"] == [10.1, 12.5]
+
+
+ATTEMPT1_PLACES = """
+Place('J_IN', at=(6.01, 8.285), rot=180, layer='F.Cu', reason='input connector')
+Place('J_OUT', at=(25.42, 9.335), rot=0, layer='F.Cu', reason='output connector')
+Place('C_IN1', at=(17.91, 12.396), rot=-90, layer='F.Cu')
+Place('C_IN2', at=(19.82, 9.46), rot=0, layer='F.Cu')
+Place('L1', at=(13.21, 15.038), rot=90, layer='F.Cu')
+Place('C_OUT1', at=(21, 14), rot=90, layer='F.Cu')
+Place('C_OUT2', at=(11.21, 21.28), rot=-90, layer='F.Cu')
+Place('C_BOOT', at=(15.99, 6.464), rot=0, layer='F.Cu')
+Place('R_EN', at=(18.22, 6.454), rot=180, layer='F.Cu')
+Place('R_FB_TOP', at=(19.05, 7.66), rot=180, layer='F.Cu')
+Place('R_FB_BOT', at=(20.42, 6.454), rot=0, layer='F.Cu')
+"""
+FEEDBACK = [((21.0, 14.95), (19.75, 13.7)), ((19.75, 13.7), (19.75, 7.85)), ((19.75, 7.85), (19.56, 7.66))]
+"""trial 2 attempt 1's committed 5V feedback, C_OUT1.1 -> R_FB_TOP.1 (Path line 50, kind feedback): its last stub lies
+wholly inside R_FB_TOP.1's pad, after a bend inside the pad."""
+
+
+def _attempt1(tmp_path, feedback: bool = True):
+    """buck with trial 2 attempt 1's placement and, with `feedback`, its committed feedback lines in layout.core.py (a
+    derived outline's routing box holds the core copper, so the parts sit where they sat in that build)."""
+    board = _copy("buck", tmp_path)
+    core = board.parent / "layout.core.py"
+    keep = [ln for ln in core.read_text().splitlines() if not ln.startswith("Place(") or ln.startswith('Place("U1"')]
+    fb = "".join(f"Seg('5V', {a}, {b}, layer='F.Cu', width=0.2, locked=True, id='fb-{k}')\n" for k, (a, b) in enumerate(FEEDBACK, 1)) if feedback else ""
+    core.write_text("\n".join(keep) + "\n" + ATTEMPT1_PLACES + fb)
+    return board
+
+
+def _seed(board, segs, link="C_OUT1.1~R_FB_TOP.1", call=90):
+    from pcbc.route_emit import seg_piece
+
+    p = session_dir(board) / "session.pkl"
+    st = pickle.loads(p.read_bytes())
+    for k, (a, b) in enumerate(segs, 1):
+        st.entries.append(Entry(f"t{call}.{k}", "t", seg_piece("5V", "route", "F.Cu", a, b, 0.2, owner="5V", link=link), call, "seeded"))
+    p.write_bytes(pickle.dumps(st))
+
+
+JUNCTION_5V = "a path's copper meets its net outside its stations: 5V: Path line 50's copper"
+
+
+def test_check_and_build_judge_a_lock_alike(tmp_path):
+    """Gap 4: buck's committed feedback failed the build's junction gate ("meets the core track (19.75,7.85)-(19.56,7.66)")
+    after `check` passed it. Two causes, both fixed: (1) `check` judged a lock by the role group the session gave it,
+    the build by where it lies (`core_link_items`): the session board now carries every lock as the core line
+    `commit` writes; (2) `link_carriers` left a stub inside its station pad a spur on no link, so the build called the
+    router's own pad entry foreign copper: a piece inside a station pad now carries the links that end there."""
+    board = _attempt1(tmp_path)
+    _ok(["open", str(board), "--from", "core"])
+    facts = _ok(["check", str(board)])["facts"]
+    assert not [f for f in facts if f.startswith(JUNCTION_5V)], facts
+    # a spur off the feedback that the session's role group calls the link's own: by where it lies it is not
+    _seed(board, [((19.75, 10.6), (19.4, 10.6))])
+    facts = _ok(["check", str(board)])["facts"]
+    mine = sorted(f for f in facts if f.startswith(JUNCTION_5V))
+    assert mine and "(19.75,10.6)-(19.4,10.6)" in " ".join(mine), facts
+    # the same piece as the line `commit` writes, judged by the build's gate on a core-only session: the same facts
+    lines = _ok(["commit", str(board), "--dry"])["lines"]
+    core = board.parent / "layout.core.py"
+    core.write_text(core.read_text() + "\n".join(lines) + "\n")
+    _ok(["open", str(board), "--from", "core"])
+    theirs = sorted(f for f in _ok(["check", str(board)])["facts"] if f.startswith(JUNCTION_5V))
+    assert theirs == mine
+
+
+def test_a_stub_inside_its_station_pad_carries_its_link(tmp_path):
+    """Gap 4 (2), on the emitted board's own gate: the committed feedback's three lines carry the feedback link, the
+    stub inside R_FB_TOP.1 included, as the router's copper does."""
+    from pcbc.compile import compile_design
+    from pcbc.language import load_board
+    from pcbc.route_verify import core_link_items, path_junctions
+    import pcbc.tool as tool
+
+    board = _attempt1(tmp_path)
+    _ok(["open", str(board), "--from", "core"])
+    text, _h = tool.session_text(tool._ctx(board))
+    design = load_board(board)
+    cs = compile_design(design).constraints
+    owners = {tuple(map(tuple, r["key"][2:4])): r["owner"] for r in core_link_items(text, cs) if r["net"] == "5V" and r["w"] == 0.2}
+    assert set(owners.values()) == {"C_OUT1.1~R_FB_TOP.1"}, owners
+    assert not [r for r in path_junctions(text, design, cs) if r["net"] == "5V"]
+
+
+@pytest.mark.kicad
+def test_the_build_of_trial2s_committed_feedback_passes(tmp_path):
+    """Gap 4, the build itself: trial 2 attempt 1's layout.core.py (its moves, its 5V and VIN locks) failed the build on
+    the feedback stub alone. It builds now, and `check` on it said the same before the build."""
+    from pcbc.build import build_job
+
+    t2 = Path("/Users/rileymccarthy/.claude/projects/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/verify/trial2/buck/attempt1/layout.core.committed.py")
+    if not t2.exists():
+        pytest.skip("trial 2's log is not on this machine")
+    board = _copy("buck", tmp_path)
+    (board.parent / "layout.core.py").write_text(t2.read_text())
+    _ok(["open", str(board), "--from", "core"])
+    assert not [f for f in _ok(["check", str(board)])["facts"] if f.startswith("a path's copper meets its net")]
+    out = build_job(board, upto="route")
+    assert out.get("ok"), out.get("error")

@@ -10,9 +10,17 @@ the router reads and every session piece with its handle; `session.json` the sha
 directory. The tool's one lasting output is `layout.core.py` lines, written only by `commit`; the next
 `pcbc build` is the judge.
 
-Handles: `g<line>` is a `layout.gen.py` line, `c<line>` a `layout.core.py` line, `t<n>.<k>` piece k of
-tool call n (`t<n>` the whole call). A link is `NET:A->B`; `NET` is every open link of the net; `NET#k`
-the k-th open link `state` lists for it.
+Handles: `g<line>` is a line of the gen file the session shows (the last build's at `open`, the last
+`preview`'s after one): copper the build generates. `t<n>.<k>` is piece k of tool call n (`t<n>` the whole
+call): the AI's locks, which `commit` writes. `c<line>` is a `layout.core.py` line, `r<n>.<k>` a reserved
+via spot. A link is `NET:A->B`; `NET` is every open link of the net; `NET#k` the k-th open link `state`
+lists for it.
+
+The session shows what the build will make (trial 2: c3_usb's build laid a GND tap the session had ripped,
+then moved a USB_DP leg around it). Its board is `layout.core.py` with every lock written as `commit` would
+write it, plus the generated copper of the build of exactly that file: `preview` runs the build's own route
+stage (`layout_job`: placement, the patterns, the router, relax, prune, merge, the adoption passes, the
+outline fit) in process and shows its gen; `commit` writes only the file a current preview was made of.
 
 Every search is the build's own (`route_native.link_physics`, `_link`, `link_pieces`, `link_failure`),
 so the batch and the tool cannot drift apart. Options only narrow a link's physics, never loosen it.
@@ -34,7 +42,9 @@ from pathlib import Path
 TOOL_DIR = "tool"
 BUDGET = 50_000
 """The tool's default cap on a search's node expansions (the batch's is `route_cost.BUDGET`, 200,000)."""
-VERSION = 1
+VERSION = 2
+RESERVE_KEEPOUT = {"tracks": "not_allowed", "vias": "not_allowed", "pads": "allowed", "copperpour": "allowed", "footprints": "allowed"}
+"""A reserved via spot's rule area: no track and no via of any net inside it (a pour may fill it)."""
 
 
 class Refused(Exception):
@@ -50,13 +60,15 @@ class Refused(Exception):
 
 @dataclass
 class Entry:
-    """One session piece: its handle, where it came from ("g" a gen line, "t" a tool call), the piece."""
+    """One session piece: its handle, where it came from ("g" generated: a line of the gen file the session
+    shows; "t" the AI's lock: a tool call laid it or `lock` took it), the piece."""
 
     h: str
     origin: str
     piece: object
     call: int = 0
     link: str = ""  # the link spec a tool call laid it for
+    obj: object = None  # a "g" piece's gen object, emitted as the build wrote it
 
 
 @dataclass
@@ -77,6 +89,11 @@ class State:
     moved: dict = field(default_factory=dict)  # ref -> the overlay's Place() text
     last: dict = field(default_factory=dict)  # the last failure's or blockers' items, for `show`
     notes: list = field(default_factory=list)
+    placement: object = None  # the placement the session routes on (`place_native.Placement`, its emit base built)
+    gen_groups: list = field(default_factory=list)  # the gen file's role groups (`pcbc:<reason>:<owner>`)
+    gen_file: str = ""  # the gen file the "g" pieces are lines of
+    reserves: list = field(default_factory=list)  # reserved via spots: {h, net, at, size, clearance, layers, pts, call}
+    preview: dict = field(default_factory=dict)  # {fp, source, ...}: what the shown generated copper is the build of
     version: int = VERSION
 
 
@@ -137,6 +154,7 @@ class Ctx:
     handles: dict  # scene item id -> handle
     core_tracks: list
     wall0: float
+    cache: dict = field(default_factory=dict)  # candidate core text -> its loaded objects (`candidate_core`)
 
 
 def _core(design, board: Path, st: State):
@@ -171,6 +189,9 @@ def _scene(design, st: State, core_cu, entries=None):
     ents = st.entries if entries is None else entries
     for e, it in zip(ents, sc.add(sc.item_of(e.piece) for e in ents)):
         handles[it.id] = e.h
+    if st.reserves:
+        for r, it in zip(st.reserves, sc.add(_reserve_item(r, sc) for r in st.reserves)):
+            handles[it.id] = r["h"]
     sc.zone_rules = tuple(sc.zone_rules) + zone_rules_of([c for c in core_cu if c.kind == "pour"]) + zone_rules_of(plane_pours(design, job, st.name))
     return sc, handles, core_tracks
 
@@ -209,7 +230,7 @@ def _ctx(board: Path) -> Ctx:
         facts.append(f"layout.core.py changed since the session last read or wrote it (sha {str(doc.get('core_written') or was.get('core'))[:12]} then, {str(now['core'])[:12]} now)")
     if now["parts"] != was.get("parts") or now["modules"] != was.get("modules"):
         facts.append("a part file or a module board.py imports changed since `pcbc tool open`")
-    if st.source == "gen" and doc.get("gen") and _sha(_gen_file(board)) != doc.get("gen") and not doc.get("core_written"):
+    if st.source == "gen" and doc.get("gen") and _sha(_gen_file(board)) != doc.get("gen") and not doc.get("core_written") and (st.preview or {}).get("source") != "preview":
         facts.append(f"layout.gen.py changed since `pcbc tool open` read it as obstacles ({_gen_file(board)})")
     if facts:
         raise Refused(facts + ["run `pcbc tool open` again"])
@@ -227,6 +248,136 @@ def _journal(board: Path, n: int, cmd: str, args: list, result: dict, wall: floa
     session = _stamp_doc(board).get("opened")
     with (d / "journal.jsonl").open("a") as f:
         f.write(json.dumps({"session": session, "n": n, "cmd": cmd, "args": args, "ok": result.get("ok"), "wall_s": round(wall, 4), "result": result}, default=str, sort_keys=True) + "\n")
+
+
+# --- the candidate: layout.core.py as `commit` would write it -----------------------------------------
+
+
+def _fmt(v: float) -> str:
+    return repr(round(float(v), 6))
+
+
+def piece_line(p, ident: str) -> str:
+    if p.kind == "seg":
+        return f"Seg({p.net!r}, ({_fmt(p.a[0])}, {_fmt(p.a[1])}), ({_fmt(p.b[0])}, {_fmt(p.b[1])}), layer={p.layer!r}, width={_fmt(p.w)}, locked=True, id={ident!r})"
+    return f"Via({p.net!r}, ({_fmt(p.a[0])}, {_fmt(p.a[1])}), size={_fmt(p.w)}, drill={_fmt(p.drill)}, layers={tuple(p.layer)!r}, locked=True, id={ident!r})"
+
+
+def _safe(net: str) -> str:
+    return "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in net)
+
+
+def reserve_pts(at, size: float, clearance: float) -> tuple:
+    """A reserved via spot's outline: the octagon about `at` that holds the disc of the via (`size`) grown by its
+    `clearance`, rounded outward to 0.1 um, so copper outside it is at least `clearance` from the via."""
+    r = (size / 2.0 + clearance) / math.cos(math.pi / 8.0) + 1e-4
+    return tuple((round(at[0] + r * math.cos(math.pi / 8.0 + k * math.pi / 4.0), 4), round(at[1] + r * math.sin(math.pi / 8.0 + k * math.pi / 4.0), 4)) for k in range(8))
+
+
+def reserve_line(r: dict) -> str:
+    pts = ", ".join(f"({_fmt(x)}, {_fmt(y)})" for x, y in r["pts"])
+    ident = f"tool-reserve-{_safe(r['net'])}-{r['h']}"
+    return f"Pour(None, layers={tuple(r['layers'])!r}, points=({pts}), keepout={RESERVE_KEEPOUT!r}, name={('tool-reserve-' + r['net'])!r}, id={ident!r})"
+
+
+def _reserve_item(r: dict, sc):
+    from .route_geom import Shape, hull
+    from .route_scene import Item
+
+    lays = frozenset(r["layers"]) & frozenset(sc.layers)
+    return Item(0, "keepout", "", lays, Shape(hull(tuple(tuple(p) for p in r["pts"])), 0.0), None, None, f"reserved via {r['h']} of {r['net']} at ({r['at'][0]:g},{r['at'][1]:g})", reason="tool")
+
+
+def _base_core_text(board: Path) -> str:
+    ov = _overlay(board)
+    real = Path(board).parent / "layout.core.py"
+    return ov.read_text() if ov.exists() else (real.read_text() if real.exists() else "")
+
+
+def candidate_text(ctx: "Ctx", entries=None, reserves=None) -> tuple[str, list]:
+    """`layout.core.py` with the overlay's moves and every lock of the session — each tool piece ("t") as one locked
+    `Seg`/`Via` line, each reserved via spot as its rule area — appended as one block: the file `commit` writes, and
+    the file `preview` builds. Returns (the text, [(line number, handle, line)])."""
+    st = ctx.st
+    ents = st.entries if entries is None else entries
+    res = st.reserves if reserves is None else reserves
+    text = _base_core_text(ctx.board)
+    mine = [e for e in ents if e.origin == "t"]
+    taken = {o.id for o in [*ctx.core_cu, *ctx.core_gr]}
+    rows: list[tuple[str, str]] = []
+    for net in sorted({e.piece.net for e in mine}):
+        for e in (e for e in mine if e.piece.net == net):
+            ident = f"tool-{_safe(net)}-{e.h}"
+            k = 1
+            while ident in taken:
+                k += 1
+                ident = f"tool-{_safe(net)}-{e.h}-{k}"
+            taken.add(ident)
+            rows.append((e.h, piece_line(e.piece, ident)))
+    for r in res:
+        rows.append((r["h"], reserve_line(r)))
+    if not rows:
+        return text, []
+    calls = sorted({e.call for e in mine} | {r.get("call", 0) for r in res})
+    nets = sorted({e.piece.net for e in mine} | {r["net"] for r in res})
+    head = f"# pcbc tool commit: {', '.join(nets)} — the session's locks (journal calls {', '.join('t' + str(c) for c in calls) or 'none'})"
+    base = text if (text.endswith("\n") or not text) else text + "\n"
+    n0 = len(base.split("\n"))  # the blank line, then the head, then the rows
+    out = [(n0 + 1 + k + 1, h, line) for k, (h, line) in enumerate(rows)]
+    return base + "\n" + head + "\n" + "\n".join(line for _h, line in rows) + "\n", out
+
+
+def candidate_core(ctx: "Ctx", entries=None, reserves=None):
+    """The candidate's core objects, loaded and stamped as the build loads `layout.core.py`: (copper, drawings,
+    {line: handle} of the session's lines, the text). Cached per text on the call's context."""
+    from .language import load_board
+    from .layout_emit import stamp
+    from .layout_job import load_core
+
+    text, rows = candidate_text(ctx, entries, reserves)
+    got = ctx.cache.get(text)
+    if got is not None:
+        return got
+    d = session_dir(ctx.board) / "candidate"
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / "layout.core.py"
+    if not f.exists() or f.read_text() != text:
+        f.write_text(text)
+    try:
+        design = load_board(ctx.board, core_path=f)
+        raw, gr = load_core(design, ctx.board, None, name=ctx.st.name)
+        cu = stamp(design, raw, outline=ctx.st.job.outline) if raw else []
+    except ValueError as exc:
+        raise Refused([f"the session's locks as layout.core.py lines do not load: {exc}"])
+    got = (cu, gr, {n: h for n, h, _l in rows}, text)
+    ctx.cache[text] = got
+    return got
+
+
+def fingerprint(ctx: "Ctx") -> str:
+    """What the session shows: the candidate core text and the generated pieces it keeps. A preview is current while
+    this is the one it was made at."""
+    text, _rows = candidate_text(ctx)
+    gens = ",".join(sorted(e.h for e in ctx.st.entries if e.origin == "g"))
+    return _sha_text(text + "\x00" + gens)
+
+
+def preview_current(ctx: "Ctx") -> bool:
+    return bool(ctx.st.preview) and ctx.st.preview.get("fp") == fingerprint(ctx)
+
+
+def _stale_fact(ctx: "Ctx") -> str:
+    src = (ctx.st.preview or {}).get("source")
+    if not src:
+        return "the session shows no generated copper (opened from core, and no preview since): the build generates copper for every net the locks leave open, and its patterns; `pcbc tool preview` lays it"
+    since = "since `open` read the last build's gen" if src == "build" else f"since the preview of call t{ctx.st.preview.get('call')}"
+    return f"the generated copper the session shows is not the build of its locks: the locks or the generated pieces changed {since}; `pcbc tool preview` lays what the build lays around them"
+
+
+def _gen_line(o) -> int:
+    w = getattr(o, "where", "") or ""
+    tail = w.rsplit(":", 1)[-1] if ":" in w else ""
+    return int(tail) if tail.isdigit() else -1
 
 
 # --- shapes as JSON ---------------------------------------------------------------------------------
@@ -259,7 +410,10 @@ def _item_doc(ctx: Ctx, it, net: str = "") -> dict:
 
     h = ctx.handles.get(it.id, "")
     if h.startswith("g"):
-        src = f"layout.gen.py:{h[1:]} ({it.reason or 'copper'}, build output of the last build, read as an obstacle)"
+        what = "the session's preview of the build" if (ctx.st.preview or {}).get("source") == "preview" else "the last build"
+        src = f"layout.gen.py:{h[1:]} ({it.reason or 'copper'}, generated: {what} lays it; {ctx.st.gen_file or 'no gen file'})"
+    elif h.startswith("r"):
+        src = f"a reserved via spot ({h}, {str(it.owner)})"
     elif h.startswith("t"):
         e = next((e for e in ctx.st.entries if e.h == h), None)
         src = f"tool call {h[1:].split('.')[0]}" + (f" ({e.link})" if e and e.link else "")
@@ -592,7 +746,7 @@ def path_gate_facts(ctx: Ctx, net: str, entries=None) -> list[str]:
     fielded = c is not None and c.fielded()
     if cs is None or not (declared or fielded):
         return []
-    text, _cu, _gr = session_text(ctx, entries)
+    text, _h = session_text(ctx, entries)
     out = []
     if declared:
         out += [f"a declared path is not fed in its order: {r.net} path {' -> '.join(r.stations)} ({r.where}): {r.detail} (R-X4)" for r in chain_order(text, ctx.design, cs, partial=True) if r.net == net and r.verdict == "spur"]
@@ -692,15 +846,15 @@ def _route_pair(ctx: Ctx, v: NetView, i: int, j: int, a) -> dict:
 
 
 def merge_net(ctx: Ctx, net: str) -> list[dict]:
-    """The batch's `merge_overlaps` over the session's pieces of `net` (gen and tool), with the core copper as
-    the fixed containers, the free core ends held and the junction rules' scope (`_foreign_pair`): copper of
+    """The batch's `merge_overlaps` over the session's tool pieces of `net` (the locks `commit` writes; the generated
+    copper is the build's to merge, and `preview` shows what it makes of it), with the core copper as the fixed containers, the free core ends held and the junction rules' scope (`_foreign_pair`): copper of
     the net laid over itself is dropped or trimmed, never copper that joins anything (trial 1: c3_usb shipped
     two locked 0.16 mm VBUS segments over each other between U2.1 and C_VBUS_HF.1). Returns what it did."""
     from .route_geom import qp
     from .route_native import _core_piece, _foreign_pair, free_core_ends, merge_overlaps
 
     st = ctx.st
-    mine = [(k, e) for k, e in enumerate(st.entries) if e.piece.net == net]
+    mine = [(k, e) for k, e in enumerate(st.entries) if e.piece.net == net and e.origin == "t"]
     if len(mine) < 2:
         return []
     tagged = [replace(e.piece, uuid=f"pcbc-tool-merge-{k}") for k, e in mine]
@@ -713,7 +867,7 @@ def merge_net(ctx: Ctx, net: str) -> list[dict]:
     by = {p.uuid: p for p in got}
     keep = []
     for k, e in enumerate(st.entries):
-        if e.piece.net != net:
+        if e.piece.net != net or e.origin != "t":
             keep.append(e)
             continue
         p = by.get(f"pcbc-tool-merge-{k}")
@@ -740,9 +894,20 @@ def cmd_route(ctx: Ctx, a) -> dict:
         "waypoints": [_parse_pt(s) for s in a.waypoints.split(";") if s.strip()] if a.waypoints else [],
         "avoid": [_parse_box(s) for s in (a.avoid or [])],
     }
-    if (opts["waypoints"] or opts["avoid"]) and len(links) > 1:
-        raise Refused([f"--waypoints and --avoid belong to one link; {a.link} names {len(links)} (use NET:A->B or NET#k)"])
+    if (opts["waypoints"] or opts["avoid"] or a.reserve_via) and len(links) > 1:
+        raise Refused([f"--waypoints, --avoid and --reserve-via belong to one link; {a.link} names {len(links)} (use NET:A->B or NET#k)"])
     n = ctx.st.calls
+    reserved = []
+    if a.reserve_via:
+        from .route_native import link_physics
+
+        i0, j0, lk0 = links[0]
+        lnc0, _l0 = link_physics(ctx.scene, ctx.st.job.constraints, v.net, v.nc, v.layers, lk0, v.fielded)
+        if not lnc0.via_allowed:
+            raise Refused([f"--reserve-via: {_spec(v, i0, j0)} allows no via ({lnc0.prov.get('vias') or 'its path or preset'}), so it has no via to reserve a spot for"])
+        reserved = [_reserve(ctx, v.net, _parse_pt(s_)[0], lnc0.via_dia, lnc0.clearance_mm, n, k) for k, s_ in enumerate(a.reserve_via, 1)]
+        ctx.st.reserves += reserved
+        ctx.scene, ctx.handles, ctx.core_tracks = _scene(ctx.design, ctx.st, ctx.core_cu)
     results = []
     before = _open_counts(ctx.scene)
     k_piece = 0
@@ -810,8 +975,17 @@ def cmd_route(ctx: Ctx, a) -> dict:
             }
         )
         results.append(row)
+    ok = all(r.get("routed") for r in results)
+    if reserved and (a.dry or not ok):
+        # A reservation lives with the copper laid around it: a dry or failed route keeps none.
+        gone = {r["h"] for r in reserved}
+        ctx.st.reserves = [r for r in ctx.st.reserves if r["h"] not in gone]
+        ctx.scene, ctx.handles, ctx.core_tracks = _scene(ctx.design, ctx.st, ctx.core_cu)
     after = _open_counts(ctx.scene)
-    return {"ok": all(r.get("routed") for r in results), "call": f"t{n}", "routed": results, "open_before": before.get(v.net, 0), "open_after": after.get(v.net, 0)}
+    doc = {"ok": ok, "call": f"t{n}", "routed": results, "open_before": before.get(v.net, 0), "open_after": after.get(v.net, 0)}
+    if reserved:
+        doc["reserved"] = [{"h": r["h"], "net": r["net"], "at": list(r["at"]), "size": r["size"], "clearance": r["clearance"], "kept": bool(ok and not a.dry)} for r in reserved]
+    return doc
 
 
 def _open_counts(sc) -> dict:
@@ -853,10 +1027,25 @@ def cmd_state(ctx: Ctx, a) -> dict:
         "open": rows,
         "open_counts": _open_counts(sc),
         "pieces": {"gen": by.get("g", {}), "tool": by.get("t", {})},
+        "generated": _generated_doc(ctx.st),
+        "locks": {n: sorted((e.h for e in ctx.st.entries if e.origin == "t" and e.piece.net == n), key=_hkey) for n in sorted({e.piece.net for e in ctx.st.entries if e.origin == "t"})},
+        "reserved": [{"h": r["h"], "net": r["net"], "at": list(r["at"])} for r in ctx.st.reserves],
+        "preview": _preview_doc(ctx),
         "moves": ctx.st.moved,
         "touched": sorted(ctx.st.touched),
         "notes": ctx.st.notes,
     }
+
+
+def _preview_doc(ctx: Ctx) -> dict:
+    p = ctx.st.preview or {}
+    cur = preview_current(ctx)
+    doc = {"current": cur, "source": p.get("source") or "none", "gen": p.get("gen") or ctx.st.gen_file or None}
+    if p.get("source") == "preview":
+        doc.update({"call": f"t{p.get('call')}", "unrouted": p.get("unrouted", []), "moves": p.get("moves", [])})
+    if not cur:
+        doc["fact"] = _stale_fact(ctx)
+    return doc
 
 
 def ideal_link(ctx: Ctx, v: NetView, i: int, j: int, lk, *, layers=None, width=None, ignore_core: bool = False, budget: int | None = None) -> dict:
@@ -1031,7 +1220,13 @@ def cmd_rip(ctx: Ctx, a) -> dict:
     facts = []
     for what in a.what:
         if what.startswith("c") and what[1:].isdigit():
-            facts.append(f"{what}: layout.core.py:{what[1:]} is the AI's lock in its own file; the tool does not rip it (edit layout.core.py)")
+            facts.append(f"{what}: layout.core.py:{what[1:]} is the AI's lock in its own file; `pcbc tool uncommit {what}` takes it back into the session, where it can be ripped")
+            continue
+        if what.startswith("r") and what[1:].replace(".", "").isdigit():
+            hit = [r["h"] for r in st.reserves if r["h"] == what or ("." not in what and r["h"].startswith(what + "."))]
+            if not hit:
+                facts.append(f"{what}: no reserved via spot has this handle")
+            gone.update(hit)
             continue
         if (what.startswith("g") and what[1:].isdigit()) or (what.startswith("t") and what[1:].replace(".", "").isdigit()):
             hit = [e.h for e in st.entries if e.h == what or (what.startswith("t") and "." not in what and e.h.startswith(what + "."))]
@@ -1055,10 +1250,11 @@ def cmd_rip(ctx: Ctx, a) -> dict:
     before = _open_counts(ctx.scene)
     nets = sorted({e.piece.net for e in st.entries if e.h in gone})
     st.entries = [e for e in st.entries if e.h not in gone]
+    st.reserves = [r for r in st.reserves if r["h"] not in gone]
     st.touched.update(nets)
     ctx.scene, ctx.handles, ctx.core_tracks = _scene(ctx.design, st, ctx.core_cu)
     after = _open_counts(ctx.scene)
-    return {"ok": True, "ripped": sorted(gone, key=_hkey), "nets": nets, "open_before": {n: before.get(n, 0) for n in nets}, "open_after": {n: after.get(n, 0) for n in nets}}
+    return {"ok": True, "ripped": sorted(gone, key=_hkey), "nets": nets, "open_before": {n: before.get(n, 0) for n in nets}, "open_after": {n: after.get(n, 0) for n in nets}, "preview_current": preview_current(ctx)}
 
 
 def resolve_links_any(ctx: Ctx, spec: str):
@@ -1155,13 +1351,14 @@ def cmd_move(ctx: Ctx, a) -> dict:
 
     st.rest_gr = [*pl.graphics, *pl.marks]
     st.rest_cu = _stamp(design, [*pl.copper, *plane_pours(design, pl.job, st.name)])
+    st.placement = _frozen(pl)
     st.moved[a.ref] = {"line": node.lineno, "place": new}
     ctx.design = design
     ctx.core_cu, ctx.core_gr = _core(design, board, st)
     ctx.scene, ctx.handles, ctx.core_tracks = _scene(design, st, ctx.core_cu)
     after = _open_counts(ctx.scene)
     clash = _audit_rows(ctx, only_session=True)
-    note = "the session board's outline, fiducial keepouts, silk marks and plane pours are now the new placement's (the build fits the routed outline again)"
+    note = "the session board's outline, fiducial keepouts, silk marks and plane pours are now the new placement's (the build fits the routed outline again); the generated copper is the old placement's until `pcbc tool preview`"
     return {"ok": True, "line": node.lineno, "place": new, "note": note, "moved": changed, "placement": {"report": pl.report, "notes": pl.notes}, "clashes": clash, "open_before": before, "open_after": after}
 
 
@@ -1182,28 +1379,39 @@ def _audit_rows(ctx: Ctx, only_session: bool = False) -> list[dict]:
     return rows
 
 
-def session_text(ctx: Ctx, entries=None) -> tuple[str, list, list]:
-    """The session's board emitted in memory: the emit base, the poses, the core copper and drawings, the
-    copper the session never routes (pours, rule areas), and every session piece (or `entries`) as an object
-    with its role group. Returns (text, the session pieces' objects, their groups)."""
+def session_text(ctx: Ctx, entries=None, reserves=None) -> tuple[str, dict]:
+    """The session's board emitted in memory, as the build of its locks emits it: the emit base and the poses, the
+    candidate core (`layout.core.py` with every lock written as `commit` writes it, so the gates judge a lock as
+    the build will: as core copper, by where it lies), and the generated objects — the gen file's pours, rule
+    areas, drawings and role groups, and every "g" piece's own object — in the gen file's order. Returns (text,
+    {uuid: handle})."""
+    from copy import copy
+
     from .gen import assign_ids
-    from .layout_emit import emit_board, stamp, uuid_of
-    from .route_native import to_objects
+    from .layout_emit import emit_board, uuid_of
 
     st = ctx.st
     name = st.name
     ents = st.entries if entries is None else entries
-    pieces = [e.piece for e in ents]
-    cu, groups = to_objects(pieces, name)
-    cu = stamp(ctx.design, cu)
-    core_objs = [*ctx.core_cu, *ctx.core_gr]
-    assign_ids(cu, {o.id for o in [*core_objs, *st.rest_cu, *st.rest_gr]}, groups, uuid_ids={uuid_of(o, name): o.id for o in core_objs})
-    for c, e in zip(cu, ents):
-        c.where = e.h
-    all_cu = [*ctx.core_cu, *st.rest_cu, *cu]
-    all_gr = [*ctx.core_gr, *st.rest_gr, *groups]
-    text = emit_board(st.base_text, st.poses, all_cu, all_gr, design=ctx.design, board=name)
-    return text, cu, groups
+    core_cu, core_gr, line_h, _text = candidate_core(ctx, ents, reserves)
+    gobjs = [e.obj for e in ents if e.origin == "g" and e.obj is not None]
+    unnamed = [o for o in [*st.rest_cu, *st.rest_gr] if not o.id]
+    if unnamed:
+        assign_ids([o for o in unnamed if not hasattr(o, "f")], {o.id for o in [*core_cu, *core_gr, *gobjs, *st.rest_cu, *st.rest_gr] if o.id}, [o for o in unnamed if hasattr(o, "f")])
+    cu = sorted([*st.rest_cu, *gobjs], key=_gen_line)
+    ids = {o.id for o in [*core_cu, *core_gr, *cu, *st.rest_gr]}
+    groups = []
+    for g in st.gen_groups:
+        members = tuple(m for m in g.f.get("members", ()) if m in ids)
+        if members:
+            g2 = copy(g)
+            g2.f = {**g.f, "members": members}
+            groups.append(g2)
+    gr = sorted([*st.rest_gr, *groups], key=_gen_line)
+    text = emit_board(st.base_text, st.poses, [*core_cu, *cu], [*core_gr, *gr], design=ctx.design, board=name)
+    hmap = {uuid_of(c, name): line_h.get(_gen_line(c)) or ("c" + _line_of(c.where or "")) for c in [*core_cu, *core_gr] if getattr(c, "where", "")}
+    hmap.update({uuid_of(e.obj, name): e.h for e in ents if e.origin == "g" and e.obj is not None})
+    return text, hmap
 
 
 FILL_GATES = (
@@ -1236,7 +1444,7 @@ def cmd_check(ctx: Ctx, a) -> dict:
     ver = verify_copper(ctx.scene, [e.piece for e, _ in mine], ctx.st.job.constraints, ids=[it.id for _, it in mine]) if mine else []
     t["verify_s"] = _r(time.perf_counter() - t0, 4)
     t0 = time.perf_counter()
-    text, _cu, _gr = session_text(ctx)
+    text, _h = session_text(ctx)
     t["emit_s"] = _r(time.perf_counter() - t0, 4)
     t0 = time.perf_counter()
     doc = roles_doc(text)
@@ -1253,6 +1461,8 @@ def cmd_check(ctx: Ctx, a) -> dict:
             fill = head in FILL_GATES or (head == CHAIN_GATE and f.split(" ", 1)[0] in poured)
             (filled_only if fill else fails).setdefault(head.rstrip(": "), []).append(f)
     facts = []
+    if not preview_current(ctx):
+        facts.append(_stale_fact(ctx))
     if now:
         facts.append("open: " + ", ".join(f"{n} {k}" for n, k in sorted(now.items())))
     facts += [f"{c['rule']}: {c['a']['h'] or c['a']['owner']} [{c['a']['net']}] against {c['b']['h'] or c['b']['owner']} [{c['b']['net']}] at {c['at']}: {c['have_mm']} mm of {c['need_mm']} mm ({c['why']})" for c in clash]
@@ -1263,6 +1473,7 @@ def cmd_check(ctx: Ctx, a) -> dict:
         "facts": facts,
         "open": now,
         "open_at_open": ctx.st.open0,
+        "preview": _preview_doc(ctx),
         "clearance": clash,
         "self_check": ver,
         "self_check_note": "verify_copper over the tool's pieces: the patterns' self-check (octilinear legs, turns, lanes); the batch does not hold router copper to it, so it is reported, not a fact",
@@ -1278,12 +1489,11 @@ def cmd_check(ctx: Ctx, a) -> dict:
 def cmd_kicad(ctx: Ctx, a) -> dict:
     from .build import _plane_gate
     from .compile import compile_design
-    from .layout_emit import uuid_of
     from .layout_job import roles_doc
     from .netcheck import check_copper
     from .project import write_sidecars
 
-    text, cu, _gr = session_text(ctx)
+    text, by_uuid = session_text(ctx)
     out = session_dir(ctx.board) / "board.kicad_pcb"
     out.parent.mkdir(parents=True, exist_ok=True)
     write_sidecars(ctx.design, compile_design(ctx.design), out, name=ctx.st.name)
@@ -1296,8 +1506,6 @@ def cmd_kicad(ctx: Ctx, a) -> dict:
 
     _g, gate_fails = text_gates(saved, ctx.design, doc, compile_design(ctx.design).constraints, unrouted=sorted(_open_counts(ctx.scene)), planes_fails=planes["fails"])
     gates = {head.rstrip(": "): fl for head, fl in gate_fails if fl}
-    by_uuid = {c.uuid: e.h for c, e in zip(cu, ctx.st.entries)}
-    by_uuid.update({uuid_of(c, ctx.st.name): "c" + _line_of(c.where or "") for c in [*ctx.core_cu, *ctx.core_gr] if getattr(c, "where", "")})
     import re
 
     items = []
@@ -1321,62 +1529,210 @@ def cmd_kicad(ctx: Ctx, a) -> dict:
     }
 
 
-# --- commit ------------------------------------------------------------------------------------------
+# --- preview, lock, commit, uncommit, reserve ----------------------------------------------------------
 
 
-def _fmt(v: float) -> str:
-    return repr(round(float(v), 6))
+def _frozen(pl):
+    """A placement as the session keeps it: its emit base built, the design reference dropped (pickled)."""
+    _ = pl.text
+    pl._emit = None
+    return pickle.loads(pickle.dumps(pl, protocol=5))
 
 
-def piece_line(p, ident: str) -> str:
-    if p.kind == "seg":
-        return f"Seg({p.net!r}, ({_fmt(p.a[0])}, {_fmt(p.a[1])}), ({_fmt(p.b[0])}, {_fmt(p.b[1])}), layer={p.layer!r}, width={_fmt(p.w)}, locked=True, id={ident!r})"
-    return f"Via({p.net!r}, ({_fmt(p.a[0])}, {_fmt(p.a[1])}), size={_fmt(p.w)}, drill={_fmt(p.drill)}, layers={tuple(p.layer)!r}, locked=True, id={ident!r})"
+def _key(o) -> tuple:
+    from .layout_job import adopt_key
+
+    return repr(adopt_key(o))  # a pour's fields hold dicts and lists: compared by their text
 
 
-def _safe(net: str) -> str:
-    return "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in net)
+def _obj_doc(o) -> dict:
+    if o.kind == "via":
+        return {"kind": "via", "net": o.net, "at": _pt(o.at), "size": _r(o.size or 0), "drill": _r(o.drill or 0)}
+    if o.kind in ("seg", "arc"):
+        return {"kind": o.kind, "net": o.net, "layer": o.layer, "a": _pt(o.a), "b": _pt(o.b), "w": _r(o.width or 0)}
+    return {"kind": o.kind, "net": o.net, "layer": o.layer or list(o.layers or ())}
 
 
-def cmd_commit(ctx: Ctx, a) -> dict:
+def build_of(ctx: Ctx) -> dict:
+    """The build of the candidate, in process: `layout.core.py` as `commit` would write it, placed (`place_native.place`,
+    as the build places it: core copper sets a derived outline's routing box) and routed by `layout_job`, the build's
+    own route stage — patterns, fanout, taps, the router, stitching, relax, prune, merge, the adoption passes, the
+    outline fit — writing its gen and its board under `tool/preview/`. Nothing a build reads is written. Returns the
+    record; `preview` adopts it."""
+    import shutil
+
+    from .language import load_board
+    from .layout_job import layout_job
+    from .place_native import place
+    from .project import layout_dir
+
+    st = ctx.st
+    t0 = time.perf_counter()
+    text, rows = candidate_text(ctx)
+    d = session_dir(ctx.board) / "preview"
+    if d.exists():
+        shutil.rmtree(d)
+    (d / "core").mkdir(parents=True)
+    (d / "core" / "layout.core.py").write_text(text)
+    try:
+        design = load_board(ctx.board, core_path=d / "core" / "layout.core.py")
+    except ValueError as exc:
+        raise Refused([f"the session's locks as layout.core.py lines do not load: {exc}"])
+    pl = place(design, name=st.name, base=layout_dir(ctx.board) / "routed")
+    if pl.error or pl.orient_error:
+        return {"error": f"placement refused: {pl.error or pl.orient_error}", "text": text}
+    kept = _frozen(pl)
+    t_place = time.perf_counter() - t0
+    step = layout_job(design, out=d / "layout.kicad_pcb", board=ctx.board, name=st.name, placement=pl)
+    return {"step": step, "text": text, "rows": rows, "placement": kept, "design": design, "gen": d / "layout.gen.py", "board": d / "layout.kicad_pcb", "place_s": _r(t_place, 3), "route_s": _r(time.perf_counter() - t0 - t_place, 3)}
+
+
+def adopt(ctx: Ctx, got: dict) -> dict:
+    """Make the session show the build `build_of` made: its placement, its gen's generated copper (every "g" piece,
+    replaced), its pours, rule areas, drawings and role groups. The locks stay. Returns what changed against the
+    generated copper the session showed before: `added` and `removed` objects, by net."""
+    st = ctx.st
+    before = {_key(e.obj): e for e in st.entries if e.origin == "g" and e.obj is not None}
+    before_rest = {_key(c): c for c in st.rest_cu}
+    entries, rest, gr_rest, groups, _poses = _gen_pieces(ctx.design, got["gen"], got["placement"].job.constraints, st.name)
+    after = {_key(e.obj): e for e in entries}
+    after_rest = {_key(c): c for c in rest}
+    added = [after[k] for k in after if k not in before]
+    removed = [before[k] for k in before if k not in after]
+    added_rest = [after_rest[k] for k in after_rest if k not in before_rest]
+    removed_rest = [before_rest[k] for k in before_rest if k not in after_rest]
+    pl = got["placement"]
+    st.placement = pl
+    st.job, st.feet, st.poses, st.base_text = pl.job, pl.feet, list(pl.poses), pl.text
+    st.entries = [e for e in st.entries if e.origin != "g"] + entries
+    st.rest_cu, st.rest_gr, st.gen_groups, st.gen_file = rest, gr_rest, groups, str(got["gen"])
+    ctx.cache.clear()
+    ctx.core_cu, ctx.core_gr = _core(ctx.design, ctx.board, st)
+    ctx.scene, ctx.handles, ctx.core_tracks = _scene(ctx.design, st, ctx.core_cu)
+    step = got["step"]
+    st.preview = {"fp": fingerprint(ctx), "source": "preview", "call": st.calls, "unrouted": sorted(step.get("unrouted") or []), "moves": list(step.get("moves") or []), "gen": str(got["gen"]), "board": str(got["board"]), "core": _sha_text(got["text"])}
+
+    def by_net(objs, handle=True):
+        out: dict = {}
+        for x in objs:
+            o = x.obj if handle else x
+            row = _obj_doc(o)
+            if handle:
+                row = {"h": x.h, "reason": x.piece.reason, **row}
+            out.setdefault(o.net or "", []).append(row)
+        return out
+
+    return {"added": by_net(added), "removed": by_net(removed), "pours_added": by_net(added_rest, False), "pours_removed": by_net(removed_rest, False)}
+
+
+def _change_lines(diff: dict) -> list[str]:
+    out = []
+    for what, word in (("added", "lays"), ("removed", "does not lay")):
+        for net, rows in sorted(diff[what].items()):
+            segs = [r for r in rows if r["kind"] != "via"]
+            vias = [r for r in rows if r["kind"] == "via"]
+            parts = []
+            was = "was " if what == "removed" else ""  # a removed piece's handle is a line of the gen file it came from
+            if segs:
+                parts.append(f"{len(segs)} track{'s' if len(segs) != 1 else ''} (" + "; ".join(f"{was}{r['h']} {r['reason']} {r['layer']} ({r['a'][0]:g},{r['a'][1]:g})-({r['b'][0]:g},{r['b'][1]:g}) {r['w']:g} mm" for r in segs[:6]) + (f"; {len(segs) - 6} more" if len(segs) > 6 else "") + ")")
+            if vias:
+                parts.append(f"{len(vias)} via{'s' if len(vias) != 1 else ''} (" + "; ".join(f"{was}{r['h']} {r['reason']} at ({r['at'][0]:g},{r['at'][1]:g})" for r in vias[:6]) + (f"; {len(vias) - 6} more" if len(vias) > 6 else "") + ")")
+            out.append(f"{net}: the build {word} " + " and ".join(parts) + (" the session showed" if what == "removed" else " the session did not show"))
+    for what, word in (("pours_added", "draws"), ("pours_removed", "does not draw")):
+        for net, rows in sorted(diff[what].items()):
+            out.append(f"{net or 'no net'}: the build {word} {len(rows)} pour/rule area object(s) " + ("the session did not show" if what == "pours_added" else "the session showed") + " (the outline fit redraws the pours)")
+    return out
+
+
+def _generated_doc(st) -> dict:
+    out: dict = {}
+    for e in st.entries:
+        if e.origin == "g":
+            d = out.setdefault(e.piece.net, {})
+            d[e.piece.reason] = d.get(e.piece.reason, 0) + 1
+    return {n: dict(sorted(v.items())) for n, v in sorted(out.items())}
+
+
+def cmd_preview(ctx: Ctx, a) -> dict:
+    """Lay what the build lays around the session's locks, and show it: the generated copper becomes the build's
+    (every "g" piece replaced), so `state`, `show`, `check` and `kicad` judge the board the build will make."""
+    got = build_of(ctx)
+    step = got.get("step") or {}
+    err = got.get("error") or step.get("error")
+    if err:
+        return {"ok": False, "facts": [f"the build of the session's locks refuses: {err}"], "adopted": False}
+    diff = adopt(ctx, got)
+    return {
+        "ok": True,
+        "call": f"t{ctx.st.calls}",
+        "changes": _change_lines(diff),
+        **diff,
+        "generated": _generated_doc(ctx.st),
+        "unrouted": ctx.st.preview["unrouted"],
+        "moves": ctx.st.preview["moves"],
+        "adopted": sorted(step.get("adopted") or []),
+        "locked": sorted(step.get("locked") or []),
+        "gen": ctx.st.preview["gen"],
+        "time": {"place_s": got["place_s"], "route_s": got["route_s"]},
+        "note": "the generated copper is the build's of these locks: the same function and inputs as `pcbc build --upto route`, without KiCad's DRC (`pcbc tool kicad` runs it on this board)",
+    }
+
+
+def _hits(ctx: Ctx, what: list[str], origin: str) -> tuple[list, list[str]]:
+    """The session entries of `origin` that handles, nets or links name; and the facts for names that hit none."""
+    st = ctx.st
+    hit, facts = [], []
+    for w in what:
+        if w[:1] in "gt" and w[1:].replace(".", "").isdigit():
+            got = [e for e in st.entries if e.origin == origin and (e.h == w or (("." not in w) and e.h.startswith(w + ".")))]
+        elif ":" in w:
+            _net, keys = resolve_links_any(ctx, w)
+            got = [e for e in st.entries if e.origin == origin and (e.link == w or (e.piece.link and e.piece.link in keys))]
+        else:
+            got = [e for e in st.entries if e.origin == origin and e.piece.net == w]
+        if not got:
+            facts.append(f"{w}: no {'generated' if origin == 'g' else 'tool'} piece of the session is named by it")
+        hit += [e for e in got if e not in hit]
+    return hit, facts
+
+
+def cmd_lock(ctx: Ctx, a) -> dict:
+    """Take generated pieces as the AI's locks: each becomes a tool piece of this call (`t<n>.<k>`), which `commit`
+    writes. Ripping that piece undoes the lock (the next preview shows what the build lays instead)."""
+    st = ctx.st
+    facts, want = [], []
+    for w in a.what:
+        if w.startswith("c") and w[1:].isdigit():
+            facts.append(f"{w}: layout.core.py:{w[1:]} is already a lock in layout.core.py")
+        elif any(e.origin == "t" and (e.h == w or e.h.startswith(w + ".")) for e in st.entries):
+            facts.append(f"{w}: already the AI's (a tool piece, which commit writes)")
+        else:
+            want.append(w)
+    hit, f2 = _hits(ctx, want, "g")
+    facts += f2
+    if facts:
+        raise Refused(facts)
+    n = st.calls
+    mapping = {}
+    for k, e in enumerate(hit, 1):
+        mapping[e.h] = f"t{n}.{k}"
+        e.h, e.origin, e.call, e.link, e.obj = f"t{n}.{k}", "t", n, e.piece.link or f"lock {e.h}", None
+    st.touched.update({e.piece.net for e in hit})
+    ctx.scene, ctx.handles, ctx.core_tracks = _scene(ctx.design, st, ctx.core_cu)
+    return {"ok": True, "call": f"t{n}", "locked": mapping, "nets": sorted({e.piece.net for e in hit}), "preview_current": preview_current(ctx)}
+
+
+def _commit_lines(ctx: Ctx, text: str, board: Path) -> list[str]:
+    """The build's own core refusals, in process, on the candidate text: `load_core`, `stamp`, the board minimums
+    (`check_layout`) and the compiled clearances (`_clearance_clashes`). KiCad's round trip stays in the build."""
     from .language import load_board
     from .layout_emit import stamp
     from .layout_job import _clearance_clashes, check_layout, feet_pads, load_core
 
     st = ctx.st
-    board = ctx.board
-    real = board.parent / "layout.core.py"
-    ov = _overlay(board)
-    text = ov.read_text() if ov.exists() else (real.read_text() if real.exists() else "")
-    nets = sorted(st.touched)
-    if a.nets:
-        want = set(a.nets.split(","))
-        bad = sorted(want - set(nets))
-        if bad:
-            raise Refused([f"--nets {','.join(bad)}: the session neither routed nor ripped it"])
-        nets = [n for n in nets if n in want]
-    taken = {c.id for c in ctx.core_cu}
-    lines = []
-    used_calls = sorted({e.call for e in st.entries if e.piece.net in nets and e.origin == "t"})
-    for net in nets:
-        es = [e for e in st.entries if e.piece.net == net]
-        k = 0
-        for e in es:
-            k += 1
-            ident = f"tool-{_safe(net)}-{k}"
-            while ident in taken:
-                k += 1
-                ident = f"tool-{_safe(net)}-{k}"
-            taken.add(ident)
-            lines.append((e, piece_line(e.piece, ident)))
-    block = ""
-    if lines:
-        head = f"# pcbc tool commit: {', '.join(nets)} — every session piece of these nets, locked (journal calls {', '.join('t' + str(c) for c in used_calls) or 'none'}; gen lines {', '.join(e.h for e, _ in lines if e.origin == 'g') or 'none'})"
-        block = "\n" + head + "\n" + "\n".join(x for _e, x in lines) + "\n"
-    cand = (text if text.endswith("\n") or not text else text + "\n") + block
     d = session_dir(board) / "commit"
     d.mkdir(parents=True, exist_ok=True)
-    (d / "layout.core.py").write_text(cand)
+    (d / "layout.core.py").write_text(text)
     facts = []
     try:
         design = load_board(board, core_path=d / "layout.core.py")
@@ -1388,34 +1744,234 @@ def cmd_commit(ctx: Ctx, a) -> dict:
         facts += f1 + _clearance_clashes(design, st.feet, core_cu, job=st.job)
     except ValueError as exc:
         facts.append(str(exc))
-    first = next((k + 1 for k, ln in enumerate(cand.split("\n")) if lines and ln == lines[0][1]), 0)
-    doc = {"ok": not facts, "dry": bool(a.dry), "nets": nets, "moves": st.moved, "lines": [x for _e, x in lines], "first_line": first, "facts": facts}
-    if facts:
-        doc["ok"] = False
-        return doc
+    return facts
+
+
+def cmd_commit(ctx: Ctx, a) -> dict:
+    """Write the session's locks — every tool piece, every reserved via spot, the overlay's moves — into
+    `layout.core.py`, as the candidate text `preview` built. A commit writes only a file whose build the session
+    shows: when the preview is not current it is run here first, and if the build lays anything the session did
+    not show, nothing is written; the session then shows it, and the same commit again writes."""
+    st = ctx.st
+    board = ctx.board
+    real = board.parent / "layout.core.py"
+    ov = _overlay(board)
+    mine = [e for e in st.entries if e.origin == "t"]
+    nets = sorted({e.piece.net for e in mine} | {r["net"] for r in st.reserves})
+    if a.nets:
+        want = set(a.nets.split(","))
+        facts = [f"--nets {n}: the session holds no lock on it" for n in sorted(want - set(nets))]
+        outside = sorted(set(nets) - want)
+        if outside:
+            hs = {n: sorted({e.h for e in mine if e.piece.net == n} | {r["h"] for r in st.reserves if r["net"] == n}, key=_hkey) for n in outside}
+            facts.append("commit writes every lock the session holds, so that the build of layout.core.py is the board the session shows; "
+                         "these are outside --nets: " + "; ".join(f"{n} ({', '.join(h[:8])}{', ...' if len(h) > 8 else ''})" for n, h in hs.items())
+                         + " (`pcbc tool rip` removes a lock; `pcbc tool uncommit` takes one back out of layout.core.py after a commit)")
+        if facts:
+            raise Refused(facts)
+    text, rows = candidate_text(ctx)
+    doc = {"ok": True, "dry": bool(a.dry), "nets": nets, "moves": st.moved, "lines": [x for _n, _h, x in rows], "first_line": rows[0][0] if rows else 0, "facts": []}
     if a.dry:
-        return doc
-    real.write_text(cand)
+        # A dry commit is the lines and the in-process refusals only, judged on the session's placement: it runs no
+        # build (`preview` does, and places the board again as the build will).
+        facts = _commit_lines(ctx, text, board)
+        return {**doc, "ok": not facts, "facts": facts, "preview": _preview_doc(ctx)}
+    if not preview_current(ctx):
+        got = build_of(ctx)
+        step = got.get("step") or {}
+        err = got.get("error") or step.get("error")
+        if err:
+            return {**doc, "ok": False, "facts": [f"the build of these locks refuses: {err}"]}
+        diff = adopt(ctx, got)
+        changes = _change_lines(diff)
+        doc["preview"] = {"call": f"t{st.calls}", "unrouted": st.preview["unrouted"], "moves": st.preview["moves"], "changes": changes, "time": {"place_s": got["place_s"], "route_s": got["route_s"]}}
+        if changes:
+            return {**doc, "ok": False, "facts": ["nothing was written: the build of these locks makes copper the session did not show, and the session shows it now (`pcbc tool state`, `show`, `check`); the same commit again writes it"] + changes}
+    facts = _commit_lines(ctx, text, board)  # on the placement the build makes of this file (the preview's)
+    if facts:
+        return {**doc, "ok": False, "facts": facts}
+    doc["unrouted"] = st.preview.get("unrouted", [])
+    real.write_text(text)
     if ov.exists():
         ov.unlink()
-    committed = {e.h for e, _ in lines}
+    committed = {h for _n, h, _x in rows}
     st.entries = [e for e in st.entries if e.h not in committed]
+    st.reserves = [r for r in st.reserves if r["h"] not in committed]
     st.touched -= set(nets)
     st.moved = {}
+    ctx.cache.clear()
+    ctx.core_cu, ctx.core_gr = _core(ctx.design, board, st)
+    ctx.scene, ctx.handles, ctx.core_tracks = _scene(ctx.design, st, ctx.core_cu)
+    st.preview = {**st.preview, "fp": fingerprint(ctx)}
     sd = _stamp_doc(board)
     sd["core_written"] = _sha(real)
     sd["commits"] = sd.get("commits", 0) + 1
     _save(board, st, sd)
-    doc["next"] = "pcbc build --upto route (the judge); then `pcbc tool open` on the fresh gen"
+    doc["next"] = "pcbc build --upto route (the judge): its gen is the session's (`tool/preview/layout.gen.py`)"
     return doc
+
+
+def _core_calls(text: str) -> dict[int, tuple]:
+    """{line: (call name, first argument, keywords, one line?)} of every top-level call statement of a core file."""
+    out = {}
+    for node in ast.parse(text).body:
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name):
+            c = node.value
+            first = c.args[0].value if c.args and isinstance(c.args[0], ast.Constant) else None
+            kws = {k.arg: k.value for k in c.keywords if k.arg}
+            for ln in range(node.lineno, node.end_lineno + 1):
+                out[ln] = (c.func.id, first, kws, node.lineno == node.end_lineno, node.lineno, node.end_lineno)
+    return out
+
+
+def cmd_uncommit(ctx: Ctx, a) -> dict:
+    """Take committed lines back out of `layout.core.py` into the session: a net's one-line `Seg`/`Via` lines, or a
+    range of lines (`c19-c28`, `19-28`, `c21`), each a one-line `Seg`/`Via` or a reserved via spot; comment and blank
+    lines in a range are passed over. Each comes back as a tool piece (or a reserved spot) of this call, which the
+    session can rip or keep and commit again. A commit header left with no lines goes with them."""
+    st = ctx.st
+    board = ctx.board
+    real = board.parent / "layout.core.py"
+    text = real.read_text() if real.exists() else ""
+    calls = _core_calls(text)
+    lines = text.split("\n")
+    want: list[int] = []
+    facts = []
+    for w in a.what:
+        s = w.replace("c", "")
+        if s.replace("-", "").isdigit() and s:
+            lo, _sep, hi = s.partition("-")
+            lo_n, hi_n = int(lo), int(hi or lo)
+            if lo_n > hi_n or hi_n > len(lines):
+                facts.append(f"{w}: layout.core.py has {len(lines) - 1} lines")
+                continue
+            for ln in range(lo_n, hi_n + 1):
+                body = lines[ln - 1].strip()
+                if not body or body.startswith("#"):
+                    continue
+                c = calls.get(ln)
+                if c is None:
+                    facts.append(f"layout.core.py:{ln}: not a call; uncommit takes Seg, Via and reserved-via Pour lines")
+                    continue
+                name, _first, kws, one, l0, l1 = c
+                ok = name in ("Seg", "Via") or (name == "Pour" and isinstance(kws.get("name"), ast.Constant) and str(kws["name"].value).startswith("tool-reserve-"))
+                if not ok:
+                    facts.append(f"layout.core.py:{ln}: {name}(...) is not a Seg, a Via or a reserved via spot; uncommit takes those only")
+                elif not one:
+                    facts.append(f"layout.core.py:{l0}-{l1}: {name}(...) spans several lines; uncommit takes one-line lines")
+                elif ln not in want:
+                    want.append(ln)
+        else:
+            mine = sorted({c[4] for ln, c in calls.items() if c[0] in ("Seg", "Via") and c[1] == w})
+            if not mine:
+                facts.append(f"{w}: layout.core.py has no Seg or Via line on it")
+            for ln in mine:
+                c = calls[ln]
+                if not c[3]:
+                    facts.append(f"layout.core.py:{c[4]}-{c[5]}: {c[0]}({w!r}, ...) spans several lines; uncommit takes one-line lines")
+                elif ln not in want:
+                    want.append(ln)
+    if facts:
+        raise Refused(facts)
+    if not want:
+        raise Refused([f"{' '.join(a.what)}: no line to uncommit"])
+    by_line = {_gen_line(c): c for c in ctx.core_cu}
+    n = st.calls
+    back, k = [], 0
+    for ln in sorted(want):
+        c = by_line.get(ln)
+        if c is None:
+            raise Refused([f"layout.core.py:{ln}: the session's core has no copper object at this line"])
+        k += 1
+        h = f"t{n}.{k}" if c.kind != "pour" else f"r{n}.{k}"
+        if c.kind == "pour":
+            from .layout_prims import flat_points
+
+            pts = tuple(tuple(p) for p in flat_points(c.points))
+            net = str(c.name)[len("tool-reserve-"):]
+            at = (round(sum(p[0] for p in pts) / len(pts), 4), round(sum(p[1] for p in pts) / len(pts), 4))
+            st.reserves.append({"h": h, "net": net, "at": at, "size": None, "clearance": None, "layers": tuple(c.layers or ((c.layer,) if c.layer else ("F.Cu", "B.Cu"))), "pts": pts, "call": n})
+        else:
+            from .route_native import _core_piece
+
+            (p,) = _core_piece(c)
+            p = replace(p, reason="route", owner=c.net or "")
+            st.entries.append(Entry(h, "t", p, n, f"uncommit layout.core.py:{ln}"))
+            st.touched.add(c.net)
+        back.append({"line": ln, "h": h, "text": lines[ln - 1]})
+    drop = set(want)
+    # A commit header (and the blank line before it) whose block is now empty goes with it.
+    for i, ln_text in enumerate(lines, 1):
+        if ln_text.startswith("# pcbc tool commit:"):
+            j = i + 1
+            block = []
+            while j <= len(lines) and lines[j - 1].strip() and not lines[j - 1].startswith("#"):
+                block.append(j)
+                j += 1
+            if block and all(b in drop for b in block):
+                drop.add(i)
+                if i > 1 and not lines[i - 2].strip():
+                    drop.add(i - 1)
+    new = "\n".join(t for i, t in enumerate(lines, 1) if i not in drop)
+    ov = _overlay(board)
+    if ov.exists():
+        ol = ov.read_text().split("\n")
+        ov.write_text("\n".join(t for i, t in enumerate(ol, 1) if i not in drop))
+    shift = lambda x: x - sum(1 for d in drop if d < x)  # noqa: E731
+    st.moved = {r: {**m, "line": shift(m["line"])} for r, m in st.moved.items()}
+    real.write_text(new)
+    sd = _stamp_doc(board)
+    sd["core_written"] = _sha(real)
+    _save(board, st, sd)
+    ctx.cache.clear()
+    from .language import load_board
+
+    ctx.design = load_board(board, core_path=ov if ov.exists() else None)
+    ctx.core_cu, ctx.core_gr = _core(ctx.design, board, st)
+    ctx.scene, ctx.handles, ctx.core_tracks = _scene(ctx.design, st, ctx.core_cu)
+    return {"ok": True, "call": f"t{n}", "uncommitted": back, "removed_lines": sorted(drop), "preview_current": preview_current(ctx),
+            "next": "the lines are the session's again (tool pieces or reserved spots of this call): rip them, or keep them; `pcbc tool preview` lays what the build lays without them"}
+
+
+def _reserve(ctx: Ctx, net: str, at, size: float, clearance: float, n: int, k: int) -> dict:
+    sc = ctx.scene
+    lays = tuple(L for L in sc.layers)
+    r = {"h": f"r{n}.{k}", "net": net, "at": (round(at[0], 4), round(at[1], 4)), "size": _r(size), "clearance": _r(clearance), "layers": lays, "pts": reserve_pts(at, size, clearance), "call": n}
+    it = _reserve_item(r, sc)
+    from .route_geom import gap
+
+    hit = [f"{ctx.handles.get(o.id) or o.label()} [{o.net}]" for o in sc.items if o.kind in ("track", "via") and o.copper is not None and (o.layers & it.layers) and gap(o.copper, it.copper) < -1e-9]
+    if hit:
+        raise Refused([f"a reserved via spot at ({at[0]:g},{at[1]:g}) ({size:g} mm via + {clearance:g} mm clearance) overlaps copper already down: " + ", ".join(hit[:8])])
+    return r
+
+
+def cmd_reserve(ctx: Ctx, a) -> dict:
+    """Reserve the spot of a future via: a rule area no track or via may enter (the via's copper grown by its
+    clearance), held in the session's scene for every later search and written by `commit` as a core rule area."""
+    from .route_cost import net_cost
+
+    cs = ctx.st.job.constraints
+    nets = {it.net for it in ctx.scene.items if it.kind == "pad" and it.net}
+    if a.net not in nets:
+        raise Refused([f"--net {a.net!r} is not a net with a pad on this board"])
+    nc = net_cost(cs, a.net)
+    size = a.size if a.size is not None else nc.via_dia
+    if size < nc.via_dia - 1e-9:
+        raise Refused([f"--size {size:g}: smaller than {a.net}'s via of {nc.via_dia:g} mm ({nc.prov.get('via') or 'its class'})"])
+    n = ctx.st.calls
+    got = [_reserve(ctx, a.net, _parse_pt(s)[0], size, nc.clearance_mm, n, k) for k, s in enumerate(a.at, 1)]
+    ctx.st.reserves += got
+    ctx.scene, ctx.handles, ctx.core_tracks = _scene(ctx.design, ctx.st, ctx.core_cu)
+    return {"ok": True, "call": f"t{n}", "reserved": [{"h": r["h"], "net": r["net"], "at": list(r["at"]), "size": r["size"], "clearance": r["clearance"], "outline": [list(p) for p in r["pts"]]} for r in got]}
 
 
 # --- open --------------------------------------------------------------------------------------------
 
 
 def _gen_pieces(design, gen: Path, cs, name: str):
-    """The last build's gen as session pieces (tracks and vias) and the rest (pours, rule areas, drawings,
-    poses). Each piece keeps its role: the reason and, on a path's copper, the link key, read off its
+    """A gen file as session pieces (tracks and vias, each with its gen object) and the rest (pours, rule areas,
+    drawings, the role groups, poses). Each piece keeps its role: the reason and, on a path's copper, the link key, read off its
     `pcbc:<reason>:<owner>` group."""
     from .language import load_layout
     from .route_emit import seg_piece, via_piece
@@ -1448,12 +2004,13 @@ def _gen_pieces(design, gen: Path, cs, name: str):
             p = seg_piece(c.net or "", reason, c.layer, c.a, c.b, c.width, owner=own, uuid=c.uuid or "", link=link)
         else:
             p = via_piece(c.net or "", reason, c.at, c.size, c.drill, layers=tuple(c.layers or ("F.Cu", "B.Cu")), owner=own, uuid=c.uuid or "", link=link)
-        entries.append(Entry("g" + _line_of(where), "g", p))
+        entries.append(Entry("g" + _line_of(where), "g", p, obj=c))
     gr_rest = [g for g in gr if not (g.kind == "group" and str(g.f.get("name", "")).startswith("pcbc:"))]
+    groups = [g for g in gr if g.kind == "group" and str(g.f.get("name", "")).startswith("pcbc:")]
     design.copper = design.copper[:n0]
     design.graphics = design.graphics[:g0]
     design.poses = design.poses[:p0]
-    return entries, rest, gr_rest, poses
+    return entries, rest, gr_rest, groups, poses
 
 
 def cmd_open(board: Path, a) -> dict:
@@ -1498,19 +2055,20 @@ def cmd_open(board: Path, a) -> dict:
             if gen.stat().st_mtime < max(board.stat().st_mtime, (board.parent / "layout.core.py").stat().st_mtime if (board.parent / "layout.core.py").exists() else 0):
                 raise Refused([f"layout.gen.py is older than {board.name} or layout.core.py and the last build left no route stamp: it is not this source's"])
             notes.append("the last build left nets unrouted, so the route stage wrote no stamp; layout.gen.py is accepted because its poses are this placement's, pose for pose (checked below), and it is newer than board.py and layout.core.py")
-        entries, rest, gr_rest, gposes = _gen_pieces(design, gen, pl.job.constraints, name)
+        entries, rest, gr_rest, groups, gposes = _gen_pieces(design, gen, pl.job.constraints, name)
         mine = {p.ref: (tuple(p.at), p.rot, p.layer) for p in pl.poses}
         theirs = {p.ref: (tuple(p.at), p.rot, p.layer) for p in gposes}
         if mine != theirs:
             diff = sorted(r for r in set(mine) | set(theirs) if mine.get(r) != theirs.get(r))
             raise Refused([f"layout.gen.py's poses are not this placement's ({', '.join(diff[:6])}): it was built from other sources; run `pcbc build --upto route`"])
-        st.entries, st.rest_cu, st.rest_gr = entries, rest, gr_rest
+        st.entries, st.rest_cu, st.rest_gr, st.gen_groups, st.gen_file = entries, rest, gr_rest, groups, str(gen)
     else:
         st.rest_cu = stamp(design, [*pl.copper, *plane_pours(design, pl.job, name)])
         st.rest_gr = [*pl.graphics, *pl.marks]
     t["gen_s"] = _r(time.perf_counter() - t0)
     t0 = time.perf_counter()
     st.base_text = pl.text
+    st.placement = _frozen(pl)
     t["base_s"] = _r(time.perf_counter() - t0)
     st.notes = notes
     t0 = time.perf_counter()
@@ -1518,8 +2076,14 @@ def cmd_open(board: Path, a) -> dict:
     sc, handles, _ct = _scene(design, st, core_cu)
     st.open0 = _open_counts(sc)
     t["scene_s"] = _r(time.perf_counter() - t0)
+    if src == "gen":
+        # The gen is the build of layout.core.py as it is (its stamp, or its poses and its age, checked above): what
+        # the session shows is the build of its (no) locks, until a lock changes.
+        ctx = Ctx(board, design, st, core_cu, _gr, sc, handles, _ct, 0.0)
+        st.preview = {"fp": fingerprint(ctx), "source": "build", "gen": str(gen)}
     _save(board, st, {"inputs": _inputs_now(board, design), "gen": _sha(gen) if src == "gen" else None, "from": src, "opened": time.strftime("%Y-%m-%dT%H:%M:%S") + f".{time.time_ns() % 1_000_000_000:09d}"})
-    return {"ok": True, "board": name, "from": src, "pieces": len(st.entries), "open": st.open0, "notes": notes, "time": t, "session": str(d)}
+    return {"ok": True, "board": name, "from": src, "pieces": len(st.entries), "open": st.open0, "notes": notes, "time": t, "session": str(d),
+            "preview_current": bool(st.preview), "generated": _generated_doc(st)}
 
 
 # --- show --------------------------------------------------------------------------------------------
@@ -1563,6 +2127,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--avoid", action="append", help="x0,y0,x1,y1[@L]: a temporary keepout (repeatable)")
     p.add_argument("--budget", type=int, help=f"node expansions (default {BUDGET})")
     p.add_argument("--pair", action="store_true", help="lay this link of a Pair's Path with its partner's as one object (route_pair)")
+    p.add_argument("--reserve-via", action="append", help="x,y: keep the spot of a future via of this net clear (its copper grown by its clearance); kept with the copper and written by commit (repeatable)")
     p.add_argument("--dry", action="store_true")
     p = add("blockers", "lay the link on pads, edge, keepouts and core only, and name every session item that ideal copper hits")
     p.add_argument("link")
@@ -1572,8 +2137,17 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--budget", type=int)
     p = add("channels", "the congestion map over the session scene")
     p.add_argument("--region")
-    p = add("rip", "remove session pieces (g/t handles, a net, or a link)")
+    p = add("rip", "remove session pieces (g/t/r handles, a net, or a link)")
     p.add_argument("what", nargs="+")
+    p = add("lock", "take generated pieces (g handles, a net, a link) as the AI's locks, which commit writes")
+    p.add_argument("what", nargs="+")
+    add("preview", "lay what the build lays around the session's locks (the build's own route stage, in process) and show it")
+    p = add("reserve", "reserve the spot of a future via: no track or via may enter it; commit writes it as a rule area")
+    p.add_argument("at", nargs="+", help="x,y")
+    p.add_argument("--net", required=True)
+    p.add_argument("--size", type=float, help="the via's diameter (default: the net's via)")
+    p = add("uncommit", "take committed lines back into the session: a net's Seg/Via lines, or a line range c19-c28")
+    p.add_argument("what", nargs="+", help="NET, c<line>, c<a>-c<b> or <a>-<b>")
     p = add("move", "rewrite one Place() in the session overlay and place again")
     p.add_argument("ref")
     p.add_argument("--by")
@@ -1588,8 +2162,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("what", help="NET, NET:A->B or x0,y0,x1,y1")
     p.add_argument("--layers")
     p.add_argument("--px", type=int, default=40)
-    p = add("commit", "write the overlay's moves and every touched net's session copper into layout.core.py as locked lines")
-    p.add_argument("--nets")
+    p = add("commit", "write the session's locks (tool pieces, reserved spots, moves) into layout.core.py, once the session shows their build")
+    p.add_argument("--nets", help="the nets the locks are on: refused if a lock lies outside them")
     p.add_argument("--dry", action="store_true")
     p = add("spice", "bench B1 (a Path's DC current) on the last build's emitted board")
     p.add_argument("--nets")
@@ -1597,8 +2171,10 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
-SESSION_CMDS = {"state": cmd_state, "route": cmd_route, "blockers": cmd_blockers, "channels": cmd_channels, "rip": cmd_rip, "move": cmd_move, "check": cmd_check, "kicad": cmd_kicad, "show": cmd_show, "commit": cmd_commit}
-WRITES = {"route", "rip", "move", "show", "blockers"}
+SESSION_CMDS = {
+    "state": cmd_state, "route": cmd_route, "blockers": cmd_blockers, "channels": cmd_channels, "rip": cmd_rip, "lock": cmd_lock, "move": cmd_move,
+    "check": cmd_check, "kicad": cmd_kicad, "show": cmd_show, "preview": cmd_preview, "reserve": cmd_reserve, "commit": cmd_commit, "uncommit": cmd_uncommit,
+}
 
 
 def run(argv: list[str]) -> tuple[int, dict]:

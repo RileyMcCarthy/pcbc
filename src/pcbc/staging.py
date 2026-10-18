@@ -214,18 +214,22 @@ class Stage:
             fn()
         staged_record = self.root / self.record.name if self.record is not None else None
         if any(self.dir.iterdir()) and self.final.is_dir():
-            # The record leaves first (the canonical directory is then unstamped, never stamped for a directory it
-            # does not describe); the directories are exchanged in one step where the system can (`exchange`), so a
-            # kill between two renames never leaves no canonical directory (refute2:infra 2026-10-18: a kill between
-            # `retire`'s rename and the staged one left no `routed/` and no stamp, and the next build swept the
-            # complete staged route); then the stage's own record, written beside its directory, comes in.
+            # The directories are exchanged in one step where the system can (`exchange`), so a kill never leaves no
+            # canonical directory (refute2:infra 2026-10-18: a kill between `retire`'s rename and the staged one left
+            # no `routed/` and no stamp, and the next build swept the complete staged route). The stage's own record,
+            # written beside its directory, then replaces the old one in one rename; until it does, the old record
+            # lies beside the new directory, and a stamp is checked by content, so that is stale (or, byte for byte
+            # the same board, true). The old record is copied for `.prev/` first, never moved out.
             tmp_record = None
             if self.record is not None and Path(self.record).exists():
                 (self.layout / PREV).mkdir(exist_ok=True)
                 tmp_record = self.layout / PREV / f".{self.final.name}.inputs.json"
-                os.replace(self.record, tmp_record)
+                shutil.copy2(self.record, tmp_record)
             if exchange(self.dir, self.final):
-                self._take_record(staged_record)
+                if staged_record is not None and staged_record.is_file():
+                    os.replace(staged_record, self.record)
+                elif self.record is not None and Path(self.record).exists():
+                    Path(self.record).unlink()  # the stage wrote no record: its result is unstamped
                 prev = self.layout / PREV / self.final.name
                 if prev.exists():
                     shutil.rmtree(prev)
@@ -235,7 +239,7 @@ class Stage:
                     os.replace(tmp_record, prev / "inputs.json")
             else:
                 if tmp_record is not None:
-                    os.replace(tmp_record, self.record)
+                    tmp_record.unlink()
                 retire(self.final, record=self.record)
                 os.replace(self.dir, self.final)
                 self._take_record(staged_record)

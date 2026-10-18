@@ -330,7 +330,8 @@ def test_exchange_swaps_two_directories_in_one_step(tmp_path: Path):
 def test_a_stage_never_leaves_its_directory_absent_and_its_record_arrives_right_after_it(tmp_path: Path, monkeypatch):
     """refute2:infra's minor defects: the swap was two renames (a kill between them left no `routed/` and no stamp), and
     the route stamp was written after the swap (3 ms in which a finished route read as unfinished). Now the directories
-    are exchanged in one step, and the stage's record, written into the staging root, is the next rename."""
+    are exchanged in one step, and the stage's record, written into the staging root, replaces the old one in the next
+    rename: no kill leaves no directory, or no record beside it."""
     layout = tmp_path / "layout" / "b"
     (layout / "routed").mkdir(parents=True)
     (layout / "routed" / "layout.gen.py").write_text("old\n")
@@ -348,11 +349,42 @@ def test_a_stage_never_leaves_its_directory_absent_and_its_record_arrives_right_
     with staging.Stage(layout / "routed", record=layout / INPUTS) as st:
         (st.dir / "layout.gen.py").write_text("new\n")
         st.last(lambda: st.record_path().write_text('{"gen": "new"}\n'))
-    # The canonical directory is there at every rename of the commit.
-    assert seen and all(present for _, present, _, _ in seen), seen
-    # The old record left before the directories were exchanged; the new one came in next, with the new directory in place.
-    assert seen[0][0] == ".routed.inputs.json" and seen[0][2] == "old\n" and seen[0][3] == '{"gen": "old"}\n', seen
-    assert seen[1] == (INPUTS, True, "new\n", None), seen
+    # The canonical directory, and a record beside it, are there at every rename of the commit.
+    assert seen and all(present and stamp is not None for _, present, _, stamp in seen), seen
+    # The first rename after the exchange is the new record over the old one, with the new directory in place.
+    assert seen[0] == (INPUTS, True, "new\n", '{"gen": "old"}\n'), seen
     assert (layout / INPUTS).read_text() == '{"gen": "new"}\n' and (layout / "routed" / "layout.gen.py").read_text() == "new\n"
     assert (layout / ".prev" / "routed" / "layout.gen.py").read_text() == "old\n" and (layout / ".prev" / "routed" / INPUTS).read_text() == '{"gen": "old"}\n'
     assert not st.root.exists() and not (layout / ".prev" / ".routed.inputs.json").exists()
+
+
+@pytest.mark.skipif(sys.platform not in ("darwin",) and not sys.platform.startswith("linux"), reason="renamex_np / renameat2")
+def test_a_stage_that_writes_no_record_leaves_its_directory_unstamped(tmp_path: Path):
+    """A refused route writes no stamp: after the exchange the old record beside the new directory goes, and is kept
+    under `.prev/` with the directory it describes."""
+    layout = tmp_path / "layout" / "b"
+    (layout / "routed").mkdir(parents=True)
+    (layout / "routed" / "layout.gen.py").write_text("old\n")
+    (layout / INPUTS).write_text('{"gen": "old"}\n')
+    with staging.Stage(layout / "routed", record=layout / INPUTS) as st:
+        (st.dir / "layout.gen.py").write_text("refused\n")
+    assert not (layout / INPUTS).exists() and (layout / "routed" / "layout.gen.py").read_text() == "refused\n"
+    assert (layout / ".prev" / "routed" / INPUTS).read_text() == '{"gen": "old"}\n'
+
+
+@pytest.mark.kicad
+def test_a_build_stopped_right_after_the_route_swap_has_the_routes_stamp(built: Path, tmp_path: Path, monkeypatch):
+    """The route's stamp comes in with `routed/` (the commit's next rename), not in a step after it: a build stopped at
+    the first step after the swap leaves the finished route stamped, never read as unfinished."""
+    import pcbc.build as b
+
+    board, layout = _copy(built, tmp_path / "b")
+
+    def stop(*a, **k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(b, "_retire_fab_after_route", stop)
+    with pytest.raises(KeyboardInterrupt):
+        build_job(board, upto="route", force=True)
+    assert json.loads((layout / INPUTS).read_text())["routed"] == _sha(layout / "routed" / "layout.kicad_pcb")
+    assert stale_reason(layout, board) == ("fab", None)

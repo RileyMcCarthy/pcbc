@@ -8,10 +8,15 @@ against the rating of the same functions that sized it: `stackup.current_width_m
 at the path's temperature rise, with the plane credit the design assumed for that layer
 (`constraints._reference_for` over `ConstraintSet.planes`), and `stackup.via_amps`.
 
+A multi-pad station (USB-C `J1.VBUS` is the pads `A4B9` and `B4A9`) is one node off the board: each of its pads is
+joined to it by `STATION_OHMS`, so the current enters (or leaves) through every pad the copper reaches and the
+solved share of each pad is reported (`station_pads`). That is the model's assumption, said in every row it
+touches: the part, or what mates with it, joins the station's pads. A pad the copper does not reach carries
+nothing in it.
+
 What this trial bench does not do, said in every verdict it touches: a net with a pour is `not checked`
 (the pour mesh is not built); the plane credit is the design's, not read off the board under each piece;
-a multi-pad station is fed at its first pad; the off-path "carries none" rule is not judged (a core line
-carries no role group).
+the off-path "carries none" rule is not judged (a core line carries no role group).
 """
 
 from __future__ import annotations
@@ -23,6 +28,9 @@ import subprocess
 from pathlib import Path
 
 RHO = 1.72e-8  # ohm m at 20 C (stackup.RHO_CU_OHM_M)
+STATION_OHMS = 1e-6
+"""Each pad of a multi-pad station to the station's node off the board: small against any copper (a 0.4 mm x 1 mm
+1 oz track is about 1.2 mOhm), so the shares are the copper's, and never zero, so each pad's share is a current."""
 NGSPICE = "/opt/homebrew/bin/ngspice"
 
 
@@ -163,6 +171,27 @@ def network(segs, vias, pads, stack):
     return out, {k: uf.find(v) for k, v in pad_node.items()}
 
 
+def station_nodes(stations, written, node_of) -> tuple[list, list]:
+    """(each station's node, the ties): a station whose pads the copper makes one node is that node; a multi-pad
+    station whose pads are apart is a node off the board, `("station", name)`, tied to each pad's node (`ties`:
+    `(station node, pad node, pad id)`, each `STATION_OHMS`), so the current enters through every pad. None for a
+    station with no pad on the board."""
+    nodes: list = []
+    ties: list = []
+    for k, stn in enumerate(stations):
+        got = [(p, node_of[p]) for p in stn if p in node_of]
+        if not got:
+            nodes.append(None)
+            continue
+        if len({n for _p, n in got}) == 1:
+            nodes.append(got[0][1])
+            continue
+        node = ("station", written[k])
+        ties += [(node, n, pid) for pid, n in got]
+        nodes.append(node)
+    return nodes, ties
+
+
 def _cross(a, b, c, d):
     """(t along a-b, u along c-d) where the two centrelines cross, or None."""
     r = (b[0] - a[0], b[1] - a[1])
@@ -191,7 +220,10 @@ def solve(res, sources, ref, work: Path) -> dict:
         lines.append(f"R{k} {nm(x)} {nm(y)} {ohm:.12g}")
     for k, (into, out, amps) in enumerate(sources):
         lines.append(f"I{k} {nm(out)} {nm(into)} {amps:.12g}")
-    lines += [".control", "set numdgt=15", "op", f"print all > {work / 'out.txt'}", "quit", ".endc", ".end"]
+    # One `print v(node)` per node, each a `v(nK) = value` line: `print all` names its one vector `all` when the
+    # circuit has a single node (trial 1: node's 1 A LOAD was read as 0 A, 0 mV).
+    out_txt = work / "out.txt"
+    lines += [".control", "set numdgt=15", "op", *(f"print v({n}) >> {out_txt}" for n in sorted(set(names.values()) - {"0"}, key=lambda x: int(x[1:]))), "quit", ".endc", ".end"]
     work.mkdir(parents=True, exist_ok=True)
     deck = work / "deck.cir"
     deck.write_text("\n".join(lines) + "\n")
@@ -205,8 +237,14 @@ def solve(res, sources, ref, work: Path) -> dict:
     for line in (work / "out.txt").read_text().splitlines():
         if "=" in line:
             k, v = line.split("=", 1)
-            volts[k.strip()] = float(v)
+            k = k.strip()
+            if k.startswith("v(") and k.endswith(")"):
+                k = k[2:-1]
+            volts[k] = float(v)
     inv = {v: k for k, v in names.items()}
+    missing = sorted(set(names.values()) - set(volts), key=lambda x: int(x[1:]) if x[1:].isdigit() else 0)
+    if missing:
+        raise RuntimeError(f"ngspice printed no voltage for node(s) {', '.join(missing[:6])}")
     return {inv[k]: v for k, v in volts.items() if k in inv}
 
 
@@ -263,16 +301,12 @@ def bench_b1(board: Path, *, nets=None, out: Path, unstamped: bool = False) -> d
         vias = [(c.uuid, tuple(c.at), float(c.size), float(c.drill), tuple(c.layers or ("F.Cu", "B.Cu"))) for c in back.copper if c.kind == "via" and c.net == ps.net]
         mine = [p for p in pads if p.net == ps.net and p.copper]
         res, node_of = network(segs, vias, mine, stack)
-        st_nodes = []
-        miss = []
-        for stn in ps.stations:
-            got = next((node_of[p] for p in stn if p in node_of), None)
-            if got is None:
-                miss.append("/".join(stn))
-            st_nodes.append(got)
+        st_nodes, ties = station_nodes(ps.stations, ps.written, node_of)
+        miss = ["/".join(stn) for stn, n in zip(ps.stations, st_nodes) if n is None]
         if miss:
             rows.append({"path": head, "verdict": f"not checked: station {', '.join(miss)} has no pad on the board"})
             continue
+        res = res + [(st, pn, STATION_OHMS, ("station", pid)) for st, pn, pid in ties]
         # the component that holds the first station
         adj: dict = {}
         for x, y, _o, _w in res:
@@ -305,8 +339,12 @@ def bench_b1(board: Path, *, nets=None, out: Path, unstamped: bool = False) -> d
             continue
         dt = next((lk.current.temp_rise_c for lk in ps.links if lk.current is not None), 10.0)
         flow: dict = {}
+        pad_share: dict = {}
         for x, y, ohm, what in res:
             i = abs(v.get(x, 0.0) - v.get(y, 0.0)) / ohm
+            if what[0] == "station":
+                pad_share[what[1]] = round(i, 4)
+                continue
             flow[what] = max(flow.get(what, 0.0), i)
         bad, worst = [], []
         for (kind, uid), i in sorted(flow.items(), key=lambda kv: -kv[1]):
@@ -327,8 +365,12 @@ def bench_b1(board: Path, *, nets=None, out: Path, unstamped: bool = False) -> d
             worst.append(row)
         drop = max(abs(v.get(n, 0.0)) for n in st_nodes)
         verdict = "pass" if not bad else "fail"
-        rows.append({"path": head, "verdict": verdict, "temp_rise_c": dt, "drop_mv": round(drop * 1000, 3), "over": bad, "pieces": worst[:12], "deck": str(work / "deck.cir"),
-                     "limits": "plane credit is the design's per layer; multi-pad stations fed at their first pad; off-path carries-none not judged"})
+        row = {"path": head, "verdict": verdict, "temp_rise_c": dt, "drop_mv": round(drop * 1000, 3), "over": bad, "pieces": worst[:12], "deck": str(work / "deck.cir"),
+               "limits": "plane credit is the design's per layer; off-path carries-none not judged"}
+        if ties:
+            row["station_pads"] = {pid: pad_share.get(pid, 0.0) for _st, _pn, pid in ties}
+            row["limits"] += "; a multi-pad station's pads are one node off the board (the part or its mate joins them), each pad's share solved"
+        rows.append(row)
         for b in bad:
             if b["kind"] == "seg":
                 facts.append(f"spice: {head}: {b['piece']} {b['w_mm']:g} mm on {b['layer']} carries {b['amps']:.3f} A, where current_width_mm gives {b['needs_mm']:.3f} mm at {dt:g} C ({b['plane']})")

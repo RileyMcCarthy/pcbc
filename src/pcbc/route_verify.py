@@ -1060,7 +1060,7 @@ def _toward(dx: float, dy: float) -> str:
     return "down" if dy >= 0 else "up"
 
 
-def chain_order(text: str, design, cs: ConstraintSet, *, floor: float | None = None) -> tuple[ChainVerdict, ...]:
+def chain_order(text: str, design, cs: ConstraintSet, *, floor: float | None = None, partial: bool = False) -> tuple[ChainVerdict, ...]:
     """R-X4's verify half: did every **declared** `Path()`'s order survive in the finished copper?
 
     One verdict per `Path()` in board order. The question is asked of the routed board and of
@@ -1132,11 +1132,11 @@ def chain_order(text: str, design, cs: ConstraintSet, *, floor: float | None = N
         if ch.net in poured:
             out.append(ChainVerdict(ch.net, where, tuple(stations), "poured", owner, f"{ch.net} carries a filled zone, so every pad of it is joined through the plane and the copper cannot say what order the feed takes", ""))
             continue
-        out.append(_judge(text, ch, tuple(stations), pads, owner, where, floor))
+        out.append(_judge(text, ch, tuple(stations), pads, owner, where, floor, partial=partial))
     return tuple(out)
 
 
-def _judge(text: str, ch, stations: tuple[str, ...], pads: dict, owner: str, where: str, floor: float) -> ChainVerdict:
+def _judge(text: str, ch, stations: tuple[str, ...], pads: dict, owner: str, where: str, floor: float, partial: bool = False) -> ChainVerdict:
     """The two halves of `chain_order`'s definition, for one chain.
 
     **Every** pad of the net is a node, not only the stations: a pad is copper, and a run that lands
@@ -1160,14 +1160,21 @@ def _judge(text: str, ch, stations: tuple[str, ...], pads: dict, owner: str, whe
         return nodes, where_
 
     nodes, idx = graph(cop)
-    for i in range(n):
-        if not _reaches(nodes, idx[stations[i]], idx[stations[i + 1]]):
-            return ChainVerdict(
-                ch.net, where, stations, "open", owner,
-                f"no copper joins {stations[i]} to {stations[i + 1]}, so link {i + 1} of {n} of this path is not on the board",
-                "",
-            )
+    joined = [_reaches(nodes, idx[stations[i]], idx[stations[i + 1]]) for i in range(n)]
+    if not partial:
+        for i in range(n):
+            if not joined[i]:
+                return ChainVerdict(
+                    ch.net, where, stations, "open", owner,
+                    f"no copper joins {stations[i]} to {stations[i + 1]}, so link {i + 1} of {n} of this path is not on the board",
+                    "",
+                )
+    # `partial` (`pcbc tool route`, a net still being laid): the second half is asked of every intermediate stop
+    # whose two links are both on the board, so a feed past a stop is found when it is laid, not when the last
+    # link of the path is.
     for i in range(1, len(stations) - 1):
+        if not (joined[i - 1] and joined[i]):
+            continue
         pid = stations[i]
         want = pads[pid]
         cut: list[tuple[str, frozenset[str], Shape, tuple]] = []
@@ -1205,6 +1212,8 @@ def _judge(text: str, ch, stations: tuple[str, ...], pads: dict, owner: str, whe
                 f"the copper joins {prev} to {nxt} without crossing {pid}'s pad, so {pid} hangs off the feed, not in it",
                 "",
             )
+    if partial and not all(joined):
+        return ChainVerdict(ch.net, where, stations, "open", owner, "a link of this path is not on the board yet", "")
     return ChainVerdict(ch.net, where, stations, "held", owner, "", "")
 
 
@@ -1328,6 +1337,63 @@ def on_simple_paths(adj: dict[int, set[int]], src: Sequence[int], dst: Sequence[
     return out - {S, T}
 
 
+def link_carriers(verts, npieces: int, pad_at: dict, paths) -> dict[int, list[str]]:
+    """Which path links each piece of one net's copper carries, by where it lies: `verts` are the net's
+    pieces (the first `npieces`) then its pads, each `(layers, [shapes], object)`; `pad_at` a pad id's vertex.
+    A piece carries a link when it lies on some simple path through the touching copper from one of the
+    link's first station's pads to one of its last station's (`on_simple_paths`); a join link's pieces are
+    those between two pads of its station. Two pieces that meet inside a pad they both touch are joined
+    through that pad, not past it. One function for the emitted board (`core_link_items`) and the router's
+    scene (`via_budget`), so a piece is given the same links by both."""
+    boxes = []
+    for lays, shapes, _o in verts:
+        bs = [aabb(sh) for sh in shapes]
+        boxes.append((min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs), max(b[3] for b in bs)))
+    adj: dict[int, set[int]] = {i: set() for i in range(len(verts))}
+    touch: dict[tuple[int, int], tuple[float, float]] = {}
+    for i in range(len(verts)):
+        for j in range(i + 1, len(verts)):
+            if not (verts[i][0] & verts[j][0]):
+                continue
+            bi, bj = boxes[i], boxes[j]
+            if bi[0] > bj[2] or bj[0] > bi[2] or bi[1] > bj[3] or bj[1] > bi[3]:
+                continue
+            hit = next(((a, b) for a in verts[i][1] for b in verts[j][1] if not clears(a, b, 0.0)), None)
+            if hit is not None:
+                adj[i].add(j)
+                adj[j].add(i)
+                pa, pb, _d = closest_points(*hit)
+                touch[(i, j)] = ((pa[0] + pb[0]) / 2.0, (pa[1] + pb[1]) / 2.0)
+    # Two pieces that meet **inside a pad** they both touch are joined through that pad, not past
+    # it: the edge between them goes, so a pad is a cut where the copper really is one (two tracks
+    # ending at a station's centre do not make a bypass around it). A meeting outside every pad
+    # stays an edge: a tap joined to the rail mid-trace is a junction off the station.
+    for (i, j), at in touch.items():
+        if i >= npieces or j >= npieces:
+            continue
+        shared_l = verts[i][0] & verts[j][0]
+        for k in range(npieces, len(verts)):
+            if k in adj[i] and k in adj[j] and (verts[k][0] & shared_l) and any(_inside(sh, at) for sh in verts[k][1]):
+                adj[i].discard(j)
+                adj[j].discard(i)
+                break
+    carries: dict[int, list[str]] = {}
+    for p in paths:
+        for lk in p.links:
+            if lk.join:
+                pids = [pad_at[x] for x in lk.a if x in pad_at]
+                on: set[int] = set()
+                for k in range(len(pids)):
+                    for m in range(k + 1, len(pids)):
+                        on |= on_simple_paths(adj, [pids[k]], [pids[m]])
+            else:
+                on = on_simple_paths(adj, [pad_at[x] for x in lk.a if x in pad_at], [pad_at[x] for x in lk.b if x in pad_at])
+            for v in on:
+                if v < npieces and lk.key not in carries.setdefault(v, []):
+                    carries[v].append(lk.key)
+    return carries
+
+
 def core_link_items(text: str, cs, owned_uuids=None) -> list[dict]:
     """The copper of a net with paths that **no `pcbc:` role group owns** (a `layout.core.py` line's,
     or any copper the board carries outside pcbc's groups), each piece given the path links it carries,
@@ -1378,53 +1444,7 @@ def core_link_items(text: str, cs, owned_uuids=None) -> list[dict]:
         for p in pads_by.get(net, ()):
             pad_at[p.id] = len(verts)
             verts.append((frozenset(p.cu_layers), list(p.copper), p))
-        boxes = []
-        for lays, shapes, _o in verts:
-            bs = [aabb(sh) for sh in shapes]
-            boxes.append((min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs), max(b[3] for b in bs)))
-        adj: dict[int, set[int]] = {i: set() for i in range(len(verts))}
-        touch: dict[tuple[int, int], tuple[float, float]] = {}
-        for i in range(len(verts)):
-            for j in range(i + 1, len(verts)):
-                if not (verts[i][0] & verts[j][0]):
-                    continue
-                bi, bj = boxes[i], boxes[j]
-                if bi[0] > bj[2] or bj[0] > bi[2] or bi[1] > bj[3] or bj[1] > bi[3]:
-                    continue
-                hit = next(((a, b) for a in verts[i][1] for b in verts[j][1] if not clears(a, b, 0.0)), None)
-                if hit is not None:
-                    adj[i].add(j)
-                    adj[j].add(i)
-                    pa, pb, _d = closest_points(*hit)
-                    touch[(i, j)] = ((pa[0] + pb[0]) / 2.0, (pa[1] + pb[1]) / 2.0)
-        # Two pieces that meet **inside a pad** they both touch are joined through that pad, not past
-        # it: the edge between them goes, so a pad is a cut where the copper really is one (two tracks
-        # ending at a station's centre do not make a bypass around it). A meeting outside every pad
-        # stays an edge: a tap joined to the rail mid-trace is a junction off the station.
-        npieces = len(cop)
-        for (i, j), at in touch.items():
-            if i >= npieces or j >= npieces:
-                continue
-            shared_l = verts[i][0] & verts[j][0]
-            for k in range(npieces, len(verts)):
-                if k in adj[i] and k in adj[j] and (verts[k][0] & shared_l) and any(_inside(sh, at) for sh in verts[k][1]):
-                    adj[i].discard(j)
-                    adj[j].discard(i)
-                    break
-        carries: dict[int, list[str]] = {}
-        for p in c.paths:
-            for lk in p.links:
-                if lk.join:
-                    pids = [pad_at[x] for x in lk.a if x in pad_at]
-                    on: set[int] = set()
-                    for k in range(len(pids)):
-                        for m in range(k + 1, len(pids)):
-                            on |= on_simple_paths(adj, [pids[k]], [pids[m]])
-                else:
-                    on = on_simple_paths(adj, [pad_at[x] for x in lk.a if x in pad_at], [pad_at[x] for x in lk.b if x in pad_at])
-                for v in on:
-                    if v < len(cop) and lk.key not in carries.setdefault(v, []):
-                        carries[v].append(lk.key)
+        carries = link_carriers(verts, len(cop), pad_at, c.paths)
         for i, x in enumerate(cop):
             if x.uuid in owned_uuids:
                 continue
@@ -3373,31 +3393,36 @@ def neck_refusal_lines(refused: Sequence[dict]) -> list[str]:
 
 
 def path_lengths(text: str, cs: ConstraintSet | None) -> list[dict]:
-    """Every Path with a length budget (`Path(length_mm=)` or its kind's), and the copper its links own on the
-    emitted board: the routed length between its stations, which the placement's airwire only bounds from below.
-    The owners are the board's `pcbc:` role groups (a segment's chord, an arc's chord too: a lower bound)."""
+    """Every Path with a length budget (`Path(length_mm=)` or its kind's), and **all** the copper its links carry on
+    the emitted board: the routed length between its stations, which the placement's airwire only bounds from below.
+    The copper is `gate_roles`': pcbc's by its `pcbc:` role group, and copper no group owns (a `layout.core.py`
+    line's) by where it lies (`core_link_items`), so a committed length is measured as the router's is (trial 1:
+    buck's locked 29 mm feedback passed its 15 mm budget because only generated copper was counted). A piece two
+    links of one path share is counted once (a segment's chord, an arc's chord too: a lower bound)."""
     if cs is None:
         return []
-    from .layout_job import roles_doc
-
     try:
-        roles = roles_doc(text)
+        roles = gate_roles(text, cs)
     except ValueError:
         return []
-    mm: dict[str, float] = {}
+    segs: dict[str, dict[tuple, float]] = {}
     for i in roles.items:
         if i["key"][0] == "seg":
             a, b = i["key"][2], i["key"][3]
-            mm[str(i.get("owner", ""))] = mm.get(str(i.get("owner", "")), 0.0) + math.dist(a, b)
+            piece = (str(i.get("uuid", "")), i["key"][1], tuple(a), tuple(b))
+            segs.setdefault(str(i.get("owner", "")), {})[piece] = math.dist(a, b)
     out: list[dict] = []
     for c in cs.constraints:
         for p in c.paths:
             if p.length_mm is None:
                 continue
             keys = [lk.key for lk in p.links if not lk.join]
-            if not any(k in mm for k in keys):
+            if not any(k in segs for k in keys):
                 continue  # nothing of it is on the board (an unfinished net ships none): the router's error says so
-            routed = round(sum(mm.get(k, 0.0) for k in keys), 3)
+            mine: dict[tuple, float] = {}
+            for k in keys:
+                mine.update(segs.get(k, {}))
+            routed = round(sum(mine.values()), 3)
             out.append({"net": c.net, "line": p.line, "written": tuple(p.written), "routed_mm": routed, "budget_mm": p.length_mm, "kind": p.kind,
                         "src": p.length_src})
     return out

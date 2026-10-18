@@ -600,7 +600,7 @@ def test_e22_a_via_on_a_link_whose_path_allows_none(monkeypatch, tmp_path: Path)
 
     job = compile_design(load_board(_buck(tmp_path)))
     item = {"key": ["via", [20.0, 10.0], ["F.Cu", "B.Cu"]], "uuid": "u", "reason": "route", "net": "5V", "owner": "C_OUT1.1~R_FB_TOP.1", "w": 0.5, "drill": 0.3}
-    monkeypatch.setattr("pcbc.layout_job.roles_doc", lambda text, refusals=(): Sidecar(items=[item], refusals=[]))
+    monkeypatch.setattr("pcbc.route_verify.gate_roles", lambda text, cs: Sidecar(items=[item], refusals=[]))
     assert vias_on_no_via_nets(job, "") == ["5V: link C_OUT1.1~R_FB_TOP.1 has 1 via(s), and Path line 50 is kind feedback, whose default is no vias"]
 
 
@@ -613,7 +613,7 @@ def test_a_paths_routed_length_is_measured_against_its_length_mm(monkeypatch, tm
 
     cs = compile_design(load_board(_buck(tmp_path))).constraints
     seg = lambda a, b: {"key": ["seg", "F.Cu", list(a), list(b), 0.2], "uuid": "s", "reason": "route", "net": "5V", "owner": "C_OUT1.1~R_FB_TOP.1", "w": 0.2, "drill": 0.0}  # noqa: E731
-    monkeypatch.setattr("pcbc.layout_job.roles_doc", lambda text, refusals=(): Sidecar(items=[seg((0, 0), (10, 0)), seg((10, 0), (10, 6))], refusals=[]))
+    monkeypatch.setattr("pcbc.route_verify.gate_roles", lambda text, cs: Sidecar(items=[seg((0, 0), (10, 0)), seg((10, 0), (10, 6))], refusals=[]))
     rows = path_lengths("", cs)
     assert [(r["net"], r["line"], r["routed_mm"], r["budget_mm"]) for r in rows] == [("5V", 50, 16.0, 15.0)]
     assert path_length_lines(rows) == [

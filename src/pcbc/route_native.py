@@ -47,6 +47,7 @@ from pathlib import Path
 from .route_cost import NetCost, Router, link_nc, net_cost, path_mm
 from .route_emit import Piece, census as _census, seg_piece, via_piece
 from .route_geom import qp
+from .via_budget import left as via_left
 
 
 # --- net classes ---------------------------------------------------------------------------------
@@ -1387,7 +1388,6 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
         fielded = bool(hasattr(cs, "fielded") and cs.fielded(net))
         before = [find(i) for i in range(len(terms))]
         done = 0
-        vias_used = 0
         need = len(set(before)) - 1
         used: set[int] = set()
         tried: list[tuple[int, int, Failed]] = []
@@ -1396,9 +1396,10 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
             return link_failure(scene, net, terms, find, i, j, r, reachable, lnc, llayers, lk)
 
         def lay(i: int, j: int, lk=None) -> Failed | None:
-            nonlocal vias_used, done
+            nonlocal done
             lnc, llayers = link_physics(scene, cs, net, nc, layers, lk, fielded)
-            left = None if lnc.via_count_max is None else max(0, lnc.via_count_max - vias_used)
+            # The budget's vias already on the board, whoever laid them (core, patterns, earlier links): `via_budget`.
+            left = via_left(scene, cs, net, lk, lnc.via_count_max)[0]
             progress.note(None, f"net {net} ({n_net + 1} of {len(order)}), link {done + len(tried) + 1}: {terms[i].owner} -> {terms[j].owner}")
             c_link = time.process_time()
             runs, r, reachable = _link(scene, lnc, llayers, terms[i], terms[j], left)
@@ -1412,7 +1413,6 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
                         {"net": net, "link": lk.key if lk is not None else "", "count": len(g.barrels), "pitch": g.pitch_mm, "length": round(math.dist(g.p1, g.pn), 4),
                          "landing": g.landing_mm, "worst_a": g.worst_a, "layers": [g.layer_from, g.layer_to], "barrels": [list(b) for b in g.barrels]}
                     )
-            vias_used += sum(1 for p in pieces if p.kind == "via")
             if pieces:
                 scene.add(scene.item_of(p) for p in pieces)
             made.extend(pieces)
@@ -1496,7 +1496,7 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
                 cand = sorted((round(math.dist(t.item.at(), u.item.at()), 6), u.owner, m) for m, u in enumerate(terms) if m != k and u.item.id != t.item.id)
                 if not cand:
                     break
-                left = None if nc.via_count_max is None else max(0, nc.via_count_max - vias_used)
+                left = via_left(scene, cs, net, None, nc.via_count_max)[0]
                 runs, r, reachable = _link(scene, nc, layers, t2, terms[cand[0][2]], left)
                 if runs is None:
                     note = f"{net}: {t.owner} could not be joined on {', '.join(sorted(free))} to {terms[cand[0][2]].owner} ({'no path' if reachable else 'no layer open to it'}); the lock is left joined on {', '.join(sorted(joined)) or 'no layer'}"
@@ -1504,7 +1504,6 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
                     ends[end_key(t)] = {"route": "failed", "why": note}
                     break
                 pieces = _runs_to_pieces(net, nc, runs, r.groups)
-                vias_used += sum(1 for p in pieces if p.kind == "via")
                 if pieces:
                     scene.add(scene.item_of(p) for p in pieces)
                 made.extend(pieces)

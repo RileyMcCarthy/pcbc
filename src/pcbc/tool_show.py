@@ -1,10 +1,11 @@
 """`pcbc tool show`: a PNG of the session scene, drawn from the scene items alone (no KiCad).
 
 Every `route_scene.Item` is a `route_geom.Shape` (a hull plus a radius), drawn as such: the board edge,
-pads coloured by net (the named net bright), tracks and vias per layer, keepouts hatched, ratsnest lines for
-the named net's open links, the last failure's or `blockers`' items outlined and numbered as in their JSON,
-and a 1 mm grid with labelled coordinates so a waypoint can be read off the picture. The picture helps a
-judgement; no fact depends on it (`docs/direction.md` §7).
+copper coloured **by net** (one colour per net, listed in a legend and in the result; the named net bright,
+the rest faded), F.Cu filled and the other layers outlined, keepouts hatched, every part's reference at its
+pose, ratsnest lines for the named net's open links, the last failure's or `blockers`' items outlined and
+numbered as in their JSON, and a 1 mm grid with labelled coordinates so a waypoint can be read off the
+picture. The picture helps a judgement; no fact depends on it (`docs/direction.md` §7).
 """
 
 from __future__ import annotations
@@ -20,6 +21,23 @@ def _rgb(layer: str, bright: bool) -> tuple:
     if bright:
         return c
     return tuple(int(v * 0.35 + 255 * 0.65) for v in c)
+
+
+def net_rgb(nets) -> dict:
+    """One colour per net, spread round the hue circle in name order (a no-net item is grey)."""
+    import colorsys
+
+    names = sorted({n for n in nets if n})
+    out = {}
+    for k, n in enumerate(names):
+        h = (k * 0.61803398875) % 1.0  # the golden-angle step keeps neighbours in name order apart
+        r, g, b = colorsys.hsv_to_rgb(h, 0.75, 0.85)
+        out[n] = (int(r * 255), int(g * 255), int(b * 255))
+    return out
+
+
+def _fade(c: tuple, bright: bool) -> tuple:
+    return c if bright else tuple(int(v * 0.4 + 255 * 0.6) for v in c)
 
 
 def _region(ctx, what: str):
@@ -46,7 +64,7 @@ def _region(ctx, what: str):
     return (min(xs) - 3.0, min(ys) - 3.0, max(xs) + 3.0, max(ys) + 3.0), net, ends
 
 
-def draw(ctx, what: str, *, layers=None, px: int = 40, out: Path) -> Path:
+def draw(ctx, what: str, *, layers=None, px: int = 40, out: Path) -> dict:
     from PIL import Image, ImageDraw
 
     from .tool import _net_view, open_list
@@ -61,7 +79,7 @@ def draw(ctx, what: str, *, layers=None, px: int = 40, out: Path) -> Path:
     H = int((y1 - y0) * px) + 2 * pad_px
     scale = min(1.0, 4000.0 / max(W, H))
     px = px * scale
-    W, H = int((x1 - x0) * px) + 2 * pad_px, int((y1 - y0) * px) + 2 * pad_px
+    W, H = int((x1 - x0) * px) + 2 * pad_px, int((y1 - y0) * px) + 2 * pad_px + 20
     img = Image.new("RGB", (W, H), (255, 255, 255))
     d = ImageDraw.Draw(img, "RGBA")
 
@@ -108,7 +126,30 @@ def draw(ctx, what: str, *, layers=None, px: int = 40, out: Path) -> Path:
             elif len(pts) == 1:
                 d.ellipse([p[0] - 1, p[1] - 1, p[0] + 1, p[1] + 1], fill=fill)
 
+    colour = net_rgb(it.net for it in sc.items if it.kind in ("pad", "track", "via"))
+    drawn: set = set()
+
+    def outline_shape(sh, col, width=2):
+        """A shape's outline only (a B.Cu or inner-layer piece): its hull plus radius, stroked."""
+        pts = [P(p) for p in sh.pts]
+        r = sh.r * px
+        if len(pts) == 1:
+            p = pts[0]
+            d.ellipse([p[0] - r, p[1] - r, p[0] + r, p[1] + r], outline=col, width=width)
+            return
+        if len(pts) == 2 and r > 0:
+            (ax, ay), (bx, by) = pts
+            ln = math.hypot(bx - ax, by - ay) or 1.0
+            nx, ny = -(by - ay) / ln * r, (bx - ax) / ln * r
+            d.line([(ax + nx, ay + ny), (bx + nx, by + ny)], fill=col, width=width)
+            d.line([(ax - nx, ay - ny), (bx - nx, by - ny)], fill=col, width=width)
+            for p in pts:
+                d.ellipse([p[0] - r, p[1] - r, p[0] + r, p[1] + r], outline=col, width=width)
+            return
+        d.polygon(pts, outline=col)
+
     for L in order:
+        top = L == "F.Cu"
         for it in sc.items:
             if L not in it.layers or it.copper is None:
                 continue
@@ -116,13 +157,22 @@ def draw(ctx, what: str, *, layers=None, px: int = 40, out: Path) -> Path:
             if b[2] < x0 or b[0] > x1 or b[3] < y0 or b[1] > y1:
                 continue
             bright = (net is not None and it.net == net) or net is None
+            base = colour.get(it.net, (150, 150, 150))
+            if it.kind in ("pad", "track", "via") and it.net:
+                drawn.add(it.net)
             if it.kind == "pad":
-                col = _rgb(L, bright) + ((255,) if bright else (200,))
-                shape(it.copper, col)
+                col = _fade(base, bright)
+                if top or len(it.layers) > 1:
+                    shape(it.copper, col + (255,))
+                else:
+                    outline_shape(it.copper, col + (255,))
             elif it.kind in ("track", "via"):
                 h = ctx.handles.get(it.id, "")
-                col = _rgb(L, bright) + (230 if h.startswith("t") else 170,)
-                shape(it.copper, col)
+                col = _fade(base, bright) + (235 if h.startswith("t") else 190,)
+                if top or it.kind == "via":
+                    shape(it.copper, col)
+                else:
+                    outline_shape(it.copper, col)
                 if it.kind == "via" and it.hole is not None:
                     shape(it.hole, (255, 255, 255, 255))
             elif it.kind == "keepout":
@@ -156,8 +206,27 @@ def draw(ctx, what: str, *, layers=None, px: int = 40, out: Path) -> Path:
         for pc in last.get("ideal") or ():
             if pc["kind"] == "seg":
                 d.line([P(pc["a"]), P(pc["b"])], fill=(0, 170, 0, 200), width=max(1, int(pc["w"] * px)))
-    d.text((pad_px, H - pad_px + 6), f"{ctx.st.name}: {what}  ({px:.0f} px/mm; F.Cu red, B.Cu blue; tool copper darker; ratsnest orange; numbered boxes: the last failure's or blockers' items)", fill=(0, 0, 0))
+    # every part's reference at its pose (the footprint's origin), over the copper
+    refs = []
+    for pose in ctx.st.poses:
+        x, y = pose.at
+        if x0 <= x <= x1 and y0 <= y <= y1:
+            q = P((x, y))
+            d.text((q[0] + 3, q[1] - 12), pose.ref, fill=(0, 0, 0))
+            d.ellipse([q[0] - 2, q[1] - 2, q[0] + 2, q[1] + 2], fill=(0, 0, 0))
+            refs.append(pose.ref)
+    # the legend: each net drawn, in its colour
+    lx, ly = pad_px, H - pad_px + 6
+    d.text((lx, ly), f"{ctx.st.name}: {what}  ({px:.0f} px/mm; F.Cu filled, other layers outlined; tool copper darker; ratsnest orange; numbered boxes: the last failure's or blockers' items)", fill=(0, 0, 0))
+    legend = sorted(drawn)
+    x = lx
+    for n in legend:
+        if x > W - 80:
+            break
+        d.rectangle([x, ly + 13, x + 9, ly + 22], fill=colour[n])
+        d.text((x + 12, ly + 12), n, fill=(0, 0, 0))
+        x += 18 + 7 * len(n)
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out)
-    return out
+    return {"png": str(out), "refs": sorted(refs), "nets": {n: "#%02x%02x%02x" % colour[n] for n in legend}}

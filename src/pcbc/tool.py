@@ -219,10 +219,14 @@ def _ctx(board: Path) -> Ctx:
 
 
 def _journal(board: Path, n: int, cmd: str, args: list, result: dict, wall: float) -> None:
+    """One line per call, appended. `open` starts a new session but never empties the journal (trial 1: a
+    re-open after the build wiped the record of every call before it): each line names its session by the
+    time `open` stamped it."""
     d = session_dir(board)
     d.mkdir(parents=True, exist_ok=True)
+    session = _stamp_doc(board).get("opened")
     with (d / "journal.jsonl").open("a") as f:
-        f.write(json.dumps({"n": n, "cmd": cmd, "args": args, "ok": result.get("ok"), "wall_s": round(wall, 4), "result": result}, default=str, sort_keys=True) + "\n")
+        f.write(json.dumps({"session": session, "n": n, "cmd": cmd, "args": args, "ok": result.get("ok"), "wall_s": round(wall, 4), "result": result}, default=str, sort_keys=True) + "\n")
 
 
 # --- shapes as JSON ---------------------------------------------------------------------------------
@@ -411,10 +415,11 @@ def _physics_doc(lnc, llayers, lk, cs=None) -> dict:
     return d
 
 
-def _vias_used(st: State, net: str) -> int:
-    from .route_native import GROUP_REASON
-
-    return sum(1 for e in st.entries if e.piece.net == net and e.piece.kind == "via" and e.piece.reason in ("route", GROUP_REASON))
+def _budget_doc(b, used, left) -> dict | None:
+    """The via budget a search spent (`via_budget`: one definition for the router, the tool and the build)."""
+    if b is None:
+        return None
+    return {"max": b.max, "of": b.what(), "spent": len(used), "at": [list(x) for x in used], "left": left}
 
 
 # --- options ----------------------------------------------------------------------------------------
@@ -493,8 +498,9 @@ def _search(ctx: Ctx, v: NetView, i: int, j: int, lk, opts: dict):
     lnc, llayers, facts = narrow(lnc, llayers, lk, layers=opts.get("layers"), width=opts.get("width"), vias_max=opts.get("vias_max"))
     if facts:
         raise Refused(facts)
-    used = _vias_used(ctx.st, v.net)
-    left = None if lnc.via_count_max is None else max(0, lnc.via_count_max - used)
+    from .via_budget import left as via_left
+
+    left, vb, used = via_left(sc, cs, v.net, lk, lnc.via_count_max)
     budget = opts.get("budget") or BUDGET
     avoid = opts.get("avoid") or []
     ways = opts.get("waypoints") or []
@@ -505,7 +511,7 @@ def _search(ctx: Ctx, v: NetView, i: int, j: int, lk, opts: dict):
             for it in work.add(_avoid_items(sc, avoid)):
                 ctx.handles[it.id] = f"avoid{len([h for h in ctx.handles.values() if h.startswith('avoid')]) + 1}"
     ta, tb = v.terms[i], v.terms[j]
-    info = {"expanded": 0, "legs": []}
+    info = {"expanded": 0, "legs": [], "via_budget": _budget_doc(vb, used, left)}
     if not ways:
         runs, r, reachable = _link(work, lnc, llayers, ta, tb, left, budget)
         info["expanded"] = r.expanded
@@ -565,10 +571,46 @@ def _judge(ctx: Ctx, pieces, lnc) -> tuple[list[str], list[str]]:
         if hit is not None:
             it = ctx.scene.items[hit]
             bad.append(f"the junction rule: the copper meets {it.label()} ({ctx.handles.get(it.id) or it.kind}) outside its station pads at {lnc.rule.clearance:g} mm")
+    if not bad:
+        bad += _path_gates_new(ctx, pieces)
     sc = ctx.scene.fork()
     added = sc.add(sc.item_of(p) for p in pieces)
     notes = [x for x in verify_copper(sc, pieces, ctx.st.job.constraints, ids=[it.id for it in added]) if "breaks" not in x]
     return bad, notes
+
+
+def path_gate_facts(ctx: Ctx, net: str, entries=None) -> list[str]:
+    """The build's emitted-board path gates on one net, on the session board (with `entries` for its pieces):
+    a declared path's order (`chain_order`, R-X4: a station the feed passes by) and the junction rules
+    (`path_junctions`, §3.2). The very functions `check` and the build run, so a link `route` accepts is one
+    they accept (trial 1: buck's C_IN2.1 bypass was laid, then failed R-X4 in `check`)."""
+    from .route_verify import chain_order, junction_lines, path_junctions
+
+    cs = ctx.st.job.constraints
+    declared = any(ch.net == net for ch in getattr(ctx.design, "paths", ()))
+    c = cs.by_net(net) if cs is not None else None
+    fielded = c is not None and c.fielded()
+    if cs is None or not (declared or fielded):
+        return []
+    text, _cu, _gr = session_text(ctx, entries)
+    out = []
+    if declared:
+        out += [f"a declared path is not fed in its order: {r.net} path {' -> '.join(r.stations)} ({r.where}): {r.detail} (R-X4)" for r in chain_order(text, ctx.design, cs, partial=True) if r.net == net and r.verdict == "spur"]
+    if fielded:
+        out += [f"a path's copper meets its net outside its stations: {x}" for x in junction_lines([r for r in path_junctions(text, ctx.design, cs) if r["net"] == net])]
+    return out
+
+
+def _path_gates_new(ctx: Ctx, pieces) -> list[str]:
+    """The path-gate facts the candidate copper adds on its net: those on the session board with it, less those
+    already there without it (a fact the board had before this link is not this link's)."""
+    nets = sorted({p.net for p in pieces if p.net})
+    out = []
+    for net in nets:
+        before = set(path_gate_facts(ctx, net))
+        after = path_gate_facts(ctx, net, [*ctx.st.entries, *(Entry(f"new{k + 1}", "t", p) for k, p in enumerate(pieces) if p.net == net)])
+        out += [f for f in after if f not in before]
+    return out
 
 
 def _lengths(pieces) -> dict:
@@ -649,6 +691,39 @@ def _route_pair(ctx: Ctx, v: NetView, i: int, j: int, a) -> dict:
     return {"ok": True, "call": f"t{n}", "routed": [{"link": spec, "pair": True, "routed": True, "dry": bool(a.dry), "pieces": [piece_doc(pc, h) for pc, h in zip(pieces, hs or [""] * len(pieces))], "length_mm": {net: _lengths(got[0]), partner: _lengths(got[1])}, "notes": notes}]}
 
 
+def merge_net(ctx: Ctx, net: str) -> list[dict]:
+    """The batch's `merge_overlaps` over the session's pieces of `net` (gen and tool), with the core copper as
+    the fixed containers, the free core ends held and the junction rules' scope (`_foreign_pair`): copper of
+    the net laid over itself is dropped or trimmed, never copper that joins anything (trial 1: c3_usb shipped
+    two locked 0.16 mm VBUS segments over each other between U2.1 and C_VBUS_HF.1). Returns what it did."""
+    from .route_geom import qp
+    from .route_native import _core_piece, _foreign_pair, free_core_ends, merge_overlaps
+
+    st = ctx.st
+    mine = [(k, e) for k, e in enumerate(st.entries) if e.piece.net == net]
+    if len(mine) < 2:
+        return []
+    tagged = [replace(e.piece, uuid=f"pcbc-tool-merge-{k}") for k, e in mine]
+    core = [p for c in ctx.core_cu for p in _core_piece(c)]
+    pads = [it for it in ctx.scene.items if it.kind == "pad"]
+    hold = frozenset(qp(t.item.pt) for t in free_core_ends(ctx.scene, net, ctx.core_tracks))
+    got, done = merge_overlaps(tagged, core, pads, hold, foreign=_foreign_pair(st.job.constraints))
+    if not done:
+        return []
+    by = {p.uuid: p for p in got}
+    keep = []
+    for k, e in enumerate(st.entries):
+        if e.piece.net != net:
+            keep.append(e)
+            continue
+        p = by.get(f"pcbc-tool-merge-{k}")
+        if p is not None:
+            keep.append(replace(e, piece=replace(p, uuid=e.piece.uuid)))
+    gone = sorted({e.h for e in st.entries} - {e.h for e in keep}, key=_hkey)
+    st.entries = keep
+    return [{**d, "handles_dropped": gone} for d in done]
+
+
 def cmd_route(ctx: Ctx, a) -> dict:
     v, links = resolve_links(ctx, a.link)
     if not links:
@@ -672,13 +747,33 @@ def cmd_route(ctx: Ctx, a) -> dict:
     before = _open_counts(ctx.scene)
     k_piece = 0
     for i, j, lk in links:
+        merged: list = []
         spec = _spec(v, i, j)
         pieces, info, work, lnc, llayers = _search(ctx, v, i, j, lk, opts)
         row = {"link": spec, "path": lk.source if lk is not None else None, "expanded": info["expanded"], "physics": _physics_doc(lnc, llayers, lk, ctx.st.job.constraints)}
         if info.get("legs"):
             row["legs"] = info["legs"]
+        if info.get("via_budget"):
+            row["via_budget"] = info["via_budget"]
         if pieces is None:
             row.update(_fail_doc(ctx, info["failed"], work, lnc, n))
+            # A cheap answer to "where would it go": the same link on pads, edge, keepouts and core copper
+            # alone, and what of the session holds that copper (`ideal_link`, as `blockers` lays it).
+            t_c = time.perf_counter()
+            try:
+                cor = ideal_link(ctx, v, i, j, lk, layers=opts.get("layers"), width=opts.get("width"), budget=min(opts.get("budget") or BUDGET, BUDGET))
+                row["corridor"] = corridor_fact(spec, cor)
+                if cor.get("ideal") is not None:
+                    row["corridor_through"] = _through(cor["_pieces"])
+                    row["corridor_held_by"] = cor["blockers"][:12]
+                    ctx.st.last = {"kind": "failure", "net": v.net, "items": [b["box"] + [b["layers"]] for b in cor["blockers"]], "ends": [list(v.terms[i].item.at()), list(v.terms[j].item.at())], "ideal": cor["ideal"]["pieces"]}
+            except Refused as exc:
+                row["corridor"] = "; ".join(exc.facts)
+            row["corridor_s"] = _r(time.perf_counter() - t_c, 3)
+            vb = info.get("via_budget")
+            if vb and vb["left"] == 0 and lnc.via_allowed:
+                at = ", ".join(f"({x:g},{y:g})" for x, y in vb["at"])
+                row["fact"] += f" The search could lay no via: {vb['spent']} via{'s' if vb['spent'] != 1 else ''} already count against {vb['of']}" + (f", at {at}" if at else "") + "."
             if info.get("budget_hit"):
                 row["budget"] = f"the search stopped at its budget of {opts['budget'] or BUDGET} expansions (--budget raises it; the batch's is 200000)"
             results.append(row)
@@ -698,6 +793,9 @@ def cmd_route(ctx: Ctx, a) -> dict:
                 hs.append(h)
             ctx.st.touched.add(v.net)
             ctx.scene, ctx.handles, ctx.core_tracks = _scene(ctx.design, ctx.st, ctx.core_cu)
+            merged = merge_net(ctx, v.net)
+            if merged:
+                ctx.scene, ctx.handles, ctx.core_tracks = _scene(ctx.design, ctx.st, ctx.core_cu)
             v = _net_view(ctx, v.net)
         row.update(
             {
@@ -708,6 +806,7 @@ def cmd_route(ctx: Ctx, a) -> dict:
                 "vias": vias,
                 "vias_budget": lnc.via_count_max,
                 "notes": notes,
+                **({"merged": merged} if (not a.dry and merged) else {}),
             }
         )
         results.append(row)
@@ -760,23 +859,21 @@ def cmd_state(ctx: Ctx, a) -> dict:
     }
 
 
-def cmd_blockers(ctx: Ctx, a) -> dict:
-    """The link laid on a scene of pads, edge, keepouts and core copper only, under the same physics; every
-    item of the full session scene that ideal copper clashes with."""
+def ideal_link(ctx: Ctx, v: NetView, i: int, j: int, lk, *, layers=None, width=None, ignore_core: bool = False, budget: int | None = None) -> dict:
+    """The link laid on a scene of pads, edge, keepouts and core copper only (`--ignore-core`: without the
+    core), under the same physics, and every item of the full session scene that ideal copper clashes with:
+    `{"ideal": {...} | None, "blockers": [...], "fact"/"why" when even that does not route}`."""
     from .route_cost import net_cost
-    from .route_native import _core_keepouts, _core_piece, _link, link_failure, link_physics, link_pieces, net_links, route_layers, zone_rules_of, plane_pours
-    from .route_scene import build_scene, clashes, ADVISORY
+    from .route_native import _core_keepouts, _core_piece, _link, link_failure, link_physics, link_pieces, net_links, plane_pours, route_layers, zone_rules_of
+    from .route_scene import ADVISORY, build_scene, clashes
+    from .via_budget import left as via_left
 
-    v, links = resolve_links(ctx, a.link)
-    if len(links) != 1:
-        raise Refused([f"blockers takes one link; {a.link} names {len(links)}"])
-    i, j, lk = links[0]
     st = ctx.st
     job = st.job
     cs = job.constraints
     bare = build_scene(ctx.design, job, cs, st.feet)
     core_tracks = []
-    if not a.ignore_core:
+    if not ignore_core:
         cp = [p for c in ctx.core_cu for p in _core_piece(c)]
         core_tracks = [(p, it) for p, it in zip(cp, bare.add(bare.item_of(p) for p in cp)) if p.kind in ("seg", "via")]
         walls = _core_keepouts(ctx.core_cu, bare)
@@ -788,24 +885,31 @@ def cmd_blockers(ctx: Ctx, a) -> dict:
     ia = next((k for k, t in enumerate(terms) if t.owner == v.terms[i].owner), None)
     ib = next((k for k, t in enumerate(terms) if t.owner == v.terms[j].owner), None)
     if ia is None or ib is None:
-        raise Refused([f"{_spec(v, i, j)}: an end is copper of the session (a via or a free end), not a pad; blockers lays pad to pad"])
+        raise Refused([f"{_spec(v, i, j)}: an end is copper of the session (a via or a free end), not a pad; the ideal link is laid pad to pad"])
     lnc, llayers = link_physics(bare, cs, v.net, nc, route_layers(bare, nc), lk, v.fielded)
-    lnc, llayers, facts = narrow(lnc, llayers, lk, layers=a.layers.split(",") if a.layers else None, width=a.width)
+    lnc, llayers, facts = narrow(lnc, llayers, lk, layers=layers, width=width)
     if facts:
         raise Refused(facts)
-    runs, r, reachable = _link(bare, lnc, llayers, terms[ia], terms[ib], lnc.via_count_max, a.budget or BUDGET)
-    spec = _spec(v, i, j)
+    cap = budget or BUDGET
+    runs, r, reachable = _link(bare, lnc, llayers, terms[ia], terms[ib], via_left(bare, cs, v.net, lk, lnc.via_count_max)[0], cap)
+    on = f"pads, edge, keepouts{'' if ignore_core else ' and core copper'}"
     if runs is None:
         f = link_failure(bare, v.net, terms, find, ia, ib, r, reachable, lnc, llayers, lk)
-        cap = a.budget or BUDGET
-        what = (f"on pads, edge, keepouts{'' if a.ignore_core else ' and core copper'} alone the search stopped at its budget of {cap} expansions (--budget raises it): no verdict on placement"
-                if r.expanded >= cap else f"even on pads, edge, keepouts{'' if a.ignore_core else ' and core copper'} alone the link does not route: the obstacle is placement")
+        if r.expanded >= cap:
+            what = f"on {on} alone the search stopped at its budget of {cap} expansions (--budget raises it): no verdict on placement"
+        elif ignore_core or not core_tracks:
+            what = f"even on {on} alone the link does not route: the obstacle is placement"
+        else:
+            # Core copper was in that scene: say which of the two holds it, by laying it once more without the core.
+            alone = ideal_link(ctx, v, i, j, lk, layers=layers, width=width, ignore_core=True, budget=budget)
+            what = (f"even on {on} alone the link does not route; on pads, edge and keepouts alone it does: the obstacle is the core copper (layout.core.py)"
+                    if alone["ideal"] is not None else f"even on {on} alone the link does not route, nor without the core copper: the obstacle is placement")
         bl = []
         for k, n in f.blockers:
             it = bare.items[k]
             h = {"pad": f"pad:{it.owner}", "edge": "edge", "keepout": f"keepout:{str(it.owner).replace('keepout ', '')}", "hole": f"hole:{it.owner}"}.get(it.kind)
             bl.append({"h": h, "kind": it.kind, "owner": str(it.owner), "net": it.net or None, "box": [_r(x) for x in it.box()], "hits": n})
-        return {"ok": True, "link": spec, "ideal": None, "fact": what, "why": f.why, "blockers": bl, "expanded": r.expanded}
+        return {"ideal": None, "fact": what, "why": f.why, "blockers": bl, "expanded": r.expanded, "on": on, "lnc": lnc, "llayers": llayers}
     pieces = link_pieces(v.net, lnc, runs, r, lk, v.fielded)
     full = ctx.scene
     rule = link_physics(full, cs, v.net, v.nc, v.layers, lk, v.fielded)[0].rule
@@ -828,13 +932,67 @@ def cmd_blockers(ctx: Ctx, a) -> dict:
                 row = seen.setdefault(hit, {**_item_doc(ctx, it, v.net), "pieces": [], "worst": {"rule": "junction", "need_mm": _r(rule.clearance), "why": "a path's copper meets the rest of its net only inside its station pads"}})
                 row["pieces"].append(k)
     rows = sorted(seen.values(), key=lambda x: (-len(x["pieces"]), x["h"] or "", x["owner"]))
-    ctx.st.last = {"kind": "blockers", "net": v.net, "items": [r_["box"] + [r_["layers"]] for r_ in rows], "ends": [list(v.terms[i].item.at()), list(v.terms[j].item.at())], "ideal": [piece_doc(p) for p in pieces]}
+    return {"ideal": {"pieces": [piece_doc(p) for p in pieces], "length_mm": _lengths(pieces), "vias": sum(1 for p in pieces if p.kind == "via"), "expanded": r.expanded},
+            "blockers": rows, "on": on, "lnc": lnc, "llayers": llayers, "_pieces": pieces}
+
+
+def _through(pieces) -> list[list]:
+    """The ideal copper's vertices in order, each `[x, y, layer]`, a via as `[x, y, "via"]`."""
+    out: list[list] = []
+    for p in pieces:
+        if p.kind == "via":
+            pt = [_r(p.a[0]), _r(p.a[1]), "via"]
+            if not out or out[-1] != pt:
+                out.append(pt)
+            continue
+        for q in (p.a, p.b):
+            pt = [_r(q[0]), _r(q[1]), p.layer]
+            if not out or out[-1][:2] != pt[:2] or out[-1][2] == "via":
+                out.append(pt)
+    return out
+
+
+def corridor_fact(spec: str, got: dict) -> str:
+    """`ideal_link`'s answer as one fact: where the cheapest copper on the bare scene runs, and what of the
+    session board holds it (each with the gap it has and the gap it needs). A fact, not a proposal (§7b)."""
+    if got.get("ideal") is None:
+        return f"{spec}: {got['fact']}" + (f" ({got['why']})" if got.get("why") else "")
+    ideal = got["ideal"]
+    way = " -> ".join(f"via ({x:g},{y:g})" if L == "via" else f"({x:g},{y:g})@{L}" for x, y, L in _through(got["_pieces"]))
+    mm = sum(ideal["length_mm"].values())
+    def gap(w) -> str:
+        if not w:
+            return ""
+        if "at" not in w:
+            return f": the {w['rule']} rule ({w['need_mm']:g} mm)"
+        have = f"overlaps it by {-w['have_mm']:g} mm" if w["have_mm"] < 0 else f"{w['have_mm']:g} mm from it"
+        return f" at ({w['at'][0]:g},{w['at'][1]:g}): {have}, {w['need_mm']:g} mm {w['rule']} clearance needed"
+
+    held = "; ".join(f"{b['h'] or b['owner']} [{b['net'] or 'no net'}] {b['kind']}{gap(b['worst'])}" for b in got["blockers"][:6])
+    return (f"{spec}: on {got['on']} alone the cheapest copper runs {way} ({mm:.3f} mm, {ideal['vias']} via{'s' if ideal['vias'] != 1 else ''}); "
+            + (f"on the session board it is held by {held}" + (f" and {len(got['blockers']) - 6} more" if len(got["blockers"]) > 6 else "") if got["blockers"] else "on the session board nothing holds it"))
+
+
+def cmd_blockers(ctx: Ctx, a) -> dict:
+    """The link laid on a scene of pads, edge, keepouts and core copper only, under the same physics; every
+    item of the full session scene that ideal copper clashes with."""
+    v, links = resolve_links(ctx, a.link)
+    if len(links) != 1:
+        raise Refused([f"blockers takes one link; {a.link} names {len(links)}"])
+    i, j, lk = links[0]
+    got = ideal_link(ctx, v, i, j, lk, layers=a.layers.split(",") if a.layers else None, width=a.width, ignore_core=a.ignore_core, budget=a.budget)
+    spec = _spec(v, i, j)
+    if got["ideal"] is None:
+        return {"ok": True, "link": spec, "ideal": None, "fact": got["fact"], "why": got["why"], "blockers": got["blockers"], "expanded": got["expanded"]}
+    rows = got["blockers"]
+    ctx.st.last = {"kind": "blockers", "net": v.net, "items": [r_["box"] + [r_["layers"]] for r_ in rows], "ends": [list(v.terms[i].item.at()), list(v.terms[j].item.at())], "ideal": got["ideal"]["pieces"]}
     return {
         "ok": True,
         "link": spec,
-        "ideal": {"pieces": [piece_doc(p) for p in pieces], "length_mm": _lengths(pieces), "vias": sum(1 for p in pieces if p.kind == "via"), "expanded": r.expanded},
+        "ideal": got["ideal"],
         "blockers": rows,
-        "physics": _physics_doc(lnc, llayers, lk, cs),
+        "corridor": corridor_fact(spec, got),
+        "physics": _physics_doc(got["lnc"], got["llayers"], lk, ctx.st.job.constraints),
     }
 
 
@@ -849,10 +1007,15 @@ def cmd_channels(ctx: Ctx, a) -> dict:
     if a.region:
         (x0, y0, x1, y1), _l = _parse_box(a.region)
         es = escapes(ctx.scene, maps, widths, layers_of=layers_of)
+        # `Escape.at` is the widest gate's label; a pad is in the region when its copper's centre is
+        where = {}
+        for it in ctx.scene.items:
+            if it.kind == "pad" and it.copper is not None:
+                where.setdefault(it.owner, it.at())
         doc["escapes"] = [
-            {"net": e.net, "pad": e.pad, "layer": e.layer, "slack": e.slack, "at": e.at, "ways": e.ways, "open": e.open_ways, "width": e.width}
+            {"net": e.net, "pad": e.pad, "layer": e.layer, "slack": e.slack, "gate": e.at, "pad_at": _pt(where[e.pad]), "ways": e.ways, "open": e.open_ways, "width": e.width}
             for e in sorted(es, key=lambda e: (e.slack, e.net, e.pad))
-            if x0 <= e.at[0] <= x1 and y0 <= e.at[1] <= y1
+            if e.pad in where and x0 <= where[e.pad][0] <= x1 and y0 <= where[e.pad][1] <= y1
         ]
         doc["region"] = [x0, y0, x1, y1]
     doc["report"] = report(ctx.scene, widths=widths, layers_of=layers_of, maps=maps)
@@ -1019,22 +1182,23 @@ def _audit_rows(ctx: Ctx, only_session: bool = False) -> list[dict]:
     return rows
 
 
-def session_text(ctx: Ctx) -> tuple[str, list, list]:
+def session_text(ctx: Ctx, entries=None) -> tuple[str, list, list]:
     """The session's board emitted in memory: the emit base, the poses, the core copper and drawings, the
-    copper the session never routes (pours, rule areas), and every session piece as an object with its role
-    group. Returns (text, the session pieces' objects, their groups)."""
+    copper the session never routes (pours, rule areas), and every session piece (or `entries`) as an object
+    with its role group. Returns (text, the session pieces' objects, their groups)."""
     from .gen import assign_ids
     from .layout_emit import emit_board, stamp, uuid_of
     from .route_native import to_objects
 
     st = ctx.st
     name = st.name
-    pieces = [e.piece for e in st.entries]
+    ents = st.entries if entries is None else entries
+    pieces = [e.piece for e in ents]
     cu, groups = to_objects(pieces, name)
     cu = stamp(ctx.design, cu)
     core_objs = [*ctx.core_cu, *ctx.core_gr]
     assign_ids(cu, {o.id for o in [*core_objs, *st.rest_cu, *st.rest_gr]}, groups, uuid_ids={uuid_of(o, name): o.id for o in core_objs})
-    for c, e in zip(cu, st.entries):
+    for c, e in zip(cu, ents):
         c.where = e.h
     all_cu = [*ctx.core_cu, *st.rest_cu, *cu]
     all_gr = [*ctx.core_gr, *st.rest_gr, *groups]
@@ -1354,8 +1518,7 @@ def cmd_open(board: Path, a) -> dict:
     sc, handles, _ct = _scene(design, st, core_cu)
     st.open0 = _open_counts(sc)
     t["scene_s"] = _r(time.perf_counter() - t0)
-    _save(board, st, {"inputs": _inputs_now(board, design), "gen": _sha(gen) if src == "gen" else None, "from": src, "opened": time.strftime("%Y-%m-%dT%H:%M:%S")})
-    (d / "journal.jsonl").write_text("")
+    _save(board, st, {"inputs": _inputs_now(board, design), "gen": _sha(gen) if src == "gen" else None, "from": src, "opened": time.strftime("%Y-%m-%dT%H:%M:%S") + f".{time.time_ns() % 1_000_000_000:09d}"})
     return {"ok": True, "board": name, "from": src, "pieces": len(st.entries), "open": st.open0, "notes": notes, "time": t, "session": str(d)}
 
 
@@ -1365,8 +1528,8 @@ def cmd_open(board: Path, a) -> dict:
 def cmd_show(ctx: Ctx, a) -> dict:
     from .tool_show import draw
 
-    path = draw(ctx, a.what, layers=a.layers.split(",") if a.layers else None, px=a.px, out=session_dir(ctx.board) / f"show-{ctx.st.calls}.png")
-    return {"ok": True, "png": str(path)}
+    got = draw(ctx, a.what, layers=a.layers.split(",") if a.layers else None, px=a.px, out=session_dir(ctx.board) / f"show-{ctx.st.calls}.png")
+    return {"ok": True, **got}
 
 
 def cmd_spice(board: Path, a) -> dict:

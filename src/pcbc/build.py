@@ -527,6 +527,11 @@ def text_gates(final_text: str, design, doc, cs_, *, notes=(), unrouted=(), plan
     from .route_verify import pour_joint_lines, pour_joints
 
     e["pour_joints"] = pour_joints(final_text, cs_)
+    # docs/ai-tools.md §9.2: a via budget, counted as the router and `pcbc tool` spend it (`via_budget`): every via
+    # on the copper it bounds, core and generated alike. Fatal (trial 1: node shipped 4 USB_DN vias of 2).
+    from .via_budget import over_budget, over_budget_lines
+
+    e["via_budgets"] = over_budget(final_text, cs_) if cs_ is not None else []
     # docs/direction.md §4c: every part whose orientation matters carries one good mark, measured on the
     # emitted board (its footprints' silk and the board's own drawings), and no mark names another pin.
     from .orient import check_text as orient_check
@@ -548,6 +553,7 @@ def text_gates(final_text: str, design, doc, cs_, *, notes=(), unrouted=(), plan
         ("a plane stitch does not tie both planes: ", e["planes_stitched"]["fails"]),
         ("a path is longer than its length_mm: ", path_length_lines(e["path_lengths"])),
         ("a joint to a pour carries less than its station draws: ", pour_joint_lines(e["pour_joints"])),
+        ("a via budget is exceeded: ", over_budget_lines(e["via_budgets"])),
         ("a part's orientation is not marked on the silkscreen: ", e["orientation"]["fails"]),
         # KiCad's DRC flags silk on a mask opening only where they overlap; the fab's clearance is measured here.
         ("the silkscreen is nearer a pad's mask opening than the fab prints: ", e["orientation"]["silk_mask"]),

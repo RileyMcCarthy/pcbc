@@ -244,8 +244,16 @@ holds the rules; the numbers are its constants. Decided:
 
 - **KRT is deleted, now, and the build is native only.** Owner, 2026-09-25: *"Do delete today's path. Use
   native only."* No `Board(router="krt")` fallback, no parity gate. Until the native router can finish a
-  board, the nets it cannot route are absent from `layout.gen.py` and the build fails with an error; the example boards
-  and the DS2 Addon may not complete for a while, and that is accepted. (Superseded plan, kept for the
+  board, the build fails with one error per link it could not route; the example boards and the DS2 Addon
+  may not complete for a while, and that is accepted. **Amended by the owner, 2026-10-17** ("yes to all 3
+  decisions, continue"): a net the router cannot finish **keeps the links that did route** in `layout.gen.py`
+  and on the board, with one fact per open link (its two ends, the layers searched, what blocked it), and
+  the copper and DRC checks always run on what is there; no fab package ships while a link is open, and no
+  check passes a link that is not routed (`ampacity._walk_pairs`: a station pad that joins nothing is
+  `open`). Until then this read "the nets it cannot route are absent from `layout.gen.py`", per net: one
+  failed link dropped its whole net, so KiCad's count could not say which links were really open and the
+  dropped copper was never DRC-checked (the waist board: V3V3, V5 and VCM were 108 of 139 unconnected items,
+  523 routed pieces of theirs unchecked). (Superseded plan, kept for the
   reasoning:) KRT was to go once the in-house router reached parity — as a **whole-board switch**
   (`Board(router=...)`), never class by class. Reason, measured: pcbc passes `--keep-input-copper`
   on every KRT step, so `!NET` is a target-list filter and cannot remove copper's presence; the

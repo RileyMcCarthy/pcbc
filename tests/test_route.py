@@ -143,7 +143,14 @@ def test_an_unrouted_net_is_a_move_with_its_lines_and_a_problem_file():
     links = [m for m in result["moves"] if "cannot reach" in m or " did not route at " in m]
     closing = [m for m in result["moves"] if m not in links]
     assert links and [m.split(":")[0] for m in closing] == sorted(result["unrouted"]), closing
-    assert all("unfinished, so none of its generated copper" in m for m in closing), closing
+    # One closing line per unfinished net: how many links are open (one error each above) and that the links
+    # that routed are on the board (2026-10-16: an unfinished net keeps them).
+    for m in closing:
+        net = m.split(":")[0]
+        done, need = route["links"][net]
+        open_ = sum(1 for x in links if x.startswith(f"{net}: "))
+        assert m.startswith(f"{net}: unfinished: {open_} link") and f"the {done} of {need} that routed are in layout.gen.py" in m, m
+        assert route["open_links"]["kicad"][net] == open_, (net, route["open_links"], open_)
     for move in links:
         assert "Move:" not in move and "Problem file:" in move, move
         assert "board.py" in move or "layout.core.py" in move, move

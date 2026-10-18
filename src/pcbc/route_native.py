@@ -16,13 +16,14 @@ The order (`docs/native-plan.md` §3.4, as measured in step 5 — see `ORDER`):
 5. `stitch` (final): copper whose absence disconnects nothing; nothing routes after it.
 6. `route_relax.relax_pieces` (`relax=`): the string-pull over `RELAXABLE` pieces.
 
-A net the router cannot finish leaves **no copper at all** (`docs/direction.md` §5: "the nets it
-cannot route are absent from `layout.gen.py`"): every piece of that net — the links that did route, the
-fanout escapes, the taps and hops a pattern wrote for it — is dropped before the pieces become objects
-(`drop_unfinished`); only its `layout.core.py` lines stay, being the author's. Each failed link is
-reported as a move naming what the failed search hit most (each blocker named by the
-`board.py`/`layout.core.py` line that put it there), with a problem file beside it
-(`routed/unrouted/<net>-<k>.json`).
+A net the router cannot finish keeps the links that did route (2026-10-16; until then every piece of an
+unfinished net was dropped, reading `docs/direction.md` §5's "the nets it cannot route are absent from
+`layout.gen.py`" per net): one failed link no longer takes its whole net with it, so KiCad counts only the
+links really open and its DRC judges every piece the router did lay (the waist board: V3V3, V5 and VCM were
+108 of its 139 unconnected items, and their 523 dropped pieces were never checked). The build still fails
+and ships no fab package. Each open link is reported as an error naming its two ends, the layers it was
+searched on, and what the failed search hit most (each blocker named by the `board.py`/`layout.core.py`
+line that put it there), with a problem file beside it (`routed/unrouted/<net>-<k>.json`).
 
 Locked core copper is a routing terminal wherever it is free: each end of a core track or arc that
 touches no other copper of its net, and each layer of a core via that nothing of its net joins while the
@@ -184,7 +185,14 @@ def zone_rules_of(pours) -> tuple:
         lays = (c.layer,) if c.layer else tuple(c.layers or ())
         if len(lays) != 1:
             continue
-        out.append(ZoneRule(net=c.net, layer=lays[0], pad_clearance=float(c.clearance or 0.0), min_thickness=float(c.min_thickness or 0.0), connect=c.connect or "thermal"))
+        from .layout_prims import flat_points
+
+        out.append(
+            ZoneRule(
+                net=c.net, layer=lays[0], pad_clearance=float(c.clearance or 0.0), min_thickness=float(c.min_thickness or 0.0), connect=c.connect or "thermal",
+                points=flat_points(c.points), thermal_gap=float(c.thermal_gap if c.thermal_gap is not None else 0.5),
+            )
+        )
     return tuple(out)
 
 
@@ -242,6 +250,7 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
     walls = _core_keepouts(core_cu, scene)
     if walls:
         scene.add(walls)
+    scene.pour_cuts = tuple(scene.pour_cuts) + core_pour_cuts(core_cu, scene)
     scene.zone_rules = tuple(scene.zone_rules) + zone_rules_of([c for c in core_cu if c.kind == "pour"])
     # Every free end the locks have before anything is generated: each one is accounted for at the end
     # of the stage (`core_end_states`), so the build never has to guess why KiCad finds one open.
@@ -292,7 +301,6 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
         out.stats["relax"] = got.stats
     mark("relax", "prune and merge")
     out.unrouted = sorted({f.net for f in out.failed})
-    owned, out.stats["unfinished_dropped"] = drop_unfinished(owned, out.unrouted)
     out.pieces, out.stats["dangling_removed"] = prune_dangling(design, job, placement.feet, _dedup_pieces(owned), core_pieces, poured)
     held = frozenset(qp(t.item.pt) for t in first_ends)
     out.pieces, out.stats["overlaps_merged"] = merge_overlaps(out.pieces, core_pieces, [it for it in scene.items if it.kind == "pad"], held, foreign=_foreign_pair(cs))
@@ -306,7 +314,7 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
             continue
         out.notes.append(f"prune: removed the {r['net']} {r['reason']} {r['kind']} of {r['owner'] or 'no owner'} at {at}: {r['why']} (KiCad would call it dangling; removing it opens nothing)")
     mark("prune", "the router's own count of open links")
-    final, core_items_now = final_scene(design, job, placement.feet, core_pieces, out.pieces, scene.zone_rules)
+    final, core_items_now = final_scene(design, job, placement.feet, core_pieces, out.pieces, scene.zone_rules, scene.pour_cuts)
     out.stats["core_ends"] = core_end_states(final, core_pieces, core_items_now, first_ends, out.stats.get("core_ends") or {}, out.unrouted)
     # The router's own claim, per net, on the copper it hands on: how many links are still open,
     # counted per pad block as KiCad's ratsnest counts them. A net it reports routed must have none —
@@ -329,13 +337,15 @@ class PatternRefused(ValueError):
     pass
 
 
-def final_scene(design, job, feet, core, pieces, zone_rules):
-    """(the scene of what the stage hands on — the parts, the core copper, the pieces, the pours' rules —,
-    the core pieces' items in it, in order)."""
+def final_scene(design, job, feet, core, pieces, zone_rules, pour_cuts=None):
+    """(the scene of what the stage hands on — the parts, the core copper, the pieces, the pours' rules and
+    what their fill keeps out of —, the core pieces' items in it, in order)."""
     from .route_scene import build_scene
 
     sc = build_scene(design, job, job.constraints, feet)
     sc.zone_rules = tuple(zone_rules)
+    if pour_cuts is not None:
+        sc.pour_cuts = tuple(pour_cuts)
     added = sc.add(sc.item_of(p) for p in [*core, *pieces])
     return sc, list(added[: len(core)])
 
@@ -347,7 +357,7 @@ def open_links(sc, pads_only: bool = False) -> dict[str, int]:
     the net's copper on its layer (KiCad fills it; a pour KiCad cuts is the plane gate's finding).
     `pads_only`: count only components that hold a pad (a lock no pad reaches is not a link the net
     misses; the build names it against its line)."""
-    from .route_scene import _touch
+    from .route_scene import _touch, owned_planes, plane_islands_of
 
     by_net: dict[str, list] = {}
     for it in sc.items:
@@ -358,8 +368,17 @@ def open_links(sc, pads_only: bool = False) -> dict[str, int]:
         poured.setdefault(z.net, set()).add(z.layer)
     out: dict[str, int] = {}
     for net, mine in sorted(by_net.items()):
+        owned = owned_planes(sc, net)
         find, union = _uf(len(mine) + len(poured.get(net, ())))
-        pour_ix = {L: len(mine) + k for k, L in enumerate(sorted(poured.get(net, ())))}
+        # A layer the net owns as a plane joins by the islands of its fill (`route_scene.plane_fill`);
+        # any other pour of the net joins all of the net's copper on its layer, as before.
+        pour_ix = {L: len(mine) + k for k, L in enumerate(sorted(poured.get(net, ()))) if L not in owned}
+        isl_first: dict = {}
+        for i, isl in plane_islands_of(sc, net, mine, owned):
+            if isl in isl_first:
+                union(isl_first[isl], i)
+            else:
+                isl_first[isl] = i
         first_block: dict[tuple, int] = {}
         for i, a in enumerate(mine):
             if a.kind == "pad":
@@ -384,9 +403,6 @@ def core_end_states(sc, core, core_items, first, routed: dict, unrouted) -> list
     copper the stage hands on (core + its pieces, the pours as welds). One record per end:
 
     - `joined`: copper of its net touches it now (a via: on two layers or more);
-    - `dropped`: the router joined it, and its net is unfinished, so its generated copper — the link to
-      this end with it — is not on the board (`drop_unfinished`, `docs/direction.md` §5); the net's
-      moves finish it;
     - `unfinished`: its net is unfinished and this end is one of the links still missing (a move names it);
     - `nothing`: a spur — every other terminal of its net was already the lock's own copper;
     - `failed`: the router searched and found no path (`why` is its note);
@@ -410,28 +426,13 @@ def core_end_states(sc, core, core_items, first, routed: dict, unrouted) -> list
         if now:
             state = "joined"
         elif t.net in gone:
-            state = "dropped" if rec.get("route") == "linked" else "unfinished"
+            state = "lost" if rec.get("route") == "linked" else "unfinished"
         elif rec.get("route") in ("nothing", "failed"):
             state = rec["route"]
         else:
             state = "lost"
         out.append({"line": t.line, "net": t.net, "kind": t.kind, "at": [t.item.pt[0], t.item.pt[1]], "layers": sorted(t.layers), "owner": t.owner, "state": state, "why": rec.get("why", "")})
     return out
-
-
-def drop_unfinished(pieces, nets) -> tuple[list[Piece], dict]:
-    """(the pieces of every net but `nets`, {net: {kind: count} dropped}). A net the router could not
-    finish ships no generated copper at all (`docs/direction.md` §5), whoever wrote it — a routed link, a
-    fanout escape, a tap, a hop. Dropping a whole net cannot open or strand another net's copper: copper
-    of different nets never joins."""
-    gone = frozenset(nets)
-    keep = [p for p in pieces if p.net not in gone]
-    dropped: dict = {}
-    for p in pieces:
-        if p.net in gone:
-            d = dropped.setdefault(p.net, {})
-            d[p.kind] = d.get(p.kind, 0) + 1
-    return keep, {n: dict(sorted(v.items())) for n, v in sorted(dropped.items())}
 
 
 def _core_piece(c) -> list[Piece]:
@@ -443,6 +444,21 @@ def _core_piece(c) -> list[Piece]:
     if c.kind == "via" and c.at and c.size and c.drill:
         return [via_piece(c.net or "", "core", c.at, c.size, c.drill, owner=c.where or c.id)]
     return []
+
+
+def core_pour_cuts(core_cu, scene) -> tuple:
+    """A core rule area that forbids copper pours (`keepout={"copperpour": "not_allowed"}`) as the fill
+    model's `PourCut` on its layers: KiCad keeps every pour out of it (`route_scene.plane_fill`)."""
+    from .layout_prims import flat_points
+    from .route_scene import PourCut
+
+    out = []
+    for c in core_cu:
+        if c.kind != "pour" or c.keepout is None or c.keepout.get("copperpour") != "not_allowed" or not c.points:
+            continue
+        lays = frozenset(c.layers or ((c.layer,) if c.layer else scene.layers)) & frozenset(scene.layers)
+        out.append(PourCut(lays, flat_points(c.points), 0.0, f"{c.where or c.id} (rule area{' ' + repr(c.name) if c.name else ''})"))
+    return tuple(out)
 
 
 def _core_keepouts(core_cu, scene) -> list:
@@ -818,9 +834,9 @@ class ViaTerminal:
 def _net_groups(scene, net: str):
     """`route_scene.components` over the net's pads **and vias**: ((pad owner, pad block) -> group, via
     or track item id -> group). Two items join when their copper touches on a shared layer; every via on the net's plane
-    layer joins the plane, and every item with copper on a layer the net owns as a plane (`route_scene.owned_planes`:
-    a through-hole pad's barrel) joins it there."""
-    from .route_scene import _touch, owned_planes
+    layer joins the plane, and an item with copper on a layer the net owns as a plane (`route_scene.owned_planes`:
+    a through-hole pad's barrel) joins the island of the plane's fill that reaches it (`route_scene.plane_fill`)."""
+    from .route_scene import _touch, owned_planes, plane_islands_of
 
     mine = [it for it in scene.items if it.net == net and it.kind in ("pad", "track", "via")]
     parent = list(range(len(mine)))
@@ -846,16 +862,18 @@ def _net_groups(scene, net: str):
             for j in range(i + 1, len(mine)):
                 if mine[j].kind == "pad" and mine[j].owner == mine[i].owner and mine[j].block == mine[i].block:
                     union(i, j)
+    owned = owned_planes(scene, net)
     plane = scene.plane_of.get(net)
-    if plane is not None:
+    if plane is not None and plane not in owned:
         on = [i for i, it in enumerate(mine) if it.kind == "via" and plane in it.layers]
         for i in on[1:]:
             union(on[0], i)
-    owned = owned_planes(scene, net)
-    if owned:
-        on = [i for i, it in enumerate(mine) if it.layers & owned]
-        for i in on[1:]:
-            union(on[0], i)
+    first: dict = {}
+    for i, isl in plane_islands_of(scene, net, mine, owned):
+        if isl in first:
+            union(first[isl], i)
+        else:
+            first[isl] = i
     pads = {(it.owner, it.block): find(i) for i, it in enumerate(mine) if it.kind == "pad"}
     vias = {it.id: find(i) for i, it in enumerate(mine) if it.kind in ("via", "track")}
     return pads, vias
@@ -2082,10 +2100,12 @@ def move_lines(design, job, out: RouteOut, problems_dir: str | None = None) -> l
         tail = f"  Problem file: {problems_dir}/{f.net}-{k}.json" if problems_dir else ""
         lines.append("\n".join(x for x in (head, way, why_rules, tail) if x))
     for net in sorted({f.net for f in out.failed}):
-        gone = (out.stats.get("unfinished_dropped") or {}).get(net)
-        if gone:
-            what = ", ".join(f"{n} {k}{'s' if n != 1 else ''}" for k, n in gone.items())
-            lines.append(f"{net}: unfinished, so none of its generated copper ({what}) is in layout.gen.py or on the board; the errors above name the links still missing.")
+        done, need = (out.links.get(net) or [0, 0])[:2]
+        missing = sum(1 for f in out.failed if f.net == net)
+        lines.append(
+            f"{net}: unfinished: {missing} link{'s' if missing != 1 else ''} open (the error{'s' if missing != 1 else ''} above, one per open link); "
+            f"the {done} of {need} that routed are in layout.gen.py and on the board, and KiCad's DRC judges them."
+        )
     return lines
 
 

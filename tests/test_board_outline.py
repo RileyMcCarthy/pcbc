@@ -280,40 +280,43 @@ def _place(board: Path):
 
 def test_derived_buck_places_as_the_design_measured_it(tmp_path: Path):
     """B.2 and B.7 on buck: J_IN and J_OUT dock against the interior and fix the left and right sides; the top and
-    bottom are free; the placement-only fit is 26.81 x 18.00 mm at (2.31, 5.43), and L1 stands where the order puts it
-    (the evidence recorded in B.2's "What v1 does not do")."""
+    bottom are free; the placement-only fit is 26.85 x 18.07 mm at (2.35, 5.43), and L1 stands where the order puts it
+    (the evidence recorded in B.2's "What v1 does not do"). Re-measured 2026-10-18 (r3-grid, every origin on the 0.05 mm
+    grid, docking in grid steps): was 26.81 x 18.00 at (2.31, 5.43); each pose below moved under one grid step."""
     from pcbc.outline import line
 
     pl = _place(derived_copy(tmp_path, "buck"))
     assert pl.error is None, pl.error
     d = pl.job.derived
-    assert d.fixed == {"left": 2.31, "right": 29.12}
+    assert d.fixed == {"left": 2.35, "right": 29.2}
     assert {k: (v["by"], v["what"]) for k, v in d.fixed_by.items()} == {"left": ("J_IN", "edge face"), "right": ("J_OUT", "edge face")}
-    assert d.fit == (2.31, 5.43, 29.12, 23.43) and (d.A, d.m) == (3.18, 0.7)
-    assert d.R == (2.31, 2.75, 29.12, 26.16), "R: fixed lines, free sides at P plus A"
+    assert d.fit == (2.35, 5.43, 29.2, 23.5) and (d.A, d.m) == (3.18, 0.7)
+    assert d.R == (2.35, 2.77, 29.2, 26.23), "R: fixed lines, free sides at P plus A"
     poses = {p.ref: (p.at, p.rot) for p in pl.poses}
-    assert poses["J_IN"] == ((6.01, 8.285), 180.0) and poses["J_OUT"] == ((25.42, 9.335), 0.0) and poses["U1"] == ((16.46, 8.81), 0.0)
-    assert poses["L1"] == ((13.21, 15.038), 90.0)
+    assert poses["J_IN"] == ((6.05, 8.3), 180.0) and poses["J_OUT"] == ((25.5, 9.4), 0.0) and poses["U1"] == ((16.5, 8.85), 0.0)
+    assert poses["L1"] == ((13.25, 15.1), 90.0)
     assert [f[0] for f in d.fids] == ["FID1", "FID2", "FID3"]
     assert pl.job.outline == d.R, "placement and routing read R"
     assert line(d, d.fit, d.sides, placement_only=True) == (
-        "outline: derived 26.81 x 18.00 mm at (2.31, 5.43); left: J_IN face (edge=, layout.core.py:6); top: R_EN.1 pad at y=6.13 + 0.70 margin; "
-        "right: J_OUT face (edge=, layout.core.py:7); bottom: C_OUT2.2 pad at y=22.73 + 0.70 margin; placement-only fit; the free sides are fitted again after routing"
+        "outline: derived 26.85 x 18.07 mm at (2.35, 5.43); left: J_IN face (edge=, layout.core.py:6); top: R_EN.1 pad at y=6.13 + 0.70 margin; "
+        "right: J_OUT face (edge=, layout.core.py:7); bottom: C_OUT2.2 pad at y=22.80 + 0.70 margin; placement-only fit; the free sides are fitted again after routing"
     )
 
 
 @pytest.mark.parametrize(
     "name, want",
     [
-        ("blinky", (10.98, 14.54)),
+        # Re-measured 2026-10-18 (r3-grid, every origin on the 0.05 mm grid): blinky 10.98 x 14.54 -> 10.9 x 14.5 (R1 and
+        # D1 on the grid, the fiducials stepped inward onto it); c3_usb 28.21 -> 28.28 high; node 45.94 -> 45.95 high.
+        ("blinky", (10.9, 14.5)),
         # Re-recorded 2026-10-07: c3_usb 28.21 -> 28.89 high, because U1's decoupling caps now stand beside U1.3V3 (1.61
         # and 2.39 mm, as on the declared board) where I0 left them 8.9 and 9.5 mm away; node 56.69 -> 56.70 wide, because
         # a fixed line is on the 0.01 mm grid, outward (U4's pad floor was 56.6935, which froze 0.0035 mm inside it).
         # Re-measured 2026-10-16 (integrate, verify/integrate/suite.log): c3_usb 28.89 -> 28.21 high, since 106876f anchors a
         # Place(to=) on the pads of the pin it names (U2.VIN is pad 1, not EN's pad 3 on the same net; U3 sits by J1.DP1's A6, not
         # DP2's B6): C_VBUS_HF, U3 and J1's group moved, and the fit is 0.68 mm lower.
-        ("c3_usb", (36.45, 28.21)),
-        ("node", (56.7, 45.94)),
+        ("c3_usb", (36.45, 28.28)),
+        ("node", (56.7, 45.95)),
     ],
 )
 def test_the_examples_derived_placement_matches_b7(tmp_path: Path, name: str, want):
@@ -354,8 +357,9 @@ def test_moving_one_anchor_moves_its_own_tree_and_only_the_groups_it_sets(tmp_pa
     b = {p.ref: p.at for p in pb.poses}
     got = {r: round(math.hypot(b[r][0] - a[r][0], b[r][1] - a[r][1]), 2) for r in a if math.hypot(b[r][0] - a[r][0], b[r][1] - a[r][1]) > 0.01}
     assert got == moved
-    # 42.34 at U2 -6 mm since 106876f (45.94 less the 3.6 mm J1's group docks; 43.48 before), re-measured 2026-10-16.
-    assert pb.job.derived.fixed["bottom"] == (42.34 if dx == -6.0 else 45.94)
+    # 42.34 at U2 -6 mm since 106876f (45.94 less the 3.6 mm J1's group docks; 43.48 before), re-measured 2026-10-16; 42.35 and
+    # 45.95 since r3-grid (2026-10-18: the groups dock in 0.05 mm steps; every movement above is unchanged).
+    assert pb.job.derived.fixed["bottom"] == (42.35 if dx == -6.0 else 45.95)
 
 
 def test_the_derivation_is_deterministic_from_two_directories(tmp_path: Path):
@@ -447,7 +451,7 @@ def test_b5_4_a_group_that_crosses_another_sides_fixed_line(tmp_path: Path):
     )
     board = derived_copy(tmp_path, "buck")
     (board.parent / "layout.core.py").write_text(core)
-    assert _place(board).error == 'L1 (to="J_OUT.1", layout.core.py:6) reaches y=20.57, past the bottom edge at y=14.15 that C_IN1 (edge="bottom", layout.core.py:2) sets'
+    assert _place(board).error == 'L1 (to="J_OUT.1", layout.core.py:6) reaches y=20.64, past the bottom edge at y=14.24 that C_IN1 (edge="bottom", layout.core.py:2) sets'
     (board.parent / "layout.core.py").write_text(core.replace('Place("L1", to="J_OUT.1")', 'Place("L1", to="U1.SW")'))
     assert _place(board).error is None
 
@@ -460,7 +464,7 @@ def test_b5_5_core_copper_outside_a_fixed_side_is_refused_and_beyond_a_free_one_
     core.write_text('Seg("GND", (1.0, 10.0), (3.0, 10.0), width=0.3, layer="F.Cu")\n' + core.read_text())
     r = layout_job(load_board(board), out=board.parent / "layout" / "buck" / "routed" / "layout.kicad_pcb", board=board)
     assert r["error"] == (
-        'a core line is refused: layout.core.py:1: Seg on GND reaches x=0.85, outside the left edge at x=2.31 that J_IN (edge="left", layout.core.py:7) sets'
+        'a core line is refused: layout.core.py:1: Seg on GND reaches x=0.85, outside the left edge at x=2.35 that J_IN (edge="left", layout.core.py:7) sets'
     )
 
 
@@ -492,8 +496,10 @@ def test_left_and_top_are_frame_coordinates_and_right_measures_from_a_declared_o
     from pcbc.pcb_place import posed_feet_of
 
     feet = posed_feet_of(pl.job, pl.feet)
-    assert tuple(round(v, 4) for v in feet["R1"].world_box()[:2]) == (10.0, 10.0)
-    assert tuple(round(v, 4) for v in feet["R2"].world_box()[2:]) == (33.0, 24.0), "right/bottom from x1 = 35, y1 = 27"
+    # left=10/top=10 put the courtyard at least there and the origin on the next 0.05 mm grid line (docs/direction.md §5d,
+    # r3-grid): the box stands 0.02 and 0.03 mm past the written numbers.
+    assert tuple(round(v, 4) for v in feet["R1"].world_box()[:2]) == (10.02, 10.03)
+    assert tuple(round(v, 4) for v in feet["R2"].world_box()[2:]) == (32.98, 23.97), "right/bottom from x1 = 35, y1 = 27 (on the grid, inward)"
     assert pl.job.outline == (5.0, 7.0, 35.0, 27.0) and pl.job.outline_source == "declared"
     edge = next(g for g in pl.graphics if g.f.get("layer") == "Edge.Cuts")
     assert (edge.f["start"], edge.f["end"]) == ((5.0, 7.0), (35.0, 27.0))
@@ -550,11 +556,11 @@ def test_pcbc_pcb_reports_the_placement_only_fit(tmp_path: Path):
 
     r = pcb_job(derived_copy(tmp_path, "buck"))
     assert r["error"] is None or "unrouted" not in r["error"]
-    assert r["outline"]["source"] == "derived" and r["outline"]["rect"] == [2.31, 5.43, 29.12, 23.43]
+    assert r["outline"]["source"] == "derived" and r["outline"]["rect"] == [2.35, 5.43, 29.2, 23.5]
     assert r["outline"]["line"].endswith("placement-only fit; the free sides are fitted again after routing")
     gen = (tmp_path / "buck" / "layout" / "buck" / "placed" / "layout.gen.py").read_text()
     assert "# Edge.Cuts outline: derived (no Outline() in layout.core.py)." in gen
-    assert 'Rect((2.31, 5.43), (29.12, 23.43)' in gen
+    assert 'Rect((2.35, 5.43), (29.2, 23.5)' in gen
 
 
 # ------------------------------------------------------------------ B.3 on a routed derived board (KiCad judges it)
@@ -568,7 +574,10 @@ def _built(key: str, board: Path) -> tuple[Path, dict]:
 
     if key not in _BUILT:
         r = build_job(board, upto="route", force=True)
-        assert r.get("error") is None or str(r["error"]).startswith("unrouted:"), r.get("error")
+        # ... or buck's one length fact: its 5V feedback path is over the kind's 15 mm default on dev too (28.745 mm, an "also"
+        # beside VIN unrouted); since r3-grid the wide variant finishes VIN, so that fact is the error (28.519 mm).
+        err = str(r.get("error") or "")
+        assert not err or err.startswith(("unrouted:", "a path is longer than its length_mm: 5V path C_OUT1.1 -> R_FB_TOP.1 (Path line 50)")), err
         _BUILT[key] = (board.parent / "layout" / board.stem / "routed" / "layout.kicad_pcb", r)
     return _BUILT[key]
 
@@ -630,7 +639,7 @@ def test_a_derived_board_routes_and_fits_deterministically_from_two_directories(
 
     assert list(edge_outline(pa.read_text())) == ra["outline"]["rect"], "the board's Edge.Cuts is O"
     x0, y0, x1, y1 = ra["outline"]["rect"]
-    assert (x0, x1) == (2.31, 29.12), "the fixed sides do not move in the fit"
+    assert (x0, x1) == (2.35, 29.2), "the fixed sides do not move in the fit"
     gen = (pa.parent / "layout.gen.py").read_text()
     assert "# Edge.Cuts outline: derived (no Outline() in layout.core.py)." in gen and f"Rect(({x0:g}, {y0:g}), ({x1:g}, {y1:g})" in gen
     stamp = __import__("json").loads((pa.parent.parent / "inputs.json").read_text()) if (pa.parent.parent / "inputs.json").exists() else None
@@ -918,7 +927,9 @@ def test_a_part_placed_in_a_region_lands_in_it_once(tmp_path: Path, declared: bo
     pl = _place(board)
     assert pl.error is None, pl.error
     box = posed_feet_of(pl.job, pl.feet)["C_IN1"].world_box()
-    assert (round(box[0], 4), round(box[1], 4)) == (2.0, 14.0), box
+    # (2.0, 14.02): the box at left=2 and top=2 inside the Region's content box, its origin on the 0.05 mm grid (r3-grid,
+    # docs/direction.md §5d) moving it 0.02 mm down; once, not 12 mm (the Region counted twice) as before the fix.
+    assert (round(box[0], 4), round(box[1], 4)) == (2.0, 14.02), box
 
 
 def test_pcbc_pcb_prints_the_outline_line(tmp_path: Path, capsys):
@@ -927,7 +938,7 @@ def test_pcbc_pcb_prints_the_outline_line(tmp_path: Path, capsys):
 
     main(["pcb", str(derived_copy(tmp_path, "buck"))])
     out = capsys.readouterr().out.splitlines()
-    assert out[1].startswith("outline: derived 26.81 x 18.00 mm at (2.31, 5.43); left: J_IN face"), out[:3]
+    assert out[1].startswith("outline: derived 26.85 x 18.07 mm at (2.35, 5.43); left: J_IN face"), out[:3]  # r3-grid: 26.81 x 18.00 at (2.31, 5.43) before
     unwritten = [ln for ln in out if "was not written" in ln]
     assert unwritten and all(ln.endswith("rot= was not written") for ln in unwritten), "rotate= is refused; the field is rot="
 

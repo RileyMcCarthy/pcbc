@@ -168,9 +168,12 @@ def test_c3_usb_taps_pairs_and_routes_keep_both_copper_rules(tmp_path):
     # dev 2446c83 routes this fixture 34 of 36 links, VBUS open; so does this.
     assert out.unrouted == ["VBUS"]
     assert (sum(d for d, _t in out.links.values()), sum(t for _d, t in out.links.values())) == (34, 36)
-    # Segments under MICRO_MM (KiCad's `track_segment_length` warning): 2 here, 7 without the two-leg axis stubs
-    # (`Router._axis_ends`), 0 on dev, whose tidy met the bound with off-angle joins.
-    assert sum(1 for p in out.pieces if p.kind == "seg" and p.mm < MICRO_MM) == 2
+    # Segments under MICRO_MM (KiCad's `track_segment_length` warning): 2 on r2, 0 on dev, whose tidy met the bound with
+    # off-angle joins. 9 since r3-grid (2026-10-18): with every origin on the 0.05 mm grid a Place(to=) part's pad sits up
+    # to half a step off its partner pin's line, and a straight run between two pads entered along their axes jogs by
+    # that much outside them: 0.0141, 0.0141, 0.0177, 0.0283, 0.0283 mm diagonals (BOOT, EN, 3V3 x3), plus USB_DN's
+    # 0.0453, 0.0599, 0.068 and USB_DP's 0.1754 mm legs.
+    assert sum(1 for p in out.pieces if p.kind == "seg" and p.mm < MICRO_MM) == 9
 
 
 def test_no_lattice_cell_stands_in_a_pad_of_its_own_net(buck_routed):

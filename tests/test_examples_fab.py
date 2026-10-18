@@ -93,7 +93,10 @@ DETOURS = {
     "blinky": {"LED": 1.03},
     # Re-measured 2026-10-17 for the grid rules (direction.md §5d): 5V 1.05 -> 1.11, EN 2.84 -> 3.01, FB 1.0 -> 1.09,
     # GND 0.49 -> 0.5, SW 1.56 -> 1.57 (straight pad entries and the 0.05 mm placement grid); BOOT and VIN held.
-    "buck": {"5V": 1.11, "BOOT": 1.0, "EN": 3.01, "FB": 1.09, "GND": 0.5, "SW": 1.57, "VIN": 1.21},
+    # Re-measured 2026-10-18 (r3-grid, every origin on the 0.05 mm grid): SW 1.57 -> 1.64, the one net past its +0.05 band:
+    # C_BOOT stands 0.06 mm right and 0.05 mm down (on the grid), its SW pad 0.03 mm off U1.SW's column with U1.BOOT
+    # between, and C_BOOT.2 -> U1.SW goes round the BOOT pin. 5V 1.12, FB 1.1, VIN 1.23, EN 2.92, BOOT 0.56: in their bands.
+    "buck": {"5V": 1.11, "BOOT": 1.0, "EN": 3.01, "FB": 1.09, "GND": 0.5, "SW": 1.64, "VIN": 1.21},
 }
 
 PASSIVE_PADS = {"blinky": 4, "buck": 18}
@@ -217,7 +220,8 @@ UNFINISHED_PLANES = {
     # (the second refutation round, major 4: inner-layer island blindness passed the suite).
     # c3_usb: 1053.27 since 106876f (a Place(to=) anchors on its named pin; U3, J1 and five passives moved), re-measured
     # 2026-10-16 (verify/integrate/measure-repin.log); 1053.82 from 2026-10-02; 1070.36 before VBUS and 3V3 became Paths.
-    "c3_usb": {"GND B.Cu": (1, 1053.27)},
+    # 1051.17 since r3-grid (2026-10-18: every origin on the 0.05 mm grid; the copper over the pour moved with its parts).
+    "c3_usb": {"GND B.Cu": (1, 1051.17)},
     "node": {"3V3 In2.Cu": (1, 2517.18), "GND In1.Cu": (1, 2544.56)},  # GND 2545.0 before physics-subjects PR 3-8 (re-measured 2026-10-02)
 }
 
@@ -227,8 +231,11 @@ OVERLAPS = {
     # itself and USB_DN's 0.926 mm fold (its turn is joined by other copper, so no tail is cut) are
     # dropped. node: USB_DP's fold at (32.232,32.665) is dropped with the container's tail (nothing else
     # is at the turn), and GND's second tap stub is cut back to the first tap's via.
-    "c3_usb": [("EN", "dropped"), ("USB_DN", "dropped"), ("USB_DP", "dropped")],  # EN's since physics-subjects PR 3 (re-measured 2026-10-02)
-    "node": [("GND", "trimmed"), ("USB_DP", "folded")],
+    # Re-measured 2026-10-18 (r3-grid, every origin on the 0.05 mm grid, overlap_mm still 0): c3_usb's USB_DP run along
+    # itself (1.364 mm) and a 0.742 mm 3V3 stub are dropped; EN's and USB_DN's no longer arise. node: a 0.957 mm USB_DN
+    # stub at J1 is dropped; GND's second tap and USB_DP's fold no longer overlap.
+    "c3_usb": [("3V3", "dropped"), ("USB_DP", "dropped")],
+    "node": [("USB_DN", "dropped")],
 }
 
 UNFINISHED_THERMAL = {
@@ -675,17 +682,17 @@ def test_migrated_buck_carries_its_paths_and_names_the_switch_pinch():
     board = Path(__file__).resolve().parent / "fixtures" / "declared" / "buck" / "buck.py"
     out, result = routed_result("buck_declared", board)
     err = result.get("error") or ""
-    # Re-measured 2026-10-17 (the grid rules, direction.md §5d): the open link is J_IN.1 -> C_IN2.1 now, and C_IN2.1 ->
-    # C_IN1.1 routes; the 0.05 mm placement grid moved them (with `pcb_place.grid_pose` off, the router fails C_IN2.1 ->
-    # C_IN1.1 again, `test_route_cost.test_buck_routes_every_link_in_memory_and_the_same_twice`).
+    # Re-measured 2026-10-17 (the grid rules, direction.md §5d): the open link was J_IN.1 -> C_IN2.1 on r2. Re-measured
+    # 2026-10-18 (r3-grid: every origin on the 0.05 mm grid, U1 and the caps among them): J_IN.1 -> C_IN2.1 routes and
+    # C_IN2.1 -> C_IN1.1 is the open link again, as on dev; still one VIN link of four, held by the junction rule.
     assert err.startswith(
-        "unrouted: VIN\nVIN: J_IN.1 (2.45,11.975) -> C_IN2.1 (18.9,9.45) (Path line 53) did not route at 0.459 mm on F.Cu, 0.541 mm on B.Cu + 0.2 mm clearance: "
+        "unrouted: VIN\nVIN: C_IN2.1 (18.95,9.5) -> C_IN1.1 (17.95,11.5) (Path line 53) did not route at 0.459 mm on F.Cu, 0.541 mm on B.Cu + 0.2 mm clearance: "
         "no layer change has room for its 2-via group (flow-through, 1.3 mm pitch, 1.3 mm landing at 0.541 mm on both layers) and no single-layer route was found."
     ), err
     # Postfix B6: U1.3 is U1.VIN, the last station of the same Path, not off-path copper.
     assert "U1.3 [VIN, station U1.VIN of Path line 53, not an end of this link]" in err and "U1.3 [VIN, off-path copper]" not in err, err
     # Postfix B7: VIN's copper is withheld (unfinished net), so R-X4 would blame a link the router laid; the link that
-    # failed (J_IN.1 -> C_IN2.1 since 2026-10-17) is the one the unrouted line names.
+    # failed (C_IN2.1 -> C_IN1.1 since r3-grid, J_IN.1 -> C_IN2.1 on r2) is the one the unrouted line names.
     assert "not fed in its order" not in err, err
     text = out.read_text()
     design = load_board(board)

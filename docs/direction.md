@@ -58,8 +58,9 @@ rules that keep it that way:
   `fab/` under a staging root and swaps it in only when the stage returns; the directory it replaces, and its
   stamp, move to `.prev/` beside it. A refused stage still leaves nothing of the last build where a plain
   build would call it done; a killed or crashed one leaves the last result and its stamp as they were
-  (`staging.py`). The sch stage's files lie in `layout/<name>/` itself and are staged the same way, file by
-  file, the stamp moved out first and in last (`FileStage`, 2026-10-18). The fab package is the fab stage's to
+  (`staging.py`; the directories are exchanged in one atomic step where the system can, and the route's stamp is
+  written staged and replaces the old one in the next rename). The sch stage's files lie in `layout/<name>/` itself
+  and are staged the same way, file by file, the stamp moved out first and in last (`FileStage`, 2026-10-18). The fab package is the fab stage's to
   replace: a finished route leaves it standing when this build's fab stage follows, or when its stamp names the
   board just routed, and retires it otherwise (a refused or unfinished route always), so a build killed in fab
   keeps the last package, stale from route by its own stamp when the board moved.

@@ -23,8 +23,11 @@ layout.kicad_pcb`); each path a stage records while staged is rewritten to its c
 (`Stage.fix` on the result and the stamp's trace record, `Stage.fix_files` on the text files written),
 so a staged build stamps, reports and writes the same bytes as before.
 
-The sch stage's outputs are files in `layout/<name>/` itself, not a directory: `FileStage` stages them the same
-way, one file at a time, with the stamp moved out first and in last (2026-10-18).
+2026-10-18 (refute2:infra): the canonical and staged directories are exchanged in one step where the system can
+(`exchange`), so a kill never leaves no canonical directory; a stamp that lies outside the directory (the route's
+`inputs.json`) is written into the staging root by the stage (`Stage.record_path`) and replaces the old one in the
+next rename, the old one copied to `.prev/` first. The sch stage's outputs are files in `layout/<name>/` itself, not
+a directory: `FileStage` stages them one file at a time, with the stamp moved out first and in last.
 """
 
 from __future__ import annotations

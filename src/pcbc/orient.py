@@ -35,14 +35,13 @@ keeps it and gets nothing. Otherwise a mark is generated where the measurement f
 `gr_circle` dot `DOT_MIN`-`DOT_MAX` across (the marked pad's narrower side, then smaller), a filled `gr_poly`
 cathode bar `BAR_W` wide and the pad's width plus 0.2 mm long past the cathode pad's outer end, or a filled
 `gr_poly` `+` — a board primitive in `layout.gen.py` like any other (lockable by copying its line into
-`layout.core.py`). Where no spot clears a required part's own library outline (its `F.SilkS` drawings that are
-not marks: an EasyEDA LED's box drawn 0.3 mm off its pads leaves a cathode bar no spot within `GAP_MM`), that
-outline yields: the search runs again without it and, when it finds a spot, the outline is left out whole, with
-a note (cut only where the mark goes, a box is a bracket closed at the other terminal, which reads as that
-terminal's mark). Another part's silk and a board drawing never yield. A `layout.core.py` mark (the generated one
-locked) that cut its part's outline (`silk._trim` cuts library silk around every board drawing) has the rest of
-that outline yield the same way, where the outline uncut leaves no spot. A required part with no legal spot even
-so fails the build with the fact: which part, which pad, and what blocked every spot tried. Only front-side parts are judged (pcbc prints no back silkscreen).
+`layout.core.py`). A mark is within `GAP_MM` of its pad's opening edge to edge, the nearest of its ink (G5, as
+`judge` measures it), for a bar as for a dot. Where no spot clears a required part's own library outline (its
+`F.SilkS` drawings that are not marks), that outline yields where the mark goes: the search runs again without it
+and, when it finds a spot, the outline is cut clear of the mark (`silk._trim`, the cut a board drawing makes),
+with a note — so the generated mark locked into `layout.core.py` makes the same board. Another part's silk and a
+board drawing never yield. A required part with no legal spot even so fails the build with the fact: which part,
+which pad, and what blocked every spot tried. Only front-side parts are judged (pcbc prints no back silkscreen).
 """
 
 from __future__ import annotations
@@ -444,14 +443,6 @@ class Scene:
             return near[0][1], near
         return None, near
 
-    def without(self, keys) -> "Scene":
-        """This scene with the silk entries `keys` taken out (a part's own outline, yielding)."""
-        out = Scene.__new__(Scene)
-        out.__dict__.update(self.__dict__)
-        gone = set(keys)
-        out.silk = [e for e in self.silk if e[0] not in gone]
-        return out
-
     def add_silk(self, key, who: str, ink: dict) -> None:
         self.silk.append((key, who, None, ink, ink_box(ink)))
 
@@ -677,9 +668,10 @@ def _candidates(op: dict, n: dict, line: float):
         across = 2 * max(abs((x - cx) * vx + (y - cy) * vy) for x, y in corners)
         length = across + BAR_PAST
         for w in BAR_W:
+            # G5 measures a mark's nearest ink (`judge`), so a bar's near edge is what stays within `limit`, as a dot's
+            # does. parts-r2's D1 blocker: the far edge was held to it, which left C2286's bar no spot past its
+            # chamfered box (the core dot past that box at 0.83 mm was a good mark all along).
             for g in gaps:
-                if g + w > limit + 1e-9:
-                    break
                 for s in (0.0, 0.05, -0.05, 0.1, -0.1, 0.15, -0.15, 0.2, -0.2):
                     mx = cx + ux * (end + g + w / 2) + vx * s
                     my = cy + uy * (end + g + w / 2) + vy * s
@@ -740,9 +732,9 @@ def generate(op: dict, n: dict, scene: Scene, outline: tuple = ()) -> tuple[dict
 
     `outline`: the scene keys of the part's own library outline (its `F.SilkS` drawings that are not marks,
     `silk.is_mark`), given for a required mark. When no spot clears it, the search runs again without it: the part's
-    own outline yields to the mark it must carry (docs/direction.md §4c). It yields whole — an outline cut where the
-    mark goes is a bracket closed at the other terminal, which reads as that terminal's mark — so `"yielded"` is
-    then every key of it, which the caller leaves out (`plan`, `silk._orient_pass`), and `"blocked"` that search's."""
+    own outline yields where the mark goes (docs/direction.md §4c), so `"yielded"` is then the keys of it the mark
+    comes within the clearance of (the caller cuts them clear of the mark: `plan`, `silk._orient_pass`), and
+    `"blocked"` that search's."""
     line = scene.limits["line_mm"]
     clr = scene.limits["clearance_mm"]
     pad = next(p for p in op["pads"] if p["num"] == n["pad"])
@@ -782,11 +774,13 @@ def generate(op: dict, n: dict, scene: Scene, outline: tuple = ()) -> tuple[dict
     keys = set(outline)
     if prim is not None or not any(e[0] in keys for e in view.silk):
         return prim, rec
+    gone = [e for e in view.silk if e[0] in keys]
     view.silk = [e for e in view.silk if e[0] not in keys]
     prim, rec = search(view)
     rec["outline"] = True
     if prim is not None:
-        rec["yielded"] = sorted(keys)
+        ink = prim_ink(prim)
+        rec["yielded"] = sorted(e[0] for e in gone if dist(ink, e[3]) < clr - 1e-6)
     return prim, rec
 
 
@@ -868,17 +862,16 @@ def no_pin_fact(ref: str, s: dict, scene: "Scene") -> str | None:
     return f"names no pin: pads {near[0][2]} and {near[1][2]} are {near[0][0]:.2f} and {near[1][0]:.2f} mm from it (G5: {MARGIN_MM:g} mm nearer one)"
 
 
-def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, board, limits, *, make: bool = True, drawn: dict | None = None) -> dict:
+def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, board, limits, *, make: bool = True, recut=None) -> dict:
     """The orientation marks of `parts` (`part_of`, each with its `"layer"`).
 
     `printed`: every silk shape that will print, as (who: "<ref>'s library silk" or a `layout.core.py` line,
     the footprint it is drawn in or None for a board drawing, the world shape). `pads`: every pad opening on
     the board, `(ref, num, box)` — a fiducial's included. `board`: the box the silk stays inside. `make`:
     generate the missing marks (the place stage); False judges what is printed (the check of an emitted board).
-    `drawn`: `{ref: its outline's drawings (world shapes) as they would print with no board drawing cut out of them}`
-    for each part whose library silk a board drawing cut (`silk.silk_plan`): a `layout.core.py` mark of a required
-    part that cut its own outline where that outline leaves no spot has the outline yield to it whole, as a generated
-    mark has (a generated mark locked keeps the board it was generated on).
+    `recut(ref, prim)`: part `ref`'s library outline (world shapes) as it prints cut clear of the generated mark `prim`
+    (`silk._orient_pass`: `silk._trim` with the mark among the board's drawings, the cut a `layout.core.py` line makes);
+    without it the strokes the mark comes within the clearance of are left out.
 
     Which part a mark belongs to is measured, over every pad on the board: a footprint's drawing is its
     footprint's, but a dot that sits nearer another part (or as near two) names that part's pin and is not
@@ -886,13 +879,13 @@ def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, b
     `MARGIN_MM`, each part's distance its nearest pad's opening or, for a pad under its body, the body's edge
     (`Scene.owner_of`), and no farther than `OWN_MM` so measured (farther, it is decoration).
 
-    Returns `{"marks": [{"ref", "pad", "shape", "prim"}], "drop": [(index into printed, fact)], "rows": [{"ref",
+    Returns `{"marks": [{"ref", "pad", "shape", "prim"}], "drop": [(index into printed, fact)], "yield": [(ref, prim,
+    fact)] (a part's own outline cut where its generated mark goes), "rows": [{"ref",
     "need", "pad", "verdict": "kept" | "generated" | "failed" | "none", ...}], "errors": [facts], "notes":
     [facts]}`. A library mark that names another pin, another part or (a dot) no pin is in `drop` (the caller
     leaves it out); a board drawing of a part that names another of its pins, names none (a dot), or names its
     pin and breaks G2-G5 is an error naming the line and the rule it breaks — nothing is generated beside it."""
     bodies = [(p["ref"], body_poly(p)) for p in parts]
-    lim_clr = limits["clearance_mm"]
     needs = {p["ref"]: need(p) for p in parts}
     under = {(p["ref"], q["num"]) for p in parts for q in p["pads"] if under_body(p, q)}
     # G5 reads a mark against every pad on the board: its own part's, a resistor's, a fiducial's.
@@ -916,15 +909,23 @@ def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, b
         live = {e[0] for e in scene.silk}
         return tuple(i for i, (_who, owner, s) in enumerate(printed) if owner == ref and i in live and not is_mark(s))
 
-    def give_way(ref: str, n: dict, op: dict, keys, mark: str) -> int:
-        """Part `ref`'s own outline (`keys`) left out whole for its required mark, with the note (§4c)."""
+    def give_way(ref: str, n: dict, op: dict, keys, prim: dict) -> int:
+        """Part `ref`'s own outline cut where its generated mark `prim` goes (the strokes `keys` cross its clearance),
+        with the note (§4c). The scene then holds the outline as it will print."""
         fact = (
-            f"{ref}: library outline not printed: no {role(n)} mark at pad {n['pad']} ({n['pin']}) clears it (G3) {reach_words(op, n)},"
-            f" so its {len(keys)} outline strokes give way to {mark} (docs/direction.md §4c)"
+            f"{ref}: library outline cut where its mark goes: no {role(n)} mark at pad {n['pad']} ({n['pin']}) clears it (G3) {reach_words(op, n)},"
+            f" so {len(keys)} of its outline strokes are cut {limits['clearance_mm']:g} mm clear of the generated {words(prim)} (docs/direction.md §4c)"
         )
-        for i in keys:
-            out["yield"].append((i, fact))
-            scene.drop_silk(i)
+        out["yield"].append((ref, prim, fact))
+        if recut is None:
+            for i in keys:
+                scene.drop_silk(i)
+        else:
+            for i in own_outline(ref):
+                scene.drop_silk(i)
+            for k, w in enumerate(recut(ref, prim)):
+                ink = ink_of(w)
+                scene.silk.append((("cut", ref, k), f"{ref}'s library silk", ref, ink, ink_box(ink)))
         out["notes"].append(fact)
         return len(keys)
 
@@ -968,20 +969,10 @@ def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, b
                 refuse(i, f"{ref}: silkscreen mark not printed: the library's {words(s)} mark {tail}", f"{who}: a {words(s)} mark of {ref} {tail}")
                 continue
             j = judge(ink, op, n, scene, key=i, owner=owner)
-            keys: tuple = ()
-            if j["ok"] and owner is None and make and n["need"] == "required" and (drawn or {}).get(ref):
-                # A layout.core.py mark (a generated one locked) that its part's own outline was cut around (`silk._trim`
-                # keeps library silk clear of board drawings): where that outline, uncut, leaves no spot, it yields whole.
-                uncut = [ink_of(w) for w in drawn[ref]]
-                if any(dist(ink, w) < lim_clr - 1e-6 for w in uncut):
-                    sc = scene.without((i,) + own_outline(ref))
-                    sc.silk += [(("uncut", ref, k), f"{ref}'s library silk", ref, w, ink_box(w)) for k, w in enumerate(uncut)]
-                    if generate(op, n, sc)[0] is None:
-                        keys = own_outline(ref)
             if _DEBUG:
                 print("ORIENT", ref, who, words(s), at, j)
             if j["ok"]:
-                good.append((who, s, j, keys))
+                good.append((who, s, j))
             elif owner is None:
                 bad.append((who, s, j))
         for who, s, j in bad:
@@ -990,11 +981,10 @@ def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, b
             out["rows"].append({"ref": ref, "need": n["need"], "pad": n["pad"], "verdict": "failed"})
             continue
         if good:
-            who, s, j, keys = good[0]
-            row = {"ref": ref, "need": n["need"], "pad": n["pad"], "verdict": "kept" if make else "printed", "mark": f"{who}: {words(s)}", "gap": round(j["gap"], 3), "margin": round(j["margin"], 3)}
-            if keys:
-                row["yielded"] = give_way(ref, n, op, keys, f"{who} ({words(s)})")
-            out["rows"].append(row)
+            # A layout.core.py mark (the generated one locked) already cut the outline where it goes (`silk._trim` keeps
+            # library silk clear of every board drawing): the board it was generated on.
+            who, s, j = good[0]
+            out["rows"].append({"ref": ref, "need": n["need"], "pad": n["pad"], "verdict": "kept" if make else "printed", "mark": f"{who}: {words(s)}", "gap": round(j["gap"], 3), "margin": round(j["margin"], 3)})
             continue
         todo.append(ref)
     for ref in sorted(todo, key=lambda r: (needs[r]["need"] != "required", r)):
@@ -1006,7 +996,8 @@ def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, b
             else:
                 out["rows"].append({"ref": ref, "need": n["need"], "pad": n["pad"], "verdict": "none"})
             continue
-        # A required mark's part's own library outline (its silk that is not a mark) yields when no spot clears it (§4c).
+        # A required mark's part's own library outline (its silk that is not a mark) yields where the mark goes when no
+        # spot clears it (§4c).
         prim, rec = generate(op, n, scene, own_outline(ref) if n["need"] == "required" else ())
         if prim is None:
             if n["need"] == "required":
@@ -1021,7 +1012,7 @@ def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, b
         out["marks"].append({"ref": ref, "pad": n["pad"], "shape": n["shape"], "prim": prim})
         row = {"ref": ref, "need": n["need"], "pad": n["pad"], "verdict": "generated", "mark": words(prim), "gap": round(j["gap"], 3), "margin": round(j["margin"], 3), "clearance": rec["tier"]}
         if rec["yielded"]:
-            row["yielded"] = give_way(ref, n, op, rec["yielded"], f"the generated {words(prim)}")
+            row["yielded"] = give_way(ref, n, op, rec["yielded"], prim)
         out["rows"].append(row)
     return out
 
@@ -1034,10 +1025,9 @@ def row_line(r: dict) -> str:
     if r["verdict"] == "printed":
         return f"{r['ref']}: orientation marked ({r['need']}): {r['mark']} at pad {r['pad']}, {r['gap']:.2f} mm from its opening, every other pad at least {r['margin']:.2f} mm further"
     if r["verdict"] == "kept":
-        given = f"; {r['ref']}'s own library outline ({r['yielded']} strokes) is left out to make room" if r.get("yielded") else ""
-        return f"{r['ref']}: orientation mark kept ({r['need']}): {r['mark']} at pad {r['pad']}, {r['gap']:.2f} mm from its opening, every other pad at least {r['margin']:.2f} mm further{given}"
+        return f"{r['ref']}: orientation mark kept ({r['need']}): {r['mark']} at pad {r['pad']}, {r['gap']:.2f} mm from its opening, every other pad at least {r['margin']:.2f} mm further"
     if r["verdict"] == "generated":
-        given = f"; {r['ref']}'s own library outline ({r['yielded']} strokes) is left out to make room" if r.get("yielded") else ""
+        given = f"; {r['ref']}'s own library outline is cut where it goes ({r['yielded']} strokes)" if r.get("yielded") else ""
         return f"{r['ref']}: orientation mark generated ({r['need']}): a {r['mark']} at pad {r['pad']}, {r['gap']:.2f} mm from its opening, every other pad at least {r['margin']:.2f} mm further{given}"
     if r["verdict"] == "failed":
         return f"{r['ref']}: no orientation mark (required) at pad {r['pad']}"

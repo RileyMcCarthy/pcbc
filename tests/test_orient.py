@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from pcbc.orient import DOT_MIN, MARGIN_MM, check_text, dist, need, part_of, plan, prim_ink, box_ink
+from pcbc.orient import AIM_MM, DOT_MIN, MARGIN_MM, check_text, dist, ink_of, need, part_of, plan, prim_ink, box_ink
 from pcbc.pads import PadSpec
 from pcbc.silk import pad_box, silk_part, silk_plan
 from pcbc.stackup import get_stackup, silk_limits
@@ -849,7 +849,10 @@ def _kt(at=(10.0, 10.0, 0.0)):
 
 
 @pytest.mark.parametrize("rot", [0.0, 90.0, 180.0, 270.0])
-def test_an_leds_own_outline_that_leaves_its_cathode_bar_no_spot_yields_whole(rot):
+def test_kt0603rs_bar_goes_past_its_chamfered_box_and_the_box_prints(rot):
+    # parts-r2's D1 blocker ("of 351 spots, 351 cross other silk"): the bar's FAR edge was held within GAP_MM, so no
+    # bar fitted past EasyEDA's box 0.3 mm off the pads. G5 measures the mark's nearest ink (`judge`), as for a dot: a
+    # 0.30 mm bar 0.90 mm past pad 2's opening clears the box by AIM_MM, and the library's outline prints as drawn.
     op = _kt((10.0, 10.0, rot))
     decisions, report = _plan((op, _lines(KT_OUTLINE)))
     assert report["orient_errors"] == []
@@ -857,16 +860,60 @@ def test_an_leds_own_outline_that_leaves_its_cathode_bar_no_spot_yields_whole(ro
     assert (m["ref"], m["pad"], m["shape"]) == ("D1", "2", "bar")
     ink = prim_ink(m["prim"])
     cathode, anode = (pad_box(sp, op["at"]) for sp in reversed(op["_specs"]))
-    assert 0.2 - 1e-6 <= dist(ink, box_ink(cathode)) <= 1.0 + 1e-6
+    assert abs(dist(ink, box_ink(cathode)) - 0.90) < 1e-6
     assert dist(ink, box_ink(anode)) - dist(ink, box_ink(cathode)) >= MARGIN_MM
-    # Every outline stroke is left out (whole: cut where the bar goes, the box is a bracket closed at the anode).
-    trim = decisions["D1"]["trim"]
-    assert sorted(trim) == list(range(len(KT_OUTLINE))) and all(t["pieces"] == [] for t in trim.values())
-    assert sum(1 for t in trim.values() if t.get("yielded")) >= len(KT_OUTLINE) - 1  # the glyph's bar goes to pad 1's opening first
+    outline = [ink_of(_world_line(w, op["at"])) for w in _lines(KT_OUTLINE)]
+    assert min(dist(ink, w) for w in outline) >= AIM_MM - 1e-6
     (row,) = report["orient"]
-    assert row["verdict"] == "generated" and row["yielded"] >= 9
-    assert any(n.startswith("D1: library outline not printed: no cathode mark at pad 2 (K) clears it (G3)") for n in report["notes"])
-    assert "own library outline" in report["orient_lines"][0]
+    assert row["verdict"] == "generated" and row["clearance"] == AIM_MM and "yielded" not in row
+    trim = decisions["D1"]["trim"]
+    assert not any(t.get("yielded") for t in trim.values()), trim
+    assert all(trim.get(i) is None for i in (0, 3, 4, 7, 8, 9)), trim  # the box's ends and sides print whole
+    assert not any("outline cut" in n for n in report["notes"])
+
+
+def _world_line(line, at):
+    from pcbc.silk import _world
+
+    return _world(line, at)
+
+
+# A box no bar fits past within GAP_MM: KT-0603R's pads, 0.5 mm strokes 0.425-0.925 mm off pad 2's outer end (its
+# inner edge leaves no 0.20 mm bar 0.15 mm clear of both, its outer edge no spot within 1.0 mm), the sides 1.0 mm off
+# the axis.
+THICK_BOX = (
+    ((-1.825, -1.0), (-1.825, 1.0)),
+    ((-1.825, 1.0), (1.825, 1.0)),
+    ((1.825, 1.0), (1.825, -1.0)),
+    ((1.825, -1.0), (-1.825, -1.0)),
+)
+
+
+@pytest.mark.parametrize("rot", [0.0, 90.0, 180.0, 270.0])
+def test_an_outline_that_leaves_the_bar_no_spot_is_cut_where_the_bar_goes(rot):
+    # The lead's rule (round 3): the part's own outline yields where its mark must go. The bar is generated as if the
+    # box were not there; the box is then cut clear of it (`silk._trim`, the cut a layout.core.py line makes) and the
+    # rest of it prints: only the cathode end goes, the sides and the anode end stay.
+    op = _kt((10.0, 10.0, rot))
+    decisions, report = _plan((op, _lines(THICK_BOX, w=0.5)))
+    assert report["orient_errors"] == []
+    (m,) = report["orient_marks"]
+    assert (m["ref"], m["pad"], m["shape"]) == ("D1", "2", "bar")
+    (row,) = report["orient"]
+    assert row["verdict"] == "generated" and row["yielded"] == 1, row
+    trim = decisions["D1"]["trim"]
+    assert trim[0]["pieces"] == [] and trim[0]["yielded"], trim
+    assert all(trim.get(i) is None for i in (1, 2, 3)), trim
+    (note,) = [n for n in report["notes"] if n.startswith("D1: library outline cut where its mark goes")]
+    assert "1 of its outline strokes are cut 0.15 mm clear of the generated 0.30 x 1.00 mm filled polygon" in note.replace("1.00 x 0.30", "0.30 x 1.00"), note
+    assert "own library outline is cut where it goes (1 strokes)" in report["orient_lines"][0]
+    # What prints clears the bar by the fab's clearance.
+    ink = prim_ink(m["prim"])
+    from pcbc.silk import _printed
+
+    part = silk_part(op["ref"], op["at"], op["body"], _lines(THICK_BOX, w=0.5), [], orient=op)
+    printed = [w for s in part["silk"] for w in _printed(part, s, trim.get(s["index"]))]
+    assert printed and min(dist(ink, ink_of(w)) for w in printed) >= LIMITS["clearance_mm"] - 1e-6
 
 
 def test_an_outline_with_room_for_the_bar_outside_it_is_kept():
@@ -886,7 +933,9 @@ def test_another_parts_outline_never_yields():
     op = _kt()
     wall = [_pad("1", 0.0, -3.0, 0.4, 0.4), _pad("2", 0.0, 3.0, 0.4, 0.4)]
     nb = _with(_op("R9", (8.0, 10.0, 0.0), wall, pins={"1": ("1",), "2": ("2",)}, body=None, kind="generic", prefix="R"), wall)
-    box = _lines(tuple(((x, -0.7), (x, 0.7)) for x in (0.3, 0.5, 0.7)))  # R9's frame: x 8.3-8.7 on the board
+    # R9's frame, x 7.9-8.7 on the board in 0.15 mm strokes 0.05 mm apart: every bar within 1.0 mm of pad 2 (x 8.85) is
+    # on it or under 0.15 mm from it.
+    box = _lines(tuple(((x, -0.7), (x, 0.7)) for x in (-0.1, 0.1, 0.3, 0.5, 0.7)), w=0.15)
     _dec, report = _plan((op, []), (nb, box))
     (err,) = report["orient_errors"]
     assert err.startswith("D1: no orientation mark") and "cross other silk (R9's library silk)" in err
@@ -921,22 +970,18 @@ def _core_of(prim):
     return graphic_shape("fp_poly", prim["pts"], prim["width"], True)
 
 
-def test_the_generated_bar_locked_into_layout_core_keeps_the_outline_yielding():
-    # The gen line copied into layout.core.py is a lock: the same bar is the part's mark, and the outline it was
-    # generated over yields to it again (no spot clears that outline), so nothing else is generated.
-    op = _kt()
-    _dec, report = _plan((op, _lines(KT_OUTLINE)))
+def test_the_generated_bar_locked_into_layout_core_makes_the_same_board():
+    # The gen line copied into layout.core.py is a lock: the same bar is the part's mark, and the box it was generated
+    # over is cut clear of it by the cut every board drawing makes (`silk._trim`), which is the cut the yield made, so
+    # the locked board prints what the generated one did and nothing else is generated.
+    _dec, report = _plan((_kt(), _lines(THICK_BOX, w=0.5)))
     (m,) = report["orient_marks"]
-    decisions, again = _plan_core(_kt(), _lines(KT_OUTLINE), _core_of(m["prim"]))
+    decisions, again = _plan_core(_kt(), _lines(THICK_BOX, w=0.5), _core_of(m["prim"]))
     assert again["orient_errors"] == [] and again["orient_marks"] == []
     (row,) = again["orient"]
-    # The core bar's own trim (`silk._trim` keeps library silk clear of board drawings) took the cathode end; the
-    # rest of the outline, the box closed at the anode, yields as it did to the generated bar.
-    assert row["verdict"] == "kept" and row["mark"].startswith("layout.core.py:3") and row["yielded"] >= 3
-    trim = decisions["D1"]["trim"]
-    assert sorted(trim) == list(range(len(KT_OUTLINE))) and all(t["pieces"] == [] for t in trim.values())
-    assert "own library outline" in again["orient_lines"][0]
-    assert any(n.startswith("D1: library outline not printed") and "give way to layout.core.py:3" in n for n in again["notes"])
+    assert row["verdict"] == "kept" and row["mark"].startswith("layout.core.py:3") and "yielded" not in row, row
+    strip = lambda t: {k: {f: v for f, v in e.items() if f != "yielded"} for k, e in t.items()}  # noqa: E731
+    assert strip(decisions["D1"]["trim"]) == strip(_dec["D1"]["trim"]), (decisions["D1"]["trim"], _dec["D1"]["trim"])
 
 
 def test_a_core_bar_over_an_outline_with_room_past_it_does_not_make_it_yield():
@@ -989,12 +1034,15 @@ def test_a_core_mark_clear_of_the_outline_leaves_it_be_when_another_core_line_cu
 
 def test_the_parts_own_marks_do_not_yield_with_its_outline():
     # A library dot under pad 2 (the cathode) too small to be the mark (0.35 mm, G2) is no outline: it stays printed
-    # while the outline yields to the generated bar.
+    # while the outline is cut where the generated bar goes (the box's sides 1.4 mm off the axis, clear of the dot).
     op = _kt()
+    box = tuple(((x0, 1.4 * y0), (x1, 1.4 * y1)) for (x0, y0), (x1, y1) in THICK_BOX)
     dot = _circle(-0.75, -0.8, 0.1, w=0.15, uid="d")
-    dot["index"] = len(KT_OUTLINE)
-    decisions, report = _plan((op, _lines(KT_OUTLINE) + [dot]))
+    dot["index"] = len(box)
+    decisions, report = _plan((op, _lines(box, w=0.5) + [dot]))
     assert report["orient_errors"] == [] and [r["verdict"] for r in report["orient"]] == ["generated"]
+    assert report["orient"][0]["yielded"] == 1
     trim = decisions["D1"]["trim"]
-    assert all(trim[i]["pieces"] == [] for i in range(len(KT_OUTLINE)))
-    assert not (trim.get(len(KT_OUTLINE)) or {}).get("yielded") and (trim.get(len(KT_OUTLINE)) or {}).get("pieces") != [], trim.get(len(KT_OUTLINE))
+    # The cathode end is cut where the bar goes, and only there: its two ends print.
+    assert trim[0]["yielded"] and len(trim[0]["pieces"]) == 2 and all(abs(a[1]) > 0.9 and abs(b[1]) > 0.9 for a, b in trim[0]["pieces"]), trim
+    assert not (trim.get(len(box)) or {}).get("yielded") and (trim.get(len(box)) or {}).get("pieces") != [], trim.get(len(box))

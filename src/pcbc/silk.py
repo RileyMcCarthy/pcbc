@@ -556,14 +556,10 @@ def silk_plan(parts: list[dict], board_mm: tuple[float, float], limits: dict, ex
     all_silk: list[dict] = []  # every library drawing as it will print: trimmed, in the world frame
     prov: list[tuple[str, int]] = []  # (ref, library drawing index) of each `all_silk` entry
     parts = [{**p, "silk": [_widen(s, limits["line_mm"]) for s in p["silk"]]} for p in parts]
-    drawn: dict[str, list[dict]] = {}  # a part's outline as it prints with no board drawing cut out of it (`orient.plan`)
+    obst: dict[str, list[Box]] = {}  # the silk each part's drawings were trimmed clear of (a yield cuts them again)
     for p in sorted(parts, key=lambda p: (-p["span"], p["ref"])):
-        kept_lib = [b for s in all_silk for b in _seg_boxes(s, clr)]
-        trim = _trim(p, all_pads, board, clr, kept_lib + [b for _w, s in extra for b in _seg_boxes(s, clr)])
-        if extra and p.get("orient"):
-            bare = _trim(p, all_pads, board, clr, kept_lib)
-            if bare != trim:
-                drawn[p["ref"]] = [w for s in p["silk"] if not is_mark(s) for w in _printed(p, s, bare.get(s["index"]))]
+        obst[p["ref"]] = [b for s in all_silk for b in _seg_boxes(s, clr)] + [b for _w, s in extra for b in _seg_boxes(s, clr)]
+        trim = _trim(p, all_pads, board, clr, obst[p["ref"]])
         out[p["ref"]] = {"trim": trim}
         if trim:
             report["trimmed"].append(
@@ -579,7 +575,7 @@ def silk_plan(parts: list[dict], board_mm: tuple[float, float], limits: dict, ex
                 all_silk.append(w)
                 prov.append((p["ref"], s["index"]))
     if any(p.get("orient") for p in parts):
-        _orient_pass(parts, all_silk, prov, out, report, extra, board, limits, drawn)
+        _orient_pass(parts, all_silk, prov, out, report, extra, board, limits, all_pads, obst)
     all_silk += [s for _w, s in extra]
     report["trimmed"].sort(key=lambda r: r["ref"])
     report["marks_moved"] = []
@@ -680,34 +676,61 @@ def _printed(p: dict, s: dict, t: dict | None) -> list[dict]:
     return [_world({**s, "tag": "fp_line", "fill": False, "closed": False, "pts": (a, b)}, p["at"]) for a, b in t["pieces"]]
 
 
-def _orient_pass(parts, all_silk, prov, out, report, extra, board, limits, drawn=None) -> None:
+def _orient_pass(parts, all_silk, prov, out, report, extra, board, limits, all_pads, obst) -> None:
     """`orient.plan` over the library silk as it will print (`all_silk`, `prov`) and the board's own drawings
     (`extra`): a library mark that names another pin leaves `all_silk` and is left out of its footprint
-    (`trim`, with its fact), as does a part's own outline that yields to its required mark (`plan`'s `yield`);
-    each generated mark joins `all_silk`, so the references keep clear of it."""
+    (`trim`, with its fact); a part's own outline that yields to its required mark (`plan`'s `yield`) is cut clear
+    of the mark, the cut `_trim` makes around a board drawing (`obst`: the silk each part was trimmed clear of), so
+    the mark locked into layout.core.py makes the same board; each generated mark joins `all_silk`, so the
+    references keep clear of it."""
     from .orient import plan, prim_shape, row_line
+
+    by_ref = {p["ref"]: p for p in parts}
+
+    def cut(ref: str, prim: dict) -> dict:
+        """Part `ref`'s trim with its generated mark `prim` among the drawings it keeps clear of: its outline's entries
+        (its marks keep theirs)."""
+        p = by_ref[ref]
+        again = _trim(p, all_pads, board, limits["clearance_mm"], obst[ref] + _seg_boxes(prim_shape(prim), limits["clearance_mm"]))
+        return {s["index"]: again.get(s["index"]) for s in p["silk"] if not is_mark(s)}
+
+    def recut(ref: str, prim: dict) -> list[dict]:
+        p = by_ref[ref]
+        trim = cut(ref, prim)
+        return [w for s in p["silk"] if not is_mark(s) for w in _printed(p, s, trim[s["index"]])]
 
     oparts = [p["orient"] for p in parts if p.get("orient")]
     pads = [(r, n, b) for op in oparts for r, n, b in ((op["ref"], q["num"], q["box"]) for q in op["pads"])]
     known = {op["ref"] for op in oparts}
     pads += [(p["ref"], "", b) for p in parts if p["ref"] not in known for b in p["pads"]]
     printed = [(f"{ref}'s library silk", ref, s) for s, (ref, _i) in zip(all_silk, prov)] + [(w, None, s) for w, s in extra]
-    got = plan(oparts, printed, pads, board, limits, drawn=drawn)
+    got = plan(oparts, printed, pads, board, limits, recut=recut)
     gone = set()
     for i, fact in got["drop"]:
         ref, index = prov[i]
         lib = next(s for p in parts if p["ref"] == ref for s in p["silk"] if s["index"] == index)
         out[ref]["trim"][index] = {"uuid": lib["uuid"], "width": lib["width"], "pieces": [], "mark": "another pin", "fact": fact}
         gone.add(i)
-    for i, _fact in got["yield"]:
-        # A required mark's part's own outline, left out whole to make room for the mark (orient.generate).
-        ref, index = prov[i]
-        lib = next(s for p in parts if p["ref"] == ref for s in p["silk"] if s["index"] == index)
-        out[ref]["trim"][index] = {"uuid": lib["uuid"], "width": lib["width"], "pieces": [], "yielded": True}
-        gone.add(i)
+    again: list[tuple[str, int]] = []
+    for ref, prim, _fact in got["yield"]:
+        # A required mark's part's own outline, cut where the mark goes (orient.generate): `_trim` again, the mark
+        # among the drawings it keeps clear of.
+        p = by_ref[ref]
+        for index, t in cut(ref, prim).items():
+            if t is None or t == out[ref]["trim"].get(index):
+                continue
+            out[ref]["trim"][index] = {**t, "yielded": True}
+            gone.update(k for k, pv in enumerate(prov) if pv == (ref, index))
+            again.append((ref, index))
     keep = [k for k in range(len(all_silk)) if k not in gone]
     all_silk[:] = [all_silk[k] for k in keep]
     prov[:] = [prov[k] for k in keep]
+    for ref, index in again:
+        p = by_ref[ref]
+        s = next(s for s in p["silk"] if s["index"] == index)
+        for w in _printed(p, s, out[ref]["trim"][index]):
+            all_silk.append(w)
+            prov.append((ref, index))
     for m in got["marks"]:
         all_silk.append(prim_shape(m["prim"]))
         prov.append((m["ref"], -1))

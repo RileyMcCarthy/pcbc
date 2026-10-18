@@ -163,7 +163,9 @@ def test_the_junction_that_makes_ds2_pass_is_inside_the_caps_copper_and_not_a_ju
     pads = {p.id: p for p in board_pad_geoms(text) if p.net == "VDDA"}
     c4 = pads["C4.1"].copper[0]
     junction = (20.35, 6.45)
-    assert round(math.dist(junction, pads["C4.1"].at), 6) == 0.021891, "the stub is 21.9 um, not 12.6"
+    # The fixture is the old router's copper and stays where it was drawn; C4 stands on the 0.05 mm grid since r3-grid,
+    # (20.325, 6.4) where it was (20.33, 6.4411), so the stub is 55.9 um and the depth and the centre line inside move.
+    assert round(math.dist(junction, pads["C4.1"].at), 6) == 0.055902, "the stub is 55.9 um (21.9 before r3-grid), not 12.6"
     # Inside the roundrect outline by (r - distance to the nearest hull edge), which is the number
     # the tolerance has to be smaller than for this board to pass.
     pts = c4.pts
@@ -172,7 +174,7 @@ def test_the_junction_that_makes_ds2_pass_is_inside_the_caps_copper_and_not_a_ju
         for a, b in zip(pts, pts[1:] + pts[:1])
     )
     assert hull_dist2((junction,), pts) == 0.0, "inside the hull, so inside the copper"
-    assert round(edge + c4.r, 4) == 0.4300, (edge + c4.r, "the junction is 0.43 mm inside C4.1's copper")
+    assert round(edge + c4.r, 4) == 0.4250, (edge + c4.r, "the junction is 0.425 mm inside C4.1's copper (0.43 before r3-grid)")
     trunk = [((19.45, 7.35), (20.35, 6.45)), ((20.35, 6.45), (20.85, 6.45))]
     for a, b in trunk:
         assert re.search(rf"\(start {a[0]} {a[1]}\)\s*\(end {b[0]} {b[1]}\)", text), (a, b, "the trunk moved")
@@ -181,7 +183,7 @@ def test_the_junction_that_makes_ds2_pass_is_inside_the_caps_copper_and_not_a_ju
         n = 200000
         hit = sum(1 for k in range(n) if hull_dist2(((a[0] + (b[0] - a[0]) * (k + 0.5) / n, a[1] + (b[1] - a[1]) * (k + 0.5) / n),), pts) <= c4.r**2)
         inside += math.dist(a, b) * hit / n
-    assert round(inside, 3) == 0.999, (inside, "0.9987 mm of trunk centre line inside the pad")
+    assert round(inside, 3) == 0.965, (inside, "0.9654 mm of trunk centre line inside the pad (0.9987 before r3-grid)")
 
 
 # --- the gate can fail -----------------------------------------------------------------------------

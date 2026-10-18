@@ -269,3 +269,101 @@ and each board needs one build after its commit.
   router's, and the trial confirms that on buck VIN's 2-via group exit.
 - **Q5. Concurrency.** Another workflow is merging into dev while this one runs. §5's three in-place changes are kept to
   pure extractions, so they rebase cleanly.
+
+## 8. As built (2026-10-17, `ba57142` + `eab3845`)
+
+Logs: `verify/trial/tools/` (`latency.json`, `latency.py`, `logs/`, `lat/provenance.txt`: `pcbc.__file__` in this
+worktree at `eab3845`). Boards: scratch copies of `examples/` (`rsync -a --exclude layout`), built with
+`pcbc build --upto route` at `eab3845`; the open links are §1's (buck VIN 4, c3_usb VBUS 6, node VBUS 6 + USB_DP 4,
+counted per pad block after `drop_unfinished` takes the whole net's generated copper).
+
+### 8.1 The CLI the trial agents get
+
+Every call: `pcbc tool <cmd> <board.py> [...]`, one JSON document on stdout, exit 1 with `{"ok": false, "facts": [...]}`
+on a refusal. Handles: `g<line>` (gen), `c<line>` (core), `t<n>.<k>` / `t<n>` (tool call n), `pad:REF.PIN`, `edge`,
+`keepout:NAME`. Links: `NET:A->B`, `NET` (every open link), `NET#k` (the k-th open link `state` lists now).
+
+```
+pcbc tool open     B [--from gen|core]
+pcbc tool state    B [--net NET]
+pcbc tool route    B LINK [--layers L,..] [--width W] [--vias-max N] [--waypoints "x,y[@L];..."]
+                          [--avoid x0,y0,x1,y1[@L]]... [--budget N] [--pair] [--dry]
+pcbc tool blockers B LINK [--layers L,..] [--width W] [--ignore-core] [--budget N]
+pcbc tool channels B [--region x0,y0,x1,y1]
+pcbc tool rip      B HANDLE|NET|NET:A->B ...
+pcbc tool move     B REF (--by dx,dy | --at x,y | --rot R | --to REF.PIN [--toward ..] [--gap G])
+pcbc tool check    B
+pcbc tool kicad    B
+pcbc tool show     B NET|LINK|x0,y0,x1,y1 [--layers L,..] [--px 40]
+pcbc tool commit   B [--nets N,..] [--dry]
+pcbc tool spice    B [--nets N,..] [--unstamped]
+```
+
+### 8.2 Where the build differs from §3-§4
+
+- **Gen freshness.** A build that leaves a net unrouted writes no route stamp (`build._unstamp`), which is the case on all
+  three trial boards. `open --from gen` then accepts `layout.gen.py` only when its `Place` lines are this placement's,
+  pose for pose, and it is newer than `board.py` and `layout.core.py` (said in `notes`). A stamped gen must pass
+  `stale_reason`, whose trace includes pcbc's own code: after any pcbc edit a stamped board is rebuilt before `open`.
+- **`@L` on a waypoint** is the layer the copper passes the point on. No via is placed at a waypoint; each leg is the
+  router's own search and places its vias (or via group) itself. A waypoint can leave an out-and-back spur (reported as
+  a `notes` line from `verify_copper`: "a turn sharper than 135 degrees").
+- **Route's judge** is the batch's: every hard rule of `route_scene.clashes` against the real scene, and the link's
+  junction rule. `verify_copper`'s other rules (octilinear, turns, short legs, lanes) are the patterns' self-check, which
+  the batch does not hold router copper to (a pad-entry stub is not octilinear); they are `notes`, not refusals.
+- **`--pair`** lays a Pair's station link with its partner's (`route_pair_link`), and refuses while the partner's link
+  is joined (rip it first). Without `--pair` a link of a pair net is a single-net link (`state` marks `pair_partner`).
+- **`check` and fills.** The in-memory board has unfilled pours. The gates that read a fill (planes, thermal, guards,
+  plane stitches, pour joints, and a chain on a poured net) are listed under `needs_fill`, not as facts; `kicad` runs
+  every text gate on KiCad's filled board.
+- **`move` in gen mode** redraws the outline, fiducial keepouts, silk marks and plane pours from the new placement (the
+  gen's were the old placement's; the build fits the routed outline again).
+- **`commit`** validates in-process with `load_core`, `stamp`, `check_layout` and `_clearance_clashes`; the KiCad round
+  trip (`core_probe`) stays in the build.
+- **`spice`** (bench B1) runs only on a stamped board unless `--unstamped` (said in the result). It is limited, and says
+  so in every row: a net with a pour is `not checked`; the plane credit is the design's per layer
+  (`_reference_for` over `ConstraintSet.planes`), not read off the board; a multi-pad station is fed at its first pad;
+  the off-path "carries none" rule is not judged (a core line has no role group).
+- **`--from core`** has no pattern copper (fanout, tap, hop, stitch): the tool lays router links only.
+
+### 8.3 Measured facts
+
+- **The extractions change nothing**: buck and node rebuilt at the extraction write a byte-identical `layout.gen.py`
+  (`logs/buildx-*`); 54 targeted tests (`test_build_blinky`, `test_open_net_report`, `test_path_gates`,
+  `test_junctions`, `test_via_groups`, `test_cli`, `test_route_cost`) pass with KiCad (`logs/pytest-regress.txt`).
+- **An unchanged session is the build's board**: blinky's session board written by `kicad` equals the build's
+  `routed/layout.kicad_pcb` line for line, uuids aside, and KiCad verifies it.
+- **`check` agrees with KiCad**: a seeded GND piece next to three LED items gives three in-process clearance facts
+  (0.14, 0.1297, 0.0875 mm of 0.2) and KiCad's three clearance errors at the same numbers on the same handles
+  (`tests/test_tool.py`).
+- **Commit, then build** (buck, EN ripped and re-laid through a waypoint): the build's EN copper is exactly the
+  committed lines, gen holds no EN copper, unrouted stays `[VIN]`, 0 DRC errors.
+- **Q3, measured: a pattern can add copper beside a commit.** blinky, LED committed with a detour: the build's `hop`
+  pattern still lays the direct `D1.2 -> R1.2` segment (`layout.gen.py:27`, group `pcbc:hop:D1.2`) beside the locked
+  lines, and the build verifies the loop. The claim "a commit's net builds as committed" holds where no pattern acts on a
+  pad pair the locks already join; where one does, the build adds copper.
+- **Search budget**: the tool's default 50,000 expansions stops buck VIN#1 in 2.8-3.1 s; at the batch's 200,000 it fails
+  in 6.4-11.5 s (load-dependent). The failed searches on c3_usb and node cost 0.6-1.7 s whatever the budget.
+
+### 8.4 Latency (`latency.py`, every call a fresh CLI process; machine load average 4.7-6.1 from another workflow)
+
+`wall` is outside the process (Python start and imports are about 0.27-0.35 s of it); `call` is the tool's own.
+
+| call | blinky | buck | c3_usb | node |
+|---|---|---|---|---|
+| open (placement) | 0.73 / 0.42 | 3.43 / 3.16 | 4.70 / 4.42 | 9.29 / 8.94 |
+| state | 0.37 / 0.09 | 0.41 / 0.12 | 0.56 / 0.28 | 0.77 / 0.45 |
+| route, a failing link | - | 3.42 / 3.13 (VIN#1, budget hit) | 0.99 / 0.72 | 1.12 / 0.75 |
+| route, a net re-laid | 0.40 / 0.13 | 0.57 / 0.24 | 0.65 / 0.38 | 0.92 / 0.57 |
+| blockers | 0.37 / 0.10 | 1.08 / 0.79 | 0.86 / 0.59 | 1.56 / 1.18 |
+| show | 0.42 / 0.15 | 0.47 / 0.16 | 0.42 / 0.15 | 0.61 / 0.22 |
+| channels | 0.37 / 0.10 | 0.47 / 0.15 | 0.46 / 0.19 | 0.66 / 0.30 |
+| rip | 0.37 / 0.09 | 0.46 / 0.13 | 0.55 / 0.28 | 0.83 / 0.47 |
+| check | 0.45 / 0.17 | 0.78 / 0.45 | 0.83 / 0.56 | 1.24 / 0.87 |
+| kicad | 2.55 / 2.28 | 3.15 / 2.81 | 3.04 / 2.78 | 4.32 / 3.95 |
+| commit --dry | 0.38 / 0.10 | 0.46 / 0.13 | 0.40 / 0.13 | 0.57 / 0.20 |
+| move (placement) | 0.43 / 0.15 | 3.67 / 3.34 | 5.14 / 4.86 | 8.78 / 8.42 |
+| spice | 0.58 / 0.31 | 0.47 / 0.14 | 0.49 / 0.17 | 0.59 / 0.23 |
+
+(wall / call, seconds.) Against the batch: one `pcbc build --upto route` was 7.5 s (blinky), 20.3 s (buck), 18.9 s
+(c3_usb) and 48.5 s (node) wall on these copies (`logs/build0-*.out`).

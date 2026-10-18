@@ -148,10 +148,13 @@ def test_the_one_board_that_has_a_population_has_one_verdict_and_it_is_the_stack
     (`test_the_other_empty_case_is_a_different_sentence_and_a_fresh_node_is_in_it`); the argument
     survives its example, and the count did not.
     """
+    # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: node's USB_DN now leaves F.Cu under U3 through two
+    # vias (RETURNS["node"]), and both are `net_change`, the verdict its rule gave before there was copper to check it on.
     node = return_vias(_text("node"), _cs("node"))
-    assert node == (), (node, "the pair never leaves F.Cu on a board pcbc built")
+    assert [(r.net, r.verdict) for r in node] == [("USB_DN", "net_change")] * 2, (node, "USB_DN changes layer twice by U3")
+    assert all(r.from_ref == ("In1.Cu", "GND") and r.to_ref == ("In2.Cu", "3V3") for r in node), node
     assert {r.net: r.verdict for r in return_rules(_cs("node"))} == {"USB_DN": "net_change", "USB_DP": "net_change"}, (
-        "the stackup still says what a layer change would cost; there is no layer change to cost"
+        "the stackup said what a layer change would cost before the router made one"
     )
     # Re-recorded 2026-09-25 for the native router: c3_usb carries **two** vias on a referenced net
     # (was five on KRT's copper), both `USB_DP` vias of the single-net joins at `U3`, and both are
@@ -225,7 +228,9 @@ def test_the_nearest_reference_net_via_on_either_board_is_2_2472_mm_away():
     for name in ("c3_usb", "node"):
         near += [r.near[2] for r in return_vias(_text(name), _cs(name)) if r.near]
     # (2.0732 on 2026-10-01 only, while decision 4's corridor ran to the board edge and moved U3.)
-    assert len(near) == 2 and round(min(near), 4) == 1.646, sorted(near)
+    # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: four distances, 1.5058, 2.346, 2.8041 and 3.0914; the
+    # nearest is c3_usb's USB_DP via at (21.89,20.62), and node's two USB_DN vias add 2.346 and 3.0914. 1.51x `RETURN_MM`.
+    assert len(near) == 4 and round(min(near), 4) == 1.5058, sorted(near)
     assert min(near) > RETURN_MM, "not one of them has a reference-net via inside the threshold"
     for name, pitch in (("c3_usb", 0.8), ("node", 0.7)):
         cs = _cs(name)
@@ -465,7 +470,9 @@ def test_a_poured_rail_is_exempt_and_the_exemption_is_what_keeps_the_count_hones
     # Re-measured 2026-10-16 (verify/integrate/measure-repin.log, the same at 7a71641 and after the router merge): node's
     # GND 40 clusters (was 41), largest 10, and 3V3 18 (was 17), largest 1 (was 2), since 106876f anchors a Place(to=) on
     # the pads of the pin it names (node's C_BME, C_VBUS, C_VBUS_HF, U3, R_CC1 and R_CC2 moved).
-    for name, net, amps, groups, biggest in (("buck", "GND", 2.0, 6, 1), ("node", "GND", 1.0, 40, 10), ("node", "3V3", 1.0, 18, 1)):
+    # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: node's GND 38 clusters (was 40), largest 10, and 3V3 17
+    # (was 18), largest 2 (was 1).
+    for name, net, amps, groups, biggest in (("buck", "GND", 2.0, 6, 1), ("node", "GND", 1.0, 38, 10), ("node", "3V3", 1.0, 17, 2)):
         text = _text(name)
         cs = _cs(name)
         assert net in {n for n, _lay in poured_planes(text)}, (name, net)
@@ -519,7 +526,8 @@ def test_the_two_cluster_walks_agree_on_every_via_of_every_board():
     # ds2 26 on 2026-10-01 only, while decision 4's corridor ran to the board edge and moved C4-C6; 24 again since 2026-10-02.
     # Re-measured 2026-10-02 (docs/physics-subjects.md): buck 14 -> 11 (the vehicle declares no current: no groups),
     # node 82 -> 83 (U2.VOUT's second tap via, PR 8), ds2 24 -> 28 (PR 5: the analog pins fan out and change layer).
-    want = {n: c for n, c in (("blinky", 1), ("buck", 11), ("c3_usb", 53), ("node", 83), ("ds2", 28)) if n in BOARDS}
+    # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: c3_usb 53 -> 55, node 83 -> 85 (its two USB_DN vias).
+    want = {n: c for n, c in (("blinky", 1), ("buck", 11), ("c3_usb", 55), ("node", 85), ("ds2", 28)) if n in BOARDS}
     assert seen == want, (seen, want, "every via on every board, and blinky has one now")
 
 
@@ -585,10 +593,15 @@ def test_the_lines_say_what_is_there_including_when_nothing_is():
     # The vehicle buck declares no current (docs/physics-subjects.md O2 (b)): the empty case.
     buck = parallel_lines(via_parallelism(_text("buck"), _cs("buck")))
     assert buck == empty, buck
-    # node's return line is the **other** empty case and the sentence has to say which: two nets are
-    # watched and neither carries a via, which is not the same as nothing being watched.
+    # node's return lines were the **other** empty case (two nets watched, neither carrying a via); on the parts round's
+    # lands (re-measured 2026-10-18, verify/r3-parts) USB_DN carries two vias, so the lines say what they are. The other
+    # empty sentence is held by `test_the_other_empty_case_is_a_different_sentence_and_a_fresh_node_is_in_it`.
     assert return_lines(return_vias(_text("node"), _cs("node")), referenced_nets(_cs("node"))) == [
-        "returns: USB_DN, USB_DP carry a reference plane and no via at all, so nothing here changes one"
+        "USB_DN via at (28.9258,33.3708) F.Cu->B.Cu [net_change]: the reference changes net across the via, GND on In1.Cu -> 3V3 "
+        "on In2.Cu, and a via joins one net to itself; nearest 3V3 via 2.346 mm away at (28.1,31.175)",
+        "USB_DN via at (30.1704,35.86) F.Cu->B.Cu [net_change]: the reference changes net across the via, GND on In1.Cu -> 3V3 "
+        "on In2.Cu, and a via joins one net to itself; nearest GND via 3.0914 mm away at (33.1999,36.4759)",
+        "returns: 2 via(s) on a referenced net — 2 net_change",
     ]
     # Re-recorded 2026-09-25 for the native router: c3_usb's two `USB_DP` vias (was five).
     ret = return_lines(return_vias(_text("c3_usb"), _cs("c3_usb")))
@@ -659,8 +672,10 @@ def test_the_recorded_dicts_cover_every_board_and_are_internally_consistent():
     # stale `examples/**/layout/` artifact's and a fresh build gives it none (see `RETURNS`). The
     # `net_change` verdict survives in `RULES`, which is compiled from `board.py` and needs no copper.
     # Re-recorded 2026-09-25 for the native router: two (was five on KRT's copper), both c3_usb's.
-    assert sum(len(v) for v in RETURNS.values()) == 2, "two signal vias on a referenced net, in total"
-    assert {v for rows in RETURNS.values() for _net, _at, v, _mm in rows} == {"lost"}
+    # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: four, c3_usb's two `lost` and node's two `USB_DN`
+    # `net_change`; both verdicts are now copper's as well as the compiler's.
+    assert sum(len(v) for v in RETURNS.values()) == 4, "four signal vias on a referenced net, in total"
+    assert {name: {v for _net, _at, v, _mm in rows} for name, rows in RETURNS.items() if rows} == {"c3_usb": {"lost"}, "node": {"net_change"}}
     assert "net_change" in {r for rules in RULES.values() for r in rules.values()}, (
         "the verdict with no copper behind it is still the compiler's, and node is the board that carries it"
     )

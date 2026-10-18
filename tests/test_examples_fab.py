@@ -170,8 +170,9 @@ LEFTOVER = {
 
 RETURNS = {
     # Every via on a net carrying `Constraint.reference`, (net, at, verdict, nearest reference-net via
-    # mm), on the five emitted boards. Only c3_usb has any: two `USB_DP` vias of the single-net joins
-    # at `U3`, both `lost` (two layers, one pour on B.Cu: a via onto B.Cu leaves the reference).
+    # mm), on the five emitted boards. c3_usb has two `USB_DP` vias of the single-net joins at `U3`, both `lost` (two
+    # layers, one pour on B.Cu: a via onto B.Cu leaves the reference); node, since the parts round's lands, two `USB_DN`
+    # vias by `U3`, both `net_change`.
     "blinky": (),
     "buck": (),
     "c3_usb": (
@@ -179,9 +180,20 @@ RETURNS = {
         # Re-measured 2026-10-16 (integrate, verify/integrate/measure-repin.log): (21.89, 20.366), 1.646 mm to the GND
         # via at (23.1999, 21.3628); was (20.874, 20.366), 1.96. 106876f anchors a Place(to=) on the pads of the pin it
         # names, which moves C_3V3, C_VBUS, C_VBUS_HF, J1, U3, R_CC1 and R_CC2, and with U3 its USB_DP join.
-        ("USB_DP", (21.89, 20.366), "lost", 1.646),
+        # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: (21.89, 20.62), 1.5058 mm; was (21.89, 20.366),
+        # 1.646. U3 is UMW's USBLC6 land now, and its USB_DP join moved with it.
+        ("USB_DP", (21.89, 20.62), "lost", 1.5058),
     ),
-    "node": (),
+    # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: the declared node's USB_DN leaves F.Cu under U3
+    # through two vias, net_change both (GND on In1.Cu, 3V3 on In2.Cu); dev's build kept the pair on F.Cu. U3 sits at
+    # (30.90, 34.20) rot 90 (UMW's land) where dev's sat at (32.39, 33.96) rot 180 (KiCad's, the same pads turned 270), U2 at
+    # (26.80, 31.55) where it sat at (28.05, 31.30) (EasyEDA's F.CrtYd is the body, its pads 1.05 mm outside it, and
+    # `left=26` places that box). With U2 put back at (28.05, 31.30) U3 lands at (31.90, 34.20) and USB_DN still takes two
+    # vias (verify/r3-parts/decl-node-u2fix.json), so U2's move alone is not the cause.
+    "node": (
+        ("USB_DN", (28.9258, 33.3708), "net_change", 2.346),
+        ("USB_DN", (30.1704, 35.86), "net_change", 3.0914),
+    ),
     "ds2": (),
 }
 
@@ -192,7 +204,9 @@ PARALLEL = {
     # its LOAD changes no layer; c3_usb's 3V3 (0.5 A, Path line 268) changes layer twice through one 0.4 mm barrel.
     "blinky": {},
     "buck": {},
-    "c3_usb": {"3V3": (((9.952, 12.746), 1, 1), ((34.082, 11.476), 1, 1))},
+    # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: the two groups at (9.698, 12.492) and (35.098, 10.46)
+    # (were (9.952, 12.746) and (34.082, 11.476)); U1's and U2's lands moved the 3V3 path's layer changes, still one barrel each.
+    "c3_usb": {"3V3": (((9.698, 12.492), 1, 1), ((35.098, 10.46), 1, 1))},
     "node": {},
     "ds2": {},
 }

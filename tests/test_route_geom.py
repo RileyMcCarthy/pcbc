@@ -1066,11 +1066,14 @@ def test_the_measurement_functions_refuse_a_non_finite_coordinate():
 PROBE_PADS = (
     ("c3_usb", "J1", "A4B9", "custom gr_poly, concave: the hull is a superset"),
     ("c3_usb", "J1", "1", "oval pad with an oval drill: exact"),
-    ("c3_usb", "U1", "49", "chamfered roundrect: the chamfer is ignored, a superset"),
+    # EasyEDA's ESP32-C3-MINI-1 land since the parts round: pad 49's first block is a custom pad whose polygon draws the
+    # chamfer, a convex hull, so it is read exactly (KiCad's ESP32-C6 drew it as a chamfered roundrect, read as the
+    # roundrect, a superset; that reading is pinned on the KiCad land in test_route_scene).
+    ("c3_usb", "U1", "49", "custom polygon with the corner chamfer drawn: exact"),
     ("ds2", "J1", "1", "thru_hole rect with a round drill: exact"),
 )
 PROBE_RING = 8
-PROBE_EXACT = 25
+PROBE_EXACT = 26  # 25 on KiCad's ESP32-C6 land, whose chamfered pad 49 was read as its superset (2026-10-17, the parts round)
 """Of the 32 probes, how many KiCad's `actual` and pcbc's `gap` agree on to 4 dp (measured
 2026-09-20, KiCad 10.0.6; `docs/r2-measurements.md` S3). The other seven are the two supersets A.1
 declares — the hulled concave shield pad and the ignored chamfer — and the probes that land inside

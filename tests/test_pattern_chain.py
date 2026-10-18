@@ -217,25 +217,28 @@ a current on a pour, node's 3V3: the pour is the copper between its stations, an
 field (a current here: c3_usb's VBUS and 3V3, node's VBUS and LOAD) is the router's, whose links have their own widths:
 a chain writes at the class width (node's 1 A LOAD was drawn at the 0.16 mm floor, measured 2026-10-02)."""
 
-CHAIN_OWNS = {"blinky": (0, 0.0), "buck": (9, 3.237), "c3_usb": (16, 14.646), "node": (35, 19.692), "ds2": (13, 16.373)}  # node (28, 17.759) until 2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before)  # node (29, 20.909) while the chain drew LOAD's 1 A link at the class floor (2026-10-02, fixed the same day)  # c3_usb (18, 15.024), node (26, 17.493) while decision 4's corridor ran to the board edge (2026-10-01); checkpoint placement again since 2026-10-02
+# r3-grid (2026-10-18, every origin on the 0.05 mm grid; a sub-grid jog is no short leg): buck (9, 3.359), c3_usb (16, 12.363),
+# node (36, 21.338), ds2 (14, 16.291); were buck (9, 3.237), c3_usb (16, 14.646), node (35, 19.692), ds2 (13, 16.373).
+CHAIN_OWNS = {"blinky": (0, 0.0), "buck": (9, 3.359), "c3_usb": (16, 12.363), "node": (36, 21.338), "ds2": (14, 16.291)}  # node (28, 17.759) until 2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before)  # node (29, 20.909) while the chain drew LOAD's 1 A link at the class floor (2026-10-02, fixed the same day)  # c3_usb (18, 15.024), node (26, 17.493) while decision 4's corridor ran to the board edge (2026-10-01); checkpoint placement again since 2026-10-02
 """`(segments, mm)` this pattern writes on each placed board, exact. A chain that stops claiming a net
 shows up here before it shows up anywhere else."""
 
 CHAIN_LINKS = {
     "blinky": {},
-    "buck": {"5V": (0, 4, 0.0), "FB": (2, 2, 1.0955), "SW": (0, 2, 0.0), "VIN": (0, 4, 0.0)},  # 5V, VIN since 2026-10-02 (physics-subjects PR 3); FB 2 of 2 since PR 5
-    "c3_usb": {"BOOT": (2, 2, 1.1046), "EN": (3, 3, 1.5245)},  # VBUS and 3V3 carry a current: the router's  # EN 1.3702 on 2026-10-01 only (decision 4's corridor to the board edge moved C_EN)
+    "buck": {"5V": (0, 4, 0.0), "FB": (2, 2, 1.1274), "SW": (0, 2, 0.0), "VIN": (0, 4, 0.0)},  # FB 1.0955 before r3-grid  # 5V, VIN since 2026-10-02 (physics-subjects PR 3); FB 2 of 2 since PR 5
+    "c3_usb": {"BOOT": (2, 2, 1.1317), "EN": (3, 3, 1.1441)},  # r3-grid; BOOT 1.1046, EN 1.5245 before  # VBUS and 3V3 carry a current: the router's  # EN 1.3702 on 2026-10-01 only (decision 4's corridor to the board edge moved C_EN)
     "node": {
         # VBUS and LOAD carry a current: the router's (skipped since 2026-10-02)
-        "BOOT": (2, 2, 1.1046), "EN": (2, 3, 0.8531), "GATE": (1, 2, 0.9063), "SCL": (0, 2, 0.0),  # EN 1.532 on 2026-10-01 only
-        "SDA": (0, 2, 0.0), "T_DIV": (2, 2, 1.3633), "T_OUT": (2, 2, 1.2975),
+        # r3-grid: EN and GATE close (were 2 of 3 and 1 of 2) and T_DIV no longer does (was 2 of 2, 1.3633); BOOT 1.1046 before.
+        "BOOT": (2, 2, 1.1317), "EN": (3, 3, 1.4557), "GATE": (2, 2, 1.8338), "SCL": (0, 2, 0.0),  # EN 1.532 on 2026-10-01 only
+        "SDA": (0, 2, 0.0), "T_DIV": (0, 2, 0.0), "T_OUT": (2, 2, 1.2975),
         # EN (3, 3, 1.5648), T_DIV (2, 2, 0.951), T_OUT (0, 2, 0.0) until 2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before)
     },
     # Every ds2 number here is a zero or a fragment, and that is the slice's finding rather than a
     # disappointment: `CHAIN_HOP_MM` bounds a link to the 8 mm a placed chain hop reaches, and ds2's
     # parts are further apart than that. `VDDA` is 0 of 2 because its own first link is 13.04 mm.
     "ds2": {
-        "VDDA": (0, 2, 0.0), "3V3": (1, 4, 0.355), "AIN0": (2, 3, 0.1819), "AIN1": (2, 3, 0.1673),  # 3V3 0.3548 on 2026-10-01 only
+        "VDDA": (0, 2, 0.0), "3V3": (1, 4, 0.3527), "AIN0": (2, 3, 0.1841), "AIN1": (2, 3, 0.1637),  # 3V3 0.3548 on 2026-10-01 only; 0.355 / 0.1819 / 0.1673 before r3-grid
         "AIN2": (0, 3, 0.0), "AIN3": (0, 3, 0.0), "REFN_F": (0, 3, 0.0), "REFP_F": (0, 3, 0.0),
         "VSS": (0, 8, 0.0),
     },
@@ -253,9 +256,9 @@ CHAIN_REFUSED = {
     # c3_usb's VBUS and 3V3 and node's VBUS carry a current and are skipped (the router's), so they refuse nothing here.
     "c3_usb": [],
     # node's C_EN.1->SW_RST.1 refuses and U1.12->U5.4 closes since 2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before).
+    # r3-grid: C_EN.1->SW_RST.1 and R_G.2->Q1.1 close (a sub-grid jog is no short leg), U5.1->R_NTC.2 is refused.
     "node": [
-        ("C_EN.1->SW_RST.1", "no candidate", False), ("R_G.2->Q1.1", "no candidate", False),
-        ("U1.19->U4.4", "not local", False), ("U1.18->U4.3", "not local", False),
+        ("U1.19->U4.4", "not local", False), ("U1.18->U4.3", "not local", False), ("U5.1->R_NTC.2", "no candidate", False),
     ],
     # Eight of ds2's nine are `not local`, including the declared `VDDA`: its first link is 13.04 mm
     # centre to centre, past the 8 mm `CHAIN_HOP_MM` bounds a chain hop to. That is what the bound
@@ -411,14 +414,15 @@ def test_the_ds2_addon_declared_chain_refuses_on_distance_and_the_order_is_check
     spec = next(s for s in chain_specs(ctx) if s.net == "VDDA")
     assert spec.declared and spec.where == "Path line 97" and spec.labels == ("J2.1", "C4.1", "U1.12"), spec
     assert tuple(t.owner for t in spec.stations) == ("J2.1", "C4.1", "U1.12"), "the Path()'s order, verbatim"
-    # 15.9678 and 2.9847 on 2026-10-01 only, while decision 4's corridor ran to the board edge (C4.1 at 23.58,6.4411).
-    assert spec.spans == (13.0402, 3.8204), spec.spans
+    # 15.9678 and 2.9847 on 2026-10-01 only, while decision 4's corridor ran to the board edge (C4.1 at 23.58,6.4411);
+    # (13.0402, 3.8204) until r3-grid put J2, U1 and C4 on the 0.05 mm grid.
+    assert spec.spans == (13.0381, 3.8549), spec.spans
     res = chain_run(ctx, spec)
     assert res.pieces == () and res.joins == () and res.links == (0, 2), (res.pieces, res.joins, res.links)
     assert res.refusal is not None and not res.refusal.hard and res.refusal.what == "J2.1->C4.1", res.refusal
     assert res.refusal.rule == "not local" and res.refusal.clash is None, res.refusal
     assert res.refusal.move.splitlines() == [
-        "chain VDDA: link 1 of 2, J2.1 at (8.89,12.7) cannot reach C4.1 at (20.33,6.4411) on F.Cu at 0.16 mm "  # the class floor since physics-subjects PR 3
+        "chain VDDA: link 1 of 2, J2.1 at (8.91,12.7) cannot reach C4.1 at (20.325,6.4) on F.Cu at 0.16 mm "  # the class floor since physics-subjects PR 3
         "(Path line 97).",
         "  In the way: J2.1 and C4.1 are 13.04 mm apart, past the 8 mm a chain hop the placement made reaches — "
         "this pattern draws a short local link well and a long one badly, so the run is the router's and the order "
@@ -463,7 +467,7 @@ def test_the_no_stub_rule_fires_on_a_later_stop_and_leaves_the_order_the_pads_gi
     assert res.refusal.move.splitlines() == [
         "chain EN: link 1 of 3, SW_RST.1 at (13.1,18.85) cannot reach U1.8 at (13.85,13.75) on F.Cu at 0.16 mm "
         "(4 pads on their own principal axis).",
-        "  In the way: R_EN.2 [EN] at 13.85,15.37 is a later stop on this chain, and every candidate leaves it "
+        "  In the way: R_EN.2 [EN] at 13.86,15.4 is a later stop on this chain, and every candidate leaves it "
         "-0.215 mm of the 0.207 mm a chain keeps off a stop it has not reached yet — so this link would run past it "
         "and the feed would come back, which is the stub B.2 forbids: a chain goes through its pads in order "
         "(rule: no_stub)",
@@ -555,7 +559,9 @@ def test_r_x4_fires_on_no_board_in_this_repo_and_that_is_recorded_rather_than_as
             _mid(name)
     finally:
         chain_mod.stub_clash = real
-    assert hits == [], hits
+    # The first board to fire it in anger (r3-grid, 2026-10-18): node's GATE, two candidates of R_G.2 -> Q1.1 run past
+    # Q1.1 and are refused; the chain closes on another candidate (CHAIN_LINKS["node"]["GATE"] is 2 of 2).
+    assert hits == [("GATE", "Q1.1 [GATE]"), ("GATE", "Q1.1 [GATE]")], hits
 
 
 # --- the order, and what a partial chain does -----------------------------------------------------
@@ -767,8 +773,8 @@ def test_the_elbows_are_offered_after_every_shape_the_shared_builder_has():
 def test_an_elbow_finishes_a_chain_the_shared_shapes_cannot():
     """What the deviation buys, measured rather than argued.
 
-    c3_usb's `EN` is the clearest of the four cases: with B.0's shapes alone it makes 2 of its 3 links
-    and refuses, and with the elbows it makes **3 of 3** and c3_usb's chain refusals go 1 to 0. The
+    c3_usb's `EN` was the clearest of the four cases: with B.0's shapes alone it made 2 of its 3 links
+    and refused, and with the elbows it made **3 of 3** and c3_usb's chain refusals went 1 to 0 (until r3-grid). The
     test drives the pattern with the elbows suppressed, so the comparison is on this board and this
     copper rather than on a remembered number.
     """
@@ -785,8 +791,9 @@ def test_an_elbow_finishes_a_chain_the_shared_shapes_cannot():
         without = chain_run(ctx, spec)
     finally:
         chain_mod.link_shapes = real
-    assert without.links == (2, 3) and without.refusal is not None, without
-    assert without.refusal.what == "C_EN.1->U1.8", without.refusal.what
+    # Since r3-grid the shared shapes close it too: the sub-grid jog (`route_geom.SUBGRID_JOG_MM`) is no short leg, so the
+    # link the elbow used to finish has a legal shared shape now. The elbow's gain is not measurable on this board any more.
+    assert without.links == (3, 3) and without.refusal is None, without
 
 
 # --- the spec record ------------------------------------------------------------------------------

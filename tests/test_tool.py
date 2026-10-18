@@ -1067,6 +1067,7 @@ def test_commit_judges_open_links_and_reserve_refuses_another_nets_pad(buck_buil
     _ok(["open", str(board)])
     _ok(["rip", str(board), "EN"])
     code, res = run(["reserve", str(board), "17.7,6.454", "--net", "GND"])
+    assert code == 1, res
     (f,) = res["facts"]
     assert code == 1 and f.startswith("a reserved via spot at (17.7,6.454) (0.5 mm via + 0.2 mm clearance) covers a pad of another net: ") and "pad R_EN.2 [EN] by " in f, res
     assert _session(board).reserves == [], "nothing is held"

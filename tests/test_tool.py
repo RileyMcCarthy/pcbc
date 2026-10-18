@@ -1509,3 +1509,121 @@ def test_a_reserved_spot_inside_a_thermal_land_keeps_the_nets_taps_and_barrels(n
     assert step["unrouted"] == node_built[1]["unrouted"] == ["USB_DP", "VBUS"], step["unrouted"]
     gen = (session_dir(board) / "preview" / "layout.gen.py").read_text()
     assert gen.count('Via("GND"') == 59 and "pcbc:thermal:U1.49" in gen, "every GND via of the batch, the land's 12 barrels among them"
+
+
+S1_SW = "warning:track_angle | Track [SW] on F.Cu, length 0.5000 mm @ (15.224,8.600) | Track [SW] on F.Cu, length 1.2000 mm @ (15.510,8.886)"
+S1_EN = "warning:track_angle | Track [EN] on B.Cu, length 0.2340 mm @ (16.600,8.638) | Track [EN] on B.Cu, length 1.6380 mm @ (16.600,7.000)"
+
+
+def test_judge_compares_drc_items_by_identity_and_every_ledger_field():
+    """Round-6 checker, S1buck: KiCad's DRC was compared by count per type, so the SW corners going away hid a new 90
+    degree corner on the commit's own EN lines (track_angle 2 against 2), and it was written. An item is compared by
+    what it is (severity, type, the items it names by description and position): one the baseline has not, on a commit
+    line, refuses whatever the count. One on no core line is the router's copper moving, held by the counts. Then the
+    fields the build reports that the judge never read (`tool.FIELDS`): rule hits, what each rail carries, returns not
+    served, segments off 0/45/90 and micro ones, same-net slivers, pattern refusals, unrouted nets, the board's rect, the
+    property check's fails, the router."""
+    from pcbc.tool import judge
+
+    item = lambda i, *ls: {"id": i, "lines": list(ls), "text": f"track_angle: {i[:40]}"}
+    base = _profile(drc={"warning:track_angle": 2}, drc_items=[item(S1_SW), item(S1_SW.replace("15.224", "15.300"))])
+    swap = _profile(drc={"warning:track_angle": 2}, drc_items=[item(S1_EN, "layout.core.py:23", "layout.core.py:24"), item(S1_EN.replace("16.600,7.000", "16.600,7.100"), "layout.core.py:24")])
+    rows = judge(base, swap, {"layout.core.py:23", "layout.core.py:24"})["worse"]
+    assert [r["key"] for r in rows] == [f"drc_item:{S1_EN}", f"drc_item:{S1_EN.replace('16.600,7.000', '16.600,7.100')}"], rows
+    assert rows[0]["fact"].startswith("KiCad DRC: layout.core.py:23, layout.core.py:24: track_angle: "), rows[0]["fact"]
+    assert judge(base, swap, {"layout.core.py:30"})["worse"] == [], "a new item on a core line the commit did not write is held by the counts"
+    assert [r["key"] for r in judge(base, swap)["worse"]] == [r["key"] for r in rows], "an attribution build (lines=None) takes every core line"
+    moved = _profile(drc={"warning:track_angle": 2}, drc_items=[item(S1_SW), item(S1_SW.replace("15.224", "15.900"))])
+    assert judge(base, moved, set())["worse"] == [], "the router's copper moving (no core line) is held by the counts"
+    same_item_on_a_lock = _profile(drc={"warning:track_angle": 2}, drc_items=[item(S1_SW, "layout.core.py:23"), item(S1_SW.replace("15.224", "15.300"))])
+    assert judge(base, same_item_on_a_lock, {"layout.core.py:23"})["worse"] == [], "a gen line locked verbatim carries the baseline's item"
+
+    rail = {"carries": 1.999, "amps": 2.0, "verdict": "ok", "where": "L1.2->C_OUT1.1"}
+    base = _profile(rules={"pcbc_geometry_angles": 2}, power={"5V (Path line 48)": rail}, returns={"USB_DN net_change": 2}, bar={"GND off45": 1},
+                    slots={"GND F.Cu": 1}, refusals=["hop BOOT: C_BOOT.1 at (15.51,6.464) (no candidate)"], unrouted=["VIN"], outline=[2.31, 4.89, 29.12, 24.68],
+                    layout_check=[], router="native")
+    assert judge(base, base)["worse"] == []
+    worse = _profile(rules={"pcbc_geometry_angles": 3}, power={"5V (Path line 48)": {**rail, "carries": 1.21, "verdict": "under current"}}, returns={"USB_DN net_change": 2, "USB_DP lost": 1},
+                     bar={"GND off45": 1, "EN off45": 1, "EN micro": 1}, slots={"GND F.Cu": 2}, refusals=["hop BOOT: C_BOOT.1 at (15.51,6.464) (no candidate)", "tap GND: U1.49 (via_in_pad)"],
+                     unrouted=["VIN", "GND"], outline=[2.31, 4.5, 29.12, 24.68], layout_check=["EN: a dangling end"], router="krt")
+    got = sorted(r["key"] for r in judge(base, worse)["worse"])
+    assert got == ["bar:EN micro", "bar:EN off45", "layout_check:EN: a dangling end", "outline", "power:5V (Path line 48)", "refusal:tap GND: U1.49 (via_in_pad)", "returns:USB_DP lost",
+                   "router", "rules:pcbc_geometry_angles", "slots:GND F.Cu", "unrouted:GND"], got
+    better = _profile(**{**base, "rules": {}, "power": {"5V (Path line 48)": {**rail, "carries": 2.5}}, "returns": {}, "bar": {}, "slots": {}, "refusals": [], "unrouted": [],
+                         "outline": [2.4, 4.9, 29.0, 24.6]})
+    assert judge(base, better)["worse"] == [], "fewer, more carried, a smaller board: not worse"
+
+
+def test_every_field_the_build_reports_is_ranked_must_not_change_or_reported(buck_built):
+    """Round-6 checker: fields the build reports were never read by the judge (the worst, via-in-pad blockers, which fab
+    refuses). `tool.FIELDS` states for every field of the build's record, its stages' and fab's whether a commit ranks
+    it, holds it unchanged, or only reports it, and why; a field the build adds fails here until it is classified."""
+    import re
+
+    from pcbc.tool import FIELDS
+
+    _board, res = buck_built
+    keys = {f"build.{k}" for k in res}
+    for st in res["steps"]:
+        if st["stage"] == "route":
+            keys |= {f"route.{k}" for k in st}
+        else:
+            keys.add(f"{st['stage']}.*")
+    fab_src = (Path(__file__).resolve().parent.parent / "src" / "pcbc" / "fab.py").read_text()
+    body = fab_src[fab_src.index("def fab_job("):]
+    body = body[: body.index("\ndef ", 10)]
+    keys |= {f"fab.{k}" for k in re.findall(r'result\["(\w+)"\]', body)}
+    keys |= {f"fab.{k}" for k in re.findall(r'^        "(\w+)": ', body[body.index("result = {"):body.index("lock_fail = ")], re.M)}
+    keys -= {"fab.error", "fab.fab", "fab.pcb", "fab.kicad_cli"}  # fab's error (its parts are the gates above), and paths
+    missing = sorted(k for k in keys if k not in FIELDS)
+    assert missing == [], missing
+    assert {c for c, _why in FIELDS.values()} == {"ranked", "must-not-change", "reported"}
+    assert all(why for _c, why in FIELDS.values()), "every classification carries its reason"
+    route = next(st for st in res["steps"] if st["stage"] == "route")
+    assert set(route["fab"]) == {"via_in_pad_blockers", "no_via", "bottleneck", "ampacity", "cpl_fails"}, route["fab"]
+    assert route["fab"]["ampacity"] == ["VIN has no copper/plane for Path line 53's 1.36 A (need ≥ 0.46 mm)"], route["fab"]
+
+
+@pytest.mark.kicad
+def test_commit_refuses_a_new_drc_item_on_its_lines_that_a_swap_hides_from_the_count(buck_built, tmp_path):
+    """Round-6 checker, S1buck: SW re-routed (its two 97 degree corners at U1.2 gone) and EN routed with a 90 degree
+    corner on B.Cu; KiCad's track_angle count is 2 before and after, and the commit wrote it. The items are compared by
+    identity now, and the two on EN's own lines refuse, named by them; the build without EN's call clears them."""
+    board = _built_copy(buck_built[0], tmp_path)
+    core = board.parent / "layout.core.py"
+    before = core.read_text()
+    _ok(["open", str(board)])
+    _ok(["rip", str(board), "SW"])
+    _ok(["route", str(board), "SW:U1.2->L1.1"])
+    _ok(["route", str(board), "SW:C_BOOT.2->U1.2", "--waypoints", "15.224,8.6"])
+    _ok(["rip", str(board), "EN"])
+    en = _ok(["route", str(board), "EN", "--waypoints", "16.6,7.0@B.Cu;16.6,8.638@B.Cu"])
+    _ok(["preview", str(board)])
+    code, com = run(["commit", str(board)])
+    assert code == 1 and core.read_text() == before, com
+    import json
+
+    prof = json.loads((session_dir(board) / "preview" / "verdict.json").read_text())
+    assert prof["drc"]["warning:track_angle"] == 2 == buck_built[1]["drc"]["warnings"]["track_angle"], "the count alone says nothing changed"
+    first = com["first_line"]
+    span = f"layout.core.py:{first + 4}, layout.core.py:{first + 5}"
+    facts = com["facts"][1:]
+    assert len(facts) == 2 and all(f.startswith(f"KiCad DRC: {span}: track_angle: Track angle (rule 'pcbc_geometry_angles' min angle 135.000") for f in facts), facts
+    assert all(f"the locks of call {en['call']}, " in f and "it goes when these are left out" in f for f in facts), facts
+    assert not any("warning item(s) of type track_angle" in f for f in facts), "the count is not what refuses"
+
+
+@pytest.mark.kicad
+def test_commit_refuses_a_via_in_a_passives_pad_which_fab_refuses(buck_built, tmp_path):
+    """Round-6 checker, A1buck: `via 11.21,22.23 --net GND` (the centre of C_OUT2.2) was written with ok:true; fab
+    refuses a via in a passive's pad, and fab never runs while VIN is open. fab's text gates run at the route stage
+    (`build.fab_gates`), so the build states it beside the open net and the commit refuses it."""
+    board = _built_copy(buck_built[0], tmp_path)
+    core = board.parent / "layout.core.py"
+    before = core.read_text()
+    _ok(["open", str(board)])
+    _ok(["via", str(board), "11.21,22.23", "--net", "GND"])
+    _ok(["preview", str(board)])
+    code, com = run(["commit", str(board), "--dry"])
+    assert code == 1 and core.read_text() == before, com
+    assert com["facts"] == [f"via-in-pad on passives/mounting pegs, which JLC Standard assembly cannot take: C_OUT2.2 [GND] via at (11.21,22.23) inside the pad (new: the build of layout.core.py as it is has no such fact); the commit's one group of lines: the locks of call t1, layout.core.py:{com['first_line']} (t1.1) as the commit writes them"], com["facts"]

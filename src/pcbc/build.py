@@ -497,7 +497,59 @@ def _thermal_gate(routed_text: str, doc, design, notes=()) -> dict:
     }
 
 
-def text_gates(final_text: str, design, doc, cs_, *, notes=(), unrouted=(), planes_fails=()) -> tuple[dict, list[tuple[str, list[str]]]]:
+BOTTLENECK_RANK = {"ok": 0, "not rated: pour": 0, "under floor": 1, "under current": 2, "open": 3}
+"""`ampacity.power_bottlenecks`' verdicts, best first: a commit may not move a rail down (fab's ledger, which
+`test_examples_fab` pins per board as a number that must not get worse)."""
+
+
+def fab_gates(final_text: str, design, cs_, *, roots=()) -> tuple[dict, list[tuple[str, list[str]]]]:
+    """The fab stage's gates that read the emitted board's text and nothing fab writes, run on the route stage's board
+    so a board with nets open is judged by them too (ai-tools round 6's checker, A1buck: `via 11.21,22.23 --net GND`
+    in C_OUT2.2 was committed with ok:true; fab refuses that via, and fab never runs while a net is open). Each is the
+    function fab runs, on the same text: `via_in_pad_blockers` (a via inside or over a passive's or a mounting peg's
+    pad), `vias_on_no_via_nets` (E22), `power_ampacity_failures` with `path_copper_failures` (pcbc's own copper at its
+    declared current, the pad necks), and the CPL's rotation (`cpl.board_rows`, `roots` the board's `components/`).
+    Recorded with fab's measurement `power_bottlenecks` (what each declared rail's copper carries), which is a
+    ledger, not a gate. Returns (the record, `(head, fails)` per gate as `text_gates` gives them)."""
+    from .compile import compile_design
+    from .cpl import board_rows, library_roots
+    from .fab import _owned_copper, _sense_copper, _shield_copper, _via_groups, blocker_line, via_in_pad, via_in_pad_blockers
+
+    job = compile_design(design)
+    rec: dict = {}
+    hits = via_in_pad(final_text)
+    rec["via_in_pad_blockers"] = [blocker_line(b) for b in via_in_pad_blockers(hits, design)]
+    from .copper import power_ampacity_failures, vias_on_no_via_nets
+
+    rec["no_via"] = vias_on_no_via_nets(job, final_text)
+    amp: list[str] = []
+    rec["bottleneck"] = {}
+    if cs_ is not None:
+        from .ampacity import power_bottlenecks
+        from .route_verify import gate_roles, pad_necks, path_copper_failures
+
+        try:
+            roles = gate_roles(final_text, cs_)
+        except ValueError:
+            roles = None
+        if roles is not None:
+            necks = pad_necks(final_text, cs_, roles)
+            amp = sorted(set(power_ampacity_failures(job, final_text, owned=_owned_copper(roles), necks=necks) + path_copper_failures(job, roles)))
+            got = power_bottlenecks(job, final_text, redundant=_shield_copper(roles), groups=_via_groups(roles), sense_copper=_sense_copper(roles, job), necks=frozenset(n["key"] for n in necks[0]))
+            rec["bottleneck"] = {k: {"carries": r.get("carries"), "amps": r.get("amps"), "verdict": r.get("verdict"), "where": r.get("where"), "at_mm": r.get("at_mm")} for k, r in sorted(got.items())}
+    rec["ampacity"] = amp
+    rows = board_rows(final_text, design, roots=library_roots(*roots))
+    rec["cpl_fails"] = [r["fact"] for r in rows if r["fails"]]
+    fails = [
+        ("via-in-pad on passives/mounting pegs, which JLC Standard assembly cannot take: ", rec["via_in_pad_blockers"]),
+        ("a via on a link whose Path allows none: ", rec["no_via"]),
+        ("copper cannot carry its declared current (fab's ampacity gate): ", rec["ampacity"]),
+        ("the placement file cannot give JLC's rotation: ", rec["cpl_fails"]),
+    ]
+    return rec, fails
+
+
+def text_gates(final_text: str, design, doc, cs_, *, notes=(), unrouted=(), planes_fails=(), roots=()) -> tuple[dict, list[tuple[str, list[str]]]]:
     """The route stage's gates on an emitted board's text (no KiCad): (their records, keyed as the route
     step carries them; `(head, fails)` per gate, in the order the build reports them). One function, so the
     build and `pcbc tool check` judge a board alike. `doc` is `layout_job.roles_doc` of the text; `cs_` the
@@ -570,7 +622,8 @@ def text_gates(final_text: str, design, doc, cs_, *, notes=(), unrouted=(), plan
         ("the silkscreen is nearer a pad's mask opening than the fab prints: ", e["orientation"]["silk_mask"]),
         ("the planes the taps weld to: ", list(planes_fails)),
     ]
-    return e, gate_fails
+    e["fab"], fab_fails = fab_gates(final_text, design, cs_, roots=roots)
+    return e, gate_fails + fab_fails
 
 
 def emitted_copper_bar(entry: dict, final_text: str, doc) -> dict:
@@ -1567,6 +1620,7 @@ def route_verdict(design, routed: Path, step: dict, entry: dict, *, name: str, o
             moved_nodes = non_layout_diff(_placed_as_kicad_saves(placed_text), routed.read_text())
             if moved_nodes:
                 fails.append("the emitted board differs from the placed board outside the layout objects (a footprint, a pad, a board setting): " + "; ".join(moved_nodes[:4]))
+        item_lines: dict[int, list[str]] = {}
         if core_where:
             # A failure on an object a core line wrote names that line (KiCad reports the uuid).
             # KiCad reports an item inside a rule area by the item alone, so a core rule area is
@@ -1598,10 +1652,11 @@ def route_verdict(design, routed: Path, step: dict, entry: dict, *, name: str, o
             # the line as a note; a core via or track that KiCad finds dangling joins nothing,
             # and that is a finding with a move.
             core_notes: list[str] = []
-            for item in gate.get("items") or ():
+            for k, item in enumerate(gate.get("items") or ()):
+                lines = {core_where[u] for u in item["uuids"] if u in core_where}
+                item_lines[k] = sorted(lines)
                 if item.get("severity") == "error":
                     continue  # already a failure above, with its line
-                lines = {core_where[u] for u in item["uuids"] if u in core_where}
                 if not lines:
                     continue
                 text_ = f"{', '.join(sorted(lines))}: {item['text']}"
@@ -1610,6 +1665,12 @@ def route_verdict(design, routed: Path, step: dict, entry: dict, *, name: str, o
                 else:
                     core_notes.append(text_)
             entry["core_drc_notes"] = core_notes
+        # Every DRC item KiCad reported, by what it is (`netcheck._item`'s identity: severity, type, the items it
+        # names by description and position) and the core lines whose objects it names: what a commit compares item by
+        # item, so a new item on its own lines is not hidden by one that went elsewhere (ai-tools round 6's checker,
+        # S1buck: track_angle 2 before and after, the two at 97 degrees on generated SW copper gone and two new
+        # 90 degree corners on the commit's EN lines). Kept beside the build record (`out`), not in it.
+        out["drc_items"] = [{"id": item.get("identity") or item["text"], "severity": item.get("severity"), "type": item.get("type"), "lines": item_lines.get(k, []), "text": item["text"]} for k, item in enumerate(gate.get("items") or ())]
         # The router's open nets against KiCad's: a net KiCad calls open that the router called
         # done is a router bug, never a move (docs/native-plan.md §3.6). The unconnected items
         # of the nets the router reported are the moves already in hand, not a second failure.
@@ -1677,7 +1738,10 @@ def route_verdict(design, routed: Path, step: dict, entry: dict, *, name: str, o
 
     cs_ = compile_design(design).constraints
     entry["same_net_slots"] = same_net_slots(final_text, cs_.stackup.clearance_min) if cs_ is not None else []
-    gates, gate_fails = text_gates(final_text, design, doc, cs_, notes=step.get("notes") or (), unrouted=unrouted, planes_fails=entry["planes"]["fails"])
+    # The board's own `components/` (as fab finds it, the first directory above the board that has one): the CPL gate's
+    # JLC footprints.
+    roots = [p / "components" for p in Path(routed).resolve().parents if (p / "components").is_dir()][:1]
+    gates, gate_fails = text_gates(final_text, design, doc, cs_, notes=step.get("notes") or (), unrouted=unrouted, planes_fails=entry["planes"]["fails"], roots=roots)
     entry.update(gates)
     out["gate_fails"] = [(head, list(fl)) for head, fl in gate_fails]
     out["copper_fails"] = list(gate.get("fails") or [])

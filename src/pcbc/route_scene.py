@@ -516,7 +516,10 @@ def junction_rule(scene: "Scene", cs, net: str, lk, nc) -> JunctionRule | None:
         # Contact only, and only inside the pad itself (no dilation): stricter than the judge, which removes the pad
         # grown by the process floor (`chain_order`). With the net's clearance as the margin the router let link 1 end
         # on link 2's stub 0.08 mm past C4.1's edge, and their copper touched 0.24 mm out, past the judge's 0.127.
-        return JunctionRule(net, mine, f_links, False, frozenset(), shapes, 0.0)
+        # A path link also keeps off the net's unstamped copper outside its stations: a pair's trunk is laid by
+        # `route_pairs` with no link key, and c3_usb's J1.A6 -> U3.1 joined USB_DP's U3.1 -> U1.27 trunk 1.36 mm short of
+        # U3.1, so U3.1 hung off the feed (r3-grid). A spanning-tree link (`lk` None) may still meet it.
+        return JunctionRule(net, mine, f_links, lk is not None, frozenset(), shapes, 0.0)
     sense = [p for p in c.paths if p.kind is not None]
     amps = [p for p in c.paths if p.amps is not None]
     all_keys = {x.key for p in c.paths for x in p.links}

@@ -457,7 +457,8 @@ def test_a_path_through_a_one_pad_station_keeps_its_links_apart():
     """`Constraint.through_paths` and the rule it gives a field-less path: each link's foreign copper is the path's
     other links, contact allowed only inside its own station pads (no dilation), and a spanning-tree link of the net
     is held to the stations of every such path. Mutations: `through_paths` empty (no rule: the DS2 Addon's VDDA
-    hangs C4.1 off its feed, R-X4); the rule's margin back at the net's clearance."""
+    hangs C4.1 off its feed, R-X4); the rule's margin back at the net's clearance; `foreign_off` False for a path link
+    (c3_usb's J1.A6 -> U3.1 joins the USB_DP pair trunk short of U3.1: `test_route_verify_chains` reads a spur)."""
     from pcbc.compile import compile_design
     from pcbc.route_cost import net_cost
     from pcbc.route_scene import build_scene, junction_rule
@@ -478,8 +479,10 @@ def test_a_path_through_a_one_pad_station_keeps_its_links_apart():
     for key, other in (("J2.1~C4.1", "C4.1~U1.12"), ("C4.1~U1.12", "J2.1~C4.1")):
         r = junction_rule(scene, cs, "VDDA", cs.link_by_key(key), nc)
         assert r is not None and r.foreign_links == frozenset({other}) and r.clearance == 0.0 and len(r.allowed) == 2, r
+        assert r.foreign_off, "a path link keeps off the net's unstamped copper (a pair trunk) outside its stations"
     tree = junction_rule(scene, cs, "VDDA", None, nc)
     assert tree is not None and tree.foreign_links == frozenset({"J2.1~C4.1", "C4.1~U1.12"}) and len(tree.allowed) == 3
+    assert not tree.foreign_off
     # A net with no such path is untouched.
     assert junction_rule(scene, cs, "AIN3", None, nc) is None
 

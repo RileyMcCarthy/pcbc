@@ -116,7 +116,8 @@ def test_the_route_stage_leaves_nothing_of_an_earlier_build(tmp_path: Path):
     result = build_job(board, upto="route", force=True)
     assert result.get("error") is None, result
     assert not (work / "unrouted").exists(), "a problem file from an earlier build survived a clean route"
-    assert sorted(p.name for p in work.iterdir()) == ["layout.gen.py", "layout.kicad_dru", "layout.kicad_pcb", "layout.kicad_prl", "layout.kicad_pro"]
+    # `emitted.json`: the route's record of the gen file and board it left (review checks its gen tab against it).
+    assert sorted(p.name for p in work.iterdir()) == ["emitted.json", "layout.gen.py", "layout.kicad_dru", "layout.kicad_pcb", "layout.kicad_prl", "layout.kicad_pro"]
 
 
 @pytest.mark.kicad

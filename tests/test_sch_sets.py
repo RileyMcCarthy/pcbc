@@ -466,17 +466,32 @@ def test_an_attach_to_a_pin_of_a_net_the_part_is_not_on_is_refused_naming_its_li
     assert fails == [f"schematic: schematic.core.py:{n}: {want}, and no pin= names the pin to hang there"]
 
 
-def test_an_attach_with_pin_naming_a_pin_of_another_net_hangs_it_there(tmp_path: Path):
-    """The same line with `pin=` names the part's pin to hang at the node: accepted, and the sheet draws board.py's
-    netlist (no wire joins the two nets: `pcbc sch` reads it back with kicad-cli in the kicad suite)."""
+@pytest.mark.parametrize(
+    "line,want",
+    [
+        # pin= naming a pin of another net: R_SDA.2 is SDA, U4.SCK is SCL.
+        ('SchPlace("R_SDA", to="U4.SCK", pin="2")', "SchPlace('R_SDA'): to='U4.SCK' is on net SCL, and pin='2' names R_SDA.2, which is on net SDA; the hanging pin and its target are on one net (R_SDA's pins: 1=3V3, 2=SDA)"),
+        ('SchPlace("R_EN", to="U1.IO9", pin="2")', "SchPlace('R_EN'): to='U1.IO9' is on net BOOT, and pin='2' names R_EN.2, which is on net EN; the hanging pin and its target are on one net (R_EN's pins: 1=3V3, 2=EN)"),
+        # A no-connect target, with pin=, without it, and as along=.
+        ('SchPlace("R_LED", to="U1.IO2", pin="1")', "SchPlace('R_LED'): to='U1.IO2' names U1.IO2, a pin on no net (a no-connect); a part hangs at a pin of a net it has a pin on (R_LED's pins: 1=LED, 2=LED_A)"),
+        ('SchPlace("R_LED", to="U1.IO2")', "SchPlace('R_LED'): to='U1.IO2' names U1.IO2, a pin on no net (a no-connect); a part hangs at a pin of a net it has a pin on (R_LED's pins: 1=LED, 2=LED_A)"),
+        ('SchPlace("R_LED", along="U1.IO2", side="bottom")', "SchPlace('R_LED'): along='U1.IO2' names U1.IO2, a pin on no net (a no-connect); a part hangs at a pin of a net it has a pin on (R_LED's pins: 1=LED, 2=LED_A)"),
+    ],
+)
+def test_an_attach_whose_relation_no_pose_meets_is_refused_naming_its_line(tmp_path: Path, line: str, want: str):
+    """refute2:sch (2026-10-17): `pin=` naming a pin of another net, or a `to=`/`along=` target on no net, was accepted:
+    the part hung elsewhere (R_SDA off the SDA wire at U4.SDI) and gen tagged that pose `# locked:` with the line, though
+    the relation it states (the hanging pin on the target's net) was not met. docs/direction.md §7b: a fact naming the
+    line, the nets and the part's pins. Mutation: `_refuse_unmet_relation` returns at once (every case is accepted)."""
     from pcbc.language import check_board
 
     board = _copy(tmp_path, "node")
     path = board.parent / "schematic.core.py"
-    path.write_text(path.read_text() + 'SchPlace("R_SDA", to="U4.SCK", pin="2")\n')
-    assert check_board(board, pcb=False) == []
-    _sheet, rep = _emit(board)
-    assert rep["readability"]["hard"] == 0
+    old = path.read_text()
+    path.write_text(old + line + "\n")
+    n = len((old + line).splitlines())
+    fails = check_board(board, pcb=False)
+    assert fails == [f"schematic: schematic.core.py:{n}: {want}"]
 
 
 @pytest.mark.parametrize("pwr_at", [(217.17, 62.23), (236.22, 81.28)])
@@ -648,3 +663,162 @@ def test_two_poses_whose_hangers_hang_off_each_other_are_placed(tmp_path: Path):
     again, rep2 = _emit(board)
     assert rep2["readability"]["hard"] == 0, rep2["readability"]["detail"]
     assert again == first
+
+
+def test_a_lock_in_one_region_leaves_the_other_regions_as_they_were(tmp_path: Path):
+    """refute2:sch (2026-10-17): c3_usb's core plus `SchPlace("R_EN", to="U1.3V3")` above C_MCU's line (R_EN.1 is 3V3,
+    so the relation is met) failed on `wire VBUS runs through GND symbol at U2`: the lock is in region mcu, but a hard
+    finding on a 3V3 wire there sent every part on net 3V3 to the repair loop, pwr's C_VBUS and C_3V3 among them, and
+    they came out wrong way up. A wire's finding now involves the parts that wire piece joins (`sch_score._joined_by`):
+    the sheet has no hard finding and every part outside mcu keeps its base pose. Mutation: `_joined_by` returns its
+    `fallback` (every part on the net) - hard 1 again, C_VBUS and C_3V3 move."""
+    def poses(board):
+        _sheet, rep = _emit(board)
+        lay = rep["_layout"]
+        origin = {r.name: r.origin for r in lay.regions}
+        return rep, {
+            p["ref"]: (lay.region_of[p["ref"]].name, round(p["x"] - origin[lay.region_of[p["ref"]].name][0], 2),
+                       round(p["y"] - origin[lay.region_of[p["ref"]].name][1], 2), p["rot"], p["mirror"])
+            for p in rep["parts"]
+        }
+
+    base_rep, base = poses(_copy(tmp_path / "a", "c3_usb"))
+    board = _copy(tmp_path / "b", "c3_usb")
+    core = board.parent / "schematic.core.py"
+    lines = core.read_text().splitlines()
+    i = next(i for i, ln in enumerate(lines) if ln.startswith('SchPlace("C_MCU"'))
+    lines.insert(i, 'SchPlace("R_EN", to="U1.3V3")')
+    core.write_text("\n".join(lines) + "\n")
+    rep, got = poses(board)
+    assert base_rep["readability"]["hard"] == 0
+    assert rep["readability"]["hard"] == 0, rep["readability"]["detail"]
+    moved = sorted(r for r in base if base[r] != got[r])
+    assert moved and all(base[r][0] == "mcu" for r in moved), moved
+
+
+def test_a_hard_finding_from_an_attach_lock_names_its_line(tmp_path: Path):
+    """refute2:sch (2026-10-17): a hard finding caused by an attach lock (`to=`/`along=`/`gap=`) never named its
+    schematic.core.py line: `build._applied_locks_fact` names only locks of drawn values. node's C_BME line written with
+    gap=0 puts U4's 3V3 and GND symbols over each other; the refusal now names that line, measured by laying the sheet
+    out without it (`sch_emit.relation_causes`: a line is named when its absence takes a finding off the sheet; the count
+    alone can stay, node without the line has another). Mutation: `relation_causes` returns None (the fact is empty)."""
+    from pcbc.build import _relation_locks_fact
+
+    board = _copy(tmp_path, "node")
+    core = board.parent / "schematic.core.py"
+    lines = core.read_text().splitlines()
+    n = next(i for i, ln in enumerate(lines) if ln.startswith('SchPlace("C_BME"')) + 1
+    lines[n - 1] = 'SchPlace("C_BME", to="U4.VDD", gap=0)'
+    core.write_text("\n".join(lines) + "\n")
+    _sheet, rep = _emit(board)
+    assert rep["readability"]["detail"] == {"wire_through_text": ["wire GND runs through 3V3 symbol at U4"]}
+    fact = _relation_locks_fact(load_board(board), rep)
+    assert fact == (
+        f'; the findings come from the lock at schematic.core.py:{n} (SchPlace("C_BME", to="U4.VDD", gap=0)): '
+        "without it 1 of the 1 hard finding pcbc's text boxes give is gone (that sheet has 1 hard finding)"
+    )
+
+
+DS2_OWNER_REGIONS = """\
+SchRegion("inputs", title="Inputs", col=0, members=("J2", "J5", "J4", "R6", "R7", "C7", "C8", "C9", "R8", "R9", "C10", "C11", "C12", "R1", "R2", "C1", "C2", "C3"))
+SchRegion("adc", title="ADC", col=1, members=("U1", "C4", "C5", "C6", "R10", "R3", "R4", "R5"))
+SchRegion("edge", title="EdgeBoard", col=2, members=("J1", "J3"))
+"""
+
+
+def test_ds2_with_the_owners_regions_and_no_other_line_is_readable(tmp_path: Path):
+    """refute2:sch (2026-10-17): the owner's DS2 core puts R3, R4 and R5 in region adc (the suite's DS2_SCH_CORE has them
+    in edge). With his three SchRegion lines alone the sheet failed on `wire 3V3 runs through VDDA symbol at U1`: U1's
+    3V3 and VDDA symbols on DVDD and AVDD (adjacent pins) had no clean spot between R5, hung down off GPIO2/DRDY 12.7 mm
+    out, and the AIN labels below, and the repair loop moved nothing (U1 is not movable). A boxed-in power symbol now
+    involves the hangers of its part within `sch_score.HAT_ROOM`. Mutation: HAT_ROOM = 0 (no hanger is involved) - hard 1."""
+    board = _ds2_copy(tmp_path)
+    (board.parent / "schematic.core.py").write_text(DS2_OWNER_REGIONS)
+    _sheet, rep = _emit(board)
+    assert rep["readability"]["hard"] == 0, rep["readability"]["detail"]
+
+
+# The owner's DS2 schematic.core.py as he migrated it (2026-10-10), verbatim: the lines below are his line numbers.
+DS2_OWNER_CORE = """\
+# Schematic: groups in order, parts hung off pins. The tool stacks the
+# headers, picks a free side, and fits each box.
+SchRegion("inputs", title="Inputs", col=0, members=("J2", "J5", "J4", "R6", "R7", "C7", "C8", "C9", "R8", "R9", "C10", "C11", "C12", "R1", "R2", "C1", "C2", "C3"))
+SchPlace("J2", mirror="y")
+SchPlace("J5", below="J2", mirror="y")
+SchPlace("J4", below="J5", mirror="y")
+SchPlace("R6", to="J2.3")
+SchPlace("R7", to="J2.4")
+SchPlace("C7", to="R6.2")
+SchPlace("C8", to="R6.2")
+SchPlace("C9", to="R7.2")
+SchPlace("R8", to="J5.1")
+SchPlace("R9", to="J5.2")
+SchPlace("C10", to="R8.2")
+SchPlace("C11", to="R8.2")
+SchPlace("C12", to="R9.2")
+SchPlace("R1", to="J4.1")
+SchPlace("R2", to="J4.2")
+SchPlace("C1", to="R1.2")
+SchPlace("C2", to="R1.2")
+SchPlace("C3", to="R2.2")
+
+SchRegion("adc", title="ADC", col=1, members=("U1", "C4", "C5", "C6", "R10", "R3", "R4", "R5"))
+SchPlace("U1")
+SchPlace("C5", to="U1.DVDD")
+SchPlace("C6", along="C5.1", side="bottom")
+SchPlace("C4", to="U1.AVDD")
+SchPlace("R10", to="U1.~{RESET}")
+SchPlace("R3", to="U1.RX")
+SchPlace("R4", to="U1.TX")
+SchPlace("R5", to="U1.GPIO2/~{DRDY}")
+
+SchRegion("edge", title="EdgeBoard", col=2, members=("J1", "J3"))
+SchPlace("J1", mirror="y")
+SchPlace("J3", below="J1", mirror="y")
+
+# The path is longer than the 25.4 mm sheet default, so these three are one wire each.
+SchNet("AIN3", wire_mm=220)
+SchNet("ADC_DRDY", wire_mm=40)
+SchNet("UART_TX", wire_mm=120)
+"""
+
+
+def test_the_owners_ds2_core_names_the_lines_its_findings_come_from(tmp_path: Path):
+    """refute2:sch (2026-10-17): the owner's DS2 core stops at sch with 5 hard findings, and the refusal named none of his
+    lines. Laid out without each (`sch_emit.relation_causes`), three lower the count: :25 `SchPlace("C5", to="U1.DVDD")`,
+    :27 `SchPlace("C4", to="U1.AVDD")` (C4 and C5 hung off U1's right side beside R3, R4 and R5) and :38
+    `SchNet("AIN3", wire_mm=220)` (one AIN3 wire into U1.6 past U1's left-side symbols and labels); a SchNet wire limit is a
+    lock as much as an attach. Mutation: no SchNet line is tried (`limits_of = []`) - :38 is not named."""
+    from pcbc.build import _relation_locks_fact
+
+    board = _ds2_copy(tmp_path)
+    (board.parent / "schematic.core.py").write_text(DS2_OWNER_CORE)
+    _sheet, rep = _emit(board)
+    assert rep["readability"]["hard"] > 0, rep["readability"]["detail"]
+    fact = _relation_locks_fact(load_board(board), rep)
+    assert fact.startswith("; the findings come from the locks at "), fact
+    for named in ('schematic.core.py:25 (SchPlace("C5", to="U1.DVDD"))', 'schematic.core.py:27 (SchPlace("C4", to="U1.AVDD"))',
+                  'schematic.core.py:38 (SchNet("AIN3", wire_mm=220))'):
+        assert named in fact, fact
+    # A line is named only by a sheet with no more hard findings: a pass laid out from scratch has many (22 on this core
+    # with J2's line left out) and loses some of these by being another sheet (mutation: the count condition removed
+    # from `relation_causes` and from the loop's stop - J2's line is named off a 22-finding pass).
+    import re
+
+    counts = [int(k) for k in re.findall(r"that sheet has (\d+) hard finding", fact)]
+    assert counts and max(counts) <= rep["readability"]["hard"], fact
+
+
+def test_the_owners_ds2_core_without_the_three_named_lines_is_readable(tmp_path: Path):
+    """refute2:sch (2026-10-17): with schematic.core.py:25, :27 and :38 of the owner's core blanked (the lines the refusal
+    names), the sheet still failed on `wire 3V3 runs through VDDA symbol at U1`: R5, hung down off GPIO2/DRDY, boxed in
+    U1's 3V3 and VDDA symbols (adjacent pins), and flipping it, the loop's first repair, stood it in the same spot. The
+    hangers that box in a power symbol are now pushed out along their attach (`sch_score.PUSH`), not flipped. Mutation:
+    the PUSH group repaired like any other (flip first) - hard 1."""
+    board = _ds2_copy(tmp_path)
+    lines = DS2_OWNER_CORE.split("\n")
+    for n in (25, 27, 38):
+        lines[n - 1] = ""
+    (board.parent / "schematic.core.py").write_text("\n".join(lines))
+    _sheet, rep = _emit(board)
+    assert rep["readability"]["hard"] == 0, rep["readability"]["detail"]

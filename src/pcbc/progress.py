@@ -66,9 +66,10 @@ def heartbeat_line() -> str:
 
 
 @contextmanager
-def beat(every: float = EVERY_S):
-    """Print where the build is every `every` seconds on stderr while the block runs. `PCBC_PROGRESS=0`
-    turns it off. Re-entrant: an inner `beat` inside an open one does nothing."""
+def beat(every: float | None = None):
+    """Print where the build is every `every` seconds (`EVERY_S`, read when the block opens) on stderr while
+    the block runs. `PCBC_PROGRESS=0` turns it off. Re-entrant: an inner `beat` inside an open one does nothing."""
+    every = EVERY_S if every is None else every
     if _active["on"] or os.environ.get("PCBC_PROGRESS", "1") == "0":
         yield
         return

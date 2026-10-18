@@ -685,10 +685,12 @@ def _feet_of(job, pl) -> list:
     return list(posed_feet_of(job, pl.feet).values())
 
 
-def layout_job(design: Design, *, out: Path, board: Path, name: str | None = None, placement=None) -> dict:
+def layout_job(design: Design, *, out: Path, board: Path, name: str | None = None, placement=None, base: Path | None = None) -> dict:
     """Place, route, write `layout.gen.py`, emit `out`. See the module doc. Never raises for a board
     fact: every refusal is `result["error"]`; an unrouted net is `result["unrouted"]` with its moves
-    (the build runs every gate on what was emitted and then fails)."""
+    (the build runs every gate on what was emitted and then fails). `base` is the directory the board
+    will finally sit in (the footprints' 3D model paths are written relative to it): `out`'s own
+    directory unless the build writes `out` staged (`staging.Stage`) and renames it there after."""
     from . import trace
     from .check import check_text
     from .gen import signature
@@ -703,7 +705,7 @@ def layout_job(design: Design, *, out: Path, board: Path, name: str | None = Non
     result: dict = {"pcb": str(out), "core": str(core_path(board)) if core_path(board).exists() else None, "router": "native", "error": None}
 
     # 1. place, in memory; the place-only board checked in memory before any routing
-    pl = placement if placement is not None else place(design, name=name, base=work)
+    pl = placement if placement is not None else place(design, name=name, base=Path(base) if base is not None else work)
     result["place"] = {"layout": pl.report, "notes": pl.notes, "poses": {p.ref: {"at": list(p.at), "rot": p.rot} for p in pl.poses}}
     if pl.error or pl.orient_error:
         return {**result, "error": pl.error or pl.orient_error}

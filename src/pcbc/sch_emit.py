@@ -3092,6 +3092,7 @@ def _align_region_boxes(boxes: list[dict]) -> None:
 
 
 _PASSES = 12
+_PUSH = "#push"  # sch_score.PUSH
 _DEBUG = bool(__import__('os').environ.get('PCBC_SCH_DEBUG'))
 # Paper sizes (landscape) and the extent each holds: every symbol's far edge plus a 20 mm margin under these.
 _PAPER = (("A4", 280.0, 190.0), ("A3", 400.0, 277.0), ("A2", 574.0, 400.0))
@@ -3179,6 +3180,9 @@ def _run(design: Design, kinds: dict, limits: dict, wire_default: float) -> dict
             best = cur
         elif not cur.get("repacked"):
             break
+        stop = design.__dict__.get("_sch_stop_without")
+        if stop is not None and best["vec"]["hard"] <= len(stop) and not stop <= _findings(best["vec"]):
+            break  # `relation_causes` asks only whether one of these findings goes, with no more findings than they are
         # What this pass drew for each region, as the frame the next pass packs (docs/schematic-layout.md §2.5).
         grown = dict(hints)
         for b in cur["boxes"]:
@@ -3198,6 +3202,13 @@ def _run(design: Design, kinds: dict, limits: dict, wire_default: float) -> dict
         flips: list[str] = []
         # So does a part standing between two pins of one net that are in line (they are joined by labels instead).
         for refs in list(cur["vec"].get("_involved", ())) + [[r] for r in cur["lint"].get("blocked", ())] + list(cur["lint"].get("lock_involved", ())):
+            if refs and refs[0] == _PUSH:
+                # Hangers boxing in a power symbol (`sch_score.HAT_ROOM`): another pose would stand them in the same
+                # spot, so they step out along their attach.
+                for r in refs[1:]:
+                    if _movable(cur, r):
+                        pushes[r] = max(pushes.get(r, 0.0), 2.54)
+                continue
             movable = [r for r in refs if _movable(cur, r)]
             for r in movable:
                 if not extra.get(r + FLIP):
@@ -3421,6 +3432,100 @@ def _settle(design: Design, kinds: dict, limits: dict, wire_default: float, part
                     if rec["kind"] == kind and rec["net"] == key[1] and s.part.ref == key[2] and s.pin.number == key[3]:
                         rec["line"] = spec.line
         return best
+
+
+def _relation_lines(design: Design, parts: list, kinds: dict) -> list:
+    """The schematic.core.py SchPlace lines that lock a relation and change the layout: an attach (`to=`, `along=`,
+    `below=`) the auto-layout would not write for its part (`sch_auto.met_attaches`), and a region anchor that fixes a
+    rotation or mirror. A pose (`at=`) is a lock of a drawn value, named by `_settle`'s applied locks instead."""
+    from .sch_auto import met_attaches
+
+    by = {p.ref: p for p in parts}
+    _view, met = met_attaches(design, parts, kinds, by)
+    out = []
+    for s in design.sch_places:
+        if getattr(s, "source", "core") != "core" or not getattr(s, "line", 0):
+            continue
+        kind = s.anchor_kind()
+        if kind in ("to", "along", "below") and s.ref not in met:
+            out.append(s)
+        elif kind == "anchor" and (s.rotate_set or s.mirror):
+            out.append(s)
+    return out
+
+
+def _findings(vec: dict) -> frozenset:
+    """A pass's hard findings, as the facts `sch_score` states them."""
+    return frozenset(f for k, ms in (vec.get("detail") or {}).items() for f in ms)
+
+
+def relation_causes(design: Design, findings, involved: list | None = None, nets: set | None = None) -> dict | None:
+    """Which locks of schematic.core.py a sheet's hard `findings` (pcbc's own facts, `sch_score`) come from, by laying
+    the sheet out without them: the SchPlace lines of `_relation_lines`, and the `SchNet` wire limit of a net whose wire
+    a finding names (`nets`). A line is named when, left out alone, one of the findings is gone from the sheet and the
+    sheet has no more hard findings than `findings` (a pass laid out from scratch can have many more, and a different
+    sheet loses findings by being different); when no line does that alone, every line is named together if leaving them all out does. None otherwise. Returns
+    `{"lines": [(line, text, hard_without, gone)], "of": len(findings)}` (refute2:sch 2026-10-17: a hard finding raised by
+    an attach lock named no line of schematic.core.py; the 2026-10-09 contract names the locks a finding comes from).
+
+    Each try lays the whole sheet out again (node: about 10 s a pass), so a try stops at its first pass without one of
+    the findings and with no more hard findings (its numbers are that pass's), and only the SchPlace lines that place a part the findings involve, or
+    hang a part off one, are tried alone (else those of the findings' regions, else every line)."""
+    import copy
+
+    from .sch_gen import _place_form
+
+    findings = frozenset(findings or ())
+    kinds = {n.name: n.kind for n in design.nets.values()}
+    parts = _parts_from_design(design, kinds)
+    places = _relation_lines(design, parts, kinds)
+    limits_of = [n for n in design.sch_nets if n.net in (nets or set()) and getattr(n, "line", 0)]
+    if (not places and not limits_of) or not findings:
+        return None
+    wire_default = design.sch_sheet.wire_mm if design.sch_sheet is not None else 25.4
+
+    def form(x) -> str:
+        return f'SchNet("{x.net}", wire_mm={x.wire_mm:g})' if hasattr(x, "wire_mm") else _place_form(x)
+
+    def without(drop: list) -> tuple[int, int]:
+        """The hard count of the sheet without `drop`, and how many of `findings` it no longer has."""
+        ids = {id(x) for x in drop}
+        run = copy.copy(design)
+        run.sch_places = [x for x in design.sch_places if id(x) not in ids]
+        run.sch_nets = [x for x in design.sch_nets if id(x) not in ids]
+        run.__dict__["_sch_stop_without"] = findings
+        limits = {n.net: float(n.wire_mm) for n in run.sch_nets}
+        try:
+            best = _settle(run, kinds, limits, wire_default, _parts_from_design(run, kinds))
+        except ValueError:
+            return -1, 0
+        return int(best["vec"]["hard"]), len(findings - _findings(best["vec"]))
+
+    refs = {r for group in (involved or ()) for r in group}
+
+    def target(x) -> str:
+        return (x.to or x.along or "").split(".", 1)[0] or (x.below or "")
+
+    tried = [x for x in places if x.ref in refs or target(x) in refs]
+    if not tried:
+        region_of = {m: r.name for r in design.sch_regions for m in r.members}
+        near = {region_of.get(r) for r in refs if r in region_of}
+        tried = [x for x in places if region_of.get(x.ref) in near] or places
+    def takes(n: int, gone: int) -> bool:
+        return gone > 0 and 0 <= n <= len(findings)
+
+    alone = []
+    for x in tried + limits_of:
+        n, gone = without([x])
+        if takes(n, gone):
+            alone.append((x.line, form(x), n, gone))
+    if alone:
+        return {"lines": sorted(alone), "of": len(findings)}
+    every = places + limits_of
+    n, gone = without(every)
+    if not takes(n, gone):
+        return None
+    return {"lines": sorted((x.line, form(x), n, gone) for x in every), "of": len(findings), "together": True}
 
 
 def _lock_error_fact(err: str, tag: str, history: list[dict], applied: dict) -> str:

@@ -433,6 +433,10 @@ def _thermal_gate(routed_text: str, doc, design, notes=()) -> dict:
     failure quotes the pattern's note naming the blocker and the edit that moves it (the third
     refutation round: at 0.35 W three of nine pads were bare and the gate said "served").
 
+    **Fatal: a land with no barrel at all** (`ThermalArray.verdict == "none"`). A `Thermal()` budget is a fact
+    about the land; with nothing under it the land moves no heat through the board, whatever the reason (every
+    site blocked, or an `Omit('thermal', PAD)` lock). Before, it was reported as a line and failed nothing.
+
     **Not fatal: an array that is short.** `Thermal()` is a target under R-S3, so a land with nine
     sites and room for eight is eight barrels and one `style:` note carrying the rise it actually
     leaves. Stopping a build there would stop it on a fact about how much room the land had, which is
@@ -456,6 +460,13 @@ def _thermal_gate(routed_text: str, doc, design, notes=()) -> dict:
     from .patterns.stitch import BARE
 
     for r in rows:
+        if r.verdict == "none":
+            # A land with a Thermal() budget and no barrel at all moves no heat through the board: a fact, as a bare
+            # pad of a land is (ai-tools trial 5's checker, T1node: `Omit('thermal', 'U1.49')` left 0 of 12 barrels,
+            # 116.97 C against a 10 C budget, and no gate said so). `bare` is never set here: `got == 0` is `none`.
+            said = [n for n in notes if n.startswith(f"thermal {r.pad}:")]
+            fails.append(f"{r.line()}: none of its {r.blocks} pad(s) carries a barrel" + (" — " + " ".join(said) if said else ""))
+            continue
         if r.verdict != "bare":
             continue
         said = [n for n in notes if n.startswith(f"thermal {r.pad}: {BARE}")]
@@ -1478,6 +1489,227 @@ class _Clock:
         return result
 
 
+def route_verdict(design, routed: Path, step: dict, entry: dict, *, name: str, objs=None, placed_text=None, clock=None, complete: bool = False) -> dict:
+    """The route stage's verdict on the board `layout_job` emitted at `routed`: KiCad's fill and DRC (`check_copper`:
+    the netlist against board.py's, DRC items by type, unconnected items by net), the emitted board against the layout
+    Python it was written from, the router's open links against KiCad's, the plane gate (D.5) on the filled board,
+    the copper census and every text gate (`text_gates`: path physics, thermal lands, pour joints, ...). One function,
+    so the build and `pcbc tool commit` judge a board alike (docs/ai-tools.md §13: the commit's verdict is the build's).
+
+    `step` is `layout_job`'s record, `entry` the route step being written (updated, and returned as `out["entry"]`).
+    Returns {"entry", "error" (the build's error, or None); with nets open "unrouted", "errors", "moves", "drc"; and
+    "gate_fails" [(head, fails)] and "copper_fails" (KiCad's and the build's own checks) once the gates ran}. With
+    `complete` every gate runs even where the build stops at the plane gate's error (the tool compares them all); the
+    error is the same."""
+    from .layout_job import roles_doc
+
+    mark = clock.start if clock is not None else (lambda _name: None)
+    out: dict = {"error": None}
+
+    def done(e: dict) -> dict:
+        out["entry"] = e
+        return out
+
+    unrouted = sorted(step.get("unrouted") or [])
+    core_where = {}
+    if objs is not None:
+        from .layout_emit import uuid_of
+
+        core_where = {uuid_of(o, name): o.where for o in [*objs["copper"], *objs["graphics"]] if o.source == "core" and o.where}
+    try:
+        # M3: the gates judge the fixed point of KiCad's fill — one fill here, then the refill
+        # `check_copper` makes — so fab's refill of the board it is handed comes back vertex for
+        # vertex, and fab compares it exactly (`fab.fab_board_diff`).
+        mark("route:kicad gate")
+        kicad_drc(routed, refill=True)
+        gate = check_copper(design, routed)
+        # "verified" is KiCad's word and only this line may write it: DRC and the netlist on the
+        # emitted board. `layout_check` (run inside `layout_job`) is a property check and never is.
+        entry["drc_warnings"] = gate["drc_warnings"]
+        entry["drc_by_type"] = gate.get("by_type")
+        entry["geometry"] = gate.get("geometry")
+        entry["soft"] = gate.get("soft")
+        entry["rules"] = gate.get("rules")
+        from .sexp import pin_all_uuids
+
+        # KiCad's save invented ids. Every layout object keeps the uuid its Python object says;
+        # the rest — pads, fields — are re-pinned by position.
+        mine = frozenset(step.get("copper_uuids") or ())
+        routed.write_text(pin_all_uuids(routed.read_text(), name, "routed", keep=mine))
+        fails = list(gate["fails"])
+        # The emitted board, as KiCad saved it, must still be the Python it was written from,
+        # field for field: without this a line of `layout.gen.py` could change between emit and
+        # the Gerbers and the build would call the result verified.
+        if objs is not None:
+            from .gen import decompile
+            from .layout_job import diff_objects
+
+            back = decompile(routed.read_text())
+            ids = {uuid_of(o, name): o.id for o in [*objs["copper"], *objs["graphics"]]}
+            for o in [*back.copper, *back.graphics]:
+                o.id = ids.get(o.uuid, o.uuid)
+            for g in back.graphics:
+                if "members" in g.f:
+                    g.f["members"] = tuple(ids.get(m, m) for m in g.f["members"])
+            from dataclasses import replace as _replace
+
+            from .layout_emit import own_uuids
+            from .model import Graphic
+
+            want = [_replace(c, uuid=uuid_of(c, name)) for c in objs["copper"]] + [Graphic(g.kind, g.id, own_uuids(g, name), g.source, g.comment, g.where) for g in objs["graphics"]]
+            drift = diff_objects(want, [*back.copper, *back.graphics], what="the board KiCad saved")
+            drift += diff_objects(objs["poses"], back.poses, what="the board KiCad saved (pose)")
+            if drift:
+                fails.append("the emitted board is not the layout Python it was written from: " + "; ".join(drift[:6]))
+        if placed_text is not None:
+            # ... and nothing but the layout objects: every footprint and pad, the setup, the
+            # layers and the nets as KiCad saved the placed board (the second review's m5).
+            moved_nodes = non_layout_diff(_placed_as_kicad_saves(placed_text), routed.read_text())
+            if moved_nodes:
+                fails.append("the emitted board differs from the placed board outside the layout objects (a footprint, a pad, a board setting): " + "; ".join(moved_nodes[:4]))
+        if core_where:
+            # A failure on an object a core line wrote names that line (KiCad reports the uuid).
+            # KiCad reports an item inside a rule area by the item alone, so a core rule area is
+            # named by where the item is.
+            from .layout_check import _inside
+            from .layout_prims import flat_points
+
+            areas = [c for c in objs["copper"] if c.source == "core" and c.kind == "pour" and c.keepout is not None and c.where]
+            by_uuid = {uuid_of(c, name): c for c in objs["copper"]}
+
+            def samples(c) -> list:
+                if c.kind == "via" and c.at:
+                    return [c.at]
+                pts = [p for p in (c.a, c.mid, c.b) if p is not None]
+                out = []
+                for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+                    n = max(1, int(((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5 / 0.05))
+                    out += [(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n) for k in range(n + 1)]
+                return out or list(item.get("pos") or ())
+
+            for item in gate.get("fail_items") or ():
+                lines = {core_where[u] for u in item["uuids"] if u in core_where}
+                if item.get("type") == "items_not_allowed":
+                    hit = [by_uuid[u] for u in item["uuids"] if u in by_uuid]
+                    lines |= {f"{a.where} (rule area{' ' + repr(a.name) if a.name else ''})" for a in areas for c in hit if any(_inside(pt, flat_points(a.points)) for pt in samples(c))}
+                if lines:
+                    fails.append(f"{', '.join(sorted(lines))}: {item['text']}")
+            # Every other DRC item KiCad reported on a core object — a warning included — names
+            # the line as a note; a core via or track that KiCad finds dangling joins nothing,
+            # and that is a finding with a move.
+            core_notes: list[str] = []
+            for item in gate.get("items") or ():
+                if item.get("severity") == "error":
+                    continue  # already a failure above, with its line
+                lines = {core_where[u] for u in item["uuids"] if u in core_where}
+                if not lines:
+                    continue
+                text_ = f"{', '.join(sorted(lines))}: {item['text']}"
+                if item.get("type") in ("via_dangling", "track_dangling"):
+                    fails.append(_dangling_core_move(text_, item.get("type"), lines, (step.get("route_stats") or {}).get("core_ends") or ()))
+                else:
+                    core_notes.append(text_)
+            entry["core_drc_notes"] = core_notes
+        # The router's open nets against KiCad's: a net KiCad calls open that the router called
+        # done is a router bug, never a move (docs/native-plan.md §3.6). The unconnected items
+        # of the nets the router reported are the moves already in hand, not a second failure.
+        kicad_open = _unconnected_nets(gate)
+        entry["unconnected_nets"] = kicad_open
+        surprise = sorted(set(kicad_open) - set(unrouted))
+        if surprise:
+            # A core line on such a net is the author's copper the router had to route around
+            # or to: name it first (the refuters: a stranded lock was blamed on the router alone).
+            held = sorted({o.where for o in (objs or {}).get("copper", ()) if o.source == "core" and o.where and o.net in surprise})
+            if held:
+                fails.append(f"KiCad reports {', '.join(surprise)} unconnected and the router reported them routed; core lines on them: {', '.join(held)}")
+            else:
+                fails.append(f"KiCad reports {', '.join(surprise)} unconnected and the router reported them routed, with no core line on them (a pcbc router defect)")
+        # ... and count for count: the router's own open links per net on the copper it handed
+        # on (`route_native.open_links`, per pad block, as KiCad's ratsnest counts), against
+        # KiCad's unconnected items per net. Equal on every net, routed or not, or the router's
+        # model of connectivity is not KiCad's (the third refutation round: nine pad-`49` blocks
+        # counted as one terminal).
+        claim = {n: k for n, k in ((step.get("route_stats") or {}).get("open_links") or {}).items() if k}
+        counted = dict(gate.get("unconnected_by_net") or {})
+        entry["open_links"] = {"router": dict(sorted(claim.items())), "kicad": counted}
+        differ = sorted(n for n in set(claim) | set(counted) if claim.get(n, 0) != counted.get(n, 0) and n not in surprise)
+        if differ:
+            fails.append(
+                "the router's count of open links is not KiCad's: "
+                + "; ".join(f"{n}: the router's copper leaves {claim.get(n, 0)}, KiCad counts {counted.get(n, 0)}" for n in differ)
+                + " — the router's model of what joins what is not KiCad's: this is a pcbc bug, not a board move"
+            )
+        if unrouted:
+            fails = [f for f in fails if not (gate.get("unconnected") and f.startswith(f"{gate['unconnected']} unconnected item"))]
+            # The canary is a length rule on one net: when the router left that net open there is
+            # no track for it to measure, and its silence says nothing about the rule file.
+            canary = (compile_design(design).constraints or None) and compile_design(design).constraints.canary_net
+            if canary in unrouted:
+                fails = [f for f in fails if "the canary rule did not fire" not in f]
+                entry["canary"] = f"not measured: the canary net {canary} is unrouted"
+            entry["router_open_kicad_closed"] = sorted(set(unrouted) - set(kicad_open))
+        gate = {**gate, "ok": not fails, "fails": fails}
+        entry["copper"] = ("verified" if gate["ok"] else gate["fails"]) if not unrouted else (gate["fails"] or f"not verified: {len(unrouted)} net(s) unrouted")
+        # The pieces pcbc wrote, and their roles, read off the emitted board's groups with the
+        # geometry the board has.
+        doc = roles_doc(routed.read_text(), step.get("refusals") or ())
+        # D.5 on the board the arbiter itself refilled and saved.
+        entry["planes"] = _plane_gate(routed.read_text(), doc, design)
+        if entry["planes"]["fails"] and not unrouted:
+            # With nets open the plane failure joins the other gates' findings below (`also`), so the
+            # board's DRC counts are still reported beside the open links.
+            out["error"] = "the planes the taps weld to: " + "; ".join(entry["planes"]["fails"]) + _core_pour_blame(objs, entry["planes"]["fails"])
+            if not complete:
+                return done(entry)
+    except KicadMissing as exc:
+        # KiCad is the arbiter: the router needs no KiCad and the board is emitted, but nothing
+        # judged it, so the route stage is not done (no stamp) and nothing is called verified.
+        entry["copper"] = f"unchecked: {exc}"
+        out["error"] = f"kicad-cli is missing ({exc}): the emitted board was written and nothing judged it; install KiCad 10 and rebuild"
+        out["kicad_missing"] = True
+        return done(entry)
+    final_text = routed.read_text()
+    mark("route:gates")
+    entry["_design"] = design
+    entry = emitted_copper_bar(entry, final_text, doc)
+    # Finding 16's census, asked of the emitted board (it was asked of the router's text).
+    from .route_verify import same_net_slots
+
+    cs_ = compile_design(design).constraints
+    entry["same_net_slots"] = same_net_slots(final_text, cs_.stackup.clearance_min) if cs_ is not None else []
+    gates, gate_fails = text_gates(final_text, design, doc, cs_, notes=step.get("notes") or (), unrouted=unrouted, planes_fails=entry["planes"]["fails"])
+    entry.update(gates)
+    out["gate_fails"] = [(head, list(fl)) for head, fl in gate_fails]
+    out["copper_fails"] = list(gate.get("fails") or [])
+    if out["error"]:
+        return done(entry)  # the plane gate's, kept (a `complete` verdict ran every gate after it)
+    if not unrouted:
+        for head, fl in gate_fails:
+            if fl:
+                out["error"] = head + "; ".join(fl)
+                return done(entry)
+    if unrouted:
+        # Every gate ran on what was emitted (P0); the board is not finished, so there is no
+        # stamp and no fab. The gates that would have failed are reported beside the moves.
+        also = [head + "; ".join(fl) for head, fl in gate_fails if fl] + [f for f in gate.get("fails") or []]
+        out["unrouted"] = unrouted
+        # `errors` is the name (docs/direction.md §7b); `moves` is kept, the same list, for the
+        # tools and tests that read the older key.
+        out["errors"] = out["moves"] = step.get("moves") or []
+        # KiCad's DRC ran on the emitted board all the same: its counts are a fact of this build,
+        # reported with the open links (fab still refuses the board: no stamp, no package).
+        out["drc"] = drc_counts(entry.get("drc_by_type") or {})
+        out["error"] = (
+            "unrouted: " + "; ".join(unrouted) + "\n" + "\n".join(step.get("moves") or [])
+            + "\n" + drc_line(out["drc"])
+            + ("".join(f"\n  also: {a}" for a in also) if also else "")
+        )
+        return done(entry)
+    if not gate["ok"]:
+        out["error"] = "copper is not board.py's netlist, or fails KiCad DRC: " + "; ".join(gate["fails"])
+    return done(entry)
+
+
 def build_job(
     board: Path,
     *,
@@ -1617,7 +1849,7 @@ def _build_job(
             # The route stage is `layout_job`: place (again, in memory, when this run did not), route,
             # write `layout.gen.py`, emit. Every gate from here down reads that emitted board, which is
             # also what fab reads.
-            from .layout_job import layout_job, roles_doc
+            from .layout_job import layout_job
 
             try:
                 step = layout_job(design, out=routed, board=board, name=name, placement=placement)
@@ -1637,201 +1869,13 @@ def _build_job(
                 result["steps"].append(entry)
                 result["error"] = step["error"]
                 return result
-            unrouted = sorted(step.get("unrouted") or [])
-            core_where = {}
-            if objs is not None:
-                from .layout_emit import uuid_of
-
-                core_where = {uuid_of(o, name): o.where for o in [*objs["copper"], *objs["graphics"]] if o.source == "core" and o.where}
-            try:
-                # M3: the gates judge the fixed point of KiCad's fill — one fill here, then the refill
-                # `check_copper` makes — so fab's refill of the board it is handed comes back vertex for
-                # vertex, and fab compares it exactly (`fab.fab_board_diff`).
-                clock.start("route:kicad gate")
-                kicad_drc(routed, refill=True)
-                gate = check_copper(design, routed)
-                # "verified" is KiCad's word and only this line may write it: DRC and the netlist on the
-                # emitted board. `layout_check` (run inside `layout_job`) is a property check and never is.
-                entry["drc_warnings"] = gate["drc_warnings"]
-                entry["drc_by_type"] = gate.get("by_type")
-                entry["geometry"] = gate.get("geometry")
-                entry["soft"] = gate.get("soft")
-                entry["rules"] = gate.get("rules")
-                from .sexp import pin_all_uuids
-
-                # KiCad's save invented ids. Every layout object keeps the uuid its Python object says;
-                # the rest — pads, fields — are re-pinned by position.
-                mine = frozenset(step.get("copper_uuids") or ())
-                routed.write_text(pin_all_uuids(routed.read_text(), name, "routed", keep=mine))
-                fails = list(gate["fails"])
-                # The emitted board, as KiCad saved it, must still be the Python it was written from,
-                # field for field: without this a line of `layout.gen.py` could change between emit and
-                # the Gerbers and the build would call the result verified.
-                if objs is not None:
-                    from .gen import decompile
-                    from .layout_job import diff_objects
-
-                    back = decompile(routed.read_text())
-                    ids = {uuid_of(o, name): o.id for o in [*objs["copper"], *objs["graphics"]]}
-                    for o in [*back.copper, *back.graphics]:
-                        o.id = ids.get(o.uuid, o.uuid)
-                    for g in back.graphics:
-                        if "members" in g.f:
-                            g.f["members"] = tuple(ids.get(m, m) for m in g.f["members"])
-                    from dataclasses import replace as _replace
-
-                    from .layout_emit import own_uuids
-                    from .model import Graphic
-
-                    want = [_replace(c, uuid=uuid_of(c, name)) for c in objs["copper"]] + [Graphic(g.kind, g.id, own_uuids(g, name), g.source, g.comment, g.where) for g in objs["graphics"]]
-                    drift = diff_objects(want, [*back.copper, *back.graphics], what="the board KiCad saved")
-                    drift += diff_objects(objs["poses"], back.poses, what="the board KiCad saved (pose)")
-                    if drift:
-                        fails.append("the emitted board is not the layout Python it was written from: " + "; ".join(drift[:6]))
-                if placed_text is not None:
-                    # ... and nothing but the layout objects: every footprint and pad, the setup, the
-                    # layers and the nets as KiCad saved the placed board (the second review's m5).
-                    moved_nodes = non_layout_diff(_placed_as_kicad_saves(placed_text), routed.read_text())
-                    if moved_nodes:
-                        fails.append("the emitted board differs from the placed board outside the layout objects (a footprint, a pad, a board setting): " + "; ".join(moved_nodes[:4]))
-                if core_where:
-                    # A failure on an object a core line wrote names that line (KiCad reports the uuid).
-                    # KiCad reports an item inside a rule area by the item alone, so a core rule area is
-                    # named by where the item is.
-                    from .layout_check import _inside
-                    from .layout_prims import flat_points
-
-                    areas = [c for c in objs["copper"] if c.source == "core" and c.kind == "pour" and c.keepout is not None and c.where]
-                    by_uuid = {uuid_of(c, name): c for c in objs["copper"]}
-
-                    def samples(c) -> list:
-                        if c.kind == "via" and c.at:
-                            return [c.at]
-                        pts = [p for p in (c.a, c.mid, c.b) if p is not None]
-                        out = []
-                        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
-                            n = max(1, int(((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5 / 0.05))
-                            out += [(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n) for k in range(n + 1)]
-                        return out or list(item.get("pos") or ())
-
-                    for item in gate.get("fail_items") or ():
-                        lines = {core_where[u] for u in item["uuids"] if u in core_where}
-                        if item.get("type") == "items_not_allowed":
-                            hit = [by_uuid[u] for u in item["uuids"] if u in by_uuid]
-                            lines |= {f"{a.where} (rule area{' ' + repr(a.name) if a.name else ''})" for a in areas for c in hit if any(_inside(pt, flat_points(a.points)) for pt in samples(c))}
-                        if lines:
-                            fails.append(f"{', '.join(sorted(lines))}: {item['text']}")
-                    # Every other DRC item KiCad reported on a core object — a warning included — names
-                    # the line as a note; a core via or track that KiCad finds dangling joins nothing,
-                    # and that is a finding with a move.
-                    core_notes: list[str] = []
-                    for item in gate.get("items") or ():
-                        if item.get("severity") == "error":
-                            continue  # already a failure above, with its line
-                        lines = {core_where[u] for u in item["uuids"] if u in core_where}
-                        if not lines:
-                            continue
-                        text_ = f"{', '.join(sorted(lines))}: {item['text']}"
-                        if item.get("type") in ("via_dangling", "track_dangling"):
-                            fails.append(_dangling_core_move(text_, item.get("type"), lines, (step.get("route_stats") or {}).get("core_ends") or ()))
-                        else:
-                            core_notes.append(text_)
-                    entry["core_drc_notes"] = core_notes
-                # The router's open nets against KiCad's: a net KiCad calls open that the router called
-                # done is a router bug, never a move (docs/native-plan.md §3.6). The unconnected items
-                # of the nets the router reported are the moves already in hand, not a second failure.
-                kicad_open = _unconnected_nets(gate)
-                entry["unconnected_nets"] = kicad_open
-                surprise = sorted(set(kicad_open) - set(unrouted))
-                if surprise:
-                    # A core line on such a net is the author's copper the router had to route around
-                    # or to: name it first (the refuters: a stranded lock was blamed on the router alone).
-                    held = sorted({o.where for o in (objs or {}).get("copper", ()) if o.source == "core" and o.where and o.net in surprise})
-                    if held:
-                        fails.append(f"KiCad reports {', '.join(surprise)} unconnected and the router reported them routed; core lines on them: {', '.join(held)}")
-                    else:
-                        fails.append(f"KiCad reports {', '.join(surprise)} unconnected and the router reported them routed, with no core line on them (a pcbc router defect)")
-                # ... and count for count: the router's own open links per net on the copper it handed
-                # on (`route_native.open_links`, per pad block, as KiCad's ratsnest counts), against
-                # KiCad's unconnected items per net. Equal on every net, routed or not, or the router's
-                # model of connectivity is not KiCad's (the third refutation round: nine pad-`49` blocks
-                # counted as one terminal).
-                claim = {n: k for n, k in ((step.get("route_stats") or {}).get("open_links") or {}).items() if k}
-                counted = dict(gate.get("unconnected_by_net") or {})
-                entry["open_links"] = {"router": dict(sorted(claim.items())), "kicad": counted}
-                differ = sorted(n for n in set(claim) | set(counted) if claim.get(n, 0) != counted.get(n, 0) and n not in surprise)
-                if differ:
-                    fails.append(
-                        "the router's count of open links is not KiCad's: "
-                        + "; ".join(f"{n}: the router's copper leaves {claim.get(n, 0)}, KiCad counts {counted.get(n, 0)}" for n in differ)
-                        + " — the router's model of what joins what is not KiCad's: this is a pcbc bug, not a board move"
-                    )
-                if unrouted:
-                    fails = [f for f in fails if not (gate.get("unconnected") and f.startswith(f"{gate['unconnected']} unconnected item"))]
-                    # The canary is a length rule on one net: when the router left that net open there is
-                    # no track for it to measure, and its silence says nothing about the rule file.
-                    canary = (compile_design(design).constraints or None) and compile_design(design).constraints.canary_net
-                    if canary in unrouted:
-                        fails = [f for f in fails if "the canary rule did not fire" not in f]
-                        entry["canary"] = f"not measured: the canary net {canary} is unrouted"
-                    entry["router_open_kicad_closed"] = sorted(set(unrouted) - set(kicad_open))
-                gate = {**gate, "ok": not fails, "fails": fails}
-                entry["copper"] = ("verified" if gate["ok"] else gate["fails"]) if not unrouted else (gate["fails"] or f"not verified: {len(unrouted)} net(s) unrouted")
-                # The pieces pcbc wrote, and their roles, read off the emitted board's groups with the
-                # geometry the board has.
-                doc = roles_doc(routed.read_text(), step.get("refusals") or ())
-                # D.5 on the board the arbiter itself refilled and saved.
-                entry["planes"] = _plane_gate(routed.read_text(), doc, design)
-                if entry["planes"]["fails"] and not unrouted:
-                    # With nets open the plane failure joins the other gates' findings below (`also`), so the
-                    # board's DRC counts are still reported beside the open links.
-                    result["steps"].append(entry)
-                    result["error"] = "the planes the taps weld to: " + "; ".join(entry["planes"]["fails"]) + _core_pour_blame(objs, entry["planes"]["fails"])
-                    return result
-            except KicadMissing as exc:
-                # KiCad is the arbiter: the router needs no KiCad and the board is emitted, but nothing
-                # judged it, so the route stage is not done (no stamp) and nothing is called verified.
-                entry["copper"] = f"unchecked: {exc}"
-                result["steps"].append(entry)
-                result["error"] = f"kicad-cli is missing ({exc}): the emitted board was written and nothing judged it; install KiCad 10 and rebuild"
-                return result
-            final_text = routed.read_text()
-            clock.start("route:gates")
-            entry["_design"] = design
-            entry = emitted_copper_bar(entry, final_text, doc)
-            # Finding 16's census, asked of the emitted board (it was asked of the router's text).
-            from .route_verify import same_net_slots
-
-            cs_ = compile_design(design).constraints
-            entry["same_net_slots"] = same_net_slots(final_text, cs_.stackup.clearance_min) if cs_ is not None else []
-            gates, gate_fails = text_gates(final_text, design, doc, cs_, notes=step.get("notes") or (), unrouted=unrouted, planes_fails=entry["planes"]["fails"])
-            entry.update(gates)
-            if not unrouted:
-                for head, fl in gate_fails:
-                    if fl:
-                        result["steps"].append(entry)
-                        result["error"] = head + "; ".join(fl)
-                        return result
-            result["steps"].append(entry)
-            if unrouted:
-                # Every gate ran on what was emitted (P0); the board is not finished, so there is no
-                # stamp and no fab. The gates that would have failed are reported beside the moves.
-                also = [head + "; ".join(fl) for head, fl in gate_fails if fl] + [f for f in gate.get("fails") or []]
-                result["unrouted"] = unrouted
-                # `errors` is the name (docs/direction.md §7b); `moves` is kept, the same list, for the
-                # tools and tests that read the older key.
-                result["errors"] = result["moves"] = step.get("moves") or []
-                # KiCad's DRC ran on the emitted board all the same: its counts are a fact of this build,
-                # reported with the open links (fab still refuses the board: no stamp, no package).
-                result["drc"] = drc_counts(entry.get("drc_by_type") or {})
-                result["error"] = (
-                    "unrouted: " + "; ".join(unrouted) + "\n" + "\n".join(step.get("moves") or [])
-                    + "\n" + drc_line(result["drc"])
-                    + ("".join(f"\n  also: {a}" for a in also) if also else "")
-                )
-                return result
-            if not gate["ok"]:
-                result["error"] = "copper is not board.py's netlist, or fails KiCad DRC: " + "; ".join(gate["fails"])
+            out = route_verdict(design, routed, step, entry, name=name, objs=objs, placed_text=placed_text, clock=clock)
+            result["steps"].append(out["entry"])
+            for k in ("unrouted", "errors", "moves", "drc"):
+                if k in out:
+                    result[k] = out[k]
+            if out["error"]:
+                result["error"] = out["error"]
                 return result
             _stamp(layout, board, design, traced=route_seen.record(), outline=step.get("outline"))
 

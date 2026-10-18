@@ -136,10 +136,11 @@ def test_an_oval_drill_is_a_capsule_and_an_npth_is_a_hole_with_no_copper():
         f"a capsule: two end-cap centres offset by half the narrow width, got {leg.hole}"
     )
     span = round(math.dist(leg.hole.pts[0], leg.hole.pts[1]) + 2 * leg.hole.r, 6)
-    assert span == 1.499998, (
-        f"the long axis of `(drill oval 0.799998 1.499997)`, got {span}: the two end-cap centres are "
-        "half a nanometre off the grid and `q` rounds them outward, so the capsule is one nanometre "
-        "LONGER than the drill — a superset, which is the only side of A.1's rule this may be on"
+    # 1.499997 since r3-grid (1.499998 before): J1's origin on the 0.05 mm grid puts the end-cap centres on the nanometre
+    # grid, so `q` rounds nothing and the capsule is the drill exactly; never shorter, the one side A.1 allows.
+    assert span == 1.499997, (
+        f"the long axis of `(drill oval 0.799998 1.499997)`, got {span}: the capsule may equal the drill or be one "
+        "nanometre LONGER (end caps half a nanometre off the grid, rounded outward) — a superset, never shorter"
     )
     npth = [g for g in geoms if g.kind == "np_thru_hole"]
     assert npth and all(g.copper == () and g.hole is not None for g in npth), (
@@ -350,7 +351,9 @@ def test_the_lanes_of_a_closed_row_are_obstacles_the_router_may_cross_and_not_ru
     assert "J1 lane top" in lanes and "U2 lane left" in lanes, sorted(lanes)
     x0, y0, x1, y1 = lanes["J1 lane top"].box()
     assert round(y1 - y0, 4) == 1.4515, "stackup.fanout_lane at the 2-layer rung, measured (A.7)"
-    assert lane_strips(scene.feet["J1"])["top"] == (x0, y0, x1, y1), "one owner for the rectangle"
+    # To the nanometre: the two are one rectangle, computed along two paths of float arithmetic (21.779999999999998 and
+    # 21.78 with J1 on the 0.05 mm grid, r3-grid).
+    assert tuple(round(v, 6) for v in lane_strips(scene.feet["J1"])["top"]) == tuple(round(v, 6) for v in (x0, y0, x1, y1)), "one owner for the rectangle"
     across = lane_run_mm(scene, (x0 - 1.0, (y0 + y1) / 2.0), (x1 + 1.0, (y0 + y1) / 2.0))
     down = lane_run_mm(scene, ((x0 + x1) / 2.0, y0 - 1.0), ((x0 + x1) / 2.0, y1 + 1.0))
     assert across[0] > down[0] and across[1] == "J1 lane top", (

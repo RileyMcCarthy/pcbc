@@ -254,18 +254,19 @@ def test_a_trim_may_not_retract_a_run_until_its_end_cap_merely_grazes_the_pad():
     23.5 um is inside JLCPCB's etch tolerance — a joint that can open while pcbc, KiCad DRC and
     `components` all call it connected.
 
-    blinky's `R1.2` is a roundrect whose hull is `x in [9.305, 9.575]` with `r = 0.135`, so its
-    copper reaches `x = 9.71` and the rule bites at `x = 9.575 + 0.135 = 9.71` exactly."""
+    blinky's `R1.2` is a roundrect whose hull is `x in [9.325, 9.595]` with `r = 0.135` (R1 on the 0.05 mm grid since
+    r3-grid, 0.02 mm right of where it was), so its copper reaches `x = 9.73` and the rule bites at
+    `x = 9.595 + 0.135 = 9.73` exactly."""
     design, job, text = _blinky()
     scene = scene_from_text(design, job, job.constraints, text)
     pad = next(it for it in scene.items if it.kind == "pad" and it.owner == "R1.2")
-    assert pad.copper.r == 0.135 and pad.copper.pts[0] == (9.305, 12.315)
+    assert pad.copper.r == 0.135 and pad.copper.pts[0] == (9.325, 12.315)
     chain = chains_of(_as_dicts([_seg("LED", (9.40, 12.5), (13.0, 12.5))]), lambda s: "leftover")[0][0]
     hold = holds(chain, [pad], [], [], frozenset())
     assert len(hold.shapes) == 1 and hold.shapes[0][1] == pad.copper.r**2, "the bound is the pad's own radius"
 
-    inside = ((9.70, 12.5), (13.0, 12.5))  # centreline still in the pad's copper, by 10 um
-    graze = ((9.80, 12.5), (13.0, 12.5))  # cap still touching, centreline 90 um outside
+    inside = ((9.72, 12.5), (13.0, 12.5))  # centreline still in the pad's copper, by 10 um
+    graze = ((9.82, 12.5), (13.0, 12.5))  # cap still touching, centreline 90 um outside
     assert hold.ok(inside, 0.2, {}) and not hold.ok(graze, 0.2, {})
     assert gap(pad.copper, track_shape(*graze, 0.2)) <= 0.0, (
         "the grazing candidate does still touch — which is exactly why 'still touching' is not the rule"
@@ -282,9 +283,9 @@ def test_a_pad_joint_must_keep_the_process_floor_of_centreline_inside_the_pads_c
     0.2700 -> 0.0760 mm and `U1.23` 0.2 -> 0.1 against a 0.127 mm floor, and ds2's `R5.2`
     0.5075 -> 0.1175. So a pad carries `floor` as well, and the centreline must stay that far inside.
 
-    blinky's `R1.2` is the same roundrect the test above uses: hull `x in [9.305, 9.575]`,
-    `r = 0.135`, copper out to `x = 9.71`. With blinky's own floor of 0.127 mm the bound falls to
-    `9.575 + 0.008`, so a candidate at `x = 9.70` — legal under the centreline rule, and 10 um inside
+    blinky's `R1.2` is the same roundrect the test above uses: hull `x in [9.325, 9.595]`,
+    `r = 0.135`, copper out to `x = 9.73`. With blinky's own floor of 0.127 mm the bound falls to
+    `9.595 + 0.008`, so a candidate at `x = 9.72` — legal under the centreline rule, and 10 um inside
     the copper — is refused, and one inside the hull is not.
     """
     from pcbc.stackup import get_stackup
@@ -301,8 +302,8 @@ def test_a_pad_joint_must_keep_the_process_floor_of_centreline_inside_the_pads_c
     assert bare.shapes[0][1] == pad.copper.r**2, "without a floor the bound is the pad's own radius"
     assert kept.shapes[0][1] == (pad.copper.r - floor) ** 2, "with one it is that radius less the floor"
 
-    edge = ((9.70, 12.5), (13.0, 12.5))  # centreline in the copper by 10 um: the old rule allowed it
-    deep = ((9.575, 12.5), (13.0, 12.5))  # centreline on the hull, so 135 um inside the copper
+    edge = ((9.72, 12.5), (13.0, 12.5))  # centreline in the copper by 10 um: the old rule allowed it
+    deep = ((9.595, 12.5), (13.0, 12.5))  # centreline on the hull, so 135 um inside the copper
     assert bare.ok(edge, 0.2, {}) and not kept.ok(edge, 0.2, {}), "the floor is what refuses the shallow one"
     assert bare.ok(deep, 0.2, {}) and kept.ok(deep, 0.2, {})
 

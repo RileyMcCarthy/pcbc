@@ -1508,3 +1508,68 @@ unloaded, so the walls below are not comparable with §13.5's.
 
 `build.fab_gates` itself, timed on the batch boards (two runs each, load average 17 to 22): buck 0.26 and 0.10 s, c3_usb
 0.74 and 0.51 s, node 1.22 and 0.77 s.
+
+### 14.6 Tests and mutations (`tests/`, `mutation/`)
+
+New tests:
+
+| test | the checker's case |
+|---|---|
+| `test_a_waypoint_layer_change_lays_its_via_and_routed_means_joined` | S1buck-try1: the via is laid; with the layer fix undone, the route is refused, not called routed |
+| `test_route_scene.py::test_a_rule_area_keeps_copper_out_of_itself_and_asks_no_clearance_around_it` | R1node's stub, 0.146 mm from the spot: not refused; a track over the spot: refused at 0 mm |
+| `test_a_reserved_spot_inside_a_thermal_land_keeps_the_nets_taps_and_barrels` | R1node on node: the preview withholds nothing, GND keeps 59 vias and the land |
+| `test_judge_compares_drc_items_by_identity_and_every_ledger_field` | S1buck's swap on synthetic verdicts; a lock carrying the baseline's item; a path rule's item and the canary; each new ledger field, worse and not worse |
+| `test_commit_refuses_a_new_drc_item_on_its_lines_that_a_swap_hides_from_the_count` | S1buck on buck, end to end |
+| `test_commit_refuses_a_via_in_a_passives_pad_which_fab_refuses` | A1buck on buck, end to end |
+| `test_every_field_the_build_reports_is_ranked_must_not_change_or_reported` | every key of buck's build record and of fab's result is in `FIELDS` |
+
+Changed tests:
+- `test_commit_judges_kicads_fill_and_counts_on_buck` (T10buck): the DRC count fact is now one of several; the loop's
+  90 degree corners are also item rows, each naming the loop's lines.
+- `test_commit_names_the_lock_that_opens_cc2_and_breaks_usb_dp` (c3A): the six facts it pinned are unchanged and come
+  first. Four further facts of the same Omit follow, each with the same cause; the test pins one of them, USB_DN's return lost at 2 vias against 0.
+- `test_the_build_of_trial2s_committed_feedback_passes` now asserts fab's ampacity fact at the route stage (§14.2).
+
+Results (load average 15 to 36 throughout):
+- `tests/pytest-tool.txt` (at `a9ff4e5`): `test_tool.py` with KiCad, 54 passed and 2 failed. The two were the c3A and
+  T10buck pins above, which were then changed. At `c55284e` both, with the two judge unit tests, pass
+  (4 passed). The full file again at the last commit: `tests/pytest-tool-final.txt`.
+- `tests/pytest-related.txt` (at `a9ff4e5`): `test_route_scene`, `test_build_blinky`, `test_thermal`, `test_stitch`,
+  `test_patterns`, `test_pattern_chain`, `test_path_placement`, `test_route_verify_stitch`, `test_board_outline`,
+  `test_route_relax`, `test_layout_roundtrip`, `test_ampacity`, `test_cpl` and `test_netcheck` with KiCad, 503 passed.
+
+Mutations (`mutate.py`, one log per mutation, `-x` so the first failing test is named; `mutation/run*.txt`):
+
+| mutation | caught by |
+|---|---|
+| R1 a waypoint leg's dropped layer change is not put back | `test_a_waypoint_layer_change_lays_its_via_and_routed_means_joined` |
+| R2 `route` calls a link routed whether its copper joins its ends or not | the same |
+| R3 a rule area is held to the net's clearance again | `test_a_rule_area_keeps_copper_out_of_itself...`; R3b: `test_a_reserved_spot_inside_a_thermal_land...` alone |
+| R4 DRC items not compared item by item | `test_judge_compares_drc_items_by_identity_and_every_ledger_field` |
+| R5 the route verdict carries no item identities | `test_commit_refuses_a_new_drc_item_on_its_lines...` |
+| R6 an item's identity is its type only | the same |
+| R7 fab's text gates do not run at the route stage | `test_commit_refuses_a_via_in_a_passives_pad_which_fab_refuses` |
+| R8 via-in-pad blockers are not a route-stage gate | the same |
+| R9 a field the build reports is left unclassified | `test_every_field_the_build_reports_is_ranked...` |
+| R10 (malformed: `False and A or B` still compared the carries, MISSED as written) | — |
+| R10a no rail of fab's ledger compared; R10b its carries not compared; R10c its verdict not compared | `test_judge_compares_drc_items...` (R10b and R10c with the two assertions added after R10) |
+| R11 slivers, R14 off-45/micro, R15 returns, R16 a newly unrouted net, R17 the property check: not compared | `test_judge_compares_drc_items...` |
+| R12 KiCad's path-rule items and the canary ranked item by item | the same |
+| R13 the commit's lines are not what an item is checked against | `test_commit_refuses_a_new_drc_item_on_its_lines...` |
+
+### 14.7 Facts for the lead, not changed here
+
+- **An unfinished net's copper is still withheld whole** (`route_native.drop_unfinished`). R1node's 53 segments and 58
+  vias went because one pad was left unroutable. The owner's "keep partly routed nets" decision is that change, and it
+  belongs to another builder. The rule-area fix removes this case's cause, but not the cliff.
+- **fab's gates now fail the route stage on a board with every net routed.** That is where fab failed before, with the
+  same words. The only example board that completes, blinky, has none of these facts. The DS2 Addon was not built here.
+- **The CPL gate's facts are baseline facts on c3_usb and node** (U2 C51118 and U3 C2687116 have no JLC footprint on
+  disk). A commit cannot clear them, and they do not refuse it. They belong to the parts round's "JLC registration at
+  part load".
+- **Moves are judged by the build's gates, and their DRC items are not checked against the commit's lines.** A footprint
+  is no core object, so an item on a moved part's pad is held by the counts per type only.
+- **A refused multi-group commit is slow under load.** S1buck took 286 s, with 3 attribution builds at 63-102 s each,
+  under load 25-36. The cost model of §13.7 stands.
+- Not attempted: two different items of one type at one position (identity collision, counted by multiplicity); the
+  `complete=True` path (no board here has every net routed and a plane failure).

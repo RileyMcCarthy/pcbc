@@ -600,9 +600,9 @@ def test_the_fixture_builds_to_fab_with_the_plane_gate_verified(tmp_path: Path):
     # is the class floor): F.Cu 1071.07 -> 1076.1 mm2, the sum 2210.61 -> 2215.64; still 43 vias, one island each.
     # F.Cu 1076.91 since the grid rules (r3-grid; the lattice 42 vias): 0.81 mm2 more pour on F.Cu, B.Cu unchanged.
     assert route["planes"]["area_mm2"] == {"GND B.Cu": 1139.54, "GND F.Cu": 1076.91}, route["planes"]["area_mm2"]
-    assert route["copper_bar"]["totals"]["vias_pattern"] == {"plane": 43, "tap": 5}
+    assert route["copper_bar"]["totals"]["vias_pattern"] == {"plane": 42, "tap": 5}
     assert route["refusals"] == [], "a board that declares an edge rate has nothing to refuse"
-    assert any(n.startswith("style: stitch GND plane: 43 of 50 placed, 0.5 GHz of 1 GHz") for n in route["notes"]), route["notes"]
+    assert any(n.startswith("style: stitch GND plane: 42 of 50 placed, 0.5 GHz of 1 GHz") for n in route["notes"]), route["notes"]  # 43 before the grid rules
     # Determinism: a `final` carrier reads the router's finished copper, and the lattice reads the pour
     # objects the route stage wrote. Two builds of this board are compared byte for byte rather than
     # pinned to a digest, because any router change must move the digest.

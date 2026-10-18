@@ -687,7 +687,9 @@ def test_the_recorded_dicts_cover_every_board_and_are_internally_consistent():
         stack = _cs(name).stackup
         for net, rows in PARALLEL[name].items():
             # A net carries no current (docs/physics-subjects.md PR 3): the rows' current is their Path links'.
-            amps = max(lk.current.amps for p in _cs(name).by_net(net).paths for lk in p.links if lk.current is not None)
+            # Round 3 (2026-10-18): node's VBUS is a tee, its leads at 0.5 A (one barrel) and its trunk at 1 A (two), so a
+            # row's `need` is one of its links' — each the arithmetic of that link's current.
+            amps = {lk.current.amps for p in _cs(name).by_net(net).paths for lk in p.links if lk.current is not None}
             drill = stack.via_drill
-            assert {need for _at, _n, need in rows} == {vias_per_change(amps, drill, stack.via_plating_mm, 10.0)}, (name, net, rows)
+            assert {need for _at, _n, need in rows} <= {vias_per_change(a, drill, stack.via_plating_mm, 10.0) for a in amps}, (name, net, rows)
             assert all(math.dist(a, b) > RETURN_MM for i, (a, _, _) in enumerate(rows) for b, _, _ in rows[i + 1 :]), (name, net, "every recorded group is a singleton, so no two anchors are within a group's reach")

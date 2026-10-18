@@ -723,6 +723,7 @@ def _search(ctx: Ctx, v: NetView, i: int, j: int, lk, opts: dict):
             f = link_failure(work, v.net, [s, e], f2, 0, 1, r, bool(la and lb), lnc, llayers, lk)
             f = replace(f, why=f"leg {k + 1} of {len(pts) - 1} ({s.owner} -> {e.owner}): " + (f.why or "no path"))
             return None, {**info, "failed": f, "budget_hit": r.expanded >= budget}, work, lnc, llayers
+        runs = _leg_layers(runs, r, la, lb)
         leg = link_pieces(v.net, lnc, runs, r, lk, v.fielded)
         arrive = runs[-1][0]
         if left is not None:
@@ -730,6 +731,54 @@ def _search(ctx: Ctx, v: NetView, i: int, j: int, lk, opts: dict):
         work.add(work.item_of(p) for p in leg)
         pieces += leg
     return pieces, info, work, lnc, llayers
+
+
+def _leg_layers(runs, r, la, lb):
+    """A waypoint leg's runs, starting on a layer of `la` and ending on one of `lb` as the search was asked. The
+    search reaches its goal on `lb`, but where its last step is a layer change at the goal's own cell the
+    rebuild (`Router._rebuild`) drops the one-point run on the far layer, and the via with it; likewise a layer
+    change at the start's cell. The leg then ended on the near layer and the next leg began on the far one, with no
+    via between them (ai-tools round 6's checker, S1buck-try1: `route EN --waypoints "17.088,5.844@B.Cu;..."` said
+    routed, F.Cu seg t5.1 ending at the waypoint and B.Cu seg t5.2 starting there). The one-point run is put back,
+    so `_runs_to_pieces` lays the search's via there. With a via group (`r.groups`) every run is kept already."""
+    if not runs or r.groups:
+        return runs
+    out = list(runs)
+    if lb and out[-1][0] not in lb:
+        out.append((lb[0], (out[-1][1][-1],)))
+    if la and out[0][0] not in la:
+        out.insert(0, (la[0], (out[0][1][0],)))
+    return out
+
+
+def _apart(work, pieces, ta, tb) -> list[str]:
+    """Facts when `pieces` do not join `ta` to `tb` (one copper chain from a piece at one terminal to a piece at the
+    other, on a shared layer, `route_scene._touch`); empty when they do. A link `route` calls routed is one its own
+    copper joins (round 6's checker: a layer change with no via was called routed, and the build then refused the
+    locked copper as an internal router error)."""
+    from .route_geom import gap, via_shape
+    from .route_native import _uf
+    from .route_scene import _touch
+
+    items = [work.item_of(p) for p in pieces]
+    find, union = _uf(len(items))
+    for i in range(len(items)):
+        for j in range(i + 1, len(items)):
+            if _touch(items[i], items[j]):
+                union(i, j)
+
+    def at(t) -> set:
+        dot = via_shape(t.item.at(), 1e-4)
+        tl = frozenset(getattr(t, "layers", ()) or ())
+        return {find(k) for k, it in enumerate(items) if it.copper is not None and (not tl or it.layers & tl) and gap(it.copper, dot) <= 0.0}
+
+    if at(ta) & at(tb):
+        return []
+    groups: dict = {}
+    for k, p in enumerate(pieces):
+        groups.setdefault(find(k), []).append(k + 1)
+    show = "; ".join("pieces " + ", ".join(map(str, g)) for g in groups.values())
+    return [f"the copper the search laid does not join {ta.owner} to {tb.owner}: its {len(pieces)} pieces are {len(groups)} piece(s) of copper ({show}), and no one of them touches both ends on a layer the end is on (a pcbc router defect)"]
 
 
 def _judge(ctx: Ctx, pieces, lnc) -> tuple[list[str], list[str]]:
@@ -967,6 +1016,11 @@ def cmd_route(ctx: Ctx, a) -> dict:
                 row["fact"] += f" The search could lay no via: {vb['spent']} via{'s' if vb['spent'] != 1 else ''} already count against {vb['of']}" + (f", at {at}" if at else "") + "."
             if info.get("budget_hit"):
                 row["budget"] = f"the search stopped at its budget of {opts['budget'] or BUDGET} expansions (--budget raises it; the batch's is 200000)"
+            results.append(row)
+            continue
+        apart = _apart(work, pieces, v.terms[i], v.terms[j])
+        if apart:
+            row.update({"routed": False, "fact": apart[0], "pieces": [piece_doc(p) for p in pieces]})
             results.append(row)
             continue
         bad, notes = _judge(ctx, pieces, lnc)

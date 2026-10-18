@@ -1461,3 +1461,32 @@ def test_verdict_profile_is_the_builds_verdict_and_reads_kicads_unconnected_line
     assert p["thermal"] == {"U1.49": {"verdict": "none", "got": 0, "want": 12, "rise_c": 116.97, "budget_c": 10.0}}
     assert p["joints"] == {"3V3 U2.VOUT": {"vias": 0, "needed": 2, "carries": 0.0, "amps": 1.0, "line": 79}}
     assert p["parts"] == {} and p["area_mm2"] == {"GND B.Cu": 470.33} and p["unrouted"] == ["VIN"]
+
+
+def test_a_waypoint_layer_change_lays_its_via_and_routed_means_joined(buck_built, tmp_path, monkeypatch):
+    """Round-6 checker, S1buck-try1: `route EN --waypoints "17.088,5.844@B.Cu;17.088,8.638@B.Cu"` said routed, with an
+    F.Cu segment ending at the first waypoint and a B.Cu segment starting there and no via (open_after 1); the build then
+    called the locked copper an internal router error. The search reached the waypoint on B.Cu with its layer change at
+    the waypoint's own cell, and the rebuild dropped that one-point run and the via with it. Now the via is laid there,
+    and a link whose own copper does not join its two ends is never called routed."""
+    from pcbc import tool as T
+
+    board = _built_copy(buck_built[0], tmp_path)
+    _ok(["open", str(board)])
+    _ok(["rip", str(board), "EN"])
+    res = _ok(["route", str(board), "EN", "--waypoints", "17.088,5.844@B.Cu;17.088,8.638@B.Cu", "--dry"])
+    (row,) = res["routed"]
+    vias = [tuple(p["at"]) for p in row["pieces"] if p["kind"] == "via"]
+    assert (17.088, 5.844) in vias, row["pieces"]
+    f = next(p for p in row["pieces"] if p["kind"] == "seg" and p["layer"] == "F.Cu" and tuple(p["b"]) == (17.088, 5.844))
+    assert f, "the F.Cu leg ends at the waypoint, where the via is"
+    done = _ok(["route", str(board), "EN", "--waypoints", "17.088,5.844@B.Cu;17.088,8.638@B.Cu"])
+    assert done["open_after"] == 0
+    # The guard alone: with the layer fix undone, the same route is refused, not called routed.
+    _ok(["rip", str(board), done["call"]])
+    monkeypatch.setattr(T, "_leg_layers", lambda runs, r, la, lb: runs)
+    code, bad = run(["route", str(board), "EN", "--waypoints", "17.088,5.844@B.Cu;17.088,8.638@B.Cu"])
+    assert code == 1 and not bad["ok"], bad
+    (row,) = bad["routed"]
+    assert row["routed"] is False and row["fact"].startswith("the copper the search laid does not join R_EN.2 to U1.5: its 6 pieces are 2 piece(s) of copper"), row
+    assert bad["open_after"] == 1

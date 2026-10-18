@@ -809,6 +809,30 @@ def test_the_owners_ds2_core_names_the_lines_its_findings_come_from(tmp_path: Pa
     assert counts and max(counts) <= rep["readability"]["hard"], fact
 
 
+@pytest.mark.kicad
+def test_the_owners_ds2_refusal_names_only_the_lines_kicads_drawing_confirms(tmp_path: Path):
+    """Round 3: the build's refusal on the owner's unedited DS2 core named :4 `SchPlace("J2", mirror="y")` and :15
+    `SchPlace("C11", to="R8.2")` beside :25, :27 and :38. pcbc's text boxes credit each of the two with a finding, but
+    the sch stage gates on KiCad's drawing, and with either line blanked `pcbc sch` stops on the same five findings
+    (verify/r2-refute-parts-sch ds2-d4, ds2-d15). A screened line is now named only when the sheet laid out without it,
+    drawn and scored by KiCad as the gate scores it, has lost one of the gated findings with no more hard findings, and
+    the fact names what it lost. Measured here and by blanking each line in the file: :25 -> 4 hard (3 gone), :27 -> 2
+    hard (4 gone), :38 -> 4 hard (AIN3's). Mutation: every screened line confirmed (KiCad unasked) - :4 and :15 named."""
+    from pcbc.build import _kicad_findings, _relation_locks_fact
+
+    board = _ds2_copy(tmp_path)
+    (board.parent / "schematic.core.py").write_text(DS2_OWNER_CORE)
+    design = load_board(board)
+    _sheet, rep = _emit(board)
+    hard, gated = _kicad_findings(design, "ds2_addon")
+    assert hard == 5, gated
+    fact = _relation_locks_fact(design, rep, gated, name="ds2_addon")
+    named = sorted(int(n) for n in __import__("re").findall(r"schematic\.core\.py:(\d+) \(", fact))
+    assert named == [25, 27, 38], fact
+    assert 'schematic.core.py:38 (SchNet("AIN3", wire_mm=220)): laid out without it, KiCad\'s drawing of that sheet has 4 hard findings, and this one is gone: wire_through_text: wire AIN3 runs through VSS symbol at U1' in fact, fact
+    assert "schematic.core.py:27 (SchPlace(\"C4\", to=\"U1.AVDD\")): laid out without it, KiCad's drawing of that sheet has 2 hard findings" in fact, fact
+
+
 def test_the_owners_ds2_core_without_the_three_named_lines_is_readable(tmp_path: Path):
     """refute2:sch (2026-10-17): with schematic.core.py:25, :27 and :38 of the owner's core blanked (the lines the refusal
     names), the sheet still failed on `wire 3V3 runs through VDDA symbol at U1`: R5, hung down off GPIO2/DRDY, boxed in

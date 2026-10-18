@@ -375,9 +375,17 @@ def test_a_core_mark_naming_the_anode_fails_the_build(tmp_path: Path):
 
     dst = tmp_path / "blinky"
     shutil.copytree(EXAMPLES / "blinky", dst, ignore=shutil.ignore_patterns("layout"))
+    from pcbc.sexp import board_footprint_spans, footprint_reference
+    from pcbc.silk import drawings
+
+    def d1_silk(board: Path) -> list:
+        t = board.read_text()
+        return next(drawings(t[a:b], "F.SilkS") for a, b in board_footprint_spans(t) if footprint_reference(t[a:b]) == "D1")
+
     first = build_job(dst / "blinky.py", upto="route", force=True)
     assert first.get("error") is None, first.get("error")
     gen = (dst / "layout" / "blinky" / "routed" / "layout.gen.py").read_text()
+    generated = d1_silk(dst / "layout" / "blinky" / "routed" / "layout.kicad_pcb")
     line = next(ln for ln in gen.splitlines() if ln.startswith("Poly(") and 'layer="F.SilkS"' in ln)
     # The gen line copied verbatim into layout.core.py is a lock: the build keeps it and generates no other.
     core = dst / "layout.core.py"
@@ -386,16 +394,9 @@ def test_a_core_mark_naming_the_anode_fails_the_build(tmp_path: Path):
     assert again.get("error") is None, again.get("error")
     gen2 = (dst / "layout" / "blinky" / "routed" / "layout.gen.py").read_text()
     assert not [ln for ln in gen2.splitlines() if ln.startswith("Poly(") and 'layer="F.SilkS"' in ln]
-    # Locked, the bar keeps the board it was generated on: KT-0603R's outline, which leaves the bar no spot, yields to it
-    # whole on both (§4c), and the two boards' D1 silk is the same: none of the library's.
-    from pcbc.sexp import board_footprint_spans, footprint_reference
-    from pcbc.silk import drawings
-
-    def d1_silk(board: Path) -> list:
-        t = board.read_text()
-        return next(drawings(t[a:b], "F.SilkS") for a, b in board_footprint_spans(t) if footprint_reference(t[a:b]) == "D1")
-
-    assert d1_silk(dst / "layout" / "blinky" / "routed" / "layout.kicad_pcb") == []
+    # Locked, the bar keeps the board it was generated on: the bar sits 0.90 mm past pad 2, clear of KT-0603R's
+    # chamfered box (§4c, round 3), so the library's outline prints on both boards, the same strokes.
+    assert generated and d1_silk(dst / "layout" / "blinky" / "routed" / "layout.kicad_pcb") == generated
     # The same line moved past the anode names the wrong pin: refused, naming the line. D1 sits at 90 degrees, so its
     # pads' axis is y.
     pts = [tuple(map(float, p)) for p in re.findall(r"\(([-0-9.]+), ([-0-9.]+)\)", line.split("width=")[0])]
@@ -657,8 +658,9 @@ def test_the_place_stage_refuses_a_required_part_with_no_legal_spot(tmp_path: Pa
 
     res = build_job(_noroom(tmp_path), upto="place", force=True)
     assert res.get("error", "").startswith("orientation: D1: no orientation mark: its pads fit turned 180 degrees pad 1 (A) lands on pad 2 (K)"), res.get("error")
-    # Even with KT-0603R's own outline out of the way (it yields only to a mark that then fits), R1's pad blocks every spot.
-    assert "D1's own outline yielding: of 351 spots, 351 cross a pad opening (R1.1)" in res["error"], res["error"]
+    # Even with KT-0603R's own outline out of the way (it yields only to a mark that then fits), R1's pad blocks every spot:
+    # 3 widths x 18 gaps (0.15-1.00 mm, the near edge) x 9 offsets.
+    assert "D1's own outline yielding: of 486 spots, 486 cross a pad opening (R1.1)" in res["error"], res["error"]
 
 
 def test_the_layout_job_refuses_a_required_part_with_no_legal_spot(tmp_path: Path):

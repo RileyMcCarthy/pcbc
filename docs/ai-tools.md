@@ -321,6 +321,14 @@ pcbc tool via      B x,y --net NET [--from PAD] [--size D] [--drill d] [--dry]
 pcbc tool uncommit B ...                              stages only: layout.core.py changes at the next commit (§11.4)
 ```
 
+Trial 5 (§12) changed what a commit refuses on and what `omit` and `reserve` take:
+
+```
+pcbc tool commit   B [--dry]                          judged by difference against the build of layout.core.py as it is (§12.1)
+pcbc tool omit     B g<line>|thermal:PAD ...          a thermal array's one via (g<line>) or the whole array (§12.3)
+pcbc tool reserve  B x,y ... --net NET                refused over another net's pad, or past a fixed side (§12.2, §12.4)
+```
+
 ### 8.2 Where the build differs from §3-§4
 
 - **Gen freshness.** A build that leaves a net unrouted writes no route stamp (`build._unstamp`), which is the case on all
@@ -768,6 +776,8 @@ spot keeps footprints out, which is the checker's placement.
 **What changed.**
 - `relax_pieces` takes `walls=` (the core copper). Its scene gets the same core rule areas as the router's
   (`_core_keepouts`). `route_stage` passes them. Nothing else changes: no batch board has a core rule area (§11.5).
+- (Trial 5 replaced the split below: a commit is judged by difference against the build of the file as it is, on
+  every net and on open links too, §12.1.)
 - **`commit` refuses while `check` has a fact** on the board the commit's build makes. It runs `check` on the preview,
   and splits the facts like this:
   - **Refused:** every clearance fact (KiCad's DRC fails each one); every gate fact that names a net one of the
@@ -921,7 +931,7 @@ after a preview, so it now also looks right after `omit`. Both were run again an
 
 ### 11.7 Facts for the lead, not changed here
 
-- **What a commit refuses on** (§11.2). It refuses clearance facts, facts on its locks' nets, and facts that name
+- **What a commit refuses on** (§11.2; superseded by §12.1). It refuses clearance facts, facts on its locks' nets, and facts that name
   no net. It reports and does not refuse a gate fact on nets no lock is on. Refusing every fact would refuse every
   commit on c3_usb and node, whose batch builds fail their USB pair coupling gate, and every commit on buck that
   leaves the batch's 5V feedback in place.
@@ -931,3 +941,206 @@ after a preview, so it now also looks right after `omit`. Both were run again an
 - **A lock can still move a derived board.** Core copper sets the routing box. The move is now a change the session
   shows before a commit (§11.1), not one found at build.
 - **The multi-pad station rule** (the USB-C VBUS jumper) is unchanged. The owner is deciding it.
+
+## 12. Trial 5: the round-4 checker's six findings, fixed (2026-10-18)
+
+The round-4 checker (`verify/trial4/indep/`, its verdict in the workflow journal) found that the commit gate wrote commits
+whose own locks broke the build, plus four smaller gaps. Logs for this section are under `verify/trial5/` (`batch/`, `cases/`,
+`tests/`, `mutation/`). The boards are scratch copies of `examples/` (`rsync -a --exclude layout`), built by the batch, and
+`pcbc.__file__` is in this worktree (`provenance.txt`). Every case result is one fresh `pcbc tool` process per call
+(`drive.py`), one JSON per call; the case names are the checker's.
+
+### 12.1 A commit is judged by difference (findings 1 and 2, major)
+
+**What the checker found.** `commit_facts` split `check`'s facts by net name: a fact on a net no lock was on went to
+`facts_not_this_commits` and did not block. So a commit's own locks could break another net and still write: on c3A an
+`Omit('hop', 'J1.B5')` put R-X4 on USB_DP; on buckA a GND reservation lengthened the 5V feedback from 28.745 to 28.894 mm.
+Open links were never judged at all: on buckB a reservation over R_EN.2 left EN unrouted, and on c3A the hop's Omit left
+CC2 open. Each was written with `ok: true, facts: []`.
+
+**The lead's rule, as built** (`tool.commit_verdict`). A commit compares two builds:
+- the build the commit makes, which is the board the session shows after its preview;
+- the build of the same file without the commit's lines, called the **baseline**. That is `layout.core.py` as it is on
+  disk.
+
+Anything new or worse in the commit's build refuses, on any net:
+- a gate fact the baseline does not have;
+- a gate fact whose number is larger: the routed length, the uncoupled length or the skew of a pair, or a via count
+  (`MEASURES`);
+- a fact of a gate whose numbers are not ranked, if it changed;
+- a clearance fact that is not in the baseline. It is keyed by what it lies between (the rule, and each side's kind,
+  net, layers and box), not by handles, because a gen line moves from one build to the next;
+- **pads the baseline joins and the commit's build leaves apart**. This compares the pads of each net, grouped by the
+  copper that joins them (`tool.pad_parts`, the same union as `open_links`). A net the baseline joins whole counts as one
+  group.
+
+A fact present and unchanged in the baseline does not block. It is listed in `facts_in_the_baseline`. A fact of the same
+gate about the same thing with no number larger is listed in `facts_changed_not_worse`, and a baseline fact the build no
+longer has in `facts_the_commit_clears`. `facts_not_this_commits` is gone.
+
+**Where the baseline comes from.**
+- `open` from the last build's gen: that gen is the build of the file as it is (§10.1), so its profile is recorded then
+  (`State.baseline`, about 1-3 s).
+- After a commit, the profile of its preview, which is the build of the file it just wrote.
+- `open --from core` holds none. The first commit or `commit --dry` builds the file once (`tool/variants/baseline/`) and
+  keeps the result.
+
+The baseline is keyed by the file's sha. `uncommit` does not change the file, so it does not change the baseline.
+
+**The lines that make each fact.** The commit's change is split into groups that a build can leave out one at a time:
+the locks of each tool call, each move, and the lines `uncommit` staged (`commit_groups`).
+- With one group, that group is the cause, because the baseline is the file without it.
+- With several, `attribute` builds the candidate once without each group (`tool/variants/without-<k>/`). It names the
+  groups whose absence clears the fact. If none does, the fact says it stays with any one group left out.
+- Each refusal names the group, its lines in the candidate (`layout.core.py:N` as the commit writes them) and their
+  handles.
+- The verdict is cached per board shown and baseline (`State.verdict`), so the same commit again costs no build.
+
+**Also refused at `reserve`:** a spot over a pad of another net. The pad is named, with the overlap in mm: a via there
+would sit inside that pad's clearance, and the rule area keeps every track off it. A spot over a pad of its own net is
+accepted, and the commit judges what it does, as buckB shows.
+
+**The checker's cases, driven again** (`cases/<case>.calls`, results `cases/<case>/NNN-<cmd>.json`):
+
+| case | what the commit says now |
+|---|---|
+| buckA: `rip` the C_IN1.2 tap, `reserve 17.91,14.2231 --net GND` | refused: the 5V feedback length is worse, 28.894 mm against the baseline's 28.745 mm. The cause is the commit's one group, call t2, `layout.core.py:19 (r2.1)`. `--dry` says the same. |
+| buckB: `rip EN`, `reserve 17.7,6.454 --net EN` (over R_EN.2) | refused: "open: EN: the build of layout.core.py as it is joins R_EN.2, U1.5; this commit's build leaves them apart". The cause is call t2 (r2.1). |
+| c3A: `omit tap:U1.50`, `omit hop:J1.B5`, the C_3V3.2 tap ripped and moved by `via --from`, three reservations | refused on two new facts: R-X4 on USB_DP, and CC2's J1.B5 and R_CC2.1 left apart. Four builds, one without each group (t1, t2, t4, t5), name only call t2, the hop's Omit (`layout.core.py:34 (o2.1)`). The USB pair coupling is the baseline's fact with smaller numbers (uncoupled 31.8 mm against 39.3, skew 6.2 mm against 29.1), so it is listed in `facts_changed_not_worse` and does not refuse. The commit took 85 s (`--dry` 99 s): one route stage for each of the four groups. The BUILD after it builds the batch's gen, `752290e0`, because nothing was written. |
+| nodeB: an omitted tap, `via --from R_PD.2`, three 4-layer reservations, `move R_SDA` | written. The BUILD's gen is the preview's, `77c966ce`, the checker's own. |
+
+### 12.2 A reservation past a board edge (finding 4)
+
+- **Past a fixed side** of a derived outline, `reserve` refuses with the B.5-5 fact (`outline.fixed_side_breach`, on the
+  spot's octagon). Before, it was accepted and refused only at the preview. buckC (`reserve 30.5,15`): "rule area
+  Pour(None, keepout=...) 'tool-reserve-GND' reaches x=30.95, outside the right edge at x=29.12 that J_OUT
+  (edge="right", layout.core.py:7) sets".
+- **Past a free side**, the outline grows to hold the spot (B.5-5), and the preview now shows the outline itself. The
+  routing box is not the outline. `adopt` compares the Edge.Cuts drawings the build draws with the session's
+  (`tool.edge_change`), and the change says which side moved and by how much:
+  - buckE (`15,26.5`): "the board: the build's Edge.Cuts spans (2.31,4.89)-(29.12,26.96), the session showed
+    (2.31,4.89)-(29.12,24.68) (bottom +2.28 mm; + is outward)". The routing box's own line (0.8 mm) is still listed,
+    and is labelled as the routing box.
+  - buckF (`15,24.4`): bottom +0.18 mm. Before, nothing was reported.
+- A commit writes nothing until the change has been shown, as for copper (§10.1). In both cases the second commit
+  wrote.
+- From a session opened `--from core`, the first preview may show an Edge.Cuts change with no lock at all. The placement
+  draws the outline it fitted, and the route stage fits the free sides again (buckB's preview: top -0.17 mm, because EN
+  is unrouted there). That is a true change, shown once.
+
+### 12.3 A thermal via can be omitted or moved for good (finding 3)
+
+**What the checker found.** On node, `omit g93` (a via of U1.49's thermal array) was refused as "not a pattern item".
+`omit thermal:U1.49` was refused because `thermal` was not an Omit pattern. A GND via locked beside the site re-arranged
+the array: the pad took its next site, and the array dropped its last via.
+
+**What changed.**
+- **`Omit('thermal', PAD)`** is the whole array, and **`Omit('thermal', PAD, at=(x, y))`** is one via of it (`at=` is
+  thermal's alone). `omit g<line>` on a thermal via holds the second, and `omit thermal:U1.49` holds the first.
+- The pattern stage matches an Omit by the role group its copper is written under (`pcbc:thermal:U1.49`, the piece's
+  reason), not by the pattern module's name. The array is the stitch module's, so before this an Omit could not name it.
+- **The array's walk counts the AI's locks as slots** (`stitch._held_sites`). A core via of the net on a lattice site
+  (within a via's diameter, nearest site), or a site an `at=` Omit names, is counted as a barrel the walk placed, and
+  nothing is laid there. Every other site is then decided as it is with no lock at all.
+  - A held site the walk has not reached yet stops the walk one slot early, so the lock stands in for the site the walk
+    would have taken last.
+  - A core via elsewhere in the land that stands in for an omitted site holds that site's slot.
+  - Any other via in the land counts toward the array as before (the third review's D2: an array locked verbatim is not
+    laid twice).
+  - No batch board has a core via in a land, so the batch is unchanged (§12.6).
+- Measured (`cases/nodeA2`, `cases/nodeC2`, node):
+  - `omit g93` then `preview`: the build lays the array without (9.8499,7.4249), with every other via where it was
+    ("changes": []). The commit wrote, and the BUILD's gen is the preview's (`548775f6`).
+  - A via locked exactly on the site (`via 9.84995,7.42495`): the preview changes nothing.
+  - The checker's off-site via (`via 9.9,7.4`, 0.056 mm from the site): the slot is held, and the next site east,
+    (10.7001,7.4249), is not laid. The array takes (12.6751,5.45) instead.
+    - This is the board's physics, measured by instrumenting `antipad_clash`: the two antipads leave the 3V3 plane on
+      In2.Cu a neck of 0.4504 mm against its 0.5 mm, because the lock is 0.80 mm from that site and the lattice pitch is
+      0.85.
+    - The preview shows both vias as changes.
+- **Pinned on c3_usb** (the same ESP32-C3-MINI land), in `test_a_thermal_via_is_omitted_or_moved_and_the_array_stays`.
+  The test checks four things:
+  - one via omitted;
+  - a lock on that site;
+  - a lock on a lattice site the array does not use: the lock stands in, so the array has one via fewer and no new site;
+  - the whole array omitted.
+
+### 12.4 An Omit naming no pad (finding 5)
+
+`Omit()`'s owner is checked once the parts are known (`language._omit_owner_fact`, at core load). For a tap, hop, chain
+or thermal array it must be a pad of the board (`REF.PAD`); for a stitch, its first word must be a net of the board. A
+wrong owner is a load error naming the line: "layout.core.py:N: Omit('tap', 'NOPE.1'): node.py has no part NOPE". `pcbc
+tool omit` refuses it the same way (nodeC: "tap:NOPE.1: node.py has no part NOPE"), and so never holds an Omit with no
+net.
+
+### 12.5 A 4-layer reserved spot's line is kept (finding 6)
+
+`uncommit` read a reserved spot's layers from the stamped object, which holds them in KiCad's order (F, B, In1, In2). Its
+recommitted line then changed. It now reads the line's own `layers=` and `points=` literals, so a spot committed again
+unchanged is the same line, id included (`test_a_four_layer_reserved_spot_comes_back_as_the_same_line`, node).
+
+### 12.6 Nothing the batch generated moved (`batch/`)
+
+buck, c3_usb and node built by the batch with this code write gens `ea9ecfd0`, `752290e0` and `51d9d7d8`. These are §11.5's,
+byte for byte (`batch/gen-shas.txt`). No batch board has an Omit, a core via in a thermal land, or a core rule area.
+
+### 12.7 Tests and mutations (`tests/`, `mutation/`)
+
+New tests in `tests/test_tool.py` (buck and c3_usb as the batch builds them, node and blinky from core):
+
+| test | the checker's case |
+|---|---|
+| `test_commit_refuses_a_fact_its_lock_makes_worse_on_another_net` | buckA |
+| `test_commit_judges_open_links_and_reserve_refuses_another_nets_pad` | buckB, plus a GND spot over R_EN.2 |
+| `test_a_reservation_past_a_fixed_side_is_refused_and_past_a_free_side_shows_the_outline` | buckC, buckF |
+| `test_commit_names_the_lock_that_opens_cc2_and_breaks_usb_dp` | c3A; then, with the hop's Omit released, the same commit writes |
+| `test_a_thermal_via_is_omitted_or_moved_and_the_array_stays` | nodeA, nodeC, on c3_usb's land |
+| `test_an_omit_naming_no_pad_is_refused_at_the_tool_and_at_load` | nodeC's `tap:NOPE.1` |
+| `test_a_four_layer_reserved_spot_comes_back_as_the_same_line` | nodeB |
+
+Changed tests:
+- `test_the_build_keeps_out_of_a_reserved_spot_and_places_buck_as_shown` reads `facts_in_the_baseline`.
+- `test_commit_shows_a_re_placement_and_refuses_while_check_has_a_fact` expects the new refusal words. The clash is new
+  against the baseline, which is built under the same restored faults.
+
+Results:
+- `tests/pytest-tool.txt`: `test_tool.py` with KiCad, 44 passed.
+- `tests/pytest-related.txt`: `test_thermal`, `test_stitch`, `test_patterns`, `test_pattern_chain`, `test_board_outline`,
+  `test_route_relax` and `test_route_verify_stitch` with KiCad, 275 passed.
+
+Every fix is pinned by a test that fails under its mutation (`mutate.py`, `mutation/mutations.json`):
+
+| mutation | caught by |
+|---|---|
+| P1 a fact the baseline has is never worse, whatever its numbers | `test_commit_refuses_a_fact_its_lock_makes_worse_on_another_net` |
+| P2 open links are not judged (pads the baseline joins may come apart) | `test_commit_judges_open_links_and_reserve_refuses_another_nets_pad`, `test_commit_names_the_lock_that_opens_cc2_and_breaks_usb_dp` |
+| P3 a gate fact the baseline does not have is not refused | `test_commit_names_the_lock_that_opens_cc2_and_breaks_usb_dp` |
+| P4 attribution names every group, not the ones whose absence clears the fact | `test_commit_names_the_lock_that_opens_cc2_and_breaks_usb_dp` |
+| P5 the baseline is an empty board (every fact refuses) | `test_the_build_keeps_out_of_a_reserved_spot_and_places_buck_as_shown`, `test_commit_names_the_lock_that_opens_cc2_and_breaks_usb_dp` |
+| P6 a reservation over another net's pad is accepted | `test_commit_judges_open_links_and_reserve_refuses_another_nets_pad` |
+| P7 a reservation past a fixed side is accepted at reserve | `test_a_reservation_past_a_fixed_side_is_refused_and_past_a_free_side_shows_the_outline` |
+| P8 the preview does not report the Edge.Cuts the build draws | `test_a_reservation_past_a_fixed_side_is_refused_and_past_a_free_side_shows_the_outline` |
+| P9 a thermal array ignores the AI's locks and omits (sites near a lock dropped, as before) | `test_a_thermal_via_is_omitted_or_moved_and_the_array_stays` |
+| P10 an Omit matches a pattern module's name, not its copper's role group | `test_a_thermal_via_is_omitted_or_moved_and_the_array_stays` |
+| P11 an Omit of one thermal via is ignored by the array | `test_a_thermal_via_is_omitted_or_moved_and_the_array_stays` |
+| P12 the walk does not stop early for a held site it has not reached | `test_a_thermal_via_is_omitted_or_moved_and_the_array_stays` |
+| P13 the core load accepts an Omit naming no pad | `test_an_omit_naming_no_pad_is_refused_at_the_tool_and_at_load` |
+| P14 the tool holds an Omit naming no pad | `test_an_omit_naming_no_pad_is_refused_at_the_tool_and_at_load` |
+| P15 uncommit takes a reserved spot's layers from the stamped object | `test_a_four_layer_reserved_spot_comes_back_as_the_same_line` |
+
+All 15 are caught (`mutation/run.txt`), each on an assertion of its test (`mutation/P<n>.txt`).
+
+### 12.8 Facts for the lead, not changed here
+
+- **A refused commit with several groups costs one route stage per group.** That was 85-99 s on c3_usb with four. A board
+  whose route stage takes hours (the waist board) pays that many times over, once per refusal. The verdict is cached,
+  so asking again costs nothing until the session changes.
+- **The gates that read a pour's fill are not compared.** These are the thermal land, the guard, the plane stitch, the
+  pour joint and the plane gate. `check` lists them under `needs_fill`, and only KiCad's filled board judges them. So an
+  Omit that leaves a thermal array short of its budget is not refused by the commit; `pcbc tool kicad` and the build say
+  so.
+- **Unranked gates refuse on any change.** A junction fact, an R-X4 fact or a neck refusal whose text changed, even to
+  something better, refuses. Its numbers are not ordered by "worse". Only the routed length, the pair's uncoupled length
+  and skew, and the via count are ranked.
+- **The multi-pad station rule** (the USB-C VBUS jumper) is unchanged, and so is the open jumper it leaves: it is in the
+  baseline and unchanged.

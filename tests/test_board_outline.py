@@ -1057,7 +1057,9 @@ def test_the_fit_after_routing_holds_core_copper_regions_and_rule_areas_and_redr
     from pcbc.stackup import get_stackup
 
     board = derived_copy(tmp_path_factory.mktemp("extras"), "buck", [
-        ('Place("J_OUT", edge="right", reason="output connector")', 'Place("J_OUT", at=(25.42, 9.335), reason="output connector")'),
+        # J_OUT where the derived buck puts it, on the 0.05 mm grid since r3-grid ((25.42, 9.335) before; an at= is a lock and
+        # an off-grid one is refused, docs/direction.md §5d).
+        ('Place("J_OUT", edge="right", reason="output connector")', 'Place("J_OUT", at=(25.5, 9.4), reason="output connector")'),
     ])
     core = board.parent / "layout.core.py"
     core.write_text(
@@ -1070,8 +1072,9 @@ def test_the_fit_after_routing_holds_core_copper_regions_and_rule_areas_and_redr
     r = build_job(board, upto="route", force=True)
     o = r["outline"]
     # The core rule area counts as a Keepout does (A.5; refute:outline 2026-10-07): it is in I0, so the anchors' box and
-    # the edge groups dock around it (left 2.31, was 3.56), and its face, reaching past every courtyard, fixes the right.
-    assert o["source"] == "derived" and o["rect"] == [2.31, 1.15, 38.0, 32.0], o
+    # the edge groups dock around it (left 2.31, was 3.56; 2.35 since r3-grid's 0.05 mm grid), and its face, reaching past
+    # every courtyard, fixes the right.
+    assert o["source"] == "derived" and o["rect"] == [2.35, 1.15, 38.0, 32.0], o
     assert (o["sides"]["top"]["by"], o["sides"]["bottom"]["by"]) == ("no net seg (10,2)", "Region SPARE"), o["sides"]
     assert {k: o["sides"]["right"][k] for k in ("by", "what", "kind", "line")} == {"by": "RA", "what": "keepout face", "kind": "rule area", "line": 3}, o["sides"]["right"]
     x0, y0, x1, y1 = o["rect"]

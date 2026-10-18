@@ -78,7 +78,7 @@ PLANES = {
     # (`route_native.plane_pours`). buck's is 31.95 mm2 smaller: the router takes B.Cu for its layer
     # changes where the old router kept to F.Cu.
     "blinky": {("GND", "B.Cu"): 942.54},
-    "buck": {("GND", "B.Cu"): 922.0},  # 921.86 -> 922.0 mm2 2026-10-17, the grid rules' copper (direction.md §5d)
+    "buck": {("GND", "B.Cu"): 921.39},  # 921.86 -> 922.0 mm2 2026-10-17, the grid rules' copper (direction.md §5d); 921.39 since r3-grid
 }
 
 TAP_NECKED = {"blinky": 0, "buck": 0}  # docs/physics-subjects.md O2 (b), re-measured 2026-10-02: the vehicle declares no current
@@ -132,7 +132,7 @@ RUNGS = {"blinky": [], "buck": []}
 OWNS = {
     # (segments, vias) per `pcbc:` role on the emitted board.
     "blinky": {"hop": (5, 0), "tap": (1, 1)},  # 3 -> 5 hop segments 2026-10-17: the relaxer's pulls of the LED hop enter a pad off its axis and are refused (direction.md §5d)
-    "buck": {"route": (58, 5), "tap": (6, 6)},  # 39 -> 58 route segments 2026-10-17: every pad entry is an axis stub plus its jog (direction.md §5d)
+    "buck": {"route": (61, 5), "tap": (6, 6)},  # 39 -> 58 route segments 2026-10-17: every pad entry is an axis stub plus its jog (direction.md §5d); 61 since r3-grid (every origin on the 0.05 mm grid)
 }
 
 SOFT = {
@@ -174,7 +174,7 @@ LEFTOVER = {
     # (the spine's millimetres, the rest's) on each spined net; natively the rest is the router's own
     # `route` copper, which the bar counts as pattern copper, so the second number is 0.
     "blinky": {},
-    "buck": {"5V": (25.483, 0.0), "VIN": (25.74, 0.0)},  # 5V 24.125 -> 25.483, VIN 25.69 -> 25.74 mm 2026-10-17: the grid rules' axis stubs (direction.md §5d)
+    "buck": {"5V": (25.589, 0.0), "VIN": (26.279, 0.0)},  # 5V 24.125 -> 25.483, VIN 25.69 -> 25.74 mm 2026-10-17: the grid rules' axis stubs (direction.md §5d); 25.589 / 26.279 since r3-grid
 }
 
 RETURNS = {

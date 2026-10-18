@@ -79,7 +79,13 @@ def test_a_spur_with_nothing_left_to_join_is_named_a_spur(tmp_path: Path):
     err = result["error"] or ""
     route = _route(result)
     assert "layout.core.py:2: track_dangling" in err and "a spur: this core track's free end at (13.5,7) has nothing left to join" in err, err
-    assert err.endswith("and KiCad calls an open end dangling") and "delete" not in err and "pcbc bug" not in err, err
+    # The finding ends on the spur's own fact, and the error's only other line is the board's DRC counts (388889b: a
+    # route-stage stop carries them, docs/direction.md §5 as amended 2026-10-17): facts, no edit (§7b).
+    from pcbc.build import drc_line
+
+    head, *rest = err.split("\n")
+    assert head.endswith("and KiCad calls an open end dangling") and "delete" not in err and "pcbc bug" not in err, err
+    assert rest == [drc_line(result["drc"])] and rest[0].startswith("KiCad DRC on the emitted board ") and "errors none; 0 unconnected item(s)" in rest[0], rest
     assert any(n.startswith("BOOT: layout.core.py:2's free end at (13.5,7) has nothing to join") for n in route["notes"]), route["notes"]
     states = [(e["line"], e["kind"], tuple(e["at"]), e["state"]) for e in route["route_stats"]["core_ends"]]
     assert states == [("layout.core.py:2", "track", (13.5, 7.0), "nothing")], states

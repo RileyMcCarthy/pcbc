@@ -1696,8 +1696,18 @@ def _build_job(
                             out += [(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n) for k in range(n + 1)]
                         return out or list(item.get("pos") or ())
 
+                    open_ends: list[str] = []
                     for item in gate.get("fail_items") or ():
                         lines = {core_where[u] for u in item["uuids"] if u in core_where}
+                        if lines and item.get("type") == "unconnected" and item.get("net") in unrouted:
+                            # docs/direction.md §7b: KiCad's ratsnest line of a net the router left open is that
+                            # link's "not routed" fact (its error is above, and the router's count of open links
+                            # is held to KiCad's below), not a fault of the locked line it happens to end on.
+                            open_ends.append(
+                                f"{', '.join(sorted(lines))}: {item['text']} — an end of an open link of the unfinished net "
+                                f"{item['net']} (the errors above); the line is not at fault"
+                            )
+                            continue
                         if item.get("type") == "items_not_allowed":
                             hit = [by_uuid[u] for u in item["uuids"] if u in by_uuid]
                             lines |= {f"{a.where} (rule area{' ' + repr(a.name) if a.name else ''})" for a in areas for c in hit if any(_inside(pt, flat_points(a.points)) for pt in samples(c))}
@@ -1718,7 +1728,7 @@ def _build_job(
                             fails.append(_dangling_core_move(text_, item.get("type"), lines, (step.get("route_stats") or {}).get("core_ends") or ()))
                         else:
                             core_notes.append(text_)
-                    entry["core_drc_notes"] = core_notes
+                    entry["core_drc_notes"] = open_ends + core_notes
                 # The router's open nets against KiCad's: a net KiCad calls open that the router called
                 # done is a router bug, never a move (docs/native-plan.md §3.6). The unconnected items
                 # of the nets the router reported are the moves already in hand, not a second failure.

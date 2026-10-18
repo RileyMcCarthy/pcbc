@@ -1368,3 +1368,109 @@ land.
 - **`check` and `kicad` are unchanged in kind.** `check` is the in-process quick look (its `needs_fill` list stands).
   `kicad` judges the session's own emitted board. Only the commit runs the build's verdict, on the build's board.
 - **The multi-pad station tee is not implemented here** (as asked). Its open jumper is in every baseline and unchanged.
+
+## 14. Round 3: the round-6 checker's four findings, fixed (2026-10-18)
+
+The round-6 checker (`verify/trial6/indep/`, its verdict in the workflow journal) got four worse builds written or
+mis-reported on fresh buck and node: a new 90 degree corner on a commit's own lines, hidden by a same-type swap in KiCad's
+DRC counts (S1buck); a via in a passive's pad, which fab refuses, written three times (A1buck, A2buck, A3node); `route`
+saying routed for a layer change with no via (S1buck-try1); and one GND reserve spot inside node's thermal land that
+dropped every GND tap and thermal via (R1node). Logs for this section are under `verify/r3-tools/` (`cases/`, `tests/`,
+`mutation/`, `provenance.txt`); every case is one fresh `pcbc tool` process per call on a fresh copy of the batch-built
+board, with the checker's own call lists.
+
+### 14.1 KiCad's DRC items are compared item by item (S1buck)
+
+- `netcheck._item` gives each KiCad violation an identity: its severity and type, and the items it names, each by
+  KiCad's description and position (`Track [EN] on B.Cu, length 1.6380 mm @ (16.600,7.000)`). A uuid is not used: a
+  generated object's uuid follows its geometry, a core line's its line.
+- `build.route_verdict` carries every item with its identity and the core lines whose objects it names
+  (`out["drc_items"]`, beside the build record, not in it).
+- `tool.judge` takes the commit's lines (`layout.core.py:N` in the candidate). An item the baseline has not that names an
+  object of a commit line refuses, whatever the count. An item the baseline has not that names no core line is the
+  router's copper moving, and the counts per type hold it as before. A gen line locked verbatim carries the baseline's
+  item (same description, same position), so it is not new: K1buck (lock EN), K2c3 (lock BOOT, with c3_usb's 16
+  track_angle items) and K3node (lock SDA) all write.
+- Not item by item: KiCad's types that read a path rule's number (`MEASURED_TYPES`: length, skew, uncoupled length,
+  gap, via count) and the canary. A shorter feedback path is a new `length_out_of_range` item too, and the canary fires
+  on purpose wherever its net has copper (blinky's LED, a first version refused a move for it). Their gates rank the
+  numbers (`MEASURES`), and their counts are ranked.
+- An attribution build (the candidate without one group) numbers its lines otherwise, so it is judged against every
+  core line; the item's key carries no line, so it is the same row in every build.
+- KiCad reports S1buck's corner twice, with the same two tracks; the second is its own row (`#2`).
+
+S1buck now: `commit` refuses, and nothing is written. The two facts are "KiCad DRC: layout.core.py:23,
+layout.core.py:24: track_angle: Track angle (rule 'pcbc_geometry_angles' min angle 135.000°; actual 90.000°) [Track [EN]
+on B.Cu, length 1.6380 mm] [Track [EN] on B.Cu, length 0.2340 mm] — a new item on this commit's lines ...", and each
+goes only without EN's call t5 (three attribution builds). The count stays 2 against 2 and is not what refuses.
+
+### 14.2 Every gate that can run with nets open runs, and every field is classified (A1buck, A2buck, A3node)
+
+- **`build.fab_gates`** runs fab's gates that read the emitted board's text and nothing fab writes, at the route stage
+  (inside `text_gates`, so the build, `pcbc tool check` and the commit all run them):
+  - `via_in_pad_blockers`: a via inside or over a passive's or a mounting peg's pad, in fab's own words
+    (`fab.blocker_line`);
+  - `vias_on_no_via_nets` (E22);
+  - `power_ampacity_failures` with `path_copper_failures` (pcbc's copper at its declared current, the pad necks);
+  - the CPL's rotation (`cpl.board_rows`, with the board's own `components/`);
+  - and it records fab's ledger `power_bottlenecks` (what each declared rail carries, and its verdict).
+- Their facts are gate facts, so with nets open the build lists them under `also:` beside the open nets, and with every
+  net routed the route stage fails on them where fab used to. On buck, c3_usb and node the batch gens are unchanged byte
+  for byte; their gate facts gain the baseline facts these gates state already (buck: "VIN has no copper/plane for Path
+  line 53's 1.36 A"; node: the same for VBUS at 1 A; c3_usb and node: U2's and U3's CPL rotation not registered).
+- **One build moves from fab to the route stage.** Trial 2's committed buck file (`test_the_build_of_trial2s_committed_feedback_passes`)
+  passed the route stage at 619f667, and fab then refused it: "5V Path line 48's link L1.2~C_OUT1.1: copper 0.16 mm on
+  F.Cu ... < the 0.781 mm the link needs" (`verify/r3-tools/trial2-fab/`, built to fab with the 619f667 code). The route
+  stage now states that same fact. The test asserts it, and asserts that the junction rule, gap 4's question, still
+  holds.
+- **`tool.FIELDS`** states, for every field of the build's record, its route step, the stages before it and fab's
+  record, whether a commit ranks it, holds it unchanged, or only reports it, and why.
+  `test_every_field_the_build_reports_is_ranked_must_not_change_or_reported` holds a real build's keys and fab's result
+  keys (read from `fab_job`'s source) to the table, so a field the build adds fails there until it is classified.
+- **Newly ranked** (`judge`):
+  - fab's ledger per rail (`power`): carries less, or a lower verdict;
+  - vias whose return is not served, and mispredicted ones (`returns`);
+  - per net, segments off 0/45/90 degrees and micro segments (`bar`, the owner's 0/45/90 rule);
+  - same-net slivers per net and layer (`slots`);
+  - nets unrouted (`unrouted`), the property check's fails (`layout_check`), and the router (must not change).
+- **Reported, with the reason in `FIELDS`**:
+  - the board's rect: a Place move grows a derived outline on purpose (blinky's D1 by 0.5 mm grows it 2.7 mm, which a
+    first version ranked and refused), and the preview states every edge the build moves;
+  - pattern refusals: a refusal hands its link to the router, and a link nothing lays is ranked as open. A first version
+    ranked them and refused blinky's `hop LED` finding no candidate beside the AI's own locked LED;
+  - each pcbc rule's hit count: each hit is a KiCad DRC item, ranked by type and item by item, so the count repeated
+    them (a first version said c3_usb's "pcbc_geometry_angles 26 against 16" beside "track_angle 26 against 16");
+  - the plane area (the build gates on none; every track on a plane layer takes
+  some), switch-node copper (decision 2), censuses and timings, the router's moves (one per open link, ranked as
+  `unrouted`/`router_open`/`unconnected`), via-in-pad hits of an IC's own-net pad (filled and capped, fab accepts them),
+  the stages before route (board.py's), and fab's own transcription checks (copper_equal, sidecars, exports).
+
+A1buck, A2buck and A3node now refuse at `commit --dry` with fab's words: "via-in-pad on passives/mounting pegs, which JLC
+Standard assembly cannot take: C_OUT2.2 [GND] via at (11.21,22.23) inside the pad (new ...)", C_IN1.2 "over its edge",
+C_MCU.2 "inside the pad", each naming the via's line.
+
+### 14.3 `route` lays a waypoint's layer change, and routed means joined (S1buck-try1)
+
+- The search reached the waypoint on B.Cu with its layer change at the waypoint's own cell; `Router._rebuild` drops a
+  one-point run, and the via with it. The leg then ended on F.Cu and the next began on B.Cu.
+- `tool._leg_layers` puts the one-point run back when a leg does not start or end on the layer it was asked for, so
+  `_runs_to_pieces` lays the search's via there. The batch router is not touched.
+- `tool._apart` refuses any link whose own pieces do not join its two ends ("the copper the search laid does not join
+  R_EN.2 to U1.5: its 6 pieces are 2 piece(s) of copper (...) (a pcbc router defect)"), so `routed: true` cannot again
+  mean an open link.
+- The checker's call now lays a via at (17.088,5.844), and `open_after` is 0.
+
+### 14.4 A rule area asks no clearance (R1node)
+
+- The cause was not in a pattern. `route_scene._pair_clashes` held a keepout item to the net's clearance to a no-net
+  neighbour (0.2 mm on node). The tool's reserved spot already carries its via's clearance in its outline.
+- So the tap stub of U1.49's corner pad, 0.146 mm from the spot, was refused at all 64 sites, and every router exit from
+  that pad was refused too. GND was then unfinished, and the build withholds an unfinished net's copper: 53 segments and
+  58 vias.
+- KiCad's rule area is containment (`items_not_allowed`), as `free_intervals` already measured it, so a keepout now asks
+  0 mm.
+- buck, c3_usb, node and blinky build the same gens byte for byte (`ea9ecfd0`, `752290e0`, `51d9d7d8`, `f9e4796f`).
+- R1node's preview now keeps every GND tap and the land's 12 barrels. The router goes round the spot (4 tracks and one
+  barrel moved), and `commit --dry` finds nothing worse.
+- The withholding itself (`drop_unfinished`) is the owner's "keep partly routed nets" decision. It belongs to another
+  builder and is not changed here.

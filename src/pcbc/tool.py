@@ -1667,7 +1667,7 @@ FIELDS: dict[str, tuple[str, str]] = {
     "route.drc_by_type": ("ranked", "`drc` by count per type and `drc_items` item by item: a new item on a commit line refuses whatever the count (round 6's S1buck)"),
     "route.geometry": ("reported", "KiCad's track_angle and track_segment_length counts, a subset of `drc_by_type`"),
     "route.soft": ("reported", "the soft rules' hits, a subset of `rules`"),
-    "route.rules": ("ranked", "`rules`: every pcbc rule's hits; a rule hit more often refuses"),
+    "route.rules": ("reported", "every pcbc rule's hits are KiCad DRC items, ranked by type and item by item (`drc`, `drc_items`); a rule's own count repeats them (c3_usb: pcbc_geometry_angles 26 against 16 is track_angle 26 against 16); carried as `rules`"),
     "route.unconnected_nets": ("reported", "the nets KiCad calls open; their items are ranked per net as `unconnected`"),
     "route.open_links": ("ranked", "`router_open` and `unconnected`, per net"),
     "route.router_open_kicad_closed": ("reported", "nets the router left open that KiCad finds joined; a disagreement the other way is a gate fact"),
@@ -1764,11 +1764,12 @@ def verdict_profile(ctx: Ctx, out: dict, text: str) -> dict:
       `unconnected`: KiCad's unconnected items by net; `router_open`: the router's open links by net; `islands`: the
         filled planes' islands, by net and layer; `thermal`: each land's verdict and barrels; `joints`: each station's
         joint to its pour, in vias and amps; `parts`: the pads of each net, grouped by the copper that joins them on
-        KiCad's fill (`pad_parts`); `rules`: each pcbc rule's hits; `power`: what each declared rail's copper carries
+        KiCad's fill (`pad_parts`); `power`: what each declared rail's copper carries
         and its verdict (fab's ledger); `returns`: per net and verdict the vias whose return is not served, and the
         mispredicted ones; `bar`: per net the segments off 0/45/90 degrees and the micro ones; `slots`: same-net
         slivers per net and layer; `unrouted`; `layout_check`: the property check's fails; `router`. `outline` (the
-        board's rect) and `refusals` (each pattern refusal's key) are carried to be read.
+        board's rect), `refusals` (each pattern refusal's key) and `rules` (each pcbc rule's hits) are carried to be
+        read.
     `area_mm2` (each plane's filled area), `unconnected_lines` (the build's lines for KiCad's unconnected items, which
     name items KiCad does not choose alike from run to run) and `build_error` are carried to be read, not ranked."""
     e = out["entry"]
@@ -1901,8 +1902,8 @@ def judge(base: dict, cand: dict, lines=None) -> dict:
     lines): an item the baseline has not (`drc_items`, by its identity) that names an object of a commit line refuses.
     `lines` is the commit's lines (`layout.core.py:N` in the candidate); None (an attribution build, whose lines are
     numbered otherwise) takes every core line. An item the baseline has not that names no core line is the router's
-    copper moving, and is held by the counts. Then the fields of fab's gates and the build's ledgers (`FIELDS`): rule
-    hits, what each rail carries and its verdict, vias whose return is not served, segments off 0/45/90 and micro ones,
+    copper moving, and is held by the counts. Then the fields of fab's gates and the build's ledgers (`FIELDS`): what
+    each rail carries and its verdict, vias whose return is not served, segments off 0/45/90 and micro ones,
     same-net slivers, unrouted nets and the property check's fails."""
     worse, same, better = [], [], []
     bset = set(base.get("gate", ()))
@@ -1975,7 +1976,6 @@ def judge(base: dict, cand: dict, lines=None) -> dict:
             joined = ", ".join(old[:6]) + (f" +{len(old) - 6} more" if len(old) > 6 else "")
             worse.append({"key": f"open:{net}:{old!r}", "kind": "open", "fact": f"open: {net}: {AS_IS} joins {joined}; this commit's build leaves them apart in {len(parts)} groups ({show}), on KiCad's fill", "baseline": None})
     worse += _item_rows(base, cand, lines)
-    worse += _count_rows("rules", lambda k, n, was: f"the pcbc rule {k} is hit {n} time(s) by KiCad on this commit's build, {was} on {AS_IS}", base, cand)
     for k, r in sorted((cand.get("power") or {}).items()):
         b = (base.get("power") or {}).get(k)
         if b is None:

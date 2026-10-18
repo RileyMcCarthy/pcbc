@@ -1138,14 +1138,20 @@ def test_commit_names_the_lock_that_opens_cc2_and_breaks_usb_dp(c3_built, tmp_pa
     hop_line = next(n for n, ln in enumerate(com["lines"], com["first_line"]) if ln == "Omit('hop', 'J1.B5')")
     cause = f"it goes when these are left out (a build without each group of the commit's lines in turn): the locks of call t2, layout.core.py:{hop_line} ({hop}) as the commit writes them"
     worse = "(worse than the build of layout.core.py as it is)"
-    assert com["facts"][1:] == [
+    expect = [
         f"{R_X4_USB_DP} (new: the build of layout.core.py as it is has no such fact); {cause}",
         f"KiCad DRC: 26 warning item(s) of type track_angle on this commit's build, 16 on the build of layout.core.py as it is {worse}; {cause}",
         f"KiCad DRC: 1 warning item(s) of type track_segment_length on this commit's build, 0 on the build of layout.core.py as it is {worse}; {cause}",
         f"KiCad: 1 unconnected item(s) on CC2 on this commit's build, 0 on the build of layout.core.py as it is {worse}; {cause}",
         f"the router leaves 1 open link(s) on CC2 on this commit's build, 0 on the build of layout.core.py as it is {worse}; {cause}",
         f"open: CC2: the build of layout.core.py as it is joins J1.B5, R_CC2.1; this commit's build leaves them apart in 2 groups (J1.B5 | R_CC2.1), on KiCad's fill (new); {cause}",
-    ], com["facts"]
+    ]
+    assert com["facts"][1 : 1 + len(expect)] == expect, com["facts"]
+    # Round 3 (tools): the ledgers the judge reads now (`FIELDS`) add what the same Omit does to the return paths and
+    # the copper's shape, each named by the same group.
+    extra = com["facts"][1 + len(expect):]
+    assert extra and all(f.endswith(f"; {cause}") for f in extra), extra
+    assert any(f.startswith("returns: 2 via(s) on USB_DN whose return is lost on this commit's build, 0 on the build of layout.core.py as it is") for f in extra), extra
     assert [b["group"] for b in com["attribution"]["builds"]] == ["the locks of call t1", "the locks of call t2", "the locks of call t4", "the locks of call t5"]
     assert [r["fact"].split(":", 1)[0] for r in com["facts_changed_not_worse"]] == ["a differential pair is not coupled"], com["facts_changed_not_worse"]
     # released, the same commit writes: nothing is worse than the baseline
@@ -1319,7 +1325,9 @@ def test_commit_judges_kicads_fill_and_counts_on_buck(buck_built, tmp_path):
         assert f is not None and f"{both}{lock}; {loop}" in f and "call t3" not in f, (head, com["facts"])
     (opened,) = [f for f in com["facts"] if f.startswith("open: GND: ")]
     assert "this commit's build leaves them apart in 2 groups (C_IN1.2, C_IN2.2, C_OUT1.2, C_OUT2.2 +3 more | R_FB_BOT.2), on KiCad's fill" in opened, opened
-    (drc,) = [f for f in com["facts"] if f.startswith("KiCad DRC: ")]
+    (drc,) = [f for f in com["facts"] if f.startswith("KiCad DRC: ") and " item(s) of type " in f]
+    corners = [f for f in com["facts"] if f.startswith("KiCad DRC: layout.core.py:") and ": track_angle: " in f]
+    assert corners and all(" — a new item on this commit's lines; " in f and loop in f for f in corners), corners
     assert drc.startswith("KiCad DRC: 16 warning item(s) of type track_angle on this commit's build, 2 on the build of layout.core.py as it is; on core lines: layout.core.py:"), drc
     assert com["baseline"]["source"].startswith("built at call t") and com["time"]["candidate_verdict_s"] > 0
     # the pour joins an item only where KiCad's fill reaches it: R_FB_BOT.2 is apart on the fill, joined without it
@@ -1525,7 +1533,7 @@ def test_judge_compares_drc_items_by_identity_and_every_ledger_field():
     degree corner on the commit's own EN lines (track_angle 2 against 2), and it was written. An item is compared by
     what it is (severity, type, the items it names by description and position): one the baseline has not, on a commit
     line, refuses whatever the count. One on no core line is the router's copper moving, held by the counts. Then the
-    fields the build reports that the judge never read (`tool.FIELDS`): rule hits, what each rail carries, returns not
+    fields the build reports that the judge never read (`tool.FIELDS`): what each rail carries, returns not
     served, segments off 0/45/90 and micro ones, same-net slivers, unrouted nets, the property check's fails, the
     router. A pattern's refusal is read, not ranked: the router lays the link instead, or the open link is ranked. The board's rect is read, not ranked: a Place move grows a derived outline on
     purpose (blinky's D1 by 0.5 mm: 2.7 mm), and the preview states it. KiCad's items that read a path rule's number
@@ -1560,7 +1568,7 @@ def test_judge_compares_drc_items_by_identity_and_every_ledger_field():
                      unrouted=["VIN", "GND"], outline=[2.31, 4.5, 29.12, 24.68], layout_check=["EN: a dangling end"], router="krt")
     got = sorted(r["key"] for r in judge(base, worse)["worse"])
     assert got == ["bar:EN micro", "bar:EN off45", "layout_check:EN: a dangling end", "power:5V (Path line 48)", "returns:USB_DP lost",
-                   "router", "rules:pcbc_geometry_angles", "slots:GND F.Cu", "unrouted:GND"], got
+                   "router", "slots:GND F.Cu", "unrouted:GND"], got
     better = _profile(**{**base, "rules": {}, "power": {"5V (Path line 48)": {**rail, "carries": 2.5}}, "returns": {}, "bar": {}, "slots": {}, "refusals": [], "unrouted": [],
                          "outline": [2.4, 4.9, 29.0, 24.6]})
     assert judge(base, better)["worse"] == [], "fewer, more carried, a smaller board: not worse"

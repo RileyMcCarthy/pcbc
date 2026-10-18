@@ -197,6 +197,9 @@ labelled coordinates lets the AI read a waypoint off the picture. A net or link 
 2 mm. The call returns the file path. The picture helps the AI make a judgement. A fact never depends on it (§7).
 
 ### 4.9 `commit [--nets N,..] [--dry]`
+(Trial 3 changed what `commit` writes and when: §10.1. It writes the AI's locks only — tool pieces, reserved via
+spots, moves — and only a file whose build the session shows. The text below is the design trials 1 and 2 ran.)
+
 This call writes the AI's accepted state into `layout.core.py` as the AI's locks:
 
 - **Moves**: each overlay `Place()` line is replaced at its line number. A `Place()` that spans several lines is
@@ -297,6 +300,16 @@ pcbc tool kicad    B
 pcbc tool show     B NET|LINK|x0,y0,x1,y1 [--layers L,..] [--px 40]
 pcbc tool commit   B [--nets N,..] [--dry]
 pcbc tool spice    B [--nets N,..] [--unstamped]
+```
+
+Trial 3 (§10) added `preview`, `lock`, `uncommit`, `reserve` and `route --reserve-via`, and `r<n>.<k>` handles:
+
+```
+pcbc tool preview  B                                  the build of the session's locks, shown (§10.1)
+pcbc tool lock     B HANDLE|NET|NET:A->B ...          generated pieces become the AI's locks (§10.1)
+pcbc tool uncommit B NET|c<a>[-c<b>]|<a>-<b> ...      committed lines back into the session (§10.2)
+pcbc tool reserve  B x,y ... --net NET [--size D]     a future via's spot, kept clear (§10.3)
+pcbc tool route    B LINK ... --reserve-via x,y       the same, held for this search and kept with its copper
 ```
 
 ### 8.2 Where the build differs from §3-§4
@@ -506,3 +519,194 @@ It also gives the router's own measurement that each pad has one 0.4 mm exit. No
   cell that holds the escape is foreign same-net copper. node's jumper: "No free cell next to J1.A4B9: held by
   J1.A1B12 [GND] ...; J1.B8 ...", while the core VBUS run holds the north exit (`vbus/vonly-*`). `blockers` gives
   the true cause.
+
+## 10. Trial 3: the four gaps trial 2 found, fixed (2026-10-17)
+
+Trial 2's reports (`verify/trial2/{buck,c3_usb,node}/`) found four gaps. Logs for this section are under
+`verify/trial3/` (`batch/`, `gap4/`, `proof/`, `mutation/`, `tests/`). The boards are scratch copies of `examples/`
+(`rsync -a --exclude layout`), and `pcbc.__file__` is in this worktree (`batch/provenance.txt`, `proof/provenance.txt`).
+
+### 10.1 The session shows the build, and a commit writes only a build the session showed (gap 1)
+
+**What trial 2 found.** c3_usb's session ripped a generated GND tap (`g88`, `g173`) to make room for VBUS and
+committed VBUS. The build then laid the tap again further east and moved a USB_DP leg from x=23.414 to x=23.922
+around it (pair uncoupled, skew +0.42 mm). The session never showed either: it showed the last build's gen with the
+AI's edits, and the build routes every unlocked net again around the new locks (§7 Q3).
+
+**What the session board is now.** It is the board the build of the session's locks makes:
+
+- **The candidate.** `layout.core.py` (with the overlay's moves) plus every lock written as `commit` writes it,
+  appended as one block (`tool.candidate_text`). A lock is a tool piece (`t<n>.<k>`: laid by `route`, or taken by
+  `lock`) or a reserved via spot (`r<n>.<k>`, §10.3). Generated pieces are not locks.
+- **The generated copper** (`g<line>`) is the build of exactly that candidate: its gen file's tracks and vias, each
+  piece emitted as the gen object the build wrote, with the gen's pours, rule areas, drawings and role groups, in
+  the gen file's order. After `open` (from gen) it is the last build's, which is the build of `layout.core.py` as it
+  is (its stamp, or its poses and age, §8.2). After `preview` it is the preview's.
+- `check`, `kicad`, `show` and `route`'s own path gates all read that board (`tool.session_text`). A lock is carried
+  as its core line, without a role group, so every gate judges it by where it lies, as the build does (§10.4).
+
+**`pcbc tool preview B`** runs the build's own route stage in process (`tool.build_of`). It writes the candidate to
+`tool/preview/core/layout.core.py`, loads `board.py` with it, places it with `place_native.place` (the build places
+from the core it reads: a derived outline's routing box holds the core copper, `pcb_place.py:898`), then runs
+`layout_job.layout_job`, the build's route stage, unchanged. That covers the core probe and checks, patterns,
+fanout, taps, the router, stitching, relax, prune, merge, the adoption passes and the outline fit. It writes
+`tool/preview/layout.gen.py` and `tool/preview/layout.kicad_pcb`, and nothing a build reads. The session then
+adopts that build (`tool.adopt`): every generated piece is replaced by the preview gen's, and the placement, pours,
+drawings and role groups are the preview's. The locks stay. The result lists, by net, what the build lays that the
+session did not show and what it does not lay that it showed (a removed piece is named `was g<line>`, a line of the
+gen file it came from), plus the unrouted nets and their moves.
+
+**Current or stale.** The session records what its generated copper is the build of: a fingerprint of the
+candidate text and the generated handles (`tool.fingerprint`). Any `route`, `rip`, `lock`, `move`, `reserve` or
+`uncommit` that changes either makes it stale. `state` and `check` say so. `check`'s verdict is not `clean` while it
+is stale, because it would be judging a board the build will not make. `open --from core` starts stale (nothing
+generated is shown).
+
+**`commit`** writes only a candidate whose build the session shows. When the preview is not current, `commit` runs
+it first. If the build lays anything the session did not show, or drops anything it showed, nothing is written: the
+result lists each difference as a fact, the session shows the build from then on, and the same commit again
+writes it. `--dry` runs no build: it prints the lines and the in-process refusals, judged on the session's
+placement, and says whether the preview is current. The in-process refusals of §8.2 (`load_core`, `stamp`,
+`check_layout`, `_clearance_clashes`) now run on the preview's placement, after the build.
+
+**What changed in behaviour, stated.** `commit` used to write "every session piece of every touched net", generated
+pieces included (§4.9). It now writes the locks only. A generated piece stays generated, and the build lays it as
+the preview showed. Ripping generated copper no longer marks its net for commit. To keep a generated piece where it
+is, `lock` it. `merge_net` (§9.5) merges the tool pieces only, and the build merges the rest.
+
+**`pcbc tool lock B HANDLE|NET|NET:A->B ...`** takes generated pieces as the AI's: each becomes `t<n>.<k>` of the
+lock call (the result maps old handle to new). Ripping it undoes the lock, and the next preview shows what the
+build lays there instead. A lock that equals the copper the build generates anyway is adopted by the build (§3 of
+`layout_job`) and builds the same board.
+
+### 10.2 `uncommit`, and what `commit --nets` means (gap 2)
+
+**What trial 2 found.** buck's attempt 1 committed a feedback stub the build then refused (§10.4). The tool could not
+rip a `c` line, and hand edits of `layout.core.py` were barred, so the only way out was a fresh copy and a replay.
+
+**`pcbc tool uncommit B NET | c<a>[-c<b>] | <a>-<b> ...`** takes committed lines back out of `layout.core.py` into
+the session. `NET` means every one-line `Seg`/`Via` line on that net. A range means each of its lines, with comment
+and blank lines passed over. Each line comes back as a tool piece of the call (`t<n>.<k>`), or as a reserved spot
+(`r<n>.<k>`) for a reserved-via rule area. The session can then rip it, re-lay it or commit it again. A commit
+header left with no lines goes too, with the blank line before it. The overlay drops the same lines and the moves
+are renumbered. A `Place`, a multi-line call, an `Arc` or any other line is refused, with its line. Like every call,
+it is journaled (`journal.jsonl`: the lines removed, the handles given). The file it writes is recorded as the
+session's own write, so it is not drift.
+
+**`commit --nets N,..` is now a statement, not a filter.** A commit writes every lock the session holds. That is what
+makes its build the board the session shows: a lock left out would be routed over by the build, and the session
+would still show it. `--nets` names the nets the locks are on. A lock outside them is a fact naming its handles
+("rip it, or uncommit after the commit"), and a named net with no lock is a fact too. To commit a subset, rip what is
+not wanted (or `uncommit` after the commit) and preview again.
+
+### 10.3 A reserved via spot (gap 3)
+
+`pcbc tool route B LINK ... --reserve-via x,y` (repeatable) and `pcbc tool reserve B x,y ... --net NET [--size D]`
+reserve the spot of a future via of the net. The reserved area is the octagon that holds the via (the net's via, or
+`--size`, never smaller) grown by the net's clearance, rounded outward (`tool.reserve_pts`). Copper outside it is at
+least the clearance from the via. It enters the session's scene as a keepout on every copper layer (the scene's
+keepout rule: copper may not overlap it), so the search that reserves it and every later one keep out.
+
+- A reservation over copper already down is refused, naming the copper.
+- `--reserve-via` keeps the spot only if the route succeeds and is not `--dry`.
+- `rip r<n>.<k>` releases it.
+- `commit` writes it as a core rule area: `Pour(None, layers=(...), points=(...), keepout={tracks, vias:
+  not_allowed; pads, copperpour, footprints: allowed}, name='tool-reserve-<NET>', id=...)`. The build's router
+  keeps out of a core rule area that forbids tracks (`route_native._core_keepouts`), and so do its patterns.
+- `uncommit` gives it back as a reservation.
+
+The area holds every net off, the reserving net's own copper too. When the via is laid, the reservation is ripped
+(or uncommitted) first.
+
+### 10.4 Check and build disagreed on buck's committed feedback (gap 4)
+
+**The disagreement, reproduced** (`gap4/repro-build.*`). The scratch buck with trial 2 attempt 1's
+`layout.core.py` failed the build with exactly one fact: "5V: Path line 50's copper overlaps core copper of 5V on
+F.Cu by 0.2 mm, outside its first station C_OUT1.1's pad: its core track (19.75,13.7)-(19.75,7.85) 0.2 mm meets the
+core track (19.75,7.85)-(19.56,7.66) 0.2 mm". `check` had passed the same copper. There were two causes, and each
+is fixed:
+
+1. **`check` judged a lock by its session role group, and the build judges it by where it lies.** The session board
+   carried each tool piece in a `pcbc:route:<link>` group, so the path gates read the link the router laid it for.
+   After the commit the piece is a core line with no group, and `core_link_items` gives it the links it lies on
+   between their stations. The session board now carries every lock as the core line `commit` writes (§10.1), so
+   `check` and `route`'s path gates judge it as the build will. Pinned: a spur off the feedback that its role group
+   calls the link's own gives `check` the build's junction fact, and the same piece written into `layout.core.py`
+   gives a core-only session the same facts (`test_check_and_build_judge_a_lock_alike`).
+2. **`link_carriers` made a pad entry a spur.** Two pieces that meet inside a pad they both touch are cut apart
+   there (so a station's centre is a cut, §9.1). The router's last leg into R_FB_TOP.1's centre, after a bend
+   inside the pad, was left on no simple path. It became the net's own copper, "meeting" the link outside the
+   station. The same copper in its role group passed. Now a piece whose centreline lies inside a station pad
+   carries the links that have that pad at a station and run through copper touching it, as the router's copper
+   does (`route_verify.link_carriers`). On the reproduced board, `core_link_items` gives all three feedback lines
+   `C_OUT1.1~R_FB_TOP.1` (the stub was `5V`), and `path_junctions` is empty. Trial 2 attempt 1's core now builds
+   `ok`, and `check` on it says the same before the build (`test_the_build_of_trial2s_committed_feedback_passes`).
+   This touches only copper outside role groups (core lines), so no batch build moves (§10.6).
+
+### 10.5 Measured: the session board is the rebuilt board (`proof/`)
+
+Each board was a scratch copy built by the batch (`batch/build-*.json`) and driven by `drive.py` (one fresh
+`pcbc tool` process per call; the call files are `proof/*.calls`, and each result is `proof/<board>/NNN-<cmd>.json`).
+c3_usb replayed trial 2's VBUS session (rip the GND tap `g88 g173`, then lay the five VBUS links). buck replayed
+trial 2 attempt 2's rips and moves, with attempt 1's routes, including the unwaypointed feedback that attempt 1
+could not build. node replayed trial 2's whole journal (65 calls). Then each ran `commit`, `commit` again, and
+`pcbc build --upto route`. `proof.py` then compared the session with the build:
+
+| | c3_usb | buck | node |
+|---|---|---|---|
+| first `commit` | refused: the build lays the GND tap east, `(21.2,20.65)-(23.327,20.65)` and its via, and moves USB_DP's leg from x=23.414 to x=23.922 | refused: the build re-routes EN and SW and adds a GND tap at C_OUT1.2 | refused: the build re-routes DRV, SCL, SDA and USB_DN |
+| its preview: place / route stage | 7.96 / 15.41 s | 1.95 / 13.89 s | 9.61 / 38.00 s |
+| second `commit` | wrote (0.94 s) | wrote (0.75 s) | wrote (0.65 s) |
+| the build | VBUS jumper open (the owner's rule, §9.6), 0 DRC errors | `ok`, verified | VBUS jumper open (§9.6), 0 DRC errors |
+| `routed/layout.gen.py` = `tool/preview/layout.gen.py` | byte for byte (68,786 B) | byte for byte (17,299 B) | byte for byte (84,681 B) |
+| `layout.core.py` = the core the preview built | byte for byte | byte for byte | byte for byte |
+| session board (`session_text`) = preview's board | byte for byte | byte for byte | byte for byte |
+| `(segment)` / `(via)` nodes, session vs built board as KiCad saved it | 159 / 61, identical | 51 / 10, identical | 161 / 89, identical |
+| `(zone)` nodes (fill and line breaks aside) | 5, identical | 4, identical | 6, identical |
+| copper objects (every field and uuid) | 220, identical | 61, identical | 250, identical |
+
+Trial 2's sessions would have committed at the first `commit` with none of this shown. Each first refusal names the
+copper, the gen line and the coordinates. Every refusal is a fact, never a proposal (§7b).
+
+### 10.6 Nothing the batch generated moved (`batch/`)
+
+buck, c3_usb and node built by the batch with this code write a `layout.gen.py` byte-identical to trial 2's batch
+gens (`verify/trial2/{buck/batch_layout,c3_usb/batch-layout}`). For node it is byte-identical to a build with the
+source of `b74f213` (`git archive`, `batch/b74-*`). Recorded in `batch/compare-trial2.txt`. The `link_carriers`
+change reads only copper no role group owns, and none of the batch boards has core copper on a path net.
+
+### 10.7 Tests and mutations (`tests/`, `mutation/`)
+
+`tests/test_tool.py`: 28 tests pass with KiCad (`tests/pytest-tool.txt`). The path-gate files `test_junctions`,
+`test_path_gates`, `test_refutation_r2`, `test_paths_compile` (167) and `test_d14_decisions` (56) pass too. The
+older tool tests were changed where the protocol changed: a commit is preceded by a preview, the first commit of a
+stale session refuses, and `check` is not clean until the build is shown. Every fix is pinned by a test that fails
+under its mutation (`mutate.py`, `mutation/mutations.json`; all 11 are caught):
+
+| mutation | caught by |
+|---|---|
+| M1 commit writes without the session showing its build | `test_move_rewrites_the_overlay_and_commit_writes_it`, `test_commit_writes_only_a_build_the_session_shows` |
+| M2 preview keeps the old generated copper | `test_preview_shows_what_the_build_lays_and_a_lock_takes_it`, `test_route_with_a_waypoint` |
+| M3 preview routes on the session's placement | `test_preview_places_the_candidate_as_the_build_does` |
+| M4 `lock` leaves the piece generated | `test_preview_shows_what_the_build_lays_and_a_lock_takes_it` |
+| M5 `uncommit` gives the session nothing back | `test_uncommit_takes_lines_back_into_the_session` |
+| M6 `uncommit` leaves an emptied commit header | `test_uncommit_takes_lines_back_into_the_session` |
+| M7 a reservation is not in the search's scene | `test_a_reserved_via_spot_is_held_and_committed` |
+| M8 `commit` drops the reservations | `test_a_reserved_via_spot_is_held_and_committed` |
+| M9 `commit --nets` silently leaves out a lock | `test_commit_nets_refuses_a_lock_it_leaves_out` |
+| M10 a pad-entry stub stays a spur on no link | `test_a_stub_inside_its_station_pad_carries_its_link`, `test_check_and_build_judge_a_lock_alike`, `test_the_build_of_trial2s_committed_feedback_passes` |
+| M11 the session board carries a lock in its role group | `test_check_and_build_judge_a_lock_alike` |
+
+### 10.8 Facts for the lead, not changed here
+
+- **A preview costs one route stage plus one placement**: 15-48 s here, against the build's 30-73 s
+  (`proof/*/calls.log`). A commit now costs that whenever the session is stale. On the waist board, where a route
+  stage is hours, `open --from core` and its first commit cost the batch's time. The guarantee needs it: the build
+  routes every unlocked net again around the new locks, and nothing short of its own route stage says where.
+- **The multi-pad station rule is unchanged.** The USB-C VBUS jumper, `J1.A4B9 -> J1.B4A9`, stays open on c3_usb and
+  node, as in trial 2 (§9.6, the owner's decision).
+- **A reserved spot holds off the reserving net's own copper too** (a KiCad rule area cannot be net-scoped). It
+  carries the net only in its name. The via that fills it is laid after the reservation is ripped.
+- **Committed lines carry ids `tool-<net>-<handle>`** (`tool-5V-t17.1`), not `tool-<net>-<k>`. A line's id, and so
+  its uuid, does not change when another lock is ripped. A second session can collide with ids from an earlier
+  one; a collision gets a `-2` suffix.

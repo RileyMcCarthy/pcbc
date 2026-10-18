@@ -312,6 +312,15 @@ pcbc tool reserve  B x,y ... --net NET [--size D]     a future via's spot, kept 
 pcbc tool route    B LINK ... --reserve-via x,y       the same, held for this search and kept with its copper
 ```
 
+Trial 4 (§11) added `omit` and `via`, and `o<n>.<k>` handles, and changed what `uncommit` and `commit` do:
+
+```
+pcbc tool omit     B g<line>|PATTERN:OWNER ...        an absence lock: a generated pattern item the build lays no more (§11.3)
+pcbc tool via      B x,y --net NET [--from PAD] [--size D] [--drill d] [--dry]
+                                                      one via (and a stub from a pad): a pattern item's new spot (§11.3)
+pcbc tool uncommit B ...                              stages only: layout.core.py changes at the next commit (§11.4)
+```
+
 ### 8.2 Where the build differs from §3-§4
 
 - **Gen freshness.** A build that leaves a net unrouted writes no route stamp (`build._unstamp`), which is the case on all
@@ -584,6 +593,8 @@ build lays there instead. A lock that equals the copper the build generates anyw
 **What trial 2 found.** buck's attempt 1 committed a feedback stub the build then refused (§10.4). The tool could not
 rip a `c` line, and hand edits of `layout.core.py` were barred, so the only way out was a fresh copy and a replay.
 
+(Trial 4 changed this: `uncommit` no longer writes the file. It stages the lines, and the next commit removes them, §11.4.)
+
 **`pcbc tool uncommit B NET | c<a>[-c<b>] | <a>-<b> ...`** takes committed lines back out of `layout.core.py` into
 the session. `NET` means every one-line `Seg`/`Via` line on that net. A range means each of its lines, with comment
 and blank lines passed over. Each line comes back as a tool piece of the call (`t<n>.<k>`), or as a reserved spot
@@ -613,6 +624,8 @@ keepout rule: copper may not overlap it), so the search that reserves it and eve
 - `commit` writes it as a core rule area: `Pour(None, layers=(...), points=(...), keepout={tracks, vias:
   not_allowed; pads, copperpour, footprints: allowed}, name='tool-reserve-<NET>', id=...)`. The build's router
   keeps out of a core rule area that forbids tracks (`route_native._core_keepouts`), and so do its patterns.
+  (Trial 4 found two places this was not so: the derived-outline placer read the area as a placement keepout, and
+  relax pulled runs through it. Both are fixed, §11.1 and §11.2.)
 - `uncommit` gives it back as a reservation.
 
 The area holds every net off, the reserving net's own copper too. When the via is laid, the reservation is ripped
@@ -710,3 +723,211 @@ under its mutation (`mutate.py`, `mutation/mutations.json`; all 11 are caught):
 - **Committed lines carry ids `tool-<net>-<handle>`** (`tool-5V-t17.1`), not `tool-<net>-<k>`. A line's id, and so
   its uuid, does not change when another lock is ripped. A second session can collide with ids from an earlier
   one; a collision gets a `-2` suffix.
+
+## 11. Trial 4: the four defects the round-3 checker found, fixed (2026-10-18)
+
+The round-3 checker (`verify/trial3/indep/`, its verdict in the workflow journal) confirmed §10.5 and found four defects,
+two of them major. Logs for this section are under `verify/trial4/` (`repro-buck/`, `batch/`, `proof/`, `tests/`,
+`mutation/`). The boards are scratch copies of `examples/` (`rsync -a --exclude layout`), and `pcbc.__file__` is in this
+worktree (`provenance.txt`). Every result below is a fresh `pcbc tool` process per call (`drive.py`), one JSON per call.
+
+### 11.1 A reserved spot moves no part, and a re-placement is shown before a commit (defect 1, major)
+
+**What the checker found.** `commit` writes a reserved spot as a core rule area, and the derived-outline placer
+(`pcb_place._resolve_derived`) read every core rule area as a placement keepout: it put the area in I, docked edge
+groups outside it and let its face fix a side. On c3_usb 11 parts moved and the outline grew from 28.21 to 32.73 mm.
+On buck, J_IN, R_EN, R_FB_* and C_BOOT moved, and the AI's VIN locks were left off their pads. Reproduced at
+`18ded52` (`repro-buck/001-004`: `reserve 25,15 --net GND`, then `preview`).
+
+**What changed.**
+- **KiCad's flags decide** (board-outline.md A.5, which already said placement does not read a core rule area).
+  Only a rule area that keeps footprints out (`footprints: not_allowed`) is a placement keepout. A reserved spot
+  allows footprints, so it moves no part. Every core rule area still counts toward the fit (the outline holds it).
+  One past a fixed side is still the B.5-5 fact (`fixed_side_breach`) at the route stage, never left outside
+  Edge.Cuts with no word. The refute:outline tests now use a rule area that keeps footprints out, and pin the same
+  numbers as before.
+- **The session shows any re-placement.** `preview` (and the preview a `commit` runs) compares the build's placement
+  with the session's: every part pose, fiducials included, and the derived routing box. A difference is a change,
+  in the words "J_IN: the build places it at (x,y) rot r on F.Cu, the session showed (x0,y0) rot r0 on F.Cu" or
+  "the board: the build's routing box is (...), the session showed (...)". `commit` writes nothing while there is one,
+  as it does for copper (§10.1). A lock can still move the board: core copper sets a derived outline's routing box.
+  That move is now shown, not found at build.
+
+### 11.2 The build keeps out of a reserved spot, and commit refuses on check's facts (defect 2, major)
+
+**What the checker found.** On buck the build laid the 5V run `C_OUT1.1 -> J_OUT.1` through the committed spot.
+KiCad reported `items_not_allowed` on gen line 56, `(17.1661,22.036)-(27.39,11.8121)`, 0.174 mm inside the octagon.
+`check` had reported the clash, and `commit` wrote anyway.
+
+**The cause, measured.** The router kept out of the spot (`_core_keepouts` is in its scene). Relax did not:
+`route_relax.relax_pieces` builds its own scene, and that scene held no core rule areas. On the checker's placement
+the router's last pass laid no 5V copper in the spot, and relax then pulled the run taut through it. This was found
+by instrumenting each stage of the route stage (the router, relax in and out, every pattern stage) on a buck whose
+spot keeps footprints out, which is the checker's placement.
+
+**What changed.**
+- `relax_pieces` takes `walls=` (the core copper). Its scene gets the same core rule areas as the router's
+  (`_core_keepouts`). `route_stage` passes them. Nothing else changes: no batch board has a core rule area (§11.5).
+- **`commit` refuses while `check` has a fact** on the board the commit's build makes. It runs `check` on the preview,
+  and splits the facts like this:
+  - **Refused:** every clearance fact (KiCad's DRC fails each one); every gate fact that names a net one of the
+    commit's locks is on (a tool piece, a reserved spot, an absence lock); and every gate fact that names no net of
+    the board.
+  - **Reported, not refused, as `facts_not_this_commits`:** a gate fact that names only nets no lock is on. Two
+    examples are buck's batch feedback (5V, 28.7 mm against 15 mm) and c3_usb's USB_DN/USB_DP coupling. The batch
+    build of each board fails on these with no lock anywhere. Refusing them would refuse every commit on those
+    boards. This is a decision, stated here for the lead: refusing every fact is a one-line change in
+    `tool.commit_facts`.
+  - **Not judged:** the open links (`open:`). A commit may hold part of the work, and the USB-C VBUS jumper stays
+    open under the owner's rule (§9.6).
+- **`commit --dry` says ok only when the real commit would write.** That means the preview is current, `commit_facts`
+  refuses nothing, and the in-process core refusals pass. With a stale preview it cannot know, so it is not ok, and
+  its fact says so.
+
+The multi-pad station rule (the USB-C VBUS jumper) is unchanged: the owner is deciding it.
+
+### 11.3 A generated pattern item can be removed or moved for good (defect 3)
+
+**What the checker found.** Ripping a generated tap lasted only until the next preview, which laid it again (c3_usb
+g88/g173, buck g40/g75). Nothing in the tools removed generated copper for good.
+
+**What changed.** There are two locks, both in `layout.core.py` and both honoured by the build:
+- **Absence: `Omit(pattern, owner)`.** This is a new `layout.core.py` construct (`language.Omit`, `model.OmitSpec`).
+  The build writes no copper of `pattern` (tap, hop, stitch or chain) whose role is `owner`, which is the `<owner>` of
+  the `pcbc:<pattern>:<owner>` group gen writes (a tap's owner is its pad). The pattern stage drops such a result
+  before it enters the scene (`patterns.pattern_copper`), records it (`RouteOut.omitted`, the step's `omitted`), and
+  notes an Omit that kept nothing out. Whatever the omitted copper would have joined is judged as any open link is.
+  `Omit` is refused in `board.py` (naming `layout.core.py`) and in `layout.gen.py`, and so is an unknown pattern or
+  the same lock twice.
+  - `pcbc tool omit B g<line>|PATTERN:OWNER` holds the lock as `o<n>.<k>` and drops every generated piece of that
+    role from the session at once.
+  - `commit` writes `Omit('tap', 'C_IN1.2')`, `rip o<n>.<k>` releases the lock, and `uncommit` gives a line back.
+  - A router piece is refused: the build lays a link's copper per link, so the AI rips it and locks what replaces it.
+- **A new spot: core copper.** `pcbc tool via B x,y --net NET --from PAD` lays one via of the net's class (or
+  `--size`/`--drill`, never smaller) and a straight stub from the pad's centre. They are judged as `route` judges its
+  copper: every clearance rule, the junction rule, the via budget and the path gates. The tap pattern already skips
+  a pad that copper welds to its plane (`patterns.tap._welded`), so the build lays no tap there. Pinned on blinky:
+  after `via ... --from D1.1`, the preview lays no tap and shows no change.
+
+### 11.4 uncommit stages, dry is honest, and ids survive a round trip (defect 4)
+
+- **`uncommit` writes nothing.** It takes the lines into the session as locks and records them as staged
+  (`state.staged`). In the overlay they are blank, so every other line keeps its number. The next commit removes them
+  from the file, and it writes only a file whose build the session shows. A build run between an uncommit and the
+  next commit builds the file the last commit's preview showed (measured below). Uncommitting a line already staged
+  is a fact.
+- **`commit --dry`**: §11.2.
+- **ids are kept.** A line `uncommit` takes back and the session does not change is written again with the id it had
+  (`Entry.ident`), so its uuid, which derives from the id, is unchanged. A reserved spot keeps its id the same way.
+  A changed piece gets a new id.
+
+### 11.5 Measured
+
+**The checker's cases, driven again** (`proof/<board>.calls`, results `proof/<board>/NNN-<cmd>.json`; each BUILD's
+gen and core, and the session's preview gen at that moment, are kept as `NNN-build.layout.gen.py`,
+`NNN-build.layout.core.py` and `NNN-preview.layout.gen.py`; `proof.py` compares the final session with the final build):
+
+- **c3_usb** (the checker's 001-029, and its c40-c47 uncommit). The calls were:
+  - `omit` the two GND taps the checker ripped: g89 (R_CC2.2) and g88 (J1.B1A12);
+  - VBUS#1 `--reserve-via 28,18`, then the three VBUS links;
+  - `reserve 31,20 --net GND`;
+  - `VBUS:J1.A4B9->U3.5 --waypoints 31,21@F.Cu`;
+  - `commit --dry`, `preview`, `check`, `commit --dry`, `commit` and BUILD;
+  - then `uncommit c40-c47`, BUILD, `commit --dry`, `preview`, `commit` and BUILD.
+- **buck** (the checker's 004-016). The calls were:
+  - `omit g40` (the C_IN1.2 tap);
+  - `route VIN --budget 200000`;
+  - `reserve 22,16` (refused: over g56 [5V]), then `reserve 25,15 --net GND`;
+  - `preview`, `check`, `commit --dry`, `commit` and BUILD;
+  - then `uncommit VIN`, BUILD, `commit --dry`, `preview`, `commit` and BUILD.
+- **node** (the checker's ids case). The calls were:
+  - `rip g113 g203`, then `move C_VBUS --by 0,-0.5`;
+  - the four VBUS links;
+  - `commit` (refused: the build re-lays the GND tap) and `commit`;
+  - then `uncommit VBUS`, `commit --dry`, `preview`, `commit` and BUILD.
+
+| | c3_usb | buck | node |
+|---|---|---|---|
+| parts the build placed elsewhere (`placed`) | none (was 11, outline 28.21 -> 32.73) | none (was J_IN, R_EN, R_FB_TOP, R_FB_BOT, C_BOOT, J_OUT, FID1, FID3; J_IN y 8.285 -> 10.7621) | none |
+| first `commit --dry` (stale preview) | not ok, says why | not ok, says why | not ok, says why |
+| `commit` after the preview | wrote | wrote | wrote at the second, after the first showed the GND tap |
+| `facts_not_this_commits` | the USB_DN/USB_DP coupling (the batch's) | the 5V feedback length (the batch's) | the USB_DN/USB_DP coupling (the batch's) |
+| KiCad DRC errors of the build | none (no `items_not_allowed`) | none (was 1 `items_not_allowed`) | none |
+| what the build leaves open | the VBUS jumper (§9.6) | VIN `J_IN.1 -> C_IN2.1`, as the batch | USB_DP's flip jumper and VBUS's, as the batch |
+| Omit honoured | R_CC2.2: 2 pieces kept out; J1.B1A12 "kept nothing out" (once VBUS is laid, the router joins that pad) | C_IN1.2: 2 pieces kept out | - |
+| gen of the build after commit = preview gen | byte for byte (`70c10e3a`) | byte for byte (`b5c05258`) | byte for byte (`b756810d`) |
+| file after `uncommit` | unchanged (`6c526917` before and after) | unchanged (`29ae61bd`) | - |
+| BUILD between uncommit and the next commit | gen `70c10e3a`: the board the last commit's preview showed | gen `b5c05258`: the same | - |
+| ids after uncommit + recommit of the same copper | the same, every line | the same, every line | the same 15 lines (`tool-VBUS-t4.1`...) |
+| final session board vs build (`proof.py`) | gen, core, session board identical; 172 segments, 62 vias, 7 zones, 234 copper objects identical | identical (`buck.proof.json`) | identical; 146 / 83 / 6 / 229 |
+
+**Nothing the batch generated moved** (`batch/compare.txt`). buck, c3_usb and node built by the batch with this code
+write a `layout.gen.py` byte-identical to the build at `18ded52`:
+- buck `ea9ecfd0` and c3_usb `752290e0`, which are trial 2's batch gens too;
+- node `51d9d7d8`, against a `git archive 18ded52` build.
+
+No batch board has a core rule area or an `Omit`, so relax's new walls and the pattern stage's omits change nothing
+there.
+
+### 11.6 Tests and mutations (`tests/`, `mutation/`)
+
+New tests in `tests/test_tool.py`, on c3_usb and buck copies with the checker's spots, and on blinky where the case
+is only mechanics:
+- `test_a_reserved_spot_moves_no_part_of_c3_usb`
+- `test_the_build_keeps_out_of_a_reserved_spot_and_places_buck_as_shown`
+- `test_commit_shows_a_re_placement_and_refuses_while_check_has_a_fact`. This is the checker's buck chain with the
+  build given back both old faults: the first commit names J_IN's move, and the second refuses on
+  "copper: g.. [5V] against r..".
+- `test_relax_keeps_out_of_a_core_rule_area`. This is the checker's placement, the stage that laid the copper.
+- `test_a_build_that_places_the_board_elsewhere_is_shown_before_a_commit`
+- `test_omit_is_layout_core_only_and_names_a_pattern`
+- `test_a_generated_tap_omitted_or_moved_stays_so_in_the_build`
+- `test_an_omitted_buck_tap_is_not_laid_by_the_build_of_the_candidate`
+- `test_the_build_honours_an_omit_line` (a real `pcbc build`)
+
+In `tests/test_board_outline.py`: `test_a_routing_only_rule_area_moves_no_part`, two cases.
+
+Changed tests:
+- `test_uncommit_takes_lines_back_into_the_session` now pins staging, the refusal of a line already staged, and
+  the ids.
+- The refute:outline tests use a rule area that keeps footprints out, and pin the same numbers.
+- The tests that read a dry commit's lines on a stale session use `_dry_lines`, because such a dry commit is not
+  ok any more.
+
+`tests/pytest-final.txt` is the two files with KiCad: 131 passed. `tests/pytest-related.txt` is `test_route_relax`,
+`test_patterns`, `test_pattern_chain` and `test_board_outline`: 178 passed, 5 skipped.
+
+Every fix is pinned by a test that fails under its mutation (`mutate.py`, `mutation/mutations.json`). All 12 are
+caught:
+
+| mutation | caught by |
+|---|---|
+| N1 a routing-only rule area is a placement keepout again | `test_a_routing_only_rule_area_moves_no_part`, `test_a_reserved_spot_moves_no_part_of_c3_usb`, `test_the_build_keeps_out_of_a_reserved_spot_and_places_buck_as_shown` |
+| N2 relax's scene has no core rule areas again | `test_relax_keeps_out_of_a_core_rule_area` |
+| N3 a preview lists copper only, not poses or the routing box | `test_a_build_that_places_the_board_elsewhere_is_shown_before_a_commit`, `test_commit_shows_a_re_placement_and_refuses_while_check_has_a_fact` |
+| N4 commit writes while check has a fact | `test_commit_shows_a_re_placement_and_refuses_while_check_has_a_fact` |
+| N5 commit --dry says ok on a stale preview | `test_preview_shows_what_the_build_lays_and_a_lock_takes_it` |
+| N6 commit --dry ignores check's facts | `test_commit_shows_a_re_placement_and_refuses_while_check_has_a_fact` |
+| N7 the pattern stage ignores Omit() | `test_a_generated_tap_omitted_or_moved_stays_so_in_the_build`, `test_an_omitted_buck_tap_is_not_laid_by_the_build_of_the_candidate`, `test_the_build_honours_an_omit_line` |
+| N8 commit does not write the absence locks | the two omit tool tests |
+| N9 omit leaves the generated pieces in the session | `test_an_omitted_buck_tap_is_not_laid_by_the_build_of_the_candidate` |
+| N10 uncommit writes layout.core.py | `test_uncommit_takes_lines_back_into_the_session` |
+| N11 a recommitted line gets a new id | `test_uncommit_takes_lines_back_into_the_session` |
+| N12 Omit() is accepted in board.py | `test_omit_is_layout_core_only_and_names_a_pattern` |
+
+N2 and N9 were first run against tests that did not catch them. N2's first tests ran on the session's own placement,
+where relax laid nothing in the spot, so the relax test was written on the checker's placement. N9's test looked only
+after a preview, so it now also looks right after `omit`. Both were run again and caught (`mutation/run.txt`).
+
+### 11.7 Facts for the lead, not changed here
+
+- **What a commit refuses on** (§11.2). It refuses clearance facts, facts on its locks' nets, and facts that name
+  no net. It reports and does not refuse a gate fact on nets no lock is on. Refusing every fact would refuse every
+  commit on c3_usb and node, whose batch builds fail their USB pair coupling gate, and every commit on buck that
+  leaves the batch's 5V feedback in place.
+- **A rule area that forbids only vias** is not an obstacle to the router (`_core_keepouts` takes `tracks:
+  not_allowed` areas), so the build can lay a via in one and fail KiCad's DRC. No board or tool writes one. A
+  reserved spot forbids both, so it is held.
+- **A lock can still move a derived board.** Core copper sets the routing box. The move is now a change the session
+  shows before a commit (§11.1), not one found at build.
+- **The multi-pad station rule** (the USB-C VBUS jumper) is unchanged. The owner is deciding it.

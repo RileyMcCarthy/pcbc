@@ -486,6 +486,76 @@ def _thermal_gate(routed_text: str, doc, design, notes=()) -> dict:
     }
 
 
+def text_gates(final_text: str, design, doc, cs_, *, notes=(), unrouted=(), planes_fails=()) -> tuple[dict, list[tuple[str, list[str]]]]:
+    """The route stage's gates on an emitted board's text (no KiCad): (their records, keyed as the route
+    step carries them; `(head, fails)` per gate, in the order the build reports them). One function, so the
+    build and `pcbc tool check` judge a board alike. `doc` is `layout_job.roles_doc` of the text; `cs_` the
+    compiled constraints (or None); `unrouted` the nets whose open links the chain gate leaves to the
+    unrouted error; `planes_fails` the plane gate's (it needs KiCad's fill, so the caller runs it)."""
+    e: dict = {}
+    e["chains"] = _chain_gate(final_text, design)
+    e["pairs"] = _pair_gate(final_text, design)
+    e["returns"] = _return_gate(final_text, design)
+    e["parallel"] = _barrel_gate(final_text, doc, design)
+    e["thermal"] = _thermal_gate(final_text, doc, design, notes)
+    e["guards"] = _guard_gate(final_text, doc)
+    e["planes_stitched"] = _stitch_gate(final_text, doc)
+    e["bridges"] = _bridge_gate(final_text, design)
+    # docs/net-path-physics.md §3.2/§4.6: the junction rules measured on the emitted board, at
+    # the net's clearance, on pcbc's copper and on copper no role group owns (a core line's).
+    # Fatal since refutation round 2: a sense tap a core line joins to the rail mid-trace built ok.
+    from .route_verify import path_junctions
+
+    e["junctions"] = path_junctions(final_text, design, cs_) if cs_ is not None else []
+    from .route_verify import junction_lines, switch_copper, switch_copper_lines
+
+    # Decision 2: a switch node's copper area, measured on the emitted board and reported (never a gate).
+    e["switch_copper"] = switch_copper_lines(switch_copper(final_text, cs_)) if cs_ is not None else []
+    # Decision 1: every pad neck on the emitted board, listed; a narrow link piece that is not one is
+    # listed here and fails the fab ampacity gate (`copper.power_ampacity_failures`).
+    from .route_verify import gate_roles, neck_lines, neck_refusal_lines, pad_necks
+
+    if cs_ is not None:
+        _nk, _bad = pad_necks(final_text, cs_, gate_roles(final_text, cs_))
+        e["necks"] = neck_lines(_nk)
+        e["neck_refusals"] = neck_refusal_lines(_bad)
+    # docs/physics-subjects.md PR 5: a Path's length budget, against the copper its links own.
+    from .route_verify import path_length_lines, path_lengths
+
+    e["path_lengths"] = path_lengths(final_text, cs_)
+    # docs/physics-subjects.md PR 8: each station's joint to its pour, against the station's draw.
+    from .route_verify import pour_joint_lines, pour_joints
+
+    e["pour_joints"] = pour_joints(final_text, cs_)
+    # docs/direction.md §4c: every part whose orientation matters carries one good mark, measured on the
+    # emitted board (its footprints' silk and the board's own drawings), and no mark names another pin.
+    from .orient import check_text as orient_check
+    from .stackup import get_stackup, silk_limits
+
+    e["orientation"] = orient_check(final_text, design, silk_limits(get_stackup(compile_design(design).stackup)))
+
+    gate_fails = [
+        ("a path's copper meets its net outside its stations: ", junction_lines(e["junctions"])),
+        # Postfix B7: an unrouted net's copper is withheld from the emitted board, so R-X4 on it would blame a
+        # link the router did lay ("no copper joins J_IN.1 to C_IN1.1") rather than the one that failed; the
+        # unrouted error states that net's failure.
+        ("a declared path is not fed in its order: ", [f for f in e["chains"]["fails"] if f.split(" ", 1)[0] not in unrouted]),
+        ("a differential pair is not coupled: ", e["pairs"]["fails"]),
+        ("two grounds are tied at more than one point: ", e["bridges"]["fails"]),
+        ("a parallel via is not parallel: ", e["parallel"]["fails"]),
+        ("a thermal land is not served: ", e["thermal"]["fails"]),
+        ("a guard is not welded to its pour: ", e["guards"]["fails"]),
+        ("a plane stitch does not tie both planes: ", e["planes_stitched"]["fails"]),
+        ("a path is longer than its length_mm: ", path_length_lines(e["path_lengths"])),
+        ("a joint to a pour carries less than its station draws: ", pour_joint_lines(e["pour_joints"])),
+        ("a part's orientation is not marked on the silkscreen: ", e["orientation"]["fails"]),
+        # KiCad's DRC flags silk on a mask opening only where they overlap; the fab's clearance is measured here.
+        ("the silkscreen is nearer a pad's mask opening than the fab prints: ", e["orientation"]["silk_mask"]),
+        ("the planes the taps weld to: ", list(planes_fails)),
+    ]
+    return e, gate_fails
+
+
 def emitted_copper_bar(entry: dict, final_text: str, doc) -> dict:
     """The copper census (`copper_bar`) of the **emitted** board, with each piece's reason and owner
     read off its `pcbc:` role group (`roles_doc`). Copper in no group is `leftover` (a core line's)."""
@@ -1728,66 +1798,8 @@ def _build_job(
 
             cs_ = compile_design(design).constraints
             entry["same_net_slots"] = same_net_slots(final_text, cs_.stackup.clearance_min) if cs_ is not None else []
-            entry["chains"] = _chain_gate(final_text, design)
-            entry["pairs"] = _pair_gate(final_text, design)
-            entry["returns"] = _return_gate(final_text, design)
-            entry["parallel"] = _barrel_gate(final_text, doc, design)
-            entry["thermal"] = _thermal_gate(final_text, doc, design, step.get("notes") or ())
-            entry["guards"] = _guard_gate(final_text, doc)
-            entry["planes_stitched"] = _stitch_gate(final_text, doc)
-            entry["bridges"] = _bridge_gate(final_text, design)
-            # docs/net-path-physics.md §3.2/§4.6: the junction rules measured on the emitted board, at
-            # the net's clearance, on pcbc's copper and on copper no role group owns (a core line's).
-            # Fatal since refutation round 2: a sense tap a core line joins to the rail mid-trace built ok.
-            from .route_verify import path_junctions
-
-            entry["junctions"] = path_junctions(final_text, design, cs_) if cs_ is not None else []
-            from .route_verify import junction_lines, switch_copper, switch_copper_lines
-
-            # Decision 2: a switch node's copper area, measured on the emitted board and reported (never a gate).
-            entry["switch_copper"] = switch_copper_lines(switch_copper(final_text, cs_)) if cs_ is not None else []
-            # Decision 1: every pad neck on the emitted board, listed; a narrow link piece that is not one is
-            # listed here and fails the fab ampacity gate (`copper.power_ampacity_failures`).
-            from .route_verify import gate_roles, neck_lines, neck_refusal_lines, pad_necks
-
-            if cs_ is not None:
-                _nk, _bad = pad_necks(final_text, cs_, gate_roles(final_text, cs_))
-                entry["necks"] = neck_lines(_nk)
-                entry["neck_refusals"] = neck_refusal_lines(_bad)
-            # docs/physics-subjects.md PR 5: a Path's length budget, against the copper its links own.
-            from .route_verify import path_length_lines, path_lengths
-
-            entry["path_lengths"] = path_lengths(final_text, cs_)
-            # docs/physics-subjects.md PR 8: each station's joint to its pour, against the station's draw.
-            from .route_verify import pour_joint_lines, pour_joints
-
-            entry["pour_joints"] = pour_joints(final_text, cs_)
-            # docs/direction.md §4c: every part whose orientation matters carries one good mark, measured on the
-            # emitted board (its footprints' silk and the board's own drawings), and no mark names another pin.
-            from .orient import check_text as orient_check
-            from .stackup import get_stackup, silk_limits
-
-            entry["orientation"] = orient_check(final_text, design, silk_limits(get_stackup(compile_design(design).stackup)))
-
-            gate_fails = [
-                ("a path's copper meets its net outside its stations: ", junction_lines(entry["junctions"])),
-                # Postfix B7: an unrouted net's copper is withheld from the emitted board, so R-X4 on it would blame a
-                # link the router did lay ("no copper joins J_IN.1 to C_IN1.1") rather than the one that failed; the
-                # unrouted error states that net's failure.
-                ("a declared path is not fed in its order: ", [f for f in entry["chains"]["fails"] if f.split(" ", 1)[0] not in unrouted]),
-                ("a differential pair is not coupled: ", entry["pairs"]["fails"]),
-                ("two grounds are tied at more than one point: ", entry["bridges"]["fails"]),
-                ("a parallel via is not parallel: ", entry["parallel"]["fails"]),
-                ("a thermal land is not served: ", entry["thermal"]["fails"]),
-                ("a guard is not welded to its pour: ", entry["guards"]["fails"]),
-                ("a plane stitch does not tie both planes: ", entry["planes_stitched"]["fails"]),
-                ("a path is longer than its length_mm: ", path_length_lines(entry["path_lengths"])),
-                ("a joint to a pour carries less than its station draws: ", pour_joint_lines(entry["pour_joints"])),
-                ("a part's orientation is not marked on the silkscreen: ", entry["orientation"]["fails"]),
-                # KiCad's DRC flags silk on a mask opening only where they overlap; the fab's clearance is measured here.
-                ("the silkscreen is nearer a pad's mask opening than the fab prints: ", entry["orientation"]["silk_mask"]),
-                ("the planes the taps weld to: ", entry["planes"]["fails"]),
-            ]
+            gates, gate_fails = text_gates(final_text, design, doc, cs_, notes=step.get("notes") or (), unrouted=unrouted, planes_fails=entry["planes"]["fails"])
+            entry.update(gates)
             if not unrouted:
                 for head, fl in gate_fails:
                     if fl:

@@ -2752,7 +2752,7 @@ def load(path: str | pathlib.Path) -> Part:
     return load_part(p)
 
 
-def load_board(path: str | pathlib.Path, core: bool = True, schematic_core: bool = True) -> Design:
+def load_board(path: str | pathlib.Path, core: bool = True, schematic_core: bool = True, core_path: str | pathlib.Path | None = None) -> Design:
     """Execute a board.py and return the collected design; with `core` (the default), then the
     `layout.core.py` beside it, under its own trace (docs/board-outline.md A.2); with `schematic_core` (the
     default), then the `schematic.core.py` beside it, after the load trace has closed, under its own trace
@@ -2761,7 +2761,9 @@ def load_board(path: str | pathlib.Path, core: bool = True, schematic_core: bool
     `board.py` is the circuit and its physics only (docs/direction.md §2, 2026-10-03). A `Place`,
     `Region`, `Keepout`, `Outline` or a `Board()` size it writes, by any import path, is recorded and
     refused once the file has run, each naming its line and `layout.core.py`, the file it belongs in.
-    The schematic stage loads with `core=False`: a core error never blocks `pcbc sch`."""
+    The schematic stage loads with `core=False`: a core error never blocks `pcbc sch`. `core_path` loads that
+    file in place of the `layout.core.py` beside `path` (`pcbc tool move`'s overlay: a copy with the same line
+    numbers, so every fact names the real line)."""
     global _board_dir, _board_path, _board_exec
     path = pathlib.Path(path).resolve()
     reset()
@@ -2847,7 +2849,7 @@ def load_board(path: str | pathlib.Path, core: bool = True, schematic_core: bool
     _refuse_layout_state(design, path)
     _refuse_layout_in_board(design, path)
     if core:
-        _load_core_into(design, path)
+        _load_core_into(design, path, core_path)
     else:
         design.core_loaded = False
     if schematic_core:
@@ -2861,13 +2863,13 @@ CORE_FILE = "layout.core.py"
 _FID = re.compile(r"FID\d+")
 
 
-def _load_core_into(design: Design, path: pathlib.Path) -> None:
+def _load_core_into(design: Design, path: pathlib.Path, core_path: str | pathlib.Path | None = None) -> None:
     """Run the `layout.core.py` beside `path` into `design` (its reads to `design.core_reads`), then the facts
     that need both files: a `Place` names a part of `board.py`, and the declared outline, if any, is the
     board's (docs/board-outline.md A.2-A.3)."""
     from .trace import tracing
 
-    cp = path.parent / CORE_FILE
+    cp = pathlib.Path(core_path) if core_path is not None else path.parent / CORE_FILE
     design.core_loaded = True
     if cp.exists():
         with tracing("load", path.parent) as seen:

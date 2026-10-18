@@ -1,0 +1,1382 @@
+"""`pcbc tool`: the router as a call, the AI as the driver (`docs/ai-tools.md`).
+
+Every call is `pcbc tool <cmd> <board.py> ...` and prints one JSON document. A refusal exits 1 with
+`{"ok": false, "facts": [...]}`; every fact says what, where and under which line, and never proposes an
+edit (`docs/direction.md` §7b).
+
+The session is a saved file under `layout/<name>/tool/` (no process): `session.pkl` holds the placement
+the router reads and every session piece with its handle; `session.json` the shas it was made from;
+`journal.jsonl` one line per call. Nothing a build reads is written here, and the build never opens this
+directory. The tool's one lasting output is `layout.core.py` lines, written only by `commit`; the next
+`pcbc build` is the judge.
+
+Handles: `g<line>` is a `layout.gen.py` line, `c<line>` a `layout.core.py` line, `t<n>.<k>` piece k of
+tool call n (`t<n>` the whole call). A link is `NET:A->B`; `NET` is every open link of the net; `NET#k`
+the k-th open link `state` lists for it.
+
+Every search is the build's own (`route_native.link_physics`, `_link`, `link_pieces`, `link_failure`),
+so the batch and the tool cannot drift apart. Options only narrow a link's physics, never loosen it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import hashlib
+import json
+import math
+import pickle
+import sys
+import time
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+TOOL_DIR = "tool"
+BUDGET = 50_000
+"""The tool's default cap on a search's node expansions (the batch's is `route_cost.BUDGET`, 200,000)."""
+VERSION = 1
+
+
+class Refused(Exception):
+    """A call the tool refuses: its facts."""
+
+    def __init__(self, facts):
+        super().__init__("; ".join(facts))
+        self.facts = list(facts)
+
+
+# --- the session ------------------------------------------------------------------------------------
+
+
+@dataclass
+class Entry:
+    """One session piece: its handle, where it came from ("g" a gen line, "t" a tool call), the piece."""
+
+    h: str
+    origin: str
+    piece: object
+    call: int = 0
+    link: str = ""  # the link spec a tool call laid it for
+
+
+@dataclass
+class State:
+    board: str
+    name: str
+    source: str  # "gen" | "core"
+    job: object
+    feet: tuple
+    poses: list
+    base_text: str
+    rest_cu: list  # copper the session never routes: pours, rule areas (gen's, or the placement's and plane pours)
+    rest_gr: list  # drawings: gen's (no role groups), or the placement's and its marks
+    entries: list = field(default_factory=list)
+    calls: int = 0
+    open0: dict = field(default_factory=dict)
+    touched: set = field(default_factory=set)  # nets a tool call routed or ripped
+    moved: dict = field(default_factory=dict)  # ref -> the overlay's Place() text
+    last: dict = field(default_factory=dict)  # the last failure's or blockers' items, for `show`
+    notes: list = field(default_factory=list)
+    version: int = VERSION
+
+
+def session_dir(board: Path) -> Path:
+    from .project import layout_dir
+
+    return layout_dir(Path(board).resolve()) / TOOL_DIR
+
+
+def _sha_text(s: str) -> str:
+    return hashlib.sha256(s.encode()).hexdigest()
+
+
+def _sha(path: Path) -> str | None:
+    p = Path(path)
+    return hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else None
+
+
+def _overlay(board: Path) -> Path:
+    return session_dir(board) / "overlay" / "layout.core.py"
+
+
+def _inputs_now(board: Path, design) -> dict:
+    from .build import _inputs
+
+    got = _inputs(board, design)
+    return {k: got[k] for k in ("board", "core", "parts", "modules")}
+
+
+def _load_design(board: Path, overlay: bool = True):
+    from .language import load_board
+
+    ov = _overlay(board)
+    return load_board(board, core_path=ov if (overlay and ov.exists()) else None)
+
+
+def _gen_file(board: Path) -> Path:
+    from .project import layout_dir
+
+    return layout_dir(Path(board).resolve()) / "routed" / "layout.gen.py"
+
+
+def _line_of(where: str) -> str:
+    return where.rsplit(":", 1)[-1] if where and ":" in where else ""
+
+
+@dataclass
+class Ctx:
+    """One call's live state: the design (board.py + layout.core.py or the overlay), the session, the
+    core copper, the scene and every scene item's handle."""
+
+    board: Path
+    design: object
+    st: State
+    core_cu: list
+    core_gr: list
+    scene: object
+    handles: dict  # scene item id -> handle
+    core_tracks: list
+    wall0: float
+
+
+def _core(design, board: Path, st: State):
+    from .layout_emit import stamp
+    from .layout_job import load_core
+
+    raw, gr = load_core(design, board, None, name=st.name)
+    core_cu = stamp(design, raw, outline=st.job.outline) if raw else []
+    return core_cu, gr
+
+
+def _scene(design, st: State, core_cu, entries=None):
+    """The session's scene: the parts (`build_scene`), the core copper (and its rule areas as walls), the
+    session pieces, and the zone rules of the core pours and the plane pours, as the build's router sees them."""
+    from .route_native import _core_keepouts, _core_piece, plane_pours, zone_rules_of
+    from .route_scene import build_scene
+
+    job = st.job
+    sc = build_scene(design, job, job.constraints, st.feet)
+    handles: dict[int, str] = {}
+    core_pieces = [(c, p) for c in core_cu for p in _core_piece(c)]
+    added = sc.add(sc.item_of(p) for _c, p in core_pieces)
+    core_tracks = []
+    for (c, p), it in zip(core_pieces, added):
+        handles[it.id] = "c" + _line_of(c.where or "")
+        if p.kind in ("seg", "via"):
+            core_tracks.append((p, it))
+    walls = _core_keepouts(core_cu, sc)
+    if walls:
+        for it in sc.add(walls):
+            handles[it.id] = "c" + _line_of(str(it.owner).split(" ")[0])
+    ents = st.entries if entries is None else entries
+    for e, it in zip(ents, sc.add(sc.item_of(e.piece) for e in ents)):
+        handles[it.id] = e.h
+    sc.zone_rules = tuple(sc.zone_rules) + zone_rules_of([c for c in core_cu if c.kind == "pour"]) + zone_rules_of(plane_pours(design, job, st.name))
+    return sc, handles, core_tracks
+
+
+def _save(board: Path, st: State, extra: dict | None = None) -> None:
+    d = session_dir(board)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "session.pkl").write_bytes(pickle.dumps(st, protocol=5))
+    if extra is not None:
+        (d / "session.json").write_text(json.dumps(extra, indent=1, sort_keys=True) + "\n")
+
+
+def _stamp_doc(board: Path) -> dict:
+    p = session_dir(board) / "session.json"
+    return json.loads(p.read_text()) if p.exists() else {}
+
+
+def _ctx(board: Path) -> Ctx:
+    """Load the session, refusing any drift of its sources (naming the file)."""
+    t0 = time.perf_counter()
+    board = Path(board).resolve()
+    d = session_dir(board)
+    if not (d / "session.pkl").exists():
+        raise Refused([f"no tool session for {board.name}: {d}/session.pkl does not exist (run `pcbc tool open {board.name}`)"])
+    st: State = pickle.loads((d / "session.pkl").read_bytes())
+    if getattr(st, "version", 0) != VERSION:
+        raise Refused([f"{d}/session.pkl was written by another version of pcbc tool; run `pcbc tool open` again"])
+    doc = _stamp_doc(board)
+    design = _load_design(board)
+    now = _inputs_now(board, design)
+    was = doc.get("inputs") or {}
+    facts = []
+    if now["board"] != was.get("board"):
+        facts.append(f"{board.name} changed since `pcbc tool open` (sha {str(was.get('board'))[:12]} then, {str(now['board'])[:12]} now); the session's placement and facts are of the old file")
+    if now["core"] != was.get("core") and now["core"] != doc.get("core_written"):
+        facts.append(f"layout.core.py changed since the session last read or wrote it (sha {str(doc.get('core_written') or was.get('core'))[:12]} then, {str(now['core'])[:12]} now)")
+    if now["parts"] != was.get("parts") or now["modules"] != was.get("modules"):
+        facts.append("a part file or a module board.py imports changed since `pcbc tool open`")
+    if st.source == "gen" and doc.get("gen") and _sha(_gen_file(board)) != doc.get("gen") and not doc.get("core_written"):
+        facts.append(f"layout.gen.py changed since `pcbc tool open` read it as obstacles ({_gen_file(board)})")
+    if facts:
+        raise Refused(facts + ["run `pcbc tool open` again"])
+    core_cu, core_gr = _core(design, board, st)
+    sc, handles, core_tracks = _scene(design, st, core_cu)
+    return Ctx(board, design, st, core_cu, core_gr, sc, handles, core_tracks, t0)
+
+
+def _journal(board: Path, n: int, cmd: str, args: list, result: dict, wall: float) -> None:
+    d = session_dir(board)
+    d.mkdir(parents=True, exist_ok=True)
+    with (d / "journal.jsonl").open("a") as f:
+        f.write(json.dumps({"n": n, "cmd": cmd, "args": args, "ok": result.get("ok"), "wall_s": round(wall, 4), "result": result}, default=str, sort_keys=True) + "\n")
+
+
+# --- shapes as JSON ---------------------------------------------------------------------------------
+
+
+def _r(v, n=4):
+    return round(float(v), n)
+
+
+def _pt(p):
+    return [_r(p[0]), _r(p[1])]
+
+
+def piece_doc(p, h: str = "") -> dict:
+    if p.kind == "seg":
+        d = {"kind": "seg", "layer": p.layer, "a": _pt(p.a), "b": _pt(p.b), "w": _r(p.w), "len": _r(math.dist(p.a, p.b))}
+    else:
+        d = {"kind": "via", "at": _pt(p.a), "size": _r(p.w), "drill": _r(p.drill or 0.0), "layers": list(p.layer)}
+    d["net"] = p.net
+    d["reason"] = p.reason
+    if p.link:
+        d["link"] = p.link
+    if h:
+        d = {"h": h, **d}
+    return d
+
+
+def _item_doc(ctx: Ctx, it, net: str = "") -> dict:
+    from .route_native import _source_of
+
+    h = ctx.handles.get(it.id, "")
+    if h.startswith("g"):
+        src = f"layout.gen.py:{h[1:]} ({it.reason or 'copper'}, build output of the last build, read as an obstacle)"
+    elif h.startswith("t"):
+        e = next((e for e in ctx.st.entries if e.h == h), None)
+        src = f"tool call {h[1:].split('.')[0]}" + (f" ({e.link})" if e and e.link else "")
+    else:
+        src = _source_of(ctx.design, it, net)
+        h = {"pad": f"pad:{it.owner}", "edge": "edge", "keepout": f"keepout:{str(it.owner).replace('keepout ', '')}", "hole": f"hole:{it.owner}"}.get(it.kind, h)
+    return {"h": h or None, "kind": it.kind, "net": it.net or None, "owner": str(it.owner), "layers": sorted(it.layers), "box": [_r(v) for v in it.box()], "source": src}
+
+
+# --- links ------------------------------------------------------------------------------------------
+
+
+@dataclass
+class NetView:
+    net: str
+    nc: object
+    layers: tuple
+    terms: list
+    links: list
+    find: object
+    union: object
+    fielded: bool
+    station_paths: dict
+
+
+def _net_view(ctx: Ctx, net: str) -> NetView:
+    from .route_cost import net_cost
+    from .route_native import net_links, route_layers
+
+    cs = ctx.st.job.constraints
+    nc = net_cost(cs, net)
+    layers = route_layers(ctx.scene, nc)
+    terms, links, (find, union) = net_links(ctx.design, ctx.scene, net, ctx.core_tracks, cs)
+    fielded = bool(hasattr(cs, "fielded") and cs.fielded(net))
+    station_paths: dict = {}
+    if fielded:
+        idx_of = {t.owner: k for k, t in enumerate(terms)}
+        for n_path, ps in enumerate(cs.by_net(net).paths):
+            for stn in ps.stations:
+                for pid in stn:
+                    if pid in idx_of:
+                        station_paths.setdefault(idx_of[pid], set()).add(n_path)
+    return NetView(net, nc, layers, terms, links, find, union, fielded, station_paths)
+
+
+def _bridges(v: NetView, find, i: int, j: int) -> bool:
+    """`route_nets.bridges`: would an off-path link join two components holding stations of one path?"""
+    if not v.station_paths:
+        return False
+    ri, rj = find(i), find(j)
+    a = set().union(*(s for k, s in v.station_paths.items() if find(k) == ri)) if any(find(k) == ri for k in v.station_paths) else set()
+    b = set().union(*(s for k, s in v.station_paths.items() if find(k) == rj)) if any(find(k) == rj for k in v.station_paths) else set()
+    return bool(a & b)
+
+
+def open_list(v: NetView) -> list[tuple[int, int, object]]:
+    """The links the batch would lay on this net now, in its order: every declared path link first, then
+    Kruskal, skipping a pair already joined (by copper or by an earlier link of this list) and an off-path
+    link that would bridge two stations of one path."""
+    from .route_native import _uf
+
+    f2, u2 = _uf(len(v.terms))
+    for i in range(len(v.terms)):
+        r = v.find(i)
+        if r != i:
+            u2(i, r)
+    out = []
+    for i, j, lk in v.links:
+        if f2(i) == f2(j):
+            continue
+        if lk is None and _bridges(v, f2, i, j):
+            continue
+        out.append((i, j, lk))
+        u2(i, j)
+    return out
+
+
+def _spec(v: NetView, i: int, j: int) -> str:
+    return f"{v.net}:{v.terms[i].owner}->{v.terms[j].owner}"
+
+
+def _match(t, name: str) -> bool:
+    return t.owner == name or t.owner.split("@")[0] == name
+
+
+def resolve_links(ctx: Ctx, spec: str) -> tuple[NetView, list[tuple[int, int, object]]]:
+    """`NET:A->B`, `NET` or `NET#k` -> the net's view and the links it names (each open)."""
+    if ":" in spec:
+        net, rest = spec.split(":", 1)
+        if "->" not in rest:
+            raise Refused([f"{spec!r}: a link is NET:A->B"])
+        a, b = (x.strip() for x in rest.split("->", 1))
+    else:
+        net, a, b = spec, None, None
+    k = None
+    if a is None and "#" in net:
+        net, ks = net.split("#", 1)
+        k = int(ks)
+    nets = {it.net for it in ctx.scene.items if it.kind == "pad" and it.net}
+    if net not in nets:
+        raise Refused([f"{net!r} is not a net with a pad on this board"])
+    v = _net_view(ctx, net)
+    ol = open_list(v)
+    if a is None:
+        if k is None:
+            return v, ol
+        if not 1 <= k <= len(ol):
+            raise Refused([f"{net}#{k}: {net} has {len(ol)} open link(s) (`pcbc tool state`)"])
+        return v, [ol[k - 1]]
+    ia = [x for x, t in enumerate(v.terms) if _match(t, a)]
+    ib = [x for x, t in enumerate(v.terms) if _match(t, b)]
+    if not ia or not ib:
+        missing = a if not ia else b
+        raise Refused([f"{missing!r} is not a terminal of {net} (its terminals: {', '.join(t.owner for t in v.terms[:24])})"])
+    for i, j, lk in ol:
+        if (i in ia and j in ib) or (i in ib and j in ia):
+            return v, [(i, j, lk)] if i in ia else [(j, i, lk)]
+    i, j = ia[0], ib[0]
+    if v.find(i) == v.find(j):
+        raise Refused([f"{spec}: {a} and {b} are already joined by {net}'s copper"])
+    lk = None
+    cs = ctx.st.job.constraints
+    if hasattr(cs, "link"):
+        lk = cs.link(net, v.terms[i].owner, v.terms[j].owner)
+    if lk is None and _bridges(v, v.find, i, j):
+        raise Refused([f"{spec}: an off-path link may not join two components that hold stations of one Path (docs/net-path-physics.md §4.2); the path's own links join them"])
+    return v, [(i, j, lk)]
+
+
+def _physics_doc(lnc, llayers, lk, cs=None) -> dict:
+    d = {
+        "layers": list(llayers),
+        "width_mm": {L: _r(lnc.width_on(L)) for L in llayers},
+        "clearance_mm": _r(lnc.clearance_mm),
+        "vias": {"allowed": lnc.via_allowed, "count_max": lnc.via_count_max, "dia": _r(lnc.via_dia), "drill": _r(lnc.via_drill)},
+        "source": {k: str(v) for k, v in (lnc.prov or {}).items()},
+    }
+    if lnc.group is not None and getattr(lnc.group, "count", 1) > 1:
+        g = lnc.group
+        d["vias"]["group"] = {"count": g.count, "pitch_mm": g.pitch_mm, "landing_mm": g.landing_mm, "length_mm": g.length_mm}
+    if lk is not None:
+        d["path"] = lk.source
+        d["width_source"] = {L: dv.line() for L, dv in lk.width if L in llayers}
+        if lk.current is not None:
+            d["amps"] = lk.current.amps
+            d["temp_rise_c"] = lk.current.temp_rise_c
+        if cs is not None:
+            ps = next((p for c in cs.constraints for p in (c.paths or ()) if any(x.key == lk.key for x in p.links)), None)
+            if ps is not None and ps.length_mm:
+                d["path_length_mm"] = {"max": ps.length_mm, "source": ps.length_src or "the path kind's default"}
+    if lnc.length_max_mm:
+        d["length_max_mm"] = lnc.length_max_mm
+    return d
+
+
+def _vias_used(st: State, net: str) -> int:
+    from .route_native import GROUP_REASON
+
+    return sum(1 for e in st.entries if e.piece.net == net and e.piece.kind == "via" and e.piece.reason in ("route", GROUP_REASON))
+
+
+# --- options ----------------------------------------------------------------------------------------
+
+
+def _parse_pt(s: str):
+    s = s.strip()
+    lay = None
+    if "@" in s:
+        s, lay = s.split("@", 1)
+    x, y = (float(v) for v in s.split(","))
+    return (x, y), lay
+
+
+def _parse_box(s: str):
+    lay = None
+    if "@" in s:
+        s, lay = s.split("@", 1)
+    x0, y0, x1, y1 = (float(v) for v in s.split(","))
+    return (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)), lay
+
+
+def narrow(lnc, llayers, lk, *, layers=None, width=None, vias_max=None):
+    """The link's physics narrowed by the options, or the facts why an option would loosen it."""
+    facts = []
+    if layers:
+        bad = [L for L in layers if L not in llayers]
+        if bad:
+            facts.append(f"--layers {','.join(bad)}: not a layer this link may use ({', '.join(llayers)}; {lnc.prov.get('layers') or lnc.prov.get('link') or 'the NetReq'})")
+        llayers = tuple(L for L in llayers if L in layers)
+    if width is not None:
+        low = [(L, lnc.width_on(L)) for L in llayers if width < lnc.width_on(L) - 1e-9]
+        if low:
+            facts.append(
+                f"--width {width:g}: narrower than the compiled width "
+                + ", ".join(f"{w:g} mm on {L}" for L, w in low)
+                + f" ({lnc.prov.get('link') or lnc.prov.get('width_mm')})"
+            )
+        else:
+            lw = tuple((L, max(width, lnc.width_on(L))) for L in (lnc.layers or llayers))
+            lnc = replace(lnc, width_mm=max(width, lnc.width_mm), layer_widths=lw)
+    if vias_max is not None:
+        if lnc.via_count_max is not None and vias_max > lnc.via_count_max:
+            facts.append(f"--vias-max {vias_max}: above the budget of {lnc.via_count_max} ({lnc.prov.get('vias') or lnc.prov.get('link') or 'the NetReq'})")
+        elif vias_max > 0 and not lnc.via_allowed:
+            facts.append(f"--vias-max {vias_max}: this link allows no vias ({lnc.prov.get('vias') or 'its path or preset'})")
+        else:
+            lnc = replace(lnc, via_count_max=vias_max)
+    return lnc, llayers, facts
+
+
+# --- route ------------------------------------------------------------------------------------------
+
+
+def _avoid_items(sc, boxes):
+    from .route_geom import Shape, hull
+    from .route_scene import Item
+
+    out = []
+    for k, (b, lay) in enumerate(boxes):
+        pts = ((b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3]))
+        lays = frozenset([lay]) if lay else frozenset(sc.layers)
+        out.append(Item(0, "keepout", "", lays, Shape(hull(pts), 0.0), None, None, f"--avoid {k + 1} ({b[0]:g},{b[1]:g},{b[2]:g},{b[3]:g})", reason="tool"))
+    return out
+
+
+def _search(ctx: Ctx, v: NetView, i: int, j: int, lk, opts: dict):
+    """One link under its own physics (narrowed by `opts`), with its waypoints and avoid boxes. Returns
+    (pieces or None, a dict of facts about the search, the scene it searched, lnc, llayers)."""
+    from .route_cost import Router
+    from .route_native import EndTerminal, _is_pad, _link, _Point, link_failure, link_physics, link_pieces
+
+    cs = ctx.st.job.constraints
+    sc = ctx.scene
+    lnc, llayers = link_physics(sc, cs, v.net, v.nc, v.layers, lk, v.fielded)
+    lnc, llayers, facts = narrow(lnc, llayers, lk, layers=opts.get("layers"), width=opts.get("width"), vias_max=opts.get("vias_max"))
+    if facts:
+        raise Refused(facts)
+    used = _vias_used(ctx.st, v.net)
+    left = None if lnc.via_count_max is None else max(0, lnc.via_count_max - used)
+    budget = opts.get("budget") or BUDGET
+    avoid = opts.get("avoid") or []
+    ways = opts.get("waypoints") or []
+    work = sc
+    if avoid or ways:
+        work = sc.fork()
+        if avoid:
+            for it in work.add(_avoid_items(sc, avoid)):
+                ctx.handles[it.id] = f"avoid{len([h for h in ctx.handles.values() if h.startswith('avoid')]) + 1}"
+    ta, tb = v.terms[i], v.terms[j]
+    info = {"expanded": 0, "legs": []}
+    if not ways:
+        runs, r, reachable = _link(work, lnc, llayers, ta, tb, left, budget)
+        info["expanded"] = r.expanded
+        if runs is None:
+            f = link_failure(work, v.net, v.terms, v.find, i, j, r, reachable, lnc, llayers, lk)
+            return None, {**info, "failed": f, "budget_hit": r.expanded >= budget}, work, lnc, llayers
+        return link_pieces(v.net, lnc, runs, r, lk, v.fielded), info, work, lnc, llayers
+    # Waypoints: one leg per pair of consecutive points, each the router's own search between them; a leg
+    # joins the fork before the next is searched. `@L` is the layer the copper passes the waypoint on.
+    pts = [(ta, None)] + [(EndTerminal(f"waypoint {k + 1} ({p[0]:g},{p[1]:g})", v.net, "--waypoints", frozenset([L] if L else llayers), _Point(-1 - k, p)), L) for k, (p, L) in enumerate(ways)] + [(tb, None)]
+    for _t, L in pts:
+        if L and L not in llayers:
+            raise Refused([f"--waypoints @{L}: not a layer this link may use ({', '.join(llayers)})"])
+    pieces = []
+    exempt = frozenset(x for x in (ta.ref, tb.ref) if x)
+    arrive = None
+    for k in range(len(pts) - 1):
+        (s, sL), (e, eL) = pts[k], pts[k + 1]
+        la = tuple(L for L in llayers if L in s.layers) if k == 0 else ((sL,) if sL else ((arrive,) if arrive else llayers))
+        lb = tuple(L for L in llayers if L in e.layers) if k == len(pts) - 2 else ((eL,) if eL else llayers)
+        r = Router(work, lnc, llayers, exempt=exempt, vias_left=left, budget=budget)
+        runs = r.link(s.item.at(), e.item.at(), la=la or None, lb=lb or None, pa=s.item if (k == 0 and _is_pad(s)) else None, pb=e.item if (k == len(pts) - 2 and _is_pad(e)) else None) if la and lb else None
+        info["expanded"] += r.expanded
+        info["legs"].append({"from": s.owner, "to": e.owner, "ok": runs is not None, "expanded": r.expanded})
+        if runs is None:
+            from .route_native import _uf
+
+            f2, _u = _uf(2)
+            f = link_failure(work, v.net, [s, e], f2, 0, 1, r, bool(la and lb), lnc, llayers, lk)
+            f = replace(f, why=f"leg {k + 1} of {len(pts) - 1} ({s.owner} -> {e.owner}): " + (f.why or "no path"))
+            return None, {**info, "failed": f, "budget_hit": r.expanded >= budget}, work, lnc, llayers
+        leg = link_pieces(v.net, lnc, runs, r, lk, v.fielded)
+        arrive = runs[-1][0]
+        if left is not None:
+            left = max(0, left - sum(1 for p in leg if p.kind == "via"))
+        work.add(work.item_of(p) for p in leg)
+        pieces += leg
+    return pieces, info, work, lnc, llayers
+
+
+def _judge(ctx: Ctx, pieces, lnc) -> tuple[list[str], list[str]]:
+    """The new copper against the real scene: (refusals, notes). Refusals are what the batch holds router
+    copper to: every clearance rule of `route_scene.clashes` (the mask rule is advisory) and the link's
+    junction rule. Notes are `verify_copper`'s other rules (octilinear legs, turns, short legs, fanout
+    lanes), the patterns' self-check, which the batch does not hold router copper to."""
+    from .route_scene import ADVISORY, clashes
+    from .route_verify import verify_copper
+
+    bad = []
+    for k, p in enumerate(pieces):
+        for c in clashes(ctx.scene, [p], p.net):
+            if c.rule in ADVISORY:
+                continue
+            bad.append(f"piece {k + 1} ({p.kind} on {p.layer if p.kind == 'seg' else 'all layers'}): {c.rule} against {ctx.handles.get(c.item.id) or c.item.label()} at ({c.at[0]:.4g},{c.at[1]:.4g}): {c.have:g} mm of {c.need:g} mm ({c.why})")
+    if lnc.rule is not None:
+        hit = lnc.rule.clashes(ctx.scene, pieces)
+        if hit is not None:
+            it = ctx.scene.items[hit]
+            bad.append(f"the junction rule: the copper meets {it.label()} ({ctx.handles.get(it.id) or it.kind}) outside its station pads at {lnc.rule.clearance:g} mm")
+    sc = ctx.scene.fork()
+    added = sc.add(sc.item_of(p) for p in pieces)
+    notes = [x for x in verify_copper(sc, pieces, ctx.st.job.constraints, ids=[it.id for it in added]) if "breaks" not in x]
+    return bad, notes
+
+
+def _lengths(pieces) -> dict:
+    out: dict[str, float] = {}
+    for p in pieces:
+        if p.kind == "seg":
+            out[p.layer] = out.get(p.layer, 0.0) + math.dist(p.a, p.b)
+    return {k: _r(v, 3) for k, v in sorted(out.items())}
+
+
+def _fail_doc(ctx: Ctx, f, work, lnc, n: int) -> dict:
+    from .route_native import RouteOut, move_lines, write_problems
+
+    out = RouteOut(failed=[f], scene=work)
+    text = move_lines(ctx.design, ctx.st.job, out, problems_dir=f"layout/{ctx.st.name}/tool/problems/t{n}")
+    write_problems(session_dir(ctx.board) / "problems" / f"t{n}", ctx.design, ctx.st.job, work, out)
+    blockers = []
+    for iid, hits in f.blockers:
+        it = work.items[iid]
+        blockers.append({**_item_doc(ctx, it, f.net), "hits": hits})
+    ctx.st.last = {"kind": "failure", "net": f.net, "items": [b["box"] + [b["layers"]] for b in blockers], "ends": [list(f.at_a), list(f.at_b)]}
+    return {"routed": False, "fact": text[0] if text else f.why, "why": f.why, "blockers": blockers, "ends": {f.a: _pt(f.at_a), f.b: _pt(f.at_b)}, "layers": list(f.layers)}
+
+
+def cmd_route(ctx: Ctx, a) -> dict:
+    v, links = resolve_links(ctx, a.link)
+    if not links:
+        return {"ok": True, "routed": [], "fact": f"{v.net} has no open link"}
+    opts = {
+        "layers": a.layers.split(",") if a.layers else None,
+        "width": a.width,
+        "vias_max": a.vias_max,
+        "budget": a.budget,
+        "waypoints": [_parse_pt(s) for s in a.waypoints.split(";") if s.strip()] if a.waypoints else [],
+        "avoid": [_parse_box(s) for s in (a.avoid or [])],
+    }
+    if (opts["waypoints"] or opts["avoid"]) and len(links) > 1:
+        raise Refused([f"--waypoints and --avoid belong to one link; {a.link} names {len(links)} (use NET:A->B or NET#k)"])
+    n = ctx.st.calls
+    results = []
+    before = _open_counts(ctx.scene)
+    k_piece = 0
+    for i, j, lk in links:
+        spec = _spec(v, i, j)
+        pieces, info, work, lnc, llayers = _search(ctx, v, i, j, lk, opts)
+        row = {"link": spec, "path": lk.source if lk is not None else None, "expanded": info["expanded"], "physics": _physics_doc(lnc, llayers, lk, ctx.st.job.constraints)}
+        if info.get("legs"):
+            row["legs"] = info["legs"]
+        if pieces is None:
+            row.update(_fail_doc(ctx, info["failed"], work, lnc, n))
+            if info.get("budget_hit"):
+                row["budget"] = f"the search stopped at its budget of {opts['budget'] or BUDGET} expansions (--budget raises it; the batch's is 200000)"
+            results.append(row)
+            continue
+        bad, notes = _judge(ctx, pieces, lnc)
+        if bad:
+            row.update({"routed": False, "fact": "the copper the search laid is not legal on the session board", "clashes": bad, "notes": notes})
+            results.append(row)
+            continue
+        vias = sum(1 for p in pieces if p.kind == "via")
+        hs = []
+        if not a.dry:
+            for p in pieces:
+                k_piece += 1
+                h = f"t{n}.{k_piece}"
+                ctx.st.entries.append(Entry(h, "t", p, n, spec))
+                hs.append(h)
+            ctx.st.touched.add(v.net)
+            ctx.scene, ctx.handles, ctx.core_tracks = _scene(ctx.design, ctx.st, ctx.core_cu)
+            v = _net_view(ctx, v.net)
+        row.update(
+            {
+                "routed": True,
+                "dry": bool(a.dry),
+                "pieces": [piece_doc(p, h) for p, h in zip(pieces, hs or [""] * len(pieces))],
+                "length_mm": _lengths(pieces),
+                "vias": vias,
+                "vias_budget": lnc.via_count_max,
+                "notes": notes,
+            }
+        )
+        results.append(row)
+    after = _open_counts(ctx.scene)
+    return {"ok": all(r.get("routed") for r in results), "call": f"t{n}", "routed": results, "open_before": before.get(v.net, 0), "open_after": after.get(v.net, 0)}
+
+
+def _open_counts(sc) -> dict:
+    from .route_native import open_links
+
+    return {k: n for k, n in open_links(sc, pads_only=True).items() if n}
+
+
+# --- state / blockers / channels ---------------------------------------------------------------------
+
+
+def cmd_state(ctx: Ctx, a) -> dict:
+    from .route_native import link_physics
+    from .route_scene import net_open
+    from .route_native import free_core_ends
+
+    sc = ctx.scene
+    nets = sorted({it.net for it in sc.items if it.kind == "pad" and it.net})
+    cs = ctx.st.job.constraints
+    want = [a.net] if a.net else nets
+    rows = []
+    for net in want:
+        if len({(it.owner, it.block) for it in sc.pads_of(net)}) < 2:
+            continue
+        if not (net_open(sc, net) or free_core_ends(sc, net, ctx.core_tracks)):
+            continue
+        v = _net_view(ctx, net)
+        for k, (i, j, lk) in enumerate(open_list(v)):
+            lnc, llayers = link_physics(sc, cs, net, v.nc, v.layers, lk, v.fielded)
+            rows.append({"link": _spec(v, i, j), "ref": f"{net}#{k + 1}", "a": {"at": _pt(v.terms[i].item.at()), "layers": sorted(v.terms[i].layers)}, "b": {"at": _pt(v.terms[j].item.at()), "layers": sorted(v.terms[j].layers)}, "airwire_mm": _r(math.dist(v.terms[i].item.at(), v.terms[j].item.at()), 3), "physics": _physics_doc(lnc, llayers, lk, ctx.st.job.constraints)})
+    by: dict = {}
+    for e in ctx.st.entries:
+        by.setdefault(e.origin, {}).setdefault(e.piece.net, 0)
+        by[e.origin][e.piece.net] += 1
+    return {
+        "ok": True,
+        "board": ctx.st.name,
+        "from": ctx.st.source,
+        "open": rows,
+        "open_counts": _open_counts(sc),
+        "pieces": {"gen": by.get("g", {}), "tool": by.get("t", {})},
+        "moves": ctx.st.moved,
+        "touched": sorted(ctx.st.touched),
+        "notes": ctx.st.notes,
+    }
+
+
+def cmd_blockers(ctx: Ctx, a) -> dict:
+    """The link laid on a scene of pads, edge, keepouts and core copper only, under the same physics; every
+    item of the full session scene that ideal copper clashes with."""
+    from .route_cost import net_cost
+    from .route_native import _core_keepouts, _core_piece, _link, link_failure, link_physics, link_pieces, net_links, route_layers, zone_rules_of, plane_pours
+    from .route_scene import build_scene, clashes, ADVISORY
+
+    v, links = resolve_links(ctx, a.link)
+    if len(links) != 1:
+        raise Refused([f"blockers takes one link; {a.link} names {len(links)}"])
+    i, j, lk = links[0]
+    st = ctx.st
+    job = st.job
+    cs = job.constraints
+    bare = build_scene(ctx.design, job, cs, st.feet)
+    core_tracks = []
+    if not a.ignore_core:
+        cp = [p for c in ctx.core_cu for p in _core_piece(c)]
+        core_tracks = [(p, it) for p, it in zip(cp, bare.add(bare.item_of(p) for p in cp)) if p.kind in ("seg", "via")]
+        walls = _core_keepouts(ctx.core_cu, bare)
+        if walls:
+            bare.add(walls)
+    bare.zone_rules = tuple(bare.zone_rules) + zone_rules_of([c for c in ctx.core_cu if c.kind == "pour"]) + zone_rules_of(plane_pours(ctx.design, job, st.name))
+    nc = net_cost(cs, v.net)
+    terms, _links, (find, _u) = net_links(ctx.design, bare, v.net, core_tracks, cs)
+    ia = next((k for k, t in enumerate(terms) if t.owner == v.terms[i].owner), None)
+    ib = next((k for k, t in enumerate(terms) if t.owner == v.terms[j].owner), None)
+    if ia is None or ib is None:
+        raise Refused([f"{_spec(v, i, j)}: an end is copper of the session (a via or a free end), not a pad; blockers lays pad to pad"])
+    lnc, llayers = link_physics(bare, cs, v.net, nc, route_layers(bare, nc), lk, v.fielded)
+    lnc, llayers, facts = narrow(lnc, llayers, lk, layers=a.layers.split(",") if a.layers else None, width=a.width)
+    if facts:
+        raise Refused(facts)
+    runs, r, reachable = _link(bare, lnc, llayers, terms[ia], terms[ib], lnc.via_count_max, a.budget or BUDGET)
+    spec = _spec(v, i, j)
+    if runs is None:
+        f = link_failure(bare, v.net, terms, find, ia, ib, r, reachable, lnc, llayers, lk)
+        return {"ok": True, "link": spec, "ideal": None, "fact": f"even on pads, edge, keepouts{'' if a.ignore_core else ' and core copper'} alone the link does not route: the obstacle is placement", "why": f.why, "blockers": [{"kind": bare.items[k].kind, "owner": str(bare.items[k].owner), "net": bare.items[k].net or None, "box": [_r(x) for x in bare.items[k].box()], "hits": n} for k, n in f.blockers], "expanded": r.expanded}
+    pieces = link_pieces(v.net, lnc, runs, r, lk, v.fielded)
+    full = ctx.scene
+    rule = link_physics(full, cs, v.net, v.nc, v.layers, lk, v.fielded)[0].rule
+    seen: dict[int, dict] = {}
+    for k, p in enumerate(pieces):
+        for c in clashes(full, [p], v.net):
+            if c.rule in ADVISORY:
+                continue
+            row = seen.get(c.item.id)
+            if row is None:
+                row = seen[c.item.id] = {**_item_doc(ctx, c.item, v.net), "pieces": [], "worst": None}
+            row["pieces"].append(k)
+            gap = {"rule": c.rule, "have_mm": _r(c.have), "need_mm": _r(c.need), "at": _pt(c.at), "why": c.why}
+            if row["worst"] is None or c.need - c.have > row["worst"]["need_mm"] - row["worst"]["have_mm"]:
+                row["worst"] = gap
+        if rule is not None:
+            hit = rule.clashes(full, [p])
+            if hit is not None:
+                it = full.items[hit]
+                row = seen.setdefault(hit, {**_item_doc(ctx, it, v.net), "pieces": [], "worst": {"rule": "junction", "need_mm": _r(rule.clearance), "why": "a path's copper meets the rest of its net only inside its station pads"}})
+                row["pieces"].append(k)
+    rows = sorted(seen.values(), key=lambda x: (-len(x["pieces"]), x["h"] or "", x["owner"]))
+    ctx.st.last = {"kind": "blockers", "net": v.net, "items": [r_["box"] + [r_["layers"]] for r_ in rows], "ends": [list(v.terms[i].item.at()), list(v.terms[j].item.at())], "ideal": [piece_doc(p) for p in pieces]}
+    return {
+        "ok": True,
+        "link": spec,
+        "ideal": {"pieces": [piece_doc(p) for p in pieces], "length_mm": _lengths(pieces), "vias": sum(1 for p in pieces if p.kind == "via"), "expanded": r.expanded},
+        "blockers": rows,
+        "physics": _physics_doc(lnc, llayers, lk, cs),
+    }
+
+
+def cmd_channels(ctx: Ctx, a) -> dict:
+    from .route_channel import channels, channels_doc, class_widths, escapes, report
+
+    job = ctx.st.job
+    widths = class_widths(job)
+    layers_of = {c.net: c.layers for c in (job.constraints.constraints if job.constraints is not None else ())}
+    maps = channels(ctx.scene)
+    doc = channels_doc(ctx.scene, widths=widths, layers_of=layers_of, maps=maps)
+    if a.region:
+        (x0, y0, x1, y1), _l = _parse_box(a.region)
+        es = escapes(ctx.scene, maps, widths, layers_of=layers_of)
+        doc["escapes"] = [
+            {"net": e.net, "pad": e.pad, "layer": e.layer, "slack": e.slack, "at": e.at, "ways": e.ways, "open": e.open_ways, "width": e.width}
+            for e in sorted(es, key=lambda e: (e.slack, e.net, e.pad))
+            if x0 <= e.at[0] <= x1 and y0 <= e.at[1] <= y1
+        ]
+        doc["region"] = [x0, y0, x1, y1]
+    doc["report"] = report(ctx.scene, widths=widths, layers_of=layers_of, maps=maps)
+    return {"ok": True, **doc}
+
+
+# --- rip ---------------------------------------------------------------------------------------------
+
+
+def cmd_rip(ctx: Ctx, a) -> dict:
+    st = ctx.st
+    gone: set[str] = set()
+    facts = []
+    for what in a.what:
+        if what.startswith("c") and what[1:].isdigit():
+            facts.append(f"{what}: layout.core.py:{what[1:]} is the AI's lock in its own file; the tool does not rip it (edit layout.core.py)")
+            continue
+        if (what.startswith("g") and what[1:].isdigit()) or (what.startswith("t") and what[1:].replace(".", "").isdigit()):
+            hit = [e.h for e in st.entries if e.h == what or (what.startswith("t") and "." not in what and e.h.startswith(what + "."))]
+            if not hit:
+                facts.append(f"{what}: no session piece has this handle")
+            gone.update(hit)
+            continue
+        if ":" in what:
+            v, links = resolve_links_any(ctx, what)
+            hit = [e.h for e in st.entries if e.link == what or (e.piece.link and v is not None and e.piece.link in links)]
+            if not hit:
+                facts.append(f"{what}: no session piece is known to belong to this link (gen copper of a net whose paths carry no field has no link key; rip it by handle or by net)")
+            gone.update(hit)
+            continue
+        hit = [e.h for e in st.entries if e.piece.net == what]
+        if not hit:
+            facts.append(f"{what}: the session has no piece of this net")
+        gone.update(hit)
+    if facts:
+        raise Refused(facts)
+    before = _open_counts(ctx.scene)
+    nets = sorted({e.piece.net for e in st.entries if e.h in gone})
+    st.entries = [e for e in st.entries if e.h not in gone]
+    st.touched.update(nets)
+    ctx.scene, ctx.handles, ctx.core_tracks = _scene(ctx.design, st, ctx.core_cu)
+    after = _open_counts(ctx.scene)
+    return {"ok": True, "ripped": sorted(gone, key=_hkey), "nets": nets, "open_before": {n: before.get(n, 0) for n in nets}, "open_after": {n: after.get(n, 0) for n in nets}}
+
+
+def resolve_links_any(ctx: Ctx, spec: str):
+    """The link keys a `NET:A->B` names, open or not (for `rip`)."""
+    net, rest = spec.split(":", 1)
+    a, b = (x.strip() for x in rest.split("->", 1))
+    cs = ctx.st.job.constraints
+    lk = cs.link(net, a, b) if hasattr(cs, "link") else None
+    return (net, {lk.key} if lk is not None else set())
+
+
+def _hkey(h: str):
+    return (h[0], tuple(int(x) for x in h[1:].split(".") if x.isdigit()))
+
+
+# --- move --------------------------------------------------------------------------------------------
+
+
+def _place_call(text: str, ref: str):
+    """(the Place() call node for `ref`, its line) in a core file's text; refuses a call over several lines."""
+    tree = ast.parse(text)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "Place" and node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == ref:
+            if node.lineno != node.end_lineno:
+                raise Refused([f"layout.core.py:{node.lineno}-{node.end_lineno}: Place({ref!r}) spans several lines; `move` rewrites a one-line Place() only"])
+            return node
+    raise Refused([f"layout.core.py has no Place({ref!r})"])
+
+
+def _kw(node, name):
+    for k in node.keywords:
+        if k.arg == name:
+            return ast.literal_eval(k.value)
+    return None
+
+
+def cmd_move(ctx: Ctx, a) -> dict:
+    from .check import check_text
+    from .language import load_board
+    from .place_native import emitted_text, place
+
+    st = ctx.st
+    board = ctx.board
+    pose = next((p for p in st.poses if p.ref == a.ref), None)
+    if pose is None:
+        raise Refused([f"{a.ref} is not a placed part of this board"])
+    ov = _overlay(board)
+    text = ov.read_text() if ov.exists() else (board.parent / "layout.core.py").read_text()
+    node = _place_call(text, a.ref)
+    reason = _kw(node, "reason") or ""
+    layer = _kw(node, "layer") or pose.layer
+    rs = f", reason={reason!r}" if reason else ""
+    if a.to:
+        extra = (f", toward={a.toward!r}" if a.toward else "") + (f", gap={a.gap:g}" if a.gap is not None else "")
+        rot = f", rot={a.rot:g}" if a.rot is not None else ""
+        new = f'Place({a.ref!r}, to={a.to!r}{extra}{rot}, layer={layer!r}{rs})'
+    else:
+        x, y = pose.at
+        if a.by:
+            dx, dy = (float(s) for s in a.by.split(","))
+            x, y = x + dx, y + dy
+        if a.at:
+            x, y = (float(s) for s in a.at.split(","))
+        rot = a.rot if a.rot is not None else pose.rot
+        new = f'Place({a.ref!r}, at=({round(x, 4):g}, {round(y, 4):g}), rot={rot:g}, layer={layer!r}{rs})'
+    lines = text.split("\n")
+    ln = node.lineno - 1
+    src = lines[ln]
+    lines[ln] = src[: node.col_offset] + new + src[node.end_col_offset :]
+    cand = "\n".join(lines)
+    nxt = session_dir(board) / "overlay.next" / "layout.core.py"
+    nxt.parent.mkdir(parents=True, exist_ok=True)
+    nxt.write_text(cand)
+    try:
+        design = load_board(board, core_path=nxt)
+    except ValueError as exc:
+        raise Refused([str(exc)])
+    pl = place(design, name=st.name, base=board.parent / "layout" / st.name / "routed")
+    if pl.error or pl.orient_error:
+        raise Refused([f"placement refused the move (layout.core.py:{node.lineno}: {new}): {pl.error or pl.orient_error}"])
+    fails = check_text(pl.job, emitted_text(design, pl, name=st.name))
+    if fails:
+        raise Refused([f"the place-only board fails its check after the move (layout.core.py:{node.lineno}: {new}): " + "; ".join(fails)])
+    old = {p.ref: p for p in st.poses}
+    changed = [{"ref": p.ref, "from": {"at": _pt(old[p.ref].at), "rot": old[p.ref].rot}, "to": {"at": _pt(p.at), "rot": p.rot}} for p in pl.poses if p.ref in old and (tuple(old[p.ref].at) != tuple(p.at) or old[p.ref].rot != p.rot or old[p.ref].layer != p.layer)]
+    before = _open_counts(ctx.scene)
+    ov.parent.mkdir(parents=True, exist_ok=True)
+    ov.write_text(cand)
+    st.job, st.feet, st.poses, st.base_text = pl.job, pl.feet, list(pl.poses), pl.text
+    if st.source == "core":
+        st.rest_gr = [*pl.graphics, *pl.marks]
+    st.moved[a.ref] = {"line": node.lineno, "place": new}
+    ctx.design = design
+    ctx.core_cu, ctx.core_gr = _core(design, board, st)
+    ctx.scene, ctx.handles, ctx.core_tracks = _scene(design, st, ctx.core_cu)
+    after = _open_counts(ctx.scene)
+    clash = _audit_rows(ctx, only_session=True)
+    return {"ok": True, "line": node.lineno, "place": new, "moved": changed, "placement": {"report": pl.report, "notes": pl.notes}, "clashes": clash, "open_before": before, "open_after": after}
+
+
+# --- check -------------------------------------------------------------------------------------------
+
+
+def _audit_rows(ctx: Ctx, only_session: bool = False) -> list[dict]:
+    from .route_scene import ADVISORY, audit
+
+    rows = []
+    for sub, c in audit(ctx.scene):
+        if c.rule in ADVISORY:
+            continue
+        hs, hi = ctx.handles.get(sub.id, ""), ctx.handles.get(c.item.id, "")
+        if only_session and not (hs[:1] in ("g", "t") or hi[:1] in ("g", "t")):
+            continue
+        rows.append({"a": _item_doc(ctx, sub), "b": _item_doc(ctx, c.item), "rule": c.rule, "have_mm": _r(c.have), "need_mm": _r(c.need), "at": _pt(c.at), "why": c.why})
+    return rows
+
+
+def session_text(ctx: Ctx) -> tuple[str, list, list]:
+    """The session's board emitted in memory: the emit base, the poses, the core copper and drawings, the
+    copper the session never routes (pours, rule areas), and every session piece as an object with its role
+    group. Returns (text, the session pieces' objects, their groups)."""
+    from .gen import assign_ids
+    from .layout_emit import emit_board, stamp, uuid_of
+    from .route_native import to_objects
+
+    st = ctx.st
+    name = st.name
+    pieces = [e.piece for e in st.entries]
+    cu, groups = to_objects(pieces, name)
+    cu = stamp(ctx.design, cu)
+    core_objs = [*ctx.core_cu, *ctx.core_gr]
+    assign_ids(cu, {o.id for o in [*core_objs, *st.rest_cu, *st.rest_gr]}, groups, uuid_ids={uuid_of(o, name): o.id for o in core_objs})
+    for c, e in zip(cu, st.entries):
+        c.where = e.h
+    all_cu = [*ctx.core_cu, *st.rest_cu, *cu]
+    all_gr = [*ctx.core_gr, *st.rest_gr, *groups]
+    text = emit_board(st.base_text, st.poses, all_cu, all_gr, design=ctx.design, board=name)
+    return text, cu, groups
+
+
+def cmd_check(ctx: Ctx, a) -> dict:
+    from .build import text_gates
+    from .compile import compile_design
+    from .layout_job import roles_doc
+    from .route_verify import verify_copper
+
+    t = {}
+    t0 = time.perf_counter()
+    now = _open_counts(ctx.scene)
+    t["connectivity_s"] = _r(time.perf_counter() - t0, 4)
+    t0 = time.perf_counter()
+    clash = _audit_rows(ctx)
+    t["audit_s"] = _r(time.perf_counter() - t0, 4)
+    t0 = time.perf_counter()
+    item_of = {h: ctx.scene.items[i] for i, h in ctx.handles.items()}
+    mine = [(e, item_of[e.h]) for e in ctx.st.entries if e.origin == "t"]
+    ver = verify_copper(ctx.scene, [e.piece for e, _ in mine], ctx.st.job.constraints, ids=[it.id for _, it in mine]) if mine else []
+    t["verify_s"] = _r(time.perf_counter() - t0, 4)
+    t0 = time.perf_counter()
+    text, _cu, _gr = session_text(ctx)
+    t["emit_s"] = _r(time.perf_counter() - t0, 4)
+    t0 = time.perf_counter()
+    doc = roles_doc(text)
+    cs = compile_design(ctx.design).constraints
+    gates, gate_fails = text_gates(text, ctx.design, doc, cs, unrouted=sorted(now))
+    t["gates_s"] = _r(time.perf_counter() - t0, 4)
+    fails = {head.rstrip(": "): fl for head, fl in gate_fails if fl}
+    facts = []
+    if now:
+        facts.append("open: " + ", ".join(f"{n} {k}" for n, k in sorted(now.items())))
+    facts += [f"{c['rule']}: {c['a']['h'] or c['a']['owner']} [{c['a']['net']}] against {c['b']['h'] or c['b']['owner']} [{c['b']['net']}] at {c['at']}: {c['have_mm']} mm of {c['need_mm']} mm ({c['why']})" for c in clash]
+    facts += [f"{h}: {x}" for h, fl in fails.items() for x in fl]
+    return {
+        "ok": True,
+        "verdict": "in-process: clean" if not facts else f"in-process: {len(facts)} fact(s)",
+        "facts": facts,
+        "open": now,
+        "open_at_open": ctx.st.open0,
+        "clearance": clash,
+        "self_check": ver,
+        "self_check_note": "verify_copper over the tool's pieces: the patterns' self-check (octilinear legs, turns, lanes); the batch does not hold router copper to it, so it is reported, not a fact",
+        "gates": fails,
+        "lengths": gates.get("path_lengths"),
+        "necks": gates.get("necks"),
+        "time": t,
+        "note": "the plane gate needs KiCad's fill: `pcbc tool kicad`",
+    }
+
+
+def cmd_kicad(ctx: Ctx, a) -> dict:
+    from .build import _plane_gate
+    from .compile import compile_design
+    from .layout_emit import uuid_of
+    from .layout_job import roles_doc
+    from .netcheck import check_copper
+    from .project import write_sidecars
+
+    text, cu, _gr = session_text(ctx)
+    out = session_dir(ctx.board) / "board.kicad_pcb"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    write_sidecars(ctx.design, compile_design(ctx.design), out, name=ctx.st.name)
+    out.write_text(text)
+    gate = check_copper(ctx.design, out)
+    saved = out.read_text()
+    planes = _plane_gate(saved, roles_doc(saved), ctx.design)
+    by_uuid = {c.uuid: e.h for c, e in zip(cu, ctx.st.entries)}
+    by_uuid.update({uuid_of(c, ctx.st.name): "c" + _line_of(c.where or "") for c in [*ctx.core_cu, *ctx.core_gr] if getattr(c, "where", "")})
+    import re
+
+    items = []
+    for it in gate.get("items") or ():
+        hs = {by_uuid[u] for u in it["uuids"] if u in by_uuid}
+        hs |= {f"pad:{ref}.{num}" for num, ref in re.findall(r"\[Pad (\S+) \[[^\]]*\] of (\S+) on", it["text"])}
+        items.append({**it, "handles": sorted(hs)})
+    errs = [x for x in items if x["severity"] == "error"]
+    return {
+        "ok": True,
+        "verified": bool(gate["ok"] and not planes["fails"]),
+        "board": str(out),
+        "drc_errors": [{"text": x["text"], "handles": x["handles"], "pos": x["pos"]} for x in errs],
+        "unconnected": gate.get("unconnected"),
+        "unconnected_by_net": gate.get("unconnected_by_net"),
+        "fails": gate["fails"],
+        "planes": planes["fails"],
+        "by_type": gate.get("by_type"),
+        "warnings": [{"text": x["text"], "handles": x["handles"]} for x in items if x["severity"] != "error" and x["handles"]],
+    }
+
+
+# --- commit ------------------------------------------------------------------------------------------
+
+
+def _fmt(v: float) -> str:
+    return repr(round(float(v), 6))
+
+
+def piece_line(p, ident: str) -> str:
+    if p.kind == "seg":
+        return f"Seg({p.net!r}, ({_fmt(p.a[0])}, {_fmt(p.a[1])}), ({_fmt(p.b[0])}, {_fmt(p.b[1])}), layer={p.layer!r}, width={_fmt(p.w)}, locked=True, id={ident!r})"
+    return f"Via({p.net!r}, ({_fmt(p.a[0])}, {_fmt(p.a[1])}), size={_fmt(p.w)}, drill={_fmt(p.drill)}, layers={tuple(p.layer)!r}, locked=True, id={ident!r})"
+
+
+def _safe(net: str) -> str:
+    return "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in net)
+
+
+def cmd_commit(ctx: Ctx, a) -> dict:
+    from .language import load_board
+    from .layout_emit import stamp
+    from .layout_job import _clearance_clashes, check_layout, feet_pads, load_core
+
+    st = ctx.st
+    board = ctx.board
+    real = board.parent / "layout.core.py"
+    ov = _overlay(board)
+    text = ov.read_text() if ov.exists() else (real.read_text() if real.exists() else "")
+    nets = sorted(st.touched)
+    if a.nets:
+        want = set(a.nets.split(","))
+        bad = sorted(want - set(nets))
+        if bad:
+            raise Refused([f"--nets {','.join(bad)}: the session neither routed nor ripped it"])
+        nets = [n for n in nets if n in want]
+    taken = {c.id for c in ctx.core_cu}
+    lines = []
+    used_calls = sorted({e.call for e in st.entries if e.piece.net in nets and e.origin == "t"})
+    for net in nets:
+        es = [e for e in st.entries if e.piece.net == net]
+        k = 0
+        for e in es:
+            k += 1
+            ident = f"tool-{_safe(net)}-{k}"
+            while ident in taken:
+                k += 1
+                ident = f"tool-{_safe(net)}-{k}"
+            taken.add(ident)
+            lines.append((e, piece_line(e.piece, ident)))
+    block = ""
+    if lines:
+        head = f"# pcbc tool commit: {', '.join(nets)} — every session piece of these nets, locked (journal calls {', '.join('t' + str(c) for c in used_calls) or 'none'}; gen lines {', '.join(e.h for e, _ in lines if e.origin == 'g') or 'none'})"
+        block = "\n" + head + "\n" + "\n".join(x for _e, x in lines) + "\n"
+    cand = (text if text.endswith("\n") or not text else text + "\n") + block
+    d = session_dir(board) / "commit"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "layout.core.py").write_text(cand)
+    facts = []
+    try:
+        design = load_board(board, core_path=d / "layout.core.py")
+        raw, _gr = load_core(design, board, None, name=st.name)
+        core_cu = stamp(design, raw, outline=st.job.outline) if raw else []
+        design.copper = [c for c in design.copper if c.source != "core"] + core_cu
+        pads, layers = feet_pads(design, st.feet)
+        f1, _notes = check_layout(design, pads, layers=layers)
+        facts += f1 + _clearance_clashes(design, st.feet, core_cu, job=st.job)
+    except ValueError as exc:
+        facts.append(str(exc))
+    first = next((k + 1 for k, ln in enumerate(cand.split("\n")) if lines and ln == lines[0][1]), 0)
+    doc = {"ok": not facts, "dry": bool(a.dry), "nets": nets, "moves": st.moved, "lines": [x for _e, x in lines], "first_line": first, "facts": facts}
+    if facts:
+        doc["ok"] = False
+        return doc
+    if a.dry:
+        return doc
+    real.write_text(cand)
+    if ov.exists():
+        ov.unlink()
+    committed = {e.h for e, _ in lines}
+    st.entries = [e for e in st.entries if e.h not in committed]
+    st.touched -= set(nets)
+    st.moved = {}
+    sd = _stamp_doc(board)
+    sd["core_written"] = _sha(real)
+    sd["commits"] = sd.get("commits", 0) + 1
+    _save(board, st, sd)
+    doc["next"] = "pcbc build --upto route (the judge); then `pcbc tool open` on the fresh gen"
+    return doc
+
+
+# --- open --------------------------------------------------------------------------------------------
+
+
+def _gen_pieces(design, gen: Path, cs, name: str):
+    """The last build's gen as session pieces (tracks and vias) and the rest (pours, rule areas, drawings,
+    poses). Each piece keeps its role: the reason and, on a path's copper, the link key, read off its
+    `pcbc:<reason>:<owner>` group."""
+    from .language import load_layout
+    from .route_emit import seg_piece, via_piece
+
+    n0, g0, p0 = len(design.copper), len(design.graphics), len(design.poses)
+    load_layout(gen, design, source="gen")
+    cu = [c for c in design.copper[n0:] if c.source == "gen"]
+    gr = [g for g in design.graphics[g0:] if g.source == "gen"]
+    poses = [p for p in design.poses[p0:] if p.source == "gen"]
+    keys = {x.key for c in (cs.constraints if cs is not None else ()) for p in (c.paths or ()) for x in p.links}
+    role: dict[str, tuple[str, str]] = {}
+    for g in gr:
+        nm = str(g.f.get("name", ""))
+        if g.kind == "group" and nm.startswith("pcbc:"):
+            _p, reason, owner = nm.split(":", 2)
+            for m in g.f.get("members", ()):
+                role[m] = (reason, owner)
+    entries, rest = [], []
+    for c in cu:
+        if c.kind not in ("seg", "via"):
+            rest.append(c)
+            continue
+        reason, owner = role.get(c.id, ("route", ""))
+        link = owner if owner in keys else ""
+        where = c.where or ""
+        # The piece's owner is its role group's (so the session board's groups are the build's, and the gates
+        # read them alike); its gen line is its handle.
+        own = "" if link else (owner or c.net or "")
+        if c.kind == "seg":
+            p = seg_piece(c.net or "", reason, c.layer, c.a, c.b, c.width, owner=own, uuid=c.uuid or "", link=link)
+        else:
+            p = via_piece(c.net or "", reason, c.at, c.size, c.drill, layers=tuple(c.layers or ("F.Cu", "B.Cu")), owner=own, uuid=c.uuid or "", link=link)
+        entries.append(Entry("g" + _line_of(where), "g", p))
+    gr_rest = [g for g in gr if not (g.kind == "group" and str(g.f.get("name", "")).startswith("pcbc:"))]
+    design.copper = design.copper[:n0]
+    design.graphics = design.graphics[:g0]
+    design.poses = design.poses[:p0]
+    return entries, rest, gr_rest, poses
+
+
+def cmd_open(board: Path, a) -> dict:
+    from .build import INPUTS, stale_reason
+    from .layout_emit import stamp
+    from .place_native import place
+    from .project import layout_dir
+    from .route_native import plane_pours
+
+    t = {}
+    t0 = time.perf_counter()
+    board = Path(board).resolve()
+    d = session_dir(board)
+    for f in ("session.pkl", "session.json"):
+        if (d / f).exists():
+            (d / f).unlink()
+    ov = _overlay(board)
+    if ov.exists():
+        ov.unlink()
+    design = _load_design(board, overlay=False)
+    t["load_board_s"] = _r(time.perf_counter() - t0)
+    name = board.stem
+    t0 = time.perf_counter()
+    pl = place(design, name=name, base=layout_dir(board) / "routed")
+    t["place_s"] = _r(time.perf_counter() - t0)
+    if pl.error or pl.orient_error:
+        raise Refused([f"placement refused: {pl.error or pl.orient_error}"])
+    notes = []
+    gen = _gen_file(board)
+    src = a.source
+    st = State(str(board), name, src, pl.job, pl.feet, list(pl.poses), "", [], [])
+    t0 = time.perf_counter()
+    if src == "gen":
+        if not gen.exists():
+            raise Refused([f"{gen} does not exist: run `pcbc build --upto route` first, or `pcbc tool open --from core`"])
+        layout = layout_dir(board)
+        if (layout / INPUTS).exists():
+            cur, why = stale_reason(layout, board, design)
+            if cur not in ("route", "fab"):
+                raise Refused([f"layout.gen.py is stale: {why}"])
+        else:
+            if gen.stat().st_mtime < max(board.stat().st_mtime, (board.parent / "layout.core.py").stat().st_mtime if (board.parent / "layout.core.py").exists() else 0):
+                raise Refused([f"layout.gen.py is older than {board.name} or layout.core.py and the last build left no route stamp: it is not this source's"])
+            notes.append("the last build left nets unrouted, so the route stage wrote no stamp; layout.gen.py is accepted because its poses are this placement's, pose for pose (checked below), and it is newer than board.py and layout.core.py")
+        entries, rest, gr_rest, gposes = _gen_pieces(design, gen, pl.job.constraints, name)
+        mine = {p.ref: (tuple(p.at), p.rot, p.layer) for p in pl.poses}
+        theirs = {p.ref: (tuple(p.at), p.rot, p.layer) for p in gposes}
+        if mine != theirs:
+            diff = sorted(r for r in set(mine) | set(theirs) if mine.get(r) != theirs.get(r))
+            raise Refused([f"layout.gen.py's poses are not this placement's ({', '.join(diff[:6])}): it was built from other sources; run `pcbc build --upto route`"])
+        st.entries, st.rest_cu, st.rest_gr = entries, rest, gr_rest
+    else:
+        st.rest_cu = stamp(design, [*pl.copper, *plane_pours(design, pl.job, name)])
+        st.rest_gr = [*pl.graphics, *pl.marks]
+    t["gen_s"] = _r(time.perf_counter() - t0)
+    t0 = time.perf_counter()
+    st.base_text = pl.text
+    t["base_s"] = _r(time.perf_counter() - t0)
+    st.notes = notes
+    t0 = time.perf_counter()
+    core_cu, _gr = _core(design, board, st)
+    sc, handles, _ct = _scene(design, st, core_cu)
+    st.open0 = _open_counts(sc)
+    t["scene_s"] = _r(time.perf_counter() - t0)
+    _save(board, st, {"inputs": _inputs_now(board, design), "gen": _sha(gen) if src == "gen" else None, "from": src, "opened": time.strftime("%Y-%m-%dT%H:%M:%S")})
+    (d / "journal.jsonl").write_text("")
+    return {"ok": True, "board": name, "from": src, "pieces": len(st.entries), "open": st.open0, "notes": notes, "time": t, "session": str(d)}
+
+
+# --- show --------------------------------------------------------------------------------------------
+
+
+def cmd_show(ctx: Ctx, a) -> dict:
+    from .tool_show import draw
+
+    path = draw(ctx, a.what, layers=a.layers.split(",") if a.layers else None, px=a.px, out=session_dir(ctx.board) / f"show-{ctx.st.calls}.png")
+    return {"ok": True, "png": str(path)}
+
+
+def cmd_spice(board: Path, a) -> dict:
+    from .tool_spice import bench_b1
+
+    return bench_b1(board, nets=a.nets.split(",") if a.nets else None, out=session_dir(board) / "spice", unstamped=a.unstamped)
+
+
+# --- the CLI -----------------------------------------------------------------------------------------
+
+
+def parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="pcbc tool", description="the router as a call (docs/ai-tools.md); every call prints JSON")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def add(name, help_):
+        p = sub.add_parser(name, help=help_)
+        p.add_argument("board")
+        return p
+
+    p = add("open", "place the board once and start a session from the last build's gen (or from core)")
+    p.add_argument("--from", dest="source", choices=("gen", "core"), default="gen")
+    p = add("state", "the open links with their physics, the session's pieces, the overlay moves")
+    p.add_argument("--net")
+    p = add("route", "lay one link (or every open link of a net) under its own physics")
+    p.add_argument("link", help="NET:A->B, NET or NET#k")
+    p.add_argument("--layers")
+    p.add_argument("--width", type=float)
+    p.add_argument("--vias-max", type=int)
+    p.add_argument("--waypoints", help='"x,y[@L];x,y[@L]" — @L: the layer the copper passes the point on')
+    p.add_argument("--avoid", action="append", help="x0,y0,x1,y1[@L]: a temporary keepout (repeatable)")
+    p.add_argument("--budget", type=int, help=f"node expansions (default {BUDGET})")
+    p.add_argument("--dry", action="store_true")
+    p = add("blockers", "lay the link on pads, edge, keepouts and core only, and name every session item that ideal copper hits")
+    p.add_argument("link")
+    p.add_argument("--layers")
+    p.add_argument("--width", type=float)
+    p.add_argument("--ignore-core", action="store_true")
+    p.add_argument("--budget", type=int)
+    p = add("channels", "the congestion map over the session scene")
+    p.add_argument("--region")
+    p = add("rip", "remove session pieces (g/t handles, a net, or a link)")
+    p.add_argument("what", nargs="+")
+    p = add("move", "rewrite one Place() in the session overlay and place again")
+    p.add_argument("ref")
+    p.add_argument("--by")
+    p.add_argument("--at")
+    p.add_argument("--rot", type=float)
+    p.add_argument("--to")
+    p.add_argument("--toward")
+    p.add_argument("--gap", type=float)
+    add("check", "in-process: connectivity, every clearance, the session copper's own rules, the build's text gates")
+    add("kicad", "KiCad DRC (refill) and the plane gate on the session board")
+    p = add("show", "a PNG of a region, net or link")
+    p.add_argument("what", help="NET, NET:A->B or x0,y0,x1,y1")
+    p.add_argument("--layers")
+    p.add_argument("--px", type=int, default=40)
+    p = add("commit", "write the overlay's moves and every touched net's session copper into layout.core.py as locked lines")
+    p.add_argument("--nets")
+    p.add_argument("--dry", action="store_true")
+    p = add("spice", "bench B1 (a Path's DC current) on the last build's emitted board")
+    p.add_argument("--nets")
+    p.add_argument("--unstamped", action="store_true", help="run on an emitted board the build did not stamp (said in the result)")
+    return ap
+
+
+SESSION_CMDS = {"state": cmd_state, "route": cmd_route, "blockers": cmd_blockers, "channels": cmd_channels, "rip": cmd_rip, "move": cmd_move, "check": cmd_check, "kicad": cmd_kicad, "show": cmd_show, "commit": cmd_commit}
+WRITES = {"route", "rip", "move", "show", "blockers"}
+
+
+def run(argv: list[str]) -> tuple[int, dict]:
+    a = parser().parse_args(argv)
+    board = Path(a.board).resolve()
+    t0 = time.perf_counter()
+    n = None
+    try:
+        if a.cmd == "open":
+            res = cmd_open(board, a)
+        elif a.cmd == "spice":
+            res = cmd_spice(board, a)
+        else:
+            ctx = _ctx(board)
+            ctx.st.calls += 1
+            n = ctx.st.calls
+            res = SESSION_CMDS[a.cmd](ctx, a)
+            if a.cmd != "commit" or not res.get("ok") or res.get("dry"):
+                _save(board, ctx.st)
+            else:
+                st = pickle.loads((session_dir(board) / "session.pkl").read_bytes())
+                st.calls = n
+                _save(board, st)
+        code = 0 if res.get("ok", True) else 1
+    except Refused as exc:
+        res = {"ok": False, "facts": exc.facts}
+        code = 1
+        if n is not None:
+            try:
+                st = pickle.loads((session_dir(board) / "session.pkl").read_bytes())
+                st.calls = n
+                _save(board, st)
+            except Exception:  # noqa: BLE001 - the refusal is the answer; the call count is a convenience
+                pass
+    wall = time.perf_counter() - t0
+    res["wall_s"] = _r(wall, 3)
+    if session_dir(board).exists():
+        _journal(board, n or 0, a.cmd, argv[1:], res, wall)
+    return code, res
+
+
+def main(argv: list[str] | None = None) -> int:
+    code, res = run(list(sys.argv[1:] if argv is None else argv))
+    print(json.dumps(res, indent=1, default=str))
+    return code

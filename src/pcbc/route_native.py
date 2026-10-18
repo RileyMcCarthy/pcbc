@@ -1132,11 +1132,12 @@ def _anchor(terms, idx, station: tuple[str, ...], toward: tuple[str, ...]) -> in
     return min(got, key=lambda k: (round(math.dist(terms[k].item.at(), target), 6), got.index(k)))
 
 
-def _link(scene, nc, layers, ta, tb, vias_left):
-    """(runs or None, the router that searched). One link between two terminals."""
+def _link(scene, nc, layers, ta, tb, vias_left, budget: int | None = None):
+    """(runs or None, the router that searched). One link between two terminals. `budget` caps the
+    search's node expansions (`route_cost.BUDGET` when None, as the batch searches)."""
     la = tuple(L for L in layers if L in ta.layers)
     lb = tuple(L for L in layers if L in tb.layers)
-    r = Router(scene, nc, layers, exempt=frozenset(x for x in (ta.ref, tb.ref) if x), vias_left=vias_left)
+    r = Router(scene, nc, layers, exempt=frozenset(x for x in (ta.ref, tb.ref) if x), vias_left=vias_left, budget=budget)
     pa_ = ta.item if _is_pad(ta) else None
     pb_ = tb.item if _is_pad(tb) else None
     runs = r.link(ta.item.at(), tb.item.at(), la=la or None, lb=lb or None, pa=pa_, pb=pb_) if la and lb else None
@@ -1293,6 +1294,69 @@ def _kind(t) -> str:
     return "via" if isinstance(t, ViaTerminal) else "end" if isinstance(t, EndTerminal) else "pad"
 
 
+def link_physics(scene, cs, net: str, nc: NetCost, layers: tuple, lk, fielded: bool) -> tuple[NetCost, tuple[str, ...]]:
+    """(the cost one link is searched at, the layers it may use): the link's own numbers when it is a
+    path's (`link_nc`), with its junction rule on a net whose paths carry a field or kind, else the
+    net's. One function, so the batch (`route_nets`) and `pcbc tool route` search a link alike."""
+    lnc = link_nc(nc, lk) if lk is not None else nc
+    if fielded:
+        from .route_scene import junction_rule
+
+        lnc = replace(lnc, rule=junction_rule(scene, cs, net, lk, lnc))
+    llayers = route_layers(scene, lnc) if lk is not None else layers
+    return lnc, llayers
+
+
+def link_pieces(net: str, lnc: NetCost, runs, r, lk, fielded: bool) -> list[Piece]:
+    """A routed link's runs as pieces, stamped with the link key on a fielded net (`_runs_to_pieces`)."""
+    return _runs_to_pieces(net, lnc, runs, r.groups, link=(lk.key if (fielded and lk is not None) else ""), necks=r.necks)
+
+
+def link_failure(scene, net: str, terms, find, i: int, j: int, r, reachable: bool, lnc: NetCost, llayers: tuple, lk) -> Failed:
+    """The `Failed` record of one link whose search found no path: what the search hit most, and why
+    (the escape, corridor and keep-away facts). `find` is the net's union-find over `terms`."""
+    ta, tb = terms[i], terms[j]
+    why = "" if reachable else f"no layer both {ta.owner} and {tb.owner} are on is open to {net} ({', '.join(llayers) or 'none'})"
+    pads = tuple(tuple(sorted(t.owner for k, t in enumerate(terms) if _is_pad(t) and find(k) == find(x))) for x in (i, j))
+    hits = sorted(r.last_hits.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
+    if reachable and not hits:
+        # The search never left a pad: name what holds every cell around it, and the rule.
+        hits, held = _escape_blockers(scene, r, (ta, tb))
+        if held:
+            why = held
+        if not hits:
+            # It left them and was walled in by the lattice alone (no leg it tried was judged
+            # illegal): name what holds the cells between the two ends. Refutation round 2: an
+            # off-path branch walled in by its own net's path copper was told "nothing near them
+            # holds a cell".
+            hits, held = _corridor_blockers(scene, r, (ta, tb))
+            if held:
+                why = held
+    elif reachable:
+        # A blocker held by a keep-away rather than the clearance: say which line holds it.
+        kept = _held_by(scene, r, (ta, tb), [i for i, _n in hits[:3]], keep_only=True)
+        if kept:
+            why = "Held by " + kept
+        if lnc.rule is not None:
+            # The legs the search tried were refused by other items (`hits`), and the lattice may
+            # also be walled by the net's own path copper, which no leg is refused by (the
+            # junction rule holds the cells, `Slack`): name that copper too, or the error blames
+            # only what the vias met (decision 2 let a switch node's branch try B.Cu).
+            ch, _held = _corridor_blockers(scene, r, (ta, tb))
+            own = [(i, n) for i, n in ch if scene.items[i].net == net]
+            if own:
+                hits = sorted(dict(hits + own).items(), key=lambda kv: (-kv[1], kv[0]))[:8]
+                rule_text = _held_by(scene, r, (ta, tb), [i for i, _n in own[:3]])
+                why = (why + "; " if why else "") + "The cells between the two ends are held by " + rule_text
+    # Postfix B13: when the pad-neck limit is what stops the link, say so with the room each exit has.
+    if reachable and getattr(r, "neck_facts", None):
+        why = (why + "; " if why else "") + "; ".join(r.neck_facts)
+    return Failed(
+        net, ta.owner, tb.owner, ta.item.at(), tb.item.at(), llayers, hits, why,
+        tuple(x for x in (ta.ref, tb.ref) if x), (_kind(ta), _kind(tb)), pads, nc=lnc, link=lk,
+    )
+
+
 def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str] | None = None, how: str = ORDER, core_tracks=()) -> list[Piece]:
     """Every open net, in `net_order`, link by link. Pieces join the scene as they are made."""
     from .route_scene import net_open
@@ -1329,55 +1393,11 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
         tried: list[tuple[int, int, Failed]] = []
 
         def fail(i: int, j: int, r, reachable: bool, lnc: NetCost = nc, llayers: tuple = layers, lk=None) -> Failed:
-            ta, tb = terms[i], terms[j]
-            why = "" if reachable else f"no layer both {ta.owner} and {tb.owner} are on is open to {net} ({', '.join(llayers) or 'none'})"
-            pads = tuple(tuple(sorted(t.owner for k, t in enumerate(terms) if _is_pad(t) and find(k) == find(x))) for x in (i, j))
-            hits = sorted(r.last_hits.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
-            if reachable and not hits:
-                # The search never left a pad: name what holds every cell around it, and the rule.
-                hits, held = _escape_blockers(scene, r, (ta, tb))
-                if held:
-                    why = held
-                if not hits:
-                    # It left them and was walled in by the lattice alone (no leg it tried was judged
-                    # illegal): name what holds the cells between the two ends. Refutation round 2: an
-                    # off-path branch walled in by its own net's path copper was told "nothing near them
-                    # holds a cell".
-                    hits, held = _corridor_blockers(scene, r, (ta, tb))
-                    if held:
-                        why = held
-            elif reachable:
-                # A blocker held by a keep-away rather than the clearance: say which line holds it.
-                kept = _held_by(scene, r, (ta, tb), [i for i, _n in hits[:3]], keep_only=True)
-                if kept:
-                    why = "Held by " + kept
-                if lnc.rule is not None:
-                    # The legs the search tried were refused by other items (`hits`), and the lattice may
-                    # also be walled by the net's own path copper, which no leg is refused by (the
-                    # junction rule holds the cells, `Slack`): name that copper too, or the error blames
-                    # only what the vias met (decision 2 let a switch node's branch try B.Cu).
-                    ch, _held = _corridor_blockers(scene, r, (ta, tb))
-                    own = [(i, n) for i, n in ch if scene.items[i].net == net]
-                    if own:
-                        hits = sorted(dict(hits + own).items(), key=lambda kv: (-kv[1], kv[0]))[:8]
-                        rule_text = _held_by(scene, r, (ta, tb), [i for i, _n in own[:3]])
-                        why = (why + "; " if why else "") + "The cells between the two ends are held by " + rule_text
-            # Postfix B13: when the pad-neck limit is what stops the link, say so with the room each exit has.
-            if reachable and getattr(r, "neck_facts", None):
-                why = (why + "; " if why else "") + "; ".join(r.neck_facts)
-            return Failed(
-                net, ta.owner, tb.owner, ta.item.at(), tb.item.at(), llayers, hits, why,
-                tuple(x for x in (ta.ref, tb.ref) if x), (_kind(ta), _kind(tb)), pads, nc=lnc, link=lk,
-            )
+            return link_failure(scene, net, terms, find, i, j, r, reachable, lnc, llayers, lk)
 
         def lay(i: int, j: int, lk=None) -> Failed | None:
             nonlocal vias_used, done
-            lnc = link_nc(nc, lk) if lk is not None else nc
-            if fielded:
-                from .route_scene import junction_rule
-
-                lnc = replace(lnc, rule=junction_rule(scene, cs, net, lk, lnc))
-            llayers = route_layers(scene, lnc) if lk is not None else layers
+            lnc, llayers = link_physics(scene, cs, net, nc, layers, lk, fielded)
             left = None if lnc.via_count_max is None else max(0, lnc.via_count_max - vias_used)
             progress.note(None, f"net {net} ({n_net + 1} of {len(order)}), link {done + len(tried) + 1}: {terms[i].owner} -> {terms[j].owner}")
             c_link = time.process_time()
@@ -1385,7 +1405,7 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
             link_cpu.append({"net": net, "a": terms[i].owner, "b": terms[j].owner, "ok": runs is not None, "cpu_s": round(time.process_time() - c_link, 3), "expanded": r.expanded})
             if runs is None:
                 return fail(i, j, r, reachable, lnc, llayers, lk)
-            pieces = _runs_to_pieces(net, lnc, runs, r.groups, link=(lk.key if (fielded and lk is not None) else ""), necks=r.necks)
+            pieces = link_pieces(net, lnc, runs, r, lk, fielded)
             for g in r.groups:
                 if g is not None:
                     out.stats.setdefault("groups", []).append(

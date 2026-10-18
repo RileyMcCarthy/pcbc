@@ -1,0 +1,337 @@
+"""`pcbc tool spice`: bench B1 of `docs/spice-stage.md` (a Path's DC current), on the last build's board.
+
+Each `Path(amps=)` net's as-built copper becomes a resistor network: a segment is rho L / (w t) at its layer's
+copper thickness, a via is its plated barrel between consecutive copper layers, a pad is one node. The
+declared current enters at the first station and leaves at each drawing station (the last, for a number);
+`ngspice -b` solves the operating point, and every segment and barrel is judged at its solved current
+against the rating of the same functions that sized it: `stackup.current_width_mm` (without the pcbc floor)
+at the path's temperature rise, with the plane credit the design assumed for that layer
+(`constraints._reference_for` over `ConstraintSet.planes`), and `stackup.via_amps`.
+
+What this trial bench does not do, said in every verdict it touches: a net with a pour is `not checked`
+(the pour mesh is not built); the plane credit is the design's, not read off the board under each piece;
+a multi-pad station is fed at its first pad; the off-path "carries none" rule is not judged (a core line
+carries no role group).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import shutil
+import subprocess
+from pathlib import Path
+
+RHO = 1.72e-8  # ohm m at 20 C (stackup.RHO_CU_OHM_M)
+NGSPICE = "/opt/homebrew/bin/ngspice"
+
+
+class _UF:
+    def __init__(self):
+        self.p: dict = {}
+
+    def find(self, x):
+        self.p.setdefault(x, x)
+        while self.p[x] != x:
+            self.p[x] = self.p[self.p[x]]
+            x = self.p[x]
+        return x
+
+    def union(self, a, b):
+        ra, rb = self.find(a), self.find(b)
+        if ra != rb:
+            self.p[max(ra, rb, key=str)] = min(ra, rb, key=str)
+
+
+def _proj(p, a, b) -> tuple[float, float]:
+    """(t in [0, 1] along a->b of the point nearest p, its distance)."""
+    ax, ay = a
+    dx, dy = b[0] - ax, b[1] - ay
+    L2 = dx * dx + dy * dy
+    t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L2))
+    q = (ax + t * dx, ay + t * dy)
+    return t, math.dist(p, q)
+
+
+def _in_pad(pt, pad, layer, slack: float) -> bool:
+    from .route_geom import hull_dist2
+
+    if layer not in pad.cu_layers:
+        return False
+    return any(math.sqrt(hull_dist2((pt,), sh.pts)) <= sh.r + slack + 1e-6 for sh in pad.copper)
+
+
+def network(segs, vias, pads, stack):
+    """(resistors [(node a, node b, ohms, what)], the pad node of each pad id) for one net's copper.
+    `segs`: [(id, layer, a, b, w)]; `vias`: [(id, at, size, drill, layers)]; `pads`: PadGeoms of the net."""
+    uf = _UF()
+    cuts: dict[str, set] = {s[0]: {0.0, 1.0} for s in segs}
+    joins: list = []
+
+    def seg_node(sid, t):
+        return ("s", sid, round(t, 9))
+
+    pad_node = {}
+    for p in pads:
+        pad_node[f"{p.ref}.{p.num}"] = ("p", p.ref, p.num)
+    # segment against segment, via and pad
+    for i, (sid, L, a, b, w) in enumerate(segs):
+        for p in pads:
+            hit = False
+            for t, e in ((0.0, a), (1.0, b)):
+                if _in_pad(e, p, L, w / 2.0):
+                    joins.append((seg_node(sid, t), pad_node[f"{p.ref}.{p.num}"]))
+                    hit = True
+            if not hit and L in p.cu_layers:
+                # the segment passes over the pad without ending in it: joined where it is nearest the pad's centre
+                t, _dd = _proj(p.at, a, b)
+                if _in_pad((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])), p, L, w / 2.0):
+                    cuts[sid].add(round(t, 9))
+                    joins.append((seg_node(sid, t), pad_node[f"{p.ref}.{p.num}"]))
+        for vid, at, size, _drill, layers in vias:
+            if L not in layers:
+                continue
+            t, dd = _proj(at, a, b)
+            if dd <= w / 2.0 + size / 2.0 + 1e-6:
+                cuts[sid].add(round(t, 9))
+                joins.append((seg_node(sid, t), ("v", vid, L)))
+        for j in range(i + 1, len(segs)):
+            sj, Lj, aj, bj, wj = segs[j]
+            if Lj != L:
+                continue
+            reach = (w + wj) / 2.0 + 1e-6
+            made = False
+            for t, e in ((0.0, a), (1.0, b)):
+                tt, dd = _proj(e, aj, bj)
+                if dd <= reach:
+                    cuts[sj].add(round(tt, 9))
+                    joins.append((seg_node(sid, t), seg_node(sj, tt)))
+                    made = True
+            for tt, e in ((0.0, aj), (1.0, bj)):
+                t, dd = _proj(e, a, b)
+                if dd <= reach:
+                    cuts[sid].add(round(t, 9))
+                    joins.append((seg_node(sj, tt), seg_node(sid, t)))
+                    made = True
+            if not made:
+                x = _cross(a, b, aj, bj)
+                if x is not None:
+                    cuts[sid].add(round(x[0], 9))
+                    cuts[sj].add(round(x[1], 9))
+                    joins.append((seg_node(sid, x[0]), seg_node(sj, x[1])))
+    for vid, at, size, _drill, layers in vias:
+        for p in pads:
+            for L in layers:
+                if _in_pad(at, p, L, size / 2.0):
+                    joins.append((("v", vid, L), pad_node[f"{p.ref}.{p.num}"]))
+        for vid2, at2, size2, _d2, layers2 in vias:
+            if vid2 <= vid or math.dist(at, at2) > (size + size2) / 2.0 + 1e-6:
+                continue
+            for L in set(layers) & set(layers2):
+                joins.append((("v", vid, L), ("v", vid2, L)))
+    for x, y in joins:
+        uf.union(x, y)
+    res = []
+    for sid, L, a, b, w in segs:
+        ts = sorted(cuts[sid])
+        t_mm = stack.copper_t(L)
+        for t0, t1 in zip(ts, ts[1:]):
+            ln = math.dist(a, b) * (t1 - t0)
+            if ln <= 1e-9:
+                uf.union(seg_node(sid, t0), seg_node(sid, t1))
+                continue
+            res.append((seg_node(sid, t0), seg_node(sid, t1), RHO * ln * 1e-3 / (w * 1e-3 * t_mm * 1e-3), ("seg", sid)))
+    order = list(stack.copper_layers())
+    z = {}
+    acc = 0.0
+    for m in stack.stack:
+        if getattr(m, "layer", None) in order:
+            z[m.layer] = acc + m.thickness_mm / 2.0
+        acc += m.thickness_mm
+    plating = stack.via_plating_mm
+    for vid, at, size, drill, layers in vias:
+        span = [L for L in order if order.index(layers[0]) <= order.index(L) <= order.index(layers[-1])]
+        r = drill / 2.0
+        area = math.pi * ((r + plating) ** 2 - r * r) * 1e-6
+        for L0, L1 in zip(span, span[1:]):
+            res.append((("v", vid, L0), ("v", vid, L1), RHO * abs(z[L1] - z[L0]) * 1e-3 / area, ("via", vid)))
+    out = []
+    for x, y, ohm, what in res:
+        fx, fy = uf.find(x), uf.find(y)
+        if fx != fy:
+            out.append((fx, fy, ohm, what))
+    return out, {k: uf.find(v) for k, v in pad_node.items()}
+
+
+def _cross(a, b, c, d):
+    """(t along a-b, u along c-d) where the two centrelines cross, or None."""
+    r = (b[0] - a[0], b[1] - a[1])
+    s = (d[0] - c[0], d[1] - c[1])
+    den = r[0] * s[1] - r[1] * s[0]
+    if abs(den) < 1e-12:
+        return None
+    t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den
+    u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den
+    if 0.0 <= t <= 1.0 and 0.0 <= u <= 1.0:
+        return t, u
+    return None
+
+
+def solve(res, sources, ref, work: Path) -> dict:
+    """ngspice -b `.op` over the resistors; {node: volts}. `sources` [(node into, node out, amps)]."""
+    names: dict = {ref: "0"}
+
+    def nm(x):
+        if x not in names:
+            names[x] = f"n{len(names)}"
+        return names[x]
+
+    lines = ["* pcbc tool spice: bench B1", ".options klu"]
+    for k, (x, y, ohm, _w) in enumerate(res):
+        lines.append(f"R{k} {nm(x)} {nm(y)} {ohm:.12g}")
+    for k, (into, out, amps) in enumerate(sources):
+        lines.append(f"I{k} {nm(out)} {nm(into)} {amps:.12g}")
+    lines += [".control", "set numdgt=15", "op", f"print all > {work / 'out.txt'}", "quit", ".endc", ".end"]
+    work.mkdir(parents=True, exist_ok=True)
+    deck = work / "deck.cir"
+    deck.write_text("\n".join(lines) + "\n")
+    (work / "deck.map").write_text(json.dumps({v: str(k) for k, v in names.items()}, indent=0))
+    if (work / "out.txt").exists():
+        (work / "out.txt").unlink()
+    run = subprocess.run([NGSPICE if Path(NGSPICE).exists() else (shutil.which("ngspice") or "ngspice"), "-b", str(deck)], capture_output=True, text=True, timeout=120)
+    if not (work / "out.txt").exists():
+        raise RuntimeError(f"ngspice wrote no operating point ({run.stderr.strip()[-300:] or run.stdout.strip()[-300:]})")
+    volts = {"0": 0.0}
+    for line in (work / "out.txt").read_text().splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            volts[k.strip()] = float(v)
+    inv = {v: k for k, v in names.items()}
+    return {inv[k]: v for k, v in volts.items() if k in inv}
+
+
+def bench_b1(board: Path, *, nets=None, out: Path, unstamped: bool = False) -> dict:
+    from .build import INPUTS, stale_reason
+    from .compile import compile_design
+    from .constraints import _reference_for
+    from .gen import decompile
+    from .language import load_board, load_layout
+    from .layout_emit import uuid_of
+    from .layout_job import board_pads
+    from .project import layout_dir
+    from .stackup import current_width_mm, get_stackup, via_amps
+
+    board = Path(board).resolve()
+    design = load_board(board)
+    layout = layout_dir(board)
+    pcb = layout / "routed" / "layout.kicad_pcb"
+    note = ""
+    if not (layout / INPUTS).exists():
+        if not unstamped or not pcb.exists():
+            return {"ok": False, "facts": [f"not checked: {pcb} has no route stamp (the last build did not finish; bench B1 runs on a board the build verified; --unstamped runs it on the emitted board anyway)"]}
+        note = "the board has no route stamp (the last build did not finish): these numbers are of the emitted board, which no build verified"
+    else:
+        cur, why = stale_reason(layout, board, design)
+        if cur not in ("route", "fab"):
+            return {"ok": False, "facts": [f"not checked: the routed board is stale ({why})"]}
+    text = pcb.read_text()
+    back = decompile(text)
+    pads, _layers = board_pads(design, text)
+    job = compile_design(design)
+    cs = job.constraints
+    stack = get_stackup(job.stackup)
+    # every object's line: the core file's, or the gen file's
+    where = {}
+    gen = layout / "routed" / "layout.gen.py"
+    n0 = len(design.copper)
+    load_layout(gen, design, source="gen")
+    for c in design.copper:
+        if c.where:
+            where[c.uuid or uuid_of(c, board.stem)] = c.where
+            where.setdefault(uuid_of(c, board.stem), c.where)
+    design.copper = design.copper[:n0]
+    rows, facts = [], []
+    paths = [p for c in (cs.constraints if cs is not None else ()) for p in (c.paths or ()) if p.amps is not None]
+    for ps in paths:
+        if nets and ps.net not in nets:
+            continue
+        head = f"{ps.net}: Path line {ps.line} ({ps.amps:g} A, {' -> '.join(ps.written)})"
+        if any(c.kind == "pour" and c.net == ps.net and not c.keepout for c in back.copper):
+            rows.append({"path": head, "verdict": "not checked: the net has a pour; the pour mesh of bench B1 is not built in this trial"})
+            continue
+        segs = [(c.uuid, c.layer, tuple(c.a), tuple(c.b), float(c.width)) for c in back.copper if c.kind == "seg" and c.net == ps.net]
+        vias = [(c.uuid, tuple(c.at), float(c.size), float(c.drill), tuple(c.layers or ("F.Cu", "B.Cu"))) for c in back.copper if c.kind == "via" and c.net == ps.net]
+        mine = [p for p in pads if p.net == ps.net and p.copper]
+        res, node_of = network(segs, vias, mine, stack)
+        st_nodes = []
+        miss = []
+        for stn in ps.stations:
+            got = next((node_of[p] for p in stn if p in node_of), None)
+            if got is None:
+                miss.append("/".join(stn))
+            st_nodes.append(got)
+        if miss:
+            rows.append({"path": head, "verdict": f"not checked: station {', '.join(miss)} has no pad on the board"})
+            continue
+        # the component that holds the first station
+        adj: dict = {}
+        for x, y, _o, _w in res:
+            adj.setdefault(x, set()).add(y)
+            adj.setdefault(y, set()).add(x)
+        seen = {st_nodes[0]}
+        todo = [st_nodes[0]]
+        while todo:
+            x = todo.pop()
+            for y in adj.get(x, ()):
+                if y not in seen:
+                    seen.add(y)
+                    todo.append(y)
+        apart = [ps.written[k] for k, n in enumerate(st_nodes) if n not in seen]
+        if apart:
+            rows.append({"path": head, "verdict": f"fail: no copper joins {ps.written[0]} to {', '.join(apart)}"})
+            facts.append(f"spice: {head}: no copper joins {ps.written[0]} to {', '.join(apart)}")
+            continue
+        res = [r for r in res if r[0] in seen]
+        if ps.draws:
+            by = {w: a for w, a in ps.draws}
+            sources = [(st_nodes[0], st_nodes[k], by[w]) for k, w in enumerate(ps.written) if w in by and k > 0]
+        else:
+            sources = [(st_nodes[0], st_nodes[-1], ps.amps)]
+        work = Path(out) / f"{ps.net}-line{ps.line}"
+        try:
+            v = solve(res, sources, st_nodes[-1], work)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+            rows.append({"path": head, "verdict": f"not checked: {exc}"})
+            continue
+        dt = next((lk.current.temp_rise_c for lk in ps.links if lk.current is not None), 10.0)
+        flow: dict = {}
+        for x, y, ohm, what in res:
+            i = abs(v.get(x, 0.0) - v.get(y, 0.0)) / ohm
+            flow[what] = max(flow.get(what, 0.0), i)
+        bad, worst = [], []
+        for (kind, uid), i in sorted(flow.items(), key=lambda kv: -kv[1]):
+            line = where.get(uid, uid)
+            if kind == "seg":
+                c = next(s for s in segs if s[0] == uid)
+                ref = _reference_for(stack, c[1], cs.planes)
+                need = current_width_mm(i, dt, stack, ref[0] if ref else None, c[1]).value if i > 1e-9 else 0.0
+                row = {"piece": line, "kind": "seg", "layer": c[1], "w_mm": c[4], "amps": round(i, 4), "needs_mm": round(need, 4), "plane": ref[2] if ref else "no plane"}
+                if c[4] + 1e-6 < need:
+                    bad.append(row)
+            else:
+                c = next(s for s in vias if s[0] == uid)
+                rating = via_amps(c[3], stack.via_plating_mm, dt)
+                row = {"piece": line, "kind": "via", "drill_mm": c[3], "amps": round(i, 4), "rating_a": rating}
+                if i > rating + 1e-9:
+                    bad.append(row)
+            worst.append(row)
+        drop = max(abs(v.get(n, 0.0)) for n in st_nodes)
+        verdict = "pass" if not bad else "fail"
+        rows.append({"path": head, "verdict": verdict, "temp_rise_c": dt, "drop_mv": round(drop * 1000, 3), "over": bad, "pieces": worst[:12], "deck": str(work / "deck.cir"),
+                     "limits": "plane credit is the design's per layer; multi-pad stations fed at their first pad; off-path carries-none not judged"})
+        for b in bad:
+            if b["kind"] == "seg":
+                facts.append(f"spice: {head}: {b['piece']} {b['w_mm']:g} mm on {b['layer']} carries {b['amps']:.3f} A, where current_width_mm gives {b['needs_mm']:.3f} mm at {dt:g} C ({b['plane']})")
+            else:
+                facts.append(f"spice: {head}: {b['piece']} drill {b['drill_mm']:g} mm carries {b['amps']:.3f} A; via_amps rates one barrel {b['rating_a']:g} A at {dt:g} C")
+    return {"ok": not facts, "bench": "B1", "paths": rows, "facts": facts, **({"note": note} if note else {})}

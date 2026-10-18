@@ -277,11 +277,12 @@ def _finished_digest(out) -> str:
     return hashlib.sha256(json.dumps(rows).encode()).hexdigest()
 
 
-BUCK_FINISHED = "238ae220c3bcdebeb3f2e076803de4c1a1744dad5250e634f94cbce9b41b5319"
+BUCK_FINISHED = "4b45954e7e62bfa622beb3ffdb90c352ea103d2a8ab9b71bce2656e5188f7157"
 """sha256 of buck's in-memory route, every piece of every finished net in order (`_finished_digest`), measured
 on dev 7a71641 before any speed-up (layout.gen.py there b6e08c08...) and unchanged by them. A change to the
 search's arithmetic (its heuristic, its turn costs) moves it. Re-measured 2026-10-17 for the grid rules
-(direction.md §5d: octile tidy, axis stubs into pads, the 0.05 mm placement grid); dev's was b3ff7979...bd8."""
+(direction.md §5d: octile tidy, axis stubs into pads, the 0.05 mm placement grid); dev's was b3ff7979...bd8. Re-measured
+2026-10-18 for r3-grid (every origin on the grid, the sub-grid jog); r2's was 238ae220...5319."""
 
 
 def test_buck_finished_copper_is_the_copper_dev_routed(buck_routed):
@@ -289,12 +290,12 @@ def test_buck_finished_copper_is_the_copper_dev_routed(buck_routed):
     assert _finished_digest(out) == BUCK_FINISHED
 
 
-BUCK_SEARCHES = "f549956477baebd7cb9e224953b249d90d64d78c5e9f06d4a1f58b2f4c620535"
+BUCK_SEARCHES = "205d2dfee04f3b6264c03e0ce5a72bb9de5dc878bf2f41d5f02f603927749445"
 """sha256 of every A* search buck's route makes — the net, the router's expansion count after it, and the raw
 runs it returns before the pull — measured on dev 7a71641 before any speed-up and unchanged by them. The pull
 smooths most arithmetic slips away (a diagonal priced as a straight step leaves the finished copper as it
 was); the raw search and its expansion count do not. Re-measured 2026-10-17 for the grid rules: 9 searches, not
-11 (dev's digest was 3df70e4e...a23b)."""
+11 (dev's digest was 3df70e4e...a23b). Re-measured 2026-10-18 for r3-grid: 12 searches (r2's 9, f5499564...0535)."""
 
 
 def test_buck_searches_expand_and_return_what_dev_did(monkeypatch, tmp_path):
@@ -313,5 +314,5 @@ def test_buck_searches_expand_and_return_what_dev_did(monkeypatch, tmp_path):
     d = load_board(BUCK)
     pl = place(d, name="buck", base=tmp_path)
     route_stage(d, pl.job, pl, name="buck")
-    assert len(got) == 9
+    assert len(got) == 12
     assert hashlib.sha256(json.dumps(got).encode()).hexdigest() == BUCK_SEARCHES

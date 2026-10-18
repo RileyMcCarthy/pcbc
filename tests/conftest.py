@@ -467,7 +467,7 @@ _ROUTED: dict[tuple[str, str], tuple[Path, dict]] = {}
 def routed_result(name: str, board: Path) -> tuple[Path, dict]:
     """(the emitted board, the build result) for `name`, built natively from its `board.py` to the route
     stage and cached for the session. The board is returned **also when the only error is unrouted
-    nets** (N0: the native router may leave a net open; the build still emits, fills and runs every
+    nets, or a pair that is not coupled** (N0: the native router may leave a net open; the build still emits, fills and runs every
     gate on what it wrote). Any other error raises. Five boards cost five builds however many tests ask.
 
     Why generated and not read from `examples/**/layout/`: that directory is gitignored build output;
@@ -489,7 +489,10 @@ def routed_result(name: str, board: Path) -> tuple[Path, dict]:
         if (board.parent / extra).exists() and not (work / extra).exists():
             _shutil.copytree(board.parent / extra, work / extra)
     result = build_job(src, upto="route", force=True)
-    if result.get("error") and not str(result["error"]).startswith("unrouted:"):
+    # Round 3 (2026-10-18): c3_usb and node route every link and stop at the route stage's gates on the USB pair's
+    # coupling, which they failed beside their open links before; the emitted board is the same kind of fact.
+    stopped = ("unrouted:", "a differential pair is not coupled: ")
+    if result.get("error") and not str(result["error"]).startswith(stopped):
         raise RuntimeError(f"routing {name}: {result['error']}")
     out = work / "layout" / src.stem / "routed" / "layout.kicad_pcb"
     if not out.exists():

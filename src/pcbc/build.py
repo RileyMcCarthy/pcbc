@@ -1836,6 +1836,13 @@ def _build_job(
             from .stackup import get_stackup, silk_limits
 
             entry["orientation"] = orient_check(final_text, design, silk_limits(get_stackup(compile_design(design).stackup)))
+            # Round 3 (2026-10-18): each tee lead at the current bench B1's model solves through it on this board, not at
+            # the even split it was sized for; a lead whose copper is rated under that current is refused.
+            from .ampacity import board_pad_geoms
+            from .tool_spice import tee_lead_fails
+
+            lead_fails, lead_rows = tee_lead_fails(final_text, doc, cs_, board_pad_geoms(final_text))
+            entry["tee_leads"] = {"fails": lead_fails, "leads": lead_rows}
 
             gate_fails = [
                 ("a path's copper meets its net outside its stations: ", junction_lines(entry["junctions"])),
@@ -1854,6 +1861,7 @@ def _build_job(
                 # KiCad's DRC flags silk on a mask opening only where they overlap; the fab's clearance is measured here.
                 ("the silkscreen is nearer a pad's mask opening than the fab prints: ", entry["orientation"]["silk_mask"]),
                 ("the planes the taps weld to: ", entry["planes"]["fails"]),
+                ("a tee's lead carries more than its copper is rated for: ", entry["tee_leads"]["fails"]),
             ]
             if not unrouted:
                 for head, fl in gate_fails:

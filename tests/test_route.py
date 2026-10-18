@@ -127,12 +127,12 @@ def test_an_unrouted_net_is_a_move_with_its_lines_and_a_problem_file():
     `unrouted:`, one move per missing link and a closing line saying what was dropped,
     each naming what is in the way by its `board.py` line and pointing at a problem file; no stamp, no
     fab; KiCad's unconnected nets are exactly the router's unrouted nets. Measured on c3_usb, whose
-    `VBUS` had no path out of the USB-C connector J1 (2026-09-25); on node since the tee (2026-10-18), whose
-    VBUS lays its tee and stays open on one off-path link (c3_usb finishes VBUS, and its open CC2 laid no copper,
-    so it has no closing line to judge)."""
-    from conftest import routed_result
+    `VBUS` had no path out of the USB-C connector J1 (2026-09-25); on node from the tee (2026-10-18); since round 3
+    (2026-10-18) c3_usb and node route every link, and the vehicle is the declared buck, whose VIN leaves
+    J_IN.1 -> C_IN2.1 open (`test_partial_nets`)."""
+    from conftest import declared_examples, routed_result
 
-    out, result = routed_result("node", C3_USB.parent.parent / "node" / "node.py")
+    out, result = routed_result("buck", declared_examples() / "buck" / "buck.py")
     assert str(result["error"]).startswith("unrouted:"), result["error"]
     route = next(s for s in result["steps"] if s["stage"] == "route")
     assert set(route["unconnected_nets"]) == set(result["unrouted"]), (route["unconnected_nets"], result["unrouted"])

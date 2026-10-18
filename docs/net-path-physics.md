@@ -207,7 +207,9 @@ pin names every pad of that pin; a pad number names that pad.
   split evenly: amps/N. That is an assumption — the board files do not say how the mate divides the current
   between the pads — and the lead's `share` says so, in the report line and in every fact that uses it
   (the route errors, the ampacity rows, bench B1). Its width, pad neck, via size and via group are the
-  share's. The station link that ends there is the **trunk**, sized for the full current, as any link.
+  share's. The even split is only the plan (round 3, 2026-10-18): the router solves each tee it lays and refuses
+  one whose lead is rated under the current the copper gives it, and the emitted board's lead is judged again at its
+  solved current (§4.2, §4.6). The station link that ends there is the **trunk**, sized for the full current, as any link.
   The leads merge into the trunk at one **tee point**, which the router places (§4.2) within the station's
   **span** — the largest distance between two of its pad centres, `constraints.tee_bound`; 4.8 mm on
   `J1.VBUS` — of every pad's centre, and at least the tee's region radius plus the clearance from any
@@ -419,6 +421,30 @@ rules (both recorded in `docs/direction.md` §5b):
    ends on its pads or at its tee point (Kruskal does not take them as terminals). There is no copper from
    pad to pad.
 
+**Where an off-path pad joins** (round 3, 2026-10-18; node's `U3.5`, the ESD's VBUS pin, was left with no way to join
+`VBUS`). An off-path pad declares no current (§3.1), but what its part draws in fact flows from the path's source to
+wherever the pad's copper meets the path, and through every piece of copper on the way. The legal places are where
+that flow is already accounted:
+
+1. **inside a station pad of a current path that is not a tee station** — rule 2's exception: current enters or
+   leaves a path only at a station (§3.3), the compiler balances the declared currents there, and the note there says
+   that an off-path branch's draw is not added to the copper between the source and the station;
+2. **on the net's off-path copper already joined to (1)** — branches declare no current, so branches meeting one
+   another change no link's current: a net's off-path copper is one tree hanging off its stations.
+
+Nowhere else: not on a link between stations (rule 2: its copper is sized for its own current alone), not on a lead or
+at a tee point, not on a tee station's pads (rule 3: a lead is sized for a share). The physics therefore leaves an
+off-path pad one obligation, a way from its pad to (1) or (2), and copper that walls the pad in breaks the net as
+surely as a missing link: an off-path branch may not cross a path's copper, since rule 2 forbids the contact. The
+router keeps the way (§4.2): the pad's one exit, and a place for its via past it, is kept from the pairs and the nets
+routed before its own, and given up when its own net starts. (Keeping it from its own net's path links too was built
+and measured: no board needs it — node finishes VBUS without it on both boards, and a mutation that removed it
+survived — so it is not kept.) Measured (`verify/r3-router/`): on dev and on the tee, node's `U3.5` had one exit (west, at the
+branch's 0.16 mm) before the pairs were routed; on the vehicle board (`tests/fixtures/declared/node`) the `USB` pair
+then took it, on the example board the pair and the tee's trunk on B.Cu under the pad. At the moment `U2.3 -> U3.5`
+was searched, the same search with no junction rule at all failed too: the pad was walled by other nets' copper and
+the net's own vias, not by rule 2 alone. With the exit kept, `VBUS` finishes on both.
+
 **Contact inside an allowed pad is legal for both sides** (code R3-5): within the pad's copper dilated
 by **the net's clearance**, one number for the router and the check (code v1-R4). The router predicate
 reads it from the link's `NetCost`; `path_junctions` passes it as `chain_order`'s `floor`
@@ -617,6 +643,41 @@ names. Only `allowed` and the group are the link's.
   each pad with one exit on the scene, as copper of the pad's net (the via grown by the plane neck a pair's
   via does not ask), before the pairs and the nets, and retires it when the pad's own net starts routing
   (`exit_keepouts`, `Scene.retire`).
+- **Every pad's last exit** (round 3, 2026-10-18). The router's keeping (not the hop's refusal) covers more pads of
+  a net still to be routed that its own copper does not yet reach, each at its net's width and via:
+  - an off-path pad of a current path's net (§3.2, "Where an off-path pad joins"), like a station pad: kept from the
+    pairs and every net routed before its own when it has one exit;
+  - any other net's pad, kept from the copper laid as one object before its net — the pairs and a tee (its trunk and
+    leads sweep a connector's pad field) — when it has one exit, or one exit whose room reaches a place for its via
+    (c3_usb's `R_CC2.1`, `CC2`'s far pad, has three exits and only the east one reaches a via site; kept, `VBUS`'s tee
+    passes it by and `CC2` routes; without it, mutation M2b, it does not). It does not bind a net's ordinary links:
+    kept from them too, buck's `EN` and `FB` pads sent `SW` round `U1`'s pins (its detour ratio 1.56 -> 2.04) and left
+    `SW` no way out of `U1.2` on an edited board; and a station or off-path pad is kept on one exit only, since the
+    via test on them moved buck's `SW`, `5V` and `VIN` (both measured, `verify/r3-router/compare-*buck*`). Buck's
+    copper is now dev's (with planes-r2) exactly.
+  Pair nets keep nothing (their copper is laid first). **A kept exit is a preference, never a wall**: a link (or a
+  tee) that finds no route with the kept exits on the board is searched again without them when a kept exit is among
+  what the failed search names in its way (a failed search is exhaustive; repeating one a kept exit did not stop
+  doubled the DS2 Addon's router time), a tee that finds none with the other pads' kept exits is tried again without
+  them, and the route stage notes each kept exit the copper then comes within the clearance of, by its pad (node:
+  `USB_DP`'s `U3.6 -> U1.27` is laid within the clearance of the exits kept for `J1.A4B9` and `U3.5`, and both
+  still route).
+- **Through, not past, for every path** (round 3). A path with no field has no junction rule, and the router may lay
+  the link that leaves a station back along the copper of the link that arrived there: node's `USB_DP` link
+  `U3.6 -> U1.27` did, once `U3.5`'s exit was kept, and `chain_order` found `U3.6` hanging off the feed. A link of
+  such a path is now laid with `route_native.through_rule`: the copper of the links that share a station with it is
+  foreign outside the two stations' pads (rule 2's region, with no off-path part). The link keys it reads are the
+  router's own while the net is routed; the copper carries none afterwards (its role groups are the net's, as
+  before).
+- **The tee's leads at the current the copper gives them** (round 3). The even split each lead is sized for is the
+  planning assumption (§1.2). For each tee point tried, once the trunk and every lead are laid on the fork, bench B1's
+  model of that copper (`tool_spice.tee_solve`: the station's pads joined off the board by 1 µΩ, the trunk's current
+  in at the station and out at the far station's pad, solved in Python by `tool_spice.solve_py`, which agrees with
+  B1's ngspice to the printed digit on the fixture) gives each lead's current, and every full-width segment and via of
+  a lead is judged at its solved current by the functions B1 judges with (`route_native.tee_rating`); a tee with a
+  lead rated under its current is refused like one that does not fit, and when every point tried is refused that
+  way the route error says which lead, which piece and the numbers. The relaxer then redraws the copper, so the
+  emitted board is judged again (§4.6).
 - **`net_links`**: path station links first (a tee's trunk among them), then Kruskal with §3.2's terminal filter. On a net
   whose paths carry a field or kind it never pairs two non-consecutive stations of one path (that link
   would bypass a station and lay a path's current on copper sized for none); a failed station link
@@ -841,8 +902,10 @@ NetReq("FB", kind="analog", keep_clear_of="SW") holds 3 mm`), which §5 explains
   - each path with `amps=` is checked for capacity between consecutive stations at its own amps and
     temperature rise (`_walk`'s widest series path, which already copes with a cycle; code R3-15); at a
     tee the trunk is walked at the path's current with the leads' copper rated unbounded, and each lead
-    has its own row, `NET (Path line N, lead PAD)`, walked from its pad to the far station at its share,
-    the row carrying the share's assumption;
+    has its own row, `NET (Path line N, lead PAD)`, walked from its pad to the far station at the current
+    bench B1's model solves for that pad on the emitted board (round 3; `tool_spice.station_shares`), or at
+    its share when the copper cannot be solved (the row says which and why), the row carrying the share's
+    assumption beside it (`sized_a`, `solved`);
   - each off-path pad is checked from the pad to the station pad or link copper it joins, at the net's
     amps;
   - on a net whose paths are **only** sense paths, today's all-pairs `_walk` still runs at the net's
@@ -853,6 +916,12 @@ NetReq("FB", kind="analog", keep_clear_of="SW") holds 3 mm`), which §5 explains
   - no pair of station pads is otherwise walked and nothing is summed. Every other net keeps today's
     all-pairs `_walk`. Each piece is rated at its own layer's plane height, not the net's one
     `plane_h_mm` (`ampacity.py:314`).
+- **A tee's lead at its solved current** (fatal, round 3): `tool_spice.tee_lead_fails` solves each current path with a
+  tee station on the emitted board (bench B1's model, in Python) and judges every full-width segment and via of each
+  lead (its role group) at the current that flows through it, by `stackup.current_width_mm` and `stackup.via_amps`;
+  a pad neck is the neck rule's. A lead rated under its solved current fails the route stage ("a tee's lead carries
+  more than its copper is rated for"), naming the lead, the piece, the solved and the sized current. The route stage
+  records each lead's solved current (`tee_leads`).
 - **Junctions and keep-away**: `route_verify.path_junctions` and `path_keep_away` (§3.2), measurements. At a
   tee (rule 3, a gate like the rest): the tee point is where a lead's track and a trunk's track end together
   (`tee_point_of`); the leads and the trunks touch one another only inside its region (rule `tee`), the point
@@ -1934,3 +2003,51 @@ neither c3_usb nor node. What was built (§1.2, §3.2 rule 3, §4.1, §4.2, §4.
   dangling sweep and the open links of the two unfinished examples), `test_route.py` and `test_native_refuted.py`
   (the dropped-copper checks move to node, whose open net still lays copper). Every rule above fails a test under a mutation that disables it: 25 mutations, 25 killed,
   each by an assertion (`verify/tee/mut/summary.json`).
+
+### Round 3 on the tee (2026-10-18, branch `router-r3`)
+
+`vbus-tee` (d460e34) with `planes-r2` (d6c2698) merged, so an unfinished net keeps the links that routed. Logs and
+JSON under `verify/r3-router/`; every board below is a scratch copy (`rsync -a --exclude layout`) of `examples/<b>` or
+of the vehicle `tests/fixtures/declared/<b>` the tests build.
+
+- **Where an off-path pad joins** (§3.2) and **every pad's last exit** (§4.2). node's `U3.5` (the ESD's VBUS pin, on no
+  Path) has one exit, west, before the pairs route. On the vehicle the `USB` pair then took it (`USB_DN` runs down its
+  west side); on the example the pair took it on F.Cu and the trunk ran under it on B.Cu. At the moment `U2.3 -> U3.5`
+  was searched, the same search with no junction rule failed as well (`tools/dbg_vbus2.py`): the pad was walled by
+  other nets' copper and the net's own vias, not by rule 2 alone. With the exit kept, VBUS finishes on both node
+  boards, `U3.5` leaving west to a via (the kept room) and on to `U2.3`. On c3_usb `CC2`'s far pad `R_CC2.1` has three
+  exits and only the east one reaches a via site; kept, `VBUS`'s trunk passes it by, and `CC2` routes on both c3_usb
+  boards: on the vehicle south out of `J1.B5`, east under the connector, north to a via and on B.Cu to `R_CC2.1`'s kept
+  via site (13.838 mm, 2 vias; dev's hop was 3.839 mm and closed `J1.B4A9`; the tee left `CC2` unrouted, the lead's
+  via over `J1.B5`'s north exit).
+- **A kept exit is a preference.** On the example node, `USB_DP`'s `U3.6 -> U1.27` found no route clear of the exits
+  kept for `J1.A4B9` and `U3.5`; it was laid within their clearance and the route stage says so; `VBUS` and `U3.5`
+  still route.
+- **Through, not past.** With `U3.5`'s exit kept, the example node's `USB_DP` link `U3.6 -> U1.27` first ran back along
+  `J1.B6 -> U3.6` and `chain_order` failed it ("the copper joins J1.B6 to U1.27 without crossing U3.6's pad"); laid
+  with `through_rule` it is `held`.
+- **The leads at their solved current.** The router's solve (`tool_spice.solve_py`) and ngspice give the same split to
+  the printed digit (the fixture's refused point: 0.6756 / 1.3244 A both). On the 2 A fixture the router refused the
+  tee point the tee build laid, (16.302, 10.206), where `B4A9`'s 0.4 mm lead carries 1.3244 A and needs 0.443 mm, and
+  (15.54, 10.968) at 1.3317 A (0.446 mm), and laid (14.524, 10.968): 0.9908 / 1.0092 A. The relaxer is kept off the
+  tee: pulled taut, `B4A9`'s lead folded back along the trunk for 0.9 mm and carried 1.2202 A on the emitted board.
+  Solved on the emitted boards (A4B9 / B4A9, against the even share): c3_usb 0.1242 / 0.3758 A (0.25 A; B4A9 1.503x),
+  its vehicle 0.0971 / 0.4029 A (1.612x), node 0.5242 / 0.4758 A (0.5 A; 1.048x), its vehicle 0.6614 / 0.3386 A
+  (A4B9 1.323x); every lead's 0.4 mm floor carries its solved current, and no lead piece fails the route gate.
+- **The four boards now route every link** (router and KiCad: no open link, 0 DRC errors, no unconnected item) and
+  stop at the route gates on the USB pair's coupling, which failed beside the open links before: skew c3_usb 45.25 mm
+  (dev 29.10, the tee 43.09), its vehicle 42.08 mm (dev 30.21), node 2.68 mm (dev: `USB_DP` unrouted), its vehicle
+  1.81 mm (dev 3.11). The fixture reaches fab.
+- **Other nets' copper** (`compare-dev-r3-final.txt`, `compare-merge-r3-final.txt`; segments / mm / vias). Against
+  the tee with planes-r2 (what round 3 itself moved): c3_usb `CC2` routes (6.326 mm, 2 vias; 13.838 mm on the
+  vehicle), `USB_DP` 78.298 -> 80.453 mm (74.129 -> 75.417 on the vehicle), `VBUS`'s off-path copper; node `VBUS`
+  (it finishes), `USB_DP` 15 -> 13 segments (49.952 -> 49.805 mm), and on the vehicle `USB_DN` 52.529 -> 53.828 mm;
+  buck, blinky and the DS2 Addon not at all. Against dev 3d14217, the tee's own moves included: c3_usb `CC1` 2.986 ->
+  3.308 mm, `CC2` 3.839 mm / 0 vias -> 6.326 / 2, `USB_DP` 64.305 -> 80.453 mm, `GND` 60.945 -> 61.099 mm (the same
+  47 vias); node `CC1` 2.559 -> 2.861 mm, `CC2` 3.435 mm / 0 vias -> 5.09 / 2, `DRV` and `SCL` 2 vias more, `SDA`
+  45.49 mm / 2 vias -> 44.424 / 4, `USB_DN` 48.382 -> 52.485 mm, `USB_DP` 0 -> 49.805 mm; the vehicles: c3_usb `CC2`
+  and `USB_DP` (63.543 -> 75.417 mm) only, node `CC2`, `USB_DN` (52.529 -> 53.828 mm) and `USB_DP` (20 -> 21
+  segments) only; every other net identical. The DS2 Addon (the owner's copy with
+  `schematic.core.py` lines 25, 27 and 38 left blank, as integrate-r2b built it) reaches fab with dev and with this
+  branch, every net's copper identical; router CPU 13.2 / 14.7 s on dev, 16.3 s here (`tools/time_dev.py`, run one
+  after the other on a loaded machine).

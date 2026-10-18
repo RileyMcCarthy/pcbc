@@ -79,7 +79,42 @@ EXIT_SITE_MM = 2.0
 the exit alone."""
 
 
-def exit_rooms(ctx: PatternCtx, net: str) -> list[tuple[str, str, str, list[tuple[str, tuple, tuple, float, tuple | None]]]]:
+def _rooms_of(ctx: PatternCtx, pad, pid: str, pnet: str, layers, width_on, lnc, via_mm: float, via_ok: bool) -> list:
+    """`exit_rooms`' rooms of one pad: each exit stub at `width_on(layer)` run on to the first lattice point within
+    `EXIT_SITE_MM` past the exit point where the link's via is legal (`via_ok`), else by `via_mm` alone."""
+    from ..route_cost import Router
+
+    scene = ctx.scene
+    rooms = []
+    r = None
+    for L in (x for x in layers if x in pad.layers):
+        w = width_on(L)
+        for ex in pad_exits(scene, pad, w, L):
+            site = None
+            if via_ok:
+                if r is None:
+                    r = Router(scene, lnc, layers, exempt=frozenset({pid.split(".")[0]}))  # its own part's lanes, as the link's router
+                # On the router's lattice: the router places a via at a lattice cell only.
+                k = 0
+                while site is None and k * r.step <= EXIT_SITE_MM + 1e-9:
+                    at = (ex.at[0] + ex.dir[0] * k * r.step, ex.at[1] + ex.dir[1] * k * r.step)
+                    for cell in r.lat.near(at, rings=1):
+                        pt = r.lat.pt(*cell)
+                        if (pt[0] - ex.at[0]) * ex.dir[0] + (pt[1] - ex.at[1]) * ex.dir[1] < -1e-9:
+                            continue  # behind the exit point: inside the pad's neighbours' clearance
+                        if all(r.cell_free(x, *cell) for x in layers) and r.via_legal(pt):
+                            site = (pt, lnc.via_dia)
+                            break
+                    k += 1
+            if site is not None:
+                end = site[0]
+            else:
+                end = (ex.at[0] + ex.dir[0] * via_mm, ex.at[1] + ex.dir[1] * via_mm)
+            rooms.append((L, ex.stub[0], ex.at, w, site) if site is not None and site[0] != ex.at else (L, ex.stub[0], end, w, site))
+    return rooms
+
+
+def exit_rooms(ctx: PatternCtx, net: str, *, every: bool = False, nets=None) -> list[tuple[str, str, str, list[tuple[str, tuple, tuple, float, tuple | None]]]]:
     """`(pad, its net, its link's source, rooms)` for every pad another net's current Path leaves or enters
     (`Link.amps_written`: a station pad of a one-pad station, or a tee's lead pad) that has an exit on the board as it
     stands. Each room is `(layer, from, to, width, via)`: the pad's exit stub at the link's width (`route_scene.pad_exits`),
@@ -87,8 +122,15 @@ def exit_rooms(ctx: PatternCtx, net: str) -> list[tuple[str, str, str, list[tupl
     as it stands (`via` its `(at, diameter)`), else by the via's diameter alone (`via` None): the room the copper needs
     there to turn or change layer. A hop that leaves such a pad none of its rooms has taken the pad's only way out
     before the router runs (measured 2026-10-18 on c3_usb and node: `CC2`'s hop from `J1.B5` to `R_CC2.1` crossed the
-    one exit of `J1.B4A9`, a `VBUS` tee's lead pad, 0.57 mm past the pad's edge)."""
-    from ..route_cost import Router, link_nc, net_cost
+    one exit of `J1.B4A9`, a `VBUS` tee's lead pad, 0.57 mm past the pad's edge).
+
+    `every` (the router's reservation, `route_native.exit_keepouts`; round 3, 2026-10-18) adds every other pad of a
+    net in `nets` (every net when None) that is not yet joined to its own net's copper, at its net's own width and
+    via: an off-path pad of a current Path's net, whose only legal joins are reached through it
+    (`docs/net-path-physics.md` §3.2, "Where an off-path pad joins"), and any other net's pad, whose net is routed
+    after the copper that would take its exit (measured on c3_usb: with `R_CC2.1`'s one way out kept, `CC2` routes; it
+    did not after the tee). Its source is `"off-path"` for a pad of a current Path's net, else `"pad"`."""
+    from ..route_cost import link_nc, net_cost
 
     out = []
     cs = ctx.cs
@@ -108,36 +150,40 @@ def exit_rooms(ctx: PatternCtx, net: str) -> list[tuple[str, str, str, list[tupl
                 pad = next((it for it in scene.items if it.kind == "pad" and it.owner == pid and it.copper is not None), None)
                 if pad is None:
                     continue
-                rooms = []
                 lnc = link_nc(net_cost(cs, c.net), lk)
-                r = None
-                for L in (x for x in lk.layers if x in pad.layers):
-                    w = lk.width_on(L)
-                    for ex in pad_exits(scene, pad, w, L):
-                        site = None
-                        if lnc.via_allowed and len(lk.layers) > 1:
-                            if r is None:
-                                r = Router(scene, lnc, lk.layers, exempt=frozenset({pid.split(".")[0]}))  # its own part's lanes, as the link's router
-                            # On the router's lattice: the router places a via at a lattice cell only.
-                            k = 0
-                            while site is None and k * r.step <= EXIT_SITE_MM + 1e-9:
-                                at = (ex.at[0] + ex.dir[0] * k * r.step, ex.at[1] + ex.dir[1] * k * r.step)
-                                for cell in r.lat.near(at, rings=1):
-                                    pt = r.lat.pt(*cell)
-                                    if (pt[0] - ex.at[0]) * ex.dir[0] + (pt[1] - ex.at[1]) * ex.dir[1] < -1e-9:
-                                        continue  # behind the exit point: inside the pad's neighbours' clearance
-                                    if all(r.cell_free(x, *cell) for x in lk.layers) and r.via_legal(pt):
-                                        site = (pt, lnc.via_dia)
-                                        break
-                                k += 1
-                        if site is not None:
-                            end = site[0]
-                        else:
-                            ext = lk.via.diameter_mm
-                            end = (ex.at[0] + ex.dir[0] * ext, ex.at[1] + ex.dir[1] * ext)
-                        rooms.append((L, ex.stub[0], ex.at, w, site) if site is not None and site[0] != ex.at else (L, ex.stub[0], end, w, site))
+                rooms = _rooms_of(ctx, pad, pid, c.net, lk.layers, lk.width_on, lnc, lk.via.diameter_mm, lnc.via_allowed and len(lk.layers) > 1)
                 if rooms:
                     out.append((pid, c.net, lk.source, rooms))
+    if not every:
+        return out
+    stations = {x for c in cs.constraints if c.fielded() for p in c.paths for st in p.stations for x in st}
+    current = {c.net for c in cs.constraints if c.fielded() and any(lk.amps_written for lk in cs.links_of(c.net))}
+    joined = {it.owner for it in scene.items if it.kind == "pad"} & _joined_pads(scene)
+    for pad in sorted((it for it in scene.items if it.kind == "pad" and it.net and it.net != net and it.copper is not None), key=lambda it: (it.owner, it.block)):
+        pid = pad.owner
+        if pid in seen or (nets is not None and pad.net not in nets) or pad.net in scene.plane_of or pid in joined:
+            continue
+        seen.add(pid)
+        from ..route_native import route_layers
+
+        nc = net_cost(cs, pad.net)
+        layers = route_layers(scene, nc)
+        source = "off-path" if pad.net in current and pid not in stations else "pad"
+        rooms = _rooms_of(ctx, pad, pid, pad.net, layers, lambda _L, w=nc.width_mm: w, nc, nc.via_dia, nc.via_allowed and len(layers) > 1)
+        if rooms:
+            out.append((pid, pad.net, source, rooms))
+    return out
+
+
+def _joined_pads(scene) -> set[str]:
+    """The pads some copper of their own net already touches (a hop, a fanout escape, a tap): their exit is spent."""
+    from ..route_scene import _touch
+
+    out = set()
+    cu = [it for it in scene.items if it.kind in ("track", "via") and it.net and it.reason != "reserve"]
+    for pad in (it for it in scene.items if it.kind == "pad" and it.net):
+        if any(c.net == pad.net and _touch(pad, c) for c in cu):
+            out.add(pad.owner)
     return out
 
 

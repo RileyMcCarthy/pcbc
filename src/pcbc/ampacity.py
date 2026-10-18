@@ -354,8 +354,19 @@ def power_bottlenecks(job: CompiledJob, text: str, *, redundant: frozenset = fro
                     walk = [replace(n, amps=math.inf) if leads and _bar_key_of(n) in leads else n for n in nodes]
                     row = _verdict(_walk_pairs(row, walk, pairs))
                 out[name] = {**asdict(row), "carries": None if row.carries == math.inf else row.carries}
-            # The tee's leads (§1.2): each from its pad to the far station, at its share.
+            # The tee's leads (§1.2): each from its pad to the far station, at the current bench B1's model solves for its
+            # pad on this board (round 3, 2026-10-18: the even split each lead was sized for is the plan, and the shorter
+            # lead takes more), or at its share when the copper cannot be solved (said in the row).
             tees = cs.tees(c.net) if hasattr(cs, "tees") else {}
+            solved: dict = {}
+            why_not = ""
+            if tees and not bool(census.get(c.net, {}).get("zone")):
+                from .tool_spice import station_shares
+
+                try:
+                    solved, why_not = station_shares(text, pads, p, cs.stackup)
+                except RuntimeError as exc:
+                    solved, why_not = {}, str(exc)
             for st, lks in tees.items():
                 trunks = [t for t in steps if st in (t.a, t.b)]
                 if not trunks:
@@ -371,15 +382,26 @@ def power_bottlenecks(job: CompiledJob, text: str, *, redundant: frozenset = fro
                         nodes = [n for n in nodes if _bar_key_of(n) not in redundant]
                     nodes = _rate_necks(nodes, necks)
                     w0 = ld.width_on(ld.layers[0]) if ld.layers else ld.widest()
+                    amps = float(cur.amps)
+                    need = max(cur.width_ipc2221.value, cur.width_ipc2152.value)
+                    got = solved.get(ld.a[0])
+                    if got is not None:
+                        from .stackup import current_width_mm
+
+                        amps = round(got, 4)
+                        need = current_width_mm(amps, cur.temp_rise_c, cs.stackup, cur.plane_h_mm, ld.layers[0] if ld.layers else None).value
                     row = Bottleneck(
-                        net=name, amps=float(cur.amps), carries=math.inf, width_mm=0.0, kind="track", where="",
-                        need_mm=round(max(cur.width_ipc2221.value, cur.width_ipc2152.value), 4), class_mm=round(w0, 4),
+                        net=name, amps=amps, carries=math.inf, width_mm=0.0, kind="track", where="",
+                        need_mm=round(need, 4), class_mm=round(w0, 4),
                         under_mm=round(sum(n.mm for n in nodes if n.key[0] == "seg" and n.amps < math.inf and n.mm and _narrow(n, ld.narrowest())), 3), zoned=zoned,
                     )
                     if not zoned:
                         far = [t.b if t.a == st else t.a for t in trunks]
                         row = _verdict(_walk_pairs(row, nodes, [((ld.a[0],), tuple(f)) for f in far]))
-                    out[name] = {**asdict(row), "carries": None if row.carries == math.inf else row.carries, "share": ld.share}
+                    out[name] = {
+                        **asdict(row), "carries": None if row.carries == math.inf else row.carries, "share": ld.share,
+                        "sized_a": float(cur.amps), "solved": (f"{amps:g} A solved (bench B1's model)" if got is not None else f"not solved: {why_not}; walked at the share"),
+                    }
     return out
 
 

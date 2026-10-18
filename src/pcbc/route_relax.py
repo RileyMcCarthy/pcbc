@@ -770,6 +770,7 @@ def relax_pieces(
     owned=(),
     core=(),
     pours=(),
+    held_links: frozenset = frozenset(),
 ) -> RelaxResult:
     """Pull every relaxable run of the route's copper taut: the native route stage's last step.
 
@@ -780,7 +781,10 @@ def relax_pieces(
     net; nothing else touched. Two self-checks, asked of the scene rebuilt from the result: no net's
     pads fall into more connected groups (`components`) and no net's copper comes adrift
     (`orphan_copper`) — either is a pcbc bug, raised, never a board move.
-    """
+
+    `held_links` are path link keys whose copper is held as laid (round 3, 2026-10-18: a tee's leads and trunk, whose
+    split the router solved and judged as laid; pulled taut, the fixture's `J1.B4A9` lead was folded back along its
+    trunk for 0.9 mm and its solved current rose from 1.0092 A to 1.2202 A)."""
     from .route_native import constrained_nets, zone_rules_of
 
     t0 = time.perf_counter()
@@ -803,7 +807,7 @@ def relax_pieces(
         if p.kind == "seg":
             key = seg_key(p.layer, p.a, p.b, p.w)
             seg_of_item[key].append(it.id)
-            locked = p.reason == "core"
+            locked = p.reason == "core" or (bool(p.link) and p.link in held_links)
             segs.append({"net": p.net, "layer": p.layer, "start": p.a, "end": p.b, "width": p.w, "length": p.mm, "locked": locked, "link": p.link})
             if k >= len(core):
                 reason_at.setdefault(key, (p.reason, k - len(core)))

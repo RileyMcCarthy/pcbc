@@ -39,13 +39,16 @@ COMPLETE = ("blinky", "buck")
 UNFINISHED = ("c3_usb", "node")
 UNFINISHED_NET = {
     # The net each unfinished example leaves open, and whether any generated copper of it was laid (kept since the
-    # merge of planes-r2, 2026-10-18: an unfinished net keeps its routed links).
+    # merge of planes-r2, 2026-10-18: an unfinished net keeps its routed links); `(None, gate)` for one that routes every
+    # link and stops at the route stage's gates, on the gate its error starts with. Since round 3 (2026-10-18,
+    # `verify/r3-router/t6-decl-*.json`) both route every link (node's U3.5 and c3_usb's R_CC2.1 keep their one way out)
+    # and stop on the USB pair's coupling, as both boards' pair did beside their open links before.
     # Measured 2026-10-18 since the tee (docs/net-path-physics.md "The tee"; verify/tee/tests/run6-kicad.log): c3_usb's
     # VBUS is finished and CC2 is open (its hop refuses to close J1.B4A9's one exit, and the router finds no way from
     # J1.B5), with nothing of CC2 laid; node's VBUS lays its tee and stays open on the off-path link U2.3 -> U3.5.
     # Both were VBUS (2026-09-25 to 2026-10-17).
-    "c3_usb": ("CC2", False),
-    "node": ("VBUS", True),
+    "c3_usb": (None, "a differential pair is not coupled: pair USB_DN/USB_DP"),
+    "node": (None, "a differential pair is not coupled: pair USB_DN/USB_DP"),
 }
 
 BAR = {
@@ -189,7 +192,9 @@ RETURNS = {
         # Re-measured 2026-10-16 (integrate, verify/integrate/measure-repin.log): (21.89, 20.366), 1.646 mm to the GND
         # via at (23.1999, 21.3628); was (20.874, 20.366), 1.96. 106876f anchors a Place(to=) on the pads of the pin it
         # names, which moves C_3V3, C_VBUS, C_VBUS_HF, J1, U3, R_CC1 and R_CC2, and with U3 its USB_DP join.
-        ("USB_DP", (21.89, 20.366), "lost", 1.646),
+        # Round 3 (2026-10-18, verify/r3-router: the USB_DP route moves with CC2 routed and VBUS's tee): (23.16, 19.604),
+        # 0.9674 mm to the GND via at (23.1, 18.6385), inside RETURN_MM and `lost` all the same (decided before a distance).
+        ("USB_DP", (23.16, 19.604), "lost", 0.9674),
     ),
     "node": (),
     "ds2": (),
@@ -202,8 +207,14 @@ PARALLEL = {
     # its LOAD changes no layer; c3_usb's 3V3 (0.5 A, Path line 268) changes layer twice through one 0.4 mm barrel.
     "blinky": {},
     "buck": {},
-    "c3_usb": {"3V3": (((9.952, 12.746), 1, 1), ((34.082, 11.476), 1, 1))},
-    "node": {},
+    # Round 3 (2026-10-18, verify/r3-router): VBUS finishes on both vehicles. c3_usb's 0.5 A VBUS changes layer five
+    # times through one 0.4 mm barrel each (the leads' and the trunk's); node's 1 A trunk through a 2-via group, each
+    # 0.5 A lead through one barrel.
+    "c3_usb": {
+        "3V3": (((9.952, 12.746), 1, 1), ((34.082, 11.476), 1, 1)),
+        "VBUS": (((17.826, 21.128), 1, 1), ((30.018, 12.238), 1, 1), ((30.018, 14.524), 1, 1), ((32.05, 9.952), 1, 1), ((21.89, 21.128), 1, 1)),
+    },
+    "node": {"VBUS": (((27.859, 36.2156), 1, 1), ((28.0368, 32.8374), 2, 2), ((32.1262, 36.2156), 1, 1))},
     "ds2": {},
 }
 
@@ -224,8 +235,10 @@ UNFINISHED_PLANES = {
     # 2539.11 with the tee and planes-r2 merged (2026-10-18, verify/r3-router/merge-decl-node.pin.json): the unfinished
     # VBUS keeps its five routed links, tee included, and their inner-layer vias cut both planes; 2516.29 / 2543.67 with
     # the tee alone; 2517.18 / 2544.56 before.
-    "c3_usb": {"GND B.Cu": (1, 1026.35)},
-    "node": {"3V3 In2.Cu": (1, 2511.73), "GND In1.Cu": (1, 2539.11)},  # GND 2545.0 before physics-subjects PR 3-8 (re-measured 2026-10-02)
+    # Round 3 (2026-10-18, verify/r3-router/t6-decl-*.json): c3_usb 1023.17 (CC2 routes, and the exits kept for single-exit
+    # pads move other copper), node 2510.84 / 2538.22 (VBUS finishes: U3.5's branch and via).
+    "c3_usb": {"GND B.Cu": (1, 1023.17)},
+    "node": {"3V3 In2.Cu": (1, 2510.84), "GND In1.Cu": (1, 2538.22)},  # GND 2545.0 before physics-subjects PR 3-8 (re-measured 2026-10-02)
 }
 
 OVERLAPS = {
@@ -251,10 +264,11 @@ UNFINISHED_SWEPT = {
 }
 
 UNFINISHED_OPEN = {
-    # {net: open links} on each unfinished example, the router's count and KiCad's (2026-10-18, the tee with planes-r2:
-    # verify/r3-router/merge-decl-*.pin.json). VBUS's six on both until 2026-10-16, two until the tee.
-    "c3_usb": {"CC2": 1},
-    "node": {"VBUS": 1},
+    # {net: open links} on each unfinished example, the router's count and KiCad's: none on either since round 3
+    # (2026-10-18, verify/r3-router/t6-decl-*.json); CC2's one and VBUS's one with the tee and planes-r2; VBUS's six on
+    # both until 2026-10-16, two until the tee.
+    "c3_usb": {},
+    "node": {},
 }
 
 UNFINISHED_THERMAL = {
@@ -596,11 +610,14 @@ def test_an_unfinished_example_is_a_move_and_never_a_package(tmp_path: Path, nam
     shutil.copytree(src / "components", tmp_path / "components")
     result = build_job(board, upto="fab", force=True)
     err = str(result.get("error"))
-    open_net, laid = UNFINISHED_NET[name]
-    assert err.startswith(f"unrouted: {open_net}") and "Traceback" not in err, err
-    assert result["unrouted"] == [open_net] and not result.get("ok"), result.get("unrouted")
+    open_net, gate = UNFINISHED_NET[name]
+    if open_net is None:
+        assert err.startswith(gate) and "Traceback" not in err and not result.get("unrouted") and not result.get("ok"), err
+    else:
+        assert err.startswith(f"unrouted: {open_net}") and "Traceback" not in err, err
+        assert result["unrouted"] == [open_net] and not result.get("ok"), result.get("unrouted")
     route = next(s for s in result["steps"] if s["stage"] == "route")
-    assert set(route["unconnected_nets"]) == set(result["unrouted"]), (route["unconnected_nets"], result["unrouted"])
+    assert set(route["unconnected_nets"]) == set(result.get("unrouted") or ()), (route["unconnected_nets"], result.get("unrouted"))
     assert not [k for k in route["drc_by_type"] if k.startswith("error:")], route["drc_by_type"]
     assert not [k for k in route["drc_by_type"] if k.endswith(("track_dangling", "via_dangling"))], route["drc_by_type"]
     layout = tmp_path / "layout" / name
@@ -610,9 +627,13 @@ def test_an_unfinished_example_is_a_move_and_never_a_package(tmp_path: Path, nam
     # and that the rest are on the board (the refuters' D1: 13 `Seg`s of VBUS once stood in c3_usb's
     # layout.gen.py with no line saying so). A path link's failure says "did not route at <width>"
     # (docs/physics-subjects.md PR 3: VBUS is a Path now).
-    links = [m for m in result["moves"] if "cannot reach" in m or " did not route at " in m]
-    tail = [m for m in result["moves"] if m not in links]
-    assert len(tail) == 1 and tail[0].startswith(f"{open_net}: unfinished: {len(links)} link") and "that routed are in layout.gen.py" in tail[0], tail
+    moves = result.get("moves") or []
+    links = [m for m in moves if "cannot reach" in m or " did not route at " in m]
+    tail = [m for m in moves if m not in links]
+    if open_net is not None:
+        assert len(tail) == 1 and tail[0].startswith(f"{open_net}: unfinished: {len(links)} link") and "that routed are in layout.gen.py" in tail[0], tail
+    else:
+        assert moves == [], moves
     assert route["open_links"]["kicad"] == UNFINISHED_OPEN[name], route["open_links"]
     # One move per missing link (the refuters counted three moves for node's two).
     assert len(links) == sum(t - d for d, t in route["links"].values()), (len(links), route["links"])

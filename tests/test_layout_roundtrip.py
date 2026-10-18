@@ -988,12 +988,18 @@ def test_every_line_of_layout_gen_can_be_locked_verbatim(name: str, tmp_path: Pa
     # It is here because it is the one board with a `Thermal()` (the D2 property below); the refuters
     # found the test had been narrowed to blinky/buck, where D2 cannot happen.
     unfinished = bool(base_result.get("unrouted"))
-    result = build_job(board, upto="route" if unfinished else "fab", force=True)
+    # Since round 3 (2026-10-18) c3_usb routes every link and stops at the route gates on its USB pair's coupling:
+    # locked whole it must stop on the same finding, its copper verified.
+    stopped = str(base_result.get("error") or "") if not unfinished else ""
+    result = build_job(board, upto="route" if (unfinished or stopped) else "fab", force=True)
     route = next(s for s in result["steps"] if s["stage"] == "route")
     if unfinished:
         assert str(result.get("error") or "").startswith("unrouted: "), result.get("error")
         assert result.get("unrouted") == base_result["unrouted"], (result.get("unrouted"), base_result["unrouted"])
         assert route["copper"] == f"not verified: {len(base_result['unrouted'])} net(s) unrouted", route["copper"]
+    elif stopped:
+        assert stopped.startswith("a differential pair is not coupled: ") and result.get("error") == stopped, (result.get("error"), stopped)
+        assert route["copper"] == "verified", route["copper"]
     else:
         assert result.get("error") is None, result.get("error")
         assert route["copper"] == "verified"
@@ -1024,7 +1030,7 @@ def test_every_line_of_layout_gen_can_be_locked_verbatim(name: str, tmp_path: Pa
     # `assert (A == B) if <no fab dir> else True`, which is `assert True`). Only a finished board has
     # a fab package.
     pth = sum(1 for c in base.copper if c.kind == "via") + len(re.findall(r'\(pad "[^"]*" thru_hole ', final.read_text()))
-    if not unfinished:
+    if not unfinished and not stopped:
         assert drills(board.parent / "layout" / name / "fab") == pth, (drills(board.parent / "layout" / name / "fab"), pth)
     extra = list((Counter(signature(c) for c in got.copper) - Counter(signature(c) for c in base.copper)).elements())
     assert len(extra) == EXTRA_WELD_STUBS[name], (len(extra), extra)

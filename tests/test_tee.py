@@ -112,14 +112,15 @@ def test_the_tee_numbers_are_derived():
 
 def test_the_fixture_routes_its_tee_as_one_object(tmp_path: Path):
     """VBUS routes: each lead is its own link's copper at 0.4 mm from its pad to one tee point, the trunk leaves that
-    point at 0.781 mm for R1.1, the point lies within the 4.7998 mm span of both pads (4.3238 and 2.4891 mm,
-    measured 2026-10-18), and no lead and the trunk meet anywhere else (they share exactly that one end)."""
+    point at 0.781 mm for R1.1, the point lies within the 4.7998 mm span of both pads (2.4225 and 3.2306 mm since
+    round 3, 2026-10-18, `verify/r3-router/t6-fix-tee.json`; 4.3238 and 2.4891 mm before the router judged each lead
+    at its solved current), and no lead and the trunk meet anywhere else (they share exactly that one end)."""
     design, job, got = _route(_board(tmp_path))
     assert got.unrouted == [], (got.unrouted, [f.why for f in got.failed])
     (tee,) = got.stats["tees"]
     assert tee["station"] == "J1.VBUS" and tee["leads"] == list(LEADS) and tee["trunk"] == TRUNK
     assert tee["bound_mm"] == 4.7998 and all(d <= tee["bound_mm"] for d in tee["from_pads_mm"].values()), tee
-    assert tee["from_pads_mm"] == {"J1.A4B9": 4.3238, "J1.B4A9": 2.4891}, tee
+    assert tee["from_pads_mm"] == {"J1.A4B9": 2.4225, "J1.B4A9": 3.2306}, tee
     pt = tuple(tee["point"])
     vb = [p for p in got.pieces if p.net == "VBUS"]
     by = {k: [p for p in vb if p.link == k] for k in (*LEADS, TRUNK)}
@@ -130,6 +131,49 @@ def test_the_fixture_routes_its_tee_as_one_object(tmp_path: Path):
     assert any(pt in (tuple(p.a), tuple(p.b)) for p in by[TRUNK] if p.kind == "seg"), "the trunk starts at the tee point"
     ends = lambda k: {tuple(e) for p in by[k] if p.kind == "seg" for e in (p.a, p.b)}  # noqa: E731
     assert ends(LEADS[0]) & ends(TRUNK) == {pt} and ends(LEADS[1]) & ends(TRUNK) == {pt}
+
+
+def test_the_router_refuses_a_tee_whose_lead_is_rated_under_its_solved_current(tmp_path: Path):
+    """Round 3 (2026-10-18): the even split is the plan; the copper decides. The cheapest tee point on the fixture,
+    (16.302, 10.206), 2.49 mm from B4A9 (the one the tee build laid), gives B4A9's lead 1.3244 A by bench B1's model
+    (`tool_spice.tee_solve`), and its 0.4 mm on F.Cu needs 0.443 mm at that current over the B.Cu pour: the router
+    refuses it, and (15.54, 10.968), at 1.3317 A, too, and lays the tee at (14.524, 10.968), which splits 0.9908 /
+    1.0092 A, within each lead's rating. The router's solve agrees with ngspice's on the same copper to the printed digit
+    (bench B1 solved 0.6756 / 1.3244 A at the refused point, `verify/tee/indep/b1-*.json`)."""
+    design, job, got = _route(_board(tmp_path))
+    assert got.unrouted == [], (got.unrouted, [f.why for f in got.failed])
+    (tee,) = got.stats["tees"]
+    assert tuple(tee["point"]) == (14.524, 10.968) and tee["solved_a"] == {"J1.A4B9": 0.9908, "J1.B4A9": 1.0092}, tee
+    refused = {tuple(r["point"]): r for r in tee["refused"]}
+    assert set(refused) == {(16.302, 10.206), (15.54, 10.968)}, list(refused)
+    r = refused[(16.302, 10.206)]
+    assert r["solved_a"] == {"J1.A4B9": 0.6756, "J1.B4A9": 1.3244}, r
+    assert any(
+        f.startswith("J1.B4A9's lead J1.B4A9~J1.VBUS carries 1.3244 A (sized for 1 A, J1.VBUS's 2 A split evenly")
+        and "its 0.4 mm on F.Cu" in f and "carries 1.3244 A, where current_width_mm gives 0.4430 mm at 10 C (the B.Cu pour)" in f
+        for f in r["facts"]
+    ), r["facts"]
+
+
+def test_when_every_tee_is_rated_under_its_split_the_route_error_says_which_lead(tmp_path: Path, monkeypatch):
+    """With every tee point refused for its split (here: each lead judged against a 4x current, `tee_solve` scaled), VBUS
+    is unrouted and the error names the lead, its piece, the solved and the sized current: facts, no proposal (§7b)."""
+    import pcbc.tool_spice as ts
+    from pcbc.route_native import move_lines
+
+    real = ts.tee_solve
+
+    def heavy(pieces, pad_items, station, far, amps, stack):
+        got = real(pieces, pad_items, station, far, amps, stack)
+        return {"pads": {k: 4 * v for k, v in got["pads"].items()}, "pieces": [(p, 4 * i) for p, i in got["pieces"]]}
+
+    monkeypatch.setattr(ts, "tee_solve", heavy)
+    design, job, got = _route(_board(tmp_path))
+    assert got.unrouted == ["VBUS"], got.unrouted
+    text = "\n".join(move_lines(design, job, got))
+    assert "none laid a tee whose leads' copper is rated for the current it carries (bench B1's model" in text, text
+    assert "lead J1.B4A9~J1.VBUS carries" in text or "lead J1.A4B9~J1.VBUS carries" in text, text
+    assert "where current_width_mm gives" in text and "sized for 1 A" in text, text
 
 
 def test_a_station_whose_pad_cannot_lead_out_fails_naming_what_blocks(tmp_path: Path):
@@ -184,7 +228,9 @@ def test_the_tee_rule_keeps_the_leads_and_trunk_apart_but_at_the_point(tmp_path:
 def test_a_hop_leaves_a_current_pads_only_exit_and_the_router_keeps_it_until_its_net(tmp_path: Path):
     """c3_usb: CC2's hop from J1.B5 to R_CC2.1 crossed J1.B4A9's one exit (measured 2026-10-18), so the hop now
     refuses (`hop.exit_rooms`), and the router keeps that exit and a place for its lead's via (`exit_keepouts`)
-    while the pairs and the nets before VBUS route, then retires it."""
+    while the pairs and the nets before VBUS route, then retires it. Since round 3 the router keeps every pad's one
+    way out, not only a current station pad's: on this scene (before the patterns) also `R_CC1.1` and `R_CC2.1`, each
+    by the only one of its three exits that reaches a via site (`verify/r3-router`)."""
     from pcbc.patterns import PatternCtx
     from pcbc.patterns.hop import exit_rooms
     from pcbc.route_native import exit_keepouts
@@ -203,7 +249,13 @@ def test_a_hop_leaves_a_current_pads_only_exit_and_the_router_keeps_it_until_its
     kept = exit_keepouts(scene, job.constraints)
     owners = {it.owner for it in kept}
     assert any("J1.B4A9" in o for o in owners) and any("J1.A4B9" in o for o in owners), owners
-    assert {it.kind for it in kept} == {"track", "via"} and {it.net for it in kept} == {"VBUS"}
+    assert {it.kind for it in kept} == {"track", "via"} and {it.net for it in kept} == {"VBUS", "CC2", "CC1"}, {it.net for it in kept}
+    assert {o for o in owners if "VBUS" not in o} == {
+        "the one exit of R_CC1.1, kept for CC1 (pad)",
+        "the one exit of R_CC2.1, kept for CC2 (pad)",
+    }, owners
+    # Before round 3 only the current Path's station pads were kept.
+    assert {it.net for it in exit_keepouts(scene, job.constraints, nets=frozenset({"VBUS"}))} == {"VBUS"}
 
 
 def test_a_retired_item_is_out_of_every_question(tmp_path: Path):
@@ -257,6 +309,45 @@ def test_the_fixture_reaches_fab_with_its_tee_and_every_gate_holds(built):
     assert w == {LEADS[0]: {0.4}, LEADS[1]: {0.4}, TRUNK: {0.781}}, w
 
 
+@pytest.mark.kicad
+def test_the_emitted_tee_is_the_one_the_router_solved_and_its_leads_are_judged_there(built):
+    """The tee is held as laid through the relaxer (round 3): the emitted board's split, solved by the route gate
+    (`tool_spice.tee_lead_fails`), is the router's own, 0.9908 / 1.0092 A, and no lead piece fails. Pulled taut (before
+    round 3) B4A9's lead folded back along its trunk for 0.9 mm and carried 1.2202 A."""
+    board, result = built
+    route = next(s for s in result["steps"] if s.get("stage") == "route")
+    (tee,) = route["route_stats"]["tees"]
+    leads = route["tee_leads"]
+    assert leads["fails"] == [], leads["fails"]
+    assert {v["pad"]: v["solved_a"] for v in leads["leads"].values()} == tee["solved_a"] == {"J1.A4B9": 0.9908, "J1.B4A9": 1.0092}, (leads, tee)
+
+
+@pytest.mark.kicad
+def test_the_route_gate_fails_a_lead_rated_under_its_solved_current(built):
+    """`tool_spice.tee_lead_fails` on the emitted fixture: as built, nothing. With A4B9's lead narrowed to 0.1 mm on all
+    three of its pieces (its resistance four times), the copper sends more of the 2 A through B4A9, whose 0.4 mm lead
+    was sized for 1 A: each of B4A9's full-width pieces fails at the current that flows through it, named with the
+    solved and the sized current (the narrowed pieces are the neck rule's, `route_verify.pad_necks`, which refuses them)."""
+    from pcbc.ampacity import board_pad_geoms
+    from pcbc.compile import compile_design
+    from pcbc.layout_job import roles_doc
+    from pcbc.tool_spice import tee_lead_fails
+
+    board, _result = built
+    cs = compile_design(load_board(board)).constraints
+    text = (board.parent / "layout" / "tee" / "routed" / "layout.kicad_pcb").read_text()
+    fails, rows = tee_lead_fails(text, roles_doc(text), cs, board_pad_geoms(text))
+    assert fails == [] and rows["J1.B4A9~J1.VBUS"]["solved_a"] == 1.0092, (fails, rows)
+    bad = text
+    for a, b in (("12.600089 12.440064", "12.600089 11.339966"), ("12.600089 11.339966", "12.972055 10.968"), ("12.972055 10.968", "14.524 10.968")):
+        seg = f"(start {a})\n\t\t(end {b})\n\t\t(width 0.4)"
+        bad = _mutated(bad, seg, seg.replace("(width 0.4)", "(width 0.1)"))
+    fails, rows = tee_lead_fails(bad, roles_doc(bad), cs, board_pad_geoms(bad))
+    assert rows["J1.B4A9~J1.VBUS"]["solved_a"] > 1.4, rows
+    assert fails and all(f.startswith("VBUS: J1.B4A9's lead J1.B4A9~J1.VBUS carries ") and "(bench B1's model; sized for 1 A" in f for f in fails), fails
+    assert any("its 0.4 mm on F.Cu from (16.81,10.968) to (14.524,10.968)" in f and "where current_width_mm gives" in f for f in fails), fails
+
+
 def _mutated(text: str, old: str, new: str) -> str:
     assert text.count(old) == 1, (old, text.count(old))
     return text.replace(old, new)
@@ -266,7 +357,7 @@ def _mutated(text: str, old: str, new: str) -> str:
 def test_the_emitted_tee_check_fails_a_lead_that_meets_the_trunk_off_the_point(built):
     """`route_verify.path_junctions` on the emitted fixture: as built, no row; with lead J1.B4A9's last segment
     moved so it ends on the trunk 3 mm past the tee point (the region is 1.4855 mm, at the trunk's 1.09 mm on B.Cu),
-    the row names the tee rule, the trunk and the point."""
+    the row names the tee rule, the trunk and the point. The coordinates are the round-3 tee (2026-10-18)."""
     from pcbc.compile import compile_design
     from pcbc.route_verify import junction_lines, path_junctions
 
@@ -275,8 +366,8 @@ def test_the_emitted_tee_check_fails_a_lead_that_meets_the_trunk_off_the_point(b
     cs = compile_design(design).constraints
     text = (board.parent / "layout" / "tee" / "routed" / "layout.kicad_pcb").read_text()
     assert path_junctions(text, design, cs) == []
-    # the trunk runs (16.302,10.206) -> (20.2575,6.13); 3 mm along it is (18.3912,8.0532)
-    bad = _mutated(text, "(start 17.39986 11.30386)\n\t\t(end 16.302 10.206)", "(start 17.39986 11.30386)\n\t\t(end 18.3912 8.0532)")
+    # the trunk runs (14.524,10.968) -> (19.362,6.13) at 45 degrees; 3 mm along it is (16.6453,8.8467)
+    bad = _mutated(text, "(start 16.81 10.968)\n\t\t(end 14.524 10.968)", "(start 16.81 10.968)\n\t\t(end 16.6453 8.8467)")
     rows = path_junctions(bad, design, cs)
     assert any(r["rule"] == "tee" for r in rows), rows
     lines = junction_lines(rows)
@@ -295,7 +386,7 @@ def test_the_emitted_tee_check_fails_a_tee_point_beyond_the_span(built):
     design = load_board(board)
     cs = compile_design(design).constraints
     text = (board.parent / "layout" / "tee" / "routed" / "layout.kicad_pcb").read_text()
-    bad = text.replace("16.302 10.206", "16.302 4.206")
+    bad = text.replace("14.524 10.968", "14.524 4.968")
     rows = path_junctions(bad, design, cs)
     far = [r for r in rows if r["rule"] == "tee_far"]
     assert {r["touched"] for r in far} == {"pad J1.A4B9", "pad J1.B4A9"}, rows
@@ -324,10 +415,11 @@ def test_the_tees_station_is_one_station_for_the_feed_order(built):
 
 
 @pytest.mark.kicad
-def test_the_ampacity_walk_takes_each_lead_at_its_share_and_the_trunk_at_the_whole(built):
-    """`power_bottlenecks`: a row per lead at 1 A (its share, said in the row) and the Path's row at 2 A with the
-    leads' copper rated unbounded. Without the lead copper given (`leads=`), the 2 A row's best path runs through a
-    0.4 mm lead and is under current."""
+def test_the_ampacity_walk_takes_each_lead_at_its_solved_current_and_the_trunk_at_the_whole(built):
+    """`power_bottlenecks`: a row per lead at the current bench B1's model solves for its pad on the emitted board
+    (round 3, 2026-10-18: 0.9908 and 1.0092 A; the 1 A share each was sized for is said in the row beside it) and the
+    Path's row at 2 A with the leads' copper rated unbounded. Without the lead copper given (`leads=`), the 2 A row's
+    best path runs through a 0.4 mm lead and is under current."""
     from pcbc.compile import compile_design
     from pcbc.fab import _lead_copper
     from pcbc.ampacity import power_bottlenecks
@@ -342,7 +434,8 @@ def test_the_ampacity_walk_takes_each_lead_at_its_share_and_the_trunk_at_the_who
     main = rows["VBUS (Path line 26)"]
     a = rows["VBUS (Path line 26, lead J1.A4B9)"]
     b = rows["VBUS (Path line 26, lead J1.B4A9)"]
-    assert main["amps"] == 2 and a["amps"] == 1 and b["amps"] == 1
+    assert main["amps"] == 2 and a["amps"] == 0.9908 and b["amps"] == 1.0092, (a["amps"], b["amps"])
+    assert a["sized_a"] == b["sized_a"] == 1.0 and b["solved"] == "1.0092 A solved (bench B1's model)", b
     assert "1 A per lead: an assumption" in a["share"]
     assert main["verdict"] == "ok" and a["verdict"] == "ok" and b["verdict"] == "ok", (main, a, b)
     blind = power_bottlenecks(job, text)["VBUS (Path line 26)"]
@@ -352,10 +445,11 @@ def test_the_ampacity_walk_takes_each_lead_at_its_share_and_the_trunk_at_the_who
 @pytest.mark.kicad
 def test_bench_b1_reports_each_pads_share_against_the_share_its_lead_was_sized_for(built, tmp_path: Path):
     """SPICE bench B1 (`tool_spice`): the station is one node off the board, so the copper sets each pad's share.
-    On the fixture the tee point is 2.49 mm from B4A9 and 4.32 mm from A4B9, and B1 solves 1.3244 A through B4A9
-    and 0.6756 A through A4B9 (measured 2026-10-18) against the 1 A each lead was sized for: the even split does
-    not hold on this copper, the row says so, and B4A9's 0.4 mm lead fails at its solved current (it needs
-    0.443 mm)."""
+    Since round 3 (2026-10-18) the router judges each tee it lays at its solved split and refused the tee point 2.49 mm
+    from B4A9 (B1 solved 1.3244 A through B4A9 there, which its 0.4 mm lead does not carry: 0.443 mm needed); the tee
+    it lays, 2.42 mm from A4B9 and 3.23 mm from B4A9, solves 0.9908 and 1.0092 A against the 1 A each lead was sized
+    for: the even split still does not hold exactly, the row says so, and the leads carry it. The router's own solve
+    (`tool_spice.solve_py`) and ngspice agree to the printed digit."""
     if not (shutil.which("ngspice") or Path("/opt/homebrew/bin/ngspice").exists()):
         pytest.skip("ngspice")
     from pcbc.tool_spice import bench_b1
@@ -363,12 +457,12 @@ def test_bench_b1_reports_each_pads_share_against_the_share_its_lead_was_sized_f
     board, _result = built
     got = bench_b1(board, out=tmp_path / "spice")
     (row,) = got["paths"]
-    assert row["station_pads"] == {"J1.A4B9": 0.6756, "J1.B4A9": 1.3244}, row["station_pads"]
+    assert row["station_pads"] == {"J1.A4B9": 0.9908, "J1.B4A9": 1.0092}, row["station_pads"]
     assert "tee" in row, "each pad's solved share beside the share its lead was sized for"
-    assert row["tee"]["J1.B4A9"] == {"solved_a": 1.3244, "sized_a": 1.0, "lead": "J1.B4A9~J1.VBUS", "ratio": 1.3244}, row["tee"]
+    assert row["tee"]["J1.B4A9"] == {"solved_a": 1.0092, "sized_a": 1.0, "lead": "J1.B4A9~J1.VBUS", "ratio": 1.0092}, row["tee"]
     assert "1 A per lead: an assumption" in row["share"]
-    assert any("J1.B4A9 carries 1.324 A, more than the 1 A its lead J1.B4A9~J1.VBUS was sized for" in n for n in row["notes"]), row.get("notes")
-    assert row["verdict"] == "fail" and {o["w_mm"] for o in row["over"]} == {0.4}, row["over"]
+    assert any("J1.B4A9 carries 1.009 A, more than the 1 A its lead J1.B4A9~J1.VBUS was sized for" in n for n in row["notes"]), row.get("notes")
+    assert row["verdict"] == "pass" and row["over"] == [], row["over"]
 
 
 # --- the example boards ------------------------------------------------------------------------------------
@@ -383,31 +477,42 @@ def _example(tmp_path: Path, name: str) -> Path:
 def test_c3_usb_routes_vbus_as_a_tee(tmp_path: Path):
     """c3_usb (0.5 A): VBUS is finished. Each lead drops to B.Cu beside its pad through one 0.8/0.4 via and both meet
     at one tee point on B.Cu, 4.731 and 2.1319 mm from the pads (within the 4.7998 mm span); the trunk runs 0.4 mm to
-    U2.1. Measured 2026-10-18 (`verify/tee/boards/c3_usb.log`). CC2 is left unrouted: its hop now refuses (it took
-    J1.B4A9's one exit) and the router finds no way from J1.B5 past the lead."""
+    U2.1 through three vias. Measured
+    2026-10-18 (`verify/tee/boards/c3_usb.log`; `verify/r3-router/exr-c3_usb.out`). CC2 routes too since round 3: the
+    router keeps R_CC2.1's one way out (east, the only exit with a via site), and VBUS's solved split is 0.1242 /
+    0.3758 A against the 0.25 A each lead was sized for (B4A9 1.503x its share), both within the 0.4 mm lead's
+    rating. Before round 3 CC2 was left unrouted: its hop refuses (it took J1.B4A9's one exit) and the lead's via then
+    sat on J1.B5's north exit."""
     design, job, got = _route(_example(tmp_path, "c3_usb"))
-    assert "VBUS" not in got.unrouted, [f.why for f in got.failed if f.net == "VBUS"]
-    assert got.unrouted == ["CC2"], got.unrouted
+    assert got.unrouted == [], (got.unrouted, [f.why for f in got.failed])
     (tee,) = got.stats["tees"]
     assert tee["layer"] == "B.Cu" and tee["from_pads_mm"] == {"J1.A4B9": 4.731, "J1.B4A9": 2.1319} and tee["bound_mm"] == 4.7998, tee
+    assert tee["solved_a"] == {"J1.A4B9": 0.1242, "J1.B4A9": 0.3758} and tee["refused"] == [], tee
     vb = [p for p in got.pieces if p.net == "VBUS" and p.link]
     assert {(p.link, round(p.w, 4)) for p in vb if p.kind == "seg"} == {("J1.A4B9~J1.VBUS", 0.4), ("J1.B4A9~J1.VBUS", 0.4), ("J1.A4B9~U2.1", 0.4)}
     assert sorted((p.link, p.w, p.drill) for p in vb if p.kind == "via") == [("J1.A4B9~J1.VBUS", 0.8, 0.4)] + [("J1.A4B9~U2.1", 0.8, 0.4)] * 3 + [("J1.B4A9~J1.VBUS", 0.8, 0.4)]
 
 
-def test_node_lays_its_tee_and_an_off_path_pad_is_walled_in_by_the_trunk(tmp_path: Path):
+def test_node_lays_its_tee_and_its_off_path_pad_keeps_a_way_to_join(tmp_path: Path):
     """node (1 A): the tee is laid (each lead 0.5 A through one via to B.Cu, the tee point on B.Cu 2.2754 and 3.1822 mm
-    from the pads, the 1 A trunk north to U2.1), and VBUS stays unfinished for one off-path link: U3.5, the ESD's
-    VBUS pin, on no Path, reaches no copper rule 2 lets it meet (every way out is the pair's or the trunk's), and the
-    junction rule names the trunk. The same off-path link failed on dev 3d14217 (`verify/tee/baseline/node.log`).
-    Measured 2026-10-18 (`verify/tee/boards/node.log`)."""
+    from the pads, the 1 A trunk north to U2.1 through a 2-via group) and, since round 3 (2026-10-18), VBUS finishes:
+    U3.5, the ESD's VBUS pin, on no Path, keeps its one exit (west) and a via site from the nets routed before VBUS
+    (`docs/net-path-physics.md` §3.2, "Where an off-path pad joins"), and its off-path link reaches a
+    legal join. Until round 3 it did not: `U2.3 -> U3.5` failed on dev 3d14217 and on the tee
+    (`verify/tee/baseline/node.log`, `verify/tee/boards/node.log`). The pair's `U3.6 -> U1.27` found no route that keeps
+    clear of the exits kept for J1.A4B9 and U3.5 and was laid within their clearance (a kept exit is a preference),
+    and the route stage says so; U3.5
+    still leaves by its kept room. Measured: `verify/r3-router/exr-node.out`."""
     design, job, got = _route(_example(tmp_path, "node"))
     (tee,) = got.stats["tees"]
     assert tee["layer"] == "B.Cu" and tee["from_pads_mm"] == {"J1.A4B9": 2.2754, "J1.B4A9": 3.1822}, tee
-    assert got.unrouted == ["VBUS"], got.unrouted
-    (f,) = [f for f in got.failed if f.net == "VBUS"]
-    assert (f.a, f.b, f.link) == ("U2.3", "U3.5", None), (f.a, f.b)
-    assert "held by VBUS [VBUS, link J1.A4B9~U2.1]" in f.why and "the junction rule" in f.why, f.why
+    assert tee["solved_a"] == {"J1.A4B9": 0.5242, "J1.B4A9": 0.4758}, tee
+    assert got.unrouted == [], (got.unrouted, [f.why for f in got.failed])
+    assert "USB_DP: U3.6 -> U1.27 found no route clear of the one exit kept for J1.A4B9, U3.5 (each kept for its own net, routed later), and was laid within its clearance" in got.notes, [n for n in got.notes if "kept" in n]
+    # U3.5 leaves by the exit kept for it: west on F.Cu to a via, the room `exit_keepouts` kept (its stub and via site).
+    u35 = next(it for it in got.scene.items if it.kind == "pad" and it.owner == "U3.5")
+    off = [p for p in got.pieces if p.net == "VBUS" and not p.link]
+    assert any(p.kind == "via" and math.dist(p.a, u35.at()) < 1.5 for p in off), [(p.kind, p.a) for p in off]
 
 
 # --- the readers of a station's pads ----------------------------------------------------------------------
@@ -523,3 +628,56 @@ def test_kruskal_never_takes_a_tee_stations_pads(tmp_path: Path):
     kruskal = [(terms[i].owner, terms[j].owner) for i, j, lk in links if lk is None]
     assert kruskal and not [x for x in kruskal if station & set(x)], kruskal
     assert [(terms[i].owner, terms[j].owner, lk.key) for i, j, lk in links if lk is not None] == [("J1.B4A9", "U2.1", "J1.A4B9~U2.1")]
+
+
+@pytest.mark.kicad
+def test_node_routes_every_link_and_its_pair_is_fed_through_the_esd(tmp_path: Path):
+    """node built to the route stage (round 3, 2026-10-18): every link routes, the router's open links and KiCad's are
+    none, and `USB_DP`'s feed passes through `U3.6`. Once `U3.5`'s exit was kept, the pair's `U3.6 -> U1.27` ran back
+    along `J1.B6 -> U3.6` and `chain_order` found `U3.6` a spur ("the copper joins J1.B6 to U1.27 without crossing
+    U3.6's pad"); a link of a path with no field is now laid "through, not past" (`route_native.through_rule`). The
+    build still stops, on the pair's coupling, as dev's did (`verify/r3-router/t6-node.json`)."""
+    from pcbc.build import build_job
+
+    result = build_job(_example(tmp_path, "node"), upto="route", force=True)
+    route = next(s for s in result["steps"] if s.get("stage") == "route")
+    assert not result.get("unrouted") and route["open_links"] == {"router": {}, "kicad": {}}, (result.get("unrouted"), route["open_links"])
+    assert route["chains"]["fails"] == [] and route["chains"]["checked"]["USB_DP"] == "held" and route["chains"]["checked"]["VBUS"] == "held", route["chains"]
+    assert route["tee_leads"]["fails"] == [] and not [k for k in route["drc_by_type"] if k.startswith("error:")], route["drc_by_type"]
+    assert str(result["error"]).startswith("a differential pair is not coupled: pair USB_DN/USB_DP"), result["error"]
+
+
+def test_buck_keeps_only_other_nets_pads_by_a_via_and_they_bind_no_ordinary_link(tmp_path: Path):
+    """Round 3 (2026-10-18): on buck (examples), before the pairs, the router keeps the one way out of four pads of nets
+    with no current, `R_EN.2`, `U1.5` (EN) and `R_FB_TOP.2`, `U1.4` (FB), each the only exit of its pad that reaches a
+    via site; it keeps no station pad of VIN or SW and no off-path pad of theirs, which keep one exit only (with the via
+    test on them `U1.2`, `U1.3`, `C_IN2.1`, `R_EN.1` and `C_BOOT.2` were kept too, and buck's SW, 5V and VIN copper
+    moved: `verify/r3-router/compare-*buck*`). And the four bind only the pairs and the tees, so buck routes as before
+    round 3: VIN leaves the one link it left open (`J_IN.1 -> C_IN2.1`)."""
+    from pcbc.place_native import place
+    from pcbc import route_native as rn
+
+    work = _example(tmp_path, "buck")
+    design = load_board(work)
+    pl = place(design, name="buck", base=work.parent / "layout" / "probe")
+    seen: list = []
+    real = rn.exit_keepouts
+
+    def spy(scene, cs, nets=None):
+        got = real(scene, cs, nets=nets)
+        seen.extend(sorted({it.owner for it in got}))
+        return got
+
+    rn_mod = rn
+    try:
+        rn_mod.exit_keepouts = spy
+        out = rn.route_stage(design, pl.job, pl, name="buck")
+    finally:
+        rn_mod.exit_keepouts = real
+    assert seen == [
+        "the one exit of R_EN.2, kept for EN (pad)",
+        "the one exit of R_FB_TOP.2, kept for FB (pad)",
+        "the one exit of U1.4, kept for FB (pad)",
+        "the one exit of U1.5, kept for EN (pad)",
+    ], seen
+    assert out.unrouted == ["VIN"] and [(f.a, f.b) for f in out.failed] == [("J_IN.1", "C_IN2.1")], [(f.a, f.b, f.why[:80]) for f in out.failed]

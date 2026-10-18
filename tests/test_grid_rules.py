@@ -501,3 +501,16 @@ def test_the_min_leg_rule_forgives_one_sub_grid_jog_and_nothing_else():
     assert not legs_ok(((0.0, 0.0), (0.0, 5.0), (0.0, 5.1), (0.02, 5.12), (0.02, 9.0)))  # a straight short leg
     two = ((0.0, 0.0), (0.0, 5.0), (0.02, 5.02), (0.02, 9.0), (0.04, 9.02), (0.04, 12.0))
     assert not legs_ok(two) and short_legs(two) == 1  # one forgiven, the second is not
+
+
+def test_a_pair_members_paths_take_no_through_station_rule(tmp_path):
+    """c3_usb's USB_DP (J1.A6 -> U3.1 -> U1.27) has a one-pad middle station and no field, and is a pair member: the pair
+    is routed as one object (`route_pairs`), so its paths are not `through_paths` (r3-grid measured its joins `held`
+    with and without the rule). Mutation: the pair exclusion dropped (USB_DP's path is a through path)."""
+    from pcbc.compile import compile_design
+
+    design, _pl = _c3_placed(tmp_path)
+    cs = compile_design(design).constraints
+    dp = cs.by_net("USB_DP")
+    assert dp.pair is not None or dp.autoroute == "diff_pair"
+    assert any(len(p.stations) >= 3 for p in dp.paths) and dp.through_paths() == ()

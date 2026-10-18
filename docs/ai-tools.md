@@ -309,7 +309,9 @@ pcbc tool spice    B [--nets N,..] [--unstamped]
   router's own search and places its vias (or via group) itself. A waypoint can leave an out-and-back spur (reported as
   a `notes` line from `verify_copper`: "a turn sharper than 135 degrees").
 - **Route's judge** is the batch's: every hard rule of `route_scene.clashes` against the real scene, and the link's
-  junction rule. `verify_copper`'s other rules (octilinear, turns, short legs, lanes) are the patterns' self-check, which
+  junction rule. Since trial 2 it also runs the build's own emitted-board path gates on the link's net, the order
+  check (`chain_order`, R-X4) and the junction rows (`path_junctions`), and refuses the facts the new copper adds
+  (§9.3). `verify_copper`'s other rules (octilinear, turns, short legs, lanes) are the patterns' self-check, which
   the batch does not hold router copper to (a pad-entry stub is not octilinear); they are `notes`, not refusals.
 - **`--pair`** lays a Pair's station link with its partner's (`route_pair_link`), and refuses while the partner's link
   is joined (rip it first). Without `--pair` a link of a pair net is a single-net link (`state` marks `pair_partner`).
@@ -322,8 +324,9 @@ pcbc tool spice    B [--nets N,..] [--unstamped]
   trip (`core_probe`) stays in the build.
 - **`spice`** (bench B1) runs only on a stamped board unless `--unstamped` (said in the result). It is limited, and says
   so in every row: a net with a pour is `not checked`; the plane credit is the design's per layer
-  (`_reference_for` over `ConstraintSet.planes`), not read off the board; a multi-pad station is fed at its first pad;
-  the off-path "carries none" rule is not judged (a core line has no role group).
+  (`_reference_for` over `ConstraintSet.planes`), not read off the board; a multi-pad station's pads are one node
+  off the board (trial 2, §9.5: the part or its mate joins them, each pad's share solved and reported); the off-path
+  "carries none" rule is not judged (a core line has no role group).
 - **`--from core`** has no pattern copper (fanout, tap, hop, stitch): the tool lays router links only.
 
 ### 8.3 Measured facts
@@ -367,3 +370,139 @@ pcbc tool spice    B [--nets N,..] [--unstamped]
 
 (wall / call, seconds.) Against the batch: one `pcbc build --upto route` was 7.5 s (blinky), 20.3 s (buck), 18.9 s
 (c3_usb) and 48.5 s (node) wall on these copies (`logs/build0-*.out`).
+
+## 9. Trial 2: the five defects trial 1 found, fixed (2026-10-17)
+
+Trial 1 (`verify/trial/`, the checker's verdict in the workflow journal): AI + tools closed 18 of 20 open links,
+KiCad's unconnected count went from 20 to 2, with 0 DRC errors, and the widths were exact. It also found five
+defects. Logs for this section are under `verify/trial2/` (`baseline/`, `repro-buck/`, `fix3-buck/`, `fix4-buck/`,
+`fix5-spice/`, `rebuild/`, `vbus/`, `tests/`, `mutation/`). The boards are scratch copies, and `pcbc.__file__` is in
+this worktree (`baseline/provenance.txt`, `rebuild/provenance.txt`).
+
+**Nothing the batch generated moved.** buck, c3_usb and node were built before the fixes (`baseline/`) and again
+after them (`rebuild/base-*`). All three write a byte-identical `layout.gen.py`, with the same open links and the
+same DRC counts (`rebuild/compare-base.txt`).
+
+### 9.1 A path is measured on all its copper, core and generated
+
+`route_verify.path_lengths` summed only copper that a `pcbc:` role group owns. A committed link is core copper, so
+buck's 5V feedback (29.5 mm against its 15 mm `feedback` budget) passed the build once committed. Two gates now
+read `gate_roles`, the same source the junction, neck and fab path gates already read: `path_lengths`, and the
+offline E22 count `copper.vias_on_no_via_nets`. `gate_roles` gives each generated piece the link of its role group,
+and each core piece the links it lies on between their stations (`core_link_items`). A piece that two links of one
+path share is counted once. **Measured:** the trial-1 buck rebuild now fails the build with "a path is longer than
+its length_mm: 5V path C_OUT1.1 -> R_FB_TOP.1 (Path line 50): 29.489 mm of routed copper between its stations, over
+its length_mm=15" (`rebuild/compare-ai.txt`). Before the fix it built `ok`. The batch baseline still reports its
+own 28.7 mm.
+
+Not changed, and the reason for each:
+- `via_parallelism` is a census, never fatal, and pinned per board.
+- `pour_joints` counts `pcbc:tap` vias per pad. A core via in a station pad does not count as a joint there, so
+  that gate errs toward refusing a good board, never toward passing a bad one.
+
+### 9.2 One via budget for route, check and build (`src/pcbc/via_budget.py`)
+
+The tool counted the session's vias of the net (`_vias_used`). The batch counted the vias it laid in one run.
+Neither counted committed core vias, so node shipped 4 USB_DN vias against a budget of 2, and only KiCad's warning
+said so. Now one definition holds everywhere:
+
+- A Path that writes `vias_max=` bounds the vias its links carry. A generated via carries its role's link. A core
+  via carries the links it lies on between their stations (`route_verify.link_carriers`, one function shared with
+  `core_link_items`).
+- Otherwise the net's budget applies: the Pair's `vias_max=`, or its kind's preset. It bounds every other via of
+  the net, laid by anyone. That is what KiCad's per-net `via_count` rule counts.
+- `PathSpec` now records `vias_max`. `route_native.route_nets` (each link, and the core-via joins) and `pcbc tool
+  route` / `blockers` give each search `via_budget.left(...)`, which is what the budget has left on the scene they
+  search.
+- The build's text gates add "a via budget is exceeded", which is fatal. `pcbc tool check` runs the same gate.
+- A failed `route` whose budget is spent says so, naming the vias already counted and where they are.
+
+**Measured:** the trial-1 node rebuild now routes the generator's `U3.4 -> U1.26` with 0 vias, since the two
+committed J1.A7 -> U3.4 vias spend the budget. KiCad's `too_many_vias` warning is gone; `track_angle` warnings went
+from 16 to 22 on that longer F.Cu route (`rebuild/compare-ai.txt`).
+
+### 9.3 `route` refuses what `check` would flag at a station
+
+The router's junction rule (§3.2) treats contact as inside a pad within the pad grown by the **net's clearance**
+(0.2 mm on buck VIN). The build's order check, R-X4 (`chain_order`), grows the pad by the **process floor**
+(`clearance_min`, 0.127 mm). buck's feed and its C_IN2.1 -> C_IN1.1 link met between those two lines, 0.13-0.2 mm
+outside C_IN2.1's pad. `route` laid that copper, and `check` then failed it. Both numbers are kept, since each is
+in its own design doc; choosing one is the lead's call. What changed:
+
+- `route` now runs the build's own gates on the session board, with the candidate and without it (`tool.path_gate_facts`):
+  `chain_order` and `path_junctions` on the link's net.
+- It refuses only the facts the candidate adds, in the exact words `check` uses.
+- `chain_order(partial=True)` judges every intermediate stop whose two links are both laid, so a feed past a stop
+  is found when it is laid, not when the path's last link is. The build calls `chain_order` without `partial`, and
+  its verdicts are unchanged.
+
+**Measured** (`fix3-buck/`): trial 1's sequence now refuses `VIN:C_IN2.1->C_IN1.1` with the R-X4 fact, at 0.9 s for
+three links. The gates cost two in-memory emits per link: a one-link `route` on node takes 0.9 s at load 8-9
+(`latency/`), against 0.57-0.92 s in §8.4.
+
+The USB_DN stub in trial 1 joined 0.15 mm outside J1.A7's pad. That is not a defect of this kind. `Path("USB_DN",
+...)` writes neither `amps=` nor a kind, so §3.2's junction rules do not apply to it, and J1.A7 is an end station,
+so R-X4 does not judge it. `route`, `check` and the build agree that it is legal. Extending the junction rule to
+such a path is a rule change, left to the owner.
+
+### 9.4 A failed search says where the copper would go, and a shared pad no longer costs double
+
+- **The corridor fact.** Every failed `route` row now carries `corridor`. It is the link laid on pads, edge,
+  keepouts and core copper alone (`tool.ideal_link`, which `blockers` also uses), given as its vertices, length and
+  vias. After it comes every session item that holds that copper, with the gap it has and the gap it needs, for
+  example: "on the session board it is held by g35 [EN] via at (16.834,8.638): overlaps it by 0.2255 mm, 0.2 mm
+  copper clearance needed; ...". It is a fact, not a proposal. It also comes as `corridor_through` and
+  `corridor_held_by`, it costs 0.5 s, and `show` draws it. When even that ideal does not route, the fact says which
+  obstacle it is. "The obstacle is the core copper" when the ideal routes without the core. "The obstacle is
+  placement" only when it does not route without the core either. Before this, a core wall was blamed on placement.
+- **The cost of a pad that other copper of the net already reaches.** `JunctionRule.clashes` clipped every candidate
+  leg against the allowed pads before it asked whether anything foreign was near. A clip is a 64-step bisection per
+  pad. It now queries for foreign items near the whole piece first and clips only when there is one, which gives
+  the same answer. It also caches each foreign item's clipped parts, keyed by value.
+  - **Measured** (`repro-buck/09`, `12`): buck `VIN:J_IN.1->C_IN2.1` with the rest of VIN at C_IN2.1 gives the same
+    copper and the same 109,596 expansions, in 8.8 s before and 3.65 s after. The same link on a free pad takes
+    3.8 s.
+  - The 200,000-budget failure trial 1 burned 16-20 s on now takes 7.9 s at load 3.5 (`fix4-buck/08`). The tool's
+    default budget of 50,000 fails it in 3.7 s.
+  - **Not reproduced:** "a link cannot reach a pad centre other copper of its net touches". With the other VIN links
+    at C_IN2.1, the feed routes (`repro-buck/09`). Trial 1's failures #16-#20 were held by the 5V feedback and U1.3,
+    as their facts said.
+
+### 9.5 The smaller ones
+
+- **The journal survives `open`.** It is appended, never emptied. Each line names its session (`opened` in
+  `session.json`).
+- **`show` colours copper by net.** Each net gets one colour, listed in a legend and in the result's `nets`. F.Cu is
+  filled and the other layers are outlined. Every part's reference is drawn at its pose, and the result lists them
+  in `refs`.
+- **Copper laid over itself is merged.** After each `route`, the batch's `merge_overlaps` runs on the net's session
+  pieces, with the core as fixed containers, the free core ends held, and the junction scope (`_foreign_pair`). The
+  row reports what it dropped or trimmed. This is c3_usb's duplicate locked VBUS pair between U2.1 and C_VBUS_HF.1.
+- **SPICE B1.**
+  - It printed `print all`, and ngspice names a lone node's vector `all`, so node's 1 A LOAD path read 0 A and
+    0 mV. It now prints `v(node)` per node and refuses a deck whose output lacks one. LOAD now reads 3.87 mV at 1 A.
+  - A multi-pad station is one node off the board, tied to each pad by 1 µΩ, and each pad's share is reported. On
+    the trial-1 rebuilds, c3_usb VBUS, which before was "no copper joins J1.VBUS to U2.VIN", now passes at 15.45 mV
+    with J1.B4A9 carrying 0.5 A and J1.A4B9 0 A (`fix5-spice/`).
+  - That model is an assumption about the mate, and every row it touches says so.
+- **`channels --region`** filtered escapes by a gate label as if it were a point, and crashed. It now filters by the
+  pad's position.
+
+### 9.6 The VBUS jumper (owner's decision)
+
+`verify/trial2/vbus-jumper.md` states what each J1 VBUS pad carries, what the jumper would carry under each
+assumption about the mate, and what the compiled join assumes: the full station current, with rule 2 applying.
+It also gives the router's own measurement that each pad has one 0.4 mm exit. Nothing in the rule was changed.
+
+### 9.7 Facts for the lead, not fixed here
+
+- **Two numbers for "inside a pad".** They are the junction region (the net's clearance) and R-X4 (the process
+  floor) (§9.3). The router's search uses the first, so it can still propose copper that the second refuses. The
+  tool now refuses it, but the batch is judged only at build.
+- **`path_junctions` treats every link of an `amps=` path as the path's own.** It therefore does not report two
+  links of one path that meet outside their stations, though §3.2 rule 2 names that case. The router's rule
+  (`junction_rule`) does treat them as foreign. In 9.3's case, R-X4 caught it.
+- **A failed escape can name the wrong holders.** `route_native._escape_blockers` can name only the side pads when the
+  cell that holds the escape is foreign same-net copper. node's jumper: "No free cell next to J1.A4B9: held by
+  J1.A1B12 [GND] ...; J1.B8 ...", while the core VBUS run holds the north exit (`vbus/vonly-*`). `blockers` gives
+  the true cause.

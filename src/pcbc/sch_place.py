@@ -26,9 +26,40 @@ def _find_pin(part, name: str):
     )
 
 
+def _refuse_unmet_relation(spec: SchPlaceSpec, part, other, other_pin) -> None:
+    """A schematic.core.py attach whose relation no pose can meet is a fact, never a pose tagged as that line
+    (refute2:sch 2026-10-17: node's `SchPlace("R_SDA", to="U4.SCK", pin="2")` hung R_SDA off the SDA wire and gen
+    tagged that pose with the line; `to=`/`along=` a no-connect pin was accepted the same way). The relation is the
+    hanging pin on the target pin's net: the target must be on a net, and a `pin=` must name a pin of that net."""
+    if getattr(spec, "source", "") != "core" or not getattr(spec, "line", 0):
+        return
+    key = "to" if spec.to else "along"
+    target = spec.to or spec.along
+    net = getattr(other_pin, "net", "") or ""
+    have = ", ".join(f"{p.number}={getattr(p, 'net', '') or 'no net'}" for p in part.pins)
+    if not net:
+        raise ValueError(
+            f"SchPlace({part.ref!r}): {key}={target!r} names {other.ref}.{other_pin.name}, a pin on no net (a no-connect); "
+            f"a part hangs at a pin of a net it has a pin on ({part.ref}'s pins: {have})"
+        )
+    if spec.pin:
+        mine = _find_pin(part, spec.pin)
+        got = getattr(mine, "net", "") or ""
+        if got != net:
+            raise ValueError(
+                f"SchPlace({part.ref!r}): {key}={target!r} is on net {net}, and pin={spec.pin!r} names {part.ref}.{mine.number}, "
+                f"which is on {('net ' + got) if got else 'no net'}; the hanging pin and its target are on one net ({part.ref}'s pins: {have})"
+            )
+    elif spec.along and not any((getattr(p, "net", "") or "") == net for p in part.pins):
+        raise ValueError(
+            f"SchPlace({part.ref!r}): along={target!r} is on net {net}, and no pin of {part.ref} is on it ({part.ref}'s pins: {have})"
+        )
+
+
 def _attach_pin(spec: SchPlaceSpec, part, other, other_pin, face: tuple[float, float] | None = None):
     """Which of our pins goes next to the target pin: the one on the same net,
     and of several (an ESD array's pass-through pair) the one facing the target."""
+    _refuse_unmet_relation(spec, part, other, other_pin)
     if spec.pin:
         return _find_pin(part, spec.pin)
     net = getattr(other_pin, "net", "")

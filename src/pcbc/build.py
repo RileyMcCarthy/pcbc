@@ -833,7 +833,7 @@ def sch_stage(design, board: Path, layout: Path, *, name: str) -> tuple[dict, st
         if step["vector"].get("hard"):
             # §2.6 / PR 5: a hard readability number above 0 is a build error, on every sheet, stated as facts.
             facts = [f"{k}: {m}" for k, ms in (step.get("vector_detail") or {}).items() for m in ms]
-            return step, f"schematic is not readable ({step['vector']['hard']} hard finding{'s' if step['vector']['hard'] != 1 else ''}): " + "; ".join(facts) + _applied_locks_fact(report)
+            return step, f"schematic is not readable ({step['vector']['hard']} hard finding{'s' if step['vector']['hard'] != 1 else ''}): " + "; ".join(facts) + _applied_locks_fact(report) + _relation_locks_fact(design, report)
     _stamp_sch(layout, board, design, traced=seen.record())
     return step, None
 
@@ -850,6 +850,37 @@ def _applied_locks_fact(report: dict) -> str:
     lines = ", ".join(f"{SCH_CORE_FILE}:{n} ({label})" for n, label in applied)
     n = int(report.get("_relaxed_hard") or 0)
     return f"; this sheet applies the locks at {lines}, which differ from the sheet laid out without them; laid out without them it has {n} hard finding{'s' if n != 1 else ''} (pcbc's text boxes)"
+
+
+def _relation_locks_fact(design, report: dict) -> str:
+    """The locks of schematic.core.py the hard findings come from: a relation line (an attach `to=`/`along=`/`below=` the
+    auto-layout would not write, a region anchor's rotation or mirror) or a `SchNet` wire limit of a net a finding names,
+    each one that, left out, takes one of the findings off the sheet (`sch_emit.relation_causes`). refute2:sch
+    2026-10-17: c3_usb's core plus `SchPlace("R_EN", to="U1.3V3")` failed on `wire VBUS runs through GND symbol at U2`
+    and named no line of the file."""
+    import re
+
+    from .sch_core import SCH_CORE_FILE
+    from .sch_emit import relation_causes
+
+    vec = report.get("readability") or {}
+    facts = [f for ms in (vec.get("detail") or {}).values() for f in ms]
+    nets = {m.group(1) for f in facts for m in [re.match(r"wire (\S+) ", f)] if m}
+    found = relation_causes(design, facts, vec.get("_involved"), nets)
+    if not found:
+        return ""
+
+    def said(n: int, gone: int) -> str:
+        of = found["of"]
+        return (f"{gone} of the {of} hard finding{'s' if of != 1 else ''} pcbc's text boxes give {'is' if gone == 1 else 'are'} gone "
+                f"(that sheet has {n} hard finding{'s' if n != 1 else ''})")
+
+    if found.get("together"):
+        lines = ", ".join(f"{SCH_CORE_FILE}:{n} ({form})" for n, form, _h, _g in found["lines"])
+        _n, _f, h, g = found["lines"][0]
+        return f"; laid out without the locks at {lines} together ({said(h, g)}), and without any one of them alone none goes"
+    parts = [f"{SCH_CORE_FILE}:{n} ({form}): without it {said(h, g)}" for n, form, h, g in found["lines"]]
+    return "; the findings come from the lock" + ("s" if len(parts) > 1 else "") + " at " + "; ".join(parts)
 
 
 def _name_locked_off_paper(step: dict, report: dict) -> None:

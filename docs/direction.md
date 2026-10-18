@@ -385,6 +385,16 @@ all the last hop into a pad, made by the router's min-leg tidy joining two verti
     or a rotation off 90 degree steps, the place stage refuses it, naming its `layout.core.py` line and the nearest
     origin on the grid (`pcb_place.pose_grid_failures`). The route stage asks the same of every footprint of the board
     KiCad saved (`route_grid.board_grid_failures`), with the segment rules above, open nets or not.
+- **What the three rules together cost, and the two changes they forced** (r3-grid, measured on the five boards):
+  - A pad on the grid stands up to half a step off a 2.54 mm header pin's line (1.27 mm is no multiple of 0.05), so a
+    straight run between them jogs by that much outside both pads. pcbc's own min-leg rule (0.2 mm, from KiCad's
+    `track_segment_length` warning) forgives exactly one such jog: a 45 degree leg of at most one grid step across,
+    neither first nor last (`route_geom.SUBGRID_JOG_MM`). Without it the DS2 Addon lost three of its ten hops. KiCad
+    still warns on the jog; it is not an error.
+  - With every link reaching a pad along its axis, two links of a path at a one-pad station could share a stub and meet
+    outside the pad, hanging the station off its feed (the DS2 Addon's VDDA at C4.1, R-X4). A path through a one-pad
+    station keeps its links apart outside their station pads even with no field (`Constraint.through_paths`, the
+    junction rule at contact only); a pair member's paths are routed as one object and are left out.
 
 ## 6. Placement: declared is authoritative, undeclared is solved
 

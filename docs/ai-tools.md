@@ -1533,7 +1533,7 @@ Changed tests:
 Results (load average 15 to 36 throughout):
 - `tests/pytest-tool.txt` (at `a9ff4e5`): `test_tool.py` with KiCad, 54 passed and 2 failed. The two were the c3A and
   T10buck pins above, which were then changed. At `c55284e` both, with the two judge unit tests, pass
-  (4 passed). The full file again at the last commit: `tests/pytest-tool-final.txt`.
+  (4 passed). The full file again at `39a7d10` (the last code commit): 56 passed, 1 h 3 min (`tests/pytest-tool-final.txt`).
 - `tests/pytest-related.txt` (at `a9ff4e5`): `test_route_scene`, `test_build_blinky`, `test_thermal`, `test_stitch`,
   `test_patterns`, `test_pattern_chain`, `test_path_placement`, `test_route_verify_stitch`, `test_board_outline`,
   `test_route_relax`, `test_layout_roundtrip`, `test_ampacity`, `test_cpl` and `test_netcheck` with KiCad, 503 passed.

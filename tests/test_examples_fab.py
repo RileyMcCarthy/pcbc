@@ -123,7 +123,7 @@ RUNGS = {"blinky": [], "buck": []}
 OWNS = {
     # (segments, vias) per `pcbc:` role on the emitted board.
     "blinky": {"hop": (3, 0), "tap": (1, 1)},
-    "buck": {"route": (39, 5), "tap": (6, 6)},  # docs/physics-subjects.md O2 (b), re-measured 2026-10-02: the vehicle declares no current
+    "buck": {"route": (38, 5), "tap": (6, 6)},  # docs/physics-subjects.md O2 (b), re-measured 2026-10-02: the vehicle declares no current; route 39 -> 38 on 2026-10-17, route_geom.FLOAT_MM (dev's 39 with it at 0, measured)
 }
 
 SOFT = {
@@ -211,8 +211,10 @@ UNFINISHED_PLANES = {
     # (the second refutation round, major 4: inner-layer island blindness passed the suite).
     # c3_usb: 1053.27 since 106876f (a Place(to=) anchors on its named pin; U3, J1 and five passives moved), re-measured
     # 2026-10-16 (verify/integrate/measure-repin.log); 1053.82 from 2026-10-02; 1070.36 before VBUS and 3V3 became Paths.
-    "c3_usb": {"GND B.Cu": (1, 1053.27)},
-    "node": {"3V3 In2.Cu": (1, 2517.18), "GND In1.Cu": (1, 2544.56)},  # GND 2545.0 before physics-subjects PR 3-8 (re-measured 2026-10-02)
+    # Re-measured 2026-10-17 on the parts round's lands (EasyEDA's/UMW's for U1, U2, U3 and KT-0603R's for D1; the pads and
+    # their placement moved): c3_usb 1053.27 -> 1049.08, node 3V3 2517.18 -> 2516.29, GND 2544.56 -> 2543.67.
+    "c3_usb": {"GND B.Cu": (1, 1049.08)},
+    "node": {"3V3 In2.Cu": (1, 2516.29), "GND In1.Cu": (1, 2543.67)},  # GND 2545.0 before physics-subjects PR 3-8 (re-measured 2026-10-02)
 }
 
 OVERLAPS = {
@@ -221,15 +223,17 @@ OVERLAPS = {
     # itself and USB_DN's 0.926 mm fold (its turn is joined by other copper, so no tail is cut) are
     # dropped. node: USB_DP's fold at (32.232,32.665) is dropped with the container's tail (nothing else
     # is at the turn), and GND's second tap stub is cut back to the first tap's via.
-    "c3_usb": [("EN", "dropped"), ("USB_DN", "dropped"), ("USB_DP", "dropped")],  # EN's since physics-subjects PR 3 (re-measured 2026-10-02)
-    "node": [("GND", "trimmed"), ("USB_DP", "folded")],
+    # Re-measured 2026-10-17 on the parts round's lands: c3_usb's USB_DP also folds once; node's USB_DP drops two runs and no
+    # longer folds.
+    "c3_usb": [("EN", "dropped"), ("USB_DN", "dropped"), ("USB_DP", "dropped"), ("USB_DP", "folded")],  # EN's since physics-subjects PR 3 (re-measured 2026-10-02)
+    "node": [("GND", "trimmed"), ("USB_DP", "dropped"), ("USB_DP", "dropped")],
 }
 
 UNFINISHED_THERMAL = {
     # The `Thermal("U1.49")` array on each unfinished example's emitted board, as `THERMAL` above: 9 barrels
-    # on c3_usb (two layers, one per block at the fab's 1.975 mm pitch) and 12 on node (four layers, the
+    # on c3_usb (two layers, one per block at the land's 1.97 mm block pitch) and 12 on node (four layers, the
     # pitch derived from the 3V3 plane's antipads), both `served`, both wholly inside the land.
-    "c3_usb": {"U1.49": (9, 9, 9, 9, 1.975, 25.68, 8.99, "served")},
+    "c3_usb": {"U1.49": (9, 9, 9, 9, 1.97, 25.68, 8.99, "served")},  # 1.97: EasyEDA's land sets its blocks 1.97 and 1.98 mm apart (KiCad's 1.975)
     "node": {"U1.49": (12, 12, 12, 12, 0.850101, 27.85, 9.75, "served")},
 }
 

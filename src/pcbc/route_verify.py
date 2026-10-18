@@ -1391,6 +1391,32 @@ def link_carriers(verts, npieces: int, pad_at: dict, paths) -> dict[int, list[st
             for v in on:
                 if v < npieces and lk.key not in carries.setdefault(v, []):
                     carries[v].append(lk.key)
+    # A piece that lies inside a station pad — every point of its centreline in the pad's copper — is that pad's
+    # entry, not a branch: the cut above leaves it a spur hanging off the pad (the router's last leg into the pad
+    # centre after a bend inside the pad), on no simple path, and it was then judged the net's own copper meeting
+    # the link outside the station (trial 2, buck: the committed feedback stub (19.75,7.85)-(19.56,7.66) inside
+    # R_FB_TOP.1 failed the build's junction gate; the same copper with its role group passed `check`). It carries
+    # the links that have that pad at a station and run through copper touching it, as the router's copper does.
+    by_vertex = {k: pid for pid, k in pad_at.items()}
+    near: dict[int, set[int]] = {}
+    for (i, j) in touch:
+        if i < npieces and j < npieces:
+            near.setdefault(i, set()).add(j)
+            near.setdefault(j, set()).add(i)
+    for v in range(npieces):
+        if carries.get(v):
+            continue
+        pts = [p for sh in verts[v][1] for p in sh.pts]
+        for k in sorted(adj[v]):
+            pid = by_vertex.get(k)
+            if pid is None or not (verts[k][0] & verts[v][0]) or not all(any(_inside(psh, p) for psh in verts[k][1]) for p in pts):
+                continue
+            for p_ in paths:
+                for lk in p_.links:
+                    if pid not in lk.a and pid not in lk.b:
+                        continue
+                    if any(lk.key in carries.get(u, ()) for u in near.get(v, ())) and lk.key not in carries.setdefault(v, []):
+                        carries[v].append(lk.key)
     return carries
 
 

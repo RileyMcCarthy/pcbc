@@ -281,8 +281,10 @@ def _ang(a, b, c) -> float:
 
 def short_legs(pts) -> int:
     """Legs under `MICRO_MM` — pcbc's own `track_segment_length (min 0.2mm)` rule: a bound on the
-    search, never a term in the objective."""
-    return sum(1 for a, b in zip(pts, pts[1:]) if 0.0 < math.dist(a, b) < MICRO_MM)
+    search, never a term in the objective. One sub-grid jog is forgiven (`route_geom.short_legs_beyond_jog`)."""
+    from .route_geom import short_legs_beyond_jog
+
+    return short_legs_beyond_jog(pts)
 
 
 def run_cost(pts, nc: NetCost, layer: str | None = None) -> float:

@@ -792,6 +792,14 @@ def _pair_clashes(table: ClearanceTable, net: str, cu: Shape | None, hole: Shape
     same = bool(net) and it.net == net
     shared = bool(layers & it.layers)
     need, why = table.between(net, it.net)
+    if it.kind == "keepout":
+        # A rule area keeps copper out of itself and asks no clearance around it (KiCad's `items_not_allowed`: the
+        # item's shape against the area's), as `free_intervals` already measured it. Until ai-tools round 6 it was
+        # held to the net's clearance to a no-net neighbour: a `pcbc tool reserve` spot, which already carries its
+        # via's clearance in its outline, kept a 0.16 mm tap stub 0.146 mm from it out (0.2 needed), so one GND
+        # spot inside node's thermal land left U1.49's corner pad untapped and unroutable, GND unfinished, and every
+        # GND tap and thermal via off the board (the checker's R1node).
+        need, why = 0.0, "a rule area: KiCad keeps an item out of it and asks no clearance (items_not_allowed)"
     if not same and shared and cu is not None and it.copper is not None and not clears(cu, it.copper, need):
         out.append(Clash(it, gap(cu, it.copper), need, it.at(), "copper", why))
     # Rule 2 skips a same-net pair, because KiCad's `hole_clearance` does: a hole inside its own

@@ -874,3 +874,25 @@ def test_there_is_one_reader_of_a_custom_pads_primitives():
     assert (round(w, 6), round(h, 6)) == (round(x1 - x0, 6), round(y1 - y0, 6)) == (0.699974, 1.399997), (
         f"the placement view says {(w, h)} and the routing view says {(x1 - x0, y1 - y0)}"
     )
+
+
+def test_a_rule_area_keeps_copper_out_of_itself_and_asks_no_clearance_around_it():
+    """KiCad's rule area is containment (`items_not_allowed`: the item's shape against the area's), not a clearance:
+    `free_intervals` measured it so, and `clashes` held it to the net's clearance to a no-net neighbour (0.2 mm on
+    node). ai-tools round 6's checker, R1node: a `pcbc tool reserve` spot inside U1.49's thermal land (its outline
+    already the via plus its clearance) kept the tap stub of the land's corner pad 0.146 mm away out, and the router's
+    every exit from that pad too; GND was left unfinished and every GND tap and thermal via was dropped."""
+    from pcbc.route_geom import hull
+    from pcbc.route_scene import Item
+
+    scene, _d, _j, _t = _scene("node")
+    octagon = ((11.0751, 9.5553), (10.8554, 9.775), (10.5447, 9.775), (10.325, 9.5553), (10.325, 9.2446), (10.5447, 9.0249), (10.8554, 9.0249), (11.0751, 9.2446))
+    (ko,) = scene.add([Item(0, "keepout", "", frozenset(scene.layers), Shape(hull(octagon), 0.0), None, None, "layout.core.py:41 (rule area 'tool-reserve-GND')", reason="core")])
+    stub = seg_piece("GND", "tap", "F.Cu", (10.275, 9.825), (10.275, 10.814), 0.16)
+    near = [c for c in clashes(scene, [stub], "GND") if c.item.id == ko.id]
+    assert near == [], [c.line() for c in near]
+    assert round(gap(track_shape(stub.a, stub.b, stub.w), ko.copper), 3) == 0.146, "the stub is outside the area by 0.146 mm"
+    into = seg_piece("GND", "route", "F.Cu", (10.275, 9.825), (14.225, 9.825), 0.16)
+    hit = [c for c in clashes(scene, [into], "GND") if c.item.id == ko.id and c.rule not in ADVISORY]
+    assert [(c.rule, c.need) for c in hit] == [("copper", 0.0)] and hit[0].have < 0.0, "a track over the area is refused"
+    assert blocked(scene, [stub], "GND") is None or blocked(scene, [stub], "GND").item.id != ko.id

@@ -1490,3 +1490,22 @@ def test_a_waypoint_layer_change_lays_its_via_and_routed_means_joined(buck_built
     (row,) = bad["routed"]
     assert row["routed"] is False and row["fact"].startswith("the copper the search laid does not join R_EN.2 to U1.5: its 6 pieces are 2 piece(s) of copper"), row
     assert bad["open_after"] == 1
+
+
+@pytest.mark.kicad
+def test_a_reserved_spot_inside_a_thermal_land_keeps_the_nets_taps_and_barrels(node_built, tmp_path):
+    """Round-6 checker, R1node: three thermal vias ripped and one GND spot reserved where one stood, inside U1.49's land.
+    The preview's build dropped 50 GND tracks and 58 vias board-wide: the spot's rule area was held to GND's 0.2 mm
+    clearance to a no-net neighbour, so the land's corner pad could neither be tapped (its stub 0.146 mm from the spot)
+    nor left by the router, GND was unfinished and all of its copper was withheld. A rule area asks no clearance
+    (`route_scene._pair_clashes`); the build now routes round the spot and keeps every tap and barrel."""
+    board = _built_copy(node_built[0], tmp_path)
+    _ok(["open", str(board)])
+    _ok(["rip", str(board), "g98", "g191", "g194"])
+    _ok(["reserve", str(board), "10.700051,9.39995", "--net", "GND"])
+    pv = _ok(["preview", str(board)])
+    assert not any(c.startswith("GND: the build does not lay") for c in pv["changes"]), pv["changes"]
+    step = pickle.loads((session_dir(board) / "preview" / "step.pkl").read_bytes())
+    assert step["unrouted"] == node_built[1]["unrouted"] == ["USB_DP", "VBUS"], step["unrouted"]
+    gen = (session_dir(board) / "preview" / "layout.gen.py").read_text()
+    assert gen.count('Via("GND"') == 59 and "pcbc:thermal:U1.49" in gen, "every GND via of the batch, the land's 12 barrels among them"

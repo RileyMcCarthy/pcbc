@@ -405,3 +405,75 @@ def test_blinky_builds_with_no_grid_failure(tmp_path: Path):
     assert result.get("error") is None, result
     route = next(s for s in result["steps"] if s["stage"] == "route")
     assert route["grid"] == {"failures": 0, "origin": 0, "off_angle": 0, "pad_entry": 0}
+
+
+# --- r3: what the grid moved, kept physical ----------------------------------------------------------
+
+
+def _c3_placed(tmp_path):
+    import shutil
+
+    from conftest import copy_board_file
+
+    src = ROOT / "examples" / "c3_usb" / "c3_usb.py"
+    board = tmp_path / "c3_usb.py"
+    copy_board_file(board, src)
+    shutil.copytree(src.parent / "components", tmp_path / "components")
+    design = load_board(board)
+    return design, place(design, name="c3_usb", base=tmp_path)
+
+
+def test_an_escape_where_copper_is_laid_is_left_out_and_said(tmp_path):
+    """The fanout wrote its stub and via without asking what was down: on the DS2 Addon, R10 a grid step over put
+    nRESET's hop through U1.4's GND escape, a short (r3-grid after1). An escape that clashes with laid copper of
+    another net is left out, with a note naming what holds it. Mutation: the `laid` check dropped from
+    `fanout_pieces` (the escape is written over the track)."""
+    from pcbc.fanout import fanout_pieces
+    from pcbc.route_emit import seg_piece
+    from pcbc.route_scene import build_scene
+
+    design, pl = _c3_placed(tmp_path)
+    scene = build_scene(design, pl.job, pl.job.constraints, pl.feet)
+    fan, notes = fanout_pieces(design, pl.job, "c3_usb", scene)
+    assert notes and not any(n.get("skipped") for n in notes)
+    n0 = next(n for n in notes if n["net"] != "GND")
+    vx, vy = n0["via"]
+    scene2 = build_scene(design, pl.job, pl.job.constraints, pl.feet)
+    scene2.add([scene2.item_of(seg_piece("GND", "hop", "F.Cu", (vx - 1.0, vy), (vx + 1.0, vy), 0.2, owner="X.1"))])
+    fan2, notes2 = fanout_pieces(design, pl.job, "c3_usb", scene2)
+    gone = [n for n in notes2 if n.get("skipped")]
+    assert [(n["ref"], n["pad"]) for n in gone] == [(n0["ref"], n0["pad"])], gone
+    assert gone[0]["skipped"].startswith("GND track of X.1 at "), gone
+    owner = f"{n0['ref']}.{n0['pad']}"
+    assert not [p for p in fan2 if p.owner == owner] and len(fan2) == len(fan) - 2
+
+
+def test_a_path_through_a_one_pad_station_keeps_its_links_apart():
+    """`Constraint.through_paths` and the rule it gives a field-less path: each link's foreign copper is the path's
+    other links, contact allowed only inside its own station pads (no dilation), and a spanning-tree link of the net
+    is held to the stations of every such path. Mutations: `through_paths` empty (no rule: the DS2 Addon's VDDA
+    hangs C4.1 off its feed, R-X4); the rule's margin back at the net's clearance."""
+    from pcbc.compile import compile_design
+    from pcbc.route_cost import net_cost
+    from pcbc.route_scene import build_scene, junction_rule
+
+    from conftest import ds2_dir
+
+    ds2 = ds2_dir()
+    if not (ds2 / "ds2_addon.py").exists():
+        pytest.skip("the DS2 Addon is not checked out here")
+    design = load_board(ds2 / "ds2_addon.py")
+    job = compile_design(design)
+    cs = job.constraints
+    c = cs.by_net("VDDA")
+    assert not c.fielded() and [p.stations for p in c.through_paths()] == [(("J2.1",), ("C4.1",), ("U1.12",))]
+    pl = place(design, name="ds2_addon", base=ds2 / "layout")
+    scene = build_scene(design, pl.job, pl.job.constraints, pl.feet)
+    nc = net_cost(cs, "VDDA")
+    for key, other in (("J2.1~C4.1", "C4.1~U1.12"), ("C4.1~U1.12", "J2.1~C4.1")):
+        r = junction_rule(scene, cs, "VDDA", cs.link_by_key(key), nc)
+        assert r is not None and r.foreign_links == frozenset({other}) and r.clearance == 0.0 and len(r.allowed) == 2, r
+    tree = junction_rule(scene, cs, "VDDA", None, nc)
+    assert tree is not None and tree.foreign_links == frozenset({"J2.1~C4.1", "C4.1~U1.12"}) and len(tree.allowed) == 3
+    # A net with no such path is untouched.
+    assert junction_rule(scene, cs, "AIN3", None, nc) is None

@@ -593,10 +593,70 @@ def _fail_doc(ctx: Ctx, f, work, lnc, n: int) -> dict:
     return {"routed": False, "fact": text[0] if text else f.why, "why": f.why, "blockers": blockers, "ends": {f.a: _pt(f.at_a), f.b: _pt(f.at_b)}, "layers": list(f.layers)}
 
 
+def _route_pair(ctx: Ctx, v: NetView, i: int, j: int, a) -> dict:
+    """A link between two stations of a pair's Path, laid with its partner's as one object
+    (`route_pair.route_pair_link`, as the batch's `route_pairs` lays it)."""
+    from .patterns import terminals
+    from .route_cost import net_cost
+    from .route_native import _chain_stations, _pad_owner, route_layers
+    from .route_pair import WHY, route_pair_link
+
+    cs = ctx.st.job.constraints
+    net = v.net
+    partner = v.nc.pair_partner
+    if not partner:
+        raise Refused([f"--pair: {net} is not half of a Pair"])
+    cp, cn = _chain_stations(ctx.design, net), _chain_stations(ctx.design, partner)
+    if len(cp) != 1 or len(cn) != 1 or len(cp[0]) != len(cn[0]):
+        raise Refused([f"--pair: {net} and {partner} do not each declare one Path() of one length, so the batch routes them as two nets (route_native.route_pairs)"])
+    tp = {t.owner: t for t in terminals(ctx.scene, net)}
+    tn = {t.owner: t for t in terminals(ctx.scene, partner)}
+    sp = [_pad_owner(ctx.design, m, set(tp)) for m in cp[0]]
+    sn = [_pad_owner(ctx.design, m, set(tn)) for m in cn[0]]
+    A, B = v.terms[i].owner, v.terms[j].owner
+    k = next((k for k in range(len(sp) - 1) if {sp[k], sp[k + 1]} == {A, B}), None)
+    if k is None:
+        raise Refused([f"--pair: {A}->{B} is not two consecutive stations of {net}'s Path ({' -> '.join(str(x) for x in sp)})"])
+    w = _net_view(ctx, partner)
+    ia = next(x for x, t in enumerate(w.terms) if t.owner == sn[k])
+    ib = next(x for x, t in enumerate(w.terms) if t.owner == sn[k + 1])
+    if w.find(ia) == w.find(ib):
+        hs = sorted({e.h for e in ctx.st.entries if e.piece.net == partner}, key=_hkey)
+        raise Refused([f"--pair: {partner}'s {sn[k]}->{sn[k + 1]} is already joined by copper ({', '.join(hs[:12]) or 'core lines'}); a pair link lays both halves, so that copper is ripped first"])
+    ncp, ncn = net_cost(cs, net), net_cost(cs, partner)
+    layers = tuple(L for L in route_layers(ctx.scene, ncp) if L in route_layers(ctx.scene, ncn))
+    if a.layers:
+        bad = [L for L in a.layers.split(",") if L not in layers]
+        if bad:
+            raise Refused([f"--layers {','.join(bad)}: not a layer both halves may use ({', '.join(layers)})"])
+        layers = tuple(L for L in layers if L in a.layers.split(","))
+    got = route_pair_link(ctx.scene, ncp, ncn, tp[sp[k]], tn[sn[k]], tp[sp[k + 1]], tn[sn[k + 1]], layers)
+    spec = f"{net}:{sp[k]}->{sp[k + 1]} + {partner}:{sn[k]}->{sn[k + 1]}"
+    if got is None:
+        return {"ok": False, "routed": [{"link": spec, "pair": True, "routed": False, "fact": f"the pair {net}/{partner} does not fit as one object between these stations: " + ("; ".join(WHY) or f"no layer the four pads share ({', '.join(layers)})")}]}
+    pieces = [*got[0], *got[1]]
+    bad, notes = _judge(ctx, pieces, replace(ncp, rule=None))
+    if bad:
+        return {"ok": False, "routed": [{"link": spec, "pair": True, "routed": False, "fact": "the copper the pair search laid is not legal on the session board", "clashes": bad}]}
+    n = ctx.st.calls
+    hs = []
+    if not a.dry:
+        for kk, pc in enumerate(pieces):
+            h = f"t{n}.{kk + 1}"
+            ctx.st.entries.append(Entry(h, "t", pc, n, spec))
+            hs.append(h)
+        ctx.st.touched.update({net, partner})
+    return {"ok": True, "call": f"t{n}", "routed": [{"link": spec, "pair": True, "routed": True, "dry": bool(a.dry), "pieces": [piece_doc(pc, h) for pc, h in zip(pieces, hs or [""] * len(pieces))], "length_mm": {net: _lengths(got[0]), partner: _lengths(got[1])}, "notes": notes}]}
+
+
 def cmd_route(ctx: Ctx, a) -> dict:
     v, links = resolve_links(ctx, a.link)
     if not links:
         return {"ok": True, "routed": [], "fact": f"{v.net} has no open link"}
+    if a.pair:
+        if len(links) != 1:
+            raise Refused([f"--pair lays one link; {a.link} names {len(links)}"])
+        return _route_pair(ctx, v, links[0][0], links[0][1], a)
     opts = {
         "layers": a.layers.split(",") if a.layers else None,
         "width": a.width,
@@ -682,7 +742,7 @@ def cmd_state(ctx: Ctx, a) -> dict:
         v = _net_view(ctx, net)
         for k, (i, j, lk) in enumerate(open_list(v)):
             lnc, llayers = link_physics(sc, cs, net, v.nc, v.layers, lk, v.fielded)
-            rows.append({"link": _spec(v, i, j), "ref": f"{net}#{k + 1}", "a": {"at": _pt(v.terms[i].item.at()), "layers": sorted(v.terms[i].layers)}, "b": {"at": _pt(v.terms[j].item.at()), "layers": sorted(v.terms[j].layers)}, "airwire_mm": _r(math.dist(v.terms[i].item.at(), v.terms[j].item.at()), 3), "physics": _physics_doc(lnc, llayers, lk, ctx.st.job.constraints)})
+            rows.append({"link": _spec(v, i, j), "ref": f"{net}#{k + 1}", **({"pair_partner": v.nc.pair_partner} if v.nc.pair_partner else {}), "a": {"at": _pt(v.terms[i].item.at()), "layers": sorted(v.terms[i].layers)}, "b": {"at": _pt(v.terms[j].item.at()), "layers": sorted(v.terms[j].layers)}, "airwire_mm": _r(math.dist(v.terms[i].item.at(), v.terms[j].item.at()), 3), "physics": _physics_doc(lnc, llayers, lk, ctx.st.job.constraints)})
     by: dict = {}
     for e in ctx.st.entries:
         by.setdefault(e.origin, {}).setdefault(e.piece.net, 0)
@@ -737,7 +797,15 @@ def cmd_blockers(ctx: Ctx, a) -> dict:
     spec = _spec(v, i, j)
     if runs is None:
         f = link_failure(bare, v.net, terms, find, ia, ib, r, reachable, lnc, llayers, lk)
-        return {"ok": True, "link": spec, "ideal": None, "fact": f"even on pads, edge, keepouts{'' if a.ignore_core else ' and core copper'} alone the link does not route: the obstacle is placement", "why": f.why, "blockers": [{"kind": bare.items[k].kind, "owner": str(bare.items[k].owner), "net": bare.items[k].net or None, "box": [_r(x) for x in bare.items[k].box()], "hits": n} for k, n in f.blockers], "expanded": r.expanded}
+        cap = a.budget or BUDGET
+        what = (f"on pads, edge, keepouts{'' if a.ignore_core else ' and core copper'} alone the search stopped at its budget of {cap} expansions (--budget raises it): no verdict on placement"
+                if r.expanded >= cap else f"even on pads, edge, keepouts{'' if a.ignore_core else ' and core copper'} alone the link does not route: the obstacle is placement")
+        bl = []
+        for k, n in f.blockers:
+            it = bare.items[k]
+            h = {"pad": f"pad:{it.owner}", "edge": "edge", "keepout": f"keepout:{str(it.owner).replace('keepout ', '')}", "hole": f"hole:{it.owner}"}.get(it.kind)
+            bl.append({"h": h, "kind": it.kind, "owner": str(it.owner), "net": it.net or None, "box": [_r(x) for x in it.box()], "hits": n})
+        return {"ok": True, "link": spec, "ideal": None, "fact": what, "why": f.why, "blockers": bl, "expanded": r.expanded}
     pieces = link_pieces(v.net, lnc, runs, r, lk, v.fielded)
     full = ctx.scene
     rule = link_physics(full, cs, v.net, v.nc, v.layers, lk, v.fielded)[0].rule
@@ -917,15 +985,21 @@ def cmd_move(ctx: Ctx, a) -> dict:
     ov.parent.mkdir(parents=True, exist_ok=True)
     ov.write_text(cand)
     st.job, st.feet, st.poses, st.base_text = pl.job, pl.feet, list(pl.poses), pl.text
-    if st.source == "core":
-        st.rest_gr = [*pl.graphics, *pl.marks]
+    # The outline, fiducial keepouts, silk marks and plane pours are drawn from the placement: after a move they
+    # are the new placement's (the build fits the routed outline again; the gen's were the old placement's).
+    from .layout_emit import stamp as _stamp
+    from .route_native import plane_pours
+
+    st.rest_gr = [*pl.graphics, *pl.marks]
+    st.rest_cu = _stamp(design, [*pl.copper, *plane_pours(design, pl.job, st.name)])
     st.moved[a.ref] = {"line": node.lineno, "place": new}
     ctx.design = design
     ctx.core_cu, ctx.core_gr = _core(design, board, st)
     ctx.scene, ctx.handles, ctx.core_tracks = _scene(design, st, ctx.core_cu)
     after = _open_counts(ctx.scene)
     clash = _audit_rows(ctx, only_session=True)
-    return {"ok": True, "line": node.lineno, "place": new, "moved": changed, "placement": {"report": pl.report, "notes": pl.notes}, "clashes": clash, "open_before": before, "open_after": after}
+    note = "the session board's outline, fiducial keepouts, silk marks and plane pours are now the new placement's (the build fits the routed outline again)"
+    return {"ok": True, "line": node.lineno, "place": new, "note": note, "moved": changed, "placement": {"report": pl.report, "notes": pl.notes}, "clashes": clash, "open_before": before, "open_after": after}
 
 
 # --- check -------------------------------------------------------------------------------------------
@@ -968,6 +1042,17 @@ def session_text(ctx: Ctx) -> tuple[str, list, list]:
     return text, cu, groups
 
 
+FILL_GATES = (
+    "a thermal land is not served: ",
+    "a guard is not welded to its pour: ",
+    "a plane stitch does not tie both planes: ",
+    "a joint to a pour carries less than its station draws: ",
+    "the planes the taps weld to: ",
+)
+"""The text gates that read a pour's fill: on the in-memory board (pours unfilled) they are not facts."""
+CHAIN_GATE = "a declared path is not fed in its order: "
+
+
 def cmd_check(ctx: Ctx, a) -> dict:
     from .build import text_gates
     from .compile import compile_design
@@ -994,7 +1079,15 @@ def cmd_check(ctx: Ctx, a) -> dict:
     cs = compile_design(ctx.design).constraints
     gates, gate_fails = text_gates(text, ctx.design, doc, cs, unrouted=sorted(now))
     t["gates_s"] = _r(time.perf_counter() - t0, 4)
-    fails = {head.rstrip(": "): fl for head, fl in gate_fails if fl}
+    # A poured net's copper joins through its pour's fill, which the in-memory board does not have: a chain
+    # fact on such a net is KiCad's to judge (`pcbc tool kicad`), as are the gates that read a fill.
+    poured = {c.net for c in [*ctx.core_cu, *ctx.st.rest_cu] if c.kind == "pour" and c.net and not c.keepout}
+    fails: dict = {}
+    filled_only: dict = {}
+    for head, fl in gate_fails:
+        for f in fl:
+            fill = head in FILL_GATES or (head == CHAIN_GATE and f.split(" ", 1)[0] in poured)
+            (filled_only if fill else fails).setdefault(head.rstrip(": "), []).append(f)
     facts = []
     if now:
         facts.append("open: " + ", ".join(f"{n} {k}" for n, k in sorted(now.items())))
@@ -1013,7 +1106,8 @@ def cmd_check(ctx: Ctx, a) -> dict:
         "lengths": gates.get("path_lengths"),
         "necks": gates.get("necks"),
         "time": t,
-        "note": "the plane gate needs KiCad's fill: `pcbc tool kicad`",
+        "needs_fill": filled_only,
+        "note": "the gates that read a pour's fill (planes, thermal, guards, stitches, pour joints) are judged by `pcbc tool kicad` on KiCad's filled board; here they read an unfilled one and are listed under needs_fill, not as facts",
     }
 
 
@@ -1032,7 +1126,12 @@ def cmd_kicad(ctx: Ctx, a) -> dict:
     out.write_text(text)
     gate = check_copper(ctx.design, out)
     saved = out.read_text()
-    planes = _plane_gate(saved, roles_doc(saved), ctx.design)
+    doc = roles_doc(saved)
+    planes = _plane_gate(saved, doc, ctx.design)
+    from .build import text_gates
+
+    _g, gate_fails = text_gates(saved, ctx.design, doc, compile_design(ctx.design).constraints, unrouted=sorted(_open_counts(ctx.scene)), planes_fails=planes["fails"])
+    gates = {head.rstrip(": "): fl for head, fl in gate_fails if fl}
     by_uuid = {c.uuid: e.h for c, e in zip(cu, ctx.st.entries)}
     by_uuid.update({uuid_of(c, ctx.st.name): "c" + _line_of(c.where or "") for c in [*ctx.core_cu, *ctx.core_gr] if getattr(c, "where", "")})
     import re
@@ -1045,13 +1144,14 @@ def cmd_kicad(ctx: Ctx, a) -> dict:
     errs = [x for x in items if x["severity"] == "error"]
     return {
         "ok": True,
-        "verified": bool(gate["ok"] and not planes["fails"]),
+        "verified": bool(gate["ok"] and not gates),
         "board": str(out),
         "drc_errors": [{"text": x["text"], "handles": x["handles"], "pos": x["pos"]} for x in errs],
         "unconnected": gate.get("unconnected"),
         "unconnected_by_net": gate.get("unconnected_by_net"),
         "fails": gate["fails"],
         "planes": planes["fails"],
+        "gates": gates,
         "by_type": gate.get("by_type"),
         "warnings": [{"text": x["text"], "handles": x["handles"]} for x in items if x["severity"] != "error" and x["handles"]],
     }
@@ -1299,6 +1399,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--waypoints", help='"x,y[@L];x,y[@L]" — @L: the layer the copper passes the point on')
     p.add_argument("--avoid", action="append", help="x0,y0,x1,y1[@L]: a temporary keepout (repeatable)")
     p.add_argument("--budget", type=int, help=f"node expansions (default {BUDGET})")
+    p.add_argument("--pair", action="store_true", help="lay this link of a Pair's Path with its partner's as one object (route_pair)")
     p.add_argument("--dry", action="store_true")
     p = add("blockers", "lay the link on pads, edge, keepouts and core only, and name every session item that ideal copper hits")
     p.add_argument("link")

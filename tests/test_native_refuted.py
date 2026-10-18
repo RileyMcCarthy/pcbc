@@ -198,7 +198,11 @@ def test_a_gen_line_locked_verbatim_survives_a_placement_edit(tmp_path: Path):
     result = build_job(board, upto="fab", force=True)
     assert result.get("error") is None, result.get("error")
     route = _route(result)
-    assert route["locked"] == [re.search(r', id="([^"]+)"', line).group(1)], route["lock_passes"]
+    # Locked (the router draws it differently now) or adopted (it draws this very piece again): since the grid rules
+    # (r2/r3-grid) the escape leaves J_OUT straight along its axis, and moving U1 2 mm leaves it as it was, so the build
+    # reproduces and adopts it (`lock_passes` "reproduced"). Either way the lock stands and the route continues from it.
+    lid = re.search(r', id="([^"]+)"', line).group(1)
+    assert route["locked"] == [lid] or route["adopted"] == [lid], route["lock_passes"]
     got = decompile((board.parent / "layout" / "buck" / "routed" / "layout.kicad_pcb").read_text())
     free = lock.b if on_pad(lock.a) else lock.a
     assert [c for c in got.copper if c.net == "5V" and c.source != "core" and c.uuid != lock.uuid and _touches(c, free, 1e-3)], free

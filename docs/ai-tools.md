@@ -1474,3 +1474,37 @@ C_MCU.2 "inside the pad", each naming the via's line.
   barrel moved), and `commit --dry` finds nothing worse.
 - The withholding itself (`drop_unfinished`) is the owner's "keep partly routed nets" decision. It belongs to another
   builder and is not changed here.
+
+### 14.5 The checker's cases, driven again (`cases/`, `cases/summary.txt`, `cases/gens.txt`)
+
+Each case ran on a fresh copy of the batch-built board (buck `ea9ecfd0`, c3_usb `752290e0`, node `51d9d7d8`, the
+checker's gens), with the checker's call list, one fresh process per call (`cases/drive.py`, `cases/case.sh`).
+
+| case | `commit --dry` | the BUILD after it |
+|---|---|---|
+| S1buck: SW re-routed, EN with a 90 degree corner | refused: two items on `layout.core.py:23, :24`, each cleared only without call t5 (3 groups, 3 attribution builds) | the batch gen, `ea9ecfd0`: nothing written |
+| A1buck: via in C_OUT2.2 | refused: the via-in-pad fact, line 19 | `ea9ecfd0` |
+| A2buck: via over C_IN1.2's edge | refused: "... over its edge" | `ea9ecfd0` |
+| A3node: via in C_MCU.2 | refused: the via-in-pad fact, line 41 | `51d9d7d8` |
+| K1buck: lock EN | written | `33ec9cbd` = the preview's (the checker's) |
+| K2c3: lock BOOT | written | `21b36a61` = the preview's (the checker's) |
+| K3node: lock SDA | written | `43085fa0` = the preview's (the checker's) |
+| R1node: rip three barrels, reserve one spot | written (nothing worse) | `c8dab7e1` = the preview's; GND keeps all 59 vias |
+| L1buck (S1buck-try1's route) | `route` lays the via at (17.088,5.844), `open_after` 0 | — |
+
+**Latency.** These cases ran while the machine's load average was 23 to 36 on 8 cores, from other jobs. Trial 6 ran
+unloaded, so the walls below are not comparable with §13.5's.
+
+| case | preview | commit --dry | baseline (its verdict) | candidate verdict | attribution |
+|---|---|---|---|---|---|
+| S1buck | 53.3 s | 286.4 s | 39.8 s (10.3 s) | 8.6 s | 236.5 s, 3 builds |
+| A1buck | 92.7 s | 54.9 s | 41.3 s (8.2 s) | 12.3 s | — |
+| A2buck | 63.7 s | 78.7 s | 67.0 s (8.1 s) | 9.6 s | — |
+| A3node | 225.2 s | 188.4 s | 163.7 s (29.6 s) | 22.3 s | — |
+| K1buck | 83.5 s | 44.4 s | 33.0 s (9.8 s) | 10.6 s | — |
+| K2c3 | 30.8 s | 33.4 s | 23.5 s (7.6 s) | 9.0 s | — |
+| K3node | 231.4 s | 107.9 s | 95.1 s (11.3 s) | 11.9 s | — |
+| R1node | 234.4 s | 199.2 s | 179.3 s (20.7 s) | 18.6 s | — |
+
+`build.fab_gates` itself, timed on the batch boards (two runs each, load average 17 to 22): buck 0.26 and 0.10 s, c3_usb
+0.74 and 0.51 s, node 1.22 and 0.77 s.

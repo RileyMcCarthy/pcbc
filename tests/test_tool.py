@@ -1569,6 +1569,10 @@ def test_judge_compares_drc_items_by_identity_and_every_ledger_field():
     got = sorted(r["key"] for r in judge(base, worse)["worse"])
     assert got == ["bar:EN micro", "bar:EN off45", "layout_check:EN: a dangling end", "power:5V (Path line 48)", "returns:USB_DP lost",
                    "router", "slots:GND F.Cu", "unrouted:GND"], got
+    less = judge(base, {**base, "power": {"5V (Path line 48)": {**rail, "carries": 1.5}}})["worse"]
+    assert [r["key"] for r in less] == ["power:5V (Path line 48)"], "less carried at the same verdict is worse"
+    lower = judge(base, {**base, "power": {"5V (Path line 48)": {**rail, "verdict": "under floor"}}})["worse"]
+    assert [r["key"] for r in lower] == ["power:5V (Path line 48)"], "a lower verdict carrying as much is worse"
     better = _profile(**{**base, "rules": {}, "power": {"5V (Path line 48)": {**rail, "carries": 2.5}}, "returns": {}, "bar": {}, "slots": {}, "refusals": [], "unrouted": [],
                          "outline": [2.4, 4.9, 29.0, 24.6]})
     assert judge(base, better)["worse"] == [], "fewer, more carried, a smaller board: not worse"

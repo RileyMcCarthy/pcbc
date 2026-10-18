@@ -527,7 +527,7 @@ def test_a_via_groups_landing_copper_has_one_home(tmp_path, monkeypatch):
     job = compile_design(load_board(board))
     stack = job.constraints.stackup
     assert stack.landing_oz(("F.Cu", "In1.Cu")) == 0.4343 and stack.landing_oz(()) == 2.0
-    (lk,) = [x for x in job.constraints.by_net("3V3").paths[0].links if not x.join]
+    (lk,) = [x for x in job.constraints.by_net("3V3").paths[0].links if not x.lead]
     g = lk.group
     assert g is not None and g.count == S.via_group(2.0, g.drill_mm, stack.via_plating_mm, 10.0, g.pitch_mm, g.landing_mm, board_mm=stack.board_mm, copper_oz=0.4343)[0], g
 

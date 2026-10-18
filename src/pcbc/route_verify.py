@@ -1119,6 +1119,7 @@ def chain_order(text: str, design, cs: ConstraintSet, *, floor: float | None = N
         owner = "R4" if (c is not None and c.pair is not None) else "chain"
         pads = by_net.get(ch.net, {})
         stations: list[str] = []
+        groups: list[tuple[str, ...]] = []
         missing = ""
         for member in ch.pads:
             got = _station_pads(design, ch.net, member, pads)
@@ -1126,25 +1127,32 @@ def chain_order(text: str, design, cs: ConstraintSet, *, floor: float | None = N
                 missing = member
                 break
             stations.extend(got)
+            groups.append(tuple(got))
         if missing:
             out.append(ChainVerdict(ch.net, where, tuple(stations), "unresolved", owner, f"{missing} names no pad of {ch.net} on this board", ""))
             continue
         if ch.net in poured:
             out.append(ChainVerdict(ch.net, where, tuple(stations), "poured", owner, f"{ch.net} carries a filled zone, so every pad of it is joined through the plane and the copper cannot say what order the feed takes", ""))
             continue
-        out.append(_judge(text, ch, tuple(stations), pads, owner, where, floor))
+        out.append(_judge(text, ch, tuple(stations), pads, owner, where, floor, groups=tuple(groups)))
     return tuple(out)
 
 
-def _judge(text: str, ch, stations: tuple[str, ...], pads: dict, owner: str, where: str, floor: float) -> ChainVerdict:
+def _judge(text: str, ch, stations: tuple[str, ...], pads: dict, owner: str, where: str, floor: float, groups: tuple = ()) -> ChainVerdict:
     """The two halves of `chain_order`'s definition, for one chain.
 
     **Every** pad of the net is a node, not only the stations: a pad is copper, and a run that lands
     on some third pad of the same net and leaves it is a path the board really has. Leaving the
     others out would break such a path and report `held` — a violation missed — which is the one
     direction a gate must not err in.
+
+    A multi-pad **end** station (`groups`, one tuple of pads per member) is one station fed by its tee (§1.2): each
+    of its pads must be joined to the neighbour station, and none of them is a stop the feed passes through (its
+    leads meet at the tee point, not at a pad). Every other station is one pad, judged as before.
     """
     cop = list(_net_copper(text, ch.net))
+    if groups and any(len(g) > 1 for g in (groups[0], groups[-1])) and len(groups) >= 2 and all(len(g) == 1 for g in groups[1:-1]):
+        return _judge_tee(text, ch, stations, tuple(groups), pads, owner, where, floor, cop)
     n = len(stations) - 1
 
     def graph(pieces, without: str = "") -> tuple[list, dict[str, list[int]]]:
@@ -1203,6 +1211,78 @@ def _judge(text: str, ch, stations: tuple[str, ...], pads: dict, owner: str, whe
             return ChainVerdict(
                 ch.net, where, stations, "spur", owner,
                 f"the copper joins {prev} to {nxt} without crossing {pid}'s pad, so {pid} hangs off the feed, not in it",
+                "",
+            )
+    return ChainVerdict(ch.net, where, stations, "held", owner, "", "")
+
+
+def _judge_tee(text: str, ch, stations, groups, pads: dict, owner: str, where: str, floor: float, cop) -> ChainVerdict:
+    """`_judge` for a chain one of whose end stations has several pads (a tee, §1.2): joined, each pad of a station to
+    the next station; through, not past, each middle station (one pad), with the neighbours taken as whole stations."""
+    from .route_geom import contact_outside
+
+    def graph(pieces, without: str = ""):
+        nodes = list(pieces)
+        where_: dict[str, list[int]] = {}
+        for pid in sorted(pads):
+            if pid == without:
+                continue
+            where_[pid] = []
+            for sh in pads[pid].copper:
+                where_[pid].append(len(nodes))
+                nodes.append(("pad", pads[pid].cu_layers, sh, (pid,)))
+        return nodes, where_
+
+    nodes, idx = graph(cop)
+    n = len(groups) - 1
+    for i in range(n):
+        here, nxt = groups[i], groups[i + 1]
+        # every pad of a multi-pad station is joined to the station beside it
+        pairs = [(x, nxt) for x in here] if len(here) > 1 else [(here[0], nxt)]
+        if len(nxt) > 1:
+            pairs += [(y, here) for y in nxt]
+        for x, other in pairs:
+            dst = [k for y in other for k in idx[y]]
+            if not _reaches(nodes, idx[x], dst):
+                return ChainVerdict(
+                    ch.net, where, stations, "open", owner,
+                    f"no copper joins {x} to {'/'.join(other)}, so link {i + 1} of {n} of this path is not on the board",
+                    "",
+                )
+    for i in range(1, len(groups) - 1):
+        pid = groups[i][0]
+        want = pads[pid]
+        cut: list = []
+        ends: list = []
+        for kind, layers, shape, extra in cop:
+            if not (layers & want.cu_layers):
+                cut.append((kind, layers, shape, extra))
+                ends.append(None)
+                continue
+            if kind == "via":
+                at = extra[0]
+                if any(hull_dist2((at,), sh.pts) <= (sh.r + floor) ** 2 for sh in want.copper):
+                    continue
+                cut.append((kind, layers, shape, extra))
+                ends.append(("via", at, 2 * shape.r))
+                continue
+            a, b, w = extra
+            for p0, p1, ww in _outside(a, b, w, want.copper, floor):
+                cut.append(("seg", layers, track_shape(p0, p1, ww), (p0, p1, ww)))
+                ends.append(("track", a, b, w))
+        graph_cut, cidx = graph(cut, without=pid)
+
+        def touch(x: int, y: int, _n=len(cut), _ends=ends, _g=graph_cut, _want=want) -> bool:
+            if x >= _n or y >= _n or _ends[x] is None or _ends[y] is None:
+                return not clears(_g[x][2], _g[y][2], 0.0)
+            return contact_outside(_g[x][2], _ends[x], _g[y][2], _ends[y], _want.copper, floor, 0.0)
+
+        src = [k for y in groups[i - 1] for k in cidx[y]]
+        dst = [k for y in groups[i + 1] for k in cidx[y]]
+        if _reaches(graph_cut, src, dst, touch):
+            return ChainVerdict(
+                ch.net, where, stations, "spur", owner,
+                f"the copper joins {'/'.join(groups[i - 1])} to {'/'.join(groups[i + 1])} without crossing {pid}'s pad, so {pid} hangs off the feed, not in it",
                 "",
             )
     return ChainVerdict(ch.net, where, stations, "held", owner, "", "")
@@ -1412,19 +1492,53 @@ def core_link_items(text: str, cs, owned_uuids=None) -> list[dict]:
                     adj[j].discard(i)
                     break
         carries: dict[int, list[str]] = {}
+        tees = cs.tees(net) if hasattr(cs, "tees") else {}
+        if tees:
+            # Three or more pieces that meet at one point meet there, not each other: a tee point is a joint of its
+            # leads and trunk, so a lead's last piece is not on its sister lead's way to the far station through it.
+            at_pt: dict[tuple, set[int]] = {}
+            for (i, j), at in touch.items():
+                if i < npieces and j < npieces:
+                    at_pt.setdefault((round(at[0], 3), round(at[1], 3)), set()).update((i, j))
+            nxt = len(verts)
+            for key, members in sorted(at_pt.items()):
+                ms = sorted(members)
+                if len(ms) < 3 or not all(j in adj[i] for i in ms for j in ms if i != j):
+                    continue
+                for i in ms:
+                    for j in ms:
+                        if i != j:
+                            adj[i].discard(j)
+                    adj[i].add(nxt)
+                adj[nxt] = set(ms)
+                nxt += 1
+
+        def mark(on, key: str) -> None:
+            for v in on:
+                if v < len(cop) and key not in carries.setdefault(v, []):
+                    carries[v].append(key)
+
+        lead_on: dict[str, set[int]] = {}
         for p in c.paths:
             for lk in p.links:
-                if lk.join:
-                    pids = [pad_at[x] for x in lk.a if x in pad_at]
-                    on: set[int] = set()
-                    for k in range(len(pids)):
-                        for m in range(k + 1, len(pids)):
-                            on |= on_simple_paths(adj, [pids[k]], [pids[m]])
-                else:
-                    on = on_simple_paths(adj, [pad_at[x] for x in lk.a if x in pad_at], [pad_at[x] for x in lk.b if x in pad_at])
-                for v in on:
-                    if v < len(cop) and lk.key not in carries.setdefault(v, []):
-                        carries[v].append(lk.key)
+                if lk.lead:
+                    continue
+                st = next((s for s in (lk.a, lk.b) if s in tees), None)
+                if st is None:
+                    mark(on_simple_paths(adj, [pad_at[x] for x in lk.a if x in pad_at], [pad_at[x] for x in lk.b if x in pad_at]), lk.key)
+                    continue
+                # A tee (§1.2): the trunk is the copper every pad's way to the far station shares; a lead is the rest
+                # of its own pad's way there.
+                far = lk.b if st == lk.a else lk.a
+                ways = {x: on_simple_paths(adj, [pad_at[x]], [pad_at[y] for y in far if y in pad_at]) for x in st if x in pad_at}
+                trunk = set.intersection(*ways.values()) if ways else set()
+                mark(trunk, lk.key)
+                for x, way in ways.items():
+                    lead_on.setdefault(f"{x}~", set()).update(way - trunk)
+                    lead_on.setdefault("trunks", set()).update(trunk)
+        for st, leads in tees.items():
+            for lead in leads:
+                mark(lead_on.get(f"{lead.a[0]}~", set()) - lead_on.get("trunks", set()), lead.key)
         for i, x in enumerate(cop):
             if x.uuid in owned_uuids:
                 continue
@@ -1564,6 +1678,27 @@ def path_copper_failures(job, roles) -> list[str]:
     return sorted(set(out))
 
 
+def tee_point_of(items, leads, trunk_keys) -> tuple[float, float] | None:
+    """The tee point on the emitted board (`route_scene.tee_points`' rule, on role items): where a lead's track and a
+    trunk's track end together, else where two leads' tracks do; None when no such point exists."""
+    ends: dict[str, set] = {}
+    for i in items:
+        if i["key"][0] != "seg":
+            continue
+        ends.setdefault(str(i.get("owner", "")), set()).update({(round(i["key"][2][0], 4), round(i["key"][2][1], 4)), (round(i["key"][3][0], 4), round(i["key"][3][1], 4))})
+    lead_ends = [ends.get(lk.key, set()) for lk in leads]
+    trunk_ends = set().union(*(ends.get(k, set()) for k in trunk_keys)) if trunk_keys else set()
+    hit = sorted(set().union(*lead_ends) & trunk_ends)
+    if not hit:
+        seen: set = set()
+        twice: set = set()
+        for e in lead_ends:
+            twice |= seen & e
+            seen |= e
+        hit = sorted(twice)
+    return hit[0] if hit else None
+
+
 def path_junctions(text: str, design, cs: ConstraintSet) -> list[dict]:
     """The junction rules of §3.2 measured on the emitted board, at the net's clearance (the router's
     number, `chain_order`'s `floor`): for a **sense** path, its copper beyond its first station's pad
@@ -1571,9 +1706,16 @@ def path_junctions(text: str, design, cs: ConstraintSet) -> list[dict]:
     may touch no copper of another owner except inside its station pads. One row per finding:
     `{net, path, station, touched, distance, rule}`; empty when every path holds. Read off
     `gate_roles`, so copper no role group owns (a `layout.core.py` line) is judged with the router's.
-    A gate since refutation round 2 (`build.py`, `junction_lines`)."""
+    A gate since refutation round 2 (`build.py`, `junction_lines`).
+
+    **The tee** (owner, 2026-10-18; §1.2): at a multi-pad end station the leads and the trunks touch one another
+    only inside the tee's region (`constraints.tee_radius` around the tee point, `tee_point_of`; rule `tee`), the
+    tee point lies within the station's span of every pad (`constraints.tee_bound`; rule `tee_far`), and nothing
+    else of the net touches the station's pads or the tee: its pads are not where the rest of the net may meet
+    the path."""
     from .ampacity import board_pad_geoms
-    from .route_geom import clip_outside, contact_outside, gap
+    from .constraints import tee_bound, tee_radius
+    from .route_geom import Shape as _Shape, clip_outside, contact_outside, gap
 
     roles = gate_roles(text, cs)
     by_owner: dict[str, list[dict]] = {}
@@ -1589,25 +1731,47 @@ def path_junctions(text: str, design, cs: ConstraintSet) -> list[dict]:
         clr = c.clearance_mm.value
         pads = pads_by.get(c.net, {})
         mine_items = [i for i in roles.items if str(i["net"]) == c.net]
+        tees = cs.tees(c.net) if hasattr(cs, "tees") else {}
+        member_of: dict[str, tuple[str, ...]] = {}  # link key -> the tee station it is a lead or trunk of
+        points: dict[tuple[str, ...], tuple[tuple[float, float], float] | None] = {}
+        for st, leads in tees.items():
+            trunks = [t.key for t in cs.trunks(c.net, st)]
+            for k in [x.key for x in leads] + trunks:
+                member_of[k] = st
+            pt = tee_point_of(mine_items, leads, trunks)
+            r = tee_radius(clr, max([x.widest() for x in leads] + [t.widest() for t in cs.trunks(c.net, st)]))
+            points[st] = (pt, r) if pt is not None else None
+            # The tee point within the station's span of every pad.
+            if pt is not None and all(x in pads for x in st):
+                bound = tee_bound([pads[x].at for x in st])
+                for x in st:
+                    d = math.dist(pt, pads[x].at)
+                    if d > bound + 1e-6:
+                        out.append({"net": c.net, "path": f"Path line {leads[0].line}", "station": leads[0].written[0], "touched": f"pad {x}", "distance": round(d, 4), "rule": "tee_far",
+                                    "mine": f"tee point ({pt[0]:g},{pt[1]:g})", "theirs": f"{bound:g} mm (the station's span)"})
         for p in c.paths:
             if p.kind is None and p.amps is None:
                 continue
             keys = {lk.key for lk in p.links}
+            mine_tees = {st for lk in p.links if not lk.lead for st in (lk.a, lk.b) if st in tees}
+            for st in mine_tees:
+                keys |= {x.key for x in tees[st]}
             rule = "sense" if p.kind is not None else "amps"
             if p.kind is not None:
                 allowed_pads = set(p.stations[0])
                 stations = {x for st in p.stations for x in st}
             else:
-                allowed_pads = {x for st in p.stations for x in st}
-                stations = allowed_pads
+                allowed_pads = {x for st in p.stations if st not in tees for x in st}
+                stations = {x for st in p.stations for x in st}
             regions = [sh for pid in allowed_pads if pid in pads for sh in pads[pid].copper]
+            tee_regions = {st: [_Shape(((round(pt[0], 6), round(pt[1], 6)),), r)] for st, got in points.items() if got is not None for pt, r in (got,)}
 
-            def parts(i):
+            def parts(i, regs):
                 if i["key"][0] == "seg":
                     a, b, w = tuple(i["key"][2]), tuple(i["key"][3]), float(i["w"])
-                    return [(i["key"][1], track_shape(x, y, w), ("track", a, b, w)) for x, y in clip_outside(a, b, regions, clr)]
+                    return [(i["key"][1], track_shape(x, y, w), ("track", a, b, w)) for x, y in clip_outside(a, b, regs, clr)]
                 at = tuple(i["key"][1])
-                if any(clears(via_shape(at, 0.0), r, clr) is False for r in regions):
+                if any(clears(via_shape(at, 0.0), r, clr) is False for r in regs):
                     return []
                 return [(L, via_shape(at, float(i["w"])), ("via", at, float(i["w"]))) for L in ("F.Cu", "B.Cu")]
 
@@ -1615,18 +1779,52 @@ def path_junctions(text: str, design, cs: ConstraintSet) -> list[dict]:
             other = [i for i in mine_items if str(i.get("owner", "")) not in keys]
             # A piece of copper no role group owns can carry this path and another link at once
             # (`core_link_items` gives it one item per link): it is in `own` and in `other`, and touches itself.
-            foreign_pads = [(pid, pads[pid]) for pid in pads if pid not in stations]
+            # A tee station's pads are its leads' alone: the path's trunk, or a lead of another pad, touching one fails.
+            tee_pads = {x for st in mine_tees for x in st}
             for i in own:
-                for L, sh, ei in parts(i):
+                oi = str(i.get("owner", ""))
+                lk_i = cs.link_by_key(oi)
+                own_pad_ids = set(lk_i.a) if lk_i is not None and lk_i.lead else set()
+                foreign_pads = [(pid, pads[pid]) for pid in pads if pid not in stations or (pid in tee_pads and pid not in own_pad_ids)]
+                # A lead may end in its own pad; nothing else of the path may touch a tee station's pad.
+                regs_i = regions + [sh for pid in own_pad_ids if pid in pads for sh in pads[pid].copper]
+                for L, sh, ei in parts(i, regions):
                     for j in other:
-                        for L2, sh2, ej in parts(j):
+                        oj = str(j.get("owner", ""))
+                        if oj in member_of and member_of.get(oi) == member_of[oj]:
+                            continue  # two pieces of one tee: the tee check below
+                        for L2, sh2, ej in parts(j, regions):
                             if L2 == L and contact_outside(sh, ei, sh2, ej, regions, clr, clr):
                                 out.append({"net": c.net, "path": f"Path line {p.line}", "station": p.written[0], "touched": f"{j['reason']} copper of {j.get('owner') or c.net} on {L}", "distance": round(gap(sh, sh2), 4), "rule": rule,
                                             "mine": _piece_where(ei, i), "theirs": _piece_where(ej, j)})
+                for L, sh, ei in parts(i, regs_i):
                     for pid, pg in foreign_pads:
-                        if L in pg.cu_layers and any(contact_outside(sh, ei, psh, None, regions, clr, clr) for psh in pg.copper):
+                        if L in pg.cu_layers and any(contact_outside(sh, ei, psh, None, regs_i, clr, clr) for psh in pg.copper):
                             out.append({"net": c.net, "path": f"Path line {p.line}", "station": p.written[0], "touched": f"pad {pid}", "distance": round(min(gap(sh, psh) for psh in pg.copper), 4), "rule": rule,
                                         "mine": _piece_where(ei, i), "theirs": f"pad {pid} at ({pg.at[0]:g},{pg.at[1]:g})" if getattr(pg, "at", None) else ""})
+            # The tee: its leads and trunks touch one another only inside its region (once per station, by its owner).
+            for st in sorted(mine_tees):
+                if tees[st][0].line != p.line:
+                    continue
+                regs = tee_regions.get(st, [])
+                members = [i for i in mine_items if member_of.get(str(i.get("owner", ""))) == st]
+                for a_ in range(len(members)):
+                    i = members[a_]
+                    lk_i = cs.link_by_key(str(i.get("owner", "")))
+                    own_regs = regs + ([sh for x in lk_i.a for sh in pads[x].copper if x in pads] if lk_i is not None and lk_i.lead else [])
+                    for b_ in range(a_ + 1, len(members)):
+                        j = members[b_]
+                        if str(j.get("owner", "")) == str(i.get("owner", "")):
+                            continue
+                        lk_j = cs.link_by_key(str(j.get("owner", "")))
+                        both = own_regs + ([sh for x in lk_j.a for sh in pads[x].copper if x in pads] if lk_j is not None and lk_j.lead else [])
+                        for L, sh, ei in parts(i, both):
+                            for L2, sh2, ej in parts(j, both):
+                                if L2 == L and contact_outside(sh, ei, sh2, ej, both, clr, clr):
+                                    got = points.get(st)
+                                    where = f"its tee point ({got[0][0]:g},{got[0][1]:g}) grown by {got[1]:g} mm" if got else "no tee point (no lead and trunk end together)"
+                                    out.append({"net": c.net, "path": f"Path line {p.line}", "station": tees[st][0].written[0], "touched": f"{j['reason']} copper of {j.get('owner')} on {L}", "distance": round(gap(sh, sh2), 4), "rule": "tee",
+                                                "mine": _piece_where(ei, i), "theirs": _piece_where(ej, j), "region": where})
     uniq = []
     for r in out:
         if r not in uniq:
@@ -1650,7 +1848,14 @@ def junction_lines(rows) -> list[str]:
     and where (the two pieces, by kind and position)."""
     out = []
     for r in rows:
-        where = f"outside its first station {r['station']}'s pad" if r.get("rule") == "sense" else "outside its station pads"
+        if r.get("rule") == "tee_far":
+            out.append(f"{r['net']}: {r['station']}'s {r['mine']} ({r['path']}) is {float(r['distance']):g} mm from {r['touched']}, farther than {r['theirs']}, the bound a tee point sits within")
+            continue
+        where = (
+            f"outside its first station {r['station']}'s pad" if r.get("rule") == "sense"
+            else f"outside {r['station']}'s tee region ({r.get('region', '')})" if r.get("rule") == "tee"
+            else "outside its station pads"
+        )
         d = float(r["distance"])
         how = f"overlaps {r['touched']} by {-d:g} mm" if d < 0 else (f"touches {r['touched']}" if d == 0 else f"comes {d:g} mm from {r['touched']}, under its net's clearance")
         pieces = ""
@@ -3278,7 +3483,7 @@ def pad_necks(text: str, cs, roles) -> tuple[list[dict], list[dict]]:
         layer, a, b, w = k[1], tuple(k[2]), tuple(k[3]), float(i["w"])
         net = str(i["net"])
         key = bar_key("seg", layer, a, b, w)
-        stations = tuple(lk.a) + (() if lk.join else tuple(lk.b))
+        stations = tuple(lk.a) + tuple(lk.b)  # a lead's b is (): its one station pad is its a
         head = {"net": net, "link": lk.key, "source": lk.source, "layer": layer, "width_mm": round(w, 4), "key": key}
 
         def refuse(why: str) -> None:
@@ -3394,10 +3599,12 @@ def path_lengths(text: str, cs: ConstraintSet | None) -> list[dict]:
         for p in c.paths:
             if p.length_mm is None:
                 continue
-            keys = [lk.key for lk in p.links if not lk.join]
+            keys = [lk.key for lk in p.links if not lk.lead]
             if not any(k in mm for k in keys):
                 continue  # nothing of it is on the board (an unfinished net ships none): the router's error says so
-            routed = round(sum(mm.get(k, 0.0) for k in keys), 3)
+            # A tee's station is reached through one lead: the longest of them counts (§1.2).
+            tee_mm = sum(max((mm.get(x.key, 0.0) for x in leads), default=0.0) for st, leads in cs.tees(c.net).items() if any(st in (lk.a, lk.b) for lk in p.links if not lk.lead))
+            routed = round(sum(mm.get(k, 0.0) for k in keys) + tee_mm, 3)
             out.append({"net": c.net, "line": p.line, "written": tuple(p.written), "routed_mm": routed, "budget_mm": p.length_mm, "kind": p.kind,
                         "src": p.length_src})
     return out

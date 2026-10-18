@@ -264,7 +264,9 @@ def test_a_hop_that_walks_is_not_a_hop():
     only shape that clears goes round the outside. Taking it moved c3_usb's worst detour from 1.92 to
     2.02 — a pinned bar number — for 1.36 mm of copper, so the hop refuses and KRT has it."""
     plan, _d, _j, _t = _plan("c3_usb")
-    assert sorted(plan.refused) == ["LED_A"], plan.refused
+    # CC2 refuses since the tee (2026-10-18): every candidate that fits takes J1.B4A9's one exit (`hop.exit_rooms`).
+    assert sorted(plan.refused) == ["CC2", "LED_A"], plan.refused
+    assert plan.refused["CC2"][0].rule == "exit" and "J1.B4A9 (VBUS, Path line 209 (station J1.VBUS, lead J1.B4A9)) would be left no exit" in plan.refused["CC2"][0].move
     assert plan.refused["LED_A"][0].move == (
         "hop LED_A: D1.2 at (21.0525,11.45) cannot reach R_LED.2 at (19.74,11.2) on F.Cu.\n"
         "  In the way: the shortest candidate that fits runs 1.929x the 1.336 mm between the pads, "
@@ -298,7 +300,9 @@ def test_past_hop_mm_only_the_straight_line_counts():
     the board before anything else was routed — after which `GND` could not reach five of its pads."""
     plan, _d, _j, _t = _plan("node")
     # LED_A refuses on its detour (D1.2 to R_LED.2: 1.885x the 1.336 mm between them) since 2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before).
-    assert sorted(plan.refused) == ["DRV", "LED_A"], plan.refused
+    # CC2 refuses since the tee (2026-10-18): every candidate that fits takes J1.B4A9's one exit (`hop.exit_rooms`).
+    assert sorted(plan.refused) == ["CC2", "DRV", "LED_A"], plan.refused
+    assert plan.refused["CC2"][0].rule == "exit" and "J1.B4A9 (VBUS, Path line 66 (station J1.VBUS, lead J1.B4A9)) would be left no exit" in plan.refused["CC2"][0].move
     assert plan.refused["LED_A"][0].rule == "no candidate" and "1.885x" in plan.refused["LED_A"][0].move
     assert plan.refused["DRV"][0].rule == "not local" and "only the straight line between them counts" in plan.refused["DRV"][0].move
     assert HOP_MM == 6.0, "route.LOCAL_MM is 5.0; 6.0 catches node's CC2 at 4.13 mm with headroom (B.1)"
@@ -502,9 +506,9 @@ def test_every_shape_b0_names_is_in_the_enumeration():
 
 def test_a_hop_refuses_rather_than_reordering_or_narrowing():
     """B.0: a pattern emits nothing at all when nothing clears. A refused net has no pieces, and every
-    refusal names a rule of A.4 (or `no candidate`, `detour`, `not local`, `lane`) plus a move ending
-    in a `board.py` edit."""
-    known = {"copper", "hole_to_copper", "hole_to_hole", "edge", "no candidate", "detour", "not local", "lane", "no layer"}
+    refusal names a rule of A.4 (or `no candidate`, `detour`, `not local`, `lane`, `exit`: every fitting candidate
+    takes a current Path's last exit, `hop.exit_rooms`) plus a move ending in a `board.py` edit."""
+    known = {"copper", "hole_to_copper", "hole_to_hole", "edge", "no candidate", "detour", "not local", "lane", "no layer", "exit"}
     for name in ALL:
         plan, _d, _j, _t = _plan(name)
         for r in plan.refusals():

@@ -97,7 +97,7 @@ def tap_via(scene: Scene, cs, net: str, pads: int, pad: str | None = None) -> tu
     # path link that ends at the tapped pad (`pad`, a pad id), and 0 where none does.
     lk = None
     if pad is not None and c is not None:
-        lk = next((x for p in c.paths for x in p.links if x.current is not None and x.amps_written and not x.join and pad in x.b), None)
+        lk = next((x for p in c.paths for x in p.links if x.current is not None and x.amps_written and not x.lead and pad in x.b), None)
     amps = float(lk.current.amps) if lk is not None else 0.0
     share = round(amps, 4)
     cap = (c.via.diameter_mm, c.via.drill_mm) if c is not None else (stack.via_diameter, stack.via_drill)

@@ -43,8 +43,9 @@ def _route(result: dict) -> dict:
 def test_an_unrouted_net_has_no_generated_copper_in_layout_gen():
     """Refuted before: c3_usb's VBUS was reported unrouted with 13 `Seg`s of it in `layout.gen.py`
     (router links that did route, and fanout escapes). Now every generated piece of an unfinished net
-    is dropped, the route stage says how many, and one move line says so."""
-    final, result = routed_result("c3_usb", EXAMPLES / "c3_usb" / "c3_usb.py")
+    is dropped, the route stage says how many, and one move line says so. On node since the tee (2026-10-18):
+    c3_usb finishes VBUS, and its open CC2 lays no copper; node's VBUS lays its tee and stays open."""
+    final, result = routed_result("node", EXAMPLES / "node" / "node.py")
     unrouted = result.get("unrouted") or []
     if not unrouted:
         pytest.skip("c3_usb finishes now; D1 needs an unfinished board")

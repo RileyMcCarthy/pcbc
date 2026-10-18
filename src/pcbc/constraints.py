@@ -213,16 +213,22 @@ class ViaGroup:
 
 @dataclass(frozen=True)
 class Link:
-    """Two consecutive stations of a `Path()` (or the join of a multi-pad end station), with the
+    """Two consecutive stations of a `Path()`, or one **lead** of a multi-pad end station's tee, with the
     numbers the router and the gates read for the copper between them (§4.1). `width` is per allowed
-    layer; clearance, via size and length budget stay the net's."""
+    layer; clearance, via size and length budget stay the net's.
+
+    The tee (owner, 2026-10-18: *"go with the tee for the VBUS jumper"*; `docs/net-path-physics.md` §1.2): a
+    station link that ends on a multi-pad station is its **trunk**, sized for the full current, and each pad of
+    that station has a **lead** (`lead` true): `a` is the pad, `b` is empty, `tee` is the station's pads, and its
+    numbers are its share of the station's current, split evenly over the pads (`share` says so). The leads
+    merge into the trunk at one tee point near the station; no lead runs pad to pad."""
 
     net: str
-    a: tuple[str, ...]  # resolved pad ids of the station
-    b: tuple[str, ...]
+    a: tuple[str, ...]  # resolved pad ids of the station (a lead: its one pad)
+    b: tuple[str, ...]  # a lead: () (its other end is the tee point, which the router places)
     written: tuple[str, str]  # as the author wrote them
-    source: str  # "Path line 62", or "Path line N (station J1.VBUS)" for a join
-    key: str  # "C_OUT1.1~R_FB_TOP.1", from the first resolved pad of each station
+    source: str  # "Path line 62", or "Path line N (station J1.VBUS, lead J1.A4B9)" for a lead
+    key: str  # "C_OUT1.1~R_FB_TOP.1", from the first resolved pad of each station; a lead: "J1.A4B9~J1.VBUS"
     width: tuple[tuple[str, Derived], ...]  # per allowed layer
     via: ViaSpec
     group: ViaGroup | None
@@ -230,7 +236,7 @@ class Link:
     current: CurrentSpec | None
     keep_away: tuple[KeepAway, ...]
     sense: bool
-    join: bool
+    lead: bool  # one pad's lead into a multi-pad station's tee (§1.2)
     line: int = 0
     kind: str | None = None  # the path kind, "feedback" | "sense"
     amps_written: bool = False  # the Path wrote amps=: rule 2 of §3.2 applies to it
@@ -238,6 +244,8 @@ class Link:
     vias_src: str = ""  # where `via.allowed` came from, for a move
     z_se: tuple[tuple[str, tuple[float, Derived]], ...] = ()  # per layer (target, computed z) when the Path writes z_se_ohm=
     reference: tuple[tuple[str, str], ...] = ()  # per layer, the plane under this copper (z_se_ohm= / reference=)
+    tee: tuple[str, ...] = ()  # a lead: the pads of the station whose tee it feeds
+    share: str = ""  # a lead: the assumption its current rests on, as the report and every fact that uses it print it
 
     def width_on(self, layer: str) -> float:
         for lay, d in self.width:
@@ -252,6 +260,34 @@ class Link:
         return min((d.value for _lay, d in self.width), default=0.0)
 
 
+TEE_TURN_DEG = 45.0
+"""The sharpest angle two runs leave one point at: the router lays octilinear copper (`route_cost.DIRS`), so two of
+a tee's tracks (leads and trunk) meet at the tee point at 45 degrees or more."""
+
+
+def tee_radius(clearance_mm: float, width_mm: float) -> float:
+    """The radius of a tee's region around its tee point (the owner's rule of 2026-10-18, `docs/net-path-physics.md`
+    §3.2): inside it the leads and the trunk may touch one another, and nowhere else. Two tracks of width `w` that
+    leave the point at `TEE_TURN_DEG` are within the net's clearance `c` of each other until their centres are
+    `(c + w) / (2 sin(22.5 deg))` from it; the region, dilated by `c` as every junction region is, reaches that far:
+    `r = (c + w) / (2 sin(TEE_TURN_DEG / 2)) - c`, with `w` the widest of the tee's links. At 0.4 mm and 0.2 mm,
+    0.584 mm."""
+    import math
+
+    return round((clearance_mm + width_mm) / (2.0 * math.sin(math.radians(TEE_TURN_DEG) / 2.0)) - clearance_mm, 4)
+
+
+def tee_bound(centres) -> float:
+    """How far the tee point may sit from each pad of its station: the station's span, the largest distance between
+    two of its pad centres (J1.VBUS on the HRO TYPE-C-31-M-12: 4.8 mm). Within it the point is no farther from any pad
+    than the pads are from each other, so every lead is about as short as the station is wide (owner's rule of
+    2026-10-18: "the tee point may sit outside the pads, near the station")."""
+    import math
+
+    pts = list(centres)
+    return round(max((math.dist(a, b) for i, a in enumerate(pts) for b in pts[i + 1 :]), default=0.0), 4)
+
+
 @dataclass(frozen=True)
 class PathSpec:
     """One `Path()` line, compiled (§4.1)."""
@@ -261,7 +297,7 @@ class PathSpec:
     written: tuple[str, ...]  # the members as written
     line: int
     kind: str | None
-    links: tuple[Link, ...]  # station links, then joins
+    links: tuple[Link, ...]  # station links, then the leads of its tees
     length_mm: float | None  # the length budget (Path(length_mm=) or the path kind's): airwire at placement, routed length after
     fielded: bool  # writes a field or a kind
     amps: float | None  # the current it wrote: the number, or the sum of its draws (what the first station supplies)
@@ -850,7 +886,7 @@ def return_rules(cs: ConstraintSet) -> tuple[ReturnRule, ...]:
         # A single-ended impedance is a Path's (docs/physics-subjects.md PR 5, N4/N14): its first link with a
         # reference is classified the same way, over the layers and vias that link may use.
         for p in c.paths:
-            lk = next((x for x in p.links if not x.join and x.z_se and x.reference), None)
+            lk = next((x for x in p.links if not x.lead and x.z_se and x.reference), None)
             if lk is None:
                 continue
             proxy = _LinkReturn(net=c.net, reference=lk.reference[0][1], layers=tuple(lk.layers), via=lk.via)
@@ -993,6 +1029,19 @@ class ConstraintSet:
     def fielded(self, net: str) -> bool:
         c = self.by_net(net)
         return c is not None and c.fielded()
+
+    def tees(self, net: str) -> dict[tuple[str, ...], tuple[Link, ...]]:
+        """`{station pads: its leads}` for every multi-pad end station of `net`'s paths (§1.2: the tee), in
+        the order the leads were compiled (one per pad, pad order)."""
+        out: dict[tuple[str, ...], list[Link]] = {}
+        for lk in self.links_of(net):
+            if lk.lead:
+                out.setdefault(lk.tee, []).append(lk)
+        return {k: tuple(v) for k, v in out.items()}
+
+    def trunks(self, net: str, station: tuple[str, ...]) -> tuple[Link, ...]:
+        """The station links (not leads) that end on `station`: the trunks its tee merges into."""
+        return tuple(lk for lk in self.links_of(net) if not lk.lead and station in (lk.a, lk.b))
 
     def pad_width(self, net: str, pad: str, layer: str | None = None) -> float:
         """The width copper leaving `pad` on `layer` must have: the widest link at the pad, or the

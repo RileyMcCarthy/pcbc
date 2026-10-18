@@ -81,7 +81,7 @@ __all__ = [
     "plane_targets",
 ]
 
-KIND_ORDER = {"pad": 0, "hole": 1, "track": 2, "via": 3, "keepout": 4, "lane": 5, "edge": 6}
+KIND_ORDER = {"pad": 0, "hole": 1, "track": 2, "via": 3, "keepout": 4, "lane": 5, "edge": 6, "retired": 7}
 CELL_MM = 1.0
 _TOL = 1e-9  # the merge tolerance of A.8, a thousandth of a nanometre
 
@@ -488,9 +488,52 @@ class JunctionRule:
         return None
 
 
-def junction_rule(scene: "Scene", cs, net: str, lk, nc) -> JunctionRule | None:
+def tee_points(scene: "Scene", cs, net: str) -> dict[tuple[str, ...], tuple[tuple[float, float], float]]:
+    """`{station pads: (tee point, region radius)}` for every tee of `net` whose leads and trunk are on the
+    scene: the point where a lead's track and a trunk's track end together (the router splits the leads' copper
+    there, `route_native._lay_tee`), or, before any trunk is laid, where two leads' tracks end together. The
+    radius is `constraints.tee_radius` at the widest of the tee's links."""
+    from .constraints import tee_radius
+
+    tees = cs.tees(net) if hasattr(cs, "tees") else {}
+    if not tees:
+        return {}
+    c = cs.by_net(net)
+    clr = c.clearance_mm.value if c is not None else 0.0
+    ends: dict[str, set] = {}
+    for it in scene.items:
+        if it.kind != "track" or it.net != net or not it.link or it.copper is None or len(it.copper.pts) != 2:
+            continue
+        ends.setdefault(it.link, set()).update(it.copper.pts)
+    out: dict = {}
+    for station, leads in tees.items():
+        trunk_keys = [t.key for t in cs.trunks(net, station)]
+        lead_ends = [ends.get(lk.key, set()) for lk in leads]
+        trunk_ends = set().union(*(ends.get(k, set()) for k in trunk_keys)) if trunk_keys else set()
+        hit = sorted(set().union(*lead_ends) & trunk_ends)
+        if not hit:
+            seen: set = set()
+            twice: set = set()
+            for e in lead_ends:
+                twice |= seen & e
+                seen |= e
+            hit = sorted(twice)
+        if hit:
+            w = max([lk.widest() for lk in leads] + [t.widest() for t in cs.trunks(net, station)])
+            out[station] = (hit[0], tee_radius(clr, w))
+    return out
+
+
+def junction_rule(scene: "Scene", cs, net: str, lk, nc, *, tees=None, also: tuple[str, ...] = ()) -> JunctionRule | None:
     """The rule for one link of `net` (`lk` a `constraints.Link`, or None for an off-path link), or None
-    when nothing on the net is foreign to it."""
+    when nothing on the net is foreign to it.
+
+    The tee (owner, 2026-10-18; §1.2, §3.2): a multi-pad end station's leads and trunks touch one another only
+    inside the tee's region (a disc around the tee point, `constraints.tee_radius`), a lead touches the rest of
+    its net only inside its own pad, and nothing else of the net meets the station (the owner's words: "the junction
+    rule allows exactly that merge and nothing else for the station"): a trunk does not touch the station's pads, and
+    no other copper of the net ends on them or at the tee point. `tees` overrides the tee points read off the scene
+    (`tee_points`: the router passes the point it is trying); `also` adds pads where the copper being laid may end."""
     c = cs.by_net(net)
     if c is None or not c.fielded():
         return None
@@ -498,24 +541,37 @@ def junction_rule(scene: "Scene", cs, net: str, lk, nc) -> JunctionRule | None:
     amps = [p for p in c.paths if p.amps is not None]
     all_keys = {x.key for p in c.paths for x in p.links}
     pads = {it.owner.split("@")[0] for it in scene.items if it.kind == "pad" and it.net == net}
+    tee_of = cs.tees(net) if hasattr(cs, "tees") else {}
+    points = tee_points(scene, cs, net) if tees is None else dict(tees)
     allowed: set[str] = set()
+    discs: list[tuple[tuple[float, float], float]] = []
     f_links: set[str] = set()
     f_pads: set[str] = set()
     f_off = False
     mine = lk.key if lk is not None else ""
     owner_sense = next((p for p in sense if any(x.key == mine for x in p.links)), None) if lk is not None else None
-    if owner_sense is not None:
+    if owner_sense is not None and not lk.lead:
         f_off = True
         own = {x.key for x in owner_sense.links}
         f_links = all_keys - own
         st = {x for s in owner_sense.stations for x in s}
         f_pads = pads - st
         allowed = set(owner_sense.stations[0])
-    elif lk is not None and lk.amps_written:
+    elif lk is not None and lk.lead:
+        # A lead: its own pad, and the tee's region where it meets the other leads and the trunk.
         f_off = True
         f_links = all_keys - {mine}
-        f_pads = pads - set(lk.a) - set(lk.b)
-        allowed = set(lk.a) | set(lk.b)
+        allowed = set(lk.a) | set(also)
+        f_pads = pads - allowed
+        if lk.tee in points:
+            discs.append(points[lk.tee])
+    elif lk is not None and (lk.amps_written or any(s in tee_of for s in (lk.a, lk.b))):
+        f_off = True
+        f_links = all_keys - {mine}
+        # A trunk meets its tee station only at the tee point: the station's pads are its leads'.
+        allowed = {x for s in (lk.a, lk.b) if s not in tee_of for x in s} | set(also)
+        f_pads = pads - allowed
+        discs += [points[s] for s in (lk.a, lk.b) if s in tee_of and s in points]
     else:
         for p in sense:
             f_links |= {x.key for x in p.links}
@@ -526,11 +582,18 @@ def junction_rule(scene: "Scene", cs, net: str, lk, nc) -> JunctionRule | None:
             for x in p.links:
                 if x.key != mine:
                     f_links.add(x.key)
-                    allowed |= set(x.a) | set(x.b)
+                    if not x.lead:
+                        allowed |= {y for s in (x.a, x.b) if s not in tee_of for y in s}
+        # Nothing else of the net meets a tee station (its pads are its leads'), nor its tee.
+        for station, leads in tee_of.items():
+            if any(x.amps_written for x in leads):
+                f_pads |= set(station)
+                allowed -= set(station)
         f_links.discard(mine)
     if not f_links and not f_pads and not f_off:
         return None
     shapes = tuple(it.copper for it in scene.items if it.kind == "pad" and it.net == net and it.copper is not None and it.owner.split("@")[0] in allowed)
+    shapes += tuple(Shape((qp(pt),), r) for pt, r in discs)
     return JunctionRule(net, mine, frozenset(f_links), f_off, frozenset(f_pads), shapes, nc.clearance_mm)
 
 
@@ -615,6 +678,20 @@ class Scene:
         if self.verdicts is not None:
             self.verdicts.added(self, added)
         return tuple(added)
+
+    def retire(self, ids) -> None:
+        """Take items out of play: each keeps its id and becomes kind `retired`, with no layers and no copper, so no
+        question about the board finds it again (no query returns it as an
+        obstacle again. Only the router's kept exits (`route_native.exit_keepouts`) are retired, when the net they
+        were kept for starts routing; the verdicts near them are dropped as for an added item."""
+        ids = set(ids)
+        if not ids:
+            return
+        old = [it for it in self.items if it.id in ids]
+        self.items = tuple(replace(it, kind="retired", layers=frozenset(), copper=None, hole=None, mask=None) if it.id in ids else it for it in self.items)
+        self._found.clear()
+        if self.verdicts is not None:
+            self.verdicts.added(self, old)
 
     def fork(self) -> "Scene":
         """A copy a caller may add trial copper to and throw away: the items are immutable and shared,

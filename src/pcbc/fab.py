@@ -649,6 +649,27 @@ def _sense_copper(doc, job) -> frozenset:
     return frozenset(out)
 
 
+def _lead_copper(doc, job) -> frozenset:
+    """`copper_bar.bar_key`s of every piece a tee's lead owns (`docs/net-path-physics.md` §1.2): the ampacity walk
+    rates a Path's trunk at its full current with this copper unbounded, and walks each lead at its share."""
+    from .copper_bar import bar_key
+
+    cs = job.constraints
+    if cs is None or not hasattr(cs, "link_by_key"):
+        return frozenset()
+    out = set()
+    for i in doc.items:
+        lk = cs.link_by_key(str(i.get("owner", "")))
+        if lk is None or not lk.lead:
+            continue
+        key = i.get("key") or [""]
+        if key[0] == "seg":
+            out.add(bar_key("seg", key[1], tuple(key[2]), tuple(key[3]), float(i.get("w") or 0.0)))
+        elif key[0] == "via":
+            out.add(bar_key("via", tuple(key[1])))
+    return frozenset(out)
+
+
 def _via_groups(doc) -> dict[tuple, tuple]:
     """`{(x, y): (members, landing_mm, landing layers)}` for every via the board's `pcbc:route_group:` roles name: a via group is
     joined by its own landings, never by distance (`docs/net-path-physics.md` §4.3), so the ampacity
@@ -1028,7 +1049,8 @@ def fab_job(
     amp = sorted(set(amp + paths))
     result["ampacity"] = amp
     result["ampacity_bottleneck"] = power_bottlenecks(
-        job, text, redundant=_shield_copper(roles), groups=_via_groups(roles), sense_copper=_sense_copper(roles, job), necks=frozenset(n["key"] for n in necks[0])
+        job, text, redundant=_shield_copper(roles), groups=_via_groups(roles), sense_copper=_sense_copper(roles, job), necks=frozenset(n["key"] for n in necks[0]),
+        leads=_lead_copper(roles, job),
     )
     # The measurement only counted while it sat in `FAB_NOTES.md`: the build printed
     # `copper: verified`, `error: null`, exit 0, and an AI reading that shipped buck with 1.21 A of

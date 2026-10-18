@@ -104,10 +104,12 @@ ROUTED_BY_PCBC = {
     # LED left 2026-10-07: U1.3V3's caps stand beside the pin again (pcb_place._relate's decoupling reach), so the spot
     # right of U1 they took inside I0 is free and R_LED takes it, at (20.48, 13.45): its hop to U1.16 passes U1.14 [GND]
     # with -0.080 mm of the 0.200 mm Power needs, and the router routes LED instead (3 segments, 6.31 mm; it was a 4.18 mm hop).
-    "c3_usb": ["CC1", "CC2"],
+    # CC2 left 2026-10-18 on c3_usb and node: every hop that fits takes J1.B4A9's one exit, a VBUS tee's lead pad
+    # (patterns.hop.exit_rooms, rule `exit`; docs/net-path-physics.md "The tee").
+    "c3_usb": ["CC1"],
     # LOAD left 2026-10-02: its 1 A link is a Path's, which a hop or chain does not draw (docs/physics-subjects.md PR 3).
     # LED_A left 2026-10-03: D1 and R_LED sit 1.34 mm apart and the shortest hop runs 1.885x that (2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before)).
-    "node": ["CC1", "CC2", "LED"],
+    "node": ["CC1", "LED"],
     "ds2": ["A0", "A1", "A2", "A3", "DRDY", "REFN", "REFP", "UART_RX", "UART_TX", "nRESET"],
 }
 """Every net pcbc routes **end to end** on each board, measured 2026-09-21 over the pre + fanout + mid

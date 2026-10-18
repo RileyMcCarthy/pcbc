@@ -277,7 +277,7 @@ def widest_path(adj: dict[tuple, set[tuple]], amps: dict[tuple, float], sources:
     return best
 
 
-def power_bottlenecks(job: CompiledJob, text: str, *, redundant: frozenset = frozenset(), groups: dict | None = None, sense_copper: frozenset = frozenset(), necks: frozenset = frozenset()) -> dict[str, dict]:
+def power_bottlenecks(job: CompiledJob, text: str, *, redundant: frozenset = frozenset(), groups: dict | None = None, sense_copper: frozenset = frozenset(), necks: frozenset = frozenset(), leads: frozenset = frozenset()) -> dict[str, dict]:
     """Per power net with a declared current: the worst pad-to-pad path, as a JSON-able dict.
 
     A net that carries a zone is reported with `zoned` true and no path walk: a plane is the rail's
@@ -305,7 +305,12 @@ def power_bottlenecks(job: CompiledJob, text: str, *, redundant: frozenset = fro
 
     `necks` is the `copper_bar.bar_key`s of the pad necks `route_verify.pad_necks` accepted (decision 1): by
     the same rule that accepts them they are not a bottleneck — rated like the pad they leave (unbounded)
-    and not counted in `under_mm`. A narrow piece the rule refused is measured as it is."""
+    and not counted in `under_mm`. A narrow piece the rule refused is measured as it is.
+
+    `leads` is the `copper_bar.bar_key`s of the copper a tee's leads own (`docs/net-path-physics.md` §1.2, the owner's
+    rule of 2026-10-18): a Path's row walks its trunk at the full current with that copper rated unbounded (each lead
+    carries a share, not the whole), and each lead has its own row, `NET (Path line N, lead PAD)`, walked from its pad
+    to the far station at its share — the even split the compiler assumed, said in the row (`share`)."""
     cs = job.constraints
     if cs is None:
         return {}
@@ -321,7 +326,7 @@ def power_bottlenecks(job: CompiledJob, text: str, *, redundant: frozenset = fro
         for p in c.paths:
             if p.amps is None or not p.links or p.links[0].current is None:
                 continue
-            steps = [lk for lk in p.links if not lk.join]
+            steps = [lk for lk in p.links if not lk.lead]
             # A number path is one row, every link at its one current. A draws-Path is one row per link,
             # each walked at its own current and need (`docs/physics-subjects.md` PR 2), so a narrower link
             # downstream is not judged at the sum the first link carries.
@@ -346,8 +351,35 @@ def power_bottlenecks(job: CompiledJob, text: str, *, redundant: frozenset = fro
                 )
                 if not zoned:
                     pairs = [(tuple(x.a), tuple(x.b)) for x in mine]
-                    row = _verdict(_walk_pairs(row, nodes, pairs))
+                    walk = [replace(n, amps=math.inf) if leads and _bar_key_of(n) in leads else n for n in nodes]
+                    row = _verdict(_walk_pairs(row, walk, pairs))
                 out[name] = {**asdict(row), "carries": None if row.carries == math.inf else row.carries}
+            # The tee's leads (§1.2): each from its pad to the far station, at its share.
+            tees = cs.tees(c.net) if hasattr(cs, "tees") else {}
+            for st, lks in tees.items():
+                trunks = [t for t in steps if st in (t.a, t.b)]
+                if not trunks:
+                    continue
+                for ld in lks:
+                    cur = ld.current
+                    name = f"{c.net} (Path line {p.line}, lead {ld.a[0]})"
+                    if cur is None or name in out:
+                        continue
+                    zoned = bool(census.get(c.net, {}).get("zone"))
+                    nodes = net_nodes(text, c.net, pads, dt=cur.temp_rise_c, stack=cs.stackup, plane_h=cur.plane_h_mm, plane_of=_planes_of(cs, c), groups=groups)
+                    if redundant:
+                        nodes = [n for n in nodes if _bar_key_of(n) not in redundant]
+                    nodes = _rate_necks(nodes, necks)
+                    w0 = ld.width_on(ld.layers[0]) if ld.layers else ld.widest()
+                    row = Bottleneck(
+                        net=name, amps=float(cur.amps), carries=math.inf, width_mm=0.0, kind="track", where="",
+                        need_mm=round(max(cur.width_ipc2221.value, cur.width_ipc2152.value), 4), class_mm=round(w0, 4),
+                        under_mm=round(sum(n.mm for n in nodes if n.key[0] == "seg" and n.amps < math.inf and n.mm and _narrow(n, ld.narrowest())), 3), zoned=zoned,
+                    )
+                    if not zoned:
+                        far = [t.b if t.a == st else t.a for t in trunks]
+                        row = _verdict(_walk_pairs(row, nodes, [((ld.a[0],), tuple(f)) for f in far]))
+                    out[name] = {**asdict(row), "carries": None if row.carries == math.inf else row.carries, "share": ld.share}
     return out
 
 

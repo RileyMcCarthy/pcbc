@@ -84,6 +84,34 @@ def test_an_ic_whose_pads_fit_turned_needs_a_dot_one_that_fits_one_way_gets_an_o
     assert need(j)["need"] == "none"
 
 
+ESP32_C3_MINI = Path(__file__).resolve().parent.parent / "components/ESPRESSIF/ESP32-C3-MINI-1-N4/WIFIM-SMD_ESP32-C3-MINI-1.kicad_mod"
+ESP32_GND = ("1", "2", "11", "14", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "50", "51", "52", "53")
+
+
+def test_the_esp32_c3_minis_land_fits_turned_180_degrees_so_it_needs_a_pin_1_dot():
+    """refute r3 (marks): G1 called the fetched ESP32-C3-MINI-1 land (C2838502) "fits one way only", so U1 of c3_usb and
+    node got no mark. Turned 180 degrees every one of its 61 lands sits on a land: the perimeter rows on each other, the
+    corner pegs on each other, and the chamfered pin-1 ground land (a 1.45 mm square outline stroked 0.1 mm, 1.55 mm of
+    copper) on the plain 1.45 mm ground land opposite. The module's terminal is the outline, so pad 1 (GND) then sits on
+    pad 25: the part needs its pin-1 dot."""
+    from pcbc.orient import body_box, fit
+    from pcbc.pads import pad_specs
+
+    text = ESP32_C3_MINI.read_text()
+    specs = list(pad_specs(text))
+    pins = {"GND": ESP32_GND, **{f"P{i}": (str(i),) for i in range(1, 54) if str(i) not in ESP32_GND}}
+    op = _op("U1", (0, 0, 0), specs, pins=pins, body=body_box(text))
+    chamfered = [i for i, p in enumerate(op["pads"]) if p["shape"] == "custom"]
+    assert len(chamfered) == 1 and op["pads"][chamfered[0]]["w"] == pytest.approx(1.55, abs=1e-4)
+    assert (op["pads"][chamfered[0]]["fw"], op["pads"][chamfered[0]]["fh"]) == pytest.approx((1.45, 1.45), abs=1e-4)
+    assert [fit(op["pads"], d) is not None for d in (90, 180, 270)] == [False, True, False]
+    onto = dict(fit(op["pads"], 180))[chamfered[0]]
+    assert (op["pads"][onto]["num"], op["pads"][onto]["shape"], op["pads"][onto]["w"]) == ("49", "rect", 1.45)
+    n = need(op)
+    assert (n["need"], n["shape"], n["pad"], n["pin"]) == ("required", "dot", "1", "GND")
+    assert [d for d, _moved in n["wrong"]] == [180] and ("1", "GND", "25", "P25") in n["wrong"][0][1]
+
+
 # ------------------------------------------------------------------ the plan
 
 
@@ -258,14 +286,18 @@ def test_node_bme280_gets_its_pin_1_dot_and_loses_the_librarys_pad_5_dot(tmp_pat
     verdicts = {r["ref"]: (r["need"], r["verdict"]) for r in got["rows"]}
     for ref in ("D1", "U3", "U4", "J_LOAD"):
         assert verdicts[ref] == ("required", "printed"), (ref, got["rows"])
-    # The fetched ESP32-C3-MINI land (C2838502) fits one way only: its dot is optional, and no spot names pad 1 by 0.2 mm.
-    assert verdicts["U1"] == ("optional", "none"), got["rows"]
+    # The fetched ESP32-C3-MINI land (C2838502) fits turned 180 degrees, so its pin-1 dot is required, and printed: the
+    # generated 0.40 mm dot 0.325 mm from pad 1's opening, U1 nearer it than any other part by 0.201 mm (U1's distance its
+    # body's edge, pad 1 being under the body; C_MCU_HF.2's opening 0.201 mm away), measured 2026-10-19 on dev-next 4a4f429.
+    assert verdicts["U1"] == ("required", "printed"), got["rows"]
+    u1 = next(r for r in got["rows"] if r["ref"] == "U1")
+    assert u1["pad"] == "1" and u1["mark"].startswith("board drawing") and "filled circle 0.40 mm" in u1["mark"], u1
     # U2's (AP2112K, C51118) library dot is an fp_arc closed by its stroke: a dot, read against every pad. It prints
     # nearer C_VBUS.1 than U2's pin 1, so it is left out, not kept as U2's mark (refute r3, parts-ds2).
     u2 = [n for n in pl.notes if n.startswith("U2: silkscreen mark not printed: the library's closed arc")]
     assert len(u2) == 1 and "nearer C_VBUS.1 (" in u2[0] and "it names another part's pin" in u2[0], [n for n in pl.notes if n.startswith("U2")]
     assert verdicts["U2"] == ("optional", "none"), got["rows"]
-    assert any(n.startswith("U1: no pin-1 dot printed (its pads fit one way only, so none is required)") for n in pl.notes), pl.notes
+    assert not any(n.startswith("U1: no pin-1 dot printed") for n in pl.notes), [n for n in pl.notes if n.startswith("U1")]
 
 
 def _owner(pl, g):
@@ -288,7 +320,7 @@ def _owner(pl, g):
     return best[1:]
 
 
-@pytest.mark.parametrize("name, need_marks", [("blinky", {"D1"}), ("buck", {"J_IN", "J_OUT", "U1"}), ("c3_usb", {"D1", "U3"})])
+@pytest.mark.parametrize("name, need_marks", [("blinky", {"D1"}), ("buck", {"J_IN", "J_OUT", "U1"}), ("c3_usb", {"D1", "U1", "U3"})])
 def test_every_required_part_of_the_examples_is_marked_on_the_placed_board(tmp_path: Path, name: str, need_marks: set):
     from pcbc.place_native import emitted_text
 

@@ -689,14 +689,17 @@ def _sidecars(pcb: Path) -> dict[str, str | None]:
 SCH_INPUTS = "schematic.inputs.json"
 
 
-def _stamp_sch(layout: Path, board: Path, design, traced: dict | None = None) -> None:
+def _stamp_sch(layout: Path, board: Path, design, traced: dict | None = None, out_dir: Path | None = None) -> None:
     """`layout/<name>/schematic.inputs.json`: the schematic's own record, written **only by the sch
     stage** when it has drawn `schematic.kicad_sch` and KiCad has read it: the `board.py`, module and
     part-file hashes it was drawn from and the schematic's own hash. Until the fifth review the
     schematic's hash rode in the placed board's record, written by `_stamp_place` for whatever file
     was on disk — so `pcbc pcb` (check, seed, place, no sch stage) then `pcbc build` vouched for a
-    schematic that did not exist, or for yesterday's that contradicted the BOM, and the build said ok."""
+    schematic that did not exist, or for yesterday's that contradicted the BOM, and the build said ok.
+    `out_dir` is where the stage wrote them and where the stamp goes: the staging root (`staging.FileStage`),
+    which moves the stamp into `layout/<name>/` after the files it names."""
     now = _inputs(board, design)
+    layout = Path(out_dir) if out_dir is not None else layout
     _write_stamp(
         layout / SCH_INPUTS,
         {
@@ -745,26 +748,55 @@ def sch_reason(layout: Path, board: Path, design=None) -> str | None:
     return None
 
 
-def _unstamp_sch(layout: Path) -> None:
-    if (layout / SCH_INPUTS).exists():
-        (layout / SCH_INPUTS).unlink()
+# The files the sch stage replaces in `layout/<name>/` (`staging.FileStage`): its two outputs, and the schematic's
+# sidecars, which are not the sch stage's to keep — `kicad-cli sch erc` reads a `schematic.kicad_pro` beside the sheet
+# (its ERC severities), and one lying there steered the ERC gate while nothing wrote, removed or stamped it (sixth
+# review). The sheet is drawn and judged in a staging root with nothing beside it, and a stray goes to `.prev/sch/`
+# with the outputs it stood beside when the stage's result is swapped in.
+SCH_OWNS = ("schematic.kicad_sch", "schematic.gen.py", "schematic.kicad_pro", "schematic.kicad_prl")
+
+
+def _sch_neighbours(traced: dict | None, layout: Path, board: Path, owns: tuple[str, ...]) -> None:
+    """The files that will lie beside the sheet in `layout/<name>/` once it is swapped in, by content, as inputs of
+    the directory `kicad-cli` was handed (`trace`'s `dirs`): the staged root had nothing beside the sheet, and its
+    record, written as the canonical directory, must not call the canonical neighbours new (a top-level
+    `layout.kicad_pro` an older pcbc left would make the sheet stale on every build), nor miss one that changes later."""
+    import os
+
+    from .trace import STAMP_NAMES, _key, sha
+
+    if not isinstance(traced, dict):
+        return
+    d = (traced.get("dirs") or {}).get(_key(str(layout), os.path.realpath(str(Path(board).parent))))
+    if not isinstance(d, dict):
+        return
+    outs = set(d.get("outputs") or ())
+    ins = d.setdefault("inputs", {})
+    for p in sorted(Path(layout).iterdir()):
+        if p.is_file() and p.name not in STAMP_NAMES and p.name not in outs and p.name not in owns:
+            ins[p.name] = sha(str(p))
+    d["inputs"] = dict(sorted(ins.items()))
 
 
 def sch_stage(design, board: Path, layout: Path, *, name: str) -> tuple[dict, str | None]:
     """The sch stage, one writer for `pcbc build` and `pcbc sch`: draw `schematic.kicad_sch`, have
     KiCad read its netlist and run ERC, and stamp it (`_stamp_sch`) only when both pass. Returns
-    (the step record, the error or None)."""
-    sch = layout / "schematic.kicad_sch"
-    _unstamp_sch(layout)
-    # The schematic's sidecars are not the sch stage's to keep: `kicad-cli sch erc` reads a
-    # `schematic.kicad_pro` beside the sheet (its ERC severities), and one lying there steered the ERC
-    # gate — `ignore` silenced it, `error` failed it — while nothing wrote, removed or stamped it (sixth
-    # review). Unlinked before the sheet is drawn, as the seed stage does its strays; the tracer then
-    # stamps the directory `kicad-cli` is handed, so one that appears later is stale (M2).
-    for ext in (".kicad_pro", ".kicad_prl"):
-        stray = sch.with_suffix(ext)
-        if stray.exists():
-            stray.unlink()
+    (the step record, the error or None).
+
+    Staged (`staging.FileStage`, 2026-10-18): the sheet, gen and stamp are written under a staging root and replace
+    the canonical ones only when the stage returns — passed or refused; the ones they replace go to `.prev/sch/`. A
+    stage killed or crashing leaves the last sheet, gen and stamp exactly as they were."""
+    from .staging import FileStage
+
+    with FileStage(layout, name="sch", owns=SCH_OWNS, record=SCH_INPUTS) as st:
+        step, err = _sch_stage(design, board, layout, st, name=name)
+        st.keep(step)
+        err = st.fix(err)
+    return step, err
+
+
+def _sch_stage(design, board: Path, layout: Path, st, *, name: str) -> tuple[dict, str | None]:
+    sch = st.dir / "schematic.kicad_sch"
     report: dict = {}
     with tracing("sch", Path(board).parent) as seen:
         from .sch_emit import emit_from_design
@@ -778,8 +810,7 @@ def sch_stage(design, board: Path, layout: Path, *, name: str) -> tuple[dict, st
             return {"stage": "sch", "error": str(exc)}, f"schematic: {exc}"
         # The sheet is emitted from gen objects (docs/schematic-layout.md PR 6): gen is written, its primitive lines are
         # loaded back from the file, and `sheet_text`, the one writer, draws the sheet from what was loaded.
-        gen = layout / GEN_FILE
-        sch.parent.mkdir(parents=True, exist_ok=True)
+        gen = st.dir / GEN_FILE
         gen.write_text(gen_text(design, report, name))
         loaded = load_gen(gen.read_text())
         sch.write_text(sheet_text(report["_header"], loaded))
@@ -834,7 +865,9 @@ def sch_stage(design, board: Path, layout: Path, *, name: str) -> tuple[dict, st
             # §2.6 / PR 5: a hard readability number above 0 is a build error, on every sheet, stated as facts.
             facts = [f"{k}: {m}" for k, ms in (step.get("vector_detail") or {}).items() for m in ms]
             return step, f"schematic is not readable ({step['vector']['hard']} hard finding{'s' if step['vector']['hard'] != 1 else ''}): " + "; ".join(facts) + _applied_locks_fact(report) + _relation_locks_fact(design, report)
-    _stamp_sch(layout, board, design, traced=seen.record())
+    traced = st.fix(seen.record())
+    _sch_neighbours(traced, layout, board, SCH_OWNS)
+    _stamp_sch(layout, board, design, traced=traced, out_dir=st.dir)
     return step, None
 
 
@@ -959,14 +992,17 @@ def _stamp_place(layout: Path, board: Path, design, traced: dict | None = None, 
     )
 
 
-def _stamp(layout: Path, board: Path, design=None, traced: dict | None = None, outline: dict | None = None) -> None:
+def _stamp(layout: Path, board: Path, design=None, traced: dict | None = None, outline: dict | None = None,
+           routed_dir: Path | None = None, out: Path | None = None) -> None:
     """`layout/<name>/inputs.json`: what the route stage consumed (`board.py`, `layout.core.py`, the
     part files, the local modules) and what it wrote (`layout.gen.py`, the emitted board after the
     copper gate's save and uuid pinning, and the sidecars beside it), by content, and what it was
     seen to read and run (`traced`, which carries the hash of pcbc's own code). A plain build compares
     every one of these."""
     now = _inputs(board, design)
-    routed = layout / "routed"
+    # `routed_dir`/`out`: the staged `routed/` and the stamp's place in the staging root (`Stage.record_path`), which
+    # the commit moves in right after the directory it describes.
+    routed = Path(routed_dir) if routed_dir is not None else layout / "routed"
     now["gen"] = _sha(routed / "layout.gen.py")
     now["routed"] = _sha(routed / "layout.kicad_pcb")
     now["sidecars"] = _sidecars(routed / "layout.kicad_pcb")
@@ -974,7 +1010,7 @@ def _stamp(layout: Path, board: Path, design=None, traced: dict | None = None, o
     if outline:
         # The outline the route stage drew (O on a derived board): later stages read it here and on Edge.Cuts (B.4).
         now["outline"] = {"source": outline.get("source"), "rect": outline.get("rect")}
-    _write_stamp(layout / INPUTS, now)
+    _write_stamp(Path(out) if out is not None else layout / INPUTS, now)
 
 
 def _sidecar_drift(pcb: Path, was: dict | None) -> str | None:
@@ -999,6 +1035,23 @@ def _write_emitted(routed_dir: Path) -> None:
     gen, pcb = Path(routed_dir) / "layout.gen.py", Path(routed_dir) / "layout.kicad_pcb"
     if gen.exists() or pcb.exists():
         _write_stamp(Path(routed_dir) / EMITTED, {"gen": _sha(gen), "routed": _sha(pcb)})
+
+
+def _retire_fab_after_route(layout: Path, *, finished: bool, fab_follows: bool) -> None:
+    """After a route is swapped in: the fab package goes to `.prev/fab` unless it may stand. It stands when the route
+    finished and either this build's fab stage follows (that stage replaces it whole when it returns, and a fab killed
+    or crashing leaves it as it was, stamp and all) or its stamp names the board just swapped in (it is still this
+    board's package). A route refused or stopped unfinished retires it always: nothing of the last build stays where a
+    plain build would call it done."""
+    from .staging import retire
+
+    if finished and fab_follows:
+        return
+    if finished:
+        stamp = _read_stamp(layout / "fab" / INPUTS)
+        if stamp is not None and stamp.get("routed") is not None and stamp.get("routed") == _sha(layout / "routed" / "layout.kicad_pcb"):
+            return
+    retire(layout / "fab")
 
 
 def _unstamp(layout: Path) -> None:
@@ -1587,15 +1640,21 @@ def _build_job(
         with tracing("route", root) as route_seen, Stage(layout / "routed", record=layout / INPUTS) as st:
             # Staged (`staging.Stage`): the route writes `routed/` under a staging root, and it replaces the
             # canonical one only when this stage returns — finished, refused or unfinished. The `routed/` it
-            # replaces moves to `.prev/` with its stamp, and the place-only board and the fab package made
-            # from the older board go there with it, so a route that fails leaves nothing of the last build
+            # replaces moves to `.prev/` with its stamp, and the place-only board and (see below) the fab package
+            # made from the older board go there with it, so a route that fails leaves nothing of the last build
             # where a plain `pcbc build` would call it done (`_done`), and a build that is killed or crashes
             # leaves the last result, stamp and all, exactly as it was (2026-10-17: waist build 29).
             from .staging import retire
 
             st.keep(result)
             st.last(lambda: _write_emitted(st.dir))
-            st.then(lambda: (retire(layout / "fab"), retire(layout / "placed")))
+            # The fab package made from the route this one replaces: retired with it, unless this route finished and
+            # the package is still this board's, or this build's own fab stage follows to replace it (refute2:infra
+            # 2026-10-18: retired here, a full build killed or crashing in fab left no fab/ at all, with the old
+            # package, still the routed board's, under .prev/). Left standing, its stamp names the board it was made
+            # from, so it is stale from route the moment that is not the routed board (`stale_reason`).
+            finished: list[bool] = []
+            st.then(lambda: (_retire_fab_after_route(layout, finished=bool(finished), fab_follows="fab" in plan), retire(layout / "placed")))
             routed = st.dir / "layout.kicad_pcb"
             # The route stage is `layout_job`: place (again, in memory, when this run did not), route,
             # write `layout.gen.py`, emit. Every gate from here down reads that emitted board, which is
@@ -1874,10 +1933,13 @@ def _build_job(
             if not gate["ok"]:
                 result["error"] = "copper is not board.py's netlist, or fails KiCad DRC: " + "; ".join(gate["fails"])
                 return result
-            # The stamp is written after the swap (it lies outside `routed/`), from the record of the
-            # staged files with every staged path written as its canonical one.
+            # The stamp lies outside `routed/`: written from the staged files into the staging root just before the
+            # swap, with every staged path written as its canonical one, and moved in right after the directory
+            # (`Stage.record_path`; refute2:infra 2026-10-18: written after the swap, a kill in the 3 ms between left
+            # a finished route unstamped, and review called it unfinished).
             traced = st.fix(route_seen.record())
-            st.then(lambda: _stamp(layout, board, design, traced=traced, outline=step.get("outline")))
+            finished.append(True)
+            st.last(lambda: _stamp(layout, board, design, traced=traced, outline=step.get("outline"), routed_dir=st.dir, out=st.record_path()))
 
     routed = layout / "routed" / "layout.kicad_pcb"
     if "fab" in plan:

@@ -1307,15 +1307,48 @@ def review_gen(layout: Path, pcb: Path | None, base: Path) -> dict:
     return out
 
 
-def _review_sources(board: Path, layout: Path, pcb: Path | None = None, gen: dict | None = None) -> dict[str, tuple]:
+def review_sch_gen(layout: Path, base: Path) -> dict:
+    """`schematic.gen.py`, checked against the sch stage's own record of it (`schematic.inputs.json`, written only by
+    a sch stage that passed) the way `review_gen` checks the layout's (refute2:infra 2026-10-18: the tab showed
+    whatever file lay there, so a hand edit, or the first draft a killed sch stage left, read as the build's). The
+    record must hold the gen file's sha256 **and** the sheet's (`schematic.kicad_sch` is emitted from gen's
+    primitives): either one different, or no record, and the file is named, never shown. Returns
+    {"path", "record", "sha", "stale", "text"}; `text` is None whenever `stale` is set."""
+    from .build import SCH_INPUTS, _read_stamp, _sha
+    from .sch_gen import GEN_FILE
+
+    gen, sheet = layout / GEN_FILE, layout / "schematic.kicad_sch"
+    shown = _shown(gen, base)
+    have = _sha(gen)
+    out: dict = {"path": shown, "record": SCH_INPUTS, "sha": have, "stale": None, "text": None}
+    rec = _read_stamp(layout / SCH_INPUTS)
+    if have is None:
+        out["stale"] = None if rec is None else f"{shown} is missing: the sch stage's record ({SCH_INPUTS}) says it wrote {str(rec.get('gen'))[:12]}"
+    elif rec is None:
+        out["stale"] = (f"{shown} is not shown: the sch stage left no record of it ({SCH_INPUTS}), so nothing says it is the one the "
+                        "sheet was emitted from (the sheet's last sch stage was refused, or did not finish); run pcbc build")
+    elif rec.get("gen") != have:
+        out["stale"] = f"{shown} is stale and not shown: its sha256 is {have[:12]}, and the sch stage's record ({SCH_INPUTS}) says it wrote {str(rec.get('gen'))[:12]} (edited, or written by another build); run pcbc build"
+    elif rec.get("sch") != _sha(sheet):
+        out["stale"] = (f"{shown} is stale and not shown: it is the one the sch stage's record ({SCH_INPUTS}) names, but that record's sheet is "
+                        f"{str(rec.get('sch'))[:12]} and {_shown(sheet, base)} is {str(_sha(sheet))[:12]}, so the sheet was not emitted from it; run pcbc build")
+    else:
+        out["text"] = _read(gen)
+    return out
+
+
+def _review_sources(board: Path, layout: Path, pcb: Path | None = None, gen: dict | None = None, sch_gen: dict | None = None) -> dict[str, tuple]:
     """The four files the source tabs show: (path relative to the board.py directory, text or None when the file is
-    absent). The gen tab is `review_gen`'s: (path, text, why it is not shown, the tab's name)."""
+    absent). The two gen tabs are `review_sch_gen`'s and `review_gen`'s: (path, text, why it is not shown[, the tab's
+    name])."""
     pairs = {
         "schcore": board.parent / "schematic.core.py",
-        "schgen": layout / "schematic.gen.py",
         "placecore": board.parent / "layout.core.py",
     }
     out: dict[str, tuple] = {key: (_shown(path, board.parent), _read(path)) for key, path in pairs.items()}
+    s = sch_gen if sch_gen is not None else review_sch_gen(layout, board.parent)
+    hint = s["path"] + (f": the gen file the sch stage emitted the sheet from (sha256 {s['sha'][:12]}, as {s['record']} records it)" if s["text"] is not None else "")
+    out["schgen"] = (hint, s["text"], s["stale"])
     g = gen if gen is not None else review_gen(layout, pcb, board.parent)
     if g["path"] is None:
         out["placegen"] = ("", None, g["stale"], None)
@@ -1325,6 +1358,22 @@ def _review_sources(board: Path, layout: Path, pcb: Path | None = None, gen: dic
         hint = f"{g['path']}: the gen file {who} emitted the reviewed board from" + (f" (sha256 {g['sha'][:12]}, as {g['record']} records it)" if not g["stale"] else "")
         out["placegen"] = (hint, g["text"], g["stale"], rel)
     return out
+
+
+def unfinished_board_stale(layout: Path, base: Path) -> str | None:
+    """Why `routed/layout.kicad_pcb`, left with no route stamp, is not the board an unfinished route emitted, or None
+    when it is: the board's sha256 against `routed/emitted.json`, the route stage's record of what it left."""
+    from .build import EMITTED, NEVER_EDITED, _read_stamp, _sha
+
+    routed = layout / "routed" / "layout.kicad_pcb"
+    rec = _read_stamp(layout / "routed" / EMITTED)
+    if rec is None:
+        return f"{_shown(routed, base)} has no record of what it was routed from: the route stage wrote neither its stamp nor routed/{EMITTED}"
+    have = _sha(routed)
+    if rec.get("routed") != have:
+        return (f"{_shown(routed, base)} is not the board the route stage emitted: its sha256 is {str(have)[:12]}, and routed/{EMITTED} "
+                f"records {str(rec.get('routed'))[:12]} ({NEVER_EDITED})")
+    return None
 
 
 def review_job(board: Path, *, open_html: bool = True) -> dict:
@@ -1347,8 +1396,15 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
     if pcb is None and stage == "place" and stale and "no record of what it was routed from" in stale:
         routed = layout / "routed" / "layout.kicad_pcb"
         if routed.is_file():
-            pcb = routed
-            stale = "the route stopped unfinished and wrote no stamp"
+            # ... and only when it is the board the route recorded it emitted (`routed/emitted.json`): a hand-edited
+            # one is no build's board, and the page must not call it the emit beside a gen note saying it is not
+            # (refute2:infra 2026-10-18).
+            not_emitted = unfinished_board_stale(layout, base=board.parent)
+            if not_emitted:
+                stale = not_emitted
+            else:
+                pcb = routed
+                stale = "the route stopped unfinished and wrote no stamp"
     steps: list[dict] = []
     result: dict = {
         "review": str(out_dir),
@@ -1444,6 +1500,9 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
     # The gen tab: the gen file this board was emitted from, checked against the build's record (`review_gen`).
     gen_rec = review_gen(layout, pcb, board.parent)
     result["gen"] = {k: gen_rec[k] for k in ("path", "stage", "record", "sha", "stale")}
+    # ... and the schematic's gen tab, against the sch stage's record (`review_sch_gen`).
+    sch_gen_rec = review_sch_gen(layout, board.parent)
+    result["sch_gen"] = {k: sch_gen_rec[k] for k in ("path", "record", "sha", "stale")}
     gate = _copper_gate(design, pcb, stage, stale)
     # The full page's 3D tab is the GLB; the static page has none, so its notes do not speak of one.
     glb_note = "3D is kicad-cli pcb export glb (tracks, pads, silk, mask)."
@@ -1466,6 +1525,7 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         ),
         _copper_note(design, pcb, stage, stale, gate),
         *([f"Gen file: {gen_rec['stale']}."] if gen_rec["stale"] else []),
+        *([f"Schematic gen file: {sch_gen_rec['stale']}."] if sch_gen_rec["stale"] else []),
         *([f"BOM: not shown — the fab package is not fresh ({stale or 'the build stopped before fab'})."] if stage != "fab" else []),
         glb_note,
         f"3D bodies: {bodies[0]}.",
@@ -1485,7 +1545,7 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         stackup=job.stackup,
         pcb_name=_shown(pcb, board.parent),
         source_text=board.read_text(),
-        sources=_review_sources(board, layout, pcb, gen_rec),
+        sources=_review_sources(board, layout, pcb, gen_rec, sch_gen_rec),
         sch_svg=sch_svg_text,
         front_svg=_svg(front),
         back_svg=_svg(back),

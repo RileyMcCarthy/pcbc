@@ -22,6 +22,12 @@ The staging root sits one level below `layout/<name>/` so every file keeps its o
 layout.kicad_pcb`); each path a stage records while staged is rewritten to its canonical form at commit
 (`Stage.fix` on the result and the stamp's trace record, `Stage.fix_files` on the text files written),
 so a staged build stamps, reports and writes the same bytes as before.
+
+2026-10-18 (refute2:infra): the canonical and staged directories are exchanged in one step where the system can
+(`exchange`), so a kill never leaves no canonical directory; a stamp that lies outside the directory (the route's
+`inputs.json`) is written into the staging root by the stage (`Stage.record_path`) and replaces the old one in the
+next rename, the old one copied to `.prev/` first. The sch stage's outputs are files in `layout/<name>/` itself, not
+a directory: `FileStage` stages them one file at a time, with the stamp moved out first and in last.
 """
 
 from __future__ import annotations
@@ -93,23 +99,58 @@ def retire(final: Path, *, record: Path | None = None) -> Path | None:
     return prev
 
 
-def _retoken(value, old: str, new: str):
+_RENAME_SWAP = 0x2  # macOS <stdio.h>: renamex_np's RENAME_SWAP
+_RENAME_EXCHANGE = 0x2  # Linux <linux/fs.h>: renameat2's RENAME_EXCHANGE
+_AT_FDCWD = -100
+
+
+def exchange(a: Path, b: Path) -> bool:
+    """Swap the two paths in one atomic step (`renamex_np(RENAME_SWAP)` on macOS, `renameat2(RENAME_EXCHANGE)` on
+    Linux). False, with nothing changed, where the system or the file system cannot."""
+    import ctypes
+    import ctypes.util
+    import sys
+
+    try:
+        libc = ctypes.CDLL(ctypes.util.find_library("c") or None, use_errno=True)
+        fa, fb = os.fsencode(str(a)), os.fsencode(str(b))
+        if sys.platform == "darwin":
+            fn = libc.renamex_np
+            fn.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+            return fn(fa, fb, _RENAME_SWAP) == 0
+        if sys.platform.startswith("linux"):
+            fn = libc.renameat2
+            fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+            return fn(_AT_FDCWD, fa, _AT_FDCWD, fb, _RENAME_EXCHANGE) == 0
+    except (AttributeError, OSError):
+        return False
+    return False
+
+
+def _retoken(value, old: str, new: str, tail: str | None = None):
+    """`value` with `old` written as `new` in every string, in place where it is a dict or a list; with `tail`, a
+    string that ends in it loses it too (`FileStage`: the staging root is the canonical directory itself, so the
+    directory a tool was handed, `layout/<name>/.stage-<pid>-<hex>`, is written `layout/<name>`)."""
     if isinstance(value, str):
-        return value.replace(old, new) if old in value else value
+        if old in value:
+            value = value.replace(old, new)
+        if tail and value.endswith(tail):
+            value = value[: -len(tail)]
+        return value
     if isinstance(value, dict):
         for k in list(value):
             v = value[k]
-            nk = _retoken(k, old, new) if isinstance(k, str) else k
-            nv = _retoken(v, old, new)
+            nk = _retoken(k, old, new, tail) if isinstance(k, str) else k
+            nv = _retoken(v, old, new, tail)
             if nk != k:
                 del value[k]
             value[nk] = nv
         return value
     if isinstance(value, list):
-        value[:] = [_retoken(v, old, new) for v in value]
+        value[:] = [_retoken(v, old, new, tail) for v in value]
         return value
     if isinstance(value, tuple):
-        return tuple(_retoken(v, old, new) for v in value)
+        return tuple(_retoken(v, old, new, tail) for v in value)
     return value
 
 
@@ -174,13 +215,59 @@ class Stage:
         self.fix_files()
         for fn in self.before:
             fn()
-        retire(self.final, record=self.record)
-        if any(self.dir.iterdir()):
-            os.replace(self.dir, self.final)
+        staged_record = self.root / self.record.name if self.record is not None else None
+        if any(self.dir.iterdir()) and self.final.is_dir():
+            # The directories are exchanged in one step where the system can (`exchange`), so a kill never leaves no
+            # canonical directory (refute2:infra 2026-10-18: a kill between `retire`'s rename and the staged one left
+            # no `routed/` and no stamp, and the next build swept the complete staged route). The stage's own record,
+            # written beside its directory, then replaces the old one in one rename; until it does, the old record
+            # lies beside the new directory, and a stamp is checked by content, so that is stale (or, byte for byte
+            # the same board, true). The old record is copied for `.prev/` first, never moved out.
+            tmp_record = None
+            if self.record is not None and Path(self.record).exists():
+                (self.layout / PREV).mkdir(exist_ok=True)
+                tmp_record = self.layout / PREV / f".{self.final.name}.inputs.json"
+                shutil.copy2(self.record, tmp_record)
+            if exchange(self.dir, self.final):
+                if staged_record is not None and staged_record.is_file():
+                    os.replace(staged_record, self.record)
+                elif self.record is not None and Path(self.record).exists():
+                    Path(self.record).unlink()  # the stage wrote no record: its result is unstamped
+                prev = self.layout / PREV / self.final.name
+                if prev.exists():
+                    shutil.rmtree(prev)
+                prev.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(self.dir, prev)  # the old directory, now at the staged path
+                if tmp_record is not None:
+                    os.replace(tmp_record, prev / "inputs.json")
+            else:
+                if tmp_record is not None:
+                    tmp_record.unlink()
+                retire(self.final, record=self.record)
+                os.replace(self.dir, self.final)
+                self._take_record(staged_record)
+        else:
+            retire(self.final, record=self.record)
+            if any(self.dir.iterdir()):
+                os.replace(self.dir, self.final)
+                self._take_record(staged_record)
         self._drop()
         self.committed = True
         for fn in self.after:
             fn()
+
+    def _take_record(self, staged: Path | None) -> None:
+        """The stage's record of its directory (the route's `inputs.json`, which lies outside `routed/`), written into
+        the staging root by the stage (`record_path`) and moved in just after the directory it describes."""
+        if staged is not None and staged.is_file():
+            os.replace(staged, self.record)
+
+    def record_path(self) -> Path:
+        """Where the stage writes its record of `dir` (`record`'s name, in the staging root): `commit` moves it into
+        place right after the directory, so no step of the stage runs between the swap and the stamp."""
+        if self.record is None:
+            raise ValueError("this stage has no record")
+        return self.root / Path(self.record).name
 
     def discard(self) -> None:
         self._drop()
@@ -199,3 +286,57 @@ class Stage:
         else:
             self.discard()
         return False
+
+
+class FileStage(Stage):
+    """A stage whose outputs are files lying directly in `layout/<name>/`, not a directory of their own: the sch
+    stage's `schematic.kicad_sch`, `schematic.gen.py` and their stamp `schematic.inputs.json` (refute2:infra
+    2026-10-18: the sch stage deleted its stamp first and rewrote the sheet and gen in place, so a build killed 1 s
+    into it left the stamp gone and gen a first draft, which review then showed without a warning).
+
+    `st.dir` is the staging root itself, so a staged file keeps its own name one level down
+    (`layout/<name>/.stage-<pid>-<hex>/schematic.kicad_sch`) and `fix` writes it as its canonical path. The stage
+    writes its stamp there too (`record`, a file name), from the staged bytes. At `commit` the files this stage
+    `owns` (its outputs, and strays it does not keep, such as a `.kicad_pro` beside the sheet) and its stamp move to
+    `layout/<name>/.prev/<name>/`, the stamp first; every staged file is renamed into place, and the staged stamp
+    last. A kill between those renames leaves the canonical files unstamped (stale), never stamped for files that
+    are not the ones it names. A stage that raises or is killed changes nothing canonical, as `Stage`."""
+
+    def __init__(self, layout: Path, *, name: str, owns: tuple[str, ...], record: str):
+        self.owns = tuple(owns)
+        self.record_name = record
+        super().__init__(Path(layout) / name)
+        # The staged files sit in the root itself: no `<name>/` directory below it.
+        self.dir.rmdir()
+        self.dir = self.root
+
+    def fix(self, value):
+        return _retoken(value, self.token, "", tail="/" + self.root.name)
+
+    def commit(self) -> None:
+        for r in self.results:
+            self.fix(r)
+        self.fix_files()
+        for fn in self.before:
+            fn()
+        stamp = self.root / self.record_name
+        staged = sorted(p for p in self.root.iterdir() if p.is_file() and p != stamp)
+        old = [self.layout / n for n in self.owns if (self.layout / n).is_file()]
+        canon_stamp = self.layout / self.record_name
+        if old or canon_stamp.exists():
+            prev = self.layout / PREV / self.final.name
+            if prev.exists():
+                shutil.rmtree(prev)
+            prev.mkdir(parents=True)
+            if canon_stamp.exists():
+                os.replace(canon_stamp, prev / self.record_name)
+            for p in old:
+                os.replace(p, prev / p.name)
+        for p in staged:
+            os.replace(p, self.layout / p.name)
+        if stamp.exists():
+            os.replace(stamp, canon_stamp)
+        self._drop()
+        self.committed = True
+        for fn in self.after:
+            fn()

@@ -443,10 +443,11 @@ class JunctionRule:
     allowed: tuple[Shape, ...]  # pad copper where contact is legal
     clearance: float
     region: float | None = None
-    """How far past a pad's copper contact still counts as inside it: the clearance when None. The through rule's is the
-    process floor (`stackup.clearance_min`), the dilation `route_verify.chain_order` judges a station's pad by, so the
-    router allows no junction the emitted-board check calls a spur (round 4: node's declared `USB_DP` met the pair's half
-    0.18 mm off `U3.6`'s pad, inside the router's region and outside the check's)."""
+    """How far past a pad's copper contact still counts as inside it: the clearance when None. The through rule's is 0,
+    the pad itself, stricter than `route_verify.chain_order`, which dilates a station's pad by the process floor
+    (`stackup.clearance_min`), so no junction the router allows is a spur at any tolerance from 0 up (round 4: node's
+    declared `USB_DP` met the pair's half 0.18 mm off `U3.6`'s pad, inside the net's clearance and outside the check's
+    floor; at the floor itself node's `USB_DP` read held at 0.127 mm and spur at 0)."""
 
     @property
     def d(self) -> float:

@@ -1618,6 +1618,12 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
                         break
             return out_
 
+        def exits_word(pids, items) -> str:
+            """`one exit` when every kept item a link took was its pad's only exit, else `exits` (a split pair's pads keep
+            every exit they have, `exit_keepouts`' `every_room`)."""
+            many = any(it.owner.startswith("the exit of ") and re.split(r"the (?:one )?exit of ", it.owner, maxsplit=1)[-1].split(",", 1)[0] in pids for it in items)
+            return "exits" if many else "one exit"
+
         def kept_or_not(once, what: str, first=None):
             """`once()`, and when it fails with exits kept on the board, `once()` again without them (`without_kept`).
             `first` is a failure `once()` already gave."""
@@ -1640,7 +1646,7 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
             pids = took(made[n0:], got[1])
             if pids:
                 out.notes.append(
-                    f"{net}: {what} found no route clear of the one exit kept for {', '.join(pids)} (each kept for its own net, "
+                    f"{net}: {what} found no route clear of the {exits_word(pids, got[1])} kept for {', '.join(pids)} (each kept for its own net, "
                     f"routed later), and was laid within its clearance"
                 )
             return None

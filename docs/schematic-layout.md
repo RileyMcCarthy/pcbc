@@ -1434,10 +1434,11 @@ are legal locks the tool now meets; :38 is refused with the fact. Measurements a
 
 **A nest of hangers.** A part two or more of whose hangers are core lines (a `to=`, or a pose standing on the line out
 of one of its pins, which is what gen writes for such a line) has every hanger of it, core or met, placed as one nest
-(`sch_auto._place_region`). With one core line the nest would hang on that line alone: node's C_BME made U4 a nest and
-its gen pose pasted over the line took it apart (`test_a_pose_tried_alone_...` and node's pasted C_BME failed). A pose
-in a nest is placed in the nest's order, explained as the nest hangs it, and wired as its line was, so gen's poses
-pasted over the nest's lines leave the sheet byte-identical:
+(`sch_auto._place_region`). One core hanger is a lock on that part alone, and its target's other hangers stay as the
+auto-layout draws them: counted as a nest, node's C_BME made U4 one and R_SDA and R_SCL moved (node's bench picture
+fails). A pose in a nest is placed in the nest's order, explained as the nest hangs it, and wired as its line was, so
+gen's poses pasted over the nest's lines leave the sheet byte-identical (counted from `to=` lines alone, C4's pose
+pasted gave hard 5 and C5's hard 2):
 
 - the hanger off a pin that lies under another hanger's first pose (beyond its pin on the side it hangs to, within its
   keepout's reach: `sch_place.hang_of`, `nests_inside`) is placed first, so it takes the near spot; file order stands

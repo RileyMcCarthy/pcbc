@@ -848,9 +848,9 @@ def _place_region(reg: Region, parts: list, specs: dict, by: dict, kinds: dict, 
 
     # A nest: a part two or more of whose hangers are schematic.core.py's (a core `to=` line, or a core pose standing on
     # the line out of one of its pins: the gen pose pasted over such a line). Every hanger of it, core or met (a line
-    # equal to the auto-layout's own spec, `met_attaches`), is placed as one nest; any other part as before. With one
-    # core line (node's C_BME off U4.VDD) the nest would hang on that line alone (refute:lock's fixed point,
-    # `test_a_pose_tried_alone_...`).
+    # equal to the auto-layout's own spec, `met_attaches`), is placed as one nest; any other part as before. One core
+    # hanger is a lock on that part alone, and the target's other hangers stay as the auto-layout draws them (node's
+    # C_BME off U4.VDD: counted as a nest, R_SDA and R_SCL moved and node's saved picture changed).
     posed_on: dict[str, tuple | None] = {}
 
     def rel(q: str, placed: list[str]):

@@ -2210,7 +2210,7 @@ def through_rule(scene, cs, net: str, lk, nc: NetCost):
     if not others:
         return None
     shapes = tuple(it.copper for it in scene.items if it.kind == "pad" and it.net == net and it.copper is not None and it.owner.split("@")[0] in mine)
-    return JunctionRule(net, lk.key, others, False, frozenset(), shapes, nc.clearance_mm, region=0.0)
+    return JunctionRule(net, lk.key, others, False, frozenset(), shapes, nc.clearance_mm, region=float(scene.stack.clearance_min))
 
 
 def pair_nets(job) -> list[tuple[str, str]]:

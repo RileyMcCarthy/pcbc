@@ -1648,6 +1648,84 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
         def lay(i: int, j: int, lk=None, also: tuple = ()) -> Failed | None:
             return kept_or_not(lambda: lay_once(i, j, lk, also), f"{terms[i].owner} -> {terms[j].owner}")
 
+        later = frozenset(order[n_net + 1:])
+
+        def last_rooms(sealed) -> list:
+            """The way out each sealed pad keeps while the link is searched again: its exit toward its nearest pad of its
+            own net with room for that net's via past it (`patterns.hop._rooms_of`: the stub, run on to the via site, and
+            the via), so the net routed later can leave the pad on its own layer or change layer there; every exit stub
+            when none has a via site."""
+            from .patterns.hop import _rooms_of
+
+            class _Ctx:
+                pass
+
+            ctx = _Ctx()
+            ctx.cs, ctx.scene = cs, scene
+            got = []
+            for pad, before, w in sealed:
+                pnc = net_cost(cs, pad.net)
+                lays = route_layers(scene, pnc)
+                rooms = _rooms_of(ctx, pad, pad.owner, pad.net, lays, lambda _L, w=w: w, pnc, pnc.via_dia, pnc.via_allowed and len(lays) > 1)
+                mates = [it.at() for it in scene.items if it.kind == "pad" and it.net == pad.net and it.owner != pad.owner and it.copper is not None]
+                aim = min(mates, key=lambda q: (math.dist(q, pad.at()), q)) if mates else pad.at()
+                sited = [r_ for r_ in rooms if r_[4] is not None]
+                own = f"the last exit of {pad.owner}, kept for {pad.net}"
+                if sited:
+                    L, a, b, ww, site = min(sited, key=lambda r_: (math.dist(r_[2], aim), r_[0]))
+                    got.append(scene.item_of(seg_piece(pad.net, "reserve", L, a, b, ww, owner=own)))
+                    if tuple(site[0]) != tuple(b):
+                        got.append(scene.item_of(seg_piece(pad.net, "reserve", L, b, site[0], ww, owner=own)))
+                    got.append(scene.item_of(via_piece(pad.net, "reserve", site[0], site[1], pnc.via_drill, owner=own)))
+                else:
+                    got += [scene.item_of(seg_piece(pad.net, "reserve", L, ex.stub[0], ex.stub[1], w, owner=own)) for L, ex in before]
+            return got
+
+        def seals(pieces) -> list:
+            """`(pad, its exits (layer, Exit) before, width)` for every pad of a net routed after this one, not yet joined to
+            its own copper, that has a way out (`route_scene.pad_exits`) on the board as it stands and none with `pieces`
+            laid. Round 4, c3_usb: `USB_DP`'s `U3.1 -> U1.27`, laid first, ran south and east round `R_CC2.1` and closed
+            its last exits, so `CC2` could not leave it."""
+            from .route_geom import aabb
+            from .route_scene import _touch, pad_exits
+
+            if not pieces or not later:
+                return []
+            its = [scene.item_of(p) for p in pieces]
+            boxes = [aabb(it.copper) for it in its if it.copper is not None]
+            if not boxes:
+                return []
+            g = 1.5
+            x0, y0 = min(b[0] for b in boxes) - g, min(b[1] for b in boxes) - g
+            x1, y1 = max(b[2] for b in boxes) + g, max(b[3] for b in boxes) + g
+            cands = []
+            for pad in scene.items:
+                if pad.kind != "pad" or pad.net not in later or pad.copper is None:
+                    continue
+                b = pad.box()
+                if b[2] < x0 or b[0] > x1 or b[3] < y0 or b[1] > y1:
+                    continue
+                cands.append(pad)
+            if not cands:
+                return []
+            fork = None
+            got = []
+            for pad in cands:
+                near = {i for L in pad.layers if L in scene.layers for i in scene.query(L, pad.box(), 0.0)}
+                if any((it := scene.items[i]).net == pad.net and it.kind in ("track", "via") and it.reason != "reserve" and _touch(pad, it) for i in near):
+                    continue  # joined: its exit is spent
+                w = net_cost(cs, pad.net).width_mm
+                lays = [L for L in scene.layers if L in pad.layers]
+                before = [(L, ex) for L in lays for ex in pad_exits(scene, pad, w, L)]
+                if not before:
+                    continue
+                if fork is None:
+                    fork = scene.fork()
+                    fork.add(its)
+                if not any(pad_exits(fork, pad, w, L) for L in lays):
+                    got.append((pad, before, w))
+            return got
+
         def lay_once(i: int, j: int, lk=None, also: tuple = ()) -> Failed | None:
             nonlocal vias_used, done
             lnc = link_nc(nc, lk) if lk is not None else nc
@@ -1668,6 +1746,22 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
             # An unfielded path's link carries its key while its net is routed (`through_rule` reads it), and loses it
             # when the net is done: its copper's role groups and the relaxer's chains are the net's, as before.
             pieces = _runs_to_pieces(net, lnc, runs, r.groups, link=(lk.key if lk is not None else ""), necks=r.necks)
+            # Round 4: a link never takes the last way out of a pad of a net routed after it. When it would, the link is
+            # searched again with that pad's exits kept; if no route keeps them, the first is laid and said.
+            sealed = seals(pieces)
+            if sealed:
+                keep = scene.add(last_rooms(sealed))
+                try:
+                    runs2, r2, _reach2 = _link(scene, lnc, llayers, terms[i], terms[j], left)
+                finally:
+                    scene.retire([it.id for it in keep])
+                names = ", ".join(pad.owner for pad, _r, _w in sealed)
+                if runs2 is not None:
+                    runs, r = runs2, r2
+                    pieces = _runs_to_pieces(net, lnc, runs, r.groups, link=(lk.key if lk is not None else ""), necks=r.necks)
+                    out.stats["seal_retries"] = out.stats.get("seal_retries", 0) + 1
+                else:
+                    out.notes.append(f"{net}: {terms[i].owner} -> {terms[j].owner} found no route that leaves {names} a way out, and was laid closing it")
             for g in r.groups:
                 if g is not None:
                     out.stats.setdefault("groups", []).append(

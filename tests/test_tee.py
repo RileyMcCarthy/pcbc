@@ -755,8 +755,8 @@ def test_buck_keeps_only_other_nets_pads_by_a_via_and_they_bind_no_ordinary_link
     seen: list = []
     real = rn.exit_keepouts
 
-    def spy(scene, cs, nets=None):
-        got = real(scene, cs, nets=nets)
+    def spy(scene, cs, nets=None, **kw):
+        got = real(scene, cs, nets=nets, **kw)
         seen.extend(sorted({it.owner for it in got}))
         return got
 

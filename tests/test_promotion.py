@@ -71,6 +71,8 @@ def test_c3_usb_routes_cc2_when_usb_dp_is_laid_first_and_r_cc2_keeps_its_way_out
     `CC2`'s `J1.B5 -> R_CC2.1` is open."""
     out = _once(_copy(tmp_path, "c3_usb"), first=("USB_DP", "CC2"))
     assert "CC2" not in out.unrouted, _fails(out)
+    # USB_DN's connector pads keep every exit they have while the split pair's USB_DP is laid, and the note says exits.
+    assert "USB_DP: J1.A6 -> U3.1 found no route clear of the exits kept for J1.A7, J1.B7 (each kept for its own net, routed later), and was laid within its clearance" in out.notes, [n for n in out.notes if "kept" in n]
     assert out.stats.get("seal_retries", 0) >= 1, out.stats.get("seal_retries")
     assert _fails(out) == [("EN", "R_EN.2", "U1.8")], _fails(out)
 

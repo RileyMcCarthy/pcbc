@@ -1425,3 +1425,44 @@ trades one finding for another. With :25, :27 and :38 blank the sheet is hard 0 
 reaches fab. The tool does not yet meet C4 and C5 hung in line with U1's AVDD and DVDD pins beside R3, R4 and R5 on
 the same side, nor one AIN3 wire into U1.6 between U1's VSS and labels: `verify/r2-sch/ds2.md`.
 
+
+## Status 2026-10-19 (round 4: the owner's DS2 core, laid out round his locks)
+
+His `schematic.core.py`, unedited (40 lines), stopped at sch with 5 hard findings and named :25
+`SchPlace("C5", to="U1.DVDD")`, :27 `SchPlace("C4", to="U1.AVDD")` and :38 `SchNet("AIN3", wire_mm=220)`. :25 and :27
+are legal locks the tool now meets; :38 is refused with the fact. Measurements and logs: `verify/r4-ds2/`.
+
+**A nest of hangers.** A part some core `to=` line hangs a part off has every `to=` hanger of it, core or met, placed
+as one nest (`sch_auto._place_region`):
+
+- the hanger off a pin that lies under another hanger's first pose (beyond its pin on the side it hangs to, within its
+  keepout's reach: `sch_place.hang_of`, `nests_inside`) is placed first, so it takes the near spot; file order stands
+  between hangers that do not nest, and a cycle falls back to file order;
+- an outer hanger keeps its first pose as far out as it must go (it no longer flips to its other pose after 12.7 mm,
+  and a second cap no longer tries its other pose first), and its keepout and the pull clear the inner hangers' names
+  (`text_zone`: without it C4's Reference sat across its own VDDA wire and R5's beside R4);
+- a series resistor whose neighbouring pins on that side carry nest hangers hangs (up off the top pin, else down)
+  instead of lying in line, where its name has no lane between the neighbours' wires;
+- the layout loop pushes a nest member out instead of flipping it.
+
+On DS2: C4 nearest, C5 with C6 beside it, R5, R4, all hanging down off U1's right side, R3 up off RX.
+
+**A supply pin a core line hangs a part off is wired** to it in a straight line at any distance
+(`sch_emit._attach_locked`): the power limit (15.24 mm) otherwise gave U1.DVDD a 3V3 symbol with no spot between
+ADC_DRDY on pin 14 and VDDA on pin 12. **A supply hanger whose symbol's spot lies under a nest neighbour's wire** (C5's
+3V3 wire over C4's VDDA pin, one pin up) stands far enough out that the symbol and the net's PWR_FLAG turn down on its
+wire past the labels of the pins below (`sch_place._symbol_room`; C4 at 31.75 mm), and a PWR_FLAG with no clean spot
+nearer tries its pins' wires out to 25.4 mm (J2.1's spots all ran through J2's VDDA arrow).
+
+**The refusal states why.** A power symbol drawn with no spot that touches nothing records what its spots meet
+(`sch_emit._hat_blocked_fact`), and a refusal that names a line for a finding through that symbol carries it. On his
+core (KiCad's drawing, hard 1): `wire AIN3 runs through VSS symbol at U1 (each of the 17 spots for the VSS symbol on
+U1.5 (AVSS) touches something; the spots meet GND symbol at U1 (7), wire AIN3 (6), label AIN2 at U1.7 (3), symbol R10
+(3), wire GND (3), label nRESET at U1.3 (1), wire nRESET (1))`, from :38. The lock is a wire from the inputs region
+into U1.6 along its row; U1.5's VSS symbol, one pin above, points down across it at every stub, up across U1.4's GND
+stub, and a route entering pin 6 from below crosses the AIN2 and REFN_F labels on pins 7 and 8. A sideways power symbol
+is a vocabulary change (`SchPower` rotate 0 or 180) and the owner's to make.
+
+**Measured** (KiCad's vector, `pcbc sch` on a copy): his core rc 1, hard 1 (was 5), :38 named alone; his core without
+:38 rc 0, hard 0. node's sheet moves: U4 is a nest (C_BME's core line), and R_SDA and R_SCL now nest with their names
+beside them: tight pairs 6 -> 5, wire 555.0 -> 548.6 mm; every other number and the other seven pictures unchanged.

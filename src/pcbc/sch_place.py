@@ -657,7 +657,7 @@ def _apply_attach(spec: SchPlaceSpec, part, other, other_pin_name: str, occupied
         and abs((getattr(o, "attach_dir", (0.0, 0.0)) or (0.0, 0.0))[1] - step[1]) < 0.5
     ]
     under: list = []
-    if side_hangers and not face_park:
+    if side_hangers and not face_park and crowd:  # only a nest's hangers (`sch_auto._place_region`) nest
         t0 = ox * -step[1] + oy * step[0]
         sign, reach = _hang_span(part, our, poses[0], step, kinds)
         under = [o for o in side_hangers if nests_inside((step, t0, sign, reach), o.attach_wire[0][0] * -step[1] + o.attach_wire[0][1] * step[0])]

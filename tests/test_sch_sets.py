@@ -783,41 +783,35 @@ SchNet("UART_TX", wire_mm=120)
 """
 
 
-def test_the_owners_ds2_core_names_the_lines_its_findings_come_from(tmp_path: Path):
-    """refute2:sch (2026-10-17): the owner's DS2 core stops at sch with 5 hard findings, and the refusal named none of his
-    lines. Laid out without each (`sch_emit.relation_causes`), three lower the count: :25 `SchPlace("C5", to="U1.DVDD")`,
-    :27 `SchPlace("C4", to="U1.AVDD")` (C4 and C5 hung off U1's right side beside R3, R4 and R5) and :38
-    `SchNet("AIN3", wire_mm=220)` (one AIN3 wire into U1.6 past U1's left-side symbols and labels); a SchNet wire limit is a
-    lock as much as an attach. Mutation: no SchNet line is tried (`limits_of = []`) - :38 is not named."""
+def test_the_owners_ds2_core_stops_only_on_its_ain3_wire_and_names_that_line(tmp_path: Path):
+    """The owner's DS2 core stopped at sch with 5 hard findings, naming :25 `SchPlace("C5", to="U1.DVDD")`, :27
+    `SchPlace("C4", to="U1.AVDD")` and :38 `SchNet("AIN3", wire_mm=220)` (refute2:sch 2026-10-17). :25 and :27 are met now
+    (C4, C5, C6, R5 and R4 nest down off U1's right side, `sch_auto._place_region`): one finding is left, AIN3's wire
+    into U1.6 through the VSS symbol of U1.5 (AVSS) one pin above, and the refusal names :38 alone (round 4, ds2-r4:
+    pcbc's boxes hard 1, measured `verify/r4-ds2/`). Mutation: no SchNet line is tried (`limits_of = []`) - nothing named."""
     from pcbc.build import _relation_locks_fact
 
     board = _ds2_copy(tmp_path)
     (board.parent / "schematic.core.py").write_text(DS2_OWNER_CORE)
     _sheet, rep = _emit(board)
-    assert rep["readability"]["hard"] > 0, rep["readability"]["detail"]
+    assert rep["readability"]["detail"] == {"wire_through_text": ["wire AIN3 runs through VSS symbol at U1"]}, rep["readability"]["detail"]
     fact = _relation_locks_fact(load_board(board), rep)
-    assert fact.startswith("; the findings come from the locks at "), fact
-    for named in ('schematic.core.py:25 (SchPlace("C5", to="U1.DVDD"))', 'schematic.core.py:27 (SchPlace("C4", to="U1.AVDD"))',
-                  'schematic.core.py:38 (SchNet("AIN3", wire_mm=220))'):
-        assert named in fact, fact
-    # A line is named only by a sheet with no more hard findings: a pass laid out from scratch has many (22 on this core
-    # with J2's line left out) and loses some of these by being another sheet (mutation: the count condition removed
-    # from `relation_causes` and from the loop's stop - J2's line is named off a 22-finding pass).
-    import re
-
-    counts = [int(k) for k in re.findall(r"that sheet has (\d+) hard finding", fact)]
-    assert counts and max(counts) <= rep["readability"]["hard"], fact
+    assert fact == (
+        '; the findings come from the lock at schematic.core.py:38 (SchNet("AIN3", wire_mm=220)): '
+        "without it 1 of the 1 hard finding pcbc's text boxes give is gone (that sheet has 0 hard findings)"
+    ), fact
 
 
 @pytest.mark.kicad
 def test_the_owners_ds2_refusal_names_only_the_lines_kicads_drawing_confirms(tmp_path: Path):
     """Round 3: the build's refusal on the owner's unedited DS2 core named :4 `SchPlace("J2", mirror="y")` and :15
-    `SchPlace("C11", to="R8.2")` beside :25, :27 and :38. pcbc's text boxes credit each of the two with a finding, but
-    the sch stage gates on KiCad's drawing, and with either line blanked `pcbc sch` stops on the same five findings
-    (verify/r2-refute-parts-sch ds2-d4, ds2-d15). A screened line is now named only when the sheet laid out without it,
-    drawn and scored by KiCad as the gate scores it, has lost one of the gated findings with no more hard findings, and
-    the fact names what it lost. Measured here and by blanking each line in the file: :25 -> 4 hard (3 gone), :27 -> 2
-    hard (4 gone), :38 -> 4 hard (AIN3's). Mutation: every screened line confirmed (KiCad unasked) - :4 and :15 named."""
+    `SchPlace("C11", to="R8.2")` beside :25, :27 and :38, lines KiCad's drawing does not confirm. A screened line is named
+    only when the sheet laid out without it, drawn and scored by KiCad as the gate scores it, has lost one of the gated
+    findings with no more hard findings. Round 4 (ds2-r4): KiCad's drawing of his core has 1 hard finding (it had 5), the
+    AIN3 wire through U1.5's VSS symbol, and only :38 is named, with what every spot of that symbol meets
+    (`sch_emit._hat_blocked_fact`): its wire is the lock, and the symbol cannot stand clear of it (measured
+    `verify/r4-ds2/`). Mutation: every screened line confirmed (KiCad unasked) - more lines named; the spots fact dropped
+    (`hat_blocked` empty) - the fact loses its parenthesis."""
     from pcbc.build import _kicad_findings, _relation_locks_fact
 
     board = _ds2_copy(tmp_path)
@@ -825,12 +819,72 @@ def test_the_owners_ds2_refusal_names_only_the_lines_kicads_drawing_confirms(tmp
     design = load_board(board)
     _sheet, rep = _emit(board)
     hard, gated = _kicad_findings(design, "ds2_addon")
-    assert hard == 5, gated
+    assert (hard, gated) == (1, ["wire_through_text: wire AIN3 runs through VSS symbol at U1"]), gated
     fact = _relation_locks_fact(design, rep, gated, name="ds2_addon")
     named = sorted(int(n) for n in __import__("re").findall(r"schematic\.core\.py:(\d+) \(", fact))
-    assert named == [25, 27, 38], fact
-    assert 'schematic.core.py:38 (SchNet("AIN3", wire_mm=220)): laid out without it, KiCad\'s drawing of that sheet has 4 hard findings, and this one is gone: wire_through_text: wire AIN3 runs through VSS symbol at U1' in fact, fact
-    assert "schematic.core.py:27 (SchPlace(\"C4\", to=\"U1.AVDD\")): laid out without it, KiCad's drawing of that sheet has 2 hard findings" in fact, fact
+    assert named == [38], fact
+    assert fact.startswith(
+        '; the findings come from the lock at schematic.core.py:38 (SchNet("AIN3", wire_mm=220)): laid out without it, '
+        "KiCad's drawing of that sheet has 0 hard findings, and this one is gone: wire_through_text: wire AIN3 runs through "
+        "VSS symbol at U1 (each of the 17 spots for the VSS symbol on U1.5 (AVSS) touches something; the spots meet "
+    ), fact
+    assert "wire AIN3 (6)" in fact, fact
+
+
+def _ds2_owner_sheet(tmp_path: Path, blank: tuple = ()) -> tuple[dict, dict, object]:
+    """The owner's DS2 core with the given lines blanked (every other line keeps its number): the report, the parts by
+    ref and the drawn sheet."""
+    board = _ds2_copy(tmp_path)
+    lines = DS2_OWNER_CORE.split("\n")
+    for n in blank:
+        lines[n - 1] = ""
+    (board.parent / "schematic.core.py").write_text("\n".join(lines))
+    _sheet, rep = _emit(board)
+    return rep, {p.ref: p for p in rep["_parts"]}, rep["_sheet"]
+
+
+def test_the_owners_ds2_core_without_its_ain3_wire_lays_out_his_locks_readably(tmp_path: Path):
+    """The owner's DS2 core with only :38 `SchNet("AIN3", wire_mm=220)` blanked: hard 0 (round 4, ds2-r4; before, :25 and
+    :27 had to go too: `verify/r2-sch/ds2.md`). His locks C4 to U1.AVDD (pin 12) and C5 to U1.DVDD (pin 13), with R3, R4 and
+    R5 hung off pins 16, 15 and 14 of the same side, are met as an engineer draws them:
+    - a nest: C4 nearest, then C5 with C6 beside it, then R5 and R4, each hanging down past the pins below it, and R3 up
+      off the top pin (`sch_auto._place_region` orders it, `sch_place._apply_attach` keeps the outer ones' first pose and
+      clear of the inner ones' names, and a series resistor with nest neighbours hangs instead of lying in line);
+    - U1.DVDD wired to C5.1 although 3V3 is a supply and they are farther apart than the 15.24 mm power limit (his line
+      hangs C5 there; the symbol U1.13 would carry has no spot between pins 14 and 12);
+    - C4 standing far enough out that VDDA's symbol and flag turn down on its wire past the AIN labels
+      (`sch_place._symbol_room`): C5's 3V3 wire runs over C4's pin, one pin up.
+    Mutations, each failing here: no nest order (`nest_waits` False), the second cap flips as before (`under` ignored),
+    no room for an inner hanger's name (C4's name cut off by its VDDA wire, R5's beside R4: ambiguous names 2 -> 4), the
+    pull ignores that room (2 -> 3), crowded series resistors lie in line, the supply attach not wired, no symbol room, no far flag spots, the outer
+    hanger's first pose kept only 12.7 mm, nest members flipped by the loop (`verify/r4-ds2/mutations-*.txt`)."""
+    rep, by, sheet = _ds2_owner_sheet(tmp_path, blank=(38,))
+    assert rep["readability"]["hard"] == 0, rep["readability"]["detail"]
+    # Each nest hanger's name reads as its own (measured round 4: C6's Value beside C5 is C6 hung `along` C5, and R6 is
+    # in the inputs region).
+    assert rep["readability"]["_ambiguous"] == ["C6's Value is 1.51 mm from C5 and 3.64 mm from C6", "R6's Value is 1.09 mm from R7 and 1.90 mm from R6"], rep["readability"]["_ambiguous"]
+    from pcbc.sch_place import body_aabb, pin_world
+
+    def pin(ref, num):
+        return pin_world(by[ref], next(p for p in by[ref].pins if p.number == num))
+
+    def hangs_down(ref, net):
+        p = next(q for q in by[ref].pins if q.net == net)
+        _x, y = pin_world(by[ref], p)
+        return y < (body_aabb(by[ref])[1] + body_aabb(by[ref])[3]) / 2.0
+
+    for ref, net in (("C4", "VDDA"), ("C5", "3V3"), ("C6", "3V3"), ("R5", "ADC_DRDY"), ("R4", "ADC_TX")):
+        assert hangs_down(ref, net), ref
+    assert not hangs_down("R3", "ADC_RX")
+    xs = [by[r].x for r in ("C4", "C5", "C6", "R5", "R4")]
+    assert xs == sorted(xs) and len(set(xs)) == 5, xs
+    # U1.DVDD (pin 13) and C5's 3V3 pin are joined by one straight 3V3 wire.
+    (ux, uy), (cx, cy) = pin("U1", "13"), pin("C5", next(p.number for p in by["C5"].pins if p.net == "3V3"))
+    assert abs(uy - cy) < 1e-6 and cx - ux > 15.24
+    assert any(s[4] == "3V3" and abs(s[1] - uy) < 1e-6 and abs(s[3] - uy) < 1e-6 and min(s[0], s[2]) <= ux + 1e-6 and max(s[0], s[2]) >= cx - 1e-6 for s in sheet.segs), [s for s in sheet.segs if s[4] == "3V3"]
+    # VDDA's symbol and flag stand on U1.AVDD's wire, not at J2.
+    vdda = [o for o in sheet.occupants if o.kind == "hat" and o.net == "VDDA"]
+    assert sorted(o.owner for o in vdda) == ["J2", "U1", "U1"], [(o.owner, o.box) for o in vdda]
 
 
 def test_the_owners_ds2_core_without_the_three_named_lines_is_readable(tmp_path: Path):

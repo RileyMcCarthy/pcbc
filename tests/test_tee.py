@@ -112,8 +112,9 @@ def test_the_tee_numbers_are_derived():
 
 def test_the_fixture_routes_its_tee_as_one_object(tmp_path: Path):
     """VBUS routes: each lead is its own link's copper at 0.4 mm from its pad to one tee point, the trunk leaves that
-    point at 0.781 mm for R1.1, the point lies within the 4.7998 mm span of both pads (3.2879 and 2.3718 mm since
-    round 3b, 2026-10-19, `verify/r3b-router/b1-fix-tee.json`, when bench B1's model charged both leads from their
+    point at 0.781 mm for R1.1, the point lies within the 4.7998 mm span of both pads (3.2834 and 2.3656 mm since
+    r3-grid met parts-r3, round 4, 2026-10-19, verify/r4-router/tee-fixture.txt: J1's pads on the 0.05 mm grid; 3.2879
+    and 2.3718 mm since round 3b, 2026-10-19, `verify/r3b-router/b1-fix-tee.json`, when bench B1's model charged both leads from their
     pad's edge; 2.4225 and 3.2306 mm in round 3; 4.3238 and 2.4891 mm before the router judged each lead at its
     solved current), and no lead and the trunk meet anywhere else (they share exactly that one end)."""
     design, job, got = _route(_board(tmp_path))
@@ -121,7 +122,7 @@ def test_the_fixture_routes_its_tee_as_one_object(tmp_path: Path):
     (tee,) = got.stats["tees"]
     assert tee["station"] == "J1.VBUS" and tee["leads"] == list(LEADS) and tee["trunk"] == TRUNK
     assert tee["bound_mm"] == 4.7998 and all(d <= tee["bound_mm"] for d in tee["from_pads_mm"].values()), tee
-    assert tee["from_pads_mm"] == {"J1.A4B9": 3.2879, "J1.B4A9": 2.3718}, tee
+    assert tee["from_pads_mm"] == {"J1.A4B9": 3.2834, "J1.B4A9": 2.3656}, tee
     pt = tuple(tee["point"])
     vb = [p for p in got.pieces if p.net == "VBUS"]
     by = {k: [p for p in vb if p.link == k] for k in (*LEADS, TRUNK)}
@@ -142,18 +143,20 @@ def test_the_router_refuses_a_tee_whose_lead_is_rated_under_its_solved_current(t
     needs under 0.4 mm there). Round 3b (2026-10-19): bench B1's model charges both leads from their pad's edge; in
     round 3 it shorted the part of B4A9's first segment past the edge and charged A4B9's inside the pad, gave this
     point 1.2482 A and refused it, and laid (14.524, 10.968) at a "solved" 0.9908 / 1.0092 A that the copper does not
-    do (its leads, 3.178 and 4.002 mm with 0.70 mm of each inside its pad, split 1.1426 / 0.8574 A)."""
+    do (its leads, 3.178 and 4.002 mm with 0.70 mm of each inside its pad, split 1.1426 / 0.8574 A). Round 4 (2026-10-19,
+    verify/r4-router/tee-fixture.txt), J1's pads on the 0.05 mm grid: the same point is refused at 1.3792 A (0.468 mm
+    needed) and the tee laid at (15.54, 10.968) splits 0.8137 / 1.1863 A."""
     design, job, got = _route(_board(tmp_path))
     assert got.unrouted == [], (got.unrouted, [f.why for f in got.failed])
     (tee,) = got.stats["tees"]
-    assert tuple(tee["point"]) == (15.54, 10.968) and tee["solved_a"] == {"J1.A4B9": 0.7911, "J1.B4A9": 1.2089}, tee
+    assert tuple(tee["point"]) == (15.54, 10.968) and tee["solved_a"] == {"J1.A4B9": 0.8137, "J1.B4A9": 1.1863}, tee
     refused = {tuple(r["point"]): r for r in tee["refused"]}
     assert set(refused) == {(16.302, 10.206)}, list(refused)
     r = refused[(16.302, 10.206)]
-    assert r["solved_a"] == {"J1.A4B9": 0.6064, "J1.B4A9": 1.3936}, r
+    assert r["solved_a"] == {"J1.A4B9": 0.6208, "J1.B4A9": 1.3792}, r
     assert any(
-        f.startswith("J1.B4A9's lead J1.B4A9~J1.VBUS carries 1.3936 A (sized for 1 A, J1.VBUS's 2 A split evenly")
-        and "its 0.4 mm on F.Cu" in f and "carries 1.3936 A, where current_width_mm gives 0.4750 mm at 10 C (the B.Cu pour)" in f
+        f.startswith("J1.B4A9's lead J1.B4A9~J1.VBUS carries 1.3792 A (sized for 1 A, J1.VBUS's 2 A split evenly")
+        and "its 0.4 mm on F.Cu" in f and "carries 1.3792 A, where current_width_mm gives 0.4680 mm at 10 C (the B.Cu pour)" in f
         for f in r["facts"]
     ), r["facts"]
 
@@ -315,14 +318,15 @@ def test_the_fixture_reaches_fab_with_its_tee_and_every_gate_holds(built):
 @pytest.mark.kicad
 def test_the_emitted_tee_is_the_one_the_router_solved_and_its_leads_are_judged_there(built):
     """The tee is held as laid through the relaxer (round 3): the emitted board's split, solved by the route gate
-    (`tool_spice.tee_lead_fails`), is the router's own, 0.7911 / 1.2089 A (round 3b), and no lead piece fails. Pulled taut (before
+    (`tool_spice.tee_lead_fails`), is the router's own, 0.8137 / 1.1863 A (round 4, J1 on the grid; 0.7911 / 1.2089 A in
+    round 3b), and no lead piece fails. Pulled taut (before
     round 3) B4A9's lead folded back along its trunk for 0.9 mm and carried 1.2202 A."""
     board, result = built
     route = next(s for s in result["steps"] if s.get("stage") == "route")
     (tee,) = route["route_stats"]["tees"]
     leads = route["tee_leads"]
     assert leads["fails"] == [], leads["fails"]
-    assert {v["pad"]: v["solved_a"] for v in leads["leads"].values()} == tee["solved_a"] == {"J1.A4B9": 0.7911, "J1.B4A9": 1.2089}, (leads, tee)
+    assert {v["pad"]: v["solved_a"] for v in leads["leads"].values()} == tee["solved_a"] == {"J1.A4B9": 0.8137, "J1.B4A9": 1.1863}, (leads, tee)
 
 
 @pytest.mark.kicad
@@ -340,9 +344,10 @@ def test_the_route_gate_fails_a_lead_rated_under_its_solved_current(built):
     cs = compile_design(load_board(board)).constraints
     text = (board.parent / "layout" / "tee" / "routed" / "layout.kicad_pcb").read_text()
     fails, rows = tee_lead_fails(text, roles_doc(text), cs, board_pad_geoms(text))
-    assert fails == [] and rows["J1.B4A9~J1.VBUS"]["solved_a"] == 1.2089, (fails, rows)
+    assert fails == [] and rows["J1.B4A9~J1.VBUS"]["solved_a"] == 1.1863, (fails, rows)
     bad = text
-    for a, b in (("12.600089 12.440064", "12.600089 11.339966"), ("12.600089 11.339966", "12.972055 10.968"), ("12.972055 10.968", "15.54 10.968")):
+    # A4B9's lead as the router lays it on the grid placement (round 4, verify/r4-router/tee-fixture.txt).
+    for a, b in (("12.600089 12.430064", "12.600089 11.621911"), ("12.600089 11.621911", "13.254 10.968"), ("13.254 10.968", "15.54 10.968")):
         seg = f"(start {a})\n\t\t(end {b})\n\t\t(width 0.4)"
         bad = _mutated(bad, seg, seg.replace("(width 0.4)", "(width 0.1)"))
     fails, rows = tee_lead_fails(bad, roles_doc(bad), cs, board_pad_geoms(bad))
@@ -421,7 +426,8 @@ def test_the_tees_station_is_one_station_for_the_feed_order(built):
 @pytest.mark.kicad
 def test_the_ampacity_walk_takes_each_lead_at_its_solved_current_and_the_trunk_at_the_whole(built):
     """`power_bottlenecks`: a row per lead at the current bench B1's model solves for its pad on the emitted board
-    (round 3b, 2026-10-19: 0.7911 and 1.2089 A; the 1 A share each was sized for is said in the row beside it) and the
+    (round 4, 2026-10-19, J1 on the grid: 0.8137 and 1.1863 A; 0.7911 and 1.2089 A in round 3b; the 1 A share each was
+    sized for is said in the row beside it) and the
     Path's row at 2 A with the leads' copper rated unbounded. Without the lead copper given (`leads=`), the 2 A row's
     best path runs through a 0.4 mm lead and is under current."""
     from pcbc.compile import compile_design
@@ -438,8 +444,8 @@ def test_the_ampacity_walk_takes_each_lead_at_its_solved_current_and_the_trunk_a
     main = rows["VBUS (Path line 26)"]
     a = rows["VBUS (Path line 26, lead J1.A4B9)"]
     b = rows["VBUS (Path line 26, lead J1.B4A9)"]
-    assert main["amps"] == 2 and a["amps"] == 0.7911 and b["amps"] == 1.2089, (a["amps"], b["amps"])
-    assert a["sized_a"] == b["sized_a"] == 1.0 and b["solved"] == "1.2089 A solved (bench B1's model)", b
+    assert main["amps"] == 2 and a["amps"] == 0.8137 and b["amps"] == 1.1863, (a["amps"], b["amps"])
+    assert a["sized_a"] == b["sized_a"] == 1.0 and b["solved"] == "1.1863 A solved (bench B1's model)", b
     assert "1 A per lead: an assumption" in a["share"]
     assert main["verdict"] == "ok" and a["verdict"] == "ok" and b["verdict"] == "ok", (main, a, b)
     blind = power_bottlenecks(job, text)["VBUS (Path line 26)"]
@@ -451,7 +457,8 @@ def test_bench_b1_reports_each_pads_share_against_the_share_its_lead_was_sized_f
     """SPICE bench B1 (`tool_spice`): the station is one node off the board, so the copper sets each pad's share.
     Since round 3 (2026-10-18) the router judges each tee it lays at its solved split and refused the tee point 2.49 mm
     from B4A9 (B1 solved 1.3936 A through B4A9 there, which its 0.4 mm lead does not carry: 0.475 mm needed); the tee
-    it lays (round 3b), 3.29 mm from A4B9 and 2.37 mm from B4A9, solves 0.7911 and 1.2089 A against the 1 A each lead
+    it lays (round 4, J1 on the grid), 3.28 mm from A4B9 and 2.37 mm from B4A9, solves 0.8137 and 1.1863 A (0.7911 and
+    1.2089 A in round 3b) against the 1 A each lead
     was sized for: the even split does not hold, the row says so, and the leads carry it. The router's own solve
     (`tool_spice.solve_py`) and ngspice agree to the printed digit."""
     if not (shutil.which("ngspice") or Path("/opt/homebrew/bin/ngspice").exists()):
@@ -461,11 +468,11 @@ def test_bench_b1_reports_each_pads_share_against_the_share_its_lead_was_sized_f
     board, _result = built
     got = bench_b1(board, out=tmp_path / "spice")
     (row,) = got["paths"]
-    assert row["station_pads"] == {"J1.A4B9": 0.7911, "J1.B4A9": 1.2089}, row["station_pads"]
+    assert row["station_pads"] == {"J1.A4B9": 0.8137, "J1.B4A9": 1.1863}, row["station_pads"]
     assert "tee" in row, "each pad's solved share beside the share its lead was sized for"
-    assert row["tee"]["J1.B4A9"] == {"solved_a": 1.2089, "sized_a": 1.0, "lead": "J1.B4A9~J1.VBUS", "ratio": 1.2089}, row["tee"]
+    assert row["tee"]["J1.B4A9"] == {"solved_a": 1.1863, "sized_a": 1.0, "lead": "J1.B4A9~J1.VBUS", "ratio": 1.1863}, row["tee"]
     assert "1 A per lead: an assumption" in row["share"]
-    assert any("J1.B4A9 carries 1.209 A, more than the 1 A its lead J1.B4A9~J1.VBUS was sized for" in n for n in row["notes"]), row.get("notes")
+    assert any("J1.B4A9 carries 1.186 A, more than the 1 A its lead J1.B4A9~J1.VBUS was sized for" in n for n in row["notes"]), row.get("notes")
     assert row["verdict"] == "pass" and row["over"] == [], row["over"]
 
 

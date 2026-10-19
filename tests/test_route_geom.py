@@ -1066,11 +1066,14 @@ def test_the_measurement_functions_refuse_a_non_finite_coordinate():
 PROBE_PADS = (
     ("c3_usb", "J1", "A4B9", "custom gr_poly, concave: the hull is a superset"),
     ("c3_usb", "J1", "1", "oval pad with an oval drill: exact"),
-    ("c3_usb", "U1", "49", "chamfered roundrect: the chamfer is ignored, a superset"),
+    # EasyEDA's ESP32-C3-MINI-1 land since the parts round: pad 49's first block is a custom pad whose polygon draws the
+    # chamfer, a convex hull, so it is read exactly (KiCad's ESP32-C6 drew it as a chamfered roundrect, read as the
+    # roundrect, a superset; that reading is pinned on the KiCad land in test_route_scene).
+    ("c3_usb", "U1", "49", "custom polygon with the corner chamfer drawn: exact"),
     ("ds2", "J1", "1", "thru_hole rect with a round drill: exact"),
 )
 PROBE_RING = 8
-PROBE_EXACT = 25
+PROBE_EXACT = 26  # 25 on KiCad's ESP32-C6 land, whose chamfered pad 49 was read as its superset (2026-10-17, the parts round)
 """Of the 32 probes, how many KiCad's `actual` and pcbc's `gap` agree on to 4 dp (measured
 2026-09-20, KiCad 10.0.6; `docs/r2-measurements.md` S3). The other seven are the two supersets A.1
 declares — the hulled concave shield pad and the ignored chamfer — and the probes that land inside
@@ -1249,3 +1252,15 @@ def test_the_constants_are_the_ones_the_rest_of_pcbc_uses():
 
     assert MICRO_MM == BAR_MICRO_MM == 0.2, "copper_bar.MICRO_MM and KiCad's track_segment_length"
     assert NM == 1e-6 and EPS_MM == 1e-4 and MAX_PTS == 16
+
+
+def test_a_stub_at_exactly_need_plus_eps_on_the_nm_grid_clears_whichever_way_the_last_bit_falls():
+    """`pad_exits` puts a stub at exactly `need + EPS_MM` from the pad beside its own. blinky's LED out of EasyEDA's
+    KT-0603R: D1.2's top edge 12.9, the 0.16 mm leg at 13.1801 — 0.2001 mm of air in nanometres, 0.20009999999999913
+    in double precision, so every hop candidate was refused at "0.2 of 0.2". KiCad's LED_0603 (edge 12.975, leg
+    13.2551) passed by the same last bit. A nanometre short is still refused."""
+    pad = rect_shape(30.45, 12.5, 0.8, 0.8)
+    assert clears(track_shape((31.75, 13.1801), (10.6702, 13.1801), 0.16), pad, 0.2)
+    assert clears(track_shape((31.75, 13.2551), (10.6702, 13.2551), 0.16), rect_shape(30.52, 12.5, 0.875, 0.95), 0.2)
+    assert not clears(track_shape((31.75, 13.18), (10.6702, 13.18), 0.16), pad, 0.2)
+    assert not clears(track_shape((31.75, 13.180099), (10.6702, 13.180099), 0.16), pad, 0.2)

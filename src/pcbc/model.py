@@ -555,6 +555,9 @@ class Part:
     origin: Path | None = None
     pins: dict[str, Pin] = field(default_factory=dict)
     optional_pins: tuple[str, ...] = ()
+    # `parts.PartRecord`: the library facts decided when board.py loaded (docs/direction.md §4d) — whether its
+    # orientation matters, whether it is the LCSC/EasyEDA pair, and its registration against JLC's footprint. Fab reads it.
+    record: object | None = field(default=None, compare=False, repr=False)
 
     def __call__(self, ref: str, **pin_nets: object) -> Instance:
         from .circuit import instantiate

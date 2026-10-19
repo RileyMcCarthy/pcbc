@@ -78,7 +78,7 @@ def test_a_thermal_array_reaches_fab_and_its_note_orders_the_holes_filled(tmp_pa
     so this branch was dead until this fixture. Measured 2026-09-25: 24 barrels, 9.63 K/W, 9.63 C at
     1 W against a 10 C budget."""
     board = _copy(tmp_path, FIXTURES / "thermal" / "thermal.py")
-    shutil.copytree(EXAMPLES / "c3_usb" / "components" / "Espressif", tmp_path / "components" / "Espressif")
+    shutil.copytree(EXAMPLES / "c3_usb" / "components" / "Espressif", tmp_path / "components" / "Espressif", dirs_exist_ok=True)
     result = build_job(board, upto="fab", force=True)
     assert result["error"] is None and result.get("ok"), result["error"]
     thermal = _route(result)["thermal"]
@@ -108,7 +108,7 @@ def test_a_lock_whose_two_free_ends_the_router_joins_to_one_pad_builds(tmp_path:
     (`route_relax.free_ends_held`), and the board reaches fab with both links in place."""
     src = EXAMPLES / "buck"
     board = _copy(tmp_path, src / "buck.py")
-    shutil.copytree(src / "components", tmp_path / "components")
+    shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)
     put_core(tmp_path / "layout.core.py", 'Seg("GND", (24.0, 2.0), (24.0, 6.5), width=0.3, layer="F.Cu")\n')
     result = build_job(board, upto="fab", force=True)
     assert result["error"] is None and result.get("ok"), result["error"]

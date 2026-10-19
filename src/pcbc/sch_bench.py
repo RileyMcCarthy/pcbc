@@ -133,6 +133,9 @@ def _page(rows: list[tuple[str, bool]]) -> None:
             else:
                 parts.append(f"<figure><figcaption>{label}</figcaption></figure>")
         parts.append("</div>")
+    # A run that fails on a score alone writes no picture, so nothing has made the folder yet (parts-r2: six cases
+    # failed on FileNotFoundError here, hiding the score facts they stopped on).
+    OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "index.html").write_text("\n".join(parts))
 
 

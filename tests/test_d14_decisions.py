@@ -799,7 +799,7 @@ def test_place_to_a_pin_with_a_same_net_sibling_keeps_the_siblings_corridor(tmp_
 
     work = tmp_path / "p2"
     work.mkdir()
-    shutil.copytree(EXAMPLES / "node" / "components", work / "components")
+    shutil.copytree(EXAMPLES / "node" / "components", work / "components", dirs_exist_ok=True)
     write_split(work / "p2.py", P2_SIBLING)
     _design, pl = _placed(work / "p2.py")
     assert pl.error is None, pl.error

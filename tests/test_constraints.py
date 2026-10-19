@@ -138,6 +138,11 @@ def test_the_five_boards_keep_todays_classes_and_nets(tmp_path: Path):
                     c["patterns"] = [x for x in c["patterns"] if x != "LOAD"]
             if c["name"] == "Default" and name == "node":
                 c["patterns"] = ["LOAD"]
+        # docs/direction.md §4d (the parts round): U2 is C51118's EasyEDA land, KiCad's SOT-23-5 turned 90 degrees, so
+        # its Place line sets rot=270 to keep the pads where KiCad's land had them; nothing else of a place moved.
+        for p in was["places"]:
+            if name in ("c3_usb", "node") and p["ref"] == "U2":
+                p.update(rot=270.0, rot_set=True)
         now = json.loads(json.dumps(compile_design(load_board(path)).to_dict()))
         assert "krt" not in now and "net_order" not in now
         for key in ("keepouts", "places", "regions", "planes"):
@@ -262,7 +267,7 @@ def test_a_controlled_pair_on_four_layers_wants_its_plane_declared(tmp_path: Pat
     """F.6 at compile: node with planes=[] is refused before any geometry."""
     src = (EXAMPLES / "node" / "node.py").read_text().replace('planes=[("GND", "In1.Cu"), ("3V3", "In2.Cu")]', "planes=[]")
     write_split(tmp_path / "node.py", src)
-    shutil.copytree(EXAMPLES / "node" / "components", tmp_path / "components")
+    shutil.copytree(EXAMPLES / "node" / "components", tmp_path / "components", dirs_exist_ok=True)
     assert compile_constraints(load_board(tmp_path / "node.py")).refusals == (
         'USB_DP: 90 ohm on F.Cu (Pair line 62) has no reference plane: In1.Cu, the layer next to F.Cu, is not in Board(planes=)',
         # S6: the second statement on the board that needs a plane. A `Thermal()` array's whole job

@@ -277,10 +277,12 @@ def _finished_digest(out) -> str:
     return hashlib.sha256(json.dumps(rows).encode()).hexdigest()
 
 
-BUCK_FINISHED = "b3ff79791be10ac6d26538acbd8ddb2b15ad168d6b365e433822856cd0314bd8"
+BUCK_FINISHED = "a36bdf96509805e4fcd26cc22f38c4dad42939af17dea4f5c7ab037a48f3313a"
 """sha256 of buck's in-memory route, every piece of every finished net in order (`_finished_digest`), measured
 on dev 7a71641 before any speed-up (layout.gen.py there b6e08c08...) and unchanged by them. A change to the
-search's arithmetic (its heuristic, its turn costs) moves it."""
+search's arithmetic (its heuristic, its turn costs) moves it. Moved 2026-10-17 by `route_geom.FLOAT_MM` alone (b3ff7979...
+before; with FLOAT_MM at 0 the digest is dev's again, measured): a clearance at exactly need + EPS now clears, and buck
+routes one segment fewer."""
 
 
 def test_buck_finished_copper_is_the_copper_dev_routed(buck_routed):
@@ -288,7 +290,7 @@ def test_buck_finished_copper_is_the_copper_dev_routed(buck_routed):
     assert _finished_digest(out) == BUCK_FINISHED
 
 
-BUCK_SEARCHES = "3df70e4e14d60ea00fd13b1963bfa59537cb19a8c2325e3ab3c6b03525bda23b"
+BUCK_SEARCHES = "122aa9c1ce1cfe02b013ef9636bfb54ede3a7db580feae6ab2a25c899114bed7"  # 3df70e4e... until route_geom.FLOAT_MM (2026-10-17; dev's again with it at 0, measured)
 """sha256 of every A* search buck's route makes — the net, the router's expansion count after it, and the raw
 runs it returns before the pull — measured on dev 7a71641 before any speed-up and unchanged by them. The pull
 smooths most arithmetic slips away (a diagonal priced as a straight step leaves the finished copper as it

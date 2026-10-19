@@ -87,6 +87,14 @@ def check_design(design: Design, pcb: bool = True, notes: list[str] | None = Non
             except FileNotFoundError as exc:
                 fails.append(f"{inst.ref}: {exc}")
 
+    if pcb:
+        # docs/direction.md §4d: a part whose orientation matters is the LCSC/EasyEDA pair, and every part with an LCSC
+        # number registers against JLC's footprint — facts stored when board.py loaded, failed here, before placement.
+        from .parts import facts, record_parts
+
+        record_parts(design, Path(design.source).parent if design.source else None)
+        fails.extend(facts(design))
+
     placed = {p.ref for p in design.places}
     # A part's SchPlace() is optional (docs/schematic-layout.md §2: the sheet is laid out from the netlist) and a second
     # one is refused when schematic.core.py loads (`sch_core.check_facts`).

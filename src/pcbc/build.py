@@ -864,7 +864,7 @@ def _sch_stage(design, board: Path, layout: Path, st, *, name: str) -> tuple[dic
         if step["vector"].get("hard"):
             # §2.6 / PR 5: a hard readability number above 0 is a build error, on every sheet, stated as facts.
             facts = [f"{k}: {m}" for k, ms in (step.get("vector_detail") or {}).items() for m in ms]
-            return step, f"schematic is not readable ({step['vector']['hard']} hard finding{'s' if step['vector']['hard'] != 1 else ''}): " + "; ".join(facts) + _applied_locks_fact(report) + _relation_locks_fact(design, report)
+            return step, f"schematic is not readable ({step['vector']['hard']} hard finding{'s' if step['vector']['hard'] != 1 else ''}): " + "; ".join(facts) + _applied_locks_fact(report) + _relation_locks_fact(design, report, facts, name=name)
     traced = st.fix(seen.record())
     _sch_neighbours(traced, layout, board, SCH_OWNS)
     _stamp_sch(layout, board, design, traced=traced, out_dir=st.dir)
@@ -885,12 +885,40 @@ def _applied_locks_fact(report: dict) -> str:
     return f"; this sheet applies the locks at {lines}, which differ from the sheet laid out without them; laid out without them it has {n} hard finding{'s' if n != 1 else ''} (pcbc's text boxes)"
 
 
-def _relation_locks_fact(design, report: dict) -> str:
+def _kicad_findings(design, name: str) -> tuple[int, list[str]]:
+    """The hard count and hard findings of `design`'s sheet as the sch stage gates them: drawn the build's way (gen
+    written, loaded back, `sheet_text`) into a temp directory and scored on KiCad's own SVG (`sch_score.kicad_vector`)."""
+    import tempfile
+
+    from .sch_emit import emit_from_design
+    from .sch_gen import GEN_FILE, gen_text
+    from .sch_prims import load_gen, sheet_text
+    from .sch_score import kicad_vector
+
+    rep: dict = {}
+    emit_from_design(design, title=name, report=rep)
+    with tempfile.TemporaryDirectory(prefix="pcbc-sch-without-") as td:
+        gen = Path(td) / GEN_FILE
+        gen.write_text(gen_text(design, rep, name))
+        sch = Path(td) / "schematic.kicad_sch"
+        sch.write_text(sheet_text(rep["_header"], load_gen(gen.read_text())))
+        vec = kicad_vector(sch, rep)
+    return int(vec.get("hard") or 0), [f"{k}: {m}" for k, ms in (vec.get("detail") or {}).items() for m in ms]
+
+
+def _relation_locks_fact(design, report: dict, gated: list[str] | None = None, *, name: str = "") -> str:
     """The locks of schematic.core.py the hard findings come from: a relation line (an attach `to=`/`along=`/`below=` the
     auto-layout would not write, a region anchor's rotation or mirror) or a `SchNet` wire limit of a net a finding names,
     each one that, left out, takes one of the findings off the sheet (`sch_emit.relation_causes`). refute2:sch
     2026-10-17: c3_usb's core plus `SchPlace("R_EN", to="U1.3V3")` failed on `wire VBUS runs through GND symbol at U2`
-    and named no line of the file."""
+    and named no line of the file.
+
+    `gated`: the findings the build stopped on (KiCad's text boxes, `sch_score.kicad_vector`). Given, a line pcbc's text
+    boxes name is named only when the sheet laid out without it, drawn and scored by KiCad the same way, has lost one
+    of `gated` and has no more hard findings, and the fact says which of them it lost (round 3: the owner's DS2 named
+    :4 `SchPlace("J2", mirror="y")` and :15 `SchPlace("C11", to="R8.2")`, which pcbc's boxes credited with a finding
+    each while KiCad's drawing without either line has the same five)."""
+    import copy
     import re
 
     from .sch_core import SCH_CORE_FILE
@@ -902,6 +930,44 @@ def _relation_locks_fact(design, report: dict) -> str:
     found = relation_causes(design, facts, vec.get("_involved"), nets)
     if not found:
         return ""
+
+    if gated is not None:
+        gated_set = set(gated)
+        by_line = {x.line: x for x in list(design.sch_places) + list(design.sch_nets) if getattr(x, "line", 0)}
+
+        def kicad_without(lines) -> tuple[int, list[str]]:
+            drop = {id(by_line[n]) for n in lines if n in by_line}
+            run = copy.copy(design)
+            run.sch_places = [x for x in design.sch_places if id(x) not in drop]
+            run.sch_nets = [x for x in design.sch_nets if id(x) not in drop]
+            try:
+                hard, got = _kicad_findings(run, name)
+            except ValueError:
+                return -1, []
+            return hard, [f for f in gated if f not in set(got)]
+
+        def lost_words(hard: int, gone: list[str]) -> str:
+            return (f"laid out without it, KiCad's drawing of that sheet has {hard} hard finding{'s' if hard != 1 else ''}, "
+                    f"and {'this one is' if len(gone) == 1 else 'these are'} gone: " + "; ".join(gone))
+
+        lines = [n for n, _f, _h, _g in found["lines"]]
+        if found.get("together"):
+            hard, gone = kicad_without(lines)
+            if not gone or not 0 <= hard <= len(gated_set):
+                return f"; laid out without the locks at {', '.join(f'{SCH_CORE_FILE}:{n}' for n in lines)} together, KiCad's drawing keeps every one of these findings"
+            named = ", ".join(f"{SCH_CORE_FILE}:{n} ({form})" for n, form, _h, _g in found["lines"])
+            return (f"; laid out without the locks at {named} together, KiCad's drawing of that sheet has {hard} hard finding{'s' if hard != 1 else ''}, "
+                    f"and {'this one is' if len(gone) == 1 else 'these are'} gone: " + "; ".join(gone) + "; without any one of them alone none goes")
+        parts, kept = [], []
+        for n, form, _h, _g in found["lines"]:
+            hard, gone = kicad_without([n])
+            if gone and 0 <= hard <= len(gated_set):
+                parts.append(f"{SCH_CORE_FILE}:{n} ({form}): {lost_words(hard, gone)}")
+            else:
+                kept.append(n)
+        if not parts:
+            return f"; laid out without each of the locks at {', '.join(f'{SCH_CORE_FILE}:{n}' for n in kept)} alone, KiCad's drawing keeps every one of these findings"
+        return "; the findings come from the lock" + ("s" if len(parts) > 1 else "") + " at " + "; ".join(parts)
 
     def said(n: int, gone: int) -> str:
         of = found["of"]

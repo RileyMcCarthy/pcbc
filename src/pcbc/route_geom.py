@@ -52,6 +52,15 @@ at 0.1994995 — so pcbc is 0.0006 mm stricter than KiCad, not 0.0001. And `EPS_
 KiCad's display resolution: 1e-4 mm is exactly the 4-decimal resolution its reports print, so a gap
 of exactly `EPS_MM` is the smallest number `actual 0.0001 mm` can say."""
 
+FLOAT_MM = 1e-9
+"""1 pm: how far below `need + EPS_MM` a distance between two shapes on the 1 nm grid may compute and still be
+`need + EPS_MM`. Two nm-grid coordinates' difference carries the binary error of each (13.1801 - 12.9 is
+0.28009999999999913 in double precision), so a stub `pad_exits` puts at exactly `need + EPS_MM` from the pad beside
+its own was refused or accepted by the last bit of that sum: blinky's LED hop out of KiCad's LED_0603 (pad top
+12.975, leg 13.2551) passed and out of EasyEDA's KT-0603R (pad top 12.9, leg 13.1801) every stub was refused at
+"0.2 of 0.2". A thousandth of the grid, a hundred times the error on a 100 mm coordinate: it can neither pass a
+shape a nanometre short nor depend on which way the last bit fell."""
+
 MICRO_MM = 0.2
 """`copper_bar.MICRO_MM`, re-exported so there is one of it: a segment shorter than this is a
 grid artefact, not a route. It is also the number of pcbc's own `pcbc_geometry_segments` rule
@@ -553,7 +562,7 @@ def clears(a: Shape, b: Shape, need: float) -> bool:
         return True
     if far_apart(pts_box(a), pts_box(b), want):
         return True  # decided by the boxes; the exact test below would say the same (`far_apart`)
-    return hull_dist2(a.pts, b.pts) >= want * want
+    return hull_dist2(a.pts, b.pts) >= (want - FLOAT_MM) * (want - FLOAT_MM)
 
 
 def gap(a: Shape, b: Shape) -> float:

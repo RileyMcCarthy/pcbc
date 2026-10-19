@@ -210,24 +210,28 @@ def test_blinky_is_one_hop_and_nothing_is_left_over():
     """B.1's own worked example, with the number it got wrong corrected by the board.
 
     B.1 says blinky's `LED` is 21.8675 mm of straight copper from `R1.2` to `D1.2`. It is not:
-    `D1.1 [GND]` sits **on** that line. The hop steps around it in five legs at 22.8182 mm, blinky's
-    only multi-pad net is pcbc's own and locked, and the board is 0 % leftover."""
+    the LED's GND pad sits **on** that line. The hop steps around it in five legs, blinky's only
+    multi-pad net is pcbc's own and locked, and the board is 0 % leftover. Re-measured 2026-10-17 on
+    KT-0603R's EasyEDA land (the parts round: A on pad 1, the 0.8 mm pads 0.4 mm high, so the leg runs
+    at 13.1801, 0.68 mm off the pads' axis): 23.3546 mm (22.8182 on KiCad's LED_0603)."""
     plan, _d, _j, _t = _plan("blinky")
     assert sorted(plan.done) == ["LED"] and plan.refused == {}, (plan.done, plan.refused)
     assert [(p.a, p.b, p.w) for p in plan.pieces] == [
-        ((31.3075, 12.5), (31.3075, 13.0551), 0.16),
-        ((31.3075, 13.0551), (31.1075, 13.2551), 0.16),
-        ((31.1075, 13.2551), (10.7452, 13.2551), 0.16),
-        ((10.7452, 13.2551), (9.9901, 12.5), 0.16),
+        ((31.95, 12.5), (31.95, 12.9801), 0.16),
+        ((31.95, 12.9801), (31.75, 13.1801), 0.16),
+        ((31.75, 13.1801), (10.6702, 13.1801), 0.16),
+        ((10.6702, 13.1801), (9.9901, 12.5), 0.16),
         ((9.9901, 12.5), (9.44, 12.5), 0.16),
-    ], "measured 2026-09-20 on blinky's placed board; docs/r2-measurements.md S4"
-    assert round(sum(p.mm for p in plan.pieces), 4) == 22.8182, "against B.1's claimed 21.8675 for the straight line"
-    assert plan.census == {"hop": {"segments": 5, "vias": 0, "mm": 22.8182}}, plan.census
+    ], "re-measured 2026-10-17 on blinky's placed board (docs/r2-measurements.md S4 for KiCad's land)"
+    assert round(sum(p.mm for p in plan.pieces), 4) == 23.3546, "against B.1's claimed 21.8675 for the straight line"
+    assert plan.census == {"hop": {"segments": 5, "vias": 0, "mm": 23.3546}}, plan.census
 
 
 def test_the_straight_line_b1_wanted_across_blinky_shorts_d1_1():
-    """Why the number above is not B.1's. The straight `R1.2 -> D1.2` line overlaps `D1.1 [GND]` by
-    0.2988 mm against the 0.2 mm the Default/Power pair needs — a short, not a clearance error.
+    """Why the number above is not B.1's. The straight `R1.2 -> D1` line overlaps the LED's GND pad
+    against the 0.2 mm the Default/Power pair needs — a short, not a clearance error: by 0.2988 mm on
+    KiCad's LED_0603 (`D1.1 [GND]`), and the full 0.08 mm half width of the track on KT-0603R's land
+    (`D1.2 [GND]`, the line through the pad's centre; the parts round, 2026-10-17).
 
     It is the same short S3's agreement test found in the checked-in routed artifact
     (`docs/r2-measurements.md` S3), which is where B.1's 21.8675 mm came from."""
@@ -235,41 +239,48 @@ def test_the_straight_line_b1_wanted_across_blinky_shorts_d1_1():
     a, b = terminals(scene, "LED")
     line = pieces_of((a.at, b.at), [0.16], net="LED", reason="hop", layer="F.Cu", owner=a.owner, board="blinky")
     clash = blocked(scene, line, "LED", ignore=frozenset(i.id for i in scene.items if i.owner in (a.owner, b.owner)))
-    assert clash is not None and clash.item.owner == "D1.1" and clash.item.net == "GND", clash
-    assert (round(clash.have, 4), clash.need, clash.rule) == (-0.2988, 0.2, "copper"), (clash.have, clash.need, clash.rule)
+    assert clash is not None and clash.item.owner == "D1.2" and clash.item.net == "GND", clash
+    assert (round(clash.have, 4), clash.need, clash.rule) == (-0.08, 0.2, "copper"), (clash.have, clash.need, clash.rule)
 
 
 def test_a_hop_leaves_its_pad_toward_its_partner_first():
     """A.7 orders a pad's exits **outward**, because that is what a fanout escape needs. A link wants
     the opposite first, and taking A.7's order literally sent c3_usb's `LED_A` round the outside at
     1.93x its 1.336 mm airwire. The re-ordering is an ordering of the enumeration, like B.0's own
-    nesting, derived from the pads' geometry and nothing else."""
+    nesting, derived from the pads' geometry and nothing else.
+
+    Shown on c3_usb's `LED` (`R_LED.1` to `U1.16`) since the parts round (2026-10-17): `CC1`'s `R_CC1.1`,
+    the pad this was measured on, keeps only its `down` and `up` exits beside UMW's USBLC6 land, so its
+    two orders are one."""
     from pcbc.patterns import toward_first
 
     scene, _d, _j, _t = _scene("c3_usb")
-    a, b = terminals(scene, "CC1")
-    outward = [e.side for e in pad_exits(scene, b.item, 0.16, "F.Cu")]
-    toward = [e.side for e in toward_first(pad_exits(scene, b.item, 0.16, "F.Cu"), b, a)]
-    assert outward == ["right", "down", "up"] and toward == ["down", "right", "up"], (outward, toward)
-    assert b.at[1] < a.at[1], "`R_CC1.1` sits above `J1.A5`, so the exit that points at it is `down`"
-    assert [e.side for e in toward_first(pad_exits(scene, b.item, 0.16, "F.Cu"), b, a)] == [
-        e.side for e in toward_first(pad_exits(scene, b.item, 0.16, "F.Cu"), b, a)
+    a, b = terminals(scene, "LED")
+    assert (a.owner, b.owner) == ("R_LED.1", "U1.16"), (a.owner, b.owner)
+    outward = [e.side for e in pad_exits(scene, a.item, 0.16, "F.Cu")]
+    toward = [e.side for e in toward_first(pad_exits(scene, a.item, 0.16, "F.Cu"), a, b)]
+    assert outward == ["left", "down", "up"] and toward == ["up", "left", "down"], (outward, toward)
+    assert b.at[1] < a.at[1] and a.at[1] - b.at[1] > a.at[0] - b.at[0], "`U1.16` sits more above `R_LED.1` than left of it, so the exit that points at it is `up`"
+    assert [e.side for e in toward_first(pad_exits(scene, a.item, 0.16, "F.Cu"), a, b)] == [
+        e.side for e in toward_first(pad_exits(scene, a.item, 0.16, "F.Cu"), a, b)
     ], "an ordering, not a score: the same pads give the same order"
 
 
 def test_a_hop_that_walks_is_not_a_hop():
     """B.0: a pattern never degrades, and R2's claim is that pcbc's structured copper is *better*.
 
-    c3_usb's `D1.2` and `R_LED.2` sit 1.336 mm apart with their exits 0.08 mm from crossing, so the
-    only shape that clears goes round the outside. Taking it moved c3_usb's worst detour from 1.92 to
-    2.02 — a pinned bar number — for 1.36 mm of copper, so the hop refuses and KRT has it."""
+    c3_usb's `D1.2` and `R_LED.2` sat 1.336 mm apart with their exits 0.08 mm from crossing, so the
+    only shape that cleared went round the outside (1.929x); the hop refused it and the router has it.
+    Since the parts round (2026-10-17) D1 is KT-0603R's land, whose box is its pads, and `Place(to=)`
+    stands it 0.2 mm off R_LED's courtyard: `D1.1` (A) and `R_LED.2` are 1.02 mm apart centre to
+    centre, their exits cross, and no candidate has a shape at all — still not a hop, still the router's."""
     plan, _d, _j, _t = _plan("c3_usb")
     assert sorted(plan.refused) == ["LED_A"], plan.refused
     assert plan.refused["LED_A"][0].move == (
-        "hop LED_A: D1.2 at (21.0525,11.45) cannot reach R_LED.2 at (19.74,11.2) on F.Cu.\n"
-        "  In the way: the shortest candidate that fits runs 1.929x the 1.336 mm between the pads, "
-        "past the 1.5x a hop may take (rule: detour)\n"
-        "  Tried 4 x 3 exits x 3 link shapes = 36 candidates, 2 of them the shape of copper pcbc writes."
+        "hop LED_A: D1.1 at (20.26,10.95) cannot reach R_LED.2 at (19.24,10.95) on F.Cu.\n"
+        "  In the way: no link fits between the exits these pads have on F.Cu (D1.1: left, down, up, right; R_LED.2: right, down, up) — "
+        "every candidate doubled back on itself or left a leg under 0.2 mm (rule: no candidate)\n"
+        "  Tried 4 x 3 exits x 3 link shapes = 32 candidates, 0 of them the shape of copper pcbc writes."
     ), plan.refused["LED_A"][0].move
     assert DETOUR_MAX == 1.5, "every hop that fits on the five boards is 1.00 to 1.24x; docs/r2-measurements.md S4"
 
@@ -297,14 +308,16 @@ def test_past_hop_mm_only_the_straight_line_counts():
     hop. ds2's `GPIO0` (17.34 mm) is the same, and letting it through locked 33 mm of copper across
     the board before anything else was routed — after which `GND` could not reach five of its pads."""
     plan, _d, _j, _t = _plan("node")
-    # LED_A refuses on its detour (D1.2 to R_LED.2: 1.885x the 1.336 mm between them) since 2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before).
+    # LED_A refused on its detour (D1.2 to R_LED.2: 1.885x the 1.336 mm between them) from 2026-10-03; since the parts round
+    # (2026-10-17) D1.1 (KT-0603R's A) stands 1.02 mm from R_LED.2 and no candidate has a shape (test above, on c3_usb).
     assert sorted(plan.refused) == ["DRV", "LED_A"], plan.refused
-    assert plan.refused["LED_A"][0].rule == "no candidate" and "1.885x" in plan.refused["LED_A"][0].move
+    assert plan.refused["LED_A"][0].rule == "no candidate" and "D1.1 at (20.26,10.95) cannot reach R_LED.2 at (19.24,10.95)" in plan.refused["LED_A"][0].move
     assert plan.refused["DRV"][0].rule == "not local" and "only the straight line between them counts" in plan.refused["DRV"][0].move
     assert HOP_MM == 6.0, "route.LOCAL_MM is 5.0; 6.0 catches node's CC2 at 4.13 mm with headroom (B.1)"
     scene, _d, _j, _t = _scene("node")
     a, b = terminals(scene, "CC2")
-    assert round(math.dist(a.at, b.at), 2) == 4.13, "B.1's own example of what HOP_MM has to catch"
+    # 2.81 mm since the parts round (2026-10-17): R_CC2 by J1.CC2 with J1's group docked 0.72 mm higher (4.13 on KiCad's lands).
+    assert round(math.dist(a.at, b.at), 2) == 2.81, "B.1's own example of what HOP_MM has to catch"
 
 
 @pytest.mark.skipif("ds2" not in ALL, reason="the DS2 Addon is not checked out here")
@@ -348,8 +361,8 @@ def test_the_stage_checks_its_own_copper_and_raises_rather_than_writes():
     a, b = terminals(plan.scene, "LED")
     bad = pieces_of((a.at, b.at), [0.16], net="LED", reason="hop", layer="F.Cu", owner=a.owner, board="blinky")
     assert verify_copper(plan.scene, bad, job.constraints) == [
-        "hop LED: F.Cu (31.3075,12.5)-(9.44,12.5) breaks copper against D1.1 [GND] (-0.2988 mm of 0.2 mm, class Power)"
-    ], "B.1's own straight line, which shorts D1.1"
+        "hop LED: F.Cu (31.95,12.5)-(9.44,12.5) breaks copper against D1.2 [GND] (-0.08 mm of 0.2 mm, class Power)"
+    ], "B.1's own straight line, which shorts the LED's GND pad (D1.2 on KT-0603R's land)"
 
 
 def _j_of(name: str):
@@ -537,7 +550,7 @@ copper no `pcbc:` group names, none natively. The worst detour is `ADC_TX`, 2.48
 third refutation round measured laid over same-net copper (two segments dropped, one cut back;
 `route_native.merge_overlaps`)."""
 
-DS2_OWNS = {"fanout": (7, 4), "hop": (10, 0), "route": (139, 22), "tap": (2, 2)}  # (6, 4) / (124, 18) before physics-subjects PR 5; re-measured 2026-10-02
+DS2_OWNS = {"fanout": (7, 4), "hop": (10, 0), "route": (138, 22), "tap": (2, 2)}  # (6, 4) / (124, 18) before physics-subjects PR 5; re-measured 2026-10-02; route 139 -> 138 on 2026-10-17, route_geom.FLOAT_MM (a link at exactly need + EPS now clears whatever the last bit says)
 """(segments, vias) per `pcbc:` role on the emitted board, exact. `fanout` is 6 stubs and 4 vias of the
 9 + 9 the fanout wrote on `U1`'s closed rows (`route["fanout"]` has 9 rows: pads 1, 2, 4, 5, 16, 15, 14,
 13, 12): the dangling sweep removes the other 3 stubs and 5 vias (`DS2_PRUNED`; 6 + 3 = 9, 4 + 5 = 9).
@@ -737,12 +750,14 @@ def test_a_pad_already_welded_to_the_plane_is_not_tapped_twice():
     pre.scene.add(pre.scene.item_of(p) for p in fan)
     withfan = pattern_copper(design, job, job.constraints, "c3_usb", stage="post", scene=pre.scene)
     tapped = {p.owner for p in withfan.pieces if p.kind == "via"}
-    assert {p.owner for p in bare.pieces if p.kind == "via"} - tapped == {"U2.2", "U3.2"}, (
-        "U2.2 and U3.2 carry an escape via once the fanout has run, and a second hole beside it welds nothing new"
+    # U3.2 too until the parts round (2026-10-17): UMW's USBLC6 land leaves its rows open (test_fanout), so U3 has no
+    # escape via and its GND pad is tapped like any other.
+    assert {p.owner for p in bare.pieces if p.kind == "via"} - tapped == {"U2.2"}, (
+        "U2.2 carries an escape via once the fanout has run, and a second hole beside it welds nothing new"
     )
+    assert "U3.2" in tapped, "an open row's GND pad gets its own tap"
     assert [n for n in withfan.notes if "already welded" in n] == [
         "style: tap GND: U2.2 has no via of its own - already welded to B.Cu by copper that is down (an escape via is a tap that has happened)",
-        "style: tap GND: U3.2 has no via of its own - already welded to B.Cu by copper that is down (an escape via is a tap that has happened)",
     ], withfan.notes
 
 
@@ -809,7 +824,11 @@ def test_a_tap_leaves_its_pad_by_fanouts_own_distance_and_is_exactly_axis_aligne
             d = abs((stub.b[0] - stub.a[0]) if horizontal else (stub.b[1] - stub.a[1]))
             first = half + scene.stack.clearance_min + EPS_MM + via.w / 2.0
             steps = round((d - first) / scene.grid, 6)
-            assert d + 1e-9 >= first and abs(steps - round(steps)) < 1e-6 and 0 <= round(steps) <= TAP_REACH_MM / scene.grid + 1e-9, (
+            # A stub ends on the 1 nm grid (`route_geom.qp`) and a land's half extent need not: EasyEDA's ESP32-C3-MINI-1
+            # (C2838502, since the parts round) draws pad 49's blocks to 0.1 um and its 1.55 mm corner polygon half a
+            # nanometre off the grid, so the first site is fanout's distance to within half a nanometre.
+            half_nm = 0.5e-6 + 1e-9
+            assert d + half_nm >= first and abs(steps - round(steps)) <= half_nm / scene.grid and 0 <= round(steps) <= TAP_REACH_MM / scene.grid + 1e-9, (
                 name, stub.owner, d, first, "B.3: the first site is fanout's distance and every other is a whole grid step further out"
             )
             # The stub starts at the centre of the ONE primitive it leaves from, which is copper, and
@@ -1103,8 +1122,9 @@ def test_a_tap_refusal_is_a_move():
     res = tap_mod.run(ctx, spec)
     assert res.pieces == () and res.refusal is not None and not res.refusal.hard, res
     assert res.refusal.move.splitlines()[0] == (
-        # (25.3625,28.67) since 106876f, 2026-10-16: C_VBUS sits by U2.VIN's pad 1 (it was at (23.545,29.85)).
-        "tap GND: C_VBUS.2 at (25.3625,28.67) cannot reach the GND plane on In1.Cu with a 0.35/0.2 via "
+        # (25.3625,28.67) since 106876f, 2026-10-16: C_VBUS sits by U2.VIN's pad 1 (it was at (23.545,29.85)); (23.95,29.17)
+        # since the parts round, 2026-10-17: U2 is C51118's EasyEDA land at rot=270, whose box is its pads.
+        "tap GND: C_VBUS.2 at (23.95,29.17) cannot reach the GND plane on In1.Cu with a 0.35/0.2 via "
         "(the fab's standard via: no Path declares a current into this pad of GND, and 0.527 A is what it carries)."
     ), res.refusal.move
     assert "Moves:" not in res.refusal.move and "Place(" not in res.refusal.move, res.refusal.move

@@ -933,9 +933,10 @@ def fab_job(
     text = work.read_text()
     # docs/direction.md §4c: each part's rotation and centre in JLC's own footprint's frame, registered against that
     # footprint (`cpl.py`); KiCad's `(at)` copied verbatim put KiCad's SOT-23-5 180 degrees off JLC's.
-    from .cpl import board_rows, cpl_csv, library_roots, note_lines
+    # The registration itself was decided when board.py loaded (`parts.record`, §4d); fab composes it with the board.
+    from .cpl import cpl_csv, note_lines, stored_rows
 
-    cpl_rows = board_rows(text, design, roots=library_roots(comp_root))
+    cpl_rows = stored_rows(text, design)
     result["cpl"] = note_lines(cpl_rows)
     result["cpl_fails"] = [r["fact"] for r in cpl_rows if r["fails"]]
     (out_dir / "cpl.csv").write_text(cpl_csv(cpl_rows, {r["ref"]: footprint_side_of(text, r["ref"]) for r in cpl_rows}))

@@ -106,7 +106,10 @@ def test_every_pad_of_every_board_is_read_and_the_census_is_the_one_e1_counted()
         pytest.skip("the DS2 Addon is not checked out here; the census is over all five boards")
     assert total == 397, f"E.1 counted 397 pads across the five placed boards, got {total}"
     assert kinds == {"smd": 363, "thru_hole": 30, "np_thru_hole": 4}, kinds
-    assert shapes == {"rect": 165, "roundrect": 156, "oval": 32, "circle": 36, "custom": 8}, shapes
+    # The parts round (2026-10-17, docs/direction.md §4d): D1 on three boards, U2 and U3 on two are EasyEDA's rect lands
+    # where KiCad's were roundrect (6 + 10 + 12 = 28), and U1's chamfered pad-49 block is a custom pad (2): 165 -> 193 rect,
+    # 156 -> 126 roundrect, 8 -> 10 custom. The pad count is unchanged.
+    assert shapes == {"rect": 193, "roundrect": 126, "oval": 32, "circle": 36, "custom": 10}, shapes
 
 
 def test_a_usb_c_shield_pad_is_the_copper_it_draws_not_the_anchor_it_declares():
@@ -150,11 +153,13 @@ def test_an_oval_drill_is_a_capsule_and_an_npth_is_a_hole_with_no_copper():
 
 def test_a_chamfered_roundrect_is_read_as_the_roundrect_which_is_a_superset():
     """A.1: a chamfer only ever removes copper from a corner, so ignoring it makes the obstacle
-    bigger and never smaller — the one side of the rule the core may be on. c3_usb's pad 49 is the
-    real one: `(roundrect_rratio 0)` with `(chamfer_ratio 0.41) (chamfer top_left)`."""
-    text = _placed("c3_usb").read_text()
-    block = next(text[s:e] for s, e in board_footprint_spans(text) if "(chamfer_ratio" in text[s:e])
-    pad = next(g for g in pad_geoms(block, footprint_at(block), ref="U1") if g.num == "49")
+    bigger and never smaller — the one side of the rule the core may be on. KiCad's ESP32-C6-MINI-1 land's
+    pad 49 is the real one: `(roundrect_rratio 0)` with `(chamfer_ratio 0.41) (chamfer top_left)`. It was
+    c3_usb's U1 until the parts round (docs/direction.md §4d) and is kept as test data in
+    `tests/fixtures/kicad_lands`; EasyEDA's ESP32-C3-MINI-1 land draws that corner as a custom polygon."""
+    block = (Path(__file__).resolve().parent / "fixtures" / "kicad_lands" / "ESP32-C6-MINI-1.kicad_mod").read_text()
+    assert "(chamfer_ratio 0.41)" in block
+    pad = next(g for g in pad_geoms(block, (0.0, 0.0, 0.0), ref="U1") if g.num == "49" and g.shape == "roundrect" and "(chamfer" in block)
     x0, y0, x1, y1 = pad.box()
     assert (round(x1 - x0, 4), round(y1 - y0, 4)) == (1.45, 1.45), (
         "the full 1.45 x 1.45 square, chamfer included, which is the superset (docs/r2-design.md A.1)"
@@ -347,7 +352,8 @@ def test_the_lanes_of_a_closed_row_are_obstacles_the_router_may_cross_and_not_ru
     crossing outright would cut c3_usb's board in half along `J1`'s 1.4515 mm lane."""
     scene, _d, _j, _t = _scene("c3_usb")
     lanes = {it.owner: it for it in scene.items if it.kind == "lane"}
-    assert "J1 lane top" in lanes and "U2 lane left" in lanes, sorted(lanes)
+    # U2's lane is its bottom since the parts round: C51118's EasyEDA land stands at rot=270 (it was KiCad's SOT-23-5 at 0).
+    assert "J1 lane top" in lanes and "U2 lane bottom" in lanes, sorted(lanes)
     x0, y0, x1, y1 = lanes["J1 lane top"].box()
     assert round(y1 - y0, 4) == 1.4515, "stackup.fanout_lane at the 2-layer rung, measured (A.7)"
     assert lane_strips(scene.feet["J1"])["top"] == (x0, y0, x1, y1), "one owner for the rectangle"

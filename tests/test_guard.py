@@ -99,7 +99,9 @@ def _final(name: str):
 # ---------------------------------------------------------------------------------------------
 
 ROUTED_BY_PCBC = {
-    "blinky": ["LED"],
+    # LED left 2026-10-17 (the parts round): KT-0603R's box is its pads, so Place(to="R1.2") stands D1.1 1.02 mm from R1.2
+    # centre to centre; their exits cross, no hop candidate has a shape, and the router routes LED (one straight segment).
+    "blinky": [],
     "buck": [],
     # LED left 2026-10-07: U1.3V3's caps stand beside the pin again (pcb_place._relate's decoupling reach), so the spot
     # right of U1 they took inside I0 is free and R_LED takes it, at (20.48, 13.45): its hop to U1.16 passes U1.14 [GND]

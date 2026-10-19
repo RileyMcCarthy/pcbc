@@ -44,7 +44,7 @@ def _buck(tmp_path: Path, core: str) -> Path:
     src = EXAMPLES / "buck"
     board = tmp_path / "buck.py"
     copy_board_file(board, src / "buck.py")
-    shutil.copytree(src / "components", tmp_path / "components")
+    shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)
     put_core(tmp_path / "layout.core.py", core)
     return board
 
@@ -58,7 +58,7 @@ def _thermal(tmp_path: Path, watts: float | None, core: str = "") -> Path:
         text = text.replace('Thermal("U1.49", watts=1.0)', f'Thermal("U1.49", watts={watts})')
     board = tmp_path / "thermal.py"
     write_split(board, text)
-    shutil.copytree(EXAMPLES / "c3_usb" / "components" / "Espressif", tmp_path / "components" / "Espressif")
+    shutil.copytree(EXAMPLES / "c3_usb" / "components" / "Espressif", tmp_path / "components" / "Espressif", dirs_exist_ok=True)
     if core:
         put_core(tmp_path / "layout.core.py", core)
     return board
@@ -147,8 +147,11 @@ def test_a_lock_on_an_unfinished_net_is_not_blamed(tmp_path: Path):
     src = EXAMPLES / "c3_usb"
     board = tmp_path / "c3_usb.py"
     copy_board_file(board, src / "c3_usb.py")
-    shutil.copytree(src / "components", tmp_path / "components")
-    put_core(tmp_path / "layout.core.py", 'Seg("VBUS", (30.618, 10.25), (30.618, 7.5), width=0.4, layer="F.Cu")\n')
+    shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)
+    # Through C_VBUS.1's centre from 1 mm below it to 1.75 mm above, as on KiCad's lands (30.618, 9.25 then). Since the parts
+    # round C_VBUS.1 is at (31.8155, 9.0): U2 is C51118's EasyEDA land, whose box is its pads, so `right=4` stands it 1.2 mm
+    # further right, and C_VBUS follows U2.VIN.
+    put_core(tmp_path / "layout.core.py", 'Seg("VBUS", (31.8155, 10.0), (31.8155, 7.25), width=0.4, layer="F.Cu")\n')
     result = build_job(board, upto="fab", force=True)
     err = result["error"] or ""
     assert result.get("unrouted") == ["VBUS"], result.get("unrouted")
@@ -229,15 +232,17 @@ def test_every_pad_of_a_thermal_land_takes_a_barrel(tmp_path: Path):
 def test_a_bare_thermal_pad_is_refused_with_its_blocker(tmp_path: Path):
     """A 3V3 track locked on B.Cu under the land's ninth pad takes every site in it. The pad carries no
     barrel, and the build stops with the gate's sentence, the pattern's note naming the locked line that
-    emptied it, and the moves (it is a lock, so moving it is the author's edit)."""
-    board = _thermal(tmp_path, 0.35, 'Seg("3V3", (10.0, 15.225), (11.65, 15.225), width=0.3, layer="B.Cu")\n')
+    emptied it, and the moves (it is a lock, so moving it is the author's edit). The ninth pad of EasyEDA's land
+    (C2838502) is centred at (10.57, 14.98) on this board (KiCad's was at (10.825, 15.225)): the track runs through
+    its centre row as it ran through KiCad's, from 0.825 mm before the pad's centre to 0.825 mm past it."""
+    board = _thermal(tmp_path, 0.35, 'Seg("3V3", (9.745, 14.98), (11.395, 14.98), width=0.3, layer="B.Cu")\n')
     result = build_job(board, upto="fab", force=True)
     err = result["error"] or ""
     assert err.startswith("a thermal land is not served: thermal U1.49: 9 of 9 barrel(s)"), err
-    assert "8 of its 9 pads with one" in err and "1 of its 9 pads carry no barrel ((10.825,15.225))" in err, err
+    assert "8 of its 9 pads with one" in err and "1 of its 9 pads carry no barrel ((10.57,14.98))" in err, err
     assert "worst blocker layout.core.py:1 [3V3]" in err and "Moves:" not in err, err
     (row,) = _route(result)["thermal"]["arrays"]
-    assert row["verdict"] == "bare" and row["bare"] == [[10.825, 15.225]], row
+    assert row["verdict"] == "bare" and row["bare"] == [[10.57, 14.98]], row
 
 
 @pytest.mark.kicad

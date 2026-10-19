@@ -38,7 +38,10 @@ def test_closed_rows_get_staggered_escape_vias_and_pairs_keep_their_pads(tmp_pat
     on a 0.65 mm row; JLC wants 0.5) and hunted past the decaps with 3.5 mm stubs when the
     second row did not fit: the DS2 Addon failed KiCad's clearance check on the stub."""
     design, job, placed, text, out, notes = _fanned(tmp_path, "c3_usb")
-    assert {n["ref"] for n in notes} == {"U2", "U3"}, notes  # J1 stands on an edge: no escapes
+    # J1 stands on an edge: no escapes. U3 is UMW's USBLC6 land (C2687116, docs/direction.md §4d): 0.532 mm pads at
+    # 0.95 mm leave 0.418 mm between them, past the 0.381 mm a track needs (`pass_mm`), so its rows are open (KiCad's
+    # SOT-23-6, 0.6 mm pads, left 0.35 and closed them).
+    assert {n["ref"] for n in notes} == {"U2"}, notes
     assert not any(n["net"] in ("USB_DP", "USB_DN") for n in notes)
     stack = get_stackup(job.stackup)
     vias = [n["via"] for n in notes]
@@ -108,4 +111,4 @@ def test_a_part_on_a_board_edge_gets_no_escape_vias(tmp_path: Path):
     edge = {p.ref for p in job.places if p.edge or p.overhang}
     assert "J1" in edge, "c3_usb's USB-C is placed on an edge"
     assert edge & {n["ref"] for n in notes} == set(), f"no escape via on an edge-placed part: {sorted({n['ref'] for n in notes})}"
-    assert {n["ref"] for n in notes} == {"U2", "U3"}, "the LDO's and the ESD diode's supply pins keep theirs"
+    assert {n["ref"] for n in notes} == {"U2"}, "the LDO's supply pins keep theirs (the ESD diode's rows are open since its EasyEDA land)"

@@ -41,8 +41,10 @@ BOARDS = {n: EXAMPLES / n / f"{n}.py" for n in ("blinky", "buck", "c3_usb", "nod
 if (DS2 / "ds2_addon.py").exists():
     BOARDS["ds2"] = DS2 / "ds2_addon.py"
 
-ITEMS = {"blinky": 11, "buck": 35, "c3_usb": 136, "node": 167, "ds2": 85}
-"""Items of each placed board's scene (pads, holes, lanes, keepouts, the edge), measured 2026-09-25."""
+ITEMS = {"blinky": 11, "buck": 35, "c3_usb": 135, "node": 168, "ds2": 85}
+"""Items of each placed board's scene (pads, holes, lanes, keepouts, the edge), measured 2026-09-25. The parts round's
+LCSC/EasyEDA lands (2026-10-17): U1's pad 49 corner block is a custom pad, an anchor and a polygon (+1 on c3_usb and
+node); c3_usb's U3 rows are open on UMW's land, so its two fanout lanes are gone (-2)."""
 
 
 @pytest.mark.parametrize("name", sorted(BOARDS))

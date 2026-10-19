@@ -1071,8 +1071,11 @@ def _thermal_specs(ctx: PatternCtx) -> tuple[StitchSpec, ...]:
     for budget in cs.thermals:
         prims = _land(ctx.scene, budget.ids)
         pitch, why = thermal_pitch(ctx.scene, budget.net, budget.via)
-        boxes = tuple(it.box() for it in prims)
+        boxes = _land_boxes(prims)
         sites = sites_lattice(ctx, boxes, pitch, budget.via[0]) if boxes else ()
+        # The lattice is laid out over each primitive's box; a site whose ring leaves the primitive's own copper (a
+        # chamfered corner) is not via-in-pad, and `route_verify.thermal_arrays` would count it outside the land.
+        sites = tuple(at for at in sites if any(_ring_inside(it.copper, at, budget.via[0] / 2.0) for it in prims))
         # Barrels of this net already inside the land — a `layout.core.py` array locked verbatim from
         # a previous build's `layout.gen.py` — are the array, or the start of it: they count toward
         # `need` and their sites are spent. Measured before this (third review D2): every copper line
@@ -1108,6 +1111,49 @@ def _thermal_specs(ctx: PatternCtx) -> tuple[StitchSpec, ...]:
                 blocks=blocks,
             )
         )
+    return tuple(out)
+
+
+def _ring_inside(shape, at: Pt, r: float) -> bool:
+    """Is a ring of radius `r` at `at` wholly inside `shape` (`route_geom.Shape`: a convex hull grown by its `r`)? Exact
+    for a convex hull, so it is never more generous than `route_verify.thermal_arrays`' sampled ring."""
+    pts = shape.pts
+    if len(pts) == 1:
+        return math.dist(at, pts[0]) <= shape.r - r + 1e-9
+    if len(pts) == 2:
+        (ax, ay), (bx, by) = pts
+        L2 = (bx - ax) ** 2 + (by - ay) ** 2
+        t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((at[0] - ax) * (bx - ax) + (at[1] - ay) * (by - ay)) / L2))
+        return math.dist(at, (ax + t * (bx - ax), ay + t * (by - ay))) <= shape.r - r + 1e-9
+    m = r - shape.r
+    area = sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts)))
+    sign = 1.0 if area > 0 else -1.0
+    for i in range(len(pts)):
+        (ax, ay), (bx, by) = pts[i], pts[(i + 1) % len(pts)]
+        L = math.hypot(bx - ax, by - ay)
+        if L == 0:
+            continue
+        inward = sign * ((bx - ax) * (at[1] - ay) - (by - ay) * (at[0] - ax)) / L
+        if inward < m - 1e-9:
+            return False
+    return True
+
+
+def _land_boxes(prims: tuple[Item, ...]) -> tuple:
+    """The boxes of a land's primitives the lattice walks: every primitive but one wholly inside another primitive of
+    the same pad, which adds no copper to be in. A custom pad's anchor is such a one: EasyEDA's ESP32-C3-MINI-1
+    (C2838502) draws pad 49's chamfered corner block as a 0.005 mm anchor circle under a 1.55 mm polygon, and the
+    anchor's own one-site grid put a barrel at the block's centre 0.495 mm from the polygon's 2 x 2 (0.295 mm hole to
+    hole against 0.5): the router's self-check stopped c3_usb, node and the thermal fixture as a pcbc bug."""
+    boxes = [(it.owner, it.block, it.box()) for it in prims]
+    out = []
+    for k, (owner, block, b) in enumerate(boxes):
+        inside = any(
+            j != k and o == owner and blk == block and c[0] <= b[0] and c[1] <= b[1] and b[2] <= c[2] and b[3] <= c[3] and (c != b or j < k)
+            for j, (o, blk, c) in enumerate(boxes)
+        )
+        if not inside:
+            out.append(b)
     return tuple(out)
 
 

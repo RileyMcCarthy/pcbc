@@ -150,6 +150,8 @@ def _blinky(tmp_path: Path) -> tuple[Path, Design]:
     board = tmp_path / "blinky.py"
     board.write_text((EXAMPLES / "blinky" / "blinky.py").read_text())
     (tmp_path / "layout.core.py").write_text((EXAMPLES / "blinky" / "layout.core.py").read_text())
+    # D1 is the KT-0603R pair blinky loads from its components/ (docs/direction.md §4d).
+    shutil.copytree(EXAMPLES / "blinky" / "components", tmp_path / "components", dirs_exist_ok=True)
     return board, load_board(board)
 
 
@@ -587,7 +589,8 @@ def test_locking_a_piece_a_pattern_writes_again_puts_it_on_the_board_once(tmp_pa
     board, _design = _blinky(tmp_path)
     first = build_job(board, upto="route", force=True)
     assert first.get("error") is None, first
-    line = next(x for x in Path(first["gen"]).read_text().splitlines() if x.startswith('Seg("LED", (10.1951, 13.2551), (30.5524, 13.2551)'))
+    # The hop's long leg on KT-0603R's land (the parts round, 2026-10-17; (10.1951, 13.2551)-(30.5524, 13.2551) on KiCad's).
+    line = next(x for x in Path(first["gen"]).read_text().splitlines() if x.startswith('Seg("LED", (10.1201, 13.1801), (31.2699, 13.1801)'))
     put_core(tmp_path / "layout.core.py", line + "\n")
     again = build_job(board, upto="route", force=True)
     assert again.get("error") is None, again
@@ -638,7 +641,7 @@ def test_a_refused_core_leaves_nothing_behind_and_an_edit_to_core_is_rebuilt(tmp
     assert refused["error"] and "R1: Place() 2 times (layout.core.py lines 1," in refused["error"], refused["error"]
     assert not (layout / "routed" / "layout.kicad_pcb").exists() and not (layout / "routed" / "layout.gen.py").exists() and not (layout / "fab").exists()
     assert build_job(board, upto="fab").get("ok") is None, "a plain build after a refusal is not 'done'"
-    gen_line = 'Seg("LED", (10.1951, 13.2551), (30.5524, 13.2551), width=0.16, layer="F.Cu", id="hop")\n'
+    gen_line = 'Seg("LED", (10.1201, 13.1801), (31.2699, 13.1801), width=0.16, layer="F.Cu", id="hop")\n'
     put_core(tmp_path / "layout.core.py", gen_line)
     again = build_job(board, upto="fab")
     assert again.get("ok") and "route" in again["plan"], again.get("error")
@@ -738,7 +741,7 @@ def test_every_drawing_kind_written_by_hand_in_core_survives_kicad_s_save(tmp_pa
                 # A GND track inside blinky's B.Cu GND pour: both ends land in the fill, so it is
                 # joined and not dangling. Until the fourth review this was the verbatim copy of the
                 # hop's first LED segment; since C4 a verbatim copy **is** the hop's piece (adopted
-                # with its `pcbc:hop:D1.2` group), and a KiCad item sits in one group, so a core
+                # with its `pcbc:hop:D1.1` group), and a KiCad item sits in one group, so a core
                 # `Generated` over it is refused naming both (`test_a_core_group_over_a_pattern_s_piece_
                 # is_refused_naming_both_groups`). This test is about drawings surviving KiCad's save,
                 # so the generator's member is copper no pattern owns.
@@ -1272,6 +1275,7 @@ def test_every_line_of_layout_gen_the_header_does_not_name_can_be_locked(tmp_pat
     refused = set()
     board = tmp_path / "blinky.py"
     board.write_text((EXAMPLES / "blinky" / "blinky.py").read_text())
+    shutil.copytree(EXAMPLES / "blinky" / "components", tmp_path / "components", dirs_exist_ok=True)
     for ln in lines:
         ref = re.match(r'Place\("([^"]+)"', ln)
         core = own
@@ -1333,6 +1337,7 @@ def _blinky_with_helper(tmp_path: Path) -> Path:
     board.write_text(src)
     (tmp_path / "layout.core.py").write_text(core)
     (tmp_path / "helper.py").write_text("LEFT = 8\n")
+    shutil.copytree(declared_examples() / "blinky" / "components", tmp_path / "components", dirs_exist_ok=True)  # D1, the KT-0603R pair
     return board
 
 
@@ -2192,16 +2197,17 @@ def test_a_gen_line_locked_alone_changes_nothing_else(tmp_path: Path):
     assert first.get("error") is None, first
     base = decompile((tmp_path / "layout" / "blinky" / "routed" / "layout.kicad_pcb").read_text())
     base_drc = next(s for s in first["steps"] if s["stage"] == "route")["drc_by_type"]
-    line = next(x for x in Path(first["gen"]).read_text().splitlines() if x.startswith('Via("GND", (28.9179, 12.5)'))
+    # D1.2's GND tap via on KT-0603R's land (the parts round; (28.9179, 12.5) on KiCad's LED_0603, whose GND was pad 1).
+    line = next(x for x in Path(first["gen"]).read_text().splitlines() if x.startswith('Via("GND", (29.6729, 12.5)'))
     put_core(tmp_path / "layout.core.py", line + "\n")
     again = build_job(board, upto="route", force=True)
     assert again.get("error") is None, again
     route = next(s for s in again["steps"] if s["stage"] == "route")
-    assert _untimed(route["lock_passes"]) == [{"locked": [], "reproduced": ["via-987d5a93"], "missing": []}] and route["adopted"] == ["via-987d5a93"] and route["locked"] == []
+    assert _untimed(route["lock_passes"]) == [{"locked": [], "reproduced": ["via-2d52df13"], "missing": []}] and route["adopted"] == ["via-2d52df13"] and route["locked"] == []
     got = decompile((tmp_path / "layout" / "blinky" / "routed" / "layout.kicad_pcb").read_text())
     assert Counter(signature(c) for c in got.copper) == Counter(signature(c) for c in base.copper)
     assert {c.uuid for c in got.copper} == {c.uuid for c in base.copper} and route["drc_by_type"] == base_drc
-    assert sorted(g.f["name"] for g in got.graphics if g.kind == "group") == ["pcbc:hop:D1.2", "pcbc:tap:D1.1"]
+    assert sorted(g.f["name"] for g in got.graphics if g.kind == "group") == ["pcbc:hop:D1.1", "pcbc:tap:D1.2"]
     # a line the build would not draw is locked on the second pass, and the record says so
     put_core(tmp_path / "layout.core.py", 'Seg("LED", (5, 10), (9, 10), width=0.16, id="s1")\n')
     hand = build_job(board, upto="route", force=True)
@@ -2228,6 +2234,6 @@ def test_a_core_group_over_a_pattern_s_piece_is_refused_naming_both_groups(tmp_p
     board, _design = _blinky(tmp_path)
     first = build_job(board, upto="route", force=True)
     line = next(x for x in Path(first["gen"]).read_text().splitlines() if x.startswith('Seg("LED", (9.44, 12.5)'))
-    put_core(tmp_path / "layout.core.py", line + '\nGroup("mine", ["seg-f9491dcd"], id="g1")\n')
+    put_core(tmp_path / "layout.core.py", line + '\nGroup("mine", ["seg-b08e4432"], id="g1")\n')  # the hop's first leg's id
     again = build_job(board, upto="route", force=True)
-    assert again["error"] and "layout.core.py:2" in again["error"] and "pcbc:hop:D1.2" in again["error"] and "KiCad keeps an item in one group" in again["error"], again["error"]
+    assert again["error"] and "layout.core.py:2" in again["error"] and "pcbc:hop:D1.1" in again["error"] and "KiCad keeps an item in one group" in again["error"], again["error"]

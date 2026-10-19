@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from pcbc.orient import DOT_MIN, MARGIN_MM, check_text, dist, need, part_of, plan, prim_ink, box_ink
+from pcbc.orient import AIM_MM, DOT_MIN, MARGIN_MM, check_text, dist, ink_of, need, part_of, plan, prim_ink, box_ink
 from pcbc.pads import PadSpec
 from pcbc.silk import pad_box, silk_part, silk_plan
 from pcbc.stackup import get_stackup, silk_limits
@@ -254,9 +254,12 @@ def test_node_bme280_gets_its_pin_1_dot_and_loses_the_librarys_pad_5_dot(tmp_pat
     # The emitted (place-only) board judged again: every part that needs a mark has one, none names another pin.
     got = check_text(emitted_text(design, pl, name="node"), design, LIMITS, board=pl.job.outline)
     assert got["fails"] == [], got["fails"]
-    verdicts = {r["ref"]: r["verdict"] for r in got["rows"]}
-    for ref in ("D1", "U1", "U3", "U4", "J_LOAD"):
-        assert verdicts[ref] == "printed", (ref, got["rows"])
+    verdicts = {r["ref"]: (r["need"], r["verdict"]) for r in got["rows"]}
+    for ref in ("D1", "U3", "U4", "J_LOAD"):
+        assert verdicts[ref] == ("required", "printed"), (ref, got["rows"])
+    # The fetched ESP32-C3-MINI land (C2838502) fits one way only: its dot is optional, and no spot names pad 1 by 0.2 mm.
+    assert verdicts["U1"] == ("optional", "none"), got["rows"]
+    assert any(n.startswith("U1: no pin-1 dot printed (its pads fit one way only, so none is required)") for n in pl.notes), pl.notes
 
 
 def _owner(pl, g):
@@ -279,7 +282,7 @@ def _owner(pl, g):
     return best[1:]
 
 
-@pytest.mark.parametrize("name, need_marks", [("blinky", {"D1"}), ("buck", {"J_IN", "J_OUT", "U1"}), ("c3_usb", {"D1", "U1", "U3"})])
+@pytest.mark.parametrize("name, need_marks", [("blinky", {"D1"}), ("buck", {"J_IN", "J_OUT", "U1"}), ("c3_usb", {"D1", "U3"})])
 def test_every_required_part_of_the_examples_is_marked_on_the_placed_board(tmp_path: Path, name: str, need_marks: set):
     from pcbc.place_native import emitted_text
 
@@ -321,14 +324,14 @@ def test_the_generated_bar_is_a_gen_line_and_the_built_board_passes_the_gate(bli
 
 @pytest.mark.kicad
 def test_fab_registers_blinkys_led_on_jlcs_footprint(blinky_built):
-    """docs/direction.md §4c: the CPL gives each part's rotation in JLC's own footprint's frame. blinky's LED is KiCad's
-    LED_0603; JLC's for C2286 (fetched into the checkout's components/) has its cathode on pad 2, and that lands on
-    KiCad's cathode at the same rotation. R1, its own turned self, keeps KiCad's rotation, with the fact in the notes."""
+    """docs/direction.md §4c/§4d: the CPL gives each part's rotation in JLC's own footprint's frame. blinky's LED is the
+    KT-0603R LCSC/EasyEDA pair (C2286), so its footprint is JLC's own and its rotation is KiCad's, registered when
+    board.py loaded. R1, its own turned self, keeps KiCad's rotation, with the fact in the notes."""
     dst, res = blinky_built
     assert res.get("error") is None, res.get("error")
     notes = (dst / "layout" / "blinky" / "fab" / "FAB_NOTES.md").read_text()
     assert "## Placement (CPL)" in notes
-    assert "D1 (C2286):" in notes and "on JLC's pad 2" in notes and "turned 0 degrees" in notes
+    assert "- D1 (C2286): rotation 90, KiCad's: the board footprint is JLC's own for C2286 (its LCSC Part)" in notes, notes
     assert "- R1 (C21190): CPL rotation not registered: no JLC footprint for C21190 on disk" in notes and "turned 180 degrees the part is itself" in notes
     assert any(line.startswith("D1,") for line in (dst / "layout" / "blinky" / "fab" / "cpl.csv").read_text().splitlines())
 
@@ -351,14 +354,19 @@ def test_a_mark_moved_to_the_anode_or_deleted_fails_the_emitted_board_check(blin
             break
     poly = text[j:end]
     gone = check_text(text[:j] + text[end:], design, LIMITS)["fails"]
-    assert len(gone) == 1 and gone[0].startswith("D1: no orientation mark printed: no cathode mark at pad 1"), gone
-    # Mirrored about the part's centre: the same bar, past the anode.
+    assert len(gone) == 1 and gone[0].startswith("D1: no orientation mark printed: no cathode mark at pad 2"), gone
+    # Mirrored about the part's centre along its pads' axis (D1 sits at 90 degrees: the axis is y): the same bar, past
+    # the anode.
     from pcbc.sexp import board_footprint_spans, footprint_at, footprint_reference
 
-    cx = next(footprint_at(text[a:b])[0] for a, b in board_footprint_spans(text) if footprint_reference(text[a:b]) == "D1")
-    moved = re.sub(r"\(xy ([-0-9.]+) ([-0-9.]+)\)", lambda q: f"(xy {2 * cx - float(q.group(1)):.4f} {q.group(2)})", poly)
+    cx, cy, rot = next(footprint_at(text[a:b]) for a, b in board_footprint_spans(text) if footprint_reference(text[a:b]) == "D1")
+    if round(rot) % 180 == 90:
+        moved = re.sub(r"\(xy ([-0-9.]+) ([-0-9.]+)\)", lambda q: f"(xy {q.group(1)} {2 * cy - float(q.group(2)):.4f})", poly)
+    else:
+        moved = re.sub(r"\(xy ([-0-9.]+) ([-0-9.]+)\)", lambda q: f"(xy {2 * cx - float(q.group(1)):.4f} {q.group(2)})", poly)
+    assert moved != poly
     fails = check_text(text[:j] + moved + text[end:], design, LIMITS)["fails"]
-    assert any("is nearest its pad 2" in f for f in fails), fails
+    assert any("is nearest its pad 1" in f for f in fails), fails
 
 
 @pytest.mark.kicad
@@ -367,9 +375,17 @@ def test_a_core_mark_naming_the_anode_fails_the_build(tmp_path: Path):
 
     dst = tmp_path / "blinky"
     shutil.copytree(EXAMPLES / "blinky", dst, ignore=shutil.ignore_patterns("layout"))
+    from pcbc.sexp import board_footprint_spans, footprint_reference
+    from pcbc.silk import drawings
+
+    def d1_silk(board: Path) -> list:
+        t = board.read_text()
+        return next(drawings(t[a:b], "F.SilkS") for a, b in board_footprint_spans(t) if footprint_reference(t[a:b]) == "D1")
+
     first = build_job(dst / "blinky.py", upto="route", force=True)
     assert first.get("error") is None, first.get("error")
     gen = (dst / "layout" / "blinky" / "routed" / "layout.gen.py").read_text()
+    generated = d1_silk(dst / "layout" / "blinky" / "routed" / "layout.kicad_pcb")
     line = next(ln for ln in gen.splitlines() if ln.startswith("Poly(") and 'layer="F.SilkS"' in ln)
     # The gen line copied verbatim into layout.core.py is a lock: the build keeps it and generates no other.
     core = dst / "layout.core.py"
@@ -378,17 +394,22 @@ def test_a_core_mark_naming_the_anode_fails_the_build(tmp_path: Path):
     assert again.get("error") is None, again.get("error")
     gen2 = (dst / "layout" / "blinky" / "routed" / "layout.gen.py").read_text()
     assert not [ln for ln in gen2.splitlines() if ln.startswith("Poly(") and 'layer="F.SilkS"' in ln]
-    # The same line moved past the anode names the wrong pin: refused, naming the line.
+    # Locked, the bar keeps the board it was generated on: the bar sits 0.90 mm past pad 2, clear of KT-0603R's
+    # chamfered box (§4c, round 3), so the library's outline prints on both boards, the same strokes.
+    assert generated and d1_silk(dst / "layout" / "blinky" / "routed" / "layout.kicad_pcb") == generated
+    # The same line moved past the anode names the wrong pin: refused, naming the line. D1 sits at 90 degrees, so its
+    # pads' axis is y.
     pts = [tuple(map(float, p)) for p in re.findall(r"\(([-0-9.]+), ([-0-9.]+)\)", line.split("width=")[0])]
-    cx = sum(p[0] for p in pts) / len(pts)
+    cy = sum(p[1] for p in pts) / len(pts)
     d1 = next(ln for ln in gen.splitlines() if ln.startswith('Place("D1"'))
-    px = float(re.search(r"at=\(([-0-9.]+),", d1).group(1))
-    flipped = re.sub(r"\(([-0-9.]+), ([-0-9.]+)\)", lambda q: f"({2 * px - float(q.group(1)):.4f}, {q.group(2)})", line.split("width=")[0]) + "width=" + line.split("width=", 1)[1]
-    assert abs(2 * px - cx - cx) > 1.0
+    assert "rot=90.0" in d1, d1
+    py = float(re.search(r"at=\([-0-9.]+, ([-0-9.]+)\)", d1).group(1))
+    flipped = re.sub(r"\(([-0-9.]+), ([-0-9.]+)\)", lambda q: f"({q.group(1)}, {2 * py - float(q.group(2)):.4f})", line.split("width=")[0]) + "width=" + line.split("width=", 1)[1]
+    assert abs(2 * py - cy - cy) > 1.0
     core.write_text(core.read_text().replace(line, flipped))
     bad = build_job(dst / "blinky.py", upto="route", force=True)
     assert not bad.get("ok")
-    assert "orientation: layout.core.py:" in bad["error"] and "of D1 is nearest its pad 2" in bad["error"], bad["error"]
+    assert "orientation: layout.core.py:" in bad["error"] and "of D1 is nearest its pad 1" in bad["error"], bad["error"]
 
 
 @pytest.mark.kicad
@@ -402,7 +423,7 @@ def test_the_route_gate_judges_the_emitted_board_not_the_plan(tmp_path: Path, mo
     monkeypatch.setattr(pn, "mark_graphics", lambda marks, name: [])
     res = build_job(dst / "blinky.py", upto="route", force=True)
     assert not res.get("ok")
-    assert res["error"].startswith("a part's orientation is not marked on the silkscreen: D1: no orientation mark printed: no cathode mark at pad 1"), res["error"]
+    assert res["error"].startswith("a part's orientation is not marked on the silkscreen: D1: no orientation mark printed: no cathode mark at pad 2"), res["error"]
 
 
 # ------------------------------------------------------------------ round 2: G2-G5 on a layout.core.py mark, each rule by itself
@@ -636,8 +657,10 @@ def test_the_place_stage_refuses_a_required_part_with_no_legal_spot(tmp_path: Pa
     from pcbc.build import build_job
 
     res = build_job(_noroom(tmp_path), upto="place", force=True)
-    assert res.get("error", "").startswith("orientation: D1: no orientation mark: its pads fit turned 180 degrees pad 1 (K) lands on pad 2 (A)"), res.get("error")
-    assert "R1.1" in res["error"]
+    assert res.get("error", "").startswith("orientation: D1: no orientation mark: its pads fit turned 180 degrees pad 1 (A) lands on pad 2 (K)"), res.get("error")
+    # Even with KT-0603R's own outline out of the way (it yields only to a mark that then fits), R1's pad blocks every spot:
+    # 3 widths x 18 gaps (0.15-1.00 mm, the near edge) x 9 offsets.
+    assert "D1's own outline yielding: of 486 spots, 486 cross a pad opening (R1.1)" in res["error"], res["error"]
 
 
 def test_the_layout_job_refuses_a_required_part_with_no_legal_spot(tmp_path: Path):
@@ -790,3 +813,238 @@ def test_a_board_drawing_far_from_every_part_is_no_parts_mark():
     arc = graphic_shape("fp_arc", tuple(_arc_points((3.0, 11.2), (3.5, 11.7), (4.0, 11.2))), 0.15, False)
     report = _u1_with_core(arc)
     assert report["orient_errors"] == [] and [r["verdict"] for r in report["orient"]] == ["generated"], report["orient_errors"]
+
+
+# ------------------------------------------------------------------ a part's own outline yields to its required mark
+
+
+def _kt0603r():
+    """EasyEDA's land for C2286 (KT-0603R): A on pad 1 (right), K on pad 2 (left), 0.8 mm square pads."""
+    return [_pad("1", 0.75, 0.0, 0.8, 0.8), _pad("2", -0.75, 0.0, 0.8, 0.8)]
+
+
+# Its F.SilkS lines as `examples/blinky/components/KENTO/KT-0603R/LED-SMD_L1.6-W0.8-R-RD.kicad_mod` draws them
+# (0.25 mm strokes): the box 0.3 mm off the pads with the cathode end chamfered, and the glyph between the pads.
+KT_OUTLINE = (
+    ((-1.7, -0.4), (-1.7, 0.4)),
+    ((-1.7, 0.4), (-1.4, 0.7)),
+    ((-1.4, -0.7), (-1.7, -0.4)),
+    ((-1.4, 0.7), (-0.3, 0.7)),
+    ((-0.3, -0.7), (-1.4, -0.7)),
+    ((0.09, -0.4), (0.09, 0.38)),
+    ((0.09, 0.0), (-0.12, 0.0)),
+    ((0.2, -0.7), (1.47, -0.7)),
+    ((1.47, -0.7), (1.47, 0.7)),
+    ((1.47, 0.7), (0.2, 0.7)),
+)
+KT_PINS = {"A": ("1",), "K": ("2",)}
+
+
+def _lines(segs, w=0.25, first=0):
+    """Library `F.SilkS` lines in the footprint's own frame (`silk.drawings`' form)."""
+    return [{"tag": "fp_line", "index": first + i, "width": w, "fill": False, "pts": (a, b), "closed": False, "span": (0, 0), "uuid": f"l{first + i}"} for i, (a, b) in enumerate(segs)]
+
+
+def _kt(at=(10.0, 10.0, 0.0)):
+    specs = _kt0603r()
+    return _with(_op("D1", at, specs, pins=KT_PINS, body=(-0.8, -0.4, 0.8, 0.4), kind="led", prefix="D"), specs)
+
+
+@pytest.mark.parametrize("rot", [0.0, 90.0, 180.0, 270.0])
+def test_kt0603rs_bar_goes_past_its_chamfered_box_and_the_box_prints(rot):
+    # parts-r2's D1 blocker ("of 351 spots, 351 cross other silk"): the bar's FAR edge was held within GAP_MM, so no
+    # bar fitted past EasyEDA's box 0.3 mm off the pads. G5 measures the mark's nearest ink (`judge`), as for a dot: a
+    # 0.30 mm bar 0.90 mm past pad 2's opening clears the box by AIM_MM, and the library's outline prints as drawn.
+    op = _kt((10.0, 10.0, rot))
+    decisions, report = _plan((op, _lines(KT_OUTLINE)))
+    assert report["orient_errors"] == []
+    (m,) = report["orient_marks"]
+    assert (m["ref"], m["pad"], m["shape"]) == ("D1", "2", "bar")
+    ink = prim_ink(m["prim"])
+    cathode, anode = (pad_box(sp, op["at"]) for sp in reversed(op["_specs"]))
+    assert abs(dist(ink, box_ink(cathode)) - 0.90) < 1e-6
+    assert dist(ink, box_ink(anode)) - dist(ink, box_ink(cathode)) >= MARGIN_MM
+    outline = [ink_of(_world_line(w, op["at"])) for w in _lines(KT_OUTLINE)]
+    assert min(dist(ink, w) for w in outline) >= AIM_MM - 1e-6
+    (row,) = report["orient"]
+    assert row["verdict"] == "generated" and row["clearance"] == AIM_MM and "yielded" not in row
+    trim = decisions["D1"]["trim"]
+    assert not any(t.get("yielded") for t in trim.values()), trim
+    assert all(trim.get(i) is None for i in (0, 3, 4, 7, 8, 9)), trim  # the box's ends and sides print whole
+    assert not any("outline cut" in n for n in report["notes"])
+
+
+def _world_line(line, at):
+    from pcbc.silk import _world
+
+    return _world(line, at)
+
+
+# A box no bar fits past within GAP_MM: KT-0603R's pads, 0.5 mm strokes 0.425-0.925 mm off pad 2's outer end (its
+# inner edge leaves no 0.20 mm bar 0.15 mm clear of both, its outer edge no spot within 1.0 mm), the sides 1.0 mm off
+# the axis.
+THICK_BOX = (
+    ((-1.825, -1.0), (-1.825, 1.0)),
+    ((-1.825, 1.0), (1.825, 1.0)),
+    ((1.825, 1.0), (1.825, -1.0)),
+    ((1.825, -1.0), (-1.825, -1.0)),
+)
+
+
+@pytest.mark.parametrize("rot", [0.0, 90.0, 180.0, 270.0])
+def test_an_outline_that_leaves_the_bar_no_spot_is_cut_where_the_bar_goes(rot):
+    # The lead's rule (round 3): the part's own outline yields where its mark must go. The bar is generated as if the
+    # box were not there; the box is then cut clear of it (`silk._trim`, the cut a layout.core.py line makes) and the
+    # rest of it prints: only the cathode end goes, the sides and the anode end stay.
+    op = _kt((10.0, 10.0, rot))
+    decisions, report = _plan((op, _lines(THICK_BOX, w=0.5)))
+    assert report["orient_errors"] == []
+    (m,) = report["orient_marks"]
+    assert (m["ref"], m["pad"], m["shape"]) == ("D1", "2", "bar")
+    (row,) = report["orient"]
+    assert row["verdict"] == "generated" and row["yielded"] == 1, row
+    trim = decisions["D1"]["trim"]
+    assert trim[0]["pieces"] == [] and trim[0]["yielded"], trim
+    assert all(trim.get(i) is None for i in (1, 2, 3)), trim
+    (note,) = [n for n in report["notes"] if n.startswith("D1: library outline cut where its mark goes")]
+    assert "1 of its outline strokes are cut 0.15 mm clear of the generated 0.30 x 1.00 mm filled polygon" in note.replace("1.00 x 0.30", "0.30 x 1.00"), note
+    assert "own library outline is cut where it goes (1 strokes)" in report["orient_lines"][0]
+    # What prints clears the bar by the fab's clearance.
+    ink = prim_ink(m["prim"])
+    from pcbc.silk import _printed
+
+    part = silk_part(op["ref"], op["at"], op["body"], _lines(THICK_BOX, w=0.5), [], orient=op)
+    printed = [w for s in part["silk"] for w in _printed(part, s, trim.get(s["index"]))]
+    assert printed and min(dist(ink, ink_of(w)) for w in printed) >= LIMITS["clearance_mm"] - 1e-6
+
+
+def test_an_outline_with_room_for_the_bar_outside_it_is_kept():
+    # KiCad's LED_0603 bracket (closed at the cathode, 0.735 mm off the axis): a bar fits past it, so it stays.
+    specs = _led_pads()
+    op = _with(_op("D1", (10.0, 10.0, 0.0), specs, pins=LED_PINS, body=(-0.8, -0.4, 0.8, 0.4), kind="led", prefix="D"), specs)
+    bracket = (((0.8, -0.735), (-1.485, -0.735)), ((-1.485, -0.735), (-1.485, 0.735)), ((-1.485, 0.735), (0.8, 0.735)))
+    decisions, report = _plan((op, _lines(bracket, w=0.12)))
+    assert report["orient_errors"] == [] and [r["verdict"] for r in report["orient"]] == ["generated"]
+    assert "yielded" not in report["orient"][0]
+    assert not any(t.get("yielded") for t in decisions["D1"]["trim"].values())
+    assert not any("outline not printed" in n for n in report["notes"])
+
+
+def test_another_parts_outline_never_yields():
+    # The same LED with no silk of its own, and a neighbour's (a resistor's) box drawn where its bar would go.
+    op = _kt()
+    wall = [_pad("1", 0.0, -3.0, 0.4, 0.4), _pad("2", 0.0, 3.0, 0.4, 0.4)]
+    nb = _with(_op("R9", (8.0, 10.0, 0.0), wall, pins={"1": ("1",), "2": ("2",)}, body=None, kind="generic", prefix="R"), wall)
+    # R9's frame, x 7.9-8.7 on the board in 0.15 mm strokes 0.05 mm apart: every bar within 1.0 mm of pad 2 (x 8.85) is
+    # on it or under 0.15 mm from it.
+    box = _lines(tuple(((x, -0.7), (x, 0.7)) for x in (-0.1, 0.1, 0.3, 0.5, 0.7)), w=0.15)
+    _dec, report = _plan((op, []), (nb, box))
+    (err,) = report["orient_errors"]
+    assert err.startswith("D1: no orientation mark") and "cross other silk (R9's library silk)" in err
+    assert "own outline yielding" not in err
+
+
+def test_an_outline_in_the_way_of_an_optional_dot_does_not_yield():
+    # An IC whose pads fit one way only takes a pin-1 dot where there is room; its own 0.5 mm box drawn 0.75 mm off
+    # every pad, and a stroke between pins 1 and 2, leave no spot (inside, 0.5 mm free; outside, 1.15 mm from pad 1),
+    # and the box stays (no mark is required).
+    sot3 = [_pad("1", -0.95, 1.1, 0.6, 0.7), _pad("2", 0.95, 1.1, 0.6, 0.7), _pad("3", 0.0, -1.1, 0.6, 0.7)]
+    q = _with(_op("Q1", (10.0, 10.0, 0.0), sot3, pins={"G": ("1",), "S": ("2",), "D": ("3",)}, body=(-1.45, -0.65, 1.45, 0.65), prefix="Q"), sot3)
+    x0, y0, x1, y1 = -1.25 - 0.75, -1.45 - 0.75, 1.25 + 0.75, 1.45 + 0.75
+    box = (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0)), ((0.0, 0.75), (0.0, 1.45)))
+    decisions, report = _plan((q, _lines(box, w=0.5)))
+    assert report["orient_errors"] == [] and report["orient_marks"] == []
+    assert [r["verdict"] for r in report["orient"]] == ["none"]
+    assert not any(t.get("yielded") for t in decisions["Q1"]["trim"].values())
+    assert any(n.startswith("Q1: no pin-1 dot printed") for n in report["notes"])
+
+
+def _plan_core(op, shapes, core, *more):
+    pads = [b for b in (pad_box(sp, op["at"]) for sp in op["_specs"]) if b is not None]
+    extra = [("layout.core.py:3", core)] + [(f"layout.core.py:{4 + k}", m) for k, m in enumerate(more)]
+    return silk_plan([silk_part(op["ref"], op["at"], op["body"], shapes, pads, orient=op)], (0.0, 0.0, 30.0, 30.0), LIMITS, extra)
+
+
+def _core_of(prim):
+    """A generated mark copied into layout.core.py (a lock), as a world silk shape."""
+    from pcbc.orient import graphic_shape
+
+    return graphic_shape("fp_poly", prim["pts"], prim["width"], True)
+
+
+def test_the_generated_bar_locked_into_layout_core_makes_the_same_board():
+    # The gen line copied into layout.core.py is a lock: the same bar is the part's mark, and the box it was generated
+    # over is cut clear of it by the cut every board drawing makes (`silk._trim`), which is the cut the yield made, so
+    # the locked board prints what the generated one did and nothing else is generated.
+    _dec, report = _plan((_kt(), _lines(THICK_BOX, w=0.5)))
+    (m,) = report["orient_marks"]
+    decisions, again = _plan_core(_kt(), _lines(THICK_BOX, w=0.5), _core_of(m["prim"]))
+    assert again["orient_errors"] == [] and again["orient_marks"] == []
+    (row,) = again["orient"]
+    assert row["verdict"] == "kept" and row["mark"].startswith("layout.core.py:3") and "yielded" not in row, row
+    strip = lambda t: {k: {f: v for f, v in e.items() if f != "yielded"} for k, e in t.items()}  # noqa: E731
+    assert strip(decisions["D1"]["trim"]) == strip(_dec["D1"]["trim"]), (decisions["D1"]["trim"], _dec["D1"]["trim"])
+
+
+def test_a_core_bar_over_an_outline_with_room_past_it_does_not_make_it_yield():
+    # KiCad's bracket leaves a bar a spot past it, so a core bar drawn over the bracket's cathode stroke cuts the bracket
+    # where it crosses (`silk._trim`, as any board drawing does) and nothing more: the rest of the bracket prints.
+    specs = _led_pads()
+    op = _with(_op("D1", (10.0, 10.0, 0.0), specs, pins=LED_PINS, body=(-0.8, -0.4, 0.8, 0.4), kind="led", prefix="D"), specs)
+    bracket = (((0.8, -0.735), (-1.485, -0.735)), ((-1.485, -0.735), (-1.485, 0.735)), ((-1.485, 0.735), (0.8, 0.735)))
+    core = _core_of({"pts": ((8.35, 9.5), (8.5, 9.5), (8.5, 10.5), (8.35, 10.5)), "width": 0.15})
+    decisions, report = _plan_core(op, _lines(bracket, w=0.12), core)
+    assert report["orient_errors"] == [] and report["orient_marks"] == []
+    (row,) = report["orient"]
+    assert row["verdict"] == "kept" and "yielded" not in row
+    trim = decisions["D1"]["trim"]
+    assert not any(t.get("yielded") for t in trim.values())
+    assert trim[1]["pieces"] == [] and trim[0]["pieces"] and trim[2]["pieces"], trim
+    assert not any("outline not printed" in n for n in report["notes"])
+
+
+def test_a_core_mark_clear_of_the_outline_leaves_it_whole():
+    # A layout.core.py dot past KT-0603R's chamfered end, 0.15 mm clear of the outline and within 1 mm of pad 2: the
+    # part's mark, and the outline it never touched stays as the library draws it.
+    op = _kt()
+    x = 7.82  # the dot x 7.62-8.02: 0.83 mm past pad 2's opening (x 8.85), 0.155 mm off the cathode stroke's ink (8.175)
+    core = _dot(x, 10.0, 0.40)
+    decisions, report = _plan_core(op, _lines(KT_OUTLINE), core)
+    assert report["orient_errors"] == [] and report["orient_marks"] == []
+    (row,) = report["orient"]
+    assert row["verdict"] == "kept" and row["mark"].startswith("layout.core.py:3") and "yielded" not in row, row
+    assert abs(row["gap"] - 0.83) < 1e-6, row
+    assert not any(t.get("yielded") for t in decisions["D1"]["trim"].values())
+    assert not any("outline not printed" in n for n in report["notes"])
+
+
+def test_a_core_mark_clear_of_the_outline_leaves_it_be_when_another_core_line_cuts_it():
+    # The same dot, and a layout.core.py line (no mark) across the outline's anode end, which cuts that stroke as any
+    # board drawing does: the outline yields only to a mark that cut it, so the rest of it stays.
+    from pcbc.orient import graphic_shape
+
+    op = _kt()
+    line = graphic_shape("fp_line", ((11.0, 10.4), (11.0, 11.4)), 0.15, False)
+    decisions, report = _plan_core(op, _lines(KT_OUTLINE), _dot(7.82, 10.0, 0.40), line)
+    assert report["orient_errors"] == []
+    (row,) = report["orient"]
+    assert row["verdict"] == "kept" and "yielded" not in row, row
+    trim = decisions["D1"]["trim"]
+    assert trim[9]["pieces"] and not any(t.get("yielded") for t in trim.values()), trim
+    assert trim.get(0) is None, "the cathode stroke prints whole"
+
+
+def test_the_parts_own_marks_do_not_yield_with_its_outline():
+    # A library dot under pad 2 (the cathode) too small to be the mark (0.35 mm, G2) is no outline: it stays printed
+    # while the outline is cut where the generated bar goes (the box's sides 1.4 mm off the axis, clear of the dot).
+    op = _kt()
+    box = tuple(((x0, 1.4 * y0), (x1, 1.4 * y1)) for (x0, y0), (x1, y1) in THICK_BOX)
+    dot = _circle(-0.75, -0.8, 0.1, w=0.15, uid="d")
+    dot["index"] = len(box)
+    decisions, report = _plan((op, _lines(box, w=0.5) + [dot]))
+    assert report["orient_errors"] == [] and [r["verdict"] for r in report["orient"]] == ["generated"]
+    assert report["orient"][0]["yielded"] == 1
+    trim = decisions["D1"]["trim"]
+    # The cathode end is cut where the bar goes, and only there: its two ends print.
+    assert trim[0]["yielded"] and len(trim[0]["pieces"]) == 2 and all(abs(a[1]) > 0.9 and abs(b[1]) > 0.9 for a, b in trim[0]["pieces"]), trim
+    assert not (trim.get(len(box)) or {}).get("yielded") and (trim.get(len(box)) or {}).get("pieces") != [], trim.get(len(box))

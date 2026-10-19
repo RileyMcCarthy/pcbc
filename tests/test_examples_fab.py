@@ -123,7 +123,7 @@ RUNGS = {"blinky": [], "buck": []}
 OWNS = {
     # (segments, vias) per `pcbc:` role on the emitted board.
     "blinky": {"hop": (3, 0), "tap": (1, 1)},
-    "buck": {"route": (39, 5), "tap": (6, 6)},  # docs/physics-subjects.md O2 (b), re-measured 2026-10-02: the vehicle declares no current
+    "buck": {"route": (38, 5), "tap": (6, 6)},  # docs/physics-subjects.md O2 (b), re-measured 2026-10-02: the vehicle declares no current; route 39 -> 38 on 2026-10-17, route_geom.FLOAT_MM (dev's 39 with it at 0, measured)
 }
 
 SOFT = {
@@ -170,8 +170,9 @@ LEFTOVER = {
 
 RETURNS = {
     # Every via on a net carrying `Constraint.reference`, (net, at, verdict, nearest reference-net via
-    # mm), on the five emitted boards. Only c3_usb has any: two `USB_DP` vias of the single-net joins
-    # at `U3`, both `lost` (two layers, one pour on B.Cu: a via onto B.Cu leaves the reference).
+    # mm), on the five emitted boards. c3_usb has two `USB_DP` vias of the single-net joins at `U3`, both `lost` (two
+    # layers, one pour on B.Cu: a via onto B.Cu leaves the reference); node, since the parts round's lands, two `USB_DN`
+    # vias by `U3`, both `net_change`.
     "blinky": (),
     "buck": (),
     "c3_usb": (
@@ -179,9 +180,20 @@ RETURNS = {
         # Re-measured 2026-10-16 (integrate, verify/integrate/measure-repin.log): (21.89, 20.366), 1.646 mm to the GND
         # via at (23.1999, 21.3628); was (20.874, 20.366), 1.96. 106876f anchors a Place(to=) on the pads of the pin it
         # names, which moves C_3V3, C_VBUS, C_VBUS_HF, J1, U3, R_CC1 and R_CC2, and with U3 its USB_DP join.
-        ("USB_DP", (21.89, 20.366), "lost", 1.646),
+        # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: (21.89, 20.62), 1.5058 mm; was (21.89, 20.366),
+        # 1.646. U3 is UMW's USBLC6 land now, and its USB_DP join moved with it.
+        ("USB_DP", (21.89, 20.62), "lost", 1.5058),
     ),
-    "node": (),
+    # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: the declared node's USB_DN leaves F.Cu under U3
+    # through two vias, net_change both (GND on In1.Cu, 3V3 on In2.Cu); dev's build kept the pair on F.Cu. U3 sits at
+    # (30.90, 34.20) rot 90 (UMW's land) where dev's sat at (32.39, 33.96) rot 180 (KiCad's, the same pads turned 270), U2 at
+    # (26.80, 31.55) where it sat at (28.05, 31.30) (EasyEDA's F.CrtYd is the body, its pads 1.05 mm outside it, and
+    # `left=26` places that box). With U2 put back at (28.05, 31.30) U3 lands at (31.90, 34.20) and USB_DN still takes two
+    # vias (verify/r3-parts/decl-node-u2fix.json), so U2's move alone is not the cause.
+    "node": (
+        ("USB_DN", (28.9258, 33.3708), "net_change", 2.346),
+        ("USB_DN", (30.1704, 35.86), "net_change", 3.0914),
+    ),
     "ds2": (),
 }
 
@@ -192,7 +204,9 @@ PARALLEL = {
     # its LOAD changes no layer; c3_usb's 3V3 (0.5 A, Path line 268) changes layer twice through one 0.4 mm barrel.
     "blinky": {},
     "buck": {},
-    "c3_usb": {"3V3": (((9.952, 12.746), 1, 1), ((34.082, 11.476), 1, 1))},
+    # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: the two groups at (9.698, 12.492) and (35.098, 10.46)
+    # (were (9.952, 12.746) and (34.082, 11.476)); U1's and U2's lands moved the 3V3 path's layer changes, still one barrel each.
+    "c3_usb": {"3V3": (((9.698, 12.492), 1, 1), ((35.098, 10.46), 1, 1))},
     "node": {},
     "ds2": {},
 }
@@ -211,8 +225,10 @@ UNFINISHED_PLANES = {
     # (the second refutation round, major 4: inner-layer island blindness passed the suite).
     # c3_usb: 1053.27 since 106876f (a Place(to=) anchors on its named pin; U3, J1 and five passives moved), re-measured
     # 2026-10-16 (verify/integrate/measure-repin.log); 1053.82 from 2026-10-02; 1070.36 before VBUS and 3V3 became Paths.
-    "c3_usb": {"GND B.Cu": (1, 1053.27)},
-    "node": {"3V3 In2.Cu": (1, 2517.18), "GND In1.Cu": (1, 2544.56)},  # GND 2545.0 before physics-subjects PR 3-8 (re-measured 2026-10-02)
+    # Re-measured 2026-10-17 on the parts round's lands (EasyEDA's/UMW's for U1, U2, U3 and KT-0603R's for D1; the pads and
+    # their placement moved): c3_usb 1053.27 -> 1049.08, node 3V3 2517.18 -> 2516.29, GND 2544.56 -> 2543.67.
+    "c3_usb": {"GND B.Cu": (1, 1049.08)},
+    "node": {"3V3 In2.Cu": (1, 2516.29), "GND In1.Cu": (1, 2543.67)},  # GND 2545.0 before physics-subjects PR 3-8 (re-measured 2026-10-02)
 }
 
 OVERLAPS = {
@@ -221,15 +237,17 @@ OVERLAPS = {
     # itself and USB_DN's 0.926 mm fold (its turn is joined by other copper, so no tail is cut) are
     # dropped. node: USB_DP's fold at (32.232,32.665) is dropped with the container's tail (nothing else
     # is at the turn), and GND's second tap stub is cut back to the first tap's via.
-    "c3_usb": [("EN", "dropped"), ("USB_DN", "dropped"), ("USB_DP", "dropped")],  # EN's since physics-subjects PR 3 (re-measured 2026-10-02)
-    "node": [("GND", "trimmed"), ("USB_DP", "folded")],
+    # Re-measured 2026-10-17 on the parts round's lands: c3_usb's USB_DP also folds once; node's USB_DP drops two runs and no
+    # longer folds.
+    "c3_usb": [("EN", "dropped"), ("USB_DN", "dropped"), ("USB_DP", "dropped"), ("USB_DP", "folded")],  # EN's since physics-subjects PR 3 (re-measured 2026-10-02)
+    "node": [("GND", "trimmed"), ("USB_DP", "dropped"), ("USB_DP", "dropped")],
 }
 
 UNFINISHED_THERMAL = {
     # The `Thermal("U1.49")` array on each unfinished example's emitted board, as `THERMAL` above: 9 barrels
-    # on c3_usb (two layers, one per block at the fab's 1.975 mm pitch) and 12 on node (four layers, the
+    # on c3_usb (two layers, one per block at the land's 1.97 mm block pitch) and 12 on node (four layers, the
     # pitch derived from the 3V3 plane's antipads), both `served`, both wholly inside the land.
-    "c3_usb": {"U1.49": (9, 9, 9, 9, 1.975, 25.68, 8.99, "served")},
+    "c3_usb": {"U1.49": (9, 9, 9, 9, 1.97, 25.68, 8.99, "served")},  # 1.97: EasyEDA's land sets its blocks 1.97 and 1.98 mm apart (KiCad's 1.975)
     "node": {"U1.49": (12, 12, 12, 12, 0.850101, 27.85, 9.75, "served")},
 }
 
@@ -241,7 +259,7 @@ def test_example_builds_to_fab(tmp_path: Path, name: str):
     board = tmp_path / f"{name}.py"
     copy_board_file(board, src / f"{name}.py")
     if (src / "components").exists():
-        shutil.copytree(src / "components", tmp_path / "components")  # blinky's two parts carry no 3D models
+        shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)  # blinky's two parts carry no 3D models
     result = build_job(board, upto="fab", force=True)
     assert result.get("error") is None, result.get("error")
     # The copper bar, recorded when the plan last changed: a change that makes copper uglier
@@ -561,7 +579,7 @@ def test_an_unfinished_example_is_a_move_and_never_a_package(tmp_path: Path, nam
     src = EXAMPLES / name
     board = tmp_path / f"{name}.py"
     copy_board_file(board, src / f"{name}.py")
-    shutil.copytree(src / "components", tmp_path / "components")
+    shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)
     result = build_job(board, upto="fab", force=True)
     err = str(result.get("error"))
     assert err.startswith("unrouted: VBUS") and "Traceback" not in err, err

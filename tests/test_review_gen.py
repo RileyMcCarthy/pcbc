@@ -147,3 +147,83 @@ def test_an_unfinished_routes_board_is_the_emit_only_when_emitted_json_names_it(
     assert why.startswith("layout/b/routed/layout.kicad_pcb is not the board the route stage emitted: its sha256 is ") and "never edited" in why, why
     (layout / "routed" / EMITTED).unlink()
     assert "wrote neither its stamp nor routed/emitted.json" in unfinished_board_stale(layout, tmp_path)
+
+
+# ------------------------------------------------------------------------------------------- the sheet shown
+
+
+def _built_sheet(tmp_path: Path):
+    """blinky with the sheet, gen and stamp a passed sch stage leaves (no KiCad: the sheet is the emit, the gen file is
+    headed by a readability line, and `_stamp_sch` writes the stage's record of both and of schematic.core.py)."""
+    from conftest import copy_board_file
+    from pcbc.build import _stamp_sch
+    from pcbc.language import load_board
+    from pcbc.sch_emit import emit_from_design
+
+    board = copy_board_file(tmp_path / "blinky.py", Path(__file__).resolve().parent.parent / "examples" / "blinky" / "blinky.py")
+    layout = tmp_path / "layout" / "blinky"
+    layout.mkdir(parents=True)
+    design = load_board(board)
+    (layout / "schematic.kicad_sch").write_text(emit_from_design(design, title="blinky", report={}))
+    (layout / "schematic.gen.py").write_text("# readability: hard 0 (the stage's score)\nSchSheet(paper='A4', wire_mm=25.4)\n")
+    _stamp_sch(layout, board, design)
+    return board, layout
+
+
+def test_the_review_pictures_the_sheet_the_sch_stage_passed_and_says_a_core_edited_since_is_not_built(tmp_path: Path):
+    """refute3:infra 2026-10-19: after a sch stage killed following a schematic.core.py edit, the Schematic tab was review's
+    own drawing of the new core beside a schematic.gen.py tab of the older sheet, captioned as the file that sheet was
+    emitted from, and nothing said the new core was not built. The page pictures the stage's sheet, the one its gen tab
+    belongs to, and says the current core is not built; review's own drawing is shown only when no stage's sheet is."""
+    from pcbc.language import load_board
+    from pcbc.review import review_sch_gen, review_sheet
+
+    board, layout = _built_sheet(tmp_path)
+    built = (layout / "schematic.kicad_sch").read_bytes()
+    out = layout / "review" / "schematic.kicad_sch"
+    # Fresh: the stage's sheet, the same bytes review draws, scored by review.
+    s = review_sheet(load_board(board), board, layout, out)
+    assert s["from"] == "sch stage" and s["not_built"] is None and s["notes"] == [] and out.read_bytes() == built, s
+    assert isinstance(s["readability"], list)
+    assert s["caption"].startswith("layout/blinky/schematic.kicad_sch: the sheet the sch stage passed (sha256 ") and "emitted from the layout/blinky/schematic.gen.py shown in its tab" in s["caption"]
+    # schematic.core.py added and not built (the sch stage that would draw it was killed): still the stage's sheet.
+    (tmp_path / "schematic.core.py").write_text('SchRegion("led", title="LEDBOXTITLE", members=("R1", "D1"))\n')
+    design = load_board(board)
+    g = review_sch_gen(layout, tmp_path)
+    assert g["stale"] is None and g["text"] is not None
+    s = review_sheet(design, board, layout, out, g)
+    assert s["from"] == "sch stage" and out.read_bytes() == built and b"LEDBOXTITLE" not in out.read_bytes(), s
+    assert s["not_built"] == "schematic.core.py changed since the schematic was drawn (added)"
+    assert s["caption"].endswith("; the current schematic.core.py is not built (schematic.core.py changed since the schematic was drawn (added))")
+    assert s["notes"] == ["Schematic: the current schematic.core.py is not built: schematic.core.py changed since the schematic was drawn (added). "
+                          f"The sheet shown is the last one the sch stage passed (layout/blinky/schematic.kicad_sch, sha256 {_sha(layout / 'schematic.kicad_sch')[:12]}), "
+                          "drawn before; run pcbc build"], s["notes"]
+    # Its readability is the stage's score of that sheet, not review's of a sheet drawn from the new core.
+    assert s["readability"] == "hard 0 (the stage's score)"
+    src = _review_sources(board, layout, None, None, g, s)
+    assert src["schcore"][0] == ("schematic.core.py: not built (schematic.core.py changed since the schematic was drawn (added)); "
+                                 "the sheet shown was drawn before it; run pcbc build"), src["schcore"]
+    page = render_html(title="b", board_mm=(1, 1), layers=2, stackup="s", pcb_name="p", source_text="", sch_svg="<svg/>", front_svg=None,
+                       back_svg=None, copper_svg=None, silk_svg=None, glb_b64=None, bom_rows=[], notes=s["notes"], sources=src, sch_caption=s["caption"])
+    assert '<p class="hint" id="sch-from">layout/blinky/schematic.kicad_sch: the sheet the sch stage passed' in page
+    assert "the current schematic.core.py is not built" in page and "the gen file the sch stage emitted the sheet from" in page
+    # The stage's sheet edited by hand: no stage's sheet is on disk, so review draws the current sources and says so;
+    # the gen tab, whose record names another sheet, is not shown beside it.
+    (layout / "schematic.kicad_sch").write_text("(kicad_sch edited)\n")
+    g = review_sch_gen(layout, tmp_path)
+    s = review_sheet(design, board, layout, out, g)
+    assert g["text"] is None and s["from"] == "review" and b"LEDBOXTITLE" in out.read_bytes(), s
+    assert s["caption"].startswith("Drawn by review from the current sources (layout/blinky/review/schematic.kicad_sch): no sheet the sch stage passed is on disk as it wrote it")
+    assert s["notes"] and s["notes"][0].startswith("Schematic: drawn by review from the current sources") and s["notes"][0].endswith("run pcbc build")
+    # No record at all (`pcbc pcb`, or the first sch stage killed): review's own drawing, said to be review's.
+    (layout / "schematic.inputs.json").unlink()
+    s = review_sheet(design, board, layout, out)
+    assert s["from"] == "review" and "(the schematic has no record of what it was drawn from" in s["caption"] and isinstance(s["readability"], list), s
+
+
+def test_the_static_page_names_the_sheet_it_pictures(tmp_path: Path):
+    from pcbc.review import render_static_html
+
+    page = render_static_html(title="b", facts=[], sch_svg=None, front_svg=None, back_svg=None, silk_svg=None, copper_svg=None, stills=[],
+                              bom_rows=[], notes=[], sch_caption="the sheet the sch stage passed; the current schematic.core.py is not built")
+    assert '<section id="sch"><h2>Schematic</h2><p class="cap" id="sch-from">the sheet the sch stage passed; the current schematic.core.py is not built</p>' in page

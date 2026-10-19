@@ -2,7 +2,8 @@
 `ai-tools` branch, whose module this is, bb28607; here it is called as `bench_b1(board, out=...)`).
 
 Each `Path(amps=)` net's as-built copper becomes a resistor network: a segment is rho L / (w t) at its layer's
-copper thickness, a via is its plated barrel between consecutive copper layers, a pad is one node. The
+copper thickness, a via is its plated barrel between consecutive copper layers, a pad is one node (with the part
+of any track whose centreline lies inside its copper: only copper outside a pad is charged, the same for every lead). The
 declared current enters at the first station and leaves at each drawing station (the last, for a number);
 `ngspice -b` solves the operating point, and every segment and barrel is judged at its solved current
 against the rating of the same functions that sized it: `stackup.current_width_mm` (without the pcbc floor)
@@ -73,11 +74,62 @@ def _in_pad(pt, pad, layer, slack: float) -> bool:
     return any(math.sqrt(hull_dist2((pt,), sh.pts)) <= sh.r + slack + 1e-6 for sh in pad.copper)
 
 
+def _span(a, b, sh) -> tuple[float, float] | None:
+    """(t0, t1) along a->b of the part of the centreline inside the copper `sh` (`hull(pts) + disc(r)`, convex, so
+    the part is one interval), or None when the centreline does not enter it. Its distance to the shape is convex in
+    t: golden section finds the nearest point, bisection each edge, to 1e-9 of the segment."""
+    from .route_geom import hull_dist2
+
+    def f(t):
+        q = (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+        return math.sqrt(hull_dist2((q,), sh.pts)) - sh.r
+
+    if math.sqrt(hull_dist2((tuple(a), tuple(b)), sh.pts)) > sh.r + 1e-6:
+        return None
+    g = (math.sqrt(5.0) - 1.0) / 2.0
+    lo, hi = 0.0, 1.0
+    for _ in range(64):
+        m1, m2 = hi - g * (hi - lo), lo + g * (hi - lo)
+        if f(m1) <= f(m2):
+            hi = m2
+        else:
+            lo = m1
+    tm = (lo + hi) / 2.0
+    if f(tm) > 1e-6:
+        return None
+
+    def edge(out_t, in_t):
+        if f(out_t) <= 1e-6:
+            return out_t
+        for _ in range(48):
+            mid = (out_t + in_t) / 2.0
+            if f(mid) <= 1e-6:
+                in_t = mid
+            else:
+                out_t = mid
+        return in_t
+
+    t0, t1 = edge(0.0, tm), edge(1.0, tm)
+    return (t0, t1) if t1 - t0 > 1e-9 else None
+
+
 def network(segs, vias, pads, stack):
     """(resistors [(node a, node b, ohms, what)], the pad node of each pad id) for one net's copper.
-    `segs`: [(id, layer, a, b, w)]; `vias`: [(id, at, size, drill, layers)]; `pads`: PadGeoms of the net."""
+    `segs`: [(id, layer, a, b, w)]; `vias`: [(id, at, size, drill, layers)]; `pads`: PadGeoms of the net.
+
+    A pad is one node, and so is every track's copper inside it: where a segment's centreline lies within a pad's
+    copper, that part of the segment is the pad, and only the part outside is charged, from the pad's edge (round 3b,
+    2026-10-19). One rule for every track, so the two leads of a tee are judged alike; before, a segment with both
+    ends within half its width of the pad was the pad whole (outside part too) and one with an end farther out was
+    charged whole (inside part too), and the split followed how the router cut the lead, not its copper. A track
+    whose centreline does not enter the pad but whose edge touches it (a via: whose barrel's land does) is joined at
+    its end (or where it passes nearest the pad's centre) and charged whole, unless the copper there already reaches
+    the pad by a track whose centreline enters it, which then carries the current from the pad's edge."""
     uf = _UF()
     cuts: dict[str, set] = {s[0]: {0.0, 1.0} for s in segs}
+    inside: dict[str, list] = {s[0]: [] for s in segs}
+    entering: dict[str, set] = {}  # pad id: the segments whose centreline enters its copper
+    touch: list = []  # (node, pad id): copper that touches a pad without its centreline entering it
     joins: list = []
 
     def seg_node(sid, t):
@@ -89,17 +141,27 @@ def network(segs, vias, pads, stack):
     # segment against segment, via and pad
     for i, (sid, L, a, b, w) in enumerate(segs):
         for p in pads:
+            if L in p.cu_layers:
+                spans = [sp for sp in (_span(a, b, sh) for sh in p.copper) if sp is not None]
+                if spans:
+                    for t0, t1 in spans:
+                        t0, t1 = round(t0, 9), round(t1, 9)
+                        cuts[sid].update((t0, t1))
+                        joins += [(seg_node(sid, t0), pad_node[f"{p.ref}.{p.num}"]), (seg_node(sid, t1), pad_node[f"{p.ref}.{p.num}"])]
+                        inside[sid].append((t0, t1))
+                        entering.setdefault(f"{p.ref}.{p.num}", set()).add(sid)
+                    continue
             hit = False
             for t, e in ((0.0, a), (1.0, b)):
                 if _in_pad(e, p, L, w / 2.0):
-                    joins.append((seg_node(sid, t), pad_node[f"{p.ref}.{p.num}"]))
+                    touch.append((seg_node(sid, t), f"{p.ref}.{p.num}"))
                     hit = True
             if not hit and L in p.cu_layers:
                 # the segment passes over the pad without ending in it: joined where it is nearest the pad's centre
                 t, _dd = _proj(p.at, a, b)
                 if _in_pad((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])), p, L, w / 2.0):
                     cuts[sid].add(round(t, 9))
-                    joins.append((seg_node(sid, t), pad_node[f"{p.ref}.{p.num}"]))
+                    touch.append((seg_node(sid, t), f"{p.ref}.{p.num}"))
         for vid, at, size, _drill, layers in vias:
             if L not in layers:
                 continue
@@ -134,13 +196,27 @@ def network(segs, vias, pads, stack):
     for vid, at, size, _drill, layers in vias:
         for p in pads:
             for L in layers:
-                if _in_pad(at, p, L, size / 2.0):
-                    joins.append((("v", vid, L), pad_node[f"{p.ref}.{p.num}"]))
+                if _in_pad(at, p, L, 0.0):
+                    joins.append((("v", vid, L), pad_node[f"{p.ref}.{p.num}"]))  # in the pad: the pad
+                elif _in_pad(at, p, L, size / 2.0):
+                    touch.append((("v", vid, L), f"{p.ref}.{p.num}"))
         for vid2, at2, size2, _d2, layers2 in vias:
             if vid2 <= vid or math.dist(at, at2) > (size + size2) / 2.0 + 1e-6:
                 continue
             for L in set(layers) & set(layers2):
                 joins.append((("v", vid, L), ("v", vid2, L)))
+    # A touch is a join only where the copper does not already reach the pad by a track whose centreline enters it:
+    # otherwise the touch would short the entering track's part outside the pad (the tee fixture's B4A9 lead: its first
+    # segment ends 0.18 mm past the pad's edge, and the next one, starting there, touches the pad with its round end).
+    partners: dict = {}
+    for x, y in joins:
+        if x[0] == "s" and y[0] in ("s", "v"):
+            partners.setdefault(y, set()).add(x[1])
+        if y[0] == "s" and x[0] in ("s", "v"):
+            partners.setdefault(x, set()).add(y[1])
+    for node, pid in touch:
+        if not (partners.get(node, set()) & entering.get(pid, set())):
+            joins.append((node, pad_node[pid]))
     for x, y in joins:
         uf.union(x, y)
     res = []
@@ -149,7 +225,7 @@ def network(segs, vias, pads, stack):
         t_mm = stack.copper_t(L)
         for t0, t1 in zip(ts, ts[1:]):
             ln = math.dist(a, b) * (t1 - t0)
-            if ln <= 1e-9:
+            if ln <= 1e-9 or any(s0 - 1e-9 <= t0 and t1 <= s1 + 1e-9 for s0, s1 in inside[sid]):
                 uf.union(seg_node(sid, t0), seg_node(sid, t1))
                 continue
             res.append((seg_node(sid, t0), seg_node(sid, t1), RHO * ln * 1e-3 / (w * 1e-3 * t_mm * 1e-3), ("seg", sid)))

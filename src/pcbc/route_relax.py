@@ -784,7 +784,7 @@ def relax_pieces(
 
     `held_links` are path link keys whose copper is held as laid (round 3, 2026-10-18: a tee's leads and trunk, whose
     split the router solved and judged as laid; pulled taut, the fixture's `J1.B4A9` lead was folded back along its
-    trunk for 0.9 mm and its solved current rose from 1.0092 A to 1.2202 A)."""
+    trunk for 0.9 mm and its solved current rose from 1.0092 A to 1.2202 A, by round 3's model of the in-pad copper)."""
     from .route_native import constrained_nets, zone_rules_of
 
     t0 = time.perf_counter()

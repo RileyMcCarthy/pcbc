@@ -2051,3 +2051,30 @@ of the vehicle `tests/fixtures/declared/<b>` the tests build.
   `schematic.core.py` lines 25, 27 and 38 left blank, as integrate-r2b built it) reaches fab with dev and with this
   branch, every net's copper identical; router CPU 13.2 / 14.7 s on dev, 16.3 s here (`tools/time_dev.py`, run one
   after the other on a loaded machine).
+
+### Round 3b: both leads charged from their pad's edge (2026-10-19, branch `router-r3`)
+
+Refuted (router refuter, round 3): bench B1's model (`tool_spice.network`) did not treat the two leads of a tee alike.
+A segment with both ends within half its width of a pad was unioned into the pad whole, and one with an end farther
+out was charged whole, so on the fixture `B4A9`'s first segment (0.882 mm, 0.18 mm of it past the pad's edge) cost
+nothing and `A4B9`'s (1.1 mm, 0.70 mm of it inside the pad, the custom pad's 0.1 mm stroke counted) cost all of it.
+The "solved" 0.9908 / 1.0092 A of round 3 was the router's cutting, not the copper's: the same emitted board solves
+1.1426 / 0.8574 A when both leads are charged from the edge (`verify/r3b-router/indep-fix-tee-r3-board.txt`).
+
+- **The rule, one for every track.** Where a segment's centreline lies inside a pad's copper, that part is the pad (cut
+  at the edge, found on the convex `Shape` by golden section and bisection); only the part outside is charged. A track
+  whose centreline never enters the pad but whose edge reaches it (a via: whose land does) is joined where it touches,
+  unless the copper there already reaches the pad by a track that enters it: the touch would otherwise short that
+  track's part outside the pad (the fixture's `B4A9`: its second segment, starting 0.18 mm past the edge, touches the
+  pad with its round end). A via whose centre is in the pad is the pad.
+- **Re-solved and re-laid.** The fixture's tee moves: the router still refuses (16.302, 10.206), now at 1.3936 A through
+  `B4A9` (0.475 mm needed), and (15.54, 10.968), refused in round 3 at 1.2482 A, now solves 0.7911 / 1.2089 A, which
+  the 0.4 mm leads carry, and is laid (3.2879 / 2.3718 mm from the pads). The four boards keep their tee points and
+  their generated copper byte for byte (`gen-vs-r3.txt`); only the split they report moves. Solved (A4B9 / B4A9, against
+  the even share): c3_usb 0.1037 / 0.3963 A (0.25 A; B4A9 1.585x), its vehicle 0.1109 / 0.3891 A (1.556x), node
+  0.526 / 0.474 A (0.5 A; A4B9 1.052x), its vehicle 0.6974 / 0.3026 A (A4B9 1.395x). On every board the route gate
+  (`tee_lead_fails`) finds no lead piece rated under its solved current, the fixture reaches fab, and the four boards
+  stop at the USB pair's coupling as in round 3.
+- **Checked independently** (`tools/indep_solve.py`, no pcbc code: the board's segments and vias by regex, a pad's
+  inside sampled every 0.5 um, overlapping copper joined, numpy's solve): the five emitted boards solve to within
+  0.0001 A of the model's split.

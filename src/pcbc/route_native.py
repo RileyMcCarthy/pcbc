@@ -1655,7 +1655,7 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
                 from .route_scene import junction_rule
 
                 lnc = replace(lnc, rule=junction_rule(scene, cs, net, lk, lnc, also=also))
-            else:
+            elif lk is not None:
                 lnc = replace(lnc, rule=through_rule(scene, cs, net, lk, lnc))
             llayers = route_layers(scene, lnc) if lk is not None else layers
             left = None if lnc.via_count_max is None else max(0, lnc.via_count_max - vias_used)
@@ -2108,17 +2108,6 @@ def through_rule(scene, cs, net: str, lk, nc: NetCost):
     from .route_scene import JunctionRule
 
     c = cs.by_net(net) if hasattr(cs, "by_net") else None
-    if lk is None:
-        # An off-path link (the spanning tree's) meets a path with a station between its ends only inside that path's
-        # station pads: round 4, c3_usb's `USB_DP` laid first, its `U3.1 -> U3.6` link ran along the copper of both
-        # `J1.A6 -> U3.1` and `U3.1 -> U1.27` west of `U3.1` and joined them there, and `U3.1` hung off the feed (R-X4).
-        through = [p for p in (c.paths if c is not None else ()) if len(p.stations) >= 3]
-        if not through:
-            return None
-        keys = frozenset(x.key for p in through for x in p.links)
-        st = {x for p in through for s_ in p.stations for x in s_}
-        shapes = tuple(it.copper for it in scene.items if it.kind == "pad" and it.net == net and it.copper is not None and it.owner.split("@")[0] in st)
-        return JunctionRule(net, "", keys, False, frozenset(), shapes, nc.clearance_mm, region=float(scene.stack.clearance_min))
     ps = next((p for p in (c.paths if c is not None else ()) if any(x.key == lk.key for x in p.links)), None)
     if ps is None:
         return None

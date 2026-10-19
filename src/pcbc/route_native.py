@@ -1782,13 +1782,15 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
         # through an off-path pad at the net's numbers, §4.2).
         station_paths: dict[int, set] = {}
         idx_of = {t.owner: k for k, t in enumerate(terms)}
-        # Round 4: also a path with a station between its ends on a net with no field (a pair member's included): an
-        # off-path link that joins two of its stations' components feeds past the station between them. Measured on
-        # node's shipped board: `USB_DP`'s `U3.6 -> U1.27` did not route, Kruskal joined `J1.B6` and `U1.27` through
-        # `U3.1`, and the build failed R-X4 on a spur the router laid; now that link stays open and says why.
+        # Round 4: also a pair member's path with a station between its ends: an off-path link that joins two of its
+        # stations' components feeds past the station between them. Measured on node's shipped board: `USB_DP`'s
+        # `U3.6 -> U1.27` did not route, Kruskal joined `J1.B6` and `U1.27` through `U3.1`, and the build failed R-X4 on a
+        # spur the router laid; now that link stays open and says why. Any other path through a one-pad station already
+        # holds its off-path links to its station pads (`through`, `Constraint.through_paths`); refusing their bridges
+        # too opened the DS2 Addon's VDDA in the net order and cost its B.Cu pour 105.42 mm2 in the round that closed it.
         c_paths = cs.by_net(net) if cs is not None and hasattr(cs, "by_net") else None
         for n_path, ps in enumerate(c_paths.paths if c_paths is not None else ()):
-            if fielded or len(ps.stations) >= 3:
+            if fielded or (len(ps.stations) >= 3 and not through):
                 for st in ps.stations:
                     for pid in st:
                         if pid in idx_of:

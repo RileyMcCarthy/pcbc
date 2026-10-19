@@ -263,8 +263,10 @@ def test_the_pair_chains_are_the_routers_now_and_a_violated_one_is_fatal():
     for name, want in (
         # Re-measured 2026-10-16 (integrate): c3_usb's USB_DP holds since 106876f, which anchors U3 on J1.DP1's own pad A6
         # (it was a spur, the J1 -> U3 link reaching U3.1 off the feed); the gate fails on VBUS alone.
-        ("c3_usb", {"VBUS": "open", "3V3": "held", "USB_DP": "held", "USB_DN": "held"}),
-        ("node", {"VBUS": "open", "LOAD": "held", "USB_DP": "held", "USB_DN": "held", "3V3": "poured"}),
+        # Round 4 (2026-10-19, verify/r4-router/boards-m7 decl-*): VBUS routes as a tee on both and holds; c3_usb's CC2 is
+        # its one open link, on no Path.
+        ("c3_usb", {"VBUS": "held", "3V3": "held", "USB_DP": "held", "USB_DN": "held"}),
+        ("node", {"VBUS": "held", "LOAD": "held", "USB_DP": "held", "USB_DN": "held", "3V3": "poured"}),
     ):
         got = {r.net: r for r in _ask(name)}
         assert {n: r.verdict for n, r in got.items()} == want, (name, got)
@@ -304,18 +306,29 @@ def test_the_tolerance_decides_nothing_on_any_board_in_this_repo():
     Re-measured 2026-09-25 on natively routed boards (bisected): the one spur left, c3_usb's `USB_DP`,
     flips at **0.4775 mm**, where the dilated pad swallows the spur: 3.76x that board's own 0.127 mm
     process floor. node's two chains and ds2's `VDDA` hold at any tolerance (swept to 6 mm).
+
+    Round 4 (2026-10-19): one verdict moves below the floor, node's `USB_DP` at 0.0488 mm, because the router's through
+    rule now counts contact inside a station pad by the same floor (the end of this test).
     """
     names = ["c3_usb", "node"] + (["ds2"] if HAS_DS2 else [])
     for name in names:
         base = {r.net: r.verdict for r in _ask(name)}
         for tol in SWEEP:
+            if name == "node" and tol < 0.0488:
+                continue  # node's USB_DP, below (round 4)
             assert {r.net: r.verdict for r in _ask(name, floor=tol)} == base, (name, tol, base)
     if HAS_DS2:
         assert base == {"VDDA": "held"}, base
     # Re-measured 2026-10-16 (integrate): c3_usb's USB_DP, the one spur and the one flip (0.4775 mm), holds since 106876f
     # anchors U3 on J1.DP1's own pad A6, so no board here has a spur left to flip, and every verdict holds at every tolerance.
-    assert {r.net: r.verdict for r in _ask("c3_usb", floor=0.0)} == {"VBUS": "open", "3V3": "held", "USB_DP": "held", "USB_DN": "held"}, "no spur left on c3_usb"
-    assert {r.net: r.verdict for r in _ask("node", floor=6.0)} == {"VBUS": "open", "LOAD": "held", "USB_DP": "held", "USB_DN": "held", "3V3": "poured"}, "node's held chains have no flip to find"
+    assert {r.net: r.verdict for r in _ask("c3_usb", floor=0.0)} == {"VBUS": "held", "3V3": "held", "USB_DP": "held", "USB_DN": "held"}, "no spur left on c3_usb"
+    assert {r.net: r.verdict for r in _ask("node", floor=6.0)} == {"VBUS": "held", "LOAD": "held", "USB_DP": "held", "USB_DN": "held", "3V3": "poured"}, "node's held chains"
+    # Round 4 (2026-10-19, verify/r4-router/flip-m7-declared.txt): node's USB_DP flips at 0.0488 mm, 0.38x the 0.127 mm
+    # floor. The router's through rule counts contact inside a station pad by that floor (`JunctionRule.region`), and
+    # `J1.B6 -> U3.6` meets the pair's `U3.6 -> U1.27` half 0.049 mm off U3.6's pad: a spur at the pad's exact copper,
+    # held at every tolerance from 0.0488 mm up. With the region at the pad itself the declared node left VBUS open.
+    assert _ask("node", floor=0.0) and {r.net: r.verdict for r in _ask("node", floor=0.0)}["USB_DP"] == "spur"
+    assert {r.net: r.verdict for r in _ask("node", floor=0.049)}["USB_DP"] == "held" and {r.net: r.verdict for r in _ask("node", floor=0.048)}["USB_DP"] == "spur"
 
 
 # --- the two things the copper cannot answer -------------------------------------------------------

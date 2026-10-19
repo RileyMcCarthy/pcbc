@@ -1573,3 +1573,68 @@ Mutations (`mutate.py`, one log per mutation, `-x` so the first failing test is 
   under load 25-36. The cost model of §13.7 stands.
 - Not attempted: two different items of one type at one position (identity collision, counted by multiplicity); the
   `complete=True` path (no board here has every net routed and a plane failure).
+
+## 15. Round 4: tools-r3 on dev-next (2026-10-19)
+
+tools-r3 (`f496b2f`) merged onto dev-next `4a4f429` (dev, infra-r3, parts-r3 and r3-grid) as branch `tools-r4`. Logs:
+`verify/r4-tools/` (`base-*.log` the merged tree's first run, `r3-*.log` the last, `scen/` the measured cases, `proof/`,
+`fab/`, `mutation/`). Every build ran on a copy (`rsync --exclude layout` or pytest's tmp), with `pcbc.__file__` in the
+worktree's `src/` (the first lines of every log).
+
+### 15.1 The merge
+
+The source conflicts (build, route_native, stitch, tool) are resolved as `r3b-tools-alone` (`93ae6d7`) resolved them:
+dev-next's `src/` is `e1a577a`'s byte for byte. dev-next's three test-only commits after `e1a577a` merge into its tests
+with no overlap. On the merged tree `test_tool` failed 23 and errored 2 of 56 (`base-*.log`), as the integrator found.
+
+### 15.2 The grid rules in the session (`route_grid.seg_grid_failure`)
+
+dev-next's route verdict fails every origin off the 0.05 mm grid, every segment off 0/45/90 degrees and every pad
+entered off its axes (r3-grid). The session did not ask them: `via --from PAD` laid its stub straight from the pad's
+centre at whatever angle the spot asked (c3_usb's `via 33.5375,6.9 --from C_3V3.2`, round 4's checker spot, is 5.587
+degrees off on dev-next's placement and the commit's build failed on it), and `check` and `kicad` said nothing of a
+lock the build then failed. Now one judge of a segment, `route_grid.seg_grid_failure`, is asked by `board_grid_failures`
+(the build) and by every call's `_judge` (a call is refused with the build's words); `check` and `kicad` run
+`board_grid_failures` on the session board, each failure named by its handle. `route.grid` is a classified build field
+(ranked: its failures are gate facts). On the batch-built buck, c3_usb and node `check` states no grid fact, as the
+builds state none.
+
+### 15.3 What each test re-derivation keeps
+
+| test | on 2446c83 | on dev-next 4a4f429 (measured) |
+|---|---|---|
+| blocked link, corridor | wall (10.1,6)-(10.1,19) between R1.2 and the Led()'s D1.2; blockers `[c5]` | wall at x 9.9 past the derived outline; blockers `[c5, keepout:FID3_mask, pad:R1.1, pad:D1.2]` (1bb93a8: a walled search names what holds the cells by its ends) |
+| waypoint, Q3, reserved spot, commit shows the build | blinky's hop | the hop refuses LED on the example (0.37 mm pads, "no candidate"); these place D1 0.5 mm further (`HOP_D1`, 0.67 mm as the old 0.6), where the hop lays it |
+| Omit tests | `D1.1` | `D1.2` (GND on the KT-0603R land) |
+| station refusal | feed up x=19.12, link off the pad's bottom | feed along C_IN2.1's axis y=9.5, link turning 0.2 mm outside its left edge (`18.25,9.5`); the R-X4 fact unchanged |
+| trial 2's file | built as committed | its 11 `Place(at=)` snapped to the grid the place stage now refuses them off (≤ 0.02 mm); the error still starts with fab's ampacity fact |
+| EN waypoints | `16.6,7.0`, `17.088,5.844;17.088,8.638` | lattice points (`17.382,6.372`; `17.128,5.864;17.128,8.658`): off-lattice waypoints end in a sub-grid jog, a micro segment the commit refuses |
+| S1buck swap | SW's corners for EN's | FB's 90 degree corner cut at 45 for EN's; track_angle 4 = 4 |
+| T10buck loop | `20.6,5.9;...` | lattice loop `20.684,5.864;...`; the loop's via grows the derived outline 0.25 mm, which the first preview shows and the second does not |
+| buckA, reservation edges, via-in-pad | 28.894/28.745 mm; x 29.12; one fact | 32.731/32.583 mm; x 29.20, spot 0.28 mm lower; the via also adds 2 track_angle items, a second fact of the same group |
+| c3A | Omit of U1.50's tap | that Omit now lays a GND micro segment (a fact of its own, so the commit could never write); C_VBUS.2's tap stands in; R-X4, CC2 open, track_angle 20/18, all named by the hop's Omit; `CC2 is unrouted` the extra ledger |
+| thermal | (11.8499,7.45), bare pad (12.25,7.85), 1.975 mm | (11.5999,7.2), (12,7.6), 1.97 mm; a free lattice site must stand 0.5 mm + EPS_MM hole to hole from every barrel (the first is 0.5001) |
+| node | USB_DP and VBUS open; joint fact goes with the Omit | VBUS alone open; the via lock welds U2.5 so no tap is laid either way: the joint fact stays without either group, both named |
+
+### 15.4 Session == build (`proof/`)
+
+Each board a copy of its batch build, driven one fresh `pcbc tool` process per call (`proof/*.calls`), then `pcbc build
+--upto route` and `proof.py` (check 3 now compares copper nodes: the preview's board is KiCad's save since trial 6):
+
+| | buck | c3_usb | node |
+|---|---|---|---|
+| session | rip EN, route EN via `17.382,6.372@B.Cu`; rip FB, FB re-laid with its corner cut at 45 | Omit C_3V3.2's tap, its via 0.92 mm above the pad | rip T_OUT, route it; lock LED_A's g246 |
+| `commit --dry` before a preview | not ok, says why | not ok | not ok |
+| `commit` after the preview | wrote | wrote | wrote |
+| the build | VIN open, as the batch | VBUS open, as the batch | VBUS open, as the batch |
+| gen = preview gen, core = preview core | byte for byte (20,713 B) | byte for byte (78,736 B) | byte for byte (94,874 B) |
+| segment / via / zone nodes, session vs build | 62 / 8 / 4 identical | 175 / 63 / 5 identical | 165 / 89 / 6 identical |
+| copper objects, every field and uuid | 70 identical | 238 identical | 254 identical |
+
+### 15.5 Facts for the lead, not changed here
+
+- `thermal.via_in_pad` (a via in an IC's own pad) and a plane's `area_mm2` stay reported, not ranked, as tools-r3
+  classified them; `test_examples_fab` pins via-in-pad at 0 on the complete boards. Ranking either is a policy change.
+- The router's lattice holds waypoints (on buck its points are 0.254 mm apart: x 16.874, 17.128, ... 20.684): a waypoint
+  off it gets a sub-grid jog, which KiCad flags as a short segment. The tool does not snap a waypoint.
+- A derived outline grows round a core via near an edge (T10buck's loop: 0.25 mm), and the first preview says so.

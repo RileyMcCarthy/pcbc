@@ -1104,7 +1104,7 @@ FEEDBACK_LONGER = "a path is longer than its length_mm: 5V path C_OUT1.1 -> R_FB
 
 def test_commit_refuses_a_fact_its_lock_makes_worse_on_another_net(buck_built, tmp_path):
     """Round-4 checker, buckA: a GND reservation at the ripped C_IN1.2 tap's spot lengthened the batch's 5V feedback from
-    28.745 to 28.894 mm, and commit wrote it with the fact under facts_not_this_commits (no lock is on 5V). A commit is
+    28.745 to 28.894 mm (32.583 to 32.731 on dev-next's placement), and commit wrote it with the fact under facts_not_this_commits (no lock is on 5V). A commit is
     now judged by difference: against the build of layout.core.py as it is, a fact that is worse refuses on any net, and
     names the commit's lines that make it; the baseline's own fact, unchanged, does not."""
     board = _built_copy(buck_built[0], tmp_path)
@@ -1120,7 +1120,8 @@ def test_commit_refuses_a_fact_its_lock_makes_worse_on_another_net(buck_built, t
     assert code == 1 and code2 == 1 and core.read_text() == before, (dry, com)
     assert com["facts"][0].startswith("nothing was written: the build of this commit has facts the build of layout.core.py as it is does not have, or has them worse")
     (f,) = com["facts"][1:]
-    assert f.startswith(FEEDBACK_LONGER + "28.894 mm") and f"(worse: the build of layout.core.py as it is has: {FEEDBACK_LONGER}28.745 mm" in f, f
+    # 32.583 -> 32.731 mm on dev-next 4a4f429's buck (28.745 -> 28.894 on 2446c83's), measured
+    assert f.startswith(FEEDBACK_LONGER + "32.731 mm") and f"(worse: the build of layout.core.py as it is has: {FEEDBACK_LONGER}32.583 mm" in f, f
     assert f.endswith(f"the commit's one group of lines: the locks of call t2, layout.core.py:{com['first_line']} ({r['h']}) as the commit writes them"), f
     assert dry["facts"] == com["facts"][1:], "dry says what the commit says"
     assert com["baseline"]["source"].startswith("built at call t") and com["worse"][0]["kind"] == "worse"
@@ -1182,15 +1183,19 @@ R_X4_USB_DP = "a declared path is not fed in its order: USB_DP path J1.A6 -> U3.
 
 
 def test_commit_names_the_lock_that_opens_cc2_and_breaks_usb_dp(c3_built, tmp_path):
-    """Round-4 checker, c3A: four groups of locks (an Omit of U1.50's tap, an Omit of J1.B5's hop, a GND via from
-    C_3V3.2, three reservations). The commit's build left CC2 open and put R-X4 on USB_DP; commit wrote it, the R-X4 fact
+    """Round-4 checker, c3A: four groups of locks (an Omit of U1.50's tap, C_VBUS.2's here; an Omit of J1.B5's hop; a GND
+    via from C_3V3.2; three reservations). The commit's build left CC2 open and put R-X4 on USB_DP; commit wrote it, the R-X4 fact
     under facts_not_this_commits, CC2 not judged. Now both refuse, and a build without each group in turn names the hop's
     Omit as the one whose absence clears both. The batch's own pair-coupling fact, smaller here, does not refuse."""
     board = _built_copy(c3_built[0], tmp_path)
     core = board.parent / "layout.core.py"
     before = core.read_text()
     _ok(["open", str(board)])
-    _ok(["omit", str(board), "tap:U1.50"])
+    # The checker's first group was an Omit of U1.50's tap. On dev-next 4a4f429's c3_usb that Omit is a fact of its own:
+    # the router then joins U1.50 with a GND leg under 0.2 mm (a micro segment, KiCad's track_segment_length 10 against 9,
+    # measured: verify/r4-tools/scen/c3-commit.log), so the commit could never write once the hop is released. An Omit
+    # of a tap the build does not miss stands in for it: C_VBUS.2's (its preview changes nothing else, omitscan-c3.log).
+    _ok(["omit", str(board), "tap:C_VBUS.2"])
     hop = _ok(["omit", str(board), "hop:J1.B5"])["omitted"][0]["h"]
     _ok(["rip", str(board), *_role(board, "tap", "C_3V3.2")])
     # 0.92 mm above C_3V3.2's centre (33.425, 8.05), its stub on the pad's axis as the grid rules hold every segment;
@@ -1205,8 +1210,8 @@ def test_commit_names_the_lock_that_opens_cc2_and_breaks_usb_dp(c3_built, tmp_pa
     worse = "(worse than the build of layout.core.py as it is)"
     expect = [
         f"{R_X4_USB_DP} (new: the build of layout.core.py as it is has no such fact); {cause}",
-        f"KiCad DRC: 26 warning item(s) of type track_angle on this commit's build, 16 on the build of layout.core.py as it is {worse}; {cause}",
-        f"KiCad DRC: 1 warning item(s) of type track_segment_length on this commit's build, 0 on the build of layout.core.py as it is {worse}; {cause}",
+        # 26 against 16, and a track_segment_length 1 against 0, on 2446c83's placement
+        f"KiCad DRC: 20 warning item(s) of type track_angle on this commit's build, 18 on the build of layout.core.py as it is {worse}; {cause}",
         f"KiCad: 1 unconnected item(s) on CC2 on this commit's build, 0 on the build of layout.core.py as it is {worse}; {cause}",
         f"the router leaves 1 open link(s) on CC2 on this commit's build, 0 on the build of layout.core.py as it is {worse}; {cause}",
         f"open: CC2: the build of layout.core.py as it is joins J1.B5, R_CC2.1; this commit's build leaves them apart in 2 groups (J1.B5 | R_CC2.1), on KiCad's fill (new); {cause}",
@@ -1216,14 +1221,16 @@ def test_commit_names_the_lock_that_opens_cc2_and_breaks_usb_dp(c3_built, tmp_pa
     # the copper's shape, each named by the same group.
     extra = com["facts"][1 + len(expect):]
     assert extra and all(f.endswith(f"; {cause}") for f in extra), extra
-    assert any(f.startswith("returns: 2 via(s) on USB_DN whose return is lost on this commit's build, 0 on the build of layout.core.py as it is") for f in extra), extra
+    # On dev-next 4a4f429's c3_usb (measured) the ledger the same Omit moves is `unrouted` (2446c83's: two USB_DN vias
+    # whose return was lost)
+    assert extra == [f"CC2 is unrouted on this commit's build; the build of layout.core.py as it is routes it (new: the build of layout.core.py as it is has no such fact); {cause}"], extra
     assert [b["group"] for b in com["attribution"]["builds"]] == ["the locks of call t1", "the locks of call t2", "the locks of call t4", "the locks of call t5"]
     assert [r["fact"].split(":", 1)[0] for r in com["facts_changed_not_worse"]] == ["a differential pair is not coupled"], com["facts_changed_not_worse"]
     # released, the same commit writes: nothing is worse than the baseline
     _ok(["rip", str(board), hop])
     _ok(["preview", str(board)])
     com = _ok(["commit", str(board)])
-    assert not com.get("worse") and "Omit('tap', 'U1.50')" in core.read_text()
+    assert not com.get("worse") and "Omit('tap', 'C_VBUS.2')" in core.read_text()
 
 
 def _thermal(board):
@@ -1360,10 +1367,12 @@ def test_judge_ranks_every_field_of_the_builds_verdict():
     assert judge(base, better)["worse"] == []
 
 
-T10_WAYPOINTS = "20.65,5.9@B.Cu;20.65,7.25@B.Cu;22.35,7.25@B.Cu;22.35,5.9@B.Cu;20.65,5.9@B.Cu"
-"""Round-5 checker, T10buck: FB laid as a closed loop on B.Cu round R_FB_BOT's pads, beside the locked GND tap (g41/g89;
-g41/g77 on 2446c83's gen). The loop is 2446c83's ("20.6,5.9;20.6,7.25;22.3,7.25;22.3,5.9") 0.05 mm east, R_FB_BOT having
-moved 0.03 mm east onto the grid."""
+T10_WAYPOINTS = "20.684,5.864@B.Cu;20.684,7.134@B.Cu;22.208,7.134@B.Cu;22.208,5.864@B.Cu;20.684,5.864@B.Cu"
+"""Round-5 checker, T10buck: FB laid as a closed loop on B.Cu round R_FB_BOT.2 and its locked GND tap via (g41/g89 at
+(21.6071, 6.45); g41/g77 on 2446c83's gen). The checker's loop was "20.6,5.9;20.6,7.25;22.3,7.25;22.3,5.9"; on dev-next's
+router those points are off its lattice and each leg ends in a sub-grid jog, two micro segments of FB's own (measured,
+verify/r4-tools/scen/t10.log), so the loop's corners are the nearest lattice points (pitch 0.254 mm from the via at
+(20.684, 5.61) the router lays) that still enclose the tap via."""
 
 
 @pytest.mark.kicad
@@ -1383,13 +1392,21 @@ def test_commit_judges_kicads_fill_and_counts_on_buck(buck_built, tmp_path):
     _ok(["rip", str(board), "FB"])
     _ok(["route", str(board), "FB:R_FB_TOP.2->U1.4", "--layers", "F.Cu"])
     _ok(["route", str(board), "FB:R_FB_BOT.1->R_FB_TOP.2", "--waypoints", T10_WAYPOINTS])
+    # The derived outline holds the core copper (`pcb_place`): the loop's via at (20.684, 5.61) moves the top edge 0.25 mm
+    # (on 2446c83's placement the outline held it already). The first preview shows that edge, the second nothing new.
+    assert _ok(["preview", str(board)])["changes"] == [
+        "the board: the build's Edge.Cuts spans (2.35,4.66)-(29.2,24.96), the session showed (2.35,4.91)-(29.2,24.96) (top +0.25 mm; + is outward)",
+        "GND: the build draws 1 pour/rule area object(s) the session did not show (the outline fit redraws the pours)",
+        "GND: the build does not draw 1 pour/rule area object(s) the session showed (the outline fit redraws the pours)",
+    ]
     assert _ok(["preview", str(board)])["changes"] == []
     code, com = run(["commit", str(board)])
     assert code == 1 and core.read_text() == before, com
     assert com["facts"][0] == "nothing was written: the build of this commit has facts the build of layout.core.py as it is does not have, or has them worse"
     first = com["first_line"]
-    lock = f"the locks of call t1, layout.core.py:{first + 12}-{first + 13} (t1.1, t1.2) as the commit writes them"
-    loop = f"the locks of call t4, layout.core.py:{first + 1}-{first + 11} ("
+    # FB's lines come first (t3's one, then the loop's 15), then the GND lock's two
+    lock = f"the locks of call t1, layout.core.py:{first + 16}-{first + 17} (t1.1, t1.2) as the commit writes them"
+    loop = f"the locks of call t4, layout.core.py:{first + 1}-{first + 15} ("
     both = "it goes when these are left out (a build without each group of the commit's lines in turn): "
     by_head = {f.split(" (", 1)[0]: f for f in com["facts"][1:]}
     for head in ("the planes the taps weld to: the GND plane on B.Cu is 2 islands, so a fragment has been cut off it",
@@ -1402,7 +1419,8 @@ def test_commit_judges_kicads_fill_and_counts_on_buck(buck_built, tmp_path):
     (drc,) = [f for f in com["facts"] if f.startswith("KiCad DRC: ") and " item(s) of type " in f]
     corners = [f for f in com["facts"] if f.startswith("KiCad DRC: layout.core.py:") and ": track_angle: " in f]
     assert corners and all(" — a new item on this commit's lines; " in f and loop in f for f in corners), corners
-    assert drc.startswith("KiCad DRC: 16 warning item(s) of type track_angle on this commit's build, 2 on the build of layout.core.py as it is; on core lines: layout.core.py:"), drc
+    # 14 new items, as on 2446c83 (16 against 2 there): 18 against the batch's 4 on dev-next 4a4f429's buck (measured)
+    assert drc.startswith("KiCad DRC: 18 warning item(s) of type track_angle on this commit's build, 4 on the build of layout.core.py as it is; on core lines: layout.core.py:"), drc
     assert com["baseline"]["source"].startswith("built at call t") and com["time"]["candidate_verdict_s"] > 0
     # the pour joins an item only where KiCad's fill reaches it: R_FB_BOT.2 is apart on the fill, joined without it
     ctx = _ctx(board)
@@ -1448,13 +1466,15 @@ def test_commit_refuses_a_thermal_land_left_bare_or_with_no_barrel(c3_built, tmp
     core = board.parent / "layout.core.py"
     before = core.read_text()
     _ok(["open", str(board)])
-    (o,) = _ok(["omit", str(board), _tvia(board, (11.8499, 7.45))])["omitted"]
+    # the centre pad's barrel, (11.8499, 7.45) on 2446c83's placement: U1 moved 0.25 mm up and left onto the grid, so the
+    # bare pad is (12, 7.6) (was (12.25, 7.85)) and the closest pair 1.97 mm (was 1.975), measured on dev-next 4a4f429
+    (o,) = _ok(["omit", str(board), _tvia(board, (11.5999, 7.2))])["omitted"]
     _ok(["preview", str(board)])
     code, com = run(["commit", str(board)])
     cause = f"the commit's one group of lines: the locks of call t1, layout.core.py:{com['first_line']} ({o['h']}) as the commit writes them"
     assert code == 1 and core.read_text() == before, com
     assert com["facts"][1:] == [
-        "a thermal land is not served: thermal U1.49: 8 of 9 barrel(s) on GND, 8 inside the land, 8 of its 9 pads with one and 8 inside the GND zone on B.Cu, closest pair 1.975 mm — 28.89 K/W, 10.11 C of a 10 C budget (bare): 1 of its 9 pads carry no barrel ((12.25,7.85)) (new: the build of layout.core.py as it is has no such fact); " + cause,
+        "a thermal land is not served: thermal U1.49: 8 of 9 barrel(s) on GND, 8 inside the land, 8 of its 9 pads with one and 8 inside the GND zone on B.Cu, closest pair 1.97 mm — 28.89 K/W, 10.11 C of a 10 C budget (bare): 1 of its 9 pads carry no barrel ((12,7.6)) (new: the build of layout.core.py as it is has no such fact); " + cause,
         "thermal U1.49: 8 of 9 barrel(s), 10.11 C of a 10 C budget (bare) on this commit's build; the build of layout.core.py as it is has 9, 8.99 C (served) (worse than the build of layout.core.py as it is); " + cause,
     ], com["facts"]
     _ok(["rip", str(board), o["h"]])
@@ -1489,8 +1509,9 @@ def node_built(tmp_path_factory):
 def test_commit_refuses_a_weaker_pour_joint_and_a_short_land_on_node(node_built, tmp_path):
     """Round-5 checker, T5bnode: `omit tap:U2.5` and `via --from U2.5` halved 3V3's joint to its pour (2 vias, 1.054 A, to
     0 vias) and the commit wrote it: the pour joint gate reads the fill, and was not compared. The commit refuses it now,
-    naming the Omit as the group whose absence clears it. The build said the Omit kept nothing out: it held the tap in
-    the first adoption pass, and the pass after it found U2.5 welded by the locked via; the build now lists it as held.
+    naming the groups it comes from (the Omit alone on 2446c83's node; either group alone on dev-next's). The build said
+    the Omit kept nothing out: it held the tap in the first adoption pass, and the pass after it found U2.5 welded by the
+    locked via; the build now lists it as held.
     Then an Omit of one of the two barrels of a pad of U1.49: the land is short (11 of 12), which the build reports and
     does not fail on, and the commit refuses it by the land's field: its verdict lower and a barrel fewer."""
     board = _built_copy(node_built[0], tmp_path)
@@ -1503,7 +1524,13 @@ def test_commit_refuses_a_weaker_pour_joint_and_a_short_land_on_node(node_built,
     assert pv["omit_notes"] == [] and [(x["pattern"], x["owner"], x["pass"]) for x in pv["omitted"]] == [("tap", "U2.5", 1)], pv
     code, com = run(["commit", str(board)])
     assert code == 1 and core.read_text() == before, com
-    cause = f"it goes when these are left out (a build without each group of the commit's lines in turn): the locks of call t1, layout.core.py:{com['first_line'] + 2} ({o['h']}) as the commit writes them"
+    # Each group alone makes the joint 0 vias on dev-next 4a4f429's node (measured): the Omit takes U2.5's tap, and the via
+    # lock welds U2.5 to its own via, so the build lays no tap there either (`patterns.tap`); its via does not reach the
+    # In2.Cu pour's joint. So the fact stays without either group, and both are named (on 2446c83's node it went with the
+    # Omit alone).
+    first = com["first_line"]
+    cause = (f"it stays when any one of the commit's 2 groups of lines is left out (a build without each in turn): the locks of call t1, layout.core.py:{first + 2} ({o['h']}) "
+             f"as the commit writes them; the locks of call t2, layout.core.py:{first}-{first + 1} (t2.1, t2.2) as the commit writes them")
     assert com["facts"][1:] == [
         "a joint to a pour carries less than its station draws: Path(\"3V3\") line 79: U2.VOUT supplies 1 A, and its joint to the 3V3 pour on In2.Cu is 0 vias (0.35/0.2 mm; via_barrel 0.527 A at 10 C) (new: the build of layout.core.py as it is has no such fact); " + cause,
         "the joint of 3V3 U2.VOUT to its pour (Path line 79): 0 via(s) carrying 0 A of the 1 A it supplies on this commit's build; the build of layout.core.py as it is has 2 via(s), 1.054 A (worse than the build of layout.core.py as it is); " + cause,
@@ -1745,7 +1772,13 @@ def test_commit_refuses_a_via_in_a_passives_pad_which_fab_refuses(buck_built, tm
     _ok(["preview", str(board)])
     code, com = run(["commit", str(board), "--dry"])
     assert code == 1 and core.read_text() == before, com
-    assert com["facts"] == [f"via-in-pad on passives/mounting pegs, which JLC Standard assembly cannot take: C_OUT2.2 [GND] via at (11.25,22.3) inside the pad (new: the build of layout.core.py as it is has no such fact); the commit's one group of lines: the locks of call t1, layout.core.py:{com['first_line']} (t1.1) as the commit writes them"], com["facts"]
+    cause = f"the commit's one group of lines: the locks of call t1, layout.core.py:{com['first_line']} (t1.1) as the commit writes them"
+    # On dev-next 4a4f429's buck the via also takes C_OUT2.2's GND tap (the pad is welded) and the router's GND copper
+    # moves: two more KiCad track_angle items, a fact of the same group (measured; the via-in-pad fact alone on 2446c83's)
+    assert com["facts"] == [
+        f"via-in-pad on passives/mounting pegs, which JLC Standard assembly cannot take: C_OUT2.2 [GND] via at (11.25,22.3) inside the pad (new: the build of layout.core.py as it is has no such fact); {cause}",
+        f"KiCad DRC: 6 warning item(s) of type track_angle on this commit's build, 4 on the build of layout.core.py as it is (worse than the build of layout.core.py as it is); {cause}",
+    ], com["facts"]
 
 
 # --- round 4: the grid rules (owner, 2026-10-17) in the session, as the build asks them -----------------------------

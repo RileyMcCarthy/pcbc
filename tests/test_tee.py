@@ -255,10 +255,12 @@ def test_a_hop_leaves_a_current_pads_only_exit_and_the_router_keeps_it_until_its
     kept = exit_keepouts(scene, job.constraints)
     owners = {it.owner for it in kept}
     assert any("J1.B4A9" in o for o in owners) and any("J1.A4B9" in o for o in owners), owners
-    assert {it.kind for it in kept} == {"track", "via"} and {it.net for it in kept} == {"VBUS", "CC2", "CC1"}, {it.net for it in kept}
+    # Where r3-grid and parts-r3 meet (round 4, 2026-10-19, verify/r4-router/kept-c3_usb.txt) `R_CC2.1` has two exits that
+    # reach a via site and is kept by none, and `U3.6`'s one such exit is kept for USB_DP; `R_CC1.1` as before.
+    assert {it.kind for it in kept} == {"track", "via"} and {it.net for it in kept} == {"VBUS", "CC1", "USB_DP"}, {it.net for it in kept}
     assert {o for o in owners if "VBUS" not in o} == {
         "the one exit of R_CC1.1, kept for CC1 (pad)",
-        "the one exit of R_CC2.1, kept for CC2 (pad)",
+        "the one exit of U3.6, kept for USB_DP (pad)",
     }, owners
     # Before round 3 only the current Path's station pads were kept.
     assert {it.net for it in exit_keepouts(scene, job.constraints, nets=frozenset({"VBUS"}))} == {"VBUS"}
@@ -752,7 +754,8 @@ def test_buck_keeps_only_other_nets_pads_by_a_via_and_they_bind_no_ordinary_link
     via site; it keeps no station pad of VIN or SW and no off-path pad of theirs, which keep one exit only (with the via
     test on them `U1.2`, `U1.3`, `C_IN2.1`, `R_EN.1` and `C_BOOT.2` were kept too, and buck's SW, 5V and VIN copper
     moved: `verify/r3-router/compare-*buck*`). And the four bind only the pairs and the tees, so buck routes as before
-    round 3: VIN leaves the one link it left open (`J_IN.1 -> C_IN2.1`)."""
+    round 3: VIN leaves the one link it left open (`J_IN.1 -> C_IN2.1` until r3-grid met parts-r3, `C_IN2.1 -> C_IN1.1`
+    since)."""
     from pcbc.place_native import place
     from pcbc import route_native as rn
 
@@ -770,7 +773,9 @@ def test_buck_keeps_only_other_nets_pads_by_a_via_and_they_bind_no_ordinary_link
     rn_mod = rn
     try:
         rn_mod.exit_keepouts = spy
-        out = rn.route_stage(design, pl.job, pl, name="buck")
+        # One routing in the plain order (round 4: `route_stage` routes an open board again with its open nets first,
+        # and each round keeps its own exits).
+        out = rn._route_stage_once(design, pl.job, pl, name="buck")
     finally:
         rn_mod.exit_keepouts = real
     assert seen == [
@@ -779,4 +784,6 @@ def test_buck_keeps_only_other_nets_pads_by_a_via_and_they_bind_no_ordinary_link
         "the one exit of U1.4, kept for FB (pad)",
         "the one exit of U1.5, kept for EN (pad)",
     ], seen
-    assert out.unrouted == ["VIN"] and [(f.a, f.b) for f in out.failed] == [("J_IN.1", "C_IN2.1")], [(f.a, f.b, f.why[:80]) for f in out.failed]
+    # The open link is `C_IN2.1 -> C_IN1.1` where r3-grid and parts-r3 meet, as dev-next's buck build states it
+    # (verify/r3b-integrate/table.txt; round 4, verify/r4-router/boards-m7b): `J_IN.1 -> C_IN2.1` routes there.
+    assert out.unrouted == ["VIN"] and [(f.a, f.b) for f in out.failed] == [("C_IN2.1", "C_IN1.1")], [(f.a, f.b, f.why[:80]) for f in out.failed]

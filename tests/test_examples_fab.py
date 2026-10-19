@@ -65,8 +65,14 @@ BAR = {
     # KiCad's own `track_segment_length` count of the staircases `micro` counts (was a `micro + 5` ceiling).
     # buck's were ceilings above the build: `off45` 3 -> **2** built, `micro` 1 -> **0**, `angles`
     # 8 -> **0**, `segments` <= 6 -> **0**; `detour` is now the worst net and its value, `EN` 2.84.
-    "blinky": {"vias": 0, "off45": 0, "micro": 0, "segments": 0, "detour": ("LED", 1.03), "angles": 0},
-    "buck": {"vias": 0, "off45": 2, "micro": 0, "segments": 0, "detour": ("EN", 2.84), "angles": 0},
+    #
+    # Re-measured 2026-10-19 on tools-r4 (tools-r3 merged onto dev-next 4a4f429: r3-grid's grid rules and parts-r3's
+    # lands; verify/r4-tools/fab/show-*.txt): blinky's LED detour 1.03 -> **1.04**; buck `off45` 2 -> **0** (a build
+    # error since the grid rules), `micro` 0 -> **3** and `segments` 0 -> **3** (dev-next's "the jog leaves a leg under
+    # 0.2 mm" above, KiCad's three track_segment_length items: two on 5V at C_OUT1, BOOT's 0.0283 mm sub-grid jog),
+    # `angles` 0 -> **4** (VIN's and FB's 90 degree corners, two items each), worst detour `EN` 2.84 -> **2.92**.
+    "blinky": {"vias": 0, "off45": 0, "micro": 0, "segments": 0, "detour": ("LED", 1.04), "angles": 0},
+    "buck": {"vias": 0, "off45": 0, "micro": 3, "segments": 3, "detour": ("EN", 2.92), "angles": 4},
 }
 # **Re-recorded 2026-10-02 for docs/physics-subjects.md O2 (b)**: the vehicle buck declares no current (three plain
 # NetReqs), so no net has a via group, no spine and no power row. `detour` 2.59 -> **2.84** (`EN`, measured by
@@ -105,23 +111,25 @@ router via (`route`) of `EN` under `U1`'s courtyard, where the old router placed
 not a rule: the courtyard is an assembly keep-out and KiCad's DRC checks copper, not this."""
 
 DETOURS = {
-    "blinky": {"LED": 1.03},
+    "blinky": {"LED": 1.04},
     # Re-measured 2026-10-17 for the grid rules (direction.md §5d): 5V 1.05 -> 1.11, EN 2.84 -> 3.01, FB 1.0 -> 1.09,
     # GND 0.49 -> 0.5, SW 1.56 -> 1.57 (straight pad entries and the 0.05 mm placement grid); BOOT and VIN held.
     # Re-measured 2026-10-18 (r3-grid, every origin on the 0.05 mm grid): SW 1.57 -> 1.64, the one net past its +0.05 band:
     # C_BOOT stands 0.06 mm right and 0.05 mm down (on the grid), its SW pad 0.03 mm off U1.SW's column with U1.BOOT
     # between, and C_BOOT.2 -> U1.SW goes round the BOOT pin. 5V 1.12, FB 1.1, VIN 1.23, EN 2.92, BOOT 0.56: in their bands.
-    "buck": {"5V": 1.11, "BOOT": 1.0, "EN": 3.01, "FB": 1.09, "GND": 0.5, "SW": 1.64, "VIN": 1.21},
+    "buck": {"5V": 1.12, "BOOT": 1.01, "EN": 2.92, "FB": 1.1, "GND": 0.5, "SW": 1.64, "VIN": 1.23},
 }
 """Exact since 2026-10-19 (round 3b): each net's detour is the build's, where it was a +0.05 band over the pin (a
-pattern could push every net to its pin + 0.049 and pass). Re-measured on tools-r3, unchanged."""
+pattern could push every net to its pin + 0.049 and pass). Re-measured on tools-r4 (dev-next's grid and lands): blinky
+LED 1.03 -> 1.04; buck 5V 1.11 -> 1.12, BOOT 1.0 -> 1.01, EN 3.01 -> 2.92, FB 1.09 -> 1.1, VIN 1.21 -> 1.23."""
 
-ROUTED_MM = {"blinky": 23.3, "buck": 91.1}
-"""`copper_bar.totals.routed_mm`, exact (2026-10-19, round 3b: buck's 94.9 x 1.5 passed with nothing pinning it)."""
+ROUTED_MM = {"blinky": 24.1, "buck": 94.9}
+"""`copper_bar.totals.routed_mm`, exact (2026-10-19, round 3b: buck's 94.9 x 1.5 passed with nothing pinning it).
+Re-measured on tools-r4: blinky 23.3 -> 24.1 (LED is the router's 1.04 mm track, the KT-0603R land), buck 91.1 -> 94.9."""
 
 SWITCH_COPPER = {
     "blinky": [],
-    "buck": ["SW: switch-node copper 2.2 mm2 (F.Cu 2.2 mm2), 0 vias, 13.527 mm of track; pads excluded"],
+    "buck": ["SW: switch-node copper 2.3 mm2 (F.Cu 2.3 mm2), 0 vias, 14.297 mm of track; pads excluded"],  # 2.2 mm2, 13.527 mm on tools-r3
 }
 """The build's `switch_copper` lines (never a gate in the build), pinned here as the sentence the build prints
 (2026-10-19, round 3b: SW's area x4 passed). Measured on tools-r3, verify/r3b-tools."""
@@ -137,31 +145,42 @@ WARNINGS = {
     # here: it fires on purpose, and on the same board KiCad names different objects for it from run to run (blinky:
     # the two LED tracks once, the two LED pads the next; verify/r3b-tools/harness-blinky-try2.log). `CANARY` pins it
     # by its measure, as `tool.MEASURED_TYPES` leaves it to its count.
+    # Re-measured on tools-r4 (dev-next 4a4f429: every origin on the 0.05 mm grid, D1 the KT-0603R land), 2026-10-19,
+    # verify/r4-tools/fab/show-*.txt: the footprints at their grid origins, and buck's corners and short legs, which
+    # BAR counts (`angles` 4, `segments` 3), by identity.
     "blinky": sorted([
-        "warning:lib_footprint_issues | Footprint D1 @ (30.520,12.500)",
-        "warning:lib_footprint_issues | Footprint R1 @ (8.930,12.500)",
+        "warning:lib_footprint_issues | Footprint D1 @ (31.200,12.500)",
+        "warning:lib_footprint_issues | Footprint R1 @ (8.950,12.500)",
     ]),
     "buck": sorted([
-        "warning:lib_footprint_issues | Footprint U1 @ (16.460,8.810)",
-        "warning:lib_footprint_issues | Footprint C_OUT2 @ (29.082,16.246)",
-        "warning:lib_footprint_issues | Footprint C_BOOT @ (15.990,6.464)",
-        "warning:lib_footprint_issues | Footprint R_EN @ (18.220,6.454)",
-        "warning:lib_footprint_issues | Footprint J_OUT @ (36.300,13.025)",
-        "warning:lib_footprint_issues | Footprint R_FB_TOP @ (19.050,7.660)",
-        "warning:lib_footprint_issues | Footprint R_FB_BOT @ (20.420,6.454)",
-        "warning:lib_footprint_issues | Footprint C_IN1 @ (16.460,11.676)",
-        "warning:lib_footprint_issues | Footprint C_OUT1 @ (29.082,13.996)",
-        "warning:lib_footprint_issues | Footprint L1 @ (22.840,13.996)",
-        "warning:lib_footprint_issues | Footprint J_IN @ (3.700,11.975)",
-        "warning:lib_footprint_issues | Footprint C_IN2 @ (19.820,9.460)",
+        "warning:lib_footprint_issues | Footprint U1 @ (16.500,8.850)",
+        "warning:lib_footprint_issues | Footprint C_OUT2 @ (29.150,16.300)",
+        "warning:lib_footprint_issues | Footprint C_BOOT @ (16.050,6.500)",
+        "warning:lib_footprint_issues | Footprint R_EN @ (18.250,6.450)",
+        "warning:lib_footprint_issues | Footprint J_OUT @ (36.300,13.000)",
+        "warning:lib_footprint_issues | Footprint R_FB_TOP @ (19.100,7.700)",
+        "warning:lib_footprint_issues | Footprint R_FB_BOT @ (20.450,6.450)",
+        "warning:lib_footprint_issues | Footprint C_IN1 @ (16.500,11.750)",
+        "warning:lib_footprint_issues | Footprint C_OUT1 @ (29.150,14.050)",
+        "warning:lib_footprint_issues | Footprint L1 @ (22.900,14.050)",
+        "warning:lib_footprint_issues | Footprint J_IN @ (3.700,12.000)",
+        "warning:lib_footprint_issues | Footprint C_IN2 @ (19.900,9.500)",
+        "warning:track_angle | Track [VIN] on F.Cu, length 0.4384 mm @ (18.390,9.500) | Track [VIN] on F.Cu, length 0.7340 mm @ (18.950,9.500)",
+        "warning:track_angle | Track [VIN] on F.Cu, length 0.4384 mm @ (18.390,9.500) | Track [VIN] on F.Cu, length 0.7340 mm @ (18.950,9.500)",
+        "warning:track_angle | Track [FB] on F.Cu, length 0.2770 mm @ (18.867,7.253) | Track [FB] on F.Cu, length 0.4470 mm @ (18.590,7.253)",
+        "warning:track_angle | Track [FB] on F.Cu, length 0.2770 mm @ (18.867,7.253) | Track [FB] on F.Cu, length 0.4470 mm @ (18.590,7.253)",
+        "warning:track_segment_length | Track [5V] on F.Cu, length 0.1720 mm @ (28.748,14.098)",
+        "warning:track_segment_length | Track [BOOT] on F.Cu, length 0.0283 mm @ (15.570,6.810)",
+        "warning:track_segment_length | Track [5V] on F.Cu, length 0.0679 mm @ (28.700,14.050)",
     ]),
 }
 
 CANARY = {
     # KiCad's one `pcbc_canary` item (the rule file parses), by its type and its own sentence without the objects it
     # names: the canary net's routed length. Measured on tools-r3, 2026-10-19 (round 3b).
-    "blinky": "length_out_of_range: Track length out of range (rule 'pcbc_canary' max length 0.0010 mm; actual 22.4930 mm)",
-    "buck": "length_out_of_range: Track length out of range (rule 'pcbc_canary' max length 0.0010 mm; actual 24.1249 mm)",
+    # Re-measured on tools-r4: blinky 22.4930 -> 23.3346 mm, buck 24.1249 -> 25.5889 mm (dev-next's 5V, 25.589 in PATH_MM).
+    "blinky": "length_out_of_range: Track length out of range (rule 'pcbc_canary' max length 0.0010 mm; actual 23.3346 mm)",
+    "buck": "length_out_of_range: Track length out of range (rule 'pcbc_canary' max length 0.0010 mm; actual 25.5889 mm)",
 }
 
 DRC_WARNINGS = {"blinky": 2, "buck": 12}
@@ -243,7 +262,9 @@ reach the pour through single vias rated under 2 A, which version 1 does not siz
 
 SAME_NET = {
     "blinky": [],
-    "buck": [("VIN", "F.Cu", "track (17.41,9.96)-(17.91,9.46) w0.16", "pad U1.3", 0.1109)],
+    # Re-measured on tools-r4: none on buck (verify/r4-tools/fab/show-buck.txt); tools-r3's slot, a 0.16 mm VIN track
+    # (17.41,9.96)-(17.91,9.46) 0.1109 mm from U1.3, is not on dev-next's board.
+    "buck": [],
 }
 """Re-recorded 2026-09-25 for the native router: buck 0 -> **1**, a new same-net clearance slot (two
 pieces of one net closer than `clearance_min` with no copper between them) that the old router's board

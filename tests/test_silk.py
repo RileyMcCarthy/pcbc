@@ -441,17 +441,18 @@ def test_a_mark_with_no_legal_spot_is_left_out_as_a_fact_that_fab_reads_off_the_
 
 @pytest.mark.parametrize(
     "name, dropped",
-    [("buck", ["U1", "U1", "L1"]), ("c3_usb", ["U1", "U1", "D1"]), ("node", ["U2", "U1", "U1", "U4", "U4", "U5", "D1"])],
+    [("buck", ["U1", "U1", "L1"]), ("c3_usb", ["U1", "U1", "D1"]), ("node", ["U2", "U2", "U1", "U1", "U4", "U4", "U5", "D1"])],
 )
 def test_the_examples_print_every_pin1_mark_their_libraries_draw(tmp_path: Path, name: str, dropped: list):
     """refute:silk on the examples: buck U1's circle and dot, the ESP32's triangle and node U4/U5/Q1's dots were left
     out, and nothing said why. Every mark is printed, moved where it touched a pad opening, unless it would mislead
     (docs/direction.md §4c): node U5's zero-area polygon; a dot nearer another part's pad than any of its own, or as
     near — buck U1's two (by L1's pad), L1's (by J_IN's housing), node U4's outside dot at pad 5's corner and its vent
-    dot (by the I2C pull-ups'), the fetched ESP32-C3-MINI's 0.45 mm dot (by C_MCU_HF), node U2's dot (by C_VBUS) —;
+    dot (by the I2C pull-ups'), the fetched ESP32-C3-MINI's 0.45 mm dot (by C_MCU_HF), node U2's two dots (by C_VBUS:
+    its circle, and its pin-1 dot drawn as an arc whose ends are 2.45 um apart, a dot by its shape — refute r3) —;
     a dot nearest another pin of its part — the ESP32's 0.21 mm dot (pad 53), KT-0603R's dot at pad 1, the anode
     (c3_usb) —; and a dot as near both of D1's pads (node). Each a fact, and fab's reading of the board states the same
-    fact, not "no spot" (node U2's moved ring, an arc whose ends are 2.45 um apart, is read as printed)."""
+    fact, not "no spot" (node U2's moved ring is read as printed)."""
     import shutil
 
     from pcbc.language import load_board

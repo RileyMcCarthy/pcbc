@@ -4,6 +4,7 @@ a required part with no legal spot a fact that fails the build, and the emitted 
 
 from __future__ import annotations
 
+import math
 import re
 import shutil
 from pathlib import Path
@@ -259,6 +260,11 @@ def test_node_bme280_gets_its_pin_1_dot_and_loses_the_librarys_pad_5_dot(tmp_pat
         assert verdicts[ref] == ("required", "printed"), (ref, got["rows"])
     # The fetched ESP32-C3-MINI land (C2838502) fits one way only: its dot is optional, and no spot names pad 1 by 0.2 mm.
     assert verdicts["U1"] == ("optional", "none"), got["rows"]
+    # U2's (AP2112K, C51118) library dot is an fp_arc closed by its stroke: a dot, read against every pad. It prints
+    # nearer C_VBUS.1 than U2's pin 1, so it is left out, not kept as U2's mark (refute r3, parts-ds2).
+    u2 = [n for n in pl.notes if n.startswith("U2: silkscreen mark not printed: the library's closed arc")]
+    assert len(u2) == 1 and "nearer C_VBUS.1 (" in u2[0] and "it names another part's pin" in u2[0], [n for n in pl.notes if n.startswith("U2")]
+    assert verdicts["U2"] == ("optional", "none"), got["rows"]
     assert any(n.startswith("U1: no pin-1 dot printed (its pads fit one way only, so none is required)") for n in pl.notes), pl.notes
 
 
@@ -533,6 +539,154 @@ def test_a_library_dot_nearer_another_parts_pad_is_left_out_and_the_generated_do
     ink = prim_ink(m["prim"])
     every = sorted((dist(ink, box_ink(pad_box(sp, o["at"]))), o["ref"], sp.num) for o in (op, r9) for sp in o["_specs"])
     assert every[0][1:] == ("U1", "1") and every[1][0] - every[0][0] >= MARGIN_MM - 1e-9, every[:3]
+
+
+def _lib_drawing(sexpr: str) -> dict:
+    """One library F.SilkS drawing as `silk.drawings` reads it from a footprint's text."""
+    from pcbc.silk import drawings
+
+    (d,) = drawings(f'(footprint "X"\n{sexpr}\n)', "F.SilkS")
+    return d
+
+
+def _ngon(cx, cy, r, n, w, fill):
+    xy = " ".join(f"(xy {cx + r * math.cos(2 * math.pi * k / n):.5f} {cy + r * math.sin(2 * math.pi * k / n):.5f})" for k in range(n))
+    return f'(fp_poly (pts {xy}) (stroke (width {w}) (type solid)) (fill {"yes" if fill else "no"}) (layer "F.SilkS"))'
+
+
+_CX, _CY = -0.95 - 0.3 - 0.15 - 0.3, 1.2  # EasyEDA's outside dot spot past pad 1 (the test above), the footprint's frame
+_ARC_GAP = (_CX + 0.15 * math.cos(math.radians(91.1)), _CY + 0.15 * math.sin(math.radians(91.1)))
+DOT_SHAPES = {
+    "circle": f'(fp_circle (center {_CX} {_CY}) (end {_CX + 0.15} {_CY}) (stroke (width 0.3) (type solid)) (fill no) (layer "F.SilkS"))',
+    # C51118 (AP2112K) draws its pin-1 dot so: an arc whose end sits 0.0025 mm off its start, its mid across the circle.
+    "closed arc": f'(fp_arc (start {_ARC_GAP[0]:.6f} {_ARC_GAP[1]:.6f}) (mid {_CX} {_CY - 0.15}) (end {_CX} {_CY + 0.15}) (stroke (width 0.3) (type solid)) (layer "F.SilkS"))',
+    # KiCad's 360-degree arc: the end on the start (`CalcArcCenter`: the centre halfway to the mid).
+    "360 arc": f'(fp_arc (start {_CX} {_CY + 0.15}) (mid {_CX} {_CY - 0.15}) (end {_CX} {_CY + 0.15}) (stroke (width 0.3) (type solid)) (layer "F.SilkS"))',
+    "round polygon": _ngon(_CX, _CY, 0.15, 16, 0.3, False),
+    # Unstroked, as EasyEDA fills a region (the silk pass widens it to the fab's line and moves it clear of R9's pad).
+    "filled round polygon": _ngon(_CX, _CY, 0.3, 24, 0.0, True),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(DOT_SHAPES))
+def test_a_library_dot_drawn_as_any_shape_is_read_against_every_pad(shape: str):
+    """refute r3 (parts-ds2): node U2's (AP2112K, C51118) pin-1 dot is an `fp_arc` whose end sits on its start, so it was
+    read as a directional mark, against the parts that take a mark only, and kept as U2's mark though it sat nearer
+    C_VBUS.1 than U2's pin 1. A dot is a dot whatever the library draws it with: the same spot as the circle test above,
+    drawn as a circle, a closed arc, KiCad's 360-degree arc, a round polygon and a filled one, is left out alike."""
+    specs = _sot23_6()
+    lib = _lib_drawing(DOT_SHAPES[shape])
+    op = _with(_op("U1", (10.0, 10.0, 0.0), specs, pins=IC_PINS, body=(-1.45, -0.8, 1.45, 0.8)), specs)
+    r9 = _with(_op("R9", (7.325, 11.2, 90.0), _led_pads(), pins={"1": ("1",), "2": ("2",)}, body=(-0.8, -0.4, 0.8, 0.4), kind="generic", prefix="R"), _led_pads())
+    decisions, report = _plan((op, [lib]), (r9, []))
+    assert decisions["U1"]["trim"][0]["pieces"] == [], (shape, decisions["U1"]["trim"])
+    fact = next((n for n in report["notes"] if n.startswith("U1: silkscreen mark not printed")), None)
+    assert fact is not None and "mark names no part: R9." in fact and "as near as U1's nearest pad, U1.1 (" in fact, (shape, report["notes"])
+    assert [r["verdict"] for r in report["orient"] if r["ref"] == "U1"] == ["generated"], report["orient"]
+    # With R9 away the same drawing names pad 1 and is kept: only where it sits decides, not what draws it.
+    _dec, alone = _plan((op, [lib]))
+    assert [r["verdict"] for r in alone["orient"]] == ["kept"] and alone["orient_marks"] == [], (shape, alone["orient"])
+
+
+@pytest.mark.parametrize("by, kept", [("U2", False), ("R9", True)])
+def test_a_library_triangle_is_read_against_the_parts_that_take_a_mark(by: str, kept: bool):
+    """A library mark that is not a dot goes through the same ownership rule: a directional one — U1's triangle pointing
+    at its pin 1, 0.35 mm from it — read against every part that takes a mark (§4c). With another IC's pad 0.25 mm from
+    its base it names that part's pin and is left out; the same pad a resistor's (which takes no mark), it is U1's."""
+    specs = _sot23_6()
+    tri = _lib_drawing('(fp_poly (pts (xy -2.15 1.0) (xy -1.65 1.2) (xy -2.15 1.4)) (stroke (width 0.1) (type solid)) (fill yes) (layer "F.SilkS"))')
+    op = _with(_op("U1", (10.0, 10.0, 0.0), specs, pins=IC_PINS, body=(-1.45, -0.8, 1.45, 0.8)), specs)
+    pins = IC_PINS if by == "U2" else {str(i): (str(i),) for i in range(1, 7)}
+    other = _with(_op(by, (6.30, 12.4, 0.0), _sot23_6(), pins=pins, body=(-1.45, -0.8, 1.45, 0.8), prefix=by[0]), _sot23_6())
+    decisions, report = _plan((op, [tri]), (other, []))
+    u1 = [r for r in report["orient"] if r["ref"] == "U1"]
+    if kept:
+        assert decisions["U1"]["trim"].get(0, {}).get("pieces") != [] and [r["verdict"] for r in u1] == ["kept"], (decisions["U1"]["trim"], u1)
+        return
+    assert decisions["U1"]["trim"][0]["pieces"] == [], decisions["U1"]["trim"]
+    fact = next((n for n in report["notes"] if n.startswith("U1: silkscreen mark not printed")), None)
+    assert fact is not None and "filled polygon" in fact and "nearer U2.4 (0.25 mm) than U1's nearest pad, U1.1 (0.35 mm)" in fact, report["notes"]
+    assert [r["verdict"] for r in u1] == ["generated"], u1
+
+
+def test_a_library_triangle_of_a_part_that_takes_no_mark_is_read_against_its_own_pads_too():
+    """A part that takes no mark (a connector whose pads fit one way only) keeps its library triangle 0.35 mm from its
+    pad 1 when the nearest IC's pad is 0.6 mm from it: its own part counts among the parts it is read against."""
+    sot3 = [_pad("1", -0.95, 1.1, 0.6, 0.7), _pad("2", 0.95, 1.1, 0.6, 0.7), _pad("3", 0.0, -1.1, 0.6, 0.7)]
+    tri = _lib_drawing('(fp_poly (pts (xy -2.15 0.9) (xy -1.65 1.1) (xy -2.15 1.3)) (stroke (width 0.1) (type solid)) (fill yes) (layer "F.SilkS"))')
+    j = _with(_op("J1", (10.0, 10.0, 0.0), sot3, pins={"A": ("1",), "B": ("2",), "C": ("3",)}, body=(-1.45, -0.65, 1.45, 0.65), prefix="J"), sot3)
+    assert need(j)["need"] == "none"
+    u2 = _with(_op("U2", (5.95, 12.3, 0.0), _sot23_6(), pins=IC_PINS, body=(-1.45, -0.8, 1.45, 0.8)), _sot23_6())
+    decisions, report = _plan((j, [tri]), (u2, []))
+    assert not [n for n in report["notes"] if n.startswith("J1:")], report["notes"]
+    assert decisions["J1"]["trim"].get(0, {}).get("pieces") != [], decisions["J1"]["trim"]
+
+
+def _sot_block(ref: str, at, silk: str = "") -> str:
+    pads = "".join(
+        f'\t\t(pad "{sp.num}" smd rect (at {sp.x} {sp.y} {at[2]:g}) (size {sp.w} {sp.h}) (layers "F.Cu" "F.Paste" "F.Mask"))\n' for sp in _sot23_6()
+    )
+    return (
+        f'\t(footprint "X"\n\t\t(layer "F.Cu")\n\t\t(at {at[0]} {at[1]} {at[2]:g})\n\t\t(property "Reference" "{ref}" (at 0 0 0) (layer "F.Fab"))\n'
+        f'\t\t(fp_rect (start -1.45 -0.8) (end 1.45 0.8) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))\n{silk}{pads}\t)\n'
+    )
+
+
+@pytest.mark.parametrize("by, kept", [("U2", False), ("R9", True)])
+def test_fabs_reading_of_a_left_out_triangle_states_the_same_fact(by: str, kept: bool):
+    """Fab reads a library mark the place stage left out off the board it sends (`library_mark_reason`), and states the
+    fact the place stage measured: U1's triangle by U2's pad names U2's pin; by a resistor's (no mark of its own) it
+    names no other part, so its absence is not that fact."""
+    from types import SimpleNamespace as NS
+
+    from pcbc.orient import library_mark_reason
+
+    tri = _lib_drawing('(fp_poly (pts (xy -2.15 1.0) (xy -1.65 1.2) (xy -2.15 1.4)) (stroke (width 0.1) (type solid)) (fill yes) (layer "F.SilkS"))')
+    pins = IC_PINS if by == "U2" else {str(i): (str(i),) for i in range(1, 7)}
+    text = "(kicad_pcb\n" + _sot_block("U1", (10.0, 10.0, 0.0)) + _sot_block(by, (6.30, 12.4, 0.0)) + ")\n"
+
+    def inst(ref, pins, prefix):
+        return NS(ref=ref, part=NS(pins={k: NS(pads=v) for k, v in pins.items()}, kind="ic", prefix=prefix))
+
+    design = NS(instances=[inst("U1", IC_PINS, "U"), inst(by, pins, by[0])])
+    feet = [NS(ref=r, lib=NS(pads=_sot23_6(), body=(-1.45, -0.8, 1.45, 0.8))) for r in ("U1", by)]
+    got = library_mark_reason(design, feet, LIMITS, text)("U1", tri)
+    if kept:
+        assert got is None, got
+    else:
+        assert got is not None and got.startswith("U1: silkscreen mark not printed: the library's filled polygon"), got
+        assert "nearer U2.4 (0.25 mm) than U1's nearest pad, U1.1 (0.35 mm): it names another part's pin (G5)" in got, got
+
+
+def test_kicads_360_degree_arc_is_the_whole_circle():
+    """KiCad draws an arc whose end is its start as the whole circle, its centre halfway between start and mid; read as
+    the three points it was (a line across), its ink was the diameter alone."""
+    d = _lib_drawing(DOT_SHAPES["360 arc"])
+    xs, ys = [p[0] for p in d["pts"]], [p[1] for p in d["pts"]]
+    assert max(xs) - min(xs) == pytest.approx(0.30, abs=0.01) and max(ys) - min(ys) == pytest.approx(0.30, abs=0.01), d["pts"]
+    assert ink_of(d)["disc"] == pytest.approx((_CX, _CY, 0.30), abs=0.01)
+
+
+def test_c51118s_arc_dot_is_a_disc_and_its_triangle_like_shapes_are_not():
+    """The AP2112K pair's own library file: its pin-1 dot (an `fp_arc` closed by its stroke) is a 0.49 mm disc; its
+    outline lines are not marks, a square, a triangle and an open arc are not dots."""
+    from pcbc.orient import _is_dot
+    from pcbc.silk import drawings
+
+    mod = EXAMPLES / "node" / "components" / "DIODES" / "AP2112K-3.3TRG1" / "SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod"
+    arcs = [d for d in drawings(mod.read_text(), "F.SilkS") if d["tag"] == "fp_arc"]
+    assert len(arcs) == 1 and _is_dot(arcs[0])
+    cx, cy, R = ink_of(arcs[0])["disc"]
+    assert (round(cx, 2), round(cy, 2), round(2 * R, 2)) == (-1.78, 1.4, 0.49)
+    square = _lib_drawing('(fp_poly (pts (xy 0 0) (xy 0.5 0) (xy 0.5 0.5) (xy 0 0.5)) (stroke (width 0.1) (type solid)) (fill yes) (layer "F.SilkS"))')
+    tri = _lib_drawing('(fp_poly (pts (xy 0 0) (xy 0.5 0.25) (xy 0 0.5)) (stroke (width 0.1) (type solid)) (fill yes) (layer "F.SilkS"))')
+    notch = _lib_drawing('(fp_arc (start -0.5 0) (mid 0 0.5) (end 0.5 0) (stroke (width 0.15) (type solid)) (layer "F.SilkS"))')
+    # Eight corners, not on one circle: a bar with its sides' midpoints.
+    bar = _lib_drawing(
+        '(fp_poly (pts (xy -0.5 -0.15) (xy 0 -0.15) (xy 0.5 -0.15) (xy 0.5 0) (xy 0.5 0.15) (xy 0 0.15) (xy -0.5 0.15) (xy -0.5 0))'
+        ' (stroke (width 0.1) (type solid)) (fill yes) (layer "F.SilkS"))'
+    )
+    assert not any(_is_dot(s) for s in (square, tri, notch, bar))
 
 
 def test_a_dot_is_read_against_every_pad_but_a_chevron_only_against_the_parts_that_take_a_mark():

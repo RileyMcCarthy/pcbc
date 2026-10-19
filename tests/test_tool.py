@@ -37,19 +37,30 @@ def _dry_lines(board, *extra):
     return res["lines"]
 
 
+WALL = 'Seg("GND", (9.9, 4.0), (9.9, 21.0), layer="F.Cu", width=0.2, locked=True, id="wall")\n'
+"""blinky: a GND core line across the board between R1.2 and D1.1, the LED link's two pads (0.37 mm apart since D1 is
+the KT-0603R land at 90 degrees, parts-r3; the line was (10.1, 6.0)-(10.1, 19.0) between R1.2 and the Led() footprint's
+D1.2 before). It runs past the outline the placement derives (y 5.2 to 20.0), so with the margin the derived outline
+keeps round core copper no F.Cu path passes its ends."""
+
+
 def test_blocked_link_names_its_blocker(tmp_path):
-    # A core line across the board between R1.2 and D1.2: LED cannot route on F.Cu alone.
+    # A core line across the board between R1.2 and D1.1: LED cannot route on F.Cu alone.
     board = _copy("blinky", tmp_path)
     core = board.parent / "layout.core.py"
     n = len(core.read_text().splitlines()) + 1
-    core.write_text(core.read_text() + 'Seg("GND", (10.1, 6.0), (10.1, 19.0), layer="F.Cu", width=0.2, locked=True, id="wall")\n')
+    core.write_text(core.read_text() + WALL)
     _ok(["open", str(board), "--from", "core"])
     code, res = run(["route", str(board), "LED", "--layers", "F.Cu"])
     assert code == 1 and not res["ok"]
     (row,) = res["routed"]
     assert row["routed"] is False
     assert f"layout.core.py:{n}" in row["fact"]
-    assert [b["h"] for b in row["blockers"]] == [f"c{n}"]
+    # The wall is named first, by the most cells. Since 1bb93a8 (a failed link names what blocked its search, not what
+    # refused its stubs or direct paths) a search walled in by the lattice names what holds the cells within 1 mm of the
+    # two ends (`route_native._corridor_blockers`): here the wall, then FID3's mask keepout and the pads R1.1 and D1.2 beside
+    # the two ends (measured on dev-next 4a4f429's placement, verify/r4-tools/; it was the wall alone, [c5], on 2446c83's).
+    assert [b["h"] for b in row["blockers"]] == [f"c{n}", "keepout:FID3_mask", "pad:R1.1", "pad:D1.2"], row["blockers"]
     # blockers: the ideal copper (no core) clashes with that line, and says by how much
     got = _ok(["blockers", str(board), "LED", "--layers", "F.Cu", "--ignore-core"])
     (b,) = got["blockers"]
@@ -60,19 +71,36 @@ def test_blocked_link_names_its_blocker(tmp_path):
     assert done["routed"][0]["routed"] and done["routed"][0]["vias"] == 2 and done["open_after"] == 0
 
 
-def test_route_with_a_waypoint(tmp_path):
+HOP_D1 = ('Place("D1", to="R1.2", reason="LED beside its resistor")', 'Place("D1", to="R1.2", gap=0.5, reason="LED beside its resistor")')
+"""blinky's D1 line, and the same line 0.5 mm further from R1.2. On the example's own placement (dev-next 4a4f429: D1.1
+0.37 mm from R1.2, the KT-0603R land at 90 degrees) the hop pattern refuses LED ("no candidate": every candidate left a
+leg under 0.2 mm) and the router lays it (role `route`), so a lock on LED leaves no pattern to add copper beside it. With
+the gap the pads are 0.67 mm apart, as on 2446c83's placement (0.6 mm), the hop pattern lays LED, and ai-tools.md §8.3
+Q3 (a pattern adds copper beside a commit) is measured there."""
+
+
+def _blinky_hop(tmp_path):
+    """A scratch copy of blinky with D1 placed where the hop pattern lays LED (`HOP_D1`)."""
     board = _copy("blinky", tmp_path)
+    core = board.parent / "layout.core.py"
+    assert HOP_D1[0] in core.read_text()
+    core.write_text(core.read_text().replace(*HOP_D1))
+    return board
+
+
+def test_route_with_a_waypoint(tmp_path):
+    board = _blinky_hop(tmp_path)
     _ok(["open", str(board), "--from", "core"])
-    res = _ok(["route", str(board), "LED", "--waypoints", "10.1,13.6"])
+    res = _ok(["route", str(board), "LED", "--waypoints", "10.05,13.6"])
     (row,) = res["routed"]
     assert row["routed"] and [leg["ok"] for leg in row["legs"]] == [True, True]
     pts = {tuple(p[k]) for p in row["pieces"] if p["kind"] == "seg" for k in ("a", "b")}
-    assert (10.1, 13.6) in pts, "the copper passes the waypoint"
+    assert (10.05, 13.6) in pts, "the copper passes the waypoint"
     assert res["open_after"] == 0
     code, chk = run(["check", str(board)])
     assert chk["verdict"] != "in-process: clean" and chk["facts"][0].startswith("the session shows no generated copper"), "no build of the locks shown yet"
     pv = _ok(["preview", str(board)])
-    assert pv["generated"]["LED"] == {"hop": 1}, "the build's hop lays D1.2 -> R1.2 beside the lock (ai-tools.md §8.3 Q3), and the session shows it"
+    assert pv["generated"]["LED"] == {"hop": 1}, "the build's hop lays D1.1 -> R1.2 beside the lock (ai-tools.md §8.3 Q3), and the session shows it"
     chk = _ok(["check", str(board)])
     assert chk["verdict"] == "in-process: clean", chk["facts"]
     # rip by the call's handle: the generated hop still joins LED
@@ -177,10 +205,12 @@ def test_check_agrees_with_kicad_on_a_seeded_clearance_error(tmp_path):
     assert _ok(["check", str(board)])["verdict"] == "in-process: clean"
     clean = _ok(["kicad", str(board)])
     assert clean["verified"] and clean["drc_errors"] == []
-    # seed one GND piece between R1.2 and D1.2, under the LED track: too close to three LED items, touching none
+    # seed one GND piece between R1.2 and D1.1, under the LED track: too close to three LED items, touching none (the
+    # pads are 0.37 mm apart on this placement, `HOP_D1`; it was (9.9, 12.8)-(10.15, 12.8) between R1.2 and the Led()
+    # footprint's D1.2, 0.6 mm apart, on 2446c83's)
     p = session_dir(board) / "session.pkl"
     st = pickle.loads(p.read_bytes())
-    st.entries.append(Entry("t99.1", "t", seg_piece("GND", "route", "F.Cu", (9.9, 12.8), (10.15, 12.8), 0.16, owner="GND"), 99, "seeded"))
+    st.entries.append(Entry("t99.1", "t", seg_piece("GND", "route", "F.Cu", (9.85, 12.8), (9.98, 12.8), 0.16, owner="GND"), 99, "seeded"))
     p.write_bytes(pickle.dumps(st))
     chk = _ok(["check", str(board)])
     mine = sorted((round(c["have_mm"], 4), tuple(sorted(h for h in (c["a"]["h"], c["b"]["h"]) if h))) for c in chk["clearance"])
@@ -292,7 +322,7 @@ def test_a_failed_route_says_where_the_corridor_runs(tmp_path):
     board = _copy("blinky", tmp_path)
     core = board.parent / "layout.core.py"
     n = len(core.read_text().splitlines()) + 1
-    core.write_text(core.read_text() + 'Seg("GND", (10.1, 6.0), (10.1, 19.0), layer="F.Cu", width=0.2, locked=True, id="wall")\n')
+    core.write_text(core.read_text() + WALL)
     _ok(["open", str(board), "--from", "core"])
     code, res = run(["route", str(board), "LED", "--layers", "F.Cu"])
     (row,) = res["routed"]
@@ -300,17 +330,17 @@ def test_a_failed_route_says_where_the_corridor_runs(tmp_path):
     # with the core wall in the bare scene too, the ideal itself does not route; without it, it does: the core is named
     assert "even on pads, edge, keepouts and core copper alone the link does not route; on pads, edge and keepouts alone it does: the obstacle is the core copper" in row["corridor"], row["corridor"]
     # without the wall, the corridor runs straight and is held by nothing; with a session piece across it, by it
-    core.write_text(core.read_text().replace('Seg("GND", (10.1, 6.0), (10.1, 19.0), layer="F.Cu", width=0.2, locked=True, id="wall")\n', ""))
+    core.write_text(core.read_text().replace(WALL, ""))
     _ok(["open", str(board), "--from", "core"])
     p = session_dir(board) / "session.pkl"
     st = pickle.loads(p.read_bytes())
     from pcbc.route_emit import seg_piece
 
-    st.entries.append(Entry("t99.1", "t", seg_piece("GND", "route", "F.Cu", (10.1, 6.0), (10.1, 19.0), 0.2, owner="GND"), 99, "seeded"))
+    st.entries.append(Entry("t99.1", "t", seg_piece("GND", "route", "F.Cu", (9.9, 4.0), (9.9, 21.0), 0.2, owner="GND"), 99, "seeded"))
     p.write_bytes(pickle.dumps(st))
     code, res = run(["route", str(board), "LED", "--layers", "F.Cu"])
     (row,) = res["routed"]
-    assert code == 1 and "alone the cheapest copper runs (" in row["corridor"] and "held by t99.1 [GND] track at (10.1," in row["corridor"], row["corridor"]
+    assert code == 1 and "alone the cheapest copper runs (" in row["corridor"] and "held by t99.1 [GND] track at (9.9," in row["corridor"], row["corridor"]
     assert row["corridor_through"][0][2] == "F.Cu" and row["corridor_s"] < 5.0
 
 
@@ -451,10 +481,11 @@ def test_a_path_length_counts_a_shared_piece_once(monkeypatch):
 
 
 def _blinky_built(tmp_path):
-    """blinky as the batch builds it, opened from its gen: GND's two taps and LED's hop are generated copper."""
+    """blinky as the batch builds it, with D1 where the hop pattern lays LED (`HOP_D1`), opened from its gen: GND's two
+    taps and LED's hop are generated copper."""
     from pcbc.build import build_job
 
-    board = _copy("blinky", tmp_path)
+    board = _blinky_hop(tmp_path)
     assert build_job(board, upto="route").get("ok")
     return board
 
@@ -476,7 +507,7 @@ def test_commit_writes_only_a_build_the_session_shows(tmp_path):
     gnd = [e.h for e in pickle.loads((session_dir(board) / "session.pkl").read_bytes()).entries if e.piece.net == "GND"]
     _ok(["rip", str(board), *gnd])
     _ok(["rip", str(board), "LED"])
-    _ok(["route", str(board), "LED", "--waypoints", "10.4,13.2;9.8,13.2", "--reserve-via", "10.1,12.5"])  # 45-degree bends (a 90-degree one is a new KiCad track_angle item, which a commit refuses)
+    _ok(["route", str(board), "LED", "--waypoints", LED_ROUND, "--reserve-via", LED_SPOT])  # 45-degree bends (a 90-degree one is a new KiCad track_angle item, which a commit refuses)
     code, first = run(["commit", str(board)])
     assert code == 1 and first["facts"][0].startswith("nothing was written"), first
     assert any(f.startswith("GND: the build lays 1 track") and "tap" in f for f in first["facts"]), first["facts"]
@@ -499,7 +530,7 @@ def test_commit_writes_only_a_build_the_session_shows(tmp_path):
     # the reserved spot, committed as a core rule area, is kept clear by the build too (its hop would run through it)
     from pcbc.route_geom import gap, track_shape, via_shape
 
-    spot = via_shape((10.1, 12.5), 0.5 + 2 * 0.16)
+    spot = via_shape(tuple(map(float, LED_SPOT.split(","))), 0.5 + 2 * 0.16)
     near = [c for c in decompile(built).copper if c.kind == "seg" and gap(track_shape(c.a, c.b, c.width), spot) < -1e-6]
     assert near == [], near
 
@@ -511,10 +542,11 @@ def test_preview_shows_what_the_build_lays_and_a_lock_takes_it(tmp_path):
     _ok(["open", str(board), "--from", "core"])
     assert _ok(["state", str(board)])["preview"]["current"] is False
     pv = _ok(["preview", str(board)])
-    assert pv["generated"] == {"GND": {"tap": 2}, "LED": {"hop": 1}}, pv["generated"]
+    # LED is the router's on the example's own placement (`HOP_D1`): one track, role `route` (a `hop` on 2446c83's)
+    assert pv["generated"] == {"GND": {"tap": 2}, "LED": {"route": 1}}, pv["generated"]
     assert any(c.startswith("LED: the build lays 1 track (g") for c in pv["changes"]), pv["changes"]
     st = _ok(["state", str(board)])
-    assert st["preview"]["current"] and st["open"] == [] and st["generated"]["LED"] == {"hop": 1}
+    assert st["preview"]["current"] and st["open"] == [] and st["generated"]["LED"] == {"route": 1}
     hop = next(e.h for e in pickle.loads((session_dir(board) / "session.pkl").read_bytes()).entries if e.piece.net == "LED")
     lk = _ok(["lock", str(board), hop])
     assert list(lk["locked"]) == [hop] and lk["locked"][hop].startswith("t")
@@ -607,28 +639,37 @@ def test_uncommit_takes_lines_back_into_the_session(tmp_path):
     assert core.read_text() == before
 
 
+LED_SPOT = "10.05,12.5"
+"""blinky (`HOP_D1`'s placement): a via spot on the straight LED line, between R1.2 (right edge x 9.73) and D1.1 (left edge
+x 10.4); (10.1, 12.5) between R1.2 and the Led() footprint's D1.2 on 2446c83's placement."""
+LED_ROUND = "10.5,11.8;9.75,11.8"
+"""LED round the spot above the pads, every bend 45 degrees (D1.2, GND, lies below D1.1 at 90 degrees, where the detour
+"10.4,13.2;9.8,13.2" ran on 2446c83's placement)."""
+
+
 def test_a_reserved_via_spot_is_held_and_committed(tmp_path):
     """Gap 3: no way to keep a future via's spot clear. `route --reserve-via x,y` holds a rule area (the via's
     copper grown by its clearance) in the scene for the search and every later one; `commit` writes it as a core
     rule area, which the build's router keeps out of like any other; `uncommit` gives it back."""
     import math
 
-    board = _copy("blinky", tmp_path)
+    board = _blinky_hop(tmp_path)
+    sx, sy = map(float, LED_SPOT.split(","))
     _ok(["open", str(board), "--from", "core"])
     straight = _ok(["route", str(board), "LED", "--layers", "F.Cu", "--dry"])["routed"][0]["pieces"]
-    assert any(p["kind"] == "seg" and p["a"][1] == p["b"][1] == 12.5 for p in straight), "the straight line runs along y=12.5"
-    got = _ok(["route", str(board), "LED", "--layers", "F.Cu", "--reserve-via", "10.1,12.5", "--waypoints", "10.4,13.2;9.8,13.2"])  # 45-degree bends: no new KiCad track_angle item
+    assert any(p["kind"] == "seg" and p["a"][1] == p["b"][1] == sy for p in straight), "the straight line runs along y=12.5"
+    got = _ok(["route", str(board), "LED", "--layers", "F.Cu", "--reserve-via", LED_SPOT, "--waypoints", LED_ROUND])  # 45-degree bends: no new KiCad track_angle item
     (r,) = got["reserved"]
     assert r["kept"] and r["h"].startswith("r")
     need = r["size"] / 2 + r["clearance"]
     for p in got["routed"][0]["pieces"]:
         a, b = p["a"], p["b"]
-        t = max(0.0, min(1.0, ((10.1 - a[0]) * (b[0] - a[0]) + (12.5 - a[1]) * (b[1] - a[1])) / max(1e-12, (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2)))
-        d = math.dist((10.1, 12.5), (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))) - p["w"] / 2
+        t = max(0.0, min(1.0, ((sx - a[0]) * (b[0] - a[0]) + (sy - a[1]) * (b[1] - a[1])) / max(1e-12, (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2)))
+        d = math.dist((sx, sy), (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))) - p["w"] / 2
         assert d >= need - 1e-6, (p, d, need)
-    assert _ok(["state", str(board)])["reserved"] == [{"h": r["h"], "net": "LED", "at": [10.1, 12.5]}]
+    assert _ok(["state", str(board)])["reserved"] == [{"h": r["h"], "net": "LED", "at": [sx, sy]}]
     # a reservation over copper already down is refused
-    code, res = run(["reserve", str(board), "10.1,13.2", "--net", "LED"])
+    code, res = run(["reserve", str(board), f"{sx:g},11.8", "--net", "LED"])
     assert code == 1 and "overlaps copper already down" in res["facts"][0]
     _ok(["preview", str(board)])
     com = _ok(["commit", str(board)])
@@ -638,7 +679,7 @@ def test_a_reserved_via_spot_is_held_and_committed(tmp_path):
     _ok(["open", str(board), "--from", "core"])
     n = next(k for k, ln in enumerate((board.parent / "layout.core.py").read_text().splitlines(), 1) if ln.startswith("Pour(None"))
     back = _ok(["uncommit", str(board), f"c{n}"])
-    assert back["uncommitted"][0]["h"].startswith("r") and _ok(["state", str(board)])["reserved"][0]["at"] == [10.1, 12.5]
+    assert back["uncommitted"][0]["h"].startswith("r") and _ok(["state", str(board)])["reserved"][0]["at"] == [sx, sy]
 
 
 ATTEMPT1_PLACES = """
@@ -897,24 +938,24 @@ def test_omit_is_layout_core_only_and_names_a_pattern(tmp_path):
     board = _copy("blinky", tmp_path)
     core = board.parent / "layout.core.py"
     base = core.read_text()
-    core.write_text(base + "Omit('tap', 'D1.1')\n")
+    core.write_text(base + "Omit('tap', 'D1.2')\n")
     d = load_board(board)
-    assert [(o.pattern, o.owner, o.line) for o in d.omits] == [("tap", "D1.1", len(base.splitlines()) + 1)]
-    core.write_text(base + "Omit('route', 'D1.1')\n")
+    assert [(o.pattern, o.owner, o.line) for o in d.omits] == [("tap", "D1.2", len(base.splitlines()) + 1)]
+    core.write_text(base + "Omit('route', 'D1.2')\n")
     with pytest.raises(ValueError, match="'route' is not a pattern of the build"):
         load_board(board)
-    core.write_text(base + "Omit('tap', 'D1.1')\nOmit('tap', 'D1.1')\n")
+    core.write_text(base + "Omit('tap', 'D1.2')\nOmit('tap', 'D1.2')\n")
     with pytest.raises(ValueError, match="the same absence lock as layout.core.py:"):
         load_board(board)
     core.write_text(base)
-    board.write_text(board.read_text() + "\nOmit('tap', 'D1.1')\n")
+    board.write_text(board.read_text() + "\nOmit('tap', 'D1.2')\n")
     with pytest.raises(ValueError, match="is a lock of the layout; absence locks are layout.core.py's"):
         load_board(board)
 
 
 def test_a_generated_tap_omitted_or_moved_stays_so_in_the_build(tmp_path):
     """Trial 3, defect 3 (blinky, in process): a ripped generated tap came back at the next preview. `omit g<line>` is
-    the AI's lock of its absence (`Omit('tap', 'D1.1')`, written by commit), and the build's pattern stage writes no
+    the AI's lock of its absence (`Omit('tap', 'D1.2')`, written by commit), and the build's pattern stage writes no
     copper of that role; `via x,y --from PAD` is the lock of a tap at a new spot, and the build lays no tap at a pad
     that copper already welds. Ripping the absence lock releases it."""
     board = _copy("blinky", tmp_path)
@@ -927,20 +968,21 @@ def test_a_generated_tap_omitted_or_moved_stays_so_in_the_build(tmp_path):
     assert code == 1 and res["facts"][0].startswith("LED: an absence lock names a generated piece (g<line>) or PATTERN:OWNER"), res
     om = _ok(["omit", str(board), tap[0]])
     (row,) = om["omitted"]
-    assert (row["pattern"], row["owner"], sorted(row["removed"])) == ("tap", "D1.1", tap) and row["line"] == "Omit('tap', 'D1.1')"
+    assert (row["pattern"], row["owner"], sorted(row["removed"])) == ("tap", "D1.2", tap) and row["line"] == "Omit('tap', 'D1.2')"
     pv = _ok(["preview", str(board)])
-    assert pv["changes"] == [] and pv["omitted"] and pv["omitted"][0]["owner"] == "D1.1", pv
-    assert "GND" not in pv["generated"], "the build lays no tap at D1.1"
+    assert pv["changes"] == [] and pv["omitted"] and pv["omitted"][0]["owner"] == "D1.2", pv
+    assert "GND" not in pv["generated"], "the build lays no tap at D1.2"
     lines = _dry_lines(board)
-    assert lines == ["Omit('tap', 'D1.1')"], lines
+    assert lines == ["Omit('tap', 'D1.2')"], lines
     # released: the next preview lays the tap again
     _ok(["rip", str(board), row["h"]])
     assert _ok(["preview", str(board)])["generated"]["GND"] == {"tap": 2}
-    # moved: a via of GND locked 1.1 mm east of the tap's spot, with its stub from D1.1; the build lays no tap there
+    # moved: a via of GND locked 1.1 mm south of the tap's spot, with its stub from D1.2; the build lays no tap there (D1.2
+    # is GND on the KT-0603R land; D1.1 was, on 2446c83's Led())
     st = pickle.loads((session_dir(board) / "session.pkl").read_bytes())
     via = next(e.piece for e in st.entries if e.piece.reason == "tap" and e.piece.kind == "via")
     _ok(["rip", str(board), *tap])
-    got = _ok(["via", str(board), f"{via.a[0]:g},{via.a[1] + 1.1:g}", "--net", "GND", "--from", "D1.1"])
+    got = _ok(["via", str(board), f"{via.a[0]:g},{via.a[1] + 1.1:g}", "--net", "GND", "--from", "D1.2"])
     assert [p["kind"] for p in got["pieces"]] == ["seg", "via"]
     pv = _ok(["preview", str(board)])
     assert pv["changes"] == [] and "GND" not in pv["generated"], pv
@@ -974,17 +1016,18 @@ def test_an_omitted_buck_tap_is_not_laid_by_the_build_of_the_candidate(tmp_path)
 
 @pytest.mark.kicad
 def test_the_build_honours_an_omit_line(tmp_path):
-    """Trial 3, defect 3, the build itself: `Omit('tap', 'D1.1')` in layout.core.py, and `pcbc build` writes no copper of
+    """Trial 3, defect 3, the build itself: `Omit('tap', 'D1.2')` in layout.core.py, and `pcbc build` writes no copper of
     that role (blinky's one GND tap), says so in its notes, and KiCad verifies the board."""
     from pcbc.build import build_job
 
     board = _copy("blinky", tmp_path)
     core = board.parent / "layout.core.py"
-    core.write_text(core.read_text() + "Omit('tap', 'D1.1')\n")
+    core.write_text(core.read_text() + "Omit('tap', 'D1.2')\n")
     out = build_job(board, upto="route")
     assert out.get("ok"), out.get("error")
     gen = (board.parent / "layout" / "blinky" / "routed" / "layout.gen.py").read_text()
-    assert '"pcbc:tap:' not in gen and '"pcbc:hop:' in gen
+    # LED's copper is laid as before: the router's on this placement (`HOP_D1`), a hop on 2446c83's
+    assert '"pcbc:tap:' not in gen and '"pcbc:route:LED"' in gen
 
 
 def test_relax_keeps_out_of_a_core_rule_area(tmp_path):
@@ -1005,7 +1048,9 @@ def test_relax_keeps_out_of_a_core_rule_area(tmp_path):
     design = load_board(board)
     pl = place(design, name="buck", base=board.parent / "layout" / "buck" / "routed")
     assert pl.error is None, pl.error
-    assert next(p for p in pl.poses if p.ref == "J_IN").at == (6.01, 10.7621), "the checker's placement"
+    # J_IN moved off the spot, as in the checker's run ((6.01, 8.285) -> (6.01, 10.7621) on 2446c83); every origin on the
+    # 0.05 mm grid since r3-grid: (6.05, 8.3) -> (6.05, 10.8), measured on dev-next 4a4f429
+    assert next(p for p in pl.poses if p.ref == "J_IN").at == (6.05, 10.8), "the checker's placement"
     step = layout_job(design, out=board.parent / "out.kicad_pcb", board=board, name="buck", placement=pl)
     assert not step.get("error") or "unrouted" in str(step.get("error")), step.get("error")
     from pcbc.gen import decompile

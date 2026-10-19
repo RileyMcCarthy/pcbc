@@ -821,6 +821,23 @@ def test_the_review_command_names_both_pages(tmp_path, monkeypatch, capsys):
     assert out["html"].endswith("review/index.html") and out["static_html"].endswith("review/static.html"), out
 
 
+@_pytest.mark.parametrize("written, rc", [(False, 1), (True, 0)])
+def test_the_review_command_fails_unless_this_review_wrote_its_pages(tmp_path, monkeypatch, capsys, written, rc):
+    """An error with pages on disk from an earlier review is a refusal (rc 1, the fact on stderr), not a review (refute
+    r3b tools-infra: it exited 0 because index.html existed). An error this review wrote its pages through (kicad-cli
+    missing: the pages say so) is still a review."""
+    import pcbc.cli as cli
+
+    board = tmp_path / "b.py"
+    board.write_text("")
+    (tmp_path / "review").mkdir()
+    (tmp_path / "review" / "index.html").write_text("the last review's page")
+    res = {"html": str(tmp_path / "review" / "index.html"), "static_html": None, "pcb": None, "error": "the fact", "steps": [], "written": written}
+    monkeypatch.setattr(cli, "review_job", lambda path, open_html=True: dict(res))
+    assert cli.main(["review", str(board), "--no-open"]) == rc
+    assert ("the fact" in capsys.readouterr().err) == (rc == 1)
+
+
 @_pytest.mark.kicad
 def test_review_renders_four_still_pictures_of_the_board(tmp_path):
     """The static page's 3D pictures come from kicad-cli pcb render: top, bottom and two angled views, JPEG at about
@@ -983,6 +1000,118 @@ def test_the_review_of_a_board_whose_step_is_gone_says_so_on_both_pages_and_in_i
     assert '<label for="tab-placegen" data-tab="placegen">placed/layout.gen.py</label>' in full and r["gen"]["stale"] is None
     # The GLB is the full page's; the static page, which has none, does not speak of one.
     assert "export glb" in full and "export glb" not in static
+
+
+# ------------------------------------------------------------------------------------------------ one review, staged
+# refute r3b tools-infra (dev-next 4a4f429): a review killed while it wrote its pages left index.html the new board's
+# and static.html the old one's, or index.html empty; and `pcbc review` with no fresh board exited 0 with `html` naming
+# the untouched pages of the superseded board. review_job now writes every output into one staging root swapped in
+# whole (`staging.Stage`), and refuses with no page when the build stamped no board as fresh.
+
+
+class _Work(type(_Path())):
+    snapshot: dict = {}
+
+
+def _reviewed_buck(tmp_path, monkeypatch, snapshot=None):
+    import pcbc.review as review
+    from conftest import placed_board
+
+    buck = _Path(__file__).resolve().parents[1] / "examples" / "buck" / "buck.py"
+    work = _Work(tmp_path / "buck")
+    _shutil.copytree(placed_board("buck", buck).parents[3], work)
+    if snapshot is not None:
+        work.snapshot = {p.name: p.read_bytes() for p in _Path(snapshot).iterdir()}
+    monkeypatch.setattr(review, "_render_stills", lambda cli, pcb, out_dir: ([], []))
+    r = review.review_job(work / "buck.py", open_html=False)
+    assert r["error"] is None and r["written"], r
+    out = work / "layout" / "buck" / "review"
+    return work, out, {n: (out / n).read_bytes() for n in ("index.html", "static.html", "report.json")}
+
+
+@_pytest.mark.kicad
+def test_a_review_leaves_the_build_as_it_was_so_the_next_review_reviews_it_too(tmp_path, monkeypatch):
+    """r4: kicad-cli's SVG export wrote placed/layout.kicad_prl, stamped build output, so one review made the place stage
+    stale: the next review found no fresh board (and before r4 exited 0 with the old pages), the next build placed again."""
+    import pcbc.review as review
+    from pcbc.build import stale_reason
+
+    placed = tmp_path / "buck" / "layout" / "buck" / "placed"
+    work, out, before = _reviewed_buck(tmp_path, monkeypatch, snapshot=placed)
+    assert {p.name: p.read_bytes() for p in placed.iterdir()} == work.snapshot
+    assert stale_reason(placed.parent, work / "buck.py") == ("place", None)
+    r = review.review_job(work / "buck.py", open_html=False)
+    assert r["error"] is None and r["written"] and r["stage"] == "place", r
+
+
+_KILLED_BETWEEN_PAGES = """
+import os, signal, sys
+import pcbc.review as r
+r._render_stills = lambda cli, pcb, out_dir: ([], [])
+full = r.render_html
+r.render_html = lambda **k: full(**k) + "<!-- the second review -->"
+def die(**k):
+    os.kill(os.getpid(), signal.SIGKILL)
+r.render_static_html = die
+r.review_job(sys.argv[1], open_html=False)
+"""
+
+
+@_pytest.mark.kicad
+def test_a_review_killed_between_its_two_pages_leaves_both_the_last_reviews(tmp_path, monkeypatch):
+    import pcbc
+    import pcbc.review as review
+
+    work, out, before = _reviewed_buck(tmp_path, monkeypatch)
+    env = {**_os.environ, "PYTHONPATH": str(_Path(pcbc.__file__).resolve().parents[1])}
+    p = _subprocess.run([__import__("sys").executable, "-c", _KILLED_BETWEEN_PAGES, str(work / "buck.py")], env=env, capture_output=True, text=True, timeout=600)
+    assert p.returncode == -9, (p.returncode, p.stderr[-2000:])
+    # Killed with the second review's index.html written and its static.html not: that index.html is in the staging
+    # root the kill left, and review/ is the first review's, every file of it.
+    roots = sorted((work / "layout" / "buck").glob(".stage-*"))
+    assert len(roots) == 1 and "<!-- the second review -->" in (roots[0] / "review" / "index.html").read_text(), roots
+    assert not (roots[0] / "review" / "static.html").exists()
+    assert {n: (out / n).read_bytes() for n in before} == before
+    # The next review sweeps the killed one's root, and the one it replaces is kept as the fallback.
+    r = review.review_job(work / "buck.py", open_html=False)
+    assert r["written"] and not list((work / "layout" / "buck").glob(".stage-*"))
+    assert (work / "layout" / "buck" / ".prev" / "review" / "index.html").read_bytes() == before["index.html"]
+    rep = _json.loads((out / "report.json").read_text())
+    assert rep["html"] == str(out / "index.html") and ".stage-" not in (out / "report.json").read_text() + (out / "index.html").read_text()
+
+
+@_pytest.mark.kicad
+def test_a_review_that_fails_part_way_changes_no_page(tmp_path, monkeypatch):
+    import pcbc.review as review
+
+    work, out, before = _reviewed_buck(tmp_path, monkeypatch)
+
+    def broken(**k):
+        raise RuntimeError("static page")
+
+    monkeypatch.setattr(review, "render_static_html", broken)
+    with _pytest.raises(RuntimeError, match="static page"):
+        review.review_job(work / "buck.py", open_html=False)
+    assert {n: (out / n).read_bytes() for n in before} == before
+    assert not list((work / "layout" / "buck").glob(".stage-*"))
+
+
+@_pytest.mark.kicad
+def test_review_with_no_fresh_board_refuses_and_hands_back_no_page(tmp_path, monkeypatch, capsys):
+    import pcbc.cli as cli
+
+    work, out, before = _reviewed_buck(tmp_path, monkeypatch)
+    board = work / "buck.py"
+    board.write_text(board.read_text() + "\n# edited after the build\n")
+    capsys.readouterr()
+    assert cli.main(["review", str(board), "--no-open"]) == 1
+    got = capsys.readouterr()
+    shown = _json.loads(got.out)
+    assert shown["html"] is None and shown["static_html"] is None and shown["pcb"] is None, shown
+    assert got.err.startswith("no board the build stamped as fresh (") and got.err.rstrip().endswith(
+        "layout/buck/review/index.html and layout/buck/review/static.html are left as the last review wrote them, a review "
+        "of the place stage's layout/buck/placed/layout.kicad_pcb, not of this build"), got.err
+    assert {n: (out / n).read_bytes() for n in before} == before
 
 
 # ------------------------------------------------------------------------------------------------ the phone schematic

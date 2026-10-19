@@ -312,6 +312,44 @@ def test_review_reviews_an_unfinished_routes_board_only_as_emitted_and_checks_th
     assert r["pcb"] is None and "is not the board the route stage emitted" in r["error"] and "routed/emitted.json records" in r["error"], r
 
 
+@pytest.mark.kicad
+def test_review_after_a_sch_stage_killed_on_a_new_core_shows_the_last_passed_sheet_and_says_the_core_is_not_built(built: Path, tmp_path: Path):
+    """refute3:infra's major: schematic.core.py added, then a build killed inside the sch stage. The canonical sheet,
+    gen and stamp are the last good ones, and the board side is done from fab. The review page pictured review's own
+    drawing of the new core beside the old sheet's gen tab, captioned as the file that sheet was emitted from, and said
+    nothing of the core. It pictures the last sheet the sch stage passed, the one its gen tab belongs to, and says the
+    current core is not built, on both pages."""
+    import html as _html
+
+    from pcbc.review import review_job
+
+    board, layout = _copy(built, tmp_path / "b")
+    (board.parent / "schematic.core.py").write_text('SchRegion("led", title="LEDBOXTITLE", members=("R1", "D1"))\n')
+    marker = tmp_path / "staged.txt"
+    assert _kill_inside(_stall_in("check_erc", board, marker, upto="sch"), marker, tmp_path) == -signal.SIGKILL
+    sheet = (layout / "schematic.kicad_sch").read_bytes()
+    assert b"LEDBOXTITLE" not in sheet and stale_reason(layout, board) == ("fab", None)
+    r = review_job(board, open_html=False)
+    assert r["stage"] == "fab" and r["sch_gen"]["stale"] is None, r
+    assert r["sheet"] == {"from": "sch stage", "path": "layout/blinky/schematic.kicad_sch", "sha": _sha(layout / "schematic.kicad_sch"),
+                          "not_built": "schematic.core.py changed since the schematic was drawn (added)"}, r["sheet"]
+    assert (layout / "review" / "schematic.kicad_sch").read_bytes() == sheet and r["netlist"] == "verified"
+    svgs = list((layout / "review" / "sch").glob("*.svg"))
+    assert svgs and not any("LEDBOXTITLE" in p.read_text() for p in svgs)
+    page = _html.unescape(Path(r["html"]).read_text())
+    static = _html.unescape(Path(r["static_html"]).read_text())
+    assert "the gen file the sch stage emitted the sheet from" in page
+    for text in (page, static):
+        assert "Schematic: the current schematic.core.py is not built: schematic.core.py changed since the schematic was drawn (added)." in text
+        assert "layout/blinky/schematic.kicad_sch: the sheet the sch stage passed (sha256 " in text
+    assert "<dt>Schematic</dt><dd>the sheet the sch stage passed (layout/blinky/schematic.kicad_sch); the current schematic.core.py is not built" in static
+    # Built: the new sheet carries the region, the page pictures it and nothing says the core is not built.
+    assert build_job(board, upto="sch").get("error") is None
+    r = review_job(board, open_html=False)
+    assert r["sheet"]["not_built"] is None and b"LEDBOXTITLE" in (layout / "review" / "schematic.kicad_sch").read_bytes(), r["sheet"]
+    assert "is not built" not in Path(r["html"]).read_text()
+
+
 # ------------------------------------------------------------------------------------------- the swap, one step
 
 

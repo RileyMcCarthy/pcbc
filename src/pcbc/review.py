@@ -19,7 +19,6 @@ from .fab import kicad_cli
 from .netcheck import KicadMissing, check_schematic
 from .language import load_board
 from .project import layout_dir
-from .sch_emit import emit_schematic_file
 
 # The 3D viewer: three.js 0.179.1 (MIT), the subset the tab uses bundled by tools/build_three_bundle.mjs into one classic
 # script that sets `window.PCBCThree`, inlined in the page (pinned, sha256-checked; its licence sits beside it).
@@ -540,6 +539,7 @@ def render_html(
     sources: dict[str, tuple] | None = None,
     bodies: tuple[str, bool] | None = None,
     inner_svgs: list[tuple[str, str | None]] | None = None,
+    sch_caption: str | None = None,
 ) -> str:
     """The full review page (index.html): tabs, the schematic's zoom and drag, the interactive 3D view. A viewer that
     runs no JavaScript still switches its tabs (CSS) and gets a plain schematic; static.html (`render_static_html`) is
@@ -589,6 +589,9 @@ def render_html(
         if sch_svg
         else '<p class="hint">No schematic SVG. kicad-cli sch export svg failed.</p>'
     )
+    # Which sheet the tab pictures (`review_sheet`): the sch stage's, or review's own drawing, and a core not built.
+    if sch_caption:
+        sch_block = f'<p class="hint" id="sch-from">{html.escape(sch_caption)}</p>' + sch_block
     # Without JavaScript the 3D tab says where the board's pictures are instead of showing an empty box; the viewer
     # script shows its box and hint and hides this note.
     nojs_3d = (
@@ -956,6 +959,7 @@ def render_static_html(
     notes: list[str],
     bodies: tuple[str, bool] | None = None,
     inner: list[tuple[str, str | None]] | None = None,
+    sch_caption: str | None = None,
 ) -> str:
     """The static review page (see above). `facts` are the header's (label, value, is_bad) lines; `stills` are
     (caption, mime, base64) 3D renders; `inner` is (layer, svg) for each inner copper layer, a section each."""
@@ -972,6 +976,7 @@ def render_static_html(
         for k, v, bad in facts
     )
     sch_html = _static_sheet(sch_svg, pic)
+    sch_cap = f'<p class="cap" id="sch-from">{html.escape(sch_caption)}</p>' if sch_caption else ""
     inner_secs = [(f"in{k}", layer, svg) for k, (layer, svg) in enumerate(inner or [], start=1)]
     sections = list(STATIC_SECTIONS)
     at = [k for k, _ in sections].index("back") + 1
@@ -1055,7 +1060,7 @@ def render_static_html(
   <dl>{facts_html}</dl>
   <p class="toc">{toc}</p>
 </header>
-<section id="sch"><h2>Schematic</h2>{sch_html}</section>
+<section id="sch"><h2>Schematic</h2>{sch_cap}{sch_html}</section>
 <section id="front"><h2>Front copper</h2>{pic(front_svg, "Front copper and silkscreen", "No front copper picture: kicad-cli pcb export svg failed.")}</section>
 <section id="back"><h2>Back copper</h2><p class="cap">Seen from below (mirrored).</p>{pic(back_svg, "Back copper and silkscreen, mirrored", "No back copper picture: kicad-cli pcb export svg failed.")}</section>
 {inner_html}
@@ -1222,6 +1227,14 @@ def _static_facts(design, job, pcb: Path, layout: Path, stage: str | None, stale
                 + (": " + "; ".join(str(f) for f in failed[:3]) if failed else ""),
                 bool(failed),
             ))
+    sheet = result.get("sheet") or {}
+    if sheet.get("from") == "sch stage":
+        facts.append(("Schematic", f"the sheet the sch stage passed ({sheet.get('path')})"
+                      + (f"; the current schematic.core.py is not built ({sheet['not_built']})" if sheet.get("not_built") else ""),
+                      bool(sheet.get("not_built"))))
+    elif sheet.get("from") == "review":
+        facts.append(("Schematic", "drawn by review from the current sources, no build's sheet"
+                      + (f" ({sheet['not_built']})" if sheet.get("not_built") else ""), True))
     netlist = result.get("netlist")
     facts.append((
         "Netlist",
@@ -1337,15 +1350,98 @@ def review_sch_gen(layout: Path, base: Path) -> dict:
     return out
 
 
-def _review_sources(board: Path, layout: Path, pcb: Path | None = None, gen: dict | None = None, sch_gen: dict | None = None) -> dict[str, tuple]:
+def _gen_readability(gen_text: str | None) -> str | None:
+    """The `# readability:` line the sch stage heads `schematic.gen.py` with: its own score of the sheet it passed."""
+    for line in (gen_text or "").splitlines():
+        if line.startswith("# readability: "):
+            return line[len("# readability: "):]
+    return None
+
+
+def review_sheet(design, board: Path, layout: Path, out: Path, sch_gen: dict | None = None) -> dict:
+    """The one sheet the review pictures, written to `out` (review's own directory, never over the build's sheet), and
+    what the page says about it (refute3:infra 2026-10-19: after a sch stage killed following a `schematic.core.py`
+    edit, the Schematic tab was review's own drawing of the new core beside a schematic.gen.py tab of the older
+    sheet, captioned as the file that sheet was emitted from, with nothing saying the new core was not built).
+
+    - The sch stage's sheet whenever its record (`schematic.inputs.json`, written only by a stage that passed) names
+      its bytes: the last sheet a sch stage passed, which staging keeps through a killed or refused stage. Its gen
+      tab is shown only when the record names the gen too (`review_sch_gen`). When the sources it reads
+      have moved since (`build.sch_reason`), the page says the current `schematic.core.py` is not built, and the
+      readability is the stage's own score of that sheet (gen's `# readability:` line), not one of a sheet review
+      drew from the new core.
+    - Otherwise review's own drawing of the current sources, said to be review's: no sheet a sch stage passed is on
+      disk as it wrote it, so no record names the gen beside it and the gen tab is not shown.
+
+    Returns {"from": "sch stage" | "review", "path", "sha", "not_built", "caption", "readability", "notes"}:
+    `not_built` is `sch_reason`'s sentence or None; `readability` is the emit's issues (a list) for review's own
+    drawing or for the stage's sheet when review's drawing of the same sources is the same bytes, else the stage's
+    score line (a str) or None."""
+    from .build import SCH_INPUTS, _read_stamp, _sha, sch_reason
+    from .sch_core import SCH_CORE_FILE
+    from .sch_emit import emit_from_design
+
+    board = Path(board)
+    g = sch_gen if sch_gen is not None else review_sch_gen(layout, board.parent)
+    built = layout / "schematic.kicad_sch"
+    why = sch_reason(layout, board, design)
+    report: dict = {}
+    try:
+        drawn, draw_error = emit_from_design(design, title=board.stem, report=report), None
+    except ValueError as exc:
+        drawn, draw_error = None, str(exc)
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    res: dict = {"from": None, "path": None, "sha": None, "not_built": why, "caption": None, "readability": None, "notes": []}
+    rec = _read_stamp(layout / SCH_INPUTS)
+    if rec is not None and built.is_file() and rec.get("sch") == _sha(built):
+        text = built.read_text()
+        out.write_text(text)
+        res.update({"from": "sch stage", "path": _shown(built, board.parent), "sha": _sha(built)})
+        res["caption"] = (f"{res['path']}: the sheet the sch stage passed (sha256 {res['sha'][:12]}, as {SCH_INPUTS} records it), "
+                          + (f"emitted from the {g['path']} shown in its tab" if g["text"] is not None else f"whose gen file is not shown ({g['stale']})"))
+        same = drawn == text
+        res["readability"] = report.get("issues", []) if same else _gen_readability(g["text"])
+        if why:
+            res["caption"] += f"; the current {SCH_CORE_FILE} is not built ({why})"
+            res["notes"].append(f"Schematic: the current {SCH_CORE_FILE} is not built: {why}. The sheet shown is the last one the sch stage "
+                                f"passed ({res['path']}, sha256 {res['sha'][:12]})"
+                                + ("; review draws the same sheet from the current sources" if same else ", drawn before")
+                                + "; run pcbc build")
+        elif not same:
+            res["notes"].append(f"Schematic: review draws a different sheet from the current sources than the one the sch stage passed "
+                                f"({res['path']}, sha256 {res['sha'][:12]}), which is the one shown; run pcbc build")
+        if draw_error:
+            res["notes"].append(f"Schematic: review could not draw the current sources: {draw_error}")
+        return res
+    res["from"] = "review"
+    if drawn is None:
+        res["notes"].append(f"Schematic: no sheet the sch stage passed is on disk as it wrote it, and review could not draw one: {draw_error}")
+        return res
+    out.write_text(drawn)
+    res["readability"] = report.get("issues", [])
+    res["path"], res["sha"] = _shown(out, board.parent), _sha(out)
+    res["caption"] = (f"Drawn by review from the current sources ({res['path']}): no sheet the sch stage passed is on disk as it wrote it"
+                      + (f" ({why})" if why else "") + ", so this is no build's sheet")
+    res["notes"].append(f"Schematic: {res['caption'][0].lower()}{res['caption'][1:]}; run pcbc build")
+    return res
+
+
+
+def _review_sources(board: Path, layout: Path, pcb: Path | None = None, gen: dict | None = None, sch_gen: dict | None = None,
+                    sheet: dict | None = None) -> dict[str, tuple]:
     """The four files the source tabs show: (path relative to the board.py directory, text or None when the file is
     absent). The two gen tabs are `review_sch_gen`'s and `review_gen`'s: (path, text, why it is not shown[, the tab's
-    name])."""
+    name]). `sheet` is `review_sheet`'s: a `schematic.core.py` the sheet shown was not drawn from says so."""
     pairs = {
         "schcore": board.parent / "schematic.core.py",
         "placecore": board.parent / "layout.core.py",
     }
     out: dict[str, tuple] = {key: (_shown(path, board.parent), _read(path)) for key, path in pairs.items()}
+    if sheet and sheet.get("not_built"):
+        where, text = out["schcore"]
+        drawn = "the sheet shown was drawn before it" if sheet.get("from") == "sch stage" else "the sheet shown is review's own drawing of it"
+        out["schcore"] = (f"{where}: not built ({sheet['not_built']}); {drawn}; run pcbc build", text)
     s = sch_gen if sch_gen is not None else review_sch_gen(layout, board.parent)
     hint = s["path"] + (f": the gen file the sch stage emitted the sheet from (sha256 {s['sha'][:12]}, as {s['record']} records it)" if s["text"] is not None else "")
     out["schgen"] = (hint, s["text"], s["stale"])
@@ -1420,20 +1516,26 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         result["error"] = "no board the build stamped as fresh" + (f" ({stale})" if stale else "") + " — run pcbc build first"
         return result
 
-    # Review's own drawing, in its own directory: never over the build's `schematic.kicad_sch`, which
-    # is the sch stage's output and stamped (fifth review: review rewrote it and the next build blamed
-    # pcbc's own write as a hand edit).
+    # The one sheet the page pictures (`review_sheet`): the sch stage's last passed sheet, or review's own drawing said
+    # to be review's, written in review's own directory: never over the build's `schematic.kicad_sch`, which is the sch
+    # stage's output and stamped (fifth review: review rewrote it and the next build blamed pcbc's own write as a hand
+    # edit). Its gen tab is checked against the same record (`review_sch_gen`).
     sch_path = out_dir / "schematic.kicad_sch"
-    sch_report: dict = {}
-    emit_schematic_file(design, sch_path, title=board.stem, report=sch_report)
-    result["schematic"] = str(sch_path)
-    result["readability"] = sch_report.get("issues", [])
-    try:
-        netlist_fails = check_schematic(design, sch_path)
-        result["netlist"] = "verified" if not netlist_fails else netlist_fails
-    except KicadMissing as exc:
-        netlist_fails = []
-        result["netlist"] = f"unchecked: {exc}"
+    sch_gen_rec = review_sch_gen(layout, board.parent)
+    result["sch_gen"] = {k: sch_gen_rec[k] for k in ("path", "record", "sha", "stale")}
+    sheet = review_sheet(design, board, layout, sch_path, sch_gen_rec)
+    result["sheet"] = {k: sheet[k] for k in ("from", "path", "sha", "not_built")}
+    result["schematic"] = str(sch_path) if sheet["path"] else None
+    result["readability"] = sheet["readability"]
+    netlist_fails: list[str] = []
+    if result["schematic"] is None:
+        result["netlist"] = "unchecked: no sheet"
+    else:
+        try:
+            netlist_fails = check_schematic(design, sch_path)
+            result["netlist"] = "verified" if not netlist_fails else netlist_fails
+        except KicadMissing as exc:
+            result["netlist"] = f"unchecked: {exc}"
 
     bom_path = layout / "fab" / "bom.csv"
     bom_rows: list[list[str]] = []
@@ -1472,7 +1574,8 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         sch_dir.mkdir(exist_ok=True)
         for old in sch_dir.glob("*.svg"):
             old.unlink()
-        steps.append(_export_sch_svg(cli, sch_path, sch_dir))
+        if result["schematic"] is not None:
+            steps.append(_export_sch_svg(cli, sch_path, sch_dir))
         svgs = sorted(sch_dir.glob("*.svg"))
         if svgs:
             raw = svgs[0].read_text(errors="replace")
@@ -1500,9 +1603,6 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
     # The gen tab: the gen file this board was emitted from, checked against the build's record (`review_gen`).
     gen_rec = review_gen(layout, pcb, board.parent)
     result["gen"] = {k: gen_rec[k] for k in ("path", "stage", "record", "sha", "stale")}
-    # ... and the schematic's gen tab, against the sch stage's record (`review_sch_gen`).
-    sch_gen_rec = review_sch_gen(layout, board.parent)
-    result["sch_gen"] = {k: sch_gen_rec[k] for k in ("path", "record", "sha", "stale")}
     gate = _copper_gate(design, pcb, stage, stale)
     # The full page's 3D tab is the GLB; the static page has none, so its notes do not speak of one.
     glb_note = "3D is kicad-cli pcb export glb (tracks, pads, silk, mask)."
@@ -1518,11 +1618,16 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
             else f"Netlist {result.get('netlist')}."
         ),
         (
-            "Schematic readability: nothing overlaps."
+            f"Schematic readability, as the sch stage scored the sheet shown: {result['readability']}."
+            if isinstance(result["readability"], str)
+            else "Schematic readability: not scored (review did not draw the sheet shown, and its gen file carries no score)."
+            if result["readability"] is None
+            else "Schematic readability: nothing overlaps."
             if not result["readability"]
             else f"Schematic readability, {len(result['readability'])} warning(s): "
             + "; ".join(result["readability"])
         ),
+        *sheet["notes"],
         _copper_note(design, pcb, stage, stale, gate),
         *([f"Gen file: {gen_rec['stale']}."] if gen_rec["stale"] else []),
         *([f"Schematic gen file: {sch_gen_rec['stale']}."] if sch_gen_rec["stale"] else []),
@@ -1545,7 +1650,8 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         stackup=job.stackup,
         pcb_name=_shown(pcb, board.parent),
         source_text=board.read_text(),
-        sources=_review_sources(board, layout, pcb, gen_rec, sch_gen_rec),
+        sources=_review_sources(board, layout, pcb, gen_rec, sch_gen_rec, sheet),
+        sch_caption=sheet["caption"],
         sch_svg=sch_svg_text,
         front_svg=_svg(front),
         back_svg=_svg(back),
@@ -1572,6 +1678,7 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         notes=[n for n in notes if n is not glb_note],
         bodies=bodies,
         inner=inner,
+        sch_caption=sheet["caption"],
     )
     static_path = out_dir / "static.html"
     static_path.write_text(static_text, encoding="utf-8")

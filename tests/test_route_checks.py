@@ -168,7 +168,8 @@ def test_stock_c3_usb_pair_airwires_agree_within_the_skew_budget(stock):
     # land at 90 degrees by J1.DP1 and J1's group 1.8 mm lower.
     # 24.483 / 24.361, spread 0.121, since r3-grid (2026-10-18: J1's group and U3 on the 0.05 mm grid).
     assert (round(dp, 3), round(dn, 3)) == (24.804, 24.684), "c3_usb as placed: MST of the 5 pads of each member (J1 A6/B6, U3 1/6, U1 27; measured 2026-09-20; 24.398 / 24.217 while decision 4's corridor ran to the board edge, 2026-10-01, 24.175 / 24.079 from 2026-10-02 until 106876f, 2026-10-16; 24.813 / 24.693 on parts-r3, 24.483 / 24.361 on r3-grid; 24.804 / 24.684 where they meet, r3b-integrate 2026-10-19)"
-    assert round(dp - dn, 3) == 0.121, "spread 0.121 mm under the 0.5 mm budget (preset usb_hs, TI usb_layout_basics)"
+    # spread 0.12 where r3-grid and parts-r3 meet (r3b-integrate, 2026-10-19; 0.12 on parts-r3, 0.121 on r3-grid).
+    assert round(dp - dn, 3) == 0.12, "spread 0.12 mm under the 0.5 mm budget (preset usb_hs, TI usb_layout_basics)"
     assert not any("airwires" in m for m in check_airwires(ctx)), "the skew half stays silent"
     # F.1's other half does not: the pair has no length budget at all, and 0.096 mm of MST spread is
     # not evidence that it needs none. node's routed skew is 11.9196 mm against 0.5 on a board whose

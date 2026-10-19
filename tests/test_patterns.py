@@ -328,8 +328,9 @@ def test_past_hop_mm_only_the_straight_line_counts():
     a, b = terminals(scene, "CC2")
     # 2.81 mm since the parts round (2026-10-17): R_CC2 by J1.CC2 with J1's group docked 0.72 mm higher (4.13 on KiCad's lands).
     # 4.15 mm since 2026-10-17 (4.13 before): R_CC2 on the 0.05 mm placement grid (direction.md §5d); 4.14 since r3-grid
-    # (J1 on the grid too); still under HOP_MM.
-    assert round(math.dist(a.at, b.at), 2) == 4.14, "B.1's own example of what HOP_MM has to catch"
+    # (J1 on the grid too); still under HOP_MM. 2.83 mm where r3-grid and parts-r3 meet (r3b-integrate, 2026-10-19:
+    # parts-r3's 2.81 on the 0.05 mm grid; the 531efd1 merge kept r3-grid's 4.14).
+    assert round(math.dist(a.at, b.at), 2) == 2.83, "B.1's own example of what HOP_MM has to catch"
 
 
 @pytest.mark.skipif("ds2" not in ALL, reason="the DS2 Addon is not checked out here")

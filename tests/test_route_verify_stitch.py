@@ -474,8 +474,10 @@ def test_a_poured_rail_is_exempt_and_the_exemption_is_what_keeps_the_count_hones
     # the pads of the pin it names (node's C_BME, C_VBUS, C_VBUS_HF, U3, R_CC1 and R_CC2 moved).
     # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: node's GND 38 clusters (was 40), largest 10, and 3V3 17
     # (was 18), largest 2 (was 1).
-    # r3-grid (2026-10-18): node's GND 41 clusters (was 40), every origin on the 0.05 mm grid.
-    for name, net, amps, groups, biggest in (("buck", "GND", 2.0, 6, 1), ("node", "GND", 1.0, 41, 10), ("node", "3V3", 1.0, 18, 1)):
+    # r3-grid (2026-10-18): node's GND 41 clusters (was 40), every origin on the 0.05 mm grid. Where r3-grid and parts-r3 meet
+    # (r3b-integrate, 2026-10-19): node's GND 44 clusters, largest 10, and 3V3 17, largest 2 (parts-r3's 3V3; the 531efd1
+    # merge kept r3-grid's 41 and 18 / 1).
+    for name, net, amps, groups, biggest in (("buck", "GND", 2.0, 6, 1), ("node", "GND", 1.0, 44, 10), ("node", "3V3", 1.0, 17, 2)):
         text = _text(name)
         cs = _cs(name)
         assert net in {n for n, _lay in poured_planes(text)}, (name, net)

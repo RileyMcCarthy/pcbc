@@ -172,7 +172,9 @@ def test_commit_then_build_reproduces_the_committed_copper(buck_built, tmp_path)
     assert rip["open_after"] == {"EN": 1}
     gen_en = _ok(["route", str(board), "EN", "--dry"])["routed"][0]["length_mm"]
     # a waypoint makes the AI's EN differ from the one the batch made
-    res = _ok(["route", str(board), "EN", "--waypoints", "16.6,7.0@B.Cu"])  # every bend 45 degrees: no new KiCad track_angle item
+    # every bend 45 degrees, every leg on the router's lattice (no new KiCad track_angle or track_segment_length item); on
+    # 2446c83's placement "16.6,7.0@B.Cu", which since r3-grid the leg reaches with a 0.028 mm sub-grid jog, a micro segment
+    res = _ok(["route", str(board), "EN", "--waypoints", "17.382,6.372@B.Cu"])
     assert res["routed"][0]["length_mm"] != gen_en
     mine = sorted((p["kind"], p.get("layer"), tuple(p.get("a") or p.get("at")), tuple(p["b"]) if p.get("b") else None, p.get("w") or p.get("size")) for p in res["routed"][0]["pieces"])
     _ok(["preview", str(board)])
@@ -301,15 +303,19 @@ def test_route_refuses_what_check_flags_at_a_station(tmp_path, monkeypatch):
 
     board = _copy("buck", tmp_path)
     _ok(["open", str(board), "--from", "core"])
-    _ok(["route", str(board), "VIN:J_IN.1->C_IN2.1", "--waypoints", "19.12,14.226@F.Cu;19.12,9.71@F.Cu"])
-    code, res = run(["route", str(board), "VIN:C_IN2.1->C_IN1.1", "--waypoints", "18.87,10.366@F.Cu"])
+    # The feed enters C_IN2.1 from the left along its axis y=9.5, as the router lays it; the next link leaves the pad the
+    # same way and turns 0.2 mm outside its left edge (x 18.45), on the feed's copper. On 2446c83's placement the feed came
+    # up x=19.12 and the link left the pad's bottom edge ("19.12,14.226;19.12,9.71" and "18.87,10.366"); a pad is entered
+    # only along an axis through its centre since r3-grid, and x=18.95 from below passes C_IN1.1 within the junction rule.
+    _ok(["route", str(board), "VIN:J_IN.1->C_IN2.1"])
+    code, res = run(["route", str(board), "VIN:C_IN2.1->C_IN1.1", "--waypoints", "18.25,9.5@F.Cu"])
     (row,) = res["routed"]
     assert code == 1 and row["routed"] is False
     (refused,) = row["clashes"]
     assert refused.startswith("a declared path is not fed in its order: VIN path J_IN.1 -> C_IN2.1 -> C_IN1.1 -> U1.3 (Path line 53)")
     # the same copper laid without that judgement: `check` states the very fact `route` refused it with
     monkeypatch.setattr(tool, "_path_gates_new", lambda ctx, pieces: [])
-    _ok(["route", str(board), "VIN:C_IN2.1->C_IN1.1", "--waypoints", "18.87,10.366@F.Cu"])
+    _ok(["route", str(board), "VIN:C_IN2.1->C_IN1.1", "--waypoints", "18.25,9.5@F.Cu"])
     monkeypatch.undo()
     _ok(["route", str(board), "VIN"])  # the rest of VIN: `check` leaves an open net's order to the unrouted error
     got = _ok(["check", str(board)])
@@ -772,11 +778,19 @@ def test_the_build_of_trial2s_committed_feedback_passes(tmp_path):
     the feedback stub alone. It builds now, and `check` on it said the same before the build."""
     from pcbc.build import build_job
 
+    import re
+
     t2 = Path("/Users/rileymccarthy/.claude/projects/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/verify/trial2/buck/attempt1/layout.core.committed.py")
     if not t2.exists():
         pytest.skip("trial 2's log is not on this machine")
     board = _copy("buck", tmp_path)
-    (board.parent / "layout.core.py").write_text(t2.read_text())
+    # Its eleven Place(at=) lines are off the 0.05 mm placement grid, which the place stage refuses since r3-grid (the
+    # owner's grid rules, 2026-10-17); each is moved to the nearest grid origin the refusal names (at most 0.02 mm), and
+    # every other line is trial 2's as committed.
+    def snap(m):
+        return "at=(" + ", ".join(f"{round(round(float(v) / 0.05) * 0.05, 2):g}" for v in m.groups()) + ")"
+
+    (board.parent / "layout.core.py").write_text(re.sub(r"at=\(([-0-9.]+), ([-0-9.]+)\)", snap, t2.read_text()))
     _ok(["open", str(board), "--from", "core"])
     assert not [f for f in _ok(["check", str(board)])["facts"] if f.startswith("a path's copper meets its net")]
     out = build_job(board, upto="route")
@@ -1082,8 +1096,9 @@ def _role(board, reason, owner):
     return sorted((e.h for e in _session(board).entries if e.origin == "g" and e.piece.reason == reason and role_of(e.piece) == owner), key=lambda h: int(h[1:]))
 
 
-BUCK_TAP_SPOT = (17.91, 14.2231)
-"""buck: the via of the batch's C_IN1.2 GND tap (gen lines 40, 75); the round-4 checker's buckA reserved its spot."""
+BUCK_TAP_SPOT = (17.95, 14.2771)
+"""buck: the via of the batch's C_IN1.2 GND tap (gen lines 40, 87; (17.91, 14.2231), lines 40 and 75, on 2446c83's
+placement); the round-4 checker's buckA reserved its spot."""
 FEEDBACK_LONGER = "a path is longer than its length_mm: 5V path C_OUT1.1 -> R_FB_TOP.1 (Path line 50): "
 
 
@@ -1141,10 +1156,13 @@ def test_a_reservation_past_a_fixed_side_is_refused_and_past_a_free_side_shows_t
     board = _built_copy(buck_built[0], tmp_path)
     _ok(["open", str(board)])
     code, res = run(["reserve", str(board), "30.5,15", "--net", "GND"])
-    assert code == 1 and res["facts"] == ["a reserved via spot at (30.5,15) (0.5 mm via + 0.2 mm clearance): rule area Pour(None, keepout=...) 'tool-reserve-GND' reaches x=30.95, outside the right edge at x=29.12 that J_OUT (edge=\"right\", layout.core.py:7) sets"], res
-    _ok(["reserve", str(board), "15,24.4", "--net", "GND"])
+    assert code == 1 and res["facts"] == ["a reserved via spot at (30.5,15) (0.5 mm via + 0.2 mm clearance): rule area Pour(None, keepout=...) 'tool-reserve-GND' reaches x=30.95, outside the right edge at x=29.20 that J_OUT (edge=\"right\", layout.core.py:7) sets"], res
+    # 0.28 mm lower than 2446c83's "15,24.4": the free bottom side is at y 24.96 on dev-next 4a4f429's buck (24.68 there),
+    # so the spot passes it by as much and grows it by the same 0.18 mm (measured; the right edge J_OUT sets is at x 29.20,
+    # J_OUT on the 0.05 mm grid, 29.12 there)
+    _ok(["reserve", str(board), "15,24.68", "--net", "GND"])
     pv = _ok(["preview", str(board)])
-    assert "the board: the build's Edge.Cuts spans (2.31,4.89)-(29.12,24.86), the session showed (2.31,4.89)-(29.12,24.68) (bottom +0.18 mm; + is outward)" in pv["changes"], pv["changes"]
+    assert "the board: the build's Edge.Cuts spans (2.35,4.91)-(29.2,25.14), the session showed (2.35,4.91)-(29.2,24.96) (bottom +0.18 mm; + is outward)" in pv["changes"], pv["changes"]
     assert pv["edges"]["grown_mm"] == {"bottom": 0.18}
     again = _ok(["preview", str(board)])
     assert again["changes"] == [] and again["edges"] is None, "shown: the same build again changes nothing"
@@ -1175,7 +1193,9 @@ def test_commit_names_the_lock_that_opens_cc2_and_breaks_usb_dp(c3_built, tmp_pa
     _ok(["omit", str(board), "tap:U1.50"])
     hop = _ok(["omit", str(board), "hop:J1.B5"])["omitted"][0]["h"]
     _ok(["rip", str(board), *_role(board, "tap", "C_3V3.2")])
-    _ok(["via", str(board), "33.5375,6.9", "--net", "GND", "--from", "C_3V3.2"])
+    # 0.92 mm above C_3V3.2's centre (33.425, 8.05), its stub on the pad's axis as the grid rules hold every segment;
+    # (33.5375, 6.9) above (33.5375, 7.82) on 2446c83's placement
+    _ok(["via", str(board), "33.425,7.13", "--net", "GND", "--from", "C_3V3.2"])
     _ok(["reserve", str(board), "26,4", "6,20", "28,24", "--net", "GND"])
     _ok(["preview", str(board)])
     code, com = run(["commit", str(board)])
@@ -1239,7 +1259,14 @@ def test_a_thermal_via_is_omitted_or_moved_and_the_array_stays(c3_built, tmp_pat
     assert [a for a, _h in _thermal(board)] == [a for a, _h in arr if a != at]
     # on a site of the lattice the array does not use: the lock is one of the array's barrels, and none is added
     lattice = [tuple(round(v, 4) for v in x) for x in sites[-1]]
-    free = next(x for x in lattice if x not in {a for a, _h in arr})
+    # the first such site a via can stand on: its hole clear of every barrel's by the stackup's hole_to_hole (0.5 mm) and
+    # pcbc's EPS_MM (dev-next 4a4f429's c3_usb: the first free site, (10.4202, 9.18), is 0.5001 mm hole to hole from g69's
+    # barrel at (9.6201, 9.18), which `route_geom.clears` refuses by its 1e-4 mm; on 2446c83's placement it stood clear)
+    import math
+
+    from pcbc.route_geom import EPS_MM
+
+    free = next(x for x in lattice if x not in {a for a, _h in arr} and all(math.dist(x, a) - 0.3 >= 0.5 + EPS_MM + 1e-4 for a, _h in arr))
     _ok(["rip", str(board), lock])
     _ok(["via", str(board), f"{free[0]:g},{free[1]:g}", "--net", "GND"])
     _ok(["preview", str(board)])
@@ -1333,8 +1360,10 @@ def test_judge_ranks_every_field_of_the_builds_verdict():
     assert judge(base, better)["worse"] == []
 
 
-T10_WAYPOINTS = "20.6,5.9@B.Cu;20.6,7.25@B.Cu;22.3,7.25@B.Cu;22.3,5.9@B.Cu;20.6,5.9@B.Cu"
-"""Round-5 checker, T10buck: FB laid as a closed loop on B.Cu round R_FB_BOT's pads, beside the locked g41/g77."""
+T10_WAYPOINTS = "20.65,5.9@B.Cu;20.65,7.25@B.Cu;22.35,7.25@B.Cu;22.35,5.9@B.Cu;20.65,5.9@B.Cu"
+"""Round-5 checker, T10buck: FB laid as a closed loop on B.Cu round R_FB_BOT's pads, beside the locked GND tap (g41/g89;
+g41/g77 on 2446c83's gen). The loop is 2446c83's ("20.6,5.9;20.6,7.25;22.3,7.25;22.3,5.9") 0.05 mm east, R_FB_BOT having
+moved 0.03 mm east onto the grid."""
 
 
 @pytest.mark.kicad
@@ -1350,7 +1379,7 @@ def test_commit_judges_kicads_fill_and_counts_on_buck(buck_built, tmp_path):
     core = board.parent / "layout.core.py"
     before = core.read_text()
     _ok(["open", str(board)])
-    _ok(["lock", str(board), "g41", "g77"])
+    _ok(["lock", str(board), "g41", "g89"])  # R_FB_BOT.2's GND tap (g41 and g77 on 2446c83's gen)
     _ok(["rip", str(board), "FB"])
     _ok(["route", str(board), "FB:R_FB_TOP.2->U1.4", "--layers", "F.Cu"])
     _ok(["route", str(board), "FB:R_FB_BOT.1->R_FB_TOP.2", "--waypoints", T10_WAYPOINTS])
@@ -1450,7 +1479,9 @@ def node_built(tmp_path_factory):
 
     board = _copy("node", tmp_path_factory.mktemp("node"))
     res = build_job(board, upto="route")
-    assert res.get("unrouted") == ["USB_DP", "VBUS"], res.get("error")
+    # USB_DP routes on dev-next 4a4f429's placement (with an R-X4 fact, reported beside the open net); it was open with
+    # VBUS on 2446c83's
+    assert res.get("unrouted") == ["VBUS"], res.get("error")
     return board, res
 
 
@@ -1478,7 +1509,7 @@ def test_commit_refuses_a_weaker_pour_joint_and_a_short_land_on_node(node_built,
         "the joint of 3V3 U2.VOUT to its pour (Path line 79): 0 via(s) carrying 0 A of the 1 A it supplies on this commit's build; the build of layout.core.py as it is has 2 via(s), 1.054 A (worse than the build of layout.core.py as it is); " + cause,
     ], com["facts"]
     _ok(["rip", str(board), o["h"], "t2"])
-    (o,) = _ok(["omit", str(board), _tvia(board, (10.7001, 9.4))])["omitted"]
+    (o,) = _ok(["omit", str(board), _tvia(board, (10.4452, 9.155))])["omitted"]  # (10.7001, 9.4) on 2446c83's placement
     _ok(["preview", str(board)])
     code, com = run(["commit", str(board)])
     assert code == 1 and core.read_text() == before, com
@@ -1529,24 +1560,32 @@ def test_a_waypoint_layer_change_lays_its_via_and_routed_means_joined(buck_built
     and a link whose own copper does not join its two ends is never called routed."""
     from pcbc import tool as T
 
+    # The checker's waypoints were (17.088, 5.844) and (17.088, 8.638). Since r3-grid the router's lattice does not hold
+    # them: the leg reaches (17.128, 5.864), changes layer there and jogs 0.028 mm on B.Cu to the waypoint (b5d1a7f's
+    # sub-grid jog), so the layer change is no longer at the waypoint's own cell. Two lattice points on the same line keep
+    # the case: the search reaches the first waypoint on B.Cu with its layer change at that waypoint's cell (dev-next
+    # 4a4f429's buck, measured).
+    EN_WAYS = "17.128,5.864@B.Cu;17.128,8.658@B.Cu"
+    EN_TURN = (17.128, 5.864)
+
     board = _built_copy(buck_built[0], tmp_path)
     _ok(["open", str(board)])
     _ok(["rip", str(board), "EN"])
-    res = _ok(["route", str(board), "EN", "--waypoints", "17.088,5.844@B.Cu;17.088,8.638@B.Cu", "--dry"])
+    res = _ok(["route", str(board), "EN", "--waypoints", EN_WAYS, "--dry"])
     (row,) = res["routed"]
     vias = [tuple(p["at"]) for p in row["pieces"] if p["kind"] == "via"]
-    assert (17.088, 5.844) in vias, row["pieces"]
-    f = next(p for p in row["pieces"] if p["kind"] == "seg" and p["layer"] == "F.Cu" and tuple(p["b"]) == (17.088, 5.844))
+    assert EN_TURN in vias, row["pieces"]
+    f = next(p for p in row["pieces"] if p["kind"] == "seg" and p["layer"] == "F.Cu" and tuple(p["b"]) == EN_TURN)
     assert f, "the F.Cu leg ends at the waypoint, where the via is"
-    done = _ok(["route", str(board), "EN", "--waypoints", "17.088,5.844@B.Cu;17.088,8.638@B.Cu"])
+    done = _ok(["route", str(board), "EN", "--waypoints", EN_WAYS])
     assert done["open_after"] == 0
     # The guard alone: with the layer fix undone, the same route is refused, not called routed.
     _ok(["rip", str(board), done["call"]])
     monkeypatch.setattr(T, "_leg_layers", lambda runs, r, la, lb: runs)
-    code, bad = run(["route", str(board), "EN", "--waypoints", "17.088,5.844@B.Cu;17.088,8.638@B.Cu"])
+    code, bad = run(["route", str(board), "EN", "--waypoints", EN_WAYS])
     assert code == 1 and not bad["ok"], bad
     (row,) = bad["routed"]
-    assert row["routed"] is False and row["fact"].startswith("the copper the search laid does not join R_EN.2 to U1.5: its 6 pieces are 2 piece(s) of copper"), row
+    assert row["routed"] is False and row["fact"].startswith("the copper the search laid does not join R_EN.2 to U1.5: its 8 pieces are 2 piece(s) of copper"), row
     assert bad["open_after"] == 1
 
 
@@ -1559,12 +1598,18 @@ def test_a_reserved_spot_inside_a_thermal_land_keeps_the_nets_taps_and_barrels(n
     (`route_scene._pair_clashes`); the build now routes round the spot and keeps every tap and barrel."""
     board = _built_copy(node_built[0], tmp_path)
     _ok(["open", str(board)])
-    _ok(["rip", str(board), "g98", "g191", "g194"])
-    _ok(["reserve", str(board), "10.700051,9.39995", "--net", "GND"])
+    # The checker ripped g98 (the barrel at (10.700051, 9.39995) in the land's corner pad) and g191, g194 (the router's GND
+    # links that joined that pad to the land), and reserved the barrel's spot. On dev-next 4a4f429's node (U1 0.25 mm up
+    # and left, on the grid) the corner pad's barrel is g98 at (10.445203, 9.154976), and the router joins the pad to the
+    # land along its bottom row only: g207 from its anchor to its edge and g211 on to the next pad (measured).
+    st0 = _session(board)
+    assert [(e.piece.kind, e.piece.reason) for e in st0.entries if e.h in ("g98", "g207", "g211")] == [("via", "thermal"), ("seg", "route"), ("seg", "route")]
+    _ok(["rip", str(board), "g98", "g207", "g211"])
+    _ok(["reserve", str(board), "10.445203,9.154976", "--net", "GND"])
     pv = _ok(["preview", str(board)])
     assert not any(c.startswith("GND: the build does not lay") for c in pv["changes"]), pv["changes"]
     step = pickle.loads((session_dir(board) / "preview" / "step.pkl").read_bytes())
-    assert step["unrouted"] == node_built[1]["unrouted"] == ["USB_DP", "VBUS"], step["unrouted"]
+    assert step["unrouted"] == node_built[1]["unrouted"] == ["VBUS"], step["unrouted"]
     gen = (session_dir(board) / "preview" / "layout.gen.py").read_text()
     assert gen.count('Via("GND"') == 59 and "pcbc:thermal:U1.49" in gen, "every GND via of the batch, the land's 12 barrels among them"
 
@@ -1657,23 +1702,28 @@ def test_every_field_the_build_reports_is_ranked_must_not_change_or_reported(buc
 def test_commit_refuses_a_new_drc_item_on_its_lines_that_a_swap_hides_from_the_count(buck_built, tmp_path):
     """Round-6 checker, S1buck: SW re-routed (its two 97 degree corners at U1.2 gone) and EN routed with a 90 degree
     corner on B.Cu; KiCad's track_angle count is 2 before and after, and the commit wrote it. The items are compared by
-    identity now, and the two on EN's own lines refuse, named by them; the build without EN's call clears them."""
+    identity now, and the two on EN's own lines refuse, named by them; the build without EN's call clears them.
+
+    On dev-next 4a4f429's buck SW has no corner KiCad flags; the batch's track_angle items are FB's 90 degree corner at
+    R_FB_TOP.2 (two items, g76/g77) and two on 5V (measured). The same swap: FB re-routed with that corner cut at 45
+    degrees (its two items gone), and EN with one 90 degree corner on B.Cu at the first waypoint (two new items, on its
+    lines); 4 before and after."""
     board = _built_copy(buck_built[0], tmp_path)
     core = board.parent / "layout.core.py"
     before = core.read_text()
     _ok(["open", str(board)])
-    _ok(["rip", str(board), "SW"])
-    _ok(["route", str(board), "SW:U1.2->L1.1"])
-    _ok(["route", str(board), "SW:C_BOOT.2->U1.2", "--waypoints", "15.224,8.6"])
+    _ok(["rip", str(board), "FB"])
+    _ok(["route", str(board), "FB:R_FB_TOP.2->U1.4"])
+    _ok(["route", str(board), "FB:R_FB_BOT.1->R_FB_TOP.2", "--layers", "F.Cu", "--waypoints", "18.79,7.0999;18.59,7.2999"])
     _ok(["rip", str(board), "EN"])
-    en = _ok(["route", str(board), "EN", "--waypoints", "16.6,7.0@B.Cu;16.6,8.638@B.Cu"])
+    en = _ok(["route", str(board), "EN", "--waypoints", "16.874,5.864@B.Cu;16.874,8.658@B.Cu"])
     _ok(["preview", str(board)])
     code, com = run(["commit", str(board)])
     assert code == 1 and core.read_text() == before, com
     import json
 
     prof = json.loads((session_dir(board) / "preview" / "verdict.json").read_text())
-    assert prof["drc"]["warning:track_angle"] == 2 == buck_built[1]["drc"]["warnings"]["track_angle"], "the count alone says nothing changed"
+    assert prof["drc"]["warning:track_angle"] == 4 == buck_built[1]["drc"]["warnings"]["track_angle"], "the count alone says nothing changed"
     first = com["first_line"]
     span = f"layout.core.py:{first + 4}, layout.core.py:{first + 5}"
     facts = com["facts"][1:]
@@ -1691,8 +1741,56 @@ def test_commit_refuses_a_via_in_a_passives_pad_which_fab_refuses(buck_built, tm
     core = board.parent / "layout.core.py"
     before = core.read_text()
     _ok(["open", str(board)])
-    _ok(["via", str(board), "11.21,22.23", "--net", "GND"])
+    _ok(["via", str(board), "11.25,22.3", "--net", "GND"])  # C_OUT2.2's centre ((11.21, 22.23) on 2446c83's placement)
     _ok(["preview", str(board)])
     code, com = run(["commit", str(board), "--dry"])
     assert code == 1 and core.read_text() == before, com
-    assert com["facts"] == [f"via-in-pad on passives/mounting pegs, which JLC Standard assembly cannot take: C_OUT2.2 [GND] via at (11.21,22.23) inside the pad (new: the build of layout.core.py as it is has no such fact); the commit's one group of lines: the locks of call t1, layout.core.py:{com['first_line']} (t1.1) as the commit writes them"], com["facts"]
+    assert com["facts"] == [f"via-in-pad on passives/mounting pegs, which JLC Standard assembly cannot take: C_OUT2.2 [GND] via at (11.25,22.3) inside the pad (new: the build of layout.core.py as it is has no such fact); the commit's one group of lines: the locks of call t1, layout.core.py:{com['first_line']} (t1.1) as the commit writes them"], com["facts"]
+
+
+# --- round 4: the grid rules (owner, 2026-10-17) in the session, as the build asks them -----------------------------
+
+
+def test_a_call_lays_no_segment_the_grid_rules_refuse(tmp_path):
+    """dev-next's build fails every segment off 0/45/90 degrees and every pad entered off its axes (`route_grid`); the
+    router lays none, but `via --from PAD` laid its stub straight from the pad's centre at whatever angle the spot asked,
+    so the session showed copper the build then failed. A call is judged by the build's own judge
+    (`route_grid.seg_grid_failure`) and refused with its fact."""
+    board = _copy("blinky", tmp_path)
+    _ok(["open", str(board), "--from", "core"])
+    code, res = run(["via", str(board), "11,14.8", "--net", "GND", "--from", "D1.2", "--dry"])
+    assert code == 1 and res["clashes"] == [
+        "piece 1: Seg('GND', (10.5, 14.0), (11.0, 14.8)) on F.Cu runs at 12.995 deg off the nearest multiple of 45 (dx 500000 nm, dy 800000 nm); every track segment is 0, 45 or 90 deg"
+    ], res
+    code, res = run(["via", str(board), "11.3,14.8", "--net", "GND", "--from", "D1.2", "--dry"])
+    assert code == 1 and res["clashes"] == [
+        "piece 1: Seg('GND', (10.5, 14.0), (11.3, 14.8)) on F.Cu enters pad D1.2 (centre (10.5, 14.0)) with 0.5657 mm of centreline inside it, "
+        "not along the pad's x or y axis through its centre; a track enters a pad straight through its centre and jogs outside it"
+    ], res
+    ok = _ok(["via", str(board), "10.5,15.1", "--net", "GND", "--from", "D1.2", "--dry"])
+    assert [p["kind"] for p in ok["pieces"]] == ["seg", "via"], "straight down D1.2's axis: laid"
+
+
+TILT = "Seg('GND', (10.5, 14.0), (10.9, 14.5), layer='F.Cu', width=0.16, locked=True, id='tilt')\n"
+"""blinky: a GND core line from D1.2's centre at 51.3 degrees, 6.34 off the nearest multiple of 45."""
+
+
+@pytest.mark.kicad
+def test_check_states_the_grid_fact_the_build_fails_on(tmp_path):
+    """Session == build for the grid rules: `check` (and `kicad`) ask the session board what the build's route verdict asks
+    the board KiCad saved (`route_grid.board_grid_failures`), so a lock off 0/45/90 is a fact in the session, named by its
+    handle, before a build fails on it in the same words, named by its line."""
+    from pcbc.build import build_job
+
+    board = _copy("blinky", tmp_path)
+    core = board.parent / "layout.core.py"
+    n = len(core.read_text().splitlines()) + 1
+    core.write_text(core.read_text() + TILT)
+    _ok(["open", str(board), "--from", "core"])
+    fact = "Seg('GND', (10.5, 14.0), (10.9, 14.5)) on F.Cu runs at 6.340 deg off the nearest multiple of 45 (dx 400000 nm, dy 500000 nm); every track segment is 0, 45 or 90 deg"
+    chk = run(["check", str(board)])[1]
+    assert chk["grid"] == [f"c{n}: {fact}"] and f"c{n}: {fact}" in chk["facts"], chk
+    kic = run(["kicad", str(board)])[1]
+    assert kic["grid"] == [f"c{n}: {fact}"] and not kic["verified"], kic
+    out = build_job(board, upto="route")
+    assert f"layout.core.py:{n}: {fact}" in out["error"], out["error"]

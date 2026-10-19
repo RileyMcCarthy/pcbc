@@ -783,9 +783,11 @@ def _apart(work, pieces, ta, tb) -> list[str]:
 
 def _judge(ctx: Ctx, pieces, lnc) -> tuple[list[str], list[str]]:
     """The new copper against the real scene: (refusals, notes). Refusals are what the batch holds router
-    copper to: every clearance rule of `route_scene.clashes` (the mask rule is advisory) and the link's
-    junction rule. Notes are `verify_copper`'s other rules (octilinear legs, turns, short legs, fanout
-    lanes), the patterns' self-check, which the batch does not hold router copper to."""
+    copper to: every clearance rule of `route_scene.clashes` (the mask rule is advisory), the grid rules the
+    build's gate asks of every segment (`route_grid.seg_grid_failure`: 0, 45 or 90 degrees, a pad entered straight
+    through its centre) and the link's junction rule. Notes are `verify_copper`'s other rules (octilinear legs, turns,
+    short legs, fanout lanes), the patterns' self-check, which the batch does not hold router copper to."""
+    from .route_grid import seg_grid_failure
     from .route_scene import ADVISORY, clashes
     from .route_verify import verify_copper
 
@@ -795,6 +797,11 @@ def _judge(ctx: Ctx, pieces, lnc) -> tuple[list[str], list[str]]:
             if c.rule in ADVISORY:
                 continue
             bad.append(f"piece {k + 1} ({p.kind} on {p.layer if p.kind == 'seg' else 'all layers'}): {c.rule} against {ctx.handles.get(c.item.id) or c.item.label()} at ({c.at[0]:.4g},{c.at[1]:.4g}): {c.have:g} mm of {c.need:g} mm ({c.why})")
+        if p.kind == "seg":
+            # The grid rules (owner, 2026-10-17), the build's gate's own judge: a call lays no segment the build fails.
+            g = seg_grid_failure(f"piece {k + 1}", p.net, p.layer, p.a, p.b, [it for it in ctx.scene.items if it.kind == "pad" and it.net == p.net])
+            if g is not None:
+                bad.append(g)
     if lnc.rule is not None:
         hit = lnc.rule.clashes(ctx.scene, pieces)
         if hit is not None:
@@ -1673,6 +1680,7 @@ FIELDS: dict[str, tuple[str, str]] = {
     "route.router_open_kicad_closed": ("reported", "nets the router left open that KiCad finds joined; a disagreement the other way is a gate fact"),
     "route.copper": ("reported", "`verified` or KiCad's and the build's own checks, which are gate facts (`copper_fails`)"),
     "route.planes": ("ranked", "`islands` per plane and the plane gate's facts; `area_mm2` is reported: the build gates on no area, and every track on a plane's layer takes some (S1buck: 474.78 -> 474.66 mm2)"),
+    "route.grid": ("ranked", "the grid rules' counts (origins off the 0.05 mm grid, segments off 0/45/90 degrees, pads entered off their axes); each failure is a fact of the build's verdict (`copper_fails`, named by its line), ranked as a gate fact"),
     "route.copper_bar": ("ranked", "`bar`: per net, the segments off 0/45/90 degrees and the micro segments (the owner's 0/45/90 rule); its lengths and detours are reported (a cost, and the path gates judge budgets)"),
     "route.leftover": ("reported", "the core copper census: it grows with every core line, by definition"),
     "route.same_net_slots": ("ranked", "`slots`: same-net slivers per net and layer"),
@@ -2282,6 +2290,12 @@ def cmd_check(ctx: Ctx, a) -> dict:
     doc = roles_doc(text)
     cs = compile_design(ctx.design).constraints
     gates, gate_fails = text_gates(text, ctx.design, doc, cs, unrouted=sorted(now), roots=_roots(ctx))
+    # The grid rules the build's route verdict asks of the board (`route_grid.board_grid_failures`), on the session board:
+    # every origin on the 0.05 mm grid, every segment 0, 45 or 90 degrees and every pad entered straight through its
+    # centre, each named by its handle.
+    from .route_grid import board_grid_failures
+
+    grid = board_grid_failures(text, where_of=_h.get, specs=getattr(ctx.design, "places", ()))
     t["gates_s"] = _r(time.perf_counter() - t0, 4)
     # A poured net's copper joins through its pour's fill, which the in-memory board does not have: a chain
     # fact on such a net is KiCad's to judge (`pcbc tool kicad`), as are the gates that read a fill.
@@ -2299,6 +2313,7 @@ def cmd_check(ctx: Ctx, a) -> dict:
         facts.append(OPEN_FACT + ", ".join(f"{n} {k}" for n, k in sorted(now.items())))
     facts += [_clash_fact(c) for c in clash]
     facts += [f"{h}: {x}" for h, fl in fails.items() for x in fl]
+    facts += grid
     return {
         "ok": True,
         "verdict": "in-process: clean" if not facts else f"in-process: {len(facts)} fact(s)",
@@ -2310,6 +2325,7 @@ def cmd_check(ctx: Ctx, a) -> dict:
         "self_check": ver,
         "self_check_note": "verify_copper over the tool's pieces: the patterns' self-check (octilinear legs, turns, lanes); the batch does not hold router copper to it, so it is reported, not a fact",
         "gates": fails,
+        "grid": grid,
         "lengths": gates.get("path_lengths"),
         "necks": gates.get("necks"),
         "time": t,
@@ -2338,6 +2354,10 @@ def cmd_kicad(ctx: Ctx, a) -> dict:
 
     _g, gate_fails = text_gates(saved, ctx.design, doc, compile_design(ctx.design).constraints, unrouted=sorted(_open_counts(ctx.scene)), planes_fails=planes["fails"], roots=_roots(ctx))
     gates = {head.rstrip(": "): fl for head, fl in gate_fails if fl}
+    # The grid rules, asked of the board KiCad saved as the build's route verdict asks them (`route_grid`).
+    from .route_grid import board_grid_failures
+
+    grid = board_grid_failures(saved, where_of=by_uuid.get, specs=getattr(ctx.design, "places", ()))
     import re
 
     items = []
@@ -2348,7 +2368,7 @@ def cmd_kicad(ctx: Ctx, a) -> dict:
     errs = [x for x in items if x["severity"] == "error"]
     return {
         "ok": True,
-        "verified": bool(gate["ok"] and not gates),
+        "verified": bool(gate["ok"] and not gates and not grid),
         "board": str(out),
         "drc_errors": [{"text": x["text"], "handles": x["handles"], "pos": x["pos"]} for x in errs],
         "unconnected": gate.get("unconnected"),
@@ -2356,6 +2376,7 @@ def cmd_kicad(ctx: Ctx, a) -> dict:
         "fails": gate["fails"],
         "planes": planes["fails"],
         "gates": gates,
+        "grid": grid,
         "by_type": gate.get("by_type"),
         "warnings": [{"text": x["text"], "handles": x["handles"]} for x in items if x["severity"] != "error" and x["handles"]],
     }

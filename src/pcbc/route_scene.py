@@ -442,6 +442,15 @@ class JunctionRule:
     foreign_pads: frozenset[str]
     allowed: tuple[Shape, ...]  # pad copper where contact is legal
     clearance: float
+    region: float | None = None
+    """How far past a pad's copper contact still counts as inside it: the clearance when None. The through rule's is the
+    process floor (`stackup.clearance_min`), the dilation `route_verify.chain_order` judges a station's pad by, so the
+    router allows no junction the emitted-board check calls a spur (round 4: node's declared `USB_DP` met the pair's half
+    0.18 mm off `U3.6`'s pad, inside the router's region and outside the check's)."""
+
+    @property
+    def d(self) -> float:
+        return self.clearance if self.region is None else self.region
 
     def foreign(self, it: "Item") -> bool:
         if it.net != self.net:
@@ -462,7 +471,7 @@ class JunctionRule:
     def in_allowed(self, p: Pt) -> bool:
         """Is `p` within the clearance of a pad where contact is legal (the lattice's cheap test)."""
         for sh in self.allowed:
-            if hull_dist2((p,), sh.pts) <= (sh.r + self.clearance) ** 2:
+            if hull_dist2((p,), sh.pts) <= (sh.r + self.d) ** 2:
                 return True
         return False
 
@@ -473,7 +482,7 @@ class JunctionRule:
 
         if kind == "track" and ends is not None:
             a, b, w = ends
-            return [track_shape(x, y, w) for x, y in clip_outside(a, b, self.allowed, self.clearance)]
+            return [track_shape(x, y, w) for x, y in clip_outside(a, b, self.allowed, self.d)]
         if kind == "via" and ends is not None:
             return [] if self.in_allowed(ends) else [shape]
         return [shape]
@@ -505,7 +514,7 @@ class JunctionRule:
                         theirs = self._parts(it.kind, it.layers, it.copper, t_ends)
                         e_theirs = ("track", *t_ends) if it.kind == "track" and t_ends is not None else (("via", t_ends, round(2 * it.copper.r, 6)) if it.kind == "via" and t_ends is not None else None)
                         for th in theirs:
-                            if contact_outside(sh, e_mine, th, e_theirs, self.allowed, self.clearance, self.clearance):
+                            if contact_outside(sh, e_mine, th, e_theirs, self.allowed, self.d, self.clearance):
                                 return it.id
         return None
 

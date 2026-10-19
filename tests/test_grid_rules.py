@@ -165,15 +165,18 @@ def test_c3_usb_taps_pairs_and_routes_keep_both_copper_rules(tmp_path):
     pl = place(design, name="c3_usb", base=tmp_path)
     out = route_stage(design, pl.job, pl, name="c3_usb")
     assert _breaches(out) == []
-    # dev 2446c83 routes this fixture 34 of 36 links, VBUS open; so does this.
-    assert out.unrouted == ["VBUS"]
-    assert (sum(d for d, _t in out.links.values()), sum(t for _d, t in out.links.values())) == (34, 36)
+    # dev 2446c83 routes this fixture 34 of 36 links, VBUS open; so did r3-grid. Round 4 (2026-10-19, router-r3's tee merged
+    # where r3-grid and parts-r3 meet, verify/r4-router/grid-c3_usb.txt): 37 of 38, VBUS a tee, CC2 open (J1.B5 ->
+    # R_CC2.1; the promotion rounds do no better and the net order is kept).
+    assert out.unrouted == ["CC2"]
+    assert (sum(d for d, _t in out.links.values()), sum(t for _d, t in out.links.values())) == (37, 38)
     # Segments under MICRO_MM (KiCad's `track_segment_length` warning): 2 on r2, 0 on dev, whose tidy met the bound with
     # off-angle joins. 9 since r3-grid (2026-10-18): with every origin on the 0.05 mm grid a Place(to=) part's pad sits up
     # to half a step off its partner pin's line, and a straight run between two pads entered along their axes jogs by
     # that much outside them: 0.0141, 0.0141, 0.0177, 0.0283, 0.0283 mm diagonals (BOOT, EN, 3V3 x3), plus USB_DN's
-    # 0.0453, 0.0599, 0.068 and USB_DP's 0.1754 mm legs.
-    assert sum(1 for p in out.pieces if p.kind == "seg" and p.mm < MICRO_MM) == 9
+    # 0.0453, 0.0599, 0.068 and USB_DP's 0.1754 mm legs. 12 in round 4 (the tee and the routed VBUS; grid-c3_usb.txt):
+    # 3V3 0.0283, 0.0283, 0.0354; BOOT 0.0141; EN 0.0141 x2; USB_DN 0.0599, 0.1929; USB_DP 0.078, 0.082, 0.1669; VBUS 0.0283.
+    assert sum(1 for p in out.pieces if p.kind == "seg" and p.mm < MICRO_MM) == 12
 
 
 def test_no_lattice_cell_stands_in_a_pad_of_its_own_net(buck_routed):

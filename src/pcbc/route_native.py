@@ -216,9 +216,9 @@ def _pattern_stage(ctx_args, stage, scene, owned, out: RouteOut):
 
 PROMOTE_ROUNDS = 3
 """How many times `route_stage` routes the board again with the nets left open laid first (`first`). Round 4,
-2026-10-19, measured on the grid placement: on c3_usb `CC2` routes when it is laid before the USB pair (one round);
-on node `CC2` and `VBUS` route when laid first, which leaves `USB_DP` open, and every link routes when `USB_DP` is
-laid before them (two rounds)."""
+2026-10-19, measured on the grid placement (verify/r4-router/oexp-*.txt): c3_usb, its declared copy and node leave
+`CC2`, `VBUS` or a USB pair member open at the connector in the net order, and route every link with `USB_DP`, `CC2`
+and `VBUS` laid first in that order."""
 
 
 def _open_count(out: "RouteOut") -> tuple[int, int]:
@@ -226,29 +226,40 @@ def _open_count(out: "RouteOut") -> tuple[int, int]:
     return (len(out.failed), len(out.unrouted))
 
 
+def promotion_order(nets, constrained: frozenset[str], reach: dict[str, float]) -> tuple[str, ...]:
+    """The nets a round lays first, in order: a structural net (a pair member: `constrained_nets`) before the rest, as in
+    the net order, and within each the net whose open link is shortest first (`reach`, its two ends' straight distance:
+    a short link has the fewest ways round what is laid before it); ties by name."""
+    return tuple(sorted(nets, key=lambda n: (n not in constrained, round(reach.get(n, math.inf), 6), n)))
+
+
 def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = True, patterns: bool = True, pours: bool = True, problems: Path | None = None, order: str = ORDER) -> RouteOut:
     """See the module doc. `placement` is `place_native.place`'s; `core_cu` the stamped core copper
     (it enters the scene as locked items). The four switches exist for measurement (step 5).
 
-    A board that leaves links open is routed again from the start with the nets it left open laid first, before
-    the pairs and every other net (`route_nets`' `first`), the nets that failed in the round before in front of the
-    ones laid first already, up to `PROMOTE_ROUNDS` times or until a round repeats an order: the router's order is
-    its own choice, and a net that loses its room to copper laid before it is the order's fault, not the board's.
-    The round with the fewest open links is kept, the earliest of equals (the plain order first), and every round
-    is recorded (`stats["promotions"]`) with what it left open."""
+    A board that leaves links open is routed again from the start with every net left open in any round so far laid
+    first, before the pairs and every other net (`route_nets`' `first`, ordered by `promotion_order`), up to
+    `PROMOTE_ROUNDS` times or until a round adds no net: the router's order is its own choice, and a net that loses its
+    room to copper laid before it is the order's fault, not the board's. The round with the fewest open links is kept,
+    the earliest of equals (the plain order first), and every round is recorded (`stats["promotions"]`) with what it
+    left open."""
     from . import progress
 
     best = _route_stage_once(design, job, placement, name=name, core_cu=core_cu, relax=relax, patterns=patterns, pours=pours, order=order)
     rounds = [{"first": [], "open": _open_count(best)[0], "unrouted": list(best.unrouted)}]
-    out, first, seen = best, (), {()}
+    constrained = constrained_nets(job, design)
+    reach: dict[str, float] = {}
+    out, first = best, ()
     for _k in range(PROMOTE_ROUNDS):
-        failed = list(dict.fromkeys(f.net for f in out.failed))
-        if not failed:
+        if not out.failed:
             break
-        nxt = tuple(dict.fromkeys([*failed, *first]))
-        if nxt in seen:
+        cur: dict[str, float] = {}
+        for f in out.failed:
+            cur[f.net] = min(math.dist(f.at_a, f.at_b), cur.get(f.net, math.inf))
+        reach.update(cur)  # a net's open link as the latest round that left it open measured it
+        nxt = promotion_order(set(first) | {f.net for f in out.failed}, constrained, reach)
+        if set(nxt) == set(first):
             break
-        seen.add(nxt)
         progress.note(f"route: again with {', '.join(nxt)} first")
         out = _route_stage_once(design, job, placement, name=name, core_cu=core_cu, relax=relax, patterns=patterns, pours=pours, order=order, first=nxt)
         rounds.append({"first": list(nxt), "open": _open_count(out)[0], "unrouted": list(out.unrouted)})

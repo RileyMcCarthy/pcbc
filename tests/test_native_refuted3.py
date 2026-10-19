@@ -180,7 +180,7 @@ def test_a_lock_on_an_unfinished_net_is_not_blamed(tmp_path: Path):
             continue
         far = b0 if a0 in pads else a0
         # Its free end clear of every VIN pad's copper too, not only of its centre: where r3-grid and parts-r3 meet the
-        # first such pair off C_IN1.1 ended 0.266 mm inside U1.3's pad (17.716, 10.0), which joins it (round 4).
+        # first such pair off C_IN1.1 ended at (17.716, 10.0), 0.266 mm from U1.3's centre and inside its pad, which joins it (round 4).
         nxt = next(
             (ln1 for a1, b1, ln1 in segs if ln1 != ln0 and far in (a1, b1) and not ({a1, b1} & pads) and not _in_vin(vin, b1 if a1 == far else a1)),
             None,

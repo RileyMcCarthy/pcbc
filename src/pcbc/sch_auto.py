@@ -770,11 +770,11 @@ def _explain(m: str, specs: dict, by: dict, placed: list[str], kinds: dict, degr
 
 
 def _place_region(reg: Region, parts: list, specs: dict, by: dict, kinds: dict, degree: dict, gap_extra: dict, lead_at=None, auto_of: dict | None = None) -> None:
-    from .sch_place import _apply_attach, _apply_below, _apply_origin, parse_refpin, world_aabb
+    from .sch_place import _apply_attach, _apply_below, _apply_origin, hang_of, nests_inside, parse_refpin, world_aabb
 
     for p in parts:
         p.placed = False
-        for attr in ("attach_ref", "attach_dir", "attach_wire", "stuck_on", "stuck_wire", "shoved_mm", "shoved_by", "wired_pins"):
+        for attr in ("attach_ref", "attach_dir", "attach_wire", "stuck_on", "stuck_wire", "shoved_mm", "shoved_by", "wired_pins", "nest_under", "attach_lock"):
             if attr in p.__dict__:
                 delattr(p, attr)
     lead = reg.anchors[0] if reg.anchors else reg.members[0]
@@ -845,8 +845,53 @@ def _place_region(reg: Region, parts: list, specs: dict, by: dict, kinds: dict, 
         if specs[m].anchor_kind() == "at"
     }
 
+    def _tref(q: str) -> str:
+        return specs[q].to.split(".", 1)[0]
+
+    # A part some core `to=` line hangs a part off: every `to=` hanger of it, core or met (a line equal to the
+    # auto-layout's own spec, `met_attaches`), is placed as one nest. A part no core line hangs anything off is laid out
+    # as before.
+    nest_targets = {_tref(q) for q in reg.members if specs[q].source == "core" and specs[q].anchor_kind() == "to"}
+
+    def in_nest(q: str) -> bool:
+        return specs[q].anchor_kind() == "to" and not specs[q].align and _tref(q) in nest_targets
+
+    def crowd(m: str) -> tuple:
+        """The pins of `m`'s target that the other hangers of its nest hang off (`sch_place._attach_poses`)."""
+        if not in_nest(m):
+            return ()
+        return tuple(specs[q].to.split(".", 1)[1] for q in reg.members if q != m and in_nest(q) and _tref(q) == _tref(m))
+
+    def hang(m: str, placed: list[str]):
+        """`sch_place.hang_of` for a hanger of a nest whose target is placed, else None."""
+        if not in_nest(m):
+            return None
+        tref = _tref(m)
+        if tref not in placed or tref not in by:
+            return None
+        return hang_of(specs[m], by[m], by[tref], kinds, degree, gap_extra, crowd(m))
+
+    def nest_waits(m: str, pending: list[str], placed: list[str]) -> bool:
+        """A hanger of a nest waits for another pending hanger of it off the same face of the same part whose pin lies
+        under it (`sch_place.nests_inside`), unless each lies under the other: placed first, it would take the near spot
+        and the inner one's wire would cross its body (the owner's DS2: C5 off U1.DVDD, written first, hung where C4 off
+        U1.AVDD, one pin below, had to go). File order stands between hangers that do not nest."""
+        hm = hang(m, placed)
+        if hm is None:
+            return False
+        for q in pending:
+            if q == m or not in_nest(q) or _tref(q) != _tref(m):
+                continue
+            hq = hang(q, placed)
+            if hq is None or abs(hq[0][0] - hm[0][0]) > 0.5 or abs(hq[0][1] - hm[0][1]) > 0.5:
+                continue
+            if nests_inside(hm, hq[1]) and not nests_inside(hq, hm[1]):
+                return True
+        return False
+
     def attach_all(pending: list[str], placed: list[str]) -> None:
         guard = 0
+        nest = True
         while pending:
             guard += 1
             if guard > 256:
@@ -856,6 +901,8 @@ def _place_region(reg: Region, parts: list, specs: dict, by: dict, kinds: dict, 
             for m in sorted(pending, key=lambda r: (specs[r].source != "core", rigid(r), gen_order[r])):
                 s = specs[m]
                 kind = s.anchor_kind()
+                if nest and kind == "to" and nest_waits(m, pending, placed):
+                    continue
                 if kind == "at":
                     if any(q in pending for q in wait_for.get(m, ())):
                         continue
@@ -883,7 +930,7 @@ def _place_region(reg: Region, parts: list, specs: dict, by: dict, kinds: dict, 
                     if s.side == BESIDE:
                         s = specs[m] = _beside(s, by, lead)
                     try:
-                        _apply_attach(s, by[m], by[tref], tpin, [by[r] for r in placed], kinds, degree, gap_extra)
+                        _apply_attach(s, by[m], by[tref], tpin, [by[r] for r in placed], kinds, degree, gap_extra, crowd(m))
                     except ValueError as exc:
                         where = f"{SCH_CORE_FILE}:{s.line}: " if s.line else ""
                         raise ValueError(f"{where}{exc}") from None
@@ -892,6 +939,10 @@ def _place_region(reg: Region, parts: list, specs: dict, by: dict, kinds: dict, 
                 pending.remove(m)
                 progressed = True
                 break
+            if not progressed and nest:
+                nest = False  # the nests wait on each other round a cycle: file order breaks it
+                continue
+            nest = True
             if not progressed:
                 raise ValueError("schematic: SchPlace waits on a part that is never placed: " + ", ".join(
                     f"{m} on {specs[m].to or specs[m].along or specs[m].below}" for m in pending))
@@ -978,7 +1029,7 @@ def specs_order(specs: dict, members: list[str]) -> list[str]:
 def _pull(parts: list, specs: dict, kinds: dict) -> None:
     """§2.5's pull: each attached hanger slides back toward its target, one grid step at a time, while it keeps its asked
     gap, its keepout clear of every other part's, and 2.54 mm between bodies."""
-    from .sch_place import _clash, body_aabb
+    from .sch_place import _boxes_overlap, _clash, body_aabb, keepout_boxes, text_zone
 
     def gap(a, b):
         ax0, ay0, ax1, ay1 = a
@@ -999,8 +1050,11 @@ def _pull(parts: list, specs: dict, kinds: dict) -> None:
             x0, y0 = p.x, p.y
             p.x -= dx * _GRID
             p.y -= dy * _GRID
-            ok = all(not _clash(p, o, kinds) for o in parts if o is not p) and all(
-                gap(body_aabb(p), body_aabb(o)) >= 2.54 - 1e-3 for o in parts if o is not p and o.ref != getattr(p, "attach_ref", None)
+            ok = (
+                all(not _clash(p, o, kinds) for o in parts if o is not p)
+                and all(gap(body_aabb(p), body_aabb(o)) >= 2.54 - 1e-3 for o in parts if o is not p and o.ref != getattr(p, "attach_ref", None))
+                # A nest's outer hanger keeps clear of the names of the hangers under it (`sch_place._apply_attach`).
+                and not any(_boxes_overlap(text_zone(o), b, 0.25) for o in parts if o.ref in getattr(p, "nest_under", ()) for b in keepout_boxes(p, kinds))
             )
             if not ok:
                 p.x, p.y = x0, y0

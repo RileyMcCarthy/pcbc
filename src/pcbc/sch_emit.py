@@ -1132,6 +1132,8 @@ class _Sheet:
         # The pin of every power symbol and PWR_FLAG drawn, by tag: a symbol pin like a part's, so it is one of the ways
         # that meet where it touches a wire (`junction_points`).
         self.hat_pins: list[tuple[float, float, str]] = []
+        # A power symbol drawn with no spot that touches nothing: what its spots meet, by its `_describe` (`_place_hat`).
+        self.hat_blocked: dict[str, str] = {}
 
     def _index(self) -> None:
         if not self._stale:
@@ -1530,7 +1532,7 @@ def _reserve(sheet: _Sheet, parts: list[Part], sites: dict[str, list[_Site]], ki
 _HatCand = tuple[tuple[int, float], _Site, list[tuple[float, float]], int]
 
 
-def _hat_candidates(sheet: _Sheet, members: list[_Site], net: str, gnd: bool, text: str | None = None, branches: bool = False) -> list[_HatCand]:
+def _hat_candidates(sheet: _Sheet, members: list[_Site], net: str, gnd: bool, text: str | None = None, branches: bool = False, far: bool = False) -> list[_HatCand]:
     """Every legal spot for one group's power symbol, best first: on the pin end
     when the pin already points the symbol's way, else on a stub — straight, or
     with a jog either way. A spot that touches nothing drawn beats every spot
@@ -1574,7 +1576,9 @@ def _hat_candidates(sheet: _Sheet, members: list[_Site], net: str, gnd: bool, te
             for pts in side_pts:
                 cands.append((pts, 180))
         else:
-            for length in (2.54, 5.08, 7.62, 10.16, 12.7, 15.24):
+            # A PWR_FLAG with no clean spot nearer goes on along a wire of its net (`far`): the owner's DS2 leaves VDDA's
+            # flag room only past the VDDA symbol turned down on U1.AVDD's wire (`sch_place._symbol_room`).
+            for length in (2.54, 5.08, 7.62, 10.16, 12.7, 15.24) + ((17.78, 20.32, 22.86, 25.4) if far else ()):
                 ex, ey = s.x + ox * length, s.y + oy * length
                 cands.append(([(s.x, s.y), (ex, ey)], 0))
                 # A jog the symbol's way, or the other way (a supply that
@@ -1641,6 +1645,9 @@ def _hat_candidates(sheet: _Sheet, members: list[_Site], net: str, gnd: bool, te
     if text == "PWR_FLAG" and not branches and (not found or found[0][0][0] > 0):
         # No clean spot from the pins: try off the ends of the power symbols already drawn on them.
         return _hat_candidates(sheet, members, net, gnd, text, branches=True)
+    if text == "PWR_FLAG" and branches and not far and (not found or found[0][0][0] > 0):
+        # Nor there: further along the pins' own wires.
+        return _hat_candidates(sheet, members, net, gnd, text, branches=True, far=True)
     return found
 
 
@@ -1666,12 +1673,54 @@ def _place_hat(
     sheet: _Sheet, members: list[_Site], net: str, gnd: bool, tag: str = "", lib: str | None = None, value: str | None = None
 ) -> list[str]:
     cands = _hat_candidates(sheet, members, net, gnd, value)
+    if lib is None and members:
+        key = f"{net} symbol at {members[0].part.ref}"
+        if not cands or cands[0][0][0] > 0:
+            sheet.hat_blocked[key] = _hat_blocked_fact(sheet, cands, members, net, gnd)
+        else:
+            sheet.hat_blocked.pop(key, None)
     if cands:
         # A spot whose stub runs through another power symbol's or flag's drawing is taken only when there is no other:
         # on DS2 with no core the VDDA PWR_FLAG's stub ran up through J2's VDDA arrow (a hard wire through text).
         return _commit_hat(sheet, cands[0], net, gnd, tag, lib, value)
     s = members[0]
     return _commit_hat(sheet, ((1, 0.0), s, [(s.x, s.y)], 0), net, gnd, tag, lib, value)
+
+
+def _hat_blocked_fact(sheet: _Sheet, cands: list, members: list, net: str, gnd: bool) -> str:
+    """What every spot of a power symbol meets, when none touches nothing: the fact behind a hard finding that runs a
+    wire through the symbol (the owner's DS2: `SchNet("AIN3", wire_mm=220)` wires AIN3 into U1.6, and U1.5's VSS symbol,
+    one pin above, has no spot off it)."""
+    from .sch_score import seg_through_box  # the exact test the score judges a wire through a symbol by
+
+    hits: dict[str, int] = {}
+    for _k, _s, pts, rot in cands:
+        hx, hy = pts[-1]
+        box = _hat_box(net, hx, hy, gnd, rot)
+        seen: set[str] = set()
+        for o in sheet.occupants:
+            if o.kind == "reserve" or o.net == net:
+                continue
+            ox0, oy0, ox1, oy1 = o.box
+            if ox1 <= box[0] or ox0 >= box[2] or oy1 <= box[1] or oy0 >= box[3]:
+                continue
+            seen.add(_describe(o))
+        for sx0, sy0, sx1, sy1, snet in sheet.segs:
+            if snet != net and seg_through_box(sx0, sy0, sx1, sy1, box):
+                seen.add(f"wire {snet}")
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+            if _near(ax, ay, bx, by):
+                continue
+            for sx0, sy0, sx1, sy1, snet in sheet.segs:
+                if snet != net and _seg_through_box(ax, ay, bx, by, _seg_box(sx0, sy0, sx1, sy1, 0.05)):
+                    seen.add(f"wire {snet}")
+        for name in seen:
+            hits[name] = hits.get(name, 0) + 1
+    pins = ", ".join(f"{m.part.ref}.{m.pin.number} ({m.pin.name})" for m in members)
+    if not cands:
+        return f"the {net} symbol on {pins} has no spot its stub reaches"
+    met = ", ".join(f"{name} ({n})" for name, n in sorted(hits.items(), key=lambda t: (-t[1], t[0])))
+    return f"each of the {len(cands)} spots for the {net} symbol on {pins} touches something; the spots meet {met}"
 
 
 def _trim_own(sheet: _Sheet, pts: list, net: str) -> list:
@@ -2593,6 +2642,15 @@ def _describe(o: _Occupant) -> str:
     return f"{o.owner} {o.kind}"
 
 
+def _attach_locked(a: "_Site", b: "_Site") -> bool:
+    """The two pins a schematic.core.py `to=` line hangs one part off the other by (`sch_place._apply_attach`)."""
+    for x, y in ((a, b), (b, a)):
+        lock = getattr(x.part, "attach_lock", None)
+        if lock and getattr(x.part, "attach_ref", None) == y.part.ref and lock == (x.pin.number, y.pin.number):
+            return True
+    return False
+
+
 def _annotate(
     parts: list[Part],
     kinds: dict[str, str] | None = None,
@@ -2763,13 +2821,21 @@ def _annotate(
                 d = math.hypot(a.x - b.x, a.y - b.y)
                 # The limit itself is in reach: two pins 15.24 mm apart are 15.240000000000009 apart in floats
                 # (refute:sch-locks round, 2026-10-16: node-auto's 3V3 caps pushed one grid step apart lost their rail).
-                if d <= limit + _EPS:
+                if d <= limit + _EPS or (power and _attach_locked(a, b)):
                     edges.append((d, i, j))
         for _d, i, j in sorted(edges):
             if uf.find(i) == uf.find(j):
                 continue
             best_route = None
+            # A part a schematic.core.py line hangs off a supply pin is wired to it in a straight line at any distance:
+            # the line put it there, and the symbol the pin would otherwise carry has no room between its neighbours'
+            # wires (the owner's DS2: U1.DVDD between ADC_DRDY on pin 14 and VDDA on pin 12, C5 22.86 mm out).
+            held = power and _attach_locked(sts[i], sts[j])
             for k, pts in enumerate(_routes(sts[i], sts[j])):
+                if held and len(pts) == 2:
+                    if _free(i, j, pts) and sheet.path_ok(pts, net):
+                        best_route = (_route_cost(sheet, pts, net), pts)
+                    break
                 if power and len(pts) > 2:
                     # A supply is symbols, not rails - except a short L that
                     # ties two of one part's pins (VDDIO to VDD two pins up).
@@ -2947,6 +3013,7 @@ def _annotate(
         if o.kind != "reserve"
     ]
     report["_sheet"] = sheet
+    report["hat_blocked"] = dict(sheet.hat_blocked)
     report["_locked_tags"] = locked_tags
     report["lock_errors"] = lock_errors
     report["_lock_failed"] = [(tag, sheet.records.get(tag)) for tag in lock_failed]
@@ -3200,6 +3267,7 @@ def _run(design: Design, kinds: dict, limits: dict, wire_default: float) -> dict
                 pushes[r] = max(pushes.get(r, 0.0), mm)
         # A hard finding (§2.6) pushes the hangers it involves one grid step further out: the repair the loop tries.
         flips: list[str] = []
+        nested = {r for p in cur["parts"] for r in (getattr(p, "nest_under", None) or ())} | {p.ref for p in cur["parts"] if getattr(p, "nest_under", None)}
         # So does a part standing between two pins of one net that are in line (they are joined by labels instead).
         for refs in list(cur["vec"].get("_involved", ())) + [[r] for r in cur["lint"].get("blocked", ())] + list(cur["lint"].get("lock_involved", ())):
             if refs and refs[0] == _PUSH:
@@ -3211,6 +3279,11 @@ def _run(design: Design, kinds: dict, limits: dict, wire_default: float) -> dict
                 continue
             movable = [r for r in refs if _movable(cur, r)]
             for r in movable:
+                if r in nested:
+                    # A hanger of a nest (`sch_place._apply_attach`) steps out along its attach: its other pose would stand
+                    # it across the pins of the hangers it nests with.
+                    pushes[r] = max(pushes.get(r, 0.0), 2.54)
+                    continue
                 if not extra.get(r + FLIP):
                     flips.append(r)  # first its other pose, then further out
                 else:

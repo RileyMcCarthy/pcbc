@@ -590,7 +590,9 @@ def test_locking_a_piece_a_pattern_writes_again_puts_it_on_the_board_once(tmp_pa
     first = build_job(board, upto="route", force=True)
     assert first.get("error") is None, first
     # The hop's long leg on KT-0603R's land (the parts round, 2026-10-17; (10.1951, 13.2551)-(30.5524, 13.2551) on KiCad's).
-    line = next(x for x in Path(first["gen"]).read_text().splitlines() if x.startswith('Seg("LED", (31.0875, 13.2551), (10.7652, 13.2551)'))  # the hop's long run (r3-grid: R1 and D1 on the 0.05 mm grid)
+    # (31.0875, 13.2551)-(10.7652, 13.2551) on r3-grid's lands; (31.75, 13.1801)-(10.6902, 13.1801) since r3-grid and
+    # parts-r3 met (r3b-integrate, 2026-10-19: R1 at (8.95, 12.5) on the 0.05 mm grid, D1 at (31.2, 12.5) by parts-r3's rule).
+    line = next(x for x in Path(first["gen"]).read_text().splitlines() if x.startswith('Seg("LED", (31.75, 13.1801), (10.6902, 13.1801)'))  # the hop's long run
     put_core(tmp_path / "layout.core.py", line + "\n")
     again = build_job(board, upto="route", force=True)
     assert again.get("error") is None, again
@@ -643,7 +645,7 @@ def test_a_refused_core_leaves_nothing_behind_and_an_edit_to_core_is_rebuilt(tmp
     assert refused["error"] and "R1: Place() 2 times (layout.core.py lines 1," in refused["error"], refused["error"]
     assert not (layout / "routed" / "layout.kicad_pcb").exists() and not (layout / "routed" / "layout.gen.py").exists() and not (layout / "fab").exists()
     assert build_job(board, upto="fab").get("ok") is None, "a plain build after a refusal is not 'done'"
-    gen_line = 'Seg("LED", (31.0875, 13.2551), (10.7652, 13.2551), width=0.16, layer="F.Cu", id="hop")\n'  # r3-grid coordinates
+    gen_line = 'Seg("LED", (31.75, 13.1801), (10.6902, 13.1801), width=0.16, layer="F.Cu", id="hop")\n'  # r3b-integrate coordinates (r3-grid's R1, parts-r3's D1)
     put_core(tmp_path / "layout.core.py", gen_line)
     again = build_job(board, upto="fab")
     assert again.get("ok") and "route" in again["plan"], again.get("error")
@@ -2202,7 +2204,7 @@ def test_a_gen_line_locked_alone_changes_nothing_else(tmp_path: Path):
     base = decompile((tmp_path / "layout" / "blinky" / "routed" / "layout.kicad_pcb").read_text())
     base_drc = next(s for s in first["steps"] if s["stage"] == "route")["drc_by_type"]
     # D1.2's GND tap via on KT-0603R's land (the parts round; (28.9179, 12.5) on KiCad's LED_0603, whose GND was pad 1).
-    line = next(x for x in Path(first["gen"]).read_text().splitlines() if x.startswith('Via("GND", (28.8979, 12.5)'))  # (28.9179, 12.5) before r3-grid
+    line = next(x for x in Path(first["gen"]).read_text().splitlines() if x.startswith('Via("GND", (29.6729, 12.5)'))  # (28.8979, 12.5) on r3-grid alone, (28.9179, 12.5) before; parts-r3's D1 at (31.2, 12.5) since r3b-integrate
     put_core(tmp_path / "layout.core.py", line + "\n")
     again = build_job(board, upto="route", force=True)
     assert again.get("error") is None, again

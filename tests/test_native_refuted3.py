@@ -153,8 +153,9 @@ def test_a_lock_on_an_unfinished_net_is_not_blamed(tmp_path: Path):
     shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)
     # Through C_VBUS.1's centre from 1 mm below it to 1.75 mm above, as on KiCad's lands (30.618, 9.25 then). Since the parts
     # round C_VBUS.1 is at (31.8155, 9.0): U2 is C51118's EasyEDA land, whose box is its pads, so `right=4` stands it 1.2 mm
-    # further right, and C_VBUS follows U2.VIN.
-    put_core(tmp_path / "layout.core.py", 'Seg("VBUS", (31.8155, 10.0), (31.8155, 7.25), width=0.4, layer="F.Cu")\n')
+    # further right, and C_VBUS follows U2.VIN. (31.775, 9.0) since r3-grid and parts-r3 met (r3b-integrate, 2026-10-19:
+    # C_VBUS at (31.0, 9.0) on the 0.05 mm grid; with the stub at 31.8155 USB_DN was unrouted too, verify/r3b-integrate/t-parts.log).
+    put_core(tmp_path / "layout.core.py", 'Seg("VBUS", (31.775, 10.0), (31.775, 7.25), width=0.4, layer="F.Cu")\n')
     result = build_job(board, upto="fab", force=True)
     err = result["error"] or ""
     assert result.get("unrouted") == ["VBUS"], result.get("unrouted")

@@ -803,13 +803,21 @@ def _foreign_pair(cs):
     if cs is None or not hasattr(cs, "fielded") or not any(c.fielded() for c in cs.constraints):
         return None
     special: dict[str, bool] = {}
+    tee_of: dict[str, tuple] = {}
     for c in cs.constraints:
         for p in c.paths:
             for lk in p.links:
                 special[lk.key] = p.kind is not None or p.amps is not None
+                if lk.lead:
+                    tee_of[lk.key] = tuple(lk.tee)
 
     def foreign(x, y) -> bool:
         if x.net != y.net or not cs.fielded(x.net) or x.link == y.link:
+            return False
+        if x.link in tee_of and tee_of[x.link] == tee_of.get(y.link):
+            # Two leads of one tee meet by design, and only where the junction rule lets them (the tee's region):
+            # round 4, declared c3_usb, B4A9's lead dropped to B.Cu 0.254 mm short of the tee point on A4B9's line and
+            # ran the rest along A4B9's lead, the one copper laid over itself on the board.
             return False
         return special.get(x.link, False) or special.get(y.link, False)
 

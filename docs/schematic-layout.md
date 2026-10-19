@@ -1432,8 +1432,12 @@ His `schematic.core.py`, unedited (40 lines), stopped at sch with 5 hard finding
 `SchPlace("C5", to="U1.DVDD")`, :27 `SchPlace("C4", to="U1.AVDD")` and :38 `SchNet("AIN3", wire_mm=220)`. :25 and :27
 are legal locks the tool now meets; :38 is refused with the fact. Measurements and logs: `verify/r4-ds2/`.
 
-**A nest of hangers.** A part some core `to=` line hangs a part off has every `to=` hanger of it, core or met, placed
-as one nest (`sch_auto._place_region`):
+**A nest of hangers.** A part two or more of whose hangers are core lines (a `to=`, or a pose standing on the line out
+of one of its pins, which is what gen writes for such a line) has every hanger of it, core or met, placed as one nest
+(`sch_auto._place_region`). With one core line the nest would hang on that line alone: node's C_BME made U4 a nest and
+its gen pose pasted over the line took it apart (`test_a_pose_tried_alone_...` and node's pasted C_BME failed). A pose
+in a nest is placed in the nest's order, explained as the nest hangs it, and wired as its line was, so gen's poses
+pasted over the nest's lines leave the sheet byte-identical:
 
 - the hanger off a pin that lies under another hanger's first pose (beyond its pin on the side it hangs to, within its
   keepout's reach: `sch_place.hang_of`, `nests_inside`) is placed first, so it takes the near spot; file order stands
@@ -1464,5 +1468,5 @@ stub, and a route entering pin 6 from below crosses the AIN2 and REFN_F labels o
 is a vocabulary change (`SchPower` rotate 0 or 180) and the owner's to make.
 
 **Measured** (KiCad's vector, `pcbc sch` on a copy): his core rc 1, hard 1 (was 5), :38 named alone; his core without
-:38 rc 0, hard 0. node's sheet moves: U4 is a nest (C_BME's core line), and R_SDA and R_SCL now nest with their names
-beside them: tight pairs 6 -> 5, wire 555.0 -> 548.6 mm; every other number and the other seven pictures unchanged.
+:38 rc 0, hard 0. The eight bench pictures and DS2's suite and bare sheets are unchanged (the bench passes; the DS2
+sheets are byte-identical to 4a4f429's).

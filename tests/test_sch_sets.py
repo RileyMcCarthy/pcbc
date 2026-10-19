@@ -887,6 +887,28 @@ def test_the_owners_ds2_core_without_its_ain3_wire_lays_out_his_locks_readably(t
     assert sorted(o.owner for o in vdda) == ["J2", "U1", "U1"], [(o.owner, o.box) for o in vdda]
 
 
+@pytest.mark.parametrize("refs", [("C4",), ("C5",), ("C4", "C5"), ("C4", "C5", "C6", "R5", "R4", "R3")])
+def test_the_owners_ds2_nest_poses_pasted_from_gen_change_nothing(tmp_path: Path, refs: tuple):
+    """The fixed point (owner via the lead, 2026-10-03/10-08) on the owner's DS2 core without :38: gen's poses of the nest's
+    hangers pasted over their lines leave the sheet byte-identical. A nest counts a core pose standing on the line out of
+    a pin as that pin's hanger (`sch_auto._place_region`'s `rel`), places it in the nest's order, explains it as the nest
+    hangs it, and wires it as the line did. Mutations (measured `verify/r4-ds2/`): a nest counted from `to=` lines
+    only - C4's pose pasted gives hard 5, C5's hard 2; the pose explained without the nest's pins (`crowd`) - C5's pose
+    moves C6, R5, R4, J1 and J3."""
+    board = _ds2_copy(tmp_path)
+    lines = DS2_OWNER_CORE.split("\n")
+    lines[37] = ""
+    core = board.parent / "schematic.core.py"
+    core.write_text("\n".join(lines))
+    first, rep = _emit(board)
+    gen = gen_text(load_board(board), rep, "x").splitlines()
+    picked = [next(ln for ln in gen if ln.startswith(f'SchPlace("{r}", at=')).split("  #")[0] for r in refs]
+    _paste(core, picked)
+    again, rep2 = _emit(board)
+    assert rep2["readability"]["hard"] == 0, rep2["readability"]["detail"]
+    assert again == first
+
+
 def test_the_owners_ds2_core_without_the_three_named_lines_is_readable(tmp_path: Path):
     """refute2:sch (2026-10-17): with schematic.core.py:25, :27 and :38 of the owner's core blanked (the lines the refusal
     names), the sheet still failed on `wire 3V3 runs through VDDA symbol at U1`: R5, hung down off GPIO2/DRDY, boxed in

@@ -581,6 +581,19 @@ def hang_of(spec: SchPlaceSpec, part, other, kinds=None, degree=None, gap_extra:
     return step, ox * -step[1] + oy * step[0], sign, reach
 
 
+def pose_hang(spec: SchPlaceSpec, part, other, tpin: str, kinds=None):
+    """`hang_of` for a part posed by `spec` in line with `other`'s pin `tpin` (a nest hanger's gen pose pasted over its
+    attach line): the same `(step, t, sign, reach)`, read off the pose."""
+    op = _find_pin(other, tpin)
+    our = next((pn for pn in part.pins if pn.net and pn.net == getattr(op, "net", None)), None)
+    if our is None:
+        return None
+    step = pin_outward(other, op)
+    sign, reach = _hang_span(part, our, (float(spec.rot) if spec.rotate_set else 0.0, spec.mirror), step, kinds)
+    ox, oy = pin_world(other, op)
+    return step, ox * -step[1] + oy * step[0], sign, reach
+
+
 def nests_inside(outer, t: float) -> bool:
     """A target pin at face coordinate `t` lies under the hanger `outer` (a `hang_of` result): beyond its own pin on the
     side it hangs to, within its reach. A hanger off that pin goes nearer the target, or `outer`'s body crosses its wire."""

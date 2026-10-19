@@ -1677,8 +1677,8 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
         # off-path link that joins two of its stations' components feeds past the station between them. Measured on
         # node's shipped board: `USB_DP`'s `U3.6 -> U1.27` did not route, Kruskal joined `J1.B6` and `U1.27` through
         # `U3.1`, and the build failed R-X4 on a spur the router laid; now that link stays open and says why.
-        c_net = cs.by_net(net) if cs is not None and hasattr(cs, "by_net") else None
-        for n_path, ps in enumerate(c_net.paths if c_net is not None else ()):
+        c_paths = cs.by_net(net) if cs is not None and hasattr(cs, "by_net") else None
+        for n_path, ps in enumerate(c_paths.paths if c_paths is not None else ()):
             if fielded or len(ps.stations) >= 3:
                 for st in ps.stations:
                     for pid in st:

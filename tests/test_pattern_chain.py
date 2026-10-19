@@ -219,20 +219,27 @@ a chain writes at the class width (node's 1 A LOAD was drawn at the 0.16 mm floo
 
 # r3-grid (2026-10-18, every origin on the 0.05 mm grid; a sub-grid jog is no short leg): buck (9, 3.359), c3_usb (16, 12.363),
 # node (36, 21.338), ds2 (14, 16.291); were buck (9, 3.237), c3_usb (16, 14.646), node (35, 19.692), ds2 (13, 16.373).
-CHAIN_OWNS = {"blinky": (0, 0.0), "buck": (9, 3.359), "c3_usb": (16, 12.363), "node": (36, 21.338), "ds2": (14, 16.291)}  # node (28, 17.759) until 2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before)  # node (29, 20.909) while the chain drew LOAD's 1 A link at the class floor (2026-10-02, fixed the same day)  # c3_usb (18, 15.024), node (26, 17.493) while decision 4's corridor ran to the board edge (2026-10-01); checkpoint placement again since 2026-10-02
+# buck (7, 3.477) where r3-grid and parts-r3 meet (round 4, 2026-10-19, verify/r4-router/t-pattern_chain-m0.log, the
+# same before and after round 4's chain change): FB's two links are drawn in fewer, longer segments.
+# c3_usb (18, 10.49) in round 4 (2026-10-19, verify/r4-router/chain-attribution.txt): its EN chain closes again where
+# r3-grid and parts-r3 meet (`chain._straight`; C_EN.1 -> U1.8 was refused on copper), BOOT and EN on the met placement.
+# node (30, 17.708) in round 4 too: its EN chain is drawn shorter (`chain._straight`), BOOT and T_OUT on the met placement.
+CHAIN_OWNS = {"blinky": (0, 0.0), "buck": (7, 3.477), "c3_usb": (18, 10.49), "node": (30, 17.708), "ds2": (14, 16.291)}  # node (28, 17.759) until 2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before)  # node (29, 20.909) while the chain drew LOAD's 1 A link at the class floor (2026-10-02, fixed the same day)  # c3_usb (18, 15.024), node (26, 17.493) while decision 4's corridor ran to the board edge (2026-10-01); checkpoint placement again since 2026-10-02
 """`(segments, mm)` this pattern writes on each placed board, exact. A chain that stops claiming a net
 shows up here before it shows up anywhere else."""
 
 CHAIN_LINKS = {
     "blinky": {},
         # BOOT 1.1046, EN 0.8531, T_DIV 1.3633, T_OUT 1.2975 until the parts round (2026-10-17): the module's EasyEDA land
-    "buck": {"5V": (0, 4, 0.0), "FB": (2, 2, 1.1274), "SW": (0, 2, 0.0), "VIN": (0, 4, 0.0)},  # FB 1.0955 before r3-grid  # 5V, VIN since 2026-10-02 (physics-subjects PR 3); FB 2 of 2 since PR 5
-    "c3_usb": {"BOOT": (2, 2, 1.1317), "EN": (3, 3, 1.1441)},  # r3-grid; BOOT 1.1046, EN 1.5245 before  # VBUS and 3V3 carry a current: the router's  # EN 1.3702 on 2026-10-01 only (decision 4's corridor to the board edge moved C_EN)
+    "buck": {"5V": (0, 4, 0.0), "FB": (2, 2, 1.1667), "SW": (0, 2, 0.0), "VIN": (0, 4, 0.0)},  # FB 1.1274 on r3-grid alone, 1.1667 where it meets parts-r3 (round 4, verify/r4-router/t-pattern_chain-m0.log); 1.0955 before r3-grid  # 5V, VIN since 2026-10-02 (physics-subjects PR 3); FB 2 of 2 since PR 5
+    "c3_usb": {"BOOT": (2, 2, 1.1115), "EN": (3, 3, 1.1592)},  # round 4 (r3-grid met parts-r3; EN closes by `chain._straight`); BOOT 1.1317, EN 1.1441 on r3-grid alone; BOOT 1.1046, EN 1.5245 before  # VBUS and 3V3 carry a current: the router's  # EN 1.3702 on 2026-10-01 only (decision 4's corridor to the board edge moved C_EN)
     "node": {
         # VBUS and LOAD carry a current: the router's (skipped since 2026-10-02)
         # r3-grid: EN and GATE close (were 2 of 3 and 1 of 2) and T_DIV no longer does (was 2 of 2, 1.3633); BOOT 1.1046 before.
-        "BOOT": (2, 2, 1.1317), "EN": (3, 3, 1.4557), "GATE": (2, 2, 1.8338), "SCL": (0, 2, 0.0),  # EN 1.532 on 2026-10-01 only
-        "SDA": (0, 2, 0.0), "T_DIV": (0, 2, 0.0), "T_OUT": (2, 2, 1.2975),
+        # Round 4 (2026-10-19, verify/r4-router/chain-attribution.txt): where r3-grid and parts-r3 meet BOOT 1.1115, EN
+        # 1.4833, T_OUT 1.0 (r3-grid alone: 1.1317, 1.4557, 1.2975); EN 1.1297 with `chain._straight`.
+        "BOOT": (2, 2, 1.1115), "EN": (3, 3, 1.1297), "GATE": (2, 2, 1.8338), "SCL": (0, 2, 0.0),  # EN 1.532 on 2026-10-01 only
+        "SDA": (0, 2, 0.0), "T_DIV": (0, 2, 0.0), "T_OUT": (2, 2, 1.0),
         # EN (3, 3, 1.5648), T_DIV (2, 2, 0.951), T_OUT (0, 2, 0.0) until 2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before)
     },
     # Every ds2 number here is a zero or a fragment, and that is the slice's finding rather than a
@@ -467,9 +474,11 @@ def test_the_no_stub_rule_fires_on_a_later_stop_and_leaves_the_order_the_pads_gi
     assert res.refusal is not None and res.refusal.rule == "no_stub" and res.refusal.what == "SW_RST.1->U1.8", res.refusal
     assert res.refusal.move.splitlines() == [
         # Positions since the parts round (2026-10-17): U1.8 on EasyEDA's ESP32-C3-MINI-1 land, its EN group with it.
+        # R_EN.2 at (13.61,14.9) since r3-grid met parts-r3 (round 4, 2026-10-19, verify/r4-router/t-pattern_chain-c2.log;
+        # (13.86,15.4) before): every origin on the 0.05 mm grid. The overlap it is left is -0.215 mm as before.
         "chain EN: link 1 of 3, SW_RST.1 at (13.6,17.3) cannot reach U1.8 at (13.6,13.5) on F.Cu at 0.16 mm "
         "(4 pads on their own principal axis).",
-        "  In the way: R_EN.2 [EN] at 13.86,15.4 is a later stop on this chain, and every candidate leaves it "
+        "  In the way: R_EN.2 [EN] at 13.61,14.9 is a later stop on this chain, and every candidate leaves it "
         "-0.215 mm of the 0.207 mm a chain keeps off a stop it has not reached yet — so this link would run past it "
         "and the feed would come back, which is the stub B.2 forbids: a chain goes through its pads in order "
         "(rule: no_stub)",
@@ -563,8 +572,10 @@ def test_r_x4_fires_on_no_board_in_this_repo_and_that_is_recorded_rather_than_as
     finally:
         chain_mod.stub_clash = real
     # The first board to fire it in anger (r3-grid, 2026-10-18): node's GATE, two candidates of R_G.2 -> Q1.1 run past
-    # Q1.1 and are refused; the chain closes on another candidate (CHAIN_LINKS["node"]["GATE"] is 2 of 2).
-    assert hits == [("GATE", "Q1.1 [GATE]"), ("GATE", "Q1.1 [GATE]")], hits
+    # Q1.1 and are refused; the chain closes on another candidate (CHAIN_LINKS["node"]["GATE"] is 2 of 2). Three since
+    # round 4 (2026-10-19, verify/r4-router/t-pattern_chain-c2.log): a link's straight-through vertices are merged before
+    # the mitre (`chain._straight`), so a third candidate of R_G.2 -> Q1.1 is a legal shape and reaches the rule.
+    assert hits == [("GATE", "Q1.1 [GATE]"), ("GATE", "Q1.1 [GATE]"), ("GATE", "Q1.1 [GATE]")], hits
 
 
 # --- the order, and what a partial chain does -----------------------------------------------------

@@ -68,7 +68,9 @@ def pad_boxes(foot, *, numbered: bool = True):
 
 def rule_areas(design) -> list[tuple[object, tuple]]:
     """The core rule areas (`Pour(None, keepout=...)` in layout.core.py) as (spec, box): `spec.name` names it in the
-    keepout-face facts, `spec.line` is its line, `spec.label` the fit's label, `spec.kind` "rule area"."""
+    keepout-face facts, `spec.line` is its line, `spec.label` the fit's label, `spec.kind` "rule area", and
+    `spec.footprints` whether it keeps footprints out (KiCad's `footprints: not_allowed`): only such an area is a
+    placement keepout; every one counts toward the fit."""
     from types import SimpleNamespace
 
     out = []
@@ -82,7 +84,8 @@ def rule_areas(design) -> list[tuple[object, tuple]]:
         where = c.where or "layout.core.py"
         line = int(where.rsplit(":", 1)[1]) if ":" in where and where.rsplit(":", 1)[1].isdigit() else 0
         name = c.name or "rule area"
-        out.append((SimpleNamespace(name=name, line=line, kind="rule area", label=f"{where} rule area {name!r}"), box))
+        feet = (c.keepout or {}).get("footprints") == "not_allowed"
+        out.append((SimpleNamespace(name=name, line=line, kind="rule area", label=f"{where} rule area {name!r}", footprints=feet), box))
     return out
 
 

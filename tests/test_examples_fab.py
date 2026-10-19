@@ -6,9 +6,17 @@ moves are exactly KiCad's open nets, with no package.
 the tree of this commit; `scratchpad/native/record.py` re-measures all of them in one run). The old
 router's ledger (KRT, 2026-09-19..24) is kept in `tests/fixtures/native/krt_baseline.json` with its
 command; nothing here compares against it, because the two routers draw different copper for the
-same board and a ceiling recorded for one says nothing about the other. The tables are pinned with
-zero margin for the same reason they were before: the board is a function of this repo, so a number
-that moves is a routing change somebody should read.
+same board and a ceiling recorded for one says nothing about the other. The complete boards' tables are
+pinned **at the measured value**, not under a ceiling, because the board is a function of this repo, so
+a number that moves either way is a routing change somebody should read: the bar, every per-net detour,
+KiCad's warnings item by item, every via in any pad, the courtyard vias and same-net slots by what they
+are, the routed millimetres and the switch-node copper. The one tolerance left is the pour's area
+(`PLANES`, 0.05 mm2: KiCad's fill), and the bottleneck floors (`BOTTLENECK`, empty on both boards).
+Until 2026-10-19 this sentence said "zero margin" while the bar, the detours and the same-net count
+were `<=` ceilings well above the build (buck's `angles` 8 against 4 built, `segments` up to micro + 5,
++0.05 on every detour) and KiCad's warnings and the total via-in-pad were not pinned at all: the tools
+refuter (round 3, verify/r3-refute-tools/harness-buck.log) made each of those worse on a real build and
+the test passed 12 times out of 12.
 
 Tables are recorded for the boards the native router finishes (blinky, buck). c3_usb and node are
 left with `VBUS` unrouted at their USB-C connector J1 (the dense-connector case `docs/direction.md`
@@ -51,12 +59,14 @@ BAR = {
     # grid; which pieces, and why, has not been measured) and
     # `detour` 2.51 -> **2.59** (`EN`, see DETOURS). `vias` 1 -> 0, `micro` 7 -> 1 and `angles`
     # 20 -> 4 fell. Measured by `scratchpad/native/record.py` (a native build of a copy of each board).
-    "blinky": {"vias": 0, "off45": 0, "micro": 0, "detour": 1.03, "angles": 0},
-    # 2026-10-17, the grid rules (direction.md §5d): `off45` 3 -> **0**, now a build error on any board; `micro` 1 -> **3**
-    # (rose, said here): a track enters a pad straight along its axis and jogs outside it, and where the pad's axis
-    # line is not on the router's lattice the jog leaves a leg under 0.2 mm that the tidy cannot rejoin octilinearly
-    # (on dev the tidy met the bound with off-angle joins, the 3 off45 legs).
-    "buck": {"vias": 0, "off45": 0, "micro": 3, "detour": 3.01, "angles": 8},  # detour 2.84 -> 3.01 (`EN`, 5.185 of 1.725 mm) on 2026-10-17
+    #
+    # **Exact since 2026-10-19** (round 3b, verify/r3b-tools/measure-*.log, a build of a copy of each board
+    # on tools-r3): every key is the build's value and a value that moves either way fails. `segments` is
+    # KiCad's own `track_segment_length` count of the staircases `micro` counts (was a `micro + 5` ceiling).
+    # buck's were ceilings above the build: `off45` 3 -> **2** built, `micro` 1 -> **0**, `angles`
+    # 8 -> **0**, `segments` <= 6 -> **0**; `detour` is now the worst net and its value, `EN` 2.84.
+    "blinky": {"vias": 0, "off45": 0, "micro": 0, "segments": 0, "detour": ("LED", 1.03), "angles": 0},
+    "buck": {"vias": 0, "off45": 2, "micro": 0, "segments": 0, "detour": ("EN", 2.84), "angles": 0},
 }
 # **Re-recorded 2026-10-02 for docs/physics-subjects.md O2 (b)**: the vehicle buck declares no current (three plain
 # NetReqs), so no net has a via group, no spine and no power row. `detour` 2.59 -> **2.84** (`EN`, measured by
@@ -84,9 +94,14 @@ PLANES = {
 TAP_NECKED = {"blinky": 0, "buck": 0}  # docs/physics-subjects.md O2 (b), re-measured 2026-10-02: the vehicle declares no current
 """Tap stubs the tap pattern necks to a pad's across dimension (a `track_width` hit each), unchanged."""
 
-COURTYARD = {"blinky": 0, "buck": 1}  # docs/physics-subjects.md O2 (b), re-measured 2026-10-02: the vehicle declares no current
-"""pcbc's own vias inside another part's courtyard (`copper_bar.vias_in_courtyard`): buck's two are
-router vias (`route`) under `U1`'s courtyard, where the old router placed none. A warning-grade census,
+COURTYARD = {
+    "blinky": [],
+    # By what each one is (via, reason, owner net, courtyard), not by count (2026-10-19, round 3b: the same
+    # via re-attributed to SW under L1 passed the count). Measured on tools-r3, verify/r3b-tools.
+    "buck": [((16.81, 8.682), "route", "EN", "U1")],
+}
+"""pcbc's own vias inside another part's courtyard (`copper_bar.vias_in_courtyard`): buck's one is a
+router via (`route`) of `EN` under `U1`'s courtyard, where the old router placed none. A warning-grade census,
 not a rule: the courtyard is an assembly keep-out and KiCad's DRC checks copper, not this."""
 
 DETOURS = {
@@ -98,6 +113,68 @@ DETOURS = {
     # between, and C_BOOT.2 -> U1.SW goes round the BOOT pin. 5V 1.12, FB 1.1, VIN 1.23, EN 2.92, BOOT 0.56: in their bands.
     "buck": {"5V": 1.11, "BOOT": 1.0, "EN": 3.01, "FB": 1.09, "GND": 0.5, "SW": 1.64, "VIN": 1.21},
 }
+"""Exact since 2026-10-19 (round 3b): each net's detour is the build's, where it was a +0.05 band over the pin (a
+pattern could push every net to its pin + 0.049 and pass). Re-measured on tools-r3, unchanged."""
+
+ROUTED_MM = {"blinky": 23.3, "buck": 91.1}
+"""`copper_bar.totals.routed_mm`, exact (2026-10-19, round 3b: buck's 94.9 x 1.5 passed with nothing pinning it)."""
+
+SWITCH_COPPER = {
+    "blinky": [],
+    "buck": ["SW: switch-node copper 2.2 mm2 (F.Cu 2.2 mm2), 0 vias, 13.527 mm of track; pads excluded"],
+}
+"""The build's `switch_copper` lines (never a gate in the build), pinned here as the sentence the build prints
+(2026-10-19, round 3b: SW's area x4 passed). Measured on tools-r3, verify/r3b-tools."""
+
+WARNINGS = {
+    # Every KiCad DRC warning on the emitted board, by its identity (`netcheck._item`: severity, type, and each item
+    # it names by KiCad's description and position), as `pcbc tool commit` compares them (`tool.judge`, ai-tools
+    # round 6). A count per type cannot see a swap (two `track_angle` gone and two `courtyards_overlap` come, or one
+    # corner gone and another drawn, at the same count) and nothing pinned the warnings at all until 2026-10-19
+    # (round 3b; the tools refuter's `m_drc_new_warnings` and `m_drc_swap` passed). Measured on tools-r3
+    # (verify/r3b-tools/measure-*.log). Both boards carry KiCad's `lib_footprint_issues`, one per footprint
+    # (the parts are the project's own `components/`, not a KiCad library). The canary's `length_out_of_range` is not
+    # here: it fires on purpose, and on the same board KiCad names different objects for it from run to run (blinky:
+    # the two LED tracks once, the two LED pads the next; verify/r3b-tools/harness-blinky-try2.log). `CANARY` pins it
+    # by its measure, as `tool.MEASURED_TYPES` leaves it to its count.
+    "blinky": sorted([
+        "warning:lib_footprint_issues | Footprint D1 @ (30.520,12.500)",
+        "warning:lib_footprint_issues | Footprint R1 @ (8.930,12.500)",
+    ]),
+    "buck": sorted([
+        "warning:lib_footprint_issues | Footprint U1 @ (16.460,8.810)",
+        "warning:lib_footprint_issues | Footprint C_OUT2 @ (29.082,16.246)",
+        "warning:lib_footprint_issues | Footprint C_BOOT @ (15.990,6.464)",
+        "warning:lib_footprint_issues | Footprint R_EN @ (18.220,6.454)",
+        "warning:lib_footprint_issues | Footprint J_OUT @ (36.300,13.025)",
+        "warning:lib_footprint_issues | Footprint R_FB_TOP @ (19.050,7.660)",
+        "warning:lib_footprint_issues | Footprint R_FB_BOT @ (20.420,6.454)",
+        "warning:lib_footprint_issues | Footprint C_IN1 @ (16.460,11.676)",
+        "warning:lib_footprint_issues | Footprint C_OUT1 @ (29.082,13.996)",
+        "warning:lib_footprint_issues | Footprint L1 @ (22.840,13.996)",
+        "warning:lib_footprint_issues | Footprint J_IN @ (3.700,11.975)",
+        "warning:lib_footprint_issues | Footprint C_IN2 @ (19.820,9.460)",
+    ]),
+}
+
+CANARY = {
+    # KiCad's one `pcbc_canary` item (the rule file parses), by its type and its own sentence without the objects it
+    # names: the canary net's routed length. Measured on tools-r3, 2026-10-19 (round 3b).
+    "blinky": "length_out_of_range: Track length out of range (rule 'pcbc_canary' max length 0.0010 mm; actual 22.4930 mm)",
+    "buck": "length_out_of_range: Track length out of range (rule 'pcbc_canary' max length 0.0010 mm; actual 24.1249 mm)",
+}
+
+DRC_WARNINGS = {"blinky": 2, "buck": 12}
+"""The build's `drc_warnings`, exact: `WARNINGS` less what `netcheck.check_copper` leaves out of it (KiCad's
+`track_angle` and `track_segment_length`, which are `BAR`'s `angles` and `segments`, and the warnings of pcbc's own
+rules, here the canary's `length_out_of_range`): the `lib_footprint_issues`, one per footprint. Measured on
+tools-r3, 2026-10-19 (round 3b)."""
+
+VIA_IN_PAD = {"blinky": 0, "buck": 0}
+"""Every via touching any pad (`fab.via_in_pad`, the build's `thermal.via_in_pad`), exact: the blocker count only
+sees passives and MP pegs, and a via on an IC pin is accepted by fab as filled and capped, which is a fab cost the
+person ordering pays. Neither board declares a `Thermal()` land, so every such via would be a router's or a tap's.
+Pinned 2026-10-19 (round 3b: 0 -> 3 passed)."""
 
 PASSIVE_PADS = {"blinky": 4, "buck": 18}
 
@@ -164,11 +241,15 @@ UNDER = {"blinky": [], "buck": []}
 reach the pour through single vias rated under 2 A, which version 1 does not size, so its row says
 `not rated: pour` (never `ok`) and the build prints it with the power moves."""
 
-SAME_NET = {"blinky": 0, "buck": 1}
+SAME_NET = {
+    "blinky": [],
+    "buck": [("VIN", "F.Cu", "track (17.41,9.96)-(17.91,9.46) w0.16", "pad U1.3", 0.1109)],
+}
 """Re-recorded 2026-09-25 for the native router: buck 0 -> **1**, a new same-net clearance slot (two
 pieces of one net closer than `clearance_min` with no copper between them) that the old router's board
-did not have. A ceiling that rose, recorded with its cause unmeasured: nobody has yet looked at which
-two pieces they are (`route_verify.same_net_slots` lists them)."""
+did not have. **Pinned by what it is since 2026-10-19** (round 3b; it was a `<=` count, so a second slot
+on a board with none, or a different slot in place of this one, passed): a 0.16 mm VIN track
+(17.41,9.96)-(17.91,9.46) 0.1109 mm from U1.3, the pad it serves (`route_verify.same_net_slots`)."""
 
 LEFTOVER = {
     # (the spine's millimetres, the rest's) on each spined net; natively the rest is the router's own
@@ -301,18 +382,29 @@ def test_example_builds_to_fab(tmp_path: Path, name: str):
     assert not [n for n in route["notes"] if n.startswith("prune:")], name
     totals = route["copper_bar"]["totals"]
     bar = BAR[name]
+    # Exact, every key (round 3b): a value that falls is a re-pin somebody reads, as one that rises is.
     for key, got in (("vias", totals["vias_leftover"]), ("off45", totals["off45"]), ("micro", totals["micro"])):
-        assert got <= bar[key], (name, key, got, bar[key], route["copper_bar"]["lines"])
+        assert got == bar[key], (name, key, got, bar[key], route["copper_bar"]["lines"])
     assert totals["vias_pattern"] == VIAS_PATTERN[name], (name, totals["vias_pattern"], VIAS_PATTERN[name], "D.4: exact, not a ceiling")
-    assert totals["worst_detour"][1] <= bar["detour"] + 0.05, (name, totals["worst_detour"], route["copper_bar"]["lines"])
-    assert route["geometry"]["segments"] <= bar["micro"] + 5  # KiCad's own count of the same staircases
-    # pcbc's own 135-degree corner rule, as a ceiling like the rest of the bar (finding 5).
-    assert route["geometry"]["angles"] <= bar["angles"], (name, route["geometry"], bar["angles"], "BAR: `track_angle`, pcbc's own geometry rule")
-    # Per net, so a pattern cannot push one net toward the worst net's ceiling unrecorded (finding 16).
-    for net, got in sorted(totals["detours"].items()):
-        assert got <= DETOURS[name].get(net, 0.0) + 0.05, (name, net, got, DETOURS[name].get(net), "DETOURS: a per-net detour ceiling, recorded 2026-09-20")
-    assert sorted(totals["detours"]) == sorted(DETOURS[name]), (name, sorted(totals["detours"]), "a net that appears or disappears here is a routing change nobody recorded")
-    assert len(totals["vias_in_courtyard"]) == COURTYARD[name], (name, totals["vias_in_courtyard"], "COURTYARD: a pattern via under another part's keep-out")
+    assert tuple(totals["worst_detour"]) == bar["detour"], (name, totals["worst_detour"], bar["detour"], route["copper_bar"]["lines"])
+    assert route["geometry"]["segments"] == bar["segments"], (name, route["geometry"], bar["segments"], "BAR: KiCad's own count of the staircases")
+    # pcbc's own 135-degree corner rule (finding 5), exact like the rest of the bar.
+    assert route["geometry"]["angles"] == bar["angles"], (name, route["geometry"], bar["angles"], "BAR: `track_angle`, pcbc's own geometry rule")
+    # Per net and exact, so a pattern cannot move one net's detour unrecorded (finding 16; round 3b).
+    assert totals["detours"] == DETOURS[name], (name, totals["detours"], DETOURS[name], "DETOURS: exact per net; a net that appears or disappears is a routing change nobody recorded")
+    assert totals["routed_mm"] == ROUTED_MM[name], (name, totals["routed_mm"], ROUTED_MM[name], "ROUTED_MM: the copper's length, exact")
+    courtyard = [(tuple(v["via"]), v["reason"], v["owner"], v["courtyard"]) for v in totals["vias_in_courtyard"]]
+    assert courtyard == COURTYARD[name], (name, totals["vias_in_courtyard"], "COURTYARD: a pattern via under another part's keep-out, by what it is")
+    # KiCad's warnings on the build record (round 3b): by type and in total, exactly the identities `WARNINGS` pins
+    # (those are asked of the board itself below, item by item) and the canary's one item. A new warning type, or one
+    # type swapped for another at the same total, fails here.
+    from collections import Counter
+
+    want_types = Counter(w.split(" | ")[0] for w in WARNINGS[name]) + Counter({"warning:" + CANARY[name].split(":")[0]: 1})
+    assert route["drc_by_type"] == dict(sorted(want_types.items())), (name, route["drc_by_type"], "WARNINGS + CANARY: KiCad's DRC items by type")
+    assert route["drc_warnings"] == DRC_WARNINGS[name], (name, route["drc_warnings"], DRC_WARNINGS[name], "DRC_WARNINGS: the build's own warning count")
+    assert route["switch_copper"] == SWITCH_COPPER[name], (name, route["switch_copper"])
+    assert (route.get("core_drc_notes") or []) == [], (name, route.get("core_drc_notes"), "a DRC item on a core line of a complete example is a change nobody recorded")
     route = next(s for s in result["steps"] if s.get("stage") == "route")
     assert route["router"] == "native" and not route.get("unrouted") and route["copper"] == "verified", route
     # R2 C.6 and D.4: the refusals are exact, nothing pcbc wrote is hard-refused, and the copper the
@@ -426,6 +518,9 @@ def test_example_builds_to_fab(tmp_path: Path, name: str):
     assert got == THERMAL[name], (name, thermal["arrays"])
     assert thermal["fails"] == [], (name, thermal["fails"])
     assert thermal["blockers"] == 0, (name, "a via inside a passive's pad fails the fab gate at any via fill")
+    # And every via in any pad, counted (round 3b): a router or tap via on an IC pin is not a blocker but is a
+    # filled-and-capped via the order pays for.
+    assert thermal["via_in_pad"] == VIA_IN_PAD[name], (name, thermal, VIA_IN_PAD[name], "VIA_IN_PAD: every via touching a pad, exact")
     assert thermal["via_in_pad_ours"] == thermal["via_in_pad_inside"] == sum(v[1] for v in THERMAL[name].values()), (
         name, thermal, "pcbc's own via-in-pad detector must find every via pcbc deliberately put in a pad, wholly inside it"
     )
@@ -468,7 +563,8 @@ def test_example_builds_to_fab(tmp_path: Path, name: str):
     left = {n: (bar_nets[n]["pattern_mm"], bar_nets[n]["leftover_mm"]) for n in LEFTOVER[name]}
     assert left == LEFTOVER[name], (name, left, "LEFTOVER: what the spine wrote, and what KRT still had to")
     # The one clearance question nobody asks (finding 16), as a ceiling.
-    assert len(route["same_net_slots"]) <= SAME_NET[name], (name, route["same_net_slots"][:3], SAME_NET[name])
+    slots = [(s["net"], s["layer"], s["a"], s["b"], s["gap"]) for s in route["same_net_slots"]]
+    assert slots == SAME_NET[name], (name, route["same_net_slots"], SAME_NET[name], "SAME_NET: exact, by the two pieces")
     from pcbc.layout_job import roles_doc
 
     final = (tmp_path / "layout" / name / "routed" / "layout.kicad_pcb").read_text()
@@ -555,6 +651,7 @@ def test_example_builds_to_fab(tmp_path: Path, name: str):
 
     design = load_board(board)
     assert via_in_pad_blockers(via_in_pad(routed), design) == [], (name, via_in_pad(routed), "a via inside a passive's pad wicks the joint; the fab stage refuses the board")
+    assert len(via_in_pad(routed)) == VIA_IN_PAD[name], (name, via_in_pad(routed), "VIA_IN_PAD: the board's own count is the build record's")
     # Measured rather than assumed (finding 1): drop a via dead-centre in every passive pad and the
     # guard must name every one. The regex this used to rest on needed a digit straight after the
     # letter, so it saw `C1` and `R1` and not `C_VBUS`, `R_FB_BOT` or `R_CC1` — which is every passive
@@ -574,6 +671,14 @@ def test_example_builds_to_fab(tmp_path: Path, name: str):
     # The soft rules (E, H.3) beside the bar: warnings KiCad raised from pcbc's own soft rules, pinned per example.
     gate = check_copper(design, routed_pcb, refill=False)
     assert gate["canary"], "the canary rule must fire on every board with copper"
+    # KiCad's warnings item by item, as `pcbc tool commit` compares them (round 3b): the same per-type count with a
+    # different item (a corner gone here and drawn there, a footprint moved) fails, as a new item does.
+    canary = [it for it in gate["items"] if "rule 'pcbc_canary'" in it["text"]]
+    assert [it["text"].split(" [")[0] for it in canary] == [CANARY[name]], (name, [it["text"] for it in canary], "CANARY: one item, its measure")
+    got_warn = sorted(it["identity"] for it in gate["items"] if it["severity"] == "warning" and it not in canary)
+    assert got_warn == WARNINGS[name], (name, sorted(set(got_warn) ^ set(WARNINGS[name])), "WARNINGS: KiCad's DRC warnings by identity")
+    assert not [it for it in gate["items"] if it["severity"] not in ("warning",)], (name, [it["text"] for it in gate["items"] if it["severity"] != "warning"])
+    assert gate["by_type"] == route["drc_by_type"], (name, gate["by_type"], route["drc_by_type"], "the board re-judged is the board the build judged")
     assert gate["soft"] == SOFT[name], (name, gate["soft"], gate["rules"])
     # Whose necked copper each `track_width` warning is (finding 14). A `track_width` hit names the
     # segment by its position and its length; a tap stub is one of ours when both match a tap segment

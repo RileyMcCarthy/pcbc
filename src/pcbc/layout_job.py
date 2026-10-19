@@ -584,6 +584,18 @@ def _clean(out: Path) -> None:
         un.rmdir()
 
 
+def _omits_of_every_pass(rt, held: dict) -> None:
+    """What each `Omit()` kept out, over every adoption pass so far (`held`: the latest pass's record per Omit). A pass
+    locks the core lines the one before did not reproduce, so an Omit that kept a pattern's copper out of pass 1 shapes
+    the passes after it even where it matches nothing there; the route's `omitted` lists it with the pass it held in,
+    and the "kept nothing out" note is only for an Omit no pass held (ai-tools trial 6, T5bnode: `Omit('tap', 'U2.5')`
+    beside `via --from U2.5` dropped the tap in pass 1, pass 2 found U2.5 welded by the locked via, and the build noted
+    that the Omit kept nothing out; without the line the build lays the joint's second via)."""
+    rt.omitted = sorted(held.values(), key=lambda x: (x["line"], x["pattern"], x["owner"], tuple(x.get("at") or ())))
+    lines = {x["line"] for x in rt.omitted}
+    rt.notes = [n for n in rt.notes if not (" kept nothing out: " in n and n.startswith("layout.core.py:") and int(n.split(":", 2)[1]) in lines)]
+
+
 def route_in_passes(design: Design, job, pl, *, name: str, core_cu: list[Copper]):
     """Step 3 of the module doc: `route_native.route_stage` in adoption passes (`LOCK_PASSES`). Returns
     (the last route, every object it produced — place-level copper, pours, pieces — stamped, the role
@@ -595,8 +607,12 @@ def route_in_passes(design: Design, job, pl, *, name: str, core_cu: list[Copper]
 
     locked: list[Copper] = []
     passes: list[dict] = []
+    held: dict = {}
     while True:
         rt = route_stage(design, job, pl, name=name, core_cu=locked)
+        for x in rt.omitted:
+            held[(x["line"], x["pattern"], x["owner"], tuple(x.get("at") or ()))] = {**x, "pass": len(passes) + 1}
+        _omits_of_every_pass(rt, held)
         gen_cu, groups = to_objects(rt.pieces, name)
         produced = stamp(design, [*pl.copper, *rt.pours, *gen_cu])
         by_sig: dict = {}
@@ -799,6 +815,7 @@ def layout_job(design: Design, *, out: Path, board: Path, name: str | None = Non
             "fanout": rt.fanout,
             "patterns": rt.stats.get("census", {}),
             "pattern_moves": rt.pattern_moves,
+            "omitted": rt.omitted,
             "notes": rt.notes,
             "refusals": rt.refusals,
             "refused": dict(sorted(rt.refused.items())),

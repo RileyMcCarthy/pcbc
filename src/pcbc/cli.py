@@ -59,6 +59,10 @@ def main(argv: list[str] | None = None) -> int:
     ro.add_argument("--json", action="store_true", help="with --channels: the congestion map as JSON")
     ro.set_defaults(func=cmd_route)
 
+    tl = sub.add_parser("tool", help="the router as a call, per link, for the AI (docs/ai-tools.md): open, state, route, blockers, channels, rip, move, check, kicad, show, commit, spice", add_help=False)
+    tl.add_argument("rest", nargs=argparse.REMAINDER)
+    tl.set_defaults(func=cmd_tool)
+
     rv = sub.add_parser("review", help="two HTML pages: index.html (full, interactive) and static.html (pictures, no script, for a phone)")
     rv.add_argument("board")
     rv.add_argument("--no-open", action="store_true")
@@ -82,6 +86,12 @@ def main(argv: list[str] | None = None) -> int:
     so.add_argument("--json", action="store_true")
     so.set_defaults(func=cmd_score)
 
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] == ["tool"]:
+        # `pcbc tool` has its own parser (`pcbc.tool.parser`): every option after `tool` is its.
+        from .tool import main as tool_main
+
+        return tool_main(raw[1:])
     args = parser.parse_args(argv)
     return int(args.func(args))
 
@@ -375,6 +385,13 @@ def cmd_route(args: argparse.Namespace) -> int:
     # A sealed pad is a placement refusal, so the command exits non-zero the way `pcbc pcb` does when
     # it has moves: this is meant to be run in a loop that edits `board.py` until it is quiet.
     return 1 if moves(escapes(scene, maps, widths, layers_of=layers_of)) else 0
+
+
+def cmd_tool(args: argparse.Namespace) -> int:
+    """`pcbc tool <cmd> <board.py> ...`: see `pcbc.tool` (every call prints one JSON document)."""
+    from .tool import main as tool_main
+
+    return tool_main(list(args.rest))
 
 
 def cmd_search(args: argparse.Namespace) -> int:

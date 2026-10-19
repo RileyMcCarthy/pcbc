@@ -777,6 +777,7 @@ def relax_pieces(
     owned=(),
     core=(),
     pours=(),
+    walls=(),
 ) -> RelaxResult:
     """Pull every relaxable run of the route's copper taut: the native route stage's last step.
 
@@ -784,7 +785,9 @@ def relax_pieces(
     `owned` every piece pcbc wrote in this route (patterns and the router), `core` the core copper as
     pieces (fixed, never moved), `pours` the plane `Pour` objects (their zone numbers). Returns the
     rewritten `owned`: a moved chain's pieces replaced in place by the taut run, same reason, owner and
-    net; nothing else touched. Two self-checks, asked of the scene rebuilt from the result: no net's
+    net; nothing else touched. `walls` is the core copper whose rule areas forbid tracks
+    (`route_native._core_keepouts`): a pulled run keeps out of them as the router's search did (ai-tools trial 3:
+    buck's 5V run was pulled taut through a committed reserved via spot, and KiCad's DRC failed it). Two self-checks, asked of the scene rebuilt from the result: no net's
     pads fall into more connected groups (`components`) and no net's copper comes adrift
     (`orphan_copper`) — either is a pcbc bug, raised, never a board move.
     """
@@ -795,8 +798,13 @@ def relax_pieces(
     core = list(core)
 
     def fresh():
+        from .route_native import _core_keepouts
+
         sc = build_scene(design, job, cs, feet)
         sc.zone_rules = tuple(sc.zone_rules) + zone_rules_of(pours)
+        ko = _core_keepouts(walls, sc)
+        if ko:
+            sc.add(ko)
         return sc
 
     scene = fresh()

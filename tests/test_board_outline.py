@@ -867,18 +867,18 @@ def test_a_region_counts_like_a_courtyard_so_no_fixed_side_cuts_it(tmp_path: Pat
     assert jin[2] <= 0.0 + 1e-6 or jin[1] >= 26.0 or jin[3] <= 12.0, ("J_IN stands clear of Region PWR", jin)
 
 
-RULE_AREA = 'Pour(None, layers=("F.Cu", "B.Cu"), name="RA", keepout={{"tracks": "not_allowed", "vias": "not_allowed", "pads": "allowed", "copperpour": "not_allowed", "footprints": "allowed"}}, points=[{pts}], id="ra1")\n'
+RULE_AREA = 'Pour(None, layers=("F.Cu", "B.Cu"), name="RA", keepout={{"tracks": "not_allowed", "vias": "not_allowed", "pads": "allowed", "copperpour": "not_allowed", "footprints": "{feet}"}}, points=[{pts}], id="ra1")\n'
 
 
 @pytest.mark.parametrize("pts, side", [("(31, 2), (36, 2), (36, 6), (31, 6)", "right"), ("(-6, 10), (-1, 10), (-1, 14), (-6, 14)", "left")])
 def test_a_core_rule_area_counts_like_a_keepout_so_no_fixed_side_leaves_it_outside(tmp_path: Path, pts: str, side: str):
     """refute:outline (major, 2026-10-07): a core rule area past a side an edge part fixes was left wholly outside
     Edge.Cuts with no word (c3_usb n3: RA at x 36..41, the right edge at 36.00), where the same box as a Keepout grew the
-    outline. A.5: the two count toward a derived outline the same way, so the edge group docks outside it and the board
-    holds it."""
+    outline. A.5: a rule area that keeps footprints out counts toward a derived outline as a Keepout does, so the edge
+    group docks outside it and the board holds it."""
     board = derived_copy(tmp_path, "buck")
     core = REGION_CORE.format(c_in1='Place("C_IN1", to="U1.VIN")').replace('Region("PWR", left=0, top=12, width=8, height=14)\n', "")
-    (board.parent / "layout.core.py").write_text(core + RULE_AREA.format(pts=pts))
+    (board.parent / "layout.core.py").write_text(core + RULE_AREA.format(pts=pts, feet="not_allowed"))
     pl = _place(board)
     assert pl.error is None, pl.error
     d = pl.job.derived
@@ -886,6 +886,37 @@ def test_a_core_rule_area_counts_like_a_keepout_so_no_fixed_side_leaves_it_outsi
     lo, hi = min(xs), max(xs)
     assert d.fit[0] <= lo + 1e-6 and d.fit[2] >= hi - 1e-6, ("the board holds the rule area", d.fit, (lo, hi))
     assert d.fixed[side] <= lo + 1e-6 if side == "left" else d.fixed[side] >= hi - 1e-6, d.fixed
+
+
+@pytest.mark.parametrize("pts", ["(31, 2), (36, 2), (36, 6), (31, 6)", "(20, 14), (21, 14), (21, 15), (20, 15)"])
+def test_a_routing_only_rule_area_moves_no_part(tmp_path: Path, pts: str):
+    """ai-tools trial 3 (major): a committed reserved via spot (a rule area forbidding tracks and vias, allowing
+    footprints) was a placement keepout, so the build re-placed the board around it: 11 parts of c3_usb moved and the
+    outline grew; on buck the AI's VIN locks were left off their pads. KiCad's flags decide (A.5): only a rule area that
+    keeps footprints out keeps parts out. One that restricts routing only moves no part; the fit still holds it, and one
+    past a fixed side is the B.5-5 fact at the route stage, never left outside Edge.Cuts with no word."""
+    from pcbc.layout_emit import stamp
+    from pcbc.layout_job import load_core
+    from pcbc.outline import fixed_side_breach
+
+    board = derived_copy(tmp_path, "buck")
+    core = REGION_CORE.format(c_in1='Place("C_IN1", to="U1.VIN")').replace('Region("PWR", left=0, top=12, width=8, height=14)\n', "")
+    (board.parent / "layout.core.py").write_text(core)
+    bare = _place(board)
+    (board.parent / "layout.core.py").write_text(core + RULE_AREA.format(pts=pts, feet="allowed"))
+    design = load_board(board)
+    pl = __import__("pcbc.place_native", fromlist=["place"]).place(design, name=board.stem)
+    assert pl.error is None, pl.error
+    assert {p.ref: (p.at, p.rot) for p in pl.poses} == {p.ref: (p.at, p.rot) for p in bare.poses}, "no part moved"
+    assert pl.job.derived.fixed == bare.job.derived.fixed, "no side is fixed at its face"
+    xs = [float(v.split(",")[0].strip("( ")) for v in pts.split("), ")]
+    d = pl.job.derived
+    raw, _gr = load_core(design, board, None, name=board.stem)
+    breach = fixed_side_breach(pl.job, stamp(design, raw, outline=pl.job.outline))
+    if max(xs) > d.fixed.get("right", 1e9):
+        assert breach is not None and "rule area Pour(None, keepout=...) 'RA' reaches x=36.00, outside the right edge" in breach, breach
+    else:
+        assert breach is None and d.fit[0] <= min(xs) and d.fit[2] >= max(xs), ("the fit holds it", d.fit)
 
 
 def test_a_core_rule_area_past_a_fixed_side_is_a_fact():
@@ -1078,14 +1109,14 @@ def test_the_fit_after_routing_holds_core_copper_regions_and_rule_areas_and_redr
         'Seg(None, (10.0, 2.0), (20.0, 2.0), width=0.3, layer="B.Cu")\n'
         'Region("SPARE", left=8, top=30, width=10, height=2)\n'
         'Pour(None, layers=("F.Cu", "B.Cu"), name="RA", keepout={"tracks": "not_allowed", "vias": "not_allowed", "pads": "allowed", '
-        '"copperpour": "allowed", "footprints": "allowed"}, points=[(36, 10), (38, 10), (38, 14), (36, 14)], id="ra")\n'
+        '"copperpour": "allowed", "footprints": "not_allowed"}, points=[(36, 10), (38, 10), (38, 14), (36, 14)], id="ra")\n'
         'Pour("GND", layer="F.Cu", name="TOPGND", id="tg")\n' + core.read_text()
     )
     r = build_job(board, upto="route", force=True)
     o = r["outline"]
-    # The core rule area counts as a Keepout does (A.5; refute:outline 2026-10-07): it is in I0, so the anchors' box and
-    # the edge groups dock around it (left 2.31, was 3.56; 2.35 since r3-grid's 0.05 mm grid), and its face, reaching past
-    # every courtyard, fixes the right.
+    # The core rule area keeps footprints out, so it counts as a Keepout does (A.5; refute:outline 2026-10-07): it is in I0,
+    # so the anchors' box and the edge groups dock around it (left 2.31, was 3.56; 2.35 since r3-grid's 0.05 mm grid), and
+    # its face, reaching past every courtyard, fixes the right.
     assert o["source"] == "derived" and o["rect"] == [2.35, 1.15, 38.0, 32.0], o
     assert (o["sides"]["top"]["by"], o["sides"]["bottom"]["by"]) == ("no net seg (10,2)", "Region SPARE"), o["sides"]
     assert {k: o["sides"]["right"][k] for k in ("by", "what", "kind", "line")} == {"by": "RA", "what": "keepout face", "kind": "rule area", "line": 3}, o["sides"]["right"]

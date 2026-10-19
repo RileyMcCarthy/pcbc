@@ -55,7 +55,8 @@ def test_an_uncoupled_pair_stops_a_board_that_routes_everything(tmp_path: Path):
     assert route["route_stats"]["pairs"] == {"D_N/D_P": [1, 1]}, route["route_stats"].get("pairs")
     err = result["error"] or ""
     assert err.startswith("a differential pair is not coupled: pair D_N/D_P: ") and "uncoupled 4.1085 mm against 1" in err, err  # 4.0635 before r3-grid (R1-R4 on the 0.05 mm grid)
-    assert route["pairs"]["pairs"]["D_N/D_P"]["uncoupled"] == 4.0635, route["pairs"]["pairs"]
+    # 4.1085 since r3-grid (the gate's sentence above was re-pinned there, this number was not; r3b-integrate, 2026-10-19).
+    assert route["pairs"]["pairs"]["D_N/D_P"]["uncoupled"] == 4.1085, route["pairs"]["pairs"]
     assert len(route["pairs"]["fails"]) == 1 and not result.get("ok")
     assert not (tmp_path / "layout" / "pair" / "fab").exists(), "a board the pair gate stops ships no package"
 
@@ -65,7 +66,7 @@ def test_an_uncoupled_pair_stops_a_board_that_routes_everything(tmp_path: Path):
     result = build_job(board, upto="fab", force=True)
     assert result["error"] is None and result.get("ok"), result["error"]
     route = _route(result)
-    assert route["pairs"]["fails"] == [] and route["pairs"]["pairs"]["D_N/D_P"]["uncoupled"] == 4.0635, route["pairs"]
+    assert route["pairs"]["fails"] == [] and route["pairs"]["pairs"]["D_N/D_P"]["uncoupled"] == 4.1085, route["pairs"]
 
 
 # --- major 5: the thermal array's fab note --------------------------------------------------------

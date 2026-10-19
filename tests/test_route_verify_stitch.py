@@ -531,7 +531,9 @@ def test_the_two_cluster_walks_agree_on_every_via_of_every_board():
     # node 82 -> 83 (U2.VOUT's second tap via, PR 8), ds2 24 -> 28 (PR 5: the analog pins fan out and change layer).
     # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: c3_usb 53 -> 55, node 83 -> 85 (its two USB_DN vias).
     # r3-grid (2026-10-18): c3_usb 53 -> 55, USB_DN's two vias at U3 (`RETURNS`).
-    want = {n: c for n, c in (("blinky", 1), ("buck", 11), ("c3_usb", 55), ("node", 83), ("ds2", 28)) if n in BOARDS}
+    # r3b-integrate (2026-10-19): node 85 where r3-grid and parts-r3 meet, parts-r3's two USB_DN vias (`RETURNS`); the
+    # 531efd1 merge kept r3-grid's 83.
+    want = {n: c for n, c in (("blinky", 1), ("buck", 11), ("c3_usb", 55), ("node", 85), ("ds2", 28)) if n in BOARDS}
     assert seen == want, (seen, want, "every via on every board, and blinky has one now")
 
 
@@ -601,10 +603,12 @@ def test_the_lines_say_what_is_there_including_when_nothing_is():
     # lands (re-measured 2026-10-18, verify/r3-parts) USB_DN carries two vias, so the lines say what they are. The other
     # empty sentence is held by `test_the_other_empty_case_is_a_different_sentence_and_a_fresh_node_is_in_it`.
     assert return_lines(return_vias(_text("node"), _cs("node")), referenced_nets(_cs("node"))) == [
-        "USB_DN via at (28.9258,33.3708) F.Cu->B.Cu [net_change]: the reference changes net across the via, GND on In1.Cu -> 3V3 "
-        "on In2.Cu, and a via joins one net to itself; nearest 3V3 via 2.346 mm away at (28.1,31.175)",
-        "USB_DN via at (30.1704,35.86) F.Cu->B.Cu [net_change]: the reference changes net across the via, GND on In1.Cu -> 3V3 "
-        "on In2.Cu, and a via joins one net to itself; nearest GND via 3.0914 mm away at (33.1999,36.4759)",
+        # Re-measured 2026-10-19 (r3b-integrate) where r3-grid and parts-r3 meet: the same two vias on the 0.05 mm grid
+        # (`RETURNS`); parts-r3 alone had them at (28.9258,33.3708) 2.346 mm and (30.1704,35.86) 3.0914 mm.
+        "USB_DN via at (28.748,33.5486) F.Cu->B.Cu [net_change]: the reference changes net across the via, GND on In1.Cu -> 3V3 "
+        "on In2.Cu, and a via joins one net to itself; nearest GND via 2.4033 mm away at (26.956,35.15)",
+        "USB_DN via at (29.637,35.86) F.Cu->B.Cu [net_change]: the reference changes net across the via, GND on In1.Cu -> 3V3 "
+        "on In2.Cu, and a via joins one net to itself; nearest GND via 2.3507 mm away at (31.25,34.15)",
         "returns: 2 via(s) on a referenced net — 2 net_change",
     ]
     # Re-recorded 2026-09-25 for the native router: c3_usb's two `USB_DP` vias (was five).

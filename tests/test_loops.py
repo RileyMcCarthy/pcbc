@@ -60,7 +60,8 @@ def test_a_far_input_cap_opens_the_declared_loop(tmp_path: Path):
           'Place("C_IN1", at=(16.46, 22.0), rot=180)\nPlace("C_IN2", at=(6.0, 20.0), rot=180)\nPlace("L1", at=(22.84, 13.996), rot=180)')],
     )
     moves = pcb_job(board)["layout_report"]
-    hit = [m for m in moves if m.startswith("loop C_IN1.1 -> U1.VIN -> U1.GND -> C_IN1.2 (Loop line 52) encloses 22.9 mm2 over the 20 mm2 budget")]
+    # 22.8 mm2 where r3-grid and parts-r3 meet (r3b-integrate, 2026-10-19; 22.9 on each alone).
+    hit = [m for m in moves if m.startswith("loop C_IN1.1 -> U1.VIN -> U1.GND -> C_IN1.2 (Loop line 52) encloses 22.8 mm2 over the 20 mm2 budget")]
     assert hit and hit[0].endswith("(layout.core.py:8 places C_IN1; layout.core.py:3 places U1)") and "Place(\"" not in hit[0], moves
 
 

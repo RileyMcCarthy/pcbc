@@ -204,6 +204,13 @@ RETURNS = {
         ("USB_DP", (20.112, 23.668), "lost", 3.8594),
         ("USB_DP", (21.636, 20.874), "lost", 1.6355),
     ),
+    # Restored 2026-10-19 (r3b-integrate): the r3-grid/parts-r3 merge (531efd1) dropped node's row. Measured where they
+    # meet (verify/r3b-integrate, the declared node built on e1a577a): parts-r3's two USB_DN vias by U3, net_change both,
+    # on the 0.05 mm grid (parts-r3 alone: (28.9258, 33.3708) 2.346 and (30.1704, 35.86) 3.0914).
+    "node": (
+        ("USB_DN", (28.748, 33.5486), "net_change", 2.4033),
+        ("USB_DN", (29.637, 35.86), "net_change", 2.3507),
+    ),
     "ds2": (),
 }
 
@@ -239,7 +246,9 @@ UNFINISHED_PLANES = {
     # their placement moved): c3_usb 1053.27 -> 1049.08, node 3V3 2517.18 -> 2516.29, GND 2544.56 -> 2543.67.
     # 1051.17 since r3-grid (2026-10-18: every origin on the 0.05 mm grid; the copper over the pour moved with its parts).
     "c3_usb": {"GND B.Cu": (1, 1051.17)},
-    "node": {"3V3 In2.Cu": (1, 2517.18), "GND In1.Cu": (1, 2544.56)},  # GND 2545.0 before physics-subjects PR 3-8 (re-measured 2026-10-02)
+    # node 2516.29 / 2543.67 where r3-grid and parts-r3 meet (r3b-integrate, 2026-10-19): parts-r3's values; 2517.18 /
+    # 2544.56 on r3-grid alone.
+    "node": {"3V3 In2.Cu": (1, 2516.29), "GND In1.Cu": (1, 2543.67)},  # GND 2545.0 before physics-subjects PR 3-8 (re-measured 2026-10-02)
 }
 
 OVERLAPS = {
@@ -254,7 +263,9 @@ OVERLAPS = {
     # itself (1.364 mm) and a 0.742 mm 3V3 stub are dropped; EN's and USB_DN's no longer arise. node: a 0.957 mm USB_DN
     # stub at J1 is dropped; GND's second tap and USB_DP's fold no longer overlap.
     "c3_usb": [("3V3", "dropped"), ("USB_DP", "dropped")],
-    "node": [("USB_DN", "dropped")],
+    # node where r3-grid and parts-r3 meet (r3b-integrate, 2026-10-19): one GND, two USB_DN and two USB_DP pieces
+    # laid over their own net's copper, each dropped, 0 mm left.
+    "node": [("GND", "dropped"), ("USB_DN", "dropped"), ("USB_DN", "dropped"), ("USB_DP", "dropped"), ("USB_DP", "dropped")],
 }
 
 UNFINISHED_THERMAL = {

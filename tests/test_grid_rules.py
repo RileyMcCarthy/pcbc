@@ -305,7 +305,7 @@ def test_derived_edge_groups_dock_on_the_grid(tmp_path, name):
     board = tmp_path / f"{name}.py"
     copy_board_file(board, src)
     if (src.parent / "components").is_dir():
-        shutil.copytree(src.parent / "components", tmp_path / "components")
+        shutil.copytree(src.parent / "components", tmp_path / "components", dirs_exist_ok=True)  # copy_board_file copies it too (parts-r3)
     pl = place(load_board(board), name=name, base=tmp_path)
     assert pl.error is None and pl.grid_errors == [], (pl.error, pl.grid_errors)
     assert "J1" in {p.ref for p in pl.poses}
@@ -423,7 +423,7 @@ def _c3_placed(tmp_path):
     src = ROOT / "examples" / "c3_usb" / "c3_usb.py"
     board = tmp_path / "c3_usb.py"
     copy_board_file(board, src)
-    shutil.copytree(src.parent / "components", tmp_path / "components")
+    shutil.copytree(src.parent / "components", tmp_path / "components", dirs_exist_ok=True)  # copy_board_file copies it too (parts-r3)
     design = load_board(board)
     return design, place(design, name="c3_usb", base=tmp_path)
 

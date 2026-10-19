@@ -310,7 +310,9 @@ def test_derived_buck_places_as_the_design_measured_it(tmp_path: Path):
         # pads (no courtyard margin), and stands at 90 degrees by R1.2; the fiducials that set every side moved with it.
         # Re-measured 2026-10-18 (r3-grid, every origin on the 0.05 mm grid): blinky 10.98 x 14.54 -> 10.9 x 14.5 (R1 and
         # D1 on the grid, the fiducials stepped inward onto it); c3_usb 28.21 -> 28.28 high; node 45.94 -> 45.95 high.
-        ("blinky", (10.9, 14.5)),
+        # Re-measured 2026-10-19 (r3b-integrate) where r3-grid and parts-r3 meet: blinky 13.1 x 13.6, c3_usb 30.05 high, node
+        # 45.3 high (parts-r3 alone: 13.14 x 13.63, 30.01, 45.22; the 531efd1 merge kept r3-grid's numbers).
+        ("blinky", (13.1, 13.6)),
         # Re-recorded 2026-10-07: c3_usb 28.21 -> 28.89 high, because U1's decoupling caps now stand beside U1.3V3 (1.61
         # and 2.39 mm, as on the declared board) where I0 left them 8.9 and 9.5 mm away; node 56.69 -> 56.70 wide, because
         # a fixed line is on the 0.01 mm grid, outward (U4's pad floor was 56.6935, which froze 0.0035 mm inside it).
@@ -320,8 +322,8 @@ def test_derived_buck_places_as_the_design_measured_it(tmp_path: Path):
         # Re-measured 2026-10-17 (the parts round): U3 is UMW's USBLC6 land and stands at 90 degrees by J1.DP1 (180 on
         # KiCad's SOT-23-6), so J1's group docks 1.8 mm lower on c3_usb (J1 at y 24.92, was 23.12) and 0.72 mm higher on
         # node; c3_usb's right side is U2.4's EasyEDA pad, 0.05 mm further out at rot=270.
-        ("c3_usb", (36.45, 28.28)),
-        ("node", (56.7, 45.95)),
+        ("c3_usb", (36.51, 30.05)),
+        ("node", (56.7, 45.3)),
     ],
 )
 def test_the_examples_derived_placement_matches_b7(tmp_path: Path, name: str, want):
@@ -346,14 +348,16 @@ def test_the_examples_derived_placement_matches_b7(tmp_path: Path, name: str, wa
         ("U2", 3.0, {"C_3V3": 3.0, "C_3V3_HF": 3.0, "C_VBUS": 3.0, "C_VBUS_HF": 3.0, "U2": 3.0}),
         # Re-measured 2026-10-16 (integrate): J1's group docks 3.6 mm higher, was 2.46, since 106876f (a Place(to=) on the pads
         # of the pin it names: node's C_VBUS and C_VBUS_HF sit by U2.VIN's pad 1, U3 by J1.DP1's A6).
-        # Re-measured 2026-10-17 (the parts round): 3.12 mm, U3 on UMW's land at 90 degrees.
-        ("U2", -6.0, {"C_3V3": 6.0, "C_3V3_HF": 6.0, "C_VBUS": 6.0, "C_VBUS_HF": 6.0, "FID1": 3.12, "FID2": 3.12, "J1": 3.12, "R_CC1": 3.12, "R_CC2": 3.12, "U2": 6.0, "U3": 3.12}),
+        # Re-measured 2026-10-17 (the parts round): 3.12 mm, U3 on UMW's land at 90 degrees; 3.2 mm where r3-grid and parts-r3
+        # meet (r3b-integrate, 2026-10-19: the groups dock in 0.05 mm steps).
+        ("U2", -6.0, {"C_3V3": 6.0, "C_3V3_HF": 6.0, "C_VBUS": 6.0, "C_VBUS_HF": 6.0, "FID1": 3.2, "FID2": 3.2, "J1": 3.2, "R_CC1": 3.2, "R_CC2": 3.2, "U2": 6.0, "U3": 3.2}),
     ],
 )
 def test_moving_one_anchor_moves_its_own_tree_and_only_the_groups_it_sets(tmp_path: Path, ref: str, dx: float, moved: dict):
     """B.2 "Stability", pinned on node: a group moves rigidly, and only when the anchor sets I0's span (the group's
     centre) or I's side (its docking depth). U4 +2 mm moves J_LOAD's group 2.0 and J1's 1.0 (half the span change); U2
-    +3 mm moves its four caps only; U2 -6 mm docks J1's group 3.12 mm higher (3.6 on KiCad's lands, 2.46 before 106876f)."""
+    +3 mm moves its four caps only; U2 -6 mm docks J1's group 3.2 mm higher (3.12 on parts-r3 alone, 3.6 on KiCad's lands,
+    2.46 before 106876f)."""
     import math
 
     at = {"U4": (54.75, 5.25), "U2": (28.05, 31.3)}[ref]
@@ -366,7 +370,8 @@ def test_moving_one_anchor_moves_its_own_tree_and_only_the_groups_it_sets(tmp_pa
     # 42.10 at U2 -6 mm since the parts round (45.22 less the 3.12 mm J1's group docks; 42.34 and 45.94 on KiCad's lands).
     # 42.34 at U2 -6 mm since 106876f (45.94 less the 3.6 mm J1's group docks; 43.48 before), re-measured 2026-10-16; 42.35 and
     # 45.95 since r3-grid (2026-10-18: the groups dock in 0.05 mm steps; every movement above is unchanged).
-    assert pb.job.derived.fixed["bottom"] == (42.35 if dx == -6.0 else 45.95)
+    # 42.1 and 45.3 where r3-grid and parts-r3 meet (r3b-integrate, 2026-10-19: 45.3 less J1's 3.2 mm).
+    assert pb.job.derived.fixed["bottom"] == (42.1 if dx == -6.0 else 45.3)
 
 
 def test_the_derivation_is_deterministic_from_two_directories(tmp_path: Path):

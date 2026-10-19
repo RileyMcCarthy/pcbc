@@ -167,7 +167,7 @@ def test_stock_c3_usb_pair_airwires_agree_within_the_skew_budget(stock):
     # Re-measured 2026-10-17 (the parts round, docs/direction.md §4d): 24.813 / 24.693, spread 0.12, with U3 on UMW's USBLC6
     # land at 90 degrees by J1.DP1 and J1's group 1.8 mm lower.
     # 24.483 / 24.361, spread 0.121, since r3-grid (2026-10-18: J1's group and U3 on the 0.05 mm grid).
-    assert (round(dp, 3), round(dn, 3)) == (24.483, 24.361), "c3_usb as placed: MST of the 5 pads of each member (J1 A6/B6, U3 1/6, U1 27; measured 2026-09-20; 24.398 / 24.217 while decision 4's corridor ran to the board edge, 2026-10-01, 24.175 / 24.079 from 2026-10-02 until 106876f, 2026-10-16)"
+    assert (round(dp, 3), round(dn, 3)) == (24.804, 24.684), "c3_usb as placed: MST of the 5 pads of each member (J1 A6/B6, U3 1/6, U1 27; measured 2026-09-20; 24.398 / 24.217 while decision 4's corridor ran to the board edge, 2026-10-01, 24.175 / 24.079 from 2026-10-02 until 106876f, 2026-10-16; 24.813 / 24.693 on parts-r3, 24.483 / 24.361 on r3-grid; 24.804 / 24.684 where they meet, r3b-integrate 2026-10-19)"
     assert round(dp - dn, 3) == 0.121, "spread 0.121 mm under the 0.5 mm budget (preset usb_hs, TI usb_layout_basics)"
     assert not any("airwires" in m for m in check_airwires(ctx)), "the skew half stays silent"
     # F.1's other half does not: the pair has no length budget at all, and 0.096 mm of MST spread is
@@ -603,8 +603,9 @@ def test_a_move_never_asks_the_ai_to_undo_its_own_floorplan(tmp_path: Path):
     assert len([m for m in moves if "no budget checks it" in m]) == 2
     named = {m.split("; ")[2].split(" is the pad farthest")[0] for m in airwire}
     # Re-measured 2026-10-17 (the parts round): D1 (KT-0603R's land, at 90 degrees by R_LED) is no longer the farthest pad of
-    # GND; C_MCU is. Neither is the floorplan: U1 and J1 are never named.
-    assert named == {"R_BOOT", "C_MCU", "U3"}, named
+    # GND; C_MCU is. Neither is the floorplan: U1 and J1 are never named. Where r3-grid and parts-r3 meet (r3b-integrate,
+    # 2026-10-19) GND's farthest pad is C_VBUS's: not the floorplan either.
+    assert named == {"R_BOOT", "C_VBUS", "U3"}, named
     assert not any('Place("' in m for m in airwire), "a fact, never a Place() line (docs/direction.md §7b)"
 
 

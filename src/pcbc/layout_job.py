@@ -707,8 +707,8 @@ def layout_job(design: Design, *, out: Path, board: Path, name: str | None = Non
     # 1. place, in memory; the place-only board checked in memory before any routing
     pl = placement if placement is not None else place(design, name=name, base=Path(base) if base is not None else work)
     result["place"] = {"layout": pl.report, "notes": pl.notes, "poses": {p.ref: {"at": list(p.at), "rot": p.rot} for p in pl.poses}}
-    if pl.error or pl.orient_error:
-        return {**result, "error": pl.error or pl.orient_error}
+    if pl.error or pl.refusal:
+        return {**result, "error": pl.error or pl.refusal}
     job = pl.job
     placed_text = emitted_text(design, pl, name=name)
     fails = check_text(job, placed_text)

@@ -57,8 +57,11 @@ def test_the_relaxer_runs_last_and_its_self_checks_hold_on_blinky(tmp_path: Path
     """`route_relax.relax_pieces` is the route stage's last step (docs/native-plan.md §3.4), after the
     `final` patterns, and on blinky — whose one link is the LED hop — it pulls the hop taut: the numbers
     the old step recorded, measured again natively 2026-09-25 (6 segments in, 4 out, 0.3252 mm
-    shorter, no copper orphaned; 0.2812 mm since the parts round, 2026-10-17, KT-0603R's 0.8 mm pads putting the hop's
-    leg 0.68 mm off the axis instead of 0.755). blinky's `final` stage writes nothing (no declaration asks it to)."""
+    shorter, no copper orphaned). blinky's `final` stage writes nothing (no declaration asks it to).
+
+    Re-measured 2026-10-17 (the grid rules, direction.md §5d): the relaxer moves nothing now (6 segments in, 6
+    out). Each pull of the hop it tried enters a pad of LED other than along the pad's axis through its centre and
+    is refused (`pad_entry` 3 in its rejected tally); the hop keeps its straight stubs out of both pads."""
     board = tmp_path / "blinky.py"
     copy_board_file(board, declared_examples() / "blinky" / "blinky.py")  # as measured: blinky with its declared outline
     result = build_job(board, upto="route", force=True)
@@ -66,5 +69,6 @@ def test_the_relaxer_runs_last_and_its_self_checks_hold_on_blinky(tmp_path: Path
     route = result["steps"][-1]
     relax = route["route_stats"]["relax"]
     got = {k: relax[k] for k in ("chains", "moved", "segments_in", "segments_out", "orphans_in", "orphans_out", "mm_saved")}
-    assert got == {"chains": 2, "moved": 1, "segments_in": 6, "segments_out": 4, "orphans_in": 0.0, "orphans_out": 0.0, "mm_saved": 0.2812}, got
+    assert got == {"chains": 2, "moved": 0, "segments_in": 6, "segments_out": 6, "orphans_in": 0.0, "orphans_out": 0.0, "mm_saved": 0.0}, got
+    assert relax["rejected"].get("pad_entry") == 3, relax["rejected"]
     assert route["refused"] == {} and not [n for n in route["notes"] if n.startswith("style: stitch")], route["notes"]

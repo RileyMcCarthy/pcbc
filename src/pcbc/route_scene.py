@@ -492,8 +492,34 @@ def junction_rule(scene: "Scene", cs, net: str, lk, nc) -> JunctionRule | None:
     """The rule for one link of `net` (`lk` a `constraints.Link`, or None for an off-path link), or None
     when nothing on the net is foreign to it."""
     c = cs.by_net(net)
-    if c is None or not c.fielded():
+    if c is None:
         return None
+    if not c.fielded():
+        # A path with no field still runs through its one-pad intermediate stations: its other links are foreign to
+        # this one outside this link's own station pads (`Constraint.through_paths`). Nothing else on the net is.
+        # Off-path copper of the net (a link the spanning tree adds, `lk` None: C4.1 to U1.12's escape via when the
+        # path link to the pad found no room) may meet those paths' copper only inside their station pads.
+        mine = lk.key if lk is not None else ""
+        through = c.through_paths()
+        if lk is None:
+            f_links = frozenset(x.key for p in through for x in p.links)
+            allowed = {x for p in through for st in p.stations for x in st}
+        else:
+            owner = next((p for p in through if any(x.key == mine for x in p.links)), None)
+            if owner is None:
+                return None
+            f_links = frozenset(x.key for x in owner.links) - {mine}
+            allowed = set(lk.a) | set(lk.b)
+        if not f_links:
+            return None
+        shapes = tuple(it.copper for it in scene.items if it.kind == "pad" and it.net == net and it.copper is not None and it.owner.split("@")[0] in allowed)
+        # Contact only, and only inside the pad itself (no dilation): stricter than the judge, which removes the pad
+        # grown by the process floor (`chain_order`). With the net's clearance as the margin the router let link 1 end
+        # on link 2's stub 0.08 mm past C4.1's edge, and their copper touched 0.24 mm out, past the judge's 0.127.
+        # A path link also keeps off the net's unstamped copper outside its stations: a pair's trunk is laid by
+        # `route_pairs` with no link key, and c3_usb's J1.A6 -> U3.1 joined USB_DP's U3.1 -> U1.27 trunk 1.36 mm short of
+        # U3.1, so U3.1 hung off the feed (r3-grid). A spanning-tree link (`lk` None) may still meet it.
+        return JunctionRule(net, mine, f_links, lk is not None, frozenset(), shapes, 0.0)
     sense = [p for p in c.paths if p.kind is not None]
     amps = [p for p in c.paths if p.amps is not None]
     all_keys = {x.key for p in c.paths for x in p.links}

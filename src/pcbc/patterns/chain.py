@@ -442,12 +442,13 @@ def stub_clash(ctx: PatternCtx, spec: ChainSpec, pieces: tuple[Piece, ...], late
     lands *on* its own two stations — so this is an explicit test with a `Clash` synthesised for the
     refusal line (S6 decision 2).
 
-    **It fires on none of the five boards** (measured 2026-09-20, every link of every spec on blinky,
+    **It fired on none of the five boards** (measured 2026-09-20, every link of every spec on blinky,
     buck, c3_usb, node and ds2: zero hits), which is worth writing down rather than leaving as an
     absence. A chain whose stations are in principal-axis order rarely runs past a later one, and the
     one declared chain in the repo has three stops. So the rule is carried by a fixture in
     `tests/test_pattern_chain.py` that puts a pad in a link's path, and the first board to fire it in
-    anger should be recorded here.
+    anger should be recorded here. **It is node** (r3-grid, 2026-10-18, every origin on the 0.05 mm grid): two candidates
+    of `GATE`'s `R_G.2 -> Q1.1` run past `Q1.1` and are refused, and the chain closes on another.
 
     Only the members *after* the link's far station are tested. An earlier station is not a stub: the
     run already passes through it by construction, and the copper the link is being judged beside is

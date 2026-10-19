@@ -824,6 +824,28 @@ def turn_ok(pts: tuple[Pt, ...]) -> bool:
     return True
 
 
+SUBGRID_JOG_MM = 0.05 * math.sqrt(2.0) + 1e-6
+"""The one leg under `MICRO_MM` the min-leg rule allows: a 45 degree jog no longer than one 0.05 mm placement-grid step
+across (r3-grid). Every origin is on the grid and every track enters a pad straight through its centre, so a pad that a
+Place(to=) part puts on a 2.54 mm header pin's line stands up to half a step off it (1.27 is no multiple of 0.05), and a
+straight run between them has to jog by that much; nothing longer carries the offset. Without it the DS2 Addon's A1,
+REFP and UART_TX hops were refused ("left a leg under 0.2 mm") and buck's C_BOOT.2 -> U1.SW went round C_BOOT. KiCad
+still counts the jog as a `track_segment_length` warning; it is not an error."""
+
+
+def short_legs_beyond_jog(pts) -> int:
+    """How many legs of `pts` are under `MICRO_MM`, forgiving one sub-grid jog (`SUBGRID_JOG_MM`): a diagonal leg that is
+    neither the first nor the last."""
+    legs = list(zip(pts, pts[1:]))
+    short = [k for k, (a, b) in enumerate(legs) if 0.0 < math.dist(a, b) < MICRO_MM]
+    for k in short:
+        a, b = legs[k]
+        dx, dy = abs(b[0] - a[0]), abs(b[1] - a[1])
+        if 0 < k < len(legs) - 1 and math.dist(a, b) <= SUBGRID_JOG_MM and abs(dx - dy) <= 1e-6:
+            return len(short) - 1
+    return len(short)
+
+
 def legs_ok(pts: tuple[Pt, ...]) -> bool:
     """Is every leg at least `MICRO_MM` long — the third judge, beside `is_octilinear` and `turn_ok`?
 
@@ -834,9 +856,9 @@ def legs_ok(pts: tuple[Pt, ...]) -> bool:
     from 36 isolated nets drew 11 `track_segment_length` violations at 0.0262 to 0.1832 mm, and
     `seg_lengths` counts those same 11. The path is still exact copper — collapsing the short leg
     would move an endpoint, which A.5 forbids — so this is a refusal a pattern reports as a move,
-    never a repair it applies.
+    never a repair it applies. One leg is forgiven: a sub-grid jog (`SUBGRID_JOG_MM`, r3-grid).
     """
-    return all(L >= MICRO_MM for L in seg_lengths(pts))
+    return short_legs_beyond_jog(pts) == 0
 
 
 def _finite(*vals: float) -> None:

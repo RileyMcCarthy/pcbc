@@ -405,6 +405,49 @@ already defined."*
   model files are not committed (a hash lock is). Details: `docs/spice-stage.md`, "Defaults".
 - The engine is ngspice (installed; KiCad ships the same library). The design is `docs/spice-stage.md`.
 
+## 5d. The grid: 0/45/90 copper, straight pad entries, parts on 0.05 mm
+
+Owner, 2026-10-17 (*"yes, do all three after this round"*). Measured on dev 2446c83 before: buck 4 of 45 segments,
+c3_usb 9 of 137 and node 8 of 122 were off 0/45/90 (3 to 13 degrees, and 1 nm on c3_usb's pair offsets), nearly
+all the last hop into a pad, made by the router's min-leg tidy joining two vertices by a straight line.
+
+- **Every track segment is exactly 0, 45 or 90 degrees**, on integer nanometres. The router builds every run from
+  octile paths (`route_cost.Router.tidy` drops a vertex and rejoins its neighbours by an octile path; `legal`
+  refuses anything else; a pair's offsets and cuts are re-made exact, `route_grid.snap_octilinear`). The build
+  checks the board KiCad saved and an off-angle segment is an error naming its `layout.gen.py` (or core) line
+  with the measured angle (`route_grid.board_grid_failures`).
+- **A track enters a pad of its net straight, along a pad axis through the pad's centre; any jog is outside the
+  pad.** The router's graph reaches a pad only by its axis stubs (centre to edge along an axis, then the turn);
+  no lattice cell stands inside a pad of the net. Tap stubs, the relaxer and the direct pad-to-pad paths obey
+  the same judge (`route_grid.entry_breach`), and the build checks the emitted board with it. A custom pad's
+  anchor primitive lying inside its own copper polygon is not a pad anyone enters (`route_grid.entry_pads`).
+- **Every part's origin sits on the 0.05 mm grid, in 90 degree steps** (r3, 2026-10-18: r2 held only the parts the
+  generator chose, and every board's CPL had origins off it). Decided on integer nanometres.
+  - What the generator chooses goes on the grid: a `Place(to=)` part moves outward along its attach direction to the
+    next grid line and across it to the nearest one, a straight run's line included (the run is the search's first
+    choice; where the partner pin's line is off the grid the pads sit under half a step apart and the router's jog is
+    outside both, `pcb_place.grid_pose`); fiducials step inward onto it; a derived outline's edge groups move by whole
+    grid steps, docking one step at a time and standing inside the fixed line by under one step.
+  - A `Place()` written in CSS terms resolves onto the grid away from the side its box is written against: `left=8`
+    puts the courtyard's left edge at 8 and the origin on the next grid line to the right of that, so the box keeps
+    at least what the line wrote and moves under one step; `right=`/`bottom=` the other way; a centred box to the
+    nearest line; an `edge=` part inward, so its inset only grows (`pcb_place.css_grid`). This is how such a line
+    resolves, not a move of it (§6).
+  - An origin a `Place()` writes itself, `at=(x, y)` or `from_box="origin"`, is a lock and is never moved: off the grid,
+    or a rotation off 90 degree steps, the place stage refuses it, naming its `layout.core.py` line and the nearest
+    origin on the grid (`pcb_place.pose_grid_failures`). The route stage asks the same of every footprint of the board
+    KiCad saved (`route_grid.board_grid_failures`), with the segment rules above, open nets or not.
+- **What the three rules together cost, and the two changes they forced** (r3-grid, measured on the five boards):
+  - A pad on the grid stands up to half a step off a 2.54 mm header pin's line (1.27 mm is no multiple of 0.05), so a
+    straight run between them jogs by that much outside both pads. pcbc's own min-leg rule (0.2 mm, from KiCad's
+    `track_segment_length` warning) forgives exactly one such jog: a 45 degree leg of at most one grid step across,
+    neither first nor last (`route_geom.SUBGRID_JOG_MM`). Without it the DS2 Addon lost three of its ten hops. KiCad
+    still warns on the jog; it is not an error.
+  - With every link reaching a pad along its axis, two links of a path at a one-pad station could share a stub and meet
+    outside the pad, hanging the station off its feed (the DS2 Addon's VDDA at C4.1, R-X4). A path through a one-pad
+    station keeps its links apart outside their station pads even with no field (`Constraint.through_paths`, the
+    junction rule at contact only); a pair member's paths are routed as one object and are left out.
+
 ## 6. Placement: declared is authoritative, undeclared is solved
 
 - A `Place()` the AI wrote is never moved by the tool. Greedy, file order, fail with an error —

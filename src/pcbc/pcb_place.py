@@ -364,6 +364,36 @@ FID_INSET = 4.0
 FID_HALF = 1.25  # Fiducial_1mm_Mask2mm courtyard
 
 
+def _grid_dir(spec: PlaceSpec, lo: str, hi: str) -> float:
+    """Which way a CSS-placed origin goes onto the grid on one axis: away from the side its box is written against
+    (`left`/`top`: +1; `right`/`bottom`: -1; an `edge=` part's own edge the same), the nearest line when the box is
+    centred or written against both."""
+    a = spec.edge == lo or getattr(spec, lo) is not None
+    b = spec.edge == hi or getattr(spec, hi) is not None
+    if spec.edge in (lo, hi):
+        return 1.0 if spec.edge == lo else -1.0
+    return 1.0 if a and not b else -1.0 if b and not a else 0.0
+
+
+def css_grid(at, spec: PlaceSpec) -> tuple[float, float]:
+    """The origin a `Place()` written in CSS terms resolves to, on the 0.05 mm placement grid (docs/direction.md §5d).
+    A box written against a side (`left=8`: the courtyard's left edge at 8) has its origin on the next grid line away
+    from that side, so the box keeps at least the written distance and moves under one grid step; a centred box goes
+    to the nearest line; an `edge=` part steps inward (its inset from the edge only grows). An origin the line writes
+    itself (`at=`, or `from_box="origin"`) is a lock and is kept exactly as written: `pose_grid_failures` names it
+    when it is off the grid."""
+    if spec.at is not None or spec.from_box == "origin":
+        return (at[0], at[1])
+    x = _on_grid(at[0], _grid_dir(spec, "left", "right"))
+    y = _on_grid(at[1], _grid_dir(spec, "top", "bottom"))
+    return (x, y)
+
+
+def _grid_in(v: float, lo: float, hi: float) -> float:
+    """`v` on the grid, toward the middle of `lo`..`hi` (a fiducial spot moves inward, never toward an edge)."""
+    return _on_grid(v, 1.0 if v < (lo + hi) / 2 else -1.0 if v > (lo + hi) / 2 else 0.0)
+
+
 def fiducial_spots(rect, taken: list[Foot], want: int = 3) -> list[tuple[str, float, float]]:
     """Three fiducials, corners first then edge middles, wherever no anchor sits, `FID_INSET` inside `rect`
     ((x0, y0, x1, y1), or a declared (w, h) from (0, 0)). The AI never places these."""
@@ -375,6 +405,7 @@ def fiducial_spots(rect, taken: list[Foot], want: int = 3) -> list[tuple[str, fl
     candidates = [(x1 - i, y0 + i), (x1 - i, y1 - i), (x0 + i, y1 - i), (x0 + i, y0 + i), (mx, y0 + i), (mx, y1 - i), (x0 + i, my), (x1 - i, my)]
     spots: list[tuple[str, float, float]] = []
     for x, y in candidates:
+        x, y = _grid_in(x, x0, x1), _grid_in(y, y0, y1)  # on the placement grid, inward
         box = (x - FID_HALF, y - FID_HALF, x + FID_HALF, y + FID_HALF)
         if any(_overlap(box, f.world_box(), GAP) for f in taken if f.at is not None):
             continue
@@ -716,7 +747,7 @@ def resolve_places(design: Design, job, seeds) -> tuple[list[PlaceSpec], list[st
         rp = resolve_place(s, board, libs[spec.ref], regions)
         if rp.at is None:
             continue
-        settle(rp, rp.at, rp.rot)
+        settle(rp, css_grid(rp.at, spec), rp.rot)
 
     # Fiducials take the free corners once the anchors are down; relations keep off them.
     spots = fiducial_spots(board_rect(board), placed) if not any(r.startswith("FID") for r in feet) else []
@@ -868,7 +899,7 @@ def _resolve_derived(design, job, board, regions, feet, libs, keepouts, order, m
         rp = resolve_place(spec, board, libs[spec.ref], regions)
         if rp.at is None:
             raise ol.OutlineError(f"{'layout.core.py:' + str(spec.line) + ': ' if spec.line else ''}Place({spec.ref!r}) has no left= or at=: with no Outline() there is no width to centre it in")
-        settle(rp, rp.at, rp.rot)
+        settle(rp, css_grid(rp.at, spec), rp.rot)
 
     def relations(specs, limits):
         _relate(design, job, feet, placed, keepouts, regions, resolved, order, moves, settle, specs, limits)
@@ -988,12 +1019,18 @@ def _attach(spec: PlaceSpec, part: Foot, target: Foot, net: str, placed: list[Fo
                         d0 = (edge - (tw[1] + near - ao[1])) * e[1]
                     d0 = max(d0, 0.0)
                     side = (-e[1], e[0])  # across the attach direction: beside whoever took the spot first
+                    # The first clear spot at the least distance, lateral 0 first: the pad on its partner pin's line (a
+                    # straight run), or the grid line nearest it, whenever that spot is clear at that distance (the grid
+                    # rule, owner 2026-10-17; the origin is always on the grid, `grid_pose`). A
+                    # straight run searched one step or the whole reach farther out, priced against the jog it saves,
+                    # was measured and refused: node's D1 and U4 lost every orientation-mark spot and buck lost its EN
+                    # link (2026-10-17, r2-grid wip4/wip5).
                     found = None
                     d = d0
                     while found is None and d <= d0 + _REACH + 1e-9:
                         for lat in _laterals():
                             aw = (tw[0] + e[0] * d + side[0] * lat, tw[1] + e[1] * d + side[1] * lat)
-                            at = (aw[0] - ao[0], aw[1] - ao[1])
+                            at = grid_pose((aw[0] - ao[0], aw[1] - ao[1]), e)
                             box = (at[0] + cb[0], at[1] + cb[1], at[0] + cb[2], at[1] + cb[3])
                             keep = (at[0] + ck[0], at[1] + ck[1], at[0] + ck[2], at[1] + ck[3])
                             clash = _clashes(box, keep, others, keepouts, limit, gap)
@@ -1038,6 +1075,73 @@ def _attach(spec: PlaceSpec, part: Foot, target: Foot, net: str, placed: list[Fo
         f"{spec.ref}: no clear spot next to {spec.to} within {_REACH:g} mm: {what} in the way; it stands at "
         f"({at[0]:g},{at[1]:g}) rotated {rot:g}"
     )
+
+
+PLACE_GRID_MM = 0.05
+"""The placement grid (owner, 2026-10-17): every part's origin on multiples of this, in 90 degree steps. The
+generator puts what it chooses on it, and a box a `Place()` writes in CSS terms resolves onto it (`css_grid`); an
+origin a `Place()` writes itself (`at=`, `from_box="origin"`) is a lock, never moved, so one off the grid is an error
+naming its line (`pose_grid_failures`)."""
+
+_GRID_NM = 50_000
+
+
+def _on_grid(v: float, toward: float = 0.0) -> float:
+    """`v` on the placement grid: the nearest grid line, or with `toward` (+1/-1) the first one at or past `v`
+    that way."""
+    n = v / PLACE_GRID_MM
+    k = math.ceil(n - 1e-6) if toward > 0 else math.floor(n + 1e-6) if toward < 0 else round(n)
+    return round(k * PLACE_GRID_MM, 6) + 0.0
+
+
+def grid_step(d: float, toward: float) -> float:
+    """A distance `d` as a whole number of grid steps, rounded `toward` +1 (up) or -1 (down): a move of a group of
+    parts already on the grid that keeps them on it."""
+    return _on_grid(d, toward)
+
+
+def on_grid_nm(v: float) -> bool:
+    """Is the coordinate `v` (mm, as the board writes it) a multiple of the placement grid, on integer nanometres?"""
+    return int(round(v * 1e6)) % _GRID_NM == 0
+
+
+def grid_pose(at, e) -> tuple[float, float]:
+    """A `Place(to=)` candidate origin on the placement grid. Along the attach direction `e` it moves outward to the
+    next grid line (never toward the target, so the courtyard gap only grows); across it, to the nearest grid line.
+    A candidate on its partner pin's line (lateral 0, a straight run) keeps that line only where the line is on the
+    grid: the grid is a gate and the straight run is the search's first choice, so an off-grid line is left by at
+    most half a grid step and the router's jog sits outside both pads (owner, 2026-10-17; r3-grid)."""
+    x, y = at
+    if e[0]:
+        return (_on_grid(x, e[0]), _on_grid(y))
+    return (_on_grid(x), _on_grid(y, e[1]))
+
+
+def pose_grid_failures(poses, specs=()) -> list[str]:
+    """One failure per pose whose origin is off the 0.05 mm placement grid or whose angle is no multiple of 90 degrees,
+    naming the `Place()` line that put it there when `specs` (the job's `PlaceSpec`s) has one, with the nearest
+    origin on the grid. Decided on integer nanometres."""
+    lines = {s.ref: s.line for s in specs if getattr(s, "line", None)}
+    out = []
+    for p in poses:
+        x, y = float(p.at[0]), float(p.at[1])
+        rot = float(p.rot)
+        bad_xy = not (on_grid_nm(x) and on_grid_nm(y))
+        bad_rot = abs(rot / 90.0 - round(rot / 90.0)) > 1e-9
+        if not (bad_xy or bad_rot):
+            continue
+        who = f"layout.core.py:{lines[p.ref]}: Place({p.ref!r})" if p.ref in lines else f"{p.ref}"
+        what = []
+        if bad_xy:
+            nx, ny = _on_grid(x), _on_grid(y)
+            what.append(
+                f"puts {p.ref}'s origin at ({x:g}, {y:g}), off the {PLACE_GRID_MM:g} mm placement grid; the nearest origin on it is "
+                f"({nx:g}, {ny:g}), {nx - x:+.4g} mm in x and {ny - y:+.4g} mm in y from there"
+            )
+        if bad_rot:
+            what.append(f"turns {p.ref} {rot:g} deg, which is no multiple of 90")
+        out.append(f"{who} " + " and ".join(what) + "; every part sits on the 0.05 mm grid in 90 deg steps, and an origin a Place() writes (at=, from_box=\"origin\") is never moved onto it")
+    return out
 
 
 def _laterals(reach: float = 4.0):

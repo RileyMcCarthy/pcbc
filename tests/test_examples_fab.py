@@ -52,7 +52,11 @@ BAR = {
     # `detour` 2.51 -> **2.59** (`EN`, see DETOURS). `vias` 1 -> 0, `micro` 7 -> 1 and `angles`
     # 20 -> 4 fell. Measured by `scratchpad/native/record.py` (a native build of a copy of each board).
     "blinky": {"vias": 0, "off45": 0, "micro": 0, "detour": 1.03, "angles": 0},
-    "buck": {"vias": 0, "off45": 3, "micro": 1, "detour": 2.84, "angles": 8},
+    # 2026-10-17, the grid rules (direction.md §5d): `off45` 3 -> **0**, now a build error on any board; `micro` 1 -> **3**
+    # (rose, said here): a track enters a pad straight along its axis and jogs outside it, and where the pad's axis
+    # line is not on the router's lattice the jog leaves a leg under 0.2 mm that the tidy cannot rejoin octilinearly
+    # (on dev the tidy met the bound with off-angle joins, the 3 off45 legs).
+    "buck": {"vias": 0, "off45": 0, "micro": 3, "detour": 3.01, "angles": 8},  # detour 2.84 -> 3.01 (`EN`, 5.185 of 1.725 mm) on 2026-10-17
 }
 # **Re-recorded 2026-10-02 for docs/physics-subjects.md O2 (b)**: the vehicle buck declares no current (three plain
 # NetReqs), so no net has a via group, no spine and no power row. `detour` 2.59 -> **2.84** (`EN`, measured by
@@ -74,7 +78,7 @@ PLANES = {
     # (`route_native.plane_pours`). buck's is 31.95 mm2 smaller: the router takes B.Cu for its layer
     # changes where the old router kept to F.Cu.
     "blinky": {("GND", "B.Cu"): 942.54},
-    "buck": {("GND", "B.Cu"): 921.86},  # docs/physics-subjects.md O2 (b), re-measured 2026-10-02: the vehicle declares no current
+    "buck": {("GND", "B.Cu"): 921.39},  # 921.86 -> 922.0 mm2 2026-10-17, the grid rules' copper (direction.md §5d); 921.39 since r3-grid
 }
 
 TAP_NECKED = {"blinky": 0, "buck": 0}  # docs/physics-subjects.md O2 (b), re-measured 2026-10-02: the vehicle declares no current
@@ -87,7 +91,12 @@ not a rule: the courtyard is an assembly keep-out and KiCad's DRC checks copper,
 
 DETOURS = {
     "blinky": {"LED": 1.03},
-    "buck": {"5V": 1.05, "BOOT": 1.0, "EN": 2.84, "FB": 1.0, "GND": 0.49, "SW": 1.56, "VIN": 1.21},  # docs/physics-subjects.md O2 (b), re-measured 2026-10-02: the vehicle declares no current
+    # Re-measured 2026-10-17 for the grid rules (direction.md §5d): 5V 1.05 -> 1.11, EN 2.84 -> 3.01, FB 1.0 -> 1.09,
+    # GND 0.49 -> 0.5, SW 1.56 -> 1.57 (straight pad entries and the 0.05 mm placement grid); BOOT and VIN held.
+    # Re-measured 2026-10-18 (r3-grid, every origin on the 0.05 mm grid): SW 1.57 -> 1.64, the one net past its +0.05 band:
+    # C_BOOT stands 0.06 mm right and 0.05 mm down (on the grid), its SW pad 0.03 mm off U1.SW's column with U1.BOOT
+    # between, and C_BOOT.2 -> U1.SW goes round the BOOT pin. 5V 1.12, FB 1.1, VIN 1.23, EN 2.92, BOOT 0.56: in their bands.
+    "buck": {"5V": 1.11, "BOOT": 1.0, "EN": 3.01, "FB": 1.09, "GND": 0.5, "SW": 1.64, "VIN": 1.21},
 }
 
 PASSIVE_PADS = {"blinky": 4, "buck": 18}
@@ -122,8 +131,8 @@ RUNGS = {"blinky": [], "buck": []}
 
 OWNS = {
     # (segments, vias) per `pcbc:` role on the emitted board.
-    "blinky": {"hop": (3, 0), "tap": (1, 1)},
-    "buck": {"route": (38, 5), "tap": (6, 6)},  # docs/physics-subjects.md O2 (b), re-measured 2026-10-02: the vehicle declares no current; route 39 -> 38 on 2026-10-17, route_geom.FLOAT_MM (dev's 39 with it at 0, measured)
+    "blinky": {"hop": (5, 0), "tap": (1, 1)},  # 3 -> 5 hop segments 2026-10-17: the relaxer's pulls of the LED hop enter a pad off its axis and are refused (direction.md §5d)
+    "buck": {"route": (61, 5), "tap": (6, 6)},  # 39 -> 58 route segments 2026-10-17: every pad entry is an axis stub plus its jog (direction.md §5d); 61 since r3-grid (every origin on the 0.05 mm grid)
 }
 
 SOFT = {
@@ -165,7 +174,7 @@ LEFTOVER = {
     # (the spine's millimetres, the rest's) on each spined net; natively the rest is the router's own
     # `route` copper, which the bar counts as pattern copper, so the second number is 0.
     "blinky": {},
-    "buck": {"5V": (24.125, 0.0), "VIN": (25.69, 0.0)},  # docs/physics-subjects.md O2 (b), re-measured 2026-10-02: the vehicle declares no current (the spine is gone, so the router's copper)
+    "buck": {"5V": (25.589, 0.0), "VIN": (26.279, 0.0)},  # 5V 24.125 -> 25.483, VIN 25.69 -> 25.74 mm 2026-10-17: the grid rules' axis stubs (direction.md §5d); 25.589 / 26.279 since r3-grid
 }
 
 RETURNS = {
@@ -175,24 +184,25 @@ RETURNS = {
     # vias by `U3`, both `net_change`.
     "blinky": (),
     "buck": (),
+    # Re-measured 2026-10-18 (r3-grid): four, all `lost`. USB_DN's join at U3 changes layer twice since the grid rules
+    # (grid-r2's straight pad entries: its build carries the same two USB_DN vias), and USB_DP's two moved with J1 and U3
+    # on the 0.05 mm grid. Were USB_DP (19.604, 21.382) 2.8041 and (21.89, 20.366) 1.646 (2026-10-16).
     "c3_usb": (
-        ("USB_DP", (19.604, 21.382), "lost", 2.8041),
         # Re-measured 2026-10-16 (integrate, verify/integrate/measure-repin.log): (21.89, 20.366), 1.646 mm to the GND
         # via at (23.1999, 21.3628); was (20.874, 20.366), 1.96. 106876f anchors a Place(to=) on the pads of the pin it
         # names, which moves C_3V3, C_VBUS, C_VBUS_HF, J1, U3, R_CC1 and R_CC2, and with U3 its USB_DP join.
         # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: (21.89, 20.62), 1.5058 mm; was (21.89, 20.366),
         # 1.646. U3 is UMW's USBLC6 land now, and its USB_DP join moved with it.
-        ("USB_DP", (21.89, 20.62), "lost", 1.5058),
-    ),
     # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: the declared node's USB_DN leaves F.Cu under U3
     # through two vias, net_change both (GND on In1.Cu, 3V3 on In2.Cu); dev's build kept the pair on F.Cu. U3 sits at
     # (30.90, 34.20) rot 90 (UMW's land) where dev's sat at (32.39, 33.96) rot 180 (KiCad's, the same pads turned 270), U2 at
     # (26.80, 31.55) where it sat at (28.05, 31.30) (EasyEDA's F.CrtYd is the body, its pads 1.05 mm outside it, and
     # `left=26` places that box). With U2 put back at (28.05, 31.30) U3 lands at (31.90, 34.20) and USB_DN still takes two
     # vias (verify/r3-parts/decl-node-u2fix.json), so U2's move alone is not the cause.
-    "node": (
-        ("USB_DN", (28.9258, 33.3708), "net_change", 2.346),
-        ("USB_DN", (30.1704, 35.86), "net_change", 3.0914),
+        ("USB_DN", (20.874, 18.08), "lost", 2.2859),
+        ("USB_DN", (20.874, 20.112), "lost", 2.6361),
+        ("USB_DP", (20.112, 23.668), "lost", 3.8594),
+        ("USB_DP", (21.636, 20.874), "lost", 1.6355),
     ),
     "ds2": (),
 }
@@ -206,7 +216,7 @@ PARALLEL = {
     "buck": {},
     # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: the two groups at (9.698, 12.492) and (35.098, 10.46)
     # (were (9.952, 12.746) and (34.082, 11.476)); U1's and U2's lands moved the 3V3 path's layer changes, still one barrel each.
-    "c3_usb": {"3V3": (((9.698, 12.492), 1, 1), ((35.098, 10.46), 1, 1))},
+    "c3_usb": {"3V3": (((10.206, 12.492), 1, 1), ((31.542, 9.952), 1, 1))},  # r3-grid; ((9.952, 12.746), (34.082, 11.476)) before
     "node": {},
     "ds2": {},
 }
@@ -227,8 +237,9 @@ UNFINISHED_PLANES = {
     # 2026-10-16 (verify/integrate/measure-repin.log); 1053.82 from 2026-10-02; 1070.36 before VBUS and 3V3 became Paths.
     # Re-measured 2026-10-17 on the parts round's lands (EasyEDA's/UMW's for U1, U2, U3 and KT-0603R's for D1; the pads and
     # their placement moved): c3_usb 1053.27 -> 1049.08, node 3V3 2517.18 -> 2516.29, GND 2544.56 -> 2543.67.
-    "c3_usb": {"GND B.Cu": (1, 1049.08)},
-    "node": {"3V3 In2.Cu": (1, 2516.29), "GND In1.Cu": (1, 2543.67)},  # GND 2545.0 before physics-subjects PR 3-8 (re-measured 2026-10-02)
+    # 1051.17 since r3-grid (2026-10-18: every origin on the 0.05 mm grid; the copper over the pour moved with its parts).
+    "c3_usb": {"GND B.Cu": (1, 1051.17)},
+    "node": {"3V3 In2.Cu": (1, 2517.18), "GND In1.Cu": (1, 2544.56)},  # GND 2545.0 before physics-subjects PR 3-8 (re-measured 2026-10-02)
 }
 
 OVERLAPS = {
@@ -239,8 +250,11 @@ OVERLAPS = {
     # is at the turn), and GND's second tap stub is cut back to the first tap's via.
     # Re-measured 2026-10-17 on the parts round's lands: c3_usb's USB_DP also folds once; node's USB_DP drops two runs and no
     # longer folds.
-    "c3_usb": [("EN", "dropped"), ("USB_DN", "dropped"), ("USB_DP", "dropped"), ("USB_DP", "folded")],  # EN's since physics-subjects PR 3 (re-measured 2026-10-02)
-    "node": [("GND", "trimmed"), ("USB_DP", "dropped"), ("USB_DP", "dropped")],
+    # Re-measured 2026-10-18 (r3-grid, every origin on the 0.05 mm grid, overlap_mm still 0): c3_usb's USB_DP run along
+    # itself (1.364 mm) and a 0.742 mm 3V3 stub are dropped; EN's and USB_DN's no longer arise. node: a 0.957 mm USB_DN
+    # stub at J1 is dropped; GND's second tap and USB_DP's fold no longer overlap.
+    "c3_usb": [("3V3", "dropped"), ("USB_DP", "dropped")],
+    "node": [("USB_DN", "dropped")],
 }
 
 UNFINISHED_THERMAL = {
@@ -687,14 +701,17 @@ def test_migrated_buck_carries_its_paths_and_names_the_switch_pinch():
     board = Path(__file__).resolve().parent / "fixtures" / "declared" / "buck" / "buck.py"
     out, result = routed_result("buck_declared", board)
     err = result.get("error") or ""
+    # Re-measured 2026-10-17 (the grid rules, direction.md §5d): the open link was J_IN.1 -> C_IN2.1 on r2. Re-measured
+    # 2026-10-18 (r3-grid: every origin on the 0.05 mm grid, U1 and the caps among them): J_IN.1 -> C_IN2.1 routes and
+    # C_IN2.1 -> C_IN1.1 is the open link again, as on dev; still one VIN link of four, held by the junction rule.
     assert err.startswith(
-        "unrouted: VIN\nVIN: C_IN2.1 (18.87,9.46) -> C_IN1.1 (17.91,11.446) (Path line 53) did not route at 0.459 mm on F.Cu, 0.541 mm on B.Cu + 0.2 mm clearance: "
+        "unrouted: VIN\nVIN: C_IN2.1 (18.95,9.5) -> C_IN1.1 (17.95,11.5) (Path line 53) did not route at 0.459 mm on F.Cu, 0.541 mm on B.Cu + 0.2 mm clearance: "
         "no layer change has room for its 2-via group (flow-through, 1.3 mm pitch, 1.3 mm landing at 0.541 mm on both layers) and no single-layer route was found."
     ), err
     # Postfix B6: U1.3 is U1.VIN, the last station of the same Path, not off-path copper.
     assert "U1.3 [VIN, station U1.VIN of Path line 53, not an end of this link]" in err and "U1.3 [VIN, off-path copper]" not in err, err
-    # Postfix B7: VIN's copper is withheld (unfinished net), so R-X4 would blame link 1 (J_IN.1 -> C_IN2.1), which the
-    # router laid; the link that failed is C_IN2.1 -> C_IN1.1, and the unrouted line says so.
+    # Postfix B7: VIN's copper is withheld (unfinished net), so R-X4 would blame a link the router laid; the link that
+    # failed (C_IN2.1 -> C_IN1.1 since r3-grid, J_IN.1 -> C_IN2.1 on r2) is the one the unrouted line names.
     assert "not fed in its order" not in err, err
     text = out.read_text()
     design = load_board(board)

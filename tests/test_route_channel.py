@@ -296,8 +296,8 @@ def test_slots_bounds_holds():
             assert g.sure_nm <= g.free_nm, g.label()
             assert g.holds <= g.slots, g.label()
     c = census(channels(scene))["F.Cu"]
-    assert c["gates"] == 198, "buck F.Cu: 196 measured 2026-09-21 (`docs/topo-plan.md` slice 1); 198 since decision 4 (2026-10-01) moved C_IN1 off U1.2's exit corridor"
-    assert (c["holds"]["0"], c["holds"]["1"]) == (29, 36), "the plan's own census: 29 walls and 36 single-file (31 and 37 before decisions 4 and 5 moved C_IN1 and narrowed VIN/GND)"
+    assert c["gates"] == 197, "buck F.Cu: 196 measured 2026-09-21 (`docs/topo-plan.md` slice 1); 198 since decision 4 (2026-10-01) moved C_IN1 off U1.2's exit corridor; 197 since r3-grid put every origin on the 0.05 mm grid"
+    assert (c["holds"]["0"], c["holds"]["1"]) == (28, 36), "the plan's own census: 28 walls and 36 single-file (31 and 37 before decisions 4 and 5 moved C_IN1 and narrowed VIN/GND; 29 walls before r3-grid's 0.05 mm grid)"
     assert c["slots"]["0"] == 0, "no channel on buck's F.Cu refuses every net"
 
 
@@ -363,8 +363,15 @@ def test_a_pad_walled_in_reports_a_move_with_millimetres():
 def test_crossed_uses_the_modules_own_overlap_predicate():
     _, _, scene = _buck()
     front = next(ch for ch in channels(scene) if ch.layer == "F.Cu")
-    g = front.gates[0]
-    mid = ((g.a[0] + g.b[0]) / 2.0, (g.a[1] + g.b[1]) / 2.0)
+    # A gate whose nanometre midpoint lies on it exactly in floating point (`hull_dist2` is exact zero or not at all):
+    # since r3-grid's 0.05 mm grid the first gate's midpoint is off it by float noise, so the test picks one it is on.
+    from pcbc.route_geom import hull_dist2
+
+    def _mid(g):
+        return qp(((g.a[0] + g.b[0]) / 2.0, (g.a[1] + g.b[1]) / 2.0))
+
+    g = next(g for g in front.gates if hull_dist2((_mid(g), _mid(g)), (g.a, g.b)) == 0.0)
+    mid = _mid(g)
     off = qp((mid[0] + 2.0, mid[1] + 2.0))
     assert g in crossed(front, qp(mid), off) or g in crossed(front, off, qp(mid)), "a segment starting on a gate touches it"
 

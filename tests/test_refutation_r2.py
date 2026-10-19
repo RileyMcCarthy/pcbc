@@ -445,7 +445,7 @@ def test_a_loop_over_budget_names_the_place_lines_that_put_its_parts_there(tmp_p
                               'Place("C_IN1", at=(16.46, 22.0), rot=180)\nPlace("C_IN2", at=(6.0, 20.0), rot=180)\nPlace("L1", at=(22.84, 13.996), rot=180)')])
     hit = [m for m in pcb_job(board)["layout_report"] if m.startswith("loop C_IN1.1 -> U1.VIN -> U1.GND -> C_IN1.2 (Loop line 52)")]
     assert hit == [
-        "loop C_IN1.1 -> U1.VIN -> U1.GND -> C_IN1.2 (Loop line 52) encloses 22.9 mm2 over the 20 mm2 budget (pcbc default; U1 carries SW); "
+        "loop C_IN1.1 -> U1.VIN -> U1.GND -> C_IN1.2 (Loop line 52) encloses 22.8 mm2 over the 20 mm2 budget (pcbc default; U1 carries SW); "
         "C_IN1.1 is 12.0 mm from U1.VIN (layout.core.py:8 places C_IN1; layout.core.py:3 places U1)"
     ], hit
     assert not any("no Place() attaches" in m for m in pcb_job(board)["layout_report"])

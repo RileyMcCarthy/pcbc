@@ -89,8 +89,11 @@ def test_a_spur_with_nothing_left_to_join_is_named_a_spur(tmp_path: Path):
 @pytest.mark.parametrize(
     "core",
     [
-        # a pad escape with its fanout via, on 5V (no pour): the via's B.Cu is free
-        'Seg("5V", (28.132, 16.246), (28.132, 19.5), width=0.8, layer="F.Cu")\nVia("5V", (28.132, 19.5), size=0.8, drill=0.4)\n',
+        # a pad escape with its fanout via, on 5V (no pour): the via's B.Cu is free. From C_OUT2.1's centre, which the
+        # 0.05 mm placement grid moved from (28.132, 16.246) to (28.15, 16.25) on 2026-10-17 (direction.md §5d) and to
+        # (28.2, 16.3) with U1 and every origin on it (r3-grid, 2026-10-18): a lock off the centre enters the pad off its
+        # axis, which the build refuses.
+        'Seg("5V", (28.2, 16.3), (28.2, 19.55), width=0.8, layer="F.Cu")\nVia("5V", (28.2, 19.55), size=0.8, drill=0.4)\n',
         # a track between two locked vias, on 5V: both vias free on B.Cu
         'Via("5V", (24.0, 20.0), size=0.8, drill=0.4)\nSeg("5V", (24.0, 20.0), (28.0, 20.0), width=0.8, layer="F.Cu")\nVia("5V", (28.0, 20.0), size=0.8, drill=0.4)\n',
         # a lone via: free on both layers, joined on two

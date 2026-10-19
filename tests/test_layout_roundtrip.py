@@ -590,13 +590,15 @@ def test_locking_a_piece_a_pattern_writes_again_puts_it_on_the_board_once(tmp_pa
     first = build_job(board, upto="route", force=True)
     assert first.get("error") is None, first
     # The hop's long leg on KT-0603R's land (the parts round, 2026-10-17; (10.1951, 13.2551)-(30.5524, 13.2551) on KiCad's).
-    line = next(x for x in Path(first["gen"]).read_text().splitlines() if x.startswith('Seg("LED", (10.1201, 13.1801), (31.2699, 13.1801)'))
+    line = next(x for x in Path(first["gen"]).read_text().splitlines() if x.startswith('Seg("LED", (31.0875, 13.2551), (10.7652, 13.2551)'))  # the hop's long run (r3-grid: R1 and D1 on the 0.05 mm grid)
     put_core(tmp_path / "layout.core.py", line + "\n")
     again = build_job(board, upto="route", force=True)
     assert again.get("error") is None, again
     back = decompile((tmp_path / "layout" / "blinky" / "routed" / "layout.kicad_pcb").read_text())
     sigs = Counter(signature(c) for c in back.copper)
-    assert max(sigs.values()) == 1 and sum(1 for c in back.copper if c.kind == "seg") == 4
+    # 6 segments since r3-grid (4 before): with R1 and D1 on the 0.05 mm grid the hop is five legs, a straight leg out
+    # of R1.2 and a straight leg into D1.2 along their axes either side of its diagonal-run-diagonal, and the tap's stub.
+    assert max(sigs.values()) == 1 and sum(1 for c in back.copper if c.kind == "seg") == 6
 
 
 @pytest.mark.kicad
@@ -641,7 +643,7 @@ def test_a_refused_core_leaves_nothing_behind_and_an_edit_to_core_is_rebuilt(tmp
     assert refused["error"] and "R1: Place() 2 times (layout.core.py lines 1," in refused["error"], refused["error"]
     assert not (layout / "routed" / "layout.kicad_pcb").exists() and not (layout / "routed" / "layout.gen.py").exists() and not (layout / "fab").exists()
     assert build_job(board, upto="fab").get("ok") is None, "a plain build after a refusal is not 'done'"
-    gen_line = 'Seg("LED", (10.1201, 13.1801), (31.2699, 13.1801), width=0.16, layer="F.Cu", id="hop")\n'
+    gen_line = 'Seg("LED", (31.0875, 13.2551), (10.7652, 13.2551), width=0.16, layer="F.Cu", id="hop")\n'  # r3-grid coordinates
     put_core(tmp_path / "layout.core.py", gen_line)
     again = build_job(board, upto="fab")
     assert again.get("ok") and "route" in again["plan"], again.get("error")
@@ -656,7 +658,9 @@ def test_a_core_via_too_close_to_another_net_is_refused_before_routing(tmp_path:
     from pcbc.build import build_job
 
     board = _buck(tmp_path)
-    put_core(board.parent / "layout.core.py", 'Via("VIN", (21.72, 9.46), size=0.8, drill=0.4, id="vin-near-gnd")\n')
+    # (21.72, 9.46) before r3-grid: C_IN2 stands 0.05 mm right and down on the 0.05 mm grid; the via is put back 0.05 mm
+    # from its GND pad.
+    put_core(board.parent / "layout.core.py", 'Via("VIN", (21.8, 9.51), size=0.8, drill=0.4, id="vin-near-gnd")\n')
     result = build_job(board, upto="route", force=True)
     route = next(s for s in result["steps"] if s["stage"] == "route")
     assert "layout.core.py:1: via on VIN against C_IN2.2" in (result["error"] or "") and "0.05 mm of air where 0.2 mm is needed" in result["error"], result["error"]
@@ -2198,7 +2202,7 @@ def test_a_gen_line_locked_alone_changes_nothing_else(tmp_path: Path):
     base = decompile((tmp_path / "layout" / "blinky" / "routed" / "layout.kicad_pcb").read_text())
     base_drc = next(s for s in first["steps"] if s["stage"] == "route")["drc_by_type"]
     # D1.2's GND tap via on KT-0603R's land (the parts round; (28.9179, 12.5) on KiCad's LED_0603, whose GND was pad 1).
-    line = next(x for x in Path(first["gen"]).read_text().splitlines() if x.startswith('Via("GND", (29.6729, 12.5)'))
+    line = next(x for x in Path(first["gen"]).read_text().splitlines() if x.startswith('Via("GND", (28.8979, 12.5)'))  # (28.9179, 12.5) before r3-grid
     put_core(tmp_path / "layout.core.py", line + "\n")
     again = build_job(board, upto="route", force=True)
     assert again.get("error") is None, again
@@ -2233,7 +2237,7 @@ def test_a_core_group_over_a_pattern_s_piece_is_refused_naming_both_groups(tmp_p
 
     board, _design = _blinky(tmp_path)
     first = build_job(board, upto="route", force=True)
-    line = next(x for x in Path(first["gen"]).read_text().splitlines() if x.startswith('Seg("LED", (9.44, 12.5)'))
-    put_core(tmp_path / "layout.core.py", line + '\nGroup("mine", ["seg-b08e4432"], id="g1")\n')  # the hop's first leg's id
+    line = next(x for x in Path(first["gen"]).read_text().splitlines() if x.startswith('Seg("LED", (10.0101, 12.5), (9.46, 12.5)'))  # the hop's first leg (r3-grid coordinates)
+    put_core(tmp_path / "layout.core.py", line + '\nGroup("mine", ["seg-7fc6ab1e"], id="g1")\n')
     again = build_job(board, upto="route", force=True)
     assert again["error"] and "layout.core.py:2" in again["error"] and "pcbc:hop:D1.1" in again["error"] and "KiCad keeps an item in one group" in again["error"], again["error"]

@@ -27,6 +27,7 @@ from dataclasses import replace
 
 from .route_emit import seg_piece
 from .route_geom import EPS_MM, octile_path, qp
+from .route_grid import snap_octilinear
 
 
 def _unit(a, b):
@@ -58,11 +59,9 @@ def offset(pts, d: float):
     last = lines[-1]
     e = pts[-1]
     out.append(qp((e[0] + d * last[1][1], e[1] - d * last[1][0])))
-    ded = []
-    for p in out:
-        if not ded or ded[-1] != p:
-            ded.append(p)
-    return tuple(ded)
+    # Re-intersected corners are rounded to the nanometre one coordinate at a time, which leaves a diagonal
+    # leg a nanometre off 45 degrees (c3_usb's USB_DP, 2026-10-17): every leg is made exact again.
+    return snap_octilinear(out)
 
 
 def _collinear(a, b, c) -> bool:
@@ -163,7 +162,13 @@ def _centre_router(scene, env, layers, ignore, reach_mm: float, pair=None):
                     got += 1
             return out
 
-    return _R(scene, env, layers, ignore=ignore)
+    r = _R(scene, env, layers, ignore=ignore)
+    # The centreline is not copper: the grid rule on pads (`Router.own_pads`, `Router.pad_cells`) is the halves'
+    # and their joins', judged where they are drawn. Held to the P half's pads, the centreline came at c3_usb's
+    # stations from the side that crosses the halves to land, and the pair fell back to two single nets (r2-grid).
+    r.own_pads = {L: () for L in r.layers}
+    r.pad_cells = {L: frozenset() for L in r.layers}
+    return r
 
 
 WHY: list[str] = []
@@ -200,13 +205,14 @@ def _cut(pts, s: float, e: float):
         if pb != out[-1]:
             out.append(pb)
         acc += L
-    return tuple(out)
+    # A cut inside a diagonal leg is interpolated one coordinate at a time: made exact again (the grid rule).
+    return snap_octilinear(out)
 
 
 TRIM_STEP_MM = 0.1
 
 
-def _trim(scene, pts, net, L, width, reach: float):
+def _trim(scene, pts, net, L, width, reach: float, extra: float = 0.0):
     """The half, shortened at each end by the least whole multiple of `TRIM_STEP_MM` (up to `reach`)
     that leaves it clear of the board: the offsets are exact in the middle and can run into a pad at a
     station, where the joins take over. Returns the pieces, or [] when the middle itself is blocked."""
@@ -225,7 +231,10 @@ def _trim(scene, pts, net, L, width, reach: float):
 
     s = next((k * TRIM_STEP_MM for k in range(steps) if clear(k * TRIM_STEP_MM, half) is not None), None)
     e = next((k * TRIM_STEP_MM for k in range(steps) if clear(half, k * TRIM_STEP_MM) is not None), None)
-    if s is None or e is None or s + e >= total:
+    if s is None or e is None:
+        return []
+    s, e = s + extra, e + extra  # cut further back on request (`_land`): what clears at the cut still clears inside it
+    if s + e >= total:
         return []
     path = clear(s, e)
     return pieces(path) if path else []
@@ -269,37 +278,53 @@ def route_pair_link(scene, ncp, ncn, tp_a, tn_a, tp_b, tn_b, layers):
         if math.dist(h1[-1], pb) > math.dist(h2[-1], pb):
             WHY.append(f"{L}: the halves would cross to land (a twist needs a via swap)")
             continue  # the pair would have to cross itself to land: a twist needs a via swap
-        fork = scene.fork()
-        halves = []
-        ok = True
-        for net, h in ((ncp.net, h1), (ncn.net, h2)):
-            mid = _trim(fork, h, net, L, width, PAIR_REACH_MM + 1.0)
-            if not mid:
-                WHY.append(f"{L}: the {net} half is blocked along its middle")
+        # The halves are cut back from the stations further, a step at a time, when a pad cannot join its half: the
+        # grid rule on pads has a join leave its pad straight along an axis and turn outside it, and at a fine-pitch
+        # connector (c3_usb's J1.A7) the cut that merely clears the board leaves no room for that turn (r2-grid).
+        for extra in tuple(round(k * 2 * TRIM_STEP_MM, 6) for k in range(int(PAIR_REACH_MM / (2 * TRIM_STEP_MM)) + 1)):
+            got_pair = _land(scene, ncp, ncn, h1, h2, L, width, tp_a, tn_a, tp_b, tn_b, extra)
+            if got_pair is not None:
+                return got_pair
+    return None
+
+
+def _land(scene, ncp, ncn, h1, h2, L, width, tp_a, tn_a, tp_b, tn_b, extra: float):
+    """The two halves cut back `extra` mm past where they clear the board at each end, each joined to its two pads by
+    the single-net router on a fork of the scene; (P pieces, N pieces) or None, with the reason in `WHY`."""
+    from .route_cost import Router
+    from .route_native import _runs_to_pieces
+
+    fork = scene.fork()
+    halves = []
+    ok = True
+    for net, h in ((ncp.net, h1), (ncn.net, h2)):
+        mid = _trim(fork, h, net, L, width, PAIR_REACH_MM + 1.0, extra)
+        if not mid:
+            WHY.append(f"{L}: the {net} half is blocked along its middle")
+            ok = False
+            break
+        fork.add(fork.item_of(x) for x in mid)
+        halves.append(mid)
+    if not ok:
+        return None
+    joined: dict[str, list] = {ncp.net: list(halves[0]), ncn.net: list(halves[1])}
+    for net, nc, mid, ta, tb in ((ncp.net, ncp, halves[0], tp_a, tp_b), (ncn.net, ncn, halves[1], tn_a, tn_b)):
+        single = replace(nc, width_mm=width, via_allowed=False, via_count_max=0)
+        for pad, end in ((ta, mid[0].a), (tb, mid[-1].b)):
+            if qp(pad.item.at()) == qp(end):
+                continue
+            rr = Router(fork, single, (L,), exempt=frozenset({pad.ref}))
+            got = rr.link(pad.item.at(), end, la=(L,), lb=(L,), pa=pad.item)
+            if got is None:
+                WHY.append(f"{L}: {pad.owner} cannot join its half at ({end[0]:g},{end[1]:g})")
                 ok = False
                 break
-            fork.add(fork.item_of(x) for x in mid)
-            halves.append(mid)
+            stub = _runs_to_pieces(net, single, got)
+            fork.add(fork.item_of(x) for x in stub)
+            joined[net] += stub
         if not ok:
-            continue
-        joined: dict[str, list] = {ncp.net: list(halves[0]), ncn.net: list(halves[1])}
-        for net, nc, mid, ta, tb in ((ncp.net, ncp, halves[0], tp_a, tp_b), (ncn.net, ncn, halves[1], tn_a, tn_b)):
-            single = replace(nc, width_mm=width, via_allowed=False, via_count_max=0)
-            for pad, end in ((ta, mid[0].a), (tb, mid[-1].b)):
-                if qp(pad.item.at()) == qp(end):
-                    continue
-                rr = Router(fork, single, (L,), exempt=frozenset({pad.ref}))
-                got = rr.link(pad.item.at(), end, la=(L,), lb=(L,), pa=pad.item)
-                if got is None:
-                    WHY.append(f"{L}: {pad.owner} cannot join its half at ({end[0]:g},{end[1]:g})")
-                    ok = False
-                    break
-                stub = _runs_to_pieces(net, single, got)
-                fork.add(fork.item_of(x) for x in stub)
-                joined[net] += stub
-            if not ok:
-                break
-        if not ok:
-            continue
-        return joined[ncp.net], joined[ncn.net]
-    return None
+            break
+    if not ok:
+        return None
+    return joined[ncp.net], joined[ncn.net]
+

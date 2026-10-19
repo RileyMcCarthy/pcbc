@@ -1321,6 +1321,10 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
         layers = route_layers(scene, nc)
         terms, links, (find, union) = net_links(design, scene, net, core_tracks, cs)
         fielded = bool(hasattr(cs, "fielded") and cs.fielded(net))
+        # A path running through a one-pad station (no field needed): its links are stamped and kept apart outside
+        # their stations by the junction rule, as a fielded net's are (`Constraint.through_paths`).
+        _c = cs.by_net(net) if cs is not None and hasattr(cs, "by_net") else None
+        through = bool(_c is not None and _c.through_paths())
         before = [find(i) for i in range(len(terms))]
         done = 0
         vias_used = 0
@@ -1373,7 +1377,7 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
         def lay(i: int, j: int, lk=None) -> Failed | None:
             nonlocal vias_used, done
             lnc = link_nc(nc, lk) if lk is not None else nc
-            if fielded:
+            if fielded or through:
                 from .route_scene import junction_rule
 
                 lnc = replace(lnc, rule=junction_rule(scene, cs, net, lk, lnc))
@@ -1385,7 +1389,7 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
             link_cpu.append({"net": net, "a": terms[i].owner, "b": terms[j].owner, "ok": runs is not None, "cpu_s": round(time.process_time() - c_link, 3), "expanded": r.expanded})
             if runs is None:
                 return fail(i, j, r, reachable, lnc, llayers, lk)
-            pieces = _runs_to_pieces(net, lnc, runs, r.groups, link=(lk.key if (fielded and lk is not None) else ""), necks=r.necks)
+            pieces = _runs_to_pieces(net, lnc, runs, r.groups, link=(lk.key if ((fielded or through) and lk is not None) else ""), necks=r.necks)
             for g in r.groups:
                 if g is not None:
                     out.stats.setdefault("groups", []).append(

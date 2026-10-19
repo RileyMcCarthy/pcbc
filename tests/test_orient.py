@@ -646,7 +646,7 @@ def _noroom(tmp_path: Path) -> Path:
     dst = tmp_path / "blinky"
     shutil.copytree(EXAMPLES / "blinky", dst, ignore=shutil.ignore_patterns("layout"))
     (dst / "layout.core.py").write_text(
-        'Place("D1", at=(11.54, 12.5), rot=180, locked=True, reason="LED")\n'
+        'Place("D1", at=(11.55, 12.5), rot=180, locked=True, reason="LED")\n'  # 11.54 before r3-grid: an at= is on the 0.05 mm grid
         'Place("R1", at=(13.5, 12.5), rot=90, locked=True, reason="resistor against the LED\'s cathode end")\n'
     )
     return dst / "blinky.py"

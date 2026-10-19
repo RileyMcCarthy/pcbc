@@ -47,7 +47,9 @@ UNFINISHED_NET = {
     # VBUS is finished and CC2 is open (its hop refuses to close J1.B4A9's one exit, and the router finds no way from
     # J1.B5), with nothing of CC2 laid; node's VBUS lays its tee and stays open on the off-path link U2.3 -> U3.5.
     # Both were VBUS (2026-09-25 to 2026-10-17).
-    "c3_usb": (None, "a differential pair is not coupled: pair USB_DN/USB_DP"),
+    # Round 4 (2026-10-19, verify/r4-router/boards-m10), where r3-grid and parts-r3 meet: c3_usb leaves CC2 open (J1.B5 ->
+    # R_CC2.1, nothing of it laid) and no promotion round does better; node routes every link (the plain order).
+    "c3_usb": ("CC2", False),
     "node": (None, "a differential pair is not coupled: pair USB_DN/USB_DP"),
 }
 
@@ -206,7 +208,11 @@ RETURNS = {
         # names, which moves C_3V3, C_VBUS, C_VBUS_HF, J1, U3, R_CC1 and R_CC2, and with U3 its USB_DP join.
         # Round 3 (2026-10-18, verify/r3-router: the USB_DP route moves with CC2 routed and VBUS's tee): (23.16, 19.604),
         # 0.9674 mm to the GND via at (23.1, 18.6385), inside RETURN_MM and `lost` all the same (decided before a distance).
-        ("USB_DP", (23.16, 19.604), "lost", 0.9674),
+        # Round 4 (2026-10-19, verify/r4-router/stitch-values-m10.txt), router-r3 where r3-grid and parts-r3 meet: two,
+        # both USB_DP's single joins, (20.112, 23.668) 3.8594 mm and (21.128, 19.858) 1.008 mm from a GND via; USB_DN
+        # changes layer nowhere.
+        ("USB_DP", (20.112, 23.668), "lost", 3.8594),
+        ("USB_DP", (21.128, 19.858), "lost", 1.008),
     ),
     # Restored 2026-10-19 (r3b-integrate): the r3-grid/parts-r3 merge (531efd1) dropped node's row. Measured where they
     # meet (verify/r3b-integrate, the declared node built on e1a577a): parts-r3's two USB_DN vias by U3, net_change both,
@@ -228,11 +234,13 @@ PARALLEL = {
     # Round 3 (2026-10-18, verify/r3-router): VBUS finishes on both vehicles. c3_usb's 0.5 A VBUS changes layer five
     # times through one 0.4 mm barrel each (the leads' and the trunk's); node's 1 A trunk through a 2-via group, each
     # 0.5 A lead through one barrel.
+    # Round 4 (2026-10-19, verify/r4-router/stitch-values-m10.txt), where r3-grid and parts-r3 meet: c3_usb's 3V3 vias
+    # moved and its VBUS trunk changes layer once (three barrels before); node's trunk group stands at (25.9032, 34.082).
     "c3_usb": {
-        "3V3": (((9.952, 12.746), 1, 1), ((34.082, 11.476), 1, 1)),
-        "VBUS": (((17.826, 21.128), 1, 1), ((30.018, 12.238), 1, 1), ((30.018, 14.524), 1, 1), ((32.05, 9.952), 1, 1), ((21.89, 21.128), 1, 1)),
+        "3V3": (((10.206, 12.492), 1, 1), ((35.098, 10.714), 1, 1)),
+        "VBUS": (((17.826, 21.128), 1, 1), ((25.446, 11.73), 1, 1), ((21.89, 21.128), 1, 1)),
     },
-    "node": {"VBUS": (((27.859, 36.2156), 1, 1), ((28.0368, 32.8374), 2, 2), ((32.1262, 36.2156), 1, 1))},
+    "node": {"VBUS": (((27.859, 36.2156), 1, 1), ((25.9032, 34.082), 2, 2), ((32.1262, 36.2156), 1, 1))},
     "ds2": {},
 }
 
@@ -255,8 +263,10 @@ UNFINISHED_PLANES = {
     # the tee alone; 2517.18 / 2544.56 before.
     # Round 3 (2026-10-18, verify/r3-router/t6-decl-*.json): c3_usb 1023.17 (CC2 routes, and the exits kept for single-exit
     # pads move other copper), node 2510.84 / 2538.22 (VBUS finishes: U3.5's branch and via).
-    "c3_usb": {"GND B.Cu": (1, 1023.17)},
-    "node": {"3V3 In2.Cu": (1, 2510.84), "GND In1.Cu": (1, 2538.22)},  # GND 2545.0 before physics-subjects PR 3-8 (re-measured 2026-10-02)
+    # Round 4 (2026-10-19, verify/r4-router/boards-m10): c3_usb 1025.3 (CC2 open, VBUS a tee), node 2509.95 / 2537.33,
+    # router-r3 where r3-grid and parts-r3 meet.
+    "c3_usb": {"GND B.Cu": (1, 1025.3)},
+    "node": {"3V3 In2.Cu": (1, 2509.95), "GND In1.Cu": (1, 2537.33)},  # GND 2545.0 before physics-subjects PR 3-8 (re-measured 2026-10-02)
 }
 
 OVERLAPS = {
@@ -269,15 +279,18 @@ OVERLAPS = {
     # exit. EN's since physics-subjects PR 3 (re-measured 2026-10-02). node's VBUS since 2026-10-16: the unfinished net
     # keeps the links that routed, and one of its runs laid along its own copper is dropped by the merge (with the tee too,
     # verify/r3-router/merge-decl-node.pin.json).
-    "c3_usb": [("EN", "dropped"), ("USB_DN", "dropped"), ("USB_DP", "dropped"), ("USB_DP", "dropped"), ("USB_DP", "dropped")],
-    "node": [("GND", "trimmed"), ("USB_DP", "folded"), ("VBUS", "dropped")],
+    # Round 4 (2026-10-19, verify/r4-router/boards-m10): where r3-grid and parts-r3 meet, and a tee's two leads merged
+    # where B4A9's ran 0.254 mm along A4B9's into the tee point (the third VBUS drop on c3_usb).
+    "c3_usb": [("3V3", "dropped"), ("GND", "dropped"), ("USB_DN", "dropped"), ("USB_DN", "dropped"), ("USB_DP", "dropped"), ("USB_DP", "dropped"), ("VBUS", "dropped"), ("VBUS", "dropped"), ("VBUS", "dropped")],
+    "node": [("GND", "dropped"), ("USB_DN", "dropped"), ("USB_DN", "dropped"), ("USB_DP", "dropped"), ("USB_DP", "dropped"), ("VBUS", "dropped")],
 }
 
 UNFINISHED_SWEPT = {
     # (kind, net, reason, owner) of what `route_native.prune_dangling` removed from each unfinished example, sorted.
     # c3_usb since the tee (2026-10-18, verify/tee/tests/run8.log): VBUS is finished, and U3.5's fanout escape (a via and
     # its stub) is left joined on one layer once the off-path branch reaches U3.5 another way.
-    "c3_usb": [("seg", "VBUS", "fanout", "U3.5"), ("via", "VBUS", "fanout", "U3.5")],
+    # Round 4 (2026-10-19, boards-m10): nothing on either.
+    "c3_usb": [],
     "node": [],
 }
 
@@ -285,7 +298,8 @@ UNFINISHED_OPEN = {
     # {net: open links} on each unfinished example, the router's count and KiCad's: none on either since round 3
     # (2026-10-18, verify/r3-router/t6-decl-*.json); CC2's one and VBUS's one with the tee and planes-r2; VBUS's six on
     # both until 2026-10-16, two until the tee.
-    "c3_usb": {},
+    # Round 4 (2026-10-19, boards-m10): c3_usb's CC2, one link, on both counts.
+    "c3_usb": {"CC2": 1},
     "node": {},
 }
 

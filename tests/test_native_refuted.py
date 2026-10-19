@@ -46,15 +46,20 @@ def test_an_unrouted_net_keeps_the_links_that_routed_and_reports_each_open_one()
     links that routed stay (one failed link no longer opens its whole net; the waist board's V3V3, V5 and
     VCM were 108 of 139 unconnected items that way): `layout.gen.py` holds them, KiCad counts exactly the
     open links, there is one error per open link and one closing line per net saying both."""
-    for name in ("c3_usb", "node"):  # the first that stops unfinished
-        final, result = routed_result(name, EXAMPLES / name / f"{name}.py")
-        if result.get("unrouted"):
+    # The first board that stops with a net of more than one link unfinished. Round 4 (2026-10-19): c3_usb's one open
+    # net is CC2, a single link (0 of 1), node and the pre-migration buck finish, and the declared buck leaves VIN's
+    # C_IN2.1 -> C_IN1.1 open with three of its four links routed.
+    from conftest import declared_examples
+
+    for name, board in (("c3_usb", EXAMPLES / "c3_usb" / "c3_usb.py"), ("node", EXAMPLES / "node" / "node.py"), ("buck_declared", declared_examples() / "buck" / "buck.py")):
+        final, result = routed_result(name, board)
+        route0 = _route(result)
+        unrouted = [n for n in result.get("unrouted") or [] if route0["links"][n][1] > 1]
+        if unrouted:
             break
-    unrouted = result.get("unrouted") or []
     if not unrouted:
-        pytest.skip("c3_usb and node finish now; D1 needs an unfinished board")
+        pytest.skip("no board here leaves a net of several links unfinished; D1 needs one")
     gen = (final.parent / "layout.gen.py").read_text()
-    route0 = _route(result)
     for net in unrouted:
         done = route0["links"][net][0]
         assert done > 0, (net, route0["links"])

@@ -496,15 +496,21 @@ def test_c3_usb_routes_vbus_as_a_tee(tmp_path: Path):
     0.3963 A (round 3b, both leads charged from their pad's edge; 0.1242 / 0.3758 in round 3) against the 0.25 A each
     lead was sized for (B4A9 1.585x its share), both within the 0.4 mm lead's
     rating. Before round 3 CC2 was left unrouted: its hop refuses (it took J1.B4A9's one exit) and the lead's via then
-    sat on J1.B5's north exit."""
+    sat on J1.B5's north exit.
+
+    Round 4 (2026-10-19, verify/r4-router/boards-m9), where r3-grid and parts-r3 meet: in the net order `CC2` and
+    `USB_DP` are left open, and the round that lays `USB_DP` and `CC2` first is the board (`route_stage`); it leaves
+    `EN`'s `R_EN.2 -> U1.8` open, the EN group walled in by `USB_DN` and `3V3`. The tee point is (19.858, 20.874) on
+    B.Cu, 4.6444 and 1.6656 mm from the pads, and the split 0.1108 / 0.3892 A."""
     design, job, got = _route(_example(tmp_path, "c3_usb"))
-    assert got.unrouted == [], (got.unrouted, [f.why for f in got.failed])
+    assert got.unrouted == ["EN"] and [(f.a, f.b) for f in got.failed] == [("R_EN.2", "U1.8")], (got.unrouted, [f.why for f in got.failed])
     (tee,) = got.stats["tees"]
-    assert tee["layer"] == "B.Cu" and tee["from_pads_mm"] == {"J1.A4B9": 4.731, "J1.B4A9": 2.1319} and tee["bound_mm"] == 4.7998, tee
-    assert tee["solved_a"] == {"J1.A4B9": 0.1037, "J1.B4A9": 0.3963} and tee["refused"] == [], tee
+    assert tee["layer"] == "B.Cu" and tee["from_pads_mm"] == {"J1.A4B9": 4.6444, "J1.B4A9": 1.6656} and tee["bound_mm"] == 4.7998, tee
+    assert tee["solved_a"] == {"J1.A4B9": 0.1108, "J1.B4A9": 0.3892} and tee["refused"] == [], tee
     vb = [p for p in got.pieces if p.net == "VBUS" and p.link]
     assert {(p.link, round(p.w, 4)) for p in vb if p.kind == "seg"} == {("J1.A4B9~J1.VBUS", 0.4), ("J1.B4A9~J1.VBUS", 0.4), ("J1.A4B9~U2.1", 0.4)}
-    assert sorted((p.link, p.w, p.drill) for p in vb if p.kind == "via") == [("J1.A4B9~J1.VBUS", 0.8, 0.4)] + [("J1.A4B9~U2.1", 0.8, 0.4)] * 3 + [("J1.B4A9~J1.VBUS", 0.8, 0.4)]
+    # The trunk changes layer once since round 4 (three vias before): one each lead's, one the trunk's.
+    assert sorted((p.link, p.w, p.drill) for p in vb if p.kind == "via") == [("J1.A4B9~J1.VBUS", 0.8, 0.4), ("J1.A4B9~U2.1", 0.8, 0.4), ("J1.B4A9~J1.VBUS", 0.8, 0.4)]
 
 
 def test_node_lays_its_tee_and_its_off_path_pad_keeps_a_way_to_join(tmp_path: Path):
@@ -516,17 +522,25 @@ def test_node_lays_its_tee_and_its_off_path_pad_keeps_a_way_to_join(tmp_path: Pa
     (`verify/tee/baseline/node.log`, `verify/tee/boards/node.log`). The pair's `U3.6 -> U1.27` found no route that keeps
     clear of the exits kept for J1.A4B9 and U3.5 and was laid within their clearance (a kept exit is a preference),
     and the route stage says so; U3.5
-    still leaves by its kept room. Measured: `verify/r3-router/exr-node.out`."""
+    still leaves by its kept room. Measured: `verify/r3-router/exr-node.out`.
+
+    Round 4 (2026-10-19, verify/r4-router/boards-m9), where r3-grid and parts-r3 meet: the net order leaves `USB_DP` and
+    `VBUS` open, and the round that lays them first is the board (`route_stage`). The tee point is (27.6812, 35.86) on
+    B.Cu, 2.6525 and 3.4663 mm from the pads, split 0.5925 / 0.4075 A; `USB_DN`'s `U3.4 -> U1.26` is left open (the
+    pair's members cross twice against the usb_hs preset's two vias each, `test_promotion`), and it is `USB_DP`'s
+    `U3.1 -> U3.6` that is laid within J1.B4A9's kept exit."""
     design, job, got = _route(_example(tmp_path, "node"))
     (tee,) = got.stats["tees"]
-    assert tee["layer"] == "B.Cu" and tee["from_pads_mm"] == {"J1.A4B9": 2.2754, "J1.B4A9": 3.1822}, tee
-    assert tee["solved_a"] == {"J1.A4B9": 0.526, "J1.B4A9": 0.474}, tee  # round 3b (0.5242 / 0.4758 in round 3)
-    assert got.unrouted == [], (got.unrouted, [f.why for f in got.failed])
-    assert "USB_DP: U3.6 -> U1.27 found no route clear of the one exit kept for J1.A4B9, U3.5 (each kept for its own net, routed later), and was laid within its clearance" in got.notes, [n for n in got.notes if "kept" in n]
-    # U3.5 leaves by the exit kept for it: west on F.Cu to a via, the room `exit_keepouts` kept (its stub and via site).
+    assert tee["layer"] == "B.Cu" and tee["from_pads_mm"] == {"J1.A4B9": 2.6525, "J1.B4A9": 3.4663}, tee
+    assert tee["solved_a"] == {"J1.A4B9": 0.5925, "J1.B4A9": 0.4075}, tee  # round 4 (0.526 / 0.474 in round 3b, 0.5242 / 0.4758 in round 3)
+    assert got.unrouted == ["USB_DN"] and [(f.a, f.b) for f in got.failed] == [("U3.4", "U1.26")], (got.unrouted, [f.why for f in got.failed])
+    assert "USB_DP: U3.1 -> U3.6 found no route clear of the one exit kept for J1.B4A9 (each kept for its own net, routed later), and was laid within its clearance" in got.notes, [n for n in got.notes if "kept" in n]
+    # U3.5 leaves by the exit kept for it: west on F.Cu, the room `exit_keepouts` kept (its stub and via site). Until
+    # round 4 to a via; since (verify/r4-router/boards-m9) its off-path link runs on F.Cu to U2.3, VBUS's other off-path pad.
     u35 = next(it for it in got.scene.items if it.kind == "pad" and it.owner == "U3.5")
     off = [p for p in got.pieces if p.net == "VBUS" and not p.link]
-    assert any(p.kind == "via" and math.dist(p.a, u35.at()) < 1.5 for p in off), [(p.kind, p.a) for p in off]
+    assert any(p.kind == "seg" and p.layer == "F.Cu" and min(math.dist(p.a, u35.at()), math.dist(p.b, u35.at())) < 0.8 for p in off), [(p.kind, p.a) for p in off]
+    assert not any(p.kind == "via" and math.dist(p.a, u35.at()) < 1.5 for p in off), [(p.kind, p.a) for p in off]
 
 
 # --- bench B1's model of a pad (round 3b, 2026-10-19) -----------------------------------------------------
@@ -737,15 +751,20 @@ def test_node_routes_every_link_and_its_pair_is_fed_through_the_esd(tmp_path: Pa
     none, and `USB_DP`'s feed passes through `U3.6`. Once `U3.5`'s exit was kept, the pair's `U3.6 -> U1.27` ran back
     along `J1.B6 -> U3.6` and `chain_order` found `U3.6` a spur ("the copper joins J1.B6 to U1.27 without crossing
     U3.6's pad"); a link of a path with no field is now laid "through, not past" (`route_native.through_rule`). The
-    build still stops, on the pair's coupling, as dev's did (`verify/r3-router/t6-node.json`)."""
+    build still stops, on the pair's coupling, as dev's did (`verify/r3-router/t6-node.json`).
+
+    Round 4 (2026-10-19, verify/r4-router/boards-m9), where r3-grid and parts-r3 meet: one link is open, `USB_DN`'s
+    `U3.4 -> U1.26` (the usb_hs preset's two vias each against a pair whose members cross twice; with four every link
+    routes, verify/r4-router/oexp-vias-*.txt); the router and KiCad count it alike, `USB_DP` and `VBUS` hold, and the
+    build stops on the open link."""
     from pcbc.build import build_job
 
     result = build_job(_example(tmp_path, "node"), upto="route", force=True)
     route = next(s for s in result["steps"] if s.get("stage") == "route")
-    assert not result.get("unrouted") and route["open_links"] == {"router": {}, "kicad": {}}, (result.get("unrouted"), route["open_links"])
-    assert route["chains"]["fails"] == [] and route["chains"]["checked"]["USB_DP"] == "held" and route["chains"]["checked"]["VBUS"] == "held", route["chains"]
+    assert result.get("unrouted") == ["USB_DN"] and route["open_links"] == {"router": {"USB_DN": 1}, "kicad": {"USB_DN": 1}}, (result.get("unrouted"), route["open_links"])
+    assert route["chains"]["checked"]["USB_DP"] == "held" and route["chains"]["checked"]["VBUS"] == "held", route["chains"]
     assert route["tee_leads"]["fails"] == [] and not [k for k in route["drc_by_type"] if k.startswith("error:")], route["drc_by_type"]
-    assert str(result["error"]).startswith("a differential pair is not coupled: pair USB_DN/USB_DP"), result["error"]
+    assert str(result["error"]).startswith("unrouted: USB_DN\nUSB_DN: U3.4 "), result["error"]
 
 
 def test_buck_keeps_only_other_nets_pads_by_a_via_and_they_bind_no_ordinary_link(tmp_path: Path):

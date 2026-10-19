@@ -164,7 +164,8 @@ def test_a_lock_on_an_unfinished_net_is_not_blamed(tmp_path: Path):
     shutil.copytree(src, base, ignore=shutil.ignore_patterns("layout"))
     first = build_job(base / "buck.py", upto="route", force=True)
     assert first.get("unrouted") == ["VIN"], first.get("error")
-    pads = {(round(p.at()[0], 3), round(p.at()[1], 3)) for p in _vin_pads(base / "buck.py")}
+    vin = _vin_pads(base / "buck.py")
+    pads = {(round(p.at()[0], 3), round(p.at()[1], 3)) for p in vin}
     gen = (base / "layout" / "buck" / "routed" / "layout.gen.py").read_text().splitlines()
     segs = []
     for ln in gen:
@@ -178,7 +179,12 @@ def test_a_lock_on_an_unfinished_net_is_not_blamed(tmp_path: Path):
         if (a0 in pads) == (b0 in pads):
             continue
         far = b0 if a0 in pads else a0
-        nxt = next((ln1 for a1, b1, ln1 in segs if ln1 != ln0 and far in (a1, b1) and not ({a1, b1} & pads)), None)
+        # Its free end clear of every VIN pad's copper too, not only of its centre: where r3-grid and parts-r3 meet the
+        # first such pair off C_IN1.1 ended 0.266 mm inside U1.3's pad (17.716, 10.0), which joins it (round 4).
+        nxt = next(
+            (ln1 for a1, b1, ln1 in segs if ln1 != ln0 and far in (a1, b1) and not ({a1, b1} & pads) and not _in_vin(vin, b1 if a1 == far else a1)),
+            None,
+        )
         if nxt:
             stub = ln0 + "\n" + nxt
             break
@@ -196,14 +202,21 @@ def test_a_lock_on_an_unfinished_net_is_not_blamed(tmp_path: Path):
     from pcbc.layout_emit import stamp
     from pcbc.layout_job import load_core
     from pcbc.place_native import place
-    from pcbc.route_native import route_stage
+    from pcbc.route_native import _route_stage_once
 
     design = load_board(work / "buck.py")
     pl = place(design, name="buck", base=work / "layout" / "probe")
     raw, _gr = load_core(design, work / "buck.py", pl, name="buck")
-    out = route_stage(design, pl.job, pl, name="buck", core_cu=stamp(design, raw))
+    out = _route_stage_once(design, pl.job, pl, name="buck", core_cu=stamp(design, raw))  # the plain order: one routing
     states = {(e["line"], e["state"]) for e in out.stats["core_ends"]}
     assert states == {("layout.core.py:2", "joined")}, states
+
+
+def _in_vin(pads, pt, grow: float = 0.3) -> bool:
+    """Is `pt` within `grow` (a stub's half width and more) of a VIN pad's copper?"""
+    from pcbc.route_geom import hull_dist2
+
+    return any(hull_dist2((pt,), p.copper.pts) <= (p.copper.r + grow) ** 2 for p in pads if p.copper is not None)
 
 
 def _vin_pads(board: Path):

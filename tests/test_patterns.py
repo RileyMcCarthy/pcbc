@@ -323,8 +323,10 @@ def test_past_hop_mm_only_the_straight_line_counts():
     # CC2 refuses since the tee (2026-10-18): every candidate that fits takes J1.B4A9's one exit (`hop.exit_rooms`).
     assert sorted(plan.refused) == ["CC2", "DRV", "LED_A"], plan.refused
     assert plan.refused["CC2"][0].rule == "exit" and "J1.B4A9 (VBUS, Path line 66 (station J1.VBUS, lead J1.B4A9)) would be left no exit" in plan.refused["CC2"][0].move
-    # 1.86x of 1.375 mm since 2026-10-17: D1 and R_LED on the 0.05 mm placement grid (direction.md §5d).
-    assert plan.refused["LED_A"][0].rule == "no candidate" and "1.86x" in plan.refused["LED_A"][0].move
+    # r3-grid alone measured 1.86x of 1.375 mm; where it meets parts-r3 (r3b-integrate, 2026-10-19) D1.1 and
+    # R_LED.2 stand on the grid at parts-r3's spacing, and no candidate has a shape. (dev-next's pin; round 4's merge
+    # of router-r3 had taken router-r3's line.)
+    assert plan.refused["LED_A"][0].rule == "no candidate" and "D1.1 at (20.3,10.95) cannot reach R_LED.2 at (19.26,10.95)" in plan.refused["LED_A"][0].move
     assert plan.refused["DRV"][0].rule == "not local" and "only the straight line between them counts" in plan.refused["DRV"][0].move
     assert HOP_MM == 6.0, "route.LOCAL_MM is 5.0; 6.0 catches node's CC2 at 4.13 mm with headroom (B.1)"
     scene, _d, _j, _t = _scene("node")

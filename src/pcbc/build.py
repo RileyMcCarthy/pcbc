@@ -1444,9 +1444,8 @@ def _dangling_core_move(text_: str, kind: str, lines, ends) -> str:
     """KiCad's `track_dangling` / `via_dangling` on a core line, worded from the route stage's own
     record of that line's free ends (`route_native.core_end_states`), never from the absence of a note:
 
-    - `dropped` / `unfinished`: the net is unfinished; its generated copper, a link to this end with it,
-      is not on the board (`docs/direction.md` §5), or this end is one of its missing links — a
-      consequence of the net's moves, not a fault of the line;
+    - `unfinished`: the net is unfinished and this end is one of its missing links — a consequence of
+      the net's errors, not a fault of the line;
     - `nothing`: a spur — nothing is left for the end to join, and KiCad calls an open end dangling;
     - `failed`: the router searched and found no path (its note is quoted);
     - `joined` / `lost` / no record: the stage says it joined the end (or found it joined), and KiCad
@@ -1454,10 +1453,6 @@ def _dangling_core_move(text_: str, kind: str, lines, ends) -> str:
     mine = [e for e in ends if e.get("line") in lines]
     what = "core via" if kind == "via_dangling" else "core track"
     states = {e["state"] for e in mine}
-    if "dropped" in states:
-        nets = sorted({e["net"] for e in mine if e["state"] == "dropped"})
-        at = "; ".join(e["owner"] for e in mine if e["state"] == "dropped")
-        return f"{text_} — this {what}'s free end ({at}) was joined by a link that was dropped with the unfinished net {', '.join(nets)} (the errors above); the line is not at fault"
     if "unfinished" in states:
         nets = sorted({e["net"] for e in mine if e["state"] == "unfinished"})
         at = "; ".join(e["owner"] for e in mine if e["state"] == "unfinished")
@@ -1763,6 +1758,10 @@ def _build_job(
                 # emitted board. `layout_check` (run inside `layout_job`) is a property check and never is.
                 entry["drc_warnings"] = gate["drc_warnings"]
                 entry["drc_by_type"] = gate.get("by_type")
+                # KiCad's DRC counts are a fact of every build that reached the arbiter, whichever way it
+                # then stops (the second refutation round: a plane split by a rule area and a net KiCad
+                # found open that the router called routed both returned with no counts).
+                result["drc"] = drc_counts(entry["drc_by_type"] or {})
                 entry["geometry"] = gate.get("geometry")
                 entry["soft"] = gate.get("soft")
                 entry["rules"] = gate.get("rules")
@@ -1838,8 +1837,18 @@ def _build_job(
                             out += [(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n) for k in range(n + 1)]
                         return out or list(item.get("pos") or ())
 
+                    open_ends: list[str] = []
                     for item in gate.get("fail_items") or ():
                         lines = {core_where[u] for u in item["uuids"] if u in core_where}
+                        if lines and item.get("type") == "unconnected" and item.get("net") in unrouted:
+                            # docs/direction.md §7b: KiCad's ratsnest line of a net the router left open is that
+                            # link's "not routed" fact (its error is above, and the router's count of open links
+                            # is held to KiCad's below), not a fault of the locked line it happens to end on.
+                            open_ends.append(
+                                f"{', '.join(sorted(lines))}: {item['text']} — an end of an open link of the unfinished net "
+                                f"{item['net']} (the errors above); the line is not at fault"
+                            )
+                            continue
                         if item.get("type") == "items_not_allowed":
                             hit = [by_uuid[u] for u in item["uuids"] if u in by_uuid]
                             lines |= {f"{a.where} (rule area{' ' + repr(a.name) if a.name else ''})" for a in areas for c in hit if any(_inside(pt, flat_points(a.points)) for pt in samples(c))}
@@ -1860,7 +1869,7 @@ def _build_job(
                             fails.append(_dangling_core_move(text_, item.get("type"), lines, (step.get("route_stats") or {}).get("core_ends") or ()))
                         else:
                             core_notes.append(text_)
-                    entry["core_drc_notes"] = core_notes
+                    entry["core_drc_notes"] = open_ends + core_notes
                 # The router's open nets against KiCad's: a net KiCad calls open that the router called
                 # done is a router bug, never a move (docs/native-plan.md §3.6). The unconnected items
                 # of the nets the router reported are the moves already in hand, not a second failure.
@@ -1910,7 +1919,7 @@ def _build_job(
                     # With nets open the plane failure joins the other gates' findings below (`also`), so the
                     # board's DRC counts are still reported beside the open links.
                     result["steps"].append(entry)
-                    result["error"] = "the planes the taps weld to: " + "; ".join(entry["planes"]["fails"]) + _core_pour_blame(objs, entry["planes"]["fails"])
+                    result["error"] = "the planes the taps weld to: " + "; ".join(entry["planes"]["fails"]) + _core_pour_blame(objs, entry["planes"]["fails"]) + "\n" + drc_line(result["drc"])
                     return result
             except KicadMissing as exc:
                 # KiCad is the arbiter: the router needs no KiCad and the board is emitted, but nothing
@@ -1968,12 +1977,18 @@ def _build_job(
             from .stackup import get_stackup, silk_limits
 
             entry["orientation"] = orient_check(final_text, design, silk_limits(get_stackup(compile_design(design).stackup)))
+            # Round 3 (2026-10-18): each tee lead at the current bench B1's model solves through it on this board, not at
+            # the even split it was sized for; a lead whose copper is rated under that current is refused.
+            from .ampacity import board_pad_geoms
+            from .tool_spice import tee_lead_fails
+
+            lead_fails, lead_rows = tee_lead_fails(final_text, doc, cs_, board_pad_geoms(final_text))
+            entry["tee_leads"] = {"fails": lead_fails, "leads": lead_rows}
 
             gate_fails = [
                 ("a path's copper meets its net outside its stations: ", junction_lines(entry["junctions"])),
-                # Postfix B7: an unrouted net's copper is withheld from the emitted board, so R-X4 on it would blame a
-                # link the router did lay ("no copper joins J_IN.1 to C_IN1.1") rather than the one that failed; the
-                # unrouted error states that net's failure.
+                # Postfix B7: R-X4 on an unrouted net would blame its order for the link that is open rather than
+                # name that link; the unrouted error states each open link of that net.
                 ("a declared path is not fed in its order: ", [f for f in entry["chains"]["fails"] if f.split(" ", 1)[0] not in unrouted]),
                 ("a differential pair is not coupled: ", entry["pairs"]["fails"]),
                 ("two grounds are tied at more than one point: ", entry["bridges"]["fails"]),
@@ -1987,6 +2002,7 @@ def _build_job(
                 # KiCad's DRC flags silk on a mask opening only where they overlap; the fab's clearance is measured here.
                 ("the silkscreen is nearer a pad's mask opening than the fab prints: ", entry["orientation"]["silk_mask"]),
                 ("the planes the taps weld to: ", entry["planes"]["fails"]),
+                ("a tee's lead carries more than its copper is rated for: ", entry["tee_leads"]["fails"]),
             ]
             if not unrouted:
                 for head, fl in gate_fails:
@@ -2013,7 +2029,7 @@ def _build_job(
                 )
                 return result
             if not gate["ok"]:
-                result["error"] = "copper is not board.py's netlist, or fails KiCad DRC: " + "; ".join(gate["fails"])
+                result["error"] = "copper is not board.py's netlist, or fails KiCad DRC: " + "; ".join(gate["fails"]) + "\n" + drc_line(result["drc"])
                 return result
             # The stamp lies outside `routed/`: written from the staged files into the staging root just before the
             # swap, with every staged path written as its canonical one, and moved in right after the directory

@@ -481,14 +481,17 @@ def path_ends(job) -> dict[str, list[tuple[str, object, object]]]:
         return out
     for c in sorted(cs.constraints, key=lambda c: c.net):
         for p in c.paths:
-            links = [lk for lk in p.links if not lk.join]
+            links = [lk for lk in p.links if not lk.lead]
             if not links or len(p.stations) < 2:
                 continue
+            # A pad of a multi-pad end station is left by its own lead, at its share's width (the tee, §1.2).
+            leads = {lk.a[0]: lk for lk in cs.links_of(c.net) if lk.lead}
             for st, lk in ((p.stations[0], links[0]), (p.stations[-1], links[-1])):
                 for pid in st:
                     ref, _dot, num = pid.partition(".")
-                    if (num, p, lk) not in out.setdefault(ref, []):
-                        out[ref].append((num, p, lk))
+                    at = leads.get(pid, lk) if len(st) > 1 else lk
+                    if (num, p, at) not in out.setdefault(ref, []):
+                        out[ref].append((num, p, at))
     return out
 
 

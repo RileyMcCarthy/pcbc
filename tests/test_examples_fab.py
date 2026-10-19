@@ -37,6 +37,19 @@ from conftest import copy_board_file
 EXAMPLES = vehicle_examples()  # buck is the pre-migration board here: conftest.vehicle_examples
 COMPLETE = ("blinky", "buck")
 UNFINISHED = ("c3_usb", "node")
+UNFINISHED_NET = {
+    # The net each unfinished example leaves open, and whether any generated copper of it was laid (kept since the
+    # merge of planes-r2, 2026-10-18: an unfinished net keeps its routed links); `(None, gate)` for one that routes every
+    # link and stops at the route stage's gates, on the gate its error starts with. Since round 3 (2026-10-18,
+    # `verify/r3-router/t6-decl-*.json`) both route every link (node's U3.5 and c3_usb's R_CC2.1 keep their one way out)
+    # and stop on the USB pair's coupling, as both boards' pair did beside their open links before.
+    # Measured 2026-10-18 since the tee (docs/net-path-physics.md "The tee"; verify/tee/tests/run6-kicad.log): c3_usb's
+    # VBUS is finished and CC2 is open (its hop refuses to close J1.B4A9's one exit, and the router finds no way from
+    # J1.B5), with nothing of CC2 laid; node's VBUS lays its tee and stays open on the off-path link U2.3 -> U3.5.
+    # Both were VBUS (2026-09-25 to 2026-10-17).
+    "c3_usb": (None, "a differential pair is not coupled: pair USB_DN/USB_DP"),
+    "node": (None, "a differential pair is not coupled: pair USB_DN/USB_DP"),
+}
 
 BAR = {
     # Ceilings on the copper bar of the emitted board (`copper_bar` totals), native router. `vias` is
@@ -191,18 +204,9 @@ RETURNS = {
         # Re-measured 2026-10-16 (integrate, verify/integrate/measure-repin.log): (21.89, 20.366), 1.646 mm to the GND
         # via at (23.1999, 21.3628); was (20.874, 20.366), 1.96. 106876f anchors a Place(to=) on the pads of the pin it
         # names, which moves C_3V3, C_VBUS, C_VBUS_HF, J1, U3, R_CC1 and R_CC2, and with U3 its USB_DP join.
-        # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: (21.89, 20.62), 1.5058 mm; was (21.89, 20.366),
-        # 1.646. U3 is UMW's USBLC6 land now, and its USB_DP join moved with it.
-    # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: the declared node's USB_DN leaves F.Cu under U3
-    # through two vias, net_change both (GND on In1.Cu, 3V3 on In2.Cu); dev's build kept the pair on F.Cu. U3 sits at
-    # (30.90, 34.20) rot 90 (UMW's land) where dev's sat at (32.39, 33.96) rot 180 (KiCad's, the same pads turned 270), U2 at
-    # (26.80, 31.55) where it sat at (28.05, 31.30) (EasyEDA's F.CrtYd is the body, its pads 1.05 mm outside it, and
-    # `left=26` places that box). With U2 put back at (28.05, 31.30) U3 lands at (31.90, 34.20) and USB_DN still takes two
-    # vias (verify/r3-parts/decl-node-u2fix.json), so U2's move alone is not the cause.
-        ("USB_DN", (20.874, 18.08), "lost", 2.2859),
-        ("USB_DN", (20.874, 20.112), "lost", 2.6361),
-        ("USB_DP", (20.112, 23.668), "lost", 3.8594),
-        ("USB_DP", (21.636, 20.874), "lost", 1.6355),
+        # Round 3 (2026-10-18, verify/r3-router: the USB_DP route moves with CC2 routed and VBUS's tee): (23.16, 19.604),
+        # 0.9674 mm to the GND via at (23.1, 18.6385), inside RETURN_MM and `lost` all the same (decided before a distance).
+        ("USB_DP", (23.16, 19.604), "lost", 0.9674),
     ),
     # Restored 2026-10-19 (r3b-integrate): the r3-grid/parts-r3 merge (531efd1) dropped node's row. Measured where they
     # meet (verify/r3b-integrate, the declared node built on e1a577a): parts-r3's two USB_DN vias by U3, net_change both,
@@ -221,10 +225,14 @@ PARALLEL = {
     # its LOAD changes no layer; c3_usb's 3V3 (0.5 A, Path line 268) changes layer twice through one 0.4 mm barrel.
     "blinky": {},
     "buck": {},
-    # Re-measured 2026-10-18 (verify/r3-parts) on the parts round's lands: the two groups at (9.698, 12.492) and (35.098, 10.46)
-    # (were (9.952, 12.746) and (34.082, 11.476)); U1's and U2's lands moved the 3V3 path's layer changes, still one barrel each.
-    "c3_usb": {"3V3": (((10.206, 12.492), 1, 1), ((31.542, 9.952), 1, 1))},  # r3-grid; ((9.952, 12.746), (34.082, 11.476)) before
-    "node": {},
+    # Round 3 (2026-10-18, verify/r3-router): VBUS finishes on both vehicles. c3_usb's 0.5 A VBUS changes layer five
+    # times through one 0.4 mm barrel each (the leads' and the trunk's); node's 1 A trunk through a 2-via group, each
+    # 0.5 A lead through one barrel.
+    "c3_usb": {
+        "3V3": (((9.952, 12.746), 1, 1), ((34.082, 11.476), 1, 1)),
+        "VBUS": (((17.826, 21.128), 1, 1), ((30.018, 12.238), 1, 1), ((30.018, 14.524), 1, 1), ((32.05, 9.952), 1, 1), ((21.89, 21.128), 1, 1)),
+    },
+    "node": {"VBUS": (((27.859, 36.2156), 1, 1), ((28.0368, 32.8374), 2, 2), ((32.1262, 36.2156), 1, 1))},
     "ds2": {},
 }
 
@@ -240,15 +248,15 @@ UNFINISHED_PLANES = {
     # four-layer pours in this repo: the plane gate (`build._plane_gate`) is asked of them on every
     # build even though the board stops at `VBUS`, and this is the only place that answer is held
     # (the second refutation round, major 4: inner-layer island blindness passed the suite).
-    # c3_usb: 1053.27 since 106876f (a Place(to=) anchors on its named pin; U3, J1 and five passives moved), re-measured
-    # 2026-10-16 (verify/integrate/measure-repin.log); 1053.82 from 2026-10-02; 1070.36 before VBUS and 3V3 became Paths.
-    # Re-measured 2026-10-17 on the parts round's lands (EasyEDA's/UMW's for U1, U2, U3 and KT-0603R's for D1; the pads and
-    # their placement moved): c3_usb 1053.27 -> 1049.08, node 3V3 2517.18 -> 2516.29, GND 2544.56 -> 2543.67.
-    # 1051.17 since r3-grid (2026-10-18: every origin on the 0.05 mm grid; the copper over the pour moved with its parts).
-    "c3_usb": {"GND B.Cu": (1, 1051.17)},
-    # node 2516.29 / 2543.67 where r3-grid and parts-r3 meet (r3b-integrate, 2026-10-19): parts-r3's values; 2517.18 /
-    # 2544.56 on r3-grid alone.
-    "node": {"3V3 In2.Cu": (1, 2516.29), "GND In1.Cu": (1, 2543.67)},  # GND 2545.0 before physics-subjects PR 3-8 (re-measured 2026-10-02)
+    # c3_usb: 1026.35 since the tee (2026-10-18; verify/tee/tests/run7.log): VBUS is finished, its leads and trunk run on
+    # B.Cu through the pour; 1053.27 from 106876f (2026-10-16); 1070.36 before VBUS and 3V3 became Paths. node: 2511.73 /
+    # 2539.11 with the tee and planes-r2 merged (2026-10-18, verify/r3-router/merge-decl-node.pin.json): the unfinished
+    # VBUS keeps its five routed links, tee included, and their inner-layer vias cut both planes; 2516.29 / 2543.67 with
+    # the tee alone; 2517.18 / 2544.56 before.
+    # Round 3 (2026-10-18, verify/r3-router/t6-decl-*.json): c3_usb 1023.17 (CC2 routes, and the exits kept for single-exit
+    # pads move other copper), node 2510.84 / 2538.22 (VBUS finishes: U3.5's branch and via).
+    "c3_usb": {"GND B.Cu": (1, 1023.17)},
+    "node": {"3V3 In2.Cu": (1, 2510.84), "GND In1.Cu": (1, 2538.22)},  # GND 2545.0 before physics-subjects PR 3-8 (re-measured 2026-10-02)
 }
 
 OVERLAPS = {
@@ -257,15 +265,28 @@ OVERLAPS = {
     # itself and USB_DN's 0.926 mm fold (its turn is joined by other copper, so no tail is cut) are
     # dropped. node: USB_DP's fold at (32.232,32.665) is dropped with the container's tail (nothing else
     # is at the turn), and GND's second tap stub is cut back to the first tap's via.
-    # Re-measured 2026-10-17 on the parts round's lands: c3_usb's USB_DP also folds once; node's USB_DP drops two runs and no
-    # longer folds.
-    # Re-measured 2026-10-18 (r3-grid, every origin on the 0.05 mm grid, overlap_mm still 0): c3_usb's USB_DP run along
-    # itself (1.364 mm) and a 0.742 mm 3V3 stub are dropped; EN's and USB_DN's no longer arise. node: a 0.957 mm USB_DN
-    # stub at J1 is dropped; GND's second tap and USB_DP's fold no longer overlap.
-    "c3_usb": [("3V3", "dropped"), ("USB_DP", "dropped")],
-    # node where r3-grid and parts-r3 meet (r3b-integrate, 2026-10-19): one GND, two USB_DN and two USB_DP pieces
-    # laid over their own net's copper, each dropped, 0 mm left.
-    "node": [("GND", "dropped"), ("USB_DN", "dropped"), ("USB_DN", "dropped"), ("USB_DP", "dropped"), ("USB_DP", "dropped")],
+    # c3_usb: two more USB_DP drops since the tee (2026-10-18; verify/tee/tests): the pair routes round J1.B4A9's kept
+    # exit. EN's since physics-subjects PR 3 (re-measured 2026-10-02). node's VBUS since 2026-10-16: the unfinished net
+    # keeps the links that routed, and one of its runs laid along its own copper is dropped by the merge (with the tee too,
+    # verify/r3-router/merge-decl-node.pin.json).
+    "c3_usb": [("EN", "dropped"), ("USB_DN", "dropped"), ("USB_DP", "dropped"), ("USB_DP", "dropped"), ("USB_DP", "dropped")],
+    "node": [("GND", "trimmed"), ("USB_DP", "folded"), ("VBUS", "dropped")],
+}
+
+UNFINISHED_SWEPT = {
+    # (kind, net, reason, owner) of what `route_native.prune_dangling` removed from each unfinished example, sorted.
+    # c3_usb since the tee (2026-10-18, verify/tee/tests/run8.log): VBUS is finished, and U3.5's fanout escape (a via and
+    # its stub) is left joined on one layer once the off-path branch reaches U3.5 another way.
+    "c3_usb": [("seg", "VBUS", "fanout", "U3.5"), ("via", "VBUS", "fanout", "U3.5")],
+    "node": [],
+}
+
+UNFINISHED_OPEN = {
+    # {net: open links} on each unfinished example, the router's count and KiCad's: none on either since round 3
+    # (2026-10-18, verify/r3-router/t6-decl-*.json); CC2's one and VBUS's one with the tee and planes-r2; VBUS's six on
+    # both until 2026-10-16, two until the tee.
+    "c3_usb": {},
+    "node": {},
 }
 
 UNFINISHED_THERMAL = {
@@ -598,7 +619,7 @@ def test_an_unfinished_example_is_a_move_and_never_a_package(tmp_path: Path, nam
     starts `unrouted:`, one move per failed link naming what is in the way by its `board.py` line and
     a problem file for each, KiCad's open nets are exactly the router's, **0 DRC errors** on the
     emitted board, no traceback, no `fab/` and no route stamp. Measured 2026-09-25: `VBUS` on both,
-    at the USB-C connector J1."""
+    at the USB-C connector J1; since 2026-10-18 (the tee) `UNFINISHED_NET`."""
     import json
 
     src = EXAMPLES / name
@@ -607,23 +628,31 @@ def test_an_unfinished_example_is_a_move_and_never_a_package(tmp_path: Path, nam
     shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)
     result = build_job(board, upto="fab", force=True)
     err = str(result.get("error"))
-    assert err.startswith("unrouted: VBUS") and "Traceback" not in err, err
-    assert result["unrouted"] == ["VBUS"] and not result.get("ok"), result.get("unrouted")
+    open_net, gate = UNFINISHED_NET[name]
+    if open_net is None:
+        assert err.startswith(gate) and "Traceback" not in err and not result.get("unrouted") and not result.get("ok"), err
+    else:
+        assert err.startswith(f"unrouted: {open_net}") and "Traceback" not in err, err
+        assert result["unrouted"] == [open_net] and not result.get("ok"), result.get("unrouted")
     route = next(s for s in result["steps"] if s["stage"] == "route")
-    assert set(route["unconnected_nets"]) == set(result["unrouted"]), (route["unconnected_nets"], result["unrouted"])
+    assert set(route["unconnected_nets"]) == set(result.get("unrouted") or ()), (route["unconnected_nets"], result.get("unrouted"))
     assert not [k for k in route["drc_by_type"] if k.startswith("error:")], route["drc_by_type"]
     assert not [k for k in route["drc_by_type"] if k.endswith(("track_dangling", "via_dangling"))], route["drc_by_type"]
     layout = tmp_path / "layout" / name
     assert not (layout / "fab").exists() and not (layout / "inputs.json").exists()
     assert result["plan"][-1] == "fab" and [s["stage"] for s in result["steps"]][-1] == "route", "fab never ran"
-    # Every generated piece of an unfinished net is left out, and one closing line says so (the
-    # refuters' D1: 13 `Seg`s of VBUS stood in c3_usb's layout.gen.py while VBUS was "unrouted").
-    # A path link's failure says "did not route at <width>" (docs/physics-subjects.md PR 3: VBUS is a Path now).
-    links = [m for m in result["moves"] if "cannot reach" in m or " did not route at " in m]
-    tail = [m for m in result["moves"] if m not in links]
-    assert tail == [m for m in tail if m.startswith("VBUS: unfinished, so none of its generated copper")] and len(tail) == 1, tail
-    gen = (layout / "routed" / "layout.gen.py").read_text()
-    assert '("VBUS"' not in gen, "no VBUS object in layout.gen.py"
+    # An unfinished net keeps the links that routed (2026-10-16), and one closing line says how many are open
+    # and that the rest are on the board (the refuters' D1: 13 `Seg`s of VBUS once stood in c3_usb's
+    # layout.gen.py with no line saying so). A path link's failure says "did not route at <width>"
+    # (docs/physics-subjects.md PR 3: VBUS is a Path now).
+    moves = result.get("moves") or []
+    links = [m for m in moves if "cannot reach" in m or " did not route at " in m]
+    tail = [m for m in moves if m not in links]
+    if open_net is not None:
+        assert len(tail) == 1 and tail[0].startswith(f"{open_net}: unfinished: {len(links)} link") and "that routed are in layout.gen.py" in tail[0], tail
+    else:
+        assert moves == [], moves
+    assert route["open_links"]["kicad"] == UNFINISHED_OPEN[name], route["open_links"]
     # One move per missing link (the refuters counted three moves for node's two).
     assert len(links) == sum(t - d for d, t in route["links"].values()), (len(links), route["links"])
     for move in links:
@@ -637,7 +666,7 @@ def test_an_unfinished_example_is_a_move_and_never_a_package(tmp_path: Path, nam
         assert "has no Place()" not in way, way
         f = move.split("Problem file: ")[1].split("/")[-1].strip()
         doc = json.loads((layout / "routed" / "unrouted" / f).read_text())
-        assert doc["net"] == "VBUS" and doc["scene_near"], doc
+        assert doc["net"] == open_net and doc["scene_near"], doc
     # The gates still run on the emitted board when it stops before fab (docs/native-plan.md, item 10),
     # so what they say is pinned here too (the second refutation round, major 4). The planes: every
     # plane one island at its recorded area, from the gate inside `pcbc build` and from the board.
@@ -656,16 +685,20 @@ def test_an_unfinished_example_is_a_move_and_never_a_package(tmp_path: Path, nam
     assert got == UNFINISHED_THERMAL[name], (name, thermal["arrays"])
     assert thermal["fails"] == [] and thermal["blockers"] == 0, thermal
     assert thermal["via_in_pad_ours"] == thermal["via_in_pad_inside"] == sum(v[1] for v in UNFINISHED_THERMAL[name].values()), thermal
-    # What the dangling sweep removed: nothing on either board (major 7; ds2's five are in test_patterns).
-    assert route["route_stats"]["dangling_removed"] == [], route["route_stats"]["dangling_removed"]
+    # What the dangling sweep removed (major 7; ds2's five are in test_patterns). Since 2026-10-16 an unfinished net's
+    # copper is kept, so the sweep, not the drop of the whole net, is what takes an escape that joins nothing.
+    swept = sorted((r["kind"], r["net"], r["reason"], r["owner"]) for r in route["route_stats"]["dangling_removed"])
+    assert swept == UNFINISHED_SWEPT[name], route["route_stats"]["dangling_removed"]
     # Same-net copper laid over itself: what `route_native.merge_overlaps` resolved, and 0 mm left (the
     # third refutation round measured c3_usb 4.622 mm over 2 pairs — USB_DP along itself, USB_DN folded
     # back — and node 0.974 mm, GND's two overlapping taps and a USB_DP fold; `fix3/acc/table.md`).
     assert route["route_stats"]["overlap_mm"] == 0.0, route["route_stats"]["overlaps_merged"]
     done = sorted((r["net"], "folded" if "folded" in r else "dropped" if "dropped" in r else "trimmed") for r in route["route_stats"]["overlaps_merged"])
     assert done == OVERLAPS[name], route["route_stats"]["overlaps_merged"]
-    # The router's open links against KiCad's, net by net: VBUS's six, and nothing else anywhere.
-    assert route["open_links"] == {"router": {"VBUS": 6}, "kicad": {"VBUS": 6}}, route["open_links"]
+    # The router's open links against KiCad's, net by net: the open net's, one per open-link error, and nothing else
+    # anywhere. Six VBUS links on both boards until 2026-10-16, when the unfinished net began to keep the links that routed.
+    want_open = UNFINISHED_OPEN[name]
+    assert route["open_links"] == {"router": want_open, "kicad": want_open} and len(links) == sum(want_open.values()), (route["open_links"], len(links))
     if name == "node":
         # And the gate can fail on an inner plane: a 3V3 track laid across In1.Cu, edge to edge, and
         # KiCad's refill cuts the GND plane in two. `_plane_gate` must say so; a plane reader blind to
@@ -700,8 +733,9 @@ def test_migrated_buck_carries_its_paths_and_names_the_switch_pinch():
 
     Re-measured 2026-10-02 after docs/physics-subjects.md PR 3 (the net carries no current; VIN's 1.36 A is its Path's,
     and junction rule 2 holds VIN's copper apart, O5): SW now routes (on F.Cu at 0.781 mm), an off-path branch is the
-    0.16 mm class floor, and VIN is the net left open, with the error that says so (§10.1's prediction). An
-    unfinished net ships none of its generated copper."""
+    0.16 mm class floor, and VIN is the net left open, with the error that says so (§10.1's prediction). Since
+    2026-10-16 an unfinished net keeps the links that routed: VIN's J_IN.1 -> C_IN2.1 and its other links ship,
+    and C_IN2.1 -> C_IN1.1 is the one link KiCad counts open."""
     from conftest import routed_result
     from pcbc.fab import board_roles
     from pcbc.layout_job import roles_doc
@@ -721,8 +755,8 @@ def test_migrated_buck_carries_its_paths_and_names_the_switch_pinch():
     ), err
     # Postfix B6: U1.3 is U1.VIN, the last station of the same Path, not off-path copper.
     assert "U1.3 [VIN, station U1.VIN of Path line 53, not an end of this link]" in err and "U1.3 [VIN, off-path copper]" not in err, err
-    # Postfix B7: VIN's copper is withheld (unfinished net), so R-X4 would blame a link the router laid; the link that
-    # failed (C_IN2.1 -> C_IN1.1 since r3-grid, J_IN.1 -> C_IN2.1 on r2) is the one the unrouted line names.
+    # Postfix B7: R-X4 is not reported for the unfinished VIN: it would blame VIN's order, and the unrouted line
+    # names the link that failed, C_IN2.1 -> C_IN1.1.
     assert "not fed in its order" not in err, err
     text = out.read_text()
     design = load_board(board)
@@ -743,4 +777,5 @@ def test_migrated_buck_carries_its_paths_and_names_the_switch_pinch():
             assert i["key"][0] == "seg" and i["w"] == {"F.Cu": 0.781, "B.Cu": 1.09}[i["key"][1]], (key, i)
     assert {i["w"] for i in by_owner["5V"] if i["key"][0] == "seg"} == {0.16}, "C_OUT2.1's off-path branch at the class floor (PR 3)"
     assert path_copper_failures(compile_design(design), board_roles(text)) == [], "every path's width, vias, layers and groups hold"
-    assert not any(i["net"] == "VIN" for i in roles.items), "VIN is unfinished: none of its generated copper ships (docs/direction.md §5)"
+    assert any(i["net"] == "VIN" for i in roles.items), "VIN is unfinished and keeps the links that routed"
+    assert route["open_links"]["kicad"] == {"VIN": 1} == route["open_links"]["router"], route["open_links"]

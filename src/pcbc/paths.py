@@ -927,17 +927,19 @@ def _compile_one(design: Design, cs: ConstraintSet, c: Constraint, req, p: PathR
             Link(
                 net=p.net, a=a, b=b, written=(p.pads[i], p.pads[i + 1]), source=f"Path line {p.line}", key=f"{a[0]}~{b[0]}",
                 width=w_i, via=via_i, group=group_i, layers=layers, current=cur_i if p.amps is not None or kp is None else None,
-                keep_away=keep_away, sense=kp is not None, join=False, line=p.line, kind=p.kind if kp is not None else None,
+                keep_away=keep_away, sense=kp is not None, lead=False, line=p.line, kind=p.kind if kp is not None else None,
                 amps_written=p.amps is not None, layers_src=layers_src, vias_src=vias_src,
                 z_se=tuple((lay, z) for lay, (_w, z) in z_widths.items()), reference=tuple(sorted(refs.items())) if (p.z_se_ohm is not None or p.reference is not None) else (),
             )
         )
-    # The join of a multi-pad end station (§1.2): built once, by the first path (in file order) that
-    # ends there, at the station's throughput: the larger of the summed declared currents of the paths
-    # that enter it (it is their last station) and of those that leave it (their first). Refutation
-    # round 2: each path used to build its own join at the largest single current while labelling it
-    # with its own, so J1.VBUS shared by a 0.3 A and a 2 A path carried two joins, one sized for 2 A and
-    # labelled 0.3 A, and neither for the 2.3 A the station's pads pass between them.
+    # The tee of a multi-pad end station (§1.2; owner, 2026-10-18: "go with the tee for the VBUS jumper"): one
+    # lead per pad, each sized for its share of the station's current, merging into the trunk (this path's
+    # station link, sized for the full current) at one tee point near the station. No pad-to-pad jumper.
+    # Built once, by the first path (in file order) that ends or starts there, at the station's throughput:
+    # the larger of the summed declared currents of the paths that enter it (it is their last station) and
+    # of those that leave it (their first) (refutation round 2: J1.VBUS shared by a 0.3 A and a 2 A path
+    # passes 2.3 A between its pads and its trunks). The share is an assumption, said wherever it is used:
+    # the board files do not say how the mate divides the current between the pads, so it is split evenly.
     for i in (0, len(st) - 1):
         s = st[i]
         if len(s) < 2:
@@ -949,20 +951,26 @@ def _compile_one(design: Design, cs: ConstraintSet, c: Constraint, req, p: PathR
         a_out = sum(q.amps for q, qs in paths if q.amps is not None and qs[0] == s)
         jamps = max(a_in, a_out) if (a_in or a_out) else None
         here = la[0] if i == 0 else la[-1]  # the link of this path that meets the station
-        width, current, via, group = per_link[here]
-        jw, jcur = width, current
-        if jamps is not None and (here is None or abs(jamps - here) > 1e-12):
-            got = [_current_width(jamps, dt, stack, _reference_for(stack, lay, planes), lay) for lay in layers]
-            jw = tuple((lay, g[0]) for lay, g in zip(layers, got))
-            jcur = got[0][1] if got else current
-        jgroup = make_group(cs, p.net, jamps, dt, via, jw) if jamps else group
-        links.append(
-            Link(
-                net=p.net, a=s, b=s, written=(p.pads[i], p.pads[i]), source=f"Path line {p.line} (station {p.pads[i]})", key="~".join(s),
-                width=jw, via=via, group=jgroup, layers=layers, current=jcur, keep_away=keep_away, sense=kp is not None, join=True,
-                line=p.line, kind=p.kind if kp is not None else None, amps_written=jamps is not None, layers_src=layers_src, vias_src=vias_src,
+        n = len(s)
+        if jamps is not None:
+            share = jamps / n
+            lw, lcur, lvia, lgroup = sized(share)
+            said = (
+                f"{p.pads[i]}'s {_g(jamps)} A split evenly over its {n} pads ({', '.join(s)}), {_g(share)} A per lead: an assumption, "
+                f"since the board files do not say how the mate divides the current between the pads"
             )
-        )
+        else:
+            lw, lcur, lvia, lgroup = per_link[here]
+            said = f"{p.pads[i]} carries no declared current; its {n} leads take the Path's numbers"
+        for x in s:
+            links.append(
+                Link(
+                    net=p.net, a=(x,), b=(), written=(p.pads[i], p.pads[i]), source=f"Path line {p.line} (station {p.pads[i]}, lead {x})", key=f"{x}~{p.pads[i]}",
+                    width=lw, via=lvia, group=lgroup, layers=layers, current=lcur, keep_away=keep_away, sense=kp is not None, lead=True,
+                    line=p.line, kind=p.kind if kp is not None else None, amps_written=jamps is not None, layers_src=layers_src, vias_src=vias_src,
+                    tee=s, share=said,
+                )
+            )
     length = p.length_mm if p.length_mm is not None else (kp.length_mm if kp is not None else None)
     length_src = f"Path line {p.line}" if p.length_mm is not None else ""
     if length is None and c.pair is not None and c.pair.length_mm is not None:
@@ -1000,11 +1008,10 @@ def _path_lines(design: Design, cs: ConstraintSet, c: Constraint, req, planes) -
             # §5: each link at its own current, the sum of the draws beyond it.
             draws = ", ".join(f"{k} {_g(a)} A" for k, a in p.draws)
             parts = []
-            for lk in (x for x in p.links if not x.join):
+            for lk in (x for x in p.links if not x.lead):
                 parts.append(f"link {lk.written[0]} -> {lk.written[1]} {_g(lk.current.amps) if lk.current else '?'} A: {_link_text(stack, planes, p, lk)}")
             text = f"draws {draws}, {_g(p.amps)} A from {p.written[0]}; " + "; ".join(parts)
-            for j in (x for x in p.links if x.join):
-                text += f"; {j.written[0]}'s pads joined at {_g(j.current.amps) if j.current else '?'} A (join {j.key}, conservative: each pad carries part of the current)"
+            text += _tee_text(stack, planes, p)
             out.append(f"{head}: {text}")
             continue
         lk = p.links[0]
@@ -1021,8 +1028,7 @@ def _path_lines(design: Design, cs: ConstraintSet, c: Constraint, req, planes) -
             text += f"; {lay} over {dict(lk.reference).get(lay, '?')}: {z.line()}"
         if p.kind is not None:
             text += f"; meets {net} only inside {p.written[0]}, its first station"
-        for j in (x for x in p.links if x.join):
-            text += f"; {j.written[0]}'s pads joined at {_g(j.current.amps) if j.current else '?'} A (join {j.key}, conservative: each pad carries part of the current)"
+        text += _tee_text(stack, planes, p)
         out.append(f"{head}: {text}")
     if c.fielded() and c.off_path:
         # §6: a branch no Path names carries no declared current; the report says what its copper carries.
@@ -1035,6 +1041,27 @@ def _path_lines(design: Design, cs: ConstraintSet, c: Constraint, req, planes) -
             if biggest is not None:
                 line += f", not Path line {biggest.line}'s {_g(max(link_amps(biggest)))} A"
             out.append(line)
+    return out
+
+
+def _tee_text(stack: Stackup, planes, p: PathSpec) -> str:
+    """`; J1.VBUS's tee: a lead from each pad, J1.VBUS's 1 A split evenly ...` for each multi-pad end station whose tee
+    this Path builds (§1.2): the leads' share and its assumption, their numbers, the trunk, and where the tee point
+    may sit."""
+    out = ""
+    seen: dict[tuple[str, ...], list[Link]] = {}
+    for lk in p.links:
+        if lk.lead:
+            seen.setdefault(lk.tee, []).append(lk)
+    for pads, leads in seen.items():
+        lk = leads[0]
+        trunk = next((x for x in p.links if not x.lead and pads in (x.a, x.b)), None)
+        far = (trunk.written[1] if trunk.a == pads else trunk.written[0]) if trunk is not None else "?"
+        out += (
+            f"; {lk.written[0]}'s tee: a lead from each pad, {lk.share}: {_link_text(stack, planes, p, lk)}; the leads meet "
+            f"the trunk to {far}, sized for the full current, only at one tee point within the station's span (its two "
+            f"farthest pad centres) of each pad"
+        )
     return out
 
 
@@ -1071,7 +1098,7 @@ def _impedance(c: Constraint, req, stack: Stackup, planes) -> list[str]:
     piece of copper), and an impedance with no plane under one of its layers (E20)."""
     out: list[str] = []
     for p in c.paths:
-        for lk in (x for x in p.links if not x.join):
+        for lk in (x for x in p.links if not x.lead):
             if p.z_se_ohm is None:
                 continue
             zl = dict(lk.z_se)

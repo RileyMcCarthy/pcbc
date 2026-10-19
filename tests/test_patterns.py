@@ -282,7 +282,9 @@ def test_a_hop_that_walks_is_not_a_hop():
     (19.26, 10.95) on the 0.05 mm grid (parts-r3 alone: (20.26, 10.95), (19.24, 10.95)); r3-grid alone refused on a
     1.903x detour."""
     plan, _d, _j, _t = _plan("c3_usb")
-    assert sorted(plan.refused) == ["LED_A"], plan.refused
+    # CC2 refuses since the tee (2026-10-18): every candidate that fits takes J1.B4A9's one exit (`hop.exit_rooms`).
+    assert sorted(plan.refused) == ["CC2", "LED_A"], plan.refused
+    assert plan.refused["CC2"][0].rule == "exit" and "J1.B4A9 (VBUS, Path line 209 (station J1.VBUS, lead J1.B4A9)) would be left no exit" in plan.refused["CC2"][0].move
     assert plan.refused["LED_A"][0].move == (
         "hop LED_A: D1.1 at (20.3,10.95) cannot reach R_LED.2 at (19.26,10.95) on F.Cu.\n"
         "  In the way: no link fits between the exits these pads have on F.Cu (D1.1: left, down, up, right; R_LED.2: right, down, up) — "
@@ -318,10 +320,11 @@ def test_past_hop_mm_only_the_straight_line_counts():
     plan, _d, _j, _t = _plan("node")
     # LED_A refused on its detour (D1.2 to R_LED.2: 1.885x the 1.336 mm between them) from 2026-10-03; since the parts round
     # (2026-10-17) D1.1 (KT-0603R's A) stands 1.02 mm from R_LED.2 and no candidate has a shape (test above, on c3_usb).
-    assert sorted(plan.refused) == ["DRV", "LED_A"], plan.refused
-    # r3-grid alone measured 1.86x of 1.375 mm; where it meets parts-r3 (r3b-integrate, 2026-10-19) D1.1 and
-    # R_LED.2 stand on the grid at parts-r3's spacing, and no candidate has a shape.
-    assert plan.refused["LED_A"][0].rule == "no candidate" and "D1.1 at (20.3,10.95) cannot reach R_LED.2 at (19.26,10.95)" in plan.refused["LED_A"][0].move
+    # CC2 refuses since the tee (2026-10-18): every candidate that fits takes J1.B4A9's one exit (`hop.exit_rooms`).
+    assert sorted(plan.refused) == ["CC2", "DRV", "LED_A"], plan.refused
+    assert plan.refused["CC2"][0].rule == "exit" and "J1.B4A9 (VBUS, Path line 66 (station J1.VBUS, lead J1.B4A9)) would be left no exit" in plan.refused["CC2"][0].move
+    # 1.86x of 1.375 mm since 2026-10-17: D1 and R_LED on the 0.05 mm placement grid (direction.md §5d).
+    assert plan.refused["LED_A"][0].rule == "no candidate" and "1.86x" in plan.refused["LED_A"][0].move
     assert plan.refused["DRV"][0].rule == "not local" and "only the straight line between them counts" in plan.refused["DRV"][0].move
     assert HOP_MM == 6.0, "route.LOCAL_MM is 5.0; 6.0 catches node's CC2 at 4.13 mm with headroom (B.1)"
     scene, _d, _j, _t = _scene("node")
@@ -536,9 +539,9 @@ def test_every_shape_b0_names_is_in_the_enumeration():
 
 def test_a_hop_refuses_rather_than_reordering_or_narrowing():
     """B.0: a pattern emits nothing at all when nothing clears. A refused net has no pieces, and every
-    refusal names a rule of A.4 (or `no candidate`, `detour`, `not local`, `lane`) plus a move ending
-    in a `board.py` edit."""
-    known = {"copper", "hole_to_copper", "hole_to_hole", "edge", "no candidate", "detour", "not local", "lane", "no layer"}
+    refusal names a rule of A.4 (or `no candidate`, `detour`, `not local`, `lane`, `exit`: every fitting candidate
+    takes a current Path's last exit, `hop.exit_rooms`) plus a move ending in a `board.py` edit."""
+    known = {"copper", "hole_to_copper", "hole_to_hole", "edge", "no candidate", "detour", "not local", "lane", "no layer", "exit"}
     for name in ALL:
         plan, _d, _j, _t = _plan(name)
         for r in plan.refusals():
@@ -567,8 +570,8 @@ DS2_BAR = {"segments": 229, "vias": 0, "off45": 0, "micro": 16, "mm": 434.6, "de
 """The DS2 Addon's copper bar on the native router's emitted board (`copper_bar` totals), re-recorded
 2026-09-25 (`scratchpad/native/fix2/measure_r.py`; the KRT-era numbers, 315 segments / 17 leftover vias /
 508.3 mm, are the old router's and say nothing about this one). Ceilings, like `test_examples_fab.BAR`.
-The board stops at `REFN_F` (unrouted; its generated copper is dropped, `route_native.drop_unfinished`), so
-routing `REFN_F` will raise `segments` and `mm`, and that move should be read. `vias` is `vias_leftover`:
+The board stops at `REFN_F` (unrouted; until 2026-10-16 its generated copper was dropped, now its routed links
+stay, `docs/direction.md` §5), so routing `REFN_F` will raise `segments` and `mm`, and that move should be read. `vias` is `vias_leftover`:
 copper no `pcbc:` group names, none natively. The worst detour is `ADC_TX`, 2.48. Re-recorded 2026-09-26
 (`scratchpad/native/fix3/acc/table.md`): 144 -> 142 segments and 415.3 -> 411.9 mm, exactly the 3.487 mm the
 third refutation round measured laid over same-net copper (two segments dropped, one cut back;

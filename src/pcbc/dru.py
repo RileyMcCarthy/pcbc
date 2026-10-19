@@ -184,12 +184,12 @@ def rules(cs: ConstraintSet) -> list[DruRule]:
     # whole-node Path's own (KD 12), and a pair's preset budget.
     for c in cs.constraints:
         whole = c.whole_node_path() if hasattr(c, "whole_node_path") else None
-        steps = [lk for lk in whole.links if not lk.join] if whole is not None else []
+        steps = [lk for lk in whole.links if not lk.lead] if whole is not None else []
         if not c.via.allowed or (steps and all(not lk.via.allowed for lk in steps)):
             out.append(DruRule(f"novia_{slug(c.net)}", "(constraint via_count (max 0))", f"A.NetName == '{c.net}'"))
     for c in cs.constraints:
         whole = c.whole_node_path() if hasattr(c, "whole_node_path") else None
-        steps = [lk for lk in whole.links if not lk.join] if whole is not None else []
+        steps = [lk for lk in whole.links if not lk.lead] if whole is not None else []
         budget = c.via.count_max if c.via.allowed else None
         if steps and all(lk.via.allowed for lk in steps) and steps[0].via.count_max is not None:
             budget = steps[0].via.count_max

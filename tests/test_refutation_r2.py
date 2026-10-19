@@ -111,10 +111,12 @@ def test_f_cu_is_sized_for_the_pour_the_board_has(tmp_path: Path):
 # --- physics: a multi-pad station shared by two paths -------------------------------------------------
 
 
-def test_a_shared_multi_pad_station_is_joined_once_at_its_throughput(tmp_path: Path):
+def test_a_shared_multi_pad_station_is_teed_once_at_its_throughput(tmp_path: Path):
     """Major (physics + tests): J1.VBUS (two pads) is the first station of a 0.3 A and a 2 A path. Each
     path used to build its own join at the larger single current while labelling it with its own, so
-    one join read 2 A wide and 0.3 A. The join is built once, at the 2.3 A the station's pads pass."""
+    one join read 2 A wide and 0.3 A. Since the owner's tee (2026-10-18) the station's leads are built once,
+    by the first path, each at its even share of the 2.3 A the station passes (1.15 A), the assumption said
+    in the lead's record; each trunk keeps its own path's current; no lead runs pad to pad."""
     work = tmp_path / "node"
     shutil.copytree(EXAMPLES / "node", work, ignore=shutil.ignore_patterns("layout"))
     text = (work / "node.py").read_text()
@@ -124,12 +126,19 @@ def test_a_shared_multi_pad_station_is_joined_once_at_its_throughput(tmp_path: P
     write_split(work / "node.py", text)
     cs = compile_constraints(load_board(work / "node.py"))
     assert cs.refusals == ()
-    joins = [lk for lk in cs.links_of("VBUS") if lk.join]
-    assert [(j.key, j.current.amps, j.amps_written) for j in joins] == [("J1.A4B9~J1.B4A9", 2.3, True)]
+    leads = [lk for lk in cs.links_of("VBUS") if lk.lead]
+    assert [(x.key, x.a, x.b, x.tee, round(x.current.amps, 6), x.amps_written) for x in leads] == [
+        ("J1.A4B9~J1.VBUS", ("J1.A4B9",), (), ("J1.A4B9", "J1.B4A9"), 1.15, True),
+        ("J1.B4A9~J1.VBUS", ("J1.B4A9",), (), ("J1.A4B9", "J1.B4A9"), 1.15, True),
+    ]
+    assert all("2.3 A split evenly over its 2 pads" in x.share and "assumption" in x.share for x in leads), [x.share for x in leads]
+    assert cs.link("VBUS", "J1.A4B9", "J1.B4A9") is None, "no lead runs pad to pad"
     two = cs.link("VBUS", "J1.A4B9", "U2.1")
-    assert two is not None and two.current.amps == 2
-    assert joins[0].width_on("F.Cu") > two.width_on("F.Cu"), "the join carries more than either path"
-    assert joins[0].group is not None and joins[0].group.amps == 2.3
+    assert two is not None and two.current.amps == 2 and not two.lead
+    small = cs.link("VBUS", "J1.A4B9", "U3.5")
+    assert small is not None and small.current.amps == 0.3
+    assert cs.trunks("VBUS", ("J1.A4B9", "J1.B4A9")) == (small, two) or set(cs.trunks("VBUS", ("J1.A4B9", "J1.B4A9"))) == {small, two}
+    assert leads[0].width_on("F.Cu") < two.width_on("F.Cu"), "a lead carries its share, the 2 A trunk all of its path's"
 
 
 # --- physics: the path gates judge copper no role group owns -----------------------------------------

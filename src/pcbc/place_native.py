@@ -153,10 +153,34 @@ def _keepout_pour(name: str, layers: tuple[str, ...], box, keep: dict) -> Copper
     )
 
 
+def isolation_slots(job: CompiledJob, cs, outline) -> list[tuple[str, tuple[float, float], tuple[float, float]]]:
+    """(rule area name, one corner, the other) of every isolation slot `place_objects` cuts on Edge.Cuts:
+    recomputed from the outline with its webs (docs/board-outline.md B.3 step 5). `route_scene` reads the
+    same list, so a plane's fill model keeps off the slot the board really has."""
+    from .apply import SLOT_WEB_MM, SLOT_WIDTH_MM
+
+    x0, y0, x1, y1 = outline
+    areas = {a.name: a for a in cs.rule_areas}
+    out = []
+    for spec in job.constraints.isolation_specs:
+        sname = f"ISO_{spec.req.a}_{spec.req.b}"
+        area = areas.get(sname)
+        if area is None or not spec.req.slot:
+            continue
+        ax0, ay0, ax1, ay1 = area.box
+        if spec.axis == "x":
+            cx = (ax0 + ax1) / 2
+            a, b = (cx - SLOT_WIDTH_MM / 2, y0 + SLOT_WEB_MM), (cx + SLOT_WIDTH_MM / 2, y1 - SLOT_WEB_MM)
+        else:
+            cy = (ay0 + ay1) / 2
+            a, b = (x0 + SLOT_WEB_MM, cy - SLOT_WIDTH_MM / 2), (x1 - SLOT_WEB_MM, cy + SLOT_WIDTH_MM / 2)
+        out.append((sname, a, b))
+    return out
+
+
 def place_objects(job: CompiledJob, name: str, outline=None) -> tuple[list[Graphic], list[Copper]]:
     """The outline, the slots, the keepouts and the rule areas of this compiled job, as layout objects. `outline`
     (x0, y0, x1, y1) is the rectangle they are drawn to; the job's own by default (docs/board-outline.md B.3 step 5)."""
-    from .apply import SLOT_WEB_MM, SLOT_WIDTH_MM
 
     x0, y0, x1, y1 = outline if outline is not None else job.outline
     uid = stable_uuid(name, "edge")
@@ -187,20 +211,7 @@ def place_objects(job: CompiledJob, name: str, outline=None) -> tuple[list[Graph
             cs = respan_rule_areas(cs, (x0, y0, x1, y1))
         for area in cs.rule_areas:
             copper.append(_keepout_pour(area.name, _zone_layers(area.layers, job.layers), area.box, dict(allowed)))
-        areas = {a.name: a for a in cs.rule_areas}
-        for spec in job.constraints.isolation_specs:
-            sname = f"ISO_{spec.req.a}_{spec.req.b}"
-            area = areas.get(sname)
-            if area is None or not spec.req.slot:
-                continue
-            ax0, ay0, ax1, ay1 = area.box
-            # The slot is recomputed from the outline with its webs (docs/board-outline.md B.3 step 5).
-            if spec.axis == "x":
-                cx = (ax0 + ax1) / 2
-                a, b = (cx - SLOT_WIDTH_MM / 2, y0 + SLOT_WEB_MM), (cx + SLOT_WIDTH_MM / 2, y1 - SLOT_WEB_MM)
-            else:
-                cy = (ay0 + ay1) / 2
-                a, b = (x0 + SLOT_WEB_MM, cy - SLOT_WIDTH_MM / 2), (x1 - SLOT_WEB_MM, cy + SLOT_WIDTH_MM / 2)
+        for sname, a, b in isolation_slots(job, cs, (x0, y0, x1, y1)):
             suid = stable_uuid("slot", sname)
             graphics.append(
                 Graphic(

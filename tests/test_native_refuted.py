@@ -40,21 +40,29 @@ def _route(result: dict) -> dict:
 
 
 @pytest.mark.kicad
-def test_an_unrouted_net_has_no_generated_copper_in_layout_gen():
-    """Refuted before: c3_usb's VBUS was reported unrouted with 13 `Seg`s of it in `layout.gen.py`
-    (router links that did route, and fanout escapes). Now every generated piece of an unfinished net
-    is dropped, the route stage says how many, and one move line says so."""
-    final, result = routed_result("c3_usb", EXAMPLES / "c3_usb" / "c3_usb.py")
+def test_an_unrouted_net_keeps_the_links_that_routed_and_reports_each_open_one():
+    """Refuted before (D1): c3_usb's VBUS was reported unrouted with 13 `Seg`s of it in `layout.gen.py` and
+    no line saying so. Then every generated piece of an unfinished net was dropped. Since 2026-10-16 the
+    links that routed stay (one failed link no longer opens its whole net; the waist board's V3V3, V5 and
+    VCM were 108 of 139 unconnected items that way): `layout.gen.py` holds them, KiCad counts exactly the
+    open links, there is one error per open link and one closing line per net saying both."""
+    for name in ("c3_usb", "node"):  # the first that stops unfinished
+        final, result = routed_result(name, EXAMPLES / name / f"{name}.py")
+        if result.get("unrouted"):
+            break
     unrouted = result.get("unrouted") or []
     if not unrouted:
-        pytest.skip("c3_usb finishes now; D1 needs an unfinished board")
+        pytest.skip("c3_usb and node finish now; D1 needs an unfinished board")
     gen = (final.parent / "layout.gen.py").read_text()
+    route0 = _route(result)
     for net in unrouted:
-        assert not re.search(rf'^(Seg|Arc|Via|Pour)\("{re.escape(net)}"', gen, flags=re.M), net
-        assert not [c for c in decompile(final.read_text()).copper if c.net == net and c.kind in ("seg", "arc", "via")], net
-    dropped = _route(result)["route_stats"]["unfinished_dropped"]
-    assert set(dropped) == set(unrouted) and all(sum(v.values()) > 0 for v in dropped.values()), dropped
-    assert any(m.startswith(f"{unrouted[0]}: unfinished, so none of its generated copper") for m in result["moves"]), result["moves"]
+        done = route0["links"][net][0]
+        assert done > 0, (net, route0["links"])
+        assert [c for c in decompile(final.read_text()).copper if c.net == net and c.kind in ("seg", "arc", "via")], net
+        assert re.search(rf'^Seg\("{re.escape(net)}"', gen, flags=re.M) or re.search(rf'net="{re.escape(net)}"', gen), net
+    assert "unfinished_dropped" not in route0["route_stats"]
+    assert any(m.startswith(f"{unrouted[0]}: unfinished: ") for m in result["moves"]), result["moves"]
+    assert route0["open_links"]["router"] == route0["open_links"]["kicad"], route0["open_links"]
     # One move per missing link, not per pair of components (the refuters counted 3 moves for 2 links on node).
     route = _route(result)
     missing = sum(t - d for d, t in route["links"].values())

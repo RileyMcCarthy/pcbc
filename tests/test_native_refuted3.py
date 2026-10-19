@@ -79,7 +79,13 @@ def test_a_spur_with_nothing_left_to_join_is_named_a_spur(tmp_path: Path):
     err = result["error"] or ""
     route = _route(result)
     assert "layout.core.py:2: track_dangling" in err and "a spur: this core track's free end at (13.5,7) has nothing left to join" in err, err
-    assert err.endswith("and KiCad calls an open end dangling") and "delete" not in err and "pcbc bug" not in err, err
+    # The finding ends on the spur's own fact, and the error's only other line is the board's DRC counts (388889b: a
+    # route-stage stop carries them, docs/direction.md §5 as amended 2026-10-17): facts, no edit (§7b).
+    from pcbc.build import drc_line
+
+    head, *rest = err.split("\n")
+    assert head.endswith("and KiCad calls an open end dangling") and "delete" not in err and "pcbc bug" not in err, err
+    assert rest == [drc_line(result["drc"])] and rest[0].startswith("KiCad DRC on the emitted board ") and "errors none; 0 unconnected item(s)" in rest[0], rest
     assert any(n.startswith("BOOT: layout.core.py:2's free end at (13.5,7) has nothing to join") for n in route["notes"]), route["notes"]
     states = [(e["line"], e["kind"], tuple(e["at"]), e["state"]) for e in route["route_stats"]["core_ends"]]
     assert states == [("layout.core.py:2", "track", (13.5, 7.0), "nothing")], states
@@ -142,30 +148,72 @@ def test_a_lock_no_pad_reaches_is_the_locks_finding_not_an_unfinished_net(tmp_pa
 
 @pytest.mark.kicad
 def test_a_lock_on_an_unfinished_net_is_not_blamed(tmp_path: Path):
-    """c3_usb with a stub locked on `VBUS` from `C_VBUS.1`. `VBUS` is unfinished at baseline, so its
-    generated copper — the router's link to the stub's free end with it — is dropped (`drop_unfinished`),
-    and KiCad finds the stub's end open. That is the unfinished net, not the line and not pcbc: the refusal
-    carries VBUS's moves and says the link went with the net (it used to add "this is a pcbc bug"; the
-    third refutation round, locks major 2)."""
-    src = EXAMPLES / "c3_usb"
-    board = tmp_path / "c3_usb.py"
-    copy_board_file(board, src / "c3_usb.py")
-    shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)
-    # Through C_VBUS.1's centre from 1 mm below it to 1.75 mm above, as on KiCad's lands (30.618, 9.25 then). Since the parts
-    # round C_VBUS.1 is at (31.8155, 9.0): U2 is C51118's EasyEDA land, whose box is its pads, so `right=4` stands it 1.2 mm
-    # further right, and C_VBUS follows U2.VIN. (31.775, 9.0) since r3-grid and parts-r3 met (r3b-integrate, 2026-10-19:
-    # C_VBUS at (31.0, 9.0) on the 0.05 mm grid; with the stub at 31.8155 USB_DN was unrouted too, verify/r3b-integrate/t-parts.log).
-    put_core(tmp_path / "layout.core.py", 'Seg("VBUS", (31.775, 10.0), (31.775, 7.25), width=0.4, layer="F.Cu")\n')
-    result = build_job(board, upto="fab", force=True)
+    """An unfinished net with a stub of its own locked from one of its pads. Until 2026-10-16 its generated copper —
+    the router's link to the stub's free end with it — was dropped with the net and KiCad found the stub's end open
+    (the third refutation round, locks major 2: the refusal then said the link went with the net, never "pcbc
+    bug"). Now an unfinished net keeps the links that routed: the stub's end is joined, KiCad finds nothing dangling
+    on the line, and the build fails on the net's open links alone. The vehicle was c3_usb's VBUS until round 3
+    (2026-10-18), when c3_usb began to route every link; it is the declared buck's VIN now, the stub its own first
+    routed F.Cu segments off a VIN pad (copied from `layout.gen.py`, the §7 loop: U1.3's two, 2026-10-18)."""
+    import re
+
+    from conftest import declared_examples
+
+    src = declared_examples() / "buck"
+    base = tmp_path / "base"
+    shutil.copytree(src, base, ignore=shutil.ignore_patterns("layout"))
+    first = build_job(base / "buck.py", upto="route", force=True)
+    assert first.get("unrouted") == ["VIN"], first.get("error")
+    pads = {(round(p.at()[0], 3), round(p.at()[1], 3)) for p in _vin_pads(base / "buck.py")}
+    gen = (base / "layout" / "buck" / "routed" / "layout.gen.py").read_text().splitlines()
+    segs = []
+    for ln in gen:
+        m = re.match(r'Seg\("VIN", \(([-\d.]+), ([-\d.]+)\), \(([-\d.]+), ([-\d.]+)\).*layer="F\.Cu"', ln)
+        if m:
+            segs.append(((round(float(m[1]), 3), round(float(m[2]), 3)), (round(float(m[3]), 3), round(float(m[4]), 3)), ln))
+    # The stub: two routed F.Cu segments in a row off a VIN pad, so its free end is clear of the pad (one segment's end
+    # was within its own width of U1.3's copper, which joins it).
+    stub = None
+    for a0, b0, ln0 in segs:
+        if (a0 in pads) == (b0 in pads):
+            continue
+        far = b0 if a0 in pads else a0
+        nxt = next((ln1 for a1, b1, ln1 in segs if ln1 != ln0 and far in (a1, b1) and not ({a1, b1} & pads)), None)
+        if nxt:
+            stub = ln0 + "\n" + nxt
+            break
+    assert stub, "two routed VIN segments in a row leaving a VIN pad"
+    work = tmp_path / "work"
+    shutil.copytree(src, work, ignore=shutil.ignore_patterns("layout"))
+    put_core(work / "layout.core.py", stub + "\n")
+    result = build_job(work / "buck.py", upto="fab", force=True)
     err = result["error"] or ""
-    # USB_DN is open on this vehicle too since r3-grid and parts-r3 met (r3b-integrate, 2026-10-19: U3.3 -> U3.4 cannot
-    # route past USB_DP, U3.5 and U3.2, with or without the stub; each branch alone routes it): a fact of the vehicle,
-    # not of the lock, which is VBUS's.
-    assert result.get("unrouted") == ["USB_DN", "VBUS"], result.get("unrouted")
-    assert "layout.core.py:1: track_dangling" in err and "was joined by a link that was dropped with the unfinished net VBUS" in err, err
+    assert result.get("unrouted") == ["VIN"], result.get("unrouted")
+    assert "layout.core.py:1: track_dangling" not in err and "layout.core.py:2: track_dangling" not in err, err
     assert "pcbc bug" not in err, err
-    states = {(e["line"], e["state"]) for e in _route(result)["route_stats"]["core_ends"]}
-    assert states == {("layout.core.py:1", "dropped")}, states
+    # The free end's state, from the route stage itself on this board and core (the build's record of it is the last
+    # adoption pass's, which on this board carries no core end).
+    from pcbc.layout_emit import stamp
+    from pcbc.layout_job import load_core
+    from pcbc.place_native import place
+    from pcbc.route_native import route_stage
+
+    design = load_board(work / "buck.py")
+    pl = place(design, name="buck", base=work / "layout" / "probe")
+    raw, _gr = load_core(design, work / "buck.py", pl, name="buck")
+    out = route_stage(design, pl.job, pl, name="buck", core_cu=stamp(design, raw))
+    states = {(e["line"], e["state"]) for e in out.stats["core_ends"]}
+    assert states == {("layout.core.py:2", "joined")}, states
+
+
+def _vin_pads(board: Path):
+    from pcbc.place_native import place
+    from pcbc.route_scene import build_scene
+
+    design = load_board(board)
+    pl = place(design, name=board.stem, base=board.parent / "layout" / "probe")
+    scene = build_scene(design, pl.job, pl.job.constraints, pl.feet)
+    return [it for it in scene.items if it.kind == "pad" and it.net == "VIN"]
 
 
 # --- the router's connectivity against KiCad's -----------------------------------------------------------

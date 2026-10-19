@@ -179,7 +179,11 @@ holds the rules; the numbers are its constants. Decided:
   the part, none nearer. *Across parts*: its part 0.2 mm nearer than any other — each part's distance its nearest
   pad's opening, or its body's edge for a pad under the body (the nearest a visible mark can be). A **dot** (or a `+`)
   says nothing but "the pin nearest me", so it is read against every pad on the board — a resistor's, a fiducial's
-  (round 2, refute:fab: node U5's and Q1's optional dots sat nearer a resistor's pad than their own pin 1). A
+  (round 2, refute:fab: node U5's and Q1's optional dots sat nearer a resistor's pad than their own pin 1). A dot is
+  a dot by its shape, whatever the library draws it with (`orient.round_of`): a circle, an arc its stroke closes (the
+  gap between its ends no wider than its line; KiCad's arc whose end is its start is the whole circle), a polygon of
+  eight or more corners on one circle, filled or not (round 3, refute: C51118's dot is such an arc, read as directional,
+  and node U2 kept it as its mark though it printed nearer C_VBUS.1 than U2's pin 1). A
   **directional** mark — a triangle's apex, a cathode bar across its pad — names its pin by its shape, and is read
   only against the parts that take a mark themselves: the decap hard by the ESP32's pin-1 chevron is not its pin 1
   (measured: by every pad, c3_usb's and node's U1 then have no legal spot at all).
@@ -188,9 +192,10 @@ holds the rules; the numbers are its constants. Decided:
   mark: every part that takes a mark), within 3.0 mm *so measured*: round 1's 3 mm from the pads made buck's J_IN
   dot, 2.9 mm from its pad but 0.35 mm from its housing, no one's once moved 0.1 mm. Farther from every part, a
   drawing is decoration, no part's mark. A dot by a resistor is the resistor's silk, not the nearest LED's mark.
-- **What is not printed, and what fails.** A library mark that names another pin of its part, a library dot that
-  names another part's pin or no part, and a library dot that names no pin of its part (two pads within 0.2 mm: the
-  BME280's vent dot) are left out, each with its fact; fab's notes state the same facts, measured where the silk pass
+- **What is not printed, and what fails.** A library mark that names another pin of its part, a library mark that
+  names another part's pin or no part (whatever draws it, read as a board drawing is: a dot against every pad, a
+  directional mark against the parts that take a mark, its own among them), and a library dot that names no pin of
+  its part (two pads within 0.2 mm: the BME280's vent dot) are left out, each with its fact; fab's notes state the same facts, measured where the silk pass
   judged the mark. A `layout.core.py` mark of a part that names another pin, names none (a dot), or names its pin and
   breaks G2-G5 fails the build with a fact naming the line and the rule it breaks — nothing is generated beside it.
 - **Kept, generated, failed.** A good printed mark (the library's, or a core drawing) is kept and nothing is added.

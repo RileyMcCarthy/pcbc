@@ -124,15 +124,50 @@ def poly_ink(pts, hw: float = 0.0) -> dict:
     return {"pts": tuple(pts), "closed": True, "filled": True, "hw": hw}
 
 
-def ink_of(shape: dict) -> dict:
-    """The ink of a world-frame silk shape (`silk.drawings` moved to the board): a circle is a disc (its outer
-    edge: a ring is judged by where it reaches), anything else its points with half its line width."""
-    hw = shape["width"] / 2
-    if shape["tag"] == "fp_circle":
-        pts = shape["pts"]
+ROUND_TOL = 0.10  # a polygon is drawn round when every corner sits within this share of its radius of one circle
+ROUND_CORNERS = 8  # and it has at least this many corners (a square's four, a triangle's three, are not round)
+
+
+def round_of(shape: dict) -> tuple[float, float, float] | None:
+    """(cx, cy, r) — the circle through its points — of a silk shape drawn round, whatever the library drew it with:
+    a circle; an arc whose ends its stroke closes (the gap between them no wider than its line: EasyEDA's dot is an
+    `fp_arc` whose end sits on its start); a polygon of `ROUND_CORNERS` or more corners on one circle within
+    `ROUND_TOL` of its radius. None for anything else (a triangle, a bar, a square, an open arc, a line)."""
+    pts = shape["pts"]
+    tag = shape["tag"]
+    if tag == "fp_circle":
         cx = sum(p[0] for p in pts) / len(pts)
         cy = sum(p[1] for p in pts) / len(pts)
-        r = max(math.hypot(p[0] - cx, p[1] - cy) for p in pts)
+        return cx, cy, max(math.hypot(p[0] - cx, p[1] - cy) for p in pts)
+    if tag == "fp_arc":
+        if len(pts) < 3 or math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) > shape["width"] + 1e-9:
+            return None
+    elif tag == "fp_poly":
+        corners = [p for i, p in enumerate(pts) if i == 0 or math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 1e-9]
+        if len(corners) > 1 and math.hypot(corners[0][0] - corners[-1][0], corners[0][1] - corners[-1][1]) <= 1e-9:
+            corners = corners[:-1]
+        if len(corners) < ROUND_CORNERS:
+            return None
+        pts = corners
+    else:
+        return None
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    rs = [math.hypot(p[0] - cx, p[1] - cy) for p in pts]
+    r = max(rs)
+    if tag == "fp_poly" and min(rs) < (1 - ROUND_TOL) * r:
+        return None
+    return cx, cy, r
+
+
+def ink_of(shape: dict) -> dict:
+    """The ink of a world-frame silk shape (`silk.drawings` moved to the board): a shape drawn round (`round_of`: a
+    circle, a closed arc, a round polygon) is a disc (its outer edge: a ring is judged by where it reaches), anything
+    else its points with half its line width."""
+    hw = shape["width"] / 2
+    rnd = round_of(shape)
+    if rnd is not None:
+        cx, cy, r = rnd
         return {"disc": (cx, cy, r + hw), "hw": hw, "filled": bool(shape["fill"])}
     out = {"pts": tuple(shape["pts"]), "closed": bool(shape["closed"]), "filled": bool(shape["fill"]) and len(shape["pts"]) > 2, "hw": hw}
     if shape["tag"] == "fp_poly" and _is_plus(list(shape["pts"])):
@@ -794,8 +829,10 @@ def words(prim_or_shape: dict) -> str:
         return f"{b[2] - b[0]:.2f} x {b[3] - b[1]:.2f} mm filled polygon"
     s = prim_or_shape
     kind = {"fp_circle": "circle", "fp_arc": "arc", "fp_poly": "polygon", "fp_rect": "rectangle", "fp_line": "line"}[s["tag"]]
-    if s["tag"] == "fp_circle":
-        return f"{'filled ' if s['fill'] else ''}{kind} {2 * ink_of(s)['disc'][2]:.2f} mm across (line {s['width']:g} mm)"
+    ink = ink_of(s)
+    if "disc" in ink:
+        kind = {"fp_arc": "closed arc", "fp_poly": "round polygon"}.get(s["tag"], kind)
+        return f"{'filled ' if s['fill'] else ''}{kind} {2 * ink['disc'][2]:.2f} mm across (line {s['width']:g} mm)"
     b = ink_box(ink_of(s))
     return f"{'filled ' if s['fill'] else ''}{kind} {b[2] - b[0]:.2f} x {b[3] - b[1]:.2f} mm (line {s['width']:g} mm)"
 
@@ -829,7 +866,17 @@ def fail_line(op: dict, n: dict, rec: dict, limits: dict) -> str:
 
 
 def _is_dot(s: dict) -> bool:
-    return s["tag"] == "fp_circle"
+    """A mark that says only "the pin nearest me" (`_dotlike`), by its shape whatever the library drew it with: a
+    circle, a closed arc or a round polygon (`round_of`), filled or not, or a `+`."""
+    return _dotlike(ink_of(s))
+
+
+def _among(ink, ref: str, scene: "Scene") -> set | None:
+    """The parts a mark of part `ref` is read against (§4c): every part for a dot (None), the parts that take a mark
+    and `ref` itself for a directional one."""
+    if _dotlike(ink) or scene.marked is None:
+        return None
+    return scene.marked | {ref}
 
 
 def _part_words(e) -> str:
@@ -939,12 +986,13 @@ def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, b
             if o in by_ref and near[0][0] <= OWN_MM + 1e-9:
                 owned.setdefault(o, []).append(i)
             continue
-        if _is_dot(s):
-            _o, near = scene.owner_of(ink)
-            tail = other_part_fact(owner, near)
-            if tail is not None:
-                refuse(i, f"{owner}: silkscreen mark not printed: the library's {words(s)} mark {tail}", f"{who}: a {words(s)} mark {tail}")
-                continue
+        # Every library mark, whatever draws it, is read as a board drawing is: a dot against every pad, a directional
+        # mark against the parts that take a mark (its own part among them).
+        _o, near = scene.owner_of(ink, among=_among(ink, owner, scene))
+        tail = other_part_fact(owner, near)
+        if tail is not None:
+            refuse(i, f"{owner}: silkscreen mark not printed: the library's {words(s)} mark {tail}", f"{who}: a {words(s)} mark {tail}")
+            continue
         if owner in by_ref:
             owned.setdefault(owner, []).append(i)
     todo = []
@@ -1204,6 +1252,7 @@ def library_mark_reason(design, feet, limits: dict, text: str | None = None):
         parts = sc["parts"]
         under = {(p["ref"], q["num"]) for p in parts for q in p["pads"] if under_body(p, q)}
         world = Scene(sc["pads"], [(p["ref"], body_poly(p)) for p in parts], [], (-1e9, -1e9, 1e9, 1e9), limits, pins=None, under=under)
+        world.marked = {p["ref"] for p in parts if need(p)["need"] != "none"}
         ops = {p["ref"]: p for p in parts}
 
     def reason(ref: str, shape: dict) -> str | None:
@@ -1216,10 +1265,9 @@ def library_mark_reason(design, feet, limits: dict, text: str | None = None):
             scene = world
             s = _world(s, sc["at"][ref])
             s = _where_printed(s, ref, sc, limits)
-            if _is_dot(s):
-                tail = other_part_fact(ref, scene.owner_of(ink_of(s))[1])
-                if tail is not None:
-                    return f"{ref}: silkscreen mark not printed: the library's {words(sw)} mark {tail}"
+            tail = other_part_fact(ref, scene.owner_of(ink_of(s), among=_among(ink_of(s), ref, scene))[1])
+            if tail is not None:
+                return f"{ref}: silkscreen mark not printed: the library's {words(sw)} mark {tail}"
         else:
             op = part_of(ref, (0.0, 0.0, 0.0), pf.lib.pads, body=pf.lib.body, pins=pins_of(inst), kind=inst.part.kind, prefix=inst.part.prefix)
             scene = Scene([(ref, q["num"], q["box"]) for q in op["pads"]], [], [], (-1e9, -1e9, 1e9, 1e9), {})

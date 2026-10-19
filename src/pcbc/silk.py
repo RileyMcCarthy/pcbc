@@ -65,8 +65,13 @@ def _num(chunk: str, tag: str) -> list[tuple[float, float]]:
 
 
 def _arc_points(s, m, e, n: int = 16) -> list[tuple[float, float]]:
-    """Points along the arc through start, mid, end (KiCad's three-point arc)."""
+    """Points along the arc through start, mid, end (KiCad's three-point arc). Start on end is KiCad's 360-degree arc
+    (`CalcArcCenter`: the centre halfway between start and mid): the whole circle."""
     (x1, y1), (x2, y2), (x3, y3) = s, m, e
+    if math.hypot(x3 - x1, y3 - y1) < 1e-9 and math.hypot(x2 - x1, y2 - y1) > 1e-9:
+        ux, uy = (x1 + x2) / 2, (y1 + y2) / 2
+        r, a1 = math.hypot(x1 - ux, y1 - uy), math.atan2(y1 - uy, x1 - ux)
+        return [(ux + r * math.cos(a1 + 2 * math.pi * k / n), uy + r * math.sin(a1 + 2 * math.pi * k / n)) for k in range(n + 1)]
     d = 2 * (x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2))
     if abs(d) < 1e-12:
         return [s, m, e]

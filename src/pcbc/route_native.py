@@ -1480,8 +1480,12 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
     # each tee.
     kept: dict[str, list[int]] = {}
     pad_kept: dict[str, list] = {}
-    paired = {n for pr in pair_nets(job) for n in pr}
-    for it in scene.add(exit_keepouts(scene, cs, nets=frozenset(n for n in order if n not in paired))):
+    # A pair with a member laid first this round (`first`) is linked as two nets, and its pads' exits are kept like any
+    # other net's (round 4: node's `USB_DP` laid first sealed `J1.A7` of `USB_DN` between its J1.A6 -> J1.B6 jumper and
+    # its feed to U3.6, with `USB_DN`'s exits not kept because the pair was to route as one object).
+    paired = {n for pr in pair_nets(job) if not set(pr) & set(lead) for n in pr}
+    split = frozenset(n for pr in pair_nets(job) if set(pr) & set(lead) for n in pr if n not in lead)
+    for it in scene.add(exit_keepouts(scene, cs, nets=frozenset(n for n in order if n not in paired), every_room=split)):
         kept.setdefault(it.net, []).append(it.id)
 
     def pairs_now() -> None:
@@ -1597,7 +1601,7 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
                 for pc in pieces:
                     sh = scene.item_of(pc)
                     if sh.layers & it.layers and not clears(sh.copper, it.copper, need):
-                        pid = it.owner.split("the one exit of ", 1)[-1].split(",", 1)[0]
+                        pid = re.split(r"the (?:one )?exit of ", it.owner, maxsplit=1)[-1].split(",", 1)[0]
                         if pid not in out_:
                             out_.append(pid)
                         break
@@ -2245,7 +2249,7 @@ PAD_KEPT = "pad"
 """The source `patterns.hop.exit_rooms` gives any other pad: its kept exit binds the pairs and the tees only."""
 
 
-def exit_keepouts(scene, cs, nets=None) -> list:
+def exit_keepouts(scene, cs, nets=None, every_room=frozenset()) -> list:
     """What the pairs and the nets routed before a pad's own net must leave a pad that has one exit only
     (`patterns.hop.exit_rooms`): the exit stub at its link's width run on to the first place its link's via fits, and
     that via, as items of the pad's own net (so every judge — clearance, a via's antipad in a plane — treats them as
@@ -2274,21 +2278,26 @@ def exit_keepouts(scene, cs, nets=None) -> list:
         # via test on them sent buck's SW and 5V round U1's pins, measured).
         reach = [r for r in rooms if r[4] is not None]
         ways = reach if source == PAD_KEPT and reach and len(rooms) > 1 else rooms
-        if len(ways) != 1:
+        if pnet in every_room:
+            # A pad of a pair linked as two nets this round keeps every way out it has (round 4): a pair's pad is never
+            # kept while the pair routes as one object first, and one exit of two is no less the last once the other
+            # is taken (node's J1.A7, its north exit taken by USB_DP's feed and its south by USB_DP's A6 -> B6 jumper).
+            ways = rooms
+        elif len(ways) != 1:
             continue
-        L, a, b, w, site = ways[0]
-        own = f"the one exit of {pid}, kept for {pnet} ({source})"
-        out.append(scene.item_of(seg_piece(pnet, "reserve", L, a, b, w, owner=own)))
-        if site is not None and tuple(site[0]) != tuple(b):
-            out.append(scene.item_of(seg_piece(pnet, "reserve", L, b, site[0], w, owner=own)))
-        if site is not None:
-            c = cs.by_net(pnet)
-            drill = c.via.drill_mm if c is not None else scene.stack.via_drill
-            clr = c.clearance_mm.value if c is not None else 0.0
-            # Its antipad in a plane it does not join: a neighbour via must keep the plane's neck (`antipad_clash`),
-            # which a pair's own via does not ask; the kept via is grown by what that asks beyond the clearance.
-            grow = max([0.0] + [2.0 * max(z.pad_clearance, scene.table.between(z.net, pnet)[0]) + z.min_thickness - clr for z in scene.zone_rules if z.net != pnet and z.min_thickness > 0.0])
-            out.append(scene.item_of(via_piece(pnet, "reserve", site[0], site[1] + 2.0 * grow, drill, owner=own)))
+        for L, a, b, w, site in ways:
+            own = f"the {'one exit' if len(ways) == 1 else 'exit'} of {pid}, kept for {pnet} ({source})"
+            out.append(scene.item_of(seg_piece(pnet, "reserve", L, a, b, w, owner=own)))
+            if site is not None and tuple(site[0]) != tuple(b):
+                out.append(scene.item_of(seg_piece(pnet, "reserve", L, b, site[0], w, owner=own)))
+            if site is not None:
+                c = cs.by_net(pnet)
+                drill = c.via.drill_mm if c is not None else scene.stack.via_drill
+                clr = c.clearance_mm.value if c is not None else 0.0
+                # Its antipad in a plane it does not join: a neighbour via must keep the plane's neck (`antipad_clash`),
+                # which a pair's own via does not ask; the kept via is grown by what that asks beyond the clearance.
+                grow = max([0.0] + [2.0 * max(z.pad_clearance, scene.table.between(z.net, pnet)[0]) + z.min_thickness - clr for z in scene.zone_rules if z.net != pnet and z.min_thickness > 0.0])
+                out.append(scene.item_of(via_piece(pnet, "reserve", site[0], site[1] + 2.0 * grow, drill, owner=own)))
     return out
 
 

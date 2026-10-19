@@ -485,6 +485,17 @@ terminals entered only on their pad's layers (`board_route.py:79-84`). Existing 
 spike's order sweep moved buck from 13/21 to 20/21 by order alone (`spike-visibility/order_sweep.log`),
 so order is pinned by rule and never searched; rip-up is a later step with its own measurement.
 
+**Round 4 (2026-10-19): the later step, measured.** On the 0.05 mm grid placement (r3-grid met parts-r3) c3_usb, its
+declared copy and node leave `CC2`, `VBUS` or a USB pair member open at the USB-C connector in the rule's order. A
+board left open is now routed again from the start with every net left open so far laid first, a pair member first
+and then the shortest open link (`route_native.route_stage`, `PROMOTE_ROUNDS = 3`, `promotion_order`); the round with
+the fewest open links is the board, the plain order kept on a tie, and every round is recorded
+(`stats["promotions"]`) and said in a note. The order is still a rule — of what a round left open, not a sweep —
+and the search is bounded. Measured (`verify/r4-router/boards-m7*`): c3_usb 2 open links -> 1, node 2 -> 1, the DS2
+variant 1 -> 0 (its `VDDA` opens in the rule's order since the spanning tree no longer bypasses a through station),
+declared c3_usb and buck no better. A promoted round on node costs 26 s of router CPU against 200 s for the rule's
+order, whose failed searches exhaust their budget. Data for the ordering rule: `verify/r4-router/order-experiments`.
+
 ### 3.3 Pieces become Python objects
 
 `route_emit.to_copper(pieces, board)`: a seg `Piece` → `Copper("seg", ...)` with `width=w`,

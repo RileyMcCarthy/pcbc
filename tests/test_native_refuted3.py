@@ -289,15 +289,22 @@ def test_a_bare_thermal_pad_is_refused_with_its_blocker(tmp_path: Path):
     barrel, and the build stops with the gate's sentence, the pattern's note naming the locked line that
     emptied it, and the moves (it is a lock, so moving it is the author's edit). The ninth pad of EasyEDA's land
     (C2838502) is centred at (10.57, 14.98) on this board (KiCad's was at (10.825, 15.225)): the track runs through
-    its centre row as it ran through KiCad's, from 0.825 mm before the pad's centre to 0.825 mm past it."""
+    its centre row as it ran through KiCad's, from 0.825 mm before the pad's centre to 0.825 mm past it.
+
+    Since r3-grid met parts-r3 (round 4, 2026-10-19, verify/r4-router/t-thermal-m0.log) the sixth pad, (8.6, 14.98),
+    is bare too, and its blocker is the router's: the lock's west end is joined to U1's 3V3 pad by a B.Cu link that
+    arrives on the 45 at (7.868, 14.98) and runs the last 1.877 mm along the lock's own row through that pad, where on
+    dev its 45 met the lock's end directly (U1 and the lock moved onto the grid). A stitch takes what is left and is
+    never an input to a route (`docs/stitch-plan.md` R-S2), so the gate names both pads and the land is short by two."""
     board = _thermal(tmp_path, 0.35, 'Seg("3V3", (9.745, 14.98), (11.395, 14.98), width=0.3, layer="B.Cu")\n')
     result = build_job(board, upto="fab", force=True)
     err = result["error"] or ""
     assert err.startswith("a thermal land is not served: thermal U1.49: 9 of 9 barrel(s)"), err
-    assert "8 of its 9 pads with one" in err and "1 of its 9 pads carry no barrel ((10.57,14.98))" in err, err
+    assert "7 of its 9 pads with one" in err and "2 of its 9 pads carry no barrel ((8.6,14.98), (10.57,14.98))" in err, err
     assert "worst blocker layout.core.py:1 [3V3]" in err and "Moves:" not in err, err
+    assert "bare pad at (8.6,14.98) (pad 6 of the land's 9) has no barrel: all 4 of its 4 site(s) tried, worst blocker 3V3 [3V3]" in err, err
     (row,) = _route(result)["thermal"]["arrays"]
-    assert row["verdict"] == "bare" and row["bare"] == [[10.57, 14.98]], row
+    assert row["verdict"] == "bare" and row["bare"] == [[8.6, 14.98], [10.57, 14.98]], row
 
 
 @pytest.mark.kicad

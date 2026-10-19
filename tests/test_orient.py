@@ -609,6 +609,19 @@ def test_a_library_triangle_is_read_against_the_parts_that_take_a_mark(by: str, 
     assert [r["verdict"] for r in u1] == ["generated"], u1
 
 
+def test_a_library_triangle_of_a_part_that_takes_no_mark_is_read_against_its_own_pads_too():
+    """A part that takes no mark (a connector whose pads fit one way only) keeps its library triangle 0.35 mm from its
+    pad 1 when the nearest IC's pad is 0.6 mm from it: its own part counts among the parts it is read against."""
+    sot3 = [_pad("1", -0.95, 1.1, 0.6, 0.7), _pad("2", 0.95, 1.1, 0.6, 0.7), _pad("3", 0.0, -1.1, 0.6, 0.7)]
+    tri = _lib_drawing('(fp_poly (pts (xy -2.15 0.9) (xy -1.65 1.1) (xy -2.15 1.3)) (stroke (width 0.1) (type solid)) (fill yes) (layer "F.SilkS"))')
+    j = _with(_op("J1", (10.0, 10.0, 0.0), sot3, pins={"A": ("1",), "B": ("2",), "C": ("3",)}, body=(-1.45, -0.65, 1.45, 0.65), prefix="J"), sot3)
+    assert need(j)["need"] == "none"
+    u2 = _with(_op("U2", (5.95, 12.3, 0.0), _sot23_6(), pins=IC_PINS, body=(-1.45, -0.8, 1.45, 0.8)), _sot23_6())
+    decisions, report = _plan((j, [tri]), (u2, []))
+    assert not [n for n in report["notes"] if n.startswith("J1:")], report["notes"]
+    assert decisions["J1"]["trim"].get(0, {}).get("pieces") != [], decisions["J1"]["trim"]
+
+
 def _sot_block(ref: str, at, silk: str = "") -> str:
     pads = "".join(
         f'\t\t(pad "{sp.num}" smd rect (at {sp.x} {sp.y} {at[2]:g}) (size {sp.w} {sp.h}) (layers "F.Cu" "F.Paste" "F.Mask"))\n' for sp in _sot23_6()
@@ -668,7 +681,12 @@ def test_c51118s_arc_dot_is_a_disc_and_its_triangle_like_shapes_are_not():
     square = _lib_drawing('(fp_poly (pts (xy 0 0) (xy 0.5 0) (xy 0.5 0.5) (xy 0 0.5)) (stroke (width 0.1) (type solid)) (fill yes) (layer "F.SilkS"))')
     tri = _lib_drawing('(fp_poly (pts (xy 0 0) (xy 0.5 0.25) (xy 0 0.5)) (stroke (width 0.1) (type solid)) (fill yes) (layer "F.SilkS"))')
     notch = _lib_drawing('(fp_arc (start -0.5 0) (mid 0 0.5) (end 0.5 0) (stroke (width 0.15) (type solid)) (layer "F.SilkS"))')
-    assert not any(_is_dot(s) for s in (square, tri, notch))
+    # Eight corners, not on one circle: a bar with its sides' midpoints.
+    bar = _lib_drawing(
+        '(fp_poly (pts (xy -0.5 -0.15) (xy 0 -0.15) (xy 0.5 -0.15) (xy 0.5 0) (xy 0.5 0.15) (xy 0 0.15) (xy -0.5 0.15) (xy -0.5 0))'
+        ' (stroke (width 0.1) (type solid)) (fill yes) (layer "F.SilkS"))'
+    )
+    assert not any(_is_dot(s) for s in (square, tri, notch, bar))
 
 
 def test_a_dot_is_read_against_every_pad_but_a_chevron_only_against_the_parts_that_take_a_mark():

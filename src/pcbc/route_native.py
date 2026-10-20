@@ -176,6 +176,7 @@ def plane_pours(design, job, name: str) -> list:
 
 
 def zone_rules_of(pours) -> tuple:
+    from .layout_emit import ZONE_DEFAULTS
     from .route_scene import ZoneRule
 
     out = []
@@ -190,7 +191,8 @@ def zone_rules_of(pours) -> tuple:
         out.append(
             ZoneRule(
                 net=c.net, layer=lays[0], pad_clearance=float(c.clearance or 0.0), min_thickness=float(c.min_thickness or 0.0), connect=c.connect or "thermal",
-                points=flat_points(c.points), thermal_gap=float(c.thermal_gap if c.thermal_gap is not None else 0.5),
+                points=flat_points(c.points), thermal_gap=float(c.thermal_gap if c.thermal_gap is not None else ZONE_DEFAULTS["thermal_gap"]),
+                spoke_width=float(c.thermal_bridge_width if c.thermal_bridge_width is not None else ZONE_DEFAULTS["thermal_bridge_width"]),
             )
         )
     return tuple(out)

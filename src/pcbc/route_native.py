@@ -1842,7 +1842,7 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
         # too opened the DS2 Addon's VDDA in the net order and cost its B.Cu pour 105.42 mm2 in the round that closed it.
         c_paths = cs.by_net(net) if cs is not None and hasattr(cs, "by_net") else None
         for n_path, ps in enumerate(c_paths.paths if c_paths is not None else ()):
-            if fielded or (len(ps.stations) >= 3 and not through):
+            if fielded or (len(ps.stations) >= 3 and not _through_net(cs, net)):
                 for st in ps.stations:
                     for pid in st:
                         if pid in idx_of:

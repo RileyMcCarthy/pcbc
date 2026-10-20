@@ -1638,3 +1638,85 @@ Each board a copy of its batch build, driven one fresh `pcbc tool` process per c
 - The router's lattice holds waypoints (on buck its points are 0.254 mm apart: x 16.874, 17.128, ... 20.684): a waypoint
   off it gets a sub-grid jog, which KiCad flags as a short segment. The tool does not snap a waypoint.
 - A derived outline grows round a core via near an edge (T10buck's loop: 0.25 mm), and the first preview says so.
+
+## 16. Round 5: r4-held made ready to merge (2026-10-20)
+
+tools-r4 merged onto dev-next (r4-held `cf3d56f`) failed four `test_tool` cases on router-r4's boards, and r4's refuter
+found two defects on it. Branch `tools-r5` from `cf3d56f`. Logs: `verify/r5-tools/` (`base-*.log` the scratch batch
+builds, `w-repeat-*.log`, `o1buck.log`, `blinky-move-*.log`, `therm2-sites.log`, `node-roles.log`, `c3a-A5.log`, `t-*.log`
+the test runs, `mutation/`). Every build ran on a copy (`rsync --exclude layout` or pytest's tmp), with `pcbc.__file__`
+in the worktree's `src/` (the first line of every log).
+
+### 16.1 A commit may not grow the board
+
+r4's refuter, O1buck: `via 15,25.5 --net GND` (0.54 mm past buck's drawn bottom edge; the call is judged against the
+routing box, bottom 26.23), preview, commit. The build grew Edge.Cuts' bottom 24.96 -> 26.45 (+1.49 mm, 545 -> 585 mm2,
+the router laying GND copper to reach the via) and the commit wrote it with ok:true: the board's rect was `reported`,
+for a reason (Place lines move parts on purpose) that a lock does not have.
+
+- `verdict_profile` carries the routing box (`outline_box`, a derived outline's R) beside the fitted rect (`outline`);
+  `judge` makes one row per side further out than the baseline's by more than 1e-3 mm (`_outline_rows`). One row per
+  side, so a build without each group names the lines that move that side.
+- A commit with Place lines may grow the board as far as the build of its moves alone does (`excused_outline_rows`:
+  the candidate's side inside the rect holding the baseline's and the moves-only build's). That is one more build, run
+  only when a side grew and the commit has a move; a commit of moves alone is its own. The excused rows are reported
+  as `outline_grown_by_moves`.
+- A first version excused a growth whose attributed causes were moves alone. blinky's D1 moved 0,2 with its LED re-routed
+  defeats it: the move and the lock following it each grow the bottom 2.7 mm, so a build without either still grows
+  and no one group is the cause; and two independent locks plus a token move would have been excused the same way.
+- Measured: O1buck now refuses with the outline's bottom +1.49 mm and the routing box's +0.22 mm, named by the via's
+  call (`o1buck.log`). blinky's D1 by 0,2 alone writes, its bottom +2.7 mm reported as the moves' (`blinky-move-A.log`);
+  with LED re-routed the growth is excused and the commit refuses only on its two new track_angle items (`-B`); with a
+  GND via near the east side the east +0.35 mm refuses, named by the via's call alone (`-C`).
+- `route.outline` and `build.outline` are ranked in `FIELDS`; `fab.outline_rect` stays reported (the route stage's).
+
+### 16.2 A repeated waypoint is refused
+
+r4's refuter, R1buck: `route EN --waypoints "17.382,6.372@B.Cu;17.382,6.372@B.Cu"` exited 1 with a traceback
+(`arrive = runs[-1][0]`, IndexError): the search returns no run for a leg of no length. `waypoint_repeats` refuses
+consecutive waypoints closer than 1e-4 mm on any layers, naming them ("waypoints 1 and 2 are the same point
+(17.382,6.372) ... give the point once"); with F.Cu then B.Cu at one point the search had looped away and back to change
+layer elsewhere, a 0.11 mm leg (`w-repeat-before.log`). Behind it, a leg the search lays no copper for is a refusal
+naming the leg. A point given twice but not one after the other is two legs of copper, as before.
+
+### 16.3 The four cases re-derived on router-r4's boards
+
+| test | on r4-held | re-derived (measured on `cf3d56f`'s batch builds) |
+|---|---|---|
+| c3A, now `..._names_the_omit_that_opens_nets_and_worsens_the_usb_pair` | `Omit('hop', 'J1.B5')`: the batch lays no hop there (CC2 routed), so the Omit keeps nothing out and is refused as such | the board's one hop, J1.A5's on CC1 (g149-g151). Its Omit: 13 worse facts (3V3 unrouted with R_EN.1 apart, GND cut in two on B.Cu, the USB pair 80.41 mm uncoupled against 46.95, slivers on EN and USB_DN, a BOOT micro segment, ...), every one gone in the build without the hop's Omit, which has nothing worse; one also without the C_3V3.2 via. Released, the commit writes (`c3a-A5.log`, 74 min under load) |
+| thermal via omitted or moved | the first free lattice site (13.58,9.1799), pad 9's, which LED's B.Cu track g217 passes at 0.1881 mm of 0.2 | the first free site the via call also accepts, (10.4301,5.2299) (`therm2-sites.log`) |
+| thermal land left bare | the batch's land served | it is bare already: pad 9, the same LED track (8.99 C, `bare`). The centre pad's Omit leaves a second pad bare: a new fact naming (13.98,9.58) and (12,7.6), one barrel fewer, the baseline's one-pad fact cleared. The whole-array Omit is bare -> none (was served -> none); the build fails on it as before |
+| reserved spot inside node's land | g98 the corner barrel, g207/g211 its router links; VBUS open | g98 still; the links are g214/g218 (g207/g211 are taps elsewhere); USB_DN open; 59 GND vias as the batch (`node-roles.log`) |
+
+### 16.4 Tests and mutations
+
+New: `test_a_repeated_waypoint_is_refused_with_a_fact` (blinky, fast; the empty-leg guard behind it), the refuter's
+own points added to `test_a_waypoint_layer_change_lays_its_via_and_routed_means_joined` (buck),
+`test_judge_ranks_the_board_growing_and_excuses_only_a_moves` (unit), `test_a_commit_that_grows_the_board_is_refused`
+(buck, O1buck), `test_a_move_grows_the_board_as_far_as_the_moves_alone_and_a_lock_no_further` (blinky). Re-pinned: the
+judge-identity unit test's `outline:top` (4.89 -> 4.5) is worse now; it was not compared.
+
+Mutations (`mutation/mutate.py`, each on its own rsync copy with `pcbc` loaded from it, `results.jsonl`):
+
+| | mutation | caught by |
+|---|---|---|
+| W1 | consecutive repeated waypoints not refused | the repeated-waypoint test; on buck the guard behind it refuses instead (leg 2 of 3) |
+| W2 | a leg with no copper not refused | the repeated-waypoint test (IndexError) |
+| O1, O1b | no row for a grown board | the unit test, the moves test; O1b: buck's commit writes ok:true again |
+| O2 | left/top measured as right/bottom | the unit test |
+| O3 | a commit with a move excused every growth | the unit test, the moves test |
+| O4 | the moves-only build keeps the locks | the moves test |
+| O5 | no routing box in the verdict | the buck growth test |
+| T1 | a lock on a free site does not stand in for the array's last | the thermal move test, at the re-derived site |
+| B5, B7, R3b | r4's, on the re-derived c3A, bare-land and node tests | see `results.jsonl` |
+
+### 16.5 Facts for the lead, not changed here
+
+- The session still judges a call against the routing box, not Edge.Cuts: `via 15,25.5` on buck is accepted, the
+  preview shows the edge it moves (`edges`), and the commit refuses it now. A call-time refusal past the drawn edge
+  would be a second judge of the same rule.
+- blinky-move-C's lone GND via (no plane to weld to) is a `via_dangling` the build states as "a pcbc defect" (the
+  route stage joined its free end and a later step left it open). The commit refuses it as a new item on its line; the
+  build-side cause is not looked at here.
+- A move and a lock that both grow one side: the moves-only build decides, so a lock that follows a move is excused
+  as far as the move alone grows the board, and no further.

@@ -45,7 +45,7 @@ from dataclasses import dataclass, field, replace
 from fnmatch import fnmatch
 from pathlib import Path
 
-from .route_cost import NetCost, Router, link_nc, net_cost, path_mm, run_cost
+from .route_cost import BUDGET, NetCost, Router, lattice_step, link_nc, net_cost, path_mm, run_cost
 from .route_emit import Piece, census as _census, seg_piece, via_piece
 from .route_geom import qp
 
@@ -118,6 +118,39 @@ class Failed:
     nc: NetCost | None = None  # the cost the link was searched at: the link's (a path's), or the net's
     link: object = None  # the `constraints.Link` when the failed link is a path's
     no_exit: bool = False  # a pad of the link has no exit at all (`_exit_facts`): no search left it, so no via group was tried
+    corridor: str = ""  # "The cells between the two ends are held by ...": what holds the lattice between the ends (`_corridor_blockers`)
+    term_layers: tuple = ()  # (layers of end a, layers of end b) the search was handed, for `lift_blockers`
+    vias_left: int | None = None  # the vias the link had left (None: the net sets no via count)
+    lift: "Lift | None" = None  # what `lift_blockers` measured on the board as written: which copper, lifted alone, opens a route
+
+
+@dataclass(frozen=True)
+class Opened:
+    """One unit of copper whose lifting opens a route for a failed link (`lift_blockers`): the unit, the items of it
+    the opened route comes within clearance of (each by the line that put it there), and the route."""
+
+    unit: str
+    names: tuple[str, ...]
+    length_mm: float
+    layers: tuple[str, ...]
+    vias: int
+    step: float = 0.0  # the lattice the route was found on (`MEASURE_STEPS`)
+
+
+@dataclass(frozen=True)
+class Lift:
+    """`lift_blockers`' measurement for one failed link: every unit lifted (most lattice cells held between the two
+    ends first), the ones that open a route, and whether the board as written already has one (then the failure was
+    the copper laid when it was searched, and nothing here is measured)."""
+
+    lifted: tuple[str, ...]
+    opened: tuple[Opened, ...]
+    open_as_written: bool = False
+    steps: tuple[float, ...] = ()  # the lattices every search was run on, the router's first
+    budget: int = 0  # the cells each search may expand
+    spent: tuple[str, ...] = ()  # the units whose search ran out of budget (then no finer lattice is searched): for those, "no route" is unproven
+    written_step: float = 0.0  # with `open_as_written`, the lattice the route was found on
+    written: "Opened | None" = None  # with `open_as_written`, that route
 
 
 @dataclass
@@ -136,6 +169,7 @@ class RouteOut:
     stats: dict = field(default_factory=dict)
     scene: object = None
     order: list[str] = field(default_factory=list)
+    final: object = None  # `final_scene`: the copper the stage hands on, which `lift_blockers` measures on
 
 
 # --- pours ------------------------------------------------------------------------------------------
@@ -275,6 +309,7 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
             "route: " + "; ".join(f"round {k} ({'the net order' if not r['first'] else ', '.join(r['first']) + ' first'}) left {r['open']} link(s) open" for k, r in enumerate(rounds))
             + f"; round {kept} is the board"
         )
+    lift_blockers(design, best)
     if problems is not None:
         write_problems(problems, design, job, best.scene, best)
     return best
@@ -386,6 +421,7 @@ def _route_stage_once(design, job, placement, *, name: str, core_cu=(), relax: b
     # The router's own claim, per net, on the copper it hands on: how many links are still open,
     # counted per pad block as KiCad's ratsnest counts them. A net it reports routed must have none —
     # checked here, natively — and the build holds KiCad's count to this one on every build.
+    out.final = final
     claim = open_links(final)
     out.stats["open_links"] = claim
     padded = open_links(final, pads_only=True)
@@ -1407,6 +1443,199 @@ def _corridor_blockers(scene, r, terms) -> tuple[list[tuple[int, int]], str]:
     return ranked, held
 
 
+MEASURE_STEP_MM = 0.1
+"""The lattice `lift_blockers` searches again on when the router's own (`route_cost.lattice_step`: 0.254 mm on buck and
+c3_usb, 0.1778 on node) finds nothing: a multiple of the board grid (docs/direction.md §5d), so a route found there is
+0/45/90 copper on the grid the parts sit on. Measured 2026-10-20 (verify/r5-router/fine-c3.out, node-vbus.out): c3_usb's
+EN with USB_DN lifted has no route at 0.254 mm and a 5.84 mm F.Cu route at 0.1 (it runs at y 12.8, between U1.12 above
+and U1.11 below; 491 cells, 0.3 s); node's USB_DN with VBUS lifted runs out of 200 000 cells at 0.1778 mm and finds a
+53.32 mm F.Cu route at 0.1 in 652 050 (17.1 s). At 0.05 the same two take 2604 and 2 627 176 cells."""
+
+MEASURE_BUDGET = 1_000_000
+"""The cells one search at `MEASURE_STEP_MM` may expand: node's VBUS case needs 652 050."""
+
+LIFT_UNITS = 6
+"""How many units of copper `lift_blockers` lifts for one failed link, the most lattice cells between its two ends
+first. c3_usb's EN has 4, buck's VIN 5; node's USB_DN has 8, and VBUS, the one that opens, is second."""
+
+LIFT_FIRST_BUDGET = 50_000
+"""The cells each unit's search on the router's own lattice may expand. A route there is found quickly or not at all on
+the measured cases: c3_usb's EN with 3V3 lifted in 2238, buck's VIN with its own copper lifted in 0; every unit of
+node's USB_DN runs past 200 000 without one (verify/r5-router/lift-*.out)."""
+
+LIFT_POOL = 1_500_000
+"""The cells every search for one failed link may expand together, so a link the router fails at its budget does not
+cost a budget per unit per lattice (buck's VIN, measured 2026-10-20: 25 s for each unit's search at 0.254 mm and 150 s
+at 0.1, under the round's load; verify/r5-router/buck-units.out). Each unit is searched at the router's lattice first;
+then the ones whose search came nearest the far end (`Router.closest`) at `MEASURE_STEP_MM`, while cells are left.
+node's USB_DN spends 6 x 200 000 at 0.1778 mm, then VBUS's 652 050 at 0.1."""
+
+
+def _unit_of(it, net: str, rule, ends: frozenset[str]):
+    """The unit an item is lifted with (`lift_blockers`), or None for what is never lifted: a foreign net's copper
+    (every track and via of it), the net's own copper the junction rule makes foreign, one rule area, one part's pads
+    and drills. A part the link ends on is not lifted: its pads are the link's ends."""
+    if it.kind in ("track", "via"):
+        if it.net == net:
+            return ("own", net) if rule is not None and rule.foreign(it) else None
+        return ("net", it.net) if it.net else ("item", it.owner)
+    if it.kind in ("pad", "hole"):
+        if it.net == net and (rule is None or not rule.foreign(it)):
+            return None
+        ref = it.owner.split(" ")[0].split(".")[0]
+        return None if ref in ends else ("part", ref)
+    if it.kind == "keepout":
+        return ("keepout", it.owner)
+    return None
+
+
+def _where(it) -> str:
+    """` from (x,y) to (x,y)` for a track, ` at (x,y)` for a via, "" for anything else: which of a net's items it is."""
+    if it.kind == "track" and it.copper is not None and len(it.copper.pts) == 2:
+        (ax, ay), (bx, by) = it.copper.pts
+        return f" from ({ax:g},{ay:g}) to ({bx:g},{by:g})"
+    if it.kind == "via":
+        x, y = it.at()
+        return f" at ({x:g},{y:g})"
+    return ""
+
+
+def _unit_text(key) -> str:
+    kind, name = key
+    return {"own": f"{name}'s own copper the junction rule holds", "net": f"{name}'s copper", "part": f"{name}'s pads", "keepout": f"rule area {name}"}.get(kind, str(name))
+
+
+def lift_blockers(design, out: RouteOut) -> None:
+    """What is really in the way of each failed link, measured: on the board as written (`out.final`), lift one unit of
+    copper at a time (`_unit_of`) and search the link again with the router that failed it, at the same numbers and
+    rules; a unit is in the way when lifting it alone opens a route, and the items it names are the ones that route
+    comes within clearance of (`route_scene.clashes`). Round 4's refuter showed the first-hit ranking blaming the wrong
+    copper: c3_usb's EN named only 3V3, where a 4.54 mm F.Cu route is blocked only by a USB_DN track; node's USB_DN
+    named FID3_mask and USB_DP, where only lifting VBUS opens a route.
+
+    Measured only for a link between two pads (a via's or a core line's end is not re-found on the written board); a
+    link the written board already routes is said so and nothing is lifted. The units tried are the ones holding the
+    most lattice cells within 1 mm of the two ends' box (`Slack.nearest`, as `_corridor_blockers` counts them), at most
+    `LIFT_UNITS`."""
+    from .route_scene import ADVISORY, clashes
+
+    sc = out.final
+    if sc is None:
+        return
+    spent = out.stats.setdefault("lift", [])
+    for k, f in enumerate(out.failed):
+        c_lift = time.process_time()
+        if f.ends != ("pad", "pad") or f.nc is None or len(f.term_layers) != 2 or not f.term_layers[0] or not f.term_layers[1]:
+            continue
+        if f.nc.via_count_max is not None and f.vias_left is None:
+            continue
+        pads = []
+        for owner, at in ((f.a, f.at_a), (f.b, f.at_b)):
+            got = [it for it in sc.items if it.kind == "pad" and it.owner == owner and it.copper is not None and qp(it.at()) == qp(at)]
+            pads.append(got[0] if got else None)
+        if None in pads:
+            continue
+        pa, pb = pads
+        exempt = frozenset(x for x in f.refs if x)
+
+        router_step = lattice_step(sc.stack)
+        fine = MEASURE_STEP_MM if MEASURE_STEP_MM < router_step else None
+        steps = (router_step,) + ((fine,) if fine is not None else ())
+        pool = [LIFT_POOL]
+
+        def search(ignore: frozenset[int], step: float | None):
+            """(runs, router) on the router's lattice (`step` None, at its own budget) or on `step`, from the pool."""
+            budget = min(LIFT_FIRST_BUDGET if step is None else MEASURE_BUDGET, pool[0])
+            r = Router(sc, f.nc, f.layers, ignore=ignore, exempt=exempt, vias_left=f.vias_left, step=step, budget=budget)
+            runs = r.link(pa.at(), pb.at(), la=f.term_layers[0], lb=f.term_layers[1], pa=pa, pb=pb) if budget > 0 else None
+            pool[0] = max(0, pool[0] - r.expanded)
+            return runs, r
+
+        runs, r0 = search(frozenset(), None)
+        _r = r0
+        st0 = router_step
+        if runs is None and fine is not None:
+            runs, _r = search(frozenset(), fine)
+            st0 = fine
+        if runs is not None:
+            pieces = _runs_to_pieces(f.net, f.nc, runs, (_r if st0 != router_step else r0).groups, necks=(_r if st0 != router_step else r0).necks)
+            segs = [p for p in pieces if p.kind == "seg"]
+            route = Opened("", (), round(sum(math.dist(p.a, p.b) for p in segs), 2), tuple(L for L in sc.layers if any(p.layer == L for p in segs)), sum(1 for p in pieces if p.kind == "via"), st0)
+            out.failed[k] = replace(f, lift=Lift((), (), open_as_written=True, steps=steps, written_step=st0, written=route))
+            spent.append({"net": f.net, "a": f.a, "b": f.b, "open_as_written": True, "cpu_s": round(time.process_time() - c_lift, 3)})
+            continue
+        rule = f.nc.rule
+        ends = frozenset(o.split(".")[0] for o in (f.a, f.b))
+        (ax, ay), (bx, by) = f.at_a, f.at_b
+        lat = r0.lat
+        i0, j0 = lat.cell((min(ax, bx) - 1.0, min(ay, by) - 1.0))
+        i1, j1 = lat.cell((max(ax, bx) + 1.0, max(ay, by) + 1.0))
+        cells: dict = {}
+        for L in r0.layers:
+            sl = r0.slack[L]
+            half = f.nc.width_on(L) / 2.0
+            for ix in range(max(0, i0), min(lat.nx - 1, i1) + 1):
+                for iy in range(max(0, j0), min(lat.ny - 1, j1) + 1):
+                    x, y = lat.pt(ix, iy)
+                    d, who = sl.nearest(x, y)
+                    if d >= half or who < 0:
+                        continue
+                    key = _unit_of(sc.items[who], f.net, rule, ends)
+                    if key is not None:
+                        cells[key] = cells.get(key, 0) + 1
+        units = sorted(cells, key=lambda u: (-cells[u], u))[:LIFT_UNITS]
+        ids_of = {key: frozenset(it.id for it in sc.items if _unit_of(it, f.net, rule, ends) == key) for key in units}
+        found: dict = {}
+        unproven: list = []
+        near: dict = {}
+        for key in units:  # the router's own lattice, every unit
+            runs, r = search(ids_of[key], None)
+            if runs is not None:
+                found[key] = (runs, r, router_step)
+            else:
+                near[key] = r.closest
+                if r.exhausted or r.budget < LIFT_FIRST_BUDGET:
+                    unproven.append(key)
+        if fine is not None:  # the finer lattice, nearest first, while the pool lasts
+            for key in sorted(near, key=lambda u: (round(near[u], 6), units.index(u))):
+                if pool[0] <= 0:
+                    break
+                runs, r = search(ids_of[key], fine)
+                if runs is not None:
+                    found[key] = (runs, r, fine)
+                    if key in unproven:
+                        unproven.remove(key)
+                elif not (r.exhausted or r.budget < MEASURE_BUDGET):
+                    if key in unproven:
+                        unproven.remove(key)
+                elif key not in unproven:
+                    unproven.append(key)
+            for key in near:
+                if key not in found and pool[0] <= 0 and key not in unproven:
+                    unproven.append(key)
+        opened = []
+        for key in units:
+            if key not in found:
+                continue
+            runs, r, st = found[key]
+            ids = ids_of[key]
+            pieces = _runs_to_pieces(f.net, f.nc, runs, r.groups, necks=r.necks)
+            hit = {c.item.id for c in clashes(sc, pieces, f.net) if c.rule not in ADVISORY and c.item.id in ids}
+            if key[0] == "own":
+                # the net's own copper is no clash to `clashes`; the junction rule names it, one item at a time
+                skip = frozenset(it.id for it in sc.items if it.id not in ids)
+                while len(hit) < len(ids):
+                    got = rule.clashes(sc, pieces, ignore=skip | hit)
+                    if got is None:
+                        break
+                    hit.add(got)
+            names = tuple(dict.fromkeys(_source_of(design, sc.items[i], f.net) + _where(sc.items[i]) for i in sorted(hit))) or (_unit_text(key),)
+            segs = [p for p in pieces if p.kind == "seg"]
+            opened.append(Opened(_unit_text(key), names, round(sum(math.dist(p.a, p.b) for p in segs), 2), tuple(L for L in sc.layers if any(p.layer == L for p in segs)), sum(1 for p in pieces if p.kind == "via"), st))
+        out.failed[k] = replace(f, lift=Lift(tuple(_unit_text(u) for u in units), tuple(opened), steps=steps, budget=LIFT_POOL, spent=tuple(_unit_text(u) for u in units if u in unproven)))
+        spent.append({"net": f.net, "a": f.a, "b": f.b, "lifted": len(units), "opened": len(opened), "unproven": len([u for u in units if u in unproven]), "cells": LIFT_POOL - pool[0], "cpu_s": round(time.process_time() - c_lift, 3)})
+
+
 def _station_of_same_path(cs, net: str, terms, pad: str) -> str | None:
     """`station U1.VIN of Path line 69, not an end of this link` when `pad` is a station pad of the Path whose link
     joins `terms` (postfix B6: buck's U1.3, Path line 69's last station, was labelled "off-path copper")."""
@@ -1547,10 +1776,11 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
         used: set[int] = set()
         tried: list[tuple[int, int, Failed]] = []
 
-        def fail(i: int, j: int, r, reachable: bool, lnc: NetCost = nc, llayers: tuple = layers, lk=None, ends=None, on=None) -> Failed:
+        def fail(i: int, j: int, r, reachable: bool, lnc: NetCost = nc, llayers: tuple = layers, lk=None, ends=None, on=None, left=None) -> Failed:
             ta, tb = ends if ends is not None else (terms[i], terms[j])
             sc = on if on is not None else scene  # a tee's trial is judged on its fork (`lay_tee`)
             why = "" if reachable else f"no layer both {ta.owner} and {tb.owner} are on is open to {net} ({', '.join(llayers) or 'none'})"
+            corridor = ""
             pads = tuple(tuple(sorted(t.owner for k, t in enumerate(terms) if _is_pad(t) and find(k) == find(x))) for x in (i, j))
             hits = sorted(r.last_hits.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
             if reachable and not hits:
@@ -1565,7 +1795,7 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
                     # holds a cell".
                     hits, held = _corridor_blockers(sc, r, (ta, tb))
                     if held:
-                        why = held
+                        corridor = held
             elif reachable:
                 # A blocker held by a keep-away rather than the clearance: say which line holds it.
                 kept = _held_by(sc, r, (ta, tb), [i for i, _n in hits[:3]], keep_only=True)
@@ -1581,13 +1811,14 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
                     if own:
                         hits = sorted(dict(hits + own).items(), key=lambda kv: (-kv[1], kv[0]))[:8]
                         rule_text = _held_by(sc, r, (ta, tb), [i for i, _n in own[:3]])
-                        why = (why + "; " if why else "") + "The cells between the two ends are held by " + rule_text
+                        corridor = "The cells between the two ends are held by " + rule_text
             # Postfix B13: when the pad-neck limit is what stops the link, say so with the room each exit has.
             if reachable and getattr(r, "neck_facts", None):
                 why = (why + "; " if why else "") + "; ".join(r.neck_facts)
             return Failed(
                 net, ta.owner, tb.owner, ta.item.at(), tb.item.at(), llayers, hits, why,
-                tuple(x for x in (ta.ref, tb.ref) if x), (_kind(ta), _kind(tb)), pads, nc=lnc, link=lk,
+                tuple(x for x in (ta.ref, tb.ref) if x), (_kind(ta), _kind(tb)), pads, nc=lnc, link=lk, corridor=corridor,
+                term_layers=(tuple(L for L in llayers if L in ta.layers), tuple(L for L in llayers if L in tb.layers)), vias_left=left,
             )
 
         def kept_items() -> list:
@@ -1758,7 +1989,7 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
             runs, r, reachable = _link(scene, lnc, llayers, terms[i], terms[j], left)
             link_cpu.append({"net": net, "a": terms[i].owner, "b": terms[j].owner, "ok": runs is not None, "cpu_s": round(time.process_time() - c_link, 3), "expanded": r.expanded})
             if runs is None:
-                return fail(i, j, r, reachable, lnc, llayers, lk)
+                return fail(i, j, r, reachable, lnc, llayers, lk, left=left)
             # An unfielded path's link carries its key while its net is routed (`through_rule` reads it), and loses it
             # when the net is done: its copper's role groups and the relaxer's chains are the net's, as before.
             pieces = _runs_to_pieces(net, lnc, runs, r.groups, link=(lk.key if lk is not None else ""), necks=r.necks)
@@ -2531,9 +2762,42 @@ def move_lines(design, job, out: RouteOut, problems_dir: str | None = None) -> l
             head += "."
         else:
             head = f"{f.net}: {_end_text(f, 0)} cannot reach {_end_text(f, 1)} {how} at {nc.width_mm:g} mm + {nc.clearance_mm:g} mm clearance."
+        lift = f.lift
         if f.why:
             head += f" {f.why}."
+        if f.corridor and not (lift is not None and (lift.opened or lift.open_as_written)):
+            head += f" {f.corridor}."
         way = ("  In the way: " + "; ".join(blockers) + ".") if blockers else "  In the way: nothing the search could name: no item holds a cell next to either pad."
+        measured = ""
+        lattices = " and ".join(f"{s_:g} mm" for s_ in lift.steps) if lift is not None else ""
+        router_at = f" (the router lays copper on its {lift.steps[0]:g} mm lattice)" if lift is not None and lift.steps else ""
+        if lift is not None and lift.open_as_written:
+            w = lift.written
+            route = f"a {w.length_mm:g} mm route on {', '.join(w.layers)}" + (f" with {w.vias} via{'s' if w.vias != 1 else ''}" if w.vias else "") if w is not None else "a route"
+            way = (
+                f"  In the way: no copper: the board as written has {route} for this link at these numbers, found on a {lift.written_step:g} mm lattice"
+                + (f", which the router's {lift.steps[0]:g} mm lattice does not find." if lift.written_step != lift.steps[0] else "; the board the link was searched on was not yet the board as written.")
+            )
+            measured = "  Measured on the board as written, searching the link again before lifting anything" + (f" (the router's search met most: {'; '.join(blockers)})." if blockers else ".")
+        elif lift is not None and lift.opened:
+            way = "  In the way: " + "; ".join(
+                f"{', '.join(o.names)} — lifted alone, {o.unit} leaves a {o.length_mm:g} mm route on {', '.join(o.layers)}"
+                + (f" with {o.vias} via{'s' if o.vias != 1 else ''}" if o.vias else "") + f", found on a {o.step:g} mm lattice"
+                for o in lift.opened
+            ) + "."
+            rest = [u for u in lift.lifted if u not in {o.unit for o in lift.opened}]
+            measured = (
+                f"  Measured on the board as written, lifting one unit at a time and searching again on {lattices} lattices{router_at}: "
+                f"{len(lift.opened)} of the {len(lift.lifted)} units lifted open{'s' if len(lift.opened) == 1 else ''} a route"
+                + (f"; lifting {', '.join(rest)} alone opens none" if rest else "")
+                + (f" (for {', '.join(lift.spent)} only as far as the searches went: {lift.budget} cells for the link's measurement in all)" if lift.spent else "") + "."
+            )
+        elif lift is not None and lift.lifted:
+            measured = (
+                f"  Measured on the board as written: lifting any one of {', '.join(lift.lifted)} alone opens no route on {lattices} lattices"
+                + (f" (for {', '.join(lift.spent)} only as far as the searches went: {lift.budget} cells for the link's measurement in all)" if lift.spent else "")
+                + "; what the search met most is named above."
+            )
         rules = []
         via = _via_fact(design, job, lk, f.net, nc)
         if via:
@@ -2542,7 +2806,7 @@ def move_lines(design, job, out: RouteOut, problems_dir: str | None = None) -> l
             rules.append(f"layers {', '.join(lk.layers)} ({lk.layers_src})")
         why_rules = ("  Rules: " + "; ".join(rules) + ".") if rules else ""
         tail = f"  Problem file: {problems_dir}/{f.net}-{k}.json" if problems_dir else ""
-        lines.append("\n".join(x for x in (head, way, why_rules, tail) if x))
+        lines.append("\n".join(x for x in (head, way, measured, why_rules, tail) if x))
     for net in sorted({f.net for f in out.failed}):
         done, need = (out.links.get(net) or [0, 0])[:2]
         missing = sum(1 for f in out.failed if f.net == net)

@@ -649,11 +649,12 @@ class Router:
     """One net's router over the live scene. `link(a, b)` returns a list of `(layer, pts)` runs joined
     by vias at their shared ends, or None."""
 
-    def __init__(self, scene, nc: NetCost, layers, *, ignore=frozenset(), exempt=frozenset(), vias_left: int | None = None, budget: int | None = None):
+    def __init__(self, scene, nc: NetCost, layers, *, ignore=frozenset(), exempt=frozenset(), vias_left: int | None = None, budget: int | None = None, step: float | None = None):
         self.scene = scene
         self.nc = nc
         self.layers = tuple(layers)
-        self.step = lattice_step(scene.stack)
+        # `step` is for measurement only (`route_native.lift_blockers`): the router lays copper on `lattice_step`'s.
+        self.step = lattice_step(scene.stack) if step is None else step
         o = scene.outline
         self.lat = Lattice(self.step, o[0], o[1], max(2, int((o[2] - o[0]) / self.step) + 1), max(2, int((o[3] - o[1]) / self.step) + 1))
         self.ignore = frozenset(ignore)
@@ -669,6 +670,8 @@ class Router:
         self.budget = BUDGET if budget is None else budget
         self.calls = 0
         self.expanded = 0
+        self.exhausted = False  # a search of this router stopped at `budget` (its "no route" is unproven)
+        self.closest = math.inf  # the least estimate to the goal any expanded cell had: how near a failed search came
         self.lanes = [(it.owner.split(" ")[0], aabb(it.copper), min(aabb(it.copper)[2] - aabb(it.copper)[0], aabb(it.copper)[3] - aabb(it.copper)[1])) for it in scene.items if it.kind == "lane" and it.copper is not None]
         self.smd = [it for it in scene.items if it.kind == "pad" and it.net == nc.net and it.hole is None and it.copper is not None]
         # The grid rule on pads (owner, 2026-10-17): copper enters a pad of its own net straight, along a pad
@@ -695,7 +698,7 @@ class Router:
         # no ignored items.
         self._cells_kept: dict = {}
         self._vias_kept = None
-        if SHARE_VERDICTS and nc.rule is None and not self.ignore:
+        if SHARE_VERDICTS and nc.rule is None and not self.ignore and step is None:
             from .route_scene import ANTIPAD_QUERY_MM, CELL_MM
 
             ver = shared_verdicts(scene, nc.net)
@@ -922,6 +925,8 @@ class Router:
             if seen.get(st, math.inf) < c - 1e-12:
                 continue
             came[st] = par
+            if f - c < self.closest:
+                self.closest = f - c
             ix, iy, L, d0, nv = st
             if (ix, iy, L) in goal:
                 self.expanded += n
@@ -929,6 +934,7 @@ class Router:
             n += 1
             if n > self.budget:
                 self.expanded += n
+                self.exhausted = True
                 return None
             turn = turns[L][d0 + 1]
             fL = free[L]

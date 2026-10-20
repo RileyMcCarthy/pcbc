@@ -121,3 +121,48 @@ def test_a_pair_linked_as_two_nets_keeps_the_other_members_exits(tmp_path):
     verify/r4-router/oexp-vias-*.txt)."""
     out = _once(_copy(tmp_path, "node"), first=("USB_DP", "VBUS"))
     assert _fails(out) == [("USB_DN", "U3.4", "U1.26")], _fails(out)
+
+
+def _lifted(board: Path, first: tuple):
+    """The round `route_stage` keeps on the board, with its open links measured (`lift_blockers`) and stated."""
+    design, pl = _placed(board)
+    out = rn._route_stage_once(design, pl.job, pl, name=board.stem, first=first)
+    rn.lift_blockers(design, out)
+    return out, rn.move_lines(design, pl.job, out)
+
+
+def test_c3_usb_en_names_both_coppers_whose_lifting_opens_a_route(tmp_path):
+    """Round 5 (r4 refute:router): c3_usb's `EN` fact named only `3V3`, while a KiCad-clean 4.54 mm F.Cu route is blocked
+    only by a `USB_DN` track. Measured on the kept round's board (verify/r5-router/fine-c3.out): lifting `3V3` alone opens
+    a 7.34 mm route with 2 vias on the router's 0.254 mm lattice; lifting `USB_DN` alone opens a 5.84 mm F.Cu route that
+    only the 0.1 mm lattice finds (it runs at y 12.8, between U1.12 and U1.11); lifting `LED` or `GND` opens none."""
+    out, lines = _lifted(_copy(tmp_path, "c3_usb"), ("USB_DP", "CC2"))
+    (f,) = out.failed
+    assert (f.net, f.a, f.b) == ("EN", "R_EN.2", "U1.8")
+    got = {o.unit: o for o in f.lift.opened}
+    assert set(got) == {"3V3's copper", "USB_DN's copper"}, f.lift
+    assert got["3V3's copper"].step == 0.254 and got["3V3's copper"].vias == 2, got
+    assert got["USB_DN's copper"].step == 0.1 and got["USB_DN's copper"].layers == ("F.Cu",) and got["USB_DN's copper"].vias == 0, got
+    assert got["USB_DN's copper"].length_mm == 5.84 and got["3V3's copper"].length_mm == 7.34, got
+    assert got["USB_DN's copper"].names == ("USB_DN track (route, written before this net, a net with no NetReq line) from (17.572,2.84) to (17.572,14.778)",), got
+    assert {"LED's copper", "GND's copper"} <= set(f.lift.lifted) and not f.lift.spent, f.lift
+    text = next(m for m in lines if m.startswith("EN: R_EN.2"))
+    way = next(ln for ln in text.splitlines() if ln.strip().startswith("In the way:"))
+    assert "USB_DN track" in way and "3V3 track" in way, text
+
+
+def test_node_usb_dn_has_a_route_on_the_board_as_written_that_the_lattice_misses(tmp_path):
+    """Round 5 (r4 refute:router): node's `USB_DN` fact blamed `FID3_mask` and `USB_DP` (lifting either opens nothing).
+    Measured on the kept round's board: nothing needs lifting. The router's 0.1778 mm lattice finds no route for
+    `U3.4 -> U1.26`, and a 0.1 mm lattice finds a 63.37 mm F.Cu route on the board as written, which KiCad's DRC accepts
+    (added to the emitted board: 0 unconnected, no error; verify/r5-router/nodedrc/). The fact says so, and blames no
+    copper."""
+    out, lines = _lifted(_copy(tmp_path, "node"), ("USB_DP", "VBUS"))
+    (f,) = out.failed
+    assert (f.net, f.a, f.b) == ("USB_DN", "U3.4", "U1.26")
+    assert f.lift.open_as_written and f.lift.written_step == 0.1 and f.lift.written.layers == ("F.Cu",) and f.lift.written.vias == 0, f.lift
+    assert f.lift.written.length_mm == 63.37, f.lift.written
+    text = next(m for m in lines if m.startswith("USB_DN: U3.4"))
+    head, way = text.splitlines()[0], next(ln for ln in text.splitlines() if ln.strip().startswith("In the way:"))
+    assert "FID3_mask" not in head and "held by" not in head, text
+    assert way.startswith("  In the way: no copper: the board as written has a ") and "which the router's 0.1778 mm lattice does not find" in way, text

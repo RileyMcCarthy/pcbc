@@ -675,8 +675,9 @@ def test_an_unfinished_example_is_a_move_and_never_a_package(tmp_path: Path, nam
         # never "has no Place()" for a part that has one (the refuters: "J1 pad at 32.9,38.7" was
         # read as ref "J1 pad at 32").
         for blocker in way.split(":", 1)[1].split(";"):
-            # ... or the net's own path copper the router laid earlier (the junction rule holds it: no line wrote it).
-            assert re.search(r"(board|layout\.core)\.py:\d+|a net with no NetReq line|laid earlier|a path's copper meets the rest of its net|board edge \[no net\]", blocker), (blocker, move)
+            # ... or the net's own path copper the router laid earlier (the junction rule holds it: no line wrote it),
+            # or no copper at all: the board as written routes the link on a finer lattice (`route_native.lift_blockers`).
+            assert re.search(r"(board|layout\.core)\.py:\d+|a net with no NetReq line|laid earlier|a path's copper meets the rest of its net|board edge \[no net\]|^ no copper: the board as written has a ", blocker), (blocker, move)
         assert "has no Place()" not in way, way
         f = move.split("Problem file: ")[1].split("/")[-1].strip()
         doc = json.loads((layout / "routed" / "unrouted" / f).read_text())

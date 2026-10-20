@@ -5,7 +5,8 @@ JLCPCB places by the silkscreen (their assembly FAQ: the placement "according to
 default"); a part with no mark stops the order, and a mark that names the wrong pin is worse than none. So:
 
 **G1, need.** A part's pads *fit another way round* when a turn of 90, 180 or 270 degrees about the centre of
-its pads lands every pad, an unnumbered peg included, on a pad of the same kind, shape and size. The turned
+its pads lands every pad, an unnumbered peg included, on a pad of the same kind and size — each land's size its
+drawn outline, the terminal's: not a corner radius, nor a custom land's chamfer or stroke (`_same_size`). The turned
 part *is the same part* when every numbered pad lands on a pad of the same symbol pin, or when it is a part
 whose turned self is itself: every pin named only by its one pad's number, a body outline the turn maps onto
 itself, and not a diode (`kind="led"`, prefix `D`) — a resistor, a ceramic capacitor, an inductor, a
@@ -230,15 +231,19 @@ def _pin_names(op: dict) -> dict[str, str]:
 
 
 def _same_size(p: dict, ang: float, o: dict) -> bool:
-    """Whether pad `p`, turned to `ang`, covers the land `o` does: the same size (a part's terminal does not see
-    a land's corner radius, so the shape is not compared)."""
-    if abs(p["w"] - p["h"]) < FIT_TOL and abs(o["w"] - o["h"]) < FIT_TOL:
-        return abs(p["w"] - o["w"]) < FIT_TOL
+    """Whether pad `p`, turned to `ang`, covers the land `o` does: the same size, each land's size its drawn
+    outline (`fw`, `fh`: `part_of`). A part's terminal does not see a land's corner radius, nor the chamfer or the
+    stroke a custom land is drawn with (ESP32-C3-MINI-1's chamfered pin-1 ground land, a 1.45 mm square outline
+    stroked 0.1 mm, is the other eight's 1.45 mm square to the module that sits on it), so the shape is not
+    compared."""
+    pw, ph, ow, oh = p["fw"], p["fh"], o["fw"], o["fh"]
+    if abs(pw - ph) < FIT_TOL and abs(ow - oh) < FIT_TOL:
+        return abs(pw - ow) < FIT_TOL
     d = (ang - o["angle"]) % 180.0
     if min(d, 180.0 - d) < 1.0:
-        return abs(p["w"] - o["w"]) < FIT_TOL and abs(p["h"] - o["h"]) < FIT_TOL
+        return abs(pw - ow) < FIT_TOL and abs(ph - oh) < FIT_TOL
     if abs(d - 90.0) < 1.0:
-        return abs(p["w"] - o["h"]) < FIT_TOL and abs(p["h"] - o["w"]) < FIT_TOL
+        return abs(pw - oh) < FIT_TOL and abs(ph - ow) < FIT_TOL
     return False
 
 
@@ -357,11 +362,14 @@ def part_of(ref: str, at, pads, *, body, pins: dict, kind: str = "", prefix: str
         box = pad_box(sp, at, board_angle=board_angle)
         if box is None:
             continue
-        w, h = sp.w, sp.h
+        w, h = fw, fh = sp.w, sp.h
         if sp.custom is not None:
             w, h = max(w, sp.custom[0]), max(h, sp.custom[1])
+            # G1's size: the drawn outline, the stroke KiCad grows a custom land's copper by taken off (`_same_size`).
+            grow = max((st for _tag, _pts, st in sp.prims), default=0.0)
+            fw, fh = max(fw, sp.custom[0] - grow), max(fh, sp.custom[1] - grow)
         ang = (sp.angle - rot) if board_angle else sp.angle
-        out.append({"num": sp.num, "kind": sp.kind, "shape": sp.shape, "x": sp.x, "y": sp.y, "w": w, "h": h, "angle": ang % 360.0, "box": box, "mask": sp.mask_margin})
+        out.append({"num": sp.num, "kind": sp.kind, "shape": sp.shape, "x": sp.x, "y": sp.y, "w": w, "h": h, "fw": fw, "fh": fh, "angle": ang % 360.0, "box": box, "mask": sp.mask_margin})
     return {"ref": ref, "at": tuple(at), "pads": out, "body": body, "pins": {k: tuple(str(x) for x in v) for k, v in pins.items()}, "kind": kind, "prefix": prefix}
 
 
@@ -1218,16 +1226,26 @@ def check_text(text: str, design, limits: dict, board=None) -> dict:
     return {"fails": got["errors"], "rows": got["rows"], "lines": [row_line(r) for r in got["rows"]], "notes": got["notes"], "silk_mask": silk_mask(sc, limits, float(m.group(1)) if m else 0.0)}
 
 
-def _where_printed(s: dict, ref: str, sc: dict, limits: dict) -> dict:
+def _where_printed(s: dict, ref: str, sc: dict, limits: dict, core: frozenset[str] | None = None) -> dict:
     """A library mark (world frame) where the place stage's silk pass prints it: where the library draws it when that
     spot is legal, else moved whole as `silk._mark_move` moves it — against every pad opening, the other parts' silk
-    on the board and its edge — so a fact about what it names is measured where it was judged."""
+    on the board, the `layout.core.py` drawings and its edge — so a fact about what it names is measured where it was
+    judged. `core`: the uuids of the board's `layout.core.py` drawings; a board drawing not among them is a mark the
+    place stage generated after it judged the library's (`layout.gen.py`), so it is not in the way (r4: c3_usb's and
+    node's U1, now marked, had their generated dot in the way of where fab moved the library's 0.45 mm circle, and
+    fab's fact disagreed with the place stage's). None: every board drawing is in the way."""
     from .silk import _grow, _mark_clear, _mark_move, _seg_boxes, _shifted
 
     clr = limits["clearance_mm"]
     board = sc.get("board") or (-1e9, -1e9, 1e9, 1e9)
     keepouts = [b for _r, _n, b in sc["pads"]]
-    silk = [b for who, owner, o in sc["printed"] if owner != ref for b in _seg_boxes(o, clr)]
+
+    def in_way(who: str, owner) -> bool:
+        if owner is not None:
+            return owner != ref
+        return core is None or who.removeprefix("board drawing ") in core
+
+    silk = [b for who, owner, o in sc["printed"] if in_way(who, owner) for b in _seg_boxes(o, clr)]
     hw = s["width"] / 2
     edge = _grow(board, -(clr + hw + 0.005))
     holes = [_grow(k, clr + hw + 0.005) for k in keepouts] + [_grow(k, hw + 0.005) for k in silk]
@@ -1246,6 +1264,7 @@ def library_mark_reason(design, feet, limits: dict, text: str | None = None):
 
     insts = {i.ref: i for i in design.instances}
     by = {pf.ref: pf for pf in feet}
+    core = frozenset(str(g.f.get("uuid")) for g in getattr(design, "graphics", ()) if g.source == "core")
     sc = board_scene(text, design) if text is not None else None
     world = None
     if sc is not None:
@@ -1264,7 +1283,7 @@ def library_mark_reason(design, feet, limits: dict, text: str | None = None):
             op = ops[ref]
             scene = world
             s = _world(s, sc["at"][ref])
-            s = _where_printed(s, ref, sc, limits)
+            s = _where_printed(s, ref, sc, limits, core)
             tail = other_part_fact(ref, scene.owner_of(ink_of(s), among=_among(ink_of(s), ref, scene))[1])
             if tail is not None:
                 return f"{ref}: silkscreen mark not printed: the library's {words(sw)} mark {tail}"

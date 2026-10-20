@@ -1478,7 +1478,6 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
     job = compile_design(design)
     layout = layout_dir(board)
     out_dir = layout / "review"
-    out_dir.mkdir(parents=True, exist_ok=True)
     # Review reads a stage's files only when that stage's stamp matches (C1): the freshest stage by
     # `stale_reason`, and why the later ones are not, printed in place of their verdicts.
     from .build import stale_reason
@@ -1513,9 +1512,56 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         "error": None,
     }
     if pcb is None:
-        result["error"] = "no board the build stamped as fresh" + (f" ({stale})" if stale else "") + " — run pcbc build first"
+        # Refused: no page is written, and none is handed back. The pages already in review/ are the last review's, of
+        # a board this build has since superseded (refute r3b tools-infra: a review after a killed place exited 0 with
+        # `html` naming the untouched pages, which still called the old board fab-fresh).
+        result["error"] = "no board the build stamped as fresh" + (f" ({stale})" if stale else "") + " — run pcbc build first" + _left_standing(out_dir, board.parent)
+        result["html"] = result["static_html"] = None
+        result["refused"] = True
         return result
 
+    # Every page, picture and report is written into one staging root and replaces review/ in one step when all of it
+    # is written (`staging.Stage`, the build's own swap): a review killed or failing part way changes nothing, so
+    # index.html and static.html are always one review's, of one board (refute r3b tools-infra: a review killed between
+    # its plain writes left index.html the new board's and static.html the old one's, or index.html empty). The review
+    # it replaces goes to `.prev/review/`.
+    from .staging import Stage
+
+    with Stage(out_dir) as st:
+        st.keep(result)
+        _write_review(st.dir, board=board, design=design, job=job, layout=layout, stage=stage, stale=stale, pcb=pcb, result=result, steps=steps)
+    result["written"] = True
+    if open_html:
+        webbrowser.open((out_dir / "index.html").as_uri())
+        result["opened"] = True
+    return result
+
+
+def _left_standing(out_dir: Path, base: Path) -> str:
+    """What a refused review leaves in `out_dir`, in words: the last review's pages, named with what they show."""
+    pages = [n for n in ("index.html", "static.html") if (out_dir / n).is_file()]
+    if not pages:
+        return ""
+    try:
+        rep = json.loads((out_dir / "report.json").read_text())
+    except (OSError, ValueError):
+        rep = {}
+    what = f"the {rep.get('stage')} stage's {_shown(rep['pcb'], base)}" if isinstance(rep, dict) and rep.get("pcb") else "a board its report.json does not name"
+    return f"; {' and '.join(_shown(out_dir / n, base) for n in pages)} are left as the last review wrote them, a review of {what}, not of this build"
+
+
+def _plot_copy(pcb: Path, where: Path) -> Path:
+    """`pcb` and its project files (`.kicad_pro`, `.kicad_prl`, `.kicad_dru` of its name) copied into `where`: the board
+    kicad-cli plots, which may write beside it."""
+    for suffix in (".kicad_pcb", ".kicad_pro", ".kicad_prl", ".kicad_dru"):
+        src = pcb.with_suffix(suffix)
+        if src.is_file():
+            shutil.copy2(src, where / src.name)
+    return where / pcb.name
+
+
+def _write_review(out_dir: Path, *, board: Path, design, job, layout: Path, stage, stale, pcb: Path, result: dict, steps: list) -> None:
+    """Every output of one review, written into `out_dir` (the staged review/ directory: `review_job`)."""
     # The one sheet the page pictures (`review_sheet`): the sch stage's last passed sheet, or review's own drawing said
     # to be review's, written in review's own directory: never over the build's `schematic.kicad_sch`, which is the sch
     # stage's output and stamped (fifth review: review rewrote it and the next build blamed pcbc's own write as a hand
@@ -1543,6 +1589,12 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         with bom_path.open(newline="") as f:
             bom_rows = [row for row in csv.reader(f) if row]
 
+    # Every kicad-cli run reads `plot_pcb`, a copy of the board in the staging root: kicad-cli writes a `.kicad_prl` beside
+    # a board it opens, and beside the build's board that file is stamped build output (r4: one review left placed/
+    # stale, so the next review found no fresh board and the next build placed again). The staging root is a sibling of
+    # the board's own directory (`layout/<name>/.stage-…` beside `placed/`), so a model path relative to the board
+    # (`../../../components/...`) names the same file from the copy.
+    plot_pcb = _plot_copy(pcb, out_dir.parent)
     cli = kicad_cli()
     front = out_dir / "front.svg"
     back = out_dir / "back.svg"
@@ -1556,20 +1608,19 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         result["error"] = f"kicad-cli not found ({cli})"
     else:
         # The board as the build left it: its silk references were placed by the place stage and are
-        # what ships (fab writes none), so review plots them as they are.
-        plot_pcb = pcb
+        # what ships (fab writes none), so review plots them as they are — from `plot_pcb`, its copy.
         # The 3D still renders (the static page's) take longest: they run while the rest is exported.
         from concurrent.futures import ThreadPoolExecutor
 
         still_pool = ThreadPoolExecutor(max_workers=1)
-        still_job = still_pool.submit(_render_stills, cli, pcb, out_dir)
+        still_job = still_pool.submit(_render_stills, cli, plot_pcb, out_dir)
         steps.append(_export_svg(cli, plot_pcb, front, "F.Cu,F.SilkS,Edge.Cuts"))
         steps.append(_export_svg(cli, plot_pcb, silk_svg_path, "F.SilkS,Edge.Cuts"))
         steps.append(_export_svg(cli, plot_pcb, back, "B.Cu,B.SilkS,Edge.Cuts", mirror=True))
         steps.append(_export_svg(cli, plot_pcb, copper, "F.Cu,B.Cu,Edge.Cuts"))
         for layer in inner_layers(job.layers):
             steps.append(_export_svg(cli, plot_pcb, out_dir / f"{layer.replace('.', '_')}.svg", f"{layer},Edge.Cuts"))
-        steps.append(_export_glb(cli, pcb, glb))
+        steps.append(_export_glb(cli, plot_pcb, glb))
         sch_dir = out_dir / "sch"
         sch_dir.mkdir(exist_ok=True)
         for old in sch_dir.glob("*.svg"):
@@ -1603,7 +1654,7 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
     # The gen tab: the gen file this board was emitted from, checked against the build's record (`review_gen`).
     gen_rec = review_gen(layout, pcb, board.parent)
     result["gen"] = {k: gen_rec[k] for k in ("path", "stage", "record", "sha", "stale")}
-    gate = _copper_gate(design, pcb, stage, stale)
+    gate = _copper_gate(design, plot_pcb, stage, stale)
     # The full page's 3D tab is the GLB; the static page has none, so its notes do not speak of one.
     glb_note = "3D is kicad-cli pcb export glb (tracks, pads, silk, mask)."
     inner = [(layer, _svg(out_dir / f"{layer.replace('.', '_')}.svg")) for layer in inner_layers(job.layers)]
@@ -1687,7 +1738,3 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
     # What the static page is missing (a picture kicad-cli did not make, say), checked on the page as written.
     result["static_problems"] = static_page_problems(static_text, {**STATIC_PICTURES, **{f"in{k}": 1 for k in range(1, len(inner) + 1)}})
     (out_dir / "report.json").write_text(json.dumps(result, indent=2, default=str) + "\n")
-    if open_html:
-        webbrowser.open(html_path.as_uri())
-        result["opened"] = True
-    return result

@@ -440,13 +440,13 @@ def _apply_along(spec: SchPlaceSpec, part, other, occupied: list, kinds=None, ga
 FLIP = "#flip"  # a gap_extra key suffix: try this hanger's poses from its second one
 
 
-def _apply_attach(spec: SchPlaceSpec, part, other, other_pin_name: str, occupied: list, kinds=None, degree=None, gap_extra: dict | None = None) -> None:
-    if spec.along:
-        _apply_along(spec, part, other, occupied, kinds, gap_extra)
-        return
-    op = _find_pin(other, other_pin_name)
+def _attach_poses(spec: SchPlaceSpec, part, other, op, kinds=None, degree=None, crowd: tuple = ()):
+    """An attach's axis and its poses, best first: `(step, face_park, our, poses, stub)`. `step` is the way the part goes
+    from the target pin, `face_park` says it is parked off a face (`side=`), `our` is the hanging pin, and `stub` says
+    the wire is a short stub for a power symbol. `crowd` names the target's pins other core lines hang parts off. Read
+    with the part at rot 0 (the caller's `_apply_attach` and `hang_of`, which orders a nest of hangers before any is
+    placed)."""
     ox, oy = pin_world(other, op)
-
     if spec.side and spec.side in _SIDES:
         step = _SIDES[spec.side]
         face_park = True
@@ -454,10 +454,8 @@ def _apply_attach(spec: SchPlaceSpec, part, other, other_pin_name: str, occupied
         step = pin_outward(other, op)
         face_park = False
     face = (-step[0], -step[1])
-    part.rot, part.mirror = 0.0, None
     our = _attach_pin(spec, part, other, op, face)
-    _mark_wired(part, our, other, op)
-    gap = float(spec.gap) if spec.gap is not None else _auto_gap(part, our, other, kinds)
+    stub = False
 
     # Poses to try at each distance, best first. A 2-pin part on a horizontal
     # pin lies along it (a series element) or hangs from the row: down when
@@ -485,10 +483,22 @@ def _apply_attach(spec: SchPlaceSpec, part, other, other_pin_name: str, occupied
         # A series element - its far end goes on to other parts (a filter resistor off a
         # header, a resistor before an LED) - lies in line with the pin, as it is drawn.
         series = part.kind == "r" and far_kind not in ("ground", "power") and (degree or {}).get(far, 0) >= 2
+        # A series element whose neighbouring pins on this side carry hangers too lies in line with no lane for its
+        # name: the rows next to it are those hangers' wires (the owner's DS2: R3, R4, R5 off U1.RX, TX and DRDY, with
+        # C5 off DVDD below). It hangs instead, off the free end of the side, and nests with them (`sch_auto`).
+        crowded = series and any(
+            abs(pin_outward(other, pn)[0] - step[0]) < 0.5
+            and abs(pin_outward(other, pn)[1] - step[1]) < 0.5
+            and 0.05 < abs(pin_world(other, pn)[1] - oy) <= 2.54 + 0.05
+            for pn in other.pins
+            if pn is not op and (pn.name in crowd or pn.number in crowd)
+        )
         if far_kind == "ground":
             poses = [down, up, facing]
         elif far_kind == "power":
             poses = [up, down, facing]
+        elif crowded:
+            poses = [up, down, facing] if top and not bottom else [down, up, facing]
         elif series:
             poses = [facing, up if top and not bottom else down, down if top and not bottom else up]
         elif top and not bottom:
@@ -512,10 +522,136 @@ def _apply_attach(spec: SchPlaceSpec, part, other, other_pin_name: str, occupied
         # part above a pin on to its supply; anything else steps aside.
         in_line = (step[1] > 0 and far_kind == "ground") or (step[1] < 0 and far_kind == "power")
         poses = [facing] + sideways if in_line else sideways + [facing]
-        if not in_line and (kinds or {}).get(getattr(our, "net", ""), "net") in ("power", "ground") and spec.gap is None:
-            gap = min(gap, 5.08)  # a symbol, not a label, goes on this stub
+        stub = not in_line and (kinds or {}).get(getattr(our, "net", ""), "net") in ("power", "ground") and spec.gap is None
     else:
         poses = [facing]
+    return step, face_park, our, poses, stub
+
+
+def _hang_span(part, our, pose, step, kinds=None) -> tuple[int, float]:
+    """`(sign, reach)` of a hanger in `pose` off a target pin whose outward way is `step`: the side along the target's
+    face its body hangs to (+1 the way of the face's perpendicular `(-step[1], step[0])`, -1 the other way, 0 lying in
+    line with the pin), and how far its keepout (body, name lanes, the symbol on its far pin) reaches that way from the
+    hanging pin. Measured on a copy of the part."""
+    import copy
+
+    q = copy.copy(part)
+    q.__dict__.pop("_keepout_memo", None)
+    q.x, q.y = 0.0, 0.0
+    q.rot, q.mirror = pose
+    q.wired_pins = {our.number}
+    px, py = pin_world(q, our)
+    nx, ny = -step[1], step[0]
+    bx0, by0, bx1, by1 = body_aabb(q)
+    c = ((bx0 + bx1) / 2.0 - px) * nx + ((by0 + by1) / 2.0 - py) * ny
+    sign = 0 if abs(c) < 0.5 else (1 if c > 0 else -1)
+    reach = 0.0
+    for x0, y0, x1, y1 in keepout_boxes(q, kinds):
+        for cx, cy in ((x0, y0), (x1, y0), (x0, y1), (x1, y1)):
+            reach = max(reach, ((cx - px) * nx + (cy - py) * ny) * (sign or 1))
+    return sign, reach
+
+
+def hang_of(spec: SchPlaceSpec, part, other, kinds=None, degree=None, gap_extra: dict | None = None, crowd: tuple = ()):
+    """Where a `to=` hanger's first pose puts it, before it is placed: `(step, t, sign, reach)`, with `t` the target
+    pin's coordinate along the target's face (on the perpendicular `(-step[1], step[0])`) and `sign`, `reach` as
+    `_hang_span`. None for a part that is no two-pin hanger off a pin (an `along=`, a `side=` park, an IC). The placer
+    orders a nest of hangers off one face of one part with it (`sch_auto._place_region`)."""
+    if not spec.to or spec.along or part.kind not in ("r", "c", "d"):
+        return None
+    _ref, tpin = parse_refpin(spec.to)
+    try:
+        op = _find_pin(other, tpin)
+    except ValueError:
+        return None
+    rot0, mir0 = part.rot, part.mirror
+    try:
+        part.rot, part.mirror = 0.0, None
+        step, face_park, our, poses, _stub = _attach_poses(spec, part, other, op, kinds, degree, crowd)
+    except ValueError:
+        return None
+    finally:
+        part.rot, part.mirror = rot0, mir0
+    if face_park:
+        return None
+    if (gap_extra or {}).get(part.ref + FLIP) and len(poses) > 1:
+        poses = poses[1:] + poses[:1]
+    sign, reach = _hang_span(part, our, poses[0], step, kinds)
+    ox, oy = pin_world(other, op)
+    return step, ox * -step[1] + oy * step[0], sign, reach
+
+
+def pose_hang(spec: SchPlaceSpec, part, other, tpin: str, kinds=None):
+    """`hang_of` for a part posed by `spec` in line with `other`'s pin `tpin` (a nest hanger's gen pose pasted over its
+    attach line): the same `(step, t, sign, reach)`, read off the pose."""
+    op = _find_pin(other, tpin)
+    our = next((pn for pn in part.pins if pn.net and pn.net == getattr(op, "net", None)), None)
+    if our is None:
+        return None
+    step = pin_outward(other, op)
+    sign, reach = _hang_span(part, our, (float(spec.rot) if spec.rotate_set else 0.0, spec.mirror), step, kinds)
+    ox, oy = pin_world(other, op)
+    return step, ox * -step[1] + oy * step[0], sign, reach
+
+
+def nests_inside(outer, t: float) -> bool:
+    """A target pin at face coordinate `t` lies under the hanger `outer` (a `hang_of` result): beyond its own pin on the
+    side it hangs to, within its reach. A hanger off that pin goes nearer the target, or `outer`'s body crosses its wire."""
+    _step, t0, sign, reach = outer
+    return bool(sign) and 0.05 < (t - t0) * sign <= reach + 0.05
+
+
+def _symbol_room(part, our, other, op, step, kinds=None, crowd: tuple = ()) -> float:
+    """The gap a hanger off a supply pin keeps so its supply's symbol has a spot on its wire (0 when it needs none).
+
+    The symbol of a wired supply node stands up off the hanger's pin. When another hanger of the nest hangs off a pin
+    of the same side above it (`crowd`), that hanger's wire runs over the spot (the owner's DS2: C5's 3V3 wire from
+    U1.DVDD over C4's VDDA, one pin up). The symbol then turns down on a jog off the wire, past the labels of the
+    pins below it on that side, and the hanger stands beyond it."""
+    net = getattr(our, "net", "") or ""
+    if (kinds or {}).get(net) != "power" or abs(step[1]) > 0.5 or not crowd:
+        return 0.0
+    ox, oy = pin_world(other, op)
+    same = [
+        pn
+        for pn in other.pins
+        if pn is not op and abs(pin_outward(other, pn)[0] - step[0]) < 0.5 and abs(pin_outward(other, pn)[1] - step[1]) < 0.5
+    ]
+    if not any((pn.name in crowd or pn.number in crowd) and 0.05 < oy - pin_world(other, pn)[1] <= _HAT_H + 0.5 for pn in same):
+        return 0.0
+    # The labels the turned symbol, jogged one row down, must clear: the pins below within its height and a name's.
+    reach = 2.54 + _HAT_H + 1.6
+    labels = [
+        text_w(getattr(pn, "net", "") or "") + 1.27
+        for pn in same
+        if getattr(pn, "net", "") and not (pn.name in crowd or pn.number in crowd) and 0.05 < pin_world(other, pn)[1] - oy <= reach
+    ]
+    # The net's PWR_FLAG (`sch_emit._annotate`, one per supply net) turns down beside it: the pin's upward spot is the
+    # symbol's and the other pieces of the net may have none (the owner's DS2: J2.1's VDDA between J2.2's VSS above
+    # J2's wired pins 3 and 4).
+    hw = max(1.5, text_w(net) / 2.0 + 0.2)
+    flag = max(1.5, text_w("PWR_FLAG") / 2.0 + 0.2)
+    at = math.ceil((max(labels, default=0.0) + hw + 0.3) / 2.54) * 2.54  # the symbols' candidates are 2.54 mm apart
+    at = math.ceil((at + hw + flag + 0.3) / 2.54) * 2.54
+    x0, _y0, x1, _y1 = body_aabb(part)
+    return math.ceil((at + flag + 0.25 + (x1 - x0) / 2.0 + 0.8) / _GRID) * _GRID
+
+
+def _apply_attach(spec: SchPlaceSpec, part, other, other_pin_name: str, occupied: list, kinds=None, degree=None, gap_extra: dict | None = None, crowd: tuple = ()) -> None:
+    if spec.along:
+        _apply_along(spec, part, other, occupied, kinds, gap_extra)
+        return
+    op = _find_pin(other, other_pin_name)
+    ox, oy = pin_world(other, op)
+    part.rot, part.mirror = 0.0, None
+    step, face_park, our, poses, stub = _attach_poses(spec, part, other, op, kinds, degree, crowd)
+    _mark_wired(part, our, other, op)
+    gap = float(spec.gap) if spec.gap is not None else _auto_gap(part, our, other, kinds)
+    if stub:
+        gap = min(gap, 5.08)  # a symbol, not a label, goes on this stub
+    if spec.gap is None and not face_park:
+        part.rot, part.mirror = poses[0]
+        gap = max(gap, _symbol_room(part, our, other, op, step, kinds, crowd))
     # A second part that wants this same side of the symbol tries the other
     # poses at the short gap before it slides out along the pin.
     taken = any(
@@ -524,8 +660,29 @@ def _apply_attach(spec: SchPlaceSpec, part, other, other_pin_name: str, occupied
         and abs((getattr(o, "attach_dir", (0.0, 0.0)) or (0.0, 0.0))[1] - step[1]) < 0.5
         for o in occupied
     )
-    if taken and part.kind == "c" and not spec.side and len(poses) > 1:
+    # The hangers already on this side, and which of them sit under this one's first pose (off a pin it hangs past).
+    side_hangers = [
+        o
+        for o in occupied
+        if getattr(o, "attach_ref", None) == other.ref
+        and getattr(o, "attach_wire", None)
+        and abs((getattr(o, "attach_dir", (0.0, 0.0)) or (0.0, 0.0))[0] - step[0]) < 0.5
+        and abs((getattr(o, "attach_dir", (0.0, 0.0)) or (0.0, 0.0))[1] - step[1]) < 0.5
+    ]
+    under: list = []
+    if side_hangers and not face_park and crowd:  # only a nest's hangers (`sch_auto._place_region`) nest
+        t0 = ox * -step[1] + oy * step[0]
+        sign, reach = _hang_span(part, our, poses[0], step, kinds)
+        under = [o for o in side_hangers if nests_inside((step, t0, sign, reach), o.attach_wire[0][0] * -step[1] + o.attach_wire[0][1] * step[0])]
+    if taken and part.kind == "c" and not spec.side and len(poses) > 1 and not (under and len(under) == len(side_hangers)):
+        # Unless every hanger already on this side sits under this one: then it nests outside them, as an engineer
+        # draws two caps off two supply pins (the owner's DS2: C4 off U1.AVDD, C5 off U1.DVDD, both down), and the other
+        # pose would stand it across the pins on its other side.
         poses = poses[1:] + poses[:1]
+    # A two-pin hanger nested under this one keeps the lane its name takes (`text_zone`): nested at the bare keepout,
+    # C4's name had nowhere to go but over U1's pin numbers.
+    names = [text_zone(o) for o in under if two_pin(o)]
+    part.nest_under = [o.ref for o in under if two_pin(o)]
     if (gap_extra or {}).get(part.ref + FLIP) and len(poses) > 1:
         # The layout loop's repair (sch_emit): this hanger's first pose left a hard finding; its next pose goes first.
         poses = poses[1:] + poses[:1]
@@ -533,7 +690,9 @@ def _apply_attach(spec: SchPlaceSpec, part, other, other_pin_name: str, occupied
     # The first pose at the asked gap, then a stagger of a few grid steps,
     # then the other poses, then longer slides.
     _STAGGER = 10  # grid steps a part may step out before it changes pose or is reported (12.7 mm: a three-part staircase)
-    tries = [(i, pose) for pose in poses[:1] for i in range(_STAGGER)]
+    # A hanger nesting outside others on this side keeps its first pose as far out as it must go: its other poses stand
+    # it across the pins it hangs past.
+    tries = [(i, pose) for pose in poses[:1] for i in range(64 if under else _STAGGER)]
     tries += [(i, pose) for pose in poses[1:] for i in range(_STAGGER)]
     tries += [(i, pose) for i in range(_STAGGER, 64) for pose in poses]
 
@@ -563,6 +722,9 @@ def _apply_attach(spec: SchPlaceSpec, part, other, other_pin_name: str, occupied
         plx, ply = lib_to_sheet(our.lx, our.ly, rot, mirror)
         part.x, part.y = tx - plx, ty - ply
         body_hits = [o.ref for o in occupied if _clash(part, o, kinds)]
+        if names and (rot, mirror) == poses[0]:
+            mine = _keepout(part, kinds)
+            body_hits += [o.ref for o, z in zip([o for o in under if two_pin(o)], names) if any(_boxes_overlap(z, b, 0.25) for b in mine)]
         wire_hits = _wire_conflicts(part, ((ox, oy), (tx, ty)), occupied)
         if not blockers and not wire_blockers:
             blockers, wire_blockers = body_hits, wire_hits
@@ -586,6 +748,9 @@ def _apply_attach(spec: SchPlaceSpec, part, other, other_pin_name: str, occupied
     part.attach_wire = ((ox, oy), (tx, ty))
     part.attach_dir = step
     part.attach_ref = other.ref
+    # A schematic.core.py line hangs this part off that pin: the sheet wires the two pins even on a supply net, whose
+    # pins farther apart than the power limit otherwise each get a symbol (`sch_emit._annotate`).
+    part.attach_lock = (our.number, op.number) if getattr(spec, "source", "") == "core" else None
     part.placed = True
 
 

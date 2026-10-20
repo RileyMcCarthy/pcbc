@@ -1095,9 +1095,16 @@ def _relation_locks_fact(design, report: dict, gated: list[str] | None = None, *
                 return -1, []
             return hard, [f for f in gated if f not in set(got)]
 
+        blocked = report.get("hat_blocked") or {}
+
+        def why(f: str) -> str:
+            """A finding through a power symbol with no clean spot, with what each of its spots meets (`sch_emit._place_hat`)."""
+            m = re.search(r"runs through (\S+ symbol at \S+)$", f)
+            return f"{f} ({blocked[m.group(1)]})" if m and m.group(1) in blocked else f
+
         def lost_words(hard: int, gone: list[str]) -> str:
             return (f"laid out without it, KiCad's drawing of that sheet has {hard} hard finding{'s' if hard != 1 else ''}, "
-                    f"and {'this one is' if len(gone) == 1 else 'these are'} gone: " + "; ".join(gone))
+                    f"and {'this one is' if len(gone) == 1 else 'these are'} gone: " + "; ".join(why(g) for g in gone))
 
         lines = [n for n, _f, _h, _g in found["lines"]]
         if found.get("together"):

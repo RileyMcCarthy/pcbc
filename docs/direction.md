@@ -181,7 +181,7 @@ holds the rules; the numbers are its constants. Decided:
   pair. It is measured, not trusted: a declared turn holds only where the pads fit and the body box maps onto itself,
   on a part that is no diode and names no cathode or `+` pin; where it holds, the check's notes carry the fact (which
   turn, which pads land where); where it does not (a JST PH declared symmetric: its body box turned 180 degrees lands
-  0.41 mm off itself), the fact fails the part (§7b). A part that declares nothing is judged by its pin names as
+  up to 0.69 mm off itself, measured on the waist board's J_CELL), the fact fails the part (§7b). A part that declares nothing is judged by its pin names as
   before. An IC or transistor
   (prefix U/IC/Q) whose pads fit one way only gets a pin-1 dot where there is room (JLC recommends one); no room is
   a note, not an error.

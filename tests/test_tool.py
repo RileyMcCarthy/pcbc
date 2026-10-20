@@ -1309,8 +1309,12 @@ def test_a_thermal_via_is_omitted_or_moved_and_the_array_stays(c3_built, tmp_pat
 
     from pcbc.route_geom import EPS_MM
 
-    free = next(x for x in lattice if x not in {a for a, _h in arr} and all(math.dist(x, a) - 0.3 >= 0.5 + EPS_MM + 1e-4 for a, _h in arr))
+    # Where router-r4 meets tools-r4 the first such site, (13.58, 9.1799), pad 9's, is 0.1881 mm from LED's B.Cu track g217
+    # (0.2 mm needed; the same track leaves pad 9 bare in the batch), so the via call refuses it: the site is also one the
+    # call accepts, the first being (10.4301, 5.2299) (measured, verify/r5-tools/therm2-sites.log)
     _ok(["rip", str(board), lock])
+    free = next(x for x in lattice if x not in {a for a, _h in arr} and all(math.dist(x, a) - 0.3 >= 0.5 + EPS_MM + 1e-4 for a, _h in arr)
+                and run(["via", str(board), f"{x[0]:g},{x[1]:g}", "--net", "GND", "--dry"])[0] == 0)
     _ok(["via", str(board), f"{free[0]:g},{free[1]:g}", "--net", "GND"])
     _ok(["preview", str(board)])
     now = [a for a, _h in _thermal(board)]
@@ -1401,6 +1405,95 @@ def test_judge_ranks_every_field_of_the_builds_verdict():
     better = _profile(drc={"warning:track_angle": 1}, unconnected={"VIN": 3}, router_open={"VIN": 3}, islands={"GND B.Cu": 1, "3V3 In2.Cu": 1},
                       thermal={"U1.49": land}, joints={"3V3 U2.VOUT": {**joint, "vias": 3, "carries": 1.5}})
     assert judge(base, better)["worse"] == []
+
+
+def test_judge_ranks_the_board_growing_and_excuses_only_a_moves():
+    """r4's refuter, O1buck: a copper-only commit grew buck's Edge.Cuts 1.49 mm and was written ok:true, because the
+    board's rect was reported, not ranked. A side of the outline (Edge.Cuts) or of the routing box further out than the
+    baseline's is worse; a smaller board is not; and a commit with moves may grow it only as far as its moves alone do."""
+    from pcbc.tool import excused_outline_rows, judge
+
+    base = _profile(outline=[2.35, 4.66, 29.2, 24.96], outline_box=[2.35, 2.77, 29.2, 26.23])
+    assert judge(base, base)["worse"] == []
+    grown = {**base, "outline": [2.35, 4.66, 29.2, 26.45], "outline_box": [2.35, 2.77, 29.2, 26.45]}
+    rows = judge(base, grown)["worse"]
+    assert [(w["key"], w["kind"]) for w in rows] == [("outline:bottom", "outline"), ("outline_box:bottom", "outline")], rows
+    assert rows[0]["fact"] == "the board's outline (Edge.Cuts) spans (2.35,4.66)-(29.2,26.45) on this commit's build; the build of layout.core.py as it is: (2.35,4.66)-(29.2,24.96) (bottom +1.49 mm; + is outward)"
+    assert rows[1]["fact"].endswith("(bottom +0.22 mm; + is outward)")
+    # every side, outward: left and top are smaller numbers
+    out = judge(base, {**base, "outline": [2.0, 4.0, 29.5, 24.96]})["worse"]
+    assert [w["key"] for w in out] == ["outline:left", "outline:top", "outline:right"], out
+    assert [w["fact"].rsplit(" (", 1)[1] for w in out] == ["left +0.35 mm; + is outward)", "top +0.66 mm; + is outward)", "right +0.3 mm; + is outward)"], out
+    # smaller, or within the fit's 4 decimals, is not worse; a missing rect (a declared outline has no routing box) neither
+    assert judge(base, {**base, "outline": [2.4, 5.0, 29.2004, 24.0], "outline_box": []})["worse"] == []
+    # a commit with moves grows the board as far as the build of its moves alone does (blinky's D1 by 0,2: the bottom
+    # +2.7 mm, and the LED lock following it as far), and no further
+    moves = {**base, "outline": [2.35, 4.66, 29.2, 26.45], "outline_box": [2.35, 2.77, 29.2, 26.0]}
+    assert excused_outline_rows(rows, base, grown, moves) == [rows[0]], "Edge.Cuts as the moves make it; the routing box 0.45 mm past theirs"
+    assert excused_outline_rows(rows, base, grown, {**moves, "outline_box": [2.35, 2.77, 29.2, 26.45]}) == rows
+    assert excused_outline_rows(rows, base, grown, {**moves, "outline": [2.35, 4.66, 29.5, 26.0]}) == [], "a move east does not excuse a lock south"
+    assert excused_outline_rows(rows, base, grown, None) == [], "no move: nothing is excused"
+
+
+def test_a_move_grows_the_board_as_far_as_the_moves_alone_and_a_lock_no_further(tmp_path):
+    """r5: with the board's rect ranked, a Place line may still grow a derived outline on purpose, as far as the build of
+    the commit's moves alone does, and a lock no further. blinky: D1 moved 2 mm south grows the bottom 2.7 mm (measured,
+    verify/r5-tools/blinky-move-A.log); a GND via near the east side of the session's routing box in the same commit grows
+    the east side too, which the moves alone do not: refused, naming the via's call. Ripped, the move alone writes, its
+    growth reported as the moves'."""
+    from pcbc.stackup import get_stackup
+
+    board = _copy("blinky", tmp_path)
+    core = board.parent / "layout.core.py"
+    before = core.read_text()
+    _ok(["open", str(board), "--from", "core"])
+    _ok(["move", str(board), "D1", "--by", "0,2"])
+    st = _session(board)
+    x0, y0, x1, y1 = st.job.outline
+    e = get_stackup(st.job.stackup).edge_clearance
+    via = _ok(["via", str(board), f"{x1 - e - 0.3:g},{(y0 + y1) / 2:g}", "--net", "GND"])["call"]
+    _ok(["preview", str(board)])
+    _ok(["preview", str(board)])
+    code, com = run(["commit", str(board)])
+    assert code == 1 and core.read_text() == before, com
+    # the east side 0.35 mm past the moves' build, on Edge.Cuts and the routing box, named by the via's call alone; the
+    # bottom, as far as the moves' build, is the moves' (verify/r5-tools/blinky-move-C.log)
+    grown = [f for f in com["facts"] if f.startswith("the board's ")]
+    assert [f.split(" spans ", 1)[0] for f in grown] == ["the board's outline (Edge.Cuts)", "the board's routing box"], com["facts"]
+    for f in grown:
+        assert " spans (2.9,8.4)-(16.35,22.7) on this commit's build; the build of layout.core.py as it is: (2.9,6.4)-(16,20) (right +0.35 mm; + is outward); the build of the commit's moves alone: (2.9,8.4)-(16,22.7) (worse than" in f, f
+        assert f.endswith(f"it goes when these are left out (a build without each group of the commit's lines in turn): the locks of call {via}, layout.core.py:{com['first_line']} ({via}.1) as the commit writes them"), f
+    moved = com["outline_grown_by_moves"]
+    assert [f.split(" spans ", 1)[0] for f in moved] == ["the board's outline (Edge.Cuts)", "the board's routing box"], moved
+    assert all(f.endswith("(bottom +2.7 mm; + is outward); the build of the commit's moves alone spans (2.9,8.4)-(16,22.7)") for f in moved), moved
+    _ok(["rip", str(board), via])
+    _ok(["preview", str(board)])
+    com = _ok(["commit", str(board)])
+    assert [f.split(" spans ", 1)[0] for f in com["outline_grown_by_moves"]] == ["the board's outline (Edge.Cuts)", "the board's routing box"], com
+    assert all("(bottom +2.7 mm; + is outward); the build of the commit's moves alone spans (2.9,8.4)-(16,22.7)" in f for f in com["outline_grown_by_moves"]), com["outline_grown_by_moves"]
+    assert "Place('D1', at=" in core.read_text()
+
+
+@pytest.mark.kicad
+def test_a_commit_that_grows_the_board_is_refused(buck_built, tmp_path):
+    """r4's refuter, O1buck: `via 15,25.5 --net GND` (0.54 mm past buck's drawn bottom edge, inside the routing box the
+    session judges a call against), then preview and commit. The build grew Edge.Cuts' bottom 24.96 -> 26.45 (+1.49 mm,
+    545 -> 585 mm2, the router laying GND copper to reach the via), and the commit wrote it with ok:true. It is refused
+    now, naming the outline, the routing box and the lock (measured on cf3d56f + this fix, verify/r5-tools/o1buck.log)."""
+    board = _built_copy(buck_built[0], tmp_path)
+    core = board.parent / "layout.core.py"
+    before = core.read_text()
+    _ok(["open", str(board)])
+    _ok(["via", str(board), "15,25.5", "--net", "GND"])
+    pv = _ok(["preview", str(board)])
+    assert pv["edges"]["grown_mm"] == {"bottom": 1.49}, "the preview showed the edge"
+    code, com = run(["commit", str(board)])
+    assert code == 1 and core.read_text() == before, com
+    cause = f"the commit's one group of lines: the locks of call t1, layout.core.py:{com['first_line']} (t1.1) as the commit writes them"
+    assert com["facts"][1:] == [
+        "the board's outline (Edge.Cuts) spans (2.35,4.66)-(29.2,26.45) on this commit's build; the build of layout.core.py as it is: (2.35,4.66)-(29.2,24.96) (bottom +1.49 mm; + is outward) (worse than the build of layout.core.py as it is); " + cause,
+        "the board's routing box spans (2.35,2.77)-(29.2,26.45) on this commit's build; the build of layout.core.py as it is: (2.35,2.77)-(29.2,26.23) (bottom +0.22 mm; + is outward) (worse than the build of layout.core.py as it is); " + cause,
+    ], com["facts"]
 
 
 T10_WAYPOINTS = "20.684,5.864@B.Cu;20.684,7.134@B.Cu;22.208,7.134@B.Cu;22.208,5.864@B.Cu;20.684,5.864@B.Cu"
@@ -1509,16 +1602,23 @@ def test_commit_refuses_a_thermal_land_left_bare_or_with_no_barrel(c3_built, tmp
     before = core.read_text()
     _ok(["open", str(board)])
     # the centre pad's barrel, (11.8499, 7.45) on 2446c83's placement: U1 moved 0.25 mm up and left onto the grid, so the
-    # bare pad is (12, 7.6) (was (12.25, 7.85)) and the closest pair 1.97 mm (was 1.975), measured on dev-next 4a4f429
+    # bare pad is (12, 7.6) (was (12.25, 7.85)) and the closest pair 1.97 mm (was 1.975), measured on dev-next 4a4f429.
+    # Where router-r4 meets tools-r4 the batch's land is bare already: LED's B.Cu track g217 passes pad 9 (13.98, 9.58) at
+    # y 9.698, 0.048 mm inside the copper clearance of the best of its 4 sites, so the batch lays 9 barrels with pad 9 bare
+    # (8.99 C, `bare`). The Omit leaves a second pad bare, the centre's, which the baseline serves: the gate's fact names
+    # both pads, a new fact, and the land has one barrel fewer (verify/r4-integrate/tool-c3.log, measured on r4-held). A
+    # land the baseline serves going bare is the whole-array Omit's below (bare -> none), and `judge`'s unit test.
     (o,) = _ok(["omit", str(board), _tvia(board, (11.5999, 7.2))])["omitted"]
     _ok(["preview", str(board)])
     code, com = run(["commit", str(board)])
     cause = f"the commit's one group of lines: the locks of call t1, layout.core.py:{com['first_line']} ({o['h']}) as the commit writes them"
     assert code == 1 and core.read_text() == before, com
+    pad9 = "thermal U1.49: bare pad at (13.98,9.58) (pad 9 of the land's 9) has no barrel: all 4 of its 4 site(s) tried, worst blocker LED [LED] at 13.889,9.698 leaving -0.048 mm of 0.200 mm (rule: copper)"
     assert com["facts"][1:] == [
-        "a thermal land is not served: thermal U1.49: 8 of 9 barrel(s) on GND, 8 inside the land, 8 of its 9 pads with one and 8 inside the GND zone on B.Cu, closest pair 1.97 mm — 28.89 K/W, 10.11 C of a 10 C budget (bare): 1 of its 9 pads carry no barrel ((12,7.6)) (new: the build of layout.core.py as it is has no such fact); " + cause,
-        "thermal U1.49: 8 of 9 barrel(s), 10.11 C of a 10 C budget (bare) on this commit's build; the build of layout.core.py as it is has 9, 8.99 C (served) (worse than the build of layout.core.py as it is); " + cause,
+        "a thermal land is not served: thermal U1.49: 8 of 9 barrel(s) on GND, 8 inside the land, 7 of its 9 pads with one and 8 inside the GND zone on B.Cu, closest pair 0.800101 mm — 28.89 K/W, 10.11 C of a 10 C budget (bare): 2 of its 9 pads carry no barrel ((13.98,9.58), (12,7.6)) — " + pad9 + " (new: the build of layout.core.py as it is has no such fact); " + cause,
+        "thermal U1.49: 8 of 9 barrel(s), 10.11 C of a 10 C budget (bare) on this commit's build; the build of layout.core.py as it is has 9, 8.99 C (bare) (worse than the build of layout.core.py as it is); " + cause,
     ], com["facts"]
+    assert any(f.startswith("a thermal land is not served: thermal U1.49: 9 of 9 barrel(s)") and "1 of its 9 pads carry no barrel ((13.98,9.58))" in f for f in com["facts_in_the_baseline"]), com["facts_in_the_baseline"]
     _ok(["rip", str(board), o["h"]])
     (o,) = _ok(["omit", str(board), "thermal:U1.49"])["omitted"]
     _ok(["preview", str(board)])
@@ -1675,15 +1775,19 @@ def test_a_reserved_spot_inside_a_thermal_land_keeps_the_nets_taps_and_barrels(n
     # The checker ripped g98 (the barrel at (10.700051, 9.39995) in the land's corner pad) and g191, g194 (the router's GND
     # links that joined that pad to the land), and reserved the barrel's spot. On dev-next 4a4f429's node (U1 0.25 mm up
     # and left, on the grid) the corner pad's barrel is g98 at (10.445203, 9.154976), and the router joins the pad to the
-    # land along its bottom row only: g207 from its anchor to its edge and g211 on to the next pad (measured).
+    # land along its bottom row only: g207 from its anchor to its edge and g211 on to the next pad. Where router-r4 meets
+    # tools-r4 the barrel is still g98 at that spot, and the two router links are g214 and g218 (g207 and g211 are GND taps
+    # elsewhere now: U1.49's own tap stub is g213), and USB_DN is the batch's open net (measured on cf3d56f's node,
+    # verify/r5-tools/node-roles.log).
     st0 = _session(board)
-    assert [(e.piece.kind, e.piece.reason) for e in st0.entries if e.h in ("g98", "g207", "g211")] == [("via", "thermal"), ("seg", "route"), ("seg", "route")]
-    _ok(["rip", str(board), "g98", "g207", "g211"])
+    assert [(e.piece.kind, e.piece.reason, e.piece.a) for e in st0.entries if e.h in ("g98", "g214", "g218")] == [
+        ("via", "thermal", (10.445203, 9.154976)), ("seg", "route", (10.020152, 9.580026)), ("seg", "route", (10.795171, 9.58))]
+    _ok(["rip", str(board), "g98", "g214", "g218"])
     _ok(["reserve", str(board), "10.445203,9.154976", "--net", "GND"])
     pv = _ok(["preview", str(board)])
     assert not any(c.startswith("GND: the build does not lay") for c in pv["changes"]), pv["changes"]
     step = pickle.loads((session_dir(board) / "preview" / "step.pkl").read_bytes())
-    assert step["unrouted"] == node_built[1]["unrouted"] == ["VBUS"], step["unrouted"]
+    assert step["unrouted"] == node_built[1]["unrouted"] == ["USB_DN"], step["unrouted"]
     gen = (session_dir(board) / "preview" / "layout.gen.py").read_text()
     assert gen.count('Via("GND"') == 59 and "pcbc:thermal:U1.49" in gen, "every GND via of the batch, the land's 12 barrels among them"
 
@@ -1699,8 +1803,10 @@ def test_judge_compares_drc_items_by_identity_and_every_ledger_field():
     line, refuses whatever the count. One on no core line is the router's copper moving, held by the counts. Then the
     fields the build reports that the judge never read (`tool.FIELDS`): what each rail carries, returns not
     served, segments off 0/45/90 and micro ones, same-net slivers, unrouted nets, the property check's fails, the
-    router. A pattern's refusal is read, not ranked: the router lays the link instead, or the open link is ranked. The board's rect is read, not ranked: a Place move grows a derived outline on
-    purpose (blinky's D1 by 0.5 mm: 2.7 mm), and the preview states it. KiCad's items that read a path rule's number
+    router. A pattern's refusal is read, not ranked: the router lays the link instead, or the open link is ranked. The board's
+    rect was read, not ranked (a Place move grows a derived outline on purpose, blinky's D1 by 0.5 mm: 2.7 mm); since r5
+    it is ranked, a side further out refusing (r4's refuter, O1buck: a lock grew buck 1.49 mm), and only a growth whose
+    cause is a move alone is excused (`excused_outline_rows`). KiCad's items that read a path rule's number
     (a length, a skew) and the canary are left to their gates and counts: a shorter feedback path is a new item too."""
     from pcbc.tool import judge
 
@@ -1731,7 +1837,8 @@ def test_judge_compares_drc_items_by_identity_and_every_ledger_field():
                      bar={"GND off45": 1, "EN off45": 1, "EN micro": 1}, slots={"GND F.Cu": 2}, refusals=["hop BOOT: C_BOOT.1 at (15.51,6.464) (no candidate)", "tap GND: U1.49 (via_in_pad)"],
                      unrouted=["VIN", "GND"], outline=[2.31, 4.5, 29.12, 24.68], layout_check=["EN: a dangling end"], router="krt")
     got = sorted(r["key"] for r in judge(base, worse)["worse"])
-    assert got == ["bar:EN micro", "bar:EN off45", "layout_check:EN: a dangling end", "power:5V (Path line 48)", "returns:USB_DP lost",
+    # top 4.89 -> 4.5: the board grown 0.39 mm, worse since r5 (it was not compared)
+    assert got == ["bar:EN micro", "bar:EN off45", "layout_check:EN: a dangling end", "outline:top", "power:5V (Path line 48)", "returns:USB_DP lost",
                    "router", "slots:GND F.Cu", "unrouted:GND"], got
     less = judge(base, {**base, "power": {"5V (Path line 48)": {**rail, "carries": 1.5}}})["worse"]
     assert [r["key"] for r in less] == ["power:5V (Path line 48)"], "less carried at the same verdict is worse"

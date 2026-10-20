@@ -1676,7 +1676,7 @@ FIELDS: dict[str, tuple[str, str]] = {
     "route.error": ("reported", "the build's error: its parts are the facts the fields below compare (unrouted, moves, the DRC counts, every gate's `also:` line)"),
     "route.place": ("reported", "the place stage's notes about the layout, carried into the route step; facts, not failures"),
     "route.core_objects": ("reported", "the number of core objects: it grows with every line a commit writes, by definition"),
-    "route.outline": ("reported", "a derived outline follows the parts and the copper, and a commit's Place lines move parts on purpose (a 0.5 mm move of blinky's D1 grows it 2.7 mm); the preview states every edge the build moves (`changes`: \"the board: the build's Edge.Cuts spans ...\") and a commit writes only a build the session showed; its `source` is board.py's"),
+    "route.outline": ("ranked", "`outline` (the rect the fit draws on Edge.Cuts) and `outline_box` (the routing box R): a side further out than the baseline's refuses (r4's refuter, O1buck: one GND via lock grew buck's bottom edge 1.49 mm, 545 -> 585 mm2, and was written; the rect was reported because Place lines move parts on purpose, which a lock does not). A commit with Place lines may grow the board as far as the build of its moves alone does (`excused_outline_rows`, reported as `outline_grown_by_moves`); `source` is board.py's"),
     "route.notes_outline": ("reported", "notes on the derived outline's sides; the rect is ranked"),
     "route.lock_passes": ("reported", "the adoption passes: the last one locks every core line by construction (`layout_job.route_in_passes`)"),
     "route.adopted": ("reported", "which gen lines a core line adopted: bookkeeping of the locks"),
@@ -1737,7 +1737,7 @@ FIELDS: dict[str, tuple[str, str]] = {
     "build.plan": ("must-not-change", "the stages run; every commit's build runs to the route stage"),
     "build.steps": ("reported", "the stages' records, classified one by one here"),
     "build.error": ("reported", "the route step's error, its parts compared as above"),
-    "build.outline": ("reported", "as `route.outline`"),
+    "build.outline": ("ranked", "as `route.outline`"),
     "build.gen": ("reported", "a path"),
     "build.unrouted": ("ranked", "as `route.unrouted`"),
     "build.errors": ("reported", "as `route.moves`"),
@@ -1773,7 +1773,7 @@ FIELDS: dict[str, tuple[str, str]] = {
     "fab.copper_equal": ("reported", "fab's own copy of the routed board against it: a fact about fab, not about the layout"),
     "fab.gerbers": ("reported", "fab's export"),
     "fab.dates_pinned": ("reported", "fab's export"),
-    "fab.outline_rect": ("reported", "as `route.outline`"),
+    "fab.outline_rect": ("reported", "the route stage's rect, which fab draws: ranked there as `route.outline`"),
     "fab.outline_source": ("reported", "as `route.outline`"),
     "fab.steps": ("reported", "fab's kicad-cli runs"),
     "fab.drc_floor_mm": ("reported", "the stackup's"),
@@ -1803,9 +1803,9 @@ def verdict_profile(ctx: Ctx, out: dict, text: str) -> dict:
         KiCad's fill (`pad_parts`); `power`: what each declared rail's copper carries
         and its verdict (fab's ledger); `returns`: per net and verdict the vias whose return is not served, and the
         mispredicted ones; `bar`: per net the segments off 0/45/90 degrees and the micro ones; `slots`: same-net
-        slivers per net and layer; `unrouted`; `layout_check`: the property check's fails; `router`. `outline` (the
-        board's rect), `refusals` (each pattern refusal's key) and `rules` (each pcbc rule's hits) are carried to be
-        read.
+        slivers per net and layer; `unrouted`; `layout_check`: the property check's fails; `router`; `outline` (the
+        rect the fit draws on Edge.Cuts) and `outline_box` (the routing box), a side grown refusing. `refusals` (each
+        pattern refusal's key) and `rules` (each pcbc rule's hits) are carried to be read.
     `area_mm2` (each plane's filled area), `unconnected_lines` (the build's lines for KiCad's unconnected items, which
     name items KiCad does not choose alike from run to run) and `build_error` are carried to be read, not ranked."""
     e = out["entry"]
@@ -1858,6 +1858,7 @@ def verdict_profile(ctx: Ctx, out: dict, text: str) -> dict:
         "refusals": refusals,
         "unrouted": list(out.get("unrouted") or e.get("unrouted") or ()),
         "outline": list((e.get("outline") or {}).get("rect") or ()),
+        "outline_box": list((e.get("outline") or {}).get("R") or ()),
         "layout_check": _rows_of((e.get("layout_check") or {}).get("fails")),
         "router": e.get("router") or "",
         "core_drc_notes": list(e.get("core_drc_notes") or ()),
@@ -2027,10 +2028,52 @@ def judge(base: dict, cand: dict, lines=None) -> dict:
         worse.append({"key": f"unrouted:{n}", "kind": "new", "fact": f"{n} is unrouted on this commit's build; {AS_IS} routes it", "baseline": None})
     for f in sorted(set(cand.get("layout_check") or ()) - set(base.get("layout_check") or ())):
         worse.append({"key": f"layout_check:{_mask(f)}", "kind": "new", "fact": f"layout_check: {f}", "baseline": None})
+    worse += _outline_rows(base, cand)
     if base.get("router") and cand.get("router") != base.get("router"):
         worse.append({"key": "router", "kind": "changed", "fact": f"the build's router is {cand.get('router')!r}; {AS_IS}: {base.get('router')!r}", "baseline": None})
     gone = [f for f in base.get("gate", ()) if f not in seen]
     return {"worse": worse, "same": same, "better": better, "gone": gone}
+
+
+OUTLINE_GROWN_MM = 1e-3
+"""A side of the board this much further out than the baseline's has grown (the fit's numbers carry 4 decimals)."""
+
+OUTLINES = (("outline", "outline (Edge.Cuts)"), ("outline_box", "routing box"))
+"""The verdict's two board rects (`verdict_profile`): the outline the route stage fits and draws on Edge.Cuts, and the
+routing box the placement derives (a derived outline's R, `pcb_place`; a declared outline has none)."""
+
+
+def grown_sides(was, now) -> dict:
+    """{side: mm further out} for each side of the rect `now` (x0, y0, x1, y1) outside `was`'s by more than
+    `OUTLINE_GROWN_MM`; empty when either is missing."""
+    if len(was or ()) != 4 or len(now or ()) != 4:
+        return {}
+    out = {}
+    for k, side in enumerate(("left", "top", "right", "bottom")):
+        d = (now[k] - was[k]) if k >= 2 else (was[k] - now[k])
+        if d > OUTLINE_GROWN_MM:
+            out[side] = round(d, 4)
+    return out
+
+
+def _rect_text(r) -> str:
+    return f"({r[0]:g},{r[1]:g})-({r[2]:g},{r[3]:g})"
+
+
+def _outline_rows(base: dict, cand: dict) -> list[dict]:
+    """The board grown: a side of the candidate's outline or routing box further out than the baseline's (r4's refuter,
+    O1buck: one GND via lock 0.54 mm past buck's drawn bottom edge, and the router's copper to reach it, grew Edge.Cuts
+    1.49 mm, 545 -> 585 mm2, and the commit wrote it with ok:true: the rect was carried, not ranked). A derived outline
+    is the smallest that fits the design (docs/direction.md §2), so a lock may not make it larger; a Place line may, on
+    purpose, as far as the build of the commit's moves alone does (`excused_outline_rows`)."""
+    rows = []
+    for field, what in OUTLINES:
+        b, c = base.get(field) or [], cand.get(field) or []
+        # one row per side, so a build without each group names the lines that move that side (a move south and a lock
+        # east are two causes, of two sides)
+        for side, d in grown_sides(b, c).items():
+            rows.append({"key": f"{field}:{side}", "kind": "outline", "field": field, "side": side, "fact": f"the board's {what} spans {_rect_text(c)} on this commit's build; {AS_IS}: {_rect_text(b)} ({side} +{d:g} mm; + is outward)", "baseline": None})
+    return rows
 
 
 MEASURED_TYPES = ("length_out_of_range", "skew_out_of_range", "diff_pair_uncoupled_length_too_long", "diff_pair_gap_out_of_range", "too_many_vias")
@@ -2244,6 +2287,40 @@ def attribute(ctx: Ctx, groups: list[dict], base: dict, worse: list[dict]) -> di
     return {"causes": causes, "builds": builds, "how": "a build without each group"}
 
 
+def _is_move(g: dict) -> bool:
+    return "restore" in g and "calls" not in g and "staged" not in g
+
+
+def _outward(a, b):
+    """The rect holding both (x0, y0, x1, y1) rects; either alone when the other is missing."""
+    if len(a or ()) != 4:
+        return list(b or ())
+    if len(b or ()) != 4:
+        return list(a)
+    return [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+
+
+def excused_outline_rows(worse: list[dict], base: dict, cand: dict, moves: dict | None) -> list[dict]:
+    """The board-grown rows (`_outline_rows`) the commit's moves account for: the candidate's rect lies inside the one
+    holding the baseline's and that of the build of the commit's moves alone (`moves`: its verdict profile, every lock
+    left out). A Place line moves a part on purpose and a derived outline follows it (blinky's D1 by 0,2 grows the bottom
+    2.7 mm, and so does the LED lock that follows it: a build without either still grows, so no one group is its cause);
+    a lock may not grow the board past what the moves make it (r4's refuter, O1buck). None (no move, or no build of the
+    moves) excuses nothing."""
+    if not moves:
+        return []
+    return [w for w in worse if w["kind"] == "outline" and w["side"] not in grown_sides(_outward(base.get(w["field"]), moves.get(w["field"])), cand.get(w["field"]))]
+
+
+def _moves_profile(ctx: Ctx, groups: list[dict]) -> dict:
+    """The build's verdict on the build of the commit's moves alone: every lock group and the lines uncommit takes out
+    left out (those back as the file has them), the Place lines kept."""
+    calls = [c for g in groups if "calls" in g for c in g["calls"]]
+    staged = [ln for g in groups if "staged" in g for ln in g.get("restore", ())]
+    ctx2 = _variant_ctx(ctx, "moves-only", calls=calls, restore=staged, staged=[] if staged else None)
+    return _built_profile(ctx2, "moves-only")
+
+
 def commit_verdict(ctx: Ctx, rows) -> dict:
     """A commit judged by difference (the lead, trial 4): the build the commit makes (the board the session shows, its
     preview) against the build of layout.core.py without this commit's lines (the baseline). Both are judged by the
@@ -2271,9 +2348,26 @@ def _commit_verdict(ctx: Ctx, rows, base: dict, src: str) -> dict:
     if not v["worse"]:
         return {**doc, "refuse": []}
     groups = commit_groups(ctx, rows)
-    att = attribute(ctx, groups, base, v["worse"]) if groups else {"causes": {w["key"]: [] for w in v["worse"]}, "builds": [], "how": "no lines"}
+    worse = v["worse"]
+    if any(w["kind"] == "outline" for w in worse) and any(_is_move(g) for g in groups):
+        # a commit of moves alone is its own build of the moves
+        mv = cand if all(_is_move(g) for g in groups) else _moves_profile(ctx, groups)
+        doc["time"]["moves_only_s"] = mv.get("s")
+        if mv.get("error"):
+            doc["moves_only"] = {"error": mv["error"]}
+        else:
+            doc["moves_only"] = {k: mv.get(k) for k, _w in OUTLINES}
+            excused = excused_outline_rows(worse, base, cand, mv)
+            doc["outline_grown_by_moves"] = [w["fact"] + f"; the build of the commit's moves alone spans {_rect_text(mv[w['field']])}" for w in excused]
+            for w in worse:
+                if w["kind"] == "outline" and w not in excused and len(mv.get(w["field"]) or ()) == 4:
+                    w["fact"] += f"; the build of the commit's moves alone: {_rect_text(mv[w['field']])}"
+            worse = [w for w in worse if w not in excused]
+            if not worse:
+                return {**doc, "refuse": []}
+    att = attribute(ctx, groups, base, worse) if groups else {"causes": {w["key"]: [] for w in worse}, "builds": [], "how": "no lines"}
     facts, rows_out = [], []
-    for w in v["worse"]:
+    for w in worse:
         what = {"new": "new: the build of layout.core.py as it is has no such fact", "worse": f"worse: the build of layout.core.py as it is has: {w['baseline']}", "changed": f"changed, and this gate's numbers are not ranked: the build of layout.core.py as it is has: {w['baseline']}", "open": "new"}.get(w["kind"], "worse than the build of layout.core.py as it is")
         cs = [groups[k] for k in att["causes"].get(w["key"], [])]
         if att["how"] == "one group":

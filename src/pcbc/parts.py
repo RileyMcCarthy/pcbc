@@ -3,8 +3,9 @@
 Two rules, both judged from the part's own files and nothing on a board:
 
 - **A part whose orientation matters is the LCSC/EasyEDA pair.** orient.py's G1 (`orient.need`, read off the part's
-  footprint and symbol pins, body included) says whether a part's orientation matters: an IC, an LED, a diode, a
-  polarised capacitor, a connector with a pin 1. Such a part's footprint and symbol are the pair `pcbc fetch` writes
+  footprint and symbol pins, body included, and its part.py's `symmetric=` declaration, measured) says whether a
+  part's orientation matters: an IC, an LED, a diode, a polarised capacitor, a connector with a pin 1. A declaration
+  the measurement contradicts is a fact that fails the part; one that holds is a note (`PartRecord.notes`). Such a part's footprint and symbol are the pair `pcbc fetch` writes
   for its LCSC number — both record `(property "LCSC Part" "<its number>")` — and every symbol pin has a pad
   (`source.score_part`, which `check_design` already holds every library part to). A generic resistor or capacitor
   keeps KiCad's land.

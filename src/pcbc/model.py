@@ -555,6 +555,11 @@ class Part:
     origin: Path | None = None
     pins: dict[str, Pin] = field(default_factory=dict)
     optional_pins: tuple[str, ...] = ()
+    # Declared in part.py: the quarter turns (of 90, 180, 270) at which the physical part is its own turned self — its
+    # terminals interchangeable, its housing unkeyed (a plain unshrouded header: every turn; a two-terminal push switch
+    # with four pads: 180). `()` declares a keyed part that never is (a box header). None: G1 infers it (`orient.need`).
+    # Measured when it loads: a declared turn holds only where the body maps onto itself (`orient.need`, "declared").
+    symmetric: tuple[int, ...] | None = None
     # `parts.PartRecord`: the library facts decided when board.py loaded (docs/direction.md §4d) — whether its
     # orientation matters, whether it is the LCSC/EasyEDA pair, and its registration against JLC's footprint. Fab reads it.
     record: object | None = field(default=None, compare=False, repr=False)

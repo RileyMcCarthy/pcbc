@@ -108,6 +108,34 @@ def test_route_with_a_waypoint(tmp_path):
     assert rip["open_after"] == {"LED": 0} and rip["preview_current"] is False
 
 
+def test_a_repeated_waypoint_is_refused_with_a_fact(tmp_path, monkeypatch):
+    """r4's refuter (R1buck): `route EN --waypoints "17.382,6.372@B.Cu;17.382,6.372@B.Cu"` exited 1 with an IndexError
+    traceback (`arrive = runs[-1][0]`): the leg between two waypoints at one point has no length and the search returns
+    no run for it. `route` refuses it with a fact, on any layers (with two, the search looped away and back to change
+    layer, verify/r5-tools/w-repeat-before.log), and a leg whose search returns no copper is a refusal, not a crash."""
+    from pcbc import tool as T
+
+    board = _blinky_hop(tmp_path)
+    _ok(["open", str(board), "--from", "core"])
+    for ways, on in (("10.05,13.6;10.05,13.6", ""), ("10.05,13.6@F.Cu;10.05,13.6@B.Cu", " on F.Cu and B.Cu"), ("10.05,12;10.05,13.6@F.Cu;10.05,13.6", " on F.Cu and any layer")):
+        code, res = run(["route", str(board), "LED", "--waypoints", ways, "--dry"])
+        k = 1 if ways.startswith("10.05,13.6") else 2
+        assert code == 1 and res["facts"] == [f"--waypoints: waypoints {k} and {k + 1} are the same point (10.05,13.6){on}: the leg between them has no length; give the point once (x,y@L names the layer the copper passes it on)"], res
+    # a point given twice, not one after the other, is two legs of copper
+    assert T.waypoint_repeats([((1.0, 2.0), None), ((3.0, 2.0), None), ((1.0, 2.0), None)]) == []
+    # the guard behind it: a leg the search lays no copper for is refused, named. On buck the search returned no run for
+    # the repeated B.Cu point; on blinky's F.Cu it returns the point's own one-point run, so the search is made to
+    # answer as it did on buck
+    import pcbc.route_cost as rc
+
+    real = rc.Router.link
+    monkeypatch.setattr(rc.Router, "link", lambda self, a, b, **kw: [] if a == b else real(self, a, b, **kw))
+    monkeypatch.setattr(T, "waypoint_repeats", lambda ways: [])
+    code, res = run(["route", str(board), "LED", "--waypoints", "10.05,13.6@F.Cu;10.05,13.6@F.Cu", "--dry"])
+    assert code == 1 and res["facts"] == ["--waypoints: leg 2 of 3 (waypoint 1 (10.05,13.6) -> waypoint 2 (10.05,13.6)): the search returned no copper for it (a leg of no length); give the point once"], res
+    assert _ok(["state", str(board)])["open"], "nothing was laid"
+
+
 def test_options_narrow_and_never_loosen(tmp_path):
     board = _copy("blinky", tmp_path)
     _ok(["open", str(board), "--from", "core"])
@@ -1614,6 +1642,9 @@ def test_a_waypoint_layer_change_lays_its_via_and_routed_means_joined(buck_built
     board = _built_copy(buck_built[0], tmp_path)
     _ok(["open", str(board)])
     _ok(["rip", str(board), "EN"])
+    # r4's refuter, R1buck: the same lattice point twice on B.Cu crashed (IndexError at `arrive = runs[-1][0]`); a fact now
+    code, rep = run(["route", str(board), "EN", "--waypoints", "17.382,6.372@B.Cu;17.382,6.372@B.Cu", "--dry"])
+    assert code == 1 and rep["facts"] == ["--waypoints: waypoints 1 and 2 are the same point (17.382,6.372): the leg between them has no length; give the point once (x,y@L names the layer the copper passes it on)"], rep
     res = _ok(["route", str(board), "EN", "--waypoints", EN_WAYS, "--dry"])
     (row,) = res["routed"]
     vias = [tuple(p["at"]) for p in row["pieces"] if p["kind"] == "via"]

@@ -614,6 +614,28 @@ def _parse_pt(s: str):
     return (x, y), lay
 
 
+WAYPOINT_SAME_MM = 1e-4
+"""Two consecutive waypoints closer than this are one point (the gen's 4 decimals)."""
+
+
+def waypoint_repeats(ways) -> list[str]:
+    """Facts for consecutive `--waypoints` at one point: the leg between them has no length, the search returns no run
+    for it, and `route` crashed on it (r4's refuter, R1buck: `"17.382,6.372@B.Cu;17.382,6.372@B.Cu"`, IndexError at
+    `arrive = runs[-1][0]`). With two layers the search left the point and came back to change layer elsewhere (a loop
+    with a leg under 0.2 mm, measured on buck: verify/r5-tools/w-repeat-before.log), so a layer change is asked of one
+    point (`x,y@L`: the layer the copper passes it on), not of two."""
+    import math
+
+    out = []
+    for k in range(len(ways) - 1):
+        (p, la), (q, lb) = ways[k], ways[k + 1]
+        if math.dist(p, q) < WAYPOINT_SAME_MM:
+            out.append(f"--waypoints: waypoints {k + 1} and {k + 2} are the same point ({p[0]:g},{p[1]:g})"
+                       + (f" on {la or 'any layer'} and {lb or 'any layer'}" if la != lb else "")
+                       + ": the leg between them has no length; give the point once (x,y@L names the layer the copper passes it on)")
+    return out
+
+
 def _parse_box(s: str):
     lay = None
     if "@" in s:
@@ -724,6 +746,8 @@ def _search(ctx: Ctx, v: NetView, i: int, j: int, lk, opts: dict):
             f = replace(f, why=f"leg {k + 1} of {len(pts) - 1} ({s.owner} -> {e.owner}): " + (f.why or "no path"))
             return None, {**info, "failed": f, "budget_hit": r.expanded >= budget}, work, lnc, llayers
         runs = _leg_layers(runs, r, la, lb)
+        if not runs:
+            raise Refused([f"--waypoints: leg {k + 1} of {len(pts) - 1} ({s.owner} -> {e.owner}): the search returned no copper for it (a leg of no length); give the point once"])
         leg = link_pieces(v.net, lnc, runs, r, lk, v.fielded, cs=cs)
         arrive = runs[-1][0]
         if left is not None:
@@ -978,6 +1002,9 @@ def cmd_route(ctx: Ctx, a) -> dict:
     }
     if (opts["waypoints"] or opts["avoid"] or a.reserve_via) and len(links) > 1:
         raise Refused([f"--waypoints, --avoid and --reserve-via belong to one link; {a.link} names {len(links)} (use NET:A->B or NET#k)"])
+    same = waypoint_repeats(opts["waypoints"])
+    if same:
+        raise Refused(same)
     n = ctx.st.calls
     reserved = []
     if a.reserve_via:

@@ -441,14 +441,46 @@ def _key(name: str, board: Path) -> tuple[tuple[str, str], str]:
     return (name, src), f"{name}-{hashlib.sha256(src.encode()).hexdigest()[:8]}"
 
 
+# r5 (refute r4 sch-marks-review): the cached tree is shared by every test that asks for the board, so one that writes
+# into it changes what the next one reads. test_silk ran `kicad-cli pcb drc` on the cached placed board, which wrote
+# placed/layout.kicad_prl beside it; the review tests copy the cached tree whole, so after it they found the place stage
+# stale and failed, and in the default order (test_review before test_silk) they passed. Each tree is now fingerprinted
+# when it is placed and kept as a pristine copy, and a tree that differs from its fingerprint is restored from that copy
+# before it is handed out again: what a test reads is what `pcb_job` wrote, whatever ran before it.
+_PRISTINE: dict[tuple[str, str], tuple[Path, Path, dict]] = {}
+
+
+def _fingerprint(root: Path) -> dict[str, tuple[int, int]]:
+    """Every file under `root`, by relative path: its size and modification time (a write, a new file or a deleted
+    one changes it)."""
+    out = {}
+    for p in sorted(Path(root).rglob("*")):
+        if p.is_file() or p.is_symlink():
+            st = p.lstat()
+            out[p.relative_to(root).as_posix()] = (st.st_size, st.st_mtime_ns)
+    return out
+
+
+def _restored(key: tuple[str, str]) -> None:
+    """The cached tree for `key` as `pcb_job` left it: restored from its pristine copy when anything in it changed."""
+    work, pristine, was = _PRISTINE[key]
+    if _fingerprint(work) == was:
+        return
+    _shutil.rmtree(work, ignore_errors=True)
+    _shutil.copytree(pristine, work, symlinks=True)
+    _PRISTINE[key] = (work, pristine, _fingerprint(work))
+
+
 def placed_board(name: str, board: Path) -> Path:
-    """The placed layout for `name`, generated from its `board.py` and cached for the session."""
+    """The placed layout for `name`, generated from its `board.py` and cached for the session; what `pcb_job` wrote,
+    restored from a pristine copy when a test wrote into the shared tree (`_restored`)."""
     from pcbc.build import pcb_job
 
     global _ROOT
 
     key, dirname = _key(name, board)
-    if key in _PLACED and _PLACED[key].exists():
+    if key in _PLACED and key in _PRISTINE:
+        _restored(key)
         return _PLACED[key]
     if _ROOT is None:
         _ROOT = Path(tempfile.mkdtemp(prefix="pcbc-placed-"))
@@ -464,6 +496,10 @@ def placed_board(name: str, board: Path) -> Path:
     if result.get("error"):
         raise RuntimeError(f"placing {name}: {result['error']}")
     _PLACED[key] = Path(result["placed"])
+    pristine = _ROOT / ".pristine" / dirname
+    _shutil.rmtree(pristine, ignore_errors=True)
+    _shutil.copytree(work, pristine, symlinks=True)
+    _PRISTINE[key] = (work, pristine, _fingerprint(work))
     return _PLACED[key]
 
 

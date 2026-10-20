@@ -1512,10 +1512,12 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
         "error": None,
     }
     if pcb is None:
-        # Refused: no page is written, and none is handed back. The pages already in review/ are the last review's, of
-        # a board this build has since superseded (refute r3b tools-infra: a review after a killed place exited 0 with
-        # `html` naming the untouched pages, which still called the old board fab-fresh).
-        result["error"] = "no board the build stamped as fresh" + (f" ({stale})" if stale else "") + " — run pcbc build first" + _left_standing(out_dir, board.parent)
+        # Refused: no page is written, and none is handed back (refute r3b tools-infra: a review after a killed place
+        # exited 0 with `html` naming the untouched pages, which still called the old board fab-fresh). The pages
+        # already in review/ are the last review's, of a board this build has since superseded: they are moved to
+        # `.prev/review/`, as a refused build stage's output is (`staging.retire`), so nothing at review/ still says
+        # "fresh through fab" of a board that is not this build's (refute r4 sch-marks-review).
+        result["error"] = "no board the build stamped as fresh" + (f" ({stale})" if stale else "") + _refused_why(layout, board, design) + _retire_pages(out_dir, board.parent)
         result["html"] = result["static_html"] = None
         result["refused"] = True
         return result
@@ -1537,17 +1539,53 @@ def review_job(board: Path, *, open_html: bool = True) -> dict:
     return result
 
 
-def _left_standing(out_dir: Path, base: Path) -> str:
-    """What a refused review leaves in `out_dir`, in words: the last review's pages, named with what they show."""
-    pages = [n for n in ("index.html", "static.html") if (out_dir / n).is_file()]
+_PAGES = ("index.html", "static.html")
+
+
+def _refused_why(layout: Path, board: Path, design) -> str:
+    """What a review refused for want of a fresh board tells the owner to do. After a refused sch stage that is the
+    refusal itself, with its stage (`build.sch_refusal`): the build stops there, so "run pcbc build" alone would send
+    the owner to the build that just refused (refute r4 sch-marks-review, the DS2 copy)."""
+    from .build import sch_refusal
+
+    ref = sch_refusal(layout, board, design)
+    if ref is None:
+        return " — run pcbc build first"
+    if not ref["changed"]:
+        return (f"; the build stops at the sch stage, which refused this board's sheet when it last ran: {ref['error']}"
+                " — nothing it drew from has changed since (board.py, its modules and part files, schematic.core.py,"
+                " pcbc), so pcbc build refuses it the same way until the sheet is fixed")
+    return (f"; the sch stage refused this board's sheet when it last ran, and {', '.join(ref['changed'])} changed since: "
+            f"{ref['error']} — run pcbc build to draw it again")
+
+
+def _pages_of(d: Path, base: Path) -> str | None:
+    """The review pages in `d`, named with the board they show (their report.json), in words; None when there are none."""
+    pages = [n for n in _PAGES if (d / n).is_file()]
     if not pages:
-        return ""
+        return None
     try:
-        rep = json.loads((out_dir / "report.json").read_text())
+        rep = json.loads((d / "report.json").read_text())
     except (OSError, ValueError):
         rep = {}
     what = f"the {rep.get('stage')} stage's {_shown(rep['pcb'], base)}" if isinstance(rep, dict) and rep.get("pcb") else "a board its report.json does not name"
-    return f"; {' and '.join(_shown(out_dir / n, base) for n in pages)} are left as the last review wrote them, a review of {what}, not of this build"
+    return f"{' and '.join(pages)}, a review of {what}"
+
+
+def _retire_pages(out_dir: Path, base: Path) -> str:
+    """A refused review's last step: the last review's pages in `out_dir` moved to `.prev/review/` (`staging.retire`),
+    and what it did, in words. A review/ holding no page is left, and so is the fallback it would replace."""
+    from .staging import PREV, retire
+
+    prev = out_dir.parent / PREV / out_dir.name
+    was = _pages_of(out_dir, base)
+    if was is not None:
+        retire(out_dir)
+        return f"; the last review's pages ({was}, which this build has superseded) are moved from {_shown(out_dir, base)}/ to {_shown(prev, base)}/"
+    kept = _pages_of(prev, base)
+    if kept is not None:
+        return f"; {_shown(out_dir, base)}/ holds no page; the last review's ({kept}) is in {_shown(prev, base)}/"
+    return ""
 
 
 def _plot_copy(pcb: Path, where: Path) -> Path:

@@ -276,7 +276,9 @@ def cmd_review(args: argparse.Namespace) -> int:
     # Both pages: html is the full one (tabs, interactive 3D), static_html the pictures-only one a viewer that runs no
     # JavaScript (a phone app) can show. Publish both.
     print(json.dumps({k: result[k] for k in ("html", "static_html", "static_bytes", "static_problems", "pcb", "error") if k in result}, indent=2))
-    if result.get("error") and not (result.get("html") and Path(result["html"]).exists()):
+    # Refused (no board the build stamped as fresh) or failed before its pages were written: no page is this build's,
+    # and the ones in review/ from an earlier review are not handed back (`review_job`).
+    if result.get("error") and not result.get("written"):
         print(result["error"], file=sys.stderr)
         return 1
     return 0

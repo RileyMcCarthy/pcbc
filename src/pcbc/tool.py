@@ -1688,6 +1688,7 @@ FIELDS: dict[str, tuple[str, str]] = {
     "route.pairs": ("ranked", "its fails are gate facts, ranked by uncoupled length and skew (`MEASURES`)"),
     "route.returns": ("ranked", "`returns`: per net, the vias whose return path is not served, and the vias the rules mispredicted; the build gates on none of it (R-Z4 V), and a commit may not add one"),
     "route.parallel": ("ranked", "its fails are gate facts"),
+    "route.tee_leads": ("ranked", "its fails are gate facts (a tee's lead carrying more than its copper is rated for); `leads`, each lead's solved and sized current, is reported"),
     "route.thermal": ("ranked", "`thermal` per land and its fails as gate facts; `via_in_pad` is reported (a via in an IC's pad of its own net is filled and capped, which fab accepts); `blockers` is ranked as the fab gate's facts (`fab`)"),
     "route.guards": ("ranked", "its fails are gate facts"),
     "route.planes_stitched": ("ranked", "its fails are gate facts"),

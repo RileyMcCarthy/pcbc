@@ -478,8 +478,8 @@ def test_a_path_length_counts_a_shared_piece_once(monkeypatch):
     seg = lambda u, owner, a, b: {"key": ["seg", "F.Cu", list(a), list(b), 0.2], "uuid": u, "reason": "core", "net": "N", "owner": owner, "w": 0.2, "drill": 0.0}  # noqa: E731
     items = [seg("u1", "a~b", (0, 0), (6, 0)), seg("u1", "b~c", (0, 0), (6, 0)), seg("u2", "b~c", (6, 0), (6, 3))]
     monkeypatch.setattr("pcbc.route_verify.gate_roles", lambda text, cs: Sidecar(items=items, refusals=[]))
-    path = NS(length_mm=8.0, links=(NS(key="a~b", join=False), NS(key="b~c", join=False)), line=7, written=("a", "b", "c"), kind=None, length_src="Path line 7")
-    (row,) = path_lengths("", NS(constraints=[NS(net="N", paths=[path])]))
+    path = NS(length_mm=8.0, links=(NS(key="a~b", join=False, lead=False), NS(key="b~c", join=False, lead=False)), line=7, written=("a", "b", "c"), kind=None, length_src="Path line 7")
+    (row,) = path_lengths("", NS(constraints=[NS(net="N", paths=[path])], tees=lambda net: {}))  # no tee: `ConstraintSet.tees` (router-r3)
     assert row["routed_mm"] == 9.0
 
 
@@ -1136,12 +1136,15 @@ def test_commit_judges_open_links_and_reserve_refuses_another_nets_pad(buck_buil
     before = core.read_text()
     _ok(["open", str(board)])
     _ok(["rip", str(board), "EN"])
-    code, res = run(["reserve", str(board), "17.7,6.454", "--net", "GND"])
+    # 0.1 mm west of 4a4f429's (17.7, 6.454): since router-r4 VIN's B.Cu track runs at x 18.144 (g104, 0.444 mm from that
+    # spot, inside the 0.53 a via there needs), and reserve names the copper before the pad (r4-integrate, measured:
+    # verify/r4-integrate/probe-buck-2.log); here R_EN.2 is covered by 0.135 mm and VIN is clear
+    code, res = run(["reserve", str(board), "17.6,6.454", "--net", "GND"])
     assert code == 1, res
     (f,) = res["facts"]
-    assert code == 1 and f.startswith("a reserved via spot at (17.7,6.454) (0.5 mm via + 0.2 mm clearance) covers a pad of another net: ") and "pad R_EN.2 [EN] by " in f, res
+    assert code == 1 and f.startswith("a reserved via spot at (17.6,6.454) (0.5 mm via + 0.2 mm clearance) covers a pad of another net: ") and "pad R_EN.2 [EN] by " in f, res
     assert _session(board).reserves == [], "nothing is held"
-    (r,) = _ok(["reserve", str(board), "17.7,6.454", "--net", "EN"])["reserved"]  # its own net's pad: the commit judges what it does
+    (r,) = _ok(["reserve", str(board), "17.6,6.454", "--net", "EN"])["reserved"]  # its own net's pad: the commit judges what it does
     _ok(["preview", str(board)])
     code, com = run(["commit", str(board)])
     assert code == 1 and core.read_text() == before, com
@@ -1163,7 +1166,9 @@ def test_a_reservation_past_a_fixed_side_is_refused_and_past_a_free_side_shows_t
     # J_OUT on the 0.05 mm grid, 29.12 there)
     _ok(["reserve", str(board), "15,24.68", "--net", "GND"])
     pv = _ok(["preview", str(board)])
-    assert "the board: the build's Edge.Cuts spans (2.35,4.91)-(29.2,25.14), the session showed (2.35,4.91)-(29.2,24.96) (bottom +0.18 mm; + is outward)" in pv["changes"], pv["changes"]
+    # top 4.66 where router-r4 meets tools-r4 (4.91 on 4a4f429): VIN's routed links, dropped whole there, hold the derived
+    # outline's top (r4-integrate, verify/r4-integrate/probe-buck-1.log)
+    assert "the board: the build's Edge.Cuts spans (2.35,4.66)-(29.2,25.14), the session showed (2.35,4.66)-(29.2,24.96) (bottom +0.18 mm; + is outward)" in pv["changes"], pv["changes"]
     assert pv["edges"]["grown_mm"] == {"bottom": 0.18}
     again = _ok(["preview", str(board)])
     assert again["changes"] == [] and again["edges"] is None, "shown: the same build again changes nothing"
@@ -1175,7 +1180,10 @@ def c3_built(tmp_path_factory):
 
     board = _copy("c3_usb", tmp_path_factory.mktemp("c3"))
     res = build_job(board, upto="route")
-    assert res.get("unrouted") == ["VBUS"], res.get("error")
+    # EN where router-r4 meets tools-r4 (r4-integrate, 2026-10-19: verify/r4-integrate/boards-main/build-c3_usb.json): the
+    # promotion round with USB_DP and CC2 first routes VBUS's tee and CC2 and leaves R_EN.2 -> U1.8 open; VBUS on dev-next
+    # 4a4f429, where tools-r4 measured it
+    assert res.get("unrouted") == ["EN"], res.get("error")
     return board, res
 
 
@@ -1388,14 +1396,20 @@ def test_commit_judges_kicads_fill_and_counts_on_buck(buck_built, tmp_path):
     core = board.parent / "layout.core.py"
     before = core.read_text()
     _ok(["open", str(board)])
-    _ok(["lock", str(board), "g41", "g89"])  # R_FB_BOT.2's GND tap (g41 and g77 on 2446c83's gen)
+    # R_FB_BOT.2's GND tap by its role (g41 and g89 on 4a4f429's gen, g41 and g77 on 2446c83's; g41 and g91 where router-r4
+    # meets tools-r4, VIN's routed links numbered before it: g89 there is C_IN1.2's tap)
+    _ok(["lock", str(board), *_role(board, "tap", "R_FB_BOT.2")])
     _ok(["rip", str(board), "FB"])
     _ok(["route", str(board), "FB:R_FB_TOP.2->U1.4", "--layers", "F.Cu"])
     _ok(["route", str(board), "FB:R_FB_BOT.1->R_FB_TOP.2", "--waypoints", T10_WAYPOINTS])
     # The derived outline holds the core copper (`pcb_place`): the loop's via at (20.684, 5.61) moves the top edge 0.25 mm
     # (on 2446c83's placement the outline held it already). The first preview shows that edge, the second nothing new.
+    # Where router-r4 meets tools-r4 (r4-integrate, verify/r4-integrate/probe-buck-2.log) the top edge is 4.66 before and 4.4
+    # after (VIN's routed links hold it), and VIN's C_IN2.1 -> U1 feed moves its via 0.254 mm south of the loop's
     assert _ok(["preview", str(board)])["changes"] == [
-        "the board: the build's Edge.Cuts spans (2.35,4.66)-(29.2,24.96), the session showed (2.35,4.91)-(29.2,24.96) (top +0.25 mm; + is outward)",
+        "the board: the build's Edge.Cuts spans (2.35,4.4)-(29.2,24.96), the session showed (2.35,4.66)-(29.2,24.96) (top +0.26 mm; + is outward)",
+        "VIN: the build lays 2 tracks (g97 route B.Cu (18.144,8.404)-(18.144,5.356) 0.16 mm; g105 route F.Cu (18.144,5.356)-(18.76,5.972) 0.16 mm) and 1 via (g42 route at (18.144,5.356)) the session did not show",
+        "VIN: the build does not lay 3 tracks (was g104 route B.Cu (18.144,8.404)-(18.144,5.864) 0.16 mm; was g105 route B.Cu (18.144,5.864)-(18.398,5.61) 0.16 mm; was g115 route F.Cu (18.398,5.61)-(18.76,5.972) 0.16 mm) and 1 via (was g44 route at (18.398,5.61)) the session showed",
         "GND: the build draws 1 pour/rule area object(s) the session did not show (the outline fit redraws the pours)",
         "GND: the build does not draw 1 pour/rule area object(s) the session showed (the outline fit redraws the pours)",
     ]
@@ -1499,9 +1513,11 @@ def node_built(tmp_path_factory):
 
     board = _copy("node", tmp_path_factory.mktemp("node"))
     res = build_job(board, upto="route")
-    # USB_DP routes on dev-next 4a4f429's placement (with an R-X4 fact, reported beside the open net); it was open with
-    # VBUS on 2446c83's
-    assert res.get("unrouted") == ["VBUS"], res.get("error")
+    # USB_DN where router-r4 meets tools-r4 (r4-integrate, 2026-10-19: verify/r4-integrate/boards-main/build-node.json):
+    # the promotion round with USB_DP and VBUS first routes VBUS's tee, and USB_DN's U3.4 -> U1.26 is left open on the
+    # usb_hs preset's 2-via budget; VBUS on dev-next 4a4f429 (USB_DP routed there with an R-X4 fact), and VBUS with
+    # USB_DP on 2446c83's placement
+    assert res.get("unrouted") == ["USB_DN"], res.get("error")
     return board, res
 
 
@@ -1722,7 +1738,11 @@ def test_every_field_the_build_reports_is_ranked_must_not_change_or_reported(buc
     assert all(why for _c, why in FIELDS.values()), "every classification carries its reason"
     route = next(st for st in res["steps"] if st["stage"] == "route")
     assert set(route["fab"]) == {"via_in_pad_blockers", "no_via", "bottleneck", "ampacity", "cpl_fails"}, route["fab"]
-    assert route["fab"]["ampacity"] == ["VIN has no copper/plane for Path line 53's 1.36 A (need ≥ 0.46 mm)"], route["fab"]
+    # Since router-r4 VIN routes 3 of its 4 links (dropped whole on 4a4f429, where ampacity said "VIN has no copper/plane for
+    # Path line 53's 1.36 A"), so it has copper and its open C_IN2.1 -> C_IN1.1 is the bottleneck's verdict (r4-integrate,
+    # verify/r4-integrate/probe-buck-1.log)
+    assert route["fab"]["ampacity"] == [], route["fab"]
+    assert route["fab"]["bottleneck"]["VIN (Path line 53)"]["verdict"] == "open", route["fab"]
 
 
 @pytest.mark.kicad

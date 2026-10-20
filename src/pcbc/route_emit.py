@@ -96,6 +96,12 @@ class Piece:
         return ((self.b[0] - self.a[0]) ** 2 + (self.b[1] - self.a[1]) ** 2) ** 0.5
 
 
+def role_of(p: Piece) -> str:
+    """The `<owner>` of a piece's `pcbc:<reason>:<owner>` role group (`route_native.to_objects`): a path link's key,
+    else the piece's owner, else its net. `Omit()` names a pattern's copper by it."""
+    return p.link if (p.link and not p.link.startswith("@")) else (p.owner or p.net)
+
+
 def seg_piece(net: str, reason: str, layer: str, a: Pt, b: Pt, w: float, *, owner: str = "", uuid: str = "", link: str = "") -> Piece:
     return Piece("seg", net, reason, layer, a, b, w, owner=owner, uuid=uuid, link=link)
 

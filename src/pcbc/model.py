@@ -211,6 +211,21 @@ class Graphic:
 
 
 @dataclass
+class OmitSpec:
+    """An absence lock in `layout.core.py`: the build writes no copper of the pattern `pattern` (tap, hop, stitch,
+    chain, thermal) whose role is `owner`, the `<owner>` of the `pcbc:<pattern>:<owner>` group gen writes for it (a tap's is its
+    pad, `C_IN1.2`). The pattern's other copper is laid as before; what the omitted copper joined is the router's and
+    the build's to judge like any other open link."""
+
+    pattern: str
+    owner: str
+    reason: str = ""
+    source: str = "core"
+    line: int = 0  # layout.core.py line of the Omit()
+    at: tuple | None = None  # pattern "thermal": the one via of the array at this site (None: the whole array)
+
+
+@dataclass
 class KeepoutSpec:
     name: str
     box: tuple[float, float, float, float] | None = None
@@ -579,6 +594,7 @@ class Design:
     places: list[PlaceSpec] = field(default_factory=list)
     keepouts: list[KeepoutSpec] = field(default_factory=list)
     regions: list[RegionSpec] = field(default_factory=list)
+    omits: list[OmitSpec] = field(default_factory=list)  # `layout.core.py`'s absence locks (`Omit()`)
     netreqs: list[NetReqSpec] = field(default_factory=list)
     pairs: list[PairReq] = field(default_factory=list)
     buses: list[BusReq] = field(default_factory=list)

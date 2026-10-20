@@ -17,14 +17,16 @@ five rules and the exits, `route_emit` owns the pieces; this module owns the *or
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field, replace
 from typing import Sequence
 
 from ..compile import CompiledJob
+from ..language import OMIT_AT_MM
 from ..constraints import ConstraintSet
 from ..model import Design
-from ..route_emit import Piece, census as _census, seg_piece
+from ..route_emit import Piece, census as _census, role_of, seg_piece
 from ..route_geom import Pt, is_octilinear, legs_ok, octant, qp, turn_ok
 from ..route_scene import Clash, Exit, Item, Scene, net_open, pad_exits
 from ..sexp import stable_uuid
@@ -183,6 +185,8 @@ class PatternPlan:
     (findings 5, 8, 15, 17)."""
     wall_ms: int = 0
     scene: Scene | None = None
+    omitted: tuple = ()
+    """What `layout.core.py`'s `Omit()` lines kept out of this stage: `{line, pattern, owner, net, pieces}` per result."""
 
     def refusals(self) -> tuple[Refusal, ...]:
         return tuple(r for net in sorted(self.refused) for r in self.refused[net])
@@ -624,6 +628,15 @@ def pattern_copper(
     refused: dict[str, list[Refusal]] = {}
     claimed: set[str] = set()
     links: dict[str, dict[str, list]] = {}
+    omitted: list[dict] = []
+    # The AI's absence locks (`Omit()` in layout.core.py): a result whose copper has an omitted role is not written,
+    # and the copper it would have joined is left to the router and the build's gates (ai-tools trial 3: a generated
+    # tap could not be removed for good; a rip lasted until the next build).
+    # Keyed by the pattern of the role group the copper is written under (`pcbc:<pattern>:<owner>`, the piece's reason):
+    # a thermal array is the stitch module's, in `pcbc:thermal:` groups (ai-tools trial 4: `Omit` could not name one).
+    # An Omit of one via of an array (`at=`) is the array's own to honour (`stitch._thermal_specs`).
+    omits = {(o.pattern, o.owner): o for o in getattr(design, "omits", ()) or () if getattr(o, "at", None) is None}
+    at_omits = [o for o in getattr(design, "omits", ()) or () if getattr(o, "at", None) is not None]
     mods = _modules()
     for reason in _STAGES[stage]:
         mod = mods[reason]
@@ -636,6 +649,16 @@ def pattern_copper(
         connects = mod.CONNECTS
         for spec in mod.specs(ctx):
             res = _no_banned_vias(ctx, reason, mod.run(ctx, spec))
+            hit = sorted({(o.line, o.pattern, o.owner) for o in (omits.get((p.reason, role_of(p))) for p in res.pieces) if o is not None}) if omits else []
+            if hit:
+                for line, pat, owner in hit:
+                    omitted.append({"line": line, "pattern": pat, "owner": owner, "net": res.net, "pieces": len(res.pieces)})
+                notes.append(f"omit: {hit[0][1]} {res.net}: {len(res.pieces)} piece(s) for {', '.join(o for _l, _p, o in hit)} not written: " + "; ".join(f"layout.core.py:{line} Omit({pat!r}, {owner!r})" for line, pat, owner in hit))
+                continue
+            for o in at_omits:
+                if o.pattern == getattr(spec, "carrier", None) and o.owner == getattr(spec, "owner", None) and any(math.dist(o.at, s_) <= OMIT_AT_MM for s_ in getattr(spec, "omitted", ())):
+                    omitted.append({"line": o.line, "pattern": o.pattern, "owner": o.owner, "at": list(o.at), "net": res.net, "pieces": 1})
+                    notes.append(f"omit: {o.pattern} {res.net}: the via of {o.owner} at ({o.at[0]:g},{o.at[1]:g}) not written: layout.core.py:{o.line} Omit({o.pattern!r}, {o.owner!r}, at=({o.at[0]:g}, {o.at[1]:g}))")
             if res.links != (0, 0) or res.coverage:
                 links.setdefault(reason, {})[res.net] = [res.links[0], res.links[1], res.coverage]
             if res.pieces:
@@ -662,6 +685,7 @@ def pattern_copper(
         links={r: dict(sorted(v.items())) for r, v in sorted(links.items())},
         wall_ms=int(round((time.perf_counter() - t0) * 1000)),
         scene=scene,
+        omitted=tuple(omitted),
     )
     if verify:
         from ..route_verify import verify_copper

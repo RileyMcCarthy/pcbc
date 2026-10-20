@@ -306,6 +306,7 @@ class PathSpec:
     pour: str | None = None  # the pour layer, when the Path's current is on a poured net (PR 8): the pour is its copper
     joints: tuple["Joint", ...] = ()  # PR 8: each station's joint to that pour, sized for its own draw
     length_src: str = ""  # whose budget `length_mm` is: "Path line 9", "Pair line 12", "Bus line 14", "" for a path kind's
+    vias_max: int | None = None  # the via budget this Path wrote (`Path(vias_max=)`): it bounds the vias its links carry (`via_budget`)
 
 
 @dataclass(frozen=True)

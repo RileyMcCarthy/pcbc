@@ -1215,14 +1215,19 @@ def c3_built(tmp_path_factory):
     return board, res
 
 
-R_X4_USB_DP = "a declared path is not fed in its order: USB_DP path J1.A6 -> U3.1 -> U1.27 (Path line 214): the copper joins J1.A6 to U1.27 without crossing U3.1's pad, so U3.1 hangs off the feed, not in it (R-X4)"
-
-
-def test_commit_names_the_lock_that_opens_cc2_and_breaks_usb_dp(c3_built, tmp_path):
+def test_commit_names_the_omit_that_opens_nets_and_worsens_the_usb_pair(c3_built, tmp_path):
     """Round-4 checker, c3A: four groups of locks (an Omit of U1.50's tap, C_VBUS.2's here; an Omit of J1.B5's hop; a GND
-    via from C_3V3.2; three reservations). The commit's build left CC2 open and put R-X4 on USB_DP; commit wrote it, the R-X4 fact
-    under facts_not_this_commits, CC2 not judged. Now both refuse, and a build without each group in turn names the hop's
-    Omit as the one whose absence clears both. The batch's own pair-coupling fact, smaller here, does not refuse."""
+    via from C_3V3.2; three reservations). The commit's build left CC2 open and put R-X4 on USB_DP; commit wrote it, the
+    R-X4 fact under facts_not_this_commits, CC2 not judged. Now the commit refuses every fact its build makes worse, and
+    a build without each group in turn names the hop's Omit as the one whose absence clears them.
+
+    Where router-r4 meets tools-r4 the batch lays no hop at J1.B5 (CC2 is routed), so `Omit('hop', 'J1.B5')` keeps
+    nothing out and is refused as such (verify/r4-integrate/tool-c3.log). The board's one hop is J1.A5's, on CC1 (g149-g151;
+    verify/r5-tools/c3a-A5.log): its Omit stands in. The router then lays CC1 itself and the knock-on is wider than the
+    checker's: 3V3 left unrouted (R_EN.1 apart), GND cut in two on B.Cu (C_EN.2 and U1.14 apart), the USB pair 80.41 mm
+    uncoupled against the batch's 46.95, slivers on EN and USB_DN, a BOOT micro segment. Thirteen facts, every one gone
+    in the build without the hop's Omit (that build has nothing worse), one also gone without the C_3V3.2 via (KiCad's
+    GND items on its two lines)."""
     board = _built_copy(c3_built[0], tmp_path)
     core = board.parent / "layout.core.py"
     before = core.read_text()
@@ -1232,7 +1237,7 @@ def test_commit_names_the_lock_that_opens_cc2_and_breaks_usb_dp(c3_built, tmp_pa
     # measured: verify/r4-tools/scen/c3-commit.log), so the commit could never write once the hop is released. An Omit
     # of a tap the build does not miss stands in for it: C_VBUS.2's (its preview changes nothing else, omitscan-c3.log).
     _ok(["omit", str(board), "tap:C_VBUS.2"])
-    hop = _ok(["omit", str(board), "hop:J1.B5"])["omitted"][0]["h"]
+    hop = _ok(["omit", str(board), "hop:J1.A5"])["omitted"][0]["h"]
     _ok(["rip", str(board), *_role(board, "tap", "C_3V3.2")])
     # 0.92 mm above C_3V3.2's centre (33.425, 8.05), its stub on the pad's axis as the grid rules hold every segment;
     # (33.5375, 6.9) above (33.5375, 7.82) on 2446c83's placement
@@ -1241,27 +1246,23 @@ def test_commit_names_the_lock_that_opens_cc2_and_breaks_usb_dp(c3_built, tmp_pa
     _ok(["preview", str(board)])
     code, com = run(["commit", str(board)])
     assert code == 1 and core.read_text() == before, com
-    hop_line = next(n for n, ln in enumerate(com["lines"], com["first_line"]) if ln == "Omit('hop', 'J1.B5')")
-    cause = f"it goes when these are left out (a build without each group of the commit's lines in turn): the locks of call t2, layout.core.py:{hop_line} ({hop}) as the commit writes them"
-    worse = "(worse than the build of layout.core.py as it is)"
-    expect = [
-        f"{R_X4_USB_DP} (new: the build of layout.core.py as it is has no such fact); {cause}",
-        # 26 against 16, and a track_segment_length 1 against 0, on 2446c83's placement
-        f"KiCad DRC: 20 warning item(s) of type track_angle on this commit's build, 18 on the build of layout.core.py as it is {worse}; {cause}",
-        f"KiCad: 1 unconnected item(s) on CC2 on this commit's build, 0 on the build of layout.core.py as it is {worse}; {cause}",
-        f"the router leaves 1 open link(s) on CC2 on this commit's build, 0 on the build of layout.core.py as it is {worse}; {cause}",
-        f"open: CC2: the build of layout.core.py as it is joins J1.B5, R_CC2.1; this commit's build leaves them apart in 2 groups (J1.B5 | R_CC2.1), on KiCad's fill (new); {cause}",
-    ]
-    assert com["facts"][1 : 1 + len(expect)] == expect, com["facts"]
-    # Round 3 (tools): the ledgers the judge reads now (`FIELDS`) add what the same Omit does to the return paths and
-    # the copper's shape, each named by the same group.
-    extra = com["facts"][1 + len(expect):]
-    assert extra and all(f.endswith(f"; {cause}") for f in extra), extra
-    # On dev-next 4a4f429's c3_usb (measured) the ledger the same Omit moves is `unrouted` (2446c83's: two USB_DN vias
-    # whose return was lost)
-    assert extra == [f"CC2 is unrouted on this commit's build; the build of layout.core.py as it is routes it (new: the build of layout.core.py as it is has no such fact); {cause}"], extra
+    hop_line = next(n for n, ln in enumerate(com["lines"], com["first_line"]) if ln == "Omit('hop', 'J1.A5')")
+    by_hop = f"the locks of call t2, layout.core.py:{hop_line} ({hop}) as the commit writes them"
+    cause = f"it goes when these are left out (a build without each group of the commit's lines in turn): {by_hop}"
+    facts = com["facts"][1:]
+    assert len(facts) == 13 and all(f.endswith(cause) or f"{cause}; the locks of call t4, " in f for f in facts), facts
+    assert [r["groups"] for r in com["worse"]].count(["the locks of call t2"]) == 12, com["worse"]
+    for want in (
+        "3V3 is unrouted on this commit's build; the build of layout.core.py as it is routes it (new: the build of layout.core.py as it is has no such fact); " + cause,
+        "the router leaves 1 open link(s) on 3V3 on this commit's build, 0 on the build of layout.core.py as it is (worse than the build of layout.core.py as it is); " + cause,
+        "the GND plane on B.Cu is 2 islands on this commit's build, 1 on the build of layout.core.py as it is (D.5) (worse than the build of layout.core.py as it is); " + cause,
+    ):
+        assert want in facts, (want, facts)
+    pair = next(f for f in facts if f.startswith("a differential pair is not coupled: pair USB_DN/USB_DP: "))
+    assert "uncoupled 80.4057 mm against 2, skew 46.4637 mm against 0.5 (worse: the build of layout.core.py as it is has: " in pair and "uncoupled 46.9543 mm against 2, skew 13.0123 mm" in pair, pair
     assert [b["group"] for b in com["attribution"]["builds"]] == ["the locks of call t1", "the locks of call t2", "the locks of call t4", "the locks of call t5"]
-    assert [r["fact"].split(":", 1)[0] for r in com["facts_changed_not_worse"]] == ["a differential pair is not coupled"], com["facts_changed_not_worse"]
+    assert com["attribution"]["builds"][1]["worse_left"] == [], "without the hop's Omit nothing is worse"
+    assert com["facts_changed_not_worse"] == [], com["facts_changed_not_worse"]
     # released, the same commit writes: nothing is worse than the baseline
     _ok(["rip", str(board), hop])
     _ok(["preview", str(board)])
@@ -1618,7 +1619,8 @@ def test_commit_refuses_a_thermal_land_left_bare_or_with_no_barrel(c3_built, tmp
         "a thermal land is not served: thermal U1.49: 8 of 9 barrel(s) on GND, 8 inside the land, 7 of its 9 pads with one and 8 inside the GND zone on B.Cu, closest pair 0.800101 mm — 28.89 K/W, 10.11 C of a 10 C budget (bare): 2 of its 9 pads carry no barrel ((13.98,9.58), (12,7.6)) — " + pad9 + " (new: the build of layout.core.py as it is has no such fact); " + cause,
         "thermal U1.49: 8 of 9 barrel(s), 10.11 C of a 10 C budget (bare) on this commit's build; the build of layout.core.py as it is has 9, 8.99 C (bare) (worse than the build of layout.core.py as it is); " + cause,
     ], com["facts"]
-    assert any(f.startswith("a thermal land is not served: thermal U1.49: 9 of 9 barrel(s)") and "1 of its 9 pads carry no barrel ((13.98,9.58))" in f for f in com["facts_in_the_baseline"]), com["facts_in_the_baseline"]
+    # the baseline's own fact, pad 9 alone bare, is a different fact of the same gate: the candidate's names two pads
+    assert "a thermal land is not served: thermal U1.49: 9 of 9 barrel(s) on GND, 9 inside the land, 8 of its 9 pads with one and 9 inside the GND zone on B.Cu, closest pair 0.800101 mm — 25.68 K/W, 8.99 C of a 10 C budget (bare): 1 of its 9 pads carry no barrel ((13.98,9.58)) — " + pad9 in com["facts_the_commit_clears"], com["facts_the_commit_clears"]
     _ok(["rip", str(board), o["h"]])
     (o,) = _ok(["omit", str(board), "thermal:U1.49"])["omitted"]
     _ok(["preview", str(board)])
@@ -1628,7 +1630,8 @@ def test_commit_refuses_a_thermal_land_left_bare_or_with_no_barrel(c3_built, tmp
     code, com = run(["commit", str(board)])
     assert code == 1 and core.read_text() == before, com
     assert len(com["facts"]) == 3 and com["facts"][1].startswith(none) and "(none): none of its 9 pad(s) carries a barrel (new: " in com["facts"][1], com["facts"]
-    assert com["facts"][2].startswith("thermal U1.49: 0 of 9 barrel(s), ") and "(none) on this commit's build; the build of layout.core.py as it is has 9, 8.99 C (served)" in com["facts"][2], com["facts"]
+    # bare -> none: the land's verdict lower (the batch's own is `bare` since router-r4 meets tools-r4; `served` before)
+    assert com["facts"][2].startswith("thermal U1.49: 0 of 9 barrel(s), ") and "(none) on this commit's build; the build of layout.core.py as it is has 9, 8.99 C (bare)" in com["facts"][2], com["facts"]
     # the build: an Omit of the whole array is a fact it fails on, with nets open or not
     core.write_text(before + "Omit('thermal', 'U1.49')\n")
     out = build_job(board, upto="route")

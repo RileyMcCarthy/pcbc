@@ -231,3 +231,118 @@ def test_pcbc_check_prints_the_fact(tmp_path: Path, capsys):
     assert main(["check", str(_board(tmp_path, LED_GENERIC))]) == 1
     err = capsys.readouterr().err
     assert "D1 (C2286): its orientation matters" in err and "records no LCSC Part" in err
+
+
+# ------------------------------------------------------------------ round 5: a part's own turned self, declared in part.py
+
+
+def _header_part(root: Path, *, body: tuple[float, float, float, float] = (-1.27, -1.27, 1.27, 6.35), symmetric: str | None = None, lcsc: str = "C42431790") -> Path:
+    """A 1x3 2.54 mm pin header as `pcbc fetch` writes one: an EasyEDA symbol naming its pins P1..P3, a KiCad land, and
+    a part.py that declares `symmetric=` when given (the waist board's J_UART, three pins)."""
+    d = root / "components" / "HDR" / "H3"
+    d.mkdir(parents=True)
+    pins = "".join(
+        f'\t\t\t(pin passive line (at -5.08 {2.54 * (1 - i):g} 0) (length 2.54) (name "P{i + 1}" (effects (font (size 1.27 1.27)))) (number "{i + 1}" (effects (font (size 1.27 1.27)))))\n'
+        for i in range(3)
+    )
+    (d / "H3.kicad_sym").write_text(
+        '(kicad_symbol_lib\n\t(version 20251024)\n\t(generator "test")\n\t(symbol "H3"\n\t\t(property "Reference" "J" (at 0 0 0) (effects (font (size 1.27 1.27))))\n'
+        '\t\t(property "Value" "H3" (at 0 0 0) (effects (font (size 1.27 1.27))))\n\t\t(symbol "H3_0_1" (rectangle (start -2.54 3.81) (end 2.54 -3.81) (stroke (width 0.254) (type default)) (fill (type background))))\n'
+        f'\t\t(symbol "H3_1_1"\n{pins}\t\t)\n\t)\n)\n'
+    )
+    x0, y0, x1, y1 = body
+    pads = "".join(f'\t(pad "{i + 1}" thru_hole circle (at 0 {2.54 * i:g}) (size 1.7 1.7) (drill 1) (layers "*.Cu" "*.Mask"))\n' for i in range(3))
+    (d / "H3.kicad_mod").write_text(
+        '(footprint "H3"\n\t(layer "F.Cu")\n'
+        '\t(property "Reference" "REF**" (at 0 -2.5 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))\n'
+        '\t(property "Value" "H3" (at 0 8 0) (layer "F.Fab") (effects (font (size 1 1) (thickness 0.15))))\n'
+        f'\t(fp_rect (start {x0:g} {y0:g}) (end {x1:g} {y1:g}) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))\n'
+        f'\t(fp_rect (start {x0 - 0.5:g} {y0 - 0.5:g}) (end {x1 + 0.5:g} {y1 + 0.5:g}) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))\n'
+        f"{pads})\n"
+    )
+    decl = f"    symmetric={symmetric},\n" if symmetric is not None else ""
+    (d / "part.py").write_text(
+        "from pcbc import Component\n\npart = Component(\n    name='H3',\n    prefix='J',\n    mpn='H3',\n"
+        f"    lcsc='{lcsc}',\n    footprint='H3.kicad_mod',\n    symbol='H3.kicad_sym',\n    kind='th',\n{decl})\n"
+    )
+    return d
+
+
+def _header_board(tmp_path: Path, **kw) -> Path:
+    _header_part(tmp_path, **kw)
+    board = tmp_path / "b.py"
+    write_split(board, 'from pcbc import *\nVCC = Power("VCC"); GND = Ground("GND"); S = Net("S")\nH3 = load("components/HDR/H3")\nH3("J1", P1=VCC, P2=S, P3=GND)\n'
+                'Board(layers=2, stackup="jlcpcb_2l_1oz")\nPlace("J1", at=(5, 5))\n')
+    return board
+
+
+def test_a_header_whose_pins_are_named_p1_matters_until_part_py_declares_it_symmetric(tmp_path: Path):
+    """Round 5: on the waist board `pcbc check` failed J_SWD, J_UART and J_SALEAE (EasyEDA symbols name their pins P1..Pn)
+    as orientation-sensitive and not their LCSC pair. The header turned is the same header: part.py declares it, G1
+    measures it, and the check passes with the fact in its notes."""
+    from pcbc.language import check_board
+
+    fails = _check(_header_board(tmp_path))
+    assert len(fails) == 2 and fails[0].startswith(
+        "J1 (C42431790): its orientation matters (§4c G1: its pads fit turned 180 degrees with pad 1 (P1) on pad 3 (P3), pad 3 (P3) on pad 1 (P1))"
+    ) and fails[1].startswith("J1 (C42431790): CPL rotation not registered: no JLC footprint for C42431790 on disk"), fails
+    shutil.rmtree(tmp_path / "components")
+    board = _header_board(tmp_path, symmetric="True")
+    notes: list[str] = []
+    assert check_board(board, notes=notes) == []
+    assert (
+        "J1 (C42431790): its own turned self by its part.py declaration (symmetric=True), measured: turned 180 degrees its pads fit "
+        "with pad 1 (P1) on pad 3 (P3), pad 3 (P3) on pad 1 (P1), and its body box maps onto itself; so no orientation mark (§4c G1)"
+    ) in notes, notes
+
+
+def test_a_declared_header_with_no_jlc_land_keeps_kicads_rotation_with_gs_measured_turns(tmp_path: Path):
+    from pcbc.language import load_board
+
+    rec = next(i for i in load_board(_header_board(tmp_path, symmetric="True")).instances if i.ref == "J1").part.record
+    assert rec.need == "none" and not rec.registration["fails"], rec
+    assert rec.registration["fact"].endswith(
+        "KiCad's rotation is written: turned 180 degrees the part is itself, and turned 90 no terminal lands on a pad (§4c G1)"
+    ), rec.registration
+
+
+def test_a_keyed_housing_declared_symmetric_fails_check_with_the_measurement(tmp_path: Path):
+    fails = _check(_header_board(tmp_path, body=(-1.27, -2.5, 1.27, 6.35), symmetric="True"))
+    assert (
+        "J1 (C42431790): its part.py declares it its own turned self (symmetric=True), but turned 180 degrees its body box "
+        "(-1.27, -2.5)-(1.27, 6.35) mm lands at (-1.27, -1.27)-(1.27, 7.58) mm, not on itself (§4c G1)"
+    ) in fails, fails
+    assert any(f.startswith("J1 (C42431790): its orientation matters") for f in fails), fails
+
+
+def test_a_box_header_declared_keyed_matters_though_its_pins_are_named_by_number(tmp_path: Path):
+    """`symmetric=False` overrides the inference from pins named by their numbers (a box header's key is no body box)."""
+    d = _header_part(tmp_path, symmetric="False")
+    (d / "H3.kicad_sym").write_text((d / "H3.kicad_sym").read_text().replace('(name "P', '(name "'))
+    board = tmp_path / "b.py"
+    write_split(board, 'from pcbc import *\nVCC = Power("VCC"); GND = Ground("GND"); S = Net("S")\nH3 = load("components/HDR/H3")\nH3("J1", **{"1": VCC, "2": S, "3": GND})\n'
+                'Board(layers=2, stackup="jlcpcb_2l_1oz")\nPlace("J1", at=(5, 5))\n')
+    fails = _check(board)
+    assert any(f.startswith("J1 (C42431790): its orientation matters (§4c G1: its pads fit turned 180 degrees with pad 1 (1) on pad 3 (3)") for f in fails), fails
+    (d / "part.py").write_text((d / "part.py").read_text().replace("    symmetric=False,\n", ""))
+    assert _check(board) == []
+
+
+@pytest.mark.parametrize("bad", ["'yes'", "(45,)", "(180.0,)", "1"])
+def test_a_declaration_that_is_no_turn_is_refused_naming_it(tmp_path: Path, bad: str):
+    from pcbc.circuit import load_part
+
+    d = _header_part(tmp_path, symmetric=bad)
+    with pytest.raises(ValueError, match=r"part\.py H3: symmetric=.* is not True, False or turns of 90, 180, 270 degrees"):
+        load_part(d)
+
+
+def test_the_place_stage_generates_no_mark_for_a_declared_header(tmp_path: Path):
+    """The silk pass judges G1 on the same declaration the check does (`orient.part_kw`): a header declared its own turned
+    self gets no pin-1 dot. (Read without the declaration, the place stage generated one: a filled F.SilkS circle.)"""
+    from pcbc.build import build_job
+
+    res = build_job(_header_board(tmp_path, symmetric="True", lcsc=""), upto="place", force=True)
+    assert res["error"] is None and [s["stage"] for s in res["steps"]] == ["check", "sch", "place"], res
+    gen = (tmp_path / "layout" / "b" / "placed" / "layout.gen.py").read_text()
+    assert not [ln for ln in gen.splitlines() if 'layer="F.SilkS"' in ln], gen

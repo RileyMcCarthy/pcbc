@@ -906,7 +906,7 @@ def check_corridors(ctx: Ctx) -> list[str]:
                 st = [x for s_ in p.stations for x in s_]
                 same |= {frozenset((x, y)) for x in st for y in st if x != y}
                 for lk in p.links:
-                    if lk.join:
+                    if lk.lead:
                         continue
                     a = next((by_id[x] for x in lk.a if x in by_id), None)
                     b = next((by_id[x] for x in lk.b if x in by_id), None)
@@ -1092,9 +1092,10 @@ def check_station_escapes(ctx: Ctx) -> list[str]:
     for c in ctx.cs.constraints:
         for p in c.paths:
             for lk in p.links:
-                if lk.join:
-                    continue
-                for st, written in ((lk.a, lk.written[0]), (lk.b, lk.written[1])):
+                # A multi-pad end station is left by its leads, one per pad at its share's width (the tee, §1.2):
+                # each lead's pad is judged alone, and the trunk does not touch the station's pads.
+                ends = [(lk.a, lk.written[0])] if lk.lead else [(st_, w_) for st_, w_ in ((lk.a, lk.written[0]), (lk.b, lk.written[1])) if len(st_) < 2]
+                for st, written in ends:
                     if (lk.key, written) in seen:
                         continue
                     seen.add((lk.key, written))
@@ -1170,7 +1171,10 @@ def check_station_escapes(ctx: Ctx) -> list[str]:
                         named.append(f"{oref}.{_pin(ctx, oref, onum)} ({onet}) is {gap:.2f} mm from it and needs {_g(need)} mm ({src})")
                         if oref != ref:
                             movers.append(oref)
-                    head = f"{c.net} path {lk.written[0]} -> {lk.written[1]} ({lk.source}): no {_g(w)} mm track can leave {pid} ({written}) on {lay}"
+                    head = (
+                        f"{c.net} path {lk.written[0]} -> {lk.written[1]} ({lk.source}): no {_g(w)} mm track can leave {pid} ({written}) on {lay}"
+                        if not lk.lead else f"{c.net}: the lead of {pid} into {written}'s tee ({lk.source}; {lk.share}): no {_g(w)} mm track can leave {pid} on {lay}"
+                    )
                     # Facts only (refutation round 2: when the pads in the way were the station's own
                     # part's, this named that part as the thing to move). Who is in the way, how far,
                     # by what rule; a pad of the station's own part is said to be one.

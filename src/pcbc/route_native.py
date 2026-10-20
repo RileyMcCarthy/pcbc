@@ -16,13 +16,14 @@ The order (`docs/native-plan.md` §3.4, as measured in step 5 — see `ORDER`):
 5. `stitch` (final): copper whose absence disconnects nothing; nothing routes after it.
 6. `route_relax.relax_pieces` (`relax=`): the string-pull over `RELAXABLE` pieces.
 
-A net the router cannot finish leaves **no copper at all** (`docs/direction.md` §5: "the nets it
-cannot route are absent from `layout.gen.py`"): every piece of that net — the links that did route, the
-fanout escapes, the taps and hops a pattern wrote for it — is dropped before the pieces become objects
-(`drop_unfinished`); only its `layout.core.py` lines stay, being the author's. Each failed link is
-reported as a move naming what the failed search hit most (each blocker named by the
-`board.py`/`layout.core.py` line that put it there), with a problem file beside it
-(`routed/unrouted/<net>-<k>.json`).
+A net the router cannot finish keeps the links that did route (2026-10-16; until then every piece of an
+unfinished net was dropped, reading `docs/direction.md` §5's "the nets it cannot route are absent from
+`layout.gen.py`" per net): one failed link no longer takes its whole net with it, so KiCad counts only the
+links really open and its DRC judges every piece the router did lay (the waist board: V3V3, V5 and VCM were
+108 of its 139 unconnected items, and their 523 dropped pieces were never checked). The build still fails
+and ships no fab package. Each open link is reported as an error naming its two ends, the layers it was
+searched on, and what the failed search hit most (each blocker named by the `board.py`/`layout.core.py`
+line that put it there), with a problem file beside it (`routed/unrouted/<net>-<k>.json`).
 
 Locked core copper is a routing terminal wherever it is free: each end of a core track or arc that
 touches no other copper of its net, and each layer of a core via that nothing of its net joins while the
@@ -44,7 +45,7 @@ from dataclasses import dataclass, field, replace
 from fnmatch import fnmatch
 from pathlib import Path
 
-from .route_cost import NetCost, Router, link_nc, net_cost, path_mm
+from .route_cost import NetCost, Router, link_nc, net_cost, path_mm, run_cost
 from .route_emit import Piece, census as _census, seg_piece, via_piece
 from .route_geom import qp
 
@@ -116,6 +117,7 @@ class Failed:
     pads: tuple[tuple[str, ...], tuple[str, ...]] = ((), ())  # the pads each end's copper already reached
     nc: NetCost | None = None  # the cost the link was searched at: the link's (a path's), or the net's
     link: object = None  # the `constraints.Link` when the failed link is a path's
+    no_exit: bool = False  # a pad of the link has no exit at all (`_exit_facts`): no search left it, so no via group was tried
 
 
 @dataclass
@@ -183,7 +185,14 @@ def zone_rules_of(pours) -> tuple:
         lays = (c.layer,) if c.layer else tuple(c.layers or ())
         if len(lays) != 1:
             continue
-        out.append(ZoneRule(net=c.net, layer=lays[0], pad_clearance=float(c.clearance or 0.0), min_thickness=float(c.min_thickness or 0.0), connect=c.connect or "thermal"))
+        from .layout_prims import flat_points
+
+        out.append(
+            ZoneRule(
+                net=c.net, layer=lays[0], pad_clearance=float(c.clearance or 0.0), min_thickness=float(c.min_thickness or 0.0), connect=c.connect or "thermal",
+                points=flat_points(c.points), thermal_gap=float(c.thermal_gap if c.thermal_gap is not None else 0.5),
+            )
+        )
     return tuple(out)
 
 
@@ -205,9 +214,72 @@ def _pattern_stage(ctx_args, stage, scene, owned, out: RouteOut):
     return plan
 
 
+PROMOTE_ROUNDS = 3
+"""How many times `route_stage` routes the board again with the nets left open laid first (`first`). Round 4,
+2026-10-19, measured on the grid placement (verify/r4-router/oexp-*.txt): c3_usb, its declared copy and node leave
+`CC2`, `VBUS` or a USB pair member open at the connector in the net order, and route every link with `USB_DP`, `CC2`
+and `VBUS` laid first in that order."""
+
+
+def _open_count(out: "RouteOut") -> tuple[int, int]:
+    """(open links, nets left open): what a promotion round is judged by, fewest first."""
+    return (len(out.failed), len(out.unrouted))
+
+
+def promotion_order(nets, constrained: frozenset[str], reach: dict[str, float]) -> tuple[str, ...]:
+    """The nets a round lays first, in order: a structural net (a pair member: `constrained_nets`) before the rest, as in
+    the net order, and within each the net whose open link is shortest first (`reach`, its two ends' straight distance:
+    a short link has the fewest ways round what is laid before it); ties by name."""
+    return tuple(sorted(nets, key=lambda n: (n not in constrained, round(reach.get(n, math.inf), 6), n)))
+
+
 def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = True, patterns: bool = True, pours: bool = True, problems: Path | None = None, order: str = ORDER) -> RouteOut:
     """See the module doc. `placement` is `place_native.place`'s; `core_cu` the stamped core copper
-    (it enters the scene as locked items). The four switches exist for measurement (step 5)."""
+    (it enters the scene as locked items). The four switches exist for measurement (step 5).
+
+    A board that leaves links open is routed again from the start with every net left open in any round so far laid
+    first, before the pairs and every other net (`route_nets`' `first`, ordered by `promotion_order`), up to
+    `PROMOTE_ROUNDS` times or until a round adds no net: the router's order is its own choice, and a net that loses its
+    room to copper laid before it is the order's fault, not the board's. The round with the fewest open links is kept,
+    the earliest of equals (the plain order first), and every round is recorded (`stats["promotions"]`) with what it
+    left open."""
+    from . import progress
+
+    best = _route_stage_once(design, job, placement, name=name, core_cu=core_cu, relax=relax, patterns=patterns, pours=pours, order=order)
+    rounds = [{"first": [], "open": _open_count(best)[0], "unrouted": list(best.unrouted)}]
+    constrained = constrained_nets(job, design)
+    reach: dict[str, float] = {}
+    out, first = best, ()
+    for _k in range(PROMOTE_ROUNDS):
+        if not out.failed:
+            break
+        cur: dict[str, float] = {}
+        for f in out.failed:
+            cur[f.net] = min(math.dist(f.at_a, f.at_b), cur.get(f.net, math.inf))
+        reach.update(cur)  # a net's open link as the latest round that left it open measured it
+        nxt = promotion_order(set(first) | {f.net for f in out.failed}, constrained, reach)
+        if set(nxt) == set(first):
+            break
+        progress.note(f"route: again with {', '.join(nxt)} first")
+        out = _route_stage_once(design, job, placement, name=name, core_cu=core_cu, relax=relax, patterns=patterns, pours=pours, order=order, first=nxt)
+        rounds.append({"first": list(nxt), "open": _open_count(out)[0], "unrouted": list(out.unrouted)})
+        if _open_count(out) < _open_count(best):
+            best = out
+        first = nxt
+    kept = next(k for k, r in enumerate(rounds) if r["open"] == _open_count(best)[0] and r["unrouted"] == list(best.unrouted))
+    best.stats["promotions"] = {"rounds": rounds, "kept": kept}
+    if len(rounds) > 1:
+        best.notes.append(
+            "route: " + "; ".join(f"round {k} ({'the net order' if not r['first'] else ', '.join(r['first']) + ' first'}) left {r['open']} link(s) open" for k, r in enumerate(rounds))
+            + f"; round {kept} is the board"
+        )
+    if problems is not None:
+        write_problems(problems, design, job, best.scene, best)
+    return best
+
+
+def _route_stage_once(design, job, placement, *, name: str, core_cu=(), relax: bool = True, patterns: bool = True, pours: bool = True, order: str = ORDER, first: tuple = ()) -> RouteOut:
+    """One routing of the board (`route_stage`), with the nets in `first` laid before the pairs and the rest."""
     from .fanout import fanout_pieces
     from .patterns import hard_refusals
     from .route_scene import build_scene
@@ -241,6 +313,7 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
     walls = _core_keepouts(core_cu, scene)
     if walls:
         scene.add(walls)
+    scene.pour_cuts = tuple(scene.pour_cuts) + core_pour_cuts(core_cu, scene)
     scene.zone_rules = tuple(scene.zone_rules) + zone_rules_of([c for c in core_cu if c.kind == "pour"])
     # Every free end the locks have before anything is generated: each one is accounted for at the end
     # of the stage (`core_end_states`), so the build never has to guess why KiCad finds one open.
@@ -273,7 +346,7 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
         if fatal:
             raise PatternRefused("pattern refused:\n" + "\n".join(r.move for r in fatal))
         mark("patterns_post", "router")
-    routed = route_nets(design, job, scene, name=name, out=out, how=order, core_tracks=core_tracks)
+    routed = route_nets(design, job, scene, name=name, out=out, how=order, core_tracks=core_tracks, first=first)
     take(routed)
     mark("router", "patterns (final)")
     if patterns:
@@ -285,13 +358,14 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
     if relax and owned:
         from .route_relax import relax_pieces
 
-        got = relax_pieces(design, job, cs, placement.feet, name, owned=owned, core=core_pieces, pours=poured)
+        # A tee is held as laid: the router solved and judged its split on that copper (`tee_rating`).
+        held = frozenset(k for t in out.stats.get("tees") or () for k in [*t["leads"], t["trunk"]])
+        got = relax_pieces(design, job, cs, placement.feet, name, owned=owned, core=core_pieces, pours=poured, held_links=held)
         owned = list(got.owned)
         out.notes += list(got.notes)
         out.stats["relax"] = got.stats
     mark("relax", "prune and merge")
     out.unrouted = sorted({f.net for f in out.failed})
-    owned, out.stats["unfinished_dropped"] = drop_unfinished(owned, out.unrouted)
     out.pieces, out.stats["dangling_removed"] = prune_dangling(design, job, placement.feet, _dedup_pieces(owned), core_pieces, poured)
     held = frozenset(qp(t.item.pt) for t in first_ends)
     out.pieces, out.stats["overlaps_merged"] = merge_overlaps(out.pieces, core_pieces, [it for it in scene.items if it.kind == "pad"], held, foreign=_foreign_pair(cs))
@@ -305,7 +379,7 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
             continue
         out.notes.append(f"prune: removed the {r['net']} {r['reason']} {r['kind']} of {r['owner'] or 'no owner'} at {at}: {r['why']} (KiCad would call it dangling; removing it opens nothing)")
     mark("prune", "the router's own count of open links")
-    final, core_items_now = final_scene(design, job, placement.feet, core_pieces, out.pieces, scene.zone_rules)
+    final, core_items_now = final_scene(design, job, placement.feet, core_pieces, out.pieces, scene.zone_rules, scene.pour_cuts)
     out.stats["core_ends"] = core_end_states(final, core_pieces, core_items_now, first_ends, out.stats.get("core_ends") or {}, out.unrouted)
     # The router's own claim, per net, on the copper it hands on: how many links are still open,
     # counted per pad block as KiCad's ratsnest counts them. A net it reports routed must have none —
@@ -319,8 +393,6 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
     out.stats["ms"] = int(round((time.perf_counter() - t0) * 1000))
     out.stats["census"] = _census(out.pieces)
     mark("open_links")
-    if problems is not None:
-        write_problems(problems, design, job, scene, out)
     return out
 
 
@@ -328,13 +400,15 @@ class PatternRefused(ValueError):
     pass
 
 
-def final_scene(design, job, feet, core, pieces, zone_rules):
-    """(the scene of what the stage hands on — the parts, the core copper, the pieces, the pours' rules —,
-    the core pieces' items in it, in order)."""
+def final_scene(design, job, feet, core, pieces, zone_rules, pour_cuts=None):
+    """(the scene of what the stage hands on — the parts, the core copper, the pieces, the pours' rules and
+    what their fill keeps out of —, the core pieces' items in it, in order)."""
     from .route_scene import build_scene
 
     sc = build_scene(design, job, job.constraints, feet)
     sc.zone_rules = tuple(zone_rules)
+    if pour_cuts is not None:
+        sc.pour_cuts = tuple(pour_cuts)
     added = sc.add(sc.item_of(p) for p in [*core, *pieces])
     return sc, list(added[: len(core)])
 
@@ -346,7 +420,7 @@ def open_links(sc, pads_only: bool = False) -> dict[str, int]:
     the net's copper on its layer (KiCad fills it; a pour KiCad cuts is the plane gate's finding).
     `pads_only`: count only components that hold a pad (a lock no pad reaches is not a link the net
     misses; the build names it against its line)."""
-    from .route_scene import _touch
+    from .route_scene import _touch, owned_planes, plane_islands_of
 
     by_net: dict[str, list] = {}
     for it in sc.items:
@@ -357,8 +431,17 @@ def open_links(sc, pads_only: bool = False) -> dict[str, int]:
         poured.setdefault(z.net, set()).add(z.layer)
     out: dict[str, int] = {}
     for net, mine in sorted(by_net.items()):
+        owned = owned_planes(sc, net)
         find, union = _uf(len(mine) + len(poured.get(net, ())))
-        pour_ix = {L: len(mine) + k for k, L in enumerate(sorted(poured.get(net, ())))}
+        # A layer the net owns as a plane joins by the islands of its fill (`route_scene.plane_fill`);
+        # any other pour of the net joins all of the net's copper on its layer, as before.
+        pour_ix = {L: len(mine) + k for k, L in enumerate(sorted(poured.get(net, ()))) if L not in owned}
+        isl_first: dict = {}
+        for i, isl in plane_islands_of(sc, net, mine, owned):
+            if isl in isl_first:
+                union(isl_first[isl], i)
+            else:
+                isl_first[isl] = i
         first_block: dict[tuple, int] = {}
         for i, a in enumerate(mine):
             if a.kind == "pad":
@@ -383,9 +466,6 @@ def core_end_states(sc, core, core_items, first, routed: dict, unrouted) -> list
     copper the stage hands on (core + its pieces, the pours as welds). One record per end:
 
     - `joined`: copper of its net touches it now (a via: on two layers or more);
-    - `dropped`: the router joined it, and its net is unfinished, so its generated copper — the link to
-      this end with it — is not on the board (`drop_unfinished`, `docs/direction.md` §5); the net's
-      moves finish it;
     - `unfinished`: its net is unfinished and this end is one of the links still missing (a move names it);
     - `nothing`: a spur — every other terminal of its net was already the lock's own copper;
     - `failed`: the router searched and found no path (`why` is its note);
@@ -409,28 +489,13 @@ def core_end_states(sc, core, core_items, first, routed: dict, unrouted) -> list
         if now:
             state = "joined"
         elif t.net in gone:
-            state = "dropped" if rec.get("route") == "linked" else "unfinished"
+            state = "lost" if rec.get("route") == "linked" else "unfinished"
         elif rec.get("route") in ("nothing", "failed"):
             state = rec["route"]
         else:
             state = "lost"
         out.append({"line": t.line, "net": t.net, "kind": t.kind, "at": [t.item.pt[0], t.item.pt[1]], "layers": sorted(t.layers), "owner": t.owner, "state": state, "why": rec.get("why", "")})
     return out
-
-
-def drop_unfinished(pieces, nets) -> tuple[list[Piece], dict]:
-    """(the pieces of every net but `nets`, {net: {kind: count} dropped}). A net the router could not
-    finish ships no generated copper at all (`docs/direction.md` §5), whoever wrote it — a routed link, a
-    fanout escape, a tap, a hop. Dropping a whole net cannot open or strand another net's copper: copper
-    of different nets never joins."""
-    gone = frozenset(nets)
-    keep = [p for p in pieces if p.net not in gone]
-    dropped: dict = {}
-    for p in pieces:
-        if p.net in gone:
-            d = dropped.setdefault(p.net, {})
-            d[p.kind] = d.get(p.kind, 0) + 1
-    return keep, {n: dict(sorted(v.items())) for n, v in sorted(dropped.items())}
 
 
 def _core_piece(c) -> list[Piece]:
@@ -442,6 +507,21 @@ def _core_piece(c) -> list[Piece]:
     if c.kind == "via" and c.at and c.size and c.drill:
         return [via_piece(c.net or "", "core", c.at, c.size, c.drill, owner=c.where or c.id)]
     return []
+
+
+def core_pour_cuts(core_cu, scene) -> tuple:
+    """A core rule area that forbids copper pours (`keepout={"copperpour": "not_allowed"}`) as the fill
+    model's `PourCut` on its layers: KiCad keeps every pour out of it (`route_scene.plane_fill`)."""
+    from .layout_prims import flat_points
+    from .route_scene import PourCut
+
+    out = []
+    for c in core_cu:
+        if c.kind != "pour" or c.keepout is None or c.keepout.get("copperpour") != "not_allowed" or not c.points:
+            continue
+        lays = frozenset(c.layers or ((c.layer,) if c.layer else scene.layers)) & frozenset(scene.layers)
+        out.append(PourCut(lays, flat_points(c.points), 0.0, f"{c.where or c.id} (rule area{' ' + repr(c.name) if c.name else ''})"))
+    return tuple(out)
 
 
 def _core_keepouts(core_cu, scene) -> list:
@@ -723,13 +803,21 @@ def _foreign_pair(cs):
     if cs is None or not hasattr(cs, "fielded") or not any(c.fielded() for c in cs.constraints):
         return None
     special: dict[str, bool] = {}
+    tee_of: dict[str, tuple] = {}
     for c in cs.constraints:
         for p in c.paths:
             for lk in p.links:
                 special[lk.key] = p.kind is not None or p.amps is not None
+                if lk.lead:
+                    tee_of[lk.key] = tuple(lk.tee)
 
     def foreign(x, y) -> bool:
         if x.net != y.net or not cs.fielded(x.net) or x.link == y.link:
+            return False
+        if x.link in tee_of and tee_of[x.link] == tee_of.get(y.link):
+            # Two leads of one tee meet by design, and only where the junction rule lets them (the tee's region):
+            # round 4, declared c3_usb, B4A9's lead dropped to B.Cu 0.254 mm short of the tee point on A4B9's line and
+            # ran the rest along A4B9's lead, the one copper laid over itself on the board.
             return False
         return special.get(x.link, False) or special.get(y.link, False)
 
@@ -817,9 +905,9 @@ class ViaTerminal:
 def _net_groups(scene, net: str):
     """`route_scene.components` over the net's pads **and vias**: ((pad owner, pad block) -> group, via
     or track item id -> group). Two items join when their copper touches on a shared layer; every via on the net's plane
-    layer joins the plane, and every item with copper on a layer the net owns as a plane (`route_scene.owned_planes`:
-    a through-hole pad's barrel) joins it there."""
-    from .route_scene import _touch, owned_planes
+    layer joins the plane, and an item with copper on a layer the net owns as a plane (`route_scene.owned_planes`:
+    a through-hole pad's barrel) joins the island of the plane's fill that reaches it (`route_scene.plane_fill`)."""
+    from .route_scene import _touch, owned_planes, plane_islands_of
 
     mine = [it for it in scene.items if it.net == net and it.kind in ("pad", "track", "via")]
     parent = list(range(len(mine)))
@@ -845,16 +933,18 @@ def _net_groups(scene, net: str):
             for j in range(i + 1, len(mine)):
                 if mine[j].kind == "pad" and mine[j].owner == mine[i].owner and mine[j].block == mine[i].block:
                     union(i, j)
+    owned = owned_planes(scene, net)
     plane = scene.plane_of.get(net)
-    if plane is not None:
+    if plane is not None and plane not in owned:
         on = [i for i, it in enumerate(mine) if it.kind == "via" and plane in it.layers]
         for i in on[1:]:
             union(on[0], i)
-    owned = owned_planes(scene, net)
-    if owned:
-        on = [i for i, it in enumerate(mine) if it.layers & owned]
-        for i in on[1:]:
-            union(on[0], i)
+    first: dict = {}
+    for i, isl in plane_islands_of(scene, net, mine, owned):
+        if isl in first:
+            union(first[isl], i)
+        else:
+            first[isl] = i
     pads = {(it.owner, it.block): find(i) for i, it in enumerate(mine) if it.kind == "pad"}
     vias = {it.id: find(i) for i, it in enumerate(mine) if it.kind in ("via", "track")}
     return pads, vias
@@ -1023,14 +1113,15 @@ def net_links(design, scene, net: str, core_tracks=(), cs=None) -> tuple[list, l
     ends of its locked core tracks (`EndTerminal`). A component that holds a free core end is reached
     **only** at its free ends: its pads and vias are already joined by the lock, and a link to them would
     leave the lock dangling. Links, each `(i, j, Link or None)`: every declared path's consecutive
-    stations first (a multi-pad end station is left at its **anchor**, the pad nearest its neighbour
-    station, and its other pads joined to it), then Kruskal over terminal pairs by (distance, owners),
-    skipping pairs already joined.
+    stations first (a link that ends on a multi-pad station is that station's **trunk**, given from the pad
+    nearest its neighbour station; `route_nets` lays it with the station's leads as one tee, §1.2), then
+    Kruskal over terminal pairs by (distance, owners), skipping pairs already joined.
 
     On a net whose paths carry a field or a kind (`docs/net-path-physics.md` §3.2, §4.2) Kruskal never
     pairs two stations of one path (that link would bypass a station and lay a path's current on copper
-    sized for none), never takes a sense path's far stations as a terminal, and never starts on a via of
-    a path's own copper."""
+    sized for none), never takes a sense path's far stations as a terminal, never takes a current tee
+    station's pads (nothing else of the net meets that station), and never starts on a via of a path's own
+    copper."""
     from .patterns import terminals
 
     pad_group, via_group = _net_groups(scene, net)
@@ -1074,20 +1165,13 @@ def net_links(design, scene, net: str, core_tracks=(), cs=None) -> tuple[list, l
         for ps in specs:
             if ps.pour is not None:
                 continue  # docs/physics-subjects.md PR 8: the pour is this Path's copper; its joints are tap's
-            joins = {lk.a: lk for lk in ps.links if lk.join}
-            st_links = [lk for lk in ps.links if not lk.join]
-            for k_link, lk in enumerate(st_links):
+            # A station link that ends on a multi-pad station is that station's trunk: `route_nets` lays it with
+            # the station's leads as one tee (§1.2), from the pad given here (the anchor, nearest the neighbour).
+            for lk in (x for x in ps.links if not x.lead):
                 a = _anchor(terms, idx, lk.a, lk.b)
                 b = _anchor(terms, idx, lk.b, lk.a)
                 if a is not None and b is not None and a != b:
                     links.append((a, b, lk))
-            for st, jl in joins.items():
-                nb = st_links[0].b if st_links and st_links[0].a == st else (st_links[-1].a if st_links else st)
-                anchor = _anchor(terms, idx, st, nb)
-                for pid in st:
-                    o = idx.get(pid)
-                    if o is not None and anchor is not None and o != anchor:
-                        links.append((anchor, o, jl))
     # The Kruskal filters of §3.2, on a net whose paths carry a field or a kind.
     same_path: set = set()
     no_kruskal: set = set()
@@ -1104,6 +1188,10 @@ def net_links(design, scene, net: str, core_tracks=(), cs=None) -> tuple[list, l
         for k, t in enumerate(terms):
             if isinstance(t, ViaTerminal) and getattr(t.item, "link", ""):
                 no_kruskal.add(k)  # a path's own copper is met only inside its stations
+        # Nothing else of the net meets a tee station: its pads are its leads' (§3.2, the tee).
+        for station, leads in (cs.tees(net) if hasattr(cs, "tees") else {}).items():
+            if any(x.amps_written for x in leads):
+                no_kruskal.update(idx[pid] for pid in station if pid in idx)
     pairs = []
     for i in range(len(terms)):
         if not usable[i] or i in no_kruskal:
@@ -1115,6 +1203,65 @@ def net_links(design, scene, net: str, core_tracks=(), cs=None) -> tuple[list, l
     pairs.sort()
     links += [(i, j, None) for _d, _a, _b, i, j in pairs]
     return terms, links, (find, union)
+
+
+TEE_TRIES = 8
+"""The most tee points a tee tries (`route_nets.lay_tee`, `_tee_points`): each try lays the trunk from the point and
+every lead to it, three searches. Points are tried each layer's best in turn, in order of the straight-line length of
+the tee they make; a point whose length alone is no less than the cheapest tee already laid is passed over (no route is
+shorter than its straight line), and so is one within `TEE_SPACING_MM` of a point already tried on its layer."""
+
+TEE_SPACING_MM = 1.0
+"""How far apart two tee points tried must be (`route_nets.lay_tee`): the candidates are lattice cells a step apart,
+and beside a point already tried the same copper decides the outcome, so the tries are spread over the station."""
+
+TEE_AFTER = 2
+"""Once a tee is laid, how many more points are tried before the cheapest laid is kept (each try is three searches)."""
+
+
+def _tee_points(scene, nc: NetCost, layers, centres, bound: float, far, extra=None, keep: float = 0.0) -> list[tuple[float, str, tuple[float, float]]]:
+    """`(estimate, layer, point)` for every lattice cell where a tee point may sit: within `bound` of every pad centre
+    in `centres` (`constraints.tee_bound`) and free for the trunk's own width on that layer (`Router.cell_free` at
+    `nc`, the trunk's numbers, with no junction rule: other nets' copper and the board only). The estimate is the
+    straight-line length of the tee it would make, from each pad to the point and from the point to `far`, plus
+    `extra[layer]`, the price of the layer changes a point on that layer cannot do without (one per pad, or far end,
+    not on it): no tee costs less, so it orders the search and bounds it. Smallest first, ties by layer and position.
+
+    A point is also at least `keep` (the tee's region radius plus the clearance) from every copper of its own net
+    already on the board, the station's pads included: inside the region the leads and the trunk meet, and nothing
+    else of the net is there to be met (the junction rule, §3.2)."""
+    from .route_geom import hull_dist2
+
+    r = Router(scene, replace(nc, rule=None), layers)
+    own = [it.copper for it in scene.items if it.net == nc.net and it.kind in ("pad", "track", "via") and it.copper is not None]
+    cx = sum(c[0] for c in centres) / len(centres)
+    cy = sum(c[1] for c in centres) / len(centres)
+    lo = r.lat.cell((cx - bound, cy - bound))
+    hi = r.lat.cell((cx + bound, cy + bound))
+    out = []
+    for L in r.layers:
+        for ix in range(max(0, lo[0]), min(r.lat.nx - 1, hi[0]) + 1):
+            for iy in range(max(0, lo[1]), min(r.lat.ny - 1, hi[1]) + 1):
+                pt = qp(r.lat.pt(ix, iy))
+                if any(math.dist(pt, c) > bound + 1e-6 for c in centres):
+                    continue
+                if not r.cell_free(L, ix, iy):
+                    continue
+                if keep and any(hull_dist2((pt,), sh.pts) <= (sh.r + keep) ** 2 for sh in own):
+                    continue
+                est = sum(math.dist(pt, c) for c in centres) + math.dist(pt, far) + (extra or {}).get(L, 0.0)
+                out.append((round(est, 6), L, pt))
+    out.sort(key=lambda x: (x[0], r.layers.index(x[1]), x[2]))
+    # Each layer's best first, in turn: a point on another layer than its pads costs the vias the estimate counts,
+    # and is still the tee that leaves the pads' own layer to the copper between them (a lead on the pads' layer
+    # crosses every escape between the two pads).
+    by = {L: [x for x in out if x[1] == L] for L in r.layers}
+    merged = []
+    for k in range(max((len(v) for v in by.values()), default=0)):
+        for L in r.layers:
+            if k < len(by[L]):
+                merged.append(by[L][k])
+    return merged
 
 
 def _anchor(terms, idx, station: tuple[str, ...], toward: tuple[str, ...]) -> int | None:
@@ -1141,6 +1288,31 @@ def _link(scene, nc, layers, ta, tb, vias_left):
     pb_ = tb.item if _is_pad(tb) else None
     runs = r.link(ta.item.at(), tb.item.at(), la=la or None, lb=lb or None, pa=pa_, pb=pb_) if la and lb else None
     return runs, r, bool(la and lb)
+
+
+def _exit_facts(design, scene, pad, nc: NetCost, layers) -> tuple[list[tuple[int, int]], str]:
+    """When a pad has no exit at the link's width on any of its layers (`route_scene.pad_exits`), what closes each
+    side: `(the blocking item ids, one sentence)`, else `([], "")`. A tee's lead leaves its pad by one of these
+    exits or not at all, so this is the fact its failure states (a fine-pitch connector pad whose one way out a
+    rule area covers was blamed on the search's last neighbours)."""
+    from .route_emit import seg_piece
+    from .route_scene import blocked, pad_exits
+
+    mine = frozenset(it.id for it in scene.items if it.owner == pad.owner)
+    sides: list[str] = []
+    ids: list[tuple[int, int]] = []
+    for L in (x for x in layers if x in pad.layers):
+        if pad_exits(scene, pad, nc.width_on(L), L):
+            return [], ""
+        for ex in pad_exits(scene, pad, nc.width_on(L), L, check=False):
+            hit = blocked(scene, [seg_piece(nc.net, "exit", L, ex.stub[0], ex.stub[1], nc.width_on(L), owner=pad.owner)], nc.net, ignore=mine)
+            if hit is None:
+                continue
+            ids.append((hit.item.id, 1))
+            sides.append(f"{ex.side} on {L} by {_source_of(design, hit.item, nc.net)} ({hit.have:.3f} of {hit.need:.3f} mm)")
+    if not sides:
+        return [], ""
+    return ids, f"{pad.owner} has no exit for {nc.width_on(layers[0]) if layers else nc.width_mm:g} mm copper: " + "; ".join(sides)
 
 
 def _escape_blockers(scene, r, terms) -> tuple[list[tuple[int, int]], str]:
@@ -1241,7 +1413,7 @@ def _station_of_same_path(cs, net: str, terms, pad: str) -> str | None:
     c = cs.by_net(net)
     ends = {t.owner for t in terms}
     for p in c.paths if c is not None else ():
-        if not any(set(lk.a) & ends and set(lk.b) & ends for lk in p.links if not lk.join):
+        if not any(set(lk.a) & ends and set(lk.b) & ends for lk in p.links if not lk.lead):
             continue
         for written, st in zip(p.written, p.stations):
             if pad in st:
@@ -1293,8 +1465,10 @@ def _kind(t) -> str:
     return "via" if isinstance(t, ViaTerminal) else "end" if isinstance(t, EndTerminal) else "pad"
 
 
-def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str] | None = None, how: str = ORDER, core_tracks=()) -> list[Piece]:
-    """Every open net, in `net_order`, link by link. Pieces join the scene as they are made."""
+def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str] | None = None, how: str = ORDER, core_tracks=(), first: tuple = ()) -> list[Piece]:
+    """Every open net, in `net_order`, link by link. Pieces join the scene as they are made. The nets in `first`
+    (`route_stage`'s promotion rounds) are laid before the pairs and every other net, in that order; a pair with a
+    member among them is linked as two nets."""
     from .route_scene import net_open
 
     cs = job.constraints
@@ -1305,22 +1479,61 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
     nets = sorted({it.net for it in scene.items if it.kind == "pad" and it.net})
     todo = [n for n in nets if len({(it.owner, it.block) for it in scene.pads_of(n)}) >= 2 and (net_open(scene, n) or free_core_ends(scene, n, core_tracks))]
     order = order if order is not None else net_order(scene, todo, cs, how=how, constrained=constrained_nets(job, design))
+    lead = [n for n in first if n in order]
+    order = lead + [n for n in order if n not in lead]
     out.order = list(order)
     from . import progress
 
     net_cpu: dict[str, float] = out.stats.setdefault("cpu_nets", {})
     link_cpu: list[dict] = out.stats.setdefault("link_cpu", [])
-    c_pairs = time.process_time()
-    progress.note("route: router", "differential pairs")
-    made: list[Piece] = route_pairs(design, job, scene, out=out)
-    if out.stats.get("pairs"):
-        net_cpu["(pairs)"] = round(time.process_time() - c_pairs, 3)
+    made: list[Piece] = []
+
+    # A current Path's station pad with one exit keeps it, and a place for its link's via past it, until its own
+    # net is routed: the pairs and the nets before it route round that room (`exit_keepouts`; a hop leaves it too,
+    # `patterns.hop`). Measured 2026-10-18 on c3_usb and node: `USB_DP`, `USB_DN` and `CC2` took the one exit of
+    # `J1.B4A9`, a `VBUS` tee's lead pad, before `VBUS` was routed.
+    # Round 3: every other pad's one way out is kept from the copper laid as one object before it — the pairs, and a
+    # tee (its trunk and leads sweep a connector's pad field) — but not from a net's ordinary links: on buck the kept
+    # exits of EN and FB pads sent SW's links round them (its detour 1.56 -> 2.04, and SW left with no way out of U1.2
+    # on the edited board of `test_native_refuted`). `pad_kept` holds those items off the board between the pairs and
+    # each tee.
+    kept: dict[str, list[int]] = {}
+    pad_kept: dict[str, list] = {}
+    # A pair with a member laid first this round (`first`) is linked as two nets, and its pads' exits are kept like any
+    # other net's (round 4: node's `USB_DP` laid first sealed `J1.A7` of `USB_DN` between its J1.A6 -> J1.B6 jumper and
+    # its feed to U3.6, with `USB_DN`'s exits not kept because the pair was to route as one object).
+    paired = {n for pr in pair_nets(job) if not set(pr) & set(lead) for n in pr}
+    split = frozenset(n for pr in pair_nets(job) if set(pr) & set(lead) for n in pr if n not in lead)
+    for it in scene.add(exit_keepouts(scene, cs, nets=frozenset(n for n in order if n not in paired), every_room=split)):
+        kept.setdefault(it.net, []).append(it.id)
+
+    def pairs_now() -> None:
+        """The pairs, then the other nets' pads' kept exits off the board (they bind the pairs and the tees only)."""
+        progress.note("route: router", "differential pairs")
+        c_pairs = time.process_time()
+        made.extend(route_pairs(design, job, scene, out=out, skip=frozenset(lead)))
+        if out.stats.get("pairs"):
+            net_cpu["(pairs)"] = round(time.process_time() - c_pairs, 3)
+        for k_net in list(kept):
+            mine = [it for it in scene.items if it.id in set(kept[k_net]) and it.owner.endswith(f"({PAD_KEPT})")]
+            if mine:
+                pad_kept[k_net] = mine
+                scene.retire([it.id for it in mine])
+                kept[k_net] = [x for x in kept[k_net] if x not in {it.id for it in mine}]
+
+    if not lead:
+        pairs_now()
     for n_net, net in enumerate(order):
+        if lead and n_net == len(lead):
+            pairs_now()
+        fielded = bool(hasattr(cs, "fielded") and cs.fielded(net))
+        if net in kept:
+            scene.retire(kept.pop(net))
+        pad_kept.pop(net, None)
         c_net = time.process_time()
         nc = net_cost(cs, net)
         layers = route_layers(scene, nc)
         terms, links, (find, union) = net_links(design, scene, net, core_tracks, cs)
-        fielded = bool(hasattr(cs, "fielded") and cs.fielded(net))
         # A path running through a one-pad station (no field needed): its links are stamped and kept apart outside
         # their stations by the junction rule, as a fielded net's are (`Constraint.through_paths`).
         _c = cs.by_net(net) if cs is not None and hasattr(cs, "by_net") else None
@@ -1332,14 +1545,15 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
         used: set[int] = set()
         tried: list[tuple[int, int, Failed]] = []
 
-        def fail(i: int, j: int, r, reachable: bool, lnc: NetCost = nc, llayers: tuple = layers, lk=None) -> Failed:
-            ta, tb = terms[i], terms[j]
+        def fail(i: int, j: int, r, reachable: bool, lnc: NetCost = nc, llayers: tuple = layers, lk=None, ends=None, on=None) -> Failed:
+            ta, tb = ends if ends is not None else (terms[i], terms[j])
+            sc = on if on is not None else scene  # a tee's trial is judged on its fork (`lay_tee`)
             why = "" if reachable else f"no layer both {ta.owner} and {tb.owner} are on is open to {net} ({', '.join(llayers) or 'none'})"
             pads = tuple(tuple(sorted(t.owner for k, t in enumerate(terms) if _is_pad(t) and find(k) == find(x))) for x in (i, j))
             hits = sorted(r.last_hits.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
             if reachable and not hits:
                 # The search never left a pad: name what holds every cell around it, and the rule.
-                hits, held = _escape_blockers(scene, r, (ta, tb))
+                hits, held = _escape_blockers(sc, r, (ta, tb))
                 if held:
                     why = held
                 if not hits:
@@ -1347,12 +1561,12 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
                     # illegal): name what holds the cells between the two ends. Refutation round 2: an
                     # off-path branch walled in by its own net's path copper was told "nothing near them
                     # holds a cell".
-                    hits, held = _corridor_blockers(scene, r, (ta, tb))
+                    hits, held = _corridor_blockers(sc, r, (ta, tb))
                     if held:
                         why = held
             elif reachable:
                 # A blocker held by a keep-away rather than the clearance: say which line holds it.
-                kept = _held_by(scene, r, (ta, tb), [i for i, _n in hits[:3]], keep_only=True)
+                kept = _held_by(sc, r, (ta, tb), [i for i, _n in hits[:3]], keep_only=True)
                 if kept:
                     why = "Held by " + kept
                 if lnc.rule is not None:
@@ -1360,11 +1574,11 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
                     # also be walled by the net's own path copper, which no leg is refused by (the
                     # junction rule holds the cells, `Slack`): name that copper too, or the error blames
                     # only what the vias met (decision 2 let a switch node's branch try B.Cu).
-                    ch, _held = _corridor_blockers(scene, r, (ta, tb))
-                    own = [(i, n) for i, n in ch if scene.items[i].net == net]
+                    ch, _held = _corridor_blockers(sc, r, (ta, tb))
+                    own = [(i, n) for i, n in ch if sc.items[i].net == net]
                     if own:
                         hits = sorted(dict(hits + own).items(), key=lambda kv: (-kv[1], kv[0]))[:8]
-                        rule_text = _held_by(scene, r, (ta, tb), [i for i, _n in own[:3]])
+                        rule_text = _held_by(sc, r, (ta, tb), [i for i, _n in own[:3]])
                         why = (why + "; " if why else "") + "The cells between the two ends are held by " + rule_text
             # Postfix B13: when the pad-neck limit is what stops the link, say so with the room each exit has.
             if reachable and getattr(r, "neck_facts", None):
@@ -1374,13 +1588,167 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
                 tuple(x for x in (ta.ref, tb.ref) if x), (_kind(ta), _kind(tb)), pads, nc=lnc, link=lk,
             )
 
-        def lay(i: int, j: int, lk=None) -> Failed | None:
+        def kept_items() -> list:
+            """The exits still kept on the board for other nets' pads (`exit_keepouts`)."""
+            ids = {x for v in kept.values() for x in v}
+            return [it for it in scene.items if it.id in ids and it.kind != "retired"]
+
+        def without_kept(attempt):
+            """`attempt()` again with every kept exit out of play (round 3): a kept exit is a preference of the
+            nets routed later, never a wall a link fails on. Each kept exit the attempt's copper then takes is said
+            in a note, by its pad. The kept exits come back afterwards (new ids, the same items)."""
+            items = kept_items()
+            if not items:
+                return None
+            scene.retire([it.id for it in items])
+            try:
+                got = attempt()
+            finally:
+                new = scene.add(replace(it, id=0) for it in items)
+                remap = {old.id: nw.id for old, nw in zip(items, new)}
+                for k_net in list(kept):
+                    kept[k_net] = [remap.get(x, x) for x in kept[k_net]]
+            return got, items
+
+        def took(pieces, items) -> list[str]:
+            """The kept exits (`items`) `pieces` come within the clearance of, by the pad each was kept for."""
+            from .route_geom import clears
+
+            out_: list[str] = []
+            for it in items:
+                need = scene.table.between(net, it.net)[0] if it.net else nc.clearance_mm
+                for pc in pieces:
+                    sh = scene.item_of(pc)
+                    if sh.layers & it.layers and not clears(sh.copper, it.copper, need):
+                        pid = re.split(r"the (?:one )?exit of ", it.owner, maxsplit=1)[-1].split(",", 1)[0]
+                        if pid not in out_:
+                            out_.append(pid)
+                        break
+            return out_
+
+        def exits_word(pids, items) -> str:
+            """`one exit` when every kept item a link took was its pad's only exit, else `exits` (a split pair's pads keep
+            every exit they have, `exit_keepouts`' `every_room`)."""
+            many = any(it.owner.startswith("the exit of ") and re.split(r"the (?:one )?exit of ", it.owner, maxsplit=1)[-1].split(",", 1)[0] in pids for it in items)
+            return "exits" if many else "one exit"
+
+        def kept_or_not(once, what: str, first=None):
+            """`once()`, and when it fails with exits kept on the board, `once()` again without them (`without_kept`).
+            `first` is a failure `once()` already gave."""
+            f = once() if first is None else first
+            if f is None:
+                return None
+            # Searched again only when a kept exit is among what the failed search names in its way: a failed search
+            # is exhaustive, and repeating one a kept exit did not stop costs its whole time again (DS2: two Kruskal
+            # tries that a later link made moot, 5 s each).
+            kept_ids = {it.id for it in kept_items()}
+            if not any(b[0] in kept_ids for b in f.blockers):
+                return f
+            n0 = len(made)
+            got = without_kept(once)
+            if got is None:
+                return f
+            out.stats["kept_retries"] = out.stats.get("kept_retries", 0) + 1
+            if got[0] is not None:
+                return got[0]
+            pids = took(made[n0:], got[1])
+            if pids:
+                out.notes.append(
+                    f"{net}: {what} found no route clear of the {exits_word(pids, got[1])} kept for {', '.join(pids)} (each kept for its own net, "
+                    f"routed later), and was laid within its clearance"
+                )
+            return None
+
+        def lay(i: int, j: int, lk=None, also: tuple = ()) -> Failed | None:
+            return kept_or_not(lambda: lay_once(i, j, lk, also), f"{terms[i].owner} -> {terms[j].owner}")
+
+        later = frozenset(order[n_net + 1:])
+
+        def last_rooms(sealed) -> list:
+            """The way out each sealed pad keeps while the link is searched again: its exit toward its nearest pad of its
+            own net with room for that net's via past it (`patterns.hop._rooms_of`: the stub, run on to the via site, and
+            the via), so the net routed later can leave the pad on its own layer or change layer there; every exit stub
+            when none has a via site."""
+            from .patterns.hop import _rooms_of
+
+            class _Ctx:
+                pass
+
+            ctx = _Ctx()
+            ctx.cs, ctx.scene = cs, scene
+            got = []
+            for pad, before, w in sealed:
+                pnc = net_cost(cs, pad.net)
+                lays = route_layers(scene, pnc)
+                rooms = _rooms_of(ctx, pad, pad.owner, pad.net, lays, lambda _L, w=w: w, pnc, pnc.via_dia, pnc.via_allowed and len(lays) > 1)
+                mates = [it.at() for it in scene.items if it.kind == "pad" and it.net == pad.net and it.owner != pad.owner and it.copper is not None]
+                aim = min(mates, key=lambda q: (math.dist(q, pad.at()), q)) if mates else pad.at()
+                sited = [r_ for r_ in rooms if r_[4] is not None]
+                own = f"the last exit of {pad.owner}, kept for {pad.net}"
+                if sited:
+                    L, a, b, ww, site = min(sited, key=lambda r_: (math.dist(r_[2], aim), r_[0]))
+                    got.append(scene.item_of(seg_piece(pad.net, "reserve", L, a, b, ww, owner=own)))
+                    if tuple(site[0]) != tuple(b):
+                        got.append(scene.item_of(seg_piece(pad.net, "reserve", L, b, site[0], ww, owner=own)))
+                    got.append(scene.item_of(via_piece(pad.net, "reserve", site[0], site[1], pnc.via_drill, owner=own)))
+                else:
+                    got += [scene.item_of(seg_piece(pad.net, "reserve", L, ex.stub[0], ex.stub[1], w, owner=own)) for L, ex in before]
+            return got
+
+        def seals(pieces) -> list:
+            """`(pad, its exits (layer, Exit) before, width)` for every pad of a net routed after this one, not yet joined to
+            its own copper, that has a way out (`route_scene.pad_exits`) on the board as it stands and none with `pieces`
+            laid. Round 4, c3_usb: `USB_DP`'s `U3.1 -> U1.27`, laid first, ran south and east round `R_CC2.1` and closed
+            its last exits, so `CC2` could not leave it."""
+            from .route_geom import aabb
+            from .route_scene import _touch, pad_exits
+
+            if not pieces or not later:
+                return []
+            its = [scene.item_of(p) for p in pieces]
+            boxes = [aabb(it.copper) for it in its if it.copper is not None]
+            if not boxes:
+                return []
+            g = 1.5
+            x0, y0 = min(b[0] for b in boxes) - g, min(b[1] for b in boxes) - g
+            x1, y1 = max(b[2] for b in boxes) + g, max(b[3] for b in boxes) + g
+            cands = []
+            for pad in scene.items:
+                if pad.kind != "pad" or pad.net not in later or pad.copper is None:
+                    continue
+                b = pad.box()
+                if b[2] < x0 or b[0] > x1 or b[3] < y0 or b[1] > y1:
+                    continue
+                cands.append(pad)
+            if not cands:
+                return []
+            fork = None
+            got = []
+            for pad in cands:
+                near = {i for L in pad.layers if L in scene.layers for i in scene.query(L, pad.box(), 0.0)}
+                if any((it := scene.items[i]).net == pad.net and it.kind in ("track", "via") and it.reason != "reserve" and _touch(pad, it) for i in near):
+                    continue  # joined: its exit is spent
+                w = net_cost(cs, pad.net).width_mm
+                lays = [L for L in scene.layers if L in pad.layers]
+                before = [(L, ex) for L in lays for ex in pad_exits(scene, pad, w, L)]
+                if not before:
+                    continue
+                if fork is None:
+                    fork = scene.fork()
+                    fork.add(its)
+                if not any(pad_exits(fork, pad, w, L) for L in lays):
+                    got.append((pad, before, w))
+            return got
+
+        def lay_once(i: int, j: int, lk=None, also: tuple = ()) -> Failed | None:
             nonlocal vias_used, done
             lnc = link_nc(nc, lk) if lk is not None else nc
             if fielded or through:
                 from .route_scene import junction_rule
 
-                lnc = replace(lnc, rule=junction_rule(scene, cs, net, lk, lnc))
+                lnc = replace(lnc, rule=junction_rule(scene, cs, net, lk, lnc, also=also))
+            elif lk is not None:
+                lnc = replace(lnc, rule=through_rule(scene, cs, net, lk, lnc))
             llayers = route_layers(scene, lnc) if lk is not None else layers
             left = None if lnc.via_count_max is None else max(0, lnc.via_count_max - vias_used)
             progress.note(None, f"net {net} ({n_net + 1} of {len(order)}), link {done + len(tried) + 1}: {terms[i].owner} -> {terms[j].owner}")
@@ -1389,7 +1757,25 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
             link_cpu.append({"net": net, "a": terms[i].owner, "b": terms[j].owner, "ok": runs is not None, "cpu_s": round(time.process_time() - c_link, 3), "expanded": r.expanded})
             if runs is None:
                 return fail(i, j, r, reachable, lnc, llayers, lk)
-            pieces = _runs_to_pieces(net, lnc, runs, r.groups, link=(lk.key if ((fielded or through) and lk is not None) else ""), necks=r.necks)
+            # An unfielded path's link carries its key while its net is routed (`through_rule` reads it), and loses it
+            # when the net is done: its copper's role groups and the relaxer's chains are the net's, as before.
+            pieces = _runs_to_pieces(net, lnc, runs, r.groups, link=(lk.key if lk is not None else ""), necks=r.necks)
+            # Round 4: a link never takes the last way out of a pad of a net routed after it. When it would, the link is
+            # searched again with that pad's exits kept; if no route keeps them, the first is laid and said.
+            sealed = seals(pieces)
+            if sealed:
+                keep = scene.add(last_rooms(sealed))
+                try:
+                    runs2, r2, _reach2 = _link(scene, lnc, llayers, terms[i], terms[j], left)
+                finally:
+                    scene.retire([it.id for it in keep])
+                names = ", ".join(pad.owner for pad, _r, _w in sealed)
+                if runs2 is not None:
+                    runs, r = runs2, r2
+                    pieces = _runs_to_pieces(net, lnc, runs, r.groups, link=(lk.key if lk is not None else ""), necks=r.necks)
+                    out.stats["seal_retries"] = out.stats.get("seal_retries", 0) + 1
+                else:
+                    out.notes.append(f"{net}: {terms[i].owner} -> {terms[j].owner} found no route that leaves {names} a way out, and was laid closing it")
             for g in r.groups:
                 if g is not None:
                     out.stats.setdefault("groups", []).append(
@@ -1409,9 +1795,16 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
         # hold stations of one path (a failed station link leaves the net open; it is never bypassed
         # through an off-path pad at the net's numbers, §4.2).
         station_paths: dict[int, set] = {}
-        if fielded:
-            idx_of = {t.owner: k for k, t in enumerate(terms)}
-            for n_path, ps in enumerate(cs.by_net(net).paths):
+        idx_of = {t.owner: k for k, t in enumerate(terms)}
+        # Round 4: also a pair member's path with a station between its ends: an off-path link that joins two of its
+        # stations' components feeds past the station between them. Measured on node's shipped board: `USB_DP`'s
+        # `U3.6 -> U1.27` did not route, Kruskal joined `J1.B6` and `U1.27` through `U3.1`, and the build failed R-X4 on a
+        # spur the router laid; now that link stays open and says why. Any other path through a one-pad station already
+        # holds its off-path links to its station pads (`through`, `Constraint.through_paths`); refusing their bridges
+        # too opened the DS2 Addon's VDDA in the net order and cost its B.Cu pour 105.42 mm2 in the round that closed it.
+        c_paths = cs.by_net(net) if cs is not None and hasattr(cs, "by_net") else None
+        for n_path, ps in enumerate(c_paths.paths if c_paths is not None else ()):
+            if fielded or (len(ps.stations) >= 3 and not through):
                 for st in ps.stations:
                     for pid in st:
                         if pid in idx_of:
@@ -1426,7 +1819,235 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
             b = set().union(*(v for k, v in station_paths.items() if find(k) == rj)) if any(find(k) == rj for k in station_paths) else set()
             return bool(a & b)
 
+        tee_of = cs.tees(net) if hasattr(cs, "tees") else {}
+        tee_at: dict = {}  # station pads -> (tee point, layer, region radius) once its tee is laid
+
+        def lay_tee(i: int, j: int, lk, station: tuple) -> Failed | None:
+            """`lay_tee_once` with the other pads' kept exits on its trial boards (`pad_kept`), then without them, then
+            without the kept station and off-path exits too (`kept_or_not`): each a preference, never a wall."""
+            what = f"the tee of {'/'.join(station)}"
+            f = lay_tee_once(i, j, lk, station, pads=True)
+            if f is None:
+                return None
+            if any(pad_kept.values()):
+                n0 = len(made)
+                g = lay_tee_once(i, j, lk, station, pads=False)
+                if g is None:
+                    pids = took(made[n0:], [it for v in pad_kept.values() for it in v])
+                    if pids:
+                        out.notes.append(
+                            f"{net}: {what} found no tee clear of the one exit kept for {', '.join(pids)} (each kept for its own net, "
+                            f"routed later), and was laid within its clearance"
+                        )
+                    return None
+                f = g
+            return kept_or_not(lambda: lay_tee_once(i, j, lk, station, pads=False), what, first=f)
+
+        def lay_tee_once(i: int, j: int, lk, station: tuple, pads: bool = False) -> Failed | None:
+            """The tee of a multi-pad end station (owner, 2026-10-18; `docs/net-path-physics.md` §1.2), laid with
+            the trunk `lk` as one object: each pad's lead runs at its share's width to one tee point, and the trunk
+            runs from it at the full current to the neighbour station `j`. The point is a lattice cell within the
+            station's span of every pad (`constraints.tee_bound`) where the trunk's width fits (`_tee_points`); of the
+            points tried (`TEE_TRIES`), the tee that costs least is laid. Nothing is laid unless every piece fits.
+            A second trunk of the same station starts at the point the first laid."""
+            nonlocal vias_used, done
+            from .constraints import tee_bound, tee_radius
+            from .route_scene import junction_rule
+
+            leads = {x.a[0]: x for x in tee_of[station]}
+            written = next(iter(leads.values())).written[0]
+            st_idx = [idx_of[pid] for pid in station if pid in idx_of]
+            reps: list[int] = []
+            comps: set = set()
+            for k in st_idx:
+                if find(k) not in comps:
+                    comps.add(find(k))
+                    reps.append(k)
+            known = tee_at.get(station)
+            if known is None and len(reps) < 2:
+                # The station's pads are one copper already (a lock joins them): the trunk leaves it like any station.
+                return lay(i, j, lk, also=station)
+            tnc0 = link_nc(nc, lk)
+            clr = nc.clearance_mm
+            r_t = tee_radius(clr, max([x.widest() for x in leads.values()] + [t.widest() for t in cs.trunks(net, station)]))
+            centres = [terms[k].item.at() for k in st_idx]
+            bound = tee_bound(centres)
+            far = terms[j]
+
+            def trunk_from(fork, pt, L, budget_left):
+                rule = junction_rule(fork, cs, net, lk, tnc0, tees={station: (pt, r_t)}) if fielded else None
+                tnc = replace(tnc0, rule=rule)
+                tlayers = route_layers(fork, tnc)
+                term = EndTerminal(f"{written}'s tee point ({pt[0]:g},{pt[1]:g}) on {L}", net, lk.source, frozenset({L}), _Point(-1, pt), kind="tee")
+                runs_t, r_t2, reach = _link(fork, tnc, tlayers, term, far, budget_left)
+                return runs_t, r_t2, reach, tnc, tlayers, term
+
+            def left_after(n: int):
+                return None if tnc0.via_count_max is None else max(0, tnc0.via_count_max - vias_used - n)
+
+            if known is not None:
+                pt, L, _r = known
+                runs_t, rt, reach, tnc, tlayers, term = trunk_from(scene, pt, L, left_after(0))
+                if runs_t is None:
+                    return fail(st_idx[0], j, rt, reach, tnc, tlayers, lk, ends=(term, far))
+                pieces = _runs_to_pieces(net, tnc, runs_t, rt.groups, link=(lk.key if fielded else ""), necks=rt.necks)
+                commit(pieces, [(rt, lk)])
+                union(st_idx[0], j)
+                used.update((st_idx[0], j))
+                done += 1
+                return None
+            # The tee point: a lattice cell within the station's span of every pad where the trunk's own width fits,
+            # tried in order of the straight-line lengths of the tee it would make (each lead's and the trunk's).
+            tlay = route_layers(scene, tnc0)
+            # A pad, or the far station, not on a point's layer reaches it through one layer change at least.
+            extra = {
+                L: sum(link_nc(nc, leads[terms[k].owner.split("@")[0]]).via_mm_on(L) for k in reps if L not in terms[k].layers)
+                + (tnc0.via_mm_on(L) if L not in far.layers else 0.0)
+                for L in tlay
+            }
+            cands = _tee_points(scene, tnc0, tlay, centres, bound, far.item.at(), extra, keep=r_t + clr)
+            best = None
+            first_fail = None
+            over_first = None  # the first tee laid whose lead is rated under its solved current
+            refused: list = []  # every tee laid and refused for it
+            failed_at: list = []  # every point tried, laid or not
+            n_try = 0
+            for est, L, pt in cands:
+                if n_try >= TEE_TRIES or (best is not None and n_try >= best[6] + TEE_AFTER):
+                    break
+                if best is not None and est >= best[0] - 1e-9:
+                    continue  # no tee through it can cost less than the one laid
+                if any(math.dist(pt, q) < TEE_SPACING_MM and Lq == L for q, Lq in failed_at):
+                    continue  # beside a point already tried on its layer: the same copper decides it
+                n_try += 1
+                fork = scene.fork()
+                if pads:
+                    fork.add(replace(it, id=0) for v in pad_kept.values() for it in v)
+                laid = []  # (pieces, router, lead) per lead
+                bad = None
+                # The trunk first: it is the full current's copper and the widest, and the leads, short and narrow,
+                # go round it (a lead laid first may arrive at the point from the side the trunk must leave by).
+                runs_t, rt, reach, tnc, tlayers, term = trunk_from(fork, pt, L, left_after(0))
+                if runs_t is None:
+                    bad = (None, rt, reach, tnc, tlayers, lk, term, fork)
+                else:
+                    cost = sum(run_cost(pts, tnc, Lr) for Lr, pts in runs_t if len(pts) > 1) + (len(runs_t) - 1) * tnc.via_mm_on(L)
+                    tp = _runs_to_pieces(net, tnc, runs_t, rt.groups, link=(lk.key if fielded else ""), necks=rt.necks)
+                    fork.add(fork.item_of(pc) for pc in tp)
+                    nv = sum(1 for pc in tp if pc.kind == "via")
+                    for k in reps:
+                        lx = leads[terms[k].owner.split("@")[0]]
+                        xnc = link_nc(nc, lx)
+                        if fielded:
+                            xnc = replace(xnc, rule=junction_rule(fork, cs, net, lx, xnc, tees={station: (pt, r_t)}))
+                        xl = route_layers(fork, xnc)
+                        term = EndTerminal(f"{written}'s tee point ({pt[0]:g},{pt[1]:g}) on {L}", net, lx.source, frozenset({L}), _Point(-1, pt), kind="tee")
+                        rx, rrx, reach = _link(fork, xnc, xl, terms[k], term, left_after(nv))
+                        if rx is None:
+                            bad = (k, rrx, reach, xnc, xl, lx, term, fork)
+                            break
+                        pcs = _runs_to_pieces(net, xnc, rx, rrx.groups, link=(lx.key if fielded else ""), necks=rrx.necks)
+                        fork.add(fork.item_of(pc) for pc in pcs)
+                        nv += sum(1 for pc in pcs if pc.kind == "via")
+                        laid.append((pcs, rrx, lx))
+                        cost += sum(run_cost(pts, xnc, Lr) for Lr, pts in rx if len(pts) > 1) + (len(rx) - 1) * xnc.via_mm_on(L)
+                    if bad is None:
+                        failed_at.append((pt, L))
+                        # Round 3: the even split is the plan; the copper decides. Bench B1's model of this tee
+                        # (`tool_spice.tee_solve`) gives what each lead really carries, and a tee with a lead whose
+                        # copper is rated under it is refused like one that does not fit.
+                        solved, over = tee_rating(cs, scene, [pc for pcs, _r, _l in laid for pc in pcs] + tp, station, far, lk, [lx for _p, _r, lx in laid])
+                        if over:
+                            over_first = over_first or (pt, L, over, rt, tnc, tlayers, term, fork)
+                            refused.append({"point": [pt[0], pt[1]], "layer": L, "solved_a": {p_: round(a, 4) for p_, a in sorted(solved.items())}, "facts": over})
+                            continue
+                        if best is None or cost < best[0] - 1e-9:
+                            best = (cost, L, pt, laid, (tp, rt, lk), est, best[6] if best is not None else n_try, solved)
+                        continue
+                failed_at.append((pt, L))
+                if first_fail is None:
+                    first_fail = bad
+            if best is None and over_first is not None:
+                pt0, L0, over, rt0, tnc_, tl_, term0, ffork0 = over_first
+                f = fail(reps[0], j, rt0, True, tnc_, tl_, lk, ends=(term0, far), on=ffork0)
+                return replace(
+                    f,
+                    blockers=[],
+                    why=(
+                        f"of the {n_try} tee point{'s' if n_try != 1 else ''} tried within {bound:g} mm of every pad of {written} (the station's span), "
+                        f"none laid a tee whose leads' copper is rated for the current it carries (bench B1's model: the station's pads joined off "
+                        f"the board, {lk.current.amps:g} A in); at ({pt0[0]:g},{pt0[1]:g}) on {L0}, " + "; ".join(over)
+                    ),
+                )
+            if best is None:
+                if not cands:
+                    return replace(
+                        fail(reps[0], j, Router(scene, tnc0, route_layers(scene, tnc0)), True, tnc0, route_layers(scene, tnc0), lk),
+                        why=(
+                            f"no point within {bound:g} mm of every pad of {written} (the station's span, constraints.tee_bound) has room for the "
+                            f"trunk's {tnc0.width_mm:g} mm, so its leads have no tee point near the station"
+                        ),
+                    )
+                k, rr, reach, xnc, xl, lx, term, ffork = first_fail
+                head = f"none of the {n_try} tee point{'s' if n_try != 1 else ''} tried within {bound:g} mm of every pad of {written} (the station's span) takes its tee; at the first, "
+                if k is not None:
+                    f = fail(k, reps[0], rr, reach, xnc, xl, lx, ends=(terms[k], term), on=ffork)
+                    head += f"the lead of {terms[k].owner} ({lx.share}) could not reach it"
+                    ex_ids, ex_why = _exit_facts(design, scene, terms[k].item, xnc, xl)
+                    if ex_why:
+                        f = replace(f, blockers=ex_ids + [b for b in f.blockers if b[0] not in {i for i, _n in ex_ids}], why="", no_exit=True)
+                        head += f": {ex_why}"
+                else:
+                    f = fail(reps[0], j, rr, reach, xnc, xl, lk, ends=(term, far), on=ffork)
+                    head += f"the trunk from it could not reach {far.owner}"
+                # The trial copper (the trunk laid from that point, an earlier lead) is on the fork only: said, not named by id.
+                own = [b for b in f.blockers if b[0] >= len(scene.items)]
+                if own:
+                    keys = sorted({ffork.items[b[0]].link or net for b in own})
+                    head += f"; in its way too, the tee's own trial copper laid before it from that point ({', '.join(keys)})"
+                    f = replace(f, blockers=[b for b in f.blockers if b[0] < len(scene.items)])
+                return replace(f, why=head + ("; " + f.why if f.why else ""))
+            _c, L, pt, laid, (tp, rt, _lk), est, _first, solved = best
+            pieces = [pc for pcs, _r, _l in laid for pc in pcs] + tp
+            commit(pieces, [(rr, lx) for _p, rr, lx in laid] + [(rt, lk)])
+            for k in reps[1:] + [j]:
+                union(reps[0], k)
+            used.update(reps + [j])
+            done += len(reps)
+            tee_at[station] = (pt, L, r_t)
+            out.stats.setdefault("tees", []).append({
+                "net": net, "station": written, "pads": list(station), "point": [pt[0], pt[1]], "layer": L, "region_mm": r_t,
+                "bound_mm": bound, "from_pads_mm": {terms[k].owner: round(math.dist(pt, terms[k].item.at()), 4) for k in st_idx},
+                "leads_mm": {lx.a[0]: round(sum(math.dist(pc.a, pc.b) for pc in pcs if pc.kind == "seg"), 4) for pcs, _r, lx in laid},
+                "trunk_mm": round(sum(math.dist(pc.a, pc.b) for pc in tp if pc.kind == "seg"), 4),
+                "leads": [x.key for x in leads.values()], "trunk": lk.key, "tries": n_try, "share": next(iter(leads.values())).share,
+                "solved_a": {p: round(a, 4) for p, a in sorted(solved.items())}, "refused": refused,
+            })
+            return None
+
+        def commit(pieces, routers) -> None:
+            nonlocal vias_used
+            for rr, lkk in routers:
+                for g in rr.groups:
+                    if g is not None:
+                        out.stats.setdefault("groups", []).append(
+                            {"net": net, "link": lkk.key if lkk is not None else "", "count": len(g.barrels), "pitch": g.pitch_mm, "length": round(math.dist(g.p1, g.pn), 4),
+                             "landing": g.landing_mm, "worst_a": g.worst_a, "layers": [g.layer_from, g.layer_to], "barrels": [list(b) for b in g.barrels]}
+                        )
+            vias_used += sum(1 for pc in pieces if pc.kind == "via")
+            if pieces:
+                scene.add(scene.item_of(pc) for pc in pieces)
+            made.extend(pieces)
+
         for (i, j, lk) in links:
+            station = next((s_ for s_ in ((lk.a, lk.b) if lk is not None and not lk.lead else ()) if s_ in tee_of), None)
+            if station is not None:
+                if all(find(k) == find(j) for k in (idx_of[pid] for pid in station if pid in idx_of)) and find(i) == find(j):
+                    continue
+                f = lay_tee(i, j, lk, station)
+                if f is not None:
+                    tried.append((i, j, f))
+                continue
             if find(i) == find(j):
                 continue
             if lk is None and bridges(i, j):
@@ -1526,7 +2147,86 @@ def route_nets(design, job, scene, *, name: str, out: RouteOut, order: list[str]
                 ends[end_key(t)] = {"route": "failed", "why": note}
         out.links[net] = [done, need]
         net_cpu[net] = round(time.process_time() - c_net, 3)
-    return made
+    if lead and len(order) == len(lead):
+        pairs_now()
+    for ids in kept.values():
+        scene.retire(ids)
+    # The key an unfielded path's link carried while its net was routed (`through_rule`) is not the copper's: off. A
+    # through path's (`Constraint.through_paths`, r3-grid) is: its links are stamped, as a fielded net's are.
+    def stamped(n: str) -> bool:
+        if hasattr(cs, "fielded") and cs.fielded(n):
+            return True
+        c_n = cs.by_net(n) if cs is not None and hasattr(cs, "by_net") else None
+        return bool(c_n is not None and c_n.through_paths())
+
+    return [replace(p, link="") if p.link and not p.link.startswith("@") and not stamped(p.net) else p for p in made]
+
+
+def tee_rating(cs, scene, pieces, station: tuple[str, ...], far, trunk, leads) -> tuple[dict, list[str]]:
+    """(each station pad's solved current, a fact per lead piece rated under the current it carries) for a tee laid on
+    a trial board: bench B1's model (`tool_spice.tee_solve`, the station's pads joined off the board), `trunk`'s
+    current in at the station and out at `far`'s pad, and every full-width segment and via of a lead judged by the
+    functions B1 judges with (`stackup.current_width_mm` at the lead's temperature rise over the plane the design
+    assumed for that layer, `stackup.via_amps` per barrel). A pad neck (decision 1) is the neck rule's. The even split
+    each lead was sized for is the planning assumption (owner, 2026-10-18); this is what the copper does with it."""
+    from .constraints import _reference_for
+    from .stackup import current_width_mm, via_amps
+    from .tool_spice import tee_solve
+
+    if trunk.current is None or not getattr(far, "item", None) or not _is_pad(far):
+        return {}, []
+    stack = cs.stackup
+    pads = [it for it in scene.items if it.kind == "pad" and it.net == trunk.net and it.copper is not None]
+    got = tee_solve(pieces, pads, station, far.owner.split("@")[0], float(trunk.current.amps), stack)
+    by_key = {lx.key: lx for lx in leads}
+    facts: list[str] = []
+    for pc, i in got.get("pieces", ()):
+        lx = by_key.get(pc.link)
+        if lx is None or lx.current is None:
+            continue
+        dt = lx.current.temp_rise_c
+        pid = lx.a[0]
+        solved = got["pads"].get(pid, 0.0)
+        if pc.kind == "seg":
+            if pc.w + 1e-9 < lx.width_on(pc.layer):
+                continue  # a pad neck: the neck rule's (decision 1)
+            ref = _reference_for(stack, pc.layer, cs.planes)
+            need = current_width_mm(i, dt, stack, ref[0] if ref else None, pc.layer).value if i > 1e-9 else 0.0
+            if pc.w + 1e-6 < need:
+                facts.append(
+                    f"{pid}'s lead {lx.key} carries {solved:.4f} A (sized for {lx.current.amps:g} A, {lx.share}): its {pc.w:g} mm on {pc.layer} "
+                    f"from ({pc.a[0]:g},{pc.a[1]:g}) to ({pc.b[0]:g},{pc.b[1]:g}) carries {i:.4f} A, where current_width_mm gives {need:.4f} mm at {dt:g} C "
+                    f"({ref[2] if ref else 'no plane'})"
+                )
+        else:
+            rating = via_amps(pc.drill or 0.0, stack.via_plating_mm, dt)
+            if i > rating + 1e-9:
+                facts.append(
+                    f"{pid}'s lead {lx.key} carries {solved:.4f} A (sized for {lx.current.amps:g} A, {lx.share}): its via at ({pc.a[0]:g},{pc.a[1]:g}), "
+                    f"drill {pc.drill:g} mm, carries {i:.4f} A, where via_amps rates one barrel {rating:g} A at {dt:g} C"
+                )
+    return got.get("pads", {}), facts
+
+
+def through_rule(scene, cs, net: str, lk, nc: NetCost):
+    """The "through, not past" rule (`docs/net-path-physics.md` §1.1; `route_verify.chain_order` judges it on the emitted
+    board) as a routing rule for a link of a path that carries no field (a `junction_rule` is the fielded paths'): the
+    copper of the links that share a station with this one is foreign to it outside the two stations' pads, so the
+    link leaving a station does not run back along the copper that arrived there and leave the station hanging off
+    the feed. Round 3, 2026-10-18: node's `USB_DP` link `U3.6 -> U1.27` ran back along `J1.B6 -> U3.6` once `U3.5`'s
+    exit was kept, and `chain_order` found `U3.6` a spur. None when no other link of its path shares a station."""
+    from .route_scene import JunctionRule
+
+    c = cs.by_net(net) if hasattr(cs, "by_net") else None
+    ps = next((p for p in (c.paths if c is not None else ()) if any(x.key == lk.key for x in p.links)), None)
+    if ps is None:
+        return None
+    mine = set(lk.a) | set(lk.b)
+    others = frozenset(x.key for x in ps.links if x.key != lk.key and (set(x.a) | set(x.b)) & mine)
+    if not others:
+        return None
+    shapes = tuple(it.copper for it in scene.items if it.kind == "pad" and it.net == net and it.copper is not None and it.owner.split("@")[0] in mine)
+    return JunctionRule(net, lk.key, others, False, frozenset(), shapes, nc.clearance_mm, region=float(scene.stack.clearance_min))
 
 
 def pair_nets(job) -> list[tuple[str, str]]:
@@ -1538,7 +2238,7 @@ def pair_nets(job) -> list[tuple[str, str]]:
     return sorted(out)
 
 
-def route_pairs(design, job, scene, *, out: RouteOut) -> list[Piece]:
+def route_pairs(design, job, scene, *, out: RouteOut, skip=frozenset()) -> list[Piece]:
     """Every pair whose two nets declare chains of one length, routed as one object station pair by
     station pair (`route_pair`), before any single net. A link that does not fit as a pair is left to
     the single-net router and said so in `out.notes`; the coupling of what was emitted is gated on the
@@ -1549,6 +2249,9 @@ def route_pairs(design, job, scene, *, out: RouteOut) -> list[Piece]:
     cs = job.constraints
     made: list[Piece] = []
     for p, n in pair_nets(job):
+        if p in skip or n in skip:
+            out.notes.append(f"pair {p}/{n}: {' and '.join(x for x in (p, n) if x in skip)} laid first this round (`route_stage`), so the pair is linked as two nets")
+            continue
         cp, cn = _chain_stations(design, p), _chain_stations(design, n)
         if len(cp) != 1 or len(cn) != 1 or len(cp[0]) != len(cn[0]) or len(cp[0]) < 2:
             out.notes.append(f"pair {p}/{n}: no declared Path() of one length on both nets, so it is routed as two nets and its coupling is measured on the board")
@@ -1571,6 +2274,14 @@ def route_pairs(design, job, scene, *, out: RouteOut) -> list[Piece]:
                 out.notes.append(f"pair {p}/{n}: {sp[k]}/{sn[k]} -> {sp[k + 1]}/{sn[k + 1]} does not fit as one pair ({'; '.join(WHY) or 'no layer the four pads share'}); the router links the two nets singly there")
                 continue
             pp, nn = got
+            # Each half carries its path link's key while the board is routed, as a single-net link does (`lay`): the
+            # through rule (`through_rule`) then holds the next link at a shared station off this copper outside the
+            # station's pad. Round 4: on node's declared board the single `J1.B6 -> U3.6` ran along the pair's
+            # `U3.6 -> U1.27` half outside `U3.6`, which carried no key, and `U3.6` hung off the feed (R-X4).
+            # `route_nets` takes the keys off again where its net's copper keeps none.
+            lp, ln = cs.link(p, sp[k], sp[k + 1]), cs.link(n, sn[k], sn[k + 1])
+            pp = [replace(x, link=lp.key) if lp is not None and not x.link else x for x in pp]
+            nn = [replace(x, link=ln.key) if ln is not None and not x.link else x for x in nn]
             scene.add(scene.item_of(x) for x in [*pp, *nn])
             made.extend(pp)
             made.extend(nn)
@@ -1652,6 +2363,65 @@ def to_objects(pieces, board: str) -> tuple[list, list]:
 # --- moves and problem files ------------------------------------------------------------------------
 
 
+OFF_PATH = "off-path"
+"""The source `patterns.hop.exit_rooms` gives an off-path pad of a current Path's net; its kept exit names it."""
+
+PAD_KEPT = "pad"
+"""The source `patterns.hop.exit_rooms` gives any other pad: its kept exit binds the pairs and the tees only."""
+
+
+def exit_keepouts(scene, cs, nets=None, every_room=frozenset()) -> list:
+    """What the pairs and the nets routed before a pad's own net must leave a pad that has one exit only
+    (`patterns.hop.exit_rooms`): the exit stub at its link's width run on to the first place its link's via fits, and
+    that via, as items of the pad's own net (so every judge — clearance, a via's antipad in a plane — treats them as
+    the copper the link will lay there), on a fork the pairs are routed on; the board itself never carries them.
+    Measured 2026-10-18: on c3_usb the pair `USB_DN` crossed the one exit of `J1.B4A9`, a `VBUS` tee's lead pad,
+    before `VBUS` was routed. Since round 3 (2026-10-18) every pad of a net in `nets` that its own copper does not
+    yet reach is kept so, not only a current Path's station pads: with `R_CC2.1`'s one way out kept `CC2` routes on
+    c3_usb (it did not after the tee), and the `USB` pair the one exit of `U3.5`, an off-path pad of `VBUS` (node). An
+    off-path pad's kept exit says `(off-path)`, another net's pad's `(pad)`: `route_nets` holds the latter only against
+    the pairs and the tees (`pad_kept`)."""
+    from .patterns.hop import exit_rooms
+    from .route_emit import seg_piece, via_piece
+
+    class _Ctx:
+        pass
+
+    ctx = _Ctx()
+    ctx.cs, ctx.scene = cs, scene
+    out = []
+    for pid, pnet, source, rooms in exit_rooms(ctx, "", every=True, nets=nets):
+        if nets is not None and pnet not in nets:
+            continue
+        # The pad's one way out: its only exit, or, for another net's pad (it binds the pairs and the tees only), its only
+        # exit that reaches a place for its via: c3_usb's `R_CC2.1` has three exits and only the east one reaches a via
+        # site. A station or off-path pad's keeps every net routed before it, and is kept on one exit only (round 3: the
+        # via test on them sent buck's SW and 5V round U1's pins, measured).
+        reach = [r for r in rooms if r[4] is not None]
+        ways = reach if source == PAD_KEPT and reach and len(rooms) > 1 else rooms
+        if pnet in every_room:
+            # A pad of a pair linked as two nets this round keeps every way out it has (round 4): a pair's pad is never
+            # kept while the pair routes as one object first, and one exit of two is no less the last once the other
+            # is taken (node's J1.A7, its north exit taken by USB_DP's feed and its south by USB_DP's A6 -> B6 jumper).
+            ways = rooms
+        elif len(ways) != 1:
+            continue
+        for L, a, b, w, site in ways:
+            own = f"the {'one exit' if len(ways) == 1 else 'exit'} of {pid}, kept for {pnet} ({source})"
+            out.append(scene.item_of(seg_piece(pnet, "reserve", L, a, b, w, owner=own)))
+            if site is not None and tuple(site[0]) != tuple(b):
+                out.append(scene.item_of(seg_piece(pnet, "reserve", L, b, site[0], w, owner=own)))
+            if site is not None:
+                c = cs.by_net(pnet)
+                drill = c.via.drill_mm if c is not None else scene.stack.via_drill
+                clr = c.clearance_mm.value if c is not None else 0.0
+                # Its antipad in a plane it does not join: a neighbour via must keep the plane's neck (`antipad_clash`),
+                # which a pair's own via does not ask; the kept via is grown by what that asks beyond the clearance.
+                grow = max([0.0] + [2.0 * max(z.pad_clearance, scene.table.between(z.net, pnet)[0]) + z.min_thickness - clr for z in scene.zone_rules if z.net != pnet and z.min_thickness > 0.0])
+                out.append(scene.item_of(via_piece(pnet, "reserve", site[0], site[1] + 2.0 * grow, drill, owner=own)))
+    return out
+
+
 def _source_of(design, item, net: str = "") -> str:
     """The line that put a scene item where it is: a part's `Place()`, a core line, or the net whose
     copper was routed earlier; for copper of the failing link's own net (`net`), the link or branch it
@@ -1667,6 +2437,8 @@ def _source_of(design, item, net: str = "") -> str:
         line = getattr(spec, "line", 0)
         return f"{item.owner} pad [{item.net or 'no net'}] — {ref} is placed by layout.core.py:{line} Place({ref!r})" if line else f"{item.owner} pad [{item.net or 'no net'}] — {ref}'s Place() in layout.core.py"
     if kind in ("track", "via"):
+        if item.reason == "reserve":
+            return item.owner
         if item.reason == "core":
             return f"{item.owner} ({kind} on {item.net or 'no net'}, a core line)"
         if net and item.net == net:
@@ -1676,7 +2448,7 @@ def _source_of(design, item, net: str = "") -> str:
         req = _netreq_line(design, item.net)
         return f"{item.net} {kind} ({item.reason or 'copper'}, written before this net{', its NetReq ' + req if req else ', a net with no NetReq line'})"
     if kind == "keepout":
-        if item.reason == "core":
+        if item.reason in ("core", "reserve"):
             return item.owner
         if re.fullmatch(r"FID\d+_mask", str(item.owner)):
             # place_native puts a copper keepout over each fiducial's mask opening; no core line declares it
@@ -1748,7 +2520,7 @@ def move_lines(design, job, out: RouteOut, problems_dir: str | None = None) -> l
             kind = f", kind {lk.kind}" if lk.kind else ""
             widths = ", ".join(f"{nc.width_on(L):g} mm on {L}" for L in f.layers) or f"{nc.width_mm:g} mm"
             head = f"{f.net}: {_end_text(f, 0)} -> {_end_text(f, 1)} ({lk.source}{kind}) did not route at {widths} + {nc.clearance_mm:g} mm clearance"
-            if lk.group is not None and nc.via_allowed:
+            if lk.group is not None and nc.via_allowed and not f.no_exit:
                 g = lk.group
                 head += (
                     f": no layer change has room for its {g.count}-via group (flow-through, {g.pitch_mm:g} mm pitch, "
@@ -1770,10 +2542,12 @@ def move_lines(design, job, out: RouteOut, problems_dir: str | None = None) -> l
         tail = f"  Problem file: {problems_dir}/{f.net}-{k}.json" if problems_dir else ""
         lines.append("\n".join(x for x in (head, way, why_rules, tail) if x))
     for net in sorted({f.net for f in out.failed}):
-        gone = (out.stats.get("unfinished_dropped") or {}).get(net)
-        if gone:
-            what = ", ".join(f"{n} {k}{'s' if n != 1 else ''}" for k, n in gone.items())
-            lines.append(f"{net}: unfinished, so none of its generated copper ({what}) is in layout.gen.py or on the board; the errors above name the links still missing.")
+        done, need = (out.links.get(net) or [0, 0])[:2]
+        missing = sum(1 for f in out.failed if f.net == net)
+        lines.append(
+            f"{net}: unfinished: {missing} link{'s' if missing != 1 else ''} open (the error{'s' if missing != 1 else ''} above, one per open link); "
+            f"the {done} of {need} that routed are in layout.gen.py and on the board, and KiCad's DRC judges them."
+        )
     return lines
 
 

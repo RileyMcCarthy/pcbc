@@ -313,6 +313,10 @@ def test_buck_searches_expand_and_return_what_dev_did(monkeypatch, tmp_path):
     monkeypatch.setattr(Router, "astar", astar)
     d = load_board(BUCK)
     pl = place(d, name="buck", base=tmp_path)
-    route_stage(d, pl.job, pl, name="buck")
+    # One routing in the plain order (round 4: `route_stage` routes an open board again with its open nets first; buck
+    # leaves VIN open, and its three promotion rounds search 33 more times).
+    from pcbc.route_native import _route_stage_once
+
+    _route_stage_once(d, pl.job, pl, name="buck")
     assert len(got) == 12
     assert hashlib.sha256(json.dumps(got).encode()).hexdigest() == BUCK_SEARCHES

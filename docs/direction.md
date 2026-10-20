@@ -301,8 +301,16 @@ Owner, 2026-10-16 (approving the parts round, "yes to all 3"). Decided:
 
 - **KRT is deleted, now, and the build is native only.** Owner, 2026-09-25: *"Do delete today's path. Use
   native only."* No `Board(router="krt")` fallback, no parity gate. Until the native router can finish a
-  board, the nets it cannot route are absent from `layout.gen.py` and the build fails with an error; the example boards
-  and the DS2 Addon may not complete for a while, and that is accepted. (Superseded plan, kept for the
+  board, the build fails with one error per link it could not route; the example boards and the DS2 Addon
+  may not complete for a while, and that is accepted. **Amended by the owner, 2026-10-17** ("yes to all 3
+  decisions, continue"): a net the router cannot finish **keeps the links that did route** in `layout.gen.py`
+  and on the board, with one fact per open link (its two ends, the layers searched, what blocked it), and
+  the copper and DRC checks always run on what is there; no fab package ships while a link is open, and no
+  check passes a link that is not routed (`ampacity._walk_pairs`: a station pad that joins nothing is
+  `open`). Until then this read "the nets it cannot route are absent from `layout.gen.py`", per net: one
+  failed link dropped its whole net, so KiCad's count could not say which links were really open and the
+  dropped copper was never DRC-checked (the waist board: V3V3, V5 and VCM were 108 of 139 unconnected items,
+  523 routed pieces of theirs unchecked). (Superseded plan, kept for the
   reasoning:) KRT was to go once the in-house router reached parity — as a **whole-board switch**
   (`Board(router=...)`), never class by class. Reason, measured: pcbc passes `--keep-input-copper`
   on every KRT step, so `!NET` is a target-list filter and cannot remove copper's presence; the
@@ -363,6 +371,23 @@ sensing is low current and just needs other properties."* The design is `docs/ne
 - Two junction rules in version 1: a sense path meets its net only inside its first station's pad, and
   a path that writes `amps=` is met by the rest of its net only inside its station pads (one current
   per link). (Version 1 also sized a net's own `NetReq(amps=)` links; that left with the net's current.)
+- **A multi-pad end station is joined by a tee.** Owner, 2026-10-18: *"go with the tee for the VBUS jumper."*
+  A Path end station naming several pads of one pin (USB-C `J1.VBUS`: `A4B9` and `B4A9`) gets one **lead** per
+  pad, sized for its share of the station's current, an even split (amps/N; the compiled record and every fact
+  that uses it say it is an assumption: the board files do not say how the mate divides the current); the
+  leads merge into one **trunk**, the Path's link, sized for the full current, at one **tee point** near the
+  station: within the station's span (its two farthest pad centres; 4.8 mm on `J1.VBUS`) of every pad's
+  centre. Width, pad neck, via group and SPICE follow from the share for a lead and from the full current
+  for the trunk. The junction rule allows exactly that merge, inside the tee's region (a disc around the
+  point, `constraints.tee_radius`), and nothing else for the station: no pad-to-pad jumper, a trunk does not
+  touch the station's pads, no other copper of the net ends on them. This replaces the explicit join of
+  version 1 (the jumper the trial-2 facts showed could not be routed on c3_usb or node:
+  `verify/trial2/vbus-jumper.md`). Design and measurements: `docs/net-path-physics.md` §1.2, §3.2, "The tee".
+- **Copper laid before a current Path keeps that Path's station pads a way out.** A station pad of a current
+  Path that has one exit keeps it, and a place for its link's via past it: a hop refuses a shape that takes
+  it, and the pairs and the nets routed before the pad's own net route round it (measured 2026-10-18: `CC2`'s
+  hop and `USB_DN` took `J1.B4A9`'s one exit on c3_usb and node before `VBUS` was routed). Facts, as §7b says,
+  when it costs another net its route: the hop's refusal names the pad it would close.
 - **Pad neck.** Owner, 2026-10-01 (*"ok do 1-4"*): where a path meets a pad narrower than the path's width,
   the copper may run at no more than the pad's own width for at most about 1 mm, and must end in
   full-width copper, a via group or a pour. Every neck is listed in the report; any other copper narrower

@@ -309,7 +309,18 @@ def check_copper(design: Design, pcb: Path, cli: Path | None = None, floor_mm: f
         # `layout.core.py` line that wrote the object (`build.py`): the emitted board carries every
         # copper object's own uuid, and KiCad reports it.
         "fail_items": [_item(v) for v in copper_drc_errors(doc, floor_mm=floor_mm)]
-        + [{"type": "unconnected", "severity": "error", "text": f"unconnected: {u.get('description', '')}", "uuids": [str(i.get("uuid")) for i in u.get("items") or [] if i.get("uuid")], "pos": []} for u in unconnected],
+        + [
+            {
+                "type": "unconnected",
+                "severity": "error",
+                "text": f"unconnected: {u.get('description', '')}",
+                "uuids": [str(i.get("uuid")) for i in u.get("items") or [] if i.get("uuid")],
+                "pos": [],
+                # the item's net, read as `unconnected_by_net` reads it (its first item's `[NET]`)
+                "net": next((m for i in (u.get("items") or []) for m in re.findall(r"\[([^\]]*)\]", str(i.get("description", ""))) if m), None),
+            }
+            for u in unconnected
+        ],
         # **Every** violation KiCad reported, warning or error, with the uuids of the items it names:
         # a warning on an object a `layout.core.py` line wrote (a dangling via, a track under its
         # class width) is that line's, and the build names it.

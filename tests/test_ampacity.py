@@ -289,8 +289,9 @@ def test_a_declared_plane_never_exempts_a_net_that_has_no_zone(tmp_path: Path):
 def test_power_moves_separates_the_curve_from_the_floor_and_the_open():
     """The three verdicts are three different faults and the move has to read as three different
     sentences. c3_usb's `VBUS` is `under floor` — 0.127 mm carries 0.536 A of its 0.5 A on the IPC
-    curve with 7 % margin, and is under pcbc's own 0.150 mm manufacturability floor. An `open` is a
-    tool bug: the copper gate already refuses an unrouted net, so nothing an author edits fixes it."""
+    curve with 7 % margin, and is under pcbc's own 0.150 mm manufacturability floor. An `open` is a link
+    the route stage left open (an unfinished net keeps its routed links): the row measures nothing and
+    says so, and the route stage's own errors name the link."""
     from pcbc.ampacity import power_moves
 
     floor = power_moves(
@@ -300,7 +301,7 @@ def test_power_moves_separates_the_curve_from_the_floor_and_the_open():
     assert "carries 0.536 A of 0.5 A on the curve" in floor and "under pcbc's 0.15 mm floor" in floor, floor
     assert "declared 0.5 A, carries" not in floor, floor
     opened = power_moves({"VIN": _row(carries=None, kind="open", verdict="open")}, ("F.Cu", "B.Cu"))[0]
-    assert "no copper joins C_IN1.1->R_EN.1" in opened and opened.endswith("the route left the rail in two pieces (a pcbc defect)"), opened
+    assert "no copper joins C_IN1.1->R_EN.1" in opened and opened.endswith("so its current is not measured; the route stage's errors name each link it left open"), opened
     assert "Place()" not in opened, "an open rail is not something a Place() line fixes"
 
 

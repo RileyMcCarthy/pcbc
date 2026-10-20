@@ -127,10 +127,12 @@ def test_an_unrouted_net_is_a_move_with_its_lines_and_a_problem_file():
     `unrouted:`, one move per missing link and a closing line saying what was dropped,
     each naming what is in the way by its `board.py` line and pointing at a problem file; no stamp, no
     fab; KiCad's unconnected nets are exactly the router's unrouted nets. Measured on c3_usb, whose
-    `VBUS` has no path out of the USB-C connector J1 (2026-09-25)."""
-    from conftest import routed_result
+    `VBUS` had no path out of the USB-C connector J1 (2026-09-25); on node from the tee (2026-10-18); since round 3
+    (2026-10-18) c3_usb and node route every link, and the vehicle is the declared buck, whose VIN leaves
+    J_IN.1 -> C_IN2.1 open (`test_partial_nets`)."""
+    from conftest import declared_examples, routed_result
 
-    out, result = routed_result("c3_usb", C3_USB)
+    out, result = routed_result("buck", declared_examples() / "buck" / "buck.py")
     assert str(result["error"]).startswith("unrouted:"), result["error"]
     route = next(s for s in result["steps"] if s["stage"] == "route")
     assert set(route["unconnected_nets"]) == set(result["unrouted"]), (route["unconnected_nets"], result["unrouted"])
@@ -141,7 +143,14 @@ def test_an_unrouted_net_is_a_move_with_its_lines_and_a_problem_file():
     links = [m for m in result["moves"] if "cannot reach" in m or " did not route at " in m]
     closing = [m for m in result["moves"] if m not in links]
     assert links and [m.split(":")[0] for m in closing] == sorted(result["unrouted"]), closing
-    assert all("unfinished, so none of its generated copper" in m for m in closing), closing
+    # One closing line per unfinished net: how many links are open (one error each above) and that the links
+    # that routed are on the board (2026-10-16: an unfinished net keeps them).
+    for m in closing:
+        net = m.split(":")[0]
+        done, need = route["links"][net]
+        open_ = sum(1 for x in links if x.startswith(f"{net}: "))
+        assert m.startswith(f"{net}: unfinished: {open_} link") and f"the {done} of {need} that routed are in layout.gen.py" in m, m
+        assert route["open_links"]["kicad"][net] == open_, (net, route["open_links"], open_)
     for move in links:
         assert "Move:" not in move and "Problem file:" in move, move
         assert "board.py" in move or "layout.core.py" in move, move

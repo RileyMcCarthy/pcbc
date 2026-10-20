@@ -355,9 +355,9 @@ class Slack:
             if it.copper is None:
                 got = []
             elif it.kind == "track" and len(it.copper.pts) == 2:
-                got = _deep_parts(("track", it.copper.pts[0], it.copper.pts[-1], round(2 * it.copper.r, 6)), it.copper, self.rule.allowed, self.rule.clearance)
+                got = _deep_parts(("track", it.copper.pts[0], it.copper.pts[-1], round(2 * it.copper.r, 6)), it.copper, self.rule.allowed, self.rule.d)
             elif it.kind == "via":
-                got = _deep_parts(("via", it.at(), round(2 * it.copper.r, 6)), it.copper, self.rule.allowed, self.rule.clearance)
+                got = _deep_parts(("via", it.at(), round(2 * it.copper.r, 6)), it.copper, self.rule.allowed, self.rule.d)
             else:
                 got = [it.copper]
             self._parts[i] = got

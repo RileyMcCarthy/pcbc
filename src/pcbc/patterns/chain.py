@@ -583,7 +583,7 @@ def _link(
     tried = 0
     why = ""
     for _name, pts in link_shapes(a, b, exits_a, exits_b):
-        raw = _dedupe(head + pts)
+        raw = _dedupe(head + _straight(pts))  # the link's own vertices only: a station of the run stays a vertex
         full = mitre(raw)
         if full is None or not shape_ok(full):
             continue
@@ -607,6 +607,24 @@ def _link(
         if worst is None or (clash.need - clash.have) > worst[0]:
             worst = (clash.need - clash.have, clash)
     return (None, tried, worst[1] if worst else None, why or ("no candidate" if not tried else "copper"))
+
+
+def _straight(pts: tuple[Pt, ...]) -> tuple[Pt, ...]:
+    """One link's `pts` (its two pad anchors kept) without a vertex its two neighbours run straight through (same direction in and out): the same copper.
+
+    Round 4 (2026-10-19), c3_usb's `EN` on the 0.05 mm grid: `C_EN.1 -> U1.8` turns onto `U1.8`'s axis 0.13 mm
+    past the pad's exit point, which stays in the run as a vertex; `mitre` then cuts the corner 0.2 mm along the axis,
+    past that vertex, and the run doubles back to it, so every elbow was refused and the chain stopped at its last
+    link. Without the vertex the mitre's 45 lands on the axis 0.24 mm outside the pad and the run enters it straight."""
+    from ..route_geom import octant
+
+    out: list[Pt] = []
+    for q in pts:
+        if len(out) >= 2 and octant(out[-2], out[-1]) == octant(out[-1], q):
+            out[-1] = q
+        else:
+            out.append(q)
+    return tuple(out)
 
 
 def _span(a: Terminal, b: Terminal) -> float:

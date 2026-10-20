@@ -346,3 +346,18 @@ def test_the_place_stage_generates_no_mark_for_a_declared_header(tmp_path: Path)
     assert res["error"] is None and [s["stage"] for s in res["steps"]] == ["check", "sch", "place"], res
     gen = (tmp_path / "layout" / "b" / "placed" / "layout.gen.py").read_text()
     assert not [ln for ln in gen.splitlines() if 'layer="F.SilkS"' in ln], gen
+
+
+@pytest.mark.parametrize(
+    "same, fits, words",
+    [
+        ([180], [180], "turned 180 degrees the part is itself, and turned 90 no terminal lands on a pad"),
+        ([90, 180, 270], [90, 180, 270], "turned 90 and 180 and 270 degrees the part is itself"),  # a 2x2 header declared symmetric=True
+        ([], [], "no quarter turn of its pads lands a pin on another pin's pad"),
+    ],
+)
+def test_the_cpl_note_of_a_part_whose_orientation_does_not_matter_says_the_turns_g1_measured(tmp_path: Path, same, fits, words):
+    from pcbc.cpl import registration
+
+    got = registration("J1", "C1", [], own=None, pins={}, need="none", shape=None, library={}, same=same, fits=fits)
+    assert not got["fails"] and got["fact"].endswith(f"KiCad's rotation is written: {words} (§4c G1)"), got

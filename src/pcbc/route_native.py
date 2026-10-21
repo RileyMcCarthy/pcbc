@@ -169,7 +169,7 @@ class RouteOut:
     stats: dict = field(default_factory=dict)
     scene: object = None
     order: list[str] = field(default_factory=list)
-    final: object = None  # `final_scene`: the copper the stage hands on, which `lift_blockers` measures on
+    final: object = None  # `final_scene` plus the core rule areas that wall the router: what `lift_blockers` measures on
 
 
 # --- pours ------------------------------------------------------------------------------------------
@@ -421,7 +421,12 @@ def _route_stage_once(design, job, placement, *, name: str, core_cu=(), relax: b
     # The router's own claim, per net, on the copper it hands on: how many links are still open,
     # counted per pad block as KiCad's ratsnest counts them. A net it reports routed must have none —
     # checked here, natively — and the build holds KiCad's count to this one on every build.
-    out.final = final
+    # What `lift_blockers` measures on: the copper handed on, plus the core rule areas the router was walled by
+    # (`_core_keepouts`: in the routing scene, never copper; round 5's first cut left them out and called blinky's LED,
+    # walled by `Pour(None, keepout=...)` 'wall', routable on the board as written).
+    out.final = final.fork()
+    if walls:
+        out.final.add(walls)
     claim = open_links(final)
     out.stats["open_links"] = claim
     padded = open_links(final, pads_only=True)

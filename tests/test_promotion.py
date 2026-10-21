@@ -165,4 +165,4 @@ def test_node_usb_dn_has_a_route_on_the_board_as_written_that_the_lattice_misses
     text = next(m for m in lines if m.startswith("USB_DN: U3.4"))
     head, way = text.splitlines()[0], next(ln for ln in text.splitlines() if ln.strip().startswith("In the way:"))
     assert "FID3_mask" not in head and "held by" not in head, text
-    assert way.startswith("  In the way: no copper: the board as written has a ") and "which the router's 0.1778 mm lattice does not find" in way, text
+    assert way.startswith("  In the way: no copper: the board as written has a") and "which the router's 0.1778 mm lattice does not find" in way, text

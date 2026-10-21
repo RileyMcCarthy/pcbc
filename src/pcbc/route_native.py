@@ -1505,6 +1505,14 @@ def _where(it) -> str:
     return ""
 
 
+def _an(mm: float) -> str:
+    """`a` or `an` before a length said aloud: an 8.2, an 11.17, an 18, an 80.5 mm route; a 7.34 mm one."""
+    n = int(mm)
+    while n >= 1000:
+        n //= 1000
+    return "an" if n in (8, 11, 18) or 80 <= n < 90 or 800 <= n < 900 else "a"
+
+
 def _unit_text(key) -> str:
     kind, name = key
     return {"own": f"{name}'s own copper the junction rule holds", "net": f"{name}'s copper", "part": f"{name}'s pads", "keepout": f"rule area {name}"}.get(kind, str(name))
@@ -2778,15 +2786,19 @@ def move_lines(design, job, out: RouteOut, problems_dir: str | None = None) -> l
         router_at = f" (the router lays copper on its {lift.steps[0]:g} mm lattice)" if lift is not None and lift.steps else ""
         if lift is not None and lift.open_as_written:
             w = lift.written
-            route = f"a {w.length_mm:g} mm route on {', '.join(w.layers)}" + (f" with {w.vias} via{'s' if w.vias != 1 else ''}" if w.vias else "") if w is not None else "a route"
+            route = f"{_an(w.length_mm)} {w.length_mm:g} mm route on {', '.join(w.layers)}" + (f" with {w.vias} via{'s' if w.vias != 1 else ''}" if w.vias else "") if w is not None else "a route"
             way = (
                 f"  In the way: no copper: the board as written has {route} for this link at these numbers, found on a {lift.written_step:g} mm lattice"
                 + (f", which the router's {lift.steps[0]:g} mm lattice does not find." if lift.written_step != lift.steps[0] else "; the board the link was searched on was not yet the board as written.")
             )
-            measured = "  Measured on the board as written, searching the link again before lifting anything" + (f" (the router's search met most: {'; '.join(blockers)})." if blockers else ".")
+            measured = (
+                "  Measured on the board as written, searching the link again before lifting anything"
+                + (f" (the router's search met most: {'; '.join(blockers)})" if blockers else "")
+                + (f". On the router's lattice: {f.corridor}." if f.corridor else ".")
+            )
         elif lift is not None and lift.opened:
             way = "  In the way: " + "; ".join(
-                f"{', '.join(o.names)} — lifted alone, {o.unit} leaves a {o.length_mm:g} mm route on {', '.join(o.layers)}"
+                f"{', '.join(o.names)} — lifted alone, {o.unit} leaves {_an(o.length_mm)} {o.length_mm:g} mm route on {', '.join(o.layers)}"
                 + (f" with {o.vias} via{'s' if o.vias != 1 else ''}" if o.vias else "") + f", found on a {o.step:g} mm lattice"
                 for o in lift.opened
             ) + "."

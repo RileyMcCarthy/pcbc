@@ -90,5 +90,5 @@ def test_a_link_the_written_board_already_routes_is_said_and_nothing_is_lifted(t
     lift = out.failed[0].lift
     assert lift is not None and lift.open_as_written and lift.lifted == () and lift.opened == ()
     text = rn.move_lines(design, pl.job, out)[0]
-    assert "In the way: no copper: the board as written has a " in text and " mm route on F.Cu for this link at these numbers, found on a 0.1778 mm lattice" in text, text
+    assert "In the way: no copper: the board as written has a" in text and " mm route on F.Cu for this link at these numbers, found on a 0.1778 mm lattice" in text, text
     assert lift.written is not None and lift.written.layers == ("F.Cu",) and lift.written_step == 0.1778, lift

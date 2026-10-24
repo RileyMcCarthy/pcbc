@@ -59,7 +59,7 @@ Net = Net_
 # `Place`, `Region`, `Keepout` and `Outline` are `layout.core.py`'s (docs/direction.md §2, 2026-10-03): its
 # namespace provides them, and `board.py` holds the circuit and its physics only. `from pcbc import Place`
 # is refused on the import line (PEP 562), naming the board file and line when a board is loading.
-_CORE_ONLY = ("Place", "Region", "Keepout", "Outline")
+_CORE_ONLY = ("Place", "Region", "Keepout", "Outline", "Omit")
 
 
 def __getattr__(name: str):

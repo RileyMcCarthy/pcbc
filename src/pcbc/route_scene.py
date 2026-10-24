@@ -448,6 +448,8 @@ class JunctionRule:
     router allows no junction the emitted-board check calls a spur (round 4: node's declared `USB_DP` met the pair's half
     0.18 mm off `U3.6`'s pad, inside the router's region and outside the check's)."""
 
+    _cache: dict = field(default_factory=dict, compare=False, hash=False, repr=False)  # item id -> its parts (`_theirs`)
+
     @property
     def d(self) -> float:
         return self.clearance if self.region is None else self.region
@@ -495,28 +497,48 @@ class JunctionRule:
         for pc in pieces:
             if pc.kind == "seg":
                 layers = (pc.layer,)
-                mine = self._parts("track", layers, track_shape(pc.a, pc.b, pc.w), (pc.a, pc.b, pc.w))
+                whole = track_shape(pc.a, pc.b, pc.w)
                 e_mine = ("track", pc.a, pc.b, pc.w)
             else:
                 layers = tuple(scene.layers)
-                mine = self._parts("via", layers, via_shape(pc.a, pc.w), pc.a)
+                whole = via_shape(pc.a, pc.w)
                 e_mine = ("via", pc.a, pc.w)
+            # The foreign items near the whole piece first: its clipped parts lie inside it, so with none near
+            # it nothing can clash and the clip (a bisection per allowed pad) is not computed. Same answer.
+            near = []
+            wbox = aabb(whole)
+            for L in layers:
+                for i in scene.query(L, wbox, self.clearance + _MAX_NEED):
+                    if i in ignore:
+                        continue
+                    it = scene.items[i]
+                    if L in it.layers and it.copper is not None and self.foreign(it):
+                        near.append((L, it))
+            if not near:
+                continue
+            mine = self._parts("track", layers, whole, (pc.a, pc.b, pc.w)) if pc.kind == "seg" else self._parts("via", layers, whole, pc.a)
             for sh in mine:
                 box = aabb(sh)
-                for L in layers:
-                    for i in scene.query(L, box, self.clearance + _MAX_NEED):
-                        if i in ignore:
-                            continue
-                        it = scene.items[i]
-                        if L not in it.layers or it.copper is None or not self.foreign(it):
-                            continue
-                        t_ends = (it.copper.pts[0], it.copper.pts[-1], round(2 * it.copper.r, 6)) if it.kind == "track" and len(it.copper.pts) == 2 else (it.at() if it.kind == "via" else None)
-                        theirs = self._parts(it.kind, it.layers, it.copper, t_ends)
-                        e_theirs = ("track", *t_ends) if it.kind == "track" and t_ends is not None else (("via", t_ends, round(2 * it.copper.r, 6)) if it.kind == "via" and t_ends is not None else None)
-                        for th in theirs:
-                            if contact_outside(sh, e_mine, th, e_theirs, self.allowed, self.d, self.clearance):
-                                return it.id
+                for L, it in near:
+                    if far_apart(box, it.box(), self.clearance + _MAX_NEED):
+                        continue
+                    theirs, e_theirs = self._theirs(it)
+                    for th in theirs:
+                        if contact_outside(sh, e_mine, th, e_theirs, self.allowed, self.d, self.clearance):
+                            return it.id
         return None
+
+    def _theirs(self, it: "Item"):
+        """A scene item's copper outside the allowed pads and its whole-item form, computed once per item
+        (scene items never change; the rule is built per link)."""
+        key = (it.id, it.kind, it.copper)  # by value too: a fork may give an id to other copper
+        got = self._cache.get(key)
+        if got is None:
+            t_ends = (it.copper.pts[0], it.copper.pts[-1], round(2 * it.copper.r, 6)) if it.kind == "track" and len(it.copper.pts) == 2 else (it.at() if it.kind == "via" else None)
+            theirs = self._parts(it.kind, it.layers, it.copper, t_ends)
+            e_theirs = ("track", *t_ends) if it.kind == "track" and t_ends is not None else (("via", t_ends, round(2 * it.copper.r, 6)) if it.kind == "via" and t_ends is not None else None)
+            got = self._cache[key] = (theirs, e_theirs)
+        return got
 
 
 def tee_points(scene: "Scene", cs, net: str) -> dict[tuple[str, ...], tuple[tuple[float, float], float]]:
@@ -920,6 +942,14 @@ def _pair_clashes(table: ClearanceTable, net: str, cu: Shape | None, hole: Shape
     same = bool(net) and it.net == net
     shared = bool(layers & it.layers)
     need, why = table.between(net, it.net)
+    if it.kind == "keepout":
+        # A rule area keeps copper out of itself and asks no clearance around it (KiCad's `items_not_allowed`: the
+        # item's shape against the area's), as `free_intervals` already measured it. Until ai-tools round 6 it was
+        # held to the net's clearance to a no-net neighbour: a `pcbc tool reserve` spot, which already carries its
+        # via's clearance in its outline, kept a 0.16 mm tap stub 0.146 mm from it out (0.2 needed), so one GND
+        # spot inside node's thermal land left U1.49's corner pad untapped and unroutable, GND unfinished, and every
+        # GND tap and thermal via off the board (the checker's R1node).
+        need, why = 0.0, "a rule area: KiCad keeps an item out of it and asks no clearance (items_not_allowed)"
     if not same and shared and cu is not None and it.copper is not None and not clears(cu, it.copper, need):
         out.append(Clash(it, gap(cu, it.copper), need, it.at(), "copper", why))
     # Rule 2 skips a same-net pair, because KiCad's `hole_clearance` does: a hole inside its own

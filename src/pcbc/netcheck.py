@@ -335,6 +335,11 @@ def _item(v: dict) -> dict:
         "text": f"{v.get('type')}: {v.get('description')}" + "".join(f" [{i.get('description', '')}]" for i in v.get("items") or []),
         "uuids": [str(i.get("uuid")) for i in v.get("items") or [] if i.get("uuid")],
         "pos": [(float((i.get("pos") or {}).get("x", 0.0)), float((i.get("pos") or {}).get("y", 0.0))) for i in v.get("items") or [] if i.get("pos")],
+        # What the item is, as `tool.judge` names it across two builds (ai-tools round 6): its severity and type and
+        # the items it names, each by KiCad's description and position (a uuid is not stable across builds: a
+        # generated object's follows its geometry, a core line's its line).
+        "identity": f"{(v.get('severity') or '').lower()}:{v.get('type')} | " + " | ".join(sorted(
+            f"{i.get('description', '')} @ ({float((i.get('pos') or {}).get('x', 0.0)):.3f},{float((i.get('pos') or {}).get('y', 0.0)):.3f})" for i in v.get("items") or [])),
     }
 
 

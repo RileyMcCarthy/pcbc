@@ -262,23 +262,25 @@ def sensitive_airwire_failures(job: CompiledJob, text: str) -> list[str]:
 
 def vias_on_no_via_nets(job: CompiledJob, text: str) -> list[str]:
     """E22 (`docs/physics-subjects.md` §7): a via on a link whose Path allows none, per link owner (a net writes no
-    `vias=` since PR 5). The owners are the board's own `pcbc:` role groups."""
+    `vias=` since PR 5). The owners are `route_verify.gate_roles`': the board's `pcbc:` role groups, and copper no
+    group owns (a `layout.core.py` line's) by where it lies, so a committed via is judged as the router's is."""
     cs = job.constraints
     if cs is None:
         return []
-    from .layout_job import roles_doc
+    from .route_verify import gate_roles
 
     try:
-        roles = roles_doc(text)
+        roles = gate_roles(text, cs)
     except ValueError:
         return []
-    count: dict[str, int] = {}
+    seen: dict[str, set] = {}
     for i in roles.items:
         if i["key"][0] != "via":
             continue
         lk = cs.link_by_key(str(i.get("owner", "")))
         if lk is not None and not lk.via.allowed:
-            count[lk.key] = count.get(lk.key, 0) + 1
+            seen.setdefault(lk.key, set()).add((str(i.get("uuid", "")), tuple(i["key"][1])))
+    count = {k: len(v) for k, v in seen.items()}
     fails: list[str] = []
     for key in sorted(count):
         lk = cs.link_by_key(key)

@@ -168,20 +168,30 @@ def board_grid_failures(text: str, where_of=None, specs=()) -> list[str]:
         if c.kind != "seg" or c.a is None or c.b is None:
             continue
         name = (where_of(c.uuid) if where_of else None) or f"segment {c.uuid}"
-        what = f"{name}: Seg({c.net!r}, ({c.a[0]!r}, {c.a[1]!r}), ({c.b[0]!r}, {c.b[1]!r})) on {c.layer}"
-        if off_axis(c.a, c.b):
-            out.append(f"{what} runs at {off_degrees(c.a, c.b):.3f} deg off the nearest multiple of 45 (dx {_nm(c.b[0]) - _nm(c.a[0])} nm, dy {_nm(c.b[1]) - _nm(c.a[1])} nm); every track segment is 0, 45 or 90 deg")
-            continue
-        mine = entry_pads(it for it in by_net.get(c.net or "", ()) if c.layer in it.layers)
-        got = entry_breach((c.a, c.b), mine)
+        got = seg_grid_failure(name, c.net, c.layer, c.a, c.b, by_net.get(c.net or "", ()))
         if got is not None:
-            it = got[1]
-            cx, cy = it.at()
-            out.append(
-                f"{what} enters pad {it.owner} (centre ({cx!r}, {cy!r})) with {in_pad_mm(c.a, c.b, it.copper):.4f} mm of centreline inside it, "
-                f"not along the pad's x or y axis through its centre; a track enters a pad straight through its centre and jogs outside it"
-            )
+            out.append(got)
     return out
+
+
+def seg_grid_failure(name: str, net, layer: str, a: Pt, b: Pt, net_pads: Iterable) -> str | None:
+    """The grid rules' failure of one track segment `a -> b` of `net` on `layer`, named `name`, or None: off 0/45/90
+    degrees, or entering one of `net_pads` (the pad items of its net, any layer) other than straight along a pad axis
+    through its centre. The one judge `board_grid_failures` asks of every segment of an emitted board and `pcbc tool`
+    asks of the copper a call lays (`tool._judge`), so a call accepts no segment the build's gate fails."""
+    what = f"{name}: Seg({net!r}, ({a[0]!r}, {a[1]!r}), ({b[0]!r}, {b[1]!r})) on {layer}"
+    if off_axis(a, b):
+        return f"{what} runs at {off_degrees(a, b):.3f} deg off the nearest multiple of 45 (dx {_nm(b[0]) - _nm(a[0])} nm, dy {_nm(b[1]) - _nm(a[1])} nm); every track segment is 0, 45 or 90 deg"
+    mine = entry_pads(it for it in net_pads if layer in it.layers)
+    got = entry_breach((a, b), mine)
+    if got is None:
+        return None
+    it = got[1]
+    cx, cy = it.at()
+    return (
+        f"{what} enters pad {it.owner} (centre ({cx!r}, {cy!r})) with {in_pad_mm(a, b, it.copper):.4f} mm of centreline inside it, "
+        f"not along the pad's x or y axis through its centre; a track enters a pad straight through its centre and jogs outside it"
+    )
 
 
 def snap_octilinear(pts: Sequence[Pt]) -> tuple[Pt, ...]:

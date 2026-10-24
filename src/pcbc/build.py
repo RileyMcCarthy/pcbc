@@ -748,12 +748,48 @@ def sch_reason(layout: Path, board: Path, design=None) -> str | None:
     return None
 
 
+# The sch stage's record of its own refusal (r5 review, refute r4 sch-marks-review): the fact it refused with and the
+# sources it refused, by content. Written only by a stage that refused, beside the sheet it refused, and moved to
+# `.prev/sch/` by the next sch stage that returns (it is in `SCH_OWNS`), so it lies in `layout/<name>/` exactly while
+# the sheet's last run there was refused. Without it a review after a refused sch stage knew only that no board was
+# stamped fresh, and sent the owner back to the build that had just refused ("run pcbc build first").
+SCH_REFUSED = "schematic.refused.json"
+
+
+def _sch_sources(board: Path, design) -> dict:
+    """What a sch stage refusal is a fact about: board.py, its modules and part files, schematic.core.py and pcbc's own
+    code, by content. The same sources, the same sheet and the same refusal."""
+    from .trace import code_sha
+
+    now = _inputs(board, design)
+    return {"board": now["board"], "parts": now["parts"], "modules": now["modules"], "sch_core": _sha(Path(board).parent / SCH_CORE), "pcbc": code_sha()}
+
+
+def _record_sch_refusal(out_dir: Path, board: Path, design, err: str) -> None:
+    _write_stamp(Path(out_dir) / SCH_REFUSED, {"stage": "sch", "error": err, **_sch_sources(board, design)})
+
+
+_SCH_SOURCE_WORDS = {"board": "board.py", "parts": "a part file", "modules": "a module board.py imports", "sch_core": SCH_CORE, "pcbc": "pcbc itself"}
+
+
+def sch_refusal(layout: Path, board: Path, design=None) -> dict | None:
+    """The sch stage's last refusal in `layout`, or None when its last run there did not refuse: `{"error": the fact it
+    refused with, "changed": what of its sources has changed since, in words ([] when nothing has, so the build stops
+    at the same refusal)}`."""
+    rec = _read_stamp(Path(layout) / SCH_REFUSED)
+    if rec is None or not isinstance(rec.get("error"), str):
+        return None
+    now = _sch_sources(board, design if design is not None else load_board(Path(board)))
+    changed = [w for k, w in _SCH_SOURCE_WORDS.items() if rec.get(k) != now[k]]
+    return {"error": rec["error"], "changed": changed}
+
+
 # The files the sch stage replaces in `layout/<name>/` (`staging.FileStage`): its two outputs, and the schematic's
 # sidecars, which are not the sch stage's to keep — `kicad-cli sch erc` reads a `schematic.kicad_pro` beside the sheet
 # (its ERC severities), and one lying there steered the ERC gate while nothing wrote, removed or stamped it (sixth
 # review). The sheet is drawn and judged in a staging root with nothing beside it, and a stray goes to `.prev/sch/`
 # with the outputs it stood beside when the stage's result is swapped in.
-SCH_OWNS = ("schematic.kicad_sch", "schematic.gen.py", "schematic.kicad_pro", "schematic.kicad_prl")
+SCH_OWNS = ("schematic.kicad_sch", "schematic.gen.py", "schematic.kicad_pro", "schematic.kicad_prl", SCH_REFUSED)
 
 
 def _sch_neighbours(traced: dict | None, layout: Path, board: Path, owns: tuple[str, ...]) -> None:
@@ -792,6 +828,9 @@ def sch_stage(design, board: Path, layout: Path, *, name: str) -> tuple[dict, st
         step, err = _sch_stage(design, board, layout, st, name=name)
         st.keep(step)
         err = st.fix(err)
+        if err:
+            # The refusal, with what it refused, swapped in with the sheet it refused (`SCH_REFUSED`).
+            _record_sch_refusal(st.dir, board, design, err)
     return step, err
 
 

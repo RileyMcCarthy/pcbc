@@ -852,7 +852,11 @@ def test_review_renders_four_still_pictures_of_the_board(tmp_path):
     from pcbc.review import STILL_SIZE, _render_stills
 
     blinky = _Path(__file__).resolve().parents[1] / "examples" / "blinky" / "blinky.py"
-    steps, stills = _render_stills(kicad_cli(), placed_board("blinky", blinky), tmp_path)
+    from pcbc.review import _plot_copy
+
+    (tmp_path / "board").mkdir()
+    # A copy: kicad-cli writes a .kicad_prl beside the board it renders, and the cached placed board is every test's.
+    steps, stills = _render_stills(kicad_cli(), _plot_copy(placed_board("blinky", blinky), tmp_path / "board"), tmp_path)
     assert [s["returncode"] for s in steps] == [0, 0, 0, 0], steps
     assert tuple(c for c, _, _ in stills) == _STILL_CAPTIONS
     seen = set()
@@ -1009,6 +1013,27 @@ def test_the_review_of_a_board_whose_step_is_gone_says_so_on_both_pages_and_in_i
 # whole (`staging.Stage`), and refuses with no page when the build stamped no board as fresh.
 
 
+def test_a_test_that_writes_into_the_cached_placed_board_changes_nothing_the_next_one_reads():
+    """refute r4 sch-marks-review (minor): test_silk's `kicad-cli pcb drc` on the cached placed board wrote
+    placed/layout.kicad_prl into it, and the review tests, which copy that tree, then found the place stage stale; they
+    passed only in the default order. `conftest.placed_board` now hands out the tree `pcb_job` wrote, restored from a
+    pristine copy when anything in it changed. Mutation: `conftest._restored` returns at once."""
+    from conftest import placed_board
+
+    from pcbc.build import stale_reason
+
+    blinky = _Path(__file__).resolve().parents[1] / "examples" / "blinky" / "blinky.py"
+    placed = placed_board("blinky", blinky)
+    work = placed.parents[3]
+    want = {p.relative_to(work).as_posix(): p.read_bytes() for p in work.rglob("*") if p.is_file()}
+    (placed.parent / "layout.kicad_prl").write_text("{}\n")  # what kicad-cli leaves beside a board it opens
+    placed.write_text(placed.read_text() + "\n")
+    (placed.parent / "layout.gen.py").unlink()
+    assert placed_board("blinky", blinky) == placed
+    assert {p.relative_to(work).as_posix(): p.read_bytes() for p in work.rglob("*") if p.is_file()} == want
+    assert stale_reason(placed.parents[1], work / "blinky.py") == ("place", None)
+
+
 class _Work(type(_Path())):
     snapshot: dict = {}
 
@@ -1097,21 +1122,101 @@ def test_a_review_that_fails_part_way_changes_no_page(tmp_path, monkeypatch):
 
 
 @_pytest.mark.kicad
-def test_review_with_no_fresh_board_refuses_and_hands_back_no_page(tmp_path, monkeypatch, capsys):
+def test_review_with_no_fresh_board_refuses_hands_back_no_page_and_moves_the_superseded_pages_aside(tmp_path, monkeypatch, capsys):
+    """refute r4 sch-marks-review (major): refused on a stale build, review left the superseded board's pages in review/,
+    still saying "fresh through place" (or fab) of a board that is not this build's. A refusal now moves them to
+    `.prev/review/`, as a refused build stage's output is (`staging.retire`); a second refusal keeps that fallback, and
+    the next review that is written keeps it too. Mutation: `_retire_pages` reports and moves nothing."""
     import pcbc.cli as cli
+    import pcbc.review as review
+    from pcbc.build import pcb_job
 
     work, out, before = _reviewed_buck(tmp_path, monkeypatch)
+    prev = work / "layout" / "buck" / ".prev" / "review"
+    assert b"fresh through place" in before["static.html"]
     board = work / "buck.py"
-    board.write_text(board.read_text() + "\n# edited after the build\n")
+    text = board.read_text()
+    board.write_text(text + "\n# edited after the build\n")
     capsys.readouterr()
     assert cli.main(["review", str(board), "--no-open"]) == 1
     got = capsys.readouterr()
     shown = _json.loads(got.out)
     assert shown["html"] is None and shown["static_html"] is None and shown["pcb"] is None, shown
     assert got.err.startswith("no board the build stamped as fresh (") and got.err.rstrip().endswith(
-        "layout/buck/review/index.html and layout/buck/review/static.html are left as the last review wrote them, a review "
-        "of the place stage's layout/buck/placed/layout.kicad_pcb, not of this build"), got.err
-    assert {n: (out / n).read_bytes() for n in before} == before
+        " — run pcbc build first; the last review's pages (index.html and static.html, a review of the place stage's "
+        "layout/buck/placed/layout.kicad_pcb, which this build has superseded) are moved from layout/buck/review/ to "
+        "layout/buck/.prev/review/"), got.err
+    # Nothing at review/ calls the superseded board fresh: its pages are the fallback, byte for byte.
+    assert not out.exists(), sorted(p.name for p in out.iterdir())
+    assert {n: (prev / n).read_bytes() for n in before} == before
+    # Refused again: the fallback is kept (no page moves over it), and the refusal says where it is.
+    assert cli.main(["review", str(board), "--no-open"]) == 1
+    err = capsys.readouterr().err
+    assert err.rstrip().endswith("layout/buck/review/ holds no page; the last review's (index.html and static.html, a review of the place "
+                                 "stage's layout/buck/placed/layout.kicad_pcb) is in layout/buck/.prev/review/"), err
+    assert {n: (prev / n).read_bytes() for n in before} == before
+    # Built again and reviewed: written whole into review/, with the fallback left as it was.
+    assert pcb_job(board).get("error") is None
+    r = review.review_job(board, open_html=False)
+    assert r["written"] and (out / "index.html").is_file() and {n: (prev / n).read_bytes() for n in before} == before
+
+
+def _blinky_refused_by_its_sheet(tmp_path):
+    """A copy of blinky whose schematic.core.py the sch stage refuses (no KiCad needed: the line is refused before the
+    sheet is drawn), with that stage run once."""
+    from conftest import copy_board
+
+    from pcbc.build import sch_stage
+    from pcbc.language import load_board
+    from pcbc.project import layout_dir
+
+    board = copy_board(_Path(__file__).resolve().parents[1] / "examples" / "blinky" / "blinky.py", tmp_path / "blinky")
+    (board.parent / "schematic.core.py").write_text('SchPlace("R1", to="D1.K", pin="1")\n')
+    _step, err = sch_stage(load_board(board, core=False), board, layout_dir(board), name="blinky")
+    assert err and err.startswith("schematic: schematic.core.py:1: SchPlace('R1'): to='D1.K' is on net GND"), err
+    return board, layout_dir(board), err
+
+
+def test_a_review_after_the_sch_stage_refused_states_that_refusal_and_its_stage(tmp_path, capsys):
+    """refute r4 sch-marks-review (minor, the owner's DS2 copy): after the sch stage refused, review said only "no board
+    the build stamped as fresh — run pcbc build first", and that build refuses again. The sch stage now keeps its
+    refusal with what it refused (`build.SCH_REFUSED`), and review states it, with its stage, while those sources are
+    unchanged; once one changes, it says which, and that a build draws the sheet again. Mutation: `_refused_why`
+    ignores the record (back to "run pcbc build first")."""
+    import pcbc.cli as cli
+    from pcbc.build import SCH_REFUSED
+
+    board, layout, err = _blinky_refused_by_its_sheet(tmp_path)
+    assert _json.loads((layout / SCH_REFUSED).read_text())["error"] == err
+    assert cli.main(["review", str(board), "--no-open"]) == 1
+    got = capsys.readouterr().err.rstrip()
+    assert got == ("no board the build stamped as fresh; the build stops at the sch stage, which refused this board's sheet when it "
+                   f"last ran: {err} — nothing it drew from has changed since (board.py, its modules and part files, "
+                   "schematic.core.py, pcbc), so pcbc build refuses it the same way until the sheet is fixed"), got
+    assert "run pcbc build" not in got
+    board.write_text(board.read_text() + "\n# edited\n")
+    assert cli.main(["review", str(board), "--no-open"]) == 1
+    got = capsys.readouterr().err.rstrip()
+    assert got.endswith(f"; the sch stage refused this board's sheet when it last ran, and board.py changed since: {err} — run pcbc build to draw it again"), got
+
+
+def test_the_sch_stage_s_refusal_record_goes_when_the_stage_next_returns_without_refusing(tmp_path):
+    """The record lies in layout/<name>/ exactly while the sheet's last run there refused: a stage that returns without
+    refusing moves it to `.prev/sch/` with the sheet it described (`SCH_OWNS`), and a stage that refuses again replaces
+    it. KiCad is not asked: the stage's KiCad checks are stubbed to pass."""
+    import pcbc.build as build
+    from pcbc.language import load_board
+
+    board, layout, err = _blinky_refused_by_its_sheet(tmp_path)
+    (board.parent / "schematic.core.py").write_text("")
+    with _pytest.MonkeyPatch.context() as mp:
+        mp.setattr(build, "check_schematic", lambda design, sch: [])
+        mp.setattr(build, "check_erc", lambda sch: {"errors": [], "warnings": []})
+        mp.setattr("pcbc.sch_score.kicad_vector", lambda sch, report: report["readability"])
+        _step, again = build.sch_stage(load_board(board, core=False), board, layout, name="blinky")
+    assert again is None, again
+    assert not (layout / build.SCH_REFUSED).exists() and build.sch_refusal(layout, board) is None
+    assert _json.loads((layout / ".prev" / "sch" / build.SCH_REFUSED).read_text())["error"] == err
 
 
 # ------------------------------------------------------------------------------------------------ the phone schematic

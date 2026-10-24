@@ -267,7 +267,8 @@ def cmd_review(args: argparse.Namespace) -> int:
     # JavaScript (a phone app) can show. Publish both.
     print(json.dumps({k: result[k] for k in ("html", "static_html", "static_bytes", "static_problems", "pcb", "error") if k in result}, indent=2))
     # Refused (no board the build stamped as fresh) or failed before its pages were written: no page is this build's,
-    # and the ones in review/ from an earlier review are not handed back (`review_job`).
+    # and the ones in review/ from an earlier review are not handed back; a refusal moves them to .prev/review/
+    # (`review_job`).
     if result.get("error") and not result.get("written"):
         print(result["error"], file=sys.stderr)
         return 1

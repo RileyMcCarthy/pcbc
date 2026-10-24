@@ -10,6 +10,101 @@ Read this before `docs/roadmap.md`, `docs/fp-router-plan.md`, `docs/layout-prope
 
 ---
 
+## 0. The stack: a physics language, checked by validated tools (2026-10-23)
+
+Owner, 2026-10-23: *"pcbc is a language for describing pcbs using physics fundamentally and uses checks to ensure
+physics are met. this way if well defined the tools make it easy for AI to iterate and produce boards."* On tools:
+*"are we going to use existing tools when possible?"* — yes. On the engines: *"keep router for now in code but lets see
+if we even need it. maybe AI can handle the routing just fine. keep schematic setup for gen and core as that is mostly
+cosmetic and works."*
+
+This section governs. Where §1, §5, §6 or §7 below disagree with it, this section wins; they are kept for their
+reasoning and their still-valid rules.
+
+### 0.1 The layers
+
+| # | Layer | What it is | Who writes / runs it |
+|---|---|---|---|
+| 1 | **Parts** | The truth about a component: its fetched symbol + footprint + 3D pair with the pin↔pad map proven at load (§4d), its JLC registration, its electrical model (vendor SPICE model, or one derived from the datasheet, with its source), its thermal data. | `pcbc fetch`; the AI with a datasheet skill |
+| 2 | **Requirements** (`board.py`) | The circuit (parts, nets) and its physics on the right subject (§5b): net voltage and kind, path current / length or delay / impedance / vias, pair impedance and skew, rail ripple and transient, thermal watts and rise; the fab profile (stackup, manufacturer). **No layout.** Every number states its source (datasheet, spec, or the owner). | the AI |
+| 3 | **Decisions** (`layout.core.py`, `schematic.core.py`) | Everything a designer decides: placements, regions, route intent and locks. Plain text, reviewed as a diff. | the AI (or the owner) |
+| 4 | **Engines** | Tools that compute geometry for a decision, never deciders: placement legaliser (grid, courtyards), per-link router, pattern copper (taps, thermal arrays, stitching), schematic auto-layout. Deterministic; their output is the gen files. | pcbc |
+| 5 | **Emit** | One writer of the KiCad schematic, board and fab package (§2). | pcbc + `kicad-cli` |
+| 6 | **Verdict** | Every requirement goes to a checker; one report lists each requirement pass/fail with its numbers and the design lines that affect it. | validated tools (§0.2) |
+| 7 | **AI interface** | `pcbc tool` (route, move, rip, show, a fast check, preview, commit — commit only when no requirement got worse) and skills (datasheet → requirements, datasheet → SPICE model, part search/fetch). | the AI |
+
+The loop the stack exists for: the AI reads the verdict (what failed, the numbers, the lines), changes a decision,
+checks again, and commits when nothing got worse. A requirement the AI cannot read off the verdict is a defect of the
+stack, not of the AI.
+
+### 0.2 Reuse validated tools; custom code only with a stated reason
+
+Wherever a validated, maintained tool does a job, pcbc uses it, and pcbc's own code is glue: it translates
+requirements and copper into the tool's input and compares the tool's answer with the requirement. A tool is adopted
+when it is validated and maintained, its licence fits, it runs headless and deterministically, and pcbc proves the
+integration once with a known-answer test (a reference value from a published source), so a wrong translation cannot
+hide behind a validated tool. When a tool cannot express a requirement the build says so as a fact; it never quietly
+falls back to custom logic. Custom code that stays is listed with its reason in `docs/audit.md`.
+
+| Job | Tool (adopted or to evaluate) |
+|---|---|
+| Geometry and fab rules: clearance, width per net, length, skew, via count, diff-pair gap and uncoupled length, creepage, hole/edge clearance | KiCad DRC, with custom rules (`.kicad_dru`) generated from the requirements and the fab profile |
+| Correctness: the copper connects exactly what `board.py` says | KiCad connectivity + `kicad-cli` netlist |
+| Schematic electrical rules | KiCad ERC |
+| Circuit behaviour: IR drop, current split, PDN impedance, thermal as an RC network, crosstalk | ngspice |
+| Partial / loop inductance (decaps, hot loops), DC resistance of copper | FastHenry (to evaluate); Elmer FEM for DC current and thermal spreading (to evaluate) |
+| Trace impedance | scikit-rf line models; openEMS for unusual geometry (to evaluate) |
+| Parts | easyeda2kicad, LCSC/JLC search, KiCad libraries, vendor SPICE models |
+| Fab outputs, renders | `kicad-cli` |
+
+Custom, because no validated tool does it: generating the schematic and the layout (layer 4), the requirement →
+tool-input translators, topology rules no DRC can express (a Path's station order, the tee's merge point; where possible
+these become solver questions, e.g. "each lead carries no more than it is rated for"), assembly rules (orientation
+marks, JLC rotation by registration).
+
+### 0.3 Three kinds of number, and no others
+
+Every number pcbc enforces is one of:
+
+1. **A physics requirement**, declared in `board.py` on its subject, with its source. A standard is not a rule of its
+   own: "USB 2.0 high speed" is the requirement it implies on the route (90 Ω differential, its skew), and a `kind=`
+   shorthand must expand to explicit numbers in the compiled record.
+2. **A fab limit**, from the stackup and the manufacturer (the manufacturer's physics: minimum trace, drill, silk).
+3. **An owner preference**, written in this document (the 0.05 mm grid and 0/45/90 copper, §5d).
+
+A rule of thumb is none of these and is removed (`docs/audit.md` lists them; e.g. `DECAP_MM = 2.5` is a decap's loop
+inductance budget derived from the rail's ripple and transient; `DEFAULT_MATCH_MM["spi"] = 2.5` is a skew budget
+derived from the bus's clock). A missing input is a fact the build stops on (§7b), naming what is missing; it is never
+replaced by a silent default.
+
+### 0.4 What this changes
+
+- **The AI drives; the batch generator is an optional first draft.** §1's "auto layout and auto router creating python
+  for gen" and §7's "the generator does the bulk" are amended: the whole-board place-and-route stays available as a
+  draft the AI starts from, not as the decision maker.
+- **The router stays in the code for now**, as the engine behind `pcbc tool route`. Open, to be measured, not argued:
+  (a) does the AI need it at all — the AI routing with only drawing and checking primitives, against the router-assisted
+  trials (`docs/ai-tools.md`); (b) does an existing router (Freerouting; KiCad's push-and-shove router if it can be
+  driven headless) do better behind the same interface. If either wins, the router goes and its physics rules move into
+  checks.
+- **The schematic stays as built**: auto-layout to `schematic.gen.py`, locks in `schematic.core.py`
+  (`docs/schematic-layout.md`). It is cosmetic and it works.
+- **Custom checks that a KiCad DRC rule can express move into generated DRC rules**, so KiCad is the single judge of
+  geometry (§3).
+- **Fast inner loop, full verdict at commit**: the cheap checks (lengths, closed-form impedance, resistance) run on every
+  AI change in milliseconds; the full verdict (KiCad fill and DRC, SPICE, solvers) runs at commit and at the end. A large
+  board needs an incremental build so that commit stays usable (the waist board's preview reruns the whole route).
+
+### 0.5 Open items (2026-10-23)
+
+The audit (`docs/audit.md`: every check and every constant sorted into KiCad DRC, SPICE, external solver, or custom with
+its reason); the two router experiments of §0.4; extractors for loop inductance and impedance; the SPICE PDN check;
+rail, pair and bus requirements with sources; route-intent lines in `layout.core.py` in place of raw copper locks; the
+incremental build; the datasheet skills; a `pcbc import` of edits made in KiCad's editor into `layout.core.py` (§4's
+mapping already works both ways).
+
+---
+
 ## 1. Three files, and what each one is
 
 | File | Who writes it | What it holds |

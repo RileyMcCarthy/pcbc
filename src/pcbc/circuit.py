@@ -45,8 +45,9 @@ def check_design(design: Design, pcb: bool = True, notes: list[str] | None = Non
     Place() is not needed to draw the sheet.
 
     ``notes`` is an out-parameter for findings that are **moves and not failures**: the caller passes
-    a list and gets back the sentences to print with an exit code of 0. Only one thing writes to it
-    today — two `Ground()` nets with nothing tying them (`_untied_grounds`) — and the reason it is a
+    a list and gets back the sentences to print with an exit code of 0. Two things write to it today:
+    a part that is its own turned self by its part.py declaration, measured (`parts.notes`, docs/direction.md
+    §4c G1), and two `Ground()` nets with nothing tying them (`_untied_grounds`) — and the reason the latter is a
     note rather than a `fails` entry is H.3's promotion procedure: the DS2 Addon ships with this
     defect and builds green, so failing on it would stop a board on a fault its author has not been
     told about yet, which is how an AI learns to reach for `--force`. It is promoted to a failure in
@@ -90,10 +91,12 @@ def check_design(design: Design, pcb: bool = True, notes: list[str] | None = Non
     if pcb:
         # docs/direction.md §4d: a part whose orientation matters is the LCSC/EasyEDA pair, and every part with an LCSC
         # number registers against JLC's footprint — facts stored when board.py loaded, failed here, before placement.
-        from .parts import facts, record_parts
+        from .parts import facts, notes as part_notes, record_parts
 
         record_parts(design, Path(design.source).parent if design.source else None)
         fails.extend(facts(design))
+        if notes is not None:
+            notes.extend(part_notes(design))
 
     placed = {p.ref for p in design.places}
     # A part's SchPlace() is optional (docs/schematic-layout.md §2: the sheet is laid out from the netlist) and a second
@@ -353,4 +356,19 @@ def _library_component(**kwargs) -> Part:
         value=str(kwargs.get("value") or ""),
         kind=str(kwargs.get("kind") or "ic"),
         optional_pins=tuple(str(n) for n in (kwargs.get("optional_pins") or ())),
+        symmetric=_symmetric(kwargs.get("symmetric"), str(kwargs.get("name") or "part")),
     )
+
+
+def _symmetric(v, name: str) -> tuple[int, ...] | None:
+    """part.py's `symmetric=`: True (every quarter turn), False (none: a keyed part), or the turns (of 90, 180, 270) at
+    which the physical part is its own turned self; None when it does not say (docs/direction.md §4c G1)."""
+    if v is None:
+        return None
+    if v is True:
+        return (90, 180, 270)
+    if v is False:
+        return ()
+    if isinstance(v, (tuple, list)) and all(type(d) is int and d in (90, 180, 270) for d in v):
+        return tuple(sorted(set(v)))
+    raise ValueError(f"part.py {name}: symmetric={v!r} is not True, False or turns of 90, 180, 270 degrees")

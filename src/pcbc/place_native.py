@@ -302,7 +302,7 @@ def silk_parts(posed, written: dict, order: list[str], design: Design | None = N
     as the board text writes it (`:g`); each pad's mask opening at its board angle (library + footprint).
     With `design`, each of its parts also as the orientation rules read it (`orient.part_of`: its symbol
     pins, kind and prefix from `board.py`, its body from its `.kicad_mod`)."""
-    from .orient import part_of, pins_of
+    from .orient import part_kw, part_of
     from .silk import pad_box, silk_part
 
     by = {pf.ref: pf for pf in posed}
@@ -315,7 +315,7 @@ def silk_parts(posed, written: dict, order: list[str], design: Design | None = N
         op = None
         inst = insts.get(ref)
         if inst is not None:
-            op = part_of(ref, at, pf.lib.pads, body=pf.lib.body, pins=pins_of(inst), kind=inst.part.kind, prefix=inst.part.prefix)
+            op = part_of(ref, at, pf.lib.pads, body=pf.lib.body, **part_kw(inst))
             op["layer"] = pf.layer
         out.append(silk_part(ref, at, pf.lib.silk_crtyd, pf.lib.silk_shapes, pads, orient=op))
     return out

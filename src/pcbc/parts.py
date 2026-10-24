@@ -3,8 +3,9 @@
 Two rules, both judged from the part's own files and nothing on a board:
 
 - **A part whose orientation matters is the LCSC/EasyEDA pair.** orient.py's G1 (`orient.need`, read off the part's
-  footprint and symbol pins, body included) says whether a part's orientation matters: an IC, an LED, a diode, a
-  polarised capacitor, a connector with a pin 1. Such a part's footprint and symbol are the pair `pcbc fetch` writes
+  footprint and symbol pins, body included, and its part.py's `symmetric=` declaration, measured) says whether a
+  part's orientation matters: an IC, an LED, a diode, a polarised capacitor, a connector with a pin 1. A declaration
+  the measurement contradicts is a fact that fails the part; one that holds is a note (`PartRecord.notes`). Such a part's footprint and symbol are the pair `pcbc fetch` writes
   for its LCSC number — both record `(property "LCSC Part" "<its number>")` — and every symbol pin has a pad
   (`source.score_part`, which `check_design` already holds every library part to). A generic resistor or capacitor
   keeps KiCad's land.
@@ -31,6 +32,7 @@ class PartRecord:
     symbol_lcsc: str | None
     registration: dict = field(default_factory=dict)  # `cpl.registration`, with "matters"
     facts: tuple[str, ...] = ()  # each a check failure, naming the part's reference as "{ref}"
+    notes: tuple[str, ...] = ()  # each a check note (no failure), naming the part's reference as "{ref}"
 
     @property
     def matters(self) -> bool:
@@ -56,7 +58,7 @@ def record(part, library: dict) -> PartRecord:
     symbol checks that already exist report a missing file)."""
     from .cpl import lcsc_of, registration
     from .footprints import footprint_path, symbol_path
-    from .orient import body_box, need, needs_words, part_of
+    from .orient import body_box, declared_words, need, needs_words, part_of
     from .pads import pad_specs
 
     lc = (part.lcsc or "").strip().upper()
@@ -70,15 +72,26 @@ def record(part, library: dict) -> PartRecord:
     fp_lcsc = lcsc_of(text)
     specs = list(pad_specs(text))
     pins = {name: tuple(str(x) for x in pin.pads) for name, pin in part.pins.items()}
-    n = need(part_of("{ref}", (0.0, 0.0, 0.0), specs, body=body_box(text), pins=pins, kind=part.kind, prefix=part.prefix))
+    n = need(part_of("{ref}", (0.0, 0.0, 0.0), specs, body=body_box(text), pins=pins, kind=part.kind, prefix=part.prefix, symmetric=part.symmetric))
     why = ""
     if n["need"] == "required":
         why = f"its orientation matters (§4c G1: {needs_words(n)})"
     elif n["need"] == "optional":
         why = "its orientation matters (§4c G1: a part with prefix " + part.prefix + " whose pads fit one way only takes a pin-1 dot)"
-    reg = registration("{ref}", lc, specs, own=fp_lcsc, pins=pins, need=n["need"], shape=n["shape"], library=library)
+    reg = registration("{ref}", lc, specs, own=fp_lcsc, pins=pins, need=n["need"], shape=n["shape"], library=library, same=n["same"], fits=n["fits"])
     reg["matters"] = n["need"] not in (None, "none")
     facts: list[str] = []
+    notes: list[str] = []
+    who = f"{{ref}} ({lc or part.name})"
+    # §4c G1: part.py's declaration that the physical part is its own turned self, measured — a fact where it holds
+    # (what exempts the part), a failure where it does not.
+    facts += [f"{who}: {f} (§4c G1)" for f in n["false"]]
+    for deg, moved in n["held"]:
+        notes.append(
+            f"{who}: its own turned self by its part.py declaration ({declared_words(n['declared'])}), measured: turned {deg} degrees its pads fit with "
+            + ", ".join(f"pad {a} ({pa}) on pad {b} ({pb})" for a, pa, b, pb in moved[:3])
+            + ", and its body box maps onto itself; so no orientation mark (§4c G1)"
+        )
     if why:
         sym_words = f"its symbol {sym.name}" if sym is not None else ("its pins are written by pcbc (" + {"led": "Led()", "generic": "a generic part"}.get(part.kind, part.kind) + "), not a symbol")
         if not lc:
@@ -93,7 +106,7 @@ def record(part, library: dict) -> PartRecord:
                 facts.append(f"{{ref}} ({lc}): {why}, and it is not the LCSC/EasyEDA symbol and footprint pair for {lc}: " + "; ".join(off))
     if reg["fact"] and reg["fails"]:
         facts.append(reg["fact"])
-    return PartRecord(lc, n["need"], why, fp.name, fp_lcsc, sym.name if sym is not None else "", sym_lcsc, reg, tuple(facts))
+    return PartRecord(lc, n["need"], why, fp.name, fp_lcsc, sym.name if sym is not None else "", sym_lcsc, reg, tuple(facts), tuple(notes))
 
 
 def record_parts(design, board_dir: Path | None) -> None:
@@ -107,7 +120,7 @@ def record_parts(design, board_dir: Path | None) -> None:
     # four lands. Within one load the files cannot change, so equal keys are equal records.
     done: dict[tuple, PartRecord] = {}
     for part in todo:
-        key = (str(part.origin), part.footprint, part.symbol, part.package, part.kind, part.prefix, (part.lcsc or "").strip().upper(),
+        key = (str(part.origin), part.footprint, part.symbol, part.package, part.kind, part.prefix, (part.lcsc or "").strip().upper(), part.symmetric,
                tuple(sorted((n, tuple(map(str, pin.pads))) for n, pin in part.pins.items())))
         if key not in done:
             done[key] = record(part, library)
@@ -122,4 +135,15 @@ def facts(design) -> list[str]:
         if rec is None:
             continue
         out += [f.replace("{ref}", inst.ref) for f in rec.facts]
+    return out
+
+
+def notes(design) -> list[str]:
+    """Every stored record's notes (facts that stop nothing), one per instance, naming it."""
+    out: list[str] = []
+    for inst in design.instances:
+        rec = getattr(inst.part, "record", None)
+        if rec is None:
+            continue
+        out += [f.replace("{ref}", inst.ref) for f in rec.notes]
     return out

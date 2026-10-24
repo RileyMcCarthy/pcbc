@@ -170,7 +170,19 @@ holds the rules; the numbers are its constants. Decided:
   pads' centre lands every pad (pegs included) on a pad of the same kind and size and some numbered pad then sits on
   a pad of another symbol pin — unless the part is its own turned self: every pin named only by its pad number, a
   body outline the turn maps onto itself, not a diode (resistors, ceramic caps, inductors, two-terminal switches,
-  plain headers). A keyed housing (JST XH) is deeper on one side, so it is not its turned self. An IC or transistor
+  plain headers). A keyed housing (JST XH) is deeper on one side, so it is not its turned self. **Round 5: the
+  turned self is also declared.** A part's `part.py` may say the physical part is its own turned self —
+  `symmetric=True` (a plain unshrouded header's posts: every quarter turn), the turns (`symmetric=(180,)`: a
+  two-terminal switch on four pads, whose 90-degree turn lands pin 1 on pin 2's land), or `symmetric=False` (a keyed
+  part: a box header, whose key is a notch no body box shows — measured, KiCad's IDC-Header_2x05_P2.54mm_Vertical
+  F.Fab box (-3.18, -5.1)-(5.72, 15.26) is centred on its pads, so the box alone finds it its turned self). The
+  declaration is what the pin names cannot say: the waist board's EasyEDA header symbols name their pins `P1`..`Pn`,
+  so `pcbc check` failed J_SWD, J_UART, J_SALEAE and SW_DFU as orientation-sensitive parts that are not their LCSC
+  pair. It is measured, not trusted: a declared turn holds only where the pads fit and the body box maps onto itself,
+  on a part that is no diode and names no cathode or `+` pin; where it holds, the check's notes carry the fact (which
+  turn, which pads land where); where it does not (a JST PH declared symmetric: its body box turned 180 degrees lands
+  up to 0.69 mm off itself, measured on the waist board's J_CELL), the fact fails the part (§7b). A part that declares nothing is judged by its pin names as
+  before. An IC or transistor
   (prefix U/IC/Q) whose pads fit one way only gets a pin-1 dot where there is room (JLC recommends one); no room is
   a note, not an error.
 - **Which pin.** A two-terminal part with a pin named `K` is marked at the cathode (a bar), one with a `+` pin at the

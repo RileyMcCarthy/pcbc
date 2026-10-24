@@ -203,10 +203,24 @@ def _jlc_cathode(sym: Path, plus: bool) -> str | None:
     return None
 
 
-def registration(ref: str, lcsc: str, specs, *, own: str | None, pins: dict, need: str | None, shape: str | None, library: dict) -> dict:
+def _self_words(same, fits) -> str:
+    """Why KiCad's rotation is good enough for a part whose orientation does not matter, as G1 measured it (`same`,
+    `fits`: `orient.need`'s; None when not measured, which keeps the two-terminal words)."""
+    if same is None or fits is None:
+        return "turned 180 degrees the part is itself, and turned 90 no terminal lands on a pad"
+    if not same:
+        return "no quarter turn of its pads lands a pin on another pin's pad"
+    out = f"turned {' and '.join(str(d) for d in same)} degrees the part is itself"
+    if 90 not in fits and 270 not in fits:
+        out += ", and turned 90 no terminal lands on a pad"
+    return out
+
+
+def registration(ref: str, lcsc: str, specs, *, own: str | None, pins: dict, need: str | None, shape: str | None, library: dict, same=None, fits=None) -> dict:
     """One part's registration against JLC's footprint for its LCSC number, independent of where it is placed (`specs`:
     its footprint's `PadSpec`s in their library frame; `own`: the LCSC Part that footprint records, or None; `need`,
-    `shape`: orient's G1 for it). `{"theta": the quarter turn or None, "t": (dx, dy) in the footprint's frame,
+    `shape`, `same`, `fits`: orient's G1 for it — `same` the turns that leave it itself, `fits` the turns its pads fit,
+    None when not measured). `{"theta": the quarter turn or None, "t": (dx, dy) in the footprint's frame,
     "evidence": words, "fact": None or the fact (naming `ref` and `lcsc`), "fails": whether the fact stops the board,
     "jlc_footprint": the file registered against, or None}`.
 
@@ -231,7 +245,7 @@ def registration(ref: str, lcsc: str, specs, *, own: str | None, pins: dict, nee
         whose = f"the board footprint records LCSC Part {own}, another part" if own else "the board footprint is not JLC's (it records no LCSC Part)"
         out["fact"] = f"{ref} ({lc}): CPL rotation not registered: no JLC footprint for {lc} on disk (a .kicad_mod whose LCSC Part is {lc}); {whose}"
         if not matters:
-            out["fact"] += "; KiCad's rotation is written: turned 180 degrees the part is itself, and turned 90 no terminal lands on a pad (§4c G1)"
+            out["fact"] += "; KiCad's rotation is written: " + _self_words(same, fits) + " (§4c G1)"
         out["fails"] = matters
         return out
     jmod = mods[0]

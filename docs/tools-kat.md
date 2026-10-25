@@ -8,6 +8,13 @@ electromagnetic check**. This page records what each tool did on this machine (m
 8 cores, 16 GB; KiCad 10.0.6): scikit-rf, padne and Freerouting measured 2026-10-24, openEMS and gerber2ems 2026-10-25.
 Pinned by `tests/test_tools_kat.py`.
 
+**2026-10-25:** padne's KiCad path runs, in a Linux container (`~/tools/padne-container`, owner approval 2026-10-25;
+below), on the strip, the plane and a new case closer to pcbc's use, a regulator's output pour feeding two loads,
+checked against pcbc's own extraction and ngspice. KiPI is removed by the owner (`docs/direction.md` §0.4c: its
+licence forbids commercial use); its test and driver are gone, and its record is kept under "Not adopted" below.
+FastHenry is removed by the same decision: `~/tools/fasthenry`, its test and its rows are gone, and the fast internal
+inductance method (`docs/inductance.md`) reproduces its three inductances to the published values.
+
 ```
 pytest tests/test_tools_kat.py -rs                                       # 29 min here (openEMS); a missing tool is a skip with its path
 pytest tests/test_tools_kat.py -rs -k "not openems and not gerber2ems"   # the fast tools only, ~15 s
@@ -17,10 +24,13 @@ python tests/fixtures/tools_kat/make_g2e_board.py [--export]             # the g
 ```
 
 Every tool runs as its own process (§0.4b: GPL tools are never imported into pcbc; pcbc has no numpy). The tests find
-them through `PCBC_SKRF_PY`, `PCBC_PADNE`, `PCBC_OPENEMS_PY`, `PCBC_GERBER2EMS_PY`, `PCBC_GERBV` and `PCBC_FREEROUTING`,
-else under `~/tools/`. The Python tools are driven by small scripts in `tests/fixtures/tools_kat/` (`skrf_driver.py`,
-`padne_driver.py`, `openems_driver.py`, `g2e_driver.py`) run with `-I` in the tool's own interpreter; each prints one
-JSON line. Every reference is computed in the test in plain Python from the cited formula, never by the tool under test.
+them through `PCBC_SKRF_PY`, `PCBC_PADNE` (a venv or its interpreter), `PCBC_PADNE_RUN` (padne's container wrapper),
+`PCBC_OPENEMS_PY`, `PCBC_GERBER2EMS_PY`, `PCBC_GERBV` and `PCBC_FREEROUTING`, else under `~/tools/`. The Python tools are
+driven by small scripts in `tests/fixtures/tools_kat/` (`skrf_driver.py`, `padne_driver.py`, `openems_driver.py`,
+`g2e_driver.py`) run with `-I` in the tool's own interpreter; each prints one JSON line. padne's KiCad path runs through
+`padne-run`, which prints one JSON line too (its driver is in the container, `~/tools/padne-container/padne_probe.py`);
+when Docker is not running, or the image is not built, it says so (exit status 3) and the test is a skip with that
+reason. Every reference is computed in the test in plain Python from the cited formula, never by the tool under test.
 
 ## Results
 
@@ -37,7 +47,12 @@ reported 8–27 MCells/s here; expect several times faster on an idle machine.
 | scikit-rf | 2.2.0 | BSD-3-Clause | 〃 | `CPW(has_metal_backside=True)` Z0 / ε_eff: w 0.3 s 0.15 h 0.2 mm; w 1.0 s 0.2 h 1.5 mm; εr 4.5 | Ghione & Naldi, *Electronics Letters* 19(18), 1983, pp. 734–735, with exact K(k) (AGM) | 53.0947 / 53.5336 Ω; ε_eff 3.1346 / 2.8153 | ≤ 1.1e-6 (scikit-rf's Hilberg K/K′) | 1.0 s | **Pass** (≤ 1e-5) |
 | padne | 0.4.dev172 (`f19bf33`) | GPL-3.0-or-later | `~/tools/padne/venv`, source `~/tools/padne/src` | solver only (no KiCad): the strip's copper, both pad edges pinned equipotential | 24.080 mΩ | 24.0802 mΩ | +9.7e-6 | 1.8 s (0.07 s) | **Pass** (the solver) |
 | padne | 〃 | 〃 | 〃 | solver only: the plane's copper, pinned edges | 0.93371 mΩ | 0.93417 mΩ | +4.9e-4 | 1.7 s (0.29 s) | **Pass** (the solver) |
-| padne | 〃 | 〃 | 〃 | KiCad path: the `strip` / `plane` projects, `!padne CURRENT` 1 A, ΔV between two centreline points | IρΔx/(wt) | — | — | — | **Not run on macOS**: pcbnew (below) |
+| padne (container) | 0.4.dev172 (`f19bf33`), KiCad 10.0.7, Python 3.12.3, SciPy backend | GPL-3.0-or-later | `~/tools/padne-container/padne-run` (image `padne-kicad:f19bf33-kicad10.0.7`) | KiCad path: `strip` project (board as saved), `!padne CURRENT` 1 A J2 → J1, ΔV between the mean potentials of the cross-sections x = 20 and 50 mm | IρΔx/(wt) = 14.7429 mV | 14.7429 mV | +2.4e-6 | 5.4–7.1 s (load 2.7 s, solve 0.13 s) | **Pass** (≤ 5e-3) |
+| padne (container) | 〃 | 〃 | 〃 | KiCad path: `plane` project (fill as saved), cross-sections x = 26 and 34 mm | 0.196571 mV | 0.196579 mV | +3.9e-5 | 4.8–7.6 s (load 2.1 s, solve 0.05 s) | **Pass**; the centreline points there read +0.97 % (below) |
+| padne (container) | 〃 | 〃 | 〃 | KiCad path: `pour` project, unfilled zone filled by KiCad (`--refill-zones`), U1.1 → L1.1 2 A and L2.1 1 A; trunk (6 mm, 3 A), cross-sections x = 30 and 52 | 5.405714 mV; pcbc `tool_spice.network` + ngspice: 5.405714 mV (−2.6e-12) | 5.405704 mV | −1.9e-6 (vs pcbc + ngspice: −1.9e-6) | 7.8–9.9 s (refill 1.1 s, load 1.9 s, solve 0.08 s); pcbc + ngspice 0.13–0.22 s | **Pass** (≤ 5e-3) |
+| padne (container) | 〃 | 〃 | 〃 | `pour`, branch A (4 mm, 2 A), x = 88 and 112 | 5.897143 mV; pcbc + ngspice 5.897143 mV | 5.897143 mV | −1.3e-9 (vs pcbc: −1.3e-9) | same run | **Pass** |
+| padne (container) | 〃 | 〃 | 〃 | `pour`, branch B (3 mm, 1 A), y = 32 and 52 | 3.276190 mV; pcbc + ngspice 3.276190 mV | 3.276148 mV | −1.3e-5 (vs pcbc: −1.3e-5) | same run | **Pass** |
+| padne (container) | 〃 | 〃 | 〃 | `pour`, pad to pad: U1.1 → L1.1, U1.1 → L2.1 | pcbc + ngspice (equipotential pads): 27.029 / 21.295 mV | 27.999 / 21.869 mV (point contacts) | +3.6 % / +2.7 % | same run | recorded, **not judged** (below) |
 | openEMS | 0.37.0 (openEMS-Project `974294b`, openEMS `305df56`, CSXCAD 0.7.0 `c46e320`) | GPL-3.0-or-later (CSXCAD LGPL-3.0) | `~/tools/openems/opt`, Python `~/tools/openems/venv` | microstrip Z0, Pozar Ex. 3.7: εr 9.9, h 0.5 mm, w 0.483 mm, t 0; MSL port (telegrapher's extraction), 1 GHz | 49.888 Ω (Hammerstad–Jensen = scikit-rf, row 3's transcription) | 49.603 Ω | −0.57 % | 64 s (113652 cells) | **Pass** (≤ 2 %) |
 | openEMS | 〃 | 〃 | 〃 | same line, against the textbook | 50 Ω (Pozar Ex. 3.7) | 49.603 Ω | −0.79 % | 〃 | (recorded) |
 | openEMS | 〃 | 〃 | 〃 | same line, ε_eff from the port's β | 6.6231 (H–J) / 6.665 (Pozar) | 6.6019 | −0.32 % / −0.95 % | 〃 | **Pass** (≤ 2 %) |
@@ -56,7 +71,7 @@ reported 8–27 MCells/s here; expect several times faster on an idle machine.
 | Freerouting CLI | 2.5.0 (native, build 2026-10-05) | GPL-3.0 | `~/tools/freerouting/freerouting-cli` | hand-written DSN: two crossing nets of SMD pads on 2 layers, width 0.25, clearance 0.2 mm | fully routed pad to pad, clearance ≥ 0.2 mm, inside the board (checked from the SES here), same SES twice | routed, 2 vias, 9 segments, worst clearance 6.375 mm, identical second run | — | 0.5 s | **Pass** |
 
 scikit-rf, padne and Freerouting rows were run three times on 2026-10-24 with the same answers (Freerouting byte for
-byte); the openEMS and gerber2ems rows are one run of the final suite (2026-10-25), with openEMS stopping on a fixed
+byte; the padne container rows, run 2026-10-25, bit for bit); the openEMS and gerber2ems rows are one run of the final suite (2026-10-25), with openEMS stopping on a fixed
 timestep schedule (below). A run of the suite before it, stopping on openEMS's default wall-clock checks, gave the same
 impedances within 0.02 % and the beta-derived eps_eff within 0.3 % (eps_eff,odd); gerber2ems, on the older openEMS
 without that option, moved by 0.007 % between the two runs.
@@ -74,7 +89,8 @@ and driver no longer run and were removed with this change (they are in git hist
 ## Install record
 
 All under `~/tools/<name>/`, each Python tool in its own venv (Python 3.11.4 from pyenv), nothing under `~/Documents`,
-nothing with sudo, no shell profile touched.
+nothing with sudo, no shell profile touched. padne's container image adds 2.14 GB inside Docker Desktop (below);
+`~/tools/INSTALL-NOTES.txt` has every version.
 
 - **scikit-rf**: `python3 -m venv ~/tools/skrf/venv && ~/tools/skrf/venv/bin/pip install scikit-rf==2.2.0` (numpy 2.4.6,
   scipy 1.17.1, pandas 3.1.0).
@@ -89,6 +105,18 @@ nothing with sudo, no shell profile touched.
      Homebrew's existing install. Nothing was downloaded for this.
   3. Its declared runtime dependencies were installed from PyPI plus `pygerber` from github.com/Argmaster/pygerber
      (main), as its `pyproject.toml` declares. Result: `padne 0.4.dev172+gf19bf3398`.
+- **padne in a container** (2026-10-25), `~/tools/padne-container/`: `Dockerfile`, `build.sh`, `padne-run`. Native
+  linux/arm64 on Docker Desktop 20.10.22. The official `kicad/kicad` 10.x images are amd64 only (Docker Hub, read
+  2026-10-25), so the base is `ubuntu:24.04` (pinned by digest, 28.9 MB compressed) with KiCad
+  `10.0.7~ubuntu24.04.1` from `ppa:kicad/kicad-10.0-releases` (`--no-install-recommends`: no libraries), whose `pcbnew`
+  imports in Python 3.12.3. padne `f19bf33` (upstream HEAD) built per its Linux README with the macOS install's one
+  adaptation: no `mkl` wheel exists for aarch64, so `--no-build-isolation`, PARDISO skipped, SciPy solves. Python
+  dependencies pinned to the macOS venv's versions. Two stages (the compiler and CGAL sources stay in the builder).
+  Image `padne-kicad:f19bf33-kicad10.0.7`, id `sha256:419e3eb84487c73c3ea927d1abb58dd5b967549201494bce5f1aba3b454fddec`
+  (a local build: the id is the config's digest), 2.14 GB (KiCad 1.0 GB, padne's venv 1.0 GB, mostly PySide6). First
+  build 27 min, nearly all of it apt downloads at 0.3–0.5 MB/s. padne's own test suite in the image: 720 passed,
+  195 skipped (GUI tests not run). `padne-run` runs it with `--network none --read-only --cap-drop ALL`, the project
+  directory mounted read-only, the work on a copy in the container's tmpfs, a 900 s kill timer.
 - **Freerouting**: `freerouting-cli-2.5.0-macos-arm64.tar.gz` from the v2.5.0 release; sha256
   `515eded3c615c13eaa336d5044f5df042bdb8d67181aac30fd0f7a457f1f93a7`, equal to the release's
   `freerouting-cli-2.5.0-checksums.txt` and to GitHub's asset digest. One file, a GraalVM native arm64 binary (ad-hoc
@@ -128,7 +156,7 @@ Ghione–Naldi, so the CPWG cases use t = 0. No coupled microstrip or stripline 
 pair). The microstrip was not cross-checked against KiCad's own transline code: in KiCad 10.0.6 that code is reachable only from
 the PCB Calculator GUI.
 
-**padne.** The solver is right (0.001 % strip, 0.05 % plane). The KiCad path **cannot run on this Mac**, for two
+**padne.** The solver is right (0.001 % strip, 0.05 % plane). The KiCad path **cannot run on macOS**, for two
 independent reasons:
 
 1. padne loads boards through `pcbnew` (KiCad's SWIG module) in its own interpreter and needs Python ≥ 3.10
@@ -136,12 +164,40 @@ independent reasons:
    **Python 3.9.13** (`/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework`); compiling `padne/kicad.py`
    there is a `SyntaxError` at line 204. So KiCad's bundled Python does not work for padne.
 2. In padne's 3.11 venv, kigadgets finds KiCad's `pcbnew.py`, but `_pcbnew.so` is a 3.9 extension and fails to load
-   (`dlopen ... Library not loaded: @rpath/libwx_osx_cocoau_gl-3.2.0.dylib`; it would be the wrong ABI anyway), and
-   `padne.kicad` then fails at import (`'NoneType' object has no attribute 'BOARD'`). The test skips with that message.
+   (`dlopen ... Library not loaded: @rpath/libwx_osx_cocoau_gl-3.2.0.dylib`; it would be the wrong ABI anyway).
 
-padne supports Linux only (its classifiers and CI). Its KiCad path needs a Linux machine with a KiCad whose `pcbnew`
-imports in Python ≥ 3.10; the fixtures (`strip/`, `plane/` with a `.kicad_sch` carrying `!padne CURRENT i=1A f=J2.1
-t=J1.1` and `!padne COPPER conductivity=58139534.88`) and the test are ready for it, but have never run.
+padne supports Linux only (its classifiers and CI), so the KiCad path runs in a Linux container, `padne-run`
+(2026-10-25). There it is right to 4e-5 on the strip and the plane and to 1.3e-5 on the pour, and it agrees with pcbc's
+own answer on the pour's copper to the same digits. What the container runs shows:
+
+- **Compare cross-sections, not points.** The plane's 1 × 20 mm pads are connected at their centre points, so the
+  current spreads from a point into a 20 mm wide sheet; at the probes (15.5 mm from each contact) the centreline drop is
+  still +0.97 % off the one-dimensional answer. The mean potential of a cross-section is exactly the one-dimensional
+  solution (every other term of a strip's potential is cos(nπs/w) across it, whose mean is zero), so the tests average
+  20 points across each section by the midpoint rule: +3.9e-5. A pcbc check on padne reads section means, or pins
+  edges.
+- **KiCad fills, padne reads.** padne plots the board's saved copper and never fills a zone. The pour fixture is
+  written unfilled, as pcbc emits zones; `padne-run --refill-zones` has KiCad 10.0.7 fill it in the container
+  (`kicad-cli pcb drc --refill-zones --save-board` on a copy), and padne's copper is then 715.97 mm² against the
+  outline's 716 (KiCad rounds the convex corners by half the zone's minimum width). Unfilled, padne would see only the
+  three pads.
+- **The pour against pcbc.** A regulator pad U1.1 and two load pads, L1.1 drawing 2 A and L2.1 drawing 1 A, on a T of
+  uniform strips (trunk 6 mm, branches 4 and 3 mm). pcbc's answer on the same copper: each leg as wide segments through
+  `tool_spice.network` (its centreline resistance, pads as nodes, only copper outside a pad charged), cut at the
+  sections, solved by ngspice-47 (`tool_spice.solve`, which writes its deck and runs it through `src/pcbc/ngspice.py`,
+  the one solve every current split the build judges goes through). The drop between sections agrees to 1.3e-5 on every leg, and the signs
+  agree (the current flows out from U1.1). It is a tree, so each leg's current is fixed by the declared loads; what
+  the case proves is the whole chain: the fill, the directives (`CURRENT f=load t=U1.1` draws at the load and returns
+  at the regulator), the conductivity and the stackup's 35 µm on one side, pcbc's widths, lengths and ngspice on the
+  other. pcbc's extraction itself has no pour model (`tool_spice` reports a poured net `not checked`); a pour of
+  uniform strips is the shape where its segment model and the copper are the same thing.
+- **Pad-to-pad drops differ, and should.** padne's U1.1 → L1.1 is 3.6 % above pcbc's and U1.1 → L2.1 2.7 % above:
+  padne's point contacts add the spreading term below (it grows as the mesh is refined), and pcbc's 1-D legs meet at the
+  junction's centre where the copper is two-dimensional. Recorded, not judged; a requirement on a pad-to-pad drop needs
+  an agreed contact model before either number can judge it.
+- **Time.** A `padne-run` is 5–10 s on these boards, of which padne's solve is under 0.15 s: container start and exit
+  about 3 s, pcbnew's import and plotting the board 2–3 s, KiCad's refill 1 s. The first run after Docker starts took
+  20 s. That is commit-time, not inner-loop, speed (`docs/direction.md` §0.4).
 
 A semantic difference that matters for any translation: **padne connects an SMD pad at one point, its centre** (only
 through-hole pads connect around their ring). The pad-to-pad drop therefore carries a contact term that grows as the
@@ -155,7 +211,8 @@ mesh is refined. Measured with padne's solver on the strip's full copper (51 × 
 
 It does not converge (a point contact on a sheet is a logarithmic singularity), while the gradient in the uniform region
 is exact. A pcbc check built on padne must read cross-sections or pin a pad's edge, never compare padne's pad-to-pad
-number with an equipotential-pad model (KiPI's was one); that is why the KiCad-path test compares two interior probes.
+number with an equipotential-pad model such as KiPI's or pcbc's; that is why the KiCad-path tests compare two interior
+cross-sections.
 
 **openEMS.** Headless, deterministic (with the option below), and right: every known answer lands within 1 % of the
 published closed form (the loop's by extrapolation, below), and the microstrip converges onto Hammerstad–Jensen
@@ -236,6 +293,9 @@ audit: no "route these nets only" option, and no per-link widths, station order 
 
 - **scikit-rf**: BSD-3-Clause.
 - **padne**: GPL-3.0-or-later (`LICENSE`, `pyproject.toml`). Separate process only (§0.4b).
+- **padne in its container**: padne GPL-3.0-or-later, KiCad GPL-3.0-or-later, CGAL (compiled into padne's mesher)
+  GPL-3.0-or-later / LGPL-3.0 by package, PySide6 LGPL-3.0, pygerber MIT, numpy/scipy/shapely BSD-3-Clause; all in
+  the container, run as a separate process; nothing restricts use on a board for sale.
 - **Freerouting**: GPL-3.0. Separate process only.
 - **openEMS**: GPL-3.0-or-later; **CSXCAD**: LGPL-3.0-or-later; **fparser**: LGPL-3.0; TinyXML: zlib. Run as their own
   process (§0.4b), which per §0.4c does not restrict use on commercial boards. Build dependencies: Boost (BSL-1.0),
@@ -257,3 +317,6 @@ audit: no "route these nets only" option, and no per-link widths, station order 
   (`~/Library/Caches/pip`, ~300 MB added) and Homebrew's cache of the bottle manifests its `--dry-run` fetched. No
   Homebrew formula was installed or upgraded; conda could not register the prefix in `~/.conda/environments.txt` (that
   file is root-owned) and wrote nothing there.
+- The container work (2026-10-25) started Docker Desktop (it was not running) and left in it the image (2.14 GB), the
+  pinned `ubuntu:24.04` base and 2.36 GB of build cache (`docker builder prune` reclaims the cache). No container is left
+  running; `padne-run` removes each container when it exits. Nothing else outside `~/tools`.

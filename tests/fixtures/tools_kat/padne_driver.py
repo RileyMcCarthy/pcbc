@@ -1,13 +1,11 @@
-"""Run in padne's own interpreter (GPL-3, never imported into pcbc's process: docs/direction.md §0.4b). Two modes,
-each printing one JSON object.
+"""Run in padne's own interpreter (GPL-3, never imported into pcbc's process: docs/direction.md §0.4b). Prints one
+JSON object.
 
-    $PCBC_PADNE/bin/python -I padne_driver.py kicad PROJECT.kicad_pro PROBES_JSON
     $PCBC_PADNE/bin/python -I padne_driver.py sheet SPEC_JSON
 
-kicad: padne's own path (pcbnew loads the board, the schematic's `!padne` directives wire the sources). Prints the
-potential at each probe point on F.Cu, or {"skip": why} when pcbnew cannot be imported in this interpreter.
-
-sheet: padne's mesher and solver on a polygon given directly (no KiCad), as padne's own tests build problems.
+padne's mesher and solver on a polygon given directly (no KiCad), as padne's own tests build problems. This is the
+solver-only path, which runs on macOS; padne's KiCad path (pcbnew reads the board) needs Linux and runs in a container
+through padne-run (`PCBC_PADNE_RUN`, docs/tools-kat.md), whose own driver reads the board.
 SPEC_JSON: {"polygon": [[x, y], ...] (mm), "pins_a": [[x, y], ...], "pins_b": [...], "amps": I,
             "conductance": sheet conductance in S (sigma * t, S/mm * mm), "probes": [[x, y], ...],
             "max_size": mm (optional)}
@@ -20,7 +18,6 @@ import json
 import sys
 import time
 from importlib.metadata import version
-from pathlib import Path
 
 
 def potential_at(solution, layer_index: int, x: float, y: float) -> float:
@@ -45,36 +42,6 @@ def potential_at(solution, layer_index: int, x: float, y: float) -> float:
 
 def n_vertices(solution) -> int:
     return sum(len(m.vertices) for ls in solution.layer_solutions for m in ls.meshes)
-
-
-def kicad(project: str, probes_json: str) -> dict:
-    import contextlib
-
-    try:
-        # padne finds pcbnew itself (a direct import, then kigadgets' search of the KiCad install); kigadgets prints
-        # its diagnosis on stdout, which is kept off this driver's JSON.
-        with contextlib.redirect_stdout(sys.stderr):
-            from padne import kicad as pk, solver
-        if getattr(pk, "pcbnew", None) is None:
-            raise ImportError("padne.kicad found no pcbnew")
-    except Exception as e:  # ImportError, a dlopen failure of KiCad's _pcbnew, or padne's AttributeError on None
-        return {"skip": f"padne cannot load KiCad boards here: pcbnew is not importable by {sys.executable} "
-                        f"(Python {sys.version.split()[0]}): {type(e).__name__}: {str(e).splitlines()[0][:160]}"}
-    probes = json.loads(probes_json)
-    t0 = time.perf_counter()
-    prob = pk.load_kicad_project(Path(project))
-    t1 = time.perf_counter()
-    sol = solver.solve(prob)
-    t2 = time.perf_counter()
-    li = next(i for i, layer in enumerate(prob.layers) if layer.name == "F.Cu")
-    return {
-        "padne": version("padne"),
-        "conductance": prob.layers[li].conductance,
-        "probes": [potential_at(sol, li, x, y) for x, y in probes],
-        "vertices": n_vertices(sol),
-        "seconds_load": t1 - t0,
-        "seconds_solve": t2 - t1,
-    }
 
 
 def sheet(spec_json: str) -> dict:
@@ -115,8 +82,9 @@ def sheet(spec_json: str) -> dict:
 
 
 def main() -> int:
-    mode = sys.argv[1]
-    out = kicad(sys.argv[2], sys.argv[3]) if mode == "kicad" else sheet(sys.argv[2])
+    if sys.argv[1] != "sheet":
+        raise SystemExit(f"unknown mode {sys.argv[1]!r}: only `sheet` (the KiCad path is padne-run's)")
+    out = sheet(sys.argv[2])
     print(json.dumps(out))
     return 0
 

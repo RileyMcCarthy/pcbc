@@ -1,14 +1,14 @@
 """The KiCad 10 boards of the tools known-answer tests (`docs/tools-kat.md`, audit A3): plain s-expressions, nothing
 from pcbc's emitter, so an answer is the tool's and the hand calculation's alone.
 
-Two cases, each a project directory (`.kicad_pcb`, `.kicad_pro`, and a `.kicad_sch` carrying padne's directives):
+Three cases, each a project directory (`.kicad_pcb`, `.kicad_pro`, and a `.kicad_sch` carrying padne's directives):
 
 - `strip`: one F.Cu track, 1.0 mm wide, between two 1.0 mm square SMD pads 50 mm apart. The track's round ends lie
   inside the pads, so the copper is one 51 x 1 mm rectangle and the copper between the pads' inner edges is a
   49 x 1 mm strip: R = rho * 49 / (1.0 * 0.035).
 - `plane`: a filled F.Cu zone, 40 x 20 mm, with a 1 x 20 mm SMD pad across each end. The pads span the plane's full
   width, so the current is one-dimensional and the plane between the pads' inner edges is 38 x 20 mm:
-  R = rho * 38 / (20 * 0.035). The fill is written in the file (KiPI reads saved fills and never fills itself).
+  R = rho * 38 / (20 * 0.035). The fill is written in the file (the board is read as saved; nothing refills it).
 
 The stackup is written: 35 um outer copper, the thickness every reference uses. The test imports the dimensions
 below, so the geometry and the reference come from one place.
@@ -43,6 +43,20 @@ PLANE_Y0, PLANE_Y1 = 10.0, 30.0
 PLANE_W = PLANE_Y1 - PLANE_Y0  # 20 mm
 PLANE_PAD = 1.0  # pad length along x
 PLANE_L = (PLANE_X1 - PLANE_X0) - 2 * PLANE_PAD  # 38 mm
+
+# pour: a regulator's output pour on F.Cu, net VOUT, shaped as a T: a trunk from the regulator's output pad U1.1 to a
+# junction, branch A on to the first load's pad L1.1, branch B off the junction to the second load's L2.1. Every leg
+# is a uniform strip, so far from the pads and the junction the current in it is one-dimensional and its drop is
+# I rho dx / (w t) with I fixed by the declared loads alone (a tree). The zone is written unfilled, as pcbc emits
+# zones: KiCad fills it (padne-run --refill-zones), and every pad lies inside it, so the copper is the outline.
+POUR_Y = 20.0  # the trunk's and branch A's centreline
+TRUNK_W, TRUNK_X0, TRUNK_X1 = 6.0, 10.0, 76.0  # trunk: x 10..76, y 17..23; its last 6 mm is the junction
+BRANCH_A_W, BRANCH_A_X1 = 4.0, 126.0  # branch A: x 76..126, y 18..22
+BRANCH_B_W, BRANCH_B_X, BRANCH_B_Y1 = 3.0, 73.0, 63.0  # branch B: x 71.5..74.5, y 23..63
+POUR_PAD = 2.0  # square pad side
+POUR_PADS = {"U1": (12.0, POUR_Y), "L1": (124.0, POUR_Y), "L2": (BRANCH_B_X, 61.0)}
+POUR_AMPS = {"L1": 2.0, "L2": 1.0}  # the loads' declared currents, each drawn from the regulator's pad
+JUNCTION = (BRANCH_B_X, POUR_Y)  # where the three legs' centrelines meet
 
 
 def uid(*parts: object) -> str:
@@ -235,6 +249,46 @@ def plane_board() -> str:
     return board(c, body)
 
 
+def pour_outline() -> list[tuple[float, float]]:
+    """The T's outline, clockwise on screen (KiCad's y points down)."""
+    ty0, ty1 = POUR_Y - TRUNK_W / 2, POUR_Y + TRUNK_W / 2
+    ay0, ay1 = POUR_Y - BRANCH_A_W / 2, POUR_Y + BRANCH_A_W / 2
+    bx0, bx1 = BRANCH_B_X - BRANCH_B_W / 2, BRANCH_B_X + BRANCH_B_W / 2
+    return [(TRUNK_X0, ty0), (TRUNK_X1, ty0), (TRUNK_X1, ay0), (BRANCH_A_X1, ay0), (BRANCH_A_X1, ay1), (TRUNK_X1, ay1),
+            (TRUNK_X1, ty1), (bx1, ty1), (bx1, BRANCH_B_Y1), (bx0, BRANCH_B_Y1), (bx0, ty1), (TRUNK_X0, ty1)]
+
+
+POUR_AREA = (TRUNK_X1 - TRUNK_X0) * TRUNK_W + (BRANCH_A_X1 - TRUNK_X1) * BRANCH_A_W \
+    + (BRANCH_B_Y1 - (POUR_Y + TRUNK_W / 2)) * BRANCH_B_W  # 716 mm2
+
+
+def pour_board() -> str:
+    c = "pour"
+    body = "".join(footprint(c, ref, x, y, "VOUT", (POUR_PAD, POUR_PAD)) for ref, (x, y) in POUR_PADS.items())
+    xy = " ".join(f"(xy {_g(x)} {_g(y)})" for x, y in pour_outline())
+    body += f"""\t(zone
+\t\t(net "VOUT")
+\t\t(layer "F.Cu")
+\t\t(uuid "{uid(c, 'zone')}")
+\t\t(hatch edge 0.5)
+\t\t(connect_pads yes
+\t\t\t(clearance 0.2)
+\t\t)
+\t\t(min_thickness 0.25)
+\t\t(filled_areas_thickness no)
+\t\t(fill
+\t\t\t(thermal_gap 0.5)
+\t\t\t(thermal_bridge_width 0.5)
+\t\t)
+\t\t(polygon
+\t\t\t(pts {xy})
+\t\t)
+\t)
+"""
+    body += edge(c, TRUNK_X0 - 5, POUR_Y - 8, BRANCH_A_X1 + 5, BRANCH_B_Y1 + 5)
+    return board(c, body)
+
+
 def project(name: str) -> str:
     pro = {
         "board": {
@@ -287,12 +341,18 @@ DIRECTIVES = [
 ]
 
 
+# The pour: each load draws its declared current out of the copper at its pad and returns it at the regulator's pad.
+POUR_DIRECTIVES = [f"!padne CURRENT i={POUR_AMPS[ref]:g}A f={ref}.1 t=U1.1" for ref in sorted(POUR_AMPS)]
+POUR_DIRECTIVES += DIRECTIVES[1:]
+
+
 def files() -> dict[str, str]:
     out: dict[str, str] = {}
-    for name, text in (("strip", strip_board()), ("plane", plane_board())):
+    for name, text, directives in (("strip", strip_board(), DIRECTIVES), ("plane", plane_board(), DIRECTIVES),
+                                   ("pour", pour_board(), POUR_DIRECTIVES)):
         out[f"{name}/{name}.kicad_pcb"] = text
         out[f"{name}/{name}.kicad_pro"] = project(name)
-        out[f"{name}/{name}.kicad_sch"] = schematic(name, DIRECTIVES)
+        out[f"{name}/{name}.kicad_sch"] = schematic(name, directives)
     return out
 
 

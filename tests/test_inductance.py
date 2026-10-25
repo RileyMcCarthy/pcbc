@@ -1,9 +1,9 @@
 """The inner loop's inductance method (`pcbc.inductance`, `docs/direction.md` §0.4c), against published values.
 
 Every reference is computed here from its cited source, never by the code under test. Each test names the mutation
-of `src/pcbc/inductance.py` it fails under; the mutation run is recorded in `docs/inductance.md`.
+of `src/pcbc/inductance.py` it fails under; `tools/mutate_inductance.py` applies every one and checks it is caught.
 
-The known-answer table (also in `docs/inductance.md`):
+The known-answer table:
 
 | case | published | pcbc | error |
 |---|---|---|---|
@@ -114,12 +114,14 @@ def test_rectangular_loop_100x50():
     assert -2.1e-4 < _err(got.nh, ref) < -1.7e-4, got
     assert round(got.nh, 3) == 254.830
     assert got.images == 0.0 and len(got.partial) == 4
+    assert math.fsum(got.rows) == pytest.approx(got.nh, rel=1e-12) and got.rows[0] == pytest.approx(got.rows[2], rel=1e-12)
 
 
 def test_parallel_bars_mutual_against_grover_filaments():
     """Two 1 x 1 x 100 mm bars 50 mm apart: Grover's filaments 16.5120 nH; Hoer-Love 16.5122 (the sections' GMD is
     the centre distance to 1e-5 here). Antiparallel is the negative; shifted along the axis it is Grover's
-    unequal-filament form. Mutation: `parallel_bars` passing dy as dx (`dx=dy`)."""
+    unequal-filament form; a flat track 0.3 mm above another is Hoer-Love with the offset along the thicknesses, not
+    the widths. Mutation: `mutual` handing the vertical offset to the widths (`_dot(lat, up), _dot(lat, across)`)."""
     a = Bar((0, 0, 0), (100, 0, 0), 1.0, 1.0)
     b = Bar((0, 50, 0), (100, 50, 0), 1.0, 1.0)
     ref = grover_filaments(100.0, 50.0)
@@ -130,12 +132,15 @@ def test_parallel_bars_mutual_against_grover_filaments():
     assert mutual(a, c) == pytest.approx(grover_filaments(100.0, 30.0), rel=1e-4)
     shifted = ind.filament_parallel(0, 100, 40, 140, 50.0)
     assert mutual(a, Bar((40, 50, 0), (140, 50, 0), 1.0, 1.0)) == pytest.approx(shifted, rel=1e-4)
+    flat, above = Bar((0, 0, 0), (10, 0, 0), 1.0, 0.035), Bar((0, 0, 0.3), (10, 0, 0.3), 1.0, 0.035)
+    assert mutual(flat, above) == pytest.approx(ind.parallel_bars(1.0, 0.035, 0, 10, 1.0, 0.035, 0, 10, 0.0, 0.3), rel=1e-12)
+    assert mutual(flat, above) > 1.02 * ind.parallel_bars(1.0, 0.035, 0, 10, 1.0, 0.035, 0, 10, 1.3, 0.0)
 
 
 def test_johnson_graham_via_example():
     """Johnson and Graham (1993) ch. 7: a via 0.063 in long and 0.016 in across is 1.2 nH (two digits); their formula
     gives 1.2023 (+0.19 %). The same via's partial inductance (tube, mid-wall) and Goldfarb-Pucel's number differ by
-    factors (0.68 and 0.46 nH): a via has no inductance of its own outside a loop.
+    factors (0.61 and 0.46 nH): a via has no inductance of its own outside a loop.
     Mutation: `via_johnson_graham` with ln(2h/d)."""
     got = ind.via_johnson_graham(0.063, 0.016)
     assert abs(_err(got, 1.2)) < 0.005 and round(got, 4) == 1.2023
@@ -200,11 +205,30 @@ def test_decimal_path_agrees_and_catches_cancellation():
     """A 100 x 0.1 x 0.0152 mm inner-layer track loses 1e-4 in double precision (measured against 60-digit mpmath:
     159.147031009 nH); the sum falls back to `decimal` and gets every digit. A short bar stays in floats.
     Mutation: `HL_FLOAT_TOL` = 1e9 (never fall back)."""
-    ind._hl_sum.cache_clear()
+    ind._hl_float.cache_clear()
+    ind._hl_decimal.cache_clear()
     got = ind.bar_self(100.0, 0.1, 0.0152)
     assert got == pytest.approx(159.147031009263, rel=1e-10)
     assert ind._hl_sum(0.1, 0.0152, 100.0, 0.1, 0.0152, 100.0, 0.0, 0.0, 0.0)[1] is True
     assert ind._hl_sum(0.16, 0.035, 3.0, 0.16, 0.035, 3.0, 0.0, 0.0, 0.0)[1] is False
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        (0.16, 0.035, 0.0, 0.87, 0.16, 0.035, 0.89, 1.51, -0.02, -3.095),  # c3_usb: a track and another's image
+        (0.16, 0.035, 0.0, 0.8271, 0.16, 0.035, 0.775, 1.725, -3.65, 0.0),  # c3_usb: two tracks 3.65 mm apart
+        (0.16, 0.035, 0.0, 0.714, 0.16, 0.035, -1.911, -1.0945, 2.4, -0.4558),  # node: a track and an image
+    ],
+)
+def test_bars_apart_are_averaged_to_the_exact_sum(case):
+    """Where double precision cancels and the bars are `APART` (3) half-sections apart or more, Grover's filaments
+    averaged over both sections replace the 45-digit sum: under 1e-8 from it. Mutation: the average's 1/16 written
+    1/8."""
+    w1, t1, s10, s11, w2, t2, s20, s21, dx, dy = case
+    args = (w1, t1, s11 - s10, w2, t2, s21 - s20, dx - w2 / 2 + w1 / 2, dy - t2 / 2 + t1 / 2, s20 - s10)
+    assert ind._hl_float(*args) is None  # the case is one the fallback serves
+    assert ind.parallel_bars(*case) == pytest.approx(0.1 * ind._hl_decimal(*args), rel=1e-8)
 
 
 def _gl(n):
@@ -242,8 +266,8 @@ def test_campbell_against_quadrature(p0, p1, q0, q1):
 
 
 def test_perpendicular_conductors_do_not_couple():
-    """A via and a track: dl . dl' = 0. Mutation: `mutual`'s perpendicular test removed (falls to the filaments, which
-    must also give 0 - pinned there by `filament_mutual`'s own test, so the mutation pins `abs(c) < 1e-12`)."""
+    """A via and a track: dl . dl' = 0. No mutation pins it: the zero is structural (every formula carries the cos e
+    factor), so removing either early return still gives 0; the test states the rule."""
     via = Bar((1, 0, 0), (1, 0, 1.5), 0.16, kind="tube")
     trk = Bar((0, 0, 1.5), (3, 0, 1.5), 0.16, 0.035)
     assert mutual(via, trk) == 0.0 and ind.filament_mutual((0, 0, 0), (3, 0, 0), (1, 0, 0), (1, 0, 2)) == 0.0
@@ -321,7 +345,8 @@ def test_a_loop_that_does_not_close_is_a_fact():
 def test_a_trace_and_two_vias_over_a_plane():
     """A 10 mm track at h with a via to the plane at each end: the image loop equals the track's own term plus the two
     vias' (each half its doubled tube) plus their mutual terms; summed independently here from the primitives.
-    Mutation: `loop_inductance` leaving out the image terms."""
+    Mutations: `loop_inductance` leaving out the image terms; counting each cross image pair once (its symmetry,
+    M(i, image j) = M(j, image i), is why each is evaluated once and counted twice)."""
     h, w, t, r = 0.2279, 0.2, 0.035, 0.11
     via1 = Bar((0, 0, 0), (0, 0, h), r, kind="tube")
     trk = Bar((0, 0, h), (10, 0, h), w, t)
@@ -330,5 +355,25 @@ def test_a_trace_and_two_vias_over_a_plane():
     vias = ind.tube_self(2 * h, r) / 2 * 2
     pair = 2 * (mutual(via1, via2) + mutual(via1, image(via2)))
     assert got.nh == pytest.approx(ind.segment_over_plane(10, w, t, h) + vias + pair, rel=1e-12)
+    assert math.fsum(got.rows) == pytest.approx(got.nh, rel=1e-12)
+    assert mutual(via1, image(via2)) == pytest.approx(mutual(via2, image(via1)), rel=1e-12)
     # the plane lowers it well under the track's free-space partial inductance
     assert got.nh < 0.5 * ind.bar_self(10, w, t)
+
+
+def test_a_via_pair_across_a_plate_pair_is_a_two_wire_line():
+    """Between two perfect planes d apart, a via pair is a two-wire line of length d: L = 0.2 d ln(s^2/(r1 r2)) nH.
+    Checked against pcbc's own 3-D primitives: two antiparallel tubes, the long limit per unit length of their loop
+    (self + self - 2 mutual) is the same logarithm, which is what the plates' endless images make of the pair.
+    Mutation: `cavity_pair` with ln(s / (r1 r2))."""
+    s, r1, r2, d = 1.6, 0.109, 0.15, 1.065
+    X = 400.0
+
+    def pair(length):
+        return ind.tube_self(length, r1) + ind.tube_self(length, r2) - 2 * ind.filament_parallel(0, length, 0, length, s)
+
+    per = (pair(2 * X) - pair(X)) / X
+    assert ind.cavity_pair(s, r1, r2, d) == pytest.approx(d * per, rel=1e-5)
+    assert ind.cavity_pair(s, r1, r2, d) == pytest.approx(0.2 * d * math.log(s * s / (r1 * r2)), rel=1e-12)
+    with pytest.raises(OutOfRange, match="overlap"):
+        ind.cavity_pair(0.2, 0.109, 0.109, d)

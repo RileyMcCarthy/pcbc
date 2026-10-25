@@ -10,7 +10,7 @@ the de-embedding of its port; it must state them in its own output (`"notes"`).
 What is expected, before anything is measured: openEMS's high-frequency inductance is the lower (pcbc's conductors carry
 a uniform current; the HF current crowds, which lowers L), by 6-12 % on a long track over a plane against the TEM
 microstrip (`test_inductance.py`). The tolerance below is that expectation; the first real run replaces it with the
-measured error, per geometry, in `docs/inductance.md`.
+measured error, per geometry, in this docstring.
 """
 
 from __future__ import annotations

@@ -1,7 +1,7 @@
 """Partial and loop inductance of straight copper in closed form: the inner loop's fast method (`docs/direction.md`
 §0.4c). openEMS is the judge at commit; this is the millisecond estimate an AI iterates on. Every formula here is a
 published closed form, validated against published values in `tests/test_inductance.py`, with the measured error
-stated there and in `docs/inductance.md`. Pure Python and `math` (and `decimal` for one exact formula's cancellation).
+stated there. Pure Python and `math` (and `decimal` for one exact formula's cancellation).
 
 Units: lengths in mm, inductance in nH. mu0/4pi = 1e-7 H/m = 0.1 nH/mm (`MU0_4PI`; mu0 = 4pi x 1e-7 H/m, the value
 Rosa, Grover and FastHenry use; the 2019 SI mu0 is larger by 5.5e-10, far under anything printed).
@@ -20,7 +20,8 @@ The closed forms, their sources and where each holds:
    "Inductance calculations in a complex integrated circuit environment", IBM J. Res. Dev. 16(5), 470-481 (1972)).
    Exact for any size and spacing under uniform current. The 64 terms cancel by about (length^4 / (w1 t1 w2 t2)), so
    when double precision would lose more than `HL_FLOAT_TOL` the same formula is evaluated in 45-digit `decimal`
-   (8 ms instead of 50 us); the answer is the formula's either way.
+   (8 ms instead of 50 us), or, for bars at least `APART` half-sections apart, Grover's filaments are averaged over
+   both sections by Gauss-Legendre (under 1e-8 from the exact sum, measured).
 2. **Two straight filaments, parallel** (`filament_parallel`): Grover, *Inductance Calculations* (1946), parallel
    filaments of unequal length in any axial position (Rosa 1908's form for equal, aligned filaments):
    M = (mu0/4pi) sum of +-F(z), F(z) = z asinh(z/d) - sqrt(z^2 + d^2). Exact for filaments. Used for two parallel
@@ -52,6 +53,11 @@ The closed forms, their sources and where each holds:
    ideal return current would fall where the plane has no copper, and refuses a number past its limit), and at
    frequencies where the return current follows the path of least inductance (the plane thicker than a skin depth:
    3.6 MHz for 35 um copper, 19 MHz for 15.2 um).
+
+6. **Two vias across a plate pair** (`cavity_pair`): the same image theory between two parallel planes makes the vias
+   a two-wire line of length d (Paul 2010): L = d (mu0/2pi) ln(s^2/(r1 r2)). Used where a loop's route goes through
+   its own net's plane beyond the reference plane (a 4-layer board's 3V3 plane under its GND plane); the part above the
+   reference plane is item 5's, and the reference plane separates the two fields, so the two add.
 
 Two published via formulas are kept as references, not used in a loop: Goldfarb and Pucel, "Modeling via hole grounds
 in microstrip", IEEE Microwave Guided Wave Lett. 1(6), 135-137 (1991), and Johnson and Graham, *High-Speed Digital
@@ -177,36 +183,80 @@ def _axis(v0: float, v1: float, v2: float, v3: float) -> tuple[tuple[float, int]
 
 
 @functools.lru_cache(maxsize=65536)
-def _hl_sum(a: float, b: float, l1: float, d: float, c: float, l2: float, E: float, P: float, l3: float) -> tuple[float, bool]:
-    """Hoer and Love's sum over the 64 corners, divided by a b c d (a length, mm): bar 1 is x in [0, a], y in [0, b],
-    z in [0, l1]; bar 2 is x in [E, E + d], y in [P, P + c], z in [l3, l3 + l2]; current along +z in both. Returns
-    (value, whether it needed `decimal`). The corners are q_i = E - a, E + d - a, E + d, E (and r_j, s_k alike) with
-    the sign (-1)^(i+j+k) (0-based), which `_axis` folds."""
+def _hl_float(a: float, b: float, l1: float, d: float, c: float, l2: float, E: float, P: float, l3: float) -> float | None:
+    """Hoer and Love's sum over the 64 corners, divided by a b c d (a length, mm), in double precision; None when the
+    terms cancel past `HL_FLOAT_TOL`. Bar 1 is x in [0, a], y in [0, b], z in [0, l1]; bar 2 is x in [E, E + d],
+    y in [P, P + c], z in [l3, l3 + l2]; current along +z in both. The corners are q_i = E - a, E + d - a, E + d, E
+    (and r_j, s_k alike) with the sign (-1)^(i+j+k) (0-based), which `_axis` folds."""
     qs = _axis(E - a, E + d - a, E + d, E)
     rs = _axis(P - b, P + c - b, P + c, P)
     ss = _axis(l3 - l1, l3 + l2 - l1, l3 + l2, l3)
-    terms = [nq * nr * ns * _hl_f(q, r, s) for q, nq in qs for r, nr in rs for s, ns in ss]
-    total = math.fsum(terms)
+    total = math.fsum(nq * nr * ns * _hl_f(q, r, s) for q, nq in qs for r, nr in rs for s, ns in ss)
     extent = max(abs(E - a), abs(E + d)) + max(abs(P - b), abs(P + c)) + max(abs(l3 - l1), abs(l3 + l2))
     if total != 0.0 and 2.2e-16 * extent**5 / abs(total) <= HL_FLOAT_TOL:
-        return total / (a * b * c * d), False
+        return total / (a * b * c * d)
+    return None
+
+
+@functools.lru_cache(maxsize=65536)
+def _hl_decimal(a: float, b: float, l1: float, d: float, c: float, l2: float, E: float, P: float, l3: float) -> float:
+    """`_hl_float`'s sum in 45-digit `decimal`: the same formula, every digit."""
+    qs = _axis(E - a, E + d - a, E + d, E)
+    rs = _axis(P - b, P + c - b, P + c, P)
+    ss = _axis(l3 - l1, l3 + l2 - l1, l3 + l2, l3)
     with decimal.localcontext(_DEC):
         acc = decimal.Decimal(0)
         for q, nq in qs:
             for r, nr in rs:
                 for s, ns in ss:
                     acc += nq * nr * ns * _hl_f_dec(q, r, s)
-        return float(acc / (decimal.Decimal(a) * decimal.Decimal(b) * decimal.Decimal(c) * decimal.Decimal(d))), True
+        return float(acc / (decimal.Decimal(a) * decimal.Decimal(b) * decimal.Decimal(c) * decimal.Decimal(d)))
+
+
+def _hl_sum(a: float, b: float, l1: float, d: float, c: float, l2: float, E: float, P: float, l3: float) -> tuple[float, bool]:
+    """Hoer and Love exactly: (the sum over a b c d, whether it needed `decimal`)."""
+    v = _hl_float(a, b, l1, d, c, l2, E, P, l3)
+    return (v, False) if v is not None else (_hl_decimal(a, b, l1, d, c, l2, E, P, l3), True)
+
+
+APART = 3.0
+"""Two parallel bars whose axes are at least this many times their half-sections apart (max(w, t)/2 each, summed) and
+whose Hoer-Love sum cancels past `HL_FLOAT_TOL` in double precision are averaged over their sections instead of
+summed in `decimal`: 4 x 2 Gauss-Legendre points across each width and thickness of Grover's parallel-filament form.
+Against the 45-digit sum it errs by under 1e-8 from 3 half-sections apart (1e-5 at 1.5), in a quarter of the time."""
+
+_GL4 = None
+
+
+def _apart_bars(w1: float, t1: float, s10: float, s11: float, w2: float, t2: float, s20: float, s21: float, dx: float, dy: float) -> float:
+    global _GL4
+    if _GL4 is None:
+        _GL4 = _gauss_legendre(4)
+    g2 = ((-1.0 / math.sqrt(3.0), 1.0), (1.0 / math.sqrt(3.0), 1.0))
+    tot = 0.0
+    for xa, wa in _GL4:
+        for ya, wya in g2:
+            for xb, wb in _GL4:
+                for yb, wyb in g2:
+                    d = math.hypot(dx + xb * w2 / 2 - xa * w1 / 2, dy + yb * t2 / 2 - ya * t1 / 2)
+                    tot += wa * wya * wb * wyb * filament_parallel(s10, s11, s20, s21, d)
+    return tot / 16.0
 
 
 def parallel_bars(w1: float, t1: float, s10: float, s11: float, w2: float, t2: float, s20: float, s21: float, dx: float, dy: float) -> float:
     """Mutual inductance (nH) of two parallel bars with uniform current in the same direction (Hoer and Love 1965):
     bar 1 has cross-section w1 x t1 centred at (0, 0) and spans [s10, s11] along the axis; bar 2 is w2 x t2 centred at
-    (dx, dy) (dx along the widths, dy along the thicknesses) and spans [s20, s21]. Exact for any geometry."""
+    (dx, dy) (dx along the widths, dy along the thicknesses) and spans [s20, s21]. Exact for any geometry (`APART`
+    for the one approximation, under 1e-8)."""
     if min(w1, t1, w2, t2) <= 0 or s11 <= s10 or s21 <= s20:
         raise OutOfRange(f"a bar needs a positive width, thickness and length (got {w1}, {t1}, [{s10}, {s11}]; {w2}, {t2}, [{s20}, {s21}])")
-    v, _ = _hl_sum(w1, t1, s11 - s10, w2, t2, s21 - s20, dx - w2 / 2 + w1 / 2, dy - t2 / 2 + t1 / 2, s20 - s10)
-    return MU0_4PI * v
+    args = (w1, t1, s11 - s10, w2, t2, s21 - s20, dx - w2 / 2 + w1 / 2, dy - t2 / 2 + t1 / 2, s20 - s10)
+    v = _hl_float(*args)
+    if v is not None:
+        return MU0_4PI * v
+    if math.hypot(dx, dy) >= APART * (max(w1, t1) + max(w2, t2)) / 2.0:
+        return _apart_bars(w1, t1, s10, s11, w2, t2, s20, s21, dx, dy)
+    return MU0_4PI * _hl_decimal(*args)
 
 
 def bar_self(l: float, w: float, t: float) -> float:
@@ -488,7 +538,8 @@ def _bar_frame(u: P3) -> tuple[P3, P3]:
 def mutual(c1: Bar, c2: Bar) -> float:
     """Partial mutual inductance (nH) of two conductors, signed by their currents' directions; `mutual(c, c)` is c's
     partial self inductance. Parallel bars: Hoer and Love. Parallel tubes: coaxial (exact) or apart (Grover's filaments
-    at the axis distance). Perpendicular: 0. Otherwise Campbell's filaments at the centrelines."""
+    at the axis distance). Perpendicular: 0. Otherwise Campbell's filaments, averaged over both widths when the bars
+    are within `WIDTH_RESOLVE` widths of each other, at the centrelines when farther apart."""
     u1, u2 = c1.unit, c2.unit
     c = _dot(u1, u2)
     if abs(c) < 1e-12:
@@ -525,12 +576,15 @@ def mutual(c1: Bar, c2: Bar) -> float:
 @dataclass(frozen=True)
 class LoopL:
     """A loop's inductance (nH) and its parts: each conductor's partial self inductance, the sum of the mutual terms
-    between distinct conductors, and the sum of the terms with the images (0 without a plane)."""
+    between distinct conductors, the sum of the terms with the images (0 without a plane), and each conductor's row of
+    the sum (its self term, its mutual terms and its image terms; the rows add up to `nh`, each pair's term split evenly
+    between its two conductors), which says where a loop's inductance sits."""
 
     nh: float
     partial: tuple[float, ...]
     mutual: float
     images: float
+    rows: tuple[float, ...] = ()
 
 
 def loop_inductance(conductors: list[Bar] | tuple[Bar, ...], *, plane: bool = False, tol: float = 1e-6) -> LoopL:
@@ -553,12 +607,43 @@ def loop_inductance(conductors: list[Bar] | tuple[Bar, ...], *, plane: bool = Fa
                 raise OutOfRange(f"{c.label or 'a conductor'} is below the plane (z {min(c.a[2], c.b[2]):g} mm): the image model holds above it only")
     n = len(cs)
     partial = tuple(mutual(c, c) for c in cs)
-    mut = math.fsum(2.0 * mutual(cs[i], cs[j]) for i in range(n) for j in range(i + 1, n))
-    imgs = 0.0
+    rows = [[p] for p in partial]
+    muts = []
+    for i in range(n):
+        for j in range(i + 1, n):
+            m = mutual(cs[i], cs[j])
+            muts.append(2.0 * m)
+            rows[i].append(m)
+            rows[j].append(m)
+    imgs = []
     if plane:
+        # M(i, image j) = M(j, image i): the image map is minus a reflection, an isometry that is its own inverse
         ims = [image(c) for c in cs]
-        imgs = math.fsum(mutual(cs[i], ims[j]) for i in range(n) for j in range(n))
-    return LoopL(math.fsum(partial) + mut + imgs, partial, mut, imgs)
+        for i in range(n):
+            for j in range(i, n):
+                m = mutual(cs[i], ims[j])
+                imgs.append(m if i == j else 2.0 * m)
+                rows[i].append(m)
+                if j != i:
+                    rows[j].append(m)
+    mut, img = math.fsum(muts), math.fsum(imgs)
+    return LoopL(math.fsum(partial) + mut + img, partial, mut, img, tuple(math.fsum(r) for r in rows))
+
+
+def cavity_pair(s: float, r1: float, r2: float, d: float) -> float:
+    """The inductance (nH) a pair of vias adds where they cross a plate pair: two parallel, perfectly conducting planes
+    d mm apart, the vias (thin-walled barrels of radii r1, r2) s mm apart, current down one and up the other, spreading
+    on the plates between them. Image theory in the two plates repeats each via without end, so the field is exactly
+    the two-wire line's and L = d (mu0/2pi) ln(s^2 / (r1 r2)) (Paul 2010: the two-wire line, L' = (mu0/pi) ln(s/r) for
+    uniform current on each barrel; the geometric mean distance of two disjoint circles is their centre distance, of a
+    circle from itself its radius). Holds for vias that do not overlap (s >= r1 + r2) in plates that are solid around
+    the pair and reach well past it (`loop_measure` checks the coverage); the antipad of each via in the plate it passes
+    through adds a small term this leaves out."""
+    if s < r1 + r2:
+        raise OutOfRange(f"two vias {s:g} mm apart with radii {r1:g} and {r2:g} overlap")
+    if d <= 0:
+        raise OutOfRange(f"a plate pair needs a gap (got {d:g} mm)")
+    return 2.0 * MU0_4PI * d * math.log(s * s / (r1 * r2))
 
 
 def segment_over_plane(l: float, w: float, t: float, h: float) -> float:

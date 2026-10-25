@@ -1,5 +1,5 @@
 """The loop inductance of a routed board's current loops, measured (no gate yet): every declared `Loop()` and every
-decoupling capacitor's loop, in nH, from the copper the board has (`docs/direction.md` §0.4c, `docs/inductance.md`).
+decoupling capacitor's loop, in nH, from the copper the board has (`docs/direction.md` §0.4c).
 
 This replaces nothing yet. `DECAP_MM` and the loop-area budgets (`docs/audit-numbers.md` #25, #27, #55, #56) become
 `L <= budget` once a rail declares its ripple and transient current (the budget is ripple / (di/dt)); that input does
@@ -10,7 +10,10 @@ IC supply pad -> cap supply pad -> cap ground pad -> IC ground pad):
 
 - **a net step** is the shortest route through that net's copper between the two pads (tracks, arcs as two chords,
   vias, the pads' own copper), on the layers on the loop's side of its reference plane. A via of the plane's net goes
-  down to the plane, and the plane carries the return (image theory, `inductance` item 5).
+  down to the plane, and the plane carries the return (image theory, `inductance` item 5). A route through its own
+  net's plane on the far side of the reference plane (a 4-layer board's 3V3 plane under its GND plane) goes down a via
+  to the reference plane's surface, crosses the plate pair (`inductance.cavity_pair` between the two vias) and comes
+  back up another.
 - **a part step** is a straight bar between the two pad centres on the pad layer, as wide as the narrower pad across
   that line: the closure through the part. The part's own inductance (a capacitor's ESL, an IC's package) is its
   datasheet's, not the board's, and is not included.
@@ -24,7 +27,8 @@ one route, uniform current - stores at least as much: L_true <= L_measured. A bu
 
 A loop gets a fact instead of a number when a closed form does not hold: no copper joins two stations on the loop's
 side of its plane (a route through the plane's own layer, or below it, crosses the mirror), the stations sit on two
-sides of a plane, or more than `DISPLACED_MAX` of the ideal return current would flow where the plane has no copper.
+sides of a plane, more than `DISPLACED_MAX` of the ideal return current would flow where the plane has no copper, or
+more than `DISPLACED_MAX` of a plate pair's field lies where either plate has none. The facts name where.
 """
 
 from __future__ import annotations
@@ -33,13 +37,15 @@ import heapq
 import math
 from dataclasses import dataclass, field
 
-from .inductance import Bar, OutOfRange, loop_inductance
+from .inductance import Bar, OutOfRange, cavity_pair, loop_inductance
 
 DISPLACED_MAX = 0.05
-"""The image model's limit on the plane: at most this fraction of the ideal return current (the surface current a
-perfect, unbounded plane would carry under the loop's tracks) may fall where the plane has no copper. The ideal
-distribution is the energy minimum, so the inductance error of displacing a fraction f of it is second order in f:
-5 % keeps it at the percent level. Past it the number is withheld (a fact), and openEMS is the tool that answers."""
+"""The image model's stated limit on the plane: at most this fraction of the ideal return current (the surface current
+a perfect, unbounded plane would carry under the loop's tracks) may fall where the plane has no copper; the same limit
+holds a plate pair's field. A screen, not an error bound: the ideal distribution is the energy minimum, so a small
+displacement costs at second order, but a slot across the return path makes the current detour and can cost more than
+its share suggests. It counts area and not direction, so it errs towards withholding. Past it the number is withheld
+(a fact naming the nearest uncovered point), and openEMS is the tool that answers."""
 
 LORENTZ_REACH = 5.0
 """How far either side of a track the return current is sampled, in heights above the plane: within 5 h lies
@@ -47,6 +53,13 @@ LORENTZ_REACH = 5.0
 total share alike."""
 
 _TOUCH = 1e-3  # mm: two copper ends this close are one point (pcbc writes copper on a 1e-4 mm grid)
+
+ANTIPAD_MM = 0.3
+"""Where a via (or a through-hole pad) of another net passes through a plane, the plane has an antipad: a round hole of
+the land's radius plus the zone's clearance (0.18 mm on pcbc's planes). The coverage checks count a disc of the land's
+radius plus this as copper: a small round hole perturbs the field only near itself (its effect falls with the cube of
+its size), and it is not a gap the return current must go around the way a slot or an edge is. Slots, voids and edges
+still count."""
 
 
 @dataclass(frozen=True)
@@ -64,7 +77,7 @@ class LoopMeasure:
     parallel: tuple[str, ...] = ()  # the net steps whose copper offers more than the route taken
     displaced: float | None = None  # the share of the ideal return current over no plane copper
     line: int | None = None
-    parts_nh: tuple[tuple[str, float], ...] = ()  # (step, its conductors' share of the sum)
+    by_step: tuple[tuple[str, float], ...] = ()  # (step, its conductors' rows of the sum, nH): where the inductance sits
 
     def text(self) -> str:
         head = f"{self.name}: {' -> '.join(self.stations)}"
@@ -72,8 +85,9 @@ class LoopMeasure:
             return f"{head}: no number: {self.fact}"
         par = f"; parallel copper on {', '.join(self.parallel)}" if self.parallel else ""
         disp = f"; {self.displaced * 100:.1f}% of the return over no plane copper" if self.displaced is not None else ""
+        steps = ", ".join(f"{s} {v:.3f}" for s, v in self.by_step)
         return (
-            f"{head}: at most {self.nh:.3f} nH ({self.reference}; {self.conductors} conductors, {self.vias} via{'s' if self.vias != 1 else ''}, "
+            f"{head}: at most {self.nh:.3f} nH ({steps}; {self.reference}; {self.conductors} conductors, {self.vias} via{'s' if self.vias != 1 else ''}, "
             f"{self.copper_mm:.2f} mm of copper{par}{disp})"
         )
 
@@ -90,6 +104,7 @@ class LoopMeasure:
             "parallel": list(self.parallel),
             "displaced": None if self.displaced is None else round(self.displaced, 4),
             "line": self.line,
+            "by_step": [[s, round(v, 4)] for s, v in self.by_step],
             "text": self.text(),
         }
 
@@ -151,6 +166,8 @@ class _Side:
     plane: tuple[str, str] | None  # (net, layer)
     height: dict  # allowed copper layer -> centre height above the plane's facing surface (or above the board's bottom)
     words: str
+    cavity: dict = field(default_factory=dict)  # net -> (layer, height): a plane of that net facing the reference plane
+    # across the next dielectric, beyond it (node: 3V3 on In2.Cu, 1.065 mm under GND on In1.Cu)
 
     def z(self, layer: str) -> float:
         return self.height[layer]
@@ -175,7 +192,12 @@ def _side(board: _Board, layer: str) -> _Side:
         v = surface - board.centre(lay) if below else board.centre(lay) - surface
         if v > 0:
             h[lay] = round(v, 6)
-    return _Side((net, ref), h, f"{net} plane on {ref}, {h[layer]:g} mm {'under' if below else 'over'} {layer}'s centre")
+    cavity = {}
+    beyond = st.plane_below(ref) if below else st.plane_above(ref)
+    for n, lay in board.planes:
+        if lay == beyond and n != net:
+            cavity[n] = (lay, st.dielectric_between(ref, lay)[0])
+    return _Side((net, ref), h, f"{net} plane on {ref}, {h[layer]:g} mm {'under' if below else 'over'} {layer}'s centre", cavity)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -183,6 +205,7 @@ def _side(board: _Board, layer: str) -> _Side:
 # ---------------------------------------------------------------------------------------------------------------------
 
 PLANE = ("PLANE", 0.0, 0.0)
+CAVITY = ("CAVITY", 0.0, 0.0)
 
 
 @dataclass
@@ -267,6 +290,14 @@ def _graph(board: _Board, net: str, side: _Side) -> _Graph:
             d, t = _seg_dist(p, a, b)
             if d <= w / 2.0 and 0.0 < t < 1.0:
                 cuts[k].append((t, (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))))
+        # a track that runs through a pad (its ends outside it) joins it where it passes nearest the pad's centre
+        for _pid, g in pads:
+            if lay not in g.cu_layers:
+                continue
+            d, t = _seg_dist(g.at, a, b)
+            q = (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+            if 0.0 < t < 1.0 and q != a and q != b and _pad_inside(g, lay, q):
+                cuts[k].append((t, q))
     for k, (lay, a, b, w) in enumerate(segs):
         pts = sorted(set(cuts[k]))
         for (t0, p0), (t1, p1) in zip(pts, pts[1:]):
@@ -308,6 +339,11 @@ def _graph(board: _Board, net: str, side: _Side) -> _Graph:
         if plane_net == net and side.plane[1] in span and here:
             top = min(here, key=lambda lay: side.z(lay))  # the allowed layer nearest the plane
             G.edge(vn[top], G.node(*PLANE), "via", (at, top, None, r), side.z(top))
+        if net in side.cavity and side.cavity[net][0] in span and side.plane[1] in span and here:
+            # through the reference plane's antipad to this net's own plane beyond it: above the reference plane the
+            # barrel is a conductor like any via; in the plate pair it is `_cavity_nh`'s
+            top = min(here, key=lambda lay: side.z(lay))
+            G.edge(vn[top], G.node(*CAVITY), "cvia", (at, top, r, size), side.z(top) + side.cavity[net][1])
     # pads: a node at the centre on each allowed layer, joined by a stub to every copper point inside it
     by_layer = {}
     for i, (lay, _x, _y) in enumerate(G.nodes):
@@ -402,6 +438,7 @@ class _Chain:
     bars: list = field(default_factory=list)
     steps: list = field(default_factory=list)
     vias: int = 0
+    cavities: list = field(default_factory=list)  # (step, net, via in (at, r), via out (at, r), plate gap)
 
 
 def _add(ch: _Chain, bar: Bar, step: str) -> None:
@@ -436,6 +473,7 @@ def _net_step(board: _Board, side: _Side, net: str, pa, pb, layer: str, ch: _Cha
         return f"no copper of {net} joins {pa.ref}.{pa.num} to {pb.ref}.{pb.num} {where} (a route through {side.plane[1] if side.plane else 'another layer'} or beyond it is outside the model)", False
     t_of = {lay: board.stackup.copper_t(lay) for lay in side.height}
     cur = a
+    entry = None
     for e in path:
         i, j, kind, data, length = G.edges[e]
         nxt = j if i == cur else i
@@ -457,6 +495,16 @@ def _net_step(board: _Board, side: _Side, net: str, pa, pb, layer: str, ch: _Cha
             if abs(za - zb) > 0.0:
                 _add(ch, Bar((at[0], at[1], za), (at[0], at[1], zb), r, 0.0, "tube", f"{net} via at ({at[0]:g},{at[1]:g})"), step)
                 ch.vias += 1
+        elif kind == "cvia":
+            at, top, r, size = data
+            zt = side.z(top)
+            down = q[0] == "CAVITY"
+            _add(ch, Bar((at[0], at[1], zt if down else 0.0), (at[0], at[1], 0.0 if down else zt), r, 0.0, "tube", f"{net} via at ({at[0]:g},{at[1]:g})"), step)
+            ch.vias += 1
+            if down:
+                entry = (at, r, size)
+            else:
+                ch.cavities.append((step, net, entry, (at, r, size), side.cavity[net][1]))
         cur = nxt
     # another route between the two pads once this one's conductors are removed
     banned = frozenset(e for e in path if G.edges[e][2] in ("seg", "via", "pad"))
@@ -513,12 +561,10 @@ def _displaced(board: _Board, side: _Side, bars) -> tuple[float, tuple | None]:
     """The share of the ideal return current that falls where the plane has no copper: under each horizontal conductor
     at height h, a line current's image current per unit length is (1/pi) h / (h^2 + x^2) at lateral distance x; it is
     sampled at equal-current offsets x = h tan(theta), theta uniform within `LORENTZ_REACH` heights, every h/2 along.
-    Also the uncovered sample nearest its conductor: (x, y, lateral mm, the conductor's label), or None."""
-    net, layer = side.plane
-    idx = board.edge_index.get((net, layer))
-    if idx is None:
-        polys = [p for z in board.zones if z.net == net and z.layer == layer for p in z.polys]
-        idx = board.edge_index[(net, layer)] = _PolyIndex(polys)
+    Also the uncovered sample nearest its conductor: (x, y, lateral mm, the conductor's label), or None. An antipad
+    counts as copper (`ANTIPAD_MM`)."""
+    idx = _plane_index(board, *side.plane)
+    holes = _antipads(board, *side.plane)
     th = math.atan(LORENTZ_REACH)
     n_across = 12
     offs = [math.tan(-th + (k + 0.5) * 2 * th / n_across) for k in range(n_across)]
@@ -539,10 +585,86 @@ def _displaced(board: _Board, side: _Side, bars) -> tuple[float, tuple | None]:
             for o in offs:
                 total += wgt
                 x, y = cx + nx * o * h, cy + ny * o * h
-                if not idx.inside(x, y):
+                if not idx.inside(x, y) and not holes.inside(x, y):
                     miss += wgt
                     if worst is None or abs(o * h) < worst[2]:
                         worst = (round(x, 3), round(y, 3), round(abs(o * h), 3), b.label)
+    return (miss / total if total else 0.0), worst
+
+
+class _Discs:
+    """Discs (centre, radius) bucketed on a 1 mm grid: is a point inside any?"""
+
+    def __init__(self, discs):
+        self.cells: dict[tuple[int, int], list] = {}
+        for (x, y), r in discs:
+            for i in range(math.floor(x - r), math.floor(x + r) + 1):
+                for j in range(math.floor(y - r), math.floor(y + r) + 1):
+                    self.cells.setdefault((i, j), []).append((x, y, r))
+
+    def inside(self, x: float, y: float) -> bool:
+        return any(math.hypot(x - cx, y - cy) < r for cx, cy, r in self.cells.get((math.floor(x), math.floor(y)), ()))
+
+
+def _antipads(board: _Board, net: str, layer: str) -> _Discs:
+    """The antipads of the plane `net` pours on `layer`: every via and through-hole pad of another net that passes
+    through `layer`, as a disc of its land's radius plus `ANTIPAD_MM`."""
+    key = ("antipads", net, layer)
+    got = board.edge_index.get(key)
+    if got is None:
+        discs = []
+        for x in board.copper:
+            if x.kind == "via" and x.net != net and layer in _layers_between(board.stackup, *(x.layers or ("F.Cu", "B.Cu"))):
+                discs.append((tuple(x.at), float(x.size or 0.0) / 2.0 + ANTIPAD_MM))
+        for gs in board.pads.values():
+            for g in gs:
+                if g.hole is not None and g.net != net and layer in g.cu_layers:
+                    from .route_geom import aabb
+
+                    bx = [aabb(sh) for sh in g.copper] or [aabb(g.hole)]
+                    rad = max(max(b[2] - b[0], b[3] - b[1]) for b in bx) / 2.0
+                    discs.append((tuple(g.at), rad + ANTIPAD_MM))
+        got = board.edge_index[key] = _Discs(discs)
+    return got
+
+
+def _plane_index(board: _Board, net: str, layer: str) -> _PolyIndex:
+    idx = board.edge_index.get((net, layer))
+    if idx is None:
+        polys = [p for z in board.zones if z.net == net and z.layer == layer for p in z.polys]
+        idx = board.edge_index[(net, layer)] = _PolyIndex(polys)
+    return idx
+
+
+def _cavity_displaced(board: _Board, side: _Side, net: str, a, ra: float, b, rb: float) -> tuple[float, tuple | None]:
+    """The share of the plate pair's field energy between two vias that lies where either plate has no copper: the field
+    is the two-wire line's, energy density proportional to |1/(p - a) - 1/(p - b)|^2 (p, a, b as complex numbers),
+    sampled on a grid of s/8 reaching 1.5 s past the pair. Inside a barrel the field is zero (the points are left out);
+    an antipad counts as copper (`ANTIPAD_MM`)."""
+    ref = _plane_index(board, *side.plane)
+    own = _plane_index(board, net, side.cavity[net][0])
+    ref_holes = _antipads(board, *side.plane)
+    own_holes = _antipads(board, net, side.cavity[net][0])
+    sep = math.dist(a, b)
+    cell = sep / 8.0
+    x0, x1 = min(a[0], b[0]) - 1.5 * sep, max(a[0], b[0]) + 1.5 * sep
+    y0, y1 = min(a[1], b[1]) - 1.5 * sep, max(a[1], b[1]) + 1.5 * sep
+    za, zb = complex(*a), complex(*b)
+    total = miss = 0.0
+    worst = None
+    nx, ny = int(math.ceil((x1 - x0) / cell)), int(math.ceil((y1 - y0) / cell))
+    for i in range(nx):
+        for j in range(ny):
+            p = complex(x0 + (i + 0.5) * cell, y0 + (j + 0.5) * cell)
+            if abs(p - za) < ra or abs(p - zb) < rb:
+                continue
+            wgt = abs(1 / (p - za) - 1 / (p - zb)) ** 2
+            total += wgt
+            x, y = p.real, p.imag
+            if not ((ref.inside(x, y) or ref_holes.inside(x, y)) and (own.inside(x, y) or own_holes.inside(x, y))):
+                miss += wgt
+                if worst is None or wgt > worst[2]:
+                    worst = (round(p.real, 3), round(p.imag, 3), wgt)
     return (miss / total if total else 0.0), worst
 
 
@@ -607,12 +729,35 @@ def _measure(board: _Board, name: str, stations, steps, line) -> LoopMeasure:
                 f"(the image model holds to {DISPLACED_MAX * 100:g}%){near}",
                 side.words, len(bars), ch.vias, sum(b.length for b in bars), tuple(parallel), disp, line,
             )
+    cav_nh = 0.0
+    cav_terms: dict[str, float] = {}
+    for st, net, (a, ra, sa), (b, rb, sb), gap in ch.cavities:
+        frac, worst = _cavity_displaced(board, side, net, a, ra, b, rb)
+        if frac > DISPLACED_MAX:
+            near = f"; the nearest such point is ({worst[0]:g},{worst[1]:g})" if worst else ""
+            return LoopMeasure(
+                name, stations, None,
+                f"{frac * 100:.1f}% of the field between the {net} vias at ({a[0]:g},{a[1]:g}) and ({b[0]:g},{b[1]:g}) lies where the "
+                f"{side.plane[0]} plane on {side.plane[1]} or the {net} plane on {side.cavity[net][0]} has no copper "
+                f"(the plate-pair formula holds to {DISPLACED_MAX * 100:g}%){near}",
+                side.words, len(bars), ch.vias, sum(c.length for c in bars), tuple(parallel), disp, line,
+            )
+        v = cavity_pair(math.dist(a, b), ra, rb, gap)
+        cav_nh += v
+        cav_terms[st] = cav_terms.get(st, 0.0) + v
     try:
         res = loop_inductance(bars, plane=side.plane is not None, tol=1e-6)
     except OutOfRange as e:
         return LoopMeasure(name, stations, None, str(e), side.words, len(bars), ch.vias, line=line)
+    by: dict[str, float] = dict(cav_terms)
+    for st, r in zip(ch.steps, res.rows):
+        by[st] = by.get(st, 0.0) + r
+    words = side.words
+    if ch.cavities:
+        words += "; " + ", ".join(f"{net} plane on {side.cavity[net][0]} {gap:g} mm beyond it (plate pair {cavity_pair(math.dist(a, b), ra, rb, gap):.3f} nH)" for _st, net, (a, ra, _sa), (b, rb, _sb), gap in ch.cavities)
     return LoopMeasure(
-        name, stations, res.nh, "", side.words, len(bars), ch.vias, sum(b.length for b in bars), tuple(parallel), disp, line,
+        name, stations, res.nh + cav_nh, "", words, len(bars), ch.vias, sum(c.length for c in bars), tuple(parallel), disp, line,
+        tuple((st, by[st]) for st in dict.fromkeys(steps) if st in by),
     )
 
 

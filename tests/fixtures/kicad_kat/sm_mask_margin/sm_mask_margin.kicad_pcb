@@ -1,0 +1,225 @@
+(kicad_pcb
+	(version 20260206)
+	(generator "pcbc-kat")
+	(generator_version "10.0")
+	(general
+		(thickness 1.6)
+		(legacy_teardrops no)
+	)
+	(paper "A4")
+	(layers
+		(0 "F.Cu" signal)
+		(2 "B.Cu" signal)
+		(9 "F.Adhes" user "F.Adhesive")
+		(11 "B.Adhes" user "B.Adhesive")
+		(13 "F.Paste" user)
+		(15 "B.Paste" user)
+		(5 "F.SilkS" user "F.Silkscreen")
+		(7 "B.SilkS" user "B.Silkscreen")
+		(1 "F.Mask" user)
+		(3 "B.Mask" user)
+		(17 "Dwgs.User" user "User.Drawings")
+		(19 "Cmts.User" user "User.Comments")
+		(25 "Edge.Cuts" user)
+		(27 "Margin" user)
+		(31 "F.CrtYd" user "F.Courtyard")
+		(29 "B.CrtYd" user "B.Courtyard")
+		(35 "F.Fab" user)
+		(33 "B.Fab" user)
+	)
+	(setup
+		(pad_to_mask_clearance 0)
+		(allow_soldermask_bridges_in_footprints no)
+	)
+	(footprint "kat:Part"
+		(layer "F.Cu")
+		(uuid "41f22b5d-c436-51e0-a1fe-e5a221f4e571")
+		(at 6 10)
+		(property "Reference" "U1"
+			(at 0 -2 0)
+			(layer "F.Fab")
+			(uuid "f7c54c50-3473-59ca-8838-ffbd9faf4061")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(property "Value" "kat"
+			(at 0 2 0)
+			(layer "F.Fab")
+			(uuid "942dd5e2-f245-5b26-897d-f4769ddc5ac1")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(attr smd)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 1 1)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(solder_mask_margin 0.1)
+			(uuid "de3125cf-5f6c-5190-a946-16558645f80f")
+		)
+	)
+	(gr_line
+		(start 6.525 9)
+		(end 6.525 11)
+		(stroke
+			(width 0.15)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "e9f171e6-e372-5ed4-91d5-3fd0109f95c0")
+	)
+	(footprint "kat:Part"
+		(layer "F.Cu")
+		(uuid "c531702a-7ce2-5e08-83b6-09e718ddacfd")
+		(at 14 10)
+		(property "Reference" "U2"
+			(at 0 -2 0)
+			(layer "F.Fab")
+			(uuid "e958bd17-800b-5b6a-8636-db1e8d16519f")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(property "Value" "kat"
+			(at 0 2 0)
+			(layer "F.Fab")
+			(uuid "c9a4436c-1018-5a90-99c3-5864b8e023c7")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(attr smd)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 1 1)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(solder_mask_margin 0.1)
+			(uuid "048c0873-c2d0-5d51-91b7-9d1dfe8824a1")
+		)
+	)
+	(gr_line
+		(start 14.625 9)
+		(end 14.625 11)
+		(stroke
+			(width 0.15)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "d6387ec5-ac5b-56c7-bf8d-3ae3a9fe6c8a")
+	)
+	(footprint "kat:Part"
+		(layer "F.Cu")
+		(uuid "eb8133fd-6cfb-5aa1-96c5-babc0cc908bc")
+		(at 22 10)
+		(property "Reference" "U3"
+			(at 0 -2 0)
+			(layer "F.Fab")
+			(uuid "9c421383-01ba-51d3-9a6c-4450b289b8cf")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(property "Value" "kat"
+			(at 0 2 0)
+			(layer "F.Fab")
+			(uuid "c74807d6-3af8-521b-8901-b4f1467619f7")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(attr smd)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 1 1)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(solder_mask_margin 0.1)
+			(uuid "87398801-5a21-5b9b-8c31-ed370fbc8e02")
+		)
+	)
+	(gr_line
+		(start 22.675 9)
+		(end 22.675 11)
+		(stroke
+			(width 0.15)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "c8728cad-4a3f-5d19-bcac-d041d061be2b")
+	)
+	(footprint "kat:Part"
+		(layer "F.Cu")
+		(uuid "b18a275a-cd35-5dae-8ddc-7dbcb2e0b535")
+		(at 30 10)
+		(property "Reference" "U4"
+			(at 0 -2 0)
+			(layer "F.Fab")
+			(uuid "ba410396-7464-516c-8693-4ab5afe63711")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(property "Value" "kat"
+			(at 0 2 0)
+			(layer "F.Fab")
+			(uuid "24b74861-6781-5e5d-8ecb-5731c12bbde2")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(attr smd)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 1 1)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(solder_mask_margin 0.1)
+			(uuid "b56ceea3-ea04-51d0-bcf2-26658213dad7")
+		)
+	)
+	(gr_line
+		(start 30.725 9)
+		(end 30.725 11)
+		(stroke
+			(width 0.15)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "7069a798-872b-59bd-af01-cfcfbabbab1c")
+	)
+	(gr_rect
+		(start 0 0)
+		(end 40 20)
+		(stroke
+			(width 0.05)
+			(type default)
+		)
+		(fill no)
+		(layer "Edge.Cuts")
+		(uuid "2a80b4ec-73c9-52ff-b118-7a85e77491f1")
+	)
+)

@@ -1,0 +1,11 @@
+(version 1)
+
+(rule "gap"
+	(constraint diff_pair_gap (min 0.15mm) (max 0.25mm))
+	(condition "A.inDiffPair('D')")
+)
+
+(rule "unc"
+	(constraint diff_pair_uncoupled (max 12mm))
+	(condition "A.inDiffPair('D')")
+)

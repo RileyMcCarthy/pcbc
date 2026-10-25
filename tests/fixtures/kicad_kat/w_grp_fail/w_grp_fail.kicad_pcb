@@ -1,0 +1,178 @@
+(kicad_pcb
+	(version 20260206)
+	(generator "pcbc-kat")
+	(generator_version "10.0")
+	(general
+		(thickness 1.6)
+		(legacy_teardrops no)
+	)
+	(paper "A4")
+	(layers
+		(0 "F.Cu" signal)
+		(2 "B.Cu" signal)
+		(9 "F.Adhes" user "F.Adhesive")
+		(11 "B.Adhes" user "B.Adhesive")
+		(13 "F.Paste" user)
+		(15 "B.Paste" user)
+		(5 "F.SilkS" user "F.Silkscreen")
+		(7 "B.SilkS" user "B.Silkscreen")
+		(1 "F.Mask" user)
+		(3 "B.Mask" user)
+		(17 "Dwgs.User" user "User.Drawings")
+		(19 "Cmts.User" user "User.Comments")
+		(25 "Edge.Cuts" user)
+		(27 "Margin" user)
+		(31 "F.CrtYd" user "F.Courtyard")
+		(29 "B.CrtYd" user "B.Courtyard")
+		(35 "F.Fab" user)
+		(33 "B.Fab" user)
+	)
+	(setup
+		(pad_to_mask_clearance 0)
+		(allow_soldermask_bridges_in_footprints no)
+	)
+	(footprint "kat:Part"
+		(layer "F.Cu")
+		(uuid "13a93e13-48d8-5e0f-ac70-ea6133d0899d")
+		(at 5 10)
+		(property "Reference" "U1"
+			(at 0 -2 0)
+			(layer "F.Fab")
+			(uuid "79849700-17a8-5156-9f69-86ec57439d75")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(property "Value" "kat"
+			(at 0 2 0)
+			(layer "F.Fab")
+			(uuid "e28da788-57d4-5663-9b03-22743b719cdc")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(attr smd)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 1 1)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(net "SIG")
+			(uuid "73723fd0-2113-57c0-967d-413799fd063d")
+		)
+	)
+	(footprint "kat:Part"
+		(layer "F.Cu")
+		(uuid "2289992e-6302-521a-973d-894efff8913d")
+		(at 35 10)
+		(property "Reference" "U2"
+			(at 0 -2 0)
+			(layer "F.Fab")
+			(uuid "833bec63-0dc5-5211-a449-647334345f25")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(property "Value" "kat"
+			(at 0 2 0)
+			(layer "F.Fab")
+			(uuid "591d18b1-4569-5f7e-b982-73e9fcbc97ba")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(attr smd)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 1 1)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(net "SIG")
+			(uuid "db0d8619-0f59-5abb-8418-3f3406b329fc")
+		)
+	)
+	(footprint "kat:Part"
+		(layer "F.Cu")
+		(uuid "d94d2c6e-4412-5e75-a9ce-33dcd667a928")
+		(at 20 18)
+		(property "Reference" "U3"
+			(at 0 -2 0)
+			(layer "F.Fab")
+			(uuid "0ed1de61-c51a-5e02-960d-37999a08ee3f")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(property "Value" "kat"
+			(at 0 2 0)
+			(layer "F.Fab")
+			(uuid "43b04c79-9ea8-5b80-84b6-503de5aa635c")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(attr smd)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 1 1)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(net "SIG")
+			(uuid "fa6ec3e3-bdbe-507a-a602-caabf6887891")
+		)
+	)
+	(segment
+		(start 5 10)
+		(end 20 10)
+		(width 0.25)
+		(layer "F.Cu")
+		(net "SIG")
+		(uuid "8a317cd0-6d9f-5ff7-973f-a65cafadc889")
+	)
+	(segment
+		(start 20 10)
+		(end 35 10)
+		(width 0.2)
+		(layer "F.Cu")
+		(net "SIG")
+		(uuid "8af036d9-474c-5283-9157-0ac20c63c86f")
+	)
+	(segment
+		(start 20 10)
+		(end 20 18)
+		(width 0.2)
+		(layer "F.Cu")
+		(net "SIG")
+		(uuid "10ffe149-a30c-53cf-bbf7-faf46bdc64bf")
+	)
+	(gr_rect
+		(start 0 0)
+		(end 40 20)
+		(stroke
+			(width 0.05)
+			(type default)
+		)
+		(fill no)
+		(layer "Edge.Cuts")
+		(uuid "162dd3e7-cf66-5168-a393-0ca9be9e0b29")
+	)
+	(group "pcbc:path:U1.1"
+		(uuid "194c8bf2-4246-55fe-9a03-af1f9f9edc8f")
+		(members "8a317cd0-6d9f-5ff7-973f-a65cafadc889" "8af036d9-474c-5283-9157-0ac20c63c86f")
+	)
+)

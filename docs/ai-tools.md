@@ -987,7 +987,11 @@ longer has in `facts_the_commit_clears`. `facts_not_this_commits` is gone.
 - `open --from core` holds none. The first commit or `commit --dry` builds the file once (`tool/variants/baseline/`) and
   keeps the result.
 
-The baseline is keyed by the file's sha. `uncommit` does not change the file, so it does not change the baseline.
+The baseline is keyed by the file's sha and by every other input the session recorded at `open`, re-read (`_rest_sha`:
+board.py, the part files, the modules, the files loading board.py and layout.core.py opened, pcbc's code). `uncommit`
+does not change the file, so it does not change the baseline. Every call refuses when one of those inputs moved since
+`open` (`_ctx`, `_read_drift`), naming the file (round 5b: a data file board.py reads changed, nothing was refused, and a
+commit that opened LED was judged against the baseline of the old file and written ok:true).
 
 **The lines that make each fact.** The commit's change is split into groups that a build can leave out one at a time:
 the locks of each tool call, each move, and the lines `uncommit` staged (`commit_groups`).

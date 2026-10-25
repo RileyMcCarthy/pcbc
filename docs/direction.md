@@ -63,7 +63,11 @@ rules that keep it that way:
   and are staged the same way, file by file, the stamp moved out first and in last (`FileStage`, 2026-10-18). The fab package is the fab stage's to
   replace: a finished route leaves it standing when this build's fab stage follows, or when its stamp names the
   board just routed, and retires it otherwise (a refused or unfinished route always), so a build killed in fab
-  keeps the last package, stale from route by its own stamp when the board moved.
+  keeps the last package, stale from route by its own stamp when the board moved. The review pages (`review/`) say
+  "fresh through <stage>" of the outputs they show, and a static page cannot notice when that stops being true: a stage
+  that replaces or retires one of those outputs (`placed/`, `routed/`, `fab/`, the sch stage's files), and a build that
+  refuses `board.py` or `layout.core.py` at load, moves them to `.prev/review/` (`staging.retire_review`, r5b refute);
+  `pcbc review` refuses a source the load refuses with its line, as the build does.
 - **One writer of design content.** `emit` writes the final board from the two sources. Two later
   rewrites of the same file carry derived data only — KiCad's zone refill-and-save, and the uuid
   re-pin — and the build checks afterwards, field for field, that every layout object in the file
@@ -181,7 +185,10 @@ holds the rules; the numbers are its constants. Decided:
   pair. It is measured, not trusted: a declared turn holds only where the pads fit and the body box maps onto itself,
   on a part that is no diode and names no cathode or `+` pin; where it holds, the check's notes carry the fact (which
   turn, which pads land where); where it does not (a JST PH declared symmetric: its body box turned 180 degrees lands
-  up to 0.69 mm off itself, measured on the waist board's J_CELL), the fact fails the part (§7b). A part that declares nothing is judged by its pin names as
+  up to 0.69 mm off itself, measured on the waist board's J_CELL), the fact fails the part (§7b). A footprint that draws no
+body box (no `F.Fab`, no `F.CrtYd`) gives the turn nothing to be measured against, so a declaration on it fails the part
+with that fact (r5b refute: a keyed housing drawn on `F.SilkS` alone was exempt, its note saying a box nobody measured
+mapped onto itself). A part that declares nothing is judged by its pin names as
   before. An IC or transistor
   (prefix U/IC/Q) whose pads fit one way only gets a pin-1 dot where there is room (JLC recommends one); no room is
   a note, not an error.
@@ -527,6 +534,16 @@ distance), and the object in the way. It never proposes an edit — no rewritten
 `vias=True`", no `Place()` to change, no value to lower. Deciding the fix is the AI's job. A warning is the
 same: facts about a placement the tool did not refuse, no proposal. An error must be **true**: it names the
 real cause, never a guess (an error that blames the wrong part is a defect).
+
+**What is in the way of an open link is measured, all of it** (round 5, r5b refute; `route_native.lift_blockers`). An
+open link's fact names every object (a track, a via, a pad, a rule area) whose lifting alone opens a route the router
+accepts, on the board as written, at the link's own numbers and rules, on the router's lattice and on 0.1 mm. No object
+is left out by a ranking: the cells the link reaches from one end are flooded (bends and the via count not counted, so
+the flood holds every cell any search reaches), and a route that lifting one object opens must leave that flood through
+a cell that object alone holds, or through a stub or a direct path it alone refuses, so those objects are every
+candidate; each is decided by the flood grown with it lifted, and the route itself by the router's search. The link's
+own end pads are never named as in its way. Only when no object opens it alone are units lifted (a net's copper, a
+part's pads), the same way.
 
 ## 8. How anything gets believed
 

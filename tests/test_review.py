@@ -1161,6 +1161,59 @@ def test_review_with_no_fresh_board_refuses_hands_back_no_page_and_moves_the_sup
     assert r["written"] and (out / "index.html").is_file() and {n: (prev / n).read_bytes() for n in before} == before
 
 
+@_pytest.mark.kicad
+def test_a_build_that_refuses_a_source_or_replaces_a_stage_moves_the_review_pages_aside(tmp_path, monkeypatch, capsys):
+    """r5b refute (major): the build retired placed/, routed/ and fab/ when it refused a layout.core.py line, never
+    review/, so static.html still said "fresh through fab" of a board in `.prev/`; a refused board.py left it too; a
+    successful rebuild that changed the BOM left the old BOM "fresh"; and `pcbc review` raised the load's ValueError (a
+    traceback) instead of refusing. Now a stage that replaces or retires an output the pages show, and a build that
+    refuses a source at load, moves the pages to `.prev/review/` (`staging.retire_review`), and review refuses with the
+    load's fact. Mutations: `retire_review` moves nothing; review_job loads outside its try."""
+    import pcbc.cli as cli
+    import pcbc.review as review
+    from pcbc.build import build_job, pcb_job
+
+    work, out, before = _reviewed_buck(tmp_path, monkeypatch)
+    prev = work / "layout" / "buck" / ".prev" / "review"
+    board, core = work / "buck.py", work / "layout.core.py"
+    text, ctext = board.read_text(), core.read_text()
+    assert b"fresh through place" in before["static.html"]
+
+    # (A) a layout.core.py line the load refuses
+    n = len(ctext.splitlines()) + 1
+    core.write_text(ctext + 'Place("NOPE", at=(1, 1))\n')
+    res = build_job(board)
+    assert res["error"] == f"layout.core.py:{n}: Place('NOPE'): buck.py has no part NOPE", res["error"]
+    assert not out.exists() and {k: (prev / k).read_bytes() for k in before} == before and res["review_retired"] == str(prev)
+    capsys.readouterr()
+    assert cli.main(["review", str(board), "--no-open"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith(f"the build refuses this source at load: layout.core.py:{n}: Place('NOPE'): buck.py has no part NOPE; ") and "Traceback" not in err, err
+    assert {k: (prev / k).read_bytes() for k in before} == before
+
+    # (D) a stage that replaces what the pages show: R_EN 100k -> 120k, placed again
+    core.write_text(ctext)
+    assert pcb_job(board).get("error") is None
+    r = review.review_job(board, open_html=False)
+    assert r["written"]
+    second = {k: (out / k).read_bytes() for k in before}
+    board.write_text(text.replace('Resistor("R_EN", "100k"', 'Resistor("R_EN", "120k"'))
+    assert pcb_job(board).get("error") is None
+    assert not out.exists() and {k: (prev / k).read_bytes() for k in before} == second
+
+    # (C) a board.py line the load refuses
+    r = review.review_job(board, open_html=False)
+    assert r["written"]
+    third = {k: (out / k).read_bytes() for k in before}
+    board.write_text(board.read_text() + 'BAD = Net("A\\\\B")\n')
+    res = build_job(board)
+    assert "carries a backslash" in str(res["error"]), res["error"]
+    assert not out.exists() and {k: (prev / k).read_bytes() for k in before} == third
+    assert cli.main(["review", str(board), "--no-open"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("the build refuses this source at load: ") and "carries a backslash" in err and "Traceback" not in err, err
+
+
 def _blinky_refused_by_its_sheet(tmp_path):
     """A copy of blinky whose schematic.core.py the sch stage refuses (no KiCad needed: the line is refused before the
     sheet is drawn), with that stage run once."""

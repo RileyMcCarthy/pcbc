@@ -239,25 +239,6 @@ def test_kicad_fills_the_islands_the_model_predicts_and_finds_ground_connected(t
     assert len(_filled(text, "GND", "In1.Cu")) == {"full": 1, "partial": 1, "keepout": 2}[mode]
 
 
-def test_a_thermal_gap_reaches_a_pad_by_spokes_and_never_a_via(monkeypatch):
-    """Under a thermal connection the fill stops `thermal_gap` short of a pad and spokes cross it, so a pad
-    joins an island that comes within the gap; a via (and a track) is welded solid and joins only copper that
-    touches it. A synthetic fill: one copper cell 0.3 mm from a pad and from a via of the same size."""
-    import pcbc.route_scene as rs
-    from pcbc.route_geom import circle_shape
-
-    nx = ny = 40
-    label = [-1] * (nx * ny)
-    label[20 + 20 * nx] = 0  # the cell centred at (2.05, 2.05)
-    fill = rs.PlaneFill(net="GND", layer="In1.Cu", cell=0.1, x0=0.0, y0=0.0, nx=nx, ny=ny, label=tuple(label), reach=0.5)
-    pad = Item(0, "pad", "GND", frozenset({"In1.Cu"}), circle_shape(2.05, 1.45, 0.5), None, None, "P.1")
-    via = Item(1, "via", "GND", frozenset({"In1.Cu"}), circle_shape(2.05, 1.45, 0.5), None, None, "a via")
-    assert fill.islands_of(pad.copper) == frozenset({0})
-    assert fill.islands_of(pad.copper, 0.0) == frozenset()
-    # A cell in the corner of a round pad's box is not on the pad: 0.136 mm of air from its copper.
-    corner = circle_shape(1.6, 1.6, 1.0)  # box 1.1..2.1; the copper cell's centre (2.05, 2.05) is inside the box grown by half a cell
-    assert fill.islands_of(corner, 0.0) == frozenset()
-    assert fill.islands_of(circle_shape(1.7, 1.7, 1.0), 0.0) == frozenset({0})  # its copper overlaps the cell
-    monkeypatch.setattr(rs, "plane_fill", lambda scene, net, layer: fill)
-    got = rs.plane_islands_of(None, "GND", [pad, via], ["In1.Cu"])
-    assert got == [(0, ("In1.Cu", 0))], got
+# The thermal case (a pad under a thermal connection joins by the spokes KiCad lands, never by distance) is
+# `tests/test_thermal_spokes.py`: the synthetic test that stood here pinned the old rule, a pad joining any island
+# within the thermal gap, which the fourth refutation round showed KiCad does not do.

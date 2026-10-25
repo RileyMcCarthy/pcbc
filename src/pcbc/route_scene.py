@@ -30,7 +30,7 @@ from .constraints import ClearanceTable, ConstraintSet, clearance_table
 from .copper import _rotate
 from .layout import content_rect, resolve_keepout, resolve_regions
 from .model import Design
-from .pads import PadGeom
+from .pads import PadGeom, Relief
 from .pcb_place import _EDGE_OUT, Foot
 from .route_emit import Piece, seg_piece
 from .route_geom import (
@@ -131,6 +131,9 @@ class Item:
     KiCad joins only by copper (its ratsnest counts each). The ESP32-C3-MINI's exposed land is nine
     `(pad "49" ...)` blocks, and a router that took them for one terminal called GND routed where
     KiCad found two blocks open (the third refutation round, `tests/fixtures/thermal` at 0.35 W)."""
+    relief: "Relief | None" = None
+    """For a pad item, `pads.PadGeom.relief`: what a thermal fill's spokes are built from
+    (`pad_spokes`); None for everything else and for a pad whose spokes are not modelled."""
 
     def box(self) -> Box:
         # Kept on the item once computed (an item is immutable; the cache is not a field, so equality,
@@ -320,6 +323,7 @@ def pad_items(geoms: Sequence[PadGeom], layers: tuple[str, ...]) -> list[Item]:
                     g.id,
                     prop=g.prop,
                     block=k,
+                    relief=g.relief if i == 0 else None,
                 )
             )
     return out
@@ -360,7 +364,9 @@ class ZoneRule:
     inside its edge clearance, which is what a plane's outline is (`route_native.plane_pours`)."""
     thermal_gap: float = 0.0
     """The pour's `thermal_gap`: under a thermal connection the fill keeps this far off the pad and
-    reaches it by spokes (`plane_fill`)."""
+    reaches it by spokes (`plane_fill`, `pad_spokes`)."""
+    spoke_width: float = 0.0
+    """The pour's `thermal_bridge_width`: a spoke's width before KiCad narrows it to the pad (`pad_spokes`)."""
 
 
 @dataclass(frozen=True)
@@ -1499,15 +1505,13 @@ class PlaneFill:
     nx: int
     ny: int
     label: tuple[int, ...]
-    reach: float = 0.0
-    """How far from a pad of the net the fill may stop and still join it: the thermal gap under a
-    thermal connection (the spokes cross it), 0 under a solid one."""
 
-    def islands_of(self, shape: Shape, reach: float | None = None) -> frozenset[int]:
+    def islands_of(self, shape: Shape, reach: float = 0.0) -> frozenset[int]:
         """The islands whose copper touches `shape` (or comes within `reach` of it): a cell joins when the
-        shape's nearest point is within half a cell of its centre, i.e. inside the cell, which is copper."""
+        shape's nearest point is within half a cell of its centre, i.e. inside the cell, which is copper.
+        This is a solid joint; a pad under a thermal connection joins by its spokes (`pad_spokes`)."""
         c = self.cell
-        lim = c / 2.0 + (self.reach if reach is None else reach)
+        lim = c / 2.0 + reach
         bx0, by0, bx1, by1 = aabb(shape)
         i0 = max(int(math.floor((bx0 - lim - self.x0) / c)), 0)
         i1 = min(int(math.floor((bx1 + lim - self.x0) / c)), self.nx - 1)
@@ -1574,7 +1578,12 @@ def plane_fill(scene: Scene, net: str, layer: str, *, cell: float = PLANE_CELL_M
     rule area that forbids pours and every slot, cuts an antipad round every foreign item (its copper grown
     by the larger of the zone's clearance and the clearance table's, its drill by the hole clearance), then
     deflates the result by half `min_thickness` and inflates it back, which deletes every neck thinner than
-    `min_thickness`, and deletes every island no item of the net touches (`island_removal_mode 0`).
+    `min_thickness`, and deletes every island no item of the net touches (`island_removal_mode 0`). A pad of
+    the net under a thermal connection (`pad_connection`) is knocked out by its copper grown by the thermal
+    gap, as KiCad's `knockoutThermalReliefs` does, and one under no connection by the zone's clearance; the
+    spokes that cross the gap are `pad_spokes`' business, and none of their copper is in the raster, which
+    only ever splits it further (2026-10-20: the ring was never cut, and a 1 mm GND strip ending at a round
+    pad counted the pad joined where KiCad's 45-degree spokes all missed the strip and found it open).
 
     The raster is sound, not exact: a cell is copper only when the disc of radius `r = max(min_thickness / 2,
     cell * sqrt(2) / 2)` round its centre clears all of that. The disc covers the cell, and a disc that
@@ -1665,6 +1674,12 @@ def plane_fill(scene: Scene, net: str, layer: str, *, cell: float = PLANE_CELL_M
         if it.kind not in ("pad", "track", "via", "hole") or layer not in it.layers:
             continue
         if it.net == net and it.net and it.kind != "hole":
+            if it.kind == "pad" and it.copper is not None:
+                mode, tgap, _w = pad_connection(it, rules)
+                if mode == "thermal":
+                    cut(it.copper, tgap)  # the relief ring; its spokes are `pad_spokes`'
+                elif mode == "none":
+                    cut(it.copper, zclear)
             continue  # the pour's own copper is what it joins, not what it keeps off
         if it.copper is not None:
             cut(it.copper, max(zclear, scene.table.between(net, it.net)[0]))
@@ -1685,29 +1700,237 @@ def plane_fill(scene: Scene, net: str, layer: str, *, cell: float = PLANE_CELL_M
                     label[m] = nxt
                     stack.append(m)
         nxt += 1
-    thermal = any(z.connect not in ("solid",) for z in rules)
-    reach = max([z.thermal_gap for z in rules if z.connect != "solid"], default=0.0) if thermal else 0.0
-    got = PlaneFill(net=net, layer=layer, cell=cell, x0=x0, y0=y0, nx=nx, ny=ny, label=tuple(label), reach=reach)
+    got = PlaneFill(net=net, layer=layer, cell=cell, x0=x0, y0=y0, nx=nx, ny=ny, label=tuple(label))
     scene._fills[key] = got
     return got
 
 
+SPOKE_EPS_MM = 0.005
+"""KiCad's `epsilon` in `buildThermalSpokes` and the fill's spoke test: the board's `m_MaxError`, 5000 nm on every
+board pcbc writes (measured with pcbnew 10.0.6, `GetDesignSettings().m_MaxError`, on `tests/fixtures/plane_th`'s
+emitted board; pcbc's `.kicad_pro` never sets it)."""
+
+MIN_SPOKES = 2
+"""KiCad's `min_resolved_spokes`: a thermal pad with fewer spokes landing on its zone is a `starved_thermal` DRC
+error. 2 is the board default (pcbnew 10.0.6, `GetDesignSettings().m_MinResolvedSpokes` on the same board), and
+pcbc writes no rule that changes it. Measured on that board with its In1.Cu GND pour cut to a strip at J2.2
+(verify/r5-router/probe-spokes-1.txt): 0 spokes landing is `unconnected`, 1 is `starved_thermal` (an error), 1 on
+the zone plus 1 on an island only the pad reaches is `starved_thermal` too, 4 is clean."""
+
+_CONNECT_OVERRIDE = {0: "none", 1: "thermal", 2: "solid", 3: "thru_hole_only"}
+
+
+def pad_connection(it: Item, rules: Sequence[ZoneRule]) -> tuple[str, float, float]:
+    """How the pours `rules` (one net's, on one layer) join this pad of their net, as KiCad 10's
+    `EvalZoneConnection` resolves it: `(mode, thermal gap, spoke width)` with mode `solid`, `thermal` or `none`.
+
+    The pad's own `(zone_connect)` beats the zone's mode; `thru_hole_only` is thermal on a through-hole pad and
+    solid on an SMD pad; the pad's own `(thermal_gap)` and `(thermal_bridge_width)` (raised to the zone's
+    `min_thickness`) beat the zone's. Two pours of the net on one layer that disagree are read the way that
+    joins less: thermal over solid, the larger gap, the narrower spoke."""
+    rel = it.relief
+    pth = rel.pth if rel is not None else it.hole is not None
+    over = _CONNECT_OVERRIDE.get(rel.connect) if rel is not None and rel.connect is not None else None
+    modes = set()
+    for z in rules:
+        m = over or z.connect
+        if m == "thru_hole_only":
+            m = "thermal" if pth else "solid"
+        modes.add("solid" if m not in ("thermal", "none") else m)
+    if "none" in modes:
+        return ("none", 0.0, 0.0)
+    if "thermal" not in modes:
+        return ("solid", 0.0, 0.0)
+    gap = rel.gap if rel is not None and rel.gap is not None and rel.gap > 0.0 else max(z.thermal_gap for z in rules)
+    if rel is not None and rel.spoke is not None and rel.spoke > 0.0:
+        width = max(rel.spoke, max(z.min_thickness for z in rules))
+    else:
+        width = min(z.spoke_width for z in rules)
+    return ("thermal", gap, width)
+
+
+def _in_poly(poly: Sequence[Pt], p: Pt) -> bool:
+    inside = False
+    n = len(poly)
+    for k in range(n):
+        (ax, ay), (bx, by) = poly[k], poly[(k + 1) % n]
+        if (ay > p[1]) != (by > p[1]) and p[0] < ax + (p[1] - ay) * (bx - ax) / (by - ay):
+            inside = not inside
+    return inside
+
+
+def _seg_seg_d(a: Pt, b: Pt, c: Pt, d: Pt) -> float:
+    """The distance between segments ab and cd (0 where they cross)."""
+
+    def side(p: Pt, q: Pt, r: Pt) -> float:
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    d1, d2, d3, d4 = side(a, b, c), side(a, b, d), side(c, d, a), side(c, d, b)
+    if ((d1 > 0) != (d2 > 0)) and ((d3 > 0) != (d4 > 0)) and d1 and d2 and d3 and d4:
+        return 0.0
+    return min(_seg_d(a[0], a[1], c, d), _seg_d(b[0], b[1], c, d), _seg_d(c[0], c[1], a, b), _seg_d(d[0], d[1], a, b))
+
+
+def _fill_holds(scene: Scene, net: str, layer: str, rules: Sequence[ZoneRule], a: Pt, b: Pt, rad: float, *, reliefs: bool, skip: int = -1) -> bool:
+    """Is the capsule round segment ab of radius `rad` wholly copper KiCad's fill of `net` on `layer` may keep:
+    inside one pour outline and the board edge, clear of every rule area and slot, every foreign item by the
+    clearance `plane_fill` cuts at and every drill by the hole clearance, and (with `reliefs`) every relief ring of
+    the net's own thermal pads and every pad of it under no connection? Exact on the shapes, never the raster."""
+    ox0, oy0, ox1, oy1 = scene.outline
+    if min(a[0], b[0]) - rad < ox0 or max(a[0], b[0]) + rad > ox1 or min(a[1], b[1]) - rad < oy0 or max(a[1], b[1]) + rad > oy1:
+        return False
+    polys = [tuple(z.points) if len(z.points) >= 3 else ((ox0, oy0), (ox1, oy0), (ox1, oy1), (ox0, oy1)) for z in rules]
+    if not any(_in_poly(poly, a) and _in_poly(poly, b) and all(_seg_seg_d(a, b, poly[k], poly[(k + 1) % len(poly)]) >= rad for k in range(len(poly))) for poly in polys):
+        return False
+    from .route_geom import hull
+
+    cap = Shape(hull((qp(a), qp(b))) if qp(a) != qp(b) else (qp(a),), rad)
+    for c in scene.pour_cuts:
+        if layer in c.layers and len(c.pts) >= 1 and not clears(cap, Shape(hull(tuple(qp(p) for p in c.pts)), 0.0), c.clearance):
+            return False
+    zclear = max(z.pad_clearance for z in rules)
+    hole_need = max(zclear, scene.table.hole_to_copper())
+    box = (min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))
+    for i in scene.query(layer, box, rad + ANTIPAD_QUERY_MM):
+        it = scene.items[i]
+        if i == skip or it.kind not in ("pad", "track", "via", "hole") or layer not in it.layers:
+            continue
+        if it.net == net and it.net and it.kind != "hole":
+            if not reliefs or it.kind != "pad" or it.copper is None:
+                continue
+            mode, tgap, _w = pad_connection(it, rules)
+            if mode == "thermal" and not clears(cap, it.copper, tgap):
+                return False
+            if mode == "none" and not clears(cap, it.copper, zclear):
+                return False
+            continue
+        if it.copper is not None and not clears(cap, it.copper, max(zclear, scene.table.between(net, it.net)[0])):
+            return False
+        if it.hole is not None and not clears(cap, it.hole, hole_need):
+            return False
+    return True
+
+
+def pad_spokes(scene: Scene, fill: PlaneFill, pad: Item, rules: Sequence[ZoneRule]) -> tuple[frozenset[int], ...]:
+    """For each of a thermal pad's four spokes, the islands of `fill` it lands on (empty where it does not), as
+    KiCad 10's `ZONE_FILLER::buildThermalSpokes` and `fillCopperZone` make them.
+
+    KiCad's spoke: `thermal_bridge_width` wide (narrowed to the pad's smaller side, none at all when that is under
+    the zone's `min_thickness`), from the pad's centre to the edge of the pad's own box (in its frame) grown by the
+    thermal gap, `SPOKE_EPS_MM` and half `min_thickness`, at the pad's spoke angle and every 90 degrees from it (a
+    round pad's at exactly that distance, never the box's corner). It is kept when its tip lies in the fill less
+    every clearance hole, opened by half `min_thickness` less the epsilon; the clearance holes then trim it, and
+    the fill's `min_thickness` pruning deletes what is left thinner. Here a spoke lands on island k when (a) the
+    capsule of half `min_thickness` round its axis, from where it leaves the pad's copper to its tip, clears every
+    cut (`_fill_holds`, without the relief rings it crosses), and (b) some cell of island k joins the tip by a
+    capsule of that radius less the epsilon that clears every cut and every relief ring. Both are sufficient for
+    KiCad's own test, so a spoke landed here lands in KiCad; a spoke KiCad keeps only because its tip falls in
+    another pad's spoke is not counted, which can only leave a link KiCad would not need."""
+    rel = pad.relief
+    if rel is None or pad.copper is None:
+        return ()
+    mode, tgap, width = pad_connection(pad, rules)
+    min_t = max(z.min_thickness for z in rules)
+    width = min(width, 2.0 * min(rel.hx, rel.hy))
+    if mode != "thermal" or width < min_t or width <= 0.0:
+        return ()
+    half = min_t / 2.0
+    grow = tgap + SPOKE_EPS_MM + half
+    bx, by = rel.hx + grow, rel.hy + grow
+    from .pads import _rot_pt
+
+    out: list[frozenset[int]] = []
+    for k in range(4):
+        a = rel.angle + 90.0 * k
+        if rel.circular:
+            ux, uy = _rot_pt(1.0, 0.0, a)
+            dist = bx
+        else:
+            ux, uy = _rot_pt(1.0, 0.0, a)
+            ux, uy = (0.0 if abs(ux) < 1e-12 else ux), (0.0 if abs(uy) < 1e-12 else uy)
+            dist = min(bx / abs(ux) if ux else math.inf, by / abs(uy) if uy else math.inf)
+        wx, wy = _rot_pt(ux, uy, rel.rot)
+        cx, cy = rel.at
+        tip = (cx + wx * dist, cy + wy * dist)
+        # where the axis leaves the pad's copper: the last point on it that is still copper
+        lo, hi = 0.0, dist
+        if _pt_shape_d(cx, cy, pad.copper) > 0.0:
+            out.append(frozenset())
+            continue
+        for _ in range(40):
+            mid = (lo + hi) / 2.0
+            if _pt_shape_d(cx + wx * mid, cy + wy * mid, pad.copper) <= 0.0:
+                lo = mid
+            else:
+                hi = mid
+        base = (cx + wx * lo, cy + wy * lo)
+        if not _fill_holds(scene, fill.net, fill.layer, rules, base, tip, half, reliefs=False):
+            out.append(frozenset())
+            continue
+        rad = half - SPOKE_EPS_MM
+        c = fill.cell
+        i0 = int(math.floor((tip[0] - fill.x0) / c))
+        j0 = int(math.floor((tip[1] - fill.y0) / c))
+        near = []
+        for j in range(max(j0 - 2, 0), min(j0 + 3, fill.ny)):
+            for i in range(max(i0 - 2, 0), min(i0 + 3, fill.nx)):
+                isl = fill.label[i + j * fill.nx]
+                if isl >= 0:
+                    cen = (fill.x0 + (i + 0.5) * c, fill.y0 + (j + 0.5) * c)
+                    near.append((round(math.hypot(cen[0] - tip[0], cen[1] - tip[1]), 9), j, i, isl, cen))
+        got: set[int] = set()
+        for _d, _j, _i, isl, cen in sorted(near):
+            if isl not in got and _fill_holds(scene, fill.net, fill.layer, rules, cen, tip, rad, reliefs=True):
+                got.add(isl)
+        out.append(frozenset(got))
+    return tuple(out)
+
+
 def plane_islands_of(scene: Scene, net: str, items: Sequence[Item], layers: Iterable[str]) -> list[tuple[int, tuple[str, int]]]:
     """(index into `items`, (layer, island)) for every item of `items` that the fill of `net`'s pour on
-    one of `layers` touches (`plane_fill`): what `components`, `route_native._net_groups` and
-    `route_native.open_links` union an owned plane's copper by."""
+    one of `layers` joins (`plane_fill`): what `components`, `route_native._net_groups` and
+    `route_native.open_links` union an owned plane's copper by.
+
+    A track, a via and a pad under a solid connection join every island their copper touches (KiCad welds
+    them; a via in a thermal pour stays solid, measured with pcbnew 10.0.6). A pad under a thermal connection
+    joins by its spokes (`pad_spokes`), and only as KiCad's DRC accepts it: a spoke counts toward
+    `MIN_SPOKES` only on an island some other item of the net also joins (KiCad counts a spoke onto an island
+    only the pad reaches as `1 spokes connected to isolated island`), and a pad with fewer counted spokes than
+    `MIN_SPOKES` joins nothing, so the router lays it a link (KiCad joins a pad with one spoke but fails it
+    `starved_thermal`, and an open link is the fact the router can state). Every `items` entry should be the
+    net's whole copper, since whether an island has another member is asked of them."""
     out: list[tuple[int, tuple[str, int]]] = []
     for L in sorted(layers):
         fill = plane_fill(scene, net, L)
         if fill is None:
             continue
+        rules = [z for z in scene.zone_rules if z.net == net and z.layer == L and z.connect != "none"]
+        solid: dict[int, frozenset[int]] = {}
+        spokes: dict[int, tuple[frozenset[int], ...]] = {}
         for i, it in enumerate(items):
             if it.net != net or L not in it.layers or it.copper is None or it.kind not in ("pad", "track", "via"):
                 continue
-            # A track or a via is welded by a solid joint whatever the pads get (KiCad's thermal relief is
-            # a pad's); a pad under a thermal connection is reached by spokes across the thermal gap.
-            reach = None if it.kind == "pad" else 0.0
-            for k in sorted(fill.islands_of(it.copper, reach)):
+            mode = pad_connection(it, rules)[0] if it.kind == "pad" else "solid"
+            if mode == "solid":
+                solid[i] = fill.islands_of(it.copper)
+            elif mode == "thermal":
+                spokes[i] = pad_spokes(scene, fill, it, rules)
+        members: dict[int, set[int]] = {}
+        for i, ks in solid.items():
+            for k in ks:
+                members.setdefault(k, set()).add(i)
+        for i, sp in spokes.items():
+            for ks in sp:
+                for k in ks:
+                    members.setdefault(k, set()).add(i)
+        for i in sorted(set(solid) | set(spokes)):
+            if i in solid:
+                ks = solid[i]
+            else:
+                sp = spokes[i]
+                counted = sum(1 for ks1 in sp if any(members[k] - {i} for k in ks1))
+                ks = frozenset().union(*sp) if counted >= MIN_SPOKES else frozenset()
+            for k in sorted(ks):
                 out.append((i, (L, k)))
     return out
 

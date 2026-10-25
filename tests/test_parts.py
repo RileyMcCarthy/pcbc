@@ -236,9 +236,10 @@ def test_pcbc_check_prints_the_fact(tmp_path: Path, capsys):
 # ------------------------------------------------------------------ round 5: a part's own turned self, declared in part.py
 
 
-def _header_part(root: Path, *, body: tuple[float, float, float, float] = (-1.27, -1.27, 1.27, 6.35), symmetric: str | None = None, lcsc: str = "C42431790") -> Path:
+def _header_part(root: Path, *, body: tuple[float, float, float, float] | None = (-1.27, -1.27, 1.27, 6.35), symmetric: str | None = None, lcsc: str = "C42431790", silk: str = "") -> Path:
     """A 1x3 2.54 mm pin header as `pcbc fetch` writes one: an EasyEDA symbol naming its pins P1..P3, a KiCad land, and
-    a part.py that declares `symmetric=` when given (the waist board's J_UART, three pins)."""
+    a part.py that declares `symmetric=` when given (the waist board's J_UART, three pins). `body=None` draws no F.Fab
+    and no F.CrtYd (no body box); `silk` adds footprint lines."""
     d = root / "components" / "HDR" / "H3"
     d.mkdir(parents=True)
     pins = "".join(
@@ -250,15 +251,19 @@ def _header_part(root: Path, *, body: tuple[float, float, float, float] = (-1.27
         '\t\t(property "Value" "H3" (at 0 0 0) (effects (font (size 1.27 1.27))))\n\t\t(symbol "H3_0_1" (rectangle (start -2.54 3.81) (end 2.54 -3.81) (stroke (width 0.254) (type default)) (fill (type background))))\n'
         f'\t\t(symbol "H3_1_1"\n{pins}\t\t)\n\t)\n)\n'
     )
-    x0, y0, x1, y1 = body
     pads = "".join(f'\t(pad "{i + 1}" thru_hole circle (at 0 {2.54 * i:g}) (size 1.7 1.7) (drill 1) (layers "*.Cu" "*.Mask"))\n' for i in range(3))
+    boxes = ""
+    if body is not None:
+        x0, y0, x1, y1 = body
+        boxes = (
+            f'\t(fp_rect (start {x0:g} {y0:g}) (end {x1:g} {y1:g}) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))\n'
+            f'\t(fp_rect (start {x0 - 0.5:g} {y0 - 0.5:g}) (end {x1 + 0.5:g} {y1 + 0.5:g}) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))\n'
+        )
     (d / "H3.kicad_mod").write_text(
         '(footprint "H3"\n\t(layer "F.Cu")\n'
         '\t(property "Reference" "REF**" (at 0 -2.5 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))\n'
         '\t(property "Value" "H3" (at 0 8 0) (layer "F.Fab") (effects (font (size 1 1) (thickness 0.15))))\n'
-        f'\t(fp_rect (start {x0:g} {y0:g}) (end {x1:g} {y1:g}) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))\n'
-        f'\t(fp_rect (start {x0 - 0.5:g} {y0 - 0.5:g}) (end {x1 + 0.5:g} {y1 + 0.5:g}) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))\n'
-        f"{pads})\n"
+        f"{boxes}{silk}{pads})\n"
     )
     decl = f"    symmetric={symmetric},\n" if symmetric is not None else ""
     (d / "part.py").write_text(
@@ -313,6 +318,30 @@ def test_a_keyed_housing_declared_symmetric_fails_check_with_the_measurement(tmp
         "(-1.27, -2.5)-(1.27, 6.35) mm lands at (-1.27, -1.27)-(1.27, 7.58) mm, not on itself (§4c G1)"
     ) in fails, fails
     assert any(f.startswith("J1 (C42431790): its orientation matters") for f in fails), fails
+
+
+def test_a_declaration_on_a_footprint_with_no_body_box_fails_check_with_the_fact(tmp_path: Path):
+    """r5b refute: a keyed housing drawn on F.SilkS alone (no F.Fab, no F.CrtYd: `orient.body_box` None) declared
+    symmetric=True was exempt, with the note "its body box maps onto itself" — a box nothing measured. The declaration
+    is measured, not trusted (§4c G1): with no body box it fails the part, and no held note is written."""
+    from pcbc.language import check_board
+    from pcbc.orient import body_box
+
+    key = '\t(fp_rect (start -1.5 -2.5) (end 1.5 6.6) (stroke (width 0.12) (type solid)) (fill no) (layer "F.SilkS"))\n'
+    board = _header_board(tmp_path, body=None, symmetric="True", silk=key)
+    assert body_box((tmp_path / "components" / "HDR" / "H3" / "H3.kicad_mod").read_text()) is None
+    notes: list[str] = []
+    fails = check_board(board, notes=notes)
+    assert (
+        "J1 (C42431790): its part.py declares it its own turned self (symmetric=True), but its footprint draws no body box "
+        "(no F.Fab and no F.CrtYd drawing), so nothing measures its body turned 180 degrees (§4c G1)"
+    ) in fails, fails
+    assert any(f.startswith("J1 (C42431790): its orientation matters (§4c G1: its pads fit turned 180 degrees") for f in fails), fails
+    assert not any("maps onto itself" in n for n in notes), notes
+    # The same part undeclared is judged by its pin names as before (P1..P3 name no pad number: it matters).
+    shutil.rmtree(tmp_path / "components")
+    fails = _check(_header_board(tmp_path, body=None, silk=key))
+    assert not any("declares" in f for f in fails) and any(f.startswith("J1 (C42431790): its orientation matters") for f in fails), fails
 
 
 def test_a_box_header_declared_keyed_matters_though_its_pins_are_named_by_number(tmp_path: Path):

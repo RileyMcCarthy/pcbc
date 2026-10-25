@@ -13,8 +13,8 @@ and either its part.py declares the physical part its own turned self at that tu
 turns: a plain unshrouded header's posts, a two-terminal switch's interchangeable terminals; `symmetric=False` a
 keyed part, a box header, whose key no body box shows) or, declaring nothing, every pin named only by its one
 pad's number — a resistor, a ceramic capacitor, an inductor, a two-terminal switch, a plain pin header. A
-declaration the measurement contradicts (a turned body box off itself, a diode, a cathode or `+` pin) is a
-fact that fails the part; one that holds is a fact in the notes. A part that fits another way round and is not then the same part
+declaration the measurement contradicts (a turned body box off itself, no body box to measure, a diode, a cathode
+or `+` pin) is a fact that fails the part; one that holds is a fact in the notes. A part that fits another way round and is not then the same part
 needs a mark (`required`). A polarised part (any part but those self-same ones) whose pads fit one way only
 gets one where there is room (`optional`; JLC recommends a pin-1 dot on every IC). The rest need none.
 
@@ -311,7 +311,8 @@ def need(op: dict) -> dict:
     Its own turned self, at a turn: part.py's declaration (`symmetric=`, the physical part: a plain header's posts, a
     switch's interchangeable terminals) when it makes one — held only where the body box maps onto itself and the part
     is no diode and names no cathode or `+` — else every pin named only by its pad's number, the body mapping onto
-    itself, not a diode. A declared turn the body does not map onto itself, or a declared diode, is a fact (`false`)."""
+    itself, not a diode. A declared turn the body does not map onto itself, a declaration on a footprint that draws no
+    body box (nothing to measure), or a declared diode, is a fact (`false`)."""
     pads = op["pads"]
     numbered = [p for p in pads if p["num"]]
     declared = op.get("symmetric")
@@ -345,6 +346,15 @@ def need(op: dict) -> dict:
         moved = list(dict.fromkeys((pads[i]["num"], pin_of(pads[i]), pads[j]["num"], pin_of(pads[j])) for i, j in perm if pads[i]["num"] and pin_of(pads[i]) != pin_of(pads[j])))
         if not moved:
             continue
+        if deg in same_at and declared is not None and op.get("body") is None:
+            # Measured, not trusted (§4c G1): a footprint that draws no body box has nothing the turn could be measured
+            # against, so the declaration does not hold (refute r5b: a keyed housing drawn on F.SilkS alone was exempt).
+            out["false"].append(
+                f"its part.py declares it its own turned self ({declared_words(declared)}), but its footprint draws no body box "
+                f"(no F.Fab and no F.CrtYd drawing), so nothing measures its body turned {deg} degrees"
+            )
+            out["wrong"].append((deg, moved))
+            continue
         if deg in same_at and _body_symmetric(op.get("body"), deg, c):
             out["same"].append(deg)
             if declared is not None:
@@ -358,7 +368,7 @@ def need(op: dict) -> dict:
                 f"({b[0]:g}, {b[1]:g})-({b[2]:g}, {b[3]:g}) mm lands at ({tb[0]:g}, {tb[1]:g})-({tb[2]:g}, {tb[3]:g}) mm, not on itself"
             )
         out["wrong"].append((deg, moved))
-    polarised = not (180 in same_at and _body_symmetric(op.get("body"), 180, c))
+    polarised = not (180 in same_at and (op.get("body") is not None or declared is None) and _body_symmetric(op.get("body"), 180, c))
     ic = str(op.get("prefix", "")).upper() in IC_PREFIX
     out["need"] = "required" if out["wrong"] else ("optional" if polarised and ic else "none")
     if out["need"] == "none":

@@ -39,6 +39,11 @@ from pathlib import Path
 
 STAGE_PREFIX = ".stage-"
 PREV = ".prev"
+BUILT = frozenset({"placed", "routed", "fab", "sch"})
+"""The build's stage outputs a review shows: the place, route and fab directories, and the sch stage's files (`FileStage`
+named `sch`). A stage that replaces or retires one of them supersedes the review pages (`retire_review`)."""
+REVIEW = "review"
+REVIEW_PAGES = ("index.html", "static.html")
 
 _LIVE: set[str] = set()
 
@@ -74,15 +79,30 @@ def sweep(layout: Path) -> list[Path]:
     return gone
 
 
+def retire_review(layout: Path) -> Path | None:
+    """`layout/review/` moved to `.prev/review/` when it holds a review page: called when a stage replaces or retires an
+    output the pages show (`BUILT`), and when the build refuses a source at load. The pages say "fresh through <stage>"
+    of the board they were made from, and nothing in a static page can notice that the build has since superseded it
+    (r5b refute: after a refused layout.core.py or board.py, and after a successful rebuild that changed the BOM,
+    review/static.html still said "fresh through fab (fab package written)" of the old board). Returns the fallback."""
+    d = Path(layout) / REVIEW
+    if not any((d / n).is_file() for n in REVIEW_PAGES):
+        return None
+    return retire(d)
+
+
 def retire(final: Path, *, record: Path | None = None) -> Path | None:
     """Move `final` to `.prev/<name>` beside it, replacing the fallback there; `record` (a stamp that lies
     outside the directory, the route's `layout/<name>/inputs.json`) goes with it as `.prev/<name>/inputs.json`.
-    Nothing to move: the fallback is kept as it is, and a stray `record` is removed. Returns the fallback."""
+    Nothing to move: the fallback is kept as it is, and a stray `record` is removed. Returns the fallback. A stage
+    output a review shows (`BUILT`) takes the review pages with it (`retire_review`)."""
     final = Path(final)
     if not final.exists():
         if record is not None and Path(record).exists():
             Path(record).unlink()
         return None
+    if final.name in BUILT and final.name != REVIEW:
+        retire_review(final.parent)
     prev = final.parent / PREV / final.name
     if prev.exists():
         shutil.rmtree(prev)
@@ -251,6 +271,8 @@ class Stage:
             if any(self.dir.iterdir()):
                 os.replace(self.dir, self.final)
                 self._take_record(staged_record)
+        if self.final.name in BUILT:
+            retire_review(self.layout)  # the pages show the output this stage just replaced
         self._drop()
         self.committed = True
         for fn in self.after:
@@ -336,6 +358,8 @@ class FileStage(Stage):
             os.replace(p, self.layout / p.name)
         if stamp.exists():
             os.replace(stamp, canon_stamp)
+        if self.final.name in BUILT:
+            retire_review(self.layout)  # the pages show the sheet this stage just replaced
         self._drop()
         self.committed = True
         for fn in self.after:

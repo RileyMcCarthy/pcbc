@@ -124,10 +124,48 @@ def _overlay(board: Path) -> Path:
 
 
 def _inputs_now(board: Path, design) -> dict:
+    """Every input the build stamps that a session can drift from (`build._inputs`): board.py, layout.core.py, the
+    part files, the modules board.py imports, every file loading board.py opened (`reads`: a data file it reads), every
+    file loading layout.core.py opened but the core file itself (`core_reads`: a helper it imports or a file it opens;
+    the core and the session's overlay are `core`'s), and pcbc's own code (`trace.code_sha`, the build's `traced`).
+    r5b refute: a file board.py reads changed and no call was refused, so the session judged a commit against a
+    baseline of the old file and wrote one worse than the build of the file as it is."""
     from .build import _inputs
+    from .trace import code_sha
 
     got = _inputs(board, design)
-    return {k: got[k] for k in ("board", "core", "parts", "modules")}
+    root = Path(board).resolve().parent
+    own = {str((root / "layout.core.py").resolve()), str(_overlay(board).resolve())}
+    helpers = {k: v for k, v in got["core_reads"].items() if str((Path(k) if Path(k).is_absolute() else root / k).resolve()) not in own}
+    return {**{k: got[k] for k in ("board", "core", "parts", "modules", "reads")}, "core_reads": helpers, "code": code_sha()}
+
+
+def _read_drift(board: Path, was: dict) -> list[str]:
+    """The facts for every file the session's record says loading board.py or layout.core.py opened whose bytes are not
+    the recorded ones (re-hashed as `build._load_drift` re-hashes a stamp's: a module Python has cached is not opened
+    twice in one process, so the sets are not compared)."""
+    from .trace import sha as trace_sha
+
+    root = Path(board).resolve().parent
+
+    def at(name: str) -> Path:
+        return (Path(name) if Path(name).is_absolute() else root / name).resolve()
+
+    # board.py, the part files and the modules have their own facts (`_ctx`)
+    said = {Path(board).resolve(), *(at(n) for key in ("parts", "modules") for n in (was.get(key) or {}))}
+    facts = []
+    for key, what in (("reads", Path(board).name), ("core_reads", "layout.core.py")):
+        rec = was.get(key)
+        if not isinstance(rec, dict):
+            facts.append(f"the session has no record of the files loading {what} opened: it was opened by an older pcbc")
+            continue
+        for name, sha_was in sorted(rec.items()):
+            path = at(name)
+            if path in said:
+                continue
+            if trace_sha(str(path)) != sha_was:
+                facts.append(f"{name} changed since `pcbc tool open` (a file loading {what} opened; {'deleted' if not path.exists() else 'edited'}); the session's placement and facts are of the old file")
+    return facts
 
 
 def _load_design(board: Path, overlay: bool = True):
@@ -238,6 +276,9 @@ def _ctx(board: Path) -> Ctx:
         facts.append(f"layout.core.py changed since the session last read or wrote it (sha {str(doc.get('core_written') or was.get('core'))[:12]} then, {str(now['core'])[:12]} now)")
     if now["parts"] != was.get("parts") or now["modules"] != was.get("modules"):
         facts.append("a part file or a module board.py imports changed since `pcbc tool open`")
+    facts += _read_drift(board, was)
+    if now["code"] != was.get("code"):
+        facts.append(f"pcbc's own code changed since `pcbc tool open` (code sha {str(was.get('code'))[:12]} then, {now['code'][:12]} now): the session's facts are the old generator's")
     if st.source == "gen" and doc.get("gen") and _sha(_gen_file(board)) != doc.get("gen") and not doc.get("core_written") and (st.preview or {}).get("source") != "preview":
         facts.append(f"layout.gen.py changed since `pcbc tool open` read it as obstacles ({_gen_file(board)})")
     if facts:
@@ -743,7 +784,7 @@ def _search(ctx: Ctx, v: NetView, i: int, j: int, lk, opts: dict):
 
             f2, _u = _uf(2)
             f = link_failure(work, v.net, [s, e], f2, 0, 1, r, bool(la and lb), lnc, llayers, lk)
-            f = replace(f, why=f"leg {k + 1} of {len(pts) - 1} ({s.owner} -> {e.owner}): " + (f.why or "no path"))
+            f = replace(f, why=f"leg {k + 1} of {len(pts) - 1} ({s.owner} -> {e.owner}): " + (_why(f) or "no path"), corridor="")
             return None, {**info, "failed": f, "budget_hit": r.expanded >= budget}, work, lnc, llayers
         runs = _leg_layers(runs, r, la, lb)
         if not runs:
@@ -881,6 +922,12 @@ def _lengths(pieces) -> dict:
     return {k: _r(v, 3) for k, v in sorted(out.items())}
 
 
+def _why(f) -> str:
+    """A failed link's why and what holds the lattice between its ends (`route_native.link_failure` keeps the second
+    apart, for `move_lines`)."""
+    return "; ".join(x for x in (f.why, getattr(f, "corridor", "")) if x)
+
+
 def _fail_doc(ctx: Ctx, f, work, lnc, n: int) -> dict:
     from .route_native import RouteOut, move_lines, write_problems
 
@@ -892,7 +939,7 @@ def _fail_doc(ctx: Ctx, f, work, lnc, n: int) -> dict:
         it = work.items[iid]
         blockers.append({**_item_doc(ctx, it, f.net), "hits": hits})
     ctx.st.last = {"kind": "failure", "net": f.net, "items": [b["box"] + [b["layers"]] for b in blockers], "ends": [list(f.at_a), list(f.at_b)]}
-    return {"routed": False, "fact": text[0] if text else f.why, "why": f.why, "blockers": blockers, "ends": {f.a: _pt(f.at_a), f.b: _pt(f.at_b)}, "layers": list(f.layers)}
+    return {"routed": False, "fact": text[0] if text else _why(f), "why": _why(f), "blockers": blockers, "ends": {f.a: _pt(f.at_a), f.b: _pt(f.at_b)}, "layers": list(f.layers)}
 
 
 def _route_pair(ctx: Ctx, v: NetView, i: int, j: int, a) -> dict:
@@ -1215,7 +1262,7 @@ def ideal_link(ctx: Ctx, v: NetView, i: int, j: int, lk, *, layers=None, width=N
             it = bare.items[k]
             h = {"pad": f"pad:{it.owner}", "edge": "edge", "keepout": f"keepout:{str(it.owner).replace('keepout ', '')}", "hole": f"hole:{it.owner}"}.get(it.kind)
             bl.append({"h": h, "kind": it.kind, "owner": str(it.owner), "net": it.net or None, "box": [_r(x) for x in it.box()], "hits": n})
-        return {"ideal": None, "fact": what, "why": f.why, "blockers": bl, "expanded": r.expanded, "on": on, "lnc": lnc, "llayers": llayers}
+        return {"ideal": None, "fact": what, "why": _why(f), "blockers": bl, "expanded": r.expanded, "on": on, "lnc": lnc, "llayers": llayers}
     pieces = link_pieces(v.net, lnc, runs, r, lk, v.fielded, cs=cs)
     full = ctx.scene
     rule = link_physics(full, cs, v.net, v.nc, v.layers, lk, v.fielded)[0].rule
@@ -2224,14 +2271,32 @@ def baseline_profile(ctx: Ctx) -> tuple[dict, str]:
     real = ctx.board.parent / "layout.core.py"
     rtext = real.read_text() if real.exists() else ""
     sha = _sha_text(rtext)
+    rest = _rest_sha(ctx.board)
     b = ctx.st.baseline or {}
-    if b.get("core") == sha and "gate" in b:
+    if b.get("core") == sha and b.get("rest") == rest and "gate" in b:
         return b, b.get("source", "held")
     prof = _built_profile(_variant_ctx(ctx, "baseline", base=rtext, locks=False, staged=[]), "baseline")
     if prof.get("error"):
         raise Refused([f"the build of layout.core.py as it is (the baseline a commit is judged against) refuses: {prof['error']}"])
-    ctx.st.baseline = {**prof, "core": sha, "source": f"built at call t{ctx.st.calls} ({prof['s']} s)"}
+    ctx.st.baseline = {**prof, "core": sha, "rest": rest, "source": f"built at call t{ctx.st.calls} ({prof['s']} s)"}
     return ctx.st.baseline, ctx.st.baseline["source"]
+
+
+def _rest_sha(board: Path) -> str:
+    """One hash of every input but layout.core.py the session recorded at `open`, re-read now (board.py, the part files,
+    the modules, the files loading board.py and layout.core.py opened, pcbc's code): a baseline is held for one core sha
+    *and* this, never for the core sha alone (r5b refute: `baseline_profile` reused a baseline built before a file
+    board.py reads changed)."""
+    from .trace import code_sha, sha as trace_sha
+
+    was = _stamp_doc(board).get("inputs") or {}
+    root = Path(board).resolve().parent
+    now = {"board": _sha(board), "code": code_sha()}
+    for key in ("parts", "modules", "reads", "core_reads"):
+        for name in sorted(was.get(key) or {}):
+            path = Path(name) if Path(name).is_absolute() else root / name
+            now[f"{key}:{name}"] = trace_sha(str(path))
+    return _sha_text(json.dumps(now, sort_keys=True))
 
 
 def commit_groups(ctx: Ctx, rows) -> list[dict]:
@@ -2892,7 +2957,7 @@ def cmd_commit(ctx: Ctx, a) -> dict:
     doc["unrouted"] = st.preview.get("unrouted", [])
     real.write_text(text)
     # The file written is the candidate the preview built: its profile is the next commit's baseline.
-    st.baseline = {**ver["profile"], "core": _sha_text(text), "source": f"the commit of call t{st.calls}"}
+    st.baseline = {**ver["profile"], "core": _sha_text(text), "rest": _rest_sha(board), "source": f"the commit of call t{st.calls}"}
     if ov.exists():
         ov.unlink()
     committed = {h for _n, h, _x in rows}

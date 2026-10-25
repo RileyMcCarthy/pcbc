@@ -121,3 +121,55 @@ def test_a_pair_linked_as_two_nets_keeps_the_other_members_exits(tmp_path):
     verify/r4-router/oexp-vias-*.txt)."""
     out = _once(_copy(tmp_path, "node"), first=("USB_DP", "VBUS"))
     assert _fails(out) == [("USB_DN", "U3.4", "U1.26")], _fails(out)
+
+
+def _lifted(board: Path, first: tuple):
+    """The round `route_stage` keeps on the board, with its open links measured (`lift_blockers`) and stated."""
+    design, pl = _placed(board)
+    out = rn._route_stage_once(design, pl.job, pl, name=board.stem, first=first)
+    rn.lift_blockers(design, out)
+    return out, rn.move_lines(design, pl.job, out)
+
+
+def test_c3_usb_en_names_every_object_whose_lifting_opens_a_route(tmp_path):
+    """Round 5 (r4 refute:router): c3_usb's `EN` fact named only `3V3`, while a KiCad-clean F.Cu route is blocked only by
+    a `USB_DN` track. r5b: every object whose lifting alone opens a route is named, each found by flooding the cells
+    R_EN.2 reaches and lifting every object that alone holds one next to them or lies by either end (130 here).
+    Measured on the kept round's board: the USB_DN track at x 17.572 opens a 5.84 mm F.Cu route only the 0.1 mm lattice
+    finds (it runs at y 12.8, between U1.12 and U1.11: verify/r5-router/fine-c3.out, KiCad-clean); the 3V3 track at
+    x 19.35 opens a 12.68 mm route with 2 vias on the router's 0.254 mm lattice; C_EN.2 and the 3V3 via at (19.35, 11.73)
+    each open a 22.97 mm route with 2 vias on 0.1 mm; the LED track and the other 3V3 tracks are lifted and open none."""
+    out, lines = _lifted(_copy(tmp_path, "c3_usb"), ("USB_DP", "CC2"))
+    (f,) = out.failed
+    assert (f.net, f.a, f.b) == ("EN", "R_EN.2", "U1.8")
+    got = {o.unit: (o.step, o.length_mm, o.layers, o.vias) for o in f.lift.opened}
+    dn = "USB_DN track (route, written before this net, a net with no NetReq line) from (17.572,2.84) to (17.572,14.778)"
+    v33 = "3V3 track (route, written before this net, its NetReq board.py:207) from (19.35,11.73) to (19.35,14.016)"
+    assert got == {
+        dn: (0.1, 5.84, ("F.Cu",), 0),
+        v33: (0.254, 12.68, ("F.Cu", "B.Cu"), 2),
+        "C_EN.2 pad [GND] — C_EN is placed by layout.core.py:20 Place('C_EN')": (0.1, 22.97, ("F.Cu", "B.Cu"), 2),
+        "3V3 via (route, written before this net, its NetReq board.py:207) at (19.35,11.73)": (0.1, 22.97, ("F.Cu", "B.Cu"), 2),
+    }, f.lift.opened
+    assert all(o.kind == "object" for o in f.lift.opened) and f.lift.units == () and not f.lift.spent, f.lift
+    assert "LED track (route, written before this net, its NetReq board.py:211) from (9.952,13.254) to (20.112,13.254)" in f.lift.lifted, f.lift.lifted
+    text = next(m for m in lines if m.startswith("EN: R_EN.2"))
+    way = next(ln for ln in text.splitlines() if ln.strip().startswith("In the way:"))
+    assert dn in way and v33 in way and "LED track" not in way, text
+
+
+def test_node_usb_dn_has_a_route_on_the_board_as_written_that_the_lattice_misses(tmp_path):
+    """Round 5 (r4 refute:router): node's `USB_DN` fact blamed `FID3_mask` and `USB_DP` (lifting either opens nothing).
+    Measured on the kept round's board: nothing needs lifting. The router's 0.1778 mm lattice finds no route for
+    `U3.4 -> U1.26`, and a 0.1 mm lattice finds a 63.37 mm F.Cu route on the board as written, which KiCad's DRC accepts
+    (added to the emitted board: 0 unconnected, no error; verify/r5-router/nodedrc/). The fact says so, and blames no
+    copper."""
+    out, lines = _lifted(_copy(tmp_path, "node"), ("USB_DP", "VBUS"))
+    (f,) = out.failed
+    assert (f.net, f.a, f.b) == ("USB_DN", "U3.4", "U1.26")
+    assert f.lift.open_as_written and f.lift.written_step == 0.1 and f.lift.written.layers == ("F.Cu",) and f.lift.written.vias == 0, f.lift
+    assert f.lift.written.length_mm == 63.37, f.lift.written
+    text = next(m for m in lines if m.startswith("USB_DN: U3.4"))
+    head, way = text.splitlines()[0], next(ln for ln in text.splitlines() if ln.strip().startswith("In the way:"))
+    assert "FID3_mask" not in head and "held by" not in head, text
+    assert way.startswith("  In the way: no copper: the board as written has a") and "which the router's 0.1778 mm lattice does not find" in way, text

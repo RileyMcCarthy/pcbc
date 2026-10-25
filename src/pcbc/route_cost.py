@@ -397,6 +397,35 @@ class Slack:
                 best, who = d, -1
         return best, who
 
+    def holders(self, x: float, y: float, half: float) -> tuple[int, ...]:
+        """Every item that brings `at(x, y)` under `half` (-1 for the board edge), by id: what `ok` refuses this point
+        for, all of it. A point one item alone holds is freed by lifting that item; a point two hold is freed by
+        neither alone (`route_native.lift_blockers`)."""
+        out: list[int] = []
+        p = ((x, y),)
+        rule = self.rule
+        inside = rule.in_allowed((x, y)) if rule is not None else True
+        for i in self.scene.query(self.layer, (x, y, x, y), self.pad):
+            if i in self.ignore:
+                continue
+            it = self.scene.items[i]
+            if it.kind in ("lane", "edge") or self.layer not in it.layers:
+                continue
+            same = bool(self.net) and it.net == self.net
+            if same and not inside and rule.foreign(it):
+                if any(math.sqrt(hull_dist2(p, sh.pts)) - sh.r - rule.clearance < half for sh in self._foreign_parts(i, it)):
+                    out.append(i)
+                continue
+            if it.copper is not None and not same and math.sqrt(hull_dist2(p, it.copper.pts)) - it.copper.r - self.need(it.net) < half:
+                out.append(i)
+                continue
+            if it.hole is not None and not same and math.sqrt(hull_dist2(p, it.hole.pts)) - it.hole.r - self.h2c < half:
+                out.append(i)
+        o = self.scene.outline
+        if any(d < half for d in (x - o[0], y - o[1], o[2] - x, o[3] - y)):
+            out.append(-1)
+        return tuple(sorted(out))
+
     def ok(self, x: float, y: float, half: float) -> bool:
         """`at(x, y) >= half`, the same verdict, without the distances that cannot decide it: an item whose
         point box is farther than `half` + its radius + what it is owed (`route_geom.far_apart`) cannot be
@@ -649,11 +678,12 @@ class Router:
     """One net's router over the live scene. `link(a, b)` returns a list of `(layer, pts)` runs joined
     by vias at their shared ends, or None."""
 
-    def __init__(self, scene, nc: NetCost, layers, *, ignore=frozenset(), exempt=frozenset(), vias_left: int | None = None, budget: int | None = None):
+    def __init__(self, scene, nc: NetCost, layers, *, ignore=frozenset(), exempt=frozenset(), vias_left: int | None = None, budget: int | None = None, step: float | None = None):
         self.scene = scene
         self.nc = nc
         self.layers = tuple(layers)
-        self.step = lattice_step(scene.stack)
+        # `step` is for measurement only (`route_native.lift_blockers`): the router lays copper on `lattice_step`'s.
+        self.step = lattice_step(scene.stack) if step is None else step
         o = scene.outline
         self.lat = Lattice(self.step, o[0], o[1], max(2, int((o[2] - o[0]) / self.step) + 1), max(2, int((o[3] - o[1]) / self.step) + 1))
         self.ignore = frozenset(ignore)
@@ -669,6 +699,12 @@ class Router:
         self.budget = BUDGET if budget is None else budget
         self.calls = 0
         self.expanded = 0
+        self.exhausted = False  # a search of this router stopped at `budget` (its "no route" is unproven)
+        self.closest = math.inf  # the least estimate to the goal any expanded cell had: how near a failed search came
+        # Measurement only (`route_native.lift_blockers`): {cell (ix, iy, layer): its lattice distance to the goal}, the
+        # search's estimate in place of the straight one (a lower bound, so the search finds what it would; a cell with
+        # none cannot reach the goal and is not pushed).
+        self.hfield: dict | None = None
         self.lanes = [(it.owner.split(" ")[0], aabb(it.copper), min(aabb(it.copper)[2] - aabb(it.copper)[0], aabb(it.copper)[3] - aabb(it.copper)[1])) for it in scene.items if it.kind == "lane" and it.copper is not None]
         self.smd = [it for it in scene.items if it.kind == "pad" and it.net == nc.net and it.hole is None and it.copper is not None]
         # The grid rule on pads (owner, 2026-10-17): copper enters a pad of its own net straight, along a pad
@@ -695,7 +731,7 @@ class Router:
         # no ignored items.
         self._cells_kept: dict = {}
         self._vias_kept = None
-        if SHARE_VERDICTS and nc.rule is None and not self.ignore:
+        if SHARE_VERDICTS and nc.rule is None and not self.ignore and step is None:
             from .route_scene import ANTIPAD_QUERY_MM, CELL_MM
 
             ver = shared_verdicts(scene, nc.net)
@@ -886,13 +922,15 @@ class Router:
         goal_cells["*"] = allg
         hmemo: dict = {}
 
+        hfield = self.hfield
+
         def h(ix, iy, L) -> float:
             # `_h` is a pure function of the cell for this search's goals; a cell is pushed once per
             # (arrival direction, via count), so its value is kept (the waist board: 22 % of the CPU).
             k = (ix, iy, L)
             v = hmemo.get(k)
             if v is None:
-                v = self._h(goal_cells, ix, iy, L)
+                v = self._h(goal_cells, ix, iy, L) if hfield is None else hfield.get(k, math.inf)
                 hmemo[k] = v
             return v
         pq: list = []
@@ -922,6 +960,8 @@ class Router:
             if seen.get(st, math.inf) < c - 1e-12:
                 continue
             came[st] = par
+            if f - c < self.closest:
+                self.closest = f - c
             ix, iy, L, d0, nv = st
             if (ix, iy, L) in goal:
                 self.expanded += n
@@ -929,6 +969,7 @@ class Router:
             n += 1
             if n > self.budget:
                 self.expanded += n
+                self.exhausted = True
                 return None
             turn = turns[L][d0 + 1]
             fL = free[L]

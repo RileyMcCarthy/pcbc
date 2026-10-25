@@ -147,6 +147,12 @@ def _read_drift(board: Path, was: dict) -> list[str]:
     from .trace import sha as trace_sha
 
     root = Path(board).resolve().parent
+
+    def at(name: str) -> Path:
+        return (Path(name) if Path(name).is_absolute() else root / name).resolve()
+
+    # board.py, the part files and the modules have their own facts (`_ctx`)
+    said = {Path(board).resolve(), *(at(n) for key in ("parts", "modules") for n in (was.get(key) or {}))}
     facts = []
     for key, what in (("reads", Path(board).name), ("core_reads", "layout.core.py")):
         rec = was.get(key)
@@ -154,7 +160,9 @@ def _read_drift(board: Path, was: dict) -> list[str]:
             facts.append(f"the session has no record of the files loading {what} opened: it was opened by an older pcbc")
             continue
         for name, sha_was in sorted(rec.items()):
-            path = Path(name) if Path(name).is_absolute() else root / name
+            path = at(name)
+            if path in said:
+                continue
             if trace_sha(str(path)) != sha_was:
                 facts.append(f"{name} changed since `pcbc tool open` (a file loading {what} opened; {'deleted' if not path.exists() else 'edited'}); the session's placement and facts are of the old file")
     return facts

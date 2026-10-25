@@ -1736,11 +1736,18 @@ def lift_blockers(design, out: RouteOut) -> None:
         def router(ignore: frozenset[int], step: float | None, budget: int | None = None):
             return Router(sc, f.nc, f.layers, ignore=ignore, exempt=exempt, vias_left=f.vias_left, step=step, budget=budget)
 
+        tier = ["object"]
+
         def search(ignore: frozenset[int], step: float | None, hfield: dict | None = None):
             """(runs, router) on the router's lattice (`step` None) or on `step`, from the pool. With something lifted the
             flood has already joined the ends, and the search is led by its distances (`hfield`, `_hfield`) at the
-            router's own budget (`BUDGET`) on its lattice."""
-            budget = min((LIFT_FIRST_BUDGET if not ignore else BUDGET) if step is None else MEASURE_BUDGET, pool[0])
+            router's own budget (`BUDGET`) on its lattice; a unit (lifted only when no object opens alone) is searched at
+            `LIFT_FIRST_BUDGET` on each lattice (buck's VIN: the SW copper's search, joined by the flood through a single
+            via where VIN's two-via group has no room, spent 1.2 M cells of 2.25 M)."""
+            if tier[0] == "unit":
+                budget = min(LIFT_FIRST_BUDGET, pool[0])
+            else:
+                budget = min((LIFT_FIRST_BUDGET if not ignore else BUDGET) if step is None else MEASURE_BUDGET, pool[0])
             r = router(ignore, step, budget)
             r.hfield = hfield
             runs = r.link(pa.at(), pb.at(), la=la, lb=lb, pa=pa, pb=pb) if budget > 0 else None
@@ -1784,13 +1791,15 @@ def lift_blockers(design, out: RouteOut) -> None:
                 joined.append(st)  # the lattice joins the ends as written: the searches failed within the link's rules
                 continue
             views.append((st, r, reach, _border(r, reach), entries, exits))
-        # What a stub from either end can meet (`Router._ends`): cells within three lattice rings of the pad's centre, the
-        # pad's exits (its half extent, the clearance, half the track) and two rings past them, the axis stubs' four half
-        # steps past its edge, a pad neck: within the pad's own extent, the widest clearance and track, a neck and four
-        # lattice steps of its copper, doubled.
+        # What a stub from either end can meet (`Router._ends`), measured from the pad's copper. A stub ends on a cell within
+        # three lattice rings of the pad's centre, four rings of the pad's edge on an axis (`_axis_stubs`), two rings past
+        # an exit (half the track and the clearance owed the footprint past the edge) or past a pad neck
+        # (`PAD_NECK_MAX_MM`); an item it meets lies within half the track and what that item is owed of it. So: a neck,
+        # eight lattice steps, the track's width and twice the most any item may be owed (the widest clearance or
+        # keep-away the net has, a drill's) of the pad's copper.
         width = max(f.nc.width_on(L) for L in f.layers)
-        extent = max(max(p.box()[2] - p.box()[0], p.box()[3] - p.box()[1]) for p in (pa, pb))
-        stub_mm = 2.0 * (extent + width + max(f.nc.clearance_mm, sc.stack.clearance_min, 0.5) + PAD_NECK_MAX_MM + 4 * router_step)
+        owed = max([f.nc.clearance_mm, sc.table.hole_to_copper(), *(sc.table.between(f.net, n)[0] for n in {it.net for it in sc.items})])
+        stub_mm = PAD_NECK_MAX_MM + 8 * router_step + width + 2 * owed
         near_a, near_b = _near_ends(sc, (pa,), stub_mm), _near_ends(sc, (pb,), stub_mm)
         by_ends = {i for i in near_a | near_b if liftable(i)}
         direct: dict[int, list] = {}
@@ -1830,7 +1839,8 @@ def lift_blockers(design, out: RouteOut) -> None:
                 runs, r = search(ids, None if st == router_step else st, _hfield(rx, grow, goal))
                 if runs is not None:
                     return (runs, r, st), None
-                unproven = "searched" if r.exhausted or r.budget < (BUDGET if st == router_step else MEASURE_BUDGET) else unproven
+                full = LIFT_FIRST_BUDGET if tier[0] == "unit" else (BUDGET if st == router_step else MEASURE_BUDGET)
+                unproven = "searched" if r.exhausted or r.budget < full else unproven
             if key in direct:
                 rx = router(ids, None)
                 for L, pts in direct[key]:
@@ -1852,6 +1862,7 @@ def lift_blockers(design, out: RouteOut) -> None:
         lifted = tuple(dict.fromkeys(names_of[i] for i in order))
         units_tried: tuple = ()
         if not opened:
+            tier[0] = "unit"
             # No object opens the link alone: the units (a net's copper, a part's pads, ...) whose items alone hold a
             # cell next to the flood, or lie by either end, each lifted whole.
             ukeys: set = set()
@@ -3030,7 +3041,10 @@ def _lift_words(f: Failed, lift: Lift, lattices: str, router_at: str) -> str:
         ku = [o.unit for o in lift.opened if o.kind == "unit"]
         head += f"; lifted whole, {len(ku)} of the {len(lift.units)} units {', '.join(lift.units)} open{'s' if len(ku) == 1 else ''} a route" + (f" ({', '.join(ku)})" if ku else "")
     if lift.spent:
-        head += f" (for {', '.join(lift.spent)} the two ends are joined with it lifted and no search found the route within {lift.budget} cells for the link's measurement in all)"
+        head += (
+            f" (for {', '.join(lift.spent)} unproven: with it lifted the lattice joins the two ends when neither the bends, the via count nor a via"
+            f" group's room is counted, and the search for a route within the link's rules ran out of the {lift.budget} cells the link's measurement has in all)"
+        )
     return head
 
 
@@ -3116,7 +3130,7 @@ def move_lines(design, job, out: RouteOut, problems_dir: str | None = None) -> l
         elif lift is not None and lift.joined:
             measured = (
                 f"  Measured on the board as written: the {' and '.join(f'{s_:g} mm' for s_ in lift.joined)} lattice{'s join' if len(lift.joined) > 1 else ' joins'} "
-                f"{f.a} and {f.b} when neither the bends nor the via count are counted, and no search found a route within the link's rules"
+                f"{f.a} and {f.b} when neither the bends, the via count nor a via group's room is counted, and no search found a route within the link's rules"
                 + (f"; {_lift_words(f, lift, lattices, router_at)[2:]}" if lift.lifted else "") + "; what the search met most is named above."
             )
         elif lift is not None and (lift.lifted or lift.steps):

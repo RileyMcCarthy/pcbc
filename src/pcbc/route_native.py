@@ -123,6 +123,7 @@ class Failed:
     term_layers: tuple = ()  # (layers of end a, layers of end b) the search was handed, for `lift_blockers`
     vias_left: int | None = None  # the vias the link had left (None: the net sets no via count)
     lift: "Lift | None" = None  # what `lift_blockers` measured on the board as written: which copper, lifted alone, opens a route
+    searched: bool = True  # False: the router is off (`build_switches`) and no search was run; the link is open, not failed
 
 
 @dataclass(frozen=True)
@@ -256,6 +257,138 @@ def _pattern_stage(ctx_args, stage, scene, owned, out: RouteOut):
     return plan
 
 
+ROUTER_ENV = "PCBC_ROUTER"
+PATTERNS_ENV = "PCBC_PATTERNS"
+SWITCH_ON = ("1", "on", "true", "yes")
+SWITCH_OFF = ("0", "off", "false", "no")
+
+
+def build_switches() -> dict[str, bool]:
+    """The route stage's two switches for the router trial (`docs/audit-engines.md` §3, audit D12): `router` (False: no
+    searched copper, every open link a stated fact, `unsearched_links`) and `patterns` (False: no pattern copper and no
+    fanout, `route_stage(patterns=False)`). Read from the environment (`PCBC_ROUTER`, `PCBC_PATTERNS`, which
+    `pcbc build --router/--patterns` and `pcbc tool open --router/--patterns` set), so the route stage's trace records
+    them in its stamp (`trace`: every `PCBC_*` variable the stage reads) and a build made with another setting is stale.
+    Unset is on. A value that is neither on nor off is refused, naming the variable: a switch read as a silent no-op is
+    the worst kind (`fab._ON`)."""
+    import os
+
+    out = {}
+    for key, env in (("router", ROUTER_ENV), ("patterns", PATTERNS_ENV)):
+        raw = os.environ.get(env)
+        word = (raw or "").strip().lower()
+        if raw is None or word in SWITCH_ON:
+            out[key] = True
+        elif word in SWITCH_OFF:
+            out[key] = False
+        else:
+            raise ValueError(f"{env}={raw!r}: a build switch is on ({', '.join(SWITCH_ON)}) or off ({', '.join(SWITCH_OFF)})")
+    return out
+
+
+def switches_doc(sw: dict[str, bool]) -> dict[str, str]:
+    return {k: ("on" if v else "off") for k, v in sorted(sw.items())}
+
+
+ROUTER_OFF_WHY = (
+    "the router is off (`--router off`, PCBC_ROUTER=off): the route stage lays no searched copper, so only "
+    "layout.core.py's lines (`pcbc tool draw`) and the pattern copper join a link"
+)
+
+
+def station_paths_of(cs, net: str, terms) -> dict[int, set[int]]:
+    """{terminal index: the indices of the net's paths that hold it at a station}, for the off-path bridging rule
+    (`docs/net-path-physics.md` §4.2): an off-path link may not join two components that hold stations of one Path."""
+    idx_of = {t.owner: k for k, t in enumerate(terms)}
+    out: dict[int, set[int]] = {}
+    c = cs.by_net(net) if cs is not None and hasattr(cs, "by_net") else None
+    for n_path, ps in enumerate((c.paths if c is not None else ()) or ()):
+        for stn in ps.stations:
+            for pid in stn:
+                if pid in idx_of:
+                    out.setdefault(idx_of[pid], set()).add(n_path)
+    return out
+
+
+def bridges(station_paths: dict, find, i: int, j: int) -> bool:
+    """Would an off-path link between terminals `i` and `j` join two components that hold stations of one path?"""
+    if not station_paths:
+        return False
+    ri, rj = find(i), find(j)
+    a = set().union(*(s for k, s in station_paths.items() if find(k) == ri))
+    b = set().union(*(s for k, s in station_paths.items() if find(k) == rj))
+    return bool(a & b)
+
+
+def open_link_order(n_terms: int, links, find, station_paths, skip=None) -> list[tuple[int, int, object]]:
+    """The links the batch would lay on a net now, in its order (`net_links`' list): every declared path link first,
+    then Kruskal, passing over a pair already joined (by copper, or by an earlier link of this list), an off-path link
+    that would bridge two stations of one path (`bridges`), and a pair `skip(i, j)` names. `pcbc tool state` lists
+    these, and a build with the router off states each as open (`unsearched_links`)."""
+    f2, u2 = _uf(n_terms)
+    for i in range(n_terms):
+        r = find(i)
+        if r != i:
+            u2(i, r)
+    out = []
+    for i, j, lk in links:
+        if f2(i) == f2(j) or (skip is not None and skip(i, j)):
+            continue
+        if lk is None and bridges(station_paths, f2, i, j):
+            continue
+        out.append((i, j, lk))
+        u2(i, j)
+    return out
+
+
+def unsearched_links(design, job, scene, *, out: "RouteOut", core_tracks=()) -> list[Piece]:
+    """The router's place when it is off (`build_switches`): no search, no copper. Every link still open on the scene
+    (`open_link_order`, as `pcbc tool state` lists them: the declared path links, then Kruskal) becomes a `Failed`
+    record with `searched=False` and `ROUTER_OFF_WHY`, so each is a stated fact with its two ends, its path line and its
+    physics (`move_lines`) and its net is unrouted. A component no pad reaches (a lock that joins no pad) is the lock's
+    finding, as in `route_nets`. Pads the order leaves apart (a multi-pad station's lead pads, which Kruskal never takes)
+    are stated too, nearest pair first, so no open pad of a net goes unsaid. Every free end of a core line that nothing
+    joins is recorded as not joined for that reason (`core_end_states`). Returns no pieces."""
+    from .route_scene import net_open
+
+    cs = job.constraints
+    nets = sorted({it.net for it in scene.items if it.kind == "pad" and it.net})
+    todo = [n for n in nets if len({(it.owner, it.block) for it in scene.pads_of(n)}) >= 2 and (net_open(scene, n) or free_core_ends(scene, n, core_tracks))]
+    out.order = list(todo)
+    ends = out.stats.setdefault("core_ends", {})
+    for net in todo:
+        nc = net_cost(cs, net)
+        layers = route_layers(scene, nc)
+        fielded = bool(hasattr(cs, "fielded") and cs.fielded(net))
+        terms, links, (find, _union) = net_links(design, scene, net, core_tracks, cs)
+        padded = {find(k) for k, t in enumerate(terms) if _is_pad(t)}
+        chosen = open_link_order(len(terms), links, find, station_paths_of(cs, net, terms) if fielded else {}, skip=lambda i, j: find(i) not in padded or find(j) not in padded)
+        f2, u2 = _uf(len(terms))
+        for k in range(len(terms)):
+            if find(k) != k:
+                u2(k, find(k))
+        for i, j, _lk in chosen:
+            u2(i, j)
+        pad_ix = [k for k, t in enumerate(terms) if _is_pad(t)]
+        rest = sorted((round(math.dist(terms[i].item.at(), terms[j].item.at()), 6), terms[i].owner, terms[j].owner, i, j) for x, i in enumerate(pad_ix) for j in pad_ix[x + 1:] if f2(i) != f2(j))
+        for _d, _a, _b, i, j in rest:
+            if f2(i) != f2(j):
+                lk = cs.link(net, terms[i].owner, terms[j].owner) if hasattr(cs, "link") else None
+                chosen.append((i, j, lk))
+                u2(i, j)
+        for i, j, lk in chosen:
+            ta, tb = terms[i], terms[j]
+            lnc, llayers = link_physics(scene, cs, net, nc, layers, lk, fielded)
+            pads = tuple(tuple(sorted(t.owner for k, t in enumerate(terms) if _is_pad(t) and find(k) == find(x))) for x in (i, j))
+            out.failed.append(Failed(net, ta.owner, tb.owner, ta.item.at(), tb.item.at(), llayers, [], ROUTER_OFF_WHY,
+                                     tuple(x for x in (ta.ref, tb.ref) if x), (_kind(ta), _kind(tb)), pads, nc=lnc, link=lk, searched=False))
+        out.links[net] = [0, len(chosen)]
+        for t in terms:
+            if isinstance(t, EndTerminal):
+                ends[end_key(t)] = {"route": "linked"} if end_joined(scene, t) else {"route": "failed", "why": f"{net}: {t.owner} is not joined: {ROUTER_OFF_WHY}"}
+    return []
+
+
 PROMOTE_ROUNDS = 3
 """How many times `route_stage` routes the board again with the nets left open laid first (`first`). Round 4,
 2026-10-19, measured on the grid placement (verify/r4-router/oexp-*.txt): c3_usb, its declared copy and node leave
@@ -275,7 +408,7 @@ def promotion_order(nets, constrained: frozenset[str], reach: dict[str, float]) 
     return tuple(sorted(nets, key=lambda n: (n not in constrained, round(reach.get(n, math.inf), 6), n)))
 
 
-def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = True, patterns: bool = True, pours: bool = True, problems: Path | None = None, order: str = ORDER) -> RouteOut:
+def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = True, patterns: bool = True, pours: bool = True, problems: Path | None = None, order: str = ORDER, router: bool = True) -> RouteOut:
     """See the module doc. `placement` is `place_native.place`'s; `core_cu` the stamped core copper
     (it enters the scene as locked items). The four switches exist for measurement (step 5).
 
@@ -284,16 +417,20 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
     `PROMOTE_ROUNDS` times or until a round adds no net: the router's order is its own choice, and a net that loses its
     room to copper laid before it is the order's fault, not the board's. The round with the fewest open links is kept,
     the earliest of equals (the plain order first), and every round is recorded (`stats["promotions"]`) with what it
-    left open."""
+    left open.
+
+    `router=False` (`build_switches`, the router trial's arm B): no search runs; every open link is a stated fact
+    (`unsearched_links`) and there is no order to promote."""
     from . import progress
 
-    best = _route_stage_once(design, job, placement, name=name, core_cu=core_cu, relax=relax, patterns=patterns, pours=pours, order=order)
+    best = _route_stage_once(design, job, placement, name=name, core_cu=core_cu, relax=relax, patterns=patterns, pours=pours, order=order, router=router)
+    best.stats["switches"] = {"router": "on" if router else "off", "patterns": "on" if patterns else "off"}
     rounds = [{"first": [], "open": _open_count(best)[0], "unrouted": list(best.unrouted)}]
     constrained = constrained_nets(job, design)
     reach: dict[str, float] = {}
     out, first = best, ()
     for _k in range(PROMOTE_ROUNDS):
-        if not out.failed:
+        if not out.failed or not router:
             break
         cur: dict[str, float] = {}
         for f in out.failed:
@@ -303,7 +440,7 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
         if set(nxt) == set(first):
             break
         progress.note(f"route: again with {', '.join(nxt)} first")
-        out = _route_stage_once(design, job, placement, name=name, core_cu=core_cu, relax=relax, patterns=patterns, pours=pours, order=order, first=nxt)
+        out = _route_stage_once(design, job, placement, name=name, core_cu=core_cu, relax=relax, patterns=patterns, pours=pours, order=order, first=nxt, router=router)
         rounds.append({"first": list(nxt), "open": _open_count(out)[0], "unrouted": list(out.unrouted)})
         if _open_count(out) < _open_count(best):
             best = out
@@ -321,8 +458,9 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
     return best
 
 
-def _route_stage_once(design, job, placement, *, name: str, core_cu=(), relax: bool = True, patterns: bool = True, pours: bool = True, order: str = ORDER, first: tuple = ()) -> RouteOut:
-    """One routing of the board (`route_stage`), with the nets in `first` laid before the pairs and the rest."""
+def _route_stage_once(design, job, placement, *, name: str, core_cu=(), relax: bool = True, patterns: bool = True, pours: bool = True, order: str = ORDER, first: tuple = (), router: bool = True) -> RouteOut:
+    """One routing of the board (`route_stage`), with the nets in `first` laid before the pairs and the rest. With
+    `router=False` no search runs: after the patterns, every link still open is a stated fact (`unsearched_links`)."""
     from .fanout import fanout_pieces
     from .patterns import hard_refusals
     from .route_scene import build_scene
@@ -389,13 +527,18 @@ def _route_stage_once(design, job, placement, *, name: str, core_cu=(), relax: b
         if fatal:
             raise PatternRefused("pattern refused:\n" + "\n".join(r.move for r in fatal))
         mark("patterns_post", "router")
-    routed = route_nets(design, job, scene, name=name, out=out, how=order, core_tracks=core_tracks, first=first)
-    take(routed)
+    if router:
+        routed = route_nets(design, job, scene, name=name, out=out, how=order, core_tracks=core_tracks, first=first)
+        take(routed)
     mark("router", "patterns (final)")
     if patterns:
         plan = _pattern_stage(ctx_args, "final", scene, tuple(owned), out)
         take(plan.pieces)
         mark("patterns_final")
+    if not router:
+        # After every pattern, so a link a pattern joins is not stated open (nothing routes after this).
+        unsearched_links(design, job, scene, out=out, core_tracks=core_tracks)
+        mark("router")
     out.stats["route_ms"] = int(round((time.perf_counter() - t0) * 1000))
     for o in getattr(design, "omits", ()) or ():
         if patterns and not any(x["line"] == o.line and x["pattern"] == o.pattern and x["owner"] == o.owner for x in out.omitted):
@@ -3084,6 +3227,16 @@ def move_lines(design, job, out: RouteOut, problems_dir: str | None = None) -> l
         nc = f.nc if f.nc is not None else net_cost(job.constraints, f.net)
         how = f"on {', '.join(f.layers)}" + (" without vias" if not nc.via_allowed else "")
         lk = f.link
+        if not f.searched:
+            # The router is off (`unsearched_links`): no search ran, so there is no blocker to name, only the open link
+            # and the physics its copper is held to.
+            widths = ", ".join(f"{nc.width_on(L):g} mm on {L}" for L in f.layers) or f"{nc.width_mm:g} mm"
+            src = f" ({lk.source}{', kind ' + lk.kind if lk.kind else ''})" if lk is not None else ""
+            head = f"{f.net}: {_end_text(f, 0)} -> {_end_text(f, 1)}{src} is open: {f.why}. Its copper is held to {widths} + {nc.clearance_mm:g} mm clearance{'' if nc.via_allowed else ', without vias'}."
+            via = _via_fact(design, job, lk, f.net, nc)
+            tail = f"  Problem file: {problems_dir}/{f.net}-{k}.json" if problems_dir else ""
+            lines.append("\n".join(x for x in (head, ("  Rules: " + via + ".") if via else "", tail) if x))
+            continue
         if lk is not None:
             # A path's link (docs/net-path-physics.md §7): its own numbers and the line they came from.
             kind = f", kind {lk.kind}" if lk.kind else ""
@@ -3148,6 +3301,12 @@ def move_lines(design, job, out: RouteOut, problems_dir: str | None = None) -> l
     for net in sorted({f.net for f in out.failed}):
         done, need = (out.links.get(net) or [0, 0])[:2]
         missing = sum(1 for f in out.failed if f.net == net)
+        if not any(f.searched for f in out.failed if f.net == net):
+            lines.append(
+                f"{net}: unfinished: {missing} link{'s' if missing != 1 else ''} open (the error{'s' if missing != 1 else ''} above, one per open link); "
+                "the router is off, so what copper the net has is layout.core.py's and the patterns', and KiCad's DRC judges it."
+            )
+            continue
         lines.append(
             f"{net}: unfinished: {missing} link{'s' if missing != 1 else ''} open (the error{'s' if missing != 1 else ''} above, one per open link); "
             f"the {done} of {need} that routed are in layout.gen.py and on the board, and KiCad's DRC judges them."
@@ -3200,6 +3359,7 @@ def write_problems(root: Path, design, job, scene, out: RouteOut) -> None:
             "layers": list(f.layers),
             "order": out.order.index(f.net) if f.net in out.order else None,
             "failed_index": pos,
+            **({} if f.searched else {"searched": False, "why": f.why}),
             "cost": {"width_mm": nc.width_mm, "clearance_mm": nc.clearance_mm, "pitch_mm": nc.pitch_mm, "via_mm": (None if math.isinf(nc.via_mm) else round(nc.via_mm, 6)), "via_allowed": nc.via_allowed,
                      **({"link": nc.link, "layer_widths": [list(x) for x in nc.layer_widths], "group": (None if nc.group is None else {"count": nc.group.count, "pitch_mm": nc.group.pitch_mm})} if nc.link or nc.layer_widths or nc.group is not None else {})},
             "blockers": [{"item": scene.items[i].label(), "kind": scene.items[i].kind, "hits": n} for i, n in f.blockers],

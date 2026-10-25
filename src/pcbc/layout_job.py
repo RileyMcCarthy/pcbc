@@ -597,20 +597,22 @@ def _omits_of_every_pass(rt, held: dict) -> None:
     rt.notes = [n for n in rt.notes if not (" kept nothing out: " in n and n.startswith("layout.core.py:") and int(n.split(":", 2)[1]) in lines)]
 
 
-def route_in_passes(design: Design, job, pl, *, name: str, core_cu: list[Copper]):
+def route_in_passes(design: Design, job, pl, *, name: str, core_cu: list[Copper], switches: dict | None = None):
     """Step 3 of the module doc: `route_native.route_stage` in adoption passes (`LOCK_PASSES`). Returns
     (the last route, every object it produced — place-level copper, pours, pieces — stamped, the role
     groups, the pass record). One function, so `route_native.replay` routes a problem file with the same
     locks the build had (the refuters' E8: a replay that ignored `layout.core.py` said a failure caused
-    by a core rule area no longer fails)."""
+    by a core rule area no longer fails). `switches` is `route_native.build_switches()` (read from the environment
+    when not given): the router and the patterns, on or off, for every pass."""
     from .gen import signature
-    from .route_native import route_stage, to_objects
+    from .route_native import build_switches, route_stage, to_objects
 
+    sw = build_switches() if switches is None else switches
     locked: list[Copper] = []
     passes: list[dict] = []
     held: dict = {}
     while True:
-        rt = route_stage(design, job, pl, name=name, core_cu=locked)
+        rt = route_stage(design, job, pl, name=name, core_cu=locked, router=sw["router"], patterns=sw["patterns"])
         for x in rt.omitted:
             held[(x["line"], x["pattern"], x["owner"], tuple(x.get("at") or ()))] = {**x, "pass": len(passes) + 1}
         _omits_of_every_pass(rt, held)
@@ -781,10 +783,18 @@ def layout_job(design: Design, *, out: Path, board: Path, name: str | None = Non
         if fails:
             return {**result, "error": "a core line is refused: " + "; ".join(fails)}
 
-    # 3. route, in adoption passes
+    # 3. route, in adoption passes, with the build's switches (`route_native.build_switches`: the router trial's
+    # `--router off` / `--patterns off`), read once and recorded so the result says what made it
+    from .route_native import build_switches, switches_doc
+
+    try:
+        switches = build_switches()
+    except ValueError as exc:
+        return {**result, "error": str(exc)}
+    result["switches"] = switches_doc(switches)
     core_pours = {(c.net, c.layer): c for c in core_cu if c.kind == "pour" and c.keepout is None and c.net and c.layer}
     try:
-        rt, produced, groups, passes = route_in_passes(design, job, pl, name=name, core_cu=core_cu)
+        rt, produced, groups, passes = route_in_passes(design, job, pl, name=name, core_cu=core_cu, switches=switches)
     except PatternRefused as exc:
         return {**result, "error": str(exc)}
     except UNSOLVED as exc:

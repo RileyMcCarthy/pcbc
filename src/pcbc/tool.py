@@ -24,6 +24,11 @@ outline fit) in process and shows its gen; `commit` writes only the file a curre
 
 Every search is the build's own (`route_native.link_physics`, `_link`, `link_pieces`, `link_failure`),
 so the batch and the tool cannot drift apart. Options only narrow a link's physics, never loosen it.
+
+`draw` (`tool_draw.py`) is the router the AI uses: its points snapped onto the grid rules as a guide, each move a
+fact, the copper judged as `route`'s is. A session records the build switches it was opened with (`--router off`,
+`--patterns off`: the router trial's arm B, `route_native.build_switches`) and runs every build it makes with them
+(`switch_env`). The journal records each call's wall and CPU time and the session's tokens (`PCBC_TOOL_TOKENS`).
 """
 
 from __future__ import annotations
@@ -33,10 +38,13 @@ import ast
 import hashlib
 import json
 import math
+import os
 import pickle
 import re
+import resource
 import sys
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -45,7 +53,7 @@ from .tool_spice import UNSOLVED
 TOOL_DIR = "tool"
 BUDGET = 50_000
 """The tool's default cap on a search's node expansions (the batch's is `route_cost.BUDGET`, 200,000)."""
-VERSION = 5
+VERSION = 6
 RESERVE_KEEPOUT = {"tracks": "not_allowed", "vias": "not_allowed", "pads": "allowed", "copperpour": "allowed", "footprints": "allowed"}
 """A reserved via spot's rule area: no track and no via of any net inside it (a pour may fill it)."""
 
@@ -103,6 +111,7 @@ class State:
     omits: list = field(default_factory=list)  # absence locks: {h, pattern, owner, net, call, at}: `Omit()` lines commit writes
     baseline: dict = field(default_factory=dict)  # `verdict_profile` of the build of layout.core.py as it is on disk, and its sha
     verdict: dict = field(default_factory=dict)  # the last `commit_verdict`, keyed by what it judged (the board shown, the baseline)
+    switches: dict = field(default_factory=dict)  # the build switches every build of the session runs with: {"router": "on"|"off", "patterns": ...}
     version: int = VERSION
 
 
@@ -290,15 +299,154 @@ def _ctx(board: Path) -> Ctx:
     return Ctx(board, design, st, core_cu, core_gr, sc, handles, core_tracks, t0)
 
 
-def _journal(board: Path, n: int, cmd: str, args: list, result: dict, wall: float) -> None:
+TOKENS_ENV = "PCBC_TOOL_TOKENS"
+"""The session's token counts so far, given by whoever drives the session (the router trial's harness, from the agent's
+usage records: `docs/audit-engines.md` §3, cost): a JSON object (`{"input": 12345, "output": 678}`), or `@<path>` of a
+file holding one. The journal records it on each call's line as it was when the call ran; pcbc reads nothing else of it."""
+
+
+def tokens_now() -> dict | None:
+    """`TOKENS_ENV` as the journal records it: the object, or `{"unread": <text>, "why": ...}` when it is not one (a
+    measurement the call cannot read is said on its line, never a refused call); None when it is not set."""
+    raw = os.environ.get(TOKENS_ENV)
+    if raw is None or not raw.strip():
+        return None
+    text = raw.strip()
+    try:
+        if text.startswith("@"):
+            text = Path(text[1:]).read_text()
+        got = json.loads(text)
+    except (OSError, ValueError) as exc:
+        return {"unread": raw[:200], "why": f"{type(exc).__name__}: {exc}"[:200]}
+    return got if isinstance(got, dict) else {"unread": raw[:200], "why": "not a JSON object"}
+
+
+def _cpu_children() -> float:
+    ru = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return ru.ru_utime + ru.ru_stime
+
+
+def _journal(board: Path, n: int, cmd: str, args: list, result: dict, wall: float, cpu: float | None = None, cpu_children: float | None = None, switches: dict | None = None) -> None:
     """One line per call, appended. `open` starts a new session but never empties the journal (trial 1: a
     re-open after the build wiped the record of every call before it): each line names its session by the
-    time `open` stamped it."""
+    time `open` stamped it. The router trial's cost per call (`docs/audit-engines.md` §3): `wall_s` (the call
+    in process), `cpu_s` (this process's CPU) and `cpu_children_s` (the CPU of the programs it ran: kicad-cli,
+    ngspice), the session's build switches, and `tokens`, the session's token counts when `PCBC_TOOL_TOKENS`
+    gives them (`tokens_now`)."""
     d = session_dir(board)
     d.mkdir(parents=True, exist_ok=True)
     session = _stamp_doc(board).get("opened")
+    row = {"session": session, "n": n, "cmd": cmd, "args": args, "ok": result.get("ok"), "wall_s": round(wall, 4), "result": result}
+    if cpu is not None:
+        row["cpu_s"] = round(cpu, 4)
+    if cpu_children is not None:
+        row["cpu_children_s"] = round(cpu_children, 4)
+    if switches:
+        row["switches"] = switches
+    tok = tokens_now()
+    if tok is not None:
+        row["tokens"] = tok
     with (d / "journal.jsonl").open("a") as f:
-        f.write(json.dumps({"session": session, "n": n, "cmd": cmd, "args": args, "ok": result.get("ok"), "wall_s": round(wall, 4), "result": result}, default=str, sort_keys=True) + "\n")
+        f.write(json.dumps(row, default=str, sort_keys=True) + "\n")
+
+
+# --- the build switches -----------------------------------------------------------------------------
+
+SWITCH_ENV = {"router": "PCBC_ROUTER", "patterns": "PCBC_PATTERNS"}
+
+
+def remembered_switches(board: Path | None, source: str | None = None) -> tuple[dict, dict]:
+    """The switches a re-opened session takes when neither a flag nor the environment names them (round 7: after a
+    router-off build, `pcbc tool open B` needed `--router off` again, or the gen was refused as stale). Per switch,
+    first the last build's route stamp when the session opens its gen (`--from gen`: the environment the route stage
+    read, `traced.env`, so the session runs the builds that made the gen it shows), then the previous session's
+    (`session.json`, else `session.pkl`). Returns ({switch: "on"|"off"}, {switch: where it came from}); a switch
+    neither knows is absent."""
+    from .build import INPUTS, _read_stamp
+    from .project import layout_dir
+
+    got: dict = {}
+    why: dict = {}
+    if board is None:
+        return got, why
+    board = Path(board).resolve()
+    if source == "gen":
+        stamp = _read_stamp(layout_dir(board) / INPUTS) or {}
+        env = ((stamp.get("traced") or {}).get("env") or {}) if isinstance(stamp.get("traced"), dict) else {}
+        for k, var in SWITCH_ENV.items():
+            if var in env:
+                v = env[var]
+                got[k] = "off" if (v is not None and str(v).strip().lower() in ("0", "off", "false", "no")) else "on"
+                why[k] = f"the last build's route stamp ({var}={v!r} when the route stage ran)"
+    d = session_dir(board)
+    prev = (_stamp_doc(board).get("switches") or {}) if (d / "session.json").exists() else {}
+    if not prev and (d / "session.pkl").exists():
+        try:
+            prev = dict(getattr(pickle.loads((d / "session.pkl").read_bytes()), "switches", None) or {})
+        except Exception:  # noqa: BLE001 - a session another version wrote remembers nothing; the default holds
+            prev = {}
+    for k in SWITCH_ENV:
+        if k not in got and prev.get(k) in ("on", "off"):
+            got[k] = prev[k]
+            why[k] = f"the previous session (opened {_stamp_doc(board).get('opened') or 'before'})"
+    return got, why
+
+
+def open_switches(router: str | None = None, patterns: str | None = None, *, board: Path | None = None, source: str | None = None, sources: dict | None = None) -> dict:
+    """The build switches a session opened now runs every build with, per switch: `open --router/--patterns`; else
+    the environment's when it names one (`PCBC_ROUTER`/`PCBC_PATTERNS`, `route_native.build_switches`); else what a
+    re-opened session remembers (`remembered_switches`: the gen's route stamp, then the previous session); else on.
+    Recorded in the session, so a later call's environment does not change what its builds are (the router trial: a
+    draw-only session is not secretly router-assisted). `sources`, when given, is filled with where each came from."""
+    from .route_native import build_switches, switches_doc
+
+    try:
+        sw = switches_doc(build_switches())
+    except ValueError as exc:
+        raise Refused([str(exc)])
+    why = {k: (f"the environment ({var}={os.environ[var]!r})" if os.environ.get(var, "").strip() else "the default (on)") for k, var in SWITCH_ENV.items()}
+    mem, mem_why = remembered_switches(board, source)
+    for k, var in SWITCH_ENV.items():
+        if not os.environ.get(var, "").strip() and k in mem:
+            sw[k], why[k] = mem[k], mem_why[k]
+    if router:
+        sw["router"], why["router"] = router, f"--router {router}"
+    if patterns:
+        sw["patterns"], why["patterns"] = patterns, f"--patterns {patterns}"
+    if sources is not None:
+        sources.update(why)
+    return sw
+
+
+@contextmanager
+def switch_env(sw: dict | None):
+    """The session's switches as the environment its builds read (`PCBC_ROUTER=off`; on is unset, as an ordinary
+    build's stamp records it), for the block, then the environment as it was."""
+    vals = {SWITCH_ENV[k]: (None if v == "on" else "off") for k, v in (sw or {}).items() if k in SWITCH_ENV}
+    before = {k: os.environ.get(k) for k in vals}
+    for k, v in vals.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+    try:
+        yield
+    finally:
+        for k, old in before.items():
+            if old is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = old
+
+
+def _switch_note(ctx) -> dict:
+    """A search's result on a session whose builds run a switch off says so (arm B of the router trial bans `route`
+    and `blockers` by its prompt, not by code: nothing is forbidden silently, and nothing is hidden)."""
+    sw = getattr(ctx.st, "switches", None) or {}
+    off = sorted(k for k, v in sw.items() if v == "off")
+    if not off:
+        return {}
+    return {"switches": sw, "switch_note": f"this session's builds run with {', '.join('--' + k + ' off' for k in off)}; this call is pcbc's router search all the same"}
 
 
 # --- the candidate: layout.core.py as `commit` would write it -----------------------------------------
@@ -517,47 +665,26 @@ def _net_view(ctx: Ctx, net: str) -> NetView:
     layers = route_layers(ctx.scene, nc)
     terms, links, (find, union) = net_links(ctx.design, ctx.scene, net, ctx.core_tracks, cs)
     fielded = bool(hasattr(cs, "fielded") and cs.fielded(net))
-    station_paths: dict = {}
-    if fielded:
-        idx_of = {t.owner: k for k, t in enumerate(terms)}
-        for n_path, ps in enumerate(cs.by_net(net).paths):
-            for stn in ps.stations:
-                for pid in stn:
-                    if pid in idx_of:
-                        station_paths.setdefault(idx_of[pid], set()).add(n_path)
+    from .route_native import station_paths_of
+
+    station_paths = station_paths_of(cs, net, terms) if fielded else {}
     return NetView(net, nc, layers, terms, links, find, union, fielded, station_paths)
 
 
 def _bridges(v: NetView, find, i: int, j: int) -> bool:
-    """`route_nets.bridges`: would an off-path link join two components holding stations of one path?"""
-    if not v.station_paths:
-        return False
-    ri, rj = find(i), find(j)
-    a = set().union(*(s for k, s in v.station_paths.items() if find(k) == ri)) if any(find(k) == ri for k in v.station_paths) else set()
-    b = set().union(*(s for k, s in v.station_paths.items() if find(k) == rj)) if any(find(k) == rj for k in v.station_paths) else set()
-    return bool(a & b)
+    """`route_native.bridges`: would an off-path link join two components holding stations of one path?"""
+    from .route_native import bridges
+
+    return bridges(v.station_paths, find, i, j)
 
 
 def open_list(v: NetView) -> list[tuple[int, int, object]]:
-    """The links the batch would lay on this net now, in its order: every declared path link first, then
-    Kruskal, skipping a pair already joined (by copper or by an earlier link of this list) and an off-path
-    link that would bridge two stations of one path."""
-    from .route_native import _uf
+    """The links the batch would lay on this net now, in its order (`route_native.open_link_order`, which a build with
+    the router off states as open): every declared path link first, then Kruskal, skipping a pair already joined (by
+    copper or by an earlier link of this list) and an off-path link that would bridge two stations of one path."""
+    from .route_native import open_link_order
 
-    f2, u2 = _uf(len(v.terms))
-    for i in range(len(v.terms)):
-        r = v.find(i)
-        if r != i:
-            u2(i, r)
-    out = []
-    for i, j, lk in v.links:
-        if f2(i) == f2(j):
-            continue
-        if lk is None and _bridges(v, f2, i, j):
-            continue
-        out.append((i, j, lk))
-        u2(i, j)
-    return out
+    return open_link_order(len(v.terms), v.links, v.find, v.station_paths)
 
 
 def _spec(v: NetView, i: int, j: int) -> str:
@@ -1145,7 +1272,7 @@ def cmd_route(ctx: Ctx, a) -> dict:
         ctx.st.reserves = [r for r in ctx.st.reserves if r["h"] not in gone]
         ctx.scene, ctx.handles, ctx.core_tracks = _scene(ctx.design, ctx.st, ctx.core_cu)
     after = _open_counts(ctx.scene)
-    doc = {"ok": ok, "call": f"t{n}", "routed": results, "open_before": before.get(v.net, 0), "open_after": after.get(v.net, 0)}
+    doc = {"ok": ok, "call": f"t{n}", "routed": results, "open_before": before.get(v.net, 0), "open_after": after.get(v.net, 0), **_switch_note(ctx)}
     if reserved:
         doc["reserved"] = [{"h": r["h"], "net": r["net"], "at": list(r["at"]), "size": r["size"], "clearance": r["clearance"], "kept": bool(ok and not a.dry)} for r in reserved]
     return doc
@@ -1187,6 +1314,7 @@ def cmd_state(ctx: Ctx, a) -> dict:
         "ok": True,
         "board": ctx.st.name,
         "from": ctx.st.source,
+        "switches": ctx.st.switches,
         "open": rows,
         "open_counts": _open_counts(sc),
         "pieces": {"gen": by.get("g", {}), "tool": by.get("t", {})},
@@ -1338,7 +1466,7 @@ def cmd_blockers(ctx: Ctx, a) -> dict:
     got = ideal_link(ctx, v, i, j, lk, layers=a.layers.split(",") if a.layers else None, width=a.width, ignore_core=a.ignore_core, budget=a.budget)
     spec = _spec(v, i, j)
     if got["ideal"] is None:
-        return {"ok": True, "link": spec, "ideal": None, "fact": got["fact"], "why": got["why"], "blockers": got["blockers"], "expanded": got["expanded"]}
+        return {"ok": True, "link": spec, "ideal": None, "fact": got["fact"], "why": got["why"], "blockers": got["blockers"], "expanded": got["expanded"], **_switch_note(ctx)}
     rows = got["blockers"]
     ctx.st.last = {"kind": "blockers", "net": v.net, "items": [r_["box"] + [r_["layers"]] for r_ in rows], "ends": [list(v.terms[i].item.at()), list(v.terms[j].item.at())], "ideal": got["ideal"]["pieces"]}
     return {
@@ -1348,6 +1476,7 @@ def cmd_blockers(ctx: Ctx, a) -> dict:
         "blockers": rows,
         "corridor": corridor_fact(spec, got),
         "physics": _physics_doc(got["lnc"], got["llayers"], lk, ctx.st.job.constraints),
+        **_switch_note(ctx),
     }
 
 
@@ -1722,6 +1851,7 @@ FIELDS: dict[str, tuple[str, str]] = {
     "route.core": ("reported", "a path"),
     "route.gen": ("reported", "a path; the gen itself is the preview's, shown before the commit (`preview`)"),
     "route.router": ("must-not-change", "`native` on every build (docs/direction.md §5); compared as the gate field `router`"),
+    "route.switches": ("must-not-change", "the build switches (`--router`, `--patterns`, `route_native.build_switches`): a session runs every build with the ones it was opened with (`open_switches`), so the candidate's and the baseline's are the same; compared as the field `switches`"),
     "route.error": ("reported", "the build's error: its parts are the facts the fields below compare (unrouted, moves, the DRC counts, every gate's `also:` line)"),
     "route.place": ("reported", "the place stage's notes about the layout, carried into the route step; facts, not failures"),
     "route.core_objects": ("reported", "the number of core objects: it grows with every line a commit writes, by definition"),
@@ -1747,7 +1877,7 @@ FIELDS: dict[str, tuple[str, str]] = {
     "route.unrouted": ("ranked", "`unrouted`: a net the baseline routes and the candidate does not"),
     "route.moves": ("reported", "one error per open link, worded with routing numbers that move with any change; the open links are ranked as `unrouted`, `router_open` and `unconnected`"),
     "route.drc_warnings": ("reported", "a count derived from `drc_by_type`, which is ranked"),
-    "route.drc_by_type": ("ranked", "`drc` by count per type and `drc_items` item by item: a new item on a commit line refuses whatever the count (round 6's S1buck)"),
+    "route.drc_by_type": ("ranked", "`drc` by count per type and `drc_items` item by item: a new item on a commit line refuses whatever the count (round 6's S1buck). The canary rule's item is left out of both (`canary`, reported): it fires on purpose, once its one net has copper, and its silence is the gate's own fact"),
     "route.geometry": ("reported", "KiCad's track_angle and track_segment_length counts, a subset of `drc_by_type`"),
     "route.soft": ("reported", "the soft rules' hits, a subset of `rules`"),
     "route.rules": ("reported", "every pcbc rule's hits are KiCad DRC items, ranked by type and item by item (`drc`, `drc_items`); a rule's own count repeats them (c3_usb: pcbc_geometry_angles 26 against 16 is track_angle 26 against 16); carried as `rules`"),
@@ -1828,6 +1958,9 @@ FIELDS: dict[str, tuple[str, str]] = {
     "fab.drc_floor_mm": ("reported", "the stackup's"),
 }
 
+CANARY_ITEM = "rule 'pcbc_canary'"
+"""How KiCad's DRC item names the canary rule (`netcheck`'s own test for it)."""
+
 RETURN_OK = "served"
 """`route_verify.return_vias`' verdict for a via whose return current has its reference across the change."""
 
@@ -1889,10 +2022,23 @@ def verdict_profile(ctx: Ctx, out: dict, text: str) -> dict:
         k = f"{r.get('net')} {r.get('layer')}"
         slots[k] = slots.get(k, 0) + 1
     refusals = sorted({f"{r.get('pattern')} {r.get('net')}: {r.get('what')} ({r.get('rule')})" for r in e.get("refusals") or ()})
+    # The canary rule fires on purpose (`dru.py` E.17: its item proves KiCad parsed pcbc's rules; its silence is a gate fact
+    # of its own). It measures one net, and fires only once that net has copper: a commit that routes the canary net of a
+    # build that left it open (every net open with `--router off`: blinky's LED, the router trial's arm B) is not worse.
+    drc = {k: n for k, n in sorted(by_type.items()) if k != "unconnected"}
+    items = list(out.get("drc_items") or ())
+    canary = [it for it in items if CANARY_ITEM in (it.get("text") or "")]
+    for it in canary:
+        k = f"{(it.get('severity') or '').lower()}:{it.get('type')}"
+        if drc.get(k):
+            drc[k] -= 1
+            if not drc[k]:
+                del drc[k]
     return {
         "gate": gate,
-        "drc": {k: n for k, n in sorted(by_type.items()) if k != "unconnected"},
-        "drc_items": [{"id": it["id"], "lines": it.get("lines") or [], "text": it.get("text", "")} for it in out.get("drc_items") or ()],
+        "drc": drc,
+        "drc_items": [{"id": it["id"], "lines": it.get("lines") or [], "text": it.get("text", "")} for it in items if it not in canary],
+        "canary": len(canary),
         "unconnected": dict(sorted((links.get("kicad") or {}).items())),
         "router_open": dict(sorted((links.get("router") or {}).items())),
         "islands": dict(planes.get("islands") or {}),
@@ -1910,6 +2056,7 @@ def verdict_profile(ctx: Ctx, out: dict, text: str) -> dict:
         "outline_box": list((e.get("outline") or {}).get("R") or ()),
         "layout_check": _rows_of((e.get("layout_check") or {}).get("fails")),
         "router": e.get("router") or "",
+        "switches": dict(e.get("switches") or {}),
         "core_drc_notes": list(e.get("core_drc_notes") or ()),
         "unconnected_lines": loose,
         "area_mm2": dict(planes.get("area_mm2") or {}),
@@ -2080,6 +2227,8 @@ def judge(base: dict, cand: dict, lines=None) -> dict:
     worse += _outline_rows(base, cand)
     if base.get("router") and cand.get("router") != base.get("router"):
         worse.append({"key": "router", "kind": "changed", "fact": f"the build's router is {cand.get('router')!r}; {AS_IS}: {base.get('router')!r}", "baseline": None})
+    if base.get("switches") and cand.get("switches") != base.get("switches"):
+        worse.append({"key": "switches", "kind": "changed", "fact": f"the build's switches are {cand.get('switches')!r}; {AS_IS}: {base.get('switches')!r}", "baseline": None})
     gone = [f for f in base.get("gate", ()) if f not in seen]
     return {"worse": worse, "same": same, "better": better, "gone": gone}
 
@@ -2978,7 +3127,8 @@ def cmd_commit(ctx: Ctx, a) -> dict:
     sd["core_written"] = _sha(real)
     sd["commits"] = sd.get("commits", 0) + 1
     _save(board, st, sd)
-    doc["next"] = "pcbc build --upto route (the judge): its gen is the session's (`tool/preview/layout.gen.py`)"
+    flags = "".join(f" --{k} off" for k, v in sorted((st.switches or {}).items()) if v == "off")
+    doc["next"] = f"pcbc build --upto route{flags} (the judge): its gen is the session's (`tool/preview/layout.gen.py`); `pcbc tool open` afterwards keeps the session's switches"
     return doc
 
 
@@ -3421,6 +3571,7 @@ def cmd_open(board: Path, a) -> dict:
     gen = _gen_file(board)
     src = a.source
     st = State(str(board), name, src, pl.job, pl.feet, list(pl.poses), "", [], [])
+    st.switches = dict(getattr(a, "switches", None) or open_switches())
     t0 = time.perf_counter()
     if src == "gen":
         if not gen.exists():
@@ -3462,8 +3613,8 @@ def cmd_open(board: Path, a) -> dict:
         st.preview = {"fp": fingerprint(ctx), "source": "build", "gen": str(gen)}
         # The baseline a commit is judged against is the build's verdict on the build of layout.core.py as it is, KiCad
         # included (`baseline_profile`): the first commit (or `commit --dry`) builds it, once per file sha.
-    _save(board, st, {"inputs": _inputs_now(board, design), "gen": _sha(gen) if src == "gen" else None, "from": src, "opened": time.strftime("%Y-%m-%dT%H:%M:%S") + f".{time.time_ns() % 1_000_000_000:09d}"})
-    return {"ok": True, "board": name, "from": src, "pieces": len(st.entries), "open": st.open0, "notes": notes, "time": t, "session": str(d),
+    _save(board, st, {"inputs": _inputs_now(board, design), "gen": _sha(gen) if src == "gen" else None, "from": src, "switches": st.switches, "opened": time.strftime("%Y-%m-%dT%H:%M:%S") + f".{time.time_ns() % 1_000_000_000:09d}"})
+    return {"ok": True, "board": name, "from": src, "switches": st.switches, "switches_from": dict(getattr(a, "switches_from", None) or {}), "pieces": len(st.entries), "open": st.open0, "notes": notes, "time": t, "session": str(d),
             "preview_current": bool(st.preview), "generated": _generated_doc(st)}
 
 
@@ -3497,6 +3648,8 @@ def parser() -> argparse.ArgumentParser:
 
     p = add("open", "place the board once and start a session from the last build's gen (or from core)")
     p.add_argument("--from", dest="source", choices=("gen", "core"), default="gen")
+    p.add_argument("--router", choices=("on", "off"), help="the build switch every build of the session runs with (preview, commit): off lays no searched copper (default: the environment's PCBC_ROUTER, else on)")
+    p.add_argument("--patterns", choices=("on", "off"), help="off: no pattern copper and no fanout in the session's builds (default: PCBC_PATTERNS, else on)")
     p = add("state", "the open links with their physics, the session's pieces, the overlay moves")
     p.add_argument("--net")
     p = add("route", "lay one link (or every open link of a net) under its own physics")
@@ -3531,6 +3684,17 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("what", nargs="+", help="NET, c<line>, c<a>-c<b> or <a>-<b>")
     p = add("omit", "an absence lock: a generated pattern item the build lays no more (commit writes Omit(pattern, owner))")
     p.add_argument("what", nargs="+", help="g<line> of a pattern piece, or PATTERN:OWNER (tap:C_IN1.2)")
+    p = add("draw", "lay the AI's polylines on NET: points snapped onto the 0.05 mm grid and pad centres, every leg made 0/45/90 and every turn 45 degrees (each change a fact), x,y@L a layer change with its via or via group (moved out of a pad), a pad narrower than the path left through a neck; judged as route's copper. --pair P,N: the polyline is the pair's centreline")
+    p.add_argument("net", nargs="?", help="the net (with --pair: one of the pair's nets, or left out)")
+    p.add_argument("--pair", help="NETP,NETN: draw a Pair as one object, its two halves offset from the --pts centreline at the compiled pitch (route_pair's model)")
+    p.add_argument("--pts", action="append", required=True, help='"x,y;x,y@B.Cu;..." one polyline (repeatable; "|" separates polylines; "B.Cu:x,y;..." starts one on B.Cu); @L: the copper changes to layer L at that point')
+    p.add_argument("--layer", help="the layer every polyline starts on (default: the first layer the copper may use)")
+    p.add_argument("--width", type=float, help="the track width: never narrower than the compiled width on any layer used")
+    p.add_argument("--link", help="NET:A->B, the path link the copper belongs to (its physics, its junction rule, its via group); inferred from the end pads when they are a link's")
+    p.add_argument("--vias-max", type=int, help="at most this many vias in this call: never above the budget")
+    p.add_argument("--via-size", type=float, help="the via's diameter: never smaller than the class's")
+    p.add_argument("--via-drill", type=float, help="the via's drill: never smaller than the class's")
+    p.add_argument("--dry", action="store_true")
     p = add("via", "lay one via of a net at x,y, with --from PAD a stub from the pad (the lock of a pattern item at a new spot)")
     p.add_argument("at", help="x,y")
     p.add_argument("--net", required=True)
@@ -3564,7 +3728,7 @@ def parser() -> argparse.ArgumentParser:
 SESSION_CMDS = {
     "state": cmd_state, "route": cmd_route, "blockers": cmd_blockers, "channels": cmd_channels, "rip": cmd_rip, "lock": cmd_lock, "move": cmd_move,
     "check": cmd_check, "kicad": cmd_kicad, "show": cmd_show, "preview": cmd_preview, "reserve": cmd_reserve, "commit": cmd_commit, "uncommit": cmd_uncommit,
-    "omit": cmd_omit, "via": cmd_via,
+    "omit": cmd_omit, "via": cmd_via, "draw": lambda ctx, a: __import__("pcbc.tool_draw", fromlist=["cmd_draw"]).cmd_draw(ctx, a),
 }
 
 
@@ -3572,17 +3736,24 @@ def run(argv: list[str]) -> tuple[int, dict]:
     a = parser().parse_args(argv)
     board = Path(a.board).resolve()
     t0 = time.perf_counter()
+    c0, ch0 = time.process_time(), _cpu_children()
     n = None
+    sw = None
     try:
         if a.cmd == "open":
-            res = cmd_open(board, a)
+            a.switches_from = {}
+            sw = a.switches = open_switches(a.router, a.patterns, board=board, source=a.source, sources=a.switches_from)
+            with switch_env(sw):
+                res = cmd_open(board, a)
         elif a.cmd == "spice":
             res = cmd_spice(board, a)
         else:
             ctx = _ctx(board)
             ctx.st.calls += 1
             n = ctx.st.calls
-            res = SESSION_CMDS[a.cmd](ctx, a)
+            sw = ctx.st.switches
+            with switch_env(sw):
+                res = SESSION_CMDS[a.cmd](ctx, a)
             if a.cmd != "commit" or not res.get("ok") or res.get("dry"):
                 _save(board, ctx.st)
             else:
@@ -3603,9 +3774,11 @@ def run(argv: list[str]) -> tuple[int, dict]:
             except Exception:  # noqa: BLE001 - the refusal is the answer; the call count is a convenience
                 pass
     wall = time.perf_counter() - t0
+    cpu, cpu_ch = time.process_time() - c0, _cpu_children() - ch0
     res["wall_s"] = _r(wall, 3)
+    res["cpu_s"] = _r(cpu, 3)
     if session_dir(board).exists():
-        _journal(board, n or 0, a.cmd, argv[1:], res, wall)
+        _journal(board, n or 0, a.cmd, argv[1:], res, wall, cpu, cpu_ch, sw)
     return code, res
 
 

@@ -40,6 +40,18 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="fail the build when a rail cannot carry its declared current, instead of printing it as a warning",
     )
+    bd.add_argument(
+        "--router",
+        choices=("on", "off"),
+        help="off: the route stage lays no searched copper and states every open link (the router trial's arm B); "
+        "sets PCBC_ROUTER for the build, which its stamp records (default: the environment's, else on)",
+    )
+    bd.add_argument(
+        "--patterns",
+        choices=("on", "off"),
+        help="off: no pattern copper (taps, hops, chains, stitching, thermal arrays) and no fanout; sets PCBC_PATTERNS "
+        "(default: the environment's, else on)",
+    )
     bd.set_defaults(func=cmd_build)
 
     sc = sub.add_parser("sch", help="Draw the schematic, prove it is board.py's netlist, list its warnings")
@@ -128,10 +140,14 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 @contextlib.contextmanager
-def _env(values: dict[str, str]):
-    """Set these environment variables for the block and put the old ones back, whatever happens."""
+def _env(values: dict[str, str | None]):
+    """Set these environment variables for the block (None: unset it) and put the old ones back, whatever happens."""
     before = {k: os.environ.get(k) for k in values}
-    os.environ.update(values)
+    for k, v in values.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
     try:
         yield
     finally:
@@ -160,7 +176,10 @@ def cmd_build(args: argparse.Namespace) -> int:
 
     # Where the build is, on stderr, at every stage and at least every 30 s (`progress`): a build that runs
     # for hours and dies says how far it got (2026-10-16: the waist board's build 29 left an empty log).
-    with _env({k: "1" for k, on in strict.items() if on}), beat():
+    # The router trial's switches (`route_native.build_switches`): a flag given sets its variable for this build (on
+    # unsets it: unset is on, and the stamp of an ordinary build records it unset); no flag leaves the environment's.
+    switches = {env: (None if v == "on" else "off") for env, v in (("PCBC_ROUTER", getattr(args, "router", None)), ("PCBC_PATTERNS", getattr(args, "patterns", None))) if v is not None}
+    with _env({**{k: "1" for k, on in strict.items() if on}, **switches}), beat():
         try:
             result = build_job(path, upto=args.upto, force=args.force)
         except ValueError as exc:

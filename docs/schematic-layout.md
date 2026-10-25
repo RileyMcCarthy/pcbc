@@ -1526,3 +1526,26 @@ is a vocabulary change (`SchPower` rotate 0 or 180) and the owner's to make.
 **Measured** (KiCad's vector, `pcbc sch` on a copy): his core rc 1, hard 1 (was 5), :38 named alone; his core without
 :38 rc 0, hard 0. The eight bench pictures and DS2's suite and bare sheets are unchanged (the bench passes; the DS2
 sheets are byte-identical to 4a4f429's).
+
+## Status 2026-10-24 (round 5: parts of more than one unit)
+
+The waist board loads its TLV9062IDR (LCSC C398355) eight times, and `pcbc fetch` writes it as EasyEDA draws it: two
+units, supply pins on unit A. pcbc refused it (`2 units (A, B, ...): pcbc draws one unit per symbol` and `pins drawn on
+top of each other: 1/7, 2/6, 3/5`, pins of different units; 22/100, bad), so the board did not load. It is now drawn
+one symbol per unit (§3.7), and scores 92/100, good.
+
+**Measured.**
+
+- The waist copy (`pcbc-wt/waist-trial/board`, copied): `check_board` (the PCB registration included) has no finding
+  for the eight parts, where it had 16; each loads with units A and B. Its `schematic.core.py` places each one with a
+  bare reference (`SchPlace("U_REF", at=(25.40, 25.40))`, eight lines), which is now refused at :89 naming `U_REF:A,
+  U_REF:B`; with the eight lines written `U_REF:A` it loads and checks clean. Its whole sheet (about 230 parts) was not
+  drawn in this round: 30 minutes went to power-symbol placement (`_joint_hats`, `_hat_candidates`) before a timeout,
+  code that knows nothing of units.
+- The fixture `tests/fixtures/multiunit/` (the waist board's TLV9062 files byte for byte, and two hand-drawn dual
+  op-amps, supply pins as unit C and on unit 0): `pcbc sch` gives netlist verified, ERC clean, hard 0; the BOM lists
+  `U1,U2,U3` on one C398355 row and the CPL three rows.
+- Sheets of boards with no part of units are byte-identical to 528aa04's, sheet and gen file: blinky, buck, c3_usb,
+  node and DS2, each with its core and bare (the ten sheets of §2.7), and the 15 other fixture boards that load
+  standalone, both ways (40 sheets). The bench's eight pictures match.
+- `tests/test_multiunit.py`: 30 tests, 26 mutations of the behaviour each kills (the mutation is in each docstring).

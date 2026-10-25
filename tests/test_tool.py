@@ -157,6 +157,39 @@ def test_session_refuses_a_source_that_moved(tmp_path):
     assert code == 1 and "blinky.py changed since `pcbc tool open`" in res["facts"][0]
 
 
+def test_session_refuses_a_file_board_py_or_a_core_helper_reads_that_moved(tmp_path):
+    """r5b refute: the session compared only board.py, layout.core.py, the part files and the modules. A file board.py
+    reads (the LED net's requirements from a JSON file) changed, no call was refused, and the baseline built before it
+    judged a commit that opened LED as no worse: written ok:true, while the build of the file as it is routes LED. Every
+    input the build stamps is the session's: board.py's reads and layout.core.py's (a helper it imports, a file it
+    opens), and pcbc's own code."""
+    from pcbc.tool import _rest_sha
+
+    board = _copy("blinky", tmp_path)
+    req = board.parent / "led_req.json"
+    req.write_text('{"kind": "digital"}\n')
+    board.write_text("import json, os\n" + board.read_text().replace(
+        'NetReq("LED", kind="digital")', 'NetReq("LED", **json.load(open(os.path.join(os.path.dirname(__file__), "led_req.json"))))'))
+    core = board.parent / "layout.core.py"
+    (board.parent / "corehelp.json").write_text('{"left": 8}\n')
+    core.write_text("import json, os\n_LEFT = json.load(open(os.path.join(os.path.dirname(__file__), 'corehelp.json')))['left']\n"
+                    + core.read_text().replace("left=8,", "left=_LEFT,"))
+    _ok(["open", str(board), "--from", "core"])
+    rest = _rest_sha(board)
+    _ok(["state", str(board)])
+    req.write_text('{"kind": "analog", "keep_clear_of": "VCC", "keep_clear_mm": 3}\n')
+    code, res = run(["state", str(board)])
+    assert code == 1 and "led_req.json changed since `pcbc tool open` (a file loading blinky.py opened; edited)" in res["facts"][0], res
+    assert _rest_sha(board) != rest  # a baseline held for the old file is not the file's now (`baseline_profile`)
+    req.write_text('{"kind": "digital"}\n')
+    assert _rest_sha(board) == rest
+    _ok(["state", str(board)])
+    (board.parent / "corehelp.json").write_text('{"left": 8.0}\n')
+    code, res = run(["state", str(board)])
+    assert code == 1 and "corehelp.json changed since `pcbc tool open` (a file loading layout.core.py opened; edited)" in res["facts"][0], res
+    assert _rest_sha(board) != rest
+
+
 def test_move_rewrites_the_overlay_and_commit_writes_it(tmp_path):
     board = _copy("blinky", tmp_path)
     _ok(["open", str(board), "--from", "core"])

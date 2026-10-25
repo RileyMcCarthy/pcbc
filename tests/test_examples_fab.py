@@ -801,8 +801,9 @@ def test_an_unfinished_example_is_a_move_and_never_a_package(tmp_path: Path, nam
         # never "has no Place()" for a part that has one (the refuters: "J1 pad at 32.9,38.7" was
         # read as ref "J1 pad at 32").
         for blocker in way.split(":", 1)[1].split(";"):
-            # ... or the net's own path copper the router laid earlier (the junction rule holds it: no line wrote it).
-            assert re.search(r"(board|layout\.core)\.py:\d+|a net with no NetReq line|laid earlier|a path's copper meets the rest of its net|board edge \[no net\]", blocker), (blocker, move)
+            # ... or the net's own path copper the router laid earlier (the junction rule holds it: no line wrote it),
+            # or no copper at all: the board as written routes the link on a finer lattice (`route_native.lift_blockers`).
+            assert re.search(r"(board|layout\.core)\.py:\d+|a net with no NetReq line|laid earlier|a path's copper meets the rest of its net|board edge \[no net\]|^ no copper: the board as written has an? ", blocker), (blocker, move)
         assert "has no Place()" not in way, way
         f = move.split("Problem file: ")[1].split("/")[-1].strip()
         doc = json.loads((layout / "routed" / "unrouted" / f).read_text())
@@ -895,6 +896,11 @@ def test_migrated_buck_carries_its_paths_and_names_the_switch_pinch():
     ), err
     # Postfix B6: U1.3 is U1.VIN, the last station of the same Path, not off-path copper.
     assert "U1.3 [VIN, station U1.VIN of Path line 53, not an end of this link]" in err and "U1.3 [VIN, off-path copper]" not in err, err
+    # Round 5 (`route_native.lift_blockers`): nothing is in the way. Searched again on the board as written, a 0.1 mm
+    # lattice finds an 11.17 mm F.Cu route for the link that the router's 0.254 mm lattice does not, and KiCad's DRC
+    # accepts it added to the emitted board (0 unconnected, no error: verify/r5-router/dbuck/drc). What held the
+    # router's lattice is still said, as a fact about that lattice.
+    assert "In the way: no copper: the board as written has an 11.17 mm route on F.Cu for this link at these numbers, found on a 0.1 mm lattice, which the router's 0.254 mm lattice does not find." in err, err
     # Postfix B7: R-X4 is not reported for the unfinished VIN: it would blame VIN's order, and the unrouted line
     # names the link that failed, C_IN2.1 -> C_IN1.1.
     assert "not fed in its order" not in err, err

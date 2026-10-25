@@ -743,7 +743,7 @@ def _search(ctx: Ctx, v: NetView, i: int, j: int, lk, opts: dict):
 
             f2, _u = _uf(2)
             f = link_failure(work, v.net, [s, e], f2, 0, 1, r, bool(la and lb), lnc, llayers, lk)
-            f = replace(f, why=f"leg {k + 1} of {len(pts) - 1} ({s.owner} -> {e.owner}): " + (f.why or "no path"))
+            f = replace(f, why=f"leg {k + 1} of {len(pts) - 1} ({s.owner} -> {e.owner}): " + (_why(f) or "no path"), corridor="")
             return None, {**info, "failed": f, "budget_hit": r.expanded >= budget}, work, lnc, llayers
         runs = _leg_layers(runs, r, la, lb)
         if not runs:
@@ -881,6 +881,12 @@ def _lengths(pieces) -> dict:
     return {k: _r(v, 3) for k, v in sorted(out.items())}
 
 
+def _why(f) -> str:
+    """A failed link's why and what holds the lattice between its ends (`route_native.link_failure` keeps the second
+    apart, for `move_lines`)."""
+    return "; ".join(x for x in (f.why, getattr(f, "corridor", "")) if x)
+
+
 def _fail_doc(ctx: Ctx, f, work, lnc, n: int) -> dict:
     from .route_native import RouteOut, move_lines, write_problems
 
@@ -892,7 +898,7 @@ def _fail_doc(ctx: Ctx, f, work, lnc, n: int) -> dict:
         it = work.items[iid]
         blockers.append({**_item_doc(ctx, it, f.net), "hits": hits})
     ctx.st.last = {"kind": "failure", "net": f.net, "items": [b["box"] + [b["layers"]] for b in blockers], "ends": [list(f.at_a), list(f.at_b)]}
-    return {"routed": False, "fact": text[0] if text else f.why, "why": f.why, "blockers": blockers, "ends": {f.a: _pt(f.at_a), f.b: _pt(f.at_b)}, "layers": list(f.layers)}
+    return {"routed": False, "fact": text[0] if text else _why(f), "why": _why(f), "blockers": blockers, "ends": {f.a: _pt(f.at_a), f.b: _pt(f.at_b)}, "layers": list(f.layers)}
 
 
 def _route_pair(ctx: Ctx, v: NetView, i: int, j: int, a) -> dict:
@@ -1215,7 +1221,7 @@ def ideal_link(ctx: Ctx, v: NetView, i: int, j: int, lk, *, layers=None, width=N
             it = bare.items[k]
             h = {"pad": f"pad:{it.owner}", "edge": "edge", "keepout": f"keepout:{str(it.owner).replace('keepout ', '')}", "hole": f"hole:{it.owner}"}.get(it.kind)
             bl.append({"h": h, "kind": it.kind, "owner": str(it.owner), "net": it.net or None, "box": [_r(x) for x in it.box()], "hits": n})
-        return {"ideal": None, "fact": what, "why": f.why, "blockers": bl, "expanded": r.expanded, "on": on, "lnc": lnc, "llayers": llayers}
+        return {"ideal": None, "fact": what, "why": _why(f), "blockers": bl, "expanded": r.expanded, "on": on, "lnc": lnc, "llayers": llayers}
     pieces = link_pieces(v.net, lnc, runs, r, lk, v.fielded, cs=cs)
     full = ctx.scene
     rule = link_physics(full, cs, v.net, v.nc, v.layers, lk, v.fielded)[0].rule

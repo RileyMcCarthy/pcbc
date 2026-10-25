@@ -1474,10 +1474,23 @@ def unfinished_board_stale(layout: Path, base: Path) -> str | None:
 
 def review_job(board: Path, *, open_html: bool = True) -> dict:
     board = Path(board).resolve()
-    design = load_board(board)
-    job = compile_design(design)
     layout = layout_dir(board)
     out_dir = layout / "review"
+    try:
+        design = load_board(board)
+        job = compile_design(design)
+    except (ValueError, TypeError) as exc:
+        # A source the build refuses at load (a layout.core.py line naming no part, a net name KiCad cannot hold) is a
+        # refusal with its line, as the build's (`build._refused_at_load`), never a traceback; the pages in review/ are of
+        # a board this source does not build, so they go to `.prev/review/` (r5b refute: `pcbc review` raised the
+        # ValueError and left review/ saying "fresh through fab").
+        from .language import _at_board_line, _explain_type_error
+
+        msg = _at_board_line(exc, board) if isinstance(exc, ValueError) else _explain_type_error(exc, board)
+        if msg is None:
+            raise
+        return {"review": str(out_dir), "html": None, "static_html": None, "pcb": None, "stage": None, "stale": None, "steps": [], "refused": True,
+                "error": f"the build refuses this source at load: {msg}" + _retire_pages(out_dir, board.parent)}
     # Review reads a stage's files only when that stage's stamp matches (C1): the freshest stage by
     # `stale_reason`, and why the later ones are not, printed in place of their verdicts.
     from .build import stale_reason

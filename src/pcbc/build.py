@@ -1694,6 +1694,23 @@ def _unconnected_nets(gate: dict) -> list[str]:
     return list(gate.get("unconnected_nets") or [])
 
 
+def _refused_at_load(board: Path, msg: str, *, clear: bool = False) -> dict:
+    """The build's result when loading `board.py` (or its `layout.core.py`) refuses: the refusal with its line. The
+    review pages are of a board this source no longer builds, so they go to `.prev/review/` (`staging.retire_review`;
+    r5b refute: they still said "fresh through fab"), and the result says so; with `clear` (a refused layout.core.py)
+    the place, route and fab outputs go to `.prev/` too (`_clear_built`)."""
+    from .staging import retire_review
+
+    layout = layout_dir(board)
+    out = {"board": str(board), "layout": str(layout), "plan": [], "steps": [{"stage": "check", "fails": [msg]}], "error": msg}
+    prev = retire_review(layout)
+    if prev is not None:
+        out["review_retired"] = str(prev)
+    if clear:
+        _clear_built(layout)
+    return out
+
+
 def _clear_built(layout: Path) -> None:
     """The place, route and fab outputs and their stamps: what a refused source must not leave standing.
     Each is moved to `.prev/` (`staging.retire`), the fallback, never deleted."""
@@ -2044,12 +2061,10 @@ def _build_job(
         from .language import _at_board_line
 
         msg = _at_board_line(exc, Path(board).resolve())
-        if "layout.core.py" in msg:
-            # A refused layout.core.py leaves nothing of the last build standing where a plain build would call it done
-            # (fourth review, finding 9): the core file now runs with board.py (docs/board-outline.md A.2), so its
-            # refusal comes here, before the route stage that used to clear these.
-            _clear_built(layout_dir(board))
-        return {"board": str(board), "layout": str(layout_dir(board)), "plan": [], "steps": [{"stage": "check", "fails": [msg]}], "error": msg}
+        # A refused layout.core.py leaves nothing of the last build standing where a plain build would call it done
+        # (fourth review, finding 9): the core file now runs with board.py (docs/board-outline.md A.2), so its
+        # refusal comes here, before the route stage that used to clear these (`_refused_at_load`, `clear`).
+        return _refused_at_load(board, msg, clear="layout.core.py" in msg)
     except TypeError as exc:
         # A keyword a constructor does not take (`NetReq(amps=)`, docs/physics-subjects.md E1): the same
         # statement `pcbc check` prints, with its line.
@@ -2058,7 +2073,7 @@ def _build_job(
         msg = _explain_type_error(exc, Path(board).resolve())
         if msg is None:
             raise
-        return {"board": str(board), "layout": str(layout_dir(board)), "plan": [], "steps": [{"stage": "check", "fails": [msg]}], "error": msg}
+        return _refused_at_load(board, msg)
     layout = layout_dir(board)
     name = board.stem
     root = board.parent

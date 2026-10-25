@@ -63,7 +63,11 @@ rules that keep it that way:
   and are staged the same way, file by file, the stamp moved out first and in last (`FileStage`, 2026-10-18). The fab package is the fab stage's to
   replace: a finished route leaves it standing when this build's fab stage follows, or when its stamp names the
   board just routed, and retires it otherwise (a refused or unfinished route always), so a build killed in fab
-  keeps the last package, stale from route by its own stamp when the board moved.
+  keeps the last package, stale from route by its own stamp when the board moved. The review pages (`review/`) say
+  "fresh through <stage>" of the outputs they show, and a static page cannot notice when that stops being true: a stage
+  that replaces or retires one of those outputs (`placed/`, `routed/`, `fab/`, the sch stage's files), and a build that
+  refuses `board.py` or `layout.core.py` at load, moves them to `.prev/review/` (`staging.retire_review`, r5b refute);
+  `pcbc review` refuses a source the load refuses with its line, as the build does.
 - **One writer of design content.** `emit` writes the final board from the two sources. Two later
   rewrites of the same file carry derived data only — KiCad's zone refill-and-save, and the uuid
   re-pin — and the build checks afterwards, field for field, that every layout object in the file

@@ -133,6 +133,33 @@ def test_fetch_writes_the_units_into_part_py():
     compile(text, "part.py", "exec")
 
 
+@pytest.mark.kicad
+def test_fetch_of_the_dual_op_amp_writes_a_good_part_that_loads(tmp_path: Path):
+    """`pcbc fetch C398355` end to end, easyeda2kicad stood in by a script writing the files it wrote for the waist
+    board: the part scores good (it was bad, 22/100), its part.py lists each unit, and it loads with both units.
+    Mutation: restore the units fail (the grade is bad)."""
+    import stat
+
+    from pcbc.source import fetch_lcsc
+
+    sym = (TLV / "TLV9062IDR.kicad_sym").read_text()
+    mod = (TLV / "SOIC-8_L5.0-W4.0-P1.27-LS6.0-BL.kicad_mod").read_text()
+    fake = tmp_path / "easyeda2kicad"
+    fake.write_text(
+        "#!/usr/bin/env python3\nimport sys, pathlib\n"
+        "out = pathlib.Path(sys.argv[sys.argv.index('--output') + 1])\n"
+        f"out.write_text({sym!r})\n"
+        "pretty = out.with_name(out.stem + '.pretty'); pretty.mkdir()\n"
+        f"(pretty / 'SOIC-8_L5.0-W4.0-P1.27-LS6.0-BL.kicad_mod').write_text({mod!r})\n"
+    )
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    r = fetch_lcsc("C398355", tmp_path / "components", easyeda2kicad=str(fake))
+    assert r["score"]["grade"] == "good" and not [m for s, m in r["score"]["findings"] if s == "fail"], r["score"]
+    text = Path(r["part_py"]).read_text()
+    assert "library quality good" in text and "# Unit B (REF:B in schematic.core.py): INB+ INB- OUTB\n" in text, text
+    assert load_part(Path(r["dir"])).units == load_part(TLV).units
+
+
 # ------------------------------------------------------------------------------------------------ load + check
 
 

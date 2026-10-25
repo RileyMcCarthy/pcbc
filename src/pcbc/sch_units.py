@@ -44,9 +44,9 @@ def unit_of(inst, token: str) -> str | None:
 
 
 def resolve_part(insts: dict, key: str) -> tuple[object | None, str | None, str | None]:
-    """(instance, unit letter or None, fact or None) for a part key of `schematic.core.py`. A fact when the reference
-    is no part, when a unit is named on a part of one unit or a letter it does not have, and (`whole=False` callers)
-    never for a bare reference: whether one is allowed is the caller's."""
+    """(instance, unit letter or None, fact or None) for a part key of `schematic.core.py`: instance None when the
+    reference is no part; a fact when a unit is named on a part of one unit, or a letter the part does not have. A bare
+    reference is never a fact here: whether one may stand for a part of units is the caller's (`sch_core.check_facts`)."""
     ref, unit = split_key(key)
     inst = insts.get(ref)
     if inst is None:

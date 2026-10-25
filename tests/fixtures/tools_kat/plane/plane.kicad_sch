@@ -1,0 +1,36 @@
+(kicad_sch
+	(version 20250114)
+	(generator "pcbc-tools-kat")
+	(generator_version "10.0")
+	(uuid "97ba1649-301a-52ee-b232-6cdf71619d28")
+	(paper "A4")
+	(lib_symbols)
+	(text "!padne CURRENT i=1A f=J2.1 t=J1.1"
+		(exclude_from_sim no)
+		(at 25.4 25.4 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "d23915f8-55a5-5e82-bc10-72e315d2bdbc")
+	)
+	(text "!padne COPPER conductivity=58139534.88"
+		(exclude_from_sim no)
+		(at 25.4 30.48 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "e14e2ccf-7a53-54f3-bfa1-036d8ab482b9")
+	)
+	(sheet_instances
+		(path "/"
+			(page "1")
+		)
+	)
+	(embedded_fonts no)
+)

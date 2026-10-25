@@ -1,0 +1,48 @@
+(pcb cross.dsn
+  (parser
+    (string_quote ")
+    (space_in_quoted_tokens on)
+    (host_cad "pcbc-kat")
+    (host_version "1")
+  )
+  (resolution um 10)
+  (unit um)
+  (structure
+    (layer F.Cu (type signal) (property (index 0)))
+    (layer B.Cu (type signal) (property (index 1)))
+    (boundary (path pcb 0  0 0  30000 0  30000 20000  0 20000  0 0))
+    (via "Via[0-1]_600:300_um")
+    (rule (width 250) (clearance 200))
+  )
+  (placement
+    (component "kat:Pad"
+      (place J1 3000 10000 front 0)
+      (place J2 27000 10000 front 0)
+      (place J3 15000 3000 front 0)
+      (place J4 15000 17000 front 0)
+    )
+  )
+  (library
+    (image "kat:Pad"
+      (pin Rect[T]Pad_1000x1000_um 1 0 0)
+    )
+    (padstack Rect[T]Pad_1000x1000_um
+      (shape (rect F.Cu -500 -500 500 500))
+      (attach off)
+    )
+    (padstack "Via[0-1]_600:300_um"
+      (shape (circle F.Cu 600 0 0))
+      (shape (circle B.Cu 600 0 0))
+      (attach off)
+    )
+  )
+  (network
+    (net A (pins J1-1 J2-1))
+    (net B (pins J3-1 J4-1))
+    (class kat "" A B
+      (circuit (use_via "Via[0-1]_600:300_um"))
+      (rule (width 250) (clearance 200))
+    )
+  )
+  (wiring)
+)

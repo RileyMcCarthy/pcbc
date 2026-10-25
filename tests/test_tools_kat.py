@@ -5,14 +5,15 @@ Every tool runs as its own process (docs/direction.md §0.4b: GPL tools are neve
 pcbc has no numpy), from the path in its environment variable, else its install under ~/tools:
 
     PCBC_SKRF_PY      scikit-rf's interpreter           ~/tools/skrf/venv/bin/python
-    PCBC_PADNE        padne's venv (or its interpreter) ~/tools/padne/venv
-    PCBC_KIPI         KiPI's venv (or its interpreter)  ~/tools/kipi/venv
+    PCBC_PADNE        padne's venv (or its interpreter) ~/tools/padne/venv   (solver only: no KiCad on macOS)
+    PCBC_PADNE_RUN    padne + KiCad 10 in a container   ~/tools/padne-container/padne-run   (the KiCad path)
     PCBC_FASTHENRY    the fasthenry binary              ~/tools/fasthenry/src/bin/fasthenry
     PCBC_FREEROUTING  the Freerouting CLI binary        ~/tools/freerouting/freerouting-cli
 
-A test whose tool is absent is skipped and says which path it looked at. The references are computed here in plain
-Python from the cited closed forms, never by the tool under test. Set PCBC_TOOLS_KAT_REPORT=path.json to write every
-case's answer, reference, error and run time (the source of docs/tools-kat.md's table).
+A test whose tool is absent is skipped and says which path it looked at; a padne-run that cannot run here (Docker not
+running, image not built) is skipped with the reason it gives. The references are computed here in plain Python from
+the cited closed forms, never by the tool under test. Set PCBC_TOOLS_KAT_REPORT=path.json to write every case's answer,
+reference, error and run time (the source of docs/tools-kat.md's table).
 """
 
 from __future__ import annotations
@@ -49,7 +50,7 @@ def _python(env: str, default_venv: Path) -> Path:
 
 SKRF_PY = _path("PCBC_SKRF_PY", TOOLS / "skrf" / "venv" / "bin" / "python")
 PADNE_PY = _python("PCBC_PADNE", TOOLS / "padne" / "venv")
-KIPI_PY = _python("PCBC_KIPI", TOOLS / "kipi" / "venv")
+PADNE_RUN = _path("PCBC_PADNE_RUN", TOOLS / "padne-container" / "padne-run")
 FASTHENRY = _path("PCBC_FASTHENRY", TOOLS / "fasthenry" / "src" / "bin" / "fasthenry")
 FREEROUTING = _path("PCBC_FREEROUTING", TOOLS / "freerouting" / "freerouting-cli")
 
@@ -238,30 +239,11 @@ def test_skrf_grounded_cpw_matches_ghione_naldi(tmp_path):
 
 STRIP_R = RHO_OHM_MM * kb.STRIP_L / (kb.STRIP_W * T_CU)  # 0.024080 ohm
 PLANE_R = RHO_OHM_MM * kb.PLANE_L / (kb.PLANE_W * T_CU)  # 0.00093371 ohm
-BOARDS = {
-    "strip": (FIX / "strip" / "strip.kicad_pcb", "STRIP", STRIP_R),
-    "plane": (FIX / "plane" / "plane.kicad_pcb", "PLANE", PLANE_R),
-}
 
 
 def test_fixture_boards_are_the_generator_output():
     for rel, text in kb.files().items():
         assert (FIX / rel).read_text() == text, f"{rel} differs from make_boards.py's output: rerun it"
-
-
-@pytest.mark.parametrize("case", sorted(BOARDS))
-def test_kipi_dc_resistance(case, tmp_path):
-    """KiPI reads the .kicad_pcb (its own reader, no KiCad), a 1 V ideal source on J1, a 1 A load on J2: the drop is
-    the copper's resistance between the pads, whose copper KiPI holds equipotential."""
-    _need(KIPI_PY, "KiPI", "PCBC_KIPI")
-    board, net, r = BOARDS[case]
-    spec = {"source": ["J1", net, "1"], "load": ["J2", net, "1"], "volts": 1.0, "amps": 1.0, "rho_ohm_mm": RHO_OHM_MM}
-    out, dt = _driver(KIPI_PY, "kipi_driver.py", str(board), json.dumps(spec), cwd=tmp_path)
-    assert out["copper_mm"]["F.Cu"] == pytest.approx(T_CU), "the board's stackup thickness was not read"
-    assert out["converged"] and not out["warnings"], out
-    err = _record("KiPI " + out["kipi"], f"R {case} (pads to pads)", out["drop"] / out["amps"], r, "ohm", dt,
-                  solve_s=round(out["seconds_solve"], 3))
-    assert abs(err) < 1e-3, out
 
 
 def _pinned_rect(x0: float, x1: float, y0: float, y1: float, n: int = 41):
@@ -293,28 +275,190 @@ def test_padne_solver_dc_resistance(case, tmp_path):
     assert abs(err) < 1e-3, out
 
 
-PADNE_PROBES = {  # two points on the centreline in the uniform region, far from the point contacts
-    "strip": ([[20.0, kb.STRIP_Y], [50.0, kb.STRIP_Y]], RHO_OHM_MM * 30.0 / (kb.STRIP_W * T_CU)),
-    "plane": ([[26.0, 20.0], [34.0, 20.0]], RHO_OHM_MM * 8.0 / (kb.PLANE_W * T_CU)),
+def _padne_run(pro: Path, *args: str, cwd: Path) -> tuple[dict, float]:
+    """padne on a KiCad project through padne-run (padne and KiCad 10 in a Linux container: padne's KiCad reader needs
+    a pcbnew that imports in Python >= 3.10, which KiCad for macOS does not ship). The project directory is mounted
+    read-only and the container has no network. (its JSON answer, the wall time of the run, container start and exit
+    included). padne-run's exit status 3 is "cannot run here" (no Docker, Docker not running, image not built): a skip
+    with its reason."""
+    _need(PADNE_RUN, "padne-run (padne in its container)", "PCBC_PADNE_RUN")
+    p, dt = _run([PADNE_RUN, pro, *args], cwd=cwd, timeout=1200)
+    lines = p.stdout.strip().splitlines()
+    try:
+        out = json.loads(lines[-1]) if lines else {}
+    except json.JSONDecodeError:
+        out = {}
+    if p.returncode == 3 and "unavailable" in out:
+        pytest.skip(f"padne-run cannot run here: {out['unavailable']}")
+    said = f"{out.get('error') or p.stdout[-2000:]}\n{out.get('traceback', '')}{p.stderr[-2000:]}"
+    assert p.returncode == 0 and "error" not in out and out, f"padne-run failed ({p.returncode}): {said}"
+    return out, dt
+
+
+def _probe_args(points) -> list[str]:
+    return [a for x, y in points for a in ("--probe", f"{x:.6f},{y:.6f},F.Cu")]
+
+
+SECTION_N = 20
+
+
+def _section(at, along: str, w: float) -> list[tuple[float, float]]:
+    """SECTION_N points across a strip of width `w` running `along` "x" or "y", centred on `at`: the midpoint rule.
+    Averaged, they give the cross-section's mean potential, which is exactly the one-dimensional solution: every other
+    term of a strip's potential is cos(n pi s / w) across it (n >= 1), whose mean is zero, and the midpoint rule
+    integrates those exactly for n < 2 * SECTION_N. So a point contact's spreading does not reach the comparison, as
+    it does on the centreline (the plane's centreline drop between x = 26 and 34 mm reads +0.97 %, its sections'
+    3.9e-5)."""
+    x, y = at
+    offs = [-w / 2 + (k + 0.5) * w / SECTION_N for k in range(SECTION_N)]
+    return [(x, y + o) for o in offs] if along == "x" else [(x + o, y) for o in offs]
+
+
+def _means(out: dict, n_sections: int) -> list[float]:
+    vs = [p["v"] for p in out["probes"]]
+    assert len(vs) == n_sections * SECTION_N, len(vs)
+    return [sum(vs[k * SECTION_N:(k + 1) * SECTION_N]) / SECTION_N for k in range(n_sections)]
+
+
+def _f_cu(out: dict) -> dict:
+    return next(layer for layer in out["layers"] if layer["name"] == "F.Cu")
+
+
+def _padne_name(out: dict) -> str:
+    return f"padne {out['padne']} (container, KiCad {out['kicad']})"
+
+
+PADNE_PROBES = {  # two cross-sections (centre, strip width), the drop between them at 1 A, the copper's area
+    "strip": ([(20.0, kb.STRIP_Y), (50.0, kb.STRIP_Y)], kb.STRIP_W, RHO_OHM_MM * 30.0 / (kb.STRIP_W * T_CU),
+              (kb.STRIP_X1 - kb.STRIP_X0 + kb.STRIP_PAD) * kb.STRIP_W),
+    "plane": ([(26.0, 20.0), (34.0, 20.0)], kb.PLANE_W, RHO_OHM_MM * 8.0 / (kb.PLANE_W * T_CU),
+              (kb.PLANE_X1 - kb.PLANE_X0) * kb.PLANE_W),
 }
 
 
 @pytest.mark.parametrize("case", sorted(PADNE_PROBES))
 def test_padne_kicad_dc_drop(case, tmp_path):
-    """padne's own path: the KiCad project (pcbnew reads the board, the schematic's `!padne CURRENT` drives 1 A J2 to
-    J1, `!padne COPPER` sets 1/rho). padne connects an SMD pad at its centre point, so the pad-to-pad drop carries a
-    mesh-dependent contact term (docs/tools-kat.md); the known answer is the drop between two cross-sections of the
-    uniform region, I rho dx / (w t)."""
-    _need(PADNE_PY, "padne", "PCBC_PADNE")
-    probes, ref = PADNE_PROBES[case]
-    pro = FIX / case / f"{case}.kicad_pro"
-    out, dt = _driver(PADNE_PY, "padne_driver.py", "kicad", str(pro), json.dumps(probes), cwd=tmp_path)
-    if "skip" in out:
-        pytest.skip(out["skip"])
-    assert out["conductance"] == pytest.approx(SHEET_G, rel=1e-6), "padne's sheet conductance is not sigma * 35 um"
-    err = _record("padne " + out["padne"], f"dV {case} (KiCad path, probes)", abs(out["probes"][1] - out["probes"][0]),
-                  ref, "V", dt)
+    """padne's own path, run in its container (padne-run): the KiCad project (pcbnew reads the board, the schematic's
+    `!padne CURRENT` drives 1 A J2 to J1, `!padne COPPER` sets 1/rho). padne connects an SMD pad at its centre point,
+    so the pad-to-pad drop carries a mesh-dependent contact term (docs/tools-kat.md); the known answer is the drop
+    between the mean potentials of two cross-sections (`_section`), I rho dx / (w t). The board's saved copper is read as written
+    (the plane's fill is in the file); padne's copper area and sheet conductance are checked first, so a wrong read
+    cannot pass on a right gradient."""
+    centres, w, ref, area = PADNE_PROBES[case]
+    probes = [p for c in centres for p in _section(c, "x", w)]
+    out, dt = _padne_run(FIX / case / f"{case}.kicad_pro", *_probe_args(probes), cwd=tmp_path)
+    cu = _f_cu(out)
+    assert cu["conductance"] == pytest.approx(SHEET_G, rel=1e-6), "padne's sheet conductance is not sigma * 35 um"
+    assert cu["area_mm2"] == pytest.approx(area, rel=2e-3), (cu, "padne did not read the board's copper")
+    v0, v1 = _means(out, 2)
+    # `CURRENT f=J2.1 t=J1.1` draws the current out of the copper at J2 and returns it at J1: it flows J1 -> J2 in
+    # the copper, so the probe nearer J1 is the higher potential
+    assert v0 > v1, (v0, v1, "the current does not flow J1 -> J2 in the copper")
+    err = _record(_padne_name(out), f"dV {case} (KiCad path, two cross-sections)", v0 - v1, ref, "V", dt,
+                  load_s=round(out["seconds"]["load"], 3), solve_s=round(out["seconds"]["solve"], 3),
+                  vertices=out["vertices"], area_mm2=cu["area_mm2"])
     assert abs(err) < 5e-3, out
+
+
+# The pour (make_boards.py): a regulator's output pour, U1.1 to L1.1 (2 A) and L2.1 (1 A). Each leg: its centreline
+# from the pad or junction it starts at, through two probe points in its uniform region, to where it ends; its width;
+# the current it carries (a tree: fixed by the declared loads). Every probe is at least three widths from a pad
+# centre, the junction block (x >= 70) and the trunk-to-branch steps, where the end effects have decayed below 1e-4.
+POUR_LEGS = {
+    "trunk": ([kb.POUR_PADS["U1"], (30.0, kb.POUR_Y), (52.0, kb.POUR_Y), kb.JUNCTION], kb.TRUNK_W,
+              sum(kb.POUR_AMPS.values())),
+    "branch_a": ([kb.JUNCTION, (88.0, kb.POUR_Y), (112.0, kb.POUR_Y), kb.POUR_PADS["L1"]], kb.BRANCH_A_W,
+                 kb.POUR_AMPS["L1"]),
+    "branch_b": ([kb.JUNCTION, (kb.BRANCH_B_X, 32.0), (kb.BRANCH_B_X, 52.0), kb.POUR_PADS["L2"]], kb.BRANCH_B_W,
+                 kb.POUR_AMPS["L2"]),
+}
+
+
+def _ngspice() -> Path | None:
+    from pcbc.tool_spice import NGSPICE
+
+    found = NGSPICE if Path(NGSPICE).exists() else shutil.which("ngspice")
+    return Path(found) if found else None
+
+
+def pcbc_pour(work: Path) -> tuple[dict, dict, list, dict]:
+    """pcbc's own answer on the same copper: each leg of the T as wide F.Cu segments (`tool_spice.network`: a segment
+    is rho L / (w t) along its centreline, a pad is one node and only copper outside it is charged), cut at the probe
+    points, and ngspice's DC operating point (`tool_spice.solve`) with the loads' currents drawn at their pads and U1.1
+    the reference. (node volts, pad nodes, resistors, {leg: its probe-to-probe resistor})."""
+    from types import SimpleNamespace
+
+    from pcbc.route_geom import rect_shape
+    from pcbc.stackup import get_stackup
+    from pcbc.tool_spice import RHO, _Pad, network, solve
+
+    stack = get_stackup("jlcpcb_2l_1oz")
+    assert RHO == kb.RHO_OHM_M and stack.copper_t("F.Cu") == T_CU, "pcbc's extraction is not on the fixture's copper"
+    segs = [(f"{leg}{k}", "F.Cu", a, b, w) for leg, (pts, w, _i) in POUR_LEGS.items()
+            for k, (a, b) in enumerate(zip(pts, pts[1:]))]
+    side = kb.POUR_PAD
+    pads = [_Pad(f"{ref}.1", [SimpleNamespace(layers=frozenset({"F.Cu"}), copper=rect_shape(x, y, side, side),
+                                              at=lambda x=x, y=y: (x, y))])
+            for ref, (x, y) in kb.POUR_PADS.items()]
+    res, node_of = network(segs, [], pads, stack)
+    src = node_of["U1.1"]
+    sources = [(src, node_of[f"{ref}.1"], amps) for ref, amps in kb.POUR_AMPS.items()]
+    volts = solve(res, sources, src, work)
+    mid = {leg: next(r for r in res if r[3] == ("seg", f"{leg}1")) for leg in POUR_LEGS}
+    return volts, node_of, res, mid
+
+
+def test_padne_kicad_pour_matches_pcbc_extraction_and_ngspice(tmp_path):
+    """Closer to pcbc's use: a regulator's output pour (an unfilled zone, as pcbc emits it) between the regulator's pad
+    and two load pads with declared currents (2 A to L1, 1 A to L2). KiCad 10 fills the zone in the container
+    (`kicad-cli pcb drc --refill-zones --save-board`), padne solves it, and the drop between two cross-sections of each
+    leg's uniform region is held to I rho dx / (w t) and to pcbc's own answer on the same copper: `tool_spice.network`
+    extracts the T's legs as resistors and ngspice solves them. The pads-to-pads drops are recorded, not judged: padne
+    connects an SMD pad at one point (a contact term that grows as its mesh is refined) where pcbc holds a pad
+    equipotential, and pcbc's centrelines meet at the junction's centre where the copper is two-dimensional."""
+    ng = _ngspice()
+    if ng is None:
+        pytest.skip("ngspice not found (pcbc.tool_spice.NGSPICE or PATH): pcbc's answer is ngspice's")
+    along = {"trunk": "x", "branch_a": "x", "branch_b": "y"}
+    probes = [p for leg, (pts, w, _i) in POUR_LEGS.items() for c in pts[1:3] for p in _section(c, along[leg], w)]
+    pads = [a for ref in kb.POUR_PADS for a in ("--pad", f"{ref}.1,F.Cu")]
+    out, dt = _padne_run(FIX / "pour" / "pour.kicad_pro", "--refill-zones", *_probe_args(probes), *pads, cwd=tmp_path)
+    cu = _f_cu(out)
+    assert cu["conductance"] == pytest.approx(SHEET_G, rel=1e-6), "padne's sheet conductance is not sigma * 35 um"
+    # KiCad filled the zone (unfilled, the board has only the pads' 12 mm2) and the fill is the outline: every pad is
+    # inside it; KiCad rounds the convex corners by min_thickness / 2, 0.03 mm2 in all
+    assert cu["area_mm2"] == pytest.approx(kb.POUR_AREA, rel=2e-4), (cu, out["refill"])
+    t0 = time.perf_counter()
+    volts, node_of, res, mid = pcbc_pour(tmp_path / "spice")
+    t_pcbc = time.perf_counter() - t0
+    name = _padne_name(out)
+    timing = {"refill_s": round(out["seconds"]["refill"], 3), "load_s": round(out["seconds"]["load"], 3),
+              "solve_s": round(out["seconds"]["solve"], 3), "vertices": out["vertices"]}
+    means = _means(out, 2 * len(POUR_LEGS))
+    for k, (leg, (pts, w, amps)) in enumerate(POUR_LEGS.items()):
+        (xa, ya), (xb, yb) = pts[1], pts[2]
+        dx = math.dist((xa, ya), (xb, yb))
+        ref = amps * RHO_OHM_MM * dx / (w * T_CU)
+        va, vb = means[2 * k], means[2 * k + 1]
+        # the current flows from U1.1 out to the loads: the potential falls along each leg
+        assert va > vb, (leg, va, vb)
+        r = mid[leg]
+        assert r[2] == pytest.approx(RHO_OHM_MM * dx / (w * T_CU), rel=1e-9), (leg, r, "pcbc's extraction of the strip")
+        dv_pcbc = volts[r[0]] - volts[r[1]]
+        e_padne = _record(name, f"dV pour {leg} {amps:g} A (KiCad fill, cross-sections)", va - vb, ref, "V", dt, **timing)
+        e_pcbc = _record("pcbc tool_spice.network + ngspice", f"dV pour {leg} {amps:g} A (probe-to-probe resistor)", dv_pcbc, ref, "V",
+                         t_pcbc, ngspice=str(ng))
+        e_vs = _record(name, f"dV pour {leg}: padne vs pcbc + ngspice", va - vb, dv_pcbc, "V", dt)
+        assert abs(e_pcbc) < 1e-6, (leg, dv_pcbc, ref)
+        assert abs(e_padne) < 5e-3 and abs(e_vs) < 5e-3, (leg, va - vb, dv_pcbc, ref)
+    # recorded, not judged (the docstring): each load's pad-to-pad drop from the regulator's pad
+    vpad = {p["pad"]: p["v"] for p in out["pads"]}
+    for ref in kb.POUR_AMPS:
+        got = vpad["U1.1"] - vpad[f"{ref}.1"]
+        want = volts[node_of["U1.1"]] - volts[node_of[f"{ref}.1"]]
+        _record(name, f"pads U1.1 -> {ref}.1 (point contacts) vs pcbc + ngspice (equipotential pads): not judged", got,
+                want, "V", dt)
+        assert got > 0 and want > 0, (ref, got, want)
 
 
 # =============================================================================================================

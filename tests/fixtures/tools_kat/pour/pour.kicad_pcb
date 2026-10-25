@@ -1,0 +1,207 @@
+(kicad_pcb
+	(version 20260206)
+	(generator "pcbc-tools-kat")
+	(generator_version "10.0")
+	(general
+		(thickness 1.58)
+		(legacy_teardrops no)
+	)
+	(paper "A4")
+	(layers
+		(0 "F.Cu" signal)
+		(2 "B.Cu" signal)
+		(9 "F.Adhes" user "F.Adhesive")
+		(11 "B.Adhes" user "B.Adhesive")
+		(13 "F.Paste" user)
+		(15 "B.Paste" user)
+		(5 "F.SilkS" user "F.Silkscreen")
+		(7 "B.SilkS" user "B.Silkscreen")
+		(1 "F.Mask" user)
+		(3 "B.Mask" user)
+		(17 "Dwgs.User" user "User.Drawings")
+		(19 "Cmts.User" user "User.Comments")
+		(25 "Edge.Cuts" user)
+		(27 "Margin" user)
+		(31 "F.CrtYd" user "F.Courtyard")
+		(29 "B.CrtYd" user "B.Courtyard")
+		(35 "F.Fab" user)
+		(33 "B.Fab" user)
+	)
+	(setup
+		(stackup
+			(layer "F.SilkS"
+				(type "Top Silk Screen")
+			)
+			(layer "F.Paste"
+				(type "Top Solder Paste")
+			)
+			(layer "F.Mask"
+				(type "Top Solder Mask")
+				(thickness 0)
+			)
+			(layer "F.Cu"
+				(type "copper")
+				(thickness 0.035)
+			)
+			(layer "dielectric 1"
+				(type "core")
+				(thickness 1.51)
+				(material "FR4")
+				(epsilon_r 4.5)
+				(loss_tangent 0.02)
+			)
+			(layer "B.Cu"
+				(type "copper")
+				(thickness 0.035)
+			)
+			(layer "B.Mask"
+				(type "Bottom Solder Mask")
+				(thickness 0)
+			)
+			(layer "B.Paste"
+				(type "Bottom Solder Paste")
+			)
+			(layer "B.SilkS"
+				(type "Bottom Silk Screen")
+			)
+			(copper_finish "None")
+			(dielectric_constraints no)
+		)
+		(pad_to_mask_clearance 0)
+		(allow_soldermask_bridges_in_footprints no)
+	)
+	(footprint "kat:Pad"
+		(layer "F.Cu")
+		(uuid "737b935d-2ec2-5074-9331-34201f4e6313")
+		(at 12 20)
+		(property "Reference" "U1"
+			(at 0 -2 0)
+			(layer "F.Fab")
+			(uuid "fccb907e-c984-51eb-b361-34288cfa5519")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(property "Value" "kat"
+			(at 0 2 0)
+			(layer "F.Fab")
+			(uuid "080e3ae8-22da-57ac-9887-67075de33088")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(attr smd)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 2 2)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(net "VOUT")
+			(uuid "346b474d-e483-5d11-b334-60c1b965c824")
+		)
+	)
+	(footprint "kat:Pad"
+		(layer "F.Cu")
+		(uuid "9315c86a-9aca-5435-b4fa-e303301b50a2")
+		(at 124 20)
+		(property "Reference" "L1"
+			(at 0 -2 0)
+			(layer "F.Fab")
+			(uuid "c3d3e4ee-33d4-51e5-91ae-ff0ddd1cf110")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(property "Value" "kat"
+			(at 0 2 0)
+			(layer "F.Fab")
+			(uuid "c6ac318e-7ccd-5ec5-a328-5c73c7830740")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(attr smd)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 2 2)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(net "VOUT")
+			(uuid "53a46b32-138c-5730-adbe-39a1b2a7938d")
+		)
+	)
+	(footprint "kat:Pad"
+		(layer "F.Cu")
+		(uuid "67626a6d-6474-5b81-a246-0ec82d15c8c6")
+		(at 73 61)
+		(property "Reference" "L2"
+			(at 0 -2 0)
+			(layer "F.Fab")
+			(uuid "43b2a451-92e7-5a5c-a95a-6c074eca2eb7")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(property "Value" "kat"
+			(at 0 2 0)
+			(layer "F.Fab")
+			(uuid "826956bb-3645-5324-b598-db807ab6acfa")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(attr smd)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 2 2)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(net "VOUT")
+			(uuid "ddefdf33-8538-50d8-9841-98e294b1e9a6")
+		)
+	)
+	(zone
+		(net "VOUT")
+		(layer "F.Cu")
+		(uuid "7042c61e-b4e2-53a0-8fc4-ca04076b78ce")
+		(hatch edge 0.5)
+		(connect_pads yes
+			(clearance 0.2)
+		)
+		(min_thickness 0.25)
+		(filled_areas_thickness no)
+		(fill
+			(thermal_gap 0.5)
+			(thermal_bridge_width 0.5)
+		)
+		(polygon
+			(pts (xy 10 17) (xy 76 17) (xy 76 18) (xy 126 18) (xy 126 22) (xy 76 22) (xy 76 23) (xy 74.5 23) (xy 74.5 63) (xy 71.5 63) (xy 71.5 23) (xy 10 23))
+		)
+	)
+	(gr_rect
+		(start 5 12)
+		(end 131 68)
+		(stroke
+			(width 0.05)
+			(type default)
+		)
+		(fill no)
+		(layer "Edge.Cuts")
+		(uuid "c66922c6-c5ce-5c7c-90a8-8b1789707f38")
+	)
+)

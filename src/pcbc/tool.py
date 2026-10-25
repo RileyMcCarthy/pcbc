@@ -40,6 +40,8 @@ import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from .tool_spice import UNSOLVED
+
 TOOL_DIR = "tool"
 BUDGET = 50_000
 """The tool's default cap on a search's node expansions (the batch's is `route_cost.BUDGET`, 200,000)."""
@@ -3588,8 +3590,10 @@ def run(argv: list[str]) -> tuple[int, dict]:
                 st.calls = n
                 _save(board, st)
         code = 0 if res.get("ok", True) else 1
-    except Refused as exc:
-        res = {"ok": False, "facts": exc.facts}
+    except (Refused, *UNSOLVED) as exc:
+        # A current split ngspice did not solve (no ngspice, no clean operating point) refuses the call with that fact,
+        # as the build stops on it (`layout_job`, `build.text_gates`); no other solver answers.
+        res = {"ok": False, "facts": exc.facts if isinstance(exc, Refused) else [f"ngspice did not solve a current split this call judges: {exc}"]}
         code = 1
         if n is not None:
             try:

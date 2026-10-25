@@ -672,8 +672,9 @@ names. Only `allowed` and the group are the link's.
 - **The tee's leads at the current the copper gives them** (round 3). The even split each lead is sized for is the
   planning assumption (§1.2). For each tee point tried, once the trunk and every lead are laid on the fork, bench B1's
   model of that copper (`tool_spice.tee_solve`: the station's pads joined off the board by 1 µΩ, the trunk's current
-  in at the station and out at the far station's pad, solved in Python by `tool_spice.solve_py`, which agrees with
-  B1's ngspice to the printed digit on the fixture) gives each lead's current, and every full-width segment and via of
+  in at the station and out at the far station's pad, solved by ngspice through `pcbc.ngspice`, as bench B1 and the
+  route gate are; until audit A2, 2026-10-24, the router solved it in Python, `tool_spice.solve_py`, now removed)
+  gives each lead's current, and every full-width segment and via of
   a lead is judged at its solved current by the functions B1 judges with (`route_native.tee_rating`); a tee with a
   lead rated under its current is refused like one that does not fit, and when every point tried is refused that
   way the route error says which lead, which piece and the numbers. The relaxer then redraws the copper, so the
@@ -2026,8 +2027,8 @@ of the vehicle `tests/fixtures/declared/<b>` the tests build.
 - **Through, not past.** With `U3.5`'s exit kept, the example node's `USB_DP` link `U3.6 -> U1.27` first ran back along
   `J1.B6 -> U3.6` and `chain_order` failed it ("the copper joins J1.B6 to U1.27 without crossing U3.6's pad"); laid
   with `through_rule` it is `held`.
-- **The leads at their solved current.** The router's solve (`tool_spice.solve_py`) and ngspice give the same split to
-  the printed digit (the fixture's refused point: 0.6756 / 1.3244 A both). On the 2 A fixture the router refused the
+- **The leads at their solved current.** The router's solve (`tool_spice.solve_py`, replaced by ngspice in audit A2,
+  2026-10-24) and ngspice gave the same split to the printed digit (the fixture's refused point: 0.6756 / 1.3244 A both). On the 2 A fixture the router refused the
   tee point the tee build laid, (16.302, 10.206), where `B4A9`'s 0.4 mm lead carries 1.3244 A and needs 0.443 mm, and
   (15.54, 10.968) at 1.3317 A (0.446 mm), and laid (14.524, 10.968): 0.9908 / 1.0092 A. The relaxer is kept off the
   tee: pulled taut, `B4A9`'s lead folded back along the trunk for 0.9 mm and carried 1.2202 A on the emitted board.

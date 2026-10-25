@@ -604,11 +604,12 @@ def text_gates(final_text: str, design, doc, cs_, *, notes=(), unrouted=(), plan
     e["orientation"] = orient_check(final_text, design, silk_limits(get_stackup(compile_design(design).stackup)))
     # Round 3 (2026-10-18): each tee lead at the current bench B1's model solves through it on this board, not at
     # the even split it was sized for; a lead whose copper is rated under that current is refused.
+    # ngspice solves the split (`docs/audit.md` A2); a split it did not solve is a failure of its own, never a pass.
     from .ampacity import board_pad_geoms
-    from .tool_spice import tee_lead_fails
+    from .tool_spice import tee_lead_fails, unjudged_lines
 
     lead_fails, lead_rows = tee_lead_fails(final_text, doc, cs_, board_pad_geoms(final_text))
-    e["tee_leads"] = {"fails": lead_fails, "leads": lead_rows}
+    e["tee_leads"] = {"fails": lead_fails, "leads": lead_rows, "unjudged": unjudged_lines(lead_rows)}
 
     gate_fails = [
         ("a path's copper meets its net outside its stations: ", junction_lines(e["junctions"])),
@@ -629,6 +630,7 @@ def text_gates(final_text: str, design, doc, cs_, *, notes=(), unrouted=(), plan
         ("the silkscreen is nearer a pad's mask opening than the fab prints: ", e["orientation"]["silk_mask"]),
         ("the planes the taps weld to: ", list(planes_fails)),
         ("a tee's lead carries more than its copper is rated for: ", e["tee_leads"]["fails"]),
+        ("a tee's leads were not judged, ngspice did not solve their split: ", e["tee_leads"]["unjudged"]),
     ]
     e["fab"], fab_fails = fab_gates(final_text, design, cs_, roots=roots)
     return e, gate_fails + fab_fails

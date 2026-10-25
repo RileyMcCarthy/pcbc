@@ -221,8 +221,8 @@ This call writes the AI's accepted state into `layout.core.py` as the AI's locks
 On the build's emitted board (`layout/<name>/routed/layout.kicad_pcb`, checked against its stamp), this call runs bench
 B1 of `docs/spice-stage.md`. Each `Path(amps=)` net's as-built copper becomes a resistor network: a segment is
 ρL/(w·t) at the stackup's copper thickness, and a via is its barrel. Sources and sinks sit at the stations, at the
-declared amps (`{station: A}` draws included). The bench runs as `ngspice -b` with `.op` (ngspice is at
-`/opt/homebrew/bin/ngspice`). It judges every piece's solved current against the rating from the same function that
+declared amps (`{station: A}` draws included). The bench runs as `ngspice -b` with `.op` (since audit A2, 2026-10-24:
+the ngspice of `$PCBC_NGSPICE`, else the one on PATH, through `pcbc.ngspice`, which every split the build judges uses). It judges every piece's solved current against the rating from the same function that
 sized it (`current_width_mm` without its floor, `via_amps`). The verdict per path is ok, a fact per over-rated
 piece, or "not checked: <why>". Nothing like this is in `src/pcbc` today (a grep for ngspice finds none). This call is
 the trial's one wholly new check, and only bench B1 is built: the nets the trial touches (buck VIN, VBUS on c3_usb

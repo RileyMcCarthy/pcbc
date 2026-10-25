@@ -46,6 +46,7 @@ from .layout_prims import flat_points
 from .compile import compile_design
 from .model import Copper, Design, Graphic
 from .netcheck import KicadMissing
+from .tool_spice import UNSOLVED
 from .project import write_sidecars
 
 CORE_NAME = "layout.core.py"
@@ -786,6 +787,10 @@ def layout_job(design: Design, *, out: Path, board: Path, name: str | None = Non
         rt, produced, groups, passes = route_in_passes(design, job, pl, name=name, core_cu=core_cu)
     except PatternRefused as exc:
         return {**result, "error": str(exc)}
+    except UNSOLVED as exc:
+        # The router judges each tee it lays at the split ngspice solves (`route_native.tee_rating`); with no ngspice, or
+        # no clean operating point, no tee is judged and the route stops on that fact (no other solver stands in).
+        return {**result, "error": f"a tee's split was not solved by ngspice while the router laid it: {exc}"}
     except Exception as exc:  # noqa: BLE001 - the build boundary: a bug is refused, never a traceback
         import traceback
 

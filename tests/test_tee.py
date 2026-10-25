@@ -135,7 +135,7 @@ def test_the_fixture_routes_its_tee_as_one_object(tmp_path: Path):
     assert ends(LEADS[0]) & ends(TRUNK) == {pt} and ends(LEADS[1]) & ends(TRUNK) == {pt}
 
 
-def test_the_router_refuses_a_tee_whose_lead_is_rated_under_its_solved_current(tmp_path: Path):
+def test_the_router_refuses_a_tee_whose_lead_is_rated_under_its_solved_current(tmp_path: Path, monkeypatch):
     """Round 3 (2026-10-18): the even split is the plan; the copper decides. The cheapest tee point on the fixture,
     (16.302, 10.206), 2.49 mm from B4A9 (the one the tee build laid), gives B4A9's lead 1.3936 A by bench B1's model
     (`tool_spice.tee_solve`), and its 0.4 mm on F.Cu needs 0.475 mm at that current over the B.Cu pour: the router
@@ -145,11 +145,18 @@ def test_the_router_refuses_a_tee_whose_lead_is_rated_under_its_solved_current(t
     point 1.2482 A and refused it, and laid (14.524, 10.968) at a "solved" 0.9908 / 1.0092 A that the copper does not
     do (its leads, 3.178 and 4.002 mm with 0.70 mm of each inside its pad, split 1.1426 / 0.8574 A). Round 4 (2026-10-19,
     verify/r4-router/tee-fixture.txt), J1's pads on the 0.05 mm grid: the same point is refused at 1.3792 A (0.468 mm
-    needed) and the tee laid at (15.54, 10.968) splits 0.8137 / 1.1863 A."""
+    needed) and the tee laid at (15.54, 10.968) splits 0.8137 / 1.1863 A. Since audit A2 (2026-10-24) each split is
+    ngspice's: the configured program (here a shim that logs each run) ran once for each tee point laid and judged, at
+    least the refused one and the one laid."""
+    from test_ngspice import _runs, _shim
+
+    log = _shim(tmp_path, monkeypatch)
     design, job, got = _route(_board(tmp_path))
     assert got.unrouted == [], (got.unrouted, [f.why for f in got.failed])
     (tee,) = got.stats["tees"]
     assert tuple(tee["point"]) == (15.54, 10.968) and tee["solved_a"] == {"J1.A4B9": 0.8137, "J1.B4A9": 1.1863}, tee
+    runs = _runs(log)
+    assert len(runs) >= 1 + len(tee["refused"]) and all(r.endswith(" -n -b -r out.raw deck.cir") for r in runs), runs
     refused = {tuple(r["point"]): r for r in tee["refused"]}
     assert set(refused) == {(16.302, 10.206)}, list(refused)
     r = refused[(16.302, 10.206)]
@@ -180,6 +187,21 @@ def test_when_every_tee_is_rated_under_its_split_the_route_error_says_which_lead
     assert "none laid a tee whose leads' copper is rated for the current it carries (bench B1's model" in text, text
     assert "lead J1.B4A9~J1.VBUS carries" in text or "lead J1.A4B9~J1.VBUS carries" in text, text
     assert "where current_width_mm gives" in text and "sized for 1 A" in text, text
+
+
+def test_without_ngspice_the_route_stops_on_that_fact(tmp_path: Path, monkeypatch):
+    """Audit A2 (2026-10-24): the router judges each tee it lays at the split ngspice solves, and nothing else solves it.
+    With `PCBC_NGSPICE` naming no program the route stage stops on that fact (`layout_job`'s route boundary), not on an
+    internal error and not on a split some other solver gave."""
+    from pcbc.layout_job import layout_job
+
+    board = _board(tmp_path)
+    monkeypatch.setenv("PCBC_NGSPICE", str(tmp_path / "no-ngspice"))
+    got = layout_job(load_board(board), out=tmp_path / "out" / "layout.kicad_pcb", board=board)
+    assert got["error"] == (
+        f"a tee's split was not solved by ngspice while the router laid it: PCBC_NGSPICE is '{tmp_path / 'no-ngspice'}', which is not "
+        "an executable file; ngspice solves every current split the build judges, and no other solver stands in for it"
+    ), got["error"]
 
 
 def test_a_station_whose_pad_cannot_lead_out_fails_naming_what_blocks(tmp_path: Path):
@@ -358,6 +380,46 @@ def test_the_route_gate_fails_a_lead_rated_under_its_solved_current(built):
     assert any("its 0.4 mm on F.Cu from (16.81,10.968) to (15.54,10.968)" in f and "where current_width_mm gives" in f for f in fails), fails
 
 
+@pytest.mark.kicad
+def test_the_route_gate_solves_with_ngspice_and_an_unsolved_split_is_its_own_failure(built, tmp_path: Path, monkeypatch):
+    """Audit A2 (2026-10-24): `tee_lead_fails` on the emitted fixture runs the configured ngspice (a shim that logs each
+    run: one run, VBUS's one tee path) and each row says who solved it. With no ngspice it passes nothing silently: no
+    lead is judged, each lead's row says why (`unjudged`), and the route gate fails on those facts under their own head
+    (`build.text_gates`); the ampacity walk's lead rows say "not solved" with the same fact."""
+    from test_ngspice import _runs, _shim
+
+    from pcbc.ampacity import board_pad_geoms, power_bottlenecks
+    from pcbc.build import text_gates
+    from pcbc.compile import compile_design
+    from pcbc.layout_job import roles_doc
+    from pcbc.tool_spice import tee_lead_fails, unjudged_lines
+
+    board, _result = built
+    design = load_board(board)
+    job = compile_design(design)
+    cs = job.constraints
+    text = (board.parent / "layout" / "tee" / "routed" / "layout.kicad_pcb").read_text()
+    log = _shim(tmp_path, monkeypatch)
+    fails, rows = tee_lead_fails(text, roles_doc(text), cs, board_pad_geoms(text))
+    assert fails == [] and len(_runs(log)) == 1, (fails, _runs(log))
+    assert {r["solved_a"] for r in rows.values()} == {0.8137, 1.1863} and all(r["solver"].startswith("ngspice-") for r in rows.values()), rows
+    assert unjudged_lines(rows) == []
+    missing = tmp_path / "no-ngspice"
+    monkeypatch.setenv("PCBC_NGSPICE", str(missing))
+    fact = f"PCBC_NGSPICE is '{missing}', which is not an executable file; ngspice solves every current split the build judges, and no other solver stands in for it"
+    fails, rows = tee_lead_fails(text, roles_doc(text), cs, board_pad_geoms(text))
+    assert fails == [] and all(r["solved_a"] is None for r in rows.values()), rows
+    assert unjudged_lines(rows) == [
+        f"VBUS: J1.A4B9's lead J1.A4B9~J1.VBUS (Path line 26) was not judged: {fact}",
+        f"VBUS: J1.B4A9's lead J1.B4A9~J1.VBUS (Path line 26) was not judged: {fact}",
+    ], unjudged_lines(rows)
+    _gates, gate_fails = text_gates(text, design, roles_doc(text), cs)
+    heads = dict(gate_fails)
+    assert heads["a tee's leads were not judged, ngspice did not solve their split: "] == unjudged_lines(rows), heads
+    lead = power_bottlenecks(job, text)["VBUS (Path line 26, lead J1.B4A9)"]
+    assert lead["solved"] == f"not solved: ngspice did not solve it ({fact}); walked at the share", lead["solved"]
+
+
 def _mutated(text: str, old: str, new: str) -> str:
     assert text.count(old) == 1, (old, text.count(old))
     return text.replace(old, new)
@@ -461,10 +523,9 @@ def test_bench_b1_reports_each_pads_share_against_the_share_its_lead_was_sized_f
     from B4A9 (B1 solved 1.3936 A through B4A9 there, which its 0.4 mm lead does not carry: 0.475 mm needed); the tee
     it lays (round 4, J1 on the grid), 3.28 mm from A4B9 and 2.37 mm from B4A9, solves 0.8137 and 1.1863 A (0.7911 and
     1.2089 A in round 3b) against the 1 A each lead
-    was sized for: the even split does not hold, the row says so, and the leads carry it. The router's own solve
-    (`tool_spice.solve_py`) and ngspice agree to the printed digit."""
-    if not (shutil.which("ngspice") or Path("/opt/homebrew/bin/ngspice").exists()):
-        pytest.skip("ngspice")
+    was sized for: the even split does not hold, the row says so, and the leads carry it. The router, the route gate and
+    the bench solve with one solver, ngspice (`tool_spice.solve`; audit A2, 2026-10-24: the router's pure-Python
+    `solve_py` is gone), so they agree, and the row says who solved it."""
     from pcbc.tool_spice import bench_b1
 
     board, _result = built
@@ -476,6 +537,7 @@ def test_bench_b1_reports_each_pads_share_against_the_share_its_lead_was_sized_f
     assert "1 A per lead: an assumption" in row["share"]
     assert any("J1.B4A9 carries 1.186 A, more than the 1 A its lead J1.B4A9~J1.VBUS was sized for" in n for n in row["notes"]), row.get("notes")
     assert row["verdict"] == "pass" and row["over"] == [], row["over"]
+    assert row["solver"].startswith("ngspice-"), row["solver"]
 
 
 # --- the example boards ------------------------------------------------------------------------------------

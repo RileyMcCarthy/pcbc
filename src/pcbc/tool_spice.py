@@ -27,15 +27,19 @@ from __future__ import annotations
 
 import json
 import math
-import shutil
-import subprocess
 from pathlib import Path
+
+from .ngspice import NgspiceError, NgspiceMissing, ScreenRefused
 
 RHO = 1.72e-8  # ohm m at 20 C (stackup.RHO_CU_OHM_M)
 STATION_OHMS = 1e-6
 """Each pad of a multi-pad station to the station's node off the board: small against any copper (a 0.4 mm x 1 mm
 1 oz track is about 1.2 mOhm), so the shares are the copper's, and never zero, so each pad's share is a current."""
-NGSPICE = "/opt/homebrew/bin/ngspice"
+
+
+UNSOLVED = (NgspiceMissing, NgspiceError, ScreenRefused)
+"""What `solve` raises instead of an operating point (`pcbc.ngspice`): no ngspice, no clean operating point, or a deck the
+screen refused. A caller that catches one reports it as a fact; none answers with another solver."""
 
 
 class _UF:
@@ -285,46 +289,32 @@ def _cross(a, b, c, d):
     return None
 
 
-def solve(res, sources, ref, work: Path) -> dict:
-    """ngspice -b `.op` over the resistors; {node: volts}. `sources` [(node into, node out, amps)]."""
-    names: dict = {ref: "0"}
+class Solved(dict):
+    """{node: volts} of one operating point, and `by`: who solved it (`ngspice.Op.says`, e.g. `ngspice-47
+    (/opt/homebrew/bin/ngspice), KLU`), for the record that reports it."""
 
-    def nm(x):
-        if x not in names:
-            names[x] = f"n{len(names)}"
-        return names[x]
+    by: str = ""
 
-    lines = ["* pcbc tool spice: bench B1", ".options klu"]
-    for k, (x, y, ohm, _w) in enumerate(res):
-        lines.append(f"R{k} {nm(x)} {nm(y)} {ohm:.12g}")
-    for k, (into, out, amps) in enumerate(sources):
-        lines.append(f"I{k} {nm(out)} {nm(into)} {amps:.12g}")
-    # One `print v(node)` per node, each a `v(nK) = value` line: `print all` names its one vector `all` when the
-    # circuit has a single node (trial 1: node's 1 A LOAD was read as 0 A, 0 mV).
-    out_txt = work / "out.txt"
-    lines += [".control", "set numdgt=15", "op", *(f"print v({n}) >> {out_txt}" for n in sorted(set(names.values()) - {"0"}, key=lambda x: int(x[1:]))), "quit", ".endc", ".end"]
-    work.mkdir(parents=True, exist_ok=True)
-    deck = work / "deck.cir"
-    deck.write_text("\n".join(lines) + "\n")
-    (work / "deck.map").write_text(json.dumps({v: str(k) for k, v in names.items()}, indent=0))
-    if (work / "out.txt").exists():
-        (work / "out.txt").unlink()
-    run = subprocess.run([NGSPICE if Path(NGSPICE).exists() else (shutil.which("ngspice") or "ngspice"), "-b", str(deck)], capture_output=True, text=True, timeout=120)
-    if not (work / "out.txt").exists():
-        raise RuntimeError(f"ngspice wrote no operating point ({run.stderr.strip()[-300:] or run.stdout.strip()[-300:]})")
-    volts = {"0": 0.0}
-    for line in (work / "out.txt").read_text().splitlines():
-        if "=" in line:
-            k, v = line.split("=", 1)
-            k = k.strip()
-            if k.startswith("v(") and k.endswith(")"):
-                k = k[2:-1]
-            volts[k] = float(v)
-    inv = {v: k for k, v in names.items()}
-    missing = sorted(set(names.values()) - set(volts), key=lambda x: int(x[1:]) if x[1:].isdigit() else 0)
-    if missing:
-        raise RuntimeError(f"ngspice printed no voltage for node(s) {', '.join(missing[:6])}")
-    return {inv[k]: v for k, v in volts.items() if k in inv}
+
+def solve(res, sources, ref, work: Path | None = None) -> Solved:
+    """ngspice's DC operating point over the resistors `res` [(node a, node b, ohms, what)] with the current sources
+    `sources` [(node into, node out, amps)] and `ref` at 0 V: {node: volts} (`Solved`). The one solve every current split
+    the build judges goes through (`docs/audit.md` A2): the router's tee (`tee_solve`), the route gate (`tee_lead_fails`),
+    the ampacity walk's lead rows (`station_shares`) and bench B1. `work` keeps the deck (`deck.cir`, its name map
+    `deck.map`, ngspice's rawfile and log) for a reader; without it they go in a directory removed afterwards. Raises
+    `ngspice.NgspiceMissing` (no ngspice: no other solver answers instead), `ngspice.NgspiceError` (no clean operating
+    point, e.g. a node that reaches no reference) or `ngspice.ScreenRefused`."""
+    from . import ngspice
+
+    text, names = ngspice.deck(res, sources, ref, title="pcbc tool spice: bench B1")
+    if work is not None:
+        work = Path(work)
+        work.mkdir(parents=True, exist_ok=True)
+        (work / "deck.map").write_text(json.dumps({v: str(k) for k, v in names.items()}, indent=0))
+    got = ngspice.op(text, sorted(set(names.values()) - {"0"}, key=lambda x: int(x[1:])), work)
+    out = Solved({x: got.volts[n] for x, n in names.items()})
+    out.by = got.says()
+    return out
 
 
 def bench_b1(board: Path, *, nets=None, out: Path, unstamped: bool = False) -> dict:
@@ -413,8 +403,10 @@ def bench_b1(board: Path, *, nets=None, out: Path, unstamped: bool = False) -> d
         work = Path(out) / f"{ps.net}-line{ps.line}"
         try:
             v = solve(res, sources, st_nodes[-1], work)
-        except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+        except UNSOLVED as exc:
+            # Not a pass: the path's copper was not judged, and the bench says so as a fact (no other solver answers).
             rows.append({"path": head, "verdict": f"not checked: {exc}"})
+            facts.append(f"spice: {head}: not checked: {exc}")
             continue
         dt = next((lk.current.temp_rise_c for lk in ps.links if lk.current is not None), 10.0)
         flow: dict = {}
@@ -445,7 +437,7 @@ def bench_b1(board: Path, *, nets=None, out: Path, unstamped: bool = False) -> d
         drop = max(abs(v.get(n, 0.0)) for n in st_nodes)
         verdict = "pass" if not bad else "fail"
         row = {"path": head, "verdict": verdict, "temp_rise_c": dt, "drop_mv": round(drop * 1000, 3), "over": bad, "pieces": worst[:12], "deck": str(work / "deck.cir"),
-               "limits": "plane credit is the design's per layer; off-path carries-none not judged"}
+               "solver": v.by, "limits": "plane credit is the design's per layer; off-path carries-none not judged"}
         if ties:
             row["station_pads"] = {pid: pad_share.get(pid, 0.0) for _st, _pn, pid in ties}
             row["limits"] += "; a multi-pad station's pads are one node off the board (the part or its mate joins them), each pad's share solved"
@@ -475,50 +467,6 @@ def bench_b1(board: Path, *, nets=None, out: Path, unstamped: bool = False) -> d
     return {"ok": not facts, "bench": "B1", "paths": rows, "facts": facts, **({"note": note} if note else {})}
 
 
-def solve_py(res, sources, ref) -> dict:
-    """The operating point `solve` asks ngspice for, in pure Python: nodal analysis by Gaussian elimination with
-    partial pivoting over the nodes the resistors join, `ref` at 0 V. `sources` [(node into, node out, amps)], as
-    `solve`. For the router's check of a tee (`tee_solve`), which runs per tee point tried and may not wait on a
-    subprocess; bench B1 keeps ngspice. Every node must reach `ref` through the resistors."""
-    nodes = sorted({x for r in res for x in r[:2]} - {ref}, key=repr)
-    idx = {n: k for k, n in enumerate(nodes)}
-    n = len(nodes)
-    g = [[0.0] * n for _ in range(n)]
-    rhs = [0.0] * n
-    for x, y, ohm, _w in res:
-        c = 1.0 / ohm
-        if x in idx:
-            g[idx[x]][idx[x]] += c
-        if y in idx:
-            g[idx[y]][idx[y]] += c
-        if x in idx and y in idx:
-            g[idx[x]][idx[y]] -= c
-            g[idx[y]][idx[x]] -= c
-    for into, out, amps in sources:
-        if into in idx:
-            rhs[idx[into]] += amps
-        if out in idx:
-            rhs[idx[out]] -= amps
-    for col in range(n):
-        piv = max(range(col, n), key=lambda r: abs(g[r][col]))
-        if abs(g[piv][col]) < 1e-30:
-            raise RuntimeError(f"no DC solution: node {nodes[col]!r} reaches no reference")
-        if piv != col:
-            g[col], g[piv] = g[piv], g[col]
-            rhs[col], rhs[piv] = rhs[piv], rhs[col]
-        for r in range(col + 1, n):
-            f = g[r][col] / g[col][col]
-            if f:
-                row, top = g[r], g[col]
-                for k in range(col, n):
-                    row[k] -= f * top[k]
-                rhs[r] -= f * rhs[col]
-    v = [0.0] * n
-    for r in range(n - 1, -1, -1):
-        v[r] = (rhs[r] - sum(g[r][k] * v[k] for k in range(r + 1, n))) / g[r][r]
-    return {**{nd: v[idx[nd]] for nd in nodes}, ref: 0.0}
-
-
 class _Pad:
     """A scene pad item as `network` reads a pad (`ref`, `num`, `cu_layers`, `copper`, `at`)."""
 
@@ -533,8 +481,9 @@ def tee_solve(pieces, pad_items, station: tuple[str, ...], far: str, amps: float
     """Bench B1's model of one tee (`docs/net-path-physics.md` §1.2, round 3): the tee's copper (`pieces`, its leads and
     trunk) as resistors, the station's pads joined off the board by `STATION_OHMS` (the part, or its mate, joins them),
     `amps` into the station and out at the far station's pad `far`. `{"pads": {pad: solved A}, "pieces": [(piece,
-    solved A)]}`: what each lead really carries. The even split the leads were sized for is the planning assumption;
-    this is the copper's answer."""
+    solved A)], "by": who solved it}`: what each lead really carries, solved by ngspice (`solve`; the router asks this
+    once per tee point it lays, three times on the tee fixture and well under a second of ngspice in all). The even split
+    the leads were sized for is the planning assumption; this is the copper's answer. Raises what `solve` raises."""
     by: dict[str, list] = {}
     for it in pad_items:
         by.setdefault(it.owner.split("@")[0], []).append(it)
@@ -551,7 +500,7 @@ def tee_solve(pieces, pad_items, station: tuple[str, ...], far: str, amps: float
         return {"pads": {}, "pieces": [], "why": "the tee's copper reaches no pad of the far station or of the station"}
     st = ("station",)
     res = res + [(st, node_of[p], STATION_OHMS, ("station", p)) for p in station]
-    v = solve_py(res, [(st, node_of[far], amps)], node_of[far])
+    v = solve(res, [(st, node_of[far], amps)], node_of[far])
     pads_a: dict = {}
     flow: dict = {}
     for x, y, ohm, what in res:
@@ -560,7 +509,7 @@ def tee_solve(pieces, pad_items, station: tuple[str, ...], far: str, amps: float
             pads_a[what[1]] = i
         else:
             flow[what[1]] = max(flow.get(what[1], 0.0), i)
-    return {"pads": pads_a, "pieces": [(of[k], i) for k, i in sorted(flow.items())]}
+    return {"pads": pads_a, "pieces": [(of[k], i) for k, i in sorted(flow.items())], "by": v.by}
 
 
 def station_shares(text: str, pads, ps, stack) -> tuple[dict, str]:
@@ -572,8 +521,9 @@ def station_shares(text: str, pads, ps, stack) -> tuple[dict, str]:
 def station_flows(text: str, pads, ps, stack) -> tuple[dict, str]:
     """({pad: solved A} for each pad of a multi-pad station of Path `ps` on the emitted board `text`, why not) — bench B1's
     model (`network`, the station's pads joined off the board by `STATION_OHMS`, the Path's current in at its first
-    station and out at its last), solved in pure Python (`solve_py`). The ampacity gate walks each tee lead at its pad's
-    solved current, not at the even split it was sized for (round 3, 2026-10-18). `pads` are the board's `PadGeom`s."""
+    station and out at its last), solved by ngspice (`solve`; with "by", who solved it). The ampacity gate walks each tee
+    lead at its pad's solved current, not at the even split it was sized for (round 3, 2026-10-18). `pads` are the board's
+    `PadGeom`s. Raises what `solve` raises: an unsolved split is never answered by another solver."""
     from .gen import decompile
 
     back = decompile(text)
@@ -603,13 +553,13 @@ def station_flows(text: str, pads, ps, stack) -> tuple[dict, str]:
     res = [r for r in res if r[0] in seen]
     if ps.draws:
         return {}, "a draws-Path's shares are not solved here"
-    v = solve_py(res, [(st_nodes[0], st_nodes[-1], float(ps.amps))], st_nodes[-1])
+    v = solve(res, [(st_nodes[0], st_nodes[-1], float(ps.amps))], st_nodes[-1])
     flows: dict = {}
     for x, y, ohm, what in res:
         if what[0] != "station":
             flows[what[1]] = max(flows.get(what[1], 0.0), abs(v.get(x, 0.0) - v.get(y, 0.0)) / ohm)
     pads_a = {what[1]: abs(v.get(x, 0.0) - v.get(y, 0.0)) / ohm for x, y, ohm, what in res if what[0] == "station"}
-    return {"pads": pads_a, "flows": flows}, ""
+    return {"pads": pads_a, "flows": flows, "by": v.by}, ""
 
 
 def tee_lead_fails(text: str, doc, cs, pads) -> tuple[list[str], dict]:
@@ -618,7 +568,9 @@ def tee_lead_fails(text: str, doc, cs, pads) -> tuple[list[str], dict]:
     lead whose copper is rated under what it carries is refused). A lead's pieces are those its role group names
     (`layout_job.roles_doc`); each full-width segment is judged by `stackup.current_width_mm` at the lead's temperature
     rise over the plane the design assumed for its layer, each via by `stackup.via_amps`; a pad neck is the neck
-    rule's (decision 1)."""
+    rule's (decision 1). Each solved row says who solved it (`solver`). A split ngspice did not solve (no ngspice, no
+    clean operating point) is no pass: its leads' rows carry `unjudged` with the fact, and `unjudged_lines` makes them
+    the route gate's failures (`build.text_gates`); no other solver answers instead."""
     from .constraints import _reference_for
     from .gen import decompile
     from .stackup import current_width_mm, via_amps
@@ -636,14 +588,17 @@ def tee_lead_fails(text: str, doc, cs, pads) -> tuple[list[str], dict]:
         for ps in c.paths:
             if ps.amps is None or ps.draws or not any(st in tees for st in ps.stations):
                 continue
+            unjudged = ""
             try:
                 got, why = station_flows(text, pads, ps, stack)
-            except RuntimeError as exc:
-                got, why = {}, str(exc)
+            except UNSOLVED as exc:
+                got, why, unjudged = {}, str(exc), str(exc)
             if not got:
                 for st in (s_ for s_ in ps.stations if s_ in tees):
                     for ld in tees[st]:
                         rows[ld.key] = {"pad": ld.a[0], "solved_a": None, "sized_a": ld.current.amps if ld.current else None, "why": why}
+                        if unjudged:
+                            rows[ld.key]["unjudged"] = f"{ps.net}: {ld.a[0]}'s lead {ld.key} (Path line {ps.line}) was not judged: {unjudged}"
                 continue
             if back is None:
                 back = {(x.uuid or x.id): x for x in decompile(text).copper}
@@ -654,7 +609,7 @@ def tee_lead_fails(text: str, doc, cs, pads) -> tuple[list[str], dict]:
                         continue
                     pid = ld.a[0]
                     solved = got["pads"].get(pid, 0.0)
-                    rows[ld.key] = {"pad": pid, "solved_a": round(solved, 4), "sized_a": ld.current.amps, "share": ld.share}
+                    rows[ld.key] = {"pad": pid, "solved_a": round(solved, 4), "sized_a": ld.current.amps, "share": ld.share, "solver": got["by"]}
                     dt = ld.current.temp_rise_c
                     for uid, i in sorted(got["flows"].items()):
                         if owner.get(uid) != ld.key or uid not in back:
@@ -679,3 +634,8 @@ def tee_lead_fails(text: str, doc, cs, pads) -> tuple[list[str], dict]:
                                     f"its via at ({x.at[0]:g},{x.at[1]:g}), drill {x.drill:g} mm, carries {i:.4f} A, where via_amps rates one barrel {rating:g} A at {dt:g} C"
                                 )
     return fails, rows
+
+
+def unjudged_lines(rows: dict) -> list[str]:
+    """The facts of the tee leads `tee_lead_fails` could not judge because ngspice did not solve their split."""
+    return [r["unjudged"] for _k, r in sorted(rows.items()) if r.get("unjudged")]

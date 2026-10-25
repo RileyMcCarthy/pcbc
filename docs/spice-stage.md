@@ -812,7 +812,7 @@ for this document; it is never printed (§7b).
 | `volts` as clearance/creepage, `Isolation()` | geometry, checked by DRC and pcbc | – |
 | A feedback divider's output voltage | needs the IC's reference voltage | An IC fact (model or datasheet) |
 | The ground side of a feedback tap | needs the IC's reference pin and its GND current | IC facts |
-| `loop_mm2`, `Loop(*pads, mm2=)`; shares inside a declared Loop (§5.2) | loop inductance needs a partial-inductance extractor; via L closed forms differ 2.4×; no target impedance | FastHenry (§11), a target |
+| `loop_mm2`, `Loop(*pads, mm2=)`; shares inside a declared Loop (§5.2) | loop inductance is measured, not judged (`route.loop_inductance`); no target impedance | A target; the fast inductance method in the loop, openEMS at commit (§11) |
 | `kind="switch_node"` beyond its DC current | ripple needs the switching frequency; ringing needs the IC switch model and an edge rate | IC model that runs; `rise_ps` |
 | `z_se_ohm`, `z_diff_ohm`, `Pair()` tolerance | ngspice computes no Z0 from a cross-section; pcbc's own formula would be circular (§5c). c3_usb's pair is 140.05 Ω against 90 ± 15 % by pcbc's formula already | A 2D field solver; `rise_ps`; IC pin capacitances |
 | `rise_ps` where a board declares it | no coupling or reflection extractor exists; the value is read and not used | as above |
@@ -973,10 +973,16 @@ Agreement is the gate for making mesh-dependent rows fatal.
   forbids (ρ 1.68e-8, 25 µm plating against JLC's 18 µm, εr 4.5, ESR 5 or 10 mΩ, inductor Q 100, 5/10/20 %
   tolerances, `spice_templates.py:1219-1230`); it reads results through 6-digit `echo`. Its benches (RC, LC,
   divider, opamp gain) are schematic-level, not finished copper.
-- **FastHenry2** (MIT-origin, text input, deterministic): the reference for loop and via inductance where closed
-  forms disagree, and for AC shares (§5.2). Not installed; would be built from source.
+- **Loop and via inductance: the fast inductance method, then openEMS** (`docs/direction.md` §0.4c). In the inner
+  loop, pcbc's own closed forms (`src/pcbc/inductance.py`, `docs/inductance.md`: Hoer-Love bars, Grover and Campbell
+  filaments, tubes for vias, image theory over the plane), each validated against published values with the error
+  stated, measure every `Loop()` and decap loop as an upper bound (`route.loop_inductance`, reported, never a gate).
+  openEMS is the final check at commit where a requirement depends on the number. FastHenry2 was evaluated and
+  removed by the owner (§0.4c: its licence forbids commercial use).
 - **FasterCap** (LGPL-2.1): pad and pour capacitance cross-check. Not installed.
-- **openEMS** (full-wave): only for pair impedance. Not installed, not evaluated.
+- **openEMS** (full-wave, GPL-3, its own process): the final electromagnetic check (§0.4c): pair impedance, loop and
+  via inductance, discontinuities. Installed and known-answer tested (`docs/tools-kat.md`); runs at commit, never in
+  the inner loop.
 - **Thermal FEM** (for `Thermal()` and pour temperature): not evaluated; it needs package and ambient data
   nobody declares, which §5c rules out inventing.
 - **A triangulated (P1 FEM) pour mesh**: same matrix with exact edges; would remove the neck wobble (±1.4 %).

@@ -12,6 +12,16 @@ Read this before `docs/roadmap.md`, `docs/fp-router-plan.md`, `docs/layout-prope
 
 ## 0. The stack: a physics language, checked by validated tools (2026-10-23)
 
+**The goal, in the owner's words (2026-10-25):** *"The goal of this project is to make PCBs using tools that are known and
+proven, and building what is not available for this project. The overall direction we should be taking this is allowing
+the AI to iterate quickly while also having runs that validate the requirements that we set out at the start. Setting out
+the physics that we need this board to run at is very important and should be the main input. Everything else should be
+validating our designs meet these inputs. It should essentially be specs of the physics."*
+
+So: **the physics spec is the main input**; the design (schematic and layout decisions) is how the AI meets it; every
+check exists to show the design meets the spec; known and proven tools do the checking wherever they exist, and pcbc builds
+only what is missing. Two speeds: a fast loop the AI iterates in, and full validation runs that prove the spec.
+
 Owner, 2026-10-23: *"pcbc is a language for describing pcbs using physics fundamentally and uses checks to ensure
 physics are met. this way if well defined the tools make it easy for AI to iterate and produce boards."* On tools:
 *"are we going to use existing tools when possible?"* — yes. On the engines: *"keep router for now in code but lets see
@@ -121,8 +131,11 @@ Owner: *"let's delete Fast Henry. It would be nice if this tool could be used fo
 use OpenEMS as the final check, and then some internal method for the internal loop to quickly do this calculation."*
 
 - **pcbc must be usable on boards for sale.** A tool whose licence restricts commercial use is not adopted. FastHenry (the
-  build tested carries MIT's 1994 "internal, noncommercial" header) is removed; KiPI (Triangle mesher, and its README
-  forbids commercial inclusion) falls under the same rule.
+  build tested carries MIT's 1994 "internal, noncommercial" header) and KiPI (Triangle mesher, and its README forbids
+  commercial inclusion) are removed (owner, 2026-10-25). KiPI's jobs are covered by production-usable pieces: padne (GPL-3)
+  for DC voltage drop on pours, run in a Linux container (its KiCad reader needs Linux); an ngspice AC sweep of the PDN
+  built from vendor capacitor models, the fast loop-inductance method and the extracted plane resistance, against the
+  rail's target impedance; openEMS at the end.
 - **openEMS is the final electromagnetic check** (GPL-3, run as its own process, which does not restrict use on commercial
   boards): impedance and discontinuities of controlled nets, loop and via inductance where a requirement depends on them,
   crosstalk, and antenna/RF regions. It runs at commit and at the end on the nets and regions a requirement names, never in

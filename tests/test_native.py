@@ -135,11 +135,19 @@ def test_the_old_router_module_and_its_switches_are_gone():
     assert importlib.util.find_spec("pcbc.route") is None and importlib.util.find_spec("pcbc.blocking") is None
     toml = (ROOT / "pyproject.toml").read_text()
     assert "krt" not in toml.lower(), "the pytest marker is gone; --strict-markers makes a leftover mark an error"
-    for env in ("KRT_HOME", "PCBC_REQUIRE_KRT", "PCBC_KRT_TIMEOUT", "PCBC_PATTERNS"):
-        for f in (ROOT / "src" / "pcbc").rglob("*.py"):
-            tree = ast.parse(f.read_text())
-            docs = _docstrings(tree)
-            assert not [n for n in ast.walk(tree) if isinstance(n, ast.Constant) and n.value == env and id(n) not in docs], (env, f.name)
+    named: dict[str, set[str]] = {}
+    for f in (ROOT / "src" / "pcbc").rglob("*.py"):
+        tree = ast.parse(f.read_text())
+        docs = _docstrings(tree)
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs:
+                named.setdefault(n.value, set()).add(f.name)
+    for env in ("KRT_HOME", "PCBC_REQUIRE_KRT", "PCBC_KRT_TIMEOUT"):
+        assert env not in named, (env, named.get(env))
+    # The old router's PCBC_PATTERNS knob went with it. tool-draw (audit D12) brought the name back as one of the route
+    # stage's two build switches, read only by `route_native.build_switches` (PATTERNS_ENV), set by `pcbc build
+    # --patterns` and `pcbc tool open --patterns`, and recorded in the route stage's stamp: those three places only.
+    assert named.get("PCBC_PATTERNS", set()) <= {"route_native.py", "cli.py", "tool.py"}, named.get("PCBC_PATTERNS")
 
 
 def test_the_route_stage_writes_no_board_but_the_emitted_one():

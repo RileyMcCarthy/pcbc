@@ -361,12 +361,13 @@ def power_bottlenecks(job: CompiledJob, text: str, *, redundant: frozenset = fro
             solved: dict = {}
             why_not = ""
             if tees and not bool(census.get(c.net, {}).get("zone")):
-                from .tool_spice import station_shares
+                from .tool_spice import UNSOLVED, station_shares
 
                 try:
                     solved, why_not = station_shares(text, pads, p, cs.stackup)
-                except RuntimeError as exc:
-                    solved, why_not = {}, str(exc)
+                except UNSOLVED as exc:
+                    # ngspice did not solve the split: the row says so ("not solved: ..."); no other solver answers.
+                    solved, why_not = {}, f"ngspice did not solve it ({exc})"
             for st, lks in tees.items():
                 trunks = [t for t in steps if st in (t.a, t.b)]
                 if not trunks:

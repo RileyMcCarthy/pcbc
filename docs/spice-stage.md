@@ -373,6 +373,13 @@ stamp (§8).
 
 Survey 3 (`t3/`), build review (`rb/`), this revision (`rev/`); ngspice-47 Homebrew, macOS arm64.
 
+Built 2026-10-24 (audit A2) as `pcbc.ngspice`, which every current split the build judges goes through (the router's
+tee, the route gate, the ampacity walk's lead rows, bench B1). It follows the rules below with one change: the operating
+point is read from the binary rawfile `-b -r out.raw` writes (by name, full doubles), not from `wrdata`, so pcbc's decks
+have no `.control` block and the screen refuses control commands in all of the text ngspice reads. `.options klu` stays;
+the solver line is recorded, not required (KLU and Sparse agree to about 1e-12, below). ngspice is `$PCBC_NGSPICE`, else
+the one on PATH; when there is none the build stops on that fact.
+
 - **One process per deck, the deck a file, a closed environment.** `subprocess.run(["ngspice", "-n", "-b",
   "deck.cir"], cwd=<decks dir>, env={"PATH": <ngspice's dir and /usr/bin:/bin>, "HOME": <decks dir>})`.
   `-n` stops ngspice reading `.spiceinit` from the working directory and from `HOME`; both ran in the review

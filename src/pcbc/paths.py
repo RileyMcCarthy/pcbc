@@ -981,7 +981,7 @@ def _compile_one(design: Design, cs: ConstraintSet, c: Constraint, req, p: PathR
         length_src = f"Bus line {c.group.line}"
     return PathSpec(
         net=p.net, stations=st, written=p.pads, line=p.line, kind=p.kind if kp is not None else None, links=tuple(links), length_mm=length,
-        fielded=bool(p.fields()), amps=p.amps, draws=p.draws, z_se_ohm=p.z_se_ohm, length_src=length_src,
+        fielded=bool(p.fields()), amps=p.amps, draws=p.draws, z_se_ohm=p.z_se_ohm, length_src=length_src, vias_max=p.vias_max,
     )
 
 

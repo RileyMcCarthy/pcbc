@@ -1,5 +1,4 @@
-"""Bench B1 of `docs/spice-stage.md` (a Path's DC current), on the last build's board (`pcbc tool spice` on the
-`ai-tools` branch, whose module this is, bb28607; here it is called as `bench_b1(board, out=...)`).
+"""`pcbc tool spice`: bench B1 of `docs/spice-stage.md` (a Path's DC current), on the last build's board.
 
 Each `Path(amps=)` net's as-built copper becomes a resistor network: a segment is rho L / (w t) at its layer's
 copper thickness, a via is its plated barrel between consecutive copper layers, a pad is one node (with the part

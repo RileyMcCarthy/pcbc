@@ -288,7 +288,7 @@ def test_fab_notes_list_every_reference_not_printed(tmp_path: Path):
 
 @pytest.mark.kicad
 @pytest.mark.parametrize("name", ["blinky", "buck", "c3_usb", "node"])
-def test_kicad_finds_no_silk_fault_on_the_placed_examples(name: str):
+def test_kicad_finds_no_silk_fault_on_the_placed_examples(name: str, tmp_path):
     """KiCad's own silk checks, with the fab's rules as errors, on each example's placed board: no
     `silk_overlap`, `silk_over_copper`, `silk_edge_clearance`, `text_height` or `text_thickness`
     (2026-10-03 before the fix, on the routed boards: blinky 2, buck 24, c3_usb 36, node 59 warnings)."""
@@ -296,8 +296,12 @@ def test_kicad_finds_no_silk_fault_on_the_placed_examples(name: str):
 
     from pcbc.fab import kicad_cli
 
-    pcb = placed_board(name, EXAMPLES / name / f"{name}.py")
-    out = pcb.parent / "silk_drc.json"
+    from pcbc.review import _plot_copy
+
+    # On a copy (the board and its project files): kicad-cli writes a .kicad_prl beside the board it opens, and the
+    # cached placed board is every test's (refute r4 sch-marks-review: the review tests then found the place stage stale).
+    pcb = _plot_copy(placed_board(name, EXAMPLES / name / f"{name}.py"), tmp_path)
+    out = tmp_path / "silk_drc.json"
     subprocess.run([str(kicad_cli()), "pcb", "drc", "--format", "json", "--severity-all", "-o", str(out), str(pcb)], capture_output=True, timeout=600)
     doc = json.loads(out.read_text())
     silk = [v for v in doc.get("violations", []) if v["type"].startswith(("silk", "text_"))]

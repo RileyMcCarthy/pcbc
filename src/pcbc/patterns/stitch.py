@@ -203,6 +203,14 @@ class StitchSpec:
     would hold two readings of one geometry. `_run_guard` asks it for its stretches; nothing else
     recomputes an offset."""
 
+    held: tuple = ()
+    """Carrier `thermal`: the sites whose barrel the AI's locks already put down (`_held_sites`); the walk counts each
+    as placed and lays nothing there. `()` for the rest."""
+
+    omitted: tuple = ()
+    """Carrier `thermal`: the sites an `Omit("thermal", owner, at=)` names; the walk counts each as placed and lays
+    nothing there, so the array's other vias are where they are without the Omit."""
+
 
 @dataclass(frozen=True)
 class Coverage:
@@ -1081,13 +1089,15 @@ def _thermal_specs(ctx: PatternCtx) -> tuple[StitchSpec, ...]:
         # `need` and their sites are spent. Measured before this (third review D2): every copper line
         # of c3_usb locked verbatim gave a second nine-via array on top of the first, 68 drills for 59.
         have = _vias_in_land(ctx.scene, budget.net, boxes, budget.via[0])
-        sites = tuple(at for at in sites if all(math.hypot(at[0] - v[0], at[1] - v[1]) >= budget.via[0] for v in have))
+        held, omitted, loose = _held_sites(ctx, budget, sites, have)
+        sites = tuple(at for at in sites if at in held or at in omitted or all(math.hypot(at[0] - v[0], at[1] - v[1]) >= budget.via[0] for v in have))
         blocks = _land_blocks(prims)
         # One barrel in every pad of the land is the floor, whatever the budget asks: a pad with none
         # moves no heat through the board (the third refutation round: at 0.35 W the nine-block land
-        # asked for 9 and got 9 in 6 blocks, three bare).
-        bare = sum(1 for blk in blocks if not any(_in_boxes(v, blk, budget.via[0]) for v in have))
-        need = len(sites) if budget.fill else max(0, budget.need - len(have), bare)
+        # asked for 9 and got 9 in 6 blocks, three bare). A held or omitted site is a slot of the walk, not a barrel
+        # already down (`_held_sites`), so only the loose barrels count here.
+        bare = sum(1 for blk in blocks if not any(_in_boxes(v, blk, budget.via[0]) for v in loose))
+        need = len(sites) if budget.fill else max(0, budget.need - len(loose), bare)
         layer = _land_layer(ctx.scene, prims)
         out.append(
             StitchSpec(
@@ -1109,6 +1119,8 @@ def _thermal_specs(ctx: PatternCtx) -> tuple[StitchSpec, ...]:
                 width=0.0,  # an array via carries no link; see `_pieces`
                 budget=budget,
                 blocks=blocks,
+                held=tuple(sorted(held)),
+                omitted=tuple(sorted(omitted)),
             )
         )
     return tuple(out)
@@ -1155,6 +1167,40 @@ def _land_boxes(prims: tuple[Item, ...]) -> tuple:
         if not inside:
             out.append(b)
     return tuple(out)
+
+
+def _held_sites(ctx: PatternCtx, budget, sites, have) -> tuple[set, set, list]:
+    """A thermal array's sites that the AI's locks decide, and the barrels left over: (held, omitted, loose).
+
+    `held`: a site whose barrel is already down, a core via of the net on it (within a via's diameter, the nearest
+    site to each via), or a core via elsewhere in the land that stands in for a site an `Omit(..., at=)` names.
+    `omitted`: a site an `Omit("thermal", owner, at=)` names, with no via standing in for it. Both are slots of the
+    walk in `run`: counted as a barrel the walk placed, so every other site is decided as it is with no lock at all,
+    and no copper is laid there. `loose`: a core via in the land that is neither; it counts toward the array as before
+    (third review D2: a locked verbatim array is not laid twice).
+
+    ai-tools trial 4 (node, `thermal:U1.49`): a via locked beside the array's (9.8499,7.4249) site made the walk take
+    that pad's next site and drop the array's last, so the via the AI moved re-arranged two others."""
+    from ..language import OMIT_AT_MM
+
+    dia = budget.via[0]
+    held: set = set()
+    used: set = set()
+    for v in have:
+        near = sorted((math.hypot(at[0] - v[0], at[1] - v[1]), at) for at in sites if at not in held and math.hypot(at[0] - v[0], at[1] - v[1]) < dia)
+        if near:
+            held.add(near[0][1])
+            used.add(v)
+    named = [o.at for o in getattr(ctx.design, "omits", ()) or () if o.pattern == "thermal" and o.owner == budget.pad and getattr(o, "at", None) is not None]
+    omitted = {at for at in sites if at not in held and any(math.hypot(at[0] - a[0], at[1] - a[1]) <= OMIT_AT_MM for a in named)}
+    for v in sorted(v for v in have if v not in used):
+        if not omitted:
+            break
+        at = min(omitted)
+        omitted.discard(at)
+        held.add(at)
+        used.add(v)
+    return held, omitted, [v for v in have if v not in used]
 
 
 def _land_blocks(prims: tuple[Item, ...]) -> tuple:
@@ -1688,12 +1734,22 @@ def run(ctx: PatternCtx, spec: StitchSpec) -> PatternResult:
                     break
         yield from (at for at in spec.sites if at not in done)
 
+    # A held site the walk has not reached yet is a barrel already down: the walk stops a slot early for each, so the
+    # lock stands in for the site the walk would have taken last (third review D2's count, `_held_sites`).
+    held_left = set(spec.held)
     for at in walk():
-        if len(placed) == spec.need:
+        if len(placed) + len(held_left) >= spec.need:
             break
         blk = per_block.setdefault(_block_of(spec, at), [0, 0, None]) if thermal else None
         if blk is not None:
             blk[1] += 1
+        if thermal and (at in spec.held or at in spec.omitted):
+            # A slot the AI's locks decide (`_held_sites`): counted as placed, nothing laid, so the walk takes every
+            # other site as it does with no lock at all.
+            placed.append(at)
+            held_left.discard(at)
+            blk[0] += 1
+            continue
         cand = _pieces(ctx, spec, at)
         if linked and cand[1].mm < MICRO_MM:
             continue  # a link KiCad's own `track_segment_length` rule would count; the ring is wider
@@ -1736,7 +1792,9 @@ def run(ctx: PatternCtx, spec: StitchSpec) -> PatternResult:
         pieces.extend(cand)
         if blk is not None:
             blk[0] += 1
-    got = len(placed)
+    for at in held_left:
+        per_block.setdefault(_block_of(spec, at), [0, 0, None])[0] += 1
+    got = len(placed) + len(held_left)
     bare_notes = _bare_notes(ctx, spec, per_block) if thermal and len(spec.blocks) > 1 else ()
     if got == spec.need and not bare_notes:
         return PatternResult(

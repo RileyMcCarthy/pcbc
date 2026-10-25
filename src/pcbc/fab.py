@@ -338,6 +338,11 @@ def via_in_pad_blockers(hits: list[dict], design=None) -> list[dict]:
     return out
 
 
+def blocker_line(b: dict) -> str:
+    """One `via_in_pad_blockers` row as fab's error and the route stage's gate state it."""
+    return f"{b['pad']} [{b.get('net') or 'no net'}] via at ({b['via'][0]:g},{b['via'][1]:g}){' inside the pad' if b.get('inside') else ' over its edge'}"
+
+
 def _fiducial_sexp(ref: str, x: float, y: float) -> str:
     """One fiducial footprint: a 1 mm copper dot in a 2 mm mask opening, its reference hidden on the
     silkscreen exactly as the place stage's silk pass (`silk.legalize_silk`) leaves every `FID` reference, and one uuid per
@@ -991,7 +996,7 @@ def fab_job(
         _write_notes(out_dir, job, result, report_root)
         return result
     if blockers:
-        shown = "; ".join(f"{b['pad']} [{b.get('net') or 'no net'}] via at ({b['via'][0]:g},{b['via'][1]:g}){' inside the pad' if b.get('inside') else ' over its edge'}" for b in blockers)
+        shown = "; ".join(blocker_line(b) for b in blockers)
         result["error"] = f"{len(blockers)} via-in-pad on passives/mounting pegs, which JLC Standard assembly cannot take: {shown}"
         _write_notes(out_dir, job, result, report_root)
         return result

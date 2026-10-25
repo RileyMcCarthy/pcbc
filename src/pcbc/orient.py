@@ -8,9 +8,13 @@ default"); a part with no mark stops the order, and a mark that names the wrong 
 its pads lands every pad, an unnumbered peg included, on a pad of the same kind and size — each land's size its
 drawn outline, the terminal's: not a corner radius, nor a custom land's chamfer or stroke (`_same_size`). The turned
 part *is the same part* when every numbered pad lands on a pad of the same symbol pin, or when it is a part
-whose turned self is itself: every pin named only by its one pad's number, a body outline the turn maps onto
-itself, and not a diode (`kind="led"`, prefix `D`) — a resistor, a ceramic capacitor, an inductor, a
-two-terminal switch, a plain pin header. A part that fits another way round and is not then the same part
+whose turned self is itself: a body outline the turn maps onto itself, not a diode (`kind="led"`, prefix `D`),
+and either its part.py declares the physical part its own turned self at that turn (`symmetric=True`, or the
+turns: a plain unshrouded header's posts, a two-terminal switch's interchangeable terminals; `symmetric=False` a
+keyed part, a box header, whose key no body box shows) or, declaring nothing, every pin named only by its one
+pad's number — a resistor, a ceramic capacitor, an inductor, a two-terminal switch, a plain pin header. A
+declaration the measurement contradicts (a turned body box off itself, a diode, a cathode or `+` pin) is a
+fact that fails the part; one that holds is a fact in the notes. A part that fits another way round and is not then the same part
 needs a mark (`required`). A polarised part (any part but those self-same ones) whose pads fit one way only
 gets one where there is room (`optional`; JLC recommends a pin-1 dot on every IC). The rest need none.
 
@@ -274,29 +278,60 @@ def fit(pads: list[dict], deg: float) -> list[tuple[int, int]] | None:
     return perm
 
 
-def _body_symmetric(body, deg: float, c) -> bool:
-    if body is None:
-        return True
+def _body_turned(body, deg: float, c) -> tuple[float, float, float, float]:
     pts = [_rot_pt(x - c[0], y - c[1], deg) for x, y in ((body[0], body[1]), (body[2], body[1]), (body[2], body[3]), (body[0], body[3]))]
     xs = [p[0] + c[0] for p in pts]
     ys = [p[1] + c[1] for p in pts]
-    return all(abs(a - b) < BODY_TOL for a, b in zip((min(xs), min(ys), max(xs), max(ys)), body))
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _body_symmetric(body, deg: float, c) -> bool:
+    if body is None:
+        return True
+    return all(abs(a - b) < BODY_TOL for a, b in zip(_body_turned(body, deg, c), body))
+
+
+def declared_words(turns) -> str:
+    """part.py's declaration as it reads: `symmetric=True`, `symmetric=False` or `symmetric=(180,)`."""
+    if tuple(turns) == ROTS:
+        return "symmetric=True"
+    if not turns:
+        return "symmetric=False"
+    return f"symmetric=({turns[0]},)" if len(turns) == 1 else f"symmetric=({', '.join(str(d) for d in turns)})"
 
 
 def need(op: dict) -> dict:
     """G1 for one part (`op`: see `part_of`): `{"need": "required" | "optional" | "none", "pad": the pad the
     mark names, "pin": its pin, "shape": "dot" | "bar" | "plus", "wrong": [(deg, [(pad, pin, onto pad, its
-    pin), ...]), ...] the turns that fit and change the part}`."""
+    pin), ...]), ...] the turns that fit and change the part, "fits": the turns its pads fit, "same": the turns that
+    fit, move a pin and leave the part itself (its own turned self), "declared": the turns part.py declares (None when
+    it declares nothing), "held": [(deg, moved), ...] the declared turns measured to hold, "false": [fact, ...] where
+    the declaration measures false}`.
+
+    Its own turned self, at a turn: part.py's declaration (`symmetric=`, the physical part: a plain header's posts, a
+    switch's interchangeable terminals) when it makes one — held only where the body box maps onto itself and the part
+    is no diode and names no cathode or `+` — else every pin named only by its pad's number, the body mapping onto
+    itself, not a diode. A declared turn the body does not map onto itself, or a declared diode, is a fact (`false`)."""
     pads = op["pads"]
     numbered = [p for p in pads if p["num"]]
-    out: dict = {"need": "none", "pad": None, "pin": None, "shape": None, "wrong": []}
+    declared = op.get("symmetric")
+    out: dict = {"need": "none", "pad": None, "pin": None, "shape": None, "wrong": [], "fits": [], "same": [], "declared": declared, "held": [], "false": []}
     if len({p["num"] for p in numbered}) < 2:
         return out
     names = _pin_names(op)
     anon = bool(op["pins"]) and all(len(nums) == 1 and pin == str(nums[0]) for pin, nums in op["pins"].items()) and all(p["num"] in names for p in numbered)
     polar = op.get("kind") == "led" or str(op.get("prefix", "")).upper() in POLAR_PREFIX
     c = _centre(pads)
-    selfsame_part = anon and not polar
+    if declared is None:
+        same_at = set(ROTS) if anon and not polar else set()
+    else:
+        named = [pin for pin in op["pins"] if pin.upper() in CATHODE or pin in PLUS]
+        if declared and (polar or named):
+            why = f"it is a diode ({'kind led' if op.get('kind') == 'led' else 'prefix ' + str(op.get('prefix', ''))})" if polar else f"its pin {named[0]} is {'the +' if named[0] in PLUS else 'a cathode'}"
+            out["false"].append(f"its part.py declares it its own turned self ({declared_words(declared)}), but {why}")
+            same_at = set()
+        else:
+            same_at = set(declared)
 
     def pin_of(p):
         return names.get(p["num"], f"pad {p['num']}")
@@ -305,13 +340,25 @@ def need(op: dict) -> dict:
         perm = fit(pads, deg)
         if perm is None:
             continue
-        moved = [(pads[i]["num"], pin_of(pads[i]), pads[j]["num"], pin_of(pads[j])) for i, j in perm if pads[i]["num"] and pin_of(pads[i]) != pin_of(pads[j])]
+        out["fits"].append(deg)
+        # Once each: a pin's pads sharing a number (a four-pad switch's two 1s) land as one pad does.
+        moved = list(dict.fromkeys((pads[i]["num"], pin_of(pads[i]), pads[j]["num"], pin_of(pads[j])) for i, j in perm if pads[i]["num"] and pin_of(pads[i]) != pin_of(pads[j])))
         if not moved:
             continue
-        if selfsame_part and _body_symmetric(op.get("body"), deg, c):
+        if deg in same_at and _body_symmetric(op.get("body"), deg, c):
+            out["same"].append(deg)
+            if declared is not None:
+                out["held"].append((deg, moved))
             continue
+        if deg in same_at and declared is not None:
+            b = op["body"]
+            tb = _body_turned(b, deg, c)
+            out["false"].append(
+                f"its part.py declares it its own turned self ({declared_words(declared)}), but turned {deg} degrees its body box "
+                f"({b[0]:g}, {b[1]:g})-({b[2]:g}, {b[3]:g}) mm lands at ({tb[0]:g}, {tb[1]:g})-({tb[2]:g}, {tb[3]:g}) mm, not on itself"
+            )
         out["wrong"].append((deg, moved))
-    polarised = not (selfsame_part and _body_symmetric(op.get("body"), 180, c))
+    polarised = not (180 in same_at and _body_symmetric(op.get("body"), 180, c))
     ic = str(op.get("prefix", "")).upper() in IC_PREFIX
     out["need"] = "required" if out["wrong"] else ("optional" if polarised and ic else "none")
     if out["need"] == "none":
@@ -350,10 +397,11 @@ def role(n: dict) -> str:
 # ------------------------------------------------------------------ the part as the rules read it
 
 
-def part_of(ref: str, at, pads, *, body, pins: dict, kind: str = "", prefix: str = "", board_angle: bool = False) -> dict:
+def part_of(ref: str, at, pads, *, body, pins: dict, kind: str = "", prefix: str = "", symmetric: tuple[int, ...] | None = None, board_angle: bool = False) -> dict:
     """One part for these rules: its `(at x y rot)`, its `pads.PadSpec`s (library frame; `board_angle` when their
     angle is a board file's, library plus footprint), its body box in its own frame (`body_box`), its symbol pins
-    (`{name: pads}`), its kind and reference prefix."""
+    (`{name: pads}`), its kind and reference prefix, and the turns its part.py declares it its own turned self at
+    (`Part.symmetric`; None when it declares nothing)."""
     from .silk import pad_box
 
     rot = at[2]
@@ -370,7 +418,7 @@ def part_of(ref: str, at, pads, *, body, pins: dict, kind: str = "", prefix: str
             fw, fh = max(fw, sp.custom[0] - grow), max(fh, sp.custom[1] - grow)
         ang = (sp.angle - rot) if board_angle else sp.angle
         out.append({"num": sp.num, "kind": sp.kind, "shape": sp.shape, "x": sp.x, "y": sp.y, "w": w, "h": h, "fw": fw, "fh": fh, "angle": ang % 360.0, "box": box, "mask": sp.mask_margin})
-    return {"ref": ref, "at": tuple(at), "pads": out, "body": body, "pins": {k: tuple(str(x) for x in v) for k, v in pins.items()}, "kind": kind, "prefix": prefix}
+    return {"ref": ref, "at": tuple(at), "pads": out, "body": body, "pins": {k: tuple(str(x) for x in v) for k, v in pins.items()}, "kind": kind, "prefix": prefix, "symmetric": symmetric}
 
 
 def body_box(block: str):
@@ -1131,6 +1179,14 @@ def pins_of(inst) -> dict:
     return {name: tuple(str(x) for x in pin.pads) for name, pin in inst.part.pins.items()}
 
 
+def part_kw(inst) -> dict:
+    """What `part_of` reads off an instance's part: its pins, kind, prefix and declared turns. One place, so every
+    caller judges G1 on the same facts."""
+    if inst is None:
+        return {"pins": {}, "kind": "", "prefix": "", "symmetric": None}
+    return {"pins": pins_of(inst), "kind": inst.part.kind, "prefix": inst.part.prefix, "symmetric": getattr(inst.part, "symmetric", None)}
+
+
 def board_scene(text: str, design) -> dict:
     """A board text as these rules read it: `{"parts": the design's parts (`part_of`, each with its `"layer"`),
     "printed": every F.SilkS drawing (`plan`'s form: each footprint's own, then the board's), "pads": every pad
@@ -1151,7 +1207,7 @@ def board_scene(text: str, design) -> dict:
         ats[ref] = at
         lm = re.search(r'\(layer "([^"]+)"\)', block)
         inst = insts.get(ref)
-        op = part_of(ref, at, pad_specs(block), body=body_box(block), pins=pins_of(inst) if inst else {}, kind=inst.part.kind if inst else "", prefix=inst.part.prefix if inst else "", board_angle=True)
+        op = part_of(ref, at, pad_specs(block), body=body_box(block), **part_kw(inst), board_angle=True)
         op["layer"] = lm.group(1) if lm else "F.Cu"
         pads += [(ref, p["num"], p["box"]) for p in op["pads"]]
         if inst is not None:
@@ -1288,7 +1344,7 @@ def library_mark_reason(design, feet, limits: dict, text: str | None = None):
             if tail is not None:
                 return f"{ref}: silkscreen mark not printed: the library's {words(sw)} mark {tail}"
         else:
-            op = part_of(ref, (0.0, 0.0, 0.0), pf.lib.pads, body=pf.lib.body, pins=pins_of(inst), kind=inst.part.kind, prefix=inst.part.prefix)
+            op = part_of(ref, (0.0, 0.0, 0.0), pf.lib.pads, body=pf.lib.body, **part_kw(inst))
             scene = Scene([(ref, q["num"], q["box"]) for q in op["pads"]], [], [], (-1e9, -1e9, 1e9, 1e9), {})
         n = need(op)
         if n["need"] == "none":

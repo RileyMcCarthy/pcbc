@@ -36,8 +36,8 @@ def _sot23_6():
     return [_pad(str(i + 1), xs[i], 1.2, 0.6, 0.7) for i in range(3)] + [_pad(str(6 - i), xs[i], -1.2, 0.6, 0.7) for i in range(3)]
 
 
-def _op(ref, at, pads, *, pins, body, kind="ic", prefix="U"):
-    op = part_of(ref, at, pads, body=body, pins=pins, kind=kind, prefix=prefix)
+def _op(ref, at, pads, *, pins, body, kind="ic", prefix="U", symmetric=None):
+    op = part_of(ref, at, pads, body=body, pins=pins, kind=kind, prefix=prefix, symmetric=symmetric)
     op["layer"] = "F.Cu"
     return op
 
@@ -70,6 +70,87 @@ def test_a_resistor_and_a_plain_header_need_none_but_a_keyed_housing_does():
     keyed = _op("J2", (0, 0, 0), hdr, pins={str(i + 1): (str(i + 1),) for i in range(3)}, body=(-4.9, -3.4, 4.9, 2.4), kind="th", prefix="J")
     n = need(keyed)
     assert (n["need"], n["shape"], n["pad"]) == ("required", "dot", "1")
+
+
+def _hdr(n: int, *, rows: int = 1):
+    """A 2.54 mm pin header's through-hole pads, `rows` x `n`, numbered as KiCad's (row by row across)."""
+    return [_pad(str(r + rows * i + 1), 2.54 * r, 2.54 * i, 1.7, 1.7, kind="thru_hole", shape="circle") for i in range(n) for r in range(rows)]
+
+
+P_PINS = {f"P{i}": (str(i),) for i in range(1, 7)}  # an EasyEDA header symbol's names (the waist board's J_UART)
+PLAIN_BODY = (-1.27, -1.27, 1.27, 13.97)  # KiCad's PinHeader_1x06_P2.54mm_Vertical F.Fab box, centred on its pads
+
+
+def test_a_plain_header_whose_pins_are_named_p1_is_its_own_turned_self_only_by_its_declaration():
+    """Round 5: the waist board's J_UART (pins P1..P6) was flagged; the physical header is the same part turned, which
+    part.py declares and G1 measures (pads fit turned 180 degrees, the body box maps onto itself)."""
+    hdr = _hdr(6)
+    n = need(_op("J1", (0, 0, 0), hdr, pins=P_PINS, body=PLAIN_BODY, kind="th", prefix="J"))
+    assert n["need"] == "required" and n["wrong"][0][0] == 180 and n["held"] == [] and n["declared"] is None
+    n = need(_op("J1", (0, 0, 0), hdr, pins=P_PINS, body=PLAIN_BODY, kind="th", prefix="J", symmetric=(90, 180, 270)))
+    assert (n["need"], n["wrong"], n["false"], n["same"]) == ("none", [], [], [180]), n
+    assert [d for d, _m in n["held"]] == [180] and n["held"][0][1][0] == ("1", "P1", "6", "P6")
+
+
+def test_a_box_header_declared_keyed_needs_a_mark_though_its_body_box_maps_onto_itself():
+    """KiCad's IDC-Header_2x05_P2.54mm_Vertical: its F.Fab box (-3.18, -5.1)-(5.72, 15.26) is centred on its pads, so the
+    box alone finds it its turned self; its key is a notch no box shows, so part.py declares it keyed (`symmetric=False`)."""
+    hdr = _hdr(5, rows=2)
+    pins = {str(i): (str(i),) for i in range(1, 11)}
+    box = (-3.18, -5.1, 5.72, 15.26)
+    assert need(_op("J1", (0, 0, 0), hdr, pins=pins, body=box, kind="th", prefix="J"))["need"] == "none"
+    n = need(_op("J1", (0, 0, 0), hdr, pins=pins, body=box, kind="th", prefix="J", symmetric=()))
+    assert (n["need"], n["shape"], n["pad"], n["false"]) == ("required", "dot", "1", []), n
+
+
+def test_a_keyed_housing_declared_symmetric_stays_flagged_with_the_fact():
+    """A JST PH's body is deeper on one side: a declaration that it is its own turned self is measured false."""
+    pads = [_pad("1", 0.0, 0.0, 1.2, 1.7, kind="thru_hole"), _pad("2", 2.0, 0.0, 1.2, 1.7, kind="thru_hole")]
+    body = (-2.36, -2.11, 3.95, 2.8)  # KiCad's JST_PH_B2B-PH-K_1x02 F.Fab box
+    n = need(_op("J2", (0, 0, 0), pads, pins={"P1": ("1",), "P2": ("2",)}, body=body, kind="th", prefix="J", symmetric=(90, 180, 270)))
+    assert n["need"] == "required" and n["held"] == [] and n["false"] == [
+        "its part.py declares it its own turned self (symmetric=True), but turned 180 degrees its body box (-2.36, -2.11)-(3.95, 2.8) mm "
+        "lands at (-1.95, -2.8)-(4.36, 2.11) mm, not on itself"
+    ], n
+
+
+@pytest.mark.parametrize(
+    "pins, kind, prefix, why",
+    [
+        ({"K": ("1",), "A": ("2",)}, "generic", "U", "its pin K is a cathode"),
+        ({"+": ("2",), "-": ("1",)}, "generic", "C", "its pin + is the +"),
+        ({"1": ("1",), "2": ("2",)}, "generic", "D", "it is a diode (prefix D)"),
+        ({"1": ("1",), "2": ("2",)}, "led", "LED", "it is a diode (kind led)"),
+    ],
+)
+def test_a_polarised_part_declared_symmetric_is_a_fact_and_keeps_its_mark(pins, kind, prefix, why):
+    n = need(_op("X1", (0, 0, 0), _led_pads(), pins=pins, body=(-0.8, -0.4, 0.8, 0.4), kind=kind, prefix=prefix, symmetric=(180,)))
+    assert n["need"] == "required" and n["false"] == [f"its part.py declares it its own turned self (symmetric=(180,)), but {why}"], n
+
+
+def test_a_square_four_pad_switch_is_its_own_turned_self_only_at_the_turns_declared():
+    """Its pin 1's two pads join inside it, as do pin 2's: turned 180 degrees it is the same switch, turned 90 a pad of
+    pin 1 sits on pin 2's land. `symmetric=(180,)` says so; the 90-degree turns stay wrong."""
+    sw = [_pad("1", -3.0, -3.0, 1.0, 1.0), _pad("1", 3.0, -3.0, 1.0, 1.0), _pad("2", -3.0, 3.0, 1.0, 1.0), _pad("2", 3.0, 3.0, 1.0, 1.0)]
+    pins = {"P1": ("1",), "P2": ("2",)}
+    body = (-3.0, -3.0, 3.0, 3.0)
+    n = need(_op("SW1", (0, 0, 0), sw, pins=pins, body=body, kind="ic", prefix="SW", symmetric=(180,)))
+    assert n["fits"] == [90, 180, 270] and n["same"] == [180] and [d for d, _m in n["wrong"]] == [90, 270] and n["need"] == "required", n
+    # Each pad once: a pin's two pads sharing a number land as one pad does.
+    assert n["held"] == [(180, [("1", "P1", "2", "P2"), ("2", "P2", "1", "P1")])], n["held"]
+    assert need(_op("SW1", (0, 0, 0), sw, pins=pins, body=body, kind="ic", prefix="SW", symmetric=(90, 180, 270)))["need"] == "none"
+
+
+def test_part_kw_carries_the_declaration_every_caller_judges_g1_by():
+    from types import SimpleNamespace
+
+    from pcbc.model import Pin
+    from pcbc.orient import part_kw
+
+    part = SimpleNamespace(pins={k: Pin(k, v) for k, v in P_PINS.items()}, kind="th", prefix="J", symmetric=(90, 180, 270))
+    kw = part_kw(SimpleNamespace(part=part))
+    assert kw["symmetric"] == (90, 180, 270)
+    assert need(_op("J1", (0, 0, 0), _hdr(6), body=PLAIN_BODY, **kw))["need"] == "none"
 
 
 def test_an_ic_whose_pads_fit_turned_needs_a_dot_one_that_fits_one_way_gets_an_optional_one():

@@ -312,20 +312,66 @@ def _journal(board: Path, n: int, cmd: str, args: list, result: dict, wall: floa
 SWITCH_ENV = {"router": "PCBC_ROUTER", "patterns": "PCBC_PATTERNS"}
 
 
-def open_switches(router: str | None = None, patterns: str | None = None) -> dict:
-    """The build switches a session opened now runs every build with: the environment's (`route_native.build_switches`,
-    unset is on), with `open --router/--patterns` over them. Recorded in the session, so a later call's environment
-    does not change what its builds are (the router trial: a draw-only session is not secretly router-assisted)."""
+def remembered_switches(board: Path | None, source: str | None = None) -> tuple[dict, dict]:
+    """The switches a re-opened session takes when neither a flag nor the environment names them (round 7: after a
+    router-off build, `pcbc tool open B` needed `--router off` again, or the gen was refused as stale). Per switch,
+    first the last build's route stamp when the session opens its gen (`--from gen`: the environment the route stage
+    read, `traced.env`, so the session runs the builds that made the gen it shows), then the previous session's
+    (`session.json`, else `session.pkl`). Returns ({switch: "on"|"off"}, {switch: where it came from}); a switch
+    neither knows is absent."""
+    from .build import INPUTS, _read_stamp
+    from .project import layout_dir
+
+    got: dict = {}
+    why: dict = {}
+    if board is None:
+        return got, why
+    board = Path(board).resolve()
+    if source == "gen":
+        stamp = _read_stamp(layout_dir(board) / INPUTS) or {}
+        env = ((stamp.get("traced") or {}).get("env") or {}) if isinstance(stamp.get("traced"), dict) else {}
+        for k, var in SWITCH_ENV.items():
+            if var in env:
+                v = env[var]
+                got[k] = "off" if (v is not None and str(v).strip().lower() in ("0", "off", "false", "no")) else "on"
+                why[k] = f"the last build's route stamp ({var}={v!r} when the route stage ran)"
+    d = session_dir(board)
+    prev = (_stamp_doc(board).get("switches") or {}) if (d / "session.json").exists() else {}
+    if not prev and (d / "session.pkl").exists():
+        try:
+            prev = dict(getattr(pickle.loads((d / "session.pkl").read_bytes()), "switches", None) or {})
+        except Exception:  # noqa: BLE001 - a session another version wrote remembers nothing; the default holds
+            prev = {}
+    for k in SWITCH_ENV:
+        if k not in got and prev.get(k) in ("on", "off"):
+            got[k] = prev[k]
+            why[k] = f"the previous session (opened {_stamp_doc(board).get('opened') or 'before'})"
+    return got, why
+
+
+def open_switches(router: str | None = None, patterns: str | None = None, *, board: Path | None = None, source: str | None = None, sources: dict | None = None) -> dict:
+    """The build switches a session opened now runs every build with, per switch: `open --router/--patterns`; else
+    the environment's when it names one (`PCBC_ROUTER`/`PCBC_PATTERNS`, `route_native.build_switches`); else what a
+    re-opened session remembers (`remembered_switches`: the gen's route stamp, then the previous session); else on.
+    Recorded in the session, so a later call's environment does not change what its builds are (the router trial: a
+    draw-only session is not secretly router-assisted). `sources`, when given, is filled with where each came from."""
     from .route_native import build_switches, switches_doc
 
     try:
         sw = switches_doc(build_switches())
     except ValueError as exc:
         raise Refused([str(exc)])
+    why = {k: (f"the environment ({var}={os.environ[var]!r})" if os.environ.get(var, "").strip() else "the default (on)") for k, var in SWITCH_ENV.items()}
+    mem, mem_why = remembered_switches(board, source)
+    for k, var in SWITCH_ENV.items():
+        if not os.environ.get(var, "").strip() and k in mem:
+            sw[k], why[k] = mem[k], mem_why[k]
     if router:
-        sw["router"] = router
+        sw["router"], why["router"] = router, f"--router {router}"
     if patterns:
-        sw["patterns"] = patterns
+        sw["patterns"], why["patterns"] = patterns, f"--patterns {patterns}"
+    if sources is not None:
+        sources.update(why)
     return sw
 
 
@@ -3014,7 +3060,8 @@ def cmd_commit(ctx: Ctx, a) -> dict:
     sd["core_written"] = _sha(real)
     sd["commits"] = sd.get("commits", 0) + 1
     _save(board, st, sd)
-    doc["next"] = "pcbc build --upto route (the judge): its gen is the session's (`tool/preview/layout.gen.py`)"
+    flags = "".join(f" --{k} off" for k, v in sorted((st.switches or {}).items()) if v == "off")
+    doc["next"] = f"pcbc build --upto route{flags} (the judge): its gen is the session's (`tool/preview/layout.gen.py`); `pcbc tool open` afterwards keeps the session's switches"
     return doc
 
 
@@ -3499,8 +3546,8 @@ def cmd_open(board: Path, a) -> dict:
         st.preview = {"fp": fingerprint(ctx), "source": "build", "gen": str(gen)}
         # The baseline a commit is judged against is the build's verdict on the build of layout.core.py as it is, KiCad
         # included (`baseline_profile`): the first commit (or `commit --dry`) builds it, once per file sha.
-    _save(board, st, {"inputs": _inputs_now(board, design), "gen": _sha(gen) if src == "gen" else None, "from": src, "opened": time.strftime("%Y-%m-%dT%H:%M:%S") + f".{time.time_ns() % 1_000_000_000:09d}"})
-    return {"ok": True, "board": name, "from": src, "switches": st.switches, "pieces": len(st.entries), "open": st.open0, "notes": notes, "time": t, "session": str(d),
+    _save(board, st, {"inputs": _inputs_now(board, design), "gen": _sha(gen) if src == "gen" else None, "from": src, "switches": st.switches, "opened": time.strftime("%Y-%m-%dT%H:%M:%S") + f".{time.time_ns() % 1_000_000_000:09d}"})
+    return {"ok": True, "board": name, "from": src, "switches": st.switches, "switches_from": dict(getattr(a, "switches_from", None) or {}), "pieces": len(st.entries), "open": st.open0, "notes": notes, "time": t, "session": str(d),
             "preview_current": bool(st.preview), "generated": _generated_doc(st)}
 
 
@@ -3570,8 +3617,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("what", nargs="+", help="NET, c<line>, c<a>-c<b> or <a>-<b>")
     p = add("omit", "an absence lock: a generated pattern item the build lays no more (commit writes Omit(pattern, owner))")
     p.add_argument("what", nargs="+", help="g<line> of a pattern piece, or PATTERN:OWNER (tap:C_IN1.2)")
-    p = add("draw", "lay the AI's polylines on NET: points snapped onto the 0.05 mm grid and pad centres, every leg made 0/45/90 (each move a fact), x,y@L a layer change with its via or via group; judged as route's copper")
-    p.add_argument("net")
+    p = add("draw", "lay the AI's polylines on NET: points snapped onto the 0.05 mm grid and pad centres, every leg made 0/45/90 and every turn 45 degrees (each change a fact), x,y@L a layer change with its via or via group (moved out of a pad), a pad narrower than the path left through a neck; judged as route's copper. --pair P,N: the polyline is the pair's centreline")
+    p.add_argument("net", nargs="?", help="the net (with --pair: one of the pair's nets, or left out)")
+    p.add_argument("--pair", help="NETP,NETN: draw a Pair as one object, its two halves offset from the --pts centreline at the compiled pitch (route_pair's model)")
     p.add_argument("--pts", action="append", required=True, help='"x,y;x,y@B.Cu;..." one polyline (repeatable; "|" separates polylines; "B.Cu:x,y;..." starts one on B.Cu); @L: the copper changes to layer L at that point')
     p.add_argument("--layer", help="the layer every polyline starts on (default: the first layer the copper may use)")
     p.add_argument("--width", type=float, help="the track width: never narrower than the compiled width on any layer used")
@@ -3626,7 +3674,8 @@ def run(argv: list[str]) -> tuple[int, dict]:
     sw = None
     try:
         if a.cmd == "open":
-            sw = a.switches = open_switches(a.router, a.patterns)
+            a.switches_from = {}
+            sw = a.switches = open_switches(a.router, a.patterns, board=board, source=a.source, sources=a.switches_from)
             with switch_env(sw):
                 res = cmd_open(board, a)
         elif a.cmd == "spice":

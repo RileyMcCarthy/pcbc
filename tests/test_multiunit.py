@@ -188,6 +188,25 @@ def test_a_supply_unit_is_laid_out_with_its_parts_other_units(tmp_path: Path):
     assert region["U2:C"] in (region["U2:A"], region["U2:B"]), region
 
 
+def test_a_path_station_on_a_unit_puts_its_part_with_that_unit(tmp_path: Path):
+    """`Path("V3V3", "C3.1", "U3.V+")` names C3 as U3's decoupling: the sheet puts C3 in the region of the unit that
+    draws V+ (U3:A), where without the Path the rail takes it to U1:A's. Mutation: map no Path station to its unit
+    (`sch_auto._infer`'s `unit_pad`), and the station names U3, which no sheet symbol is."""
+    board = _copy(tmp_path)
+
+    def regions(text: str) -> dict:
+        board.write_text(text)
+        rep: dict = {}
+        emit_from_design(load_board(board), title="opamps", report=rep)
+        return {m: r.name for r in rep["_layout"].regions for m in r.members}
+
+    plain = board.read_text()
+    region = regions(plain)
+    assert region["C3"] == region["U1:A"], region
+    region = regions(plain + 'Path("V3V3", "C3.1", "U3.V+")\n')
+    assert region["C3"] == region["U3:A"], region
+
+
 @pytest.mark.kicad
 def test_kicad_reads_board_pys_netlist_and_erc_is_clean(tmp_path: Path):
     """kicad-cli merges the units of one reference into one component: its netlist is board.py's, pin for pin, and its
@@ -200,6 +219,25 @@ def test_kicad_reads_board_pys_netlist_and_erc_is_clean(tmp_path: Path):
     sch.write_text(emit_from_design(d, title="opamps"))
     assert check_schematic(d, sch) == []
     assert check_erc(sch)["errors"] == []
+
+
+@pytest.mark.kicad
+def test_kicad_draws_each_units_reference_as_the_layout_models_it(tmp_path: Path):
+    """KiCad draws unit B of U1 as `U1B`; the layout's text box for it holds the same string, so the readability model
+    matches every Reference to KiCad's own box and the sheet's hard numbers are 0. Mutation: model a unit's Reference
+    as its key (`U1:A`, `sch_score._text_of`), and every unit's name goes unmatched."""
+    from pcbc.netcheck import sheet_svg
+    from pcbc.sch_score import kicad_vector, svg_texts, with_svg
+
+    rep: dict = {}
+    sch = tmp_path / "opamps.kicad_sch"
+    sch.write_text(emit_from_design(load_board(_copy(tmp_path)), title="opamps", report=rep))
+    svg = sheet_svg(sch)
+    assert {"U1A", "U1B", "U2A", "U2B", "U2C", "U3A", "U3B"} <= {s for s, _box in svg_texts(svg)}
+    refs = [o for o in rep["_sheet"].occupants if o.kind == "ref"]
+    _occ, matched, unmatched = with_svg(refs, rep["_parts"], svg)
+    assert (matched, unmatched) == (len(refs), 0) and len(refs) == 12  # seven units, two resistors, three capacitors
+    assert kicad_vector(sch, rep, svg=svg)["hard"] == 0
 
 
 # ------------------------------------------------------------------------------------------------ BOM / CPL
@@ -234,6 +272,8 @@ def test_the_bom_and_cpl_count_each_op_amp_once(tmp_path: Path):
         ('SchText("U1", "Reference", at=(0, 5))', "U1 is drawn as 2 symbols (U1:A, U1:B); a SchText names one"),
         ('SchPlace("R1", to="U1:A.OUTB")', "unit A of U1 does not draw pin OUTB; unit B does"),
         ('SchLabel("OUT2", pin="U1:A.OUTB", side="right", stub=2.54)', "unit A of U1 does not draw pin OUTB; unit B does"),
+        ('SchPlace("U1:A", to="R1.1", pin="OUTB")', "pin='OUTB': unit A of U1 does not draw pin OUTB; unit B does"),
+        ('SchRegion("b", members=("U2", "R1"))\nSchRegion("a", members=("U2:A", "U2:B", "U2:C"))', "members names U2, and every unit of U2 is a member of another region by name (U2:A in SchRegion('a') at line 2"),
     ],
 )
 def test_a_unit_named_wrong_is_a_fact_naming_its_line(tmp_path: Path, line: str, want: str):

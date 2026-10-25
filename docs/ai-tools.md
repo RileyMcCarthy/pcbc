@@ -331,6 +331,18 @@ pcbc tool omit     B g<line>|thermal:PAD ...          a thermal array's one via 
 pcbc tool reserve  B x,y ... --net NET                refused over another net's pad, or past a fixed side (§12.2, §12.4)
 ```
 
+Round 6 (§17) added `draw` and the build switches the router trial needs:
+
+```
+pcbc tool open     B [--from gen|core] [--router on|off] [--patterns on|off]
+                                                      every build of the session (preview, commit) runs with these (§17.3)
+pcbc tool draw     B NET --pts "x,y;x,y@B.Cu;..." [--pts ...] [--layer L] [--width W] [--link NET:A->B]
+                         [--vias-max N] [--via-size D] [--via-drill d] [--dry]
+                                                      the AI's polylines, snapped as a guide and judged as route's copper (§17.2)
+pcbc build         B [--router on|off] [--patterns on|off]
+                                                      off: no searched copper / no pattern copper; the stamp records it (§17.3)
+```
+
 ### 8.2 Where the build differs from §3-§4
 
 - **Gen freshness.** A build that leaves a net unrouted writes no route stamp (`build._unstamp`), which is the case on all
@@ -1720,3 +1732,215 @@ Mutations (`mutation/mutate.py`, each on its own rsync copy with `pcbc` loaded f
   build-side cause is not looked at here.
 - A move and a lock that both grow one side: the moves-only build decides, so a lock that follows a move is excused
   as far as the move alone grows the board, and no further.
+
+## 17. Round 6: `draw`, the build switches and the trial's journal (2026-10-24, audit D12)
+
+The router trial (`docs/audit-engines.md` §3, `docs/router-decision.md`) asks whether the AI needs pcbc's routing
+search at all. Owner, 2026-10-24 (`docs/direction.md` §0.4b): *"it should draw onto points not throw error, in my mind
+this is the router the AI uses and the snapping is a guide."* This round builds the three things the trial needs: the
+AI's router (`draw`), a build that lays no searched copper (`--router off`, and `--patterns off` for arm B2), and the
+cost of every call in the journal. Branch `tool-draw` from dev-next `8a6d1cc`. Logs: `verify/r6-draw/` (`mutation/`,
+`journals/`, `tests/`). Every run below was on a scratch copy (`rsync -a --exclude layout` or pytest's tmp) with
+`pcbc.__file__` in this worktree's `src/`.
+
+### 17.1 The CLI
+
+```
+pcbc tool open  B [--from gen|core] [--router on|off] [--patterns on|off]
+pcbc tool draw  B NET --pts "x,y;x,y@B.Cu;..." [--pts ...] [--layer L] [--width W] [--link NET:A->B]
+                      [--vias-max N] [--via-size D] [--via-drill d] [--dry]
+pcbc build      B [--upto STAGE] [--router on|off] [--patterns on|off]
+PCBC_TOOL_TOKENS='{"input": N, "output": M}'   (or PCBC_TOOL_TOKENS=@usage.json) on any `pcbc tool` call
+```
+
+Arm A is a session opened as before. Arm B1 is `open --router off`, arm B2 `open --router off --patterns off`; the
+trial's prompt bans `route` and `blockers` in arm B (nothing in the code does, §17.3), and the build after the commit is
+`pcbc build --upto route --router off` (with `--patterns off` for B2).
+
+### 17.2 `draw` (`src/pcbc/tool_draw.py`)
+
+One call draws one net: one polyline per `--pts` (repeatable; `|` also separates polylines), each a list of `x,y`
+points. Every polyline starts on `--layer` (default: the first layer the copper may use), or on `L` when it is written
+`L:x,y;...`. A point written `x,y@L` changes the copper's layer to L there.
+
+**The guide (never an error for where a point is).** Every point that moves is a fact of the result (`snapped`, and
+`moved` with the point's number, where it was given, where it went, how far and onto what), and so is every corner draw
+puts in (`corners`):
+
+1. A point inside a pad of the net, on a layer the copper uses there, goes to the pad's centre (`route_grid.entry_pads`:
+   a custom pad's inner anchor is not a pad anyone enters); inside a via of the net, to the via's centre; any other point
+   to the nearest point of the 0.05 mm grid. All of it on integer nanometres.
+2. Every leg is made exactly 0, 45 or 90 degrees, and a leg out of or into a pad of the net runs along a pad axis
+   through the pad's centre, its jog outside the pad (the judge's own rule, `route_grid.entry_breach`). Draw puts in the
+   corner whose turns are gentlest (an octile corner; at a pad, an axis stub out past the pad's copper on a grid line,
+   or a Z of two 45 degree turns between two pads). Where every such corner would leave a leg under the 0.2 mm minimum
+   segment (`MICRO_MM`, KiCad's `track_segment_length` and pcbc's own rule), a point that is not a centre moves instead:
+   onto the nearest 0/45/90 ray from the point before it, or, when the point after it is a pad's centre off the grid
+   (R1.2 at x 9.46), back along the leg before it to where a 0/45/90 leg reaches that pad along its axis. So a pad
+   centre half a grid step off a grid line is reached without a sub-grid jog.
+3. Consecutive points that land on one point become one (a layer change between them is kept), and a point lying
+   straight on between its neighbours is dropped (the same copper in fewer segments).
+4. A layer change places the net's via, or, when the link's physics has a via group (`ViaGroup`, count > 1), the group:
+   a flow-through line of barrels at the compiled pitch (stretched to whole nanometres; the barrel count re-asked of the
+   lumped model, `stackup.via_group`, at the pitch the line gets, as `Router._group_plan` does) with a landing on both
+   layers, laid along the leg leaving the point, or back along the leg arriving when the leaving one is shorter than the
+   line. A point whose legs are both shorter than the line is refused, naming the line's length and the legs'.
+
+Measured on blinky (`tests/test_tool_draw.py`, LED drawn over the top of its pads):
+
+```
+draw blinky.py LED --pts "10.53,12.52;10.5,12.0;10.17,11.67;9.46,12.0;9.46,12.5"
+polyline 1 point 1 (10.53,12.52) moved 0.0361 mm to (10.5,12.5): onto pad D1.1's centre
+polyline 1 point 3 (10.17,11.67) moved 0.0283 mm to (10.15,11.65): onto the 0.05 mm grid
+polyline 1 point 4 (9.46,12) moved 0.0100 mm to (9.46,11.99): onto the 0.05 mm grid, then along the leg from (9.8,11.65)
+  to where a 0/45/90 leg reaches R1.2: the leg from (9.45,12) ran 1.146 deg off 0/45/90, and a corner on it would leave
+  a leg under 0.2 mm
+polyline 1: the leg from (10.15,11.65) to (9.45,12) ran 18.435 deg off 0/45/90; corner at (9.8,11.65) makes every leg 0/45/90
+-> (10.5,12.5) (10.5,12) (10.15,11.65) (9.8,11.65) (9.46,11.99) (9.46,12.5) on F.Cu at 0.16 mm; open 1 -> 0
+```
+
+**The physics.** The link is `--link NET:A->B` (a station link either way round, or a tee lead's key), or, when the
+call's first and last points are the two stations of one of the net's links, that link (`link_from` says which). Its
+physics (`route_native.link_physics`: per-layer width, clearance, via, via group, junction rule) is what the copper is
+laid at and judged by; without a link it is the net's. `--width`, `--vias-max`, `--via-size` and `--via-drill` only
+tighten it (`tool.narrow`): a narrower width, a layer the link may not use (`--layer`/`@L`), more vias than the budget, a
+smaller via, or a layer change on copper that allows no via is a fact, never clamped. On a fielded or through-path net
+the pieces carry the link's key, as the router's do.
+
+**The judge** is `route`'s (`tool._judge`): every clearance rule of `route_scene.clashes` against the session board,
+the grid rules (`route_grid.seg_grid_failure`), the link's junction rule, and the build's path gates on the net (the
+facts the copper adds). The vias are counted against the budget as `route` spends it (`via_budget.left`). A refusal
+exits 1 with `{"ok": false, "facts": ["the snapped copper is not legal on the session board", <each clash>]}`, the
+snaps and the pieces it would have laid, and lays nothing. On success the pieces join the session as `t<n>.<k>` locks
+(`commit` writes them), copper laid over the net's own is merged (`merge_net`), and the result lists the net's open
+links before and after (`open_before`/`open_after`, `open_links_before`/`open_links_after`, `closed`). `--dry` judges
+and lays nothing.
+
+Measured on buck `--from core` (VIN, Path line 53: 1.36 A, a 2-barrel group at 1.3 mm pitch, 0.541 mm landing):
+`draw buck.py VIN --layer B.Cu --pts "4.8,8.3;4.8,11.6;20.6,11.6@F.Cu;18.95,9.5"` takes the link `J_IN.1~C_IN2.1`
+from its end pads, lays B.Cu at 0.541 mm and F.Cu at 0.459 mm, puts the group back along the B.Cu leg (the F.Cu leg
+leaving the point is shorter than the 1.3 mm line): barrels 0.8/0.4 at (19.3,11.6) and (20.6,11.6) with a 0.541 mm
+landing on both layers, enters C_IN2.1 from below through an axis stub at (18.95,10.3), and closes the link (VIN 4 open
+links -> 3).
+
+### 17.3 The build switches (`route_native.build_switches`)
+
+- **`--router off`**: the route stage runs no search. The patterns run as before (pre, post, final); after the last of
+  them every link still open (`route_native.open_link_order`, the order `pcbc tool state` lists, which `tool.open_list`
+  now calls; then any pad the order leaves apart, such as a tee's lead pads, nearest pair first) is a `Failed` record
+  with `searched=False` (`unsearched_links`), so the net is unrouted and each open link is a stated fact:
+  `LED: D1.1 (10.5,12.5) -> R1.2 (9.46,12.5) is open: the router is off (--router off, PCBC_ROUTER=off): the route
+  stage lays no searched copper, so only layout.core.py's lines (pcbc tool draw) and the pattern copper join a link.
+  Its copper is held to 0.16 mm on F.Cu, 0.16 mm on B.Cu + 0.16 mm clearance.` No promotion round runs (there is no
+  order to promote), the pairs are not laid as one object, and a free end of a core line that nothing joins is
+  recorded as not joined for that reason (`core_end_states` names its line, not "a pcbc defect").
+- **`--patterns off`**: `route_stage(patterns=False)`, the switch that already existed for measurement: no taps, hops,
+  chains, stitching or thermal arrays, and no fanout escapes (fanout runs with the patterns). Plane pours are still
+  drawn.
+- **One mechanism, recorded.** `pcbc build --router off` sets `PCBC_ROUTER=off` for the build (`on` unsets it; no flag
+  leaves the environment's), and the route stage reads it (`build_switches`, refusing a value that is neither on nor
+  off). The route stage's trace records every `PCBC_*` variable it reads, so the stamp holds the switch, and a build
+  with another setting is stale: after `pcbc build --router off`, a plain `pcbc build` says "the environment changed
+  since the route stage read it: PCBC_ROUTER was 'off', now unset" and routes again. The route step reports
+  `switches`, a must-not-change field of the commit's verdict.
+- **The session runs every build with its switches.** `pcbc tool open --router off` records them (`State.switches`; a
+  flag over the environment's), and every later call runs inside them (`tool.switch_env`), so `preview`, the commit's
+  baseline and candidate builds and its attribution builds are all router-off: a draw-only session is not secretly
+  router-assisted. `open --from gen` checks the last build's stamp under them, so a gen built with the router off opens
+  only in a session opened with it off. `state`, `open` and every journal line show the switches.
+- **Nothing is forbidden silently.** `route` and `blockers` still answer in a router-off session (the trial's prompt
+  bans them for arm B); their results carry `switches` and a `switch_note` saying that the call is pcbc's router search
+  all the same.
+- **The canary does not count against a commit.** The canary rule (`dru.py` E.17) fires on purpose, on one net, once
+  that net has copper. With the router off the baseline leaves every net open, so the first commit that drew the
+  canary net (blinky's LED) was refused for "1 warning item(s) of type length_out_of_range". `verdict_profile` now
+  leaves the canary's item out of `drc` and `drc_items` (reported as `canary`); its silence stays the gate's own fact.
+
+Measured, blinky (`test_the_session_is_the_build_after_a_commit_with_the_router_off`, and by hand on a scratch copy):
+`open --from core --router off`, `draw LED ...` (above), `commit` (refused once: the build lays GND's tap the session
+had not shown; then written, 21 s under load), `pcbc build --upto route --router off`: ok, nothing unrouted, the route
+step's `switches` `{"router": "off", "patterns": "on"}`, `routed/layout.gen.py` equal to `tool/preview/layout.gen.py`
+byte for byte, every copper object of the session board equal to the build's, the stamp's traced env
+`PCBC_ROUTER: "off"`, `PCBC_PATTERNS: null`.
+
+### 17.4 The journal
+
+Every line now carries, beside `wall_s`, `cpu_s` (the tool process's CPU for the call), `cpu_children_s` (the CPU of
+the programs it ran that ended during the call: kicad-cli, ngspice), the session's `switches`, and `tokens`: the
+session's token counts as `PCBC_TOOL_TOKENS` gives them when the call runs (a JSON object, or `@file` holding one;
+pcbc cannot see the agent's usage, so the trial's harness sets it from the agent's records). A value that is not a
+JSON object is recorded as `{"unread": ..., "why": ...}`; the call is never refused for it. `open` appends to the
+journal and never empties it (each line names its session), as since trial 2. Every result also carries `cpu_s`.
+
+**Nothing the batch generated moved** (`batch/`): blinky and buck built with dev-next `8a6d1cc`'s source (`git archive`)
+and with this branch's, both with the switches unset, write a byte-identical `layout.gen.py` and leave the same nets
+open (buck: VIN). With the router on, the route stage takes the path it took before; `open_link_order` is
+`tool.open_list`'s loop moved into `route_native`, unchanged.
+
+**Cost per call, measured** (`journals/`, load average 15-60 from other workflows): `draw` 0.56 s wall / 0.37 s CPU on
+blinky, 0.38-0.49 s / 0.34-0.45 s on buck; a router-off `commit` on blinky 20.6 s wall, 0.87 s CPU in the tool and
+59.3 s in KiCad (`cpu_children_s`, its DRC runs threaded).
+
+### 17.5 Tests and mutations (`tests/test_tool_draw.py`)
+
+| test | pins |
+|---|---|
+| `test_draw_snaps_an_off_angle_point_and_reports_it` | each moved point, by how much and onto what; the corner on the 18 degree leg; the back-step onto R1.2's axis; every segment exactly 0/45/90 and passing `seg_grid_failure`; LED closed; the pieces are locks |
+| `test_draw_never_refuses_a_point_for_where_it_is` | a diagonal pad exit gets an axis stub; `--dry` lays nothing; `parse_pts`; `project` |
+| `test_draw_through_a_clearance_violation_is_refused_with_the_fact` | the judge's fact (D1.2 [GND], 0.17 mm of 0.2 mm), nothing laid, snaps still said; a narrower width and a foreign layer refused |
+| `test_a_layer_change_places_the_right_via_or_via_group` | blinky: two class vias 0.5/0.3, `--vias-max 1` refused; buck VIN: the link from the end pads, the 2-barrel group (barrels, pitch, landings on both layers), per-layer widths, VIN 4 -> 3 open |
+| `test_arm_b_forbids_nothing_silently` | a router-off, patterns-off session: its preview lays no LED copper and no taps and states LED open with the router-off fact; `route` and `blockers` answer and say the switches; the journal carries them; the same board's router-on preview lays LED and the taps |
+| `test_a_build_switch_is_read_once_and_a_bad_value_is_refused` | `build_switches`: unset is on, OFF is off, any other value refused |
+| `test_the_journal_records_wall_cpu_and_tokens_and_open_keeps_it` | wall, CPU, children's CPU, switches and tokens (JSON, `@file`, unreadable) per line; `open` keeps the journal |
+| `test_judge_holds_the_build_switches_unchanged` | a candidate built with other switches is refused |
+| `test_the_session_is_the_build_after_a_commit_with_the_router_off` (kicad) | arm B end to end: commit (the canary not counted), `pcbc build --router off` equal to the session, the stamp's switch, a plain build stale |
+
+Every mutation below runs on its own rsync copy of the worktree with `pcbc` loaded from it (`mutation/mutate.py`; each
+row's `pcbc` path is in `mutation/results.jsonl`), and is caught by the test named:
+
+| | mutation | caught by |
+|---|---|---|
+| D1 | no grid snap | `test_draw_snaps_an_off_angle_point_and_reports_it` |
+| D2 | a move not reported | `test_draw_snaps_an_off_angle_point_and_reports_it` |
+| D3 | legs not made 0/45/90 | `test_draw_snaps_an_off_angle_point_and_reports_it` |
+| D4 | pad entries not straightened | `test_draw_never_refuses_a_point_for_where_it_is` |
+| D5 | draw not judged | `test_draw_through_a_clearance_violation_is_refused_with_the_fact` |
+| D6 | no via group | `test_a_layer_change_places_the_right_via_or_via_group` |
+| D7 | no link from the end pads | `test_a_layer_change_places_the_right_via_or_via_group` |
+| D8 | via budget not enforced | `test_a_layer_change_places_the_right_via_or_via_group` |
+| D9 | a width that loosens is taken | `test_draw_through_a_clearance_violation_is_refused_with_the_fact` |
+| D10 | no back-step onto a pad's axis | `test_draw_snaps_an_off_angle_point_and_reports_it` |
+| R1 | router off ignored by the route stage | `test_arm_b_forbids_nothing_silently` |
+| R2 | the session's switches not applied to its builds | `test_arm_b_forbids_nothing_silently` |
+| R3 | patterns off ignored | `test_arm_b_forbids_nothing_silently` |
+| R4 | open ignores --router | `test_arm_b_forbids_nothing_silently` |
+| R5 | router-off links not stated | `test_arm_b_forbids_nothing_silently` |
+| R6 | router-off fact worded as a failed search | `test_arm_b_forbids_nothing_silently` |
+| R7 | a bad switch value read as on | `test_a_build_switch_is_read_once_and_a_bad_value_is_refused` |
+| J1 | no CPU time in the journal | `test_the_journal_records_wall_cpu_and_tokens_and_open_keeps_it` |
+| J2 | open empties the journal | `test_the_journal_records_wall_cpu_and_tokens_and_open_keeps_it` |
+| J3 | tokens not recorded | `test_the_journal_records_wall_cpu_and_tokens_and_open_keeps_it` |
+| V1 | the judge does not hold the switches | `test_judge_holds_the_build_switches_unchanged` |
+| K1 | the canary's DRC item counted against a commit | `test_the_session_is_the_build_after_a_commit_with_the_router_off` |
+| K2 | pcbc build --router off sets nothing | `test_the_session_is_the_build_after_a_commit_with_the_router_off` |
+
+All 23 are caught, each at the assertion its row names (the first `E` line of each run is in `results.jsonl`).
+
+### 17.6 Facts for the lead, not changed here
+
+- **No pad neck.** `draw` lays every leg at the link's full width (or `--width`, never less). The router may leave a
+  pad narrower than its path for a short neck (decision 1, `Router.necks`); draw does not, so a wide path into a small
+  pad is drawn at full width and judged so. Whether draw should neck, and by what rule, is open.
+- **A via in a pad is the commit's to refuse.** `draw` places a layer change where the point is, a pad included; the
+  judge has no via-in-pad rule (the router's `via_legal` does), and the commit's verdict refuses it (fab's gate,
+  `test_commit_refuses_a_via_in_a_passives_pad_which_fab_refuses`).
+- **The AI's own 90 degree corners stay.** Draw only straightens; a corner the AI gave at 90 degrees is laid as given
+  (`verify_copper` notes it), and KiCad's `track_angle` item then makes a commit refuse. The corners draw puts in are 45
+  degree turns wherever a candidate allows (blinky's 0.5 mm diagonal off D1.1 allows none: a 90 degree stub turn).
+- **One net per call; a pair is two calls.** Draw lays no pair as one object (`route --pair` does); the pair gate judges
+  the coupling at the build.
+- **The router-off order is the tool's.** `unsearched_links` states the links `open_link_order` lists (path links,
+  then Kruskal), plus any pad left apart. A net whose pads a lock joins only partly is stated by the components it
+  leaves, so the facts name links the AI may draw differently.
+- **`--from gen` after a router-off build** needs `open --router off`: the stamp's environment is checked under the
+  session's switches.

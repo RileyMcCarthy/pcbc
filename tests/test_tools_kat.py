@@ -4,15 +4,18 @@ after a known-answer test against a reference value from a published source). Re
 Every tool runs as its own process (docs/direction.md §0.4b: GPL tools are never imported into pcbc's process, and
 pcbc has no numpy), from the path in its environment variable, else its install under ~/tools:
 
-    PCBC_SKRF_PY      scikit-rf's interpreter           ~/tools/skrf/venv/bin/python
-    PCBC_PADNE        padne's venv (or its interpreter) ~/tools/padne/venv
-    PCBC_KIPI         KiPI's venv (or its interpreter)  ~/tools/kipi/venv
-    PCBC_FASTHENRY    the fasthenry binary              ~/tools/fasthenry/src/bin/fasthenry
-    PCBC_FREEROUTING  the Freerouting CLI binary        ~/tools/freerouting/freerouting-cli
+    PCBC_SKRF_PY      scikit-rf's interpreter                     ~/tools/skrf/venv/bin/python
+    PCBC_PADNE        padne's venv (or its interpreter)           ~/tools/padne/venv
+    PCBC_OPENEMS_PY   openEMS v0.37.0's venv (or interpreter)     ~/tools/openems/venv
+    PCBC_GERBER2EMS_PY  gerber2ems's venv (or interpreter): the   ~/tools/openems/venv-g2e
+                      openEMS commit gerber2ems pins (it fails on v0.37.0, docs/tools-kat.md)
+    PCBC_GERBV        the directory of the gerbv gerber2ems runs  ~/tools/openems/gerbv/bin
+    PCBC_FREEROUTING  the Freerouting CLI binary                  ~/tools/freerouting/freerouting-cli
 
 A test whose tool is absent is skipped and says which path it looked at. The references are computed here in plain
 Python from the cited closed forms, never by the tool under test. Set PCBC_TOOLS_KAT_REPORT=path.json to write every
-case's answer, reference, error and run time (the source of docs/tools-kat.md's table).
+case's answer, reference, error and run time (the source of docs/tools-kat.md's table). The openEMS cases are FDTD
+runs of minutes each (docs/tools-kat.md has the times); `-k "not openems and not gerber2ems"` leaves them out.
 """
 
 from __future__ import annotations
@@ -49,13 +52,14 @@ def _python(env: str, default_venv: Path) -> Path:
 
 SKRF_PY = _path("PCBC_SKRF_PY", TOOLS / "skrf" / "venv" / "bin" / "python")
 PADNE_PY = _python("PCBC_PADNE", TOOLS / "padne" / "venv")
-KIPI_PY = _python("PCBC_KIPI", TOOLS / "kipi" / "venv")
-FASTHENRY = _path("PCBC_FASTHENRY", TOOLS / "fasthenry" / "src" / "bin" / "fasthenry")
+OPENEMS_PY = _python("PCBC_OPENEMS_PY", TOOLS / "openems" / "venv")
+G2E_PY = _python("PCBC_GERBER2EMS_PY", TOOLS / "openems" / "venv-g2e")
+GERBV_DIR = _path("PCBC_GERBV", TOOLS / "openems" / "gerbv" / "bin")
 FREEROUTING = _path("PCBC_FREEROUTING", TOOLS / "freerouting" / "freerouting-cli")
 
 RHO_OHM_MM = kb.RHO_OHM_M * 1e3  # 1.72e-5 ohm mm
 T_CU = kb.CU_MM
-MU0_FH = 4e-7 * math.pi  # FastHenry's MU0 (induct.h); Rosa/Grover's 0.002 uH/cm is the same constant
+MU0_GROVER = 4e-7 * math.pi  # Rosa/Grover's 0.002 uH/cm is mu0/2pi with the classical mu0 = 4 pi 1e-7
 MU0 = 1.25663706212e-6  # CODATA 2018; scikit-rf's eta0 comes from scipy.constants (CODATA 2022 in scipy 1.17),
 # 7e-10 apart, far inside every tolerance below
 EPS0 = 8.8541878128e-12
@@ -238,30 +242,11 @@ def test_skrf_grounded_cpw_matches_ghione_naldi(tmp_path):
 
 STRIP_R = RHO_OHM_MM * kb.STRIP_L / (kb.STRIP_W * T_CU)  # 0.024080 ohm
 PLANE_R = RHO_OHM_MM * kb.PLANE_L / (kb.PLANE_W * T_CU)  # 0.00093371 ohm
-BOARDS = {
-    "strip": (FIX / "strip" / "strip.kicad_pcb", "STRIP", STRIP_R),
-    "plane": (FIX / "plane" / "plane.kicad_pcb", "PLANE", PLANE_R),
-}
 
 
 def test_fixture_boards_are_the_generator_output():
     for rel, text in kb.files().items():
         assert (FIX / rel).read_text() == text, f"{rel} differs from make_boards.py's output: rerun it"
-
-
-@pytest.mark.parametrize("case", sorted(BOARDS))
-def test_kipi_dc_resistance(case, tmp_path):
-    """KiPI reads the .kicad_pcb (its own reader, no KiCad), a 1 V ideal source on J1, a 1 A load on J2: the drop is
-    the copper's resistance between the pads, whose copper KiPI holds equipotential."""
-    _need(KIPI_PY, "KiPI", "PCBC_KIPI")
-    board, net, r = BOARDS[case]
-    spec = {"source": ["J1", net, "1"], "load": ["J2", net, "1"], "volts": 1.0, "amps": 1.0, "rho_ohm_mm": RHO_OHM_MM}
-    out, dt = _driver(KIPI_PY, "kipi_driver.py", str(board), json.dumps(spec), cwd=tmp_path)
-    assert out["copper_mm"]["F.Cu"] == pytest.approx(T_CU), "the board's stackup thickness was not read"
-    assert out["converged"] and not out["warnings"], out
-    err = _record("KiPI " + out["kipi"], f"R {case} (pads to pads)", out["drop"] / out["amps"], r, "ohm", dt,
-                  solve_s=round(out["seconds_solve"], 3))
-    assert abs(err) < 1e-3, out
 
 
 def _pinned_rect(x0: float, x1: float, y0: float, y1: float, n: int = 41):
@@ -318,21 +303,69 @@ def test_padne_kicad_dc_drop(case, tmp_path):
 
 
 # =============================================================================================================
-# FastHenry: partial inductance of a straight bar and a rectangular loop (Rosa 1908 / Grover 1946), at 1 Hz
+# openEMS (FDTD, the final electromagnetic check of docs/direction.md §0.4c): microstrip, coupled pair, loop inductance
 # =============================================================================================================
 
 
+def kirschning_jansen_coupled(w: float, s: float, h: float, er: float) -> dict:
+    """Edge-coupled microstrip, zero thickness, quasi-static: Kirschning & Jansen, "Accurate Wide-Range Design Equations
+    for the Frequency-Dependent Characteristic of Parallel Coupled Microstrip Lines", IEEE Trans. MTT-32(1), Jan. 1984,
+    pp. 83-90 (with the correction in MTT-33(3), 1985, p. 288). Transcribed from the paper's equations as the Qucs
+    Technical Papers set them out (§11.3, eqs. 11.89-11.129; checked term by term against qucsator's mscoupled.cpp);
+    stated accuracy of the static impedances 0.6 % for 0.1 <= w/h <= 10, 0.1 <= s/h <= 10, 1 <= er <= 18.
+    eps_eff(0) and Z_L(0) are the single zero-thickness line's (Hammerstad-Jensen, hj_microstrip). The papers' 377 ohm
+    is ETA0 here (the term it enters is a correction; the difference is 1e-5 of Z)."""
+    u, g = w / h, s / h
+    z0, ee0 = hj_microstrip(w, h, None, er)
+
+    def hj_ee(v: float) -> float:  # Hammerstad-Jensen's eps_eff with a_e(v), b_e(er): eqs. 11.91, 11.93, 11.94
+        a = 1 + math.log((v**4 + (v / 52) ** 2) / (v**4 + 0.432)) / 49 + math.log(1 + (v / 18.1) ** 3) / 18.7
+        b = 0.564 * ((er - 0.9) / (er + 3)) ** 0.053
+        return (er + 1) / 2 + (er - 1) / 2 * (1 + 10 / v) ** (-a * b)
+
+    v = u * (20 + g * g) / (10 + g * g) + g * math.exp(-g)  # 11.92
+    ee_e = hj_ee(v)
+    a_o = 0.7287 * (ee0 - (er + 1) / 2) * (1 - math.exp(-0.179 * u))  # 11.96
+    b_o = 0.747 * er / (0.15 + er)  # 11.97
+    c_o = b_o - (b_o - 0.207) * math.exp(-0.414 * u)  # 11.98
+    d_o = 0.593 + 0.694 * math.exp(-0.562 * u)  # 11.99
+    ee_o = ((er + 1) / 2 + a_o - ee0) * math.exp(-c_o * g**d_o) + ee0  # 11.95
+    q1 = 0.8695 * u**0.194
+    q2 = 1 + 0.7519 * g + 0.189 * g**2.31
+    q3 = 0.1975 + (16.6 + (8.4 / g) ** 6) ** -0.387 + math.log(g**10 / (1 + (g / 3.4) ** 10)) / 241
+    q4 = q1 / q2 * 2 / (math.exp(-g) * u**q3 + (2 - math.exp(-g)) * u**-q3)
+    q5 = 1.794 + 1.14 * math.log(1 + 0.638 / (g + 0.517 * g**2.43))
+    q6 = 0.2305 + math.log(g**10 / (1 + (g / 5.8) ** 10)) / 281.3 + math.log(1 + 0.598 * g**1.154) / 5.1
+    q7 = (10 + 190 * g * g) / (1 + 82.3 * g**3)
+    q8 = math.exp(-6.5 - 0.95 * math.log(g) - (g / 0.15) ** 5)
+    q9 = math.log(q7) * (q8 + 1 / 16.5)
+    q10 = q4 - q5 / q2 * math.exp(q6 * math.log(u) * u**-q9)
+    z_e = math.sqrt(ee0 / ee_e) * z0 / (1 - z0 / ETA0 * math.sqrt(ee0) * q4)  # 11.118
+    z_o = math.sqrt(ee0 / ee_o) * z0 / (1 - z0 / ETA0 * math.sqrt(ee0) * q10)  # 11.123
+    return {"z_even": z_e, "z_odd": z_o, "z_diff": 2 * z_o, "z_cm": z_e / 2, "eps_even": ee_e, "eps_odd": ee_o}
+
+
+def test_kirschning_jansen_transcription_limits():
+    """The transcription's own sanity: far apart (g = 10) the pair is two single lines, Z_even and Z_odd within 1 % of
+    Hammerstad-Jensen's Z0 and of each other; close together Z_odd < Z0 < Z_even."""
+    z0, _ = hj_microstrip(0.3e-3, 0.2e-3, None, 4.5)
+    far = kirschning_jansen_coupled(0.3e-3, 2.0e-3, 0.2e-3, 4.5)
+    assert far["z_even"] == pytest.approx(z0, rel=0.01) and far["z_odd"] == pytest.approx(z0, rel=0.01)
+    near = kirschning_jansen_coupled(0.3e-3, 0.2e-3, 0.2e-3, 4.5)
+    assert near["z_odd"] < z0 < near["z_even"]
+
+
 def rosa_bar(l: float, w: float, t: float) -> float:
-    """Self-inductance of a straight bar of rectangular section (H, metres): Rosa, "The self and mutual inductances
-    of linear conductors", Bull. Bureau of Standards 4(2) (1908) 301-344; Grover, Inductance Calculations (1946),
-    straight bar of rectangular section: L = 0.002 l [ln(2l/(B+C)) + 1/2 + 0.2235 (B+C)/l] uH, l in cm."""
-    return MU0_FH * l / (2 * math.pi) * (math.log(2 * l / (w + t)) + 0.5 + 0.2235 * (w + t) / l)
+    """Self-inductance of a straight bar of rectangular section (H, metres), uniform current: Rosa, "The self and mutual
+    inductances of linear conductors", Bull. Bureau of Standards 4(2) (1908) 301-344; Grover, Inductance Calculations
+    (1946), straight bar of rectangular section: L = 0.002 l [ln(2l/(B+C)) + 1/2 + 0.2235 (B+C)/l] uH, l in cm."""
+    return MU0_GROVER * l / (2 * math.pi) * (math.log(2 * l / (w + t)) + 0.5 + 0.2235 * (w + t) / l)
 
 
 def grover_parallel(l: float, d: float) -> float:
     """Mutual inductance of two parallel filaments of length l, d apart, ends aligned (H, metres): Rosa 1908;
     Grover (1946), equal parallel filaments: M = 0.002 l [ln(l/d + sqrt(1 + l^2/d^2)) - sqrt(1 + d^2/l^2) + d/l] uH."""
-    return MU0_FH * l / (2 * math.pi) * (math.log(l / d + math.sqrt(1 + l * l / (d * d))) - math.sqrt(1 + d * d / (l * l)) + d / l)
+    return MU0_GROVER * l / (2 * math.pi) * (math.log(l / d + math.sqrt(1 + l * l / (d * d))) - math.sqrt(1 + d * d / (l * l)) + d / l)
 
 
 def rect_loop(a: float, b: float, w: float, t: float) -> float:
@@ -341,48 +374,178 @@ def rect_loop(a: float, b: float, w: float, t: float) -> float:
     return 2 * rosa_bar(a, w, t) + 2 * rosa_bar(b, w, t) - 2 * grover_parallel(a, b) - 2 * grover_parallel(b, a)
 
 
-SIGMA_PER_MM = 1 / RHO_OHM_MM  # FastHenry's sigma is in 1/(unit * ohm); the inputs use .units mm
+def test_grover_loop_reference():
+    """The loop reference, 100 x 50 mm of 1 x 1 mm bar: 254.878 nH (Grover's sum of Rosa's bar and filament forms)."""
+    assert rect_loop(0.1, 0.05, 1e-3, 1e-3) == pytest.approx(254.878e-9, abs=1e-12)
 
-FH_CASES = {  # name: (nodes mm, segments (n1, n2), w, h, the closed form (H), the length for rho L/(w t) in mm)
-    "bar_100x1x1mm": ([(0, 0), (100, 0)], [(1, 2)], 1.0, 1.0, rosa_bar(0.1, 1e-3, 1e-3), 100.0),
-    "trace_20x0.5x0.035mm": ([(0, 0), (20, 0)], [(1, 2)], 0.5, T_CU, rosa_bar(0.02, 0.5e-3, T_CU * 1e-3), 20.0),
-    "loop_100x50mm_1x1mm": ([(0, 0), (100, 0), (100, 50), (0, 50), (0, 0)], [(1, 2), (2, 3), (3, 4), (4, 5)], 1.0, 1.0,
-                            rect_loop(0.1, 0.05, 1e-3, 1e-3), 300.0),
+
+def _need_openems() -> None:
+    _need(OPENEMS_PY, "openEMS", "PCBC_OPENEMS_PY")
+
+
+def _openems(case: dict, tmp_path: Path) -> tuple[dict, float]:
+    """One openEMS run through the fixture driver, in its own interpreter (`-I`) and its own simulation directory."""
+    p, dt = _run([OPENEMS_PY, "-I", FIX / "openems_driver.py", json.dumps(case), tmp_path / "sim"], cwd=tmp_path,
+                 timeout=7200)
+    assert p.returncode == 0, f"openems_driver.py failed ({p.returncode}):\n{p.stdout[-2000:]}\n{p.stderr[-3000:]}"
+    return json.loads(p.stdout.strip().splitlines()[-1]), dt
+
+
+def _at(out: dict, f: float, key: str, port: int = 0) -> float:
+    res = out["results"]
+    i = min(range(len(res["f"])), key=lambda k: abs(res["f"][k] - f))
+    return res["ports"][port][key][i]
+
+
+# Zero-thickness lines throughout: every reference here is a zero-thickness closed form, and openEMS's MSL port measures
+# a sheet (its current probe is a loop around the sheet; a thick strip needs probes that enclose it, not yet built).
+OPENEMS_MSL = {  # name: (w mm, h mm, er, f_eval Hz, fmax Hz); the mesh is the driver's default (docs/tools-kat.md)
+    "pozar_ex3.7_alumina": (0.483, 0.5, 9.9, 1e9, 6e9),
+    "jlc_2layer_fr4_1v6_w3": (3.0, 1.6, 4.5, 0.5e9, 3e9),
 }
 
 
-def fasthenry_input(name: str) -> str:
-    nodes, segs, w, h, _, _ = FH_CASES[name]
-    lines = [f"* pcbc tools-kat: {name}", ".units mm", f".default sigma={SIGMA_PER_MM:.10g} nwinc=1 nhinc=1"]
-    lines += [f"N{i} x={x:g} y={y:g} z=0" for i, (x, y) in enumerate(nodes, 1)]
-    lines += [f"E{i} N{a} N{b} w={w:g} h={h:g}" for i, (a, b) in enumerate(segs, 1)]
-    lines += [f".external N1 N{len(nodes)}", ".freq fmin=1 fmax=1 ndec=1", ".end", ""]
-    return "\n".join(lines)
+@pytest.mark.parametrize("name", list(OPENEMS_MSL))
+def test_openems_microstrip_z0(name, tmp_path):
+    """Z0 and eps_eff of a microstrip from openEMS's MSL port (telegrapher's extraction, termination independent), at a
+    frequency low enough that dispersion is below 0.3 % (f h <= 0.8 GHz mm), against Hammerstad-Jensen's quasi-static
+    value: the transcription test_skrf_microstrip_matches_hammerstad_jensen holds equal to scikit-rf's MLine to 1e-6
+    (scikit-rf: Pozar's line 49.888 ohm, the 1.6 mm FR-4 line 50.1083 ohm), and for Pozar's line also against the
+    textbook's 50 ohm. 2 % is the bound: an FDTD staircase with the thirds rule, against closed forms good to ~0.5 %."""
+    _need_openems()
+    w, h, er, f_eval, fmax = OPENEMS_MSL[name]
+    case = {"kind": "msl", "w": w, "h": h, "er": er, "f_eval": [f_eval], "fmax": fmax, "res_w": 16}
+    out, dt = _openems(case, tmp_path)
+    z = _at(out, f_eval, "z_re")
+    ee = _at(out, f_eval, "eps_eff")
+    z_hj, ee_hj = hj_microstrip(w * 1e-3, h * 1e-3, None, er)
+    tool = "openEMS " + out["openems"]
+    ez = _record(tool, f"MSL Z0 {name} @ {f_eval / 1e9:g} GHz vs Hammerstad-Jensen = scikit-rf", z, z_hj, "ohm", dt,
+                 cells=out["cells"], fdtd_s=round(out["seconds_fdtd"], 1), z_im=_at(out, f_eval, "z_im"))
+    ee_err = _record(tool, f"MSL eps_eff {name} @ {f_eval / 1e9:g} GHz vs Hammerstad-Jensen", ee, ee_hj, "", dt)
+    if name.startswith("pozar"):
+        _record(tool, f"MSL Z0 {name} vs Pozar Ex. 3.7", z, POZAR["z0"], "ohm", dt)
+        _record(tool, f"MSL eps_eff {name} vs Pozar Ex. 3.7", ee, POZAR["ep_reff"], "", dt)
+    assert abs(ez) < 0.02, (z, z_hj)
+    assert abs(ee_err) < 0.02, (ee, ee_hj)
 
 
-def read_zc(path: Path) -> complex:
-    """The 1x1 impedance of FastHenry's Zc.mat (`R  +Xj` after the 'Impedance matrix' line)."""
-    text = path.read_text()
-    m = re.search(r"Impedance matrix for frequency = (\S+) 1 x 1\s+(\S+)\s*([+-]\S+)j", text)
-    assert m, text
-    return complex(float(m.group(2)), float(m.group(3)))
+# A 100 ohm-class pair on a JLC 4-layer outer layer (7628 prepreg ~0.2 mm, er 4.5): u = 1.5, g = 1, mid-range for K-J.
+OPENEMS_PAIR = {"w": 0.3, "s": 0.2, "h": 0.2, "er": 4.5, "f_eval": 1e9, "fmax": 8e9}
 
 
-@pytest.mark.parametrize("name", list(FH_CASES))
-def test_fasthenry_inductance_and_resistance(name, tmp_path):
-    """One filament per segment (uniform current: the DC limit the closed forms describe), 1 Hz."""
-    _need(FASTHENRY, "FastHenry", "PCBC_FASTHENRY")
-    (tmp_path / "kat.inp").write_text(fasthenry_input(name))
-    p, dt = _run([FASTHENRY, "kat.inp"], cwd=tmp_path, timeout=120)
-    assert p.returncode == 0 and (tmp_path / "Zc.mat").exists(), p.stdout[-2000:] + p.stderr[-2000:]
-    z = read_zc(tmp_path / "Zc.mat")
-    nodes, segs, w, h, l_ref, length = FH_CASES[name]
-    ver = re.search(r"Running FastHenry (\S+)", p.stdout)
-    tool = "FastHenry " + (ver.group(1) if ver else "?")
-    el = _record(tool, f"L {name}", z.imag / (2 * math.pi), l_ref, "H", dt)
-    er = _record(tool, f"R {name}", z.real, RHO_OHM_MM * length / (w * h), "ohm", dt)
-    assert abs(el) < 5e-3, (z, l_ref)
-    assert abs(er) < 1e-4, z  # Zc.mat prints 6 significant digits
+@pytest.mark.parametrize("mode", ["odd", "even"])
+def test_openems_coupled_microstrip(mode, tmp_path):
+    """The pair driven in one mode (odd: +1/-1, even: +1/+1); each strip's MSL port gives that mode's impedance.
+    Z_diff = Z_odd,1 + Z_odd,2 and Z_cm = Z_even/2 against Kirschning-Jansen (the reference pcbc's coupled-microstrip
+    formula is to be validated against), at f h = 0.2 GHz mm (static). 2.5 %: the FDTD bound above plus K-J's 0.6 %."""
+    _need_openems()
+    p = OPENEMS_PAIR
+    case = {"kind": "cpl", "w": p["w"], "s": p["s"], "h": p["h"], "er": p["er"], "mode": mode, "f_eval": [p["f_eval"]],
+            "fmax": p["fmax"], "res_w": 16}
+    out, dt = _openems(case, tmp_path)
+    z1, z2 = _at(out, p["f_eval"], "z_re", 0), _at(out, p["f_eval"], "z_re", 1)
+    assert z1 == pytest.approx(z2, rel=2e-3), "the symmetric pair's two strips disagree"
+    kj = kirschning_jansen_coupled(p["w"] * 1e-3, p["s"] * 1e-3, p["h"] * 1e-3, p["er"])
+    tool = "openEMS " + out["openems"]
+    geo = f"w {p['w']} s {p['s']} h {p['h']} mm er {p['er']}"
+    if mode == "odd":
+        err = _record(tool, f"Z_diff {geo} vs Kirschning-Jansen", z1 + z2, kj["z_diff"], "ohm", dt, cells=out["cells"],
+                      fdtd_s=round(out["seconds_fdtd"], 1))
+        _record(tool, f"eps_eff,odd {geo} vs Kirschning-Jansen", _at(out, p["f_eval"], "eps_eff"), kj["eps_odd"], "", dt)
+    else:
+        err = _record(tool, f"Z_cm {geo} vs Kirschning-Jansen", (z1 + z2) / 4, kj["z_cm"], "ohm", dt,
+                      cells=out["cells"], fdtd_s=round(out["seconds_fdtd"], 1))
+        _record(tool, f"eps_eff,even {geo} vs Kirschning-Jansen", _at(out, p["f_eval"], "eps_eff"), kj["eps_even"], "",
+                dt)
+    assert abs(err) < 0.025, (z1, z2, kj)
+
+
+# sigma such that the skin depth at the top fit frequency (10 MHz) is 2.5 mm, five times the bar's half width: the
+# current is uniform over the section (the internal inductance within 1e-4 of its DC value), Grover's condition.
+# openEMS's PML lies inside the mesh (its last 8 cells): 250 mm of margin graded to 20 mm cells leaves ~100 mm of free
+# space around the loop (with 100 mm of margin and 10 mm cells it left 20 mm, and L came out 2.7 % low). The full
+# volume is meshed: with the loop's plane as a PMC symmetry wall (pmc_z) openEMS gives the bar's cells on that wall no
+# conductivity (R came out 1.32x its DC value, L 0.77 % low), so the symmetry is not used here.
+OPENEMS_LOOP = {"a": 100.0, "b": 50.0, "bar": 1.0, "margin": 250.0, "res_max": 20.0, "fmax": 6e8, "pmc_z": False,
+                "f_fit": [2e6, 4e6, 6e6, 8e6, 10e6]}
+OPENEMS_LOOP["sigma"] = 1 / (math.pi * max(OPENEMS_LOOP["f_fit"]) * MU0 * 2.5e-3**2)
+
+
+def test_openems_loop_inductance(tmp_path):
+    """The 100 x 50 mm loop of 1 x 1 mm bar, fed by a lumped port in a 1 mm gap; L from Im(Z_in) at 2-10 MHz with the
+    self-resonance's omega^2 L C term fitted out, against Grover's 254.878 nH. The FDTD loop inductance converges at
+    first order in the cell size across the bar (measured: 2 cells -5.6 %, 4 cells -2.9 %), so the case runs 2 and 4
+    cells across and the known answer is the Richardson value 2 L(4) - L(2), within 1 %; both runs must show the bar's DC
+    resistance (uniform current, Grover's condition)."""
+    _need_openems()
+    ref = rect_loop(OPENEMS_LOOP["a"] * 1e-3, OPENEMS_LOOP["b"] * 1e-3, 1e-3, 1e-3)
+    r_dc = 1 / (OPENEMS_LOOP["sigma"] * 1e-6) * (2 * (OPENEMS_LOOP["a"] + OPENEMS_LOOP["b"]) - OPENEMS_LOOP["bar"]) * 1e-3
+    loop = "rectangular loop 100 x 50 mm, 1 x 1 mm bar (uniform current)"
+    L, total = {}, 0.0
+    for n in (2, 4):
+        work = tmp_path / f"cells{n}"
+        work.mkdir()
+        out, dt = _openems({"kind": "loop", **OPENEMS_LOOP, "cells_across": n}, work)
+        res = out["results"]
+        total += dt
+        L[n] = res["L_fit"]
+        _record("openEMS " + out["openems"], f"L {loop}, {n} cells across the bar", L[n], ref, "H", dt,
+                cells=out["cells"], fdtd_s=round(out["seconds_fdtd"], 1), C_fit=res["C_fit"], R_2MHz=res["z_re"][0],
+                skin_depth_mm=res["skin_depth_mm_at_fmax_fit"], pml_clearance_mm=res["pml_clearance_mm"])
+        assert res["z_re"][0] == pytest.approx(r_dc, rel=0.03), f"{n} cells: R is not the DC R (current not uniform)"
+    l_ext = 2 * L[4] - L[2]
+    err = _record("openEMS " + out["openems"], f"L {loop}, Richardson 2 L(4) - L(2)", l_ext, ref, "H", total)
+    assert L[2] < L[4] < ref * 1.01, L  # converging from below
+    assert abs(err) < 0.01, (L, l_ext, ref)
+
+
+# =============================================================================================================
+# gerber2ems (Antmicro): openEMS driven from fab outputs, on a 50 ohm trace exported by KiCad
+# =============================================================================================================
+
+G2E = FIX / "gerber2ems"
+
+
+def test_g2e_fixture_is_the_generator_output():
+    """The board, simulation.json and stackup.json are make_g2e_board.py's output byte for byte (the fab files are
+    KiCad's export of that board: `make_g2e_board.py --export`)."""
+    import make_g2e_board as g2e
+
+    for rel, text in g2e.files().items():
+        assert (G2E / rel).read_text() == text, f"gerber2ems/{rel} differs from make_g2e_board.py's output: rerun it"
+    fab = {p.name for p in (G2E / "run" / "fab").iterdir()}
+    assert {"board-F_Cu.gbr", "board-B_Cu.gbr", "board-Edge_Cuts.gbr", "board-PTH.drl", "board-top-pos.csv"} <= fab
+
+
+def test_gerber2ems_trace_impedance(tmp_path):
+    """gerber2ems -a on the exported fab files of `gerber2ems/board.kicad_pcb` (make_g2e_board.py: a 0.35 mm F.Cu
+    trace, 20 mm, over a B.Cu plane through 0.2 mm of er 4.5: the KAT's thin JLC-like line, 49.71 ohm with its 35 um
+    copper by Hammerstad-Jensen = scikit-rf, 52.19 ohm at zero thickness). gerber2ems draws copper as zero-thickness
+    sheets (it reads the stackup's copper thickness and does not use it), so the known answer is Hammerstad-Jensen at
+    t = 0, for the line impedance openEMS measures at gerber2ems's own MSL ports (g2e_driver.py reads their probes after
+    the run), within 5 %: gerber2ems rasterises the Gerbers (pixel_size 5 um) and meshes by its own rules. Its reported
+    |Z| (50 (1 + S11)/(1 - S11), S11 referred to the ports' measured impedance, so not Z0) is recorded as well."""
+    _need(G2E_PY, "gerber2ems", "PCBC_GERBER2EMS_PY")
+    if not (GERBV_DIR / "gerbv").exists():
+        pytest.skip(f"gerbv not installed: nothing at {GERBV_DIR / 'gerbv'} (set PCBC_GERBV)")
+    work = tmp_path / "g2e"
+    shutil.copytree(G2E / "run", work)
+    env = dict(os.environ, PATH=f"{GERBV_DIR}:{G2E_PY.parent}:/usr/bin:/bin")
+    t0 = time.perf_counter()
+    p = subprocess.run([G2E_PY.parent / "gerber2ems", "-a"], cwd=work, env=env, capture_output=True, text=True,
+                       timeout=7200)
+    dt = time.perf_counter() - t0
+    assert p.returncode == 0, p.stdout[-3000:] + p.stderr[-3000:]
+    out, _ = _driver(G2E_PY, "g2e_driver.py", str(work), cwd=work)
+    w, h = 0.35e-3, 0.2e-3
+    z_ref, _ = hj_microstrip(w, h, None, 4.5)
+    f_eval = out["f_eval"]
+    tool = "gerber2ems " + out["gerber2ems"] + " / openEMS " + out["openems"]
+    err = _record(tool, f"trace Z0 (port line impedance) @ {f_eval / 1e9:g} GHz vs Hammerstad-Jensen t=0", out["z_port"],
+                  z_ref, "ohm", dt, z_port2=out["z_port2"], cells=out["cells"])
+    _record(tool, "reported |Z1| (mean over band) vs 50 ohm", out["z_reported_mean"], 50.0, "ohm", dt)
+    assert abs(err) < 0.05, out
 
 
 # =============================================================================================================

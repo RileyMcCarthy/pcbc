@@ -115,6 +115,24 @@ replaced by a silent default.
   it: IPC-2221, IPC-2152, or the larger of the two. Until a board names one, the larger of the two is used — an owner
   preference (§0.3, kind 3), written here — and the record says which standard sized each width.
 
+### 0.4c Production use, openEMS as the final EM check, a fast internal method in the loop (2026-10-25)
+
+Owner: *"let's delete Fast Henry. It would be nice if this tool could be used for production stuff. And then let's actually
+use OpenEMS as the final check, and then some internal method for the internal loop to quickly do this calculation."*
+
+- **pcbc must be usable on boards for sale.** A tool whose licence restricts commercial use is not adopted. FastHenry (the
+  build tested carries MIT's 1994 "internal, noncommercial" header) is removed; KiPI (Triangle mesher, and its README
+  forbids commercial inclusion) falls under the same rule.
+- **openEMS is the final electromagnetic check** (GPL-3, run as its own process, which does not restrict use on commercial
+  boards): impedance and discontinuities of controlled nets, loop and via inductance where a requirement depends on them,
+  crosstalk, and antenna/RF regions. It runs at commit and at the end on the nets and regions a requirement names, never in
+  the inner loop (minutes to hours per run).
+- **The inner loop uses a fast internal method**, custom by this decision (§0.2's stated reason: no fast validated tool
+  with a production licence): closed-form partial and loop inductance of the copper (rectangular conductors, vias, the
+  return path over a plane) and the impedance formulas pcbc already has (scikit-rf where it covers the structure). Each is
+  validated against published values and against openEMS on representative geometries, with the measured error stated, and
+  openEMS stays the judge at commit.
+
 ### 0.5 Open items (2026-10-23)
 
 The audit (`docs/audit.md`: every check and every constant sorted into KiCad DRC, SPICE, external solver, or custom with

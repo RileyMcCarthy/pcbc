@@ -173,3 +173,32 @@ def test_a_spoke_tip_inside_another_pads_relief_does_not_land(tmp_path):
     sp = _spokes(sc)
     assert sum(1 for s in sp if s) == 3, sp
     assert not _joined(sc, "J2.2")
+
+
+R5B = {
+    # a 0.6 mm thermal tongue from the north reaching J2.2's centre: no 45-degree spoke tip lands on 0.6 mm of copper
+    "tongue": [(0.5, 0.5), (40.75, 0.5), (40.75, 7.4), (40.15, 7.4), (40.15, 2.0), (25.0, 2.0), (25.0, 35.5), (0.5, 35.5)],
+    # a 0.6 mm strip from the west ending 0.3 mm short of J2.2's copper, inside its 0.5 mm thermal gap
+    "gap": [(0.5, 0.5), (25.0, 0.5), (25.0, 7.1), (39.3, 7.1), (39.3, 7.7), (25.0, 7.7), (25.0, 35.5), (0.5, 35.5)],
+}
+
+
+@pytest.mark.skipif(not KICAD, reason="KiCad 10 is the arbiter")
+@pytest.mark.parametrize("name", sorted(R5B))
+def test_the_r5b_tongue_and_strip_in_the_gap_leave_j2_to_the_router_as_kicad_does(tmp_path, name):
+    """r5b refute (dev-next 8a6d1cc, without this model): on these two pours the router counted J2.2 joined (the fill
+    within the thermal gap, or over the pad) and KiCad left it unconnected, so the build stopped with router {} against
+    KiCad {'GND': 1} and blamed the Pour line. KiCad lands none of J2.2's spokes on either; the router now lays J2.2 its
+    own link and KiCad agrees: no unconnected item, router and KiCad open links both {}."""
+    from pcbc.build import build_job
+
+    dst = tmp_path / "plane_th"
+    shutil.copytree(FIX, dst, ignore=shutil.ignore_patterns("layout"))
+    b, core = dst / "plane_th.py", dst / "layout.core.py"
+    b.write_text(b.read_text().replace(PLANE, NO_PLANE))
+    core.write_text(core.read_text() + f'Pour("GND", layer="In1.Cu", points={R5B[name]!r}, connect="thermal", clearance=0.2, min_thickness=0.2)\n')
+    result = build_job(b, upto="route", force=True)
+    route = next(s for s in result["steps"] if s.get("stage") == "route")
+    assert result.get("error") is None, result.get("error")
+    assert result["drc"]["unconnected"] == 0 and route["open_links"]["router"] == route["open_links"]["kicad"] == {}, (result["drc"], route["open_links"])
+    assert route["links"]["GND"] == [2, 2], route["links"]

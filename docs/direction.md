@@ -535,6 +535,16 @@ distance), and the object in the way. It never proposes an edit — no rewritten
 same: facts about a placement the tool did not refuse, no proposal. An error must be **true**: it names the
 real cause, never a guess (an error that blames the wrong part is a defect).
 
+**What is in the way of an open link is measured, all of it** (round 5, r5b refute; `route_native.lift_blockers`). An
+open link's fact names every object (a track, a via, a pad, a rule area) whose lifting alone opens a route the router
+accepts, on the board as written, at the link's own numbers and rules, on the router's lattice and on 0.1 mm. No object
+is left out by a ranking: the cells the link reaches from one end are flooded (bends and the via count not counted, so
+the flood holds every cell any search reaches), and a route that lifting one object opens must leave that flood through
+a cell that object alone holds, or through a stub or a direct path it alone refuses, so those objects are every
+candidate; each is decided by the flood grown with it lifted, and the route itself by the router's search. The link's
+own end pads are never named as in its way. Only when no object opens it alone are units lifted (a net's copper, a
+part's pads), the same way.
+
 ## 8. How anything gets believed
 
 The recurring defect in this project is not geometry, it is instrumentation: a check that measures

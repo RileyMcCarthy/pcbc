@@ -1537,7 +1537,8 @@ one symbol per unit (§3.7), and scores 92/100, good.
 **Measured.**
 
 - The waist copy (`pcbc-wt/waist-trial/board`, copied): `check_board` (the PCB registration included) has no finding
-  for the eight parts, where it had 16; each loads with units A and B. Its `schematic.core.py` places each one with a
+  for the eight parts, where it had 16 (two each); each loads with units A and B. Its other 10 findings are four
+  connectors' LCSC pairing, unchanged. Its `schematic.core.py` places each one with a
   bare reference (`SchPlace("U_REF", at=(25.40, 25.40))`, eight lines), which is now refused at :89 naming `U_REF:A,
   U_REF:B`; with the eight lines written `U_REF:A` it loads and checks clean. Its whole sheet (about 230 parts) was not
   drawn in this round: 30 minutes went to power-symbol placement (`_joint_hats`, `_hat_candidates`) before a timeout,
@@ -1547,5 +1548,10 @@ one symbol per unit (§3.7), and scores 92/100, good.
   `U1,U2,U3` on one C398355 row and the CPL three rows.
 - Sheets of boards with no part of units are byte-identical to 528aa04's, sheet and gen file: blinky, buck, c3_usb,
   node and DS2, each with its core and bare (the ten sheets of §2.7), and the 15 other fixture boards that load
-  standalone, both ways (40 sheets). The bench's eight pictures match.
+  standalone, both ways (40 sheets). The bench's eight pictures match. Merged with dev-next (8a6d1cc), the 40 are
+  byte-identical to dev-next's.
 - `tests/test_multiunit.py`: 30 tests, 26 mutations of the behaviour each kills (the mutation is in each docstring).
+  Merged, `test_multiunit`, `test_sch`, `test_sch_core`, `test_sch_auto`, `test_sch_sets`, `test_sch_prims`,
+  `test_sch_score`, `test_sch_tiles`, `test_schematic_bench`, `test_source`, `test_netcheck`, `test_cpl`, `test_parts`,
+  `test_staging_sch_fab` and `test_review_gen` pass with kicad-cli (447; test_source's two STEP tests need the
+  gitignored buck STEP, and pass with it).

@@ -1901,6 +1901,7 @@ FIELDS: dict[str, tuple[str, str]] = {
     "route.bridges": ("ranked", "its fails are gate facts"),
     "route.junctions": ("ranked", "every row is a gate fact"),
     "route.switch_copper": ("reported", "decision 2 (owner, 2026-10-01): a switch node's area is measured and reported, never a gate"),
+    "route.loop_inductance": ("reported", "docs/direction.md §0.4c: each Loop()'s and decap loop's inductance (an upper bound, nH) or the fact that stands in for it, measured and never a gate until a rail declares the ripple and transient its budget is derived from"),
     "route.necks": ("reported", "every pad neck, listed; a narrow piece that is not one is the fab ampacity gate's fact"),
     "route.neck_refusals": ("ranked", "each is the fab ampacity gate's fact (`fab.ampacity`)"),
     "route.path_lengths": ("ranked", "the length gate's facts, ranked by routed mm (`MEASURES`)"),

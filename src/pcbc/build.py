@@ -1998,6 +1998,12 @@ def route_verdict(design, routed: Path, step: dict, entry: dict, *, name: str, o
     roots = [p / "components" for p in Path(routed).resolve().parents if (p / "components").is_dir()][:1]
     gates, gate_fails = text_gates(final_text, design, doc, cs_, notes=step.get("notes") or (), unrouted=unrouted, planes_fails=entry["planes"]["fails"], roots=roots)
     entry.update(gates)
+    # docs/direction.md §0.4c: each declared Loop() and each decap loop's inductance on the emitted, filled board: an
+    # upper bound in nH, or the fact that stands in for it (`loop_measure`). Measured, never a gate: the budget it will
+    # be held to (a rail's ripple over its di/dt) has no input in board.py yet.
+    from .loop_measure import measure_loops
+
+    entry["loop_inductance"] = [r.to_dict() for r in measure_loops(final_text, design, cs_)]
     out["gate_fails"] = [(head, list(fl)) for head, fl in gate_fails]
     out["copper_fails"] = list(gate.get("fails") or [])
     if out["error"]:

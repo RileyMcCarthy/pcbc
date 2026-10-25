@@ -25,7 +25,7 @@ import urllib.request
 from pathlib import Path
 
 from .geom import _graphics_bbox, _iter_tagged, _pads_bbox, box_size_mm
-from .symbol import _CHAR_W, _pins_geom, extract_main_symbol, parse_symbol_layout, symbol_units
+from .symbol import _CHAR_W, _pins_geom, extract_main_symbol, parse_symbol_layout, split_names, sub_symbols, symbol_units, unit_pin_names, unit_text
 
 JLCSEARCH = "https://jlcsearch.tscircuit.com/api/search"
 USER_AGENT = "pcbc/0.1 (+https://github.com/RileyMcCarthy/pcbc)"
@@ -316,6 +316,7 @@ def fetch_lcsc(
                 mod_text=mod_path.read_text(),
                 pins=_pins_geom(extract_main_symbol((dest / sym_name).read_text())[1]),
                 report=report,
+                units=unit_pin_names((dest / sym_name).read_text()),
             )
         )
         wrote = True
@@ -345,6 +346,7 @@ def part_py_text(
     mod_text: str,
     pins: list[dict],
     report: dict,
+    units: dict[str, tuple[str, ...]] | None = None,
 ) -> str:
     prefix = guess_prefix(category)
     kind = "th" if "(attr through_hole" in mod_text or ("thru_hole" in mod_text and " smd " not in mod_text) else "ic"
@@ -364,6 +366,10 @@ def part_py_text(
             line = "#      "
         line += " " + it
     pin_lines.append(line)
+    # A symbol of more than one unit: the sheet draws each unit as its own symbol, and schematic.core.py names one as
+    # REF:UNIT (docs/schematic-layout.md §3.7).
+    for letter, names in (units or {}).items():
+        pin_lines.append(f"# Unit {letter} (REF:{letter} in schematic.core.py): {' '.join(names)}")
     cat = f"# {_comment(category)}. " if category else "# "
     head = f"{cat}Fetched from LCSC {_comment(lcsc)} by pcbc fetch; library quality {report['grade']} ({report['score']}/100).\n"
     kind_line = '    kind="th",\n' if kind == "th" else ""
@@ -424,8 +430,16 @@ def score_symbol(text: str) -> dict:
         penalty += pts
 
     units = symbol_units(text)
+    # A symbol of more than one unit draws each unit as its own symbol (docs/schematic-layout.md §3.7): its pins are
+    # judged unit by unit (pins of unit A and unit B may share a spot, each on its own symbol), and the De Morgan body
+    # style is not drawn. `groups` is the pins each drawn symbol carries.
+    groups = [pins]
     if units > 1:
-        add("fail", 40, f"{units} units (A, B, ...): pcbc draws one unit per symbol")
+        _head, subs = sub_symbols(block)
+        pins = [p for u, st, t in subs if st in (0, 1) for p in _pins_geom(t)]
+        groups = [_pins_geom(unit_text(text, u)) for u in sorted({u for u, _s, _t in subs} - {0})]
+        for name, where in split_names(text):
+            add("fail", 30, f"pin name {name!r} is on {len(where)} units with different pads ({', '.join(where)}); board.py binds a pin by its name, so those pads would be one node")
     if not pins:
         add("fail", 100, "no pins")
         return {"findings": findings, "pins": [], "penalty": penalty}
@@ -439,10 +453,12 @@ def score_symbol(text: str) -> dict:
     if off:
         add("fail", 30, f"pin ends off the {GRID} mm grid: {_some(off)}; wires cannot meet them")
 
-    ends: dict[tuple[float, float], list[str]] = {}
-    for p in pins:
-        ends.setdefault((round(p["x"], 2), round(p["y"], 2)), []).append(p["number"])
-    stacked = [v for v in ends.values() if len(v) > 1]
+    stacked = []
+    for group in groups:
+        ends: dict[tuple[float, float], list[str]] = {}
+        for p in group:
+            ends.setdefault((round(p["x"], 2), round(p["y"], 2)), []).append(p["number"])
+        stacked += [v for v in ends.values() if len(v) > 1 and v not in stacked]
     if stacked:
         add("fail", 30, f"pins drawn on top of each other: {_some(['/'.join(v) for v in stacked])}")
 
@@ -450,7 +466,7 @@ def score_symbol(text: str) -> dict:
     if wide:
         add("warn", 15, f"pin numbers {_some(wide)} are wider than their {pins[0]['length']:g} mm pins and print into the body; lengthen the pins or hide numbers")
 
-    close = _too_close(pins)
+    close = list(dict.fromkeys(c for group in groups for c in _too_close(group)))
     if close:
         add("warn", 10, f"pins closer than 2.54 mm on one edge: {_some(close)}; names collide and labels have no room")
 
@@ -469,6 +485,8 @@ def score_symbol(text: str) -> dict:
     if layout.get("core_bbox") is None:
         add("warn", 10, "no body outline: only pins are drawn")
 
+    if units > 1:  # the largest unit is the largest symbol drawn
+        layout = max((parse_symbol_layout(unit_text(text, u)) for u in range(1, units + 1)), key=lambda lay: box_size_mm(lay["bbox"]))
     bw, bh = box_size_mm(layout["bbox"])
     if max(bw, bh) > 120:
         add("info", 0, f"large symbol ({bw:.0f} × {bh:.0f} mm)")

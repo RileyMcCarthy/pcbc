@@ -38,7 +38,10 @@ _FONT_H = 1.27
 
 
 def parse_symbol_pins(path: Path) -> dict[str, Pin]:
-    text = Path(path).read_text()
+    return _pins_from_text(Path(path).read_text())
+
+
+def _pins_from_text(text: str) -> dict[str, Pin]:
     grouped: dict[str, list[str]] = {}
     etypes: dict[str, str] = {}
     start = 0
@@ -56,7 +59,8 @@ def parse_symbol_pins(path: Path) -> dict[str, Pin]:
         name = (nm.group(1) if nm else "").strip() or num.group(1)
         if name == "~":
             name = num.group(1)
-        grouped.setdefault(name, []).append(num.group(1))
+        if num.group(1) not in grouped.setdefault(name, []):  # a De Morgan body style draws the same pin again
+            grouped[name].append(num.group(1))
         tp = _PIN_TYPE.search(block)
         if name not in etypes and tp:
             etypes[name] = tp.group(1)
@@ -72,11 +76,73 @@ _UNIT_NAME = re.compile(r'\(symbol\s+"[^"]+_(\d+)_\d+"')
 
 
 def symbol_units(text: str) -> int:
-    """How many units the main symbol has (sub-symbols NAME_<unit>_<style>;
-    unit 0 is shared graphics). easyeda2kicad makes single-unit symbols."""
+    """How many units the main symbol has (sub-symbols NAME_<unit>_<style>; unit 0 is what every unit shares).
+    A dual op-amp has two (three when its supply pins are a unit of their own, as KiCad's library draws them)."""
     _name, block = extract_main_symbol(text)
     units = {int(m.group(1)) for m in _UNIT_NAME.finditer(block)} - {0}
     return max(len(units), 1)
+
+
+def unit_letter(unit: int) -> str:
+    """The letter KiCad shows after the reference for `unit` (1 -> A, 26 -> Z, 27 -> AA): what `schematic.core.py`
+    writes after the colon to name one unit (``"U1:B"``)."""
+    out = ""
+    n = int(unit)
+    while n > 0:
+        n, r = divmod(n - 1, 26)
+        out = chr(ord("A") + r) + out
+    return out
+
+
+def sub_symbols(block: str) -> tuple[str, list[tuple[int, int, str]]]:
+    """The main symbol `block` split into its header (the block with every sub-symbol cut out: the properties) and its
+    sub-symbols as (unit, body style, text). Unit 0 is drawn on every unit, body style 0 in both styles."""
+    head: list[str] = []
+    subs: list[tuple[int, int, str]] = []
+    first = block.find("(symbol ")
+    i = block.find("(symbol ", first + 1)
+    last = 0
+    while i >= 0:
+        end = matching_paren(block, i)
+        m = re.match(r'\(symbol\s+"[^"]*_(\d+)_(\d+)"', block[i:])
+        if m:
+            subs.append((int(m.group(1)), int(m.group(2)), block[i : end + 1]))
+            head.append(block[last:i])
+            last = end + 1
+        i = block.find("(symbol ", end + 1)
+    head.append(block[last:])
+    return "".join(head), subs
+
+
+def unit_text(text: str, unit: int) -> str:
+    """The main symbol as unit `unit` draws it: its properties, the unit's own sub-symbols and the shared ones (unit 0),
+    body style 1 only (the De Morgan alternate is not drawn)."""
+    _name, block = extract_main_symbol(text)
+    head, subs = sub_symbols(block)
+    keep = [t for u, s, t in subs if u in (0, unit) and s in (0, 1)]
+    body = head.rstrip()
+    return body[:-1] + "\n".join(keep) + ")"
+
+
+def unit_pins(text: str) -> dict[int, list[str]]:
+    """unit -> the pin numbers it draws, for a symbol of more than one unit (empty for one unit). A pin of unit 0 is
+    drawn on every unit and is listed under each; body style 2 (De Morgan) is not drawn."""
+    if symbol_units(text) < 2:
+        return {}
+    _name, block = extract_main_symbol(text)
+    _head, subs = sub_symbols(block)
+    shared = [p["number"] for u, s, t in subs if u == 0 and s in (0, 1) for p in _pins_geom(t)]
+    out: dict[int, list[str]] = {}
+    for u, s, t in sorted(subs, key=lambda x: (x[0], x[1])):
+        if u == 0 or s not in (0, 1):
+            continue
+        out.setdefault(u, [])
+        for p in _pins_geom(t):
+            if p["number"] not in out[u]:
+                out[u].append(p["number"])
+    for u in out:
+        out[u] = list(dict.fromkeys(out[u] + shared))
+    return out
 
 
 def extract_main_symbol(text: str) -> tuple[str, str]:
@@ -218,3 +284,51 @@ def parse_symbol_layout(text: str) -> dict:
         "prop_val": props.get("Value", (bbox[2] + 1.5, -1.27)),
         "pins": pins,
     }
+
+
+def unit_pin_names(text: str, pins: dict[str, Pin] | None = None) -> dict[str, tuple[str, ...]]:
+    """unit letter -> the pin names (as `parse_symbol_pins` names them: what board.py binds) that unit draws, for a
+    symbol of more than one unit; empty for one unit. A name drawn on several units is listed under each."""
+    by_unit = unit_pins(text)
+    if not by_unit:
+        return {}
+    if pins is None:
+        pins = _pins_from_text(text)
+    name_of = {pad: name for name, pin in pins.items() for pad in pin.pads}
+    return {unit_letter(u): tuple(dict.fromkeys(name_of[n] for n in nums if n in name_of)) for u, nums in sorted(by_unit.items())}
+
+
+def split_names(text: str) -> list[tuple[str, list[str]]]:
+    """Pin names of a symbol of more than one unit that two units draw on different pads, a pin of unit 0 aside:
+    (name, ["A:3", "B:5"]). board.py binds a pin by its name, so those pads would be one node."""
+    by_unit = unit_pins(text)
+    if not by_unit:
+        return []
+    _name, block = extract_main_symbol(text)
+    _head, subs = sub_symbols(block)
+    shared = {p["number"] for u, s, t in subs if u == 0 for p in _pins_geom(t)}
+    seen: dict[str, dict[int, set[str]]] = {}
+    etype: dict[str, str] = {}
+    for u, s, t in subs:
+        if u == 0 or s not in (0, 1):
+            continue
+        for p in _pins_geom(t):
+            if p["number"] in shared:
+                continue
+            name = (p["name"] or "").strip() or p["number"]
+            name = p["number"] if name == "~" else name
+            seen.setdefault(name, {}).setdefault(u, set()).add(p["number"])
+            etype.setdefault(name, p["type"])
+    out = []
+    for name, units in seen.items():
+        if len(units) < 2 or etype.get(name) in ("power_in", "power_out"):
+            continue
+        if len({frozenset(v) for v in units.values()}) == 1:
+            continue  # the same pads on every unit: one pin drawn twice
+        out.append((name, [f"{unit_letter(u)}:{'/'.join(sorted(v, key=_num_key))}" for u, v in sorted(units.items())]))
+    return out
+
+
+def _num_key(num: str) -> tuple:
+    m = re.match(r"([A-Za-z]*)(\d+)(.*)", num)
+    return (m.group(1), int(m.group(2)), m.group(3)) if m else (num, 0, "")

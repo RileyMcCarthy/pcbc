@@ -340,7 +340,9 @@ def test_report_says_how_to_share_a_node(tmp_path: Path):
     assert not [i for i in report["issues"] if "carries its own" in i], report["issues"]
 
 
-def test_multi_unit_symbols_are_refused(tmp_path: Path):
+def test_a_second_unit_drawing_the_same_pins_is_refused(tmp_path: Path):
+    """A part of two units loads and is drawn unit by unit (tests/test_multiunit.py); a second unit that draws the first
+    unit's pins again is refused, a pad carrying one pin."""
     import shutil
 
     from pcbc.language import check_board
@@ -361,8 +363,8 @@ def test_multi_unit_symbols_are_refused(tmp_path: Path):
     sym.write_text(text)
     board = tmp_path / "node.py"
     copy_board_file(board, src / "node.py")
-    fails = [f for f in check_board(board, pcb=False) if "units" in f]
-    assert fails and fails[0].startswith("U5:") and "2 units" in fails[0], fails
+    fails = [f for f in check_board(board, pcb=False) if f.startswith("U5:")]
+    assert fails and "pin numbers repeat" in fails[0] and not any("units" in f for f in fails), fails
 
 
 def test_a_series_resistor_lies_in_line_with_its_pin():

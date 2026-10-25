@@ -188,7 +188,7 @@ def text_zone(part) -> tuple[float, float, float, float]:
     part, above a horizontal one."""
     x0, y0, x1, y1 = body_aabb(part)
     cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
-    w = max(text_w(part.ref), text_w(getattr(part, "display", "") or ""))
+    w = max(text_w(getattr(part, "shown", part.ref)), text_w(getattr(part, "display", "") or ""))
     vertical = abs(pin_outward(part, part.pins[0])[1]) > 0.5
     if vertical:
         return (x1 + 0.8, cy - 1.8, x1 + 0.8 + w, cy + 1.8)

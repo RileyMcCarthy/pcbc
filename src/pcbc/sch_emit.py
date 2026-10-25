@@ -92,6 +92,17 @@ class Part:
     prop_val: tuple[float, float] = (0.0, 0.0)
     text_ref: tuple[float, float, str | None, int] | None = None
     text_val: tuple[float, float, str | None, int] | None = None
+    # One unit of a part of several (sch_units): `ref` is its key ("U1:B"), `refdes` the part's reference ("U1") its
+    # Reference field holds, `unit` the unit's number. A one-unit part has refdes "" and unit 1.
+    refdes: str = ""
+    unit: int = 1
+
+    @property
+    def shown(self) -> str:
+        """The reference as KiCad draws it: ``U1B`` for unit B of U1."""
+        if not self.refdes:
+            return self.ref
+        return self.refdes + self.ref.split(":", 1)[1]
 
 
 def _kind(ref: str) -> str:
@@ -716,14 +727,14 @@ def _instance(part: Part) -> SheetSymbol:
     vang = (vvis - rot) % 180
     at = (_q4(part.x), _q4(part.y))
     fields = (
-        SheetField("Reference", part.ref, (_q4(rwx), _q4(rwy)), float(rang if part.text_ref else ang), hide=bool(getattr(part, "hide_ref", False)), justify=(rjust,) if rjust else ()),
+        SheetField("Reference", part.refdes or part.ref, (_q4(rwx), _q4(rwy)), float(rang if part.text_ref else ang), hide=bool(getattr(part, "hide_ref", False)), justify=(rjust,) if rjust else ()),
         SheetField("Value", part.display, (_q4(vwx), _q4(vwy)), float(vang if part.text_val else ang), hide=bool(getattr(part, "hide_val", False)), justify=(vjust,) if vjust else ()),
         # KiCad writes these three on every symbol it saves (`kicad-cli sch upgrade`): empty, at the symbol's origin.
         SheetField("Footprint", "", at, 0.0),
         SheetField("Datasheet", "", at, 0.0),
         SheetField("Description", "", at, 0.0),
     )
-    return SheetSymbol(part.lib_id, at, float(rot), part.mirror if part.mirror in ("x", "y") else None, uuid=_uid(f"sym:{part.ref}"), fields=fields, pins=pins)
+    return SheetSymbol(part.lib_id, at, float(rot), part.mirror if part.mirror in ("x", "y") else None, unit=part.unit, uuid=_uid(f"sym:{part.ref}"), fields=fields, pins=pins)
 
 
 def _degree(nets: list[dict]) -> dict[str, int]:
@@ -803,11 +814,14 @@ def _parts_from_design(design: Design, kinds: dict[str, str] | None = None) -> l
             hw = max(abs(bbox[0]), abs(bbox[2]))
             hh = max(abs(bbox[1]), abs(bbox[3]))
         else:
+            sp = symbol_path(inst.part)
+            if sp and sp.exists() and len(inst.part.units) > 1:
+                parts.extend(_unit_parts(inst, sp, pnets))
+                continue
             kind = "box"
             lib_sexp = None
             lib_id = re.sub(r"[^A-Za-z0-9_.-]", "_", inst.part.name)[:40]
             pins = []
-            sp = symbol_path(inst.part)
             layout = None
             if sp and sp.exists():
                 raw_text = sp.read_text()
@@ -868,6 +882,45 @@ def _parts_from_design(design: Design, kinds: dict[str, str] | None = None) -> l
             )
         )
     return parts
+
+
+def _unit_parts(inst, sp: Path, pnets: dict[str, str]) -> list[Part]:
+    """One sheet symbol per unit of a part whose symbol has several (sch_units): each takes the unit's own drawing and
+    pins (a shared pin, unit 0, on every unit, wired on each), keyed ``REF:UNIT``, all with the part's one Reference."""
+    from .symbol import unit_letter, unit_pins, unit_text
+
+    raw_text = sp.read_text()
+    lib_id, raw = extract_main_symbol(raw_text)
+    lib_sexp = "\t\t" + raw.replace("\n", "\n\t\t") + "\n"
+    out = []
+    for u, nums in sorted(unit_pins(raw_text).items()):
+        layout = parse_symbol_layout(unit_text(raw_text, u))
+        pins = [
+            PinDef(gp["number"], gp["name"], gp["x"], gp["y"], gp["rot"], pnets.get(gp["number"], ""), float(gp.get("length", 2.54)))
+            for gp in layout["pins"]
+            if gp["number"] in nums
+        ]
+        bbox = layout["bbox"]
+        out.append(
+            Part(
+                ref=f"{inst.ref}:{unit_letter(u)}",
+                lib_id=lib_id,
+                display=inst.value or inst.part.value or inst.part.mpn,
+                kind="box",
+                pins=pins,
+                hw=max(abs(bbox[0]), abs(bbox[2])),
+                hh=max(abs(bbox[1]), abs(bbox[3])),
+                bbox=bbox,
+                body_bbox=layout.get("body_bbox", bbox),
+                core_bbox=layout.get("core_bbox", bbox),
+                lib_sexp=lib_sexp,
+                prop_ref=layout["prop_ref"],
+                prop_val=layout["prop_val"],
+                refdes=inst.ref,
+                unit=u,
+            )
+        )
+    return out
 
 
 def _degree_parts(parts: list[Part]) -> dict[str, int]:
@@ -2200,7 +2253,7 @@ def _occupy_text(sheet: _Sheet, part: Part, r, v) -> None:
     part.text_ref = _file_spot(part, r)
     part.text_val = _file_spot(part, v)
     if not getattr(part, "hide_ref", False):
-        sheet.occupy(_text_box(part.ref, *r), "ref", part.ref)
+        sheet.occupy(_text_box(part.shown, *r), "ref", part.ref)
     if not getattr(part, "hide_val", False):
         sheet.occupy(_text_box(part.display, *v), "value", part.ref)
 
@@ -2712,7 +2765,7 @@ def _annotate(
                 # after the symbols, and moved if that spot is taken.
                 rx, ry = _prop_world(p, p.prop_ref)
                 vx, vy = _prop_world(p, p.prop_val)
-                sheet.occupy(_prop_box(p.ref, rx, ry, None), "reserve", p.ref)
+                sheet.occupy(_prop_box(p.shown, rx, ry, None), "reserve", p.ref)
                 sheet.occupy(_prop_box(p.display, vx, vy, None), "reserve", p.ref)
         else:
             sheet.occupy(body_aabb(p), "symbol", p.ref)

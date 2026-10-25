@@ -260,3 +260,238 @@ def test_the_session_is_the_build_after_a_commit_with_the_router_off(tmp_path):
     assert stamp["traced"]["env"]["PCBC_ROUTER"] == "off" and stamp["traced"]["env"]["PCBC_PATTERNS"] is None
     cur, why = stale_reason(lay, board)
     assert cur == "place" and why == "the environment changed since the route stage read it: PCBC_ROUTER was 'off', now unset", (cur, why)
+    # Round 7: re-opening the gen needs no --router off: the session takes the switch its route stamp records.
+    reopened = _ok(["open", str(board)])
+    assert reopened["from"] == "gen" and reopened["switches"]["router"] == "off", reopened
+    assert reopened["switches_from"]["router"] == "the last build's route stamp (PCBC_ROUTER='off' when the route stage ran)", reopened["switches_from"]
+
+
+# --- round 7: draw fixes the geometry the commit would refuse (docs/ai-tools.md §17.7) ------------------
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+
+def _fixture(rel: str, dst: Path, edits=()) -> Path:
+    """A scratch copy of a test fixture board (`tests/fixtures/<rel>`), with its layout.core.py and schematic.core.py."""
+    src = FIXTURES / rel
+    d = dst / src.stem
+    d.mkdir(parents=True, exist_ok=True)
+    for name in (src.name, "layout.core.py", "schematic.core.py"):
+        if (src.parent / name).exists():
+            text = (src.parent / name).read_text()
+            if name == src.name:
+                for old, new in edits:
+                    assert text.count(old) == 1, old
+                    text = text.replace(old, new)
+            (d / name).write_text(text)
+    return d / src.name
+
+
+def _turns(pts) -> list[float]:
+    """The turn, in degrees, at every inner vertex of a polyline whose copper stays on one layer there ([x, y] or
+    [x, y, L]; a vertex [x, y, L1, L2] is a layer change and has no turn on one layer)."""
+    import math
+
+    out = []
+    for a, b, c in zip(pts, pts[1:], pts[2:]):
+        if len(b) == 4:
+            continue
+        t1 = math.atan2(b[1] - a[1], b[0] - a[0])
+        t2 = math.atan2(c[1] - b[1], c[0] - b[0])
+        out.append(round(abs((math.degrees(t2 - t1) + 180.0) % 360.0 - 180.0), 6))
+    return out
+
+
+def test_draw_cuts_every_turn_sharper_than_45_degrees(tmp_path):
+    """KiCad's track_angle rule (dru.py `pcbc_geometry_angles`: 135 degrees or more between two segments) makes every
+    90 degree corner a DRC item, which a commit refuses. Draw cuts each into two 45 degree turns: the smallest cut that
+    leaves no leg under 0.2 mm and is legal (the grid rules included, so a cut never enters a pad off its axes). On
+    D1.1's stub, which is only a grid step past the pad, no such cut fits, so the leg beyond the corner moves out
+    parallel to itself until one does; a corner of the AI's own is cut the same way."""
+    from pcbc.tool_draw import cut_corner
+
+    board = _copy("blinky", tmp_path)
+    _ok(["open", str(board), "--from", "core"])
+    res = _ok(["draw", str(board), "LED", "--pts", "10.5,12.5;10.0,12.0;9.46,12.5", "--dry"])
+    assert res["polylines"] == [[[10.5, 12.5, "F.Cu"], [10.5, 12.1, "F.Cu"], [10.35, 11.95, "F.Cu"], [9.61, 11.95, "F.Cu"], [9.46, 12.1, "F.Cu"], [9.46, 12.5, "F.Cu"]]], res["polylines"]
+    assert [(c["at"], c["turn_deg"], c["micro"]) for c in res["chamfers"]] == [([10.5, 12.0], 90, False), ([9.46, 11.95], 90, False)], res["chamfers"]
+    assert res["chamfers"][0]["shift"].startswith("the leg from it to (9.46,12) moved 0.05 mm parallel to itself"), res["chamfers"][0]
+    assert any(f.startswith("polyline 1: the corner at (10.5,12) turned 90 degrees (KiCad's track_angle") for f in res["snapped"]), res["snapped"]
+    assert max(_turns(res["polylines"][0])) == 45 and res["notes"] == [], (res["notes"], _turns(res["polylines"][0]))
+    assert _grid_facts(board, res["pieces"]) == []
+    res = _ok(["draw", str(board), "LED", "--pts", LED_VIAS, "--dry"])
+    assert [(c["at"], c["cut"]) for c in res["chamfers"]] == [([11.4, 13.3], [[11.4, 13.15], [11.25, 13.3]])], res["chamfers"]
+    assert max(_turns(res["polylines"][0])) == 45
+    # the cut's geometry: two 45 degree turns from a 90 degree corner, on axes and on diagonals; three from 135
+    assert cut_corner((0, 0), (1, 0), (0, -1), 150_000) == ([(-150_000, 0), (0, -150_000)], 150_000, 150_000)
+    assert cut_corner((0, 0), (1, 1), (1, -1), 200_000) == ([(-100_000, -100_000), (100_000, -100_000)], 100_000, 100_000)
+    assert cut_corner((0, 0), (1, 0), (-1, 1), 100_000) == ([(-300_000, 0), (-200_000, 100_000), (-200_000, 200_000)], 300_000, 200_000)
+
+
+LED_IN_PADS = "10.5,12.5@B.Cu;12.0,12.5;12.0,13.5;9.46,13.5;9.46,12.5@F.Cu"
+"""blinky's LED with both layer changes written inside its pads: at D1.1 (F.Cu, the copper leaves on B.Cu) and at R1.2
+(F.Cu, the copper arrives on B.Cu)."""
+
+
+def test_a_layer_change_drawn_in_a_pad_moves_its_via_out_along_the_leg(tmp_path):
+    """Fab refuses a via in an SMD pad of its own net (the router's `via_legal`). Draw moves the via along the leg that
+    keeps the pad joined to the nearest spot where it is legal and leaves no leg under 0.2 mm, and says so: out of D1.1
+    along the leg leaving it (F.Cu runs on to the via), out of R1.2 back along the leg arriving (F.Cu runs from the via
+    into the pad). A via group moves the same way, every barrel clear of the pad (the neck fixture's 3 A link, four
+    barrels). At a through-hole pad on both layers the pad's barrel is the layer change: no via."""
+    board = _copy("blinky", tmp_path)
+    _ok(["open", str(board), "--from", "core"])
+    res = _ok(["draw", str(board), "LED", "--pts", LED_IN_PADS, "--dry"])
+    assert [p["at"] for p in res["pieces"] if p["kind"] == "via"] == [[11.3, 12.5], [9.46, 13.35]], res["pieces"]
+    assert [(m["pad"], m["from"], m["to"], m["along"], m["layer"]) for m in res["vias_moved"]] == [
+        ("D1.1", [10.5, 12.5], [11.3, 12.5], "leaving", "F.Cu"), ("R1.2", [9.46, 12.5], [9.46, 13.35], "arriving", "F.Cu")], res["vias_moved"]
+    fcu = sorted((tuple(p["a"]), tuple(p["b"])) for p in res["pieces"] if p["kind"] == "seg" and p["layer"] == "F.Cu")
+    assert fcu == [((9.46, 13.35), (9.46, 12.5)), ((10.5, 12.5), (11.3, 12.5))], "each pad stays joined on its own layer"
+    assert any("put its via in or against pad D1.1 (fab refuses a via in an SMD pad of its own net" in f and "to (11.3,12.5)" in f for f in res["snapped"]), res["snapped"]
+    assert res["open_after"] == 0 and res["notes"] == [] and _grid_facts(board, res["pieces"]) == []
+
+    neck = _fixture("d14/neck.py", tmp_path)
+    _ok(["open", str(neck), "--from", "core"])
+    res = _ok(["draw", str(neck), "PWR", "--pts", "20.5375,10@B.Cu;20.5375,3;4,3;4,10@F.Cu;7.49,10", "--dry"])
+    (m,) = res["vias_moved"]
+    assert (m["pad"], m["from"], m["to"], m["along"]) == ("R2.1", [20.5375, 10.0], [20.5375, 8.55], "leaving"), m
+    g1, g2 = res["via_groups"]
+    assert g1["barrels"] == [[20.5375, 8.55], [20.5375, 7.6], [20.5375, 6.65], [20.5375, 5.7]], g1
+    # the second change, at (4,10), turned 90 degrees: its group's landing would meet a leg there, so the corner is cut
+    # and the change sits at the cut's end on the leg its group lies along
+    assert g2["at"] == [4.0, 9.85] and g2["barrels"][-1] == [4.0, 9.85], g2
+    assert [c.get("layer_change") for c in res["chamfers"]] == [None, None, [4.0, 9.85]], res["chamfers"]
+
+    buck = _copy("buck", tmp_path)
+    _ok(["open", str(buck), "--from", "core"])
+    res = _ok(["draw", str(buck), "VIN", "--layer", "B.Cu", "--pts", "4.8,8.3@F.Cu;4.8,11.6;9,11.6", "--dry"])
+    assert res["vias"] == 0 and res["polylines"][0][0] == [4.8, 8.3, "B.Cu", "F.Cu"], res
+    assert "is inside pad J_IN.1, a through-hole pad of VIN on B.Cu and F.Cu: its barrel joins the layers, so no via is placed" in res["snapped"][-1], res["snapped"]
+
+
+NECK_PTS = "7.49,10;5,10;5,5;20.5,5;20.5,10"
+"""The neck fixture's 3 A link (2.276 mm) drawn out of R1.1 west (away from R1.2 [GND], 0.48 mm beside it), round
+the top and down into R2.1."""
+
+
+def test_a_path_wider_than_its_pad_leaves_it_through_a_neck(tmp_path):
+    """Decision 1 (docs/direction.md §5b), as the router applies it: a 3 A link (2.276 mm) leaves R1.1, an 0402 pad
+    0.64 mm across, 0.48 mm from R1.2 [GND]: at full width the leg is not legal, so draw leaves R1.1 at the pad's own
+    width for the shortest step past its edge that makes the copper legal (0.4 mm, within PAD_NECK_MAX_MM) and runs on
+    at full width: the router's own neck, (7.49,10)-(6.82,10) at 0.64 mm (test_d14_decisions). The build's neck rule
+    (`route_verify.pad_necks`) lists it and refuses nothing. R2.1, narrower than the path too, is entered at full
+    width, which is legal there; and at 2 A (1.09 mm) R1.1 needs no neck either."""
+    from pcbc.route_verify import gate_roles, pad_necks
+    from pcbc.tool import _ctx, session_text
+
+    board = _fixture("d14/neck.py", tmp_path)
+    _ok(["open", str(board), "--from", "core"])
+    res = _ok(["draw", str(board), "PWR", "--pts", NECK_PTS])
+    (nk,) = res["necks"]
+    assert {k: nk[k] for k in ("pad", "layer", "width_mm", "across_mm", "length_mm", "into", "at", "to")} == {
+        "pad": "R1.1", "layer": "F.Cu", "width_mm": 0.64, "across_mm": 0.64, "length_mm": 0.4, "into": "full-width copper", "at": [7.49, 10.0], "to": [6.82, 10.0]}, nk
+    narrow = [(p["a"], p["b"], p["w"]) for p in res["pieces"] if p["kind"] == "seg" and p["w"] < 2.276]
+    assert narrow == [([7.49, 10.0], [6.82, 10.0], 0.64)], narrow
+    assert any(f.startswith("polyline 1: neck at R1.1 on F.Cu: 0.64 mm wide (R1.1 is 0.64 mm across) for 0.4 mm past its edge, into full-width copper")
+               and "not legal: copper against R1.2 [GND]" in f for f in res["snapped"]), res["snapped"]
+    assert res["closed"] == ["PWR:R1.1->R2.1"] and max(_turns(res["polylines"][0])) == 45
+    ctx = _ctx(board)
+    text, _h = session_text(ctx)
+    necks, refused = pad_necks(text, ctx.st.job.constraints, gate_roles(text, ctx.st.job.constraints))
+    assert [(n["pad"], n["width_mm"], n["length_mm"], n["into"]) for n in necks] == [("R1.1", 0.64, 0.4, "full-width copper")] and refused == [], (necks, refused)
+
+    two = _fixture("d14/neck.py", tmp_path / "2A", [('Path("PWR", "R1.1", "R2.1", amps=3)', 'Path("PWR", "R1.1", "R2.1", amps=2)')])
+    _ok(["open", str(two), "--from", "core"])
+    res = _ok(["draw", str(two), "PWR", "--pts", NECK_PTS, "--dry"])
+    assert res["necks"] == [] and {p["w"] for p in res["pieces"] if p["kind"] == "seg"} == {1.09}, res["necks"]
+
+
+def test_draw_pair_lays_both_halves_as_one_object_at_the_compiled_pitch(tmp_path):
+    """`draw --pair P,N`: the polyline is the pair's centreline, snapped and straightened as any polyline and its turns
+    cut to 45 degrees; the halves are its offsets at the compiled pitch (`route_pair.pair_pitch`: 0.127 mm + 0.1554 mm
+    gap), so they run parallel and coupled; each half joins its net's pads nearest the centreline's ends, leaving them
+    straight, judged with the partner half on the board. Both links close, as locks of their nets. A join whose best way
+    would cross a pad of the partner (R2.1's straight north past R1.1) takes the next legal way. Not a pair, a width, a
+    layer change: refused."""
+    from pcbc.route_pair import offset
+
+    board = _fixture("pair/pair.py", tmp_path)
+    _ok(["open", str(board), "--from", "core"])
+    res = _ok(["draw", str(board), "--pair", "D_P,D_N", "--pts", "6.52,8.52;20,8.5;20,13;32.5,13"])
+    assert (res["width_mm"], res["gap_mm"], res["pitch_mm"], res["layer"]) == (0.127, 0.1554, 0.2824, "F.Cu"), res
+    assert res["stations"] == {"D_P": ["R1.1", "R3.1"], "D_N": ["R2.1", "R4.1"]}
+    assert res["snapped"][0] == "polyline 1 point 1 (6.52,8.52) moved 0.0283 mm to (6.5,8.5): onto the 0.05 mm grid", res["snapped"]
+    assert res["centreline"] == [[6.5, 8.5], [19.75, 8.5], [20.0, 8.75], [20.0, 12.75], [20.25, 13.0], [32.5, 13.0]], res["centreline"]
+    hp, hn = offset([tuple(p) for p in res["centreline"]], +res["pitch_mm"] / 2.0), offset([tuple(p) for p in res["centreline"]], -res["pitch_mm"] / 2.0)
+    for half, want in ((res["halves"]["D_P"], hp), (res["halves"]["D_N"], hn)):
+        inner = [list(p) for p in want[1:-1]]
+        assert all(p in half for p in inner), (half, inner)  # every corner of the coupled run is the centreline's offset
+    assert res["coupled_mm"] > 29 and res["open_after"] == {"D_P": 0, "D_N": 0} and sorted(res["closed"]) == ["D_N:R2.1->R4.1", "D_P:R1.1->R3.1"], res
+    assert all(p["w"] == 0.127 for p in res["pieces"]) and {p["net"] for p in res["pieces"]} == {"D_P", "D_N"}
+    for half in res["halves"].values():
+        assert max(_turns(half)) == 45, _turns(half)
+    assert _grid_facts(board, res["pieces"]) == [] and res["notes"] == []
+    assert set(_ok(["state", str(board)])["locks"]) == {"D_P", "D_N"}
+    _ok(["rip", str(board), res["call"]])
+    res = _ok(["draw", str(board), "--pair", "D_P,D_N", "--pts", "6.5,5;32.5,5", "--dry"])
+    assert res["halves"]["D_N"][:3] == [[4.44, 10.5], [4.44, 10.13], [6.5, 8.07]], res["halves"]["D_N"]
+    code, bad = run(["draw", str(board), "--pair", "D_P,GND", "--pts", "6.5,8.5;32.5,8.5"])
+    assert code == 1 and bad["facts"] == ["--pair D_P,GND: board.py declares no Pair of D_P and GND (D_P's partner is D_N)"], bad
+    code, bad = run(["draw", str(board), "--pair", "D_P,D_N", "--pts", "6.5,8.5;32.5,8.5", "--width", "0.2"])
+    assert code == 1 and bad["facts"][0].startswith("--width: a pair is drawn at its compiled width and gap"), bad
+    code, bad = run(["draw", str(board), "--pair", "D_P,D_N", "--pts", "6.5,8.5;20,8.5@B.Cu;32.5,8.5"])
+    assert code == 1 and bad["facts"][0].startswith("--pair: a pair is drawn on one layer"), bad
+
+
+def test_a_reopened_session_keeps_its_build_switches(tmp_path, monkeypatch):
+    """Round 7: `pcbc tool open` with no --router/--patterns, and neither PCBC_ROUTER nor PCBC_PATTERNS set, takes the
+    switches the session had (and, opening a gen, the ones its route stamp records), so a router-off session re-opened
+    stays router-off: its builds lay no searched copper. A flag or the environment still decides when given."""
+    from pcbc.tool import remembered_switches
+
+    monkeypatch.delenv("PCBC_ROUTER", raising=False)
+    monkeypatch.delenv("PCBC_PATTERNS", raising=False)
+    board = _copy("blinky", tmp_path)
+    _ok(["open", str(board), "--from", "core", "--router", "off", "--patterns", "off"])
+    again = _ok(["open", str(board), "--from", "core"])
+    assert again["switches"] == {"router": "off", "patterns": "off"}, again
+    assert again["switches_from"]["router"].startswith("the previous session (opened "), again["switches_from"]
+    pv = _ok(["preview", str(board)])
+    assert pv["unrouted"] == ["LED"] and pv["generated"] == {}, "the re-opened session's builds are router-off and patterns-off"
+    monkeypatch.setenv("PCBC_ROUTER", "on")
+    env = _ok(["open", str(board), "--from", "core"])
+    assert env["switches"] == {"router": "on", "patterns": "off"} and env["switches_from"]["router"] == "the environment (PCBC_ROUTER='on')", env
+    monkeypatch.delenv("PCBC_ROUTER")
+    flag = _ok(["open", str(board), "--from", "core", "--patterns", "on"])
+    assert flag["switches"] == {"router": "on", "patterns": "on"} and flag["switches_from"]["patterns"] == "--patterns on", flag
+    # opening a gen: the route stamp's environment first (the build that made the gen), then the previous session
+    lay = board.parent / "layout" / "blinky"
+    (lay / "inputs.json").write_text(json.dumps({"traced": {"env": {"PCBC_ROUTER": "off"}}}))
+    got, why = remembered_switches(board, "gen")
+    assert got == {"router": "off", "patterns": "on"} and why["router"] == "the last build's route stamp (PCBC_ROUTER='off' when the route stage ran)", (got, why)
+    assert remembered_switches(board, "core")[0] == {"router": "on", "patterns": "on"}
+
+
+NECK_GROUPS = "20.5375,10@B.Cu;20.5375,3;4,3;4,10@F.Cu;7.49,10"
+"""The neck fixture's 3 A link with both layer changes where they cannot stay: in R2.1 (its group moves out along the
+leg) and on a 90 degree corner (cut, the change at the cut's end), the corners cut, and the neck out of R1.1."""
+
+
+@pytest.mark.kicad
+def test_what_draw_fixes_the_commit_does_not_refuse(tmp_path):
+    """The owner's rule end to end (docs/direction.md §0.4b): draw fixes the geometry and the commit does not refuse
+    it. A router-off session on the neck fixture draws NECK_GROUPS: groups moved out of a pad and off a corner, three
+    corners cut to 45 degrees, the neck at R1.1. The commit, judged by the build's own verdict with KiCad (its DRC,
+    track_angle included, and fab's via-in-pad and ampacity gates), writes it; `check` lists the neck."""
+    board = _fixture("d14/neck.py", tmp_path)
+    _ok(["open", str(board), "--from", "core", "--router", "off"])
+    res = _ok(["draw", str(board), "PWR", "--pts", NECK_GROUPS])
+    assert len(res["necks"]) == 1 and len(res["vias_moved"]) == 1 and len(res["chamfers"]) == 3 and len(res["via_groups"]) == 2, res
+    code, first = run(["commit", str(board)])
+    done = first if code == 0 else None
+    if done is None:
+        assert first["facts"][0].startswith("nothing was written: the build of these locks makes copper the session did not show"), first
+        done = _ok(["commit", str(board)])
+    assert done["ok"] and "pcbc tool commit: PWR" in (board.parent / "layout.core.py").read_text(), done
+    chk = run(["check", str(board)])[1]
+    assert [n for n in (chk.get("necks") or []) if n.startswith("PWR: neck at R1.1 on F.Cu: 0.64 mm wide")], chk.get("necks")

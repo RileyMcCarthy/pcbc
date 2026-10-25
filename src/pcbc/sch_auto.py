@@ -188,8 +188,11 @@ def _infer(design, parts: list, by_all: dict, kinds: dict[str, str], pos: dict[s
                 on_net[pin.net].append(p.ref)
     home: dict[str, str] = {a: a for a in anchors}
     path_next: dict[str, str] = {}
+    from .sch_units import pad_key
+
+    unit_pad = pad_key(by_all.values())  # a pad of a part of units is on that unit's symbol (sch_units)
     for pr in getattr(design, "paths", []) or []:
-        pads = [s.split(".", 1)[0] for s in pr.pads]
+        pads = [unit_pad.get(tuple(s.split(".", 1)), s.split(".", 1)[0]) if "." in s else s for s in pr.pads]
         for a, b in zip(pads, pads[1:]):
             if a not in mine or b not in mine:
                 continue
@@ -256,6 +259,13 @@ def _infer(design, parts: list, by_all: dict, kinds: dict[str, str], pos: dict[s
     for c in power_only:
         rail = [pn.net for pn in by[c].pins if kinds.get(pn.net) == "power"]
         home[c] = next((home[o] for n in rail for o in sorted(on_net[n], key=pos.get) if o in home and o != c), c)
+    # A unit that carries only supply pins (a dual op-amp's power unit, sch_units) goes with its part's other units.
+    for r in refs:
+        ref = getattr(by[r], "refdes", "")
+        if ref and r not in anchors and r not in follows and not any(sig(pn.net) for pn in by[r].pins):
+            sib = next((o for o in refs if o != r and getattr(by[o], "refdes", "") == ref and o in home and home[o] != r), None)
+            if sib is not None:
+                home[r] = home[sib]
     for r in refs:  # anything left (a part with no nets at all) is its own home
         home.setdefault(r, r) if r not in follows else None
     # Followers take their target's home, through chains.
@@ -310,7 +320,7 @@ def _infer(design, parts: list, by_all: dict, kinds: dict[str, str], pos: dict[s
         if not members:
             continue
         lead = _lead(anchors_r, by)
-        title = ", ".join(f"{a} {by[a].display}".strip() for a in anchors_r)
+        title = ", ".join(f"{getattr(by[a], 'shown', a)} {by[a].display}".strip() for a in anchors_r)
         reg = Region(f"{AUTO}{lead}", title, members, [lead] + [a for a in anchors_r if a != lead], hub=hub)
         reg.regulator = not hub and any(not _is_conn(a) and len(power_rails(a)) >= 2 for a in anchors_r)
         out.append(reg)

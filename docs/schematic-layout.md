@@ -634,6 +634,57 @@ and never the drawn box.
 (the `Chain()` precedent, `direction.md` §5b). `SchSheet` and `SchNet` arrive in PR 1, so the wire limits
 `test_sch.py:192,195` set have a home from the start.
 
+### 3.7 Parts of more than one unit (2026-10-24)
+
+A part whose `.kicad_sym` has more than one unit (a dual op-amp: sub-symbols `NAME_<unit>_<style>`, unit 1 and up) is
+drawn as **one sheet symbol per unit**. Every unit carries the part's one Reference and its own `(unit N)`, so KiCad
+shows `U1A`, `U1B`; the library symbol is written once, with every unit. kicad-cli merges the units of a reference into
+one component, so its netlist is `board.py`'s pad for pad, and the board has one footprint per part: the BOM and the CPL
+list the part once.
+
+**What a unit draws.** `load_part` reads `Part.units`: the unit letter, then the pin names (what `board.py` binds) that
+unit draws. A pin of unit 0 is drawn on every unit, listed under each and wired on each; body style 2 (De Morgan) is
+not drawn. Libraries put a dual op-amp's supply pins one of three ways, and each is a fixture of `tests/test_multiunit.py`:
+
+| Where the supply pins are | Example | `Part.units` |
+|---|---|---|
+| on unit A | EasyEDA's TLV9062IDR (LCSC C398355), as `pcbc fetch` writes it | `A: OUTA INA- INA+ VEE/GND VCC`, `B: INB+ INB- OUTB` |
+| a unit of their own | KiCad's TL072 (unit C) | `A: OUTA INA- INA+`, `B: OUTB INB- INB+`, `C: V+ V-` |
+| unit 0, shared | a library that draws them on every unit | `A: OUTA INA- INA+ V+ V-`, `B: OUTB INB- INB+ V+ V-` |
+
+`board.py` is unchanged: a pin is bound by its name on the part (`TLV("U1", OUTA=..., OUTB=...)`). A name two units
+draw on different pads (KiCad's TL072 names both units' inputs `+` and `-`) would make those pads one node, so
+`pcbc score` fails it, naming the pads. `pcbc fetch` writes each unit into the `part.py` comment
+(`# Unit B (REF:B in schematic.core.py): INB+ INB- OUTB`).
+
+**A unit in `schematic.core.py`** is the part's reference, a colon and the unit's letter, as KiCad letters units
+(1 is A, 26 is Z, 27 is AA): `"U1:B"`. A pin is still the part's: its name says which unit draws it.
+
+| Line | What names the unit | A bare reference (`"U1"`) |
+|---|---|---|
+| `SchPlace("U1:B", ...)` and its `pin=` | the key | refused: `U1 is drawn as 2 symbols (U1:A, U1:B); a SchPlace names one, as REF:UNIT` |
+| `below="U1:A"` | the key | refused, the same fact |
+| `SchText("U1:B", "Reference", ...)` | the key | refused, the same fact |
+| `to=`, `along=`, `align=`, and a `SchLabel`'s or `SchPower`'s `pin=` | `"U1.OUTB"`: the unit that draws the pin (a unit 0 pin: unit A); `"U1:B.OUTB"` says the same | a pin is on one unit already |
+| `SchRegion(members=)` | `"U2:C"`: that unit alone | every unit of the part that no other region names (`members=("U2",)` beside `members=("U2:C",)` is U2:A and U2:B) |
+
+Also refused, naming the line: a unit of a one-unit part (`R1 is one symbol (its part has one unit), and 'R1:A' names
+unit A`); a letter the part does not have (`U2 has units A, B, C, and no unit D`); a pin of another unit
+(`unit A of U1 does not draw pin OUTB; unit B does`); a bare reference in `members` whose every unit another region
+names. Once checked, the loaded lines are rewritten into unit keys (`sch_units.canonicalize`), so nothing after the load
+reads a part's reference for a unit's.
+
+gen writes every unit under its key (`SchPlace("U1:B", at=...)`, `SchLabel("OUT2", pin="U1:B.OUTB", ...)`, an
+inferred region `auto-U1:B` titled `U1B TLV9062IDR`), so a gen line pasted into the core is a lock, and every gen line
+pasted gives the same sheet (§4's fixed point, pinned on the fixture).
+
+**The auto-layout** treats each unit as a part: its box is its own sub-symbols' drawing (not the whole symbol's), and an
+op-amp unit is an anchor like any IC, so two units of one part may sit in two regions, as two halves of a dual op-amp
+usually serve two circuits. A unit whose pins are all on power nets (the TL072's unit C) has no signal to cluster on: it
+goes to the region of one of its part's other units (`sch_auto._infer`), not to whichever IC its rails reach first.
+`pcbc score` judges stacked and crowded pins unit by unit (pins 1 and 7 of a dual op-amp share a spot, each on its own
+symbol) and sizes the symbol by its largest unit.
+
 ## 4. What gen contains
 
 Here is a sample of `layout/<name>/schematic.gen.py`. The numbers in it are illustrative (the vector is
@@ -740,6 +791,10 @@ numbers. None proposes a value or a rewritten line.
 - **Unknown keyword** on any object: refused, naming the keyword and the keywords the object takes (§3).
 - **Unknown objects**, naming the line: a ref, a net or a region that does not exist; a pin a part does
   not have, listed with the pins it does have; a declared region name starting with `auto-`.
+- **Units** (§3.7), naming the line: a bare reference of a part of several units where one symbol is meant
+  (`SchPlace`, `below=`, `SchText`); a unit of a one-unit part, or a letter the part does not have; a `REF:UNIT.PIN`
+  or a unit's `pin=` naming a pin another unit draws, and which unit draws it; a bare reference in `members=` whose
+  every unit another region names, and where.
 - **Connectivity.** `SchLabel` or `SchPower` on a pin that is not on that net, or on the wrong kind of
   net (§3.4). There is no wire, junction or no-connect vocabulary at all. A `to=` attach to a pin of a net
   its part has no pin on, with no `pin=`, is refused naming the line, the net and the part's pins with
@@ -1471,3 +1526,32 @@ is a vocabulary change (`SchPower` rotate 0 or 180) and the owner's to make.
 **Measured** (KiCad's vector, `pcbc sch` on a copy): his core rc 1, hard 1 (was 5), :38 named alone; his core without
 :38 rc 0, hard 0. The eight bench pictures and DS2's suite and bare sheets are unchanged (the bench passes; the DS2
 sheets are byte-identical to 4a4f429's).
+
+## Status 2026-10-24 (round 5: parts of more than one unit)
+
+The waist board loads its TLV9062IDR (LCSC C398355) eight times, and `pcbc fetch` writes it as EasyEDA draws it: two
+units, supply pins on unit A. pcbc refused it (`2 units (A, B, ...): pcbc draws one unit per symbol` and `pins drawn on
+top of each other: 1/7, 2/6, 3/5`, pins of different units; 22/100, bad), so the board did not load. It is now drawn
+one symbol per unit (§3.7), and scores 92/100, good.
+
+**Measured.**
+
+- The waist copy (`pcbc-wt/waist-trial/board`, copied): `check_board` (the PCB registration included) has no finding
+  for the eight parts, where it had 16 (two each); each loads with units A and B. Its other 10 findings are four
+  connectors' LCSC pairing, unchanged. Its `schematic.core.py` places each one with a
+  bare reference (`SchPlace("U_REF", at=(25.40, 25.40))`, eight lines), which is now refused at :89 naming `U_REF:A,
+  U_REF:B`; with the eight lines written `U_REF:A` it loads and checks clean. Its whole sheet (about 230 parts) was not
+  drawn in this round: 30 minutes went to power-symbol placement (`_joint_hats`, `_hat_candidates`) before a timeout,
+  code that knows nothing of units.
+- The fixture `tests/fixtures/multiunit/` (the waist board's TLV9062 files byte for byte, and two hand-drawn dual
+  op-amps, supply pins as unit C and on unit 0): `pcbc sch` gives netlist verified, ERC clean, hard 0; the BOM lists
+  `U1,U2,U3` on one C398355 row and the CPL three rows.
+- Sheets of boards with no part of units are byte-identical to 528aa04's, sheet and gen file: blinky, buck, c3_usb,
+  node and DS2, each with its core and bare (the ten sheets of §2.7), and the 15 other fixture boards that load
+  standalone, both ways (40 sheets). The bench's eight pictures match. Merged with dev-next (8a6d1cc), the 40 are
+  byte-identical to dev-next's.
+- `tests/test_multiunit.py`: 30 tests, 26 mutations of the behaviour each kills (the mutation is in each docstring).
+  Merged, `test_multiunit`, `test_sch`, `test_sch_core`, `test_sch_auto`, `test_sch_sets`, `test_sch_prims`,
+  `test_sch_score`, `test_sch_tiles`, `test_schematic_bench`, `test_source`, `test_netcheck`, `test_cpl`, `test_parts`,
+  `test_staging_sch_fab` and `test_review_gen` pass with kicad-cli (447; test_source's two STEP tests need the
+  gitignored buck STEP, and pass with it).

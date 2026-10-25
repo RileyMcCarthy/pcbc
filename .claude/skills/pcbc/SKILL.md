@@ -146,7 +146,12 @@ SchPower("VSS", pin="U1.AVSS", side="left", stub=12.7)  # a power symbol's stub;
 SchLabel("EN", pin="R_EN.2", side="left", stub=2.54)     # a stub label: that pin takes no wire
 SchText("R_EN", "Reference", at=(2.54, -1.27))      # a field as seen, relative to the symbol
 SchSheet(paper="A3", wire_mm=25.4); SchNet("SDA", wire_mm=0)
+SchPlace("U5:B", below="U5:A")                      # a part of several units (a dual op-amp): one symbol per unit, REF:UNIT
 ```
+
+A part whose symbol has several units is drawn one symbol per unit (its `part.py` comment lists each unit's pins).
+`SchPlace`, `below=` and `SchText` name a unit (`"U5:B"`); a pin needs no unit (`to="U5.OUTB"` is unit B's);
+`SchRegion(members=("U5",))` is every unit no other region names. docs/schematic-layout.md §3.7.
 
 A sheet with a hard readability number above 0 (body overlap, text collision on KiCad's SVG, wire through text, part
 off the paper, region frames overlapping, a wire over a pin's drawn line) fails the sch stage — `pcbc sch` and

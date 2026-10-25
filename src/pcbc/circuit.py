@@ -329,9 +329,10 @@ def load_part(path: Path) -> Part:
         sym = pkg / part.symbol
         if not sym.exists():
             raise FileNotFoundError(f"{part.name}: symbol {sym} missing")
-        from .symbol import parse_symbol_pins
+        from .symbol import parse_symbol_pins, unit_pin_names
 
         part.pins = parse_symbol_pins(sym)
+        part.units = unit_pin_names(sym.read_text(), part.pins)
         for name in part.optional_pins:
             if name in part.pins:
                 part.pins[name].optional = True

@@ -575,6 +575,10 @@ class Part:
     # with four pads: 180). `()` declares a keyed part that never is (a box header). None: G1 infers it (`orient.need`).
     # Measured when it loads: a declared turn holds only where the body maps onto itself (`orient.need`, "declared").
     symmetric: tuple[int, ...] | None = None
+    # A symbol of more than one unit (a dual op-amp): unit letter -> the pin names that unit draws, a shared pin (unit 0)
+    # under every unit. Read from the `.kicad_sym` when the part loads; empty for a one-unit symbol. The schematic draws
+    # each unit as its own symbol with the part's one reference (docs/schematic-layout.md §3.7).
+    units: dict[str, tuple[str, ...]] = field(default_factory=dict)
     # `parts.PartRecord`: the library facts decided when board.py loaded (docs/direction.md §4d) — whether its
     # orientation matters, whether it is the LCSC/EasyEDA pair, and its registration against JLC's footprint. Fab reads it.
     record: object | None = field(default=None, compare=False, repr=False)

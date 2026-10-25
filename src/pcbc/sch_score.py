@@ -141,7 +141,8 @@ def svg_texts(svg: str) -> list[tuple[str, tuple[float, float, float, float]]]:
 def _text_of(o, parts_by_ref) -> list[str]:
     """The strings an occupant draws: a Reference, a Value, a label's net, a power symbol's net, a pin number."""
     if o.kind == "ref":
-        return [o.owner]
+        p = parts_by_ref.get(o.owner)
+        return [getattr(p, "shown", o.owner) if p is not None else o.owner]
     if o.kind == "value":
         p = parts_by_ref.get(o.owner)
         return [getattr(p, "display", "")] if p is not None else []

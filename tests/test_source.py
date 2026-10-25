@@ -113,8 +113,11 @@ def test_symbol_faults_pcbc_cannot_draw(tmp_path: Path):
         assert expected in text, (expected, text)
     untyped = score_symbol(_symbol([_pin("1", "A", -7.62, 0, 0, kind="unspecified"), _pin("2", "B", 7.62, 0, 180, kind="unspecified")]))
     assert any("every pin is 'unspecified'" in m for _s, m in untyped["findings"]), untyped
+    # Two units are drawn (docs/schematic-layout.md §3.7) and are no fault of their own; the same pins on both units
+    # are: a pad carries one pin.
     two = score_symbol(_symbol(GOOD_PINS, units=2))
-    assert any("2 units" in m for _s, m in two["findings"]), two
+    assert not any("units" in m for _s, m in two["findings"]), two
+    assert any(m.startswith("pin numbers repeat") for _s, m in two["findings"]), two
 
 
 def test_footprint_faults(tmp_path: Path):

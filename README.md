@@ -107,7 +107,7 @@ The score is what pcbc needs from a library, not taste. `fail` items break the n
 | Check | Why it matters |
 |---|---|
 | every symbol pin number is a footprint pad (and the other way round) | a pin with no pad is silently dropped from the copper netlist |
-| one unit, no repeated pin numbers, no two pins drawn on one spot | pcbc draws one unit per symbol; a pad carries one pin |
+| no repeated pin numbers, no two pins of one unit drawn on one spot, no pin name two units draw on different pads | a pad carries one pin; each unit of a dual op-amp is its own sheet symbol (`U1:A`, `U1:B`, docs/schematic-layout.md §3.7), and `board.py` binds a pin by its name |
 | pin ends on the 1.27 mm grid | wires can only meet pins on the grid |
 | pin numbers narrower than their pins; pins ≥ 2.54 mm apart | numbers print into the body; names collide and labels have no room |
 | pins named and typed | `board.py` binds by name; ERC skips `unspecified` pins |

@@ -98,15 +98,15 @@ preferences, 5 physics requirements in disguise, 5 fab limits.
     empty board, on blinky, buck, c3_usb, node, then a region of the waist board; three runs each, same model and time
     box, an independent checker, and a decision rule fixed before running.
 
-## Owner decisions needed
+## Owner decisions (2026-10-24, recorded in `docs/direction.md` §0.4b)
 
-1. **Router trial decision rule:** how much worse may arm B's copper be (length, vias, turn density, pair coupling), and at
-   what cost multiple (tokens, time) before the router is kept?
-2. **`draw` and the 0/45/90 rule:** may `draw` snap hand-typed points onto exact 45° (pure geometry), or must it refuse
-   an off-angle segment with a fact?
-3. **GPL and licence terms:** run GPL tools (padne, KiPI, Freerouting, openEMS) as separate processes — yes or no? KiPI's
-   mesher forbids commercial products.
-4. **Width standard:** pcbc takes the larger of IPC-2221 and IPC-2152 today; pick one or write the policy down.
+1. **Router:** no threshold in advance — run the trial and log the keep/remove decision with its evidence in
+   `docs/router-decision.md`.
+2. **`draw`:** snaps the AI's points onto the grid and 0/45/90 as a guide and reports each move; it never errors for an
+   off-angle point. It is the AI's router.
+3. **GPL tools:** fine as separate processes, never imported or bundled; KiPI's Triangle mesher is not used on a board for
+   sale unless replaced or licensed; installs are approved by the owner first.
+4. **Width standard:** configurable (IPC-2221, IPC-2152, or the larger); the larger stays the written default.
 
 ## Appendices
 

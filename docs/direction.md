@@ -95,6 +95,26 @@ replaced by a silent default.
   AI change in milliseconds; the full verdict (KiCad fill and DRC, SPICE, solvers) runs at commit and at the end. A large
   board needs an incremental build so that commit stays usable (the waist board's preview reruns the whole route).
 
+### 0.4b Owner decisions on the audit (2026-10-24)
+
+- **Keep or remove the router: decided by measurement, logged.** Owner: *"lets find out and make decision log to keep or
+  remove router."* The trial of `docs/audit.md` D runs first; its results and the decision, with the evidence, are kept in
+  `docs/router-decision.md`. No threshold is fixed in advance; the log states what was measured and why the decision
+  followed from it.
+- **`pcbc tool draw` is the AI's router; snapping is a guide, never an error.** Owner: *"it should draw onto points not
+  throw error, in my mind this is the router the AI uses and the snapping is a guide."* `draw` takes the AI's points, puts
+  them on the 0.05 mm grid and makes every leg 0/45/90 (§5d), lays the copper, and reports each point it moved and by how
+  much as a fact. It refuses only what the snapped copper itself breaks (a clearance, a budget, a junction rule), as any
+  copper is refused.
+- **GPL tools run as separate processes.** Owner: *"yes I think this is fine."* A GPL tool (Freerouting, padne, KiPI,
+  openEMS) is called as its own program, never imported into pcbc's process, and is not bundled into a pcbc distribution;
+  its outputs are data. A tool whose licence restricts use (KiPI's mesher, Triangle, forbids commercial products without
+  permission) is not used on a board meant for sale unless that part is replaced or licensed. Installing any of them is a
+  download the owner approves first.
+- **The current-width standard is configurable.** Owner: *"make that configurable."* The fab profile (or `Board()`) names
+  it: IPC-2221, IPC-2152, or the larger of the two. Until a board names one, the larger of the two is used — an owner
+  preference (§0.3, kind 3), written here — and the record says which standard sized each width.
+
 ### 0.5 Open items (2026-10-23)
 
 The audit (`docs/audit.md`: every check and every constant sorted into KiCad DRC, SPICE, external solver, or custom with

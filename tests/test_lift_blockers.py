@@ -132,3 +132,21 @@ def test_a_link_the_written_board_already_routes_is_said_and_nothing_is_lifted(t
     text = rn.move_lines(design, pl.job, out)[0]
     assert "In the way: no copper: the board as written has a" in text and " mm route on F.Cu for this link at these numbers, found on a 0.1778 mm lattice" in text, text
     assert lift.written is not None and lift.written.layers == ("F.Cu",) and lift.written_step == 0.1778, lift
+
+
+def test_an_unproven_lift_says_what_the_flood_does_not_count_and_which_budget_stopped_it():
+    """buck's VIN: SW's copper lifted whole, the flood joins the ends through a single via where VIN's two-via group has
+    no room, and its search stops at the unit's budget. The fact said "the two ends are joined with it lifted" and blamed
+    the link's whole pool; the flood counts neither the bends, the via count nor a group's room, and a unit's search stops
+    at `LIFT_FIRST_BUDGET` a lattice."""
+    from pcbc import route_native as rn
+
+    f = rn.Failed("VIN", "C_IN2.1", "C_IN1.1", (0, 0), (1, 1), ("F.Cu",), [], "", (), ("pad", "pad"), (("C_IN2.1",), ("C_IN1.1",)))
+    lift = rn.Lift(("an object",), (), steps=(0.254, 0.1), budget=rn.LIFT_POOL, spent=("SW's copper",), units=("SW's copper",))
+    text = rn._lift_words(f, lift, "0.254 mm and 0.1 mm", "")
+    assert "joined with it lifted" not in text, text
+    assert (
+        "(for SW's copper unproven: with it lifted the lattice joins the two ends when neither the bends, the via count nor a via group's room "
+        f"is counted, and the search for a route within the link's rules stopped at its budget: {rn.LIFT_FIRST_BUDGET} cells a lattice for a unit, "
+        f"the router's {rn.BUDGET} and {rn.MEASURE_BUDGET} on 0.1 mm for an object, {rn.LIFT_POOL} for the link's measurement in all)"
+    ) in text, text

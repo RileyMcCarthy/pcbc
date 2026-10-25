@@ -3043,7 +3043,8 @@ def _lift_words(f: Failed, lift: Lift, lattices: str, router_at: str) -> str:
     if lift.spent:
         head += (
             f" (for {', '.join(lift.spent)} unproven: with it lifted the lattice joins the two ends when neither the bends, the via count nor a via"
-            f" group's room is counted, and the search for a route within the link's rules ran out of the {lift.budget} cells the link's measurement has in all)"
+            f" group's room is counted, and the search for a route within the link's rules stopped at its budget: {LIFT_FIRST_BUDGET} cells a lattice"
+            f" for a unit, the router's {BUDGET} and {MEASURE_BUDGET} on {MEASURE_STEP_MM:g} mm for an object, {lift.budget} for the link's measurement in all)"
         )
     return head
 

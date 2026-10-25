@@ -1,0 +1,6 @@
+(version 1)
+
+(rule "ar"
+	(constraint assertion "A.End_X == A.Start_X || A.End_Y == A.Start_Y || (A.End_X - A.Start_X) * (A.End_X - A.Start_X) == (A.End_Y - A.Start_Y) * (A.End_Y - A.Start_Y)")
+	(condition "A.Type == 'Track'")
+)

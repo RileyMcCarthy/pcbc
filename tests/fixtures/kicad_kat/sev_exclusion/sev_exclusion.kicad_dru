@@ -1,0 +1,7 @@
+(version 1)
+
+(rule "len"
+	(severity exclusion)
+	(constraint length (max 20mm))
+	(condition "A.NetName == 'SIG'")
+)

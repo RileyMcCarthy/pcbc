@@ -1,0 +1,7 @@
+(version 1)
+
+(rule "vd"
+	(severity error)
+	(constraint via_dangling)
+	(condition "A.Type == 'Via'")
+)

@@ -1,0 +1,6 @@
+(version 1)
+
+(rule "ori"
+	(constraint assertion "A.Orientation == 0 || A.Orientation == 90 || A.Orientation == 180 || A.Orientation == -90")
+	(condition "A.Type == 'Footprint'")
+)

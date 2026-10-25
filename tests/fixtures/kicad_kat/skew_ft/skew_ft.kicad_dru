@@ -1,0 +1,6 @@
+(version 1)
+
+(rule "sk"
+	(constraint skew (max 2mm))
+	(condition "A.fromTo('U1-1','U2-1') || A.fromTo('U3-1','U4-1')")
+)

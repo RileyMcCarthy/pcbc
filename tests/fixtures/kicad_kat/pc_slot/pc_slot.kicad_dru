@@ -1,0 +1,6 @@
+(version 1)
+
+(rule "pc"
+	(constraint physical_clearance (min 0.1mm))
+	(condition "A.NetName == 'SIG' && B.NetName == 'SIG'")
+)

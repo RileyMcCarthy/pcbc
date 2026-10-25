@@ -1,0 +1,6 @@
+(version 1)
+
+(rule "w"
+	(constraint track_width (min 0.4mm))
+	(condition "A.fromTo('U1-1','U2-1')")
+)

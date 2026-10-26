@@ -89,9 +89,29 @@ facts (its B.Cu pour is cut by B.Cu tracks or ends within 5 h of each loop).
 ## Against openEMS
 
 `tests/test_inductance_openems.py` runs a loop exported by `openems_case` through the executable `PCBC_OPENEMS_DRIVER`
-names (openEMS is GPL-3: its own process, §0.4b) and skips while that is unset. openEMS itself is installed and
-known-answer tested (`docs/tools-kat.md`: its 100 x 50 mm loop extrapolates to 254.500 nH, -0.15 % from Grover), but
-its driver there (`tests/fixtures/tools_kat/openems_driver.py`) takes its own case format, not `openems_case`'s, so no
-driver for this protocol exists yet and the comparison has not run. The expected direction before anything is
-measured: openEMS's high-frequency value is the lower, by about the 6-12 % above; the first real run replaces the
-tolerance with the measured error per geometry.
+names (openEMS is GPL-3: its own process, §0.4b) and skips while that is unset. The driver is `tools/openems-inductance`,
+which runs `tools/openems_inductance.py` in openEMS's own venv (`PCBC_OPENEMS_PY`, default `~/tools/openems/venv`;
+openEMS 0.37.0 is installed and known-answer tested, `docs/tools-kat.md`: its 100 x 50 mm loop extrapolates to
+254.500 nH, -0.15 % from Grover). What it builds, all stated in its output's `notes`:
+
+- conductors PEC: a bar a box (axis-aligned, carried w/2 past each end so corners and via tops join), a tube a cylinder;
+  PEC carries its current on its surfaces, so openEMS's answer is the **high-frequency limit**, the one pcbc's uniform
+  current bounds from above;
+- the plane the PEC bottom boundary at z = 0, the box the case's plane extent plus 8 PML cells, 10 mm of air above;
+- a 50 ohm lumped port in the case's 0.1 mm gap mid conductor `port`; no de-embedding (the gap's copper is missing);
+- L the intercept of omega/Im(Z) against omega^2 over 0.25-1 GHz (the self-resonance's term fitted out);
+- cells of (narrowest conductor)/n over the loop's box, n = 2 and 4, extrapolated as 2 L(4) - L(2) (FDTD's loop
+  inductance converges at first order, the tools-kat openEMS loop's method); `exact_endcriteria`, so a run is
+  deterministic.
+
+Measured 2026-10-26, err = (pcbc - openEMS) / openEMS:
+
+| Case | pcbc | openEMS L(2) / L(4) | openEMS 2 L(4) - L(2) | err | openEMS run |
+|---|---|---|---|---|---|
+| decap_4l: 4 mm 3V3 track, capacitor, GND via at each end (4-layer, h 0.2279 mm) | 2.8271 nH | 2.1223 / 2.2453 nH | 2.3684 nH | +19.4 % | 22.5 min |
+| track_10mm_4l: 10 mm x 0.2 mm track over the plane, a via at each end | 4.3979 nH | 3.8564 / 3.8953 nH | 3.9341 nH | +11.8 % | 29.4 min |
+
+(Run times: both cases at once on a shared machine, load average about 20 on 8 cores.) pcbc is the higher on both, as
+the upper bound says, by more than the 6-12 % the TEM microstrip comparison above suggested beforehand, most on the
+short decap loop. So a budget checked against pcbc's number is conservative by 12-19 % on these geometries, against
+the high-frequency limit. The test pins each err to one percentage point and asserts pcbc above openEMS.

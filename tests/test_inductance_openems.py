@@ -1,16 +1,29 @@
 """The cross-check against openEMS (`docs/direction.md` §0.4c: the inner loop's method is validated against openEMS
-on representative geometries, with the measured error stated). openEMS arrives with the tools-kat branch; until then the
-comparison skips and only the case export is tested.
+on representative geometries, with the measured error stated). The comparison skips while `PCBC_OPENEMS_DRIVER` is unset; the case export is always
+tested.
 
 The driver protocol: `PCBC_OPENEMS_DRIVER` names an executable (openEMS is GPL-3: its own process, §0.4b). It is run as
 `driver CASE.json` with the case `pcbc.inductance.openems_case` writes, and prints one JSON line:
-`{"nh": <loop inductance in nH>, "f_hz": <the frequency it was read at>}`. The driver owns its mesh, its boundary and
+`{"nh": <loop inductance in nH>, "f_hz": <the frequency, or the list of frequencies, it was read over>}`. The driver owns its mesh, its boundary and
 the de-embedding of its port; it must state them in its own output (`"notes"`).
 
-What is expected, before anything is measured: openEMS's high-frequency inductance is the lower (pcbc's conductors carry
-a uniform current; the HF current crowds, which lowers L), by 6-12 % on a long track over a plane against the TEM
-microstrip (`test_inductance.py`). The tolerance below is that expectation; the first real run replaces it with the
-measured error, per geometry, in this docstring.
+The driver is `tools/openems-inductance` (`tools/openems_inductance.py` in openEMS's own venv, `PCBC_OPENEMS_PY`,
+default ~/tools/openems/venv): PEC conductors over the PEC bottom boundary, a 50 ohm lumped port in the case's gap, L the
+intercept of omega/Im(Z) against omega^2 over 0.25-1 GHz, run at 2 and 4 cells across the narrowest conductor and
+extrapolated as 2 L(4) - L(2) (the tools-kat openEMS loop's method), `exact_endcriteria`. PEC is the high-frequency
+limit: the current on the copper's surfaces, the distribution pcbc's uniform current bounds from above.
+
+Measured 2026-10-26 (openEMS 0.37.0, CSXCAD 0.7.0; err = (pcbc - openEMS) / openEMS):
+
+| case | pcbc | openEMS L(2) / L(4) | openEMS 2 L(4) - L(2) | err | run |
+|---|---|---|---|---|---|
+| decap_4l | 2.8271 nH | 2.1223 / 2.2453 nH | 2.3684 nH | +19.4 % | 22.5 min (220704 + 480794 cells) |
+| track_10mm_4l | 4.3979 nH | 3.8564 / 3.8953 nH | 3.9341 nH | +11.8 % | 29.4 min (353925 + 608226 cells) |
+
+pcbc is the higher on both, as its upper bound says; the margin is larger than the 6-12 % the TEM microstrip comparison
+suggested beforehand (`test_inductance.py`), most on the short decap loop. The runs are deterministic (a fixed stopping
+step), so each geometry's measured err is pinned to one percentage point; a change to either side moves it. The run
+times are wall clock with both cases running at once on a shared machine (load average about 20 on 8 cores).
 """
 
 from __future__ import annotations
@@ -51,6 +64,8 @@ def _track_loop():
 
 
 CASES = {"decap_4l": (_decap_loop, 6), "track_10mm_4l": (_track_loop, 0)}
+# (pcbc - openEMS) / openEMS, measured 2026-10-26 with tools/openems-inductance (the table above)
+MEASURED_ERR = {"decap_4l": 0.1937, "track_10mm_4l": 0.1179}
 
 
 @pytest.mark.parametrize("name", list(CASES))
@@ -76,4 +91,5 @@ def test_against_openems(name, tmp_path):
     assert out.returncode == 0, out.stderr[-2000:]
     got = json.loads(out.stdout.strip().splitlines()[-1])
     err = (case["nh"] - got["nh"]) / got["nh"]
-    assert 0.0 <= err <= 0.15, (case["nh"], got)
+    assert err > 0.0, ("pcbc's uniform-current L is not above openEMS's high-frequency one", case["nh"], got)
+    assert err == pytest.approx(MEASURED_ERR[name], abs=0.01), (case["nh"], got)

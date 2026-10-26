@@ -340,7 +340,30 @@ def load_part(path: Path) -> Part:
         raise ValueError(
             f"{part.name}: package needs one .kicad_sym (that is the pin map)"
         )
+    _refuse_symmetric(part, src)
     return part
+
+
+def _refuse_symmetric(part: Part, src: Path) -> None:
+    """Owner, 2026-10-26: `symmetric=` is refused on a part whose turned pins are not interchangeable (an IC, a diode, a
+    polarised part, any pin with a function of its own moved onto another): a load error naming the pins
+    (`orient.refused_turns`, docs/direction.md §4c G1). A footprint that cannot be read moves no pin (the checks that
+    report a missing file report it); a diode or a cathode or `+` pin is refused without one."""
+    if not part.symmetric:
+        return
+    from .footprints import footprint_path
+    from .orient import body_box, part_of, refused_turns
+    from .pads import pad_specs
+
+    try:
+        text = footprint_path(part).read_text()
+    except (FileNotFoundError, OSError):
+        text = ""
+    pins = {name: tuple(str(x) for x in pin.pads) for name, pin in part.pins.items()}
+    op = part_of(part.name, (0.0, 0.0, 0.0), list(pad_specs(text)) if text else [], body=body_box(text) if text else None, pins=pins, kind=part.kind, prefix=part.prefix, symmetric=part.symmetric)
+    facts = refused_turns(op, {name: pin.etype for name, pin in part.pins.items()})
+    if facts:
+        raise ValueError(f"part.py {part.name} ({src}): " + "; ".join(facts))
 
 
 def _library_component(**kwargs) -> Part:

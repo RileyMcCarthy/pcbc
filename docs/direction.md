@@ -335,7 +335,21 @@ holds the rules; the numbers are its constants. Decided:
 body box (no `F.Fab`, no `F.CrtYd`) gives the turn nothing to be measured against, so a declaration on it fails the part
 with that fact (r5b refute: a keyed housing drawn on `F.SilkS` alone was exempt, its note saying a box nobody measured
 mapped onto itself). A part that declares nothing is judged by its pin names as
-  before. An IC or transistor
+  before. **Refused on parts whose pins are not interchangeable (owner, 2026-10-26: *"refuse symmetric on
+  non-interchangeable parts"*).** `symmetric=True` or turns is accepted only where every pin a declared turn moves
+  lands on an electrically interchangeable pin: both typed passive (or unspecified) and named by a number alone (`1`,
+  `P1`, `Pin_1`) — a plain unshrouded header's posts, a two-terminal switch's terminals, a non-polar two-terminal
+  part. On an IC, a transistor, a diode (kind `led`, prefix `D`/`LED`), a part with a cathode or `+` pin, or any part
+  whose turn lands a pin on a pin of another name or type, or on a pad no pin has, it is a **load error** when
+  `part.py` loads (`circuit.load_part`, `orient.refused_turns`), naming each turn and each pin that lands on one that
+  differs, with its pad and its symbol type (§7b): `part.py U (…): symmetric=True is refused: turned 180 degrees pin
+  VCC (pad 1, power_in) lands on pin GND (pad 3, power_in), …`. An IC is known by its pins, not its prefix (the
+  waist board's TS-1187M-A switch is fetched with prefix `U`, pins `P1`/`P2`). `symmetric=False` is never refused.
+  What the pins cannot say — a keyed housing whose pins are interchangeable by name (a JST PH declared symmetric
+  loads) — stays the body-box measurement above, a check fact. Measured on the waist board's copies with
+  `symmetric=True` added: its plain headers (PZ2.54-1X6P, PZ254-2-05, PZ254-2-20), the FH12 FFC, the JST PH, the
+  TS-1187M-A switch and its inductors load; the W25Q128, LSM6DSL, DW01A, FS8205A and BAT54W are refused naming
+  their pins. An IC or transistor
   (prefix U/IC/Q) whose pads fit one way only gets a pin-1 dot where there is room (JLC recommends one); no room is
   a note, not an error.
 - **Which pin.** A two-terminal part with a pin named `K` is marked at the cathode (a bar), one with a `+` pin at the
@@ -450,6 +464,10 @@ Owner, 2026-10-16 (approving the parts round, "yes to all 3"). Decided:
   failure: a part that is its own turned self with no JLC footprint on disk (every generic chip resistor and capacitor
   today — no JLC footprint for one is fetched, and none is fetched without a reason); it keeps KiCad's rotation with
   the fact in `FAB_NOTES.md`, as §4c's refinement already said.
+- **A declaration is refused at load, before any record (2026-10-26).** A `part.py` whose `symmetric=` turns a pin
+  onto one that is not interchangeable with it (§4c G1) does not load: `load_part` raises with the pins named, so no
+  board that uses it loads and no record is written. The record's measured facts (a body box off itself, no body box)
+  stay check failures, as before.
 - **Fetched text is data.** `pcbc fetch` writes the EasyEDA strings it puts in `part.py` (MPN, maker, category, pin
   names, file names) as string literals and one-line comments: `load()` runs `part.py`, and no fetched text may be code.
 - **Known consequence, resolved (2026-10-17, again round 3).** EasyEDA's land for the examples' LED, C2286

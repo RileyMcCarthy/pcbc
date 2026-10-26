@@ -52,6 +52,7 @@ which pad, and what blocked every spot tried. Only front-side parts are judged (
 from __future__ import annotations
 
 import math
+import re
 
 from .silk import _clip, _rot_pt, is_mark
 
@@ -394,6 +395,68 @@ def need(op: dict) -> dict:
             out["pad"] = digits[0] if digits else sorted(nums)[0]
         out["pin"] = names.get(out["pad"])
     return out
+
+
+_PLAIN_NAME = re.compile(r"(?:P|PIN_?)?0*(\d+)", re.IGNORECASE)
+PLAIN_TYPES = ("passive", "unspecified")
+
+
+def plain_pin(name: str, etype: str) -> bool:
+    """A pin with no function of its own: typed passive (or untyped) and named by a number alone (`1`, `P1`, `Pin_1`)
+    — a plain header's post, a two-terminal switch's or resistor's terminal."""
+    return etype in PLAIN_TYPES and _PLAIN_NAME.fullmatch(name) is not None
+
+
+def refused_turns(op: dict, etypes: dict[str, str]) -> list[str]:
+    """Owner, 2026-10-26: "refuse symmetric on non-interchangeable parts". A part.py's `symmetric=` (True or turns) is
+    accepted only where every pin a declared turn moves lands on an electrically interchangeable pin: both plain
+    (`plain_pin`). A diode (kind led, prefix D/LED), a cathode or `+` pin, a pin with a function of its own (a name, a
+    type other than passive) moved onto another pin, or a pin moved onto a pad no pin has: each a fact (§7b), the pins
+    named. `op` as `part_of` builds it; `etypes` each symbol pin's electrical type. `symmetric=False` is never refused."""
+    declared = op.get("symmetric")
+    if not declared:
+        return []
+    out: list[str] = []
+    if op.get("kind") == "led" or str(op.get("prefix", "")).upper() in POLAR_PREFIX:
+        out.append(f"it is a diode ({'kind led' if op.get('kind') == 'led' else 'prefix ' + str(op.get('prefix', ''))})")
+    for pin in op["pins"]:
+        if pin.upper() in CATHODE or pin in PLUS:
+            out.append(f"its pin {pin} is {'the +' if pin in PLUS else 'a cathode'}")
+    pads = op["pads"]
+    names = _pin_names(op)
+
+    def words(num: str) -> str:
+        pin = names.get(num)
+        if pin is None:
+            return f"pad {num} (no pin)"
+        return f"pin {pin} (pad {num}, {etypes.get(pin, 'unspecified')})"
+
+    def plain(num: str) -> bool:
+        pin = names.get(num)
+        return pin is not None and plain_pin(pin, etypes.get(pin, "unspecified"))
+
+    for deg in declared if pads else ():
+        perm = fit(pads, deg)
+        if perm is None:
+            continue
+        seen: list[tuple[str, str]] = []
+        for i, j in perm:
+            a, b = pads[i]["num"], pads[j]["num"]
+            if not a or (names.get(a) is not None and names.get(a) == names.get(b)):
+                continue
+            if (a, b) in seen or (plain(a) and plain(b)):
+                continue
+            seen.append((a, b))
+        if seen:
+            out.append(f"turned {deg} degrees " + ", ".join(f"{words(a)} lands on {words(b)}" for a, b in seen))
+    if not out:
+        return []
+    return [
+        f"{declared_words(declared)} is refused: "
+        + "; ".join(out)
+        + " — a part is declared its own turned self only where every pin a turn moves lands on an interchangeable pin, "
+        "each typed passive or unspecified and named by its number alone (§4c G1)"
+    ]
 
 
 def role(n: dict) -> str:

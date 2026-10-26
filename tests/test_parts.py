@@ -366,6 +366,105 @@ def test_a_declaration_that_is_no_turn_is_refused_naming_it(tmp_path: Path, bad:
         load_part(d)
 
 
+# ------------------------------------------------------------------ owner, 2026-10-26: refuse symmetric on non-interchangeable parts
+
+
+RULE = (
+    " — a part is declared its own turned self only where every pin a turn moves lands on an interchangeable pin, "
+    "each typed passive or unspecified and named by its number alone (§4c G1)"
+)
+
+
+def _declared(tmp_path: Path, *, names=("P1", "P2", "P3"), types=("passive",) * 3, symmetric="True", prefix="J", kind="th") -> Path:
+    """`_header_part`'s three-pad land with the symbol's pin names and types replaced (pin i on pad i; a name of None
+    leaves pad i without a pin) and part.py's prefix and kind."""
+    d = _header_part(tmp_path, symmetric=symmetric)
+    sym = d / "H3.kicad_sym"
+    text = sym.read_text()
+    for i in range(3):
+        old = f'\t\t\t(pin passive line (at -5.08 {2.54 * (1 - i):g} 0) (length 2.54) (name "P{i + 1}" (effects (font (size 1.27 1.27)))) (number "{i + 1}" (effects (font (size 1.27 1.27)))))\n'
+        new = "" if names[i] is None else old.replace("pin passive", f"pin {types[i]}").replace(f'(name "P{i + 1}"', f'(name "{names[i]}"')
+        assert old in text
+        text = text.replace(old, new)
+    sym.write_text(text)
+    part = d / "part.py"
+    part.write_text(part.read_text().replace("prefix='J'", f"prefix='{prefix}'").replace("kind='th'", f"kind='{kind}'"))
+    return d
+
+
+@pytest.mark.parametrize(
+    "names, types, symmetric",
+    [
+        (("P1", "P2", "P3"), ("passive",) * 3, "True"),  # the waist board's J_UART: EasyEDA's P1..Pn, passive
+        (("1", "2", "3"), ("passive",) * 3, "(180,)"),  # KiCad's Conn_01x03: named by number
+        (("Pin_1", "Pin_2", "Pin_3"), ("unspecified",) * 3, "True"),
+        (("VCC", "S", "GND"), ("power_in", "input", "power_in"), "False"),  # keyed: never refused
+    ],
+)
+def test_a_declaration_on_interchangeable_pins_loads(tmp_path: Path, names, types, symmetric):
+    from pcbc.circuit import load_part
+
+    part = load_part(_declared(tmp_path, names=names, types=types, symmetric=symmetric))
+    assert part.symmetric == {"True": (90, 180, 270), "(180,)": (180,), "False": ()}[symmetric]
+
+
+@pytest.mark.parametrize(
+    "names, types, prefix, kind, why",
+    [
+        (
+            ("VCC", "S", "GND"), ("passive",) * 3, "J", "th",
+            "turned 180 degrees pin VCC (pad 1, passive) lands on pin GND (pad 3, passive), pin GND (pad 3, passive) lands on pin VCC (pad 1, passive)",
+        ),
+        (
+            ("1", "2", "3"), ("power_in", "input", "power_in"), "U", "ic",
+            "turned 180 degrees pin 1 (pad 1, power_in) lands on pin 3 (pad 3, power_in), pin 3 (pad 3, power_in) lands on pin 1 (pad 1, power_in)",
+        ),
+        (
+            ("P1", "P2", "P3"), ("passive", "passive", "output"), "J", "th",
+            "turned 180 degrees pin P1 (pad 1, passive) lands on pin P3 (pad 3, output), pin P3 (pad 3, output) lands on pin P1 (pad 1, passive)",
+        ),
+        (
+            ("P1", "P2", None), ("passive",) * 3, "J", "th",
+            "turned 180 degrees pin P1 (pad 1, passive) lands on pad 3 (no pin), pad 3 (no pin) lands on pin P1 (pad 1, passive)",
+        ),
+        (
+            ("1", "2", "3"), ("passive",) * 3, "D", "th",
+            "it is a diode (prefix D)",
+        ),
+        (("1", "2", "3"), ("passive",) * 3, "J", "led", "it is a diode (kind led)"),
+        (
+            ("+", "2", "-"), ("passive",) * 3, "J", "th",
+            "its pin + is the +; turned 180 degrees pin + (pad 1, passive) lands on pin - (pad 3, passive), pin - (pad 3, passive) lands on pin + (pad 1, passive)",
+        ),
+        (
+            ("K", "2", "A"), ("passive",) * 3, "J", "th",
+            "its pin K is a cathode; turned 180 degrees pin K (pad 1, passive) lands on pin A (pad 3, passive), pin A (pad 3, passive) lands on pin K (pad 1, passive)",
+        ),
+    ],
+)
+def test_a_declaration_on_pins_that_differ_is_a_load_error_naming_them(tmp_path: Path, names, types, prefix, kind, why):
+    """Owner, 2026-10-26: "refuse symmetric on non-interchangeable parts". A turn that lands a pin on a pin of another
+    function (a name of its own, a type other than passive), on a pad no pin has, or a diode or cathode at all, is
+    refused when part.py loads, the pins named (§7b)."""
+    from pcbc.circuit import load_part
+
+    d = _declared(tmp_path, names=names, types=types, prefix=prefix, kind=kind)
+    with pytest.raises(ValueError) as exc:
+        load_part(d)
+    assert str(exc.value) == f"part.py H3 ({d / 'part.py'}): symmetric=True is refused: {why}{RULE}"
+
+
+def test_a_board_loading_a_part_declared_over_pins_that_differ_fails_to_load(tmp_path: Path):
+    from pcbc.language import load_board
+
+    _declared(tmp_path, names=("VCC", "S", "GND"), types=("power_in", "input", "power_in"), prefix="U", kind="ic")
+    board = tmp_path / "b.py"
+    write_split(board, 'from pcbc import *\nVCC = Power("VCC"); GND = Ground("GND"); S = Net("S")\nH3 = load("components/HDR/H3")\nH3("U1", VCC=VCC, S=S, GND=GND)\n'
+                'Board(layers=2, stackup="jlcpcb_2l_1oz")\nPlace("U1", at=(5, 5))\n')
+    with pytest.raises(ValueError, match=r"symmetric=True is refused: turned 180 degrees pin VCC \(pad 1, power_in\) lands on pin GND \(pad 3, power_in\)"):
+        load_board(board)
+
+
 def test_the_place_stage_generates_no_mark_for_a_declared_header(tmp_path: Path):
     """The silk pass judges G1 on the same declaration the check does (`orient.part_kw`): a header declared its own turned
     self gets no pin-1 dot. (Read without the declaration, the place stage generated one: a filled F.SilkS circle.)"""

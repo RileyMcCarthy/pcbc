@@ -11,15 +11,33 @@ mod stdlib;
 pub mod table;
 mod values;
 
-use ctx::{display_path, evaluate, normalize, Mode, Shared};
+use ctx::{display_path, evaluate, normalize, span_of, Loader, Mode, Shared, RECORDED};
 use pcbc_model::{Design, Fact, Span};
 use starlark::environment::GlobalsBuilder;
+use starlark::eval::FileLoader;
+use starlark::values::ValueLike;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
+pub use stdlib::file as stdlib_file;
 pub use stdlib::names as stdlib_names;
+
+fn shared(root: &Path, source: String) -> Rc<Shared> {
+    Rc::new(Shared {
+        root: root.to_path_buf(),
+        reads: RefCell::new(Default::default()),
+        design: RefCell::new(Design { source, ..Design::default() }),
+        modules: RefCell::new(HashMap::new()),
+        loading: RefCell::new(Vec::new()),
+        ids: RefCell::new(Default::default()),
+        net_index: RefCell::new(Default::default()),
+        part_index: RefCell::new(Default::default()),
+        board_globals: GlobalsBuilder::standard().with(builtins::board_builtins).with(builtins::board_values).build(),
+        part_globals: GlobalsBuilder::standard().with(builtins::part_builtins).build(),
+    })
+}
 
 /// Load a board file and every file it names.
 pub fn load_board(path: &Path) -> Design {
@@ -30,21 +48,20 @@ pub fn load_board(path: &Path) -> Design {
     };
     let full = normalize(&full);
     let root = full.parent().map(Path::to_path_buf).unwrap_or_default();
-    let shared = Rc::new(Shared {
-        root: root.clone(),
-        reads: RefCell::new(Default::default()),
-        design: RefCell::new(Design { source: path.display().to_string(), ..Design::default() }),
-        modules: RefCell::new(HashMap::new()),
-        loading: RefCell::new(Vec::new()),
-        board_globals: GlobalsBuilder::standard().with(builtins::board_builtins).build(),
-        part_globals: GlobalsBuilder::standard().with(builtins::part_builtins).build(),
-    });
+    let shared = shared(&root, path.display().to_string());
     let name = display_path(&root, &full);
     match shared.read(&full) {
-        Err(e) => shared.fact(Fact::error("load.read", e).subject(pcbc_model::Subject::File { path: name.clone() })),
+        Err(e) => {
+            shared.fact(Fact::error("load.read", e).subject(pcbc_model::Subject::File { path: name.clone() }));
+            shared.design.borrow_mut().stopped = true;
+        }
         Ok(text) => {
             if let Err(e) = evaluate(&shared, &name, text, Mode::Board, |_, _| Ok(())) {
-                shared.fact(starlark_fact(&e, &name));
+                // A builder that stopped evaluation has recorded its own fact.
+                if !e.to_string().contains(RECORDED) {
+                    shared.fact(starlark_fact(&e, &name));
+                }
+                shared.design.borrow_mut().stopped = true;
             }
         }
     }
@@ -53,37 +70,46 @@ pub fn load_board(path: &Path) -> Design {
     design
 }
 
+/// What each standard-library file exports, as data: every public name and its value (a fab profile with every
+/// number and its source, a standard's dict), so the AI reads the library from the binary it runs.
+pub fn stdlib_exports() -> Vec<serde_json::Value> {
+    let shared = shared(Path::new("."), String::new());
+    let loader = Loader { shared: shared.clone() };
+    stdlib::names()
+        .into_iter()
+        .map(|path| {
+            let exports: Vec<serde_json::Value> = match loader.load(&path) {
+                Err(e) => vec![serde_json::json!({ "error": e.to_string() })],
+                Ok(module) => {
+                    let mut names: Vec<String> = module.names().map(|n| n.as_str().to_string()).collect();
+                    names.sort();
+                    names
+                        .into_iter()
+                        .filter_map(|n| {
+                            let v = module.get(&n).ok()?;
+                            let value = v.value();
+                            if let Some(f) = value.downcast_ref::<values::FabValue>() {
+                                return Some(serde_json::json!({ "name": n, "type": "Fab", "value": serde_json::to_value(&*f.0).ok()? }));
+                            }
+                            let json = value.to_json_value().ok()?;
+                            Some(serde_json::json!({ "name": n, "type": value.get_type(), "value": json }))
+                        })
+                        .collect()
+                }
+            };
+            serde_json::json!({ "path": path, "exports": exports })
+        })
+        .collect()
+}
+
 /// A Starlark error as a fact: its own span when it has one, else the innermost frame of its call stack.
 fn starlark_fact(e: &starlark::Error, file: &str) -> Fact {
-    let span = e.span().map(|s| {
-        let r = s.resolve_span();
-        Span::new(s.filename(), r.begin.line as u32 + 1, r.begin.column as u32 + 1)
-    });
-    let span = span.or_else(|| {
-        e.call_stack().frames.iter().rev().find_map(|f| f.location.as_ref()).map(|s| {
-            let r = s.resolve_span();
-            Span::new(s.filename(), r.begin.line as u32 + 1, r.begin.column as u32 + 1)
-        })
-    });
+    let span = e.span().map(span_of);
+    let span = span.or_else(|| e.call_stack().frames.iter().rev().find_map(|f| f.location.as_ref()).map(span_of));
     let message = e.without_diagnostic().to_string();
     let code = match e.kind() {
         starlark::ErrorKind::Parser(_) => "load.syntax",
         _ => "load.eval",
     };
     Fact::error(code, message.trim().to_string()).at(span.or_else(|| Some(Span::new(file, 0, 0))))
-}
-
-/// The stamp of a stage that read `reads`: sha-256 over the stage, the pcbc version and every read in path order.
-pub fn stamp(stage: &str, reads: &pcbc_model::ReadLog) -> pcbc_model::Stamp {
-    let version = env!("CARGO_PKG_VERSION").to_string();
-    let mut text = format!("{stage}\n{version}\n");
-    for (path, sha) in reads {
-        text.push_str(&format!("{path} {sha}\n"));
-    }
-    pcbc_model::Stamp {
-        stage: stage.into(),
-        pcbc_version: version,
-        reads: reads.clone(),
-        sha: ctx::sha256(text.as_bytes()),
-    }
 }

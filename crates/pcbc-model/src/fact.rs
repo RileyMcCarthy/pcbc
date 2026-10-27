@@ -19,22 +19,26 @@ pub enum Severity {
     Note,
 }
 
+/// One fact. Every key is always present in the JSON (an empty list or null when it has nothing), so a reader sees
+/// one shape for every fact.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Fact {
-    /// Stable dotted identifier (`path.amps.no_temp_rise`); `pcbc explain <code>` says what it means.
+    /// Stable dotted identifier (`path.no_temp_rise`); `pcbc explain <code>` says what it means. Every code a stage
+    /// emits is in `pcbc_check::CODES` (a test holds it).
     pub code: String,
     pub severity: Severity,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub subject: Option<Subject>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The requirement it is about (`Requirement::id`), when it is about one: how a verdict finds its blockers.
+    pub req: Option<String>,
     pub at: Option<Span>,
     /// The call chain above `at` when the statement ran inside a `load()`ed helper, innermost last.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub trace: Vec<Span>,
     pub message: String,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    /// The measured / required numbers, machine-readable.
     pub numbers: BTreeMap<String, Quantity>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    /// The names the message lists (pins, nets, parts, keywords), machine-readable.
+    pub items: Vec<String>,
+    /// Other lines that bear on it (the conflicting declaration, the net's NetReq).
     pub related: Vec<Span>,
 }
 
@@ -44,10 +48,12 @@ impl Fact {
             code: code.to_string(),
             severity,
             subject: None,
+            req: None,
             at: None,
             trace: Vec::new(),
             message: message.into(),
             numbers: BTreeMap::new(),
+            items: Vec::new(),
             related: Vec::new(),
         }
     }
@@ -76,6 +82,16 @@ impl Fact {
 
     pub fn number(mut self, name: &str, q: Quantity) -> Self {
         self.numbers.insert(name.to_string(), q);
+        self
+    }
+
+    pub fn req(mut self, id: &str) -> Self {
+        self.req = Some(id.to_string());
+        self
+    }
+
+    pub fn items<I: IntoIterator<Item = S>, S: Into<String>>(mut self, items: I) -> Self {
+        self.items = items.into_iter().map(Into::into).collect();
         self
     }
 

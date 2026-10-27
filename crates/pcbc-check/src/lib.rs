@@ -1,20 +1,24 @@
 //! `pcbc check`: what is wrong with a design before anything is placed (docs/rust-architecture.md §10).
 //!
-//! Four families, each a pure function of the design: the circuit (bindings, references, nets), the part library
-//! (the pin → pad map, assembly numbers), the spec (subjects resolve; one home per property; every input a physics
-//! number needs is present, direction §0.3), and grounds (the netlist-only bridge rules). Then every requirement
-//! property gets its verdict: `not_checked` naming the stage that will judge it, or the input that is missing.
+//! Five families, each a pure function of the design: the circuit (bindings, references, nets), the part library
+//! (the pin → pad map, assembly numbers, declared symmetry), the spec (subjects resolve; one home per property; every
+//! input a physics number needs is present, direction §0.3), the netlist rules of paths, loops, lands and pairs, and
+//! grounds (the netlist-only bridge rules). Then every requirement gets its verdicts: `not_checked` naming the stage
+//! that will judge each property, or the fact (a missing input, a subject that does not resolve) that blocks it.
 
 mod circuit;
 mod codes;
 mod grounds;
+mod library;
+mod paths;
 mod spec;
 mod topology;
 mod verdicts;
 
 pub use codes::{explain, CODES};
-use pcbc_model::{Design, Fact, Severity, Verdict};
+use pcbc_model::{Design, Fact, Instance, Net, PadRef, PartDef, Pin, Plane, Requirement, Severity, Verdict};
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Serialize)]
 pub struct Summary {
@@ -35,19 +39,161 @@ pub struct Report {
     pub verdicts: Vec<Verdict>,
 }
 
+/// The design, looked up by name: built once per check, so every rule is a map lookup and not a scan of the design
+/// (a check is linear in the board, not quadratic).
+pub(crate) struct Index<'d> {
+    pub design: &'d Design,
+    nets: BTreeMap<&'d str, &'d Net>,
+    parts: BTreeMap<&'d str, &'d PartDef>,
+    instances: BTreeMap<&'d str, &'d Instance>,
+    /// Every pad bound to a net, as `REF.PAD`, in instance order.
+    pads_on: BTreeMap<&'d str, Vec<String>>,
+    planes: BTreeMap<&'d str, &'d Plane>,
+    /// Each net's NetReq statements, in file order, and the nets a Rail() names.
+    netreqs: BTreeMap<&'d str, Vec<&'d Requirement>>,
+    rails: std::collections::BTreeSet<&'d str>,
+}
+
+impl<'d> Index<'d> {
+    pub fn new(design: &'d Design) -> Self {
+        let mut parts = BTreeMap::new();
+        for p in &design.library {
+            parts.entry(p.key.as_str()).or_insert(p);
+        }
+        let mut instances = BTreeMap::new();
+        let mut pads_on: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for inst in &design.instances {
+            instances.entry(inst.reference.as_str()).or_insert(inst);
+            let Some(part) = parts.get(inst.part.as_str()) else { continue };
+            for (pin, net) in &inst.pins {
+                if let Some(p) = part.pin(pin) {
+                    pads_on
+                        .entry(net.as_str())
+                        .or_default()
+                        .extend(p.pads.iter().map(|n| format!("{}.{n}", inst.reference)));
+                }
+            }
+        }
+        let mut nets = BTreeMap::new();
+        for n in &design.nets {
+            nets.entry(n.name.as_str()).or_insert(n);
+        }
+        let mut planes = BTreeMap::new();
+        for p in &design.planes {
+            planes.entry(p.net.as_str()).or_insert(p);
+        }
+        let mut netreqs: BTreeMap<&str, Vec<&Requirement>> = BTreeMap::new();
+        let mut rails = std::collections::BTreeSet::new();
+        for r in &design.spec {
+            match &r.subject {
+                pcbc_model::Subject::Net { net } => netreqs.entry(net.as_str()).or_default().push(r),
+                pcbc_model::Subject::Rail { net } => {
+                    rails.insert(net.as_str());
+                }
+                _ => {}
+            }
+        }
+        Index { design, nets, parts, instances, pads_on, planes, netreqs, rails }
+    }
+
+    pub fn net(&self, name: &str) -> Option<&'d Net> {
+        self.nets.get(name).copied()
+    }
+
+    pub fn part(&self, key: &str) -> Option<&'d PartDef> {
+        self.parts.get(key).copied()
+    }
+
+    pub fn instance(&self, reference: &str) -> Option<&'d Instance> {
+        self.instances.get(reference).copied()
+    }
+
+    pub fn pads_on(&self, net: &str) -> &[String] {
+        self.pads_on.get(net).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    pub fn netreqs(&self, net: &str) -> &[&'d Requirement] {
+        self.netreqs.get(net).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    pub fn has_rail(&self, net: &str) -> bool {
+        self.rails.contains(net)
+    }
+
+    /// The layer a net is poured on, if it is.
+    pub fn plane(&self, net: &str) -> Option<&'d Plane> {
+        self.planes.get(net).copied()
+    }
+
+    /// The instance, part and pin a `REF.X` names: `X` a pin name, else the pin that owns pad number `X`. A token
+    /// that is one pin's name and another pin's pad number is refused: the two readings land on different pins.
+    pub fn resolve(&self, pad: &PadRef) -> Result<Resolved<'d>, (&'static str, String)> {
+        let unknown = |m: String| ("spec.unknown_pad", m);
+        let inst =
+            self.instance(&pad.part).ok_or_else(|| unknown(format!("{pad}: no part {} on this board", pad.part)))?;
+        let part =
+            self.part(&inst.part).ok_or_else(|| unknown(format!("{pad}: part {} has no library entry", pad.part)))?;
+        let by_name = part.pin(&pad.pin);
+        let by_pad = part.pins.iter().find(|p| p.pads.iter().any(|n| n == &pad.pin));
+        match (by_name, by_pad) {
+            (Some(a), Some(b)) if a.name != b.name => Err((
+                "spec.ambiguous_pin",
+                format!(
+                    "{pad}: {} is the name of pin {} (pads {}) and the number of a pad of pin {}; name the pin, or the pad by a name no pin has",
+                    pad.pin,
+                    a.name,
+                    a.pads.join(", "),
+                    b.name
+                ),
+            )),
+            (Some(pin), _) | (None, Some(pin)) => Ok(Resolved { inst, part, pin, by_pad: by_name.is_none() }),
+            (None, None) => Err(unknown(format!("{pad}: {} ({}) has no pin or pad {}", pad.part, part.name, pad.pin))),
+        }
+    }
+
+    /// The pads one station names, as `REF.PAD`, sorted: every pad of a pin named by its name, the one pad named by
+    /// its number. Empty when it does not resolve.
+    pub fn station_pads(&self, pad: &PadRef) -> Vec<String> {
+        let Ok(r) = self.resolve(pad) else { return Vec::new() };
+        let mut out: Vec<String> = if r.by_pad {
+            vec![format!("{}.{}", r.inst.reference, pad.pin)]
+        } else {
+            r.pin.pads.iter().map(|n| format!("{}.{n}", r.inst.reference)).collect()
+        };
+        out.sort();
+        out
+    }
+}
+
+/// What a `REF.X` resolved to.
+pub(crate) struct Resolved<'d> {
+    pub inst: &'d Instance,
+    pub part: &'d PartDef,
+    pub pin: &'d Pin,
+    /// `X` was a pad number, not a pin name.
+    pub by_pad: bool,
+}
+
+/// A fact about one requirement: its line, subject, call chain and id.
+pub(crate) fn on(req: &Requirement, f: Fact) -> Fact {
+    f.at(Some(req.at.clone())).subject(req.subject.clone()).trace(req.trace.clone()).req(&req.id)
+}
+
 pub fn check(design: &Design) -> Report {
     let mut facts: Vec<Fact> = design.load_facts.clone();
     // A board that stopped loading is a prefix of itself: what it has not reached yet is not missing, so only the
     // fact that stopped it (and what was recorded before it) is reported.
-    let finished = !facts.iter().any(|f| f.code.starts_with("load."));
-    let verdicts = if finished {
-        circuit::check(design, &mut facts);
-        spec::check(design, &mut facts);
-        topology::check(design, &mut facts);
-        grounds::check(design, &mut facts);
-        verdicts::of(design, &facts)
-    } else {
+    let verdicts = if design.stopped {
         Vec::new()
+    } else {
+        let idx = Index::new(design);
+        circuit::check(&idx, &mut facts);
+        library::check(&idx, &mut facts);
+        spec::check(&idx, &mut facts);
+        topology::check(&idx, &mut facts);
+        paths::check(&idx, &mut facts);
+        grounds::check(&idx, &mut facts);
+        verdicts::of(design, &facts)
     };
     facts.sort_by(|a, b| {
         (a.severity, a.at.as_ref().map(|s| (&s.file, s.line)), &a.code).cmp(&(
@@ -67,19 +213,6 @@ pub fn check(design: &Design) -> Report {
         notes: count(Severity::Note),
     };
     Report { ok: summary.errors == 0, summary, facts, verdicts }
-}
-
-/// The net a `REF.PIN` lands on, and the pin it resolved to: by pin name first, else by pad number.
-pub(crate) fn resolve<'d>(
-    design: &'d Design,
-    pad: &pcbc_model::PadRef,
-) -> Result<(&'d pcbc_model::Instance, &'d pcbc_model::Pin), String> {
-    let inst = design.instance(&pad.part).ok_or_else(|| format!("{pad}: no part {} on this board", pad.part))?;
-    let part = design.part(&inst.part).ok_or_else(|| format!("{pad}: part {} has no library entry", pad.part))?;
-    let pin = part
-        .resolve(&pad.pin)
-        .ok_or_else(|| format!("{pad}: {} ({}) has no pin or pad {}", pad.part, part.name, pad.pin))?;
-    Ok((inst, pin))
 }
 
 #[cfg(test)]

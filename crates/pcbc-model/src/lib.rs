@@ -13,12 +13,12 @@ pub mod stamp;
 pub mod verdict;
 
 pub use design::{Board, Bridge, BridgeKind, Design, Environment, Instance, Net, NetKind, Plane, WidthStandard};
-pub use fab::{Assembly, FabLimits, FabProfile, ImpedanceRow, StackItem};
+pub use fab::{Assembly, FabLimits, FabProfile, ImpedanceRow, StackItem, Structure, ViaFill};
 pub use fact::{Fact, Severity};
 pub use num::{Num, Source, Unit};
 pub use part::{Pad, PartDef, PartKind, Pin};
 pub use spec::{PadRef, ReqBody, Requirement, Subject};
-pub use stamp::{ReadLog, Stamp};
+pub use stamp::{sha256, ReadLog, Stamp};
 pub use verdict::{Status, Verdict};
 
 use serde::{Deserialize, Serialize};

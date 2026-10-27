@@ -5,16 +5,30 @@
 use pcbc_model::Unit;
 use serde::Serialize;
 
+/// The version of `pcbc lang --json`'s shape. Bumped when a key changes meaning or goes away.
+pub const SCHEMA: &str = "pcbc.lang/1";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ty {
     /// A finite number in this unit, greater than zero.
     Num(Unit),
     /// A finite number in this unit, zero or more.
     NumZero(Unit),
-    /// A whole number, zero or more.
+    /// A finite number in this unit, of either sign (a temperature, a voltage against ground, an altitude).
+    Real(Unit),
+    /// A percentage, greater than zero and at most 100.
+    Pct,
+    /// A relative permittivity, 1 or more (vacuum is 1).
+    Dk,
+    /// A whole number, zero to 4294967295.
     Count,
+    /// A whole number in a closed range (an IEC 60664-1 pollution degree, 1 to 4).
+    Level(i64, i64),
     Bool,
+    /// A string.
     Str,
+    /// A string with something in it (a citation, a name, a reference): empty or blank is refused.
+    Text,
     /// One of these words.
     Word(&'static [&'static str]),
     /// A declared net's name (a `Net()`/`Power()`/`Ground()` value is its name).
@@ -31,10 +45,12 @@ pub enum Ty {
     Fab,
     /// A list of `Copper()` / `Dielectric()` values.
     Stack,
-    /// A list of dicts.
-    Dicts,
-    /// A dict.
-    Dict,
+    /// A dict with these keys.
+    Record(&'static [Field]),
+    /// A list of dicts, each with these keys.
+    Records(&'static [Field]),
+    /// A dict of citations (strings), keyed by these words.
+    Cites(&'static [&'static str]),
     /// A two-number tuple.
     Pair2(Unit),
     /// A list of whole numbers.
@@ -43,12 +59,18 @@ pub enum Ty {
 
 impl Ty {
     pub fn describe(self) -> String {
+        let keys = |k: &[Field]| k.iter().map(|f| f.name).collect::<Vec<_>>().join(", ");
         match self {
             Ty::Num(u) => format!("number ({}) > 0", u.symbol()),
             Ty::NumZero(u) => format!("number ({}) >= 0", u.symbol()),
+            Ty::Real(u) => format!("number ({})", u.symbol()),
+            Ty::Pct => "number (%) > 0 and <= 100".into(),
+            Ty::Dk => "number >= 1".into(),
             Ty::Count => "whole number >= 0".into(),
+            Ty::Level(lo, hi) => format!("whole number {lo} to {hi}"),
             Ty::Bool => "True or False".into(),
             Ty::Str => "string".into(),
+            Ty::Text => "non-empty string".into(),
             Ty::Word(words) => format!("one of {}", words.join(", ")),
             Ty::Net => "net name".into(),
             Ty::Pad => "\"REF.PIN\"".into(),
@@ -57,28 +79,112 @@ impl Ty {
             Ty::Standard => "standard (dict from @pcbc//std)".into(),
             Ty::Fab => "Fab() profile".into(),
             Ty::Stack => "list of Copper()/Dielectric()".into(),
-            Ty::Dicts => "list of dicts".into(),
-            Ty::Dict => "dict".into(),
+            Ty::Record(k) => format!("dict with keys {}", keys(k)),
+            Ty::Records(k) => format!("list of dicts with keys {}", keys(k)),
+            Ty::Cites(k) => format!("dict of citations keyed by {}", k.join(", ")),
             Ty::Pair2(u) => format!("(x, y) in {}", u.symbol()),
             Ty::Counts => "list of whole numbers".into(),
         }
     }
+
+    /// The type as data, for `pcbc lang --json`: `kind`, and `unit`, `min`, `min_exclusive`, `max`, `enum`, `keys`
+    /// where they apply.
+    pub fn schema(self) -> serde_json::Value {
+        use serde_json::json;
+        let num = |unit: Unit, min: Option<f64>, excl: bool, max: Option<f64>| json!({ "kind": "number", "unit": unit.symbol(), "min": min, "min_exclusive": excl, "max": max });
+        let keys = |k: &[Field]| k.iter().map(Field::schema).collect::<Vec<_>>();
+        match self {
+            Ty::Num(u) => num(u, Some(0.0), true, None),
+            Ty::NumZero(u) => num(u, Some(0.0), false, None),
+            Ty::Real(u) => num(u, None, false, None),
+            Ty::Pct => num(Unit::Pct, Some(0.0), true, Some(100.0)),
+            Ty::Dk => num(Unit::Dk, Some(1.0), false, None),
+            Ty::Count => json!({ "kind": "integer", "min": 0, "max": u32::MAX }),
+            Ty::Level(lo, hi) => json!({ "kind": "integer", "min": lo, "max": hi }),
+            Ty::Bool => json!({ "kind": "bool" }),
+            Ty::Str => json!({ "kind": "string" }),
+            Ty::Text => json!({ "kind": "string", "non_empty": true }),
+            Ty::Word(w) => json!({ "kind": "string", "enum": w }),
+            Ty::Net => json!({ "kind": "net" }),
+            Ty::Pad => json!({ "kind": "pad_ref" }),
+            Ty::Strs => json!({ "kind": "list", "of": { "kind": "string" } }),
+            Ty::AmpsOrDraws => json!({ "kind": "amps_or_draws", "unit": "A", "min": 0.0, "min_exclusive": true }),
+            Ty::Standard => json!({ "kind": "standard" }),
+            Ty::Fab => json!({ "kind": "fab" }),
+            Ty::Stack => json!({ "kind": "list", "of": { "kind": "stack_layer" } }),
+            Ty::Record(k) => json!({ "kind": "dict", "keys": keys(k) }),
+            Ty::Records(k) => json!({ "kind": "list", "of": { "kind": "dict", "keys": keys(k) } }),
+            Ty::Cites(k) => json!({ "kind": "dict", "key_enum": k, "values": { "kind": "string", "non_empty": true } }),
+            Ty::Pair2(u) => json!({ "kind": "tuple", "len": 2, "of": num(u, Some(0.0), true, None) }),
+            Ty::Counts => json!({ "kind": "list", "of": { "kind": "integer", "min": 0 } }),
+        }
+    }
 }
 
-#[derive(Clone, Copy, Debug)]
+/// Whether a field must be given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Need {
+    Optional,
+    /// The call does not bind without it.
+    Required,
+    /// Its absence is the fact `code` (at `severity`) when `when` holds. The statement still records, so the fact can
+    /// name the rest of it.
+    Fact {
+        code: &'static str,
+        severity: &'static str,
+        when: &'static str,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Field {
     pub name: &'static str,
     pub ty: Ty,
-    pub required: bool,
+    pub need: Need,
     pub doc: &'static str,
 }
 
+impl Field {
+    pub fn required(&self) -> bool {
+        self.need == Need::Required
+    }
+
+    pub fn schema(&self) -> serde_json::Value {
+        let absent = match self.need {
+            Need::Fact { code, severity, when } => {
+                serde_json::json!({ "fact": code, "severity": severity, "when": when })
+            }
+            _ => serde_json::Value::Null,
+        };
+        serde_json::json!({
+            "name": self.name,
+            "type": self.ty.describe(),
+            "schema": self.ty.schema(),
+            "required": self.need == Need::Required,
+            "absent": absent,
+            "doc": self.doc,
+        })
+    }
+}
+
 const fn opt(name: &'static str, ty: Ty, doc: &'static str) -> Field {
-    Field { name, ty, required: false, doc }
+    Field { name, ty, need: Need::Optional, doc }
 }
 
 const fn req(name: &'static str, ty: Ty, doc: &'static str) -> Field {
-    Field { name, ty, required: true, doc }
+    Field { name, ty, need: Need::Required, doc }
+}
+
+/// Required in fact: absent, it is the fact `code` (`severity`) when `when` holds.
+const fn fact(
+    name: &'static str,
+    ty: Ty,
+    code: &'static str,
+    severity: &'static str,
+    when: &'static str,
+    doc: &'static str,
+) -> Field {
+    Field { name, ty, need: Need::Fact { code, severity, when }, doc }
 }
 
 /// What a statement is: a declaration of the circuit, a requirement on a subject, a board fact, or a value builder.
@@ -100,15 +206,54 @@ pub struct Stmt {
     pub doc: &'static str,
     /// Leading positional fields, in order.
     pub positional: &'static [Field],
-    /// Further positional arguments, all of this field's type.
-    pub variadic: Option<Field>,
+    /// Further positional arguments, all of this field's type, and how many the statement needs (its own fact names a
+    /// shortfall).
+    pub variadic: Option<(Field, usize)>,
     pub named: &'static [Field],
     /// Keywords this statement does not take, with where the property lives (the language changed; a fact names it).
     pub elsewhere: &'static [(&'static str, &'static str)],
 }
 
-const SOURCE: Field = opt("source", Ty::Str, "where this statement's numbers come from (datasheet, standard, owner)");
+const SOURCE: Field = opt("source", Ty::Text, "where this statement's numbers come from (datasheet, standard, owner)");
 const NET_KINDS: &[&str] = &["signal", "switch", "analog"];
+/// `none`, or an IPC-4761 via protection type.
+pub const VIA_FILL: &[&str] = &["none", "I", "II", "III", "IV", "V", "VI", "VII"];
+pub const PASSIVE_PACKAGES: &[&str] = &["0402", "0603", "0805", "1206"];
+
+const ASSEMBLY_KEYS: &[Field] = &[
+    req("service", Ty::Text, "the assembly service"),
+    req("requires_lcsc", Ty::Bool, "every SMT part names its LCSC number"),
+    req("source", Ty::Text, "where the rule comes from"),
+];
+
+const ROW_KEYS: &[Field] = &[
+    req("structure", Ty::Word(&["se", "diff"]), "se: one track (no gap_mm); diff: a coupled pair (gap_mm required)"),
+    req("z_ohm", Ty::Num(Unit::Ohm), "impedance"),
+    req("width_mm", Ty::Num(Unit::Mm), "track width"),
+    opt("gap_mm", Ty::Num(Unit::Mm), "pair gap (diff only)"),
+    req("source", Ty::Text, "the fab's calculator or table"),
+];
+
+/// The `Fab()` numbers and words a `cite=` entry may name.
+pub const FAB_CITABLE: &[&str] = &[
+    "track_min_mm",
+    "clearance_min_mm",
+    "via_drill_mm",
+    "via_diameter_mm",
+    "annular_min_mm",
+    "hole_clearance_mm",
+    "hole_to_hole_mm",
+    "edge_clearance_mm",
+    "mask_bridge_min_mm",
+    "pour_min_mm",
+    "silk_text_mm",
+    "silk_line_mm",
+    "silk_clearance_mm",
+    "via_plating_mm",
+    "z_bias_se",
+    "z_bias_diff",
+    "via_fill",
+];
 
 pub const STATEMENTS: &[Stmt] = &[
     Stmt {
@@ -116,9 +261,9 @@ pub const STATEMENTS: &[Stmt] = &[
         role: Role::Circuit,
         subject: "net",
         doc: "Declare a net. Returns its name. kind= decides which inputs the spec must give (a switch node's edge and voltage), never a number.",
-        positional: &[req("name", Ty::Str, "the net's name")],
+        positional: &[req("name", Ty::Text, "the net's name")],
         variadic: None,
-        named: &[opt("kind", Ty::Word(NET_KINDS), "signal (default), switch, analog")],
+        named: &[opt("kind", Ty::Word(NET_KINDS), "signal (when absent), switch, analog")],
         elsewhere: &[("wire_mm", "the schematic wire limit is schematic layout (schematic.core.star)")],
     },
     Stmt {
@@ -126,27 +271,27 @@ pub const STATEMENTS: &[Stmt] = &[
         role: Role::Circuit,
         subject: "net",
         doc: "Declare a supply net. Returns its name. Its supply budget is a Rail().",
-        positional: &[req("name", Ty::Str, "the net's name")],
+        positional: &[req("name", Ty::Text, "the net's name")],
         variadic: None,
         named: &[],
-        elsewhere: &[],
+        elsewhere: &[("kind", "Power() is the kind")],
     },
     Stmt {
         name: "Ground",
         role: Role::Circuit,
         subject: "net",
         doc: "Declare a ground: the 0 V its domain is measured from. Returns its name.",
-        positional: &[req("name", Ty::Str, "the net's name")],
+        positional: &[req("name", Ty::Text, "the net's name")],
         variadic: None,
         named: &[],
-        elsewhere: &[],
+        elsewhere: &[("kind", "Ground() is the kind")],
     },
     Stmt {
         name: "part",
         role: Role::Circuit,
         subject: "library",
-        doc: "Load a part directory (part.star + its .kicad_sym and .kicad_mod). Returns a part; call it with a reference and pin=net keywords to place one.",
-        positional: &[req("path", Ty::Str, "the part directory, relative to the board file")],
+        doc: "Load a part directory (part.star + its .kicad_sym and .kicad_mod). Returns a part; call it with a reference and pin=net keywords to place one (see part_call).",
+        positional: &[req("path", Ty::Text, "the part directory, relative to the board file")],
         variadic: None,
         named: &[],
         elsewhere: &[],
@@ -155,14 +300,17 @@ pub const STATEMENTS: &[Stmt] = &[
         name: "Resistor",
         role: Role::Circuit,
         subject: "part",
-        doc: "A generic chip resistor on KiCad's land for package=.",
-        positional: &[req("ref", Ty::Str, "reference"), req("value", Ty::Str, "value as printed (\"10k\")")],
+        doc: "A generic chip resistor on KiCad's land for package= (vendored in @pcbc//footprints).",
+        positional: &[
+            req("ref", Ty::Text, "reference (no dot, no space)"),
+            req("value", Ty::Text, "resistance as printed: 10k, 4k7, 100R, 0R, 1M, 2.2 ohm"),
+        ],
         variadic: None,
         named: &[
             req("package", Ty::Word(PASSIVE_PACKAGES), "EIA size"),
-            req("mpn", Ty::Str, "manufacturer part number"),
-            opt("lcsc", Ty::Str, "LCSC part number (required by an assembly profile that needs it)"),
-            opt("manufacturer", Ty::Str, "manufacturer"),
+            req("mpn", Ty::Text, "manufacturer part number"),
+            opt("lcsc", Ty::Text, "LCSC part number (required by an assembly profile that needs it)"),
+            opt("manufacturer", Ty::Text, "manufacturer"),
             req("p1", Ty::Net, "net on pad 1"),
             req("p2", Ty::Net, "net on pad 2"),
         ],
@@ -172,14 +320,17 @@ pub const STATEMENTS: &[Stmt] = &[
         name: "Capacitor",
         role: Role::Circuit,
         subject: "part",
-        doc: "A generic chip capacitor on KiCad's land for package=.",
-        positional: &[req("ref", Ty::Str, "reference"), req("value", Ty::Str, "value as printed (\"100nF\")")],
+        doc: "A generic chip capacitor on KiCad's land for package= (vendored in @pcbc//footprints).",
+        positional: &[
+            req("ref", Ty::Text, "reference (no dot, no space)"),
+            req("value", Ty::Text, "capacitance as printed: 100nF, 10uF, 4u7, 22pF, 1 µF"),
+        ],
         variadic: None,
         named: &[
             req("package", Ty::Word(PASSIVE_PACKAGES), "EIA size"),
-            req("mpn", Ty::Str, "manufacturer part number"),
-            opt("lcsc", Ty::Str, "LCSC part number"),
-            opt("manufacturer", Ty::Str, "manufacturer"),
+            req("mpn", Ty::Text, "manufacturer part number"),
+            opt("lcsc", Ty::Text, "LCSC part number"),
+            opt("manufacturer", Ty::Text, "manufacturer"),
             req("p1", Ty::Net, "net on pad 1"),
             req("p2", Ty::Net, "net on pad 2"),
         ],
@@ -194,8 +345,8 @@ pub const STATEMENTS: &[Stmt] = &[
         variadic: None,
         named: &[
             req("at", Ty::Strs, "the tying part's reference, or for off_board the two REF.PAD that leave the board"),
-            opt("kind", Ty::Word(&["short", "cap", "bead", "off_board"]), "what ties them (default short)"),
-            opt("why", Ty::Str, "required for off_board: where the tie is made"),
+            opt("kind", Ty::Word(&["short", "cap", "bead", "off_board"]), "what ties them (short when absent)"),
+            fact("why", Ty::Text, "bridge.off_board", "error", "kind=\"off_board\"", "where an off-board tie is made"),
         ],
         elsewhere: &[],
     },
@@ -207,13 +358,18 @@ pub const STATEMENTS: &[Stmt] = &[
         positional: &[],
         variadic: None,
         named: &[
-            req("fab", Ty::Fab, "the fab profile (load(\"@pcbc//fab/jlcpcb.star\", ...))"),
-            opt("ambient_c", Ty::NumZero(Unit::C), "the hottest air the board runs in"),
-            opt("pollution_degree", Ty::Count, "IEC 60664-1 pollution degree (needed at creepage voltages)"),
-            opt("overvoltage_category", Ty::Count, "IEC 60664-1 overvoltage category"),
-            opt("altitude_m", Ty::NumZero(Unit::M), "operating altitude"),
+            req("fab", Ty::Fab, "the fab profile (load(\"@pcbc//fab/jlcpcb.star\", ...); `pcbc lang` lists them)"),
+            opt("ambient_c", Ty::Real(Unit::C), "the hottest air the board runs in"),
+            opt("pollution_degree", Ty::Level(1, 4), "IEC 60664-1 pollution degree (needed at creepage voltages)"),
+            opt("overvoltage_category", Ty::Level(1, 4), "IEC 60664-1 overvoltage category, I to IV written 1 to 4"),
+            opt("altitude_m", Ty::Real(Unit::M), "operating altitude"),
             opt("coated", Ty::Bool, "conformal coating"),
-            opt("width_standard", Ty::Word(&["ipc2221", "ipc2152", "max"]), "what sizes current widths (default: the larger, owner preference §0.4b)"),
+            opt(
+                "width_standard",
+                Ty::Word(&["ipc2221", "ipc2152", "max"]),
+                "what sizes current widths (absent: the larger, owner preference §0.4b)",
+            ),
+            opt("source", Ty::Text, "where the environment numbers come from (an enclosure spec, the owner)"),
         ],
         elsewhere: &[
             ("layers", "the copper count is the fab profile's (fab=)"),
@@ -229,7 +385,7 @@ pub const STATEMENTS: &[Stmt] = &[
         role: Role::Board,
         subject: "net",
         doc: "A net poured on a copper layer (its reference plane for impedance).",
-        positional: &[req("net", Ty::Net, "the net"), req("layer", Ty::Str, "a copper layer of the fab profile")],
+        positional: &[req("net", Ty::Net, "the net"), req("layer", Ty::Text, "a copper layer of the fab profile")],
         variadic: None,
         named: &[],
         elsewhere: &[],
@@ -240,10 +396,10 @@ pub const STATEMENTS: &[Stmt] = &[
         subject: "net",
         doc: "What is the same at every pad of a node.",
         positional: &[],
-        variadic: Some(req("nets", Ty::Net, "one or more nets")),
+        variadic: Some((req("nets", Ty::Net, "one or more nets"), 1)),
         named: &[
-            opt("volts", Ty::NumZero(Unit::V), "DC or peak working voltage against its ground"),
-            opt("volts_rms", Ty::NumZero(Unit::V), "rms working voltage (creepage)"),
+            opt("volts", Ty::Real(Unit::V), "DC or peak working voltage against its ground, signed (a negative rail is negative)"),
+            opt("volts_rms", Ty::NumZero(Unit::V), "rms working voltage (creepage); given, the net is AC"),
             opt("rise_ps", Ty::Num(Unit::Ps), "fastest edge on the node"),
             opt("pf_max", Ty::Num(Unit::PF), "the node's capacitance budget"),
             opt("span_mm", Ty::Num(Unit::Mm), "the farthest two pads of the node may be apart"),
@@ -277,10 +433,10 @@ pub const STATEMENTS: &[Stmt] = &[
         positional: &[req("net", Ty::Net, "a Power() net")],
         variadic: None,
         named: &[
-            opt("tol_pct", Ty::Num(Unit::Pct), "allowed deviation from volts"),
-            opt("ripple_mv", Ty::Num(Unit::MV), "allowed ripple, peak to peak"),
-            opt("step_a", Ty::Num(Unit::A), "load step the rail must hold through"),
-            opt("step_ns", Ty::Num(Unit::Ns), "the step's edge"),
+            fact("tol_pct", Ty::Pct, "rail.partial", "warning", "always", "allowed deviation from volts (IR drop budget)"),
+            fact("ripple_mv", Ty::Num(Unit::MV), "rail.partial", "warning", "always", "allowed ripple, peak to peak"),
+            fact("step_a", Ty::Num(Unit::A), "rail.partial", "warning", "always", "load step the rail must hold through"),
+            fact("step_ns", Ty::Num(Unit::Ns), "rail.partial", "warning", "step_a= is given", "the step's edge"),
             SOURCE,
         ],
         elsewhere: &[("volts", "a net's voltage is NetReq(volts=)")],
@@ -291,22 +447,30 @@ pub const STATEMENTS: &[Stmt] = &[
         subject: "path",
         doc: "The copper between named pads of one net, stations in feed order.",
         positional: &[req("net", Ty::Net, "the net")],
-        variadic: Some(req("stations", Ty::Pad, "two or more \"REF.PIN\" in feed order")),
+        variadic: Some((req("stations", Ty::Pad, "two or more \"REF.PIN\" in feed order"), 2)),
         named: &[
-            opt("amps", Ty::AmpsOrDraws, "current through the path, or each station's draw"),
-            opt("temp_rise_c", Ty::Num(Unit::C), "copper temperature rise the current may cause (required with amps=)"),
+            opt("amps", Ty::AmpsOrDraws, "current through the path, or each station's draw (not the first station's)"),
+            fact(
+                "temp_rise_c",
+                Ty::Num(Unit::C),
+                "path.no_temp_rise",
+                "error",
+                "amps= is given",
+                "copper temperature rise the current may cause",
+            ),
             opt("vias", Ty::Bool, "whether the copper may change layer"),
             opt("vias_max", Ty::Count, "via budget"),
             opt("layers", Ty::Strs, "copper layers it may run on"),
             opt("reference", Ty::Net, "the plane net it is referenced to"),
             opt("z_se_ohm", Ty::Num(Unit::Ohm), "single-ended impedance"),
+            fact("z_tol_pct", Ty::Pct, "path.no_tolerance", "warning", "z_se_ohm= is given", "impedance tolerance"),
             opt("length_mm", Ty::Num(Unit::Mm), "routed length budget"),
             opt("sense", Ty::Bool, "Kelvin: meets its net only inside its first station's pad"),
             SOURCE,
         ],
         elsewhere: &[
             ("kind", "a Kelvin path is sense=True; a length budget is length_mm="),
-            ("max_mm", "a path's length budget is length_mm="),
+            ("max_mm", "a node's span is NetReq(span_mm=); a path's own length budget is length_mm="),
             ("keep_clear_of", "KeepAway(victim, aggressor, mm=) is between nets"),
         ],
     },
@@ -319,10 +483,24 @@ pub const STATEMENTS: &[Stmt] = &[
         variadic: None,
         named: &[
             opt("standard", Ty::Standard, "an interface standard's numbers (@pcbc//std/usb.star usb2_hs)"),
-            opt("z_diff_ohm", Ty::Num(Unit::Ohm), "differential impedance"),
-            opt("z_tol_pct", Ty::Num(Unit::Pct), "impedance tolerance"),
-            opt("skew_ps", Ty::NumZero(Unit::Ps), "intra-pair skew budget"),
-            opt("uncoupled_mm", Ty::NumZero(Unit::Mm), "uncoupled length budget"),
+            fact(
+                "z_diff_ohm",
+                Ty::Num(Unit::Ohm),
+                "pair.no_impedance",
+                "error",
+                "standard= gives none",
+                "differential impedance",
+            ),
+            fact("z_tol_pct", Ty::Pct, "pair.no_tolerance", "warning", "z_diff_ohm is known", "impedance tolerance"),
+            fact("skew_ps", Ty::NumZero(Unit::Ps), "pair.no_skew", "warning", "always", "intra-pair skew budget"),
+            fact(
+                "uncoupled_mm",
+                Ty::NumZero(Unit::Mm),
+                "pair.no_uncoupled",
+                "warning",
+                "always",
+                "uncoupled length budget",
+            ),
             opt("gap_mm", Ty::Num(Unit::Mm), "the gap, when the design fixes it"),
             opt("layers", Ty::Strs, "copper layers"),
             opt("reference", Ty::Net, "reference plane net"),
@@ -342,11 +520,11 @@ pub const STATEMENTS: &[Stmt] = &[
         subject: "bus",
         doc: "Two or more nets timed together.",
         positional: &[],
-        variadic: Some(req("nets", Ty::Net, "two or more nets")),
+        variadic: Some((req("nets", Ty::Net, "two or more nets"), 2)),
         named: &[
             opt("standard", Ty::Standard, "an interface standard's numbers"),
             opt("clock_hz", Ty::Num(Unit::Hz), "the bus clock"),
-            opt("skew_ps", Ty::NumZero(Unit::Ps), "skew budget between members"),
+            fact("skew_ps", Ty::NumZero(Unit::Ps), "bus.no_skew", "warning", "always", "skew budget between members"),
             opt("length_mm", Ty::Num(Unit::Mm), "length budget of each member"),
             SOURCE,
         ],
@@ -362,8 +540,11 @@ pub const STATEMENTS: &[Stmt] = &[
         subject: "loop",
         doc: "A current loop closed through named pads, in the order the current flows.",
         positional: &[],
-        variadic: Some(req("pads", Ty::Pad, "three or more \"REF.PIN\"")),
-        named: &[opt("max_nh", Ty::Num(Unit::NH), "loop inductance budget"), SOURCE],
+        variadic: Some((req("pads", Ty::Pad, "three or more \"REF.PIN\""), 3)),
+        named: &[
+            fact("max_nh", Ty::Num(Unit::NH), "loop.no_budget", "warning", "always", "loop inductance budget"),
+            SOURCE,
+        ],
         elsewhere: &[("mm2", "a loop's budget is its inductance: max_nh=")],
     },
     Stmt {
@@ -371,11 +552,11 @@ pub const STATEMENTS: &[Stmt] = &[
         role: Role::Requirement,
         subject: "pad",
         doc: "Heat that must leave one land.",
-        positional: &[req("pad", Ty::Pad, "\"REF.PAD\"")],
+        positional: &[req("pad", Ty::Pad, "\"REF.PIN\": the pin (of one pad) or the pad number whose land carries the heat")],
         variadic: None,
         named: &[
             req("watts", Ty::Num(Unit::W), "power the land carries"),
-            opt("rise_c", Ty::Num(Unit::C), "temperature rise allowed (required)"),
+            fact("rise_c", Ty::Num(Unit::C), "thermal.no_rise", "error", "always", "temperature rise allowed"),
             SOURCE,
         ],
         elsewhere: &[
@@ -403,7 +584,8 @@ pub const STATEMENTS: &[Stmt] = &[
         named: &[
             req("a", Ty::Strs, "nets on one side"),
             req("b", Ty::Strs, "nets on the other"),
-            req("volts", Ty::Num(Unit::V), "working voltage across the barrier"),
+            req("volts", Ty::Num(Unit::V), "peak working voltage across the barrier (clearance, IEC 60664-1)"),
+            req("volts_rms", Ty::Num(Unit::V), "rms working voltage across the barrier (creepage, IEC 60664-1)"),
             req("insulation", Ty::Word(&["functional", "basic", "supplementary", "reinforced"]), "insulation class"),
             SOURCE,
         ],
@@ -417,9 +599,9 @@ pub const STATEMENTS: &[Stmt] = &[
         positional: &[],
         variadic: None,
         named: &[
-            req("name", Ty::Str, "profile name"),
-            req("manufacturer", Ty::Str, "the fab"),
-            req("source", Ty::Str, "where the limits come from"),
+            req("name", Ty::Text, "profile name"),
+            req("manufacturer", Ty::Text, "the fab"),
+            req("source", Ty::Text, "where the limits come from"),
             req("stack", Ty::Stack, "copper and dielectric, top to bottom"),
             req("track_min_mm", Ty::Num(Unit::Mm), "narrowest track"),
             req("clearance_min_mm", Ty::Num(Unit::Mm), "narrowest copper gap"),
@@ -435,13 +617,13 @@ pub const STATEMENTS: &[Stmt] = &[
             req("silk_line_mm", Ty::Num(Unit::Mm), "thinnest silk line"),
             req("silk_clearance_mm", Ty::NumZero(Unit::Mm), "silk to a mask opening"),
             req("via_plating_mm", Ty::Num(Unit::Mm), "barrel plating thickness"),
-            req("z_bias_se", Ty::Num(Unit::Ratio), "closed-form single-ended impedance calibration"),
-            req("z_bias_diff", Ty::Num(Unit::Ratio), "closed-form differential impedance calibration"),
-            opt("code", Ty::Str, "the fab's code for this stack"),
-            opt("rows", Ty::Dicts, "calibrated impedance rows: {structure, z_ohm, width_mm, gap_mm, source}"),
-            opt("via_fill", Ty::Str, "what the fab offers inside a via barrel"),
-            opt("assembly", Ty::Dict, "{service, requires_lcsc, source}"),
-            opt("cite", Ty::Dict, "{field: citation} for numbers whose source differs from source="),
+            opt("z_bias_se", Ty::Num(Unit::Ratio), "closed-form single-ended impedance calibration (absent: uncalibrated)"),
+            opt("z_bias_diff", Ty::Num(Unit::Ratio), "closed-form differential impedance calibration (absent: uncalibrated)"),
+            opt("code", Ty::Text, "the fab's code for this stack"),
+            opt("rows", Ty::Records(ROW_KEYS), "calibrated impedance rows"),
+            opt("via_fill", Ty::Word(VIA_FILL), "what the fab offers inside a via barrel, as an IPC-4761 type (VII: filled and capped)"),
+            opt("assembly", Ty::Record(ASSEMBLY_KEYS), "the assembly service's rules"),
+            opt("cite", Ty::Cites(FAB_CITABLE), "{field: citation} for numbers whose source differs from source="),
         ],
         elsewhere: &[],
     },
@@ -450,9 +632,9 @@ pub const STATEMENTS: &[Stmt] = &[
         role: Role::Value,
         subject: "fab",
         doc: "A copper layer of a stack.",
-        positional: &[req("layer", Ty::Str, "F.Cu, In1.Cu, ..., B.Cu"), req("thickness_mm", Ty::Num(Unit::Mm), "finished thickness")],
+        positional: &[req("layer", Ty::Text, "F.Cu, In1.Cu, ..., B.Cu"), req("thickness_mm", Ty::Num(Unit::Mm), "finished thickness")],
         variadic: None,
-        named: &[],
+        named: &[opt("source", Ty::Text, "where the thickness comes from (absent: the Fab's source=)")],
         elsewhere: &[],
     },
     Stmt {
@@ -460,9 +642,12 @@ pub const STATEMENTS: &[Stmt] = &[
         role: Role::Value,
         subject: "fab",
         doc: "A dielectric layer of a stack.",
-        positional: &[req("material", Ty::Str, "prepreg or core name"), req("thickness_mm", Ty::Num(Unit::Mm), "thickness")],
+        positional: &[req("material", Ty::Text, "prepreg or core name"), req("thickness_mm", Ty::Num(Unit::Mm), "thickness")],
         variadic: None,
-        named: &[req("dk", Ty::Num(Unit::Dk), "relative permittivity")],
+        named: &[
+            req("dk", Ty::Dk, "relative permittivity"),
+            opt("source", Ty::Text, "where the thickness and dk come from (absent: the Fab's source=)"),
+        ],
         elsewhere: &[],
     },
     Stmt {
@@ -473,32 +658,46 @@ pub const STATEMENTS: &[Stmt] = &[
         positional: &[],
         variadic: None,
         named: &[
-            req("name", Ty::Str, "part name"),
-            req("prefix", Ty::Str, "reference prefix (U, J, D)"),
-            req("mpn", Ty::Str, "manufacturer part number"),
-            req("manufacturer", Ty::Str, "manufacturer"),
-            opt("lcsc", Ty::Str, "LCSC part number"),
-            opt("value", Ty::Str, "the value printed on the sheet (\"15uH\")"),
-            opt("symbol", Ty::Str, "the .kicad_sym file (default: the only one in the directory)"),
-            opt("footprint", Ty::Str, "the .kicad_mod file (default: the only one in the directory)"),
+            req("name", Ty::Text, "part name"),
+            req("prefix", Ty::Text, "reference prefix (U, J, D)"),
+            req("mpn", Ty::Text, "manufacturer part number"),
+            req("manufacturer", Ty::Text, "manufacturer"),
+            opt("lcsc", Ty::Text, "LCSC part number"),
+            opt("value", Ty::Text, "the value printed on the sheet (\"15uH\")"),
+            opt("symbol", Ty::Text, "the .kicad_sym file (absent: the only one in the directory)"),
+            opt("footprint", Ty::Text, "the .kicad_mod file (absent: the only one in the directory)"),
             opt("body_mm", Ty::Pair2(Unit::Mm), "body size"),
-            opt("optional_pins", Ty::Strs, "pins that may be left unbound"),
+            opt("optional_pins", Ty::Strs, "pins every board may leave unbound (a board leaves one unbound with NC)"),
             opt("symmetric", Ty::Counts, "quarter turns (90, 180, 270) at which the part is its own turned self"),
-            opt("spice_model", Ty::Str, "vendor SPICE model file in the directory"),
+            opt("spice_model", Ty::Text, "vendor SPICE model file in the directory"),
         ],
-        elsewhere: &[],
+        elsewhere: &[("kind", "through-hole is read off the footprint's pads")],
     },
 ];
-
-pub const PASSIVE_PACKAGES: &[&str] = &["0402", "0603", "0805", "1206"];
 
 pub fn statement(name: &str) -> &'static Stmt {
     STATEMENTS.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no statement {name} in the table"))
 }
 
-/// `pcbc lang --json`: the language as data.
+/// How a loaded part is placed, the `REF.PIN` grammar, and the board-level values: the protocol `pcbc lang` states
+/// beside the statements.
+pub fn part_call() -> serde_json::Value {
+    serde_json::json!({
+        "call": "U1 = part(\"components/TI/TPS54202DDCR\"); U1(\"U1\", VIN=VIN, GND=GND, ...)",
+        "reference": "one positional argument: the reference, non-empty, with no dot and no white space",
+        "pins": "each pin is a keyword naming a declared net: PIN=NET",
+        "numeric_pin": "a pin named by a bare number is bound with p<number>= (p1=, p2=), the one spelling for it",
+        "other_pin": "a pin whose name is not an identifier (3V3, I/O1, +) is bound with **{\"3V3\": V33}",
+        "twice": "a pin bound twice in one call is refused",
+        "no_connect": "NC leaves a pin unconnected on purpose on this one instance: IO18=NC",
+        "unbound": "every other pin must be bound, unless its symbol names it NC/DNC, types it no_connect, or part.star lists it in optional_pins",
+        "pad_ref": "\"REF.PIN\" splits at the first dot: the reference, then a pin name or a pad number; a token that is one pin's name and another pin's pad number is refused as ambiguous",
+    })
+}
+
+/// `pcbc lang --json`'s statements: the language as data.
 pub fn describe() -> serde_json::Value {
-    let field = |f: &Field| serde_json::json!({ "name": f.name, "type": f.ty.describe(), "required": f.required, "doc": f.doc });
+    let field = Field::schema;
     serde_json::Value::Array(
         STATEMENTS
             .iter()
@@ -509,7 +708,11 @@ pub fn describe() -> serde_json::Value {
                     "subject": s.subject,
                     "doc": s.doc,
                     "positional": s.positional.iter().map(field).collect::<Vec<_>>(),
-                    "variadic": s.variadic.as_ref().map(field),
+                    "variadic": s.variadic.as_ref().map(|(f, min)| {
+                        let mut v = field(f);
+                        v["min_count"] = serde_json::json!(min);
+                        v
+                    }),
                     "named": s.named.iter().map(field).collect::<Vec<_>>(),
                     "elsewhere": s.elsewhere.iter().map(|(k, v)| serde_json::json!({"keyword": k, "lives": v})).collect::<Vec<_>>(),
                 })

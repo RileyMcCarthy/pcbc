@@ -1,15 +1,19 @@
 //! The fab profile: the stack and the manufacturer's limits (direction §0.3 kind 2), each number with its citation.
 //! Profiles are Starlark data (`@pcbc//fab/jlcpcb.star`), never code.
 
-use crate::num::Num;
+use crate::num::{Num, Source};
 use crate::Span;
 use serde::{Deserialize, Serialize};
 
+/// One layer of a stack. Every number carries its source (the layer's own `source=`, else the profile's).
+///
+/// Externally tagged on purpose: `starlark` turns on serde_json's `arbitrary_precision` for the whole binary, and an
+/// internally tagged enum holding a number cannot be read back under it (pinned by pcbc-lang's round-trip test).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum StackItem {
-    Copper { layer: String, thickness_mm: f64 },
-    Dielectric { material: String, thickness_mm: f64, dk: f64 },
+    Copper { layer: String, thickness: Num },
+    Dielectric { material: String, thickness: Num, dk: Num },
 }
 
 /// The manufacturer's limits. Every field is required in a profile: a profile that omits one is refused when it
@@ -52,11 +56,20 @@ impl FabLimits {
     ];
 }
 
+/// What an impedance row describes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Structure {
+    /// One track over its reference: `gap_mm` absent.
+    Se,
+    /// A coupled pair: `gap_mm` given.
+    Diff,
+}
+
 /// A calibrated impedance geometry the fab publishes for this stack.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ImpedanceRow {
-    /// `se` or `diff`.
-    pub structure: String,
+    pub structure: Structure,
     pub z_ohm: f64,
     pub width_mm: f64,
     pub gap_mm: Option<f64>,
@@ -72,6 +85,22 @@ pub struct Assembly {
     pub cite: String,
 }
 
+/// What the fab puts inside a via barrel, as IPC-4761 names it (`VII`: filled and capped, the only type a pad may sit
+/// on), with where that came from.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ViaFill {
+    /// `none`, or an IPC-4761 type `I` … `VII`.
+    pub ipc4761: String,
+    pub source: Source,
+}
+
+impl ViaFill {
+    /// Filled and capped (IPC-4761 Type VII): pad copper is continuous over the barrel.
+    pub fn filled_and_capped(&self) -> bool {
+        self.ipc4761 == "VII"
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FabProfile {
     pub name: String,
@@ -81,11 +110,12 @@ pub struct FabProfile {
     pub cite: String,
     pub stack: Vec<StackItem>,
     pub limits: FabLimits,
-    /// The calibration of the closed-form impedance to the fab's own solver (`z_bias * Z_bare`).
-    pub z_bias_se: Num,
-    pub z_bias_diff: Num,
+    /// The calibration of the closed-form impedance to the fab's own solver (`z_bias * Z_bare`); None when the
+    /// profile has no calibration (the closed form alone, and the impedance verdict says so).
+    pub z_bias_se: Option<Num>,
+    pub z_bias_diff: Option<Num>,
     pub rows: Vec<ImpedanceRow>,
-    pub via_fill: Option<String>,
+    pub via_fill: Option<ViaFill>,
     pub assembly: Option<Assembly>,
     pub defined_at: Span,
 }

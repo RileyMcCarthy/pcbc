@@ -1,17 +1,19 @@
 //! Every requirement property and the verdict `check` can give it: `not_checked`, naming the stage and the tool that
-//! will judge it, or the fact (a missing input, a subject that does not resolve) that stops it from being judged.
+//! will judge it, or the fact (a missing input, a subject that does not resolve) that stops it from being judged. A
+//! fact belongs to a requirement by its `req` id, never by where it was written.
 
 use pcbc_model::{Design, Fact, ReqBody, Requirement, Severity, Status, Verdict};
 
 /// (property, the field that carries it or None when it always applies, stage, checker, the fact codes that block it)
-type Plan = (&'static str, Option<&'static str>, &'static str, &'static str, &'static [&'static str]);
+pub(crate) type Plan = (&'static str, Option<&'static str>, &'static str, &'static str, &'static [&'static str]);
 
 const DRC: &str = "KiCad DRC (rules generated from the requirement)";
+const IMPEDANCE: &str = "closed form in the loop; openEMS at commit";
 
-fn plan(body: &ReqBody) -> &'static [Plan] {
+pub(crate) fn plan(body: &ReqBody) -> &'static [Plan] {
     match body {
         ReqBody::NetReq { .. } => &[
-            ("clearance", Some("volts"), "verify", DRC, &[]),
+            ("clearance", Some("volts"), "verify", DRC, &["board.no_safety_environment"]),
             ("creepage", Some("volts_rms"), "verify", DRC, &["board.no_safety_environment"]),
             ("edge", Some("rise_ps"), "route", "pcbc return-path and stitch rules", &[]),
             ("capacitance", Some("pf_max"), "verify", DRC, &[]),
@@ -32,20 +34,14 @@ fn plan(body: &ReqBody) -> &'static [Plan] {
                 "ngspice (solved current) and KiCad DRC (width)",
                 &["path.no_temp_rise"],
             ),
-            ("impedance", Some("z_se_ohm"), "verify", "closed form in the loop; openEMS at commit", &[]),
+            ("impedance", Some("z_se_ohm"), "verify", IMPEDANCE, &["path.no_tolerance"]),
             ("length", Some("length_mm"), "verify", DRC, &[]),
-            ("vias", Some("vias"), "verify", DRC, &[]),
+            ("vias", Some("vias"), "verify", DRC, &["path.vias_conflict"]),
         ],
         ReqBody::Pair { .. } => &[
-            (
-                "impedance",
-                None,
-                "verify",
-                "closed form in the loop; openEMS at commit",
-                &["pair.no_impedance", "pair.no_tolerance"],
-            ),
-            ("skew", None, "verify", DRC, &["pair.no_skew", "timing.member_path"]),
-            ("uncoupled", None, "verify", DRC, &["pair.no_uncoupled"]),
+            ("impedance", None, "verify", IMPEDANCE, &["pair.no_impedance", "pair.no_tolerance"]),
+            ("skew", None, "verify", DRC, &["pair.no_skew", "timing.member_path", "pair.kicad_names"]),
+            ("uncoupled", None, "verify", DRC, &["pair.no_uncoupled", "pair.kicad_names"]),
         ],
         ReqBody::Bus { .. } => &[("skew", None, "verify", DRC, &["bus.no_skew", "timing.member_path"])],
         ReqBody::Loop { .. } => {
@@ -59,28 +55,46 @@ fn plan(body: &ReqBody) -> &'static [Plan] {
             &["thermal.no_rise", "thermal.no_plane", "thermal.via_fill", "thermal.passive"],
         )],
         ReqBody::KeepAway { .. } => &[("separation", None, "verify", DRC, &[])],
-        ReqBody::Isolation { .. } => &[("creepage", None, "verify", DRC, &["isolation.no_environment"])],
+        ReqBody::Isolation { .. } => &[
+            ("clearance", Some("volts"), "verify", DRC, &["isolation.no_environment"]),
+            ("creepage", Some("volts_rms"), "verify", DRC, &["isolation.no_environment"]),
+        ],
     }
 }
 
-/// Codes that mean the requirement's subject does not resolve, so none of its properties can be judged.
-const UNRESOLVED: &[&str] = &[
+/// Codes that mean the requirement's subject does not resolve, or the requirement says something it may not, so
+/// none of its properties can be judged.
+pub(crate) const UNRESOLVED: &[&str] = &[
     "spec.unknown_net",
     "spec.unknown_pad",
+    "spec.ambiguous_pin",
     "spec.pad_net",
     "spec.layer",
     "spec.reference",
+    "spec.conflict",
     "path.draw_station",
+    "path.draw_first",
     "path.station_twice",
+    "path.link_twice",
+    "path.sense_on_plane",
+    "path.sense_every_pad",
+    "path.sense_backwards",
+    "path.sense_amps",
+    "path.rise_no_amps",
+    "path.mid_station_pads",
+    "path.pair_station_pads",
+    "path.pair_member_field",
+    "path.bus_member_length",
+    "path.return_path",
+    "path.pour_field",
+    "path.balance",
+    "path.cycle",
     "pair.same_net",
     "thermal.pin_of_many_pads",
     "keepaway.same_net",
     "isolation.overlap",
     "rail.not_power",
     "net.ground_volts",
-    "path.link_twice",
-    "path.sense_on_plane",
-    "path.sense_every_pad",
     "loop.station_many_pads",
     "loop.pad_twice",
     "loop.step",
@@ -88,48 +102,70 @@ const UNRESOLVED: &[&str] = &[
     "loop.twice",
     "thermal.twice",
     "timing.twice",
-    "pair.kicad_names",
 ];
 
 fn given(req: &Requirement, field: &str) -> bool {
     match (&req.body, field) {
         (ReqBody::Path { vias_max, vias, .. }, "vias") => vias_max.is_some() || vias.is_some(),
+        // A load step is judged with its edge; without both, rail.partial says which is missing.
+        (ReqBody::Rail { step_a, step_ns, .. }, "step_a") => step_a.is_some() && step_ns.is_some(),
         (body, f) => body.number(f).is_some(),
     }
 }
 
 pub(crate) fn of(design: &Design, facts: &[Fact]) -> Vec<Verdict> {
     let mut out = Vec::new();
+    let uncalibrated = design.board.as_ref().and_then(|b| {
+        (b.fab.z_bias_se.is_none() || b.fab.z_bias_diff.is_none())
+            .then(|| format!("; fab profile {} gives no calibration, so the closed form runs uncalibrated", b.fab.name))
+    });
+    let mut by_req: std::collections::BTreeMap<&str, Vec<&Fact>> = std::collections::BTreeMap::new();
+    for f in facts.iter().filter(|f| f.severity != Severity::Note) {
+        if let Some(id) = &f.req {
+            by_req.entry(id.as_str()).or_default().push(f);
+        }
+    }
     for req in &design.spec {
-        let mine = |f: &&Fact| {
-            f.at.as_ref() == Some(&req.at) && f.subject.as_ref() == Some(&req.subject) && f.severity != Severity::Note
-        };
-        let unresolved: Vec<&Fact> =
-            facts.iter().filter(mine).filter(|f| UNRESOLVED.contains(&f.code.as_str())).collect();
+        let own: &[&Fact] = by_req.get(req.id.as_str()).map(Vec::as_slice).unwrap_or(&[]);
+        let unresolved = own.iter().copied().find(|f| UNRESOLVED.contains(&f.code.as_str()));
         let mut affects = vec![req.at.clone()];
         affects.extend(req.trace.iter().cloned());
+        let verdict = |property: &str, stage: &str, reason: String| Verdict {
+            req: req.id.clone(),
+            property: property.to_string(),
+            status: Status::NotChecked,
+            stage: stage.to_string(),
+            checker: None,
+            evidence: Vec::new(),
+            affects: affects.clone(),
+            reason,
+        };
+        let before = out.len();
         for (property, field, stage, checker, blockers) in plan(&req.body) {
             if field.is_some_and(|f| !given(req, f)) {
                 continue;
             }
-            let blocked = unresolved
-                .first()
-                .copied()
-                .or_else(|| facts.iter().filter(mine).find(|f| blockers.contains(&f.code.as_str())));
-            let (stage, reason) = match blocked {
-                Some(f) => ("spec".to_string(), format!("not judged: {}", f.message)),
-                None => (stage.to_string(), format!("judged at {stage} by {checker}; check runs before placement")),
-            };
-            out.push(Verdict {
-                req: req.id.clone(),
-                property: property.to_string(),
-                status: Status::NotChecked,
-                stage,
-                checker: None,
-                evidence: Vec::new(),
-                affects: affects.clone(),
-                reason,
+            let blocked = unresolved.or_else(|| own.iter().copied().find(|f| blockers.contains(&f.code.as_str())));
+            out.push(match blocked {
+                Some(f) => verdict(property, "spec", format!("not judged: [{}] {}", f.code, f.message)),
+                None => {
+                    let extra =
+                        if *property == "impedance" { uncalibrated.clone().unwrap_or_default() } else { String::new() };
+                    verdict(
+                        property,
+                        stage,
+                        format!("judged at {stage} by {checker}; check runs before placement{extra}"),
+                    )
+                }
             });
+        }
+        if out.len() == before {
+            // Every requirement ends in a verdict (§5): one that states nothing a stage can judge says so.
+            let why = own.first().map_or_else(
+                || "it states no property a stage judges".to_string(),
+                |f| format!("[{}] {}", f.code, f.message),
+            );
+            out.push(verdict("statement", "spec", format!("not judged: {why}")));
         }
     }
     out

@@ -94,3 +94,58 @@ fn check_is_deterministic() {
     let (_, b) = check("node/node.star");
     assert_eq!(a.to_string(), b.to_string());
 }
+
+fn run(args: &[&str]) -> (i32, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_pcbc")).args(args).output().expect("run pcbc");
+    (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[test]
+fn every_fact_has_one_shape_and_the_requirements_carry_their_sources() {
+    let (_, doc) = check("node/node.star");
+    assert_eq!(doc["schema"], "pcbc.check/1");
+    for f in doc["facts"].as_array().unwrap() {
+        for key in ["code", "severity", "subject", "req", "at", "trace", "message", "numbers", "items", "related"] {
+            assert!(f.get(key).is_some(), "{key} missing from {f}");
+        }
+    }
+    let reqs = doc["requirements"].as_array().unwrap();
+    assert!(!reqs.is_empty());
+    let pair = reqs.iter().find(|r| r["id"] == "Pair(USB_DP/USB_DN)").unwrap();
+    assert_eq!(pair["body"]["Pair"]["z_diff_ohm"]["source"]["kind"], "standard");
+    assert!(doc["stamp"]["build"].as_str().is_some_and(|b| b.len() == 16));
+}
+
+#[test]
+fn a_command_not_yet_ported_takes_json_and_answers_with_a_fact() {
+    let (code, out) = run(&["build", "x.star", "--json"]);
+    assert_eq!(code, 2);
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(doc["facts"][0]["code"], "cli.not_yet");
+    assert!(doc["facts"][0].get("items").is_some(), "a Fact, not hand-built JSON");
+    let (code, out) = run(&["explain", "cli.not_yet"]);
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn explain_lists_every_code_and_speaks_json() {
+    let (code, out) = run(&["explain"]);
+    assert_eq!(code, 0);
+    assert!(out.lines().count() > 100, "{out}");
+    let (_, out) = run(&["explain", "--json", "path.balance"]);
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(doc[0]["code"], "path.balance");
+}
+
+#[test]
+fn lang_names_the_standard_library_and_the_part_call() {
+    let (code, out) = run(&["lang", "--json"]);
+    assert_eq!(code, 0);
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(doc["schema"], "pcbc.lang/1");
+    assert!(doc["part_call"]["no_connect"].as_str().unwrap().contains("NC"));
+    assert!(out.contains("jlcpcb_2l_1oz") && out.contains("usb2_hs"));
+    let (code, out) = run(&["std", "@pcbc//fab/jlcpcb.star"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("jlcpcb_2l_1oz = _jlc2("));
+}

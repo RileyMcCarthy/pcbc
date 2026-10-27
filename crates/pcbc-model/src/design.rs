@@ -47,10 +47,13 @@ pub struct Instance {
     /// `PartDef::key`.
     pub part: String,
     pub value: Option<String>,
+    /// A generic passive's value read as a number (`10k` → 10000 ohm, `100nF` → 1e-7 F).
+    pub quantity: Option<Num>,
     /// Pin name → net name, as bound.
     pub pins: BTreeMap<String, String>,
+    /// Pins this instance leaves unconnected on purpose (`IO18 = NC`).
+    pub no_connect: Vec<String>,
     pub at: Span,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub trace: Vec<Span>,
 }
 
@@ -71,14 +74,33 @@ pub enum WidthStandard {
     Max,
 }
 
-/// The physical environment the spec is judged in.
+/// The physical environment the spec is judged in. Every number carries `Board(source=)`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Environment {
     pub ambient_c: Option<Num>,
-    pub pollution_degree: Option<u32>,
-    pub overvoltage_category: Option<u32>,
+    /// IEC 60664-1 pollution degree, 1 to 4.
+    pub pollution_degree: Option<Num>,
+    /// IEC 60664-1 overvoltage category, I to IV as 1 to 4.
+    pub overvoltage_category: Option<Num>,
     pub altitude_m: Option<Num>,
     pub coated: Option<bool>,
+    /// `Board(source=)`: where the environment comes from.
+    pub cite: Option<String>,
+}
+
+impl Environment {
+    /// Every number given, by field name.
+    pub fn numbers(&self) -> Vec<(&'static str, &Num)> {
+        [
+            ("ambient_c", &self.ambient_c),
+            ("pollution_degree", &self.pollution_degree),
+            ("overvoltage_category", &self.overvoltage_category),
+            ("altitude_m", &self.altitude_m),
+        ]
+        .into_iter()
+        .filter_map(|(k, v)| v.as_ref().map(|n| (k, n)))
+        .collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -138,6 +160,9 @@ pub struct Design {
     pub reads: ReadLog,
     /// What the loader itself refused or noted (a bad keyword, an unknown net, a part file that does not prove).
     pub load_facts: Vec<Fact>,
+    /// Evaluation stopped before the end of the board file: the design is a prefix of the board, so only what stopped
+    /// it (and what was recorded before) is reported.
+    pub stopped: bool,
 }
 
 impl Design {

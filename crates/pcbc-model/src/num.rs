@@ -44,6 +44,8 @@ pub enum Unit {
     Dk,
     #[serde(rename = "ratio")]
     Ratio,
+    #[serde(rename = "F")]
+    F,
 }
 
 impl Unit {
@@ -67,6 +69,7 @@ impl Unit {
             Unit::Count => "",
             Unit::Dk => "Dk",
             Unit::Ratio => "x",
+            Unit::F => "F",
         }
     }
 }

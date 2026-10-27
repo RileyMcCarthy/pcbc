@@ -1,72 +1,90 @@
 //! Bound statements → the design model. Every number gets its unit from the language table and its source from the
 //! statement (`source=`), a standard, the fab profile, or an owner preference — never from a default here.
 
-use crate::ctx::{display_path, eval_part, Ctx, Mode, Ret};
+use crate::ctx::{display_path, eval_part, Ctx, Mode, Ret, RECORDED};
 use crate::lit::{Bound, Lit};
-use crate::table::{Ty, STATEMENTS};
+use crate::stdlib;
+use crate::table::{Ty, FAB_CITABLE, STATEMENTS};
 use crate::values::{ComponentSpec, FabValue, PartValue, StackValue};
+use pcbc_model::num::Quantity;
 use pcbc_model::spec::Insulation;
 use pcbc_model::{
     Assembly, Board, Bridge, BridgeKind, Environment, FabLimits, FabProfile, Fact, ImpedanceRow, Instance, Net,
-    NetKind, Num, Pad, PadRef, PartDef, PartKind, Pin, Plane, ReqBody, Requirement, Source, Span, StackItem, Subject,
-    Unit, WidthStandard,
+    NetKind, Num, Pad, PadRef, PartDef, PartKind, Pin, Plane, ReqBody, Requirement, Source, Span, StackItem, Structure,
+    Subject, Unit, ViaFill, WidthStandard,
 };
 use std::collections::BTreeMap;
 use std::path::Path;
 
-type Built = Result<Ret, String>;
+/// Why a statement did not build: the fact code and its message.
+#[derive(Debug)]
+pub(crate) struct BuildError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+fn err(code: &'static str, message: impl Into<String>) -> BuildError {
+    BuildError { code, message: message.into() }
+}
+
+type Built = Result<Ret, BuildError>;
 
 pub(crate) fn statement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
     match b.stmt.name {
         "Net" | "Power" | "Ground" => net(ctx, b, at),
-        "part" => part(ctx, b),
+        "part" => Ok(part(ctx, b, at, trace)),
         "Resistor" | "Capacitor" => passive(ctx, b, at, trace),
         "Bridge" => bridge(ctx, b, at),
         "Board" => board(ctx, b, at),
         "Plane" => {
-            let plane = Plane {
-                net: b.str("net").unwrap_or_default().into(),
-                layer: b.str("layer").unwrap_or_default().into(),
-                at,
-            };
+            let plane = Plane { net: text(b, "net"), layer: text(b, "layer"), at };
             ctx.shared.design.borrow_mut().planes.push(plane);
             Ok(Ret::None)
         }
         "Fab" => fab(b, at).map(|f| Ret::Fab(FabValue(Box::new(f)))),
-        "Copper" => Ok(Ret::Stack(StackValue(StackItem::Copper {
-            layer: b.str("layer").unwrap_or_default().into(),
-            thickness_mm: b.num("thickness_mm").unwrap_or_default(),
-        }))),
-        "Dielectric" => Ok(Ret::Stack(StackValue(StackItem::Dielectric {
-            material: b.str("material").unwrap_or_default().into(),
-            thickness_mm: b.num("thickness_mm").unwrap_or_default(),
-            dk: b.num("dk").unwrap_or_default(),
-        }))),
+        "Copper" | "Dielectric" => Ok(Ret::Stack(stack_layer(b))),
         "Component" => component(ctx, b, at),
         _ => requirement(ctx, b, at, trace),
     }
 }
 
-fn net(ctx: &Ctx, b: &Bound, at: Span) -> Built {
-    let name = b.str("name").unwrap_or_default().trim().to_string();
-    if name.is_empty() {
-        return Err(format!("{}(): a net needs a name", b.stmt.name));
+/// A string the binder required (so present); trimmed.
+fn text(b: &Bound, name: &str) -> String {
+    b.str(name).map(|s| s.trim().to_string()).unwrap_or_default()
+}
+
+/// A number the binder required (so present and in range).
+fn need_num(b: &Bound, name: &str) -> f64 {
+    b.num(name).expect("the binder holds required numbers")
+}
+
+/// Declare a net (also for a declaration that did not bind, so its uses are not refused a second time).
+pub(crate) fn declare(ctx: &Ctx, name: &str, kind: NetKind, at: Span) {
+    let mut design = ctx.shared.design.borrow_mut();
+    let mut index = ctx.shared.net_index.borrow_mut();
+    if let Some(&i) = index.get(name) {
+        let fact = Fact::error("net.duplicate", format!("net {name} is declared twice"))
+            .at(Some(at))
+            .subject(Subject::Net { net: name.to_string() })
+            .related(design.nets[i].at.clone());
+        design.load_facts.push(fact);
+    } else {
+        index.insert(name.to_string(), design.nets.len());
+        design.nets.push(Net { name: name.to_string(), kind, at });
     }
+}
+
+fn net(ctx: &Ctx, b: &Bound, at: Span) -> Built {
+    let name = text(b, "name");
     let kind = match b.stmt.name {
         "Power" => NetKind::Power,
         "Ground" => NetKind::Ground,
-        _ => b.str("kind").and_then(NetKind::parse).unwrap_or(NetKind::Signal),
+        _ => match b.str("kind") {
+            None => NetKind::Signal,
+            Some(k) => NetKind::parse(k).ok_or_else(|| err("lang.type", format!("Net(): kind={k:?}")))?,
+        },
     };
-    let mut design = ctx.shared.design.borrow_mut();
-    if let Some(prev) = design.net(&name) {
-        let fact = Fact::error("net.duplicate", format!("net {name} is declared twice"))
-            .at(Some(at))
-            .subject(Subject::Net { net: name.clone() })
-            .related(prev.at.clone());
-        design.load_facts.push(fact);
-    } else {
-        design.nets.push(Net { name: name.clone(), kind, at });
-    }
+    declare(ctx, &name, kind, at);
     Ok(Ret::Str(name))
 }
 
@@ -76,7 +94,9 @@ fn unit_of(stmt: &str, field: &str) -> Unit {
         .find(|s| s.name == stmt)
         .and_then(|s| s.named.iter().chain(s.positional).find(|f| f.name == field))
         .and_then(|f| match f.ty {
-            Ty::Num(u) | Ty::NumZero(u) | Ty::Pair2(u) => Some(u),
+            Ty::Num(u) | Ty::NumZero(u) | Ty::Real(u) | Ty::Pair2(u) => Some(u),
+            Ty::Pct => Some(Unit::Pct),
+            Ty::Dk => Some(Unit::Dk),
             Ty::AmpsOrDraws => Some(Unit::A),
             _ => None,
         })
@@ -98,34 +118,53 @@ struct Numbers<'a> {
 }
 
 impl Numbers<'_> {
+    fn standard_value(&self, field: &str) -> Option<f64> {
+        self.standard.as_ref()?.vals.iter().find(|(k, _)| k == field)?.1.as_f64()
+    }
+
     fn get(&self, field: &str) -> Option<Num> {
         let unit = unit_of(self.b.stmt.name, field);
         if let Some(v) = self.b.num(field) {
             return Some(Num::new(v, unit, self.written.clone()));
         }
         let std = self.standard.as_ref()?;
-        let v = std.vals.iter().find(|(k, _)| k == field)?.1.as_f64()?;
+        let v = self.standard_value(field)?;
         Some(Num::new(v, unit, Source::Standard { standard: std.name.clone(), cite: std.cite.clone() }))
+    }
+
+    /// Fields the line writes over the standard it names: (field, the standard's value, the line's).
+    fn overridden(&self) -> Vec<(&'static str, f64, f64)> {
+        self.b
+            .stmt
+            .named
+            .iter()
+            .filter_map(|f| Some((f.name, self.standard_value(f.name)?, self.b.num(f.name)?)))
+            .collect()
     }
 }
 
-fn standard(b: &Bound) -> Result<Option<Standard>, String> {
+fn standard(b: &Bound) -> Result<Option<Standard>, BuildError> {
     let Some(Lit::Dict(d)) = b.lit("standard") else { return Ok(None) };
     let text = |k: &str| d.iter().find(|(key, _)| key == k).and_then(|(_, v)| v.as_str()).map(str::to_string);
-    let name = text("name").ok_or_else(|| format!("{}(standard=): the standard has no \"name\"", b.stmt.name))?;
-    let cite =
-        text("source").ok_or_else(|| format!("{}(standard=): standard {name:?} has no \"source\"", b.stmt.name))?;
+    let name = text("name")
+        .ok_or_else(|| err("lang.standard", format!("{}(standard=): the standard has no \"name\"", b.stmt.name)))?;
+    let cite = text("source").ok_or_else(|| {
+        err("lang.standard", format!("{}(standard=): standard {name:?} has no \"source\"", b.stmt.name))
+    })?;
     let stmt = b.stmt;
     let mut vals = Vec::new();
     for (k, v) in d {
         if k == "name" || k == "source" {
             continue;
         }
-        let field = stmt.named.iter().find(|f| f.name == k && matches!(f.ty, Ty::Num(_) | Ty::NumZero(_)));
+        let field = stmt.named.iter().find(|f| f.name == k && unit_of(stmt.name, f.name) != Unit::Count);
         if field.is_none() || v.as_f64().is_none() {
-            return Err(format!(
-                "{}(standard=): standard {name:?} gives {k}={v:?}, which is not a number {}() takes",
-                stmt.name, stmt.name
+            return Err(err(
+                "lang.standard",
+                format!(
+                    "{}(standard=): standard {name:?} gives {k}={v:?}, which is not a number {}() takes",
+                    stmt.name, stmt.name
+                ),
             ));
         }
         vals.push((k.clone(), v.clone()));
@@ -137,21 +176,17 @@ fn pad(text: &str) -> PadRef {
     PadRef::parse(text).unwrap_or_else(|| PadRef { part: text.to_string(), pin: String::new() })
 }
 
+fn count(b: &Bound, field: &str, written: &Source) -> Option<Num> {
+    b.int(field).map(|i| Num::new(i as f64, Unit::Count, written.clone()))
+}
+
 fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
-    let cite = b.str("source").map(str::to_string);
-    let std = standard(b);
-    let fail = |code: &str, msg: String| {
-        ctx.shared.fact(Fact::error(code, msg).at(Some(at.clone())).trace(trace.clone()));
-        Ok(Ret::None)
-    };
-    let std = match std {
-        Ok(s) => s,
-        Err(e) => return fail("lang.standard", e),
-    };
+    let cite = b.str("source").map(|s| s.trim().to_string());
+    let std = standard(b)?;
     let standard_name = std.as_ref().map(|s| s.name.clone());
     let n = Numbers { b, written: Source::Written { cite: cite.clone() }, standard: std };
     let rest = b.rest_strs();
-    let one = |k: &str| b.str(k).unwrap_or_default().to_string();
+    let one = |k: &str| text(b, k);
     let mut out: Vec<(Subject, ReqBody)> = Vec::new();
     match b.stmt.name {
         "NetReq" => {
@@ -180,20 +215,20 @@ fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
         )),
         "Path" => {
             if rest.len() < 2 {
-                return fail(
+                return Err(err(
                     "path.stations",
                     format!(
                         "Path(\"{}\") names {} station(s); a path runs between two or more \"REF.PIN\" in feed order",
                         one("net"),
                         rest.len()
                     ),
-                );
+                ));
             }
             let (amps, draws) = match b.lit("amps") {
                 Some(Lit::Dict(d)) => {
                     let draws: Vec<(PadRef, Num)> = d
                         .iter()
-                        .map(|(k, v)| (pad(k), Num::new(v.as_f64().unwrap_or_default(), Unit::A, n.written.clone())))
+                        .filter_map(|(k, v)| Some((pad(k), Num::new(v.as_f64()?, Unit::A, n.written.clone()))))
                         .collect();
                     let total = draws.iter().map(|(_, a)| a.value).sum::<f64>();
                     (Some(Num::new((total * 1e9).round() / 1e9, Unit::A, n.written.clone())), draws)
@@ -207,10 +242,11 @@ fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
                     draws,
                     temp_rise_c: n.get("temp_rise_c"),
                     vias: b.bool("vias"),
-                    vias_max: b.count("vias_max"),
+                    vias_max: count(b, "vias_max", &n.written),
                     layers: b.strs("layers"),
                     reference: b.str("reference").map(str::to_string),
                     z_se_ohm: n.get("z_se_ohm"),
+                    z_tol_pct: n.get("z_tol_pct"),
                     length_mm: n.get("length_mm"),
                     sense: b.bool("sense").unwrap_or(false),
                 },
@@ -228,12 +264,12 @@ fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
                 layers: b.strs("layers"),
                 reference: b.str("reference").map(str::to_string),
                 length_mm: n.get("length_mm"),
-                vias_max: b.count("vias_max"),
+                vias_max: count(b, "vias_max", &n.written),
             },
         )),
         "Bus" => {
             if rest.len() < 2 {
-                return fail("bus.members", format!("Bus() names {} net(s); a bus times two or more", rest.len()));
+                return Err(err("bus.members", format!("Bus() names {} net(s); a bus times two or more", rest.len())));
             }
             out.push((
                 Subject::Bus { nets: rest.clone() },
@@ -247,10 +283,10 @@ fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
         }
         "Loop" => {
             if rest.len() < 3 {
-                return fail(
+                return Err(err(
                     "loop.pads",
                     format!("Loop() names {} pad(s); a loop closes through three or more", rest.len()),
-                );
+                ));
             }
             out.push((
                 Subject::Loop { pads: rest.iter().map(|s| pad(s)).collect() },
@@ -267,26 +303,63 @@ fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
         )),
         "Isolation" => out.push((
             Subject::Domains { a: b.strs("a").unwrap_or_default(), b: b.strs("b").unwrap_or_default() },
-            ReqBody::Isolation { volts: n.get("volts"), insulation: b.str("insulation").and_then(Insulation::parse) },
+            ReqBody::Isolation {
+                volts: n.get("volts"),
+                volts_rms: n.get("volts_rms"),
+                insulation: b.str("insulation").and_then(Insulation::parse),
+            },
         )),
-        other => return Err(format!("pcbc: no builder for {other}()")),
+        other => return Err(err("load.eval", format!("pcbc: no builder for {other}()"))),
     }
+    let overridden = n.overridden();
+    let mut ids = ctx.shared.ids.borrow_mut();
     let mut design = ctx.shared.design.borrow_mut();
     for (subject, body) in out {
         let base = format!("{}({})", body.statement(), subject.key());
-        let taken = design.spec.iter().filter(|r| r.id == base || r.id.starts_with(&format!("{base}#"))).count();
-        let id = if taken == 0 { base } else { format!("{base}#{}", taken + 1) };
+        let taken = ids.entry(base.clone()).or_insert(0);
+        *taken += 1;
+        let id = if *taken == 1 { base } else { format!("{base}#{taken}") };
+        if !overridden.is_empty() {
+            let mut f = Fact::note(
+                "spec.overrides_standard",
+                format!(
+                    "{id}: the line writes {} over standard {:?}",
+                    overridden
+                        .iter()
+                        .map(|(k, s, l)| format!("{k}={l} (the standard gives {s})"))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    n.standard.as_ref().map(|s| s.name.as_str()).unwrap_or("")
+                ),
+            )
+            .at(Some(at.clone()))
+            .trace(trace.clone())
+            .subject(subject.clone())
+            .req(&id)
+            .items(overridden.iter().map(|(k, _, _)| k.to_string()));
+            for (k, s, l) in &overridden {
+                let unit = unit_of(b.stmt.name, k);
+                f = f
+                    .number(&format!("{k}.standard"), Quantity { value: *s, unit })
+                    .number(k, Quantity { value: *l, unit });
+            }
+            design.load_facts.push(f);
+        }
         design.spec.push(Requirement { id, subject, body, cite: cite.clone(), at: at.clone(), trace: trace.clone() });
     }
     Ok(Ret::None)
 }
 
 fn bridge(ctx: &Ctx, b: &Bound, at: Span) -> Built {
+    let kind = match b.str("kind") {
+        None => BridgeKind::Short,
+        Some(k) => BridgeKind::parse(k).ok_or_else(|| err("lang.type", format!("Bridge(): kind={k:?}")))?,
+    };
     let bridge = Bridge {
-        a: b.str("a").unwrap_or_default().into(),
-        b: b.str("b").unwrap_or_default().into(),
+        a: text(b, "a"),
+        b: text(b, "b"),
         via: b.strs("at").unwrap_or_default(),
-        kind: b.str("kind").and_then(BridgeKind::parse).unwrap_or(BridgeKind::Short),
+        kind,
         why: b.str("why").unwrap_or_default().into(),
         at,
     };
@@ -295,8 +368,9 @@ fn bridge(ctx: &Ctx, b: &Bound, at: Span) -> Built {
 }
 
 fn board(ctx: &Ctx, b: &Bound, at: Span) -> Built {
-    let Some(Lit::Fab(fab)) = b.lit("fab") else { return Err("Board(): fab= is not a Fab()".into()) };
-    let written = Source::Written { cite: None };
+    let Some(Lit::Fab(fab)) = b.lit("fab") else { return Err(err("lang.type", "Board(): fab= is not a Fab()")) };
+    let cite = b.str("source").map(|s| s.trim().to_string());
+    let written = Source::Written { cite: cite.clone() };
     let (width_standard, width_standard_source) = match b.str("width_standard") {
         Some("ipc2221") => (WidthStandard::Ipc2221, written.clone()),
         Some("ipc2152") => (WidthStandard::Ipc2152, written.clone()),
@@ -308,17 +382,21 @@ fn board(ctx: &Ctx, b: &Bound, at: Span) -> Built {
             },
         ),
     };
+    let num = |k: &str, unit: Unit| b.num(k).map(|v| Num::new(v, unit, written.clone()));
+    let level = |k: &str| b.int(k).map(|v| Num::new(v as f64, Unit::Count, written.clone()));
     let environment = Environment {
-        ambient_c: b.num("ambient_c").map(|v| Num::new(v, Unit::C, written.clone())),
-        pollution_degree: b.count("pollution_degree"),
-        overvoltage_category: b.count("overvoltage_category"),
-        altitude_m: b.num("altitude_m").map(|v| Num::new(v, Unit::M, written.clone())),
+        ambient_c: num("ambient_c", Unit::C),
+        pollution_degree: level("pollution_degree"),
+        overvoltage_category: level("overvoltage_category"),
+        altitude_m: num("altitude_m", Unit::M),
         coated: b.bool("coated"),
+        cite,
     };
     let mut design = ctx.shared.design.borrow_mut();
     if let Some(prev) = &design.board {
         let fact = Fact::error("board.duplicate", "Board() is written twice; a board has one")
             .at(Some(at))
+            .subject(Subject::Board)
             .related(prev.at.clone());
         design.load_facts.push(fact);
         return Ok(Ret::None);
@@ -327,33 +405,55 @@ fn board(ctx: &Ctx, b: &Bound, at: Span) -> Built {
     Ok(Ret::None)
 }
 
-fn fab(b: &Bound, at: Span) -> Result<FabProfile, String> {
-    let name = b.str("name").unwrap_or_default().to_string();
-    let cite = b.str("source").unwrap_or_default().to_string();
+/// A stack layer as written; `Fab()` gives its numbers their profile and citation.
+fn stack_layer(b: &Bound) -> StackValue {
+    let placeholder = Source::Written { cite: None };
+    let mm = |k: &str| Num::new(need_num(b, k), Unit::Mm, placeholder.clone());
+    let item = if b.stmt.name == "Copper" {
+        StackItem::Copper { layer: text(b, "layer"), thickness: mm("thickness_mm") }
+    } else {
+        StackItem::Dielectric {
+            material: text(b, "material"),
+            thickness: mm("thickness_mm"),
+            dk: Num::new(need_num(b, "dk"), Unit::Dk, placeholder),
+        }
+    };
+    StackValue { item, cite: b.str("source").map(|s| s.trim().to_string()) }
+}
+
+fn fab(b: &Bound, at: Span) -> Result<FabProfile, BuildError> {
+    let name = text(b, "name");
+    let cite = text(b, "source");
     let overrides: BTreeMap<String, String> = match b.lit("cite") {
-        Some(Lit::Dict(d)) => d
-            .iter()
-            .map(|(k, v)| {
-                v.as_str()
-                    .map(|s| (k.clone(), s.to_string()))
-                    .ok_or_else(|| format!("Fab({name:?}): cite[{k:?}] is not a string"))
-            })
-            .collect::<Result<_, _>>()?,
+        Some(Lit::Dict(d)) => d.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect(),
         _ => BTreeMap::new(),
     };
-    let known: Vec<&str> = FabLimits::FIELDS.iter().copied().chain(["z_bias_se", "z_bias_diff"]).collect();
-    if let Some(k) = overrides.keys().find(|k| !known.contains(&k.as_str())) {
-        return Err(format!("Fab({name:?}): cite names {k:?}, which is not a limit of a Fab()"));
-    }
-    let num = |field: &str, unit: Unit| {
-        let cite = overrides.get(field).cloned().unwrap_or_else(|| cite.clone());
-        Num::new(b.num(field).unwrap_or_default(), unit, Source::Fab { profile: name.clone(), cite })
+    debug_assert!(overrides.keys().all(|k| FAB_CITABLE.contains(&k.as_str())), "the binder checks cite= keys");
+    let source = |field: &str| Source::Fab {
+        profile: name.clone(),
+        cite: overrides.get(field).cloned().unwrap_or_else(|| cite.clone()),
     };
-    let mm = |field: &str| num(field, Unit::Mm);
+    let mm = |field: &str| Num::new(need_num(b, field), Unit::Mm, source(field));
+    let ratio = |field: &str| b.num(field).map(|v| Num::new(v, Unit::Ratio, source(field)));
+    let layer_source =
+        |own: &Option<String>| Source::Fab { profile: name.clone(), cite: own.clone().unwrap_or_else(|| cite.clone()) };
     let stack: Vec<StackItem> = match b.lit("stack") {
-        Some(Lit::List(items)) => {
-            items.iter().filter_map(|i| if let Lit::Stack(s) = i { Some(s.clone()) } else { None }).collect()
-        }
+        Some(Lit::List(items)) => items
+            .iter()
+            .filter_map(|i| if let Lit::Stack(s) = i { Some(s) } else { None })
+            .map(|s| {
+                let src = layer_source(&s.cite);
+                let with = |n: &Num| Num::new(n.value, n.unit, src.clone());
+                match &s.item {
+                    StackItem::Copper { layer, thickness } => {
+                        StackItem::Copper { layer: layer.clone(), thickness: with(thickness) }
+                    }
+                    StackItem::Dielectric { material, thickness, dk } => {
+                        StackItem::Dielectric { material: material.clone(), thickness: with(thickness), dk: with(dk) }
+                    }
+                }
+            })
+            .collect(),
         _ => Vec::new(),
     };
     check_stack(&name, &stack)?;
@@ -363,24 +463,20 @@ fn fab(b: &Bound, at: Span) -> Result<FabProfile, String> {
     };
     let assembly = match b.lit("assembly") {
         Some(Lit::Dict(d)) => {
+            // The binder checked every key and type and that each is present.
             let get = |k: &str| d.iter().find(|(key, _)| key == k).map(|(_, v)| v);
             Some(Assembly {
-                service: get("service")
-                    .and_then(Lit::as_str)
-                    .ok_or_else(|| format!("Fab({name:?}): assembly has no \"service\""))?
-                    .into(),
+                service: get("service").and_then(Lit::as_str).unwrap_or_default().into(),
                 requires_lcsc: matches!(get("requires_lcsc"), Some(Lit::Bool(true))),
-                cite: get("source")
-                    .and_then(Lit::as_str)
-                    .ok_or_else(|| format!("Fab({name:?}): assembly has no \"source\""))?
-                    .into(),
+                cite: get("source").and_then(Lit::as_str).unwrap_or_default().into(),
             })
         }
         _ => None,
     };
+    let via_fill = b.str("via_fill").map(|k| ViaFill { ipc4761: k.to_string(), source: source("via_fill") });
     Ok(FabProfile {
         name: name.clone(),
-        manufacturer: b.str("manufacturer").unwrap_or_default().into(),
+        manufacturer: text(b, "manufacturer"),
         code: b.str("code").map(str::to_string),
         cite: cite.clone(),
         stack,
@@ -400,59 +496,77 @@ fn fab(b: &Bound, at: Span) -> Result<FabProfile, String> {
             silk_clearance: mm("silk_clearance_mm"),
             via_plating: mm("via_plating_mm"),
         },
-        z_bias_se: num("z_bias_se", Unit::Ratio),
-        z_bias_diff: num("z_bias_diff", Unit::Ratio),
+        z_bias_se: ratio("z_bias_se"),
+        z_bias_diff: ratio("z_bias_diff"),
         rows,
-        via_fill: b.str("via_fill").map(str::to_string),
+        via_fill,
         assembly,
         defined_at: at,
     })
 }
 
 /// A stack is copper and dielectric alternating, F.Cu first and B.Cu last.
-fn check_stack(name: &str, stack: &[StackItem]) -> Result<(), String> {
+fn check_stack(name: &str, stack: &[StackItem]) -> Result<(), BuildError> {
     let coppers: Vec<&str> = stack
         .iter()
         .filter_map(|s| if let StackItem::Copper { layer, .. } = s { Some(layer.as_str()) } else { None })
         .collect();
     let alternates = stack.iter().enumerate().all(|(i, s)| matches!(s, StackItem::Copper { .. }) == (i % 2 == 0));
     if !alternates || stack.len().is_multiple_of(2) {
-        return Err(format!("Fab({name:?}): the stack is not copper and dielectric alternating, copper at both ends"));
+        return Err(err(
+            "fab.stack",
+            format!("Fab({name:?}): the stack is not copper and dielectric alternating, copper at both ends"),
+        ));
     }
     if coppers.first() != Some(&"F.Cu") || coppers.last() != Some(&"B.Cu") || coppers.len() < 2 {
-        return Err(format!(
-            "Fab({name:?}): the stack's copper runs {}; it starts at F.Cu and ends at B.Cu",
-            coppers.join(", ")
+        return Err(err(
+            "fab.stack",
+            format!(
+                "Fab({name:?}): the stack's copper runs {}; it starts at F.Cu and ends at B.Cu",
+                coppers.join(", ")
+            ),
         ));
     }
     let inner_ok = coppers[1..coppers.len() - 1].iter().enumerate().all(|(i, l)| *l == format!("In{}.Cu", i + 1));
     if !inner_ok {
-        return Err(format!(
-            "Fab({name:?}): inner copper must be In1.Cu, In2.Cu, … in order; it is {}",
-            coppers.join(", ")
+        return Err(err(
+            "fab.stack",
+            format!("Fab({name:?}): inner copper must be In1.Cu, In2.Cu, … in order; it is {}", coppers.join(", ")),
         ));
     }
     Ok(())
 }
 
-fn row(profile: &str, r: &Lit) -> Result<ImpedanceRow, String> {
-    let Lit::Dict(d) = r else { return Err(format!("Fab({profile:?}): a row is not a dict")) };
+/// One impedance row. The binder checked its keys and types; a pair row names its gap and a single track has none.
+fn row(profile: &str, r: &Lit) -> Result<ImpedanceRow, BuildError> {
+    let Lit::Dict(d) = r else { return Err(err("lang.type", format!("Fab({profile:?}): a row is not a dict"))) };
     let get = |k: &str| d.iter().find(|(key, _)| key == k).map(|(_, v)| v);
-    let need = |k: &str| {
-        get(k).and_then(Lit::as_f64).ok_or_else(|| format!("Fab({profile:?}): an impedance row has no number {k}"))
+    let gap_mm = get("gap_mm").and_then(Lit::as_f64);
+    let z_ohm = get("z_ohm").and_then(Lit::as_f64).unwrap_or_default();
+    let structure = match (get("structure").and_then(Lit::as_str), gap_mm) {
+        (Some("se"), None) => Structure::Se,
+        (Some("diff"), Some(_)) => Structure::Diff,
+        (Some("se"), Some(g)) => {
+            return Err(err(
+                "fab.row",
+                format!("Fab({profile:?}): the {z_ohm} ohm se row gives gap_mm={g}; one track has no gap"),
+            ))
+        }
+        (s, _) => {
+            return Err(err(
+                "fab.row",
+                format!(
+                    "Fab({profile:?}): the {z_ohm} ohm row is structure {s:?} with no gap_mm; a diff row names its gap"
+                ),
+            ))
+        }
     };
     Ok(ImpedanceRow {
-        structure: get("structure")
-            .and_then(Lit::as_str)
-            .ok_or_else(|| format!("Fab({profile:?}): an impedance row has no structure"))?
-            .into(),
-        z_ohm: need("z_ohm")?,
-        width_mm: need("width_mm")?,
-        gap_mm: get("gap_mm").and_then(Lit::as_f64),
-        cite: get("source")
-            .and_then(Lit::as_str)
-            .ok_or_else(|| format!("Fab({profile:?}): an impedance row has no source"))?
-            .into(),
+        structure,
+        z_ohm,
+        width_mm: get("width_mm").and_then(Lit::as_f64).unwrap_or_default(),
+        gap_mm,
+        cite: get("source").and_then(Lit::as_str).unwrap_or_default().into(),
     })
 }
 
@@ -462,21 +576,27 @@ fn component(ctx: &Ctx, b: &Bound, at: Span) -> Built {
             let turns: Vec<u32> =
                 items.iter().filter_map(|i| if let Lit::Int(x) = i { u32::try_from(*x).ok() } else { None }).collect();
             if let Some(t) = turns.iter().find(|t| ![90, 180, 270].contains(*t)) {
-                return Err(format!("Component(symmetric=): {t} is not a quarter turn (90, 180, 270)"));
+                return Err(err(
+                    "lang.type",
+                    format!("Component(symmetric=): {t} is not a quarter turn (90, 180, 270)"),
+                ));
             }
             Some(turns)
         }
         _ => None,
     };
     let body_mm = match b.lit("body_mm") {
-        Some(Lit::List(v)) => Some((v[0].as_f64().unwrap_or_default(), v[1].as_f64().unwrap_or_default())),
+        Some(Lit::List(v)) => match (v[0].as_f64(), v[1].as_f64()) {
+            (Some(x), Some(y)) => Some((x, y)),
+            _ => None,
+        },
         _ => None,
     };
     let spec = ComponentSpec {
-        name: b.str("name").unwrap_or_default().into(),
-        prefix: b.str("prefix").unwrap_or_default().into(),
-        mpn: b.str("mpn").unwrap_or_default().into(),
-        manufacturer: b.str("manufacturer").unwrap_or_default().into(),
+        name: text(b, "name"),
+        prefix: text(b, "prefix"),
+        mpn: text(b, "mpn"),
+        manufacturer: text(b, "manufacturer"),
         lcsc: b.str("lcsc").map(str::to_string),
         value: b.str("value").map(str::to_string),
         symbol: b.str("symbol").map(str::to_string),
@@ -489,14 +609,18 @@ fn component(ctx: &Ctx, b: &Bound, at: Span) -> Built {
     };
     let mut slot = ctx.component.borrow_mut();
     if slot.is_some() {
-        return Err("part.star declares a second Component(); a part directory is one part".into());
+        return Err(err(
+            "part.component_twice",
+            "part.star declares a second Component(); a part directory is one part",
+        ));
     }
     *slot = Some(spec);
     Ok(Ret::None)
 }
 
-/// The one file of this extension in a part directory, when the part does not name it.
-fn only_file(dir: &Path, ext: &str) -> Result<String, String> {
+/// The one file of this extension in a part directory, when the part does not name it. The listing is a read: it is
+/// recorded, so adding a second file changes the stamp.
+fn only_file(ctx: &Ctx, dir: &Path, ext: &str) -> Result<String, String> {
     let mut found: Vec<String> = std::fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
         .filter_map(|e| e.ok())
@@ -504,6 +628,7 @@ fn only_file(dir: &Path, ext: &str) -> Result<String, String> {
         .filter(|n| n.ends_with(ext))
         .collect();
     found.sort();
+    ctx.shared.record_listing(dir, ext, &found);
     match found.len() {
         1 => Ok(found.remove(0)),
         0 => Err(format!("no {ext} in the part directory")),
@@ -511,21 +636,36 @@ fn only_file(dir: &Path, ext: &str) -> Result<String, String> {
     }
 }
 
-fn part(ctx: &Ctx, b: &Bound) -> Built {
+/// `part("dir")`. A part that does not load is a fact on this line, and the board goes on: its instances are placed
+/// with no library entry, so every later fact is still reported.
+fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
     let shared = &ctx.shared;
-    let given = b.str("path").unwrap_or_default();
-    let mut dir = shared.resolve(given);
+    let given = text(b, "path");
+    let mut dir = shared.resolve(&given);
     if dir.extension().is_some_and(|e| e == "star") {
         dir.pop();
     }
     let key = display_path(&shared.root, &dir);
-    if let Some(p) = shared.design.borrow().part(&key) {
-        return Ok(Ret::Part(PartValue { key, name: p.name.clone() }));
+    if let Some(p) = shared.part_def(&key) {
+        return Ret::Part(PartValue { key, name: p.name });
     }
     let file = dir.join("part.star");
     let shown = display_path(&shared.root, &file);
-    let text = shared.read(&file).map_err(|e| format!("part({given:?}): {e}"))?;
-    let spec = eval_part(shared, &shown, text).map_err(|e| format!("part({given:?}): {e}"))?;
+    let spec = shared.read(&file).and_then(|text| eval_part(shared, &shown, text).map_err(|e| e.to_string()));
+    let spec = match spec {
+        Ok(s) => s,
+        Err(e) => {
+            if !e.contains(RECORDED) {
+                shared.fact(
+                    Fact::error("part.load", format!("part({given:?}): {}", e.trim()))
+                        .at(Some(at))
+                        .trace(trace)
+                        .subject(Subject::Library { part: key.clone() }),
+                );
+            }
+            return Ret::Part(PartValue { key, name: given });
+        }
+    };
     let defined_at = spec.at.clone().unwrap_or_else(|| Span::new(shown.clone(), 0, 0));
     let mut facts = Vec::new();
     let mut fact = |code: &str, msg: String| {
@@ -533,38 +673,35 @@ fn part(ctx: &Ctx, b: &Bound) -> Built {
     };
 
     let mut pins: Vec<Pin> = Vec::new();
-    let symbol_file = spec.symbol.clone().map(Ok).unwrap_or_else(|| only_file(&dir, ".kicad_sym"));
+    let symbol_file = spec.symbol.clone().map(Ok).unwrap_or_else(|| only_file(ctx, &dir, ".kicad_sym"));
     match &symbol_file {
-        Ok(f) => match shared
-            .read(&dir.join(f))
-            .map_err(|e| e.to_string())
-            .and_then(|t| pcbc_kicad::read_symbol_pins(&t).map_err(|e| e.to_string()))
-        {
-            Ok(s) => {
-                if !s.split_names.is_empty() {
-                    let names = s.split_names.join(", ");
-                    fact(
-                        "part.pin_name_units",
-                        format!("{}: pin names drawn on several units with different pads: {names}", spec.name),
-                    );
+        Ok(f) => {
+            match shared.read(&dir.join(f)).and_then(|t| pcbc_kicad::read_symbol_pins(&t).map_err(|e| e.to_string())) {
+                Ok(s) => {
+                    if !s.split_names.is_empty() {
+                        let names = s.split_names.join(", ");
+                        fact(
+                            "part.pin_name_units",
+                            format!("{}: pin names drawn on several units with different pads: {names}", spec.name),
+                        );
+                    }
+                    pins = s.pins;
                 }
-                pins = s.pins;
+                Err(e) => fact("part.symbol", format!("{}: symbol {f}: {e}", spec.name)),
             }
-            Err(e) => fact("part.symbol", format!("{}: symbol {f}: {e}", spec.name)),
-        },
+        }
         Err(e) => fact("part.symbol", format!("{}: {e} (the symbol is the pin map)", spec.name)),
     }
     let mut pads: Vec<Pad> = Vec::new();
-    let footprint_file = spec.footprint.clone().map(Ok).unwrap_or_else(|| only_file(&dir, ".kicad_mod"));
+    let footprint_file = spec.footprint.clone().map(Ok).unwrap_or_else(|| only_file(ctx, &dir, ".kicad_mod"));
     match &footprint_file {
-        Ok(f) => match shared
-            .read(&dir.join(f))
-            .map_err(|e| e.to_string())
-            .and_then(|t| pcbc_kicad::read_footprint_pads(&t).map_err(|e| e.to_string()))
-        {
-            Ok(p) => pads = p,
-            Err(e) => fact("part.footprint", format!("{}: footprint {f}: {e}", spec.name)),
-        },
+        Ok(f) => {
+            match shared.read(&dir.join(f)).and_then(|t| pcbc_kicad::read_footprint_pads(&t).map_err(|e| e.to_string()))
+            {
+                Ok(p) => pads = p,
+                Err(e) => fact("part.footprint", format!("{}: footprint {f}: {e}", spec.name)),
+            }
+        }
         Err(e) => fact("part.footprint", format!("{}: {e}", spec.name)),
     }
     let have_pins = !pins.is_empty();
@@ -628,8 +765,8 @@ fn part(ctx: &Ctx, b: &Bound) -> Built {
     };
     let mut design = shared.design.borrow_mut();
     design.load_facts.extend(facts);
-    design.library.push(def);
-    Ok(Ret::Part(PartValue { key, name: spec.name }))
+    shared.add_part(&mut design, def);
+    Ret::Part(PartValue { key, name: spec.name })
 }
 
 /// What a land itself gets wrong: a pad with no size, and pads of different numbers that overlap (one copper island,
@@ -664,57 +801,142 @@ fn land_faults(pads: &[Pad]) -> Vec<(&'static str, String)> {
     out
 }
 
-/// KiCad's own land for a generic chip part (vendored from KiCad's library).
-fn land(prefix: &str, package: &str) -> String {
-    let metric = match package {
-        "0402" => "1005Metric",
-        "0603" => "1608Metric",
-        "0805" => "2012Metric",
-        _ => "3216Metric",
+/// A reference is a name: non-empty, with no dot (the `REF.PIN` separator) and no white space.
+fn reference_fault(reference: &str) -> Option<String> {
+    if reference.is_empty() {
+        return Some("a reference is empty".into());
+    }
+    if reference.contains('.') {
+        return Some(format!("reference {reference:?} holds a dot, which \"REF.PIN\" splits at"));
+    }
+    if reference.chars().any(char::is_whitespace) {
+        return Some(format!("reference {reference:?} holds white space"));
+    }
+    None
+}
+
+/// A passive's printed value as a number: ohms for `R` (`10k`, `4k7`, `100R`, `0R`, `1M`, `2.2 ohm`), farads for `C`
+/// (`100nF`, `4u7`, `22pF`, `1 µF`). A capacitance needs its multiplier: a bare `100` is no capacitance. Words after
+/// the quantity describe the part and are not read (`10k NTC`, `100nF X7R 50V`).
+pub(crate) fn passive_value(prefix: &str, text: &str) -> Option<f64> {
+    quantity(prefix, text).or_else(|| quantity(prefix, text.split_whitespace().next()?))
+}
+
+fn quantity(prefix: &str, text: &str) -> Option<f64> {
+    let mut s: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    s = s.replace(['µ', 'μ'], "u");
+    let lower = s.to_lowercase();
+    if prefix == "R" {
+        for unit in ["ohms", "ohm", "Ω"] {
+            if lower.ends_with(unit) {
+                s.truncate(s.len() - unit.len());
+                break;
+            }
+        }
+    } else if s.ends_with(['F', 'f']) {
+        s.pop();
+    }
+    // The multiplier as a power of ten, so `4u7` is read as the decimal 4.7e-6 (correctly rounded), never 4.7 * 1e-6.
+    let exp = |c: char| -> Option<i32> {
+        match (prefix, c) {
+            ("R", 'R' | 'r') => Some(0),
+            ("R", 'k' | 'K') => Some(3),
+            ("R", 'M') => Some(6),
+            ("R", 'G') => Some(9),
+            ("R", 'm') => Some(-3),
+            ("C", 'p') => Some(-12),
+            ("C", 'n') => Some(-9),
+            ("C", 'u') => Some(-6),
+            ("C", 'm') => Some(-3),
+            _ => None,
+        }
     };
-    format!("@pcbc//footprints/{prefix}_{package}_{metric}.kicad_mod")
+    let decimal =
+        |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit() || c == '.') && s.matches('.').count() <= 1;
+    let letters: Vec<(usize, char)> = s.char_indices().filter(|(_, c)| c.is_alphabetic()).collect();
+    let value = match letters.as_slice() {
+        [] if prefix == "R" && decimal(&s) => s.parse::<f64>().ok()?,
+        [(i, c)] => {
+            let e = exp(*c)?;
+            let (head, tail) = (&s[..*i], &s[i + c.len_utf8()..]);
+            if !decimal(head) {
+                return None;
+            }
+            let number = if tail.is_empty() {
+                head.to_string()
+            } else {
+                // `4k7`: the multiplier is the decimal point.
+                if head.contains('.') || !tail.chars().all(|c| c.is_ascii_digit()) {
+                    return None;
+                }
+                format!("{head}.{tail}")
+            };
+            format!("{number}e{e}").parse::<f64>().ok()?
+        }
+        _ => return None,
+    };
+    (value.is_finite() && value >= 0.0).then_some(value)
 }
 
 fn passive(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
     let prefix = if b.stmt.name == "Resistor" { "R" } else { "C" };
-    let package = b.str("package").unwrap_or_default().to_string();
-    let mpn = b.str("mpn").unwrap_or_default().to_string();
-    let key = format!("passive:{prefix}:{package}:{mpn}");
-    let reference = b.str("ref").unwrap_or_default().to_string();
+    let package = text(b, "package");
+    let mpn = text(b, "mpn");
+    let lcsc = b.str("lcsc").map(|s| s.trim().to_string());
+    let manufacturer = b.str("manufacturer").map(|s| s.trim().to_string()).unwrap_or_default();
+    let reference = text(b, "ref");
+    if let Some(why) = reference_fault(&reference) {
+        return Err(err("instance.reference", format!("{}(): {why}", b.stmt.name)));
+    }
+    let value = text(b, "value");
+    let what =
+        if prefix == "R" { "a resistance (10k, 4k7, 100R, 2.2 ohm)" } else { "a capacitance (100nF, 4u7, 10 µF)" };
+    let quantity = passive_value(prefix, &value)
+        .ok_or_else(|| err("part.value", format!("{}(\"{reference}\"): value {value:?} is not {what}", b.stmt.name)))?;
+    // One library entry per distinct declaration: two lines that give one MPN different sourcing are two entries,
+    // and `pcbc check` says they disagree; nothing is taken from whichever line came first.
+    let key = format!("passive:{prefix}:{package}:{mpn}:{}:{manufacturer}", lcsc.as_deref().unwrap_or(""));
+    let land = stdlib::land(prefix, &package)
+        .ok_or_else(|| err("part.footprint", format!("{}(): no vendored land for package {package}", b.stmt.name)))?;
+    let land_path = format!("@pcbc//footprints/{land}");
+    let land_text = stdlib::footprint(&land).unwrap_or_default();
+    ctx.shared.reads.borrow_mut().insert(land_path.clone(), crate::ctx::sha256(land_text.as_bytes()));
     let mut design = ctx.shared.design.borrow_mut();
-    if design.part(&key).is_none() {
+    if !ctx.shared.has_part(&key) {
+        let pads = pcbc_kicad::read_footprint_pads(land_text)
+            .map_err(|e| err("part.footprint", format!("{land_path}: {e}")))?;
         let pin =
             |n: &str| Pin { name: n.into(), pads: vec![n.into()], etype: "passive".into(), unit: 0, optional: false };
-        let pad = |n: &str| Pad { number: n.into(), kind: "smd".into(), at: (0.0, 0.0), size: (0.0, 0.0) };
-        design.library.push(PartDef {
+        let def = PartDef {
             key: key.clone(),
             kind: PartKind::Passive,
-            name: if mpn.is_empty() { format!("{prefix}_{package}") } else { mpn.clone() },
+            name: mpn.clone(),
             prefix: prefix.into(),
             mpn,
-            manufacturer: b.str("manufacturer").unwrap_or_default().into(),
-            lcsc: b.str("lcsc").map(str::to_string),
+            manufacturer,
+            lcsc,
             package: Some(package.clone()),
             value: None,
             symbol_file: None,
-            footprint_file: Some(land(prefix, &package)),
+            footprint_file: Some(land_path),
             pins: vec![pin("1"), pin("2")],
-            pads: vec![pad("1"), pad("2")],
+            pads,
             body_mm: None,
             symmetric: None,
             spice_model: None,
             defined_at: at.clone(),
-        });
+        };
+        ctx.shared.add_part(&mut design, def);
     }
-    let pins = BTreeMap::from([
-        ("1".to_string(), b.str("p1").unwrap_or_default().to_string()),
-        ("2".to_string(), b.str("p2").unwrap_or_default().to_string()),
-    ]);
+    let pins = BTreeMap::from([("1".to_string(), text(b, "p1")), ("2".to_string(), text(b, "p2"))]);
+    let unit = if prefix == "R" { Unit::Ohm } else { Unit::F };
     design.instances.push(Instance {
         reference,
         part: key,
-        value: b.str("value").map(str::to_string),
+        value: Some(value),
+        quantity: Some(Num::new(quantity, unit, Source::Written { cite: None })),
         pins,
+        no_connect: Vec::new(),
         at,
         trace,
     });
@@ -734,7 +956,7 @@ pub(crate) fn instance(
     let mut design = ctx.shared.design.borrow_mut();
     let fact = |code: &str, msg: String| Fact::error(code, msg).at(Some(at.clone())).trace(trace.clone());
     let reference = match positional.as_slice() {
-        [Lit::Str(r)] if !r.trim().is_empty() => r.trim().to_string(),
+        [Lit::Str(r)] => r.trim().to_string(),
         _ => {
             let f = fact(
                 "instance.reference",
@@ -747,32 +969,101 @@ pub(crate) fn instance(
             return;
         }
     };
+    if let Some(why) = reference_fault(&reference) {
+        design.load_facts.push(fact("instance.reference", format!("part {key:?}: {why}")));
+        return;
+    }
     let mut pins = BTreeMap::new();
-    let names: Vec<String> =
-        design.part(key).map(|p| p.pins.iter().map(|x| x.name.clone()).collect()).unwrap_or_default();
+    let mut no_connect = Vec::new();
+    let names: Vec<String> = ctx
+        .shared
+        .part_index
+        .borrow()
+        .get(key)
+        .map(|&i| design.library[i].pins.iter().map(|x| x.name.clone()).collect())
+        .unwrap_or_default();
     let numbered = |pin: &str| -> Option<String> {
         // `p1=` binds the pin named "1": a keyword cannot be a bare number, so this is the one spelling for it.
         let n = pin.strip_prefix('p').filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))?;
         (!names.iter().any(|x| x == pin) && names.iter().any(|x| x == n)).then(|| n.to_string())
     };
-    for (pin, value) in named {
-        let pin = numbered(&pin).unwrap_or(pin);
+    let mut facts = Vec::new();
+    let mut seen: BTreeMap<String, String> = BTreeMap::new();
+    for (written, value) in named {
+        if !written.is_empty() && written.chars().all(|c| c.is_ascii_digit()) && names.iter().any(|x| x == &written) {
+            facts.push(
+                fact("instance.pin_spelling", format!("{reference}.{written} is bound as \"{written}\"; a pin named by a bare number is bound as p{written}="))
+                    .items([written.clone()]),
+            );
+            continue;
+        }
+        let pin = numbered(&written).unwrap_or_else(|| written.clone());
+        if let Some(first) = seen.insert(pin.clone(), written.clone()) {
+            facts.push(
+                fact(
+                    "instance.pin_twice",
+                    format!("{reference}.{pin} is bound twice ({first}= and {written}=); a pin binds one net"),
+                )
+                .items([pin.clone()]),
+            );
+            continue;
+        }
         match value {
             Lit::Str(net) => {
                 pins.insert(pin, net);
             }
+            Lit::NoConnect => no_connect.push(pin),
             other => {
-                let f = fact(
-                    "instance.pin_value",
-                    format!(
-                        "{reference}.{pin} is bound to {} ({}); a pin binds a net",
-                        other.type_name(),
-                        other.type_name()
-                    ),
+                let why = if other == Lit::None {
+                    "None (a statement that failed hands back None; its own fact says why)".to_string()
+                } else {
+                    other.type_name()
+                };
+                facts.push(
+                    fact("instance.pin_value", format!("{reference}.{pin} is bound to {why}; a pin binds a net or NC"))
+                        .items([pin.clone()]),
                 );
-                design.load_facts.push(f);
             }
         }
     }
-    design.instances.push(Instance { reference, part: key.to_string(), value: None, pins, at, trace });
+    design.load_facts.extend(facts);
+    design.instances.push(Instance {
+        reference,
+        part: key.to_string(),
+        value: None,
+        quantity: None,
+        pins,
+        no_connect,
+        at,
+        trace,
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::passive_value;
+
+    #[test]
+    fn passive_values_read_as_numbers() {
+        let r = |t| passive_value("R", t);
+        let c = |t| passive_value("C", t);
+        assert_eq!(r("10k"), Some(10e3));
+        assert_eq!(r("4k7"), Some(4.7e3));
+        assert_eq!(r("100R"), Some(100.0));
+        assert_eq!(r("0R"), Some(0.0));
+        assert_eq!(r("1M"), Some(1e6));
+        assert_eq!(r("2.2 ohm"), Some(2.2));
+        assert_eq!(r("47"), Some(47.0));
+        assert_eq!(c("100nF"), Some(100e-9));
+        assert_eq!(c("4u7"), Some(4.7e-6));
+        assert_eq!(c("10 µF"), Some(10e-6), "read as a decimal, so 10 µF is exactly 1e-5");
+        assert_eq!(c("22pF"), Some(22e-12));
+        assert_eq!(r("1e3"), None, "an exponent is not a multiplier");
+        assert_eq!(c("100"), None, "a capacitance needs its multiplier");
+        assert_eq!(r("10k NTC"), Some(10e3), "words after the quantity describe the part");
+        assert_eq!(c("100nF X7R 50V"), Some(100e-9));
+        assert_eq!(c("banana"), None);
+        assert_eq!(r("10kk"), None);
+        assert_eq!(r("4.7k7"), None);
+    }
 }

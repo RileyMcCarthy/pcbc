@@ -1083,7 +1083,9 @@ dependencies = [
  "pcbc-check",
  "pcbc-lang",
  "pcbc-model",
+ "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -1114,6 +1116,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

@@ -1,7 +1,8 @@
 //! Call arguments as plain Rust values, and the binder that checks them against the language table.
 
 use crate::table::{Field, Stmt, Ty};
-use pcbc_model::{FabProfile, StackItem};
+use crate::values::StackValue;
+use pcbc_model::FabProfile;
 use std::collections::BTreeMap;
 
 /// A Starlark value, copied out of the interpreter.
@@ -15,8 +16,10 @@ pub enum Lit {
     List(Vec<Lit>),
     Dict(Vec<(String, Lit)>),
     Fab(Box<FabProfile>),
-    Stack(StackItem),
+    Stack(StackValue),
     Part(String),
+    /// `NC`: a pin left unconnected on purpose.
+    NoConnect,
     /// Anything else (a function, a component outside part.star): its Starlark type.
     Other(String),
 }
@@ -34,6 +37,7 @@ impl Lit {
             Lit::Fab(_) => "Fab".into(),
             Lit::Stack(_) => "Copper/Dielectric".into(),
             Lit::Part(_) => "part".into(),
+            Lit::NoConnect => "NC".into(),
             Lit::Other(t) => t.clone(),
         }
     }
@@ -103,9 +107,10 @@ impl Bound {
         }
     }
 
-    pub fn count(&self, name: &str) -> Option<u32> {
+    /// A whole number the binder already checked is in range (`Ty::Count`, `Ty::Level`).
+    pub fn int(&self, name: &str) -> Option<i64> {
         match self.lit(name) {
-            Some(Lit::Int(i)) => u32::try_from(*i).ok(),
+            Some(Lit::Int(i)) => Some(*i),
             _ => None,
         }
     }
@@ -125,16 +130,28 @@ impl Bound {
 }
 
 fn check(stmt: &Stmt, f: &Field, v: &Lit) -> Result<(), BindError> {
+    check_as(&format!("{}()", stmt.name), f, v)
+}
+
+/// `call` names where the value was written (`Resistor()`, `Fab(assembly=)`) in the fact.
+fn check_as(call: &str, f: &Field, v: &Lit) -> Result<(), BindError> {
     let bad = |want: String| BindError {
         code: "lang.type",
-        message: format!("{}(): {}= is {} ({}), and it takes {}", stmt.name, f.name, short(v), v.type_name(), want),
+        message: format!("{call}: {}= is {} ({}), and it takes {}", f.name, short(v), v.type_name(), want),
     };
+    let inner = || format!("{}({}=)", call.trim_end_matches("()"), f.name);
+    let finite = |pred: &dyn Fn(f64) -> bool| v.as_f64().is_some_and(|x| x.is_finite() && pred(x));
     let ok = match f.ty {
-        Ty::Num(_) => v.as_f64().is_some_and(|x| x.is_finite() && x > 0.0),
-        Ty::NumZero(_) => v.as_f64().is_some_and(|x| x.is_finite() && x >= 0.0),
-        Ty::Count => matches!(v, Lit::Int(i) if *i >= 0),
+        Ty::Num(_) => finite(&|x| x > 0.0),
+        Ty::NumZero(_) => finite(&|x| x >= 0.0),
+        Ty::Real(_) => finite(&|_| true),
+        Ty::Pct => finite(&|x| x > 0.0 && x <= 100.0),
+        Ty::Dk => finite(&|x| x >= 1.0),
+        Ty::Count => matches!(v, Lit::Int(i) if u32::try_from(*i).is_ok()),
+        Ty::Level(lo, hi) => matches!(v, Lit::Int(i) if (lo..=hi).contains(i)),
         Ty::Bool => matches!(v, Lit::Bool(_)),
         Ty::Str | Ty::Net => matches!(v, Lit::Str(_)),
+        Ty::Text => matches!(v, Lit::Str(s) if !s.trim().is_empty()),
         Ty::Pad => v.as_str().is_some_and(|s| pcbc_model::PadRef::parse(s).is_some()),
         Ty::Word(words) => v.as_str().is_some_and(|s| words.contains(&s)),
         Ty::Strs => match v {
@@ -149,24 +166,80 @@ fn check(stmt: &Stmt, f: &Field, v: &Lit) -> Result<(), BindError> {
                         pcbc_model::PadRef::parse(k).is_some() && x.as_f64().is_some_and(|a| a.is_finite() && a > 0.0)
                     })
             }
-            _ => v.as_f64().is_some_and(|x| x.is_finite() && x > 0.0),
+            _ => finite(&|x| x > 0.0),
         },
-        Ty::Standard | Ty::Dict => matches!(v, Lit::Dict(_)),
+        Ty::Standard => matches!(v, Lit::Dict(_)),
+        Ty::Record(keys) => {
+            let Lit::Dict(d) = v else { return Err(bad(f.ty.describe())) };
+            return record(&inner(), keys, d);
+        }
+        Ty::Records(keys) => {
+            let Lit::List(items) = v else { return Err(bad(f.ty.describe())) };
+            for item in items {
+                let Lit::Dict(d) = item else { return Err(bad(f.ty.describe())) };
+                record(&inner(), keys, d)?;
+            }
+            return Ok(());
+        }
+        Ty::Cites(keys) => {
+            let Lit::Dict(d) = v else { return Err(bad(f.ty.describe())) };
+            for (k, c) in d {
+                if !keys.contains(&k.as_str()) {
+                    return Err(BindError {
+                        code: "lang.unknown_keyword",
+                        message: format!(
+                            "{}: names {k:?}, which it cannot cite; it cites {}",
+                            inner(),
+                            keys.join(", ")
+                        ),
+                    });
+                }
+                if !matches!(c, Lit::Str(s) if !s.trim().is_empty()) {
+                    return Err(bad(f.ty.describe()));
+                }
+            }
+            true
+        }
         Ty::Fab => matches!(v, Lit::Fab(_)),
         Ty::Stack => {
             matches!(v, Lit::List(items) if !items.is_empty() && items.iter().all(|i| matches!(i, Lit::Stack(_))))
         }
-        Ty::Dicts => matches!(v, Lit::List(items) if items.iter().all(|i| matches!(i, Lit::Dict(_)))),
         Ty::Pair2(_) => {
             matches!(v, Lit::List(items) if items.len() == 2 && items.iter().all(|i| i.as_f64().is_some_and(|x| x.is_finite() && x > 0.0)))
         }
-        Ty::Counts => matches!(v, Lit::List(items) if items.iter().all(|i| matches!(i, Lit::Int(x) if *x >= 0))),
+        Ty::Counts => {
+            matches!(v, Lit::List(items) if items.iter().all(|i| matches!(i, Lit::Int(x) if u32::try_from(*x).is_ok())))
+        }
     };
     if ok {
         Ok(())
     } else {
         Err(bad(f.ty.describe()))
     }
+}
+
+/// A dict checked against its keys: no unknown key, every value its key's type, every required key present. `call` is
+/// where it was written (`Fab(assembly=)`).
+fn record(call: &str, keys: &[Field], d: &[(String, Lit)]) -> Result<(), BindError> {
+    let names = || keys.iter().map(|k| k.name).collect::<Vec<_>>().join(", ");
+    for (k, v) in d {
+        let Some(f) = keys.iter().find(|f| f.name == k) else {
+            return Err(BindError {
+                code: "lang.unknown_keyword",
+                message: format!("{call}: no key {k:?}; it takes {}", names()),
+            });
+        };
+        check_as(call, f, v)?;
+    }
+    let missing: Vec<&str> =
+        keys.iter().filter(|f| f.required() && !d.iter().any(|(k, _)| k == f.name)).map(|f| f.name).collect();
+    if !missing.is_empty() {
+        return Err(BindError {
+            code: "lang.missing_argument",
+            message: format!("{call}: needs the key(s) {}", missing.join(", ")),
+        });
+    }
+    Ok(())
 }
 
 fn short(v: &Lit) -> String {
@@ -205,7 +278,7 @@ pub fn bind(stmt: &'static Stmt, positional: Vec<Lit>, named: Vec<(String, Lit)>
         }
     }
     for v in pos {
-        let Some(var) = &stmt.variadic else {
+        let Some((var, _)) = &stmt.variadic else {
             return Err(BindError {
                 code: "lang.arguments",
                 message: format!(
@@ -244,21 +317,23 @@ pub fn bind(stmt: &'static Stmt, positional: Vec<Lit>, named: Vec<(String, Lit)>
         check(stmt, f, &v)?;
         vals.insert(f.name, v);
     }
-    for f in stmt.positional.iter().chain(stmt.named.iter()) {
-        if f.required && !vals.contains_key(f.name) {
-            return Err(BindError {
-                code: "lang.missing_argument",
-                message: format!("{}() needs {}= ({})", stmt.name, f.name, f.doc),
-            });
+    let mut missing: Vec<String> = stmt
+        .positional
+        .iter()
+        .chain(stmt.named.iter())
+        .filter(|f| f.required() && !vals.contains_key(f.name))
+        .map(|f| format!("{}= ({})", f.name, f.doc))
+        .collect();
+    if let Some((var, _)) = &stmt.variadic {
+        if var.required() && rest.is_empty() {
+            missing.push(format!("{} ({})", var.name, var.doc));
         }
     }
-    if let Some(var) = &stmt.variadic {
-        if var.required && rest.is_empty() {
-            return Err(BindError {
-                code: "lang.missing_argument",
-                message: format!("{}() needs {} ({})", stmt.name, var.name, var.doc),
-            });
-        }
+    if !missing.is_empty() {
+        return Err(BindError {
+            code: "lang.missing_argument",
+            message: format!("{}() needs {}", stmt.name, missing.join(", ")),
+        });
     }
     Ok(Bound { stmt, vals, rest })
 }

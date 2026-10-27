@@ -3,13 +3,15 @@
 //! A tie between two grounds is a two-pin part with one pad on each: a part the current goes *through*. An IC that
 //! binds both grounds is what makes the split matter, not what closes it.
 
-use pcbc_model::{BridgeKind, Design, Fact, NetKind, Subject};
+use crate::Index;
+use pcbc_model::{BridgeKind, Fact, NetKind, Subject};
 
-fn two_pin_ties(design: &Design, a: &str, b: &str) -> Vec<String> {
-    let mut out: Vec<String> = design
+fn two_pin_ties(idx: &Index, a: &str, b: &str) -> Vec<String> {
+    let mut out: Vec<String> = idx
+        .design
         .instances
         .iter()
-        .filter(|i| design.part(&i.part).is_some_and(|p| p.pins.len() == 2))
+        .filter(|i| idx.part(&i.part).is_some_and(|p| p.pins.len() == 2))
         .filter(|i| i.pins.values().any(|n| n == a) && i.pins.values().any(|n| n == b))
         .map(|i| i.reference.clone())
         .collect();
@@ -17,23 +19,8 @@ fn two_pin_ties(design: &Design, a: &str, b: &str) -> Vec<String> {
     out
 }
 
-fn pads_on(design: &Design, net: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for inst in &design.instances {
-        let Some(part) = design.part(&inst.part) else { continue };
-        for (pin, bound) in &inst.pins {
-            if bound != net {
-                continue;
-            }
-            for pad in part.pin(pin).map(|p| p.pads.clone()).unwrap_or_else(|| vec![pin.clone()]) {
-                out.push(format!("{}.{pad}", inst.reference));
-            }
-        }
-    }
-    out
-}
-
-pub(crate) fn check(design: &Design, facts: &mut Vec<Fact>) {
+pub(crate) fn check(idx: &Index, facts: &mut Vec<Fact>) {
+    let design = idx.design;
     let grounds: Vec<&str> =
         design.nets.iter().filter(|n| n.kind == NetKind::Ground).map(|n| n.name.as_str()).collect();
     for br in &design.bridges {
@@ -56,7 +43,7 @@ pub(crate) fn check(design: &Design, facts: &mut Vec<Fact>) {
                 continue;
             }
             for (pad, net) in br.via.iter().zip([&br.a, &br.b]) {
-                if !pads_on(design, net).contains(pad) {
+                if !idx.pads_on(net).contains(pad) {
                     f("bridge.off_board_pad", format!("{who}: {pad} is not a pad of {net}"));
                 }
             }
@@ -66,16 +53,16 @@ pub(crate) fn check(design: &Design, facts: &mut Vec<Fact>) {
             f("bridge.at", format!("{who}: at= names one part (only kind=\"off_board\" takes two pads)"));
             continue;
         };
-        let Some(inst) = design.instance(tie) else {
+        let Some(inst) = idx.instance(tie) else {
             f("bridge.no_part", format!("{who}: no part {tie} on this board"));
             continue;
         };
-        let pins = design.part(&inst.part).map_or(0, |p| p.pins.len());
+        let pins = idx.part(&inst.part).map_or(0, |p| p.pins.len());
         if pins != 2 {
             f("bridge.not_two_pin", format!("{who}: {tie} has {pins} pins; a tie is a part the current goes through"));
             continue;
         }
-        let ties = two_pin_ties(design, &br.a, &br.b);
+        let ties = two_pin_ties(idx, &br.a, &br.b);
         if !ties.contains(tie) {
             f("bridge.not_across", format!("{who}: {tie} is not one pad on {} and one on {}", br.a, br.b));
             continue;
@@ -93,7 +80,7 @@ pub(crate) fn check(design: &Design, facts: &mut Vec<Fact>) {
             );
             continue;
         }
-        if br.kind == BridgeKind::Cap || design.part(&inst.part).is_some_and(|p| p.prefix == "C") {
+        if br.kind == BridgeKind::Cap || idx.part(&inst.part).is_some_and(|p| p.prefix == "C") {
             facts.push(
                 Fact::note("bridge.ac", format!("{who}: {tie} is a capacitor, so the tie is AC only; {} and {} have no DC reference between them", br.a, br.b))
                     .at(Some(br.at.clone()))
@@ -103,15 +90,62 @@ pub(crate) fn check(design: &Design, facts: &mut Vec<Fact>) {
     }
     for (i, a) in grounds.iter().enumerate() {
         for b in &grounds[i + 1..] {
-            if !two_pin_ties(design, a, b).is_empty()
+            if !two_pin_ties(idx, a, b).is_empty()
                 || design.bridges.iter().any(|br| [&br.a, &br.b].iter().all(|n| n.as_str() == *a || n.as_str() == *b))
             {
                 continue;
             }
-            facts.push(
-                Fact::note("grounds.untied", format!("grounds {a} and {b}: no two-pin part has one pad on each and no Bridge() ties them; their potentials are not defined against each other"))
-                    .subject(Subject::Grounds { a: a.to_string(), b: b.to_string() }),
-            );
+            facts.push(untied(idx, a, b));
         }
     }
+}
+
+/// The evidence for two untied grounds: the parts that bind both (what makes the split matter) and the two-pin parts
+/// on each side.
+fn untied(idx: &Index, a: &str, b: &str) -> Fact {
+    let design = idx.design;
+    let mut both = Vec::new();
+    let mut related = Vec::new();
+    let (mut on_a, mut on_b) = (Vec::new(), Vec::new());
+    for inst in &design.instances {
+        let pins_on =
+            |g: &str| inst.pins.iter().filter(|(_, n)| n.as_str() == g).map(|(p, _)| p.clone()).collect::<Vec<_>>();
+        let (pa, pb) = (pins_on(a), pins_on(b));
+        let part = idx.part(&inst.part);
+        let two_pin = part.is_some_and(|p| p.pins.len() == 2);
+        let pads = |pins: &[String]| -> usize {
+            pins.iter().map(|n| part.and_then(|p| p.pin(n)).map_or(1, |p| p.pads.len())).sum()
+        };
+        if !pa.is_empty() && !pb.is_empty() {
+            both.push(format!(
+                "{} binds both on {} pads ({} on {a}; {} on {b})",
+                inst.reference,
+                pads(&pa) + pads(&pb),
+                pa.join(", "),
+                pb.join(", ")
+            ));
+            related.push(inst.at.clone());
+        } else if two_pin && !pa.is_empty() {
+            on_a.push(inst.reference.clone());
+        } else if two_pin && !pb.is_empty() {
+            on_b.push(inst.reference.clone());
+        }
+    }
+    let list = |v: &[String]| if v.is_empty() { "none".to_string() } else { v.join(", ") };
+    let mut message = format!("grounds {a} and {b}: no two-pin part has one pad on each and no Bridge() ties them");
+    if !both.is_empty() {
+        message.push_str(&format!("; {}, which is not a tie", both.join("; ")));
+    }
+    message.push_str(&format!(
+        "; the two-pin parts are on one side or the other ({a}: {}; {b}: {}); their potentials are not defined against each other",
+        list(&on_a),
+        list(&on_b)
+    ));
+    let mut f = Fact::note("grounds.untied", message)
+        .subject(Subject::Grounds { a: a.to_string(), b: b.to_string() })
+        .items(both.iter().map(|s| s.split(' ').next().unwrap_or("").to_string()));
+    for r in related {
+        f = f.related(r);
+    }
+    f
 }

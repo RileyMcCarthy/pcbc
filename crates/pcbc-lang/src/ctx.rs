@@ -9,15 +9,16 @@ use crate::build;
 use crate::lit::{bind, Lit};
 use crate::stdlib;
 use crate::table::{statement, Role};
-use crate::values::{ComponentSpec, FabValue, PartValue, StackValue};
-use pcbc_model::{Design, Fact, ReadLog, Span};
-use sha2::{Digest, Sha256};
+use crate::values::{ComponentSpec, FabValue, NoConnectValue, PartValue, StackValue};
+use pcbc_model::{Design, Fact, NetKind, ReadLog, Span, Subject};
 use starlark::any::ProvidesStaticType;
+use starlark::codemap::FileSpan;
 use starlark::environment::{FrozenModule, Globals, Module};
 use starlark::eval::{Evaluator, FileLoader};
 use starlark::syntax::{AstModule, Dialect};
 use starlark::values::{Value, ValueLike};
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
@@ -29,8 +30,23 @@ pub(crate) struct Shared {
     pub design: RefCell<Design>,
     pub modules: RefCell<HashMap<String, FrozenModule>>,
     pub loading: RefCell<Vec<String>>,
+    /// How many requirements have taken each base id (`Path(5V:L1.2>C1.1)`), for the `#n` suffix.
+    pub ids: RefCell<BTreeMap<String, usize>>,
+    /// Net name → its index in `design.nets`, and part key → its index in `design.library`: loading is linear in
+    /// the board.
+    pub net_index: RefCell<BTreeMap<String, usize>>,
+    pub part_index: RefCell<BTreeMap<String, usize>>,
     pub board_globals: Globals,
     pub part_globals: Globals,
+}
+
+/// The message of an error whose fact is already recorded: whoever catches it records nothing more.
+pub(crate) const RECORDED: &str = "pcbc: stopped at a fact already recorded";
+
+/// A Starlark span as a fact's `Span` (1-based line and column).
+pub(crate) fn span_of(loc: &FileSpan) -> Span {
+    let r = loc.resolve_span();
+    Span::new(loc.filename(), r.begin.line as u32 + 1, r.begin.column as u32 + 1)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,9 +77,7 @@ pub(crate) fn dialect() -> Dialect {
     Dialect { enable_load: true, enable_f_strings: true, ..Dialect::Extended }
 }
 
-pub(crate) fn sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
-}
+pub(crate) use pcbc_model::sha256;
 
 /// A path as the read log and facts name it: relative to the board's directory, `/`-separated.
 pub(crate) fn display_path(root: &Path, path: &Path) -> String {
@@ -115,8 +129,30 @@ impl Shared {
         normalize(&self.root.join(rel))
     }
 
+    /// The library entry of a part key, if loaded.
+    pub fn part_def(&self, key: &str) -> Option<pcbc_model::PartDef> {
+        let i = *self.part_index.borrow().get(key)?;
+        self.design.borrow().library.get(i).cloned()
+    }
+
+    pub fn has_part(&self, key: &str) -> bool {
+        self.part_index.borrow().contains_key(key)
+    }
+
+    /// Add a library entry (the caller holds no borrow of the design).
+    pub fn add_part(&self, design: &mut Design, def: pcbc_model::PartDef) {
+        self.part_index.borrow_mut().insert(def.key.clone(), design.library.len());
+        design.library.push(def);
+    }
+
     pub fn fact(&self, fact: Fact) {
         self.design.borrow_mut().load_facts.push(fact);
+    }
+
+    /// Record a directory listing that chose a file, so the stamp changes when the choice could.
+    pub fn record_listing(&self, dir: &Path, ext: &str, names: &[String]) {
+        let key = format!("{}/*{ext}", display_path(&self.root, dir));
+        self.reads.borrow_mut().insert(key, sha256(names.join("\n").as_bytes()));
     }
 }
 
@@ -129,7 +165,9 @@ impl Ctx {
             .ok_or_else(|| starlark::Error::new_other(anyhow::anyhow!("pcbc: no evaluation context")))
     }
 
-    /// Run one builtin: copy the arguments out, bind them to the statement, and build.
+    /// Run one builtin: copy the arguments out, bind them to the statement, and build. A statement that does not bind
+    /// or build is a fact on its line; evaluation goes on, except where nothing can be handed back (a value builder,
+    /// or `Component()` in part.star), which stops it.
     pub fn run<'v>(
         &self,
         eval: &mut Evaluator<'v, '_, '_>,
@@ -155,20 +193,41 @@ impl Ctx {
             }
             _ => {}
         }
-        let positional = positional.iter().map(|v| lit(*v)).collect();
+        let positional: Vec<Lit> = positional.iter().map(|v| lit(*v)).collect();
         let named = named.iter().map(|(k, v)| (k.clone(), lit(*v))).collect();
+        let stops = matches!(stmt.role, Role::Value | Role::PartFile);
+        let refuse = |code: &str, message: String| -> starlark::Result<()> {
+            let mut f = Fact::error(code, message).at(Some(at.clone())).trace(trace.clone());
+            if stmt.role == Role::Board {
+                f = f.subject(Subject::Board);
+            }
+            self.shared.fact(f);
+            if stops {
+                Err(other(RECORDED))
+            } else {
+                Ok(())
+            }
+        };
+        let first = positional.first().and_then(Lit::as_str).map(|s| s.trim().to_string());
         let bound = match bind(stmt, positional, named) {
             Ok(b) => b,
             Err(e) => {
-                // A value builder or part() that does not bind leaves nothing to hand back: stop here.
-                if matches!(stmt.role, Role::Value | Role::PartFile) || name == "part" {
-                    return Err(other(e.message));
+                refuse(e.code, e.message)?;
+                // A net declaration that does not bind still names its net, so every use of it is not refused again.
+                if let (Some(net), Some(kind)) = (first.filter(|n| !n.is_empty()), declared_kind(name)) {
+                    build::declare(self, &net, kind, at.clone());
+                    return Ok(eval.heap().alloc(net));
                 }
-                self.shared.fact(Fact::error(e.code, e.message).at(Some(at)).trace(trace));
                 return Ok(Value::new_none());
             }
         };
-        let ret = build::statement(self, &bound, at, trace).map_err(other)?;
+        let ret = match build::statement(self, &bound, at.clone(), trace.clone()) {
+            Ok(r) => r,
+            Err(e) => {
+                refuse(e.code, e.message)?;
+                return Ok(Value::new_none());
+            }
+        };
         let heap = eval.heap();
         Ok(match ret {
             Ret::None => Value::new_none(),
@@ -200,25 +259,26 @@ impl Ctx {
     }
 }
 
+/// The kind a net declaration statement gives, or None for any other statement.
+fn declared_kind(name: &str) -> Option<NetKind> {
+    match name {
+        "Net" => Some(NetKind::Signal),
+        "Power" => Some(NetKind::Power),
+        "Ground" => Some(NetKind::Ground),
+        _ => None,
+    }
+}
+
 pub(crate) fn other(message: impl Into<String>) -> starlark::Error {
     starlark::Error::new_other(anyhow::anyhow!(message.into()))
 }
 
 /// The statement's own line, and the call chain above it when it ran inside a loaded helper (innermost first).
 pub(crate) fn site(eval: &Evaluator<'_, '_, '_>) -> (Span, Vec<Span>) {
-    let mut spans: Vec<Span> = eval
-        .call_stack()
-        .frames
-        .iter()
-        .filter_map(|f| f.location.as_ref())
-        .map(|loc| {
-            let r = loc.resolve_span();
-            Span::new(loc.filename(), r.begin.line as u32 + 1, r.begin.column as u32 + 1)
-        })
-        .collect();
+    let mut spans: Vec<Span> =
+        eval.call_stack().frames.iter().filter_map(|f| f.location.as_ref()).map(span_of).collect();
     if let Some(top) = eval.call_stack_top_location() {
-        let r = top.resolve_span();
-        let span = Span::new(top.filename(), r.begin.line as u32 + 1, r.begin.column as u32 + 1);
+        let span = span_of(&top);
         if spans.last() != Some(&span) {
             spans.push(span);
         }
@@ -240,7 +300,10 @@ pub(crate) fn lit(v: Value<'_>) -> Lit {
         return Lit::Fab(f.0.clone());
     }
     if let Some(s) = v.downcast_ref::<StackValue>() {
-        return Lit::Stack(s.0.clone());
+        return Lit::Stack(s.clone());
+    }
+    if v.downcast_ref::<NoConnectValue>().is_some() {
+        return Lit::NoConnect;
     }
     if let Some(list) = starlark::values::list::ListRef::from_value(v) {
         return Lit::List(list.iter().map(lit).collect());

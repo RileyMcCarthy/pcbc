@@ -56,21 +56,40 @@ impl fmt::Display for FabValue {
 #[starlark_value(type = "Fab")]
 impl<'v> StarlarkValue<'v> for FabValue {}
 
-/// `Copper(...)` / `Dielectric(...)`: one layer of a stack.
-#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]
-pub struct StackValue(#[allocative(skip)] pub StackItem);
+/// `Copper(...)` / `Dielectric(...)`: one layer of a stack, with its own `source=` when it gives one (`Fab()` gives
+/// every number its source when the profile is built).
+#[derive(Debug, Clone, PartialEq, ProvidesStaticType, NoSerialize, Allocative)]
+pub struct StackValue {
+    #[allocative(skip)]
+    pub item: StackItem,
+    pub cite: Option<String>,
+}
 starlark_simple_value!(StackValue);
 
 impl fmt::Display for StackValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.0 {
-            StackItem::Copper { layer, thickness_mm } => write!(f, "Copper({layer:?}, {thickness_mm})"),
-            StackItem::Dielectric { material, thickness_mm, dk } => {
-                write!(f, "Dielectric({material:?}, {thickness_mm}, dk={dk})")
+        match &self.item {
+            StackItem::Copper { layer, thickness } => write!(f, "Copper({layer:?}, {})", thickness.value),
+            StackItem::Dielectric { material, thickness, dk } => {
+                write!(f, "Dielectric({material:?}, {}, dk={})", thickness.value, dk.value)
             }
         }
     }
 }
+
+/// `NC`: binds a pin to nothing, on purpose, on one instance (`IO18 = NC`).
+#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]
+pub struct NoConnectValue;
+starlark_simple_value!(NoConnectValue);
+
+impl fmt::Display for NoConnectValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("NC")
+    }
+}
+
+#[starlark_value(type = "NoConnect")]
+impl<'v> StarlarkValue<'v> for NoConnectValue {}
 
 #[starlark_value(type = "StackLayer")]
 impl<'v> StarlarkValue<'v> for StackValue {}

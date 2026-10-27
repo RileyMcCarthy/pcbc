@@ -8,12 +8,16 @@ license.workspace = true
 name = "pcbc"
 path = "src/main.rs"
 
+[build-dependencies]
+sha2.workspace = true
+
 [dependencies]
 pcbc-model.workspace = true
 pcbc-lang.workspace = true
 pcbc-check.workspace = true
 clap.workspace = true
 serde_json.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

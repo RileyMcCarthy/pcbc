@@ -1,17 +1,25 @@
-//! The circuit and the part library: every required pin bound, every bound pin real, references unique, every net
-//! declared, the board and its planes, and the assembly numbers the fab profile asks for.
+//! The circuit and the part library's use: every required pin bound (or left `NC` on purpose), every bound pin real,
+//! references unique, every net declared, the board and its planes, generic passives declared one way, and the
+//! assembly numbers the fab profile asks for.
 
-use pcbc_model::{Design, Fact, NetKind, PartKind, Subject};
+use crate::Index;
+use pcbc_model::{Fact, NetKind, PartKind, Subject};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(crate) fn check(design: &Design, facts: &mut Vec<Fact>) {
-    board(design, facts);
-    instances(design, facts);
-    unused_nets(design, facts);
+pub(crate) fn check(idx: &Index, facts: &mut Vec<Fact>) {
+    board(idx, facts);
+    instances(idx, facts);
+    passives(idx, facts);
+    unused_nets(idx, facts);
 }
 
-fn board(design: &Design, facts: &mut Vec<Fact>) {
+fn board(idx: &Index, facts: &mut Vec<Fact>) {
+    let design = idx.design;
     let Some(board) = &design.board else {
+        // A Board() that was written and refused has its own fact; it is not missing.
+        if design.load_facts.iter().any(|f| f.subject == Some(Subject::Board)) {
+            return;
+        }
         facts.push(
             Fact::error(
                 "board.missing",
@@ -30,7 +38,7 @@ fn board(design: &Design, facts: &mut Vec<Fact>) {
     let mut seen: BTreeMap<&str, &pcbc_model::Plane> = BTreeMap::new();
     for plane in &design.planes {
         let subject = Subject::Net { net: plane.net.clone() };
-        if design.net(&plane.net).is_none() {
+        if idx.net(&plane.net).is_none() {
             facts.push(
                 Fact::error("plane.unknown_net", format!("Plane(\"{}\"): no net {} is declared", plane.net, plane.net))
                     .at(Some(plane.at.clone()))
@@ -51,7 +59,8 @@ fn board(design: &Design, facts: &mut Vec<Fact>) {
                     ),
                 )
                 .at(Some(plane.at.clone()))
-                .subject(subject.clone()),
+                .subject(subject.clone())
+                .items(layers.iter().map(|s| s.to_string())),
             );
         }
         if let Some(prev) = seen.insert(plane.layer.as_str(), plane) {
@@ -68,27 +77,28 @@ fn board(design: &Design, facts: &mut Vec<Fact>) {
     }
 }
 
-fn instances(design: &Design, facts: &mut Vec<Fact>) {
+fn instances(idx: &Index, facts: &mut Vec<Fact>) {
+    let design = idx.design;
     let mut refs: BTreeMap<&str, &pcbc_model::Instance> = BTreeMap::new();
     let assembly = design.board.as_ref().and_then(|b| b.fab.assembly.as_ref());
     let mut lcsc_reported: BTreeSet<&str> = BTreeSet::new();
     for inst in &design.instances {
         let subject = Subject::Part { reference: inst.reference.clone() };
         let at = Some(inst.at.clone());
+        let fact = |f: Fact| f.at(at.clone()).subject(subject.clone()).trace(inst.trace.clone());
         if let Some(prev) = refs.insert(inst.reference.as_str(), inst) {
             facts.push(
-                Fact::error("part.duplicate_ref", format!("reference {} is used twice", inst.reference))
-                    .at(at.clone())
-                    .subject(subject.clone())
+                fact(Fact::error("part.duplicate_ref", format!("reference {} is used twice", inst.reference)))
                     .related(prev.at.clone()),
             );
         }
-        let Some(part) = design.part(&inst.part) else { continue };
-        for (pin, net) in &inst.pins {
+        let Some(part) = idx.part(&inst.part) else { continue };
+        let names: Vec<&str> = part.pins.iter().map(|p| p.name.as_str()).collect();
+        let bound = inst.pins.iter().map(|(p, n)| (p, Some(n))).chain(inst.no_connect.iter().map(|p| (p, None)));
+        for (pin, net) in bound {
             if part.pin(pin).is_none() && !part.pins.is_empty() {
-                let names: Vec<&str> = part.pins.iter().map(|p| p.name.as_str()).collect();
                 facts.push(
-                    Fact::error(
+                    fact(Fact::error(
                         "pin.unknown",
                         format!(
                             "{}.{pin} is not a pin of {} (its symbol's pins: {})",
@@ -96,39 +106,45 @@ fn instances(design: &Design, facts: &mut Vec<Fact>) {
                             part.name,
                             names.join(", ")
                         ),
-                    )
-                    .at(at.clone())
-                    .subject(subject.clone()),
+                    ))
+                    .items(names.iter().map(|s| s.to_string())),
                 );
             }
-            if design.net(net).is_none() {
-                facts.push(
-                    Fact::error(
-                        "net.undeclared",
-                        format!(
-                            "{}.{pin} is bound to {net:?}, which no Net()/Power()/Ground() declares",
-                            inst.reference
-                        ),
-                    )
-                    .at(at.clone())
-                    .subject(Subject::Net { net: net.clone() }),
-                );
+            if let Some(net) = net {
+                if idx.net(net).is_none() {
+                    facts.push(
+                        Fact::error(
+                            "net.undeclared",
+                            format!(
+                                "{}.{pin} is bound to {net:?}, which no Net()/Power()/Ground() declares",
+                                inst.reference
+                            ),
+                        )
+                        .at(at.clone())
+                        .trace(inst.trace.clone())
+                        .subject(Subject::Net { net: net.clone() }),
+                    );
+                }
             }
         }
         let unbound: Vec<&str> = part
             .pins
             .iter()
-            .filter(|p| !p.optional && !inst.pins.contains_key(&p.name))
+            .filter(|p| !p.optional && !inst.pins.contains_key(&p.name) && !inst.no_connect.contains(&p.name))
             .map(|p| p.name.as_str())
             .collect();
         if !unbound.is_empty() {
             facts.push(
-                Fact::error(
+                fact(Fact::error(
                     "pin.unbound",
-                    format!("{} ({}): pins bound to no net: {}", inst.reference, part.name, unbound.join(", ")),
-                )
-                .at(at.clone())
-                .subject(subject.clone()),
+                    format!(
+                        "{} ({}): pins bound to no net: {} (bind each to a net, or to NC to leave it unconnected)",
+                        inst.reference,
+                        part.name,
+                        unbound.join(", ")
+                    ),
+                ))
+                .items(unbound.iter().map(|s| s.to_string())),
             );
         }
         if let Some(a) = assembly {
@@ -148,6 +164,7 @@ fn instances(design: &Design, facts: &mut Vec<Fact>) {
                         ),
                     )
                     .at(at)
+                    .trace(if part.kind == PartKind::Fetched { Vec::new() } else { inst.trace.clone() })
                     .subject(Subject::Library { part: part.key.clone() }),
                 );
             }
@@ -155,7 +172,49 @@ fn instances(design: &Design, facts: &mut Vec<Fact>) {
     }
 }
 
-fn unused_nets(design: &Design, facts: &mut Vec<Fact>) {
+/// One MPN in one package is one part: two generic passive lines that give it different sourcing disagree.
+fn passives(idx: &Index, facts: &mut Vec<Fact>) {
+    let mut by_mpn: BTreeMap<(&str, Option<&str>, &str), Vec<&pcbc_model::PartDef>> = BTreeMap::new();
+    for p in idx.design.library.iter().filter(|p| p.kind == PartKind::Passive) {
+        by_mpn.entry((p.prefix.as_str(), p.package.as_deref(), p.mpn.as_str())).or_default().push(p);
+    }
+    for ((prefix, package, mpn), defs) in by_mpn.into_iter().filter(|(_, d)| d.len() > 1) {
+        let ways: Vec<String> = defs
+            .iter()
+            .map(|d| {
+                let refs: Vec<&str> =
+                    idx.design.instances.iter().filter(|i| i.part == d.key).map(|i| i.reference.as_str()).collect();
+                format!(
+                    "{} (lcsc={}, manufacturer={})",
+                    refs.join(", "),
+                    d.lcsc.as_deref().unwrap_or("none"),
+                    if d.manufacturer.is_empty() { "none" } else { &d.manufacturer }
+                )
+            })
+            .collect();
+        let mut f = Fact::error(
+            "part.passive_mismatch",
+            format!(
+                "{prefix} {} mpn {mpn:?} is declared {} ways: {}; one MPN is one part, with one LCSC number and one manufacturer",
+                package.unwrap_or(""),
+                defs.len(),
+                ways.join("; ")
+            ),
+        )
+        .at(Some(defs[1].defined_at.clone()))
+        .subject(Subject::Library { part: defs[0].key.clone() })
+        .items(defs.iter().map(|d| d.key.clone()));
+        for d in &defs[..] {
+            if d.defined_at != defs[1].defined_at {
+                f = f.related(d.defined_at.clone());
+            }
+        }
+        facts.push(f);
+    }
+}
+
+fn unused_nets(idx: &Index, facts: &mut Vec<Fact>) {
+    let design = idx.design;
     let bound: BTreeSet<&str> = design.instances.iter().flat_map(|i| i.pins.values().map(String::as_str)).collect();
     for net in &design.nets {
         if !bound.contains(net.name.as_str()) {

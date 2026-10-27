@@ -108,9 +108,12 @@ impl Insulation {
     }
 }
 
-/// What a requirement asks, by statement. Every number is a `Num` (value, unit, source).
+/// What a requirement asks, by statement. Every number is a `Num` (value, unit, source); a count (`vias_max`) is a
+/// `Num` in `Unit::Count`, so it is source-checked and conflict-checked like any other number.
+///
+/// Externally tagged (`{"Path": {...}}`): serde_json's `arbitrary_precision`, which `starlark` turns on, cannot read
+/// an internally tagged enum holding a number back (pinned by pcbc-lang's round-trip test).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "statement")]
 pub enum ReqBody {
     NetReq {
         volts: Option<Num>,
@@ -133,10 +136,12 @@ pub enum ReqBody {
         draws: Vec<(PadRef, Num)>,
         temp_rise_c: Option<Num>,
         vias: Option<bool>,
-        vias_max: Option<u32>,
+        vias_max: Option<Num>,
         layers: Option<Vec<String>>,
         reference: Option<String>,
         z_se_ohm: Option<Num>,
+        /// The single-ended impedance's band.
+        z_tol_pct: Option<Num>,
         length_mm: Option<Num>,
         /// A Kelvin path: it meets its net only inside its first station's pad.
         sense: bool,
@@ -151,7 +156,7 @@ pub enum ReqBody {
         layers: Option<Vec<String>>,
         reference: Option<String>,
         length_mm: Option<Num>,
-        vias_max: Option<u32>,
+        vias_max: Option<Num>,
     },
     Bus {
         standard: Option<String>,
@@ -170,7 +175,10 @@ pub enum ReqBody {
         mm: Option<Num>,
     },
     Isolation {
+        /// Peak working voltage across the barrier: what clearance is sized from (IEC 60664-1).
         volts: Option<Num>,
+        /// Rms working voltage across the barrier: what creepage is sized from (IEC 60664-1).
+        volts_rms: Option<Num>,
         insulation: Option<Insulation>,
     },
 }
@@ -195,13 +203,15 @@ impl ReqBody {
         match self {
             ReqBody::NetReq { .. } => &["volts", "volts_rms", "rise_ps", "pf_max", "span_mm", "noise_mv"],
             ReqBody::Rail { .. } => &["tol_pct", "ripple_mv", "step_a", "step_ns"],
-            ReqBody::Path { .. } => &["amps", "temp_rise_c", "z_se_ohm", "length_mm"],
-            ReqBody::Pair { .. } => &["z_diff_ohm", "z_tol_pct", "skew_ps", "uncoupled_mm", "gap_mm", "length_mm"],
+            ReqBody::Path { .. } => &["amps", "temp_rise_c", "z_se_ohm", "z_tol_pct", "length_mm", "vias_max"],
+            ReqBody::Pair { .. } => {
+                &["z_diff_ohm", "z_tol_pct", "skew_ps", "uncoupled_mm", "gap_mm", "length_mm", "vias_max"]
+            }
             ReqBody::Bus { .. } => &["clock_hz", "skew_ps", "length_mm"],
             ReqBody::Loop { .. } => &["max_nh"],
             ReqBody::Thermal { .. } => &["watts", "rise_c"],
             ReqBody::KeepAway { .. } => &["mm"],
-            ReqBody::Isolation { .. } => &["volts"],
+            ReqBody::Isolation { .. } => &["volts", "volts_rms"],
         }
     }
 
@@ -226,13 +236,16 @@ impl ReqBody {
             (ReqBody::Path { amps, .. }, "amps") => amps.as_ref(),
             (ReqBody::Path { temp_rise_c, .. }, "temp_rise_c") => temp_rise_c.as_ref(),
             (ReqBody::Path { z_se_ohm, .. }, "z_se_ohm") => z_se_ohm.as_ref(),
+            (ReqBody::Path { z_tol_pct, .. }, "z_tol_pct") => z_tol_pct.as_ref(),
             (ReqBody::Path { length_mm, .. }, "length_mm") => length_mm.as_ref(),
+            (ReqBody::Path { vias_max, .. }, "vias_max") => vias_max.as_ref(),
             (ReqBody::Pair { z_diff_ohm, .. }, "z_diff_ohm") => z_diff_ohm.as_ref(),
             (ReqBody::Pair { z_tol_pct, .. }, "z_tol_pct") => z_tol_pct.as_ref(),
             (ReqBody::Pair { skew_ps, .. }, "skew_ps") => skew_ps.as_ref(),
             (ReqBody::Pair { uncoupled_mm, .. }, "uncoupled_mm") => uncoupled_mm.as_ref(),
             (ReqBody::Pair { gap_mm, .. }, "gap_mm") => gap_mm.as_ref(),
             (ReqBody::Pair { length_mm, .. }, "length_mm") => length_mm.as_ref(),
+            (ReqBody::Pair { vias_max, .. }, "vias_max") => vias_max.as_ref(),
             (ReqBody::Bus { clock_hz, .. }, "clock_hz") => clock_hz.as_ref(),
             (ReqBody::Bus { skew_ps, .. }, "skew_ps") => skew_ps.as_ref(),
             (ReqBody::Bus { length_mm, .. }, "length_mm") => length_mm.as_ref(),
@@ -241,6 +254,7 @@ impl ReqBody {
             (ReqBody::Thermal { rise_c, .. }, "rise_c") => rise_c.as_ref(),
             (ReqBody::KeepAway { mm }, "mm") => mm.as_ref(),
             (ReqBody::Isolation { volts, .. }, "volts") => volts.as_ref(),
+            (ReqBody::Isolation { volts_rms, .. }, "volts_rms") => volts_rms.as_ref(),
             _ => None,
         }
     }
@@ -257,6 +271,35 @@ pub struct Requirement {
     /// The statement's `source=`.
     pub cite: Option<String>,
     pub at: Span,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub trace: Vec<Span>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::num::{Source, Unit};
+
+    #[test]
+    fn every_number_field_is_reachable_by_name() {
+        let n = |v: f64| Some(Num::new(v, Unit::Count, Source::Written { cite: None }));
+        let path = ReqBody::Path {
+            amps: n(1.0),
+            draws: Vec::new(),
+            temp_rise_c: n(2.0),
+            vias: None,
+            vias_max: n(3.0),
+            layers: None,
+            reference: None,
+            z_se_ohm: n(4.0),
+            z_tol_pct: n(5.0),
+            length_mm: n(6.0),
+            sense: false,
+        };
+        let got: Vec<&str> = path.numbers().iter().map(|(k, _)| *k).collect();
+        assert_eq!(
+            got,
+            path.number_fields(),
+            "a field number_fields lists and number() cannot reach is never source-checked"
+        );
+    }
 }

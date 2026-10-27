@@ -31,9 +31,7 @@ pub struct Verdict {
     /// The pipeline stage that judges it.
     pub stage: String,
     /// The tool and version that judged it, once one has.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub checker: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub evidence: Vec<Measure>,
     pub affects: Vec<Span>,
     pub reason: String,

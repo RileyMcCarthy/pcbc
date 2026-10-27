@@ -1,0 +1,11 @@
+[package]
+name = "pcbc-kicad"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pcbc-model.workspace = true
+
+[lints]
+workspace = true

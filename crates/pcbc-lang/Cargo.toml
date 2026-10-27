@@ -1,0 +1,20 @@
+[package]
+name = "pcbc-lang"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pcbc-model.workspace = true
+pcbc-kicad.workspace = true
+starlark.workspace = true
+starlark_derive.workspace = true
+anyhow.workspace = true
+allocative.workspace = true
+sha2.workspace = true
+
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

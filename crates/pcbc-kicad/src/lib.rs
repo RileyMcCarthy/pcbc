@@ -1,0 +1,10 @@
+//! KiCad text ⇄ values. Step 1: the S-expression reader and writer, and the readers for symbols (pins) and
+//! footprints (pads). The board and sheet writers (the direct KiCad image, direction §4) land here in later steps.
+
+pub mod footprint;
+pub mod sexp;
+pub mod symbol;
+
+pub use footprint::{read_footprint_pads, FootprintError};
+pub use sexp::{parse, Sexp, SexpError};
+pub use symbol::{read_symbol_pins, SymbolError};

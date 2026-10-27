@@ -42,3 +42,4 @@ examples/**/*.wrl
 # Picture differences Vibes draws for a pull request. The committed sheets live
 # under tests/benchmarks/schematics/.
 vibes-images/
+target

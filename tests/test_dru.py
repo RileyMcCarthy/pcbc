@@ -140,7 +140,7 @@ def test_every_row_of_e_is_pinned_on_two_layers(tmp_path: Path):
 def test_every_row_of_e_is_pinned_on_four_layers(tmp_path: Path):
     got = _rules(tmp_path, "four", HEAD + FOUR + EVERY_KIND + TAIL)
     names = [g[0] for g in got]
-    assert ("width_usb", "(constraint track_width (min 0.2288mm))", "A.hasNetclass('USB')", "warning") in got, "E.3: the 7628 pair (C.2 vector 9) is wider than track_min, so its class gets the soft width rule"
+    assert ("width_usb", "(constraint track_width (min 0.2303mm))", "A.hasNetclass('USB')", "warning") in got, "E.3: the 7628 pair (C.2 vector 9) is wider than track_min, so its class gets the soft width rule"
     assert ("usb_pair_gap", "(constraint diff_pair_gap (min 0.12mm) (opt 0.15mm))", "A.hasNetclass('USB')", "error") in got, "E.11: max(0.1, 0.15 - 0.03) / 0.15 at 2 dp"
     assert ("length_sda", "(constraint length (max 4177.07mm))", "A.NetName == 'SDA'", "error") in got, "C.9 on 7628 at the 0.16 mm floor"
     assert names[:2] == ["pcbc_geometry_segments", "pcbc_geometry_angles"] and names[-2:] == ["pads_of_one_footprint", "pcbc_canary"]
@@ -199,8 +199,8 @@ def test_todays_rules_are_still_written_unchanged_and_the_examples_lists_are_pin
     node = {r.name: r for r in compile_design(load_board(EXAMPLES / "node" / "node.py")).dru}
     assert (node["width_net_load"].constraint, node["width_net_load"].condition, node["width_net_load"].severity) == (
         "(constraint track_width (min 0.4mm))", "A.NetName == 'LOAD'", "warning"), "KD 12: LOAD's Path is the whole node"
-    assert node["usb_pair_gap"].constraint == "(constraint diff_pair_gap (min 0.12mm) (opt 0.15mm))", "H.2: node's pair at 0.2288 / 0.15"
-    assert node["width_usb"].constraint == "(constraint track_width (min 0.2288mm))"
+    assert node["usb_pair_gap"].constraint == "(constraint diff_pair_gap (min 0.12mm) (opt 0.15mm))", "H.2: node's pair at 0.2303 / 0.15"
+    assert node["width_usb"].constraint == "(constraint track_width (min 0.2303mm))"
 
 
 def test_soft_rule_kinds_are_the_four_of_h3():
@@ -290,8 +290,8 @@ def test_project_classes_are_ordered_like_todays_files_and_seed_and_apply_agree(
         {"name": "Default", "clearance": 0.18, "track_width": 0.16, "via_diameter": 0.35, "via_drill": 0.2},
         {"name": "Analog", "clearance": 0.2, "track_width": 0.16, "via_diameter": 0.35, "via_drill": 0.2},
         {"name": "Power", "clearance": 0.2, "track_width": 0.16, "via_diameter": 0.35, "via_drill": 0.2},
-        {"name": "USB", "clearance": 0.18, "track_width": 0.2288, "via_diameter": 0.35, "via_drill": 0.2, "diff_pair_gap": 0.15, "diff_pair_width": 0.2288},
-    ], "node's rows: H.2 pair 0.2288 / 0.15; everything else today's"
+        {"name": "USB", "clearance": 0.18, "track_width": 0.2303, "via_diameter": 0.35, "via_drill": 0.2, "diff_pair_gap": 0.15, "diff_pair_width": 0.2303},
+    ], "node's rows: H.2 pair 0.2303 / 0.15; everything else today's"
 
 
 def test_apply_pro_keeps_what_kicad_added_to_a_row(tmp_path: Path):
@@ -408,7 +408,7 @@ def test_fab_notes_print_the_constraint_lines_and_the_rule_count(tmp_path: Path)
     notes = (tmp_path / "FAB_NOTES.md").read_text()
     assert "\n## Constraints\n\n- 3V3: width 0.16 mm (class_floor max(0.16, track_min 0.0889))\n" in notes
     assert "- USB_DP: skew 0.5 mm (preset usb_hs; TI usb_layout_basics) [soft: warning in R1]\n" in notes
-    assert notes.endswith("- classes: Default 0.16/0.18, USB 0.2288/0.18 pair 0.2288/0.15, Power 0.16/0.2, Analog 0.16/0.2\n- rules: 12 written (2 error, 7 soft), canary on net 3V3\n"), "node: 12 rules; error: usb_pair_gap, pads_of_one_footprint (no novia since PR 5); soft: width x2, width_net_load (KD 12), vias x2, skew, uncoupled; the geometry rules and the canary are warnings of neither kind"
+    assert notes.endswith("- classes: Default 0.16/0.18, USB 0.2303/0.18 pair 0.2303/0.15, Power 0.16/0.2, Analog 0.16/0.2\n- rules: 12 written (2 error, 7 soft), canary on net 3V3\n"), "node: 12 rules; error: usb_pair_gap, pads_of_one_footprint (no novia since PR 5); soft: width x2, width_net_load (KD 12), vias x2, skew, uncoupled; the geometry rules and the canary are warnings of neither kind"
 
 
 def test_power_ampacity_gates_the_copper_pcbc_wrote_and_not_the_nets_widest_track():

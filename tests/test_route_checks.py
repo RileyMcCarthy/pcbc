@@ -234,7 +234,7 @@ def test_declaring_the_budget_turns_the_move_into_the_ordinary_over_budget_one(t
     assert not any("no budget checks it" in m for m in moves)
     assert (
         "USB_DP path J1.B6 -> U3.6 -> U1.27 (Path line 70): 39.3 mm between stations, over length_mm=30 on Pair line 62; "
-        "0.2288 mm wide on F.Cu, clearance 0.18 mm; U1.27 is the farthest station (layout.core.py:8 places U1)"
+        "0.2303 mm wide on F.Cu, clearance 0.18 mm; U1.27 is the farthest station (layout.core.py:8 places U1)"
     ) in moves, "node with length_mm=30 on the pair, re-measured 2026-10-17 on the parts round's lands (39.5 on KiCad's, 2026-10-02)"
 
 

@@ -495,3 +495,48 @@ def test_what_draw_fixes_the_commit_does_not_refuse(tmp_path):
     assert done["ok"] and "pcbc tool commit: PWR" in (board.parent / "layout.core.py").read_text(), done
     chk = run(["check", str(board)])[1]
     assert [n for n in (chk.get("necks") or []) if n.startswith("PWR: neck at R1.1 on F.Cu: 0.64 mm wide")], chk.get("necks")
+
+
+TEE_LEADS = ("12.600089,12.430064;12.6,11.6;13.25,10.95;15.55,10.95", "17.39986,12.429898;17.4,11.55;16.8,10.95;15.56,10.95")
+TEE_TRUNK = "15.55,10.95;15.55,10.3;19.7,6.15;20.2375,6.15"
+"""The tee fixture's VBUS (`tests/fixtures/tee`, J1.VBUS = A4B9 and B4A9, the trunk to R1.1) drawn as the router lays it
+(`test_tee.py`: the leads meet the trunk at (15.54,10.968)), at (15.55,10.95) on the 0.05 mm grid: each lead from its pad
+to the tee point, the second given 0.01 mm east of it, then the trunk from the point to R1.1."""
+
+
+def test_draw_lays_a_tee_lead_by_lead_and_its_trunk_at_one_point(tmp_path):
+    """trial 3 (router-trial pilot), c3_usb arm B1: `draw` refused every VBUS tee (5 of 5) on the junction rule, the second
+    lead meeting the first outside the station's pads, the trunk meeting a lead: the tee's region is read off the board
+    only once a lead and a trunk, or two leads, end together, and no call could lay the second piece. A call whose end is a
+    tee station's pad (a lead) or its trunk's far station (the trunk) now draws that link, its other end the tee point:
+    held there (onto the tee's point, or the end of a lead laid before, within the tee's region), within the station's
+    span of every pad, and its junction rule allows exactly the merge inside that point's region."""
+    from test_tee import _board
+
+    board = _board(tmp_path / "tee")
+    _ok(["open", str(board), "--from", "core", "--router", "off"])
+    a = _ok(["draw", str(board), "VBUS", "--pts", TEE_LEADS[0]])
+    assert a["link"] == "J1.A4B9~J1.VBUS" and a["tee"] == {"station": "J1.A4B9/J1.B4A9", "as": "lead", "point": [15.55, 10.95], "region_mm": 1.4855}, a
+    b = _ok(["draw", str(board), "VBUS", "--pts", TEE_LEADS[1]])
+    assert b["link"] == "J1.B4A9~J1.VBUS" and b["tee"]["point"] == [15.55, 10.95], b
+    assert b["polylines"][0][-1] == [15.55, 10.95, "F.Cu"] and any("onto the end of the J1.A4B9~J1.VBUS track" in f for f in b["snapped"]), b["snapped"]
+    # a trunk that would start anywhere but the tee's point (and farther from it than its region) is refused, naming the
+    # point the board has
+    code, off = run(["draw", str(board), "VBUS", "--pts", "14.0,9.5;19.7,6.15;20.2375,6.15", "--dry"])
+    assert code == 1 and off["facts"] == ["the tee of J1.A4B9/J1.B4A9 has its point at (15.55,10.95) on the board (where its leads' or a lead's and the trunk's tracks end together, route_scene.tee_points); this trunk ends at (14,9.5)"], off
+    t = _ok(["draw", str(board), "VBUS", "--pts", TEE_TRUNK])
+    assert t["link"] == "J1.A4B9~R1.1" and t["tee"]["as"] == "trunk" and t["open_after"] == 0, t
+    assert {round(p["w"], 4) for p in a["pieces"] + b["pieces"]} == {0.4} and {round(p["w"], 4) for p in t["pieces"]} == {0.781}, "each link at its own width"
+    facts = _ok(["check", str(board)])["facts"]
+    assert not [f for f in facts if "VBUS" in f or "junction" in f or "tee" in f], facts
+
+
+def test_a_tee_point_past_the_stations_span_is_refused(tmp_path):
+    """The tee point sits within the station's span of every pad (`constraints.tee_bound`, the build's `tee_far` rule): a
+    lead drawn to a point farther is refused with the distances, before any copper is judged."""
+    from test_tee import _board
+
+    board = _board(tmp_path / "tee")
+    _ok(["open", str(board), "--from", "core", "--router", "off"])
+    code, res = run(["draw", str(board), "VBUS", "--pts", "12.600089,12.430064;12.6,8.0", "--dry"])
+    assert code == 1 and res["facts"] == ["the lead's tee end (12.6,8) is 6.5317 mm from pad J1.B4A9, farther than 4.7998 mm, the span of J1.A4B9/J1.B4A9 (the bound a tee point sits within, constraints.tee_bound)"], res

@@ -2,6 +2,17 @@
 
 > **Direction:** the decisions that govern current work — three layout files, two sources of truth, KiCad as arbiter, the in-house router — are in [`docs/direction.md`](docs/direction.md). Read it before any other doc.
 
+> **Migrating to Rust + Starlark (direction §0.6, 2026-10-26).** New boards are written as `board.star` (Starlark) and
+> checked with the Rust binary: `pcbc check board.star [--json]`. **The language is the one the binary prints**:
+> `pcbc lang` (or `pcbc lang --json`, schema `pcbc.lang/1`) lists every statement, field, unit, which absence is which
+> fact, how a part is placed (`U1("U1", VIN=VIN, p1=..., IO18=NC)`) and every fab profile and standard in the
+> standard library with its numbers; `pcbc std @pcbc//fab/jlcpcb.star` prints a library file; `pcbc explain` lists
+> every fact code. The design is [`docs/rust-architecture.md`](docs/rust-architecture.md); what changed from the
+> Python language is its §9 (e.g. `Board(fab=jlcpcb_2l_1oz)` not `layers=`/`stackup=`, `skew_ps=` not `match_mm=`,
+> `Pair(standard=usb2_hs)` not `kind=`, `Path(sense=True)` not `kind="feedback"`, parts in `part.star`, no `Led()`).
+> `tools/migrate_board.py` converts a `board.py`. The rest of this README describes the Python tree, which stays the
+> reference implementation until the port ends.
+
 
 **Python in, fab-ready KiCad out.** One AI-writable board file compiles to a KiCad 10 project and a JLCPCB zip.
 

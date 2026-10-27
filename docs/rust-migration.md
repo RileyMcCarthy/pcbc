@@ -108,8 +108,12 @@ each (node); `NetReq(kind="power"|"digital")` dropped, and a `NetReq` left with 
 "switch_node"|"analog")` moved to `Net(kind="switch"|"analog")` (buck SW, FB; node T_DIV, T_OUT); `NetReq(max_mm=)` →
 `span_mm=` (buck SW); `Path(kind="feedback")` → `sense=True` (buck), the preset's numbers not carried; `Pair(kind=
 "usb_hs", z_diff_ohm=90)` → `Pair(standard=usb2_hs)` (c3_usb, node); `Thermal(across_planes=True)` moved to a comment for
-`layout.core.star` (node); keywords moved before a `**` splat (node U1); `Component(kind="th")` dropped from the JST
-part.py files (read off the pads).
+`layout.core.star` (node); keywords moved before a `**` splat (node U1); `**{"1": X, "2": Y}` → `p1=X, p2=Y` (node
+SW_RST, SW_BOOT: one spelling per numbered pin); `Component(kind="th")` dropped from the JST part.py files (read off
+the pads). Comments inside a rewritten or dropped statement are kept on their own lines above it (c3_usb's note on its
+`from pcbc import`). Where the Python tree did something the converter cannot state as data — `Board()` with no
+`stackup=`, `Path(max_mm=)`, a `reference=` layer nothing is poured on — the line is listed as not converted and the
+converter exits 1; it invents no number and no choice. `tests/test_migrate_board.py` pins each rewrite.
 
 **What `pcbc check` reports (2026-10-26):**
 

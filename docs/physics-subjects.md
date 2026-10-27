@@ -1,5 +1,11 @@
 # Physics subjects: one home for every physical requirement
 
+> **Rust + Starlark (2026-10-26).** This document describes the Python tree's `board.py`. Boards for the Rust binary are
+> `board.star`; `pcbc lang --json` is the language as built, and `docs/rust-architecture.md` §9 lists every keyword
+> that moved (`match_mm` → `skew_ps=`, `NetReq kind=` → `Net(kind=)`, `Pair kind=` → `standard=`, `Bus kind=` →
+> `standard=`/`clock_hz=`, `Loop(mm2=)` → `max_nh=`, `Thermal(across_planes=, fill=)` → layout decisions). Where this
+> document and `pcbc lang` disagree on a keyword, `pcbc lang` is the language.
+
 Design, 2026-10-01. Nothing here is built.
 
 Owner, 2026-10-01: *"current is path and voltage is net for example. figure out the other properties what

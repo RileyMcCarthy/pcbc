@@ -1,5 +1,11 @@
 # AI tools: the router as a call, the AI as the driver (trial design)
 
+> **Rust + Starlark (2026-10-26).** This document describes the Python tree's `board.py`. Boards for the Rust binary are
+> `board.star`; `pcbc lang --json` is the language as built, and `docs/rust-architecture.md` §9 lists every keyword
+> that moved (`match_mm` → `skew_ps=`, `NetReq kind=` → `Net(kind=)`, `Pair kind=` → `standard=`, `Bus kind=` →
+> `standard=`/`clock_hz=`, `Loop(mm2=)` → `max_nh=`, `Thermal(across_planes=, fill=)` → layout decisions). Where this
+> document and `pcbc lang` disagree on a keyword, `pcbc lang` is the language.
+
 Written 2026-10-17 for the trial the owner asked for ("Yes" to: give the AI good per-net tools, the AI drives
 placement and routing judgement, the tool does the geometry, fast checks in the loop, SPICE as the final behavioural
 check; measure it against the batch generator). `docs/direction.md` wins over this document: §2 (two layout

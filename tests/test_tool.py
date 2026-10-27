@@ -1934,7 +1934,7 @@ def test_every_field_the_build_reports_is_ranked_must_not_change_or_reported(buc
 def test_commit_refuses_a_new_drc_item_on_its_lines_that_a_swap_hides_from_the_count(buck_built, tmp_path):
     """Round-6 checker, S1buck: SW re-routed (its two 97 degree corners at U1.2 gone) and EN routed with a 90 degree
     corner on B.Cu; KiCad's track_angle count is 2 before and after, and the commit wrote it. The items are compared by
-    identity now, and the two on EN's own lines refuse, named by them; the build without EN's call clears them.
+    identity now, and the two on EN's own lines refuse, named by them (round 8: by the lines they lie on, no build).
 
     On dev-next 4a4f429's buck SW has no corner KiCad flags; the batch's track_angle items are FB's 90 degree corner at
     R_FB_TOP.2 (two items, g76/g77) and two on 5V (measured). The same swap: FB re-routed with that corner cut at 45
@@ -1960,7 +1960,9 @@ def test_commit_refuses_a_new_drc_item_on_its_lines_that_a_swap_hides_from_the_c
     span = f"layout.core.py:{first + 4}, layout.core.py:{first + 5}"
     facts = com["facts"][1:]
     assert len(facts) == 2 and all(f.startswith(f"KiCad DRC: {span}: track_angle: Track angle (rule 'pcbc_geometry_angles' min angle 135.000") for f in facts), facts
-    assert all(f"the locks of call {en['call']}, " in f and "it goes when these are left out" in f for f in facts), facts
+    # named by EN's own lines, with no build (round 8: one-out built the candidate without each call)
+    assert all(f"it is on these of the commit's lines (the fact names them): the locks of call {en['call']}, " in f for f in facts), facts
+    assert [r["attributed_by"] for r in com["worse"]] == ["lines", "lines"] and com["attribution"]["builds"] == [], com
     assert not any("warning item(s) of type track_angle" in f for f in facts), "the count is not what refuses"
 
 

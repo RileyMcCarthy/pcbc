@@ -163,7 +163,8 @@ exactly as the build checks them: `layout_report`, `route_aware_report`, `corrid
 placement), the orientation-mark errors (`orient_errors`), and `check.check_text` on the in-memory place-only board.
 
 The result is every pose that changed. That includes each part placed `to=` the moved one, transitively, because it
-moves too. It also includes the placement facts, the session pieces that now clash (`audit`), and the links that
+moves too. (Round 8, §18.2: any other part the placement would move refuses the call unless `--accept` names it, and an
+`edge=` is replaced only with `--drop-edge`.) It also includes the placement facts, the session pieces that now clash (`audit`), and the links that
 opened. The call rips nothing on its own. A move that `place` refuses leaves the overlay unchanged and returns the
 refusal. Cost: one placement, 3.3-6.5 s. A cProfile of node's `place` (`trial/design/place-profile-node.txt`) puts
 77 % of it in `pcb_place._attach` / `_clashes` (3.3 M `world_box` calls) and 21 % in the orientation pass. An index there
@@ -341,6 +342,18 @@ pcbc tool draw     B NET --pts "x,y;x,y@B.Cu;..." [--pts ...] [--layer L] [--wid
                                                       the AI's polylines, snapped as a guide and judged as route's copper (§17.2)
 pcbc build         B [--router on|off] [--patterns on|off]
                                                       off: no searched copper / no pattern copper; the stamp records it (§17.3)
+```
+
+Round 8 (§18) changed what `move` may change and what `commit`'s attribution costs, and gave `draw` the tee:
+
+```
+pcbc tool move     B REF (--by dx,dy | --at x,y | --rot R | --to REF.PIN [--toward ..] [--gap G])
+                         [--accept REF[,REF...]] [--drop-edge]
+                                                      the named part and what a Place(to=) hangs on it; any other part the
+                                                      placement moves refuses unless --accept names it (fnmatch) (§18.2)
+pcbc tool draw     B NET --pts ...                    a call from a tee station's pad (a lead) or to its trunk's far station
+                                                      (the trunk) draws that link to one tee point (§18.3)
+PCBC_TOOL_JOBS=N                                      attribution builds a commit runs at once (default min(4, CPUs - 1)) (§18.1)
 ```
 
 ### 8.2 Where the build differs from §3-§4
@@ -1010,6 +1023,8 @@ the locks of each tool call, each move, and the lines `uncommit` staged (`commit
 - With one group, that group is the cause, because the baseline is the file without it.
 - With several, `attribute` builds the candidate once without each group (`tool/variants/without-<k>/`). It names the
   groups whose absence clears the fact. If none does, the fact says it stays with any one group left out.
+  (Round 8, §18.1: a fact on the commit's own lines needs no build, and the rest are found by builds without sets of
+  groups, halved, run at once.)
 - Each refusal names the group, its lines in the candidate (`layout.core.py:N` as the commit writes them) and their
   handles.
 - The verdict is cached per board shown and baseline (`State.verdict`), so the same commit again costs no build.
@@ -2110,3 +2125,192 @@ while it ran, and passed alone on a copy of the commit's own source, 25 min (`te
 - **A via moves only along its own two legs.** A via whose nearest legal spot lies past the next vertex is refused
   with the fact; draw does not carry it round a corner.
 
+
+## 18. Round 8: the router-trial pilot's three tool defects, fixed (2026-10-26)
+
+The router-trial pilot (buck and c3_usb from an empty board, arm A against arm B1, one run each; frozen at `516670a`)
+found three defects of the tool, not of the agents, and the owner approved fixing them before the trial is frozen again:
+the commit's attribution builds took most of the tool time and killed c3_usb arm A's commit at the time box; `move`
+re-placed parts it was not asked to move; `draw` could not lay a tee. Branch `tool-r8` from dev `516670a`. Every run below
+was on a scratch copy, with `pcbc.__file__` in this worktree's `src/` (the "before" runs: `trial-frozen`'s, the same
+commit as dev).
+
+### 18.1 A commit attributes its facts with few builds, at once (`tool.attribute`)
+
+Before, a refused commit with several groups of lines built the candidate once without each group in turn (one-out):
+a build per group, one after another, each a full route stage with the router on (c3_usb arm A: 28 groups, the 4.4-4.6
+min builds `tool/variants/without-1..8` measured from their files' times, then the time box). Now:
+
+- **No build for a fact on the commit's own lines.** A KiCad DRC item the candidate has more of than the baseline names
+  its core lines (`_item_rows`, every such row carries them), and a gate fact naming `layout.core.py:N` names its line:
+  the fact is said to be on those groups' lines ("it is on these of the commit's lines (the fact names them)"). A rise in
+  a DRC count that the new items of that type on the commit's lines account for (as many or more) is theirs too ("the new
+  items of this type on the commit's lines (each its own fact) account for the rise"). On c3_usb arm A's commit this is
+  37 of its 45 worse rows (34 by their lines, 3 micro-segment counts by their items).
+- **The rest by builds without sets of groups, halved.** The build without every group is the baseline (no build). Round 1
+  builds, per fact, the candidate without the groups on the nets the fact is about (`fact_nets`: the net its key names,
+  `unconnected:GND`, `bar:CC2 micro`; for a DRC count, the nets its new items name, `Track [BOOT]`, wherever they lie; else
+  the commit's nets its text names; `group_nets`: a lock group's pieces', spots'
+  and Omits' nets, a move's part's pad nets, the lines `uncommit` stages any net) and without every other group. Each set
+  whose absence clears a fact is halved, each half built without, down to one group: a group whose absence alone clears
+  the fact is a cause ("it goes when any one of these is left out"); where neither half's absence does, the set is
+  ("it goes when these are left out together, and stays when either half of them is"). Both halves of every clearing
+  set are searched, so a group whose absence alone clears a fact is found wherever it is, provided leaving out more lines
+  never brings back a fact leaving out fewer cleared (one-out assumed nothing; a fact that goes when either of two groups is
+  left out is still named by both, as `test_commit_judges_kicads_fill_and_counts_on_buck` pins: the GND lock and the FB
+  loop on another net).
+- **Each round's builds run at once**, in up to `PCBC_TOOL_JOBS` processes (default min(4, CPUs - 1); `spawn`, each given
+  the session pickled), under `tool/variants/without-<groups>/` (`without-3-4+7`).
+- **An attribution build measures no blockers.** `layout_job(lift=False)` / `route_stage(lift=False)` leaves out
+  `lift_blockers` (what is in the way of an open link): the open link's move text, which the verdict carries as
+  `build_error` and never ranks. The baseline and moves-only builds are built the same way; the preview (the candidate)
+  is not. On c3_usb's profiled variant build `lift_blockers` was 216 s of 970 s.
+
+The result: `worse[].attributed_by` (`lines`, `items`, `builds`, `together`, `one group`), `attribution: {rounds, jobs,
+builds: [{without, groups, worse_left, s}]}`, `time: {attribution_s (wall), attribution_builds}`.
+
+**Measured** (the machine's load average was 12 to 230 throughout, from other work; CPU is user + sys of the commit and its children
+(`/usr/bin/time -l`), the less load-bound number. Each session is the pilot's own, rebuilt by replaying its journal's calls
+with the frozen code (buck A: all 193 calls; every call's `ok` matches the pilot's), then committed once with each code
+(`fixcode.py` re-stamps the copy's recorded inputs and preview paths; commit 3's cached baseline dropped in both)):
+
+| session | before (one-out, frozen `516670a`) | after |
+|---|---|---|
+| buck B1, commit 1 (refused; 23 groups; 6 worse facts) | 1207 s wall, 1057 s CPU; again at load 15-76: 389 s, 728 s; 23 builds | 173 s wall, 357 s CPU; again at load 43-76: 136 s, 361 s; 10 builds in 4 rounds (3 of the 6 facts by their own lines, no build); the same causes as one-out, fact by fact |
+| buck B1, commit 2 (refused; 24 groups; 2 worse facts) | 1012 s wall, 990 s CPU; again at load 51-76: 357 s, 728 s; 24 builds | 296 s wall, 229 s CPU; again at load 59-62: 84 s, 207 s; 4 builds in 2 rounds; the same cause (the move of C_BOOT) |
+| buck B1, commit 3 (written; no fact worse) | 55 s wall, 86 s CPU | 59 s wall, 85 s CPU |
+| buck A (router on; written; no fact worse) | 716 s wall, 372 s CPU (its baseline build 589 s) | 245 s wall, 179 s CPU (its baseline build 124 s, no blockers measured) |
+| c3_usb B1, commit 2 (router off; refused; 6 groups; 8 worse facts) | 376 s wall, 338 s CPU; 6 builds | 171 s wall, 253 s CPU; 4 builds in 2 rounds (7 facts by their lines); the outline side by builds to call t25, as one-out; the track_angle count, which no one group's absence cleared, is named by the lines its items lie on (t10, t25) |
+| c3_usb A (router on; refused; 28 groups) | the pilot: killed at the 40 min box during the 8th of 28 builds (4.4-4.6 min each at load about 3: about 2 h for 28). One of those builds (without call t22) measured beside this tree's at the same load: 700 s wall, 613 s CPU, against 600 s, 526 s without the blockers; 28 in a row at that load: about 19600 s wall, 17200 s CPU | 8232 s wall (load 43-120), 12013 s CPU (baseline included): every fact attributed. 37 of 45 facts with no build; 8 by 27 builds in 6 rounds, 4 at a time (803 s a build on average at that load: the attribution's 7400 s are 9.2 builds' time, one-out's 28 in a row would be 28; at the pilot's 4.5 min a build that is about 41 min against about 2 h, an estimate). The GND plane's split is named by calls t71, t73 and t106 (each one's absence alone clears it), GND left unrouted by t105 and t106: this board's facts have many causes, so the build count is near one-out's (run on `02f30b2`; `55f4279` changes only a DRC count left to builds, and none was here) |
+
+The pilot itself measured these commits at load about 3: buck B1's 186.6 s and 188.7 s (refused) and 12.8 s (written, its
+baseline held), buck A's 164.0 s. Every "before" above but c3_usb A's was run on the frozen code just before its "after", on the same snapshot.
+
+### 18.2 `move` changes the named part only (`tool.cmd_move`)
+
+Before, `move` rewrote the part's `Place()` line, placed the board again and kept every pose that came out: buck arm A's
+`move C_OUT1 --by 0,0` moved 13 parts, arm B1's `C_IN2 --at` 12 and `L1 --at` 12, c3_usb's `C_MCU --by 0,-0.025` 13. The
+placement is solved as a whole (a relation's spot depends on the parts placed before it in file order, a derived
+outline's edge groups dock by the anchors' box, fiducials take the free corners), so rewriting one line moves others. And
+`--at` wrote `Place(ref, at=, rot=, layer=, reason=)`, dropping `edge=` (arm B1's J_IN and J_OUT: the routing box 3.18 mm
+wider each side).
+
+Now the call changes the named part and the parts a `Place(to=)` hangs on it, directly or through another such part
+(`_attached_to`; reported with `why: attached: its Place(to='L1.2') hangs it on L1`). When placing again would move any
+other part, nothing is written: each such part is a fact, from and to, with its line (or "no Place() in layout.core.py"
+for a fiducial):
+
+```
+nothing was moved: placed again with layout.core.py:11 as Place('C_OUT1', at=(14.2, 20.65), rot=0, layer='F.Cu'), the
+  placement moves 13 part(s) the call does not name and no Place(to=) hangs on C_OUT1 (...)
+J_IN would move from (6.05,8.3) rot 180 to (7.6,13.85) rot 180: layout.core.py:6: Place("J_IN", edge="left", reason="input connector")
+...
+```
+
+`--accept REF[,REF...]` (fnmatch patterns: `J_*,FID*`) names the parts the call may move as well; those keep their lines
+(their declarations stay, and the build places them where the session shows). The named part's own keywords that are not
+where it goes (`reason=`, `locked=`) are kept as written; an `edge=` is replaced only with `--drop-edge` (it says the part
+stands on that board edge, face out); every keyword the new line no longer writes is listed (`replaced`). A refused move
+writes neither the overlay nor the session.
+
+### 18.3 `draw` lays a tee (`tool_draw.cmd_draw`, `tee_end`, `tee_facts`)
+
+Before, c3_usb arm B1 drew VBUS's first lead (`J1.B4A9~J1.VBUS`, to a point with its via) and every later piece was
+refused on the junction rule (5 of 5): the second lead meets the first, and the trunk meets a lead, outside the station's
+pads. The junction rule allows a tee's merge only inside its region around the tee point, and the point is read off the
+board (`route_scene.tee_points`) only once a lead and a trunk, or two leads, end together: no single call could lay the
+piece that makes it.
+
+Now a call that draws a lead or a trunk of a multi-pad end station's tee (`docs/direction.md` §5b) is judged by the tee
+rules, with its own end as the tee point:
+- **Which link.** `--link` as before; and a call with one end on a tee station's pad and the other not on a pad draws
+  that pad's lead; one end on the trunk's far station and the other not on a pad draws the trunk (`_tee_link`; one link
+  or none).
+- **The point.** The call's end away from the lead's pad (or the trunk's far station) is held there (a fixed vertex,
+  `tee`): onto the tee's point when the board has one, else onto the end of a lead's or the trunk's track of this tee laid
+  before when within the tee's region of it (`constraints.tee_radius`), else where it snapped. A tee has one point: a
+  second lead given 0.01 mm beside the first's end lands on it, and the fact says so.
+- **The rules.** The point lies within the station's span of every pad (`constraints.tee_bound`, the build's `tee_far`
+  rule), and is the board's tee point when it has one; else the call is refused with the distances. The link's junction
+  rule is built with that point (`junction_rule(..., tees={station: (point, radius)})`): exactly the merge inside its
+  region. The copper is then judged as every draw (`tool._judge`, the path gates included), at the link's own width
+  (a lead at its share, the trunk at the full current).
+- The result carries `tee: {station, as: lead|trunk, point, region_mm}`.
+
+On the tee fixture (`tests/fixtures/tee`, router off) the router's own tee, drawn lead, lead, trunk, lays at 0.4 / 0.4 /
+0.781 mm, closes VBUS, and `check` states no VBUS, junction or tee fact.
+
+**c3_usb arm B1's VBUS, again** (`c3tee.py`: the arm's journal replayed with the frozen code to its first commit, then
+rows 38-50 with this tree's code). The arm's first two calls drew J1.B4A9 straight to U2.1 (a trunk out of a station pad:
+the junction rule refuses them, as before; a tee end in a station pad is no tee point). Its first lead ended at
+(20.3,21.0), 5.0229 mm from J1.A4B9, past the station's 4.7998 mm span: refused now, where before it was laid and the
+build's `tee_far` rule would have failed it; its second lead and trunk are refused for the same point. Drawn to a point
+within the span, on the same session:
+
+```
+pcbc tool draw c3_usb.py VBUS --pts "20.3,22.48;20.3,21.0@B.Cu;17.9,21.0"      lead J1.B4A9~J1.VBUS, tee point (17.9,21)
+pcbc tool draw c3_usb.py VBUS --pts "15.5,22.48;15.5,21.0@B.Cu;17.9,21.0"      lead J1.A4B9~J1.VBUS
+pcbc tool draw c3_usb.py VBUS --pts "B.Cu:17.9,21.0;17.9,17.5;22.5,17.5;30.3,9.7;32.65,9.7@F.Cu;32.65,10.75"   trunk J1.A4B9~U2.1
+```
+
+all three lay; VBUS's open links are 6 after the first lead, 5 after the second and 4 after the trunk (the four left
+are U2's and the caps' links, not the tee's), and `check` states no VBUS, junction or tee fact.
+
+### 18.4 Tests and mutations
+
+New tests (fast, no KiCad), each pinned by mutations run one at a time on an rsync copy of this tree (`mutate.py`;
+22 of 22 caught):
+
+| test | pins | mutations caught |
+|---|---|---|
+| `test_tool.py::test_attribution_needs_no_build_for_a_fact_on_its_lines_and_halves_down_to_each_cause` | a fact on the commit's lines and a DRC count those items account for take no build; a group whose absence alone clears a fact is found in the fact's nets' groups and in every other group; a fact neither half clears is the set left out together; a DRC count with no net searched by the nets its new items name (the builds stubbed: `_without`, `judge`) | A1 the complement of the nets' groups not searched; A2 no attribution by lines; A3 the second half not searched; A4 no attribution of a count by its items; A5 a joint cause named by one half; A6 a net's micro segments not attributed by its items; A7 by another net's items; A8 a count's new items' nets not searched |
+| `test_tool.py::test_an_attribution_build_measures_no_blockers` | `route_stage(lift=False)` measures no blockers, the default does; `_built_profile` builds with `lift=False` | L1 the switch ignored; L2 a variant built with blockers |
+| `test_tool.py::test_move_changes_the_named_part_and_its_attached_parts_only` | buck `--from core`: `C_OUT1 --by 0,0` refused naming 13 parts (J_IN's line quoted), nothing written; `L1` not refused for C_OUT1/C_OUT2 (to='L1.2') and moving them as `attached`; `J_IN --at` refused for its edge=; `--accept` patterns; the parts accepted keep their lines; `--drop-edge`; U1's `locked=True` kept, `position/left/top` listed as `replaced` | M1 attached parts not exempt; M2 `--accept` ignored; M3 edge= dropped silently; M4 other parts moved silently (the old behaviour); M5 the named part's other keywords dropped |
+| `test_tool_draw.py::test_draw_lays_a_tee_lead_by_lead_and_its_trunk_at_one_point` | the tee fixture, router off: lead, lead (its end 0.01 mm off, snapped onto the first's), trunk; each link inferred from its end pad, at its own width; a trunk starting 2.1 mm from the board's tee point refused naming it; VBUS closed; `check` states no VBUS, junction or tee fact | T1 the junction rule built without the call's tee point (the second lead refused, as in the pilot); T2 no snap onto the tee's point; T4 a second tee point accepted; T5 no lead/trunk inferred from the end pad |
+| `test_tool_draw.py::test_a_tee_point_past_the_stations_span_is_refused` | a lead ending 6.53 mm from J1.B4A9 (span 4.7998 mm) refused with the distance; a trunk drawn out of J1.A4B9 refused by the junction rule, no tee point | T3 the span not checked; T6 a pad's second shape taken for its centre (span 4.8); T7 a trunk's tee end in a station pad taken for a tee point |
+
+Changed tests (the new behaviour): `test_move_rewrites_the_overlay_and_commit_writes_it` and
+`test_a_move_grows_the_board_as_far_as_the_moves_alone_and_a_lock_no_further` (blinky's `D1 --by` moves two fiducials:
+refused, then `--accept FID*`); the attribution wording in `test_a_move_grows_...`,
+`test_commit_judges_kicads_fill_and_counts_on_buck` (both groups still named), `test_commit_refuses_a_weaker_pour_joint_
+and_a_short_land_on_node` (the 3V3 joint fact: the two groups left out together) and
+`test_commit_names_the_omit_that_opens_nets_and_worsens_the_usb_pair` (twelve facts by builds to the hop's Omit, one by
+its own lines to the C_3V3.2 via).
+
+Changed as well: `test_commit_refuses_a_new_drc_item_on_its_lines_that_a_swap_hides_from_the_count` (EN's two items named
+by their own lines, with no build).
+
+**Runs** (`PCBC_REQUIRE_KICAD=1`, each on an rsync copy of the tree with `pcbc` loaded from it; load average 8 to 230 from
+other work):
+- `tests/test_tool.py` and `tests/test_tool_draw.py` whole but five c3_usb/node tests, on `02f30b2`'s source: 77 passed,
+  1 failed in 3 h 41 min. The failure was `test_commit_refuses_a_new_drc_item_...`'s old wording ("it goes when these are
+  left out"); its two facts are named by their lines now, and the test says so.
+- The c3_usb and node commit tests whose wording changed, `test_commit_names_the_omit_that_opens_nets_and_worsens_the_usb_pair`
+  and `test_commit_refuses_a_weaker_pour_joint_and_a_short_land_on_node`, on the same source: 2 passed in 3 h 15 min.
+- On the last commit's source: every test this round added or changed that reads the attribution, `move` or the tee
+  (`-k "new_drc_item_on_its_lines or kicads_fill_and_counts or move_grows_the_board or attribution or move_changes or
+  move_rewrites or measures_no_blockers or tee"`): 9 passed in 37 min.
+- Not run this round: `test_a_thermal_via_is_omitted_or_moved_and_the_array_stays`,
+  `test_commit_refuses_a_thermal_land_left_bare_or_with_no_barrel` and
+  `test_a_reserved_spot_inside_a_thermal_land_keeps_the_nets_taps_and_barrels` (c3_usb and node, hours each at this load).
+  None reads a move, a tee or an attribution of several groups (the land test's commit is one group, worded as before).
+
+### 18.5 Facts for the lead, not changed here
+
+- **A tee always carries KiCad `track_angle` warnings.** Three segments meet at a tee point; on 0/45/90 copper no three
+  directions are pairwise 135 degrees or more apart, so KiCad's `pcbc_geometry_angles` (`track_angle (min 135)`) flags at
+  least one pair at every tee (the tee fixture's drawn tee: 4 items, lead against trunk at 90 degrees; the router's tee
+  on the same fixture meets the same way, (15.54,10.968)). With the router off the baseline has no VBUS copper, so a
+  commit of a drawn tee is refused on those new warnings ("KiCad DRC: 4 warning item(s) of type track_angle on this
+  commit's build, 0 on the build of layout.core.py as it is"). Draw cannot fix it; whether the rule should exempt a tee
+  point is a decision for the owner. Until then c3_usb arm B1's VBUS can be drawn but not committed.
+- **A move on a derived board rarely moves one part alone.** On buck (`--from core`) `L1 --by 0,0` would move 11 other
+  parts, `R_FB_BOT --by 0,0` three (J_IN, J_OUT, FID3): the edge groups and fiducials follow any change of the anchors'
+  box. The call now says so instead of doing it; the agent decides with `--accept`.
+- **Attribution's monotonic assumption.** Halving trusts that leaving out more lines never brings back a fact leaving out
+  fewer cleared. Where it does not hold, a cause is named as a set ("left out together") instead of by its group.
+  Measured on buck B1's commit 1 before `55f4279`: KiCad's track_segment_length 1 against 0, with no net in its row,
+  was searched from every group, and leaving out either half re-routed enough to make another short segment: all 23
+  groups "left out together", where one-out named the move of C_BOOT. A count now searches the nets its new items name
+  first (BOOT: the move of C_BOOT, as one-out). A fact that names no net (a side of the outline) is still
+  searched from every group.

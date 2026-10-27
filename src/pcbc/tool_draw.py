@@ -1023,16 +1023,17 @@ def tee_station(cs, net: str, lk):
 
 def tee_side(lk, station, verts) -> int | None:
     """Which end of the call is its tee point: -1 (the last point) or 0 (the first): the end that is not the lead's own
-    pad (a lead), or not a pad of the far station (a trunk). None when both ends are such pads or neither is."""
+    pad (a lead), or not a pad of the far station (a trunk). None when both ends are such pads or neither is, or when that
+    end is in a pad of the tee's station (a trunk drawn from a station pad: the junction rule refuses it as it stands)."""
     own = set(lk.a) if lk.lead else set(lk.b if lk.a == station else lk.a)
     A, B = verts[0][0], verts[-1][-1]
     a_own = A.kind == "pad" and A.owner in own
     b_own = B.kind == "pad" and B.owner in own
-    if a_own and not b_own:
-        return -1
-    if b_own and not a_own:
-        return 0
-    return None
+    side = -1 if (a_own and not b_own) else 0 if (b_own and not a_own) else None
+    T = verts[side][side] if side is not None else None
+    if T is not None and T.kind == "pad" and T.owner in station:
+        return None  # the tee end in a station pad: no tee point (a trunk meets its station only at one, §5b)
+    return side
 
 
 def tee_end(sc, cs, net: str, station, vx: Vertex) -> Vertex:

@@ -533,10 +533,16 @@ def test_draw_lays_a_tee_lead_by_lead_and_its_trunk_at_one_point(tmp_path):
 
 def test_a_tee_point_past_the_stations_span_is_refused(tmp_path):
     """The tee point sits within the station's span of every pad (`constraints.tee_bound`, the build's `tee_far` rule): a
-    lead drawn to a point farther is refused with the distances, before any copper is judged."""
+    lead drawn to a point farther is refused with the distances, before any copper is judged (c3_usb arm B1's first lead
+    ended 5.02 mm from J1.A4B9, past the 4.80 mm span: the build's tee_far rule would have failed it). A trunk drawn out of
+    a station pad is no tee."""
     from test_tee import _board
 
     board = _board(tmp_path / "tee")
     _ok(["open", str(board), "--from", "core", "--router", "off"])
     code, res = run(["draw", str(board), "VBUS", "--pts", "12.600089,12.430064;12.6,8.0", "--dry"])
     assert code == 1 and res["facts"] == ["the lead's tee end (12.6,8) is 6.5317 mm from pad J1.B4A9, farther than 4.7998 mm, the span of J1.A4B9/J1.B4A9 (the bound a tee point sits within, constraints.tee_bound)"], res
+    # a trunk drawn out of a station pad has no tee point there: the junction rule refuses it as it stands (c3_usb arm B1's
+    # first two VBUS calls, J1.B4A9 to U2.1)
+    code, res = run(["draw", str(board), "VBUS", "--link", "VBUS:J1.A4B9->R1.1", "--pts", "12.600089,12.430064;12.6,6.15;20.2375,6.15", "--dry"])
+    assert code == 1 and "tee" not in res and any(f.startswith("the junction rule: the copper meets J1.A4B9") for f in res["facts"]), res

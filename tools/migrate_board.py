@@ -15,14 +15,18 @@ from __future__ import annotations
 
 import argparse
 import ast
+import fnmatch
 import io
 import json
 import pathlib
+import re
 import sys
 import tokenize
 
 NET_KIND = {"switch_node": "switch", "analog": "analog"}
-DROPPED_NET_KINDS = {"power", "digital", "generic"}
+DROPPED_NET_KINDS = {"digital", "generic"}
+LAYER = re.compile(r"^(F|B|In\d+)\.Cu$")
+GLOB = re.compile(r"[*?\[]")
 PAIR_STANDARDS = {"usb_hs": ("@pcbc//std/usb.star", "usb2_hs", {"z_diff_ohm": 90})}
 COMPONENT_FIELDS = {
     "name", "prefix", "mpn", "manufacturer", "lcsc", "footprint", "symbol", "body_mm", "optional_pins", "symmetric",
@@ -107,23 +111,71 @@ class Converter:
         self.net_kind: dict[str, str] = {}
         self.power_globs: list[str] = []
         self.extra_after_board: list[str] = []
+        # Net name -> the statement that declares it (Net, Power, Ground), in file order.
+        self.declared: dict[str, str] = {}
+        # Nets Python compiled as power because a NetReq said kind="power" of a Net() declaration.
+        self.to_power: set[str] = set()
+        # Layer -> the net poured on it, as the Python tree poured it (Board(planes=) or the implicit back pour).
+        self.planes: dict[str, str] = {}
+        # Names bound to a loaded part (`SW = load("...")`): their calls place a part.
+        self.part_vars: set[str] = set()
 
     def need(self, module: str, name: str) -> None:
         self.loads.setdefault(module, set()).add(name)
 
     # ---- the first pass: facts the rewrite of other lines needs --------------------------------------------
+    def expand(self, pattern) -> list[str]:
+        """A NetReq net argument as the nets it names: a glob (Python NetReq took fnmatch patterns) against the nets
+        this file declares, in declaration order; a plain name as itself."""
+        if not isinstance(pattern, str):
+            return []
+        if not GLOB.search(pattern):
+            return [pattern]
+        return [n for n in self.declared if fnmatch.fnmatchcase(n, pattern)]
+
     def scan(self) -> None:
         for stmt in self.tree.body:
+            calls = [stmt.value] if isinstance(stmt, (ast.Expr, ast.Assign)) and isinstance(stmt.value, ast.Call) else []
+            if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Tuple):
+                calls = [e for e in stmt.value.elts if isinstance(e, ast.Call)]
+            for c in calls:
+                if isinstance(c.func, ast.Name) and c.func.id in ("Net", "Power", "Ground") and c.args:
+                    name = const(c.args[0])
+                    if isinstance(name, str):
+                        self.declared.setdefault(name, c.func.id)
+            if isinstance(stmt, ast.Assign) and callee(stmt) == "load":
+                for t in stmt.targets:
+                    if isinstance(t, ast.Name):
+                        self.part_vars.add(t.id)
+        layers, stackup, planes = None, None, None
+        for stmt in self.tree.body:
             c = first_call(stmt)
-            if c is None or not isinstance(c.func, ast.Name) or c.func.id != "NetReq":
+            if c is None or not isinstance(c.func, ast.Name):
+                continue
+            if c.func.id == "Board":
+                kws = dict(kwargs_of(c))
+                layers = const(kws["layers"]) if "layers" in kws else None
+                stackup = const(kws["stackup"]) if "stackup" in kws else None
+                planes = kws.get("planes")
+            if c.func.id != "NetReq":
                 continue
             kind = next((const(v) for k, v in kwargs_of(c) if k == "kind"), None)
-            nets = [const(a) for a in c.args]
+            nets = [n for a in c.args for n in self.expand(const(a))]
             if kind in NET_KIND:
                 for n in nets:
                     self.net_kind[n] = NET_KIND[kind]
             if kind == "power":
-                self.power_globs.extend(n for n in nets if isinstance(n, str))
+                self.power_globs.extend(const(a) for a in c.args if isinstance(const(a), str))
+                self.to_power.update(n for n in nets if self.declared.get(n) == "Net")
+        # Python: Board(layers=4, stackup="jlcpcb_4l_1oz") by default; a 2-layer stackup is written with layers=2.
+        self.layers = layers if layers is not None else (2 if isinstance(stackup, str) and "_2l_" in stackup else 4)
+        if planes is not None:
+            for elt in planes.elts:  # type: ignore[attr-defined]
+                net, lay = (const(e) for e in elt.elts)
+                self.planes[lay] = net
+        elif self.layers <= 2 and any(fnmatch.fnmatchcase("GND", g) for g in self.power_globs):
+            # route_scene.plane_targets: the implicit back pour on two layers only, when a power NetReq names GND.
+            self.planes["B.Cu"] = "GND"
 
     # ---- one statement -------------------------------------------------------------------------------------
     def convert(self, stmt: ast.stmt) -> str | None:
@@ -149,6 +201,10 @@ class Converter:
             elts = [self.on_Net(e, line) if callee(e) == "Net" else None for e in stmt.value.elts]  # type: ignore[arg-type]
             if any(elts):
                 return f"{self.target(stmt)} = " + ", ".join(new or src(e) for new, e in zip(elts, stmt.value.elts))
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) and callee(stmt) in self.part_vars:
+            out = self.on_place(stmt.value, line)
+            if out is not None:
+                return out
         if self.splat_first(stmt):
             # Starlark takes no keyword after **kwargs; Python does, and the order means nothing there.
             for node in ast.walk(stmt):
@@ -196,8 +252,37 @@ class Converter:
         self.report.refuse(line, "load() of a computed path")
         return src(c).replace("load(", "part(", 1)
 
+    def on_place(self, c: ast.Call, line: int) -> str | None:
+        """A part placed with `**{"1": X}`: a pin named by a bare number is bound as `p1=` in Starlark."""
+        kws: list[tuple[str | None, ast.expr]] = []
+        moved: list[str] = []
+        for k, v in kwargs_of(c):
+            if k is None and isinstance(v, ast.Dict) and all(isinstance(const(key), str) for key in v.keys if key is not None) and None not in v.keys:
+                rest_k, rest_v = [], []
+                for key, val in zip(v.keys, v.values):
+                    name = const(key)
+                    if isinstance(name, str) and name.isdigit():
+                        kws.append((f"p{name}", val))
+                        moved.append(name)
+                    else:
+                        rest_k.append(key)
+                        rest_v.append(val)
+                if rest_k:
+                    kws.append((None, ast.Dict(keys=rest_k, values=rest_v)))
+            else:
+                kws.append((k, v))
+        if not moved:
+            return None
+        kws = [kv for kv in kws if kv[0]] + [kv for kv in kws if not kv[0]]
+        self.report.change(line, "**{" + ", ".join(f'"{m}": …' for m in moved) + "} → " + ", ".join(f"p{m}=" for m in moved), "a pin named by a bare number is bound as p<number>=, the one spelling for it")
+        return call(src(c.func), [src(a) for a in c.args], kw_src(kws))
+
     def on_Net(self, c: ast.Call, line: int) -> str | None:
         name = const(c.args[0]) if c.args else None
+        if name in self.to_power:
+            self.report.change(line, f'Net("{name}") → Power("{name}")', 'a NetReq(kind="power") made it a supply in the Python tree; a supply is declared Power()')
+            rest = [(k, v) for k, v in kwargs_of(c) if k != "kind"]
+            return call("Power", [src(a) for a in c.args], kw_src(rest))
         kind = self.net_kind.get(name)
         if kind is None:
             return None
@@ -225,21 +310,24 @@ class Converter:
         kws = {k: v for k, v in kwargs_of(c)}
         stackup = const(kws["stackup"]) if "stackup" in kws else None
         layers = const(kws["layers"]) if "layers" in kws else None
-        if stackup is None:
+        guessed = stackup is None
+        if guessed:
             stackup = "jlcpcb_4l_1oz"
-            self.report.change(line, "Board() named no stackup: fab=jlcpcb_4l_1oz written out", "the Python default (audit-numbers #1) made explicit; the owner should confirm it")
+            self.report.refuse(line, "Board() names no stackup: the Python default jlcpcb_4l_1oz (audit-numbers #1) is written with a comment saying so; the board's owner chooses the fab profile")
         self.need("@pcbc//fab/jlcpcb.star", stackup)
         self.report.change(line, f'Board(layers={layers}, stackup="{stackup}") → Board(fab={stackup})', "the copper count is the fab profile's; the profile is cited data in @pcbc//fab/jlcpcb.star")
-        planes = kws.get("planes")
         lines = [call("Board", [], [("fab", stackup)])]
+        if guessed:
+            lines[0] += "  # converted: the Python default stackup, not chosen by this board (audit-numbers #1)"
+        planes = kws.get("planes")
         if planes is not None:
-            for elt in planes.elts:  # type: ignore[attr-defined]
-                net, lay = (const(e) for e in elt.elts)
+            for lay, net in self.planes.items():
                 lines.append(f'Plane("{net}", "{lay}")')
             self.report.change(line, "Board(planes=[...]) → Plane(net, layer) per plane", "a plane is its own statement on its net")
-        elif (layers or 0) <= 2 and "GND" in self.power_globs:
-            lines.append('Plane("GND", "B.Cu")')
-            self.report.change(line, 'Plane("GND", "B.Cu") added', "the Python tree poured GND on B.Cu implicitly on two layers (route_scene.plane_targets); now written")
+        elif self.planes:
+            for lay, net in self.planes.items():
+                lines.append(f'Plane("{net}", "{lay}")')
+            self.report.change(line, 'Plane("GND", "B.Cu") added', f"the Python tree poured GND on B.Cu implicitly on {self.layers} layers (route_scene.plane_targets); now written")
         for k in kws:
             if k not in ("layers", "stackup", "planes"):
                 self.report.refuse(line, f"Board({k}=)")
@@ -247,7 +335,18 @@ class Converter:
 
     def on_NetReq(self, c: ast.Call, line: int) -> str:
         kws = kwargs_of(c)
-        nets = [src(a) for a in c.args]
+        nets = []
+        for a in c.args:
+            pattern = const(a)
+            if isinstance(pattern, str) and GLOB.search(pattern):
+                got = self.expand(pattern)
+                if not got:
+                    self.report.refuse(line, f"NetReq({pattern!r}): the glob names no net this file declares")
+                    continue
+                self.report.change(line, f"NetReq({pattern!r}) → {', '.join(got)}", "a NetReq names its nets; Starlark's NetReq takes no glob, so a typo cannot silently match nothing")
+                nets.extend(json.dumps(n) for n in got)
+            else:
+                nets.append(src(a))
         keep: list[tuple[str, str]] = []
         extra: list[str] = []
         for k, v in kws:
@@ -255,8 +354,15 @@ class Converter:
                 kind = const(v)
                 if kind in NET_KIND:
                     self.report.change(line, f'NetReq(kind="{kind}") moved to Net(kind="{NET_KIND[kind]}")', "the net's kind is on its declaration")
+                elif kind == "power":
+                    names = [n for a in c.args for n in self.expand(const(a))]
+                    rewritten = [n for n in names if n in self.to_power]
+                    why = "Power()/Ground() already say it"
+                    if rewritten:
+                        why = f"{', '.join(rewritten)} declared with Net() is rewritten as Power(); the rest are Power()/Ground() already"
+                    self.report.change(line, 'NetReq(kind="power") dropped', why)
                 elif kind in DROPPED_NET_KINDS:
-                    self.report.change(line, f'NetReq(kind="{kind}") dropped', "Power()/Ground() already say it" if kind == "power" else "it set no number")
+                    self.report.change(line, f'NetReq(kind="{kind}") dropped', "it set no number")
                 else:
                     self.report.refuse(line, f'NetReq(kind="{kind}"): no Rust equivalent yet')
             elif k == "max_mm":
@@ -283,22 +389,38 @@ class Converter:
             self.report.change(line, f"NetReq({', '.join(nets)}) dropped", "after the kind moved it states no number")
         return "\n".join(out + extra)
 
+    def reference(self, stmt: str, v: ast.expr, line: int) -> str | None:
+        """Python's reference= named a layer; Starlark's names the net poured on it."""
+        lay = const(v)
+        if not (isinstance(lay, str) and LAYER.match(lay)):
+            return src(v)
+        net = self.planes.get(lay)
+        if net is None:
+            self.report.refuse(line, f'{stmt}(reference="{lay}"): reference= names a net now, and the Python tree poured nothing on {lay}')
+            return None
+        self.report.change(line, f'{stmt}(reference="{lay}") → reference="{net}"', f"reference= names the plane's net; {net} is poured on {lay}")
+        return json.dumps(net)
+
     def on_Path(self, c: ast.Call, line: int) -> str | None:
         kws = kwargs_of(c)
-        if not any(k in ("kind", "max_mm") for k, _ in kws):
+        if any(k == "max_mm" for k, _ in kws):
+            self.report.refuse(line, "Path(max_mm=): the Python tree refused it (max_mm= is the span of the net's pads, a NetReq field); left as written, and pcbc check says where it lives")
             return None
-        out: list[tuple[str | None, ast.expr]] = []
-        rest: list[tuple[str, str]] = []
+        if not any(k == "kind" or (k == "reference" and isinstance(const(v), str) and LAYER.match(const(v))) for k, v in kws):
+            return None
+        out: list[tuple[str, str]] = []
         for k, v in kws:
             if k == "kind":
-                rest.append(("sense", "True"))
+                out.append(("sense", "True"))
                 self.report.change(line, f'Path(kind="{const(v)}") → sense=True', "the Kelvin junction rule stays; the preset's 0.20 mm / F.Cu / no vias / 15 or 25 mm were rules of thumb (audit-numbers #20, #21)")
-            elif k == "max_mm":
-                rest.append(("length_mm", src(v)))
-                self.report.change(line, "Path(max_mm=) → length_mm=", "one length budget per path")
+            elif k == "reference":
+                ref = self.reference("Path", v, line)
+                if ref is None:
+                    return None
+                out.append((k, ref))
             else:
-                out.append((k, v))
-        return call("Path", [src(a) for a in c.args], kw_src(out) + rest)
+                out.append((k, src(v)) if k else ("", "**" + src(v)))
+        return call("Path", [src(a) for a in c.args], out)
 
     def on_Pair(self, c: ast.Call, line: int) -> str:
         kws = kwargs_of(c)
@@ -323,6 +445,12 @@ class Converter:
                 continue
             if k == "vias":
                 self.report.refuse(line, "Pair(vias=): use vias_max=")
+                continue
+            if k == "reference":
+                ref = self.reference("Pair", v, line)
+                if ref is None:
+                    continue
+                given.append((k, ref))
                 continue
             given.append((k, src(v)))
         if not kind and not any(k == "z_diff_ohm" for k, _ in kws):
@@ -380,12 +508,24 @@ class Converter:
             new = self.convert(stmt)
             if new is None:
                 out.extend(self.lines[start - 1 : end])
-            elif new != "":
+            else:
+                # A rewritten (or dropped) statement keeps its comments: each one inside it goes on its own line
+                # above it, at its indent; the comment ending its last line stays at the end of the new line.
                 trail = self._trailing_comment(end)
-                new_lines = new.split("\n")
-                if trail and len(new_lines) == 1:
-                    new_lines[0] += "  " + trail
-                out.extend(new_lines)
+                inner = self._comments(start, end, skip_last=trail is not None)
+                indent = re.match(r"\s*", self.lines[start - 1]).group(0)
+                out.extend(indent + c for c in inner)
+                if new == "":
+                    if trail:
+                        out.append(indent + trail)
+                else:
+                    new_lines = new.split("\n")
+                    if trail:
+                        if len(new_lines) == 1:
+                            new_lines[0] += "  " + trail
+                        else:
+                            new_lines.insert(0, indent + trail)
+                    out.extend(new_lines)
             consumed_to = end
         out.extend(self.lines[consumed_to:])
         loads = [
@@ -399,6 +539,20 @@ class Converter:
         while "\n\n\n\n" in text:
             text = text.replace("\n\n\n\n", "\n\n\n")
         return text
+
+    def _comments(self, start: int, end: int, skip_last: bool) -> list[str]:
+        """Every comment token in lines start..end (1-based), in order; the last line's when not skip_last."""
+        text = "\n".join(self.lines[start - 1 : end]) + "\n"
+        out = []
+        try:
+            for t in tokenize.generate_tokens(io.StringIO(text).readline):
+                if t.type == tokenize.COMMENT:
+                    if skip_last and t.start[0] == end - start + 1:
+                        continue
+                    out.append(t.string)
+        except (tokenize.TokenError, IndentationError):
+            return []
+        return out
 
     def _trailing_comment(self, end: int) -> str | None:
         line = self.lines[end - 1]

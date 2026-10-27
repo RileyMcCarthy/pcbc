@@ -5,6 +5,7 @@ Pin kwargs are the names on each part's .kicad_sym (3V3, I/O1, …).
 load("@pcbc//fab/jlcpcb.star", "jlcpcb_2l_1oz")
 load("@pcbc//std/usb.star", "usb2_hs")
 
+# no Led(): D1 is the LCSC/EasyEDA pair, loaded like every part whose orientation matters
 
 USBC = part("components/HRO/TYPE-C-31-M-12")
 LDO = part("components/DIODES/AP2112K-3.3TRG1")

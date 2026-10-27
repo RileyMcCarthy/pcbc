@@ -336,3 +336,12 @@ fn overlapping_pads_and_a_pad_with_two_pins_fail_when_the_part_loads() {
     let c = codes(&d);
     assert!(c.contains(&"part.pad_two_pins".to_string()) && c.contains(&"part.pads_touch".to_string()), "{c:?}");
 }
+
+#[test]
+fn a_board_may_loop_and_format_and_has_no_print() {
+    let looped = board("for i in range(2):\n    Capacitor(f\"C{i + 10}\", \"1uF\", package = \"0402\", mpn = \"X\", lcsc = \"C2\", p1 = V3, p2 = GND)\n");
+    assert!(check(&looped).ok, "{:#?}", check(&looped).facts);
+    assert!(looped.instance("C10").is_some() && looped.instance("C11").is_some());
+    let printed = board("print(1)\n");
+    assert_eq!(codes(&printed), ["load.eval"], "a board writes nothing to stdout, where the JSON goes");
+}

@@ -58,7 +58,7 @@ pub(crate) enum Ret {
 }
 
 pub(crate) fn dialect() -> Dialect {
-    Dialect { enable_load: true, ..Dialect::Extended }
+    Dialect { enable_load: true, enable_f_strings: true, ..Dialect::Extended }
 }
 
 pub(crate) fn sha256(bytes: &[u8]) -> String {

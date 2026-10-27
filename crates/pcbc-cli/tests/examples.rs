@@ -87,3 +87,10 @@ fn a_command_not_yet_ported_says_which_step_brings_it() {
     let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(doc["facts"][0]["message"].as_str().unwrap().contains("step 5"));
 }
+
+#[test]
+fn check_is_deterministic() {
+    let (_, a) = check("node/node.star");
+    let (_, b) = check("node/node.star");
+    assert_eq!(a.to_string(), b.to_string());
+}

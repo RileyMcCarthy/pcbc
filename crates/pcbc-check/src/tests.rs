@@ -98,7 +98,7 @@ fn a_station_off_the_paths_net_is_an_error() {
 
 #[test]
 fn a_pad_number_resolves_to_its_pin() {
-    let d = board("Path(\"3V3\", \"U1.3\", \"C1.1\")\nThermal(\"U1.4\", watts = 0.5, rise_c = 20, source = \"x\")\n");
+    let d = board("Path(\"3V3\", \"U1.3\", \"C1.1\")\nPlane(\"GND\", \"B.Cu\")\nThermal(\"U1.4\", watts = 0.5, rise_c = 20, source = \"x\")\n");
     assert!(check(&d).ok, "{:#?}", check(&d).facts);
 }
 
@@ -271,4 +271,68 @@ fn every_jlcpcb_profile_loads_with_its_stack() {
         assert_eq!(fab.layer_count(), layers, "{name}");
         assert!(matches!(&fab.limits.track_min.source, Source::Fab { cite, .. } if !cite.is_empty()));
     }
+}
+
+#[test]
+fn two_paths_on_one_link_conflict() {
+    let d = board("Path(\"3V3\", \"U1.VOUT\", \"C1.1\")\nPath(\"3V3\", \"C1.1\", \"U1.VOUT\")\n");
+    assert!(codes(&d).contains(&"path.link_twice".to_string()));
+}
+
+#[test]
+fn a_sense_path_on_a_poured_net_is_not_kelvin() {
+    let d = board("Plane(\"3V3\", \"B.Cu\")\nPath(\"3V3\", \"U1.VOUT\", \"C1.1\", sense = True)\n");
+    let c = codes(&d);
+    assert!(c.contains(&"path.sense_on_plane".to_string()) && c.contains(&"path.sense_every_pad".to_string()), "{c:?}");
+}
+
+#[test]
+fn a_loop_closes_through_two_parts_and_two_nets() {
+    let ok = board("Loop(\"C1.1\", \"U1.VOUT\", \"U1.2\", \"C1.2\", max_nh = 2, source = \"x\")\n");
+    assert!(check(&ok).ok, "{:#?}", check(&ok).facts);
+    let bad = board("Loop(\"C1.1\", \"U1.VIN\", \"U1.2\", max_nh = 2, source = \"x\")\n");
+    assert!(codes(&bad).contains(&"loop.step".to_string()));
+    let twice =
+        board("Loop(\"C1.1\", \"U1.VOUT\", \"U1.2\", \"C1.2\")\nLoop(\"U1.VOUT\", \"U1.2\", \"C1.2\", \"C1.1\")\n");
+    assert!(codes(&twice).contains(&"loop.twice".to_string()));
+}
+
+#[test]
+fn a_thermal_needs_a_plane_of_its_net() {
+    let none = board("Thermal(\"U1.4\", watts = 0.5, rise_c = 20, source = \"x\")\n");
+    assert!(codes(&none).contains(&"thermal.no_plane".to_string()));
+    let poured = board("Plane(\"GND\", \"B.Cu\")\nThermal(\"U1.4\", watts = 0.5, rise_c = 20, source = \"x\")\n");
+    assert!(check(&poured).ok, "{:#?}", check(&poured).facts);
+}
+
+#[test]
+fn a_pair_needs_names_kicad_pairs() {
+    let d = board("A = Net(\"DP\")\nB = Net(\"DM\")\nPair(\"DP\", \"DM\", z_diff_ohm = 90, source = \"x\")\n");
+    assert!(codes(&d).contains(&"pair.kicad_names".to_string()));
+}
+
+#[test]
+fn a_pair_member_with_three_pads_needs_one_path() {
+    let extra = "P = Net(\"DP\")\nN = Net(\"DN\")\nResistor(\"R1\", \"1\", package = \"0402\", mpn = \"X\", lcsc = \"C9\", p1 = P, p2 = N)\n\
+                 Resistor(\"R2\", \"1\", package = \"0402\", mpn = \"X\", lcsc = \"C9\", p1 = P, p2 = N)\n\
+                 Resistor(\"R3\", \"1\", package = \"0402\", mpn = \"X\", lcsc = \"C9\", p1 = P, p2 = GND)\n\
+                 Pair(\"DP\", \"DN\", z_diff_ohm = 90, source = \"x\")\n";
+    let d = board(extra);
+    let f: Vec<_> = check(&d).facts.into_iter().filter(|f| f.code == "timing.member_path").collect();
+    assert_eq!(f.len(), 1, "only DP has three pads: {f:#?}");
+    assert!(f[0].message.contains("DP has 3 pads"));
+}
+
+#[test]
+fn overlapping_pads_and_a_pad_with_two_pins_fail_when_the_part_loads() {
+    let sym = SYM.replace("(name \"VOUT\") (number \"3\")", "(name \"VOUT\") (number \"1\")");
+    let land = MOD.replace("(pad \"2\" smd rect (at 0 0)", "(pad \"2\" smd rect (at -0.8 0)");
+    let d = load(&[
+        ("board.star", HEAD),
+        ("parts/ldo/part.star", PART),
+        ("parts/ldo/ldo.kicad_sym", &sym),
+        ("parts/ldo/ldo.kicad_mod", &land),
+    ]);
+    let c = codes(&d);
+    assert!(c.contains(&"part.pad_two_pins".to_string()) && c.contains(&"part.pads_touch".to_string()), "{c:?}");
 }

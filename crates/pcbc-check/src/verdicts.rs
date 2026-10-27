@@ -44,16 +44,20 @@ fn plan(body: &ReqBody) -> &'static [Plan] {
                 "closed form in the loop; openEMS at commit",
                 &["pair.no_impedance", "pair.no_tolerance"],
             ),
-            ("skew", None, "verify", DRC, &["pair.no_skew"]),
+            ("skew", None, "verify", DRC, &["pair.no_skew", "timing.member_path"]),
             ("uncoupled", None, "verify", DRC, &["pair.no_uncoupled"]),
         ],
-        ReqBody::Bus { .. } => &[("skew", None, "verify", DRC, &["bus.no_skew"])],
+        ReqBody::Bus { .. } => &[("skew", None, "verify", DRC, &["bus.no_skew", "timing.member_path"])],
         ReqBody::Loop { .. } => {
             &[("inductance", None, "verify", "pcbc fast loop inductance; openEMS at commit", &["loop.no_budget"])]
         }
-        ReqBody::Thermal { .. } => {
-            &[("thermal", None, "route", "pcbc thermal via array (barrel conduction)", &["thermal.no_rise"])]
-        }
+        ReqBody::Thermal { .. } => &[(
+            "thermal",
+            None,
+            "route",
+            "pcbc thermal via array (barrel conduction)",
+            &["thermal.no_rise", "thermal.no_plane", "thermal.via_fill", "thermal.passive"],
+        )],
         ReqBody::KeepAway { .. } => &[("separation", None, "verify", DRC, &[])],
         ReqBody::Isolation { .. } => &[("creepage", None, "verify", DRC, &["isolation.no_environment"])],
     }
@@ -74,6 +78,17 @@ const UNRESOLVED: &[&str] = &[
     "isolation.overlap",
     "rail.not_power",
     "net.ground_volts",
+    "path.link_twice",
+    "path.sense_on_plane",
+    "path.sense_every_pad",
+    "loop.station_many_pads",
+    "loop.pad_twice",
+    "loop.step",
+    "loop.shape",
+    "loop.twice",
+    "thermal.twice",
+    "timing.twice",
+    "pair.kicad_names",
 ];
 
 fn given(req: &Requirement, field: &str) -> bool {

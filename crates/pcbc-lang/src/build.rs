@@ -540,7 +540,16 @@ fn part(ctx: &Ctx, b: &Bound) -> Built {
             .map_err(|e| e.to_string())
             .and_then(|t| pcbc_kicad::read_symbol_pins(&t).map_err(|e| e.to_string()))
         {
-            Ok(p) => pins = p,
+            Ok(s) => {
+                if !s.split_names.is_empty() {
+                    let names = s.split_names.join(", ");
+                    fact(
+                        "part.pin_name_units",
+                        format!("{}: pin names drawn on several units with different pads: {names}", spec.name),
+                    );
+                }
+                pins = s.pins;
+            }
             Err(e) => fact("part.symbol", format!("{}: symbol {f}: {e}", spec.name)),
         },
         Err(e) => fact("part.symbol", format!("{}: {e} (the symbol is the pin map)", spec.name)),
@@ -567,6 +576,19 @@ fn part(ctx: &Ctx, b: &Bound) -> Built {
                 format!("{}: optional_pins names {name}, which is not a pin of its symbol", spec.name),
             ),
             None => {}
+        }
+    }
+    for (code, msg) in land_faults(&pads) {
+        fact(code, format!("{}: {msg}", spec.name));
+    }
+    let mut owner: BTreeMap<&str, &str> = BTreeMap::new();
+    for p in &pins {
+        for n in &p.pads {
+            if let Some(other) = owner.insert(n, &p.name) {
+                if other != p.name {
+                    fact("part.pad_two_pins", format!("{}: pad {n} carries pins {other} and {}", spec.name, p.name));
+                }
+            }
         }
     }
     if !pins.is_empty() && !pads.is_empty() {
@@ -608,6 +630,38 @@ fn part(ctx: &Ctx, b: &Bound) -> Built {
     design.load_facts.extend(facts);
     design.library.push(def);
     Ok(Ret::Part(PartValue { key, name: spec.name }))
+}
+
+/// What a land itself gets wrong: a pad with no size, and pads of different numbers that overlap (one copper island,
+/// so the two nets the netlist puts on them short on the land).
+fn land_faults(pads: &[Pad]) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    let copper: Vec<&Pad> = pads.iter().filter(|p| p.kind != "np_thru_hole").collect();
+    let empty: Vec<&str> =
+        copper.iter().filter(|p| p.size.0 <= 0.0 || p.size.1 <= 0.0).map(|p| p.number.as_str()).collect();
+    if !empty.is_empty() {
+        out.push(("part.pad_no_size", format!("pads with no size: {}", empty.join(", "))));
+    }
+    let mut touching = Vec::new();
+    for (i, a) in copper.iter().enumerate() {
+        for b in &copper[i + 1..] {
+            if a.number.is_empty() || b.number.is_empty() || a.number == b.number {
+                continue;
+            }
+            let gap_x = (a.at.0 - b.at.0).abs() - (a.size.0 + b.size.0) / 2.0;
+            let gap_y = (a.at.1 - b.at.1).abs() - (a.size.1 + b.size.1) / 2.0;
+            if gap_x < 0.0 && gap_y < 0.0 {
+                touching.push(format!("{}/{}", a.number, b.number));
+            }
+        }
+    }
+    if !touching.is_empty() {
+        out.push((
+            "part.pads_touch",
+            format!("pads of different numbers overlap on the land: {}", touching.join(", ")),
+        ));
+    }
+    out
 }
 
 /// KiCad's own land for a generic chip part (vendored from KiCad's library).

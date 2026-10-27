@@ -257,6 +257,23 @@ prints the language table and `pcbc explain <code>` a fact code's meaning. Other
 (`build`, `sch`, `place`, `route`, `verify`, `fab`, `tool`, `fetch`) exist and exit 2 naming the migration step that
 brings them. `tools/migrate_board.py` converts a `board.py` (and its parts' `part.py`) to Starlark.
 
+### 10.1 The Python check, fact by fact
+
+| Python `check_design` / `compile_constraints` fact | Rust |
+|---|---|
+| no `Board()`; duplicate ref; unbound pin; pin not on the part; missing LCSC on an SMT part | ported (`board.missing`, `part.duplicate_ref`, `pin.unbound`, `pin.unknown`, `part.lcsc`); LCSC is required by the fab profile's assembly service, and through-hole is read off the pads |
+| `pcbc score` fails: no pins, no pads, KiCad 5 format, symbol pin with no pad, a pin number on two names, one name on two units with different pads, pads with no size | ported, at part load (`part.symbol`, `part.footprint`, `part.pin_without_pad`, `part.pad_two_pins`, `part.pin_name_units`, `part.pad_no_size`) |
+| pads of different numbers closer than 0.1 mm | changed: pads that overlap (`part.pads_touch`); the 0.1 mm was a number with no source |
+| pin ends off the 1.27 mm grid, pins drawn on top of each other | deferred to the sch stage (step 3): they matter to the sheet, not to the netlist |
+| plated hole with no annular ring | deferred to KiCad DRC (step 6) |
+| unknown generic package | ported, by the language table (`Ty::Word`) |
+| §4d registration against JLC's footprint, orientation need (G1) | deferred to fetch/fab (open question 4) |
+| `Place()` missing or written twice | layout core, step 4 |
+| Path, Loop, Thermal, Pair, Bus, Bridge refusals (stations, link carried twice, a sense path on a pour or naming every pad, loop shape and steps, one land per Thermal, a passive's pad, no pour for the heat, no via fill, KiCad pair names, a member with more than two pads and not one Path, a net timed twice, a ground pair bridged twice) | ported (`spec.*`, `path.*`, `loop.*`, `thermal.*`, `pair.kicad_names`, `timing.*`, `bridge.*`); the KiCad pair-name rule now covers every Pair, not only kindless ones |
+| impedance with no reference plane, I2C length from `pf_max`, net-class numbers | compile, step 2 (they derive numbers) |
+| Isolation between Regions | changed with the statement (net groups); the Region geometry is layout |
+| untied grounds (a note); a capacitor bridge (a note) | ported as notes (`grounds.untied`, `bridge.ac`) |
+
 ## 11. Open questions for the owner
 
 1. Should a requirement with no `source=` stop the build (error) or be a warning? Step 1 makes it a warning: every

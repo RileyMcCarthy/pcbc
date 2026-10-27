@@ -9,6 +9,7 @@ mod circuit;
 mod codes;
 mod grounds;
 mod spec;
+mod topology;
 mod verdicts;
 
 pub use codes::{explain, CODES};
@@ -42,6 +43,7 @@ pub fn check(design: &Design) -> Report {
     let verdicts = if finished {
         circuit::check(design, &mut facts);
         spec::check(design, &mut facts);
+        topology::check(design, &mut facts);
         grounds::check(design, &mut facts);
         verdicts::of(design, &facts)
     } else {

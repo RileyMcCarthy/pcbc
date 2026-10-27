@@ -7,4 +7,4 @@ pub mod symbol;
 
 pub use footprint::{read_footprint_pads, FootprintError};
 pub use sexp::{parse, Sexp, SexpError};
-pub use symbol::{read_symbol_pins, SymbolError};
+pub use symbol::{read_symbol_pins, SymbolError, SymbolPins};

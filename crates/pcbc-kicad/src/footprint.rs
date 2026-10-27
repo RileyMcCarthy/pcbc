@@ -38,11 +38,15 @@ pub fn read_footprint_pads(text: &str) -> Result<Vec<Pad>, FootprintError> {
                     })
                     .unwrap_or((0.0, 0.0))
             };
+            // A pad turned a quarter turn lies with its size swapped; `size` is held as it lies on the footprint.
+            let turn = p.child("at").and_then(|a| a.items().get(3)).and_then(|v| v.number()).unwrap_or(0.0);
+            let (w, h) = xy("size");
+            let size = if (turn.rem_euclid(180.0) - 90.0).abs() < 1e-9 { (h, w) } else { (w, h) };
             Pad {
                 number: p.arg(0).unwrap_or_default().to_string(),
                 kind: p.arg(1).unwrap_or_default().to_string(),
                 at: xy("at"),
-                size: xy("size"),
+                size,
             }
         })
         .collect::<Vec<_>>();

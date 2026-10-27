@@ -408,7 +408,7 @@ def promotion_order(nets, constrained: frozenset[str], reach: dict[str, float]) 
     return tuple(sorted(nets, key=lambda n: (n not in constrained, round(reach.get(n, math.inf), 6), n)))
 
 
-def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = True, patterns: bool = True, pours: bool = True, problems: Path | None = None, order: str = ORDER, router: bool = True) -> RouteOut:
+def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = True, patterns: bool = True, pours: bool = True, problems: Path | None = None, order: str = ORDER, router: bool = True, lift: bool = True) -> RouteOut:
     """See the module doc. `placement` is `place_native.place`'s; `core_cu` the stamped core copper
     (it enters the scene as locked items). The four switches exist for measurement (step 5).
 
@@ -420,7 +420,10 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
     left open.
 
     `router=False` (`build_switches`, the router trial's arm B): no search runs; every open link is a stated fact
-    (`unsearched_links`) and there is no order to promote."""
+    (`unsearched_links`) and there is no order to promote.
+
+    `lift=False` leaves out `lift_blockers` (what is in the way of each open link: the open link's move text, never a
+    gate fact): `pcbc tool commit`'s attribution builds, which read only the build's verdict (`tool.attribute`)."""
     from . import progress
 
     best = _route_stage_once(design, job, placement, name=name, core_cu=core_cu, relax=relax, patterns=patterns, pours=pours, order=order, router=router)
@@ -452,7 +455,8 @@ def route_stage(design, job, placement, *, name: str, core_cu=(), relax: bool = 
             "route: " + "; ".join(f"round {k} ({'the net order' if not r['first'] else ', '.join(r['first']) + ' first'}) left {r['open']} link(s) open" for k, r in enumerate(rounds))
             + f"; round {kept} is the board"
         )
-    lift_blockers(design, best)
+    if lift:
+        lift_blockers(design, best)
     if problems is not None:
         write_problems(problems, design, job, best.scene, best)
     return best

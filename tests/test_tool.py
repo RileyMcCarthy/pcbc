@@ -7,6 +7,7 @@ Marked `kicad`: the ones that need a build or KiCad's DRC (`PCBC_REQUIRE_KICAD=1
 from __future__ import annotations
 
 import pickle
+from types import SimpleNamespace
 import shutil
 from pathlib import Path
 
@@ -21,6 +22,10 @@ def _copy(name: str, dst: Path) -> Path:
     """A scratch copy of `examples/<name>` without its build output (never the example itself)."""
     shutil.copytree(EXAMPLES / name, dst / name, ignore=shutil.ignore_patterns("layout"))
     return dst / name / f"{name}.py"
+
+
+BY_BUILDS = " (builds of the candidate without groups of its lines, halved down from the groups on its nets)"
+"""How a commit's fact says its cause was found by builds (`tool.attribute`)."""
 
 
 def _ok(argv):
@@ -193,8 +198,11 @@ def test_session_refuses_a_file_board_py_or_a_core_helper_reads_that_moved(tmp_p
 def test_move_rewrites_the_overlay_and_commit_writes_it(tmp_path):
     board = _copy("blinky", tmp_path)
     _ok(["open", str(board), "--from", "core"])
-    mv = _ok(["move", str(board), "D1", "--by", "0.5,0"])
+    # the fiducials take the free spots the placement leaves: round 8, a move moves them only when the call accepts it
+    assert run(["move", str(board), "D1", "--by", "0.5,0"])[0] == 1
+    mv = _ok(["move", str(board), "D1", "--by", "0.5,0", "--accept", "FID*"])
     assert any(m["ref"] == "D1" and m["to"]["at"][0] == pytest.approx(m["from"]["at"][0] + 0.5) for m in mv["moved"])
+    assert {m["why"] for m in mv["moved"] if m["ref"] != "D1"} == {"accepted (--accept FID*)"}, mv["moved"]
     real = (board.parent / "layout.core.py").read_text()
     assert "Place('D1', at=" not in real, "the move lives in the overlay until commit"
     _ok(["route", str(board), "LED"])
@@ -1252,15 +1260,15 @@ def test_commit_names_the_omit_that_opens_nets_and_worsens_the_usb_pair(c3_built
     """Round-4 checker, c3A: four groups of locks (an Omit of U1.50's tap, C_VBUS.2's here; an Omit of J1.B5's hop; a GND
     via from C_3V3.2; three reservations). The commit's build left CC2 open and put R-X4 on USB_DP; commit wrote it, the
     R-X4 fact under facts_not_this_commits, CC2 not judged. Now the commit refuses every fact its build makes worse, and
-    a build without each group in turn names the hop's Omit as the one whose absence clears them.
+    builds without groups of its lines (`tool.attribute`) name the hop's Omit as the one whose absence clears them.
 
     Where router-r4 meets tools-r4 the batch lays no hop at J1.B5 (CC2 is routed), so `Omit('hop', 'J1.B5')` keeps
     nothing out and is refused as such (verify/r4-integrate/tool-c3.log). The board's one hop is J1.A5's, on CC1 (g149-g151;
     verify/r5-tools/c3a-A5.log): its Omit stands in. The router then lays CC1 itself and the knock-on is wider than the
     checker's: 3V3 left unrouted (R_EN.1 apart), GND cut in two on B.Cu (C_EN.2 and U1.14 apart), the USB pair 80.41 mm
     uncoupled against the batch's 46.95, slivers on EN and USB_DN, a BOOT micro segment. Thirteen facts, every one gone
-    in the build without the hop's Omit (that build has nothing worse), one also gone without the C_3V3.2 via (KiCad's
-    GND items on its two lines)."""
+    in the build without the hop's Omit (that build has nothing worse), one named by its own lines (KiCad's GND item on
+    the C_3V3.2 via's two lines: no build)."""
     board = _built_copy(c3_built[0], tmp_path)
     core = board.parent / "layout.core.py"
     before = core.read_text()
@@ -1281,10 +1289,13 @@ def test_commit_names_the_omit_that_opens_nets_and_worsens_the_usb_pair(c3_built
     assert code == 1 and core.read_text() == before, com
     hop_line = next(n for n, ln in enumerate(com["lines"], com["first_line"]) if ln == "Omit('hop', 'J1.A5')")
     by_hop = f"the locks of call t2, layout.core.py:{hop_line} ({hop}) as the commit writes them"
-    cause = f"it goes when these are left out (a build without each group of the commit's lines in turn): {by_hop}"
+    cause = f"it goes when any one of these is left out: {by_hop}{BY_BUILDS}"
+    on_via = "it is on these of the commit's lines (the fact names them): the locks of call t4, "
     facts = com["facts"][1:]
-    assert len(facts) == 13 and all(f.endswith(cause) or f"{cause}; the locks of call t4, " in f for f in facts), facts
+    # twelve by builds (the hop's Omit), one by its own lines: KiCad's GND item on the C_3V3.2 via's two lines
+    assert len(facts) == 13 and all(f.endswith(cause) or on_via in f for f in facts), facts
     assert [r["groups"] for r in com["worse"]].count(["the locks of call t2"]) == 12, com["worse"]
+    assert [r["attributed_by"] for r in com["worse"]].count("lines") == 1, com["worse"]
     for want in (
         "3V3 is unrouted on this commit's build; the build of layout.core.py as it is routes it (new: the build of layout.core.py as it is has no such fact); " + cause,
         "the router leaves 1 open link(s) on 3V3 on this commit's build, 0 on the build of layout.core.py as it is (worse than the build of layout.core.py as it is); " + cause,
@@ -1293,8 +1304,8 @@ def test_commit_names_the_omit_that_opens_nets_and_worsens_the_usb_pair(c3_built
         assert want in facts, (want, facts)
     pair = next(f for f in facts if f.startswith("a differential pair is not coupled: pair USB_DN/USB_DP: "))
     assert "uncoupled 80.4057 mm against 2, skew 46.4637 mm against 0.5 (worse: the build of layout.core.py as it is has: " in pair and "uncoupled 46.9543 mm against 2, skew 13.0123 mm" in pair, pair
-    assert [b["group"] for b in com["attribution"]["builds"]] == ["the locks of call t1", "the locks of call t2", "the locks of call t4", "the locks of call t5"]
-    assert com["attribution"]["builds"][1]["worse_left"] == [], "without the hop's Omit nothing is worse"
+    builds = {b["without"]: b for b in com["attribution"]["builds"]}
+    assert builds["the locks of call t2"]["worse_left"] == [], "without the hop's Omit nothing is worse"
     assert com["facts_changed_not_worse"] == [], com["facts_changed_not_worse"]
     # released, the same commit writes: nothing is worse than the baseline
     _ok(["rip", str(board), hop])
@@ -1481,7 +1492,7 @@ def test_a_move_grows_the_board_as_far_as_the_moves_alone_and_a_lock_no_further(
     core = board.parent / "layout.core.py"
     before = core.read_text()
     _ok(["open", str(board), "--from", "core"])
-    _ok(["move", str(board), "D1", "--by", "0,2"])
+    _ok(["move", str(board), "D1", "--by", "0,2", "--accept", "FID*"])
     st = _session(board)
     x0, y0, x1, y1 = st.job.outline
     e = get_stackup(st.job.stackup).edge_clearance
@@ -1496,7 +1507,7 @@ def test_a_move_grows_the_board_as_far_as_the_moves_alone_and_a_lock_no_further(
     assert [f.split(" spans ", 1)[0] for f in grown] == ["the board's outline (Edge.Cuts)", "the board's routing box"], com["facts"]
     for f in grown:
         assert " spans (2.9,8.4)-(16.35,22.7) on this commit's build; the build of layout.core.py as it is: (2.9,6.4)-(16,20) (right +0.35 mm; + is outward); the build of the commit's moves alone: (2.9,8.4)-(16,22.7) (worse than" in f, f
-        assert f.endswith(f"it goes when these are left out (a build without each group of the commit's lines in turn): the locks of call {via}, layout.core.py:{com['first_line']} ({via}.1) as the commit writes them"), f
+        assert f.endswith(f"it goes when any one of these is left out: the locks of call {via}, layout.core.py:{com['first_line']} ({via}.1) as the commit writes them{BY_BUILDS}"), f
     moved = com["outline_grown_by_moves"]
     assert [f.split(" spans ", 1)[0] for f in moved] == ["the board's outline (Edge.Cuts)", "the board's routing box"], moved
     assert all(f.endswith("(bottom +2.7 mm; + is outward); the build of the commit's moves alone spans (2.9,8.4)-(16,22.7)") for f in moved), moved
@@ -1576,7 +1587,7 @@ def test_commit_judges_kicads_fill_and_counts_on_buck(buck_built, tmp_path):
     # FB's lines come first (t3's one, then the loop's 15), then the GND lock's two
     lock = f"the locks of call t1, layout.core.py:{first + 16}-{first + 17} (t1.1, t1.2) as the commit writes them"
     loop = f"the locks of call t4, layout.core.py:{first + 1}-{first + 15} ("
-    both = "it goes when these are left out (a build without each group of the commit's lines in turn): "
+    both = "it goes when any one of these is left out: "
     by_head = {f.split(" (", 1)[0]: f for f in com["facts"][1:]}
     for head in ("the planes the taps weld to: the GND plane on B.Cu is 2 islands, so a fragment has been cut off it",
                  "KiCad: 1 unconnected item(s) on GND on this commit's build, 0 on the build of layout.core.py as it is",
@@ -1709,8 +1720,8 @@ def test_commit_refuses_a_weaker_pour_joint_and_a_short_land_on_node(node_built,
     # In2.Cu pour's joint. So the fact stays without either group, and both are named (on 2446c83's node it went with the
     # Omit alone).
     first = com["first_line"]
-    cause = (f"it stays when any one of the commit's 2 groups of lines is left out (a build without each in turn): the locks of call t1, layout.core.py:{first + 2} ({o['h']}) "
-             f"as the commit writes them; the locks of call t2, layout.core.py:{first}-{first + 1} (t2.1, t2.2) as the commit writes them")
+    cause = (f"it goes when these are left out together, and stays when either half of them is: the locks of call t1, layout.core.py:{first + 2} ({o['h']}) "
+             f"as the commit writes them; the locks of call t2, layout.core.py:{first}-{first + 1} (t2.1, t2.2) as the commit writes them{BY_BUILDS}")
     assert com["facts"][1:] == [
         "a joint to a pour carries less than its station draws: Path(\"3V3\") line 79: U2.VOUT supplies 1 A, and its joint to the 3V3 pour on In2.Cu is 0 vias (0.35/0.2 mm; via_barrel 0.527 A at 10 C) (new: the build of layout.core.py as it is has no such fact); " + cause,
         "the joint of 3V3 U2.VOUT to its pour (Path line 79): 0 via(s) carrying 0 A of the 1 A it supplies on this commit's build; the build of layout.core.py as it is has 2 via(s), 1.054 A (worse than the build of layout.core.py as it is); " + cause,
@@ -1923,7 +1934,7 @@ def test_every_field_the_build_reports_is_ranked_must_not_change_or_reported(buc
 def test_commit_refuses_a_new_drc_item_on_its_lines_that_a_swap_hides_from_the_count(buck_built, tmp_path):
     """Round-6 checker, S1buck: SW re-routed (its two 97 degree corners at U1.2 gone) and EN routed with a 90 degree
     corner on B.Cu; KiCad's track_angle count is 2 before and after, and the commit wrote it. The items are compared by
-    identity now, and the two on EN's own lines refuse, named by them; the build without EN's call clears them.
+    identity now, and the two on EN's own lines refuse, named by them (round 8: by the lines they lie on, no build).
 
     On dev-next 4a4f429's buck SW has no corner KiCad flags; the batch's track_angle items are FB's 90 degree corner at
     R_FB_TOP.2 (two items, g76/g77) and two on 5V (measured). The same swap: FB re-routed with that corner cut at 45
@@ -1949,7 +1960,9 @@ def test_commit_refuses_a_new_drc_item_on_its_lines_that_a_swap_hides_from_the_c
     span = f"layout.core.py:{first + 4}, layout.core.py:{first + 5}"
     facts = com["facts"][1:]
     assert len(facts) == 2 and all(f.startswith(f"KiCad DRC: {span}: track_angle: Track angle (rule 'pcbc_geometry_angles' min angle 135.000") for f in facts), facts
-    assert all(f"the locks of call {en['call']}, " in f and "it goes when these are left out" in f for f in facts), facts
+    # named by EN's own lines, with no build (round 8: one-out built the candidate without each call)
+    assert all(f"it is on these of the commit's lines (the fact names them): the locks of call {en['call']}, " in f for f in facts), facts
+    assert [r["attributed_by"] for r in com["worse"]] == ["lines", "lines"] and com["attribution"]["builds"] == [], com
     assert not any("warning item(s) of type track_angle" in f for f in facts), "the count is not what refuses"
 
 
@@ -2021,3 +2034,125 @@ def test_check_states_the_grid_fact_the_build_fails_on(tmp_path):
     assert kic["grid"] == [f"c{n}: {fact}"] and not kic["verified"], kic
     out = build_job(board, upto="route")
     assert f"layout.core.py:{n}: {fact}" in out["error"], out["error"]
+
+
+def test_attribution_needs_no_build_for_a_fact_on_its_lines_and_halves_down_to_each_cause(monkeypatch):
+    """trial 3 (router-trial pilot): one-out attribution cost a build per group (28 on c3_usb arm A, about 4.5 minutes each
+    with the router on), and the commit was killed at the time box. Now a fact that names the commit's lines (a KiCad item
+    on them) and a DRC count those items account for take no build; the rest are found by builds without sets of groups:
+    the groups on the fact's nets and every other group, then halves, so a group whose absence alone clears a fact is found
+    wherever it is, and a fact no half clears is named by the set left out together."""
+    from types import SimpleNamespace
+
+    import pcbc.tool as T
+
+    def ent(h, net):
+        return SimpleNamespace(h=h, piece=SimpleNamespace(net=net))
+
+    st = SimpleNamespace(entries=[ent("t1.1", "N"), ent("t2.1", "N"), ent("t3.1", "N"), ent("t4.1", "N"), ent("t4.2", "M")], reserves=[], omits=[])
+    ctx = SimpleNamespace(st=st, scene=SimpleNamespace(items=[]))
+    groups = [{"label": f"the locks of call t{k}", "calls": [k], "lines": [{"line": 10 + k, "h": f"t{k}.1", "text": ""}] + ([{"line": 20, "h": "t4.2", "text": ""}] if k == 4 else [])} for k in (1, 2, 3, 4)]
+    truth = {
+        "gate:A on N": lambda S: 1 in S,  # group t2 alone
+        "gate:B on N": lambda S: 0 in S or 3 in S,  # t1 or t4, either one
+        "gate:C on N": lambda S: 1 in S and 2 in S,  # t2 and t3 together
+        "gate:D on M": lambda S: 3 in S or 0 in S,  # on M (t4's net), and t1 as well
+    }
+    worse = [{"key": k, "kind": "new", "fact": k[5:], "baseline": None} for k in truth]
+    worse += [
+        {"key": "drc_item:warning:track_angle | x", "kind": "new", "fact": "KiCad DRC: layout.core.py:12: track_angle", "baseline": None, "lines": ["layout.core.py:12"]},
+        {"key": "drc:warning:track_angle", "kind": "count", "fact": "KiCad DRC: 3 warning item(s) of type track_angle on this commit's build, 2 on the build of layout.core.py as it is", "baseline": None},
+        {"key": "drc_item:warning:track_segment_length | Track [M] on F.Cu, length 0.01 mm @ (1,1)", "kind": "new", "fact": "KiCad DRC: layout.core.py:20: track_segment_length", "baseline": None, "lines": ["layout.core.py:20"]},
+        {"key": "bar:M micro", "kind": "count", "fact": "M: 1 micro segment(s) on this commit's build, 0 on the build of layout.core.py as it is (copper_bar)", "baseline": None},
+        {"key": "bar:N micro", "kind": "count", "fact": "N: 1 micro segment(s) on this commit's build, 0 on the build of layout.core.py as it is (copper_bar)", "baseline": None},
+    ]
+    truth["bar:N micro"] = lambda S: 0 in S  # no short item on N's lines: found by builds
+    # a count its items on the commit's lines do not account for (2 new, 1 on line 20), whose other new item lies on M's
+    # generated copper, and which leaving out more than t4 brings back (buck-B1's track_segment_length: halves from every
+    # group named all 23 groups "together"; one-out named the move of C_BOOT): its new items' nets narrow the search
+    worse.append({"key": "drc:warning:track_segment_length", "kind": "count", "fact": "KiCad DRC: 2 warning item(s) of type track_segment_length on this commit's build, 0 on the build of layout.core.py as it is", "baseline": None})
+    truth["drc:warning:track_segment_length"] = lambda S: S == frozenset({3})
+    cand = {"drc_items": [{"id": "warning:track_segment_length | Track [M] on F.Cu, length 0.01 mm @ (1,1)"}, {"id": "warning:track_segment_length | Track [M] on F.Cu, length 0.05 mm @ (2,2)"}]}
+    built: list = []
+
+    def without(_ctx, _groups, sets):
+        built.extend(sets)
+        return {S: {"left": {k for k, f in truth.items() if not f(S)}, "s": 0.0} for S in sets}
+
+    monkeypatch.setattr(T, "_without", without)
+    monkeypatch.setattr(T, "judge", lambda base, prof: {"worse": [{"key": k} for k in sorted(prof["left"])]})
+    att = T.attribute(ctx, groups, {}, worse, cand)
+    c = {k: sorted(v) for k, v in att["causes"].items()}
+    assert c["drc_item:warning:track_angle | x"] == [[1]] and att["how"]["drc_item:warning:track_angle | x"] == "lines"
+    assert c["drc:warning:track_angle"] == [[1]] and att["how"]["drc:warning:track_angle"] == "items"
+    assert c["gate:A on N"] == [[1]]
+    assert c["gate:B on N"] == [[0], [3]]
+    assert c["gate:C on N"] == [[0, 1, 2, 3]] and att["how"]["gate:C on N"] == "together"
+    assert c["gate:D on M"] == [[0], [3]], "the groups on M (t4), and every other group: t1"
+    assert c["bar:M micro"] == [[3]] and att["how"]["bar:M micro"] == "items", "M's short segment on t4's line 20"
+    assert c["bar:N micro"] == [[0]] and att["how"]["bar:N micro"] == "builds"
+    assert c["drc:warning:track_segment_length"] == [[3]] and att["how"]["drc:warning:track_segment_length"] == "builds"
+    assert len(set(built)) == len(built), built
+
+
+def test_move_changes_the_named_part_and_its_attached_parts_only(tmp_path):
+    """trial 3 (router-trial pilot): `move` placed the board again and kept whatever came out, so one move moved 9 to 13
+    other parts (buck-A `C_OUT1 --by 0,0` moved 13), and `--at` on J_IN/J_OUT dropped their edge= (the routing box grew
+    3.18 mm each side). A move now changes the named part and the parts a Place(to=) hangs on it; any other part the
+    placement would move is a fact, from and to with its line, and nothing is written unless --accept names it; an edge=
+    is replaced only with --drop-edge, and every keyword the new line drops is listed."""
+    board = _copy("buck", tmp_path)
+    _ok(["open", str(board), "--from", "core", "--router", "off"])
+    ov = session_dir(board) / "overlay" / "layout.core.py"
+    poses = {p.ref: (tuple(p.at), p.rot) for p in _session(board).poses}
+    code, res = run(["move", str(board), "C_OUT1", "--by", "0,0"])
+    assert code == 1 and res["facts"][0].startswith("nothing was moved: placed again with layout.core.py:11 as Place('C_OUT1', at=(14.2, 20.65), rot=0, layer='F.Cu'), the placement moves 13 part(s) the call does not name"), res
+    assert 'J_IN would move from (6.05,8.3) rot 180 to (7.6,13.85) rot 180: layout.core.py:6: Place("J_IN", edge="left", reason="input connector")' in res["facts"], res["facts"]
+    assert not ov.exists() and {p.ref: (tuple(p.at), p.rot) for p in _session(board).poses} == poses, "a refused move changes nothing"
+    # L1 by nothing: C_OUT1 and C_OUT2 hang on L1.2 and may follow it; eleven others may not
+    code, res = run(["move", str(board), "L1", "--by", "0,0"])
+    assert code == 1 and not any(f.startswith(("C_OUT1 ", "C_OUT2 ")) for f in res["facts"]) and len(res["facts"]) == 11, res["facts"]
+    code, res = run(["move", str(board), "J_IN", "--at", "6.05,9.3"])
+    assert code == 1 and res["facts"] == ['layout.core.py:6: Place("J_IN", edge="left", reason="input connector") declares edge="left": the part stands on that board edge, face out '
+                                          "(a derived outline docks its edge groups by it), and the line `move` writes (at=) does not carry it; the call replaces it only with --drop-edge"], res
+    code, res = run(["move", str(board), "R_FB_BOT", "--by", "0,0", "--accept", "J_IN"])
+    assert code == 1 and [f.split(" would ", 1)[0] for f in res["facts"][1:]] == ["FID3", "J_OUT"], res["facts"]
+    mv = _ok(["move", str(board), "R_FB_BOT", "--by", "0,0", "--accept", "J_*,FID*"])
+    assert mv["place"] == "Place('R_FB_BOT', at=(20.45, 6.45), rot=0, layer='F.Cu')" and mv["replaced"] == ["to=\"U1.FB\""], mv
+    assert sorted((m["ref"], m["why"]) for m in mv["moved"]) == [("FID3", "accepted (--accept FID*)"), ("J_IN", "accepted (--accept J_*)"), ("J_OUT", "accepted (--accept J_*)")], mv["moved"]
+    text = ov.read_text()
+    assert 'Place("J_IN", edge="left", reason="input connector")' in text and 'Place("J_OUT", edge="right", reason="output connector")' in text, "the parts it moved keep their lines"
+    mv = _ok(["move", str(board), "J_IN", "--by", "0,0", "--drop-edge", "--accept", "*"])
+    assert mv["place"] == "Place('J_IN', at=(6.05, 7.75), rot=180, layer='F.Cu', reason='input connector')" and mv["replaced"] == ['edge="left"'], mv
+    # L1 a step north: C_OUT1 and C_OUT2 (to='L1.2') follow it and are said to; U1's locked= stays as written
+    code, res = run(["move", str(board), "L1", "--by", "0,1"])
+    assert code == 1 and not any(f.startswith(("C_OUT1 ", "C_OUT2 ")) for f in res["facts"]), res["facts"]
+    mv = _ok(["move", str(board), "L1", "--by", "0,1", "--accept", "C_IN*,C_BOOT,FID*,J_*,R_*"])
+    assert {m["ref"]: m["why"] for m in mv["moved"] if m["ref"].startswith(("C_OUT", "L1"))} == {
+        "C_OUT1": "attached: its Place(to='L1.2') hangs it on L1", "C_OUT2": "attached: its Place(to='L1.2') hangs it on L1", "L1": "named"}, mv["moved"]
+    mv = _ok(["move", str(board), "U1", "--by", "0,0", "--accept", "*"])
+    assert mv["place"].endswith(", rot=0, layer='F.Cu', reason='buck IC in the middle', locked=True)") and mv["replaced"] == ['position="absolute"', "left=15", "top=8"], mv
+
+
+def test_an_attribution_build_measures_no_blockers(tmp_path, monkeypatch):
+    """The commit's attribution, baseline and moves-only builds read only the build's verdict, and what is in the way of an
+    open link (`route_native.lift_blockers`, 216 s of a 970 s profiled c3_usb variant build in round 8) is the open link's
+    move text, which the verdict never ranks: those builds leave it out (`lift=False`); the route stage of every other
+    build measures it."""
+    import pcbc.route_native as RN
+    import pcbc.tool as T
+    from pcbc.language import load_board
+    from pcbc.place_native import place
+
+    seen: list = []
+    monkeypatch.setattr(RN, "lift_blockers", lambda design, out: seen.append(out))
+    board = _copy("blinky", tmp_path)
+    design = load_board(board)
+    pl = place(design, name="blinky", base=board.parent / "layout" / "blinky" / "routed")
+    RN.route_stage(design, pl.job, pl, name="blinky")
+    RN.route_stage(design, pl.job, pl, name="blinky", lift=False)
+    assert len(seen) == 1, "measured by default, left out with lift=False"
+    asked: list = []
+    monkeypatch.setattr(T, "build_of", lambda ctx, d=None, lift=True: asked.append(lift) or {"error": "stop"})
+    T._built_profile(SimpleNamespace(board=board), "x")
+    assert asked == [False]

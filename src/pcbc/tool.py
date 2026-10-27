@@ -1593,7 +1593,63 @@ def _kw(node, name):
     return None
 
 
+def _attached_to(places, ref: str) -> dict[str, str]:
+    """{part: the `to=` it is written with} for every part a `Place(to=)` hangs on `ref`, directly or through another
+    such part (`Place('C2', to='U1.VIN')` hangs C2 on U1; `Place('R9', to='C2.1')` hangs R9 on it too)."""
+    from .pcb_place import parse_refpin
+
+    out: dict[str, str] = {}
+    grow = True
+    while grow:
+        grow = False
+        for p in places:
+            if not p.to or p.ref in out or p.ref == ref:
+                continue
+            try:
+                target = parse_refpin(p.to)[0]
+            except ValueError:
+                continue
+            if target == ref or target in out:
+                out[p.ref] = p.to
+                grow = True
+    return out
+
+
+def _place_text(text: str, ref: str) -> str:
+    """`layout.core.py:N: Place(...)` for `ref`'s one-line Place() in a core text, or what places it when it has none."""
+    try:
+        node = _place_call(text, ref)
+    except Refused:
+        return "no Place() in layout.core.py (a part the placement puts down itself: a fiducial in a free spot)"
+    return f"layout.core.py:{node.lineno}: {text.split(chr(10))[node.lineno - 1][node.col_offset:node.end_col_offset]}"
+
+
+def _kw_text(node, src: str, name: str) -> str | None:
+    """The keyword `name=...` of a Place() call node as its line writes it, or None."""
+    for k in node.keywords:
+        if k.arg == name:
+            return f"{name}={ast.get_source_segment(src, k.value)}"
+    return None
+
+
+POSITION_KWS = ("at", "rot", "layer", "to", "toward", "gap", "edge", "overhang", "position", "style", "parent", "box", "transform",
+                "top", "right", "bottom", "left", "margin", "margin_top", "margin_right", "margin_bottom", "margin_left",
+                "translate_x", "translate_y", "from_box")
+"""The keywords of a Place() that say where its part goes: a move writes them anew (at=/rot=/layer=, or to=/toward=/gap=/
+rot=/layer=). Every other keyword the line writes (`reason=`, `locked=`) is kept as written."""
+
+
 def cmd_move(ctx: Ctx, a) -> dict:
+    """Rewrite the named part's one Place() line in the session overlay and place the board again. The call changes the
+    named part, and the parts a Place(to=) hangs on it (`_attached_to`, reported as such); every other part keeps its pose
+    and its line. When placing again would move any other part (the placement is solved as a whole: a relation's spot,
+    a derived outline's edge groups and fiducials follow the parts before them), nothing is written and each such part
+    is a fact, from and to, with its own line; `--accept REF[,REF...]` (fnmatch patterns) names the ones the call may
+    move as well. The named part's other keywords (`reason=`, `locked=`) stay as written; an `edge=` declaration is
+    replaced only with `--drop-edge` (it says the part stands on that board edge, face out, and a derived outline docks
+    its edge groups by it), and every keyword the new line no longer carries is listed (`replaced`)."""
+    from fnmatch import fnmatchcase
+
     from .check import check_text
     from .language import load_board
     from .place_native import emitted_text, place
@@ -1603,16 +1659,26 @@ def cmd_move(ctx: Ctx, a) -> dict:
     pose = next((p for p in st.poses if p.ref == a.ref), None)
     if pose is None:
         raise Refused([f"{a.ref} is not a placed part of this board"])
+    if sum(1 for x in (a.to, a.at, a.by) if x) > 1:
+        raise Refused(["move: --to, --at and --by each say where the part goes; give one"])
     ov = _overlay(board)
     text = ov.read_text() if ov.exists() else (board.parent / "layout.core.py").read_text()
     node = _place_call(text, a.ref)
+    src_line = text.split("\n")[node.lineno - 1]
     reason = _kw(node, "reason") or ""
     layer = _kw(node, "layer") or pose.layer
     rs = f", reason={reason!r}" if reason else ""
+    kept = [t for t in (_kw_text(node, text, k.arg) for k in node.keywords if k.arg not in POSITION_KWS and k.arg not in ("reason", None)) if t]
+    ks = "".join(f", {t}" for t in kept)
+    edge = _kw_text(node, text, "edge")
+    if edge and not getattr(a, "drop_edge", False):
+        raise Refused([f"layout.core.py:{node.lineno}: {src_line[node.col_offset:node.end_col_offset]} declares {edge}: the part stands on that board edge, face out "
+                       f"(a derived outline docks its edge groups by it), and the line `move` writes ({'to=' if a.to else 'at='}) does not carry it; the call replaces it only with --drop-edge"])
     if a.to:
         extra = (f", toward={a.toward!r}" if a.toward else "") + (f", gap={a.gap:g}" if a.gap is not None else "")
         rot = f", rot={a.rot:g}" if a.rot is not None else ""
-        new = f'Place({a.ref!r}, to={a.to!r}{extra}{rot}, layer={layer!r}{rs})'
+        new = f'Place({a.ref!r}, to={a.to!r}{extra}{rot}, layer={layer!r}{rs}{ks})'
+        wrote = {"to", "toward", "gap", "rot", "layer"}
     else:
         x, y = pose.at
         if a.by:
@@ -1621,7 +1687,9 @@ def cmd_move(ctx: Ctx, a) -> dict:
         if a.at:
             x, y = (float(s) for s in a.at.split(","))
         rot = a.rot if a.rot is not None else pose.rot
-        new = f'Place({a.ref!r}, at=({round(x, 4):g}, {round(y, 4):g}), rot={rot:g}, layer={layer!r}{rs})'
+        new = f'Place({a.ref!r}, at=({round(x, 4):g}, {round(y, 4):g}), rot={rot:g}, layer={layer!r}{rs}{ks})'
+        wrote = {"at", "rot", "layer"}
+    replaced = [t for t in (_kw_text(node, text, k.arg) for k in node.keywords if k.arg in POSITION_KWS and k.arg not in wrote) if t]
     lines = text.split("\n")
     ln = node.lineno - 1
     src = lines[ln]
@@ -1637,11 +1705,36 @@ def cmd_move(ctx: Ctx, a) -> dict:
     pl = place(design, name=st.name, base=board.parent / "layout" / st.name / "routed")
     if pl.error or pl.orient_error:
         raise Refused([f"placement refused the move (layout.core.py:{node.lineno}: {new}): {pl.error or pl.orient_error}"])
+    old = {p.ref: p for p in st.poses}
+    changed = [p for p in pl.poses if p.ref in old and (tuple(old[p.ref].at) != tuple(p.at) or old[p.ref].rot != p.rot or old[p.ref].layer != p.layer)]
+    attached = _attached_to(getattr(design, "places", ()) or (), a.ref)
+    accept = [x.strip() for x in (getattr(a, "accept", None) or "").split(",") if x.strip()]
+
+    def why(ref: str) -> str | None:
+        if ref == a.ref:
+            return "named"
+        if ref in attached:
+            return f"attached: its Place(to={attached[ref]!r}) hangs it on {a.ref}"
+        hit = next((pat for pat in accept if fnmatchcase(ref, pat)), None)
+        return f"accepted (--accept {hit})" if hit else None
+
+    def row(p) -> dict:
+        return {"ref": p.ref, "from": {"at": _pt(old[p.ref].at), "rot": old[p.ref].rot, "layer": old[p.ref].layer}, "to": {"at": _pt(p.at), "rot": p.rot, "layer": p.layer}}
+
+    others = [p for p in changed if why(p.ref) is None]
+    if others:
+        def pose_t(q) -> str:
+            return f"({q.at[0]:g},{q.at[1]:g}) rot {q.rot:g}" + (f" on {q.layer}" if q.layer != pose.layer else "")
+
+        raise Refused(
+            [f"nothing was moved: placed again with layout.core.py:{node.lineno} as {new}, the placement moves {len(others)} part(s) the call does not name "
+             f"and no Place(to=) hangs on {a.ref} (the board is placed as a whole: a relation's spot, a derived outline's edge groups and the fiducials follow the parts placed before them)"]
+            + [f"{p.ref} would move from {pose_t(old[p.ref])} to {pose_t(p)}: {_place_text(cand, p.ref)}" for p in others]
+        )
     fails = check_text(pl.job, emitted_text(design, pl, name=st.name))
     if fails:
         raise Refused([f"the place-only board fails its check after the move (layout.core.py:{node.lineno}: {new}): " + "; ".join(fails)])
-    old = {p.ref: p for p in st.poses}
-    changed = [{"ref": p.ref, "from": {"at": _pt(old[p.ref].at), "rot": old[p.ref].rot}, "to": {"at": _pt(p.at), "rot": p.rot}} for p in pl.poses if p.ref in old and (tuple(old[p.ref].at) != tuple(p.at) or old[p.ref].rot != p.rot or old[p.ref].layer != p.layer)]
+    moved = [{**row(p), "why": why(p.ref)} for p in changed]
     before = _open_counts(ctx.scene)
     ov.parent.mkdir(parents=True, exist_ok=True)
     ov.write_text(cand)
@@ -1661,7 +1754,11 @@ def cmd_move(ctx: Ctx, a) -> dict:
     after = _open_counts(ctx.scene)
     clash = _audit_rows(ctx, only_session=True)
     note = "the session board's outline, fiducial keepouts, silk marks and plane pours are now the new placement's (the build fits the routed outline again); the generated copper is the old placement's until `pcbc tool preview`"
-    return {"ok": True, "line": node.lineno, "place": new, "note": note, "moved": changed, "placement": {"report": pl.report, "notes": pl.notes}, "clashes": clash, "open_before": before, "open_after": after}
+    out = {"ok": True, "line": node.lineno, "place": new, "was": src_line[node.col_offset:node.end_col_offset], "note": note, "moved": moved,
+           "placement": {"report": pl.report, "notes": pl.notes}, "clashes": clash, "open_before": before, "open_after": after}
+    if replaced:
+        out["replaced"] = replaced
+    return out
 
 
 # --- check -------------------------------------------------------------------------------------------
@@ -2304,7 +2401,7 @@ def _item_rows(base: dict, cand: dict, lines=None) -> list[dict]:
             continue
         # KiCad reports one corner twice, the same two tracks each time (S1buck): the second is its own row.
         nth[it["id"]] += 1
-        rows.append({"key": f"drc_item:{it['id']}" + (f" #{nth[it['id']]}" if nth[it["id"]] > 1 else ""), "kind": "new", "fact": f"KiCad DRC: {', '.join(on)}: {it['text']} — a new item on this commit's lines; {AS_IS} has no such item", "baseline": None})
+        rows.append({"key": f"drc_item:{it['id']}" + (f" #{nth[it['id']]}" if nth[it["id"]] > 1 else ""), "kind": "new", "fact": f"KiCad DRC: {', '.join(on)}: {it['text']} — a new item on this commit's lines; {AS_IS} has no such item", "baseline": None, "lines": list(on)})
     return rows
 
 
@@ -2394,10 +2491,11 @@ def build_verdict(ctx: Ctx, d: Path, design=None) -> dict:
 
 def _built_profile(ctx2: Ctx, name: str) -> dict:
     """The build of a variant (`build_of`, under `tool/variants/<name>/build/`), shown in its session copy, and the
-    build's verdict on it (`build_verdict`)."""
+    build's verdict on it (`build_verdict`). A variant's build measures no blockers of an open link (`lift=False`): that
+    is the open link's move text, which the verdict carries and never ranks (`verdict_profile`'s `build_error`)."""
     t0 = time.perf_counter()
     d = session_dir(ctx2.board) / "variants" / name / "build"
-    got = build_of(ctx2, d=d)
+    got = build_of(ctx2, d=d, lift=False)
     step = got.get("step") or {}
     err = got.get("error") or step.get("error")
     if err:
@@ -2465,7 +2563,7 @@ def commit_groups(ctx: Ctx, rows) -> list[dict]:
         g["lines"].append({"line": n, "h": h, "text": line})
     out = [groups[k] for k in sorted(groups)]
     for ref, m in sorted(st.moved.items()):
-        out.append({"label": f"the move of {ref}", "restore": [m["line"]], "lines": [{"line": m["line"], "h": "", "text": m["place"]}]})
+        out.append({"label": f"the move of {ref}", "ref": ref, "restore": [m["line"]], "lines": [{"line": m["line"], "h": "", "text": m["place"]}]})
     if st.staged:
         real = ctx.board.parent / "layout.core.py"
         rl = (real.read_text() if real.exists() else "").split("\n")
@@ -2480,28 +2578,245 @@ def _lines_said(g: dict) -> str:
     return f"{g['label']}, {span}" + (f" ({', '.join(hs)})" if hs else "") + (" as the commit writes them" if "calls" in g else (" as the file has them" if "staged" in g else ""))
 
 
+JOBS_ENV = "PCBC_TOOL_JOBS"
+"""How many attribution builds `commit` runs at once (`attribute`): a whole number, at least 1. Unset: up to 4, one fewer
+than the machine's CPUs."""
+
+
+def tool_jobs() -> int:
+    v = os.environ.get(JOBS_ENV)
+    if v:
+        try:
+            return max(1, int(v))
+        except ValueError:
+            raise Refused([f"{JOBS_ENV}={v!r}: the number of attribution builds run at once is a whole number"])
+    return max(1, min(4, (os.cpu_count() or 2) - 1))
+
+
+def _span(ks) -> str:
+    """Group numbers (0-based in, 1-based out) as runs: `1-3+7`."""
+    ns = sorted(k + 1 for k in ks)
+    out, i = [], 0
+    while i < len(ns):
+        j = i
+        while j + 1 < len(ns) and ns[j + 1] == ns[j] + 1:
+            j += 1
+        out.append(str(ns[i]) if i == j else f"{ns[i]}-{ns[j]}")
+        i = j + 1
+    return "+".join(out)
+
+
+def group_nets(ctx: Ctx, g: dict) -> set[str] | None:
+    """The nets a group of the commit's lines lays copper on (its locks', reserved spots' and Omits' nets); for a move, the
+    nets of the moved part's pads; None for the lines `uncommit` takes out (any net)."""
+    st = ctx.st
+    if "calls" in g:
+        hs = {x["h"] for x in g["lines"]}
+        nets = {e.piece.net for e in st.entries if e.h in hs} | {r["net"] for r in st.reserves if r["h"] in hs} | {o["net"] for o in st.omits if o["h"] in hs}
+        return {n for n in nets if n}
+    if g.get("ref"):
+        return {it.net for it in ctx.scene.items if it.kind == "pad" and it.net and it.owner.split("@")[0].split(".")[0] == g["ref"]}
+    return None
+
+
+_KEY_NET = re.compile(r"^(?:unconnected|router_open|unrouted|open|islands|bar|slots|joint):([^ :]+)")
+_LINE_REF = re.compile(r"layout\.core\.py:(\d+)")
+_DRC_COUNT = re.compile(r"^KiCad DRC: (\d+) \S+ item\(s\) of type \S+ on this commit's build, (\d+) on ")
+_BAR_MICRO = re.compile(r"^\S+: (\d+) micro segment\(s\) on this commit's build, (\d+) on ")
+
+
+def fact_nets(w: dict, nets: set[str]) -> set[str]:
+    """The nets a worse row is about: the one its key names (`unconnected:GND`, `bar:CC2 micro`, ...), else every net of
+    `nets` its fact names as a word."""
+    m = _KEY_NET.match(w["key"])
+    if m:
+        return {m.group(1)}
+    return {n for n in nets if re.search(rf"(?<![\w.]){re.escape(n)}(?![\w])", w["fact"])}
+
+
+def _variant_job(board: str, st_bytes: bytes, name: str, calls, restore, staged, switches) -> dict:
+    """One attribution build in a worker process (`attribute`): the session copy, built and judged as `_built_profile`."""
+    st = pickle.loads(st_bytes)
+    ctx = Ctx(Path(board), None, st, [], [], None, {}, [], 0.0)
+    with switch_env(switches):
+        try:
+            return _built_profile(_variant_ctx(ctx, name, calls=calls, restore=restore, staged=staged), name)
+        except Refused as exc:  # its facts, not the exception: it does not cross a process whole
+            return {"error": "; ".join(exc.facts), "s": 0.0}
+
+
+def _orphan_watch(parent: int) -> None:
+    """A worker's initializer: a thread that ends the worker once its parent is gone (a killed commit leaves no build
+    running behind it)."""
+    import threading
+
+    def watch() -> None:
+        while os.getppid() == parent:
+            time.sleep(1.0)
+        os._exit(1)
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
+def _without(ctx: Ctx, groups: list[dict], sets) -> dict:
+    """{set of group indices: the verdict profile of the build of the candidate without those groups' lines}, the builds
+    run at once in up to `tool_jobs()` processes. A build that refuses is `{"error": ...}`."""
+    specs = []
+    for S in sets:
+        name = f"without-{_span(S)}"
+        calls = [c for k in sorted(S) for c in groups[k].get("calls", ())]
+        restore = [ln for k in sorted(S) for ln in groups[k].get("restore", ())]
+        staged = [] if any("staged" in groups[k] for k in S) else None
+        specs.append((S, name, calls, restore, staged))
+    jobs = min(tool_jobs(), len(specs))
+    out: dict = {}
+    if jobs <= 1:
+        for S, name, calls, restore, staged in specs:
+            try:
+                out[S] = _built_profile(_variant_ctx(ctx, name, calls=calls, restore=restore, staged=staged), name)
+            except Refused as exc:
+                out[S] = {"error": "; ".join(exc.facts), "s": 0.0}
+        return out
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    st_bytes = pickle.dumps(ctx.st, protocol=5)
+    with ProcessPoolExecutor(max_workers=jobs, mp_context=multiprocessing.get_context("spawn"), initializer=_orphan_watch, initargs=(os.getpid(),)) as pool:
+        futs = {pool.submit(_variant_job, str(ctx.board), st_bytes, name, calls, restore, staged, dict(ctx.st.switches or {})): S for S, name, calls, restore, staged in specs}
+        for f, S in futs.items():
+            out[S] = f.result()
+    return out
+
+
 def attribute(ctx: Ctx, groups: list[dict], base: dict, worse: list[dict]) -> dict:
-    """Which of the commit's groups make each worse fact: with one group, that group (the baseline is the file without
-    it); with several, a build of the candidate without each group in turn, and the groups whose absence clears the
-    fact. Returns {"causes": {key: [group index]}, "builds": [...]}."""
+    """Which of the commit's groups of lines make each worse fact. Returns {"causes": {key: [cause]}, "how": {key: how},
+    "builds": [...], "rounds": n}, a cause a list of group indices (one group, or several left out together).
+
+    With one group, that group (the baseline is the file without it). Else, with no build:
+      - a fact that names the commit's lines (a KiCad DRC item on them, a gate fact naming `layout.core.py:N`): the groups
+        holding those lines (how `lines`);
+      - a rise in a KiCad DRC count, or in a net's micro segments (`copper_bar`; KiCad's track_segment_length items, both
+        under 0.2 mm), that the new items of that type (on that net) on the commit's lines account for: their groups.
+    The rest by builds of the candidate without some of its groups (`_without`; the baseline is the build without all of
+    them, so it needs none), round by round, each round's builds at once (how `builds`):
+      1. per fact, without the groups on the nets it is about (`fact_nets`, `group_nets`; a move: its part's nets), and
+         without every other group;
+      2. a set of groups whose absence clears a fact is halved, each half built without, down to one group: a group whose
+         absence alone clears it is a cause; where neither half's does, the set is (how `together`, left out together).
+    Every set whose absence clears a fact is searched, so a group whose absence alone clears it is found wherever it is
+    (provided leaving out more lines never brings back a fact leaving out fewer cleared).
+    One-out per group (r4) cost a build per group: 28 builds of about 4.5 minutes each for trial 3's c3_usb arm A."""
+    t0 = time.perf_counter()
     causes: dict = {w["key"]: [] for w in worse}
-    builds = []
+    how: dict = {}
+    builds: list = []
     if len(groups) == 1:
         for w in worse:
-            causes[w["key"]] = [0]
-        return {"causes": causes, "builds": builds, "how": "one group"}
-    for k, g in enumerate(groups):
-        ctx2 = _variant_ctx(ctx, f"without-{k + 1}", calls=g.get("calls", ()), restore=g.get("restore", ()), staged=g.get("staged"))
-        prof = _built_profile(ctx2, f"without-{k + 1}")
-        if prof.get("error"):
-            builds.append({"group": g["label"], "error": prof["error"], "s": prof["s"]})
+            causes[w["key"]] = [[0]]
+            how[w["key"]] = "one group"
+        return {"causes": causes, "how": how, "builds": builds, "rounds": 0, "wall_s": 0.0}
+    at_line = {x["line"]: k for k, g in enumerate(groups) for x in g["lines"]}
+    rest = []
+    for w in worse:
+        ns = [int(x.rsplit(":", 1)[1]) for x in w.get("lines") or ()] if w["key"].startswith("drc_item:") else [int(n) for n in _LINE_REF.findall(w["fact"])]
+        ks = sorted({at_line[n] for n in ns if n in at_line})
+        if ks:
+            causes[w["key"]] = [[k] for k in ks]
+            how[w["key"]] = "lines"
+        else:
+            rest.append(w)
+    for w in list(rest):
+        if w["key"].startswith("drc:"):
+            m = _DRC_COUNT.match(w["fact"])
+            head = "drc_item:" + w["key"][4:] + " |"
+            on = ""
+        elif w["key"].startswith("bar:") and w["key"].endswith(" micro"):
+            # copper_bar's micro segments are KiCad's track_segment_length items (both: under 0.2 mm, `dru.py`)
+            m = _BAR_MICRO.match(w["fact"])
+            head = "drc_item:warning:track_segment_length |"
+            on = f"[{w['key'][4:-6]}]"
+        else:
             continue
-        left = {w["key"] for w in judge(base, prof)["worse"]}
-        builds.append({"group": g["label"], "worse_left": sorted(left), "s": prof["s"]})
-        for w in worse:
-            if w["key"] not in left:
-                causes[w["key"]].append(k)
-    return {"causes": causes, "builds": builds, "how": "a build without each group"}
+        if m is None:
+            continue
+        items = [x for x in worse if x["key"].startswith(head) and on in x["key"] and how.get(x["key"]) == "lines"]
+        if items and len(items) >= int(m.group(1)) - int(m.group(2)):
+            ks = sorted({c[0] for x in items for c in causes[x["key"]]})
+            causes[w["key"]] = [[k] for k in ks]
+            how[w["key"]] = "items"
+            rest.remove(w)
+    if not rest:
+        return {"causes": causes, "how": how, "builds": builds, "rounds": 0, "wall_s": _r(time.perf_counter() - t0, 3)}
+    ALL = frozenset(range(len(groups)))
+    left: dict = {ALL: set()}  # the build without every group is the baseline: nothing is worse
+
+    def test(sets) -> None:
+        todo = [S for S in dict.fromkeys(sets) if S not in left]
+        if not todo:
+            return
+        for S, prof in _without(ctx, groups, todo).items():
+            label = "; ".join(groups[k]["label"] for k in sorted(S))
+            if prof.get("error"):
+                builds.append({"without": label, "groups": _span(S), "error": prof["error"], "s": prof.get("s")})
+                left[S] = {w["key"] for w in worse}
+                continue
+            got = {x["key"] for x in judge(base, prof)["worse"]}
+            builds.append({"without": label, "groups": _span(S), "worse_left": sorted(got & set(causes)), "s": prof.get("s")})
+            left[S] = got
+
+    gnets = [group_nets(ctx, g) for g in groups]
+    every = set().union(*(n for n in gnets if n is not None))
+    first: dict = {}
+    for w in rest:
+        fn = fact_nets(w, every)
+        S = frozenset(k for k in ALL if gnets[k] is None or gnets[k] & fn) if fn else ALL
+        first.setdefault(S or ALL, set()).add(w["key"])
+    rounds = 0
+    split = {S: ALL - S for S in first if S != ALL}
+    if split:
+        rounds += 1
+        test([x for S, C in split.items() for x in (S, C)])
+    nodes = []
+    for S, keys in first.items():
+        C = split.get(S)
+        if C is None:
+            nodes.append((ALL, keys))
+            continue
+        cs, cc = keys - left[S], keys - left[C]
+        if cs:
+            nodes.append((S, cs))
+        if cc:
+            nodes.append((C, cc))
+        for k in keys - cs - cc:
+            causes[k].append(sorted(ALL))
+            how[k] = "together"
+    while nodes:
+        plan, want = [], []
+        for S, keys in nodes:
+            if len(S) == 1:
+                for k in keys:
+                    causes[k].append(sorted(S))
+                    how[k] = "builds"
+                continue
+            ks = sorted(S)
+            A, B = frozenset(ks[: len(ks) // 2]), frozenset(ks[len(ks) // 2:])
+            plan.append((S, keys, A, B))
+            want += [A, B]
+        if not plan:
+            break
+        rounds += 1
+        test(want)
+        nodes = []
+        for S, keys, A, B in plan:
+            ca, cb = keys - left[A], keys - left[B]
+            for k in keys - ca - cb:
+                causes[k].append(sorted(S))
+                how[k] = "together" if how.get(k) != "builds" else "builds"
+            if ca:
+                nodes.append((A, ca))
+            if cb:
+                nodes.append((B, cb))
+    return {"causes": causes, "how": how, "builds": builds, "rounds": rounds, "wall_s": _r(time.perf_counter() - t0, 3)}
 
 
 def _is_move(g: dict) -> bool:
@@ -2582,21 +2897,35 @@ def _commit_verdict(ctx: Ctx, rows, base: dict, src: str) -> dict:
             worse = [w for w in worse if w not in excused]
             if not worse:
                 return {**doc, "refuse": []}
-    att = attribute(ctx, groups, base, worse) if groups else {"causes": {w["key"]: [] for w in worse}, "builds": [], "how": "no lines"}
+    att = attribute(ctx, groups, base, worse) if groups else {"causes": {w["key"]: [] for w in worse}, "how": {}, "builds": [], "rounds": 0, "wall_s": 0.0}
     facts, rows_out = [], []
     for w in worse:
         what = {"new": "new: the build of layout.core.py as it is has no such fact", "worse": f"worse: the build of layout.core.py as it is has: {w['baseline']}", "changed": f"changed, and this gate's numbers are not ranked: the build of layout.core.py as it is has: {w['baseline']}", "open": "new"}.get(w["kind"], "worse than the build of layout.core.py as it is")
-        cs = [groups[k] for k in att["causes"].get(w["key"], [])]
-        if att["how"] == "one group":
+        cause = sorted(att["causes"].get(w["key"], []), key=lambda c: (len(c), c))
+        kind = att["how"].get(w["key"])
+        cs = [groups[k] for c in cause for k in c]
+        if kind == "one group":
             why = f"the commit's one group of lines: {_lines_said(cs[0])}"
-        elif cs:
-            why = "it goes when these are left out (a build without each group of the commit's lines in turn): " + "; ".join(_lines_said(g) for g in cs)
+        elif kind == "lines":
+            why = "it is on these of the commit's lines (the fact names them): " + "; ".join(_lines_said(g) for g in cs)
+        elif kind == "items":
+            why = "the new items of this type on the commit's lines (each its own fact) account for the rise: " + "; ".join(_lines_said(g) for g in cs)
+        elif cause:
+            single = [groups[c[0]] for c in cause if len(c) == 1]
+            joint = [c for c in cause if len(c) > 1]
+            parts = []
+            if single:
+                parts.append("it goes when any one of these is left out: " + "; ".join(_lines_said(g) for g in single))
+            for c in joint:
+                parts.append("it goes when these are left out together, and stays when either half of them is: " + "; ".join(_lines_said(groups[k]) for k in c))
+            why = " | ".join(parts) + " (builds of the candidate without groups of its lines, halved down from the groups on its nets)"
         else:
-            why = f"it stays when any one of the commit's {len(groups)} groups of lines is left out (a build without each in turn): " + "; ".join(_lines_said(g) for g in groups)
+            why = f"no build of the candidate without some of its {len(groups)} groups of lines clears it: " + "; ".join(_lines_said(g) for g in groups)
         facts.append(f"{w['fact']} ({what}); {why}")
-        rows_out.append({**{k: w[k] for k in ("kind", "fact", "baseline")}, "lines": [x for g in cs for x in g["lines"]], "groups": [g["label"] for g in cs]})
-    doc["time"]["attribution_s"] = _r(sum(b.get("s") or 0 for b in att["builds"]), 3)
-    return {**doc, "refuse": facts, "worse": rows_out, "attribution": {"how": att["how"], "builds": att["builds"]}}
+        rows_out.append({**{k: w[k] for k in ("kind", "fact", "baseline")}, "lines": [x for g in cs for x in g["lines"]], "groups": [g["label"] for g in cs], "attributed_by": kind or "none"})
+    doc["time"]["attribution_s"] = att.get("wall_s")
+    doc["time"]["attribution_builds"] = len(att["builds"])
+    return {**doc, "refuse": facts, "worse": rows_out, "attribution": {"rounds": att["rounds"], "jobs": tool_jobs(), "builds": att["builds"]}}
 
 
 def _roots(ctx: Ctx) -> list:
@@ -2745,7 +3074,7 @@ def _obj_doc(o) -> dict:
     return {"kind": o.kind, "net": o.net, "layer": o.layer or list(o.layers or ())}
 
 
-def build_of(ctx: Ctx, d: Path | None = None) -> dict:
+def build_of(ctx: Ctx, d: Path | None = None, lift: bool = True) -> dict:
     """The build of the candidate, in process: `layout.core.py` as `commit` would write it, placed (`place_native.place`,
     as the build places it: core copper sets a derived outline's routing box) and routed by `layout_job`, the build's
     own route stage — patterns, fanout, taps, the router, stitching, relax, prune, merge, the adoption passes, the
@@ -2775,7 +3104,7 @@ def build_of(ctx: Ctx, d: Path | None = None) -> dict:
         return {"error": f"placement refused: {pl.error or pl.orient_error}", "text": text}
     kept = _frozen(pl)
     t_place = time.perf_counter() - t0
-    step = layout_job(design, out=d / "layout.kicad_pcb", board=ctx.board, name=st.name, placement=pl)
+    step = layout_job(design, out=d / "layout.kicad_pcb", board=ctx.board, name=st.name, placement=pl, lift=lift)
     if not step.get("error"):
         # The build's verdict on this board (`build_verdict`) reads the route stage's own record, as the build does.
         (d / STEP_FILE).write_bytes(pickle.dumps(step, protocol=5))
@@ -3711,6 +4040,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--to")
     p.add_argument("--toward")
     p.add_argument("--gap", type=float)
+    p.add_argument("--accept", help="REF[,REF...] (fnmatch patterns): parts the call may move besides the named one and those a Place(to=) hangs on it")
+    p.add_argument("--drop-edge", action="store_true", help="replace the part's edge= declaration with the line move writes")
     add("check", "in-process: connectivity, every clearance, the session copper's own rules, the build's text gates")
     add("kicad", "KiCad DRC (refill) and the plane gate on the session board")
     p = add("show", "a PNG of a region, net or link")

@@ -116,9 +116,9 @@ part.py files (read off the pads).
 | Board | Errors (the build stops) | Warnings (a requirement goes `not_checked`) |
 |---|---|---|
 | blinky | none | VCC has no `Rail()`; LED has no `volts=`; `NetReq(VCC)` has no source |
-| buck | `path.no_temp_rise` ×3 (SW 2 A, 5V 2 A, VIN 1.36 A) | VIN, 5V have no `Rail()`; SW has no `volts=`/`rise_ps=` (hot-loop budget); FB has no `noise_mv=`; the input `Loop` has no `max_nh=`; FB, BOOT, EN have no `volts=`; 5 statements with no source |
+| buck | `path.no_temp_rise` ×3 (SW 2 A, 5V 2 A, VIN 1.36 A) | VIN, 5V have no `Rail()`; SW has no `volts=`/`rise_ps=` (hot-loop budget); FB has no `noise_mv=`; the input `Loop` has no `max_nh=`; FB, BOOT, EN have no `volts=`; 6 statements with no source |
 | c3_usb | `path.no_temp_rise` ×2 (VBUS, 3V3 0.5 A), `thermal.no_rise` (U1.49 0.35 W) | VBUS, 3V3 have no `Rail()`; the USB pair has no `skew_ps=`/`uncoupled_mm=` (the USB 2.0 file cites only 90 Ω ±15 %); 8 signal nets have no `volts=`; 5 statements with no source |
-| node | `path.no_temp_rise` ×3 (VBUS 1 A, LOAD 1 A, 3V3 1 A), `thermal.no_rise` (U1.49 0.35 W) | as c3_usb, plus T_DIV, T_OUT have no `noise_mv=`; 14 signal nets have no `volts=` |
+| node | `path.no_temp_rise` ×3 (VBUS 1 A, LOAD 1 A, 3V3 1 A), `thermal.no_rise` (U1.49 0.35 W) | as c3_usb, plus T_DIV, T_OUT have no `noise_mv=`; 14 signal nets have no `volts=`; 7 statements with no source |
 
 Every error is a silent default of the Python tree made a required input (audit-numbers #8, #9): the Python boards were
 sized at a 10 °C rise nobody wrote. None of them is converted to a number, because the converter invents none.

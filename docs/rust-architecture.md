@@ -70,7 +70,8 @@ Design
 
 `PartDef` is the truth about a component (§0.1 layer 1): name, MPN, manufacturer, LCSC number, the symbol's pins (name,
 electrical type, unit, the pad numbers each name lands on), the footprint's pads, the body box, optional pins,
-declared symmetry, and models (`spice=`, `thermal=`) each with its source. The pin → pad map is proven when the part
+declared symmetry, and a vendor SPICE model file (`spice_model=`; its provenance and the part's thermal data join the
+model with the SPICE stage, step 6). The pin → pad map is proven when the part
 loads: a symbol pin whose pad is not on the footprint is a fact on the part file, before any board uses it.
 
 A fetched part is a directory: `part.star` plus the `.kicad_sym`, `.kicad_mod` and 3D files `pcbc fetch` writes. In a

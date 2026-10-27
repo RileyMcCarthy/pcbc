@@ -73,7 +73,9 @@ declared symmetry, and models (`spice=`, `thermal=`) each with its source. The p
 loads: a symbol pin whose pad is not on the footprint is a fact on the part file, before any board uses it.
 
 A fetched part is a directory: `part.star` plus the `.kicad_sym`, `.kicad_mod` and 3D files `pcbc fetch` writes. In a
-board, `U1 = part("components/TI/TPS54202DDCR")` loads it, and `U1("U1", VIN=VIN, ...)` places one instance. `part.star`
+board, `U1 = part("components/TI/TPS54202DDCR")` loads it, and `U1("U1", VIN=VIN, ...)` places one instance. A pin whose
+name is not an identifier is bound with `**{"3V3": V33}`; a pin named by a bare number is bound with `p1=` (a keyword
+cannot be `1=`), the one spelling for it. Through-hole is read off the footprint's pads, never declared. `part.star`
 is evaluated hermetically with only `Component()` in scope; fetched text in it is string literals (§4d). Generic chip
 passives are `Resistor()`/`Capacitor()` with a `package=`, and their land is the vendored KiCad one named by
 the package; this is the only part kind pcbc supplies itself.
@@ -159,7 +161,8 @@ Every requirement ends as one `Verdict { req: ReqId, status: pass | fail | not_c
 [Measure], affects: [Span], reason }`. `Checker` names the tool and its version (`kicad-cli 10.0.1 DRC`, `ngspice 44`,
 `pcbc closed-form microstrip`), `Measure` is `{ name, measured, limit, unit, where }`, and `affects` lists the requirement
 line plus every decision and gen line on its subject. `pcbc check` (step 1) already emits the list: each requirement
-`not_checked` with the stage that will check it, or `fail` when loading proved it unmeetable. The commit gate of the AI
+`not_checked` with the stage that will check it, or `not_checked` at stage `spec` naming the fact that blocks it (a
+missing input, a subject that does not resolve). `pass` and `fail` are only ever written by a checker that measured. The commit gate of the AI
 session is a verdict difference: nothing that passed fails, nothing that was checked becomes unchecked.
 
 ## 6. The stage pipeline
@@ -227,6 +230,11 @@ would have produced are `not_checked`, never silently skipped.
 | `volts=` read as peak for clearance and rms for creepage | `volts=` is DC/peak; `volts_rms=` is separate | #12. |
 | Net names as free strings registered on first use | A pin binds only a declared net | An undeclared name was a typo that made a new net. |
 | Two ways to bind a two-pin part's pins (`p1`/`P1`) | `p1=`/`p2=` only | Duplicate spelling. |
+| An undeclared `NetReq` per net with only `kind=` | dropped by the converter | It stated no number. |
+| `Component(kind="th")` in `part.py` | read off the footprint's pads | `pcbc fetch` copied a fact the footprint already holds. |
+| `NetReq(max_mm=)` | `NetReq(span_mm=)` | One name per property: `max_mm` read as a length budget beside `Path(length_mm=)`. |
+| `NetReq(class_name=)` | gone | Net classes are compiled from requirements. |
+| Python keyword order (`f(**d, x=1)`) | keywords before `**` | Starlark's rule; the converter reorders. |
 | `Led()` (pcbc's pins on KiCad's land) | gone; an LED is a fetched part (§4d) | Its orientation matters, so it must be the LCSC pair; no example uses `Led()`. |
 | Bridge / untied-ground checks in the route gate (`build._bridge_gate`) | `pcbc check` | It needs only the netlist (audit-checks G5). |
 | `DEFAULT_MATCH_MM["clock"]`, compile `tolerances`, `spacing_w`, `CompiledClass` via defaults, `EDGE_CLEAR` | not ported | Dead code (#6, #7, #24, #59, #91). |
@@ -244,7 +252,8 @@ directories with their symbol and footprint parsed), and reports: load errors as
 (every required pin bound, no pin that is not on the part, refs unique, nets declared); the part library (pins with no
 pad, LCSC number where the fab profile's assembly requires one, generic passive packages known); the spec (every subject
 resolves to declared nets and real pads, every required input present, `not_checked` holes as warnings); grounds and
-bridges; and the requirement list with verdicts. The stamp lists every file read with its sha-256. Other subcommands
+bridges; and the requirement list with verdicts. The stamp lists every file read with its sha-256. `pcbc lang [--json]`
+prints the language table and `pcbc explain <code>` a fact code's meaning. Other subcommands
 (`build`, `sch`, `place`, `route`, `verify`, `fab`, `tool`, `fetch`) exist and exit 2 naming the migration step that
 brings them. `tools/migrate_board.py` converts a `board.py` (and its parts' `part.py`) to Starlark.
 
@@ -259,3 +268,9 @@ brings them. `tools/migrate_board.py` converts a `board.py` (and its parts' `par
    fab). Port it with fetch (step 8), or earlier?
 5. Pair skew: the USB 2.0 standard file carries only the 90 Ω ±15 % it can cite; the 0.5 mm TI app-note skew is not
    carried. Which document should the USB skew budget cite?
+6. The 2-layer JLC profile keeps 0.127 mm track and clearance, cited as pcbc's margin over JLC's published 0.10 mm
+   (audit-numbers #87). Keep it as an owner preference (and write it in direction.md), or use JLC's 0.10?
+7. A signal net with no `volts=` is one aggregated warning (its clearance is the fab minimum, which IPC-2221B B2 holds
+   to 15 V). Should every net's voltage be required, or derived from the supply pins of the parts that drive it?
+8. Through-hole-only parts stay exempt from the LCSC requirement (as in Python). Correct for JLC's SMT line; a TH
+   assembly service would need its own profile field.

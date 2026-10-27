@@ -1,0 +1,476 @@
+#!/usr/bin/env python3
+"""Convert a Python board.py (and the part.py of every part it loads) to Starlark for the Rust pcbc.
+
+    python3 tools/migrate_board.py examples/buck/buck.py [--out examples/buck/buck.star] [--json]
+
+The conversion is read from the file's syntax tree, never by running it. It keeps every comment and every statement it
+does not need to change verbatim, rewrites what the language changed (docs/rust-architecture.md §9), and lists each
+change. It never invents a number: an input the stricter spec needs and the file does not give stays absent, and
+`pcbc check` reports it.
+
+part.star is written beside each part.py (the board's own copy of the part; the owner's files are converted on copies).
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import io
+import json
+import pathlib
+import sys
+import tokenize
+
+NET_KIND = {"switch_node": "switch", "analog": "analog"}
+DROPPED_NET_KINDS = {"power", "digital", "generic"}
+PAIR_STANDARDS = {"usb_hs": ("@pcbc//std/usb.star", "usb2_hs", {"z_diff_ohm": 90})}
+COMPONENT_FIELDS = {
+    "name", "prefix", "mpn", "manufacturer", "lcsc", "footprint", "symbol", "body_mm", "optional_pins", "symmetric",
+    "spice_model", "value",
+}
+
+
+class Report:
+    def __init__(self, board: str) -> None:
+        self.board = board
+        self.changes: list[dict] = []
+        self.unconverted: list[dict] = []
+
+    def change(self, line: int, what: str, why: str) -> None:
+        self.changes.append({"line": line, "change": what, "why": why})
+
+    def refuse(self, line: int, what: str) -> None:
+        self.unconverted.append({"line": line, "what": what})
+
+
+def src(node: ast.AST) -> str:
+    """Python source for a node, with every string literal double-quoted (the files' own style)."""
+    text = ast.unparse(node)
+    out = []
+    for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+        if tok.type == tokenize.STRING and tok.string.startswith("'"):
+            out.append((tok, json.dumps(ast.literal_eval(tok.string), ensure_ascii=False)))
+    for tok, new in reversed(out):
+        (_, c0), (_, c1) = tok.start, tok.end  # unparse writes one line
+        text = text[:c0] + new + text[c1:]
+    return text
+
+
+def call(name: str, args: list[str], kwargs: list[tuple[str, str]]) -> str:
+    parts = args + [f"{k}={v}" if k else v for k, v in kwargs]
+    one = f"{name}({', '.join(parts)})"
+    if len(one) <= 118:
+        return one
+    return f"{name}(\n" + "".join(f"    {p},\n" for p in parts) + ")"
+
+
+def kwargs_of(c: ast.Call) -> list[tuple[str | None, ast.expr]]:
+    return [(k.arg, k.value) for k in c.keywords]
+
+
+def kw_src(pairs: list[tuple[str | None, ast.expr]]) -> list[tuple[str, str]]:
+    return [(k, src(v)) if k else ("", "**" + src(v)) for k, v in pairs]
+
+
+def const(node: ast.expr):
+    return node.value if isinstance(node, ast.Constant) else None
+
+
+def callee(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Expr):
+        node = node.value
+    if isinstance(node, ast.Assign):
+        node = node.value
+    if isinstance(node, ast.Call):
+        f = node.func
+        if isinstance(f, ast.Name):
+            return f.id
+        if isinstance(f, ast.Call) and isinstance(f.func, ast.Name):
+            return f.func.id + "()"
+    return None
+
+
+def first_call(stmt: ast.stmt) -> ast.Call | None:
+    node = stmt.value if isinstance(stmt, (ast.Expr, ast.Assign)) else None
+    return node if isinstance(node, ast.Call) else None
+
+
+class Converter:
+    def __init__(self, path: pathlib.Path) -> None:
+        self.path = path
+        self.text = path.read_text()
+        self.lines = self.text.splitlines()
+        self.tree = ast.parse(self.text, str(path))
+        self.report = Report(str(path))
+        self.loads: dict[str, set[str]] = {}
+        self.parts: list[str] = []
+        self.net_kind: dict[str, str] = {}
+        self.power_globs: list[str] = []
+        self.extra_after_board: list[str] = []
+
+    def need(self, module: str, name: str) -> None:
+        self.loads.setdefault(module, set()).add(name)
+
+    # ---- the first pass: facts the rewrite of other lines needs --------------------------------------------
+    def scan(self) -> None:
+        for stmt in self.tree.body:
+            c = first_call(stmt)
+            if c is None or not isinstance(c.func, ast.Name) or c.func.id != "NetReq":
+                continue
+            kind = next((const(v) for k, v in kwargs_of(c) if k == "kind"), None)
+            nets = [const(a) for a in c.args]
+            if kind in NET_KIND:
+                for n in nets:
+                    self.net_kind[n] = NET_KIND[kind]
+            if kind == "power":
+                self.power_globs.extend(n for n in nets if isinstance(n, str))
+
+    # ---- one statement -------------------------------------------------------------------------------------
+    def convert(self, stmt: ast.stmt) -> str | None:
+        """The Starlark for one top-level statement, or None to keep its text verbatim ("" drops it)."""
+        line = stmt.lineno
+        if isinstance(stmt, ast.ImportFrom):
+            if stmt.module == "pcbc":
+                self.report.change(line, "from pcbc import … removed", "the statements are builtins; standard-library values come in through load()")
+                return ""
+            self.report.refuse(line, f"from {stmt.module} import …: a local module becomes load(\"{stmt.module}.star\", …) after it is converted itself")
+            return None
+        if isinstance(stmt, ast.Import):
+            self.report.refuse(line, "import: Starlark has no imports")
+            return None
+        if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Call) and callee(stmt) == "load":
+            return f"{self.target(stmt)} = {self.part_call(stmt.value, line)}"
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            c = stmt.value
+            if isinstance(c.func, ast.Call) and isinstance(c.func.func, ast.Name) and c.func.func.id == "load":
+                inner = self.part_call(c.func, line)
+                return call(inner, [src(a) for a in c.args], kw_src(kwargs_of(c)))
+        if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Tuple) and all(isinstance(e, ast.Call) for e in stmt.value.elts):
+            elts = [self.on_Net(e, line) if callee(e) == "Net" else None for e in stmt.value.elts]  # type: ignore[arg-type]
+            if any(elts):
+                return f"{self.target(stmt)} = " + ", ".join(new or src(e) for new, e in zip(elts, stmt.value.elts))
+        if self.splat_first(stmt):
+            # Starlark takes no keyword after **kwargs; Python does, and the order means nothing there.
+            for node in ast.walk(stmt):
+                if isinstance(node, ast.Call):
+                    node.keywords = [k for k in node.keywords if k.arg] + [k for k in node.keywords if not k.arg]
+            self.report.change(line, "keywords moved before **splat", "Starlark takes no keyword after **kwargs")
+            text = src(stmt)
+            return text.replace("load(", "part(", 1) if callee(stmt) == "load()" else text
+        name = callee(stmt)
+        c = first_call(stmt)
+        if c is None or name is None:
+            return None
+        handler = getattr(self, f"on_{name}", None)
+        if handler is None:
+            return None
+        out = handler(c, line)
+        if out is None:
+            return None
+        if isinstance(stmt, ast.Assign) and out:
+            return f"{self.target(stmt)} = {out}"
+        return out
+
+    def target(self, stmt: ast.Assign) -> str:
+        return ast.get_source_segment(self.text, stmt.targets[0]) or src(stmt.targets[0])
+
+    @staticmethod
+    def splat_first(stmt: ast.stmt) -> bool:
+        for node in ast.walk(stmt):
+            if isinstance(node, ast.Call):
+                seen = False
+                for k in node.keywords:
+                    if k.arg is None:
+                        seen = True
+                    elif seen:
+                        return True
+        return False
+
+    def part_call(self, c: ast.Call, line: int) -> str:
+        path = const(c.args[0]) if c.args else None
+        if isinstance(path, str):
+            clean = path[2:] if path.startswith("./") else path
+            self.parts.append(clean)
+            self.report.change(line, f'load("{path}") → part("{clean}")', "load() is Starlark's module import; a part directory is part()")
+            return f'part("{clean}")'
+        self.report.refuse(line, "load() of a computed path")
+        return src(c).replace("load(", "part(", 1)
+
+    def on_Net(self, c: ast.Call, line: int) -> str | None:
+        name = const(c.args[0]) if c.args else None
+        kind = self.net_kind.get(name)
+        if kind is None:
+            return None
+        self.report.change(line, f'Net("{name}", kind="{kind}")', "a net's kind is on its declaration; it decides which inputs are required, never a number")
+        return call("Net", [src(a) for a in c.args], kw_src(kwargs_of(c)) + [("kind", f'"{kind}"')])
+
+    def _passive(self, name: str, c: ast.Call, line: int) -> str | None:
+        kws = kwargs_of(c)
+        if not any(k in ("P1", "P2") for k, _ in kws):
+            return None
+        self.report.change(line, "P1=/P2= → p1=/p2=", "one spelling per pin")
+        return call(name, [src(a) for a in c.args], kw_src([(k.lower() if k in ("P1", "P2") else k, v) for k, v in kws]))
+
+    def on_Resistor(self, c: ast.Call, line: int) -> str | None:
+        return self._passive("Resistor", c, line)
+
+    def on_Capacitor(self, c: ast.Call, line: int) -> str | None:
+        return self._passive("Capacitor", c, line)
+
+    def on_Led(self, c: ast.Call, line: int) -> str | None:
+        self.report.refuse(line, "Led(): an LED is a fetched part (direction §4d); fetch it and place it with part()")
+        return None
+
+    def on_Board(self, c: ast.Call, line: int) -> str:
+        kws = {k: v for k, v in kwargs_of(c)}
+        stackup = const(kws["stackup"]) if "stackup" in kws else None
+        layers = const(kws["layers"]) if "layers" in kws else None
+        if stackup is None:
+            stackup = "jlcpcb_4l_1oz"
+            self.report.change(line, "Board() named no stackup: fab=jlcpcb_4l_1oz written out", "the Python default (audit-numbers #1) made explicit; the owner should confirm it")
+        self.need("@pcbc//fab/jlcpcb.star", stackup)
+        self.report.change(line, f'Board(layers={layers}, stackup="{stackup}") → Board(fab={stackup})', "the copper count is the fab profile's; the profile is cited data in @pcbc//fab/jlcpcb.star")
+        planes = kws.get("planes")
+        lines = [call("Board", [], [("fab", stackup)])]
+        if planes is not None:
+            for elt in planes.elts:  # type: ignore[attr-defined]
+                net, lay = (const(e) for e in elt.elts)
+                lines.append(f'Plane("{net}", "{lay}")')
+            self.report.change(line, "Board(planes=[...]) → Plane(net, layer) per plane", "a plane is its own statement on its net")
+        elif (layers or 0) <= 2 and "GND" in self.power_globs:
+            lines.append('Plane("GND", "B.Cu")')
+            self.report.change(line, 'Plane("GND", "B.Cu") added', "the Python tree poured GND on B.Cu implicitly on two layers (route_scene.plane_targets); now written")
+        for k in kws:
+            if k not in ("layers", "stackup", "planes"):
+                self.report.refuse(line, f"Board({k}=)")
+        return "\n".join(lines)
+
+    def on_NetReq(self, c: ast.Call, line: int) -> str:
+        kws = kwargs_of(c)
+        nets = [src(a) for a in c.args]
+        keep: list[tuple[str, str]] = []
+        extra: list[str] = []
+        for k, v in kws:
+            if k == "kind":
+                kind = const(v)
+                if kind in NET_KIND:
+                    self.report.change(line, f'NetReq(kind="{kind}") moved to Net(kind="{NET_KIND[kind]}")', "the net's kind is on its declaration")
+                elif kind in DROPPED_NET_KINDS:
+                    self.report.change(line, f'NetReq(kind="{kind}") dropped', "Power()/Ground() already say it" if kind == "power" else "it set no number")
+                else:
+                    self.report.refuse(line, f'NetReq(kind="{kind}"): no Rust equivalent yet')
+            elif k == "max_mm":
+                keep.append(("span_mm", src(v)))
+                self.report.change(line, "NetReq(max_mm=) → span_mm=", "the node's span, renamed so it is not read as a length budget")
+            elif k in ("keep_clear_of", "keep_clear_mm"):
+                if k == "keep_clear_of":
+                    mm = next((src(x) for kk, x in kws if kk == "keep_clear_mm"), None)
+                    victims = nets
+                    aggressors = [src(e) for e in v.elts] if isinstance(v, (ast.List, ast.Tuple)) else [src(v)]
+                    for vic in victims:
+                        for agg in aggressors:
+                            if mm is None:
+                                self.report.refuse(line, f"keep_clear_of={agg} with no keep_clear_mm: the 3 mm default is gone (audit-numbers #26)")
+                            else:
+                                extra.append(f"KeepAway({vic}, {agg}, mm={mm})")
+                    self.report.change(line, "keep_clear_of= → KeepAway(victim, aggressor, mm=)", "a net-to-net relation")
+            elif k == "class_name":
+                self.report.change(line, "NetReq(class_name=) dropped", "net classes are compiled from requirements")
+            else:
+                keep.append((k, src(v)))
+        out = [call("NetReq", nets, keep)] if keep else []
+        if not keep:
+            self.report.change(line, f"NetReq({', '.join(nets)}) dropped", "after the kind moved it states no number")
+        return "\n".join(out + extra)
+
+    def on_Path(self, c: ast.Call, line: int) -> str | None:
+        kws = kwargs_of(c)
+        if not any(k in ("kind", "max_mm") for k, _ in kws):
+            return None
+        out: list[tuple[str | None, ast.expr]] = []
+        rest: list[tuple[str, str]] = []
+        for k, v in kws:
+            if k == "kind":
+                rest.append(("sense", "True"))
+                self.report.change(line, f'Path(kind="{const(v)}") → sense=True', "the Kelvin junction rule stays; the preset's 0.20 mm / F.Cu / no vias / 15 or 25 mm were rules of thumb (audit-numbers #20, #21)")
+            elif k == "max_mm":
+                rest.append(("length_mm", src(v)))
+                self.report.change(line, "Path(max_mm=) → length_mm=", "one length budget per path")
+            else:
+                out.append((k, v))
+        return call("Path", [src(a) for a in c.args], kw_src(out) + rest)
+
+    def on_Pair(self, c: ast.Call, line: int) -> str:
+        kws = kwargs_of(c)
+        kind = next((const(v) for k, v in kws if k == "kind"), None)
+        given: list[tuple[str, str]] = []
+        std = PAIR_STANDARDS.get(kind) if kind else None
+        if kind and std is None:
+            self.report.refuse(line, f'Pair(kind="{kind}"): no standard file for it')
+        if std:
+            module, name, numbers = std
+            self.need(module, name)
+            given.append(("standard", name))
+            self.report.change(line, f'Pair(kind="{kind}") → standard={name}', f"the standard's numbers are cited data in {module}")
+        for k, v in kws:
+            if k == "kind":
+                continue
+            if std and k in std[2] and const(v) == std[2][k]:
+                self.report.change(line, f"Pair({k}={const(v)}) dropped", f"{std[1]} gives the same number with its citation")
+                continue
+            if k == "match_mm":
+                self.report.refuse(line, f"Pair(match_mm={src(v)}): skew is time now (skew_ps=); mm → ps needs the stackup's velocity, so it is not converted")
+                continue
+            if k == "vias":
+                self.report.refuse(line, "Pair(vias=): use vias_max=")
+                continue
+            given.append((k, src(v)))
+        if not kind and not any(k == "z_diff_ohm" for k, _ in kws):
+            self.report.change(line, "kindless Pair() keeps no 90 ohm default", "audit-numbers #2: check reports pair.no_impedance")
+        return call("Pair", [src(a) for a in c.args], given)
+
+    def on_Loop(self, c: ast.Call, line: int) -> str:
+        kws = kwargs_of(c)
+        for k, v in kws:
+            self.report.change(line, f"Loop({k}={src(v)}) dropped", "a loop's budget is its inductance, max_nh= (audit-numbers #25, #27)")
+        if not kws:
+            self.report.change(line, "Loop() keeps no 6 / 20 mm2 default", "check reports loop.no_budget")
+        return call("Loop", [src(a) for a in c.args], [])
+
+    def on_Thermal(self, c: ast.Call, line: int) -> str:
+        keep: list[tuple[str, str]] = []
+        moved: list[str] = []
+        for k, v in kwargs_of(c):
+            if k in ("across_planes", "fill"):
+                moved.append(f"{k}={src(v)}")
+            else:
+                keep.append((k, src(v)))
+        if moved:
+            self.report.change(line, f"Thermal({', '.join(moved)}) moved out", "a layout decision, for layout.core.star (step 4); kept here as a comment")
+        if not any(k == "rise_c" for k, _ in keep):
+            self.report.change(line, "Thermal() keeps no 10 C default", "audit-numbers #9: check reports thermal.no_rise")
+        out = call("Thermal", [src(a) for a in c.args], keep)
+        return out + (f"  # layout decision (layout.core.star, step 4): {', '.join(moved)}" if moved else "")
+
+    def on_Chain(self, c: ast.Call, line: int) -> None:
+        self.report.refuse(line, "Chain() is Path() since 2026-09-30")
+
+    def on_Bus(self, c: ast.Call, line: int) -> None:
+        self.report.refuse(line, "Bus(): clock= named a net in Python and is clock_hz= now; match_mm= is skew_ps=; convert by hand")
+
+    def on_Guard(self, c: ast.Call, line: int) -> None:
+        self.report.refuse(line, "Guard(): not in the Rust language yet (step 5); its pitch will derive from rise_ps")
+
+    def on_Isolation(self, c: ast.Call, line: int) -> None:
+        self.report.refuse(line, "Isolation(): it now names net groups (a=[...], b=[...]) and insulation=; Regions are layout")
+
+    # ---- the file ------------------------------------------------------------------------------------------
+    def run(self) -> str:
+        self.scan()
+        out: list[str] = []
+        consumed_to = 0  # 1-based last line written
+        body = list(self.tree.body)
+        docstring_end = 0
+        if body and isinstance(body[0], ast.Expr) and isinstance(const(body[0].value), str):
+            docstring_end = body[0].end_lineno or 0
+        for stmt in body:
+            start, end = stmt.lineno, stmt.end_lineno or stmt.lineno
+            # Comments and blank lines between statements, verbatim.
+            out.extend(self.lines[consumed_to : start - 1])
+            new = self.convert(stmt)
+            if new is None:
+                out.extend(self.lines[start - 1 : end])
+            elif new != "":
+                trail = self._trailing_comment(end)
+                new_lines = new.split("\n")
+                if trail and len(new_lines) == 1:
+                    new_lines[0] += "  " + trail
+                out.extend(new_lines)
+            consumed_to = end
+        out.extend(self.lines[consumed_to:])
+        loads = [
+            f'load("{m}", {", ".join(f"{chr(34)}{n}{chr(34)}" for n in sorted(names))})' for m, names in sorted(self.loads.items())
+        ]
+        # The loads go after the module docstring and the comments that open the file.
+        at = docstring_end
+        while at < len(out) and out[at].startswith("#"):
+            at += 1
+        text = "\n".join(out[:at] + loads + out[at:]).rstrip() + "\n"
+        while "\n\n\n\n" in text:
+            text = text.replace("\n\n\n\n", "\n\n\n")
+        return text
+
+    def _trailing_comment(self, end: int) -> str | None:
+        line = self.lines[end - 1]
+        if "#" not in line:
+            return None
+        # Only a comment after the code, outside a string.
+        try:
+            toks = list(__import__("tokenize").generate_tokens(iter([line + "\n"]).__next__))
+        except Exception:
+            return None
+        for t in toks:
+            if t.type == __import__("tokenize").COMMENT:
+                return t.string
+        return None
+
+
+def convert_part(part_dir: pathlib.Path, report: Report) -> None:
+    src_file = part_dir / "part.py"
+    if not src_file.exists():
+        report.refuse(0, f"{part_dir}: no part.py")
+        return
+    text = src_file.read_text()
+    tree = ast.parse(text, str(src_file))
+    lines = text.splitlines()
+    out: list[str] = []
+    done = 0
+    for stmt in tree.body:
+        out.extend(lines[done : stmt.lineno - 1])
+        end = stmt.end_lineno or stmt.lineno
+        if isinstance(stmt, ast.ImportFrom) and stmt.module == "pcbc":
+            pass
+        elif isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Call) and getattr(stmt.value.func, "id", "") in ("Component", "Part"):
+            call_lines = lines[stmt.lineno - 1 : end]
+            for k in stmt.value.keywords:
+                if k.arg == "kind" and const(k.value) == "th":
+                    # Read off the footprint's pads now; drop the copy (its own line, as pcbc fetch writes it).
+                    call_lines = [l for l in call_lines if l.strip() != 'kind="th",']
+                    report.change(k.lineno, f"{src_file}: Component(kind=\"th\") dropped", "through-hole is read off the footprint's pads")
+                elif k.arg not in COMPONENT_FIELDS:
+                    report.refuse(stmt.lineno, f"{src_file}: Component({k.arg}=) is not a Component field")
+            out.extend(call_lines)
+        else:
+            report.refuse(stmt.lineno, f"{src_file}: a statement other than part = Component(...)")
+            out.extend(lines[stmt.lineno - 1 : end])
+        done = end
+    out.extend(lines[done:])
+    (part_dir / "part.star").write_text("\n".join(out).lstrip("\n").rstrip() + "\n")
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("board", type=pathlib.Path)
+    ap.add_argument("--out", type=pathlib.Path)
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+    conv = Converter(args.board)
+    star = conv.run()
+    out = args.out or args.board.with_suffix(".star")
+    out.write_text(star)
+    for rel in sorted(set(conv.parts)):
+        convert_part(args.board.parent / rel, conv.report)
+    doc = {"board": str(args.board), "wrote": str(out), "parts": sorted(set(conv.parts)), "changes": conv.report.changes, "unconverted": conv.report.unconverted}
+    if args.json:
+        print(json.dumps(doc, indent=2))
+    else:
+        print(f"{args.board} -> {out} ({len(doc['parts'])} part.star)")
+        for c in conv.report.changes:
+            print(f"  line {c['line']}: {c['change']} — {c['why']}")
+        for u in conv.report.unconverted:
+            print(f"  line {u['line']}: NOT CONVERTED: {u['what']}")
+    return 1 if conv.report.unconverted else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

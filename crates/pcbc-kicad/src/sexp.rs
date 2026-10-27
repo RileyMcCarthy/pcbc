@@ -1,5 +1,10 @@
-//! A small, exact S-expression reader for KiCad files: lists, bare atoms and quoted strings (with KiCad's escapes).
-//! Quoted and bare atoms stay distinct so a writer can give back what it read.
+//! A small S-expression reader for KiCad files: lists, bare atoms and quoted strings (with KiCad's escapes). Quoted and
+//! bare atoms stay distinct, so the writer gives back the same *values* it read: the text it writes parses to an equal
+//! `Sexp`. It does not keep formatting (white space, line breaks, the spelling of an escape); a writer that must keep a
+//! file byte for byte is not this one.
+//!
+//! The reader is iterative, so nesting depth is bounded by memory, not by the stack: a fetched file is untrusted text
+//! (direction §4d), and a deeply nested one is an error, never an abort.
 
 use std::fmt;
 
@@ -84,6 +89,7 @@ impl fmt::Display for Sexp {
                         '"' => f.write_str("\\\"")?,
                         '\\' => f.write_str("\\\\")?,
                         '\n' => f.write_str("\\n")?,
+                        '\t' => f.write_str("\\t")?,
                         c => write!(f, "{c}")?,
                     }
                 }
@@ -139,56 +145,75 @@ impl Parser<'_> {
         }
     }
 
+    /// One expression. Lists are built on an explicit stack of open lists, never by recursion.
     fn expr(&mut self) -> Result<Sexp, SexpError> {
-        match self.chars.peek() {
-            None => Err(self.err("unexpected end of file")),
-            Some('(') => {
-                self.bump();
-                let mut items = Vec::new();
-                loop {
-                    self.skip_ws();
-                    match self.chars.peek() {
-                        None => return Err(self.err("unclosed parenthesis")),
-                        Some(')') => {
-                            self.bump();
-                            return Ok(Sexp::List(items));
-                        }
-                        _ => items.push(self.expr()?),
-                    }
+        let mut open: Vec<Vec<Sexp>> = Vec::new();
+        loop {
+            self.skip_ws();
+            let item = match self.chars.peek() {
+                None => {
+                    return Err(self.err(if open.is_empty() {
+                        "unexpected end of file"
+                    } else {
+                        "unclosed parenthesis"
+                    }))
                 }
-            }
-            Some(')') => Err(self.err("unexpected ')'")),
-            Some('"') => {
-                self.bump();
-                let mut s = String::new();
-                loop {
-                    match self.bump() {
-                        None => return Err(self.err("unclosed string")),
-                        Some('"') => return Ok(Sexp::Str(s)),
-                        Some('\\') => match self.bump() {
-                            Some('n') => s.push('\n'),
-                            Some('t') => s.push('\t'),
-                            Some(c) => s.push(c),
-                            None => return Err(self.err("unclosed string")),
-                        },
-                        Some(c) => s.push(c),
-                    }
-                }
-            }
-            Some(_) => {
-                let mut s = String::new();
-                while let Some(&c) = self.chars.peek() {
-                    if c.is_whitespace() || c == '(' || c == ')' || c == '"' {
-                        break;
-                    }
-                    s.push(c);
+                Some('(') => {
                     self.bump();
+                    if open.len() >= MAX_DEPTH {
+                        return Err(self.err(&format!("lists nested deeper than {MAX_DEPTH}")));
+                    }
+                    open.push(Vec::new());
+                    continue;
                 }
-                Ok(Sexp::Atom(s))
+                Some(')') => {
+                    let Some(items) = open.pop() else { return Err(self.err("unexpected ')'")) };
+                    self.bump();
+                    Sexp::List(items)
+                }
+                Some('"') => self.string()?,
+                Some(_) => self.atom(),
+            };
+            match open.last_mut() {
+                Some(parent) => parent.push(item),
+                None => return Ok(item),
             }
         }
     }
+
+    fn string(&mut self) -> Result<Sexp, SexpError> {
+        self.bump();
+        let mut s = String::new();
+        loop {
+            match self.bump() {
+                None => return Err(self.err("unclosed string")),
+                Some('"') => return Ok(Sexp::Str(s)),
+                Some('\\') => match self.bump() {
+                    Some('n') => s.push('\n'),
+                    Some('t') => s.push('\t'),
+                    Some(c) => s.push(c),
+                    None => return Err(self.err("unclosed string")),
+                },
+                Some(c) => s.push(c),
+            }
+        }
+    }
+
+    fn atom(&mut self) -> Sexp {
+        let mut s = String::new();
+        while let Some(&c) = self.chars.peek() {
+            if c.is_whitespace() || c == '(' || c == ')' || c == '"' {
+                break;
+            }
+            s.push(c);
+            self.bump();
+        }
+        Sexp::Atom(s)
+    }
 }
+
+/// Deeper than any KiCad file nests (a board is under 20); a deeper file is refused, not walked.
+const MAX_DEPTH: usize = 1_000;
 
 #[cfg(test)]
 mod tests {
@@ -207,6 +232,22 @@ mod tests {
     fn writes_back_what_it_read() {
         let text = "(a b \"c d\" (e \"f\\\"g\"))";
         assert_eq!(parse(text).unwrap().to_string(), text);
+    }
+
+    #[test]
+    fn writes_back_the_values_it_read_tab_included() {
+        let s = parse("(a \"x\\ty\")").unwrap();
+        assert_eq!(parse(&s.to_string()).unwrap(), s);
+        assert_eq!(s.to_string(), "(a \"x\\ty\")");
+    }
+
+    #[test]
+    fn deep_nesting_is_an_error_not_an_abort() {
+        let deep = format!("(footprint \"X\" {}{})", "(".repeat(200_000), ")".repeat(200_000));
+        let err = parse(&deep).unwrap_err();
+        assert!(err.message.contains("nested deeper"), "{}", err.message);
+        let ok = format!("{}{}", "(".repeat(1_000), ")".repeat(1_000));
+        assert!(parse(&ok).is_ok(), "a deep but bounded file parses without recursion");
     }
 
     #[test]

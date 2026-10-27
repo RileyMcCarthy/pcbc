@@ -1,4 +1,4 @@
-//! KiCad text ⇄ values. Step 1: the S-expression reader and writer, and the readers for symbols (pins) and
+//! KiCad text ⇄ values. Step 1: the S-expression reader and a value writer (not a formatting-preserving one), and the readers for symbols (pins) and
 //! footprints (pads). The board and sheet writers (the direct KiCad image, direction §4) land here in later steps.
 
 pub mod footprint;

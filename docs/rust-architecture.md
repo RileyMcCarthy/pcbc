@@ -14,7 +14,7 @@ merges something the Python tree does, §9 says so and cites the audit row.
    standard is a file of sourced numbers the AI can read (`@pcbc//std/usb.star`), never a hidden preset table.
 2. **No silent defaults** (§0.3). A number pcbc needs and the spec does not give is a fact. The only defaults are owner
    preferences written in `direction.md`, and the compiled record names them as such.
-3. **One fact model, one verdict model.** Every stage speaks `Fact` (§3) and every requirement ends in a `Verdict` (§4).
+3. **One fact model, one verdict model.** Every stage speaks `Fact` (§4) and every requirement ends in a `Verdict` (§5).
    Nothing prints prose of its own, and no fact proposes an edit (§7b).
 4. **Only two crates touch the outside world.** `pcbc-lang` reads the files a board names (and records each read), and
    `pcbc-ext` runs external programs. Everything else is pure functions over values, so stamping is complete by
@@ -56,7 +56,8 @@ A crate is added when its step starts, not before: step 1 ships five crates and 
 
 ```
 Design
-├── board: Board            fab profile, planes, environment, width standard
+├── board: Board            fab profile, environment, width standard
+├── planes: [Plane]         which net is poured on which copper layer
 ├── nets: [Net]             name, kind (signal | power | ground | switch | analog), declared at
 ├── library: [PartDef]      what a part is, read from its files
 ├── instances: [Instance]   ref, part, value, pin → net, declared at
@@ -115,14 +116,14 @@ explicit numbers in the compiled record").
 
 ### 3.3 The fab profile and the environment
 
-`Board(fab=, planes=…)` takes a `FabProfile` value, not a name. The JLCPCB profiles are Starlark data files in the
+`Board(fab=…)` takes a `FabProfile` value, not a name. The JLCPCB profiles are Starlark data files in the
 standard library (`@pcbc//fab/jlcpcb.star`) built with `Fab(...)`, `Copper(...)`, `Dielectric(...)`: the stack, every
 limit (track, clearance, via, annular, hole, edge, mask, silk, pour minimum), impedance calibration rows and the assembly
 rules (LCSC numbers required), each number with its citation. Another manufacturer is another file, written by the AI or
 the owner, without a pcbc release. The copper count is the profile's, so `Board(layers=)` is gone (§9).
 
 The environment that physics depends on is on `Board()`: `ambient_c=` (thermal), and the safety environment
-(`pollution_degree=`, `overvoltage_category=`, `altitude_m=`, `coating=`) which is required only when a net's working
+(`pollution_degree=`, `overvoltage_category=`, `altitude_m=`, `coated=`) which is required only when a net's working
 voltage reaches the creepage threshold. `width_standard=` names IPC-2221, IPC-2152 or their maximum; with none, the
 owner's preference (the larger, §0.4b) applies and the record says "owner preference, direction §0.4b".
 

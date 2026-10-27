@@ -146,6 +146,15 @@ use OpenEMS as the final check, and then some internal method for the internal l
   validated against published values and against openEMS on representative geometries, with the measured error stated, and
   openEMS stays the judge at commit.
 
+### 0.6 pcbc becomes a Rust binary; board files become Starlark (2026-10-26)
+
+Owner: *"lets migrate to rust from python, I believe we can do it"*; *"it could be cool to make pcbc a CLI that runs a rust
+binary"*; *"yes, use starlark and write the migration plan."* pcbc is ported to one self-contained Rust binary. Board,
+core and gen files are written in Starlark (Python syntax, deterministic and hermetic; `starlark-rust`), so the AI keeps
+writing Python-like board files and nothing needs Python at run time. External validated tools stay separate processes.
+The port changes no verdict: each stage is proven against golden outputs of the Python tree before the next starts, and a
+behaviour change is its own decision. The plan is `docs/rust-migration.md`.
+
 ### 0.5 Open items (2026-10-23)
 
 The audit (`docs/audit.md`: every check and every constant sorted into KiCad DRC, SPICE, external solver, or custom with

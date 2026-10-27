@@ -93,3 +93,36 @@ Which external tools are adopted, the physics rules (except where the stricter s
 input, `docs/rust-architecture.md` §9), and every owner decision in direction.md. The router keep/remove
 question (`docs/router-decision.md`) is answered by its trial, not by the port; if the router goes, its stage is not
 ported.
+
+## Step 1, as converted (2026-10-26)
+
+`tools/migrate_board.py <board.py>` writes `<board>.star` and a `part.star` beside each `part.py` it loads, and lists
+every change; `pcbc check <board>.star` then reports what the stricter spec asks for. The four examples are committed
+as converted (`examples/*/*.star`); their `.py` files stay as the Python tree's reference. Pinned by
+`crates/pcbc-cli/tests/examples.rs`.
+
+**What the converter changed, on every board where it applied:** `from pcbc import …` removed; `load("dir")` →
+`part("dir")`; `Board(layers=, stackup=)` → `Board(fab=<profile>)` with the profile loaded from `@pcbc//fab/jlcpcb.star`;
+the implicit two-layer GND pour written as `Plane("GND", "B.Cu")` (blinky, buck, c3_usb); `Board(planes=)` → one `Plane()`
+each (node); `NetReq(kind="power"|"digital")` dropped, and a `NetReq` left with no number dropped; `NetReq(kind=
+"switch_node"|"analog")` moved to `Net(kind="switch"|"analog")` (buck SW, FB; node T_DIV, T_OUT); `NetReq(max_mm=)` →
+`span_mm=` (buck SW); `Path(kind="feedback")` → `sense=True` (buck), the preset's numbers not carried; `Pair(kind=
+"usb_hs", z_diff_ohm=90)` → `Pair(standard=usb2_hs)` (c3_usb, node); `Thermal(across_planes=True)` moved to a comment for
+`layout.core.star` (node); keywords moved before a `**` splat (node U1); `Component(kind="th")` dropped from the JST
+part.py files (read off the pads).
+
+**What `pcbc check` reports (2026-10-26):**
+
+| Board | Errors (the build stops) | Warnings (a requirement goes `not_checked`) |
+|---|---|---|
+| blinky | none | VCC has no `Rail()`; LED has no `volts=`; `NetReq(VCC)` has no source |
+| buck | `path.no_temp_rise` ×3 (SW 2 A, 5V 2 A, VIN 1.36 A) | VIN, 5V have no `Rail()`; SW has no `volts=`/`rise_ps=` (hot-loop budget); FB has no `noise_mv=`; the input `Loop` has no `max_nh=`; FB, BOOT, EN have no `volts=`; 5 statements with no source |
+| c3_usb | `path.no_temp_rise` ×2 (VBUS, 3V3 0.5 A), `thermal.no_rise` (U1.49 0.35 W) | VBUS, 3V3 have no `Rail()`; the USB pair has no `skew_ps=`/`uncoupled_mm=` (the USB 2.0 file cites only 90 Ω ±15 %); 8 signal nets have no `volts=`; 5 statements with no source |
+| node | `path.no_temp_rise` ×3 (VBUS 1 A, LOAD 1 A, 3V3 1 A), `thermal.no_rise` (U1.49 0.35 W) | as c3_usb, plus T_DIV, T_OUT have no `noise_mv=`; 14 signal nets have no `volts=` |
+
+Every error is a silent default of the Python tree made a required input (audit-numbers #8, #9): the Python boards were
+sized at a 10 °C rise nobody wrote. None of them is converted to a number, because the converter invents none.
+
+A copy of the DS2 Addon (`Hardware/DS2Addon/pcbc`, read, converted in a scratch directory, not written back) converts
+and checks with no error: 6 analog nets with no `noise_mv=`, two supplies with no `Rail()`, 21 signal nets with no
+`volts=`, and the note that GND and VSS are untied (as in Python).

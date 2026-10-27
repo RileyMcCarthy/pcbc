@@ -1090,7 +1090,7 @@ def test_a_bare_pair_is_its_own_line_and_owns_its_via_fields(tmp_path: Path):
         ),
         (
             "amps=0.01",
-            "amps= on half of the pair USB_DN/USB_DP: each member is 0.2288 mm wide, the width its pair's 90 ohm on Pair line 62 sets, "
+            "amps= on half of the pair USB_DN/USB_DP: each member is 0.2303 mm wide, the width its pair's 90 ohm on Pair line 62 sets, "
             "and version 1 does not size or check a current on a coupled pair",
         ),
     ],

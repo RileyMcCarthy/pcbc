@@ -55,11 +55,11 @@
       {
         "name": "USB",
         "clearance": 0.18,
-        "track_width": 0.2288,
+        "track_width": 0.2303,
         "via_diameter": 0.35,
         "via_drill": 0.2,
         "diff_pair_gap": 0.15,
-        "diff_pair_width": 0.2288
+        "diff_pair_width": 0.2303
       }
     ],
     "netclass_patterns": [

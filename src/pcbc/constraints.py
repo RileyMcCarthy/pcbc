@@ -2021,7 +2021,7 @@ def z_se_width(stack: Stackup, z_target: float, layer: str, lane: float) -> tupl
     if not is_outer(layer):
         formula, ref = "wadell_stripline_asym", f"{stack.name} {layer} (formula only, +-5 %)"
     elif pour is not None:
-        formula, ref = "ghione_naldi_cpwg", f"x {_g(stack.z_bias_se)} {stack.jlc_code or stack.name} pour gap {_g(pour)} t = 0"
+        formula, ref = "ghione_naldi_cpwg", f"x {_g(stack.z_bias_se)} {stack.jlc_code or stack.name} pour gap {_g(pour)} t {_g(stack.copper_t(layer))}"
     else:
         formula, ref = "hj_microstrip", f"x {_g(stack.z_bias_se)} {stack.jlc_code or stack.name}"
     cal = stack.z_bias_source if is_outer(layer) else "JLC publishes no inner-layer rows"

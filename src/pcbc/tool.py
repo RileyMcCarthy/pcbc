@@ -2688,7 +2688,23 @@ def _without(ctx: Ctx, groups: list[dict], sets) -> dict:
     return out
 
 
-def attribute(ctx: Ctx, groups: list[dict], base: dict, worse: list[dict]) -> dict:
+def _new_item_nets(base: dict, cand: dict, kind: str) -> set[str]:
+    """The nets KiCad's DRC items of `kind` (`warning:track_angle`) name that the candidate has and the baseline has not
+    (by identity, counted, as `_item_rows`), wherever they lie: `Track [BOOT] on F.Cu ...` names BOOT."""
+    from collections import Counter
+
+    have = Counter(it["id"] for it in base.get("drc_items") or ())
+    nets: set[str] = set()
+    for it in cand.get("drc_items") or ():
+        if have[it["id"]] > 0:
+            have[it["id"]] -= 1
+            continue
+        if it["id"].split(" | ", 1)[0] == kind:
+            nets |= set(re.findall(r"\[([^\]]+)\]", it["id"]))
+    return nets
+
+
+def attribute(ctx: Ctx, groups: list[dict], base: dict, worse: list[dict], cand: dict | None = None) -> dict:
     """Which of the commit's groups of lines make each worse fact. Returns {"causes": {key: [cause]}, "how": {key: how},
     "builds": [...], "rounds": n}, a cause a list of group indices (one group, or several left out together).
 
@@ -2699,8 +2715,8 @@ def attribute(ctx: Ctx, groups: list[dict], base: dict, worse: list[dict]) -> di
         under 0.2 mm), that the new items of that type (on that net) on the commit's lines account for: their groups.
     The rest by builds of the candidate without some of its groups (`_without`; the baseline is the build without all of
     them, so it needs none), round by round, each round's builds at once (how `builds`):
-      1. per fact, without the groups on the nets it is about (`fact_nets`, `group_nets`; a move: its part's nets), and
-         without every other group;
+      1. per fact, without the groups on the nets it is about (`fact_nets`, `group_nets`; a move: its part's nets; a DRC
+         count: the nets its new items name, `_new_item_nets`), and without every other group;
       2. a set of groups whose absence clears a fact is halved, each half built without, down to one group: a group whose
          absence alone clears it is a cause; where neither half's does, the set is (how `together`, left out together).
     Every set whose absence clears a fact is searched, so a group whose absence alone clears it is found wherever it is
@@ -2768,7 +2784,9 @@ def attribute(ctx: Ctx, groups: list[dict], base: dict, worse: list[dict]) -> di
     every = set().union(*(n for n in gnets if n is not None))
     first: dict = {}
     for w in rest:
-        fn = fact_nets(w, every)
+        # a DRC count's own nets: those its new items name (`Track [BOOT]`), on the commit's lines or not
+        fn = _new_item_nets(base, cand or {}, w["key"][4:]) & every if w["key"].startswith("drc:") else set()
+        fn = fn or fact_nets(w, every)
         S = frozenset(k for k in ALL if gnets[k] is None or gnets[k] & fn) if fn else ALL
         first.setdefault(S or ALL, set()).add(w["key"])
     rounds = 0
@@ -2897,7 +2915,7 @@ def _commit_verdict(ctx: Ctx, rows, base: dict, src: str) -> dict:
             worse = [w for w in worse if w not in excused]
             if not worse:
                 return {**doc, "refuse": []}
-    att = attribute(ctx, groups, base, worse) if groups else {"causes": {w["key"]: [] for w in worse}, "how": {}, "builds": [], "rounds": 0, "wall_s": 0.0}
+    att = attribute(ctx, groups, base, worse, cand) if groups else {"causes": {w["key"]: [] for w in worse}, "how": {}, "builds": [], "rounds": 0, "wall_s": 0.0}
     facts, rows_out = [], []
     for w in worse:
         what = {"new": "new: the build of layout.core.py as it is has no such fact", "worse": f"worse: the build of layout.core.py as it is has: {w['baseline']}", "changed": f"changed, and this gate's numbers are not ranked: the build of layout.core.py as it is has: {w['baseline']}", "open": "new"}.get(w["kind"], "worse than the build of layout.core.py as it is")

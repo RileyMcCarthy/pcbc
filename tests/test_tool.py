@@ -2065,6 +2065,12 @@ def test_attribution_needs_no_build_for_a_fact_on_its_lines_and_halves_down_to_e
         {"key": "bar:N micro", "kind": "count", "fact": "N: 1 micro segment(s) on this commit's build, 0 on the build of layout.core.py as it is (copper_bar)", "baseline": None},
     ]
     truth["bar:N micro"] = lambda S: 0 in S  # no short item on N's lines: found by builds
+    # a count its items on the commit's lines do not account for (2 new, 1 on line 20), whose other new item lies on M's
+    # generated copper, and which leaving out more than t4 brings back (buck-B1's track_segment_length: halves from every
+    # group named all 23 groups "together"; one-out named the move of C_BOOT): its new items' nets narrow the search
+    worse.append({"key": "drc:warning:track_segment_length", "kind": "count", "fact": "KiCad DRC: 2 warning item(s) of type track_segment_length on this commit's build, 0 on the build of layout.core.py as it is", "baseline": None})
+    truth["drc:warning:track_segment_length"] = lambda S: S == frozenset({3})
+    cand = {"drc_items": [{"id": "warning:track_segment_length | Track [M] on F.Cu, length 0.01 mm @ (1,1)"}, {"id": "warning:track_segment_length | Track [M] on F.Cu, length 0.05 mm @ (2,2)"}]}
     built: list = []
 
     def without(_ctx, _groups, sets):
@@ -2073,7 +2079,7 @@ def test_attribution_needs_no_build_for_a_fact_on_its_lines_and_halves_down_to_e
 
     monkeypatch.setattr(T, "_without", without)
     monkeypatch.setattr(T, "judge", lambda base, prof: {"worse": [{"key": k} for k in sorted(prof["left"])]})
-    att = T.attribute(ctx, groups, {}, worse)
+    att = T.attribute(ctx, groups, {}, worse, cand)
     c = {k: sorted(v) for k, v in att["causes"].items()}
     assert c["drc_item:warning:track_angle | x"] == [[1]] and att["how"]["drc_item:warning:track_angle | x"] == "lines"
     assert c["drc:warning:track_angle"] == [[1]] and att["how"]["drc:warning:track_angle"] == "items"
@@ -2083,6 +2089,7 @@ def test_attribution_needs_no_build_for_a_fact_on_its_lines_and_halves_down_to_e
     assert c["gate:D on M"] == [[0], [3]], "the groups on M (t4), and every other group: t1"
     assert c["bar:M micro"] == [[3]] and att["how"]["bar:M micro"] == "items", "M's short segment on t4's line 20"
     assert c["bar:N micro"] == [[0]] and att["how"]["bar:N micro"] == "builds"
+    assert c["drc:warning:track_segment_length"] == [[3]] and att["how"]["drc:warning:track_segment_length"] == "builds"
     assert len(set(built)) == len(built), built
 
 

@@ -575,8 +575,9 @@ def test_copper_fields_are_a_paths_and_size_its_links(tmp_path: Path):
     cs = _cs(_buck(tmp_path, [('Loop("C_IN1.1"', 'Path("FB", "R_FB_TOP.2", "U1.FB", z_se_ohm=50, layers=("F.Cu",), length_mm=12, vias_max=1)\nLoop("C_IN1.1"')]))
     assert cs.refusals == (), cs.refusals
     (lk,) = cs.links_of("FB")
-    # C.5 on two layers: the CPWG pour gap is max(0.3, 2 x FB's 0.2 mm analog clearance) = 0.4.
-    assert lk.width_on("F.Cu") == 1.7779 and lk.via.count_max == 1 and dict(lk.reference) == {"F.Cu": "B.Cu pour"}
+    # C.5 on two layers: the CPWG pour gap is max(0.3, 2 x FB's 0.2 mm analog clearance) = 0.4; 1.6576 with the 35 um
+    # copper (Gupta's widening, docs/impedance.md), 1.7779 at t = 0.
+    assert lk.width_on("F.Cu") == 1.6576 and lk.via.count_max == 1 and dict(lk.reference) == {"F.Cu": "B.Cu pour"}
     (p,) = cs.by_net("FB").paths
     assert p.length_mm == 12
     fb = cs.by_net("FB")

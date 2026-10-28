@@ -1,0 +1,113 @@
+//! A track's and a via's current at a temperature rise (the Python tree's `stackup.py` C.6, C.7). Widths in mm, areas
+//! in mil² (the unit the IPC charts are drawn in), currents in A, rises in °C. No floor and no default: the caller
+//! supplies the rise, the copper, the board and the plane, and records them.
+
+/// mm per mil.
+pub const MM_PER_MIL: f64 = 0.0254;
+
+/// IPC-2221B eq. 6-2's constant: 0.048 for an external conductor, 0.024 for an internal one.
+pub fn ipc2221_k(outer: bool) -> f64 {
+    if outer {
+        0.048
+    } else {
+        0.024
+    }
+}
+
+/// IPC-2221B eq. 6-2, `I = k ΔT^0.44 A^0.725`, solved for the cross-section (mil²).
+pub fn ipc2221_area_mil2(amps: f64, rise_c: f64, outer: bool) -> f64 {
+    (amps / (ipc2221_k(outer) * rise_c.powf(0.44))).powf(1.0 / 0.725)
+}
+
+/// The IPC-2221B width (mm) of copper `t_mm` thick carrying `amps` at `rise_c`.
+pub fn ipc2221_width_mm(amps: f64, rise_c: f64, t_mm: f64, outer: bool) -> f64 {
+    ipc2221_area_mil2(amps, rise_c, outer) / (t_mm / MM_PER_MIL) * MM_PER_MIL
+}
+
+/// The IPC-2152 universal-chart fit (Fig 5-1), mil², with G. Hunter's coefficients (mbedded.ninja, "PCB Track Current
+/// Capability (IPC-2152) Calculator", as docs/constraints.md C.6 quotes them).
+pub fn ipc2152_area_mil2(amps: f64, rise_c: f64) -> f64 {
+    (amps / (0.0897 * rise_c.powf(0.394))).powf(1.0 / (0.5038 * rise_c.powf(0.0385)))
+}
+
+/// Fig 5-8's board-thickness modifier: `24.93 board_mil^-0.755` (1.6 mm → 1.092).
+pub fn ipc2152_board_modifier(board_mm: f64) -> f64 {
+    24.93 * (board_mm / MM_PER_MIL).powf(-0.755)
+}
+
+/// The nearest plane distance Fig 5-11's fit is drawn from.
+pub const IPC2152_PLANE_MIN_MM: f64 = 0.144;
+/// The universal chart's current range and the board thicknesses it was measured on (docs/constraints.md C.6).
+pub const IPC2152_AMPS: (f64, f64) = (0.274, 26.0);
+pub const IPC2152_BOARD_MM: (f64, f64) = (0.72, 2.36);
+
+/// Fig 5-11's plane-proximity modifier: `0.00313 plane_mil + 0.4045`, held at the fit's nearest distance (0.144 mm)
+/// below it, which is the wider (conservative) side; 1 with no plane.
+pub fn ipc2152_plane_modifier(plane_mm: Option<f64>) -> f64 {
+    match plane_mm {
+        None => 1.0,
+        Some(h) => 0.00313 * (h.max(IPC2152_PLANE_MIN_MM) / MM_PER_MIL) + 0.4045,
+    }
+}
+
+/// The IPC-2152 width (mm): the chart fit times the board and plane modifiers, on copper `t_mm` thick.
+pub fn ipc2152_width_mm(amps: f64, rise_c: f64, t_mm: f64, board_mm: f64, plane_mm: Option<f64>) -> f64 {
+    let area = ipc2152_area_mil2(amps, rise_c) * ipc2152_board_modifier(board_mm) * ipc2152_plane_modifier(plane_mm);
+    area / (t_mm / MM_PER_MIL) * MM_PER_MIL
+}
+
+/// The plated barrel's cross-section, mil²: `π drill plating` (the wall thin against the hole).
+pub fn via_barrel_mil2(drill_mm: f64, plating_mm: f64) -> f64 {
+    std::f64::consts::PI * drill_mm * plating_mm / (MM_PER_MIL * MM_PER_MIL)
+}
+
+/// One via's current at `rise_c`: IPC-2221B eq. 6-2's internal curve on the barrel (Brooks and Adam, *PCB Trace and
+/// Via Currents and Temperatures*, 2021, ch. 9).
+pub fn via_amps(drill_mm: f64, plating_mm: f64, rise_c: f64) -> f64 {
+    0.024 * rise_c.powf(0.44) * via_barrel_mil2(drill_mm, plating_mm).powf(0.725)
+}
+
+#[cfg(test)]
+mod tests {
+    //! Known answers: the Python tree's `tests/test_stackup.py` vectors 15-20 (docs/constraints.md C.10).
+    use super::*;
+
+    fn r3(v: f64) -> f64 {
+        (v * 1e3).round() / 1e3
+    }
+
+    #[test]
+    fn vector_19_ipc2221_external_widths() {
+        assert_eq!(r3(ipc2221_width_mm(2.0, 10.0, 0.035, true)), 0.781);
+        assert_eq!(r3(ipc2221_width_mm(1.0, 10.0, 0.035, true)), 0.300);
+        assert_eq!(r3(ipc2221_width_mm(3.0, 10.0, 0.035, true)), 1.367);
+        // The internal curve halves k: the same current needs 2^(1/0.725) = 2.6 times the area.
+        let ratio = ipc2221_width_mm(1.0, 10.0, 0.035, false) / ipc2221_width_mm(1.0, 10.0, 0.035, true);
+        assert!((ratio - 2f64.powf(1.0 / 0.725)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn vector_15_the_ipc2152_chart_fit() {
+        assert!((ipc2152_area_mil2(10.0, 20.0) - 517.9).abs() <= 0.5);
+    }
+
+    #[test]
+    fn vectors_16_17_ipc2152_widths_with_their_modifiers() {
+        assert!((ipc2152_board_modifier(1.6) - 1.092).abs() <= 0.001);
+        assert!((ipc2152_width_mm(1.0, 10.0, 0.035, 1.6, None) - 0.309).abs() <= 0.002);
+        assert!((ipc2152_width_mm(2.0, 10.0, 0.035, 1.6, None) - 1.090).abs() <= 0.002);
+        assert!((ipc2152_plane_modifier(Some(1.53)) - 0.593).abs() <= 0.001);
+        assert!((ipc2152_width_mm(2.0, 10.0, 0.035, 1.6, Some(1.53)) - 0.646).abs() <= 0.002);
+        assert!((ipc2152_width_mm(1.0, 10.0, 0.035, 1.6, Some(0.2104)) - 0.133).abs() <= 0.002);
+        assert_eq!(ipc2152_plane_modifier(Some(0.05)), ipc2152_plane_modifier(Some(0.144)), "held at the fit's edge");
+    }
+
+    #[test]
+    fn vector_20_one_via_at_its_rise() {
+        assert!((via_barrel_mil2(0.3, 0.018) - 26.30).abs() <= 0.01);
+        assert!((via_barrel_mil2(0.2, 0.018) - 17.53).abs() <= 0.01);
+        assert!((via_amps(0.3, 0.018, 10.0) - 0.707).abs() <= 0.002);
+        assert!((via_amps(0.2, 0.018, 10.0) - 0.527).abs() <= 0.002);
+        assert!((via_amps(0.3, 0.018, 20.0) - 0.960).abs() <= 0.002);
+    }
+}

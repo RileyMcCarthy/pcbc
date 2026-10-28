@@ -13,14 +13,14 @@ const IMPEDANCE: &str = "closed form in the loop; openEMS at commit";
 pub(crate) fn plan(body: &ReqBody) -> &'static [Plan] {
     match body {
         ReqBody::NetReq { .. } => &[
-            ("clearance", Some("volts"), "verify", DRC, &["board.no_safety_environment"]),
-            ("creepage", Some("volts_rms"), "verify", DRC, &["board.no_safety_environment"]),
+            ("clearance", Some("volts"), "verify", DRC, &[]),
             ("edge", Some("rise_ps"), "route", "pcbc return-path and stitch rules", &[]),
             ("capacitance", Some("pf_max"), "verify", DRC, &[]),
             ("span", Some("span_mm"), "place", "pcbc placement, then KiCad DRC", &[]),
             ("noise", Some("noise_mv"), "verify", "ngspice", &[]),
         ],
         ReqBody::Rail { .. } => &[
+            ("clearance", Some("nominal"), "verify", DRC, &[]),
             ("tolerance", Some("tol_pct"), "verify", "ngspice (IR drop)", &[]),
             ("ripple", Some("ripple_mv"), "verify", "ngspice (PDN AC sweep)", &[]),
             ("transient", Some("step_a"), "verify", "ngspice (PDN AC sweep)", &[]),
@@ -39,7 +39,7 @@ pub(crate) fn plan(body: &ReqBody) -> &'static [Plan] {
             ("vias", Some("vias"), "verify", DRC, &["path.vias_conflict"]),
         ],
         ReqBody::Pair { .. } => &[
-            ("impedance", None, "verify", IMPEDANCE, &["pair.no_impedance", "pair.no_tolerance"]),
+            ("impedance", None, "verify", IMPEDANCE, &["pair.no_impedance", "pair.no_tolerance", "pair.no_gap"]),
             ("skew", None, "verify", DRC, &["pair.no_skew", "timing.member_path", "pair.kicad_names"]),
             ("uncoupled", None, "verify", DRC, &["pair.no_uncoupled", "pair.kicad_names"]),
         ],
@@ -95,6 +95,8 @@ pub(crate) const UNRESOLVED: &[&str] = &[
     "isolation.overlap",
     "rail.not_power",
     "net.ground_volts",
+    "net.volts_on_rail",
+    "rail.peak_low",
     "loop.station_many_pads",
     "loop.pad_twice",
     "loop.step",
@@ -113,8 +115,11 @@ fn given(req: &Requirement, field: &str) -> bool {
     }
 }
 
-pub(crate) fn of(design: &Design, facts: &[Fact]) -> Vec<Verdict> {
+/// Every requirement's verdicts, and the ids of the requirements whose subject does not resolve (or which say what they
+/// may not), which no later stage derives anything for.
+pub(crate) fn of(design: &Design, merged: &[Requirement], facts: &[Fact]) -> (Vec<Verdict>, Vec<String>) {
     let mut out = Vec::new();
+    let mut unresolved_ids = Vec::new();
     let uncalibrated = design.board.as_ref().and_then(|b| {
         (b.fab.z_bias_se.is_none() || b.fab.z_bias_diff.is_none())
             .then(|| format!("; fab profile {} gives no calibration, so the closed form runs uncalibrated", b.fab.name))
@@ -125,11 +130,15 @@ pub(crate) fn of(design: &Design, facts: &[Fact]) -> Vec<Verdict> {
             by_req.entry(id.as_str()).or_default().push(f);
         }
     }
-    for req in &design.spec {
-        let own: &[&Fact] = by_req.get(req.id.as_str()).map(Vec::as_slice).unwrap_or(&[]);
+    for req in merged {
+        let own: Vec<&Fact> = req.ids().flat_map(|id| by_req.get(id).into_iter().flatten().copied()).collect();
         let unresolved = own.iter().copied().find(|f| UNRESOLVED.contains(&f.code.as_str()));
+        if unresolved.is_some() {
+            unresolved_ids.push(req.id.clone());
+        }
         let mut affects = vec![req.at.clone()];
         affects.extend(req.trace.iter().cloned());
+        affects.extend(req.merges.iter().map(|(_, at)| at.clone()));
         let verdict = |property: &str, stage: &str, reason: String| Verdict {
             req: req.id.clone(),
             property: property.to_string(),
@@ -168,5 +177,5 @@ pub(crate) fn of(design: &Design, facts: &[Fact]) -> Vec<Verdict> {
             out.push(verdict("statement", "spec", format!("not judged: {why}")));
         }
     }
-    out
+    (out, unresolved_ids)
 }

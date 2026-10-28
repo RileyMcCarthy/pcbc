@@ -15,6 +15,7 @@ sha2.workspace = true
 pcbc-model.workspace = true
 pcbc-lang.workspace = true
 pcbc-check.workspace = true
+pcbc-compile.workspace = true
 clap.workspace = true
 serde_json.workspace = true
 serde.workspace = true

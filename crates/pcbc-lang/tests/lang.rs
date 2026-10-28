@@ -112,5 +112,75 @@ fn the_standard_library_lists_its_exports_with_their_numbers() {
     assert!(names.contains(&"jlcpcb_2l_1oz") && names.contains(&"jlcpcb_4l_1oz"), "{names:?}");
     assert!(!names.iter().any(|n| n.starts_with('_')), "private names are not exports");
     let two = jlc["exports"].as_array().unwrap().iter().find(|e| e["name"] == "jlcpcb_2l_1oz").unwrap();
-    assert_eq!(two["value"]["limits"]["track_min"]["value"], 0.127);
+    assert_eq!(two["value"]["limits"]["track_min"]["value"], 0.1, "JLC's published 2-layer 1 oz minimum");
+    let cite = two["value"]["limits"]["track_min"]["source"]["cite"].as_str().unwrap();
+    assert!(cite.contains("jlcpcb.com/capabilities/pcb-capabilities") && cite.contains("2026-10-27"), "{cite}");
+    assert_eq!(two["value"]["width_standard"], "max");
+    assert!(two["value"]["width_standard_source"]["cite"].as_str().unwrap().contains("§0.4b"));
+}
+
+/// Every number of every JLC profile names where it came from: a JLC page with the date it was read, the docs that
+/// derive it, or the owner question it waits on (direction §0.7).
+#[test]
+fn every_jlc_number_is_cited() {
+    let exports = pcbc_lang::stdlib_exports();
+    let jlc = exports.iter().find(|f| f["path"] == "@pcbc//fab/jlcpcb.star").unwrap();
+    for e in jlc["exports"].as_array().unwrap() {
+        let fab: pcbc_model::FabProfile = serde_json::from_value(e["value"].clone()).unwrap();
+        for (name, n) in fab.numbers() {
+            let pcbc_model::Source::Fab { cite, .. } = &n.source else {
+                panic!("{}: {name} is not a fab number", fab.name)
+            };
+            let ok = ["read 2026-", "docs/", "owner", "awaiting the owner"].iter().any(|k| cite.contains(k));
+            assert!(ok, "{} {name}: {cite}", fab.name);
+        }
+    }
+}
+
+/// A part.star's ratings and a footprint's LCSC Part and 3D models are read with the part.
+#[test]
+fn a_part_carries_its_ratings_its_lcsc_footprint_and_its_3d_model() {
+    let part = r#"part = Component(name = "D", prefix = "D", mpn = "D", manufacturer = "A", lcsc = "C1", volts_max = 30, pin_volts_max = {"A": 5}, ratings_source = "datasheet table 1")"#;
+    let fp = r#"(footprint "D" (property "LCSC Part" "C1") (pad "1" smd rect (at -1 0) (size 0.6 1)) (pad "2" smd rect (at 1 0) (size 0.6 1)) (model "d.step"))"#;
+    let d = dir(&[
+        ("board.star", BOARD),
+        ("parts/d/part.star", part),
+        ("parts/d/d.kicad_sym", SYM),
+        ("parts/d/d.kicad_mod", fp),
+    ]);
+    let design = pcbc_lang::load_board(&d.join("board.star"));
+    let p = &design.library[0];
+    assert_eq!(p.ratings.volts_max.as_ref().unwrap().value, 30.0);
+    assert_eq!(p.ratings.pin_volts_max[0].0, "A");
+    assert_eq!(p.ratings.cite.as_deref(), Some("datasheet table 1"));
+    assert_eq!(p.footprint_lcsc.as_deref(), Some("C1"));
+    assert_eq!(p.models_3d[0].found, None, "named and absent");
+    std::fs::write(d.join("parts/d/d.step"), "solid").unwrap();
+    let again = pcbc_lang::load_board(&d.join("board.star"));
+    assert_eq!(again.library[0].models_3d[0].found.as_deref(), Some("parts/d/d.step"));
+    assert_ne!(design.reads, again.reads, "a model appearing changes the stamp");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// JLC's footprint for the part's LCSC number, beside a board footprint that is not it, is read with its symbol's
+/// cathode.
+#[test]
+fn jlcs_own_land_is_found_by_its_lcsc_part() {
+    let jlc_fp = r#"(footprint "J" (property "LCSC Part" "C1") (pad "1" smd rect (at 0 -1) (size 1 0.6)) (pad "2" smd rect (at 0 1) (size 1 0.6)))"#;
+    let jlc_sym = r#"(kicad_symbol_lib (symbol "J" (property "LCSC Part" "C1") (symbol "J_1_1" (pin passive line (at 0 0 0) (name "-") (number "1")) (pin passive line (at 0 0 0) (name "+") (number "2")))))"#;
+    let part = r#"part = Component(name = "D", prefix = "D", mpn = "D", manufacturer = "A", lcsc = "C1", symbol = "d.kicad_sym", footprint = "d.kicad_mod")"#;
+    let d = dir(&[
+        ("board.star", BOARD),
+        ("parts/d/part.star", part),
+        ("parts/d/d.kicad_sym", SYM),
+        ("parts/d/d.kicad_mod", MOD),
+        ("parts/d/jlc.kicad_mod", jlc_fp),
+        ("parts/d/jlc.kicad_sym", jlc_sym),
+    ]);
+    let design = pcbc_lang::load_board(&d.join("board.star"));
+    let land = design.library[0].jlc_land.as_ref().expect("JLC's land");
+    assert_eq!(land.file, "parts/d/jlc.kicad_mod");
+    assert_eq!(land.cathode_pad.as_deref(), Some("1"));
+    assert_eq!(land.plus_pad.as_deref(), Some("2"));
+    let _ = std::fs::remove_dir_all(&d);
 }

@@ -38,8 +38,11 @@ Plane("GND", "B.Cu")
 # Where each part goes: layout.core.py, next to this file.
 
 # Currents at 12 V -> 5 V / 2 A, TI TPS54202 (SLVSD26C Table 4-1 pin roles; L1 15 uH; fsw 500 kHz; dI = 7 D / (L fsw)): VIN 1.36 A rms = sqrt(D (Iout^2 + dI^2/12)) at D = 0.463 (~90 % efficient, 0.926 A in); GND 1.53 A rms = sqrt((1 - D) (Iout^2 + dI^2/12)) at the ideal D = 5/12; SW and the 5V load 2 A, Iout.
-NetReq("VIN", volts=12)
-NetReq("5V", volts=5)
+# Every rail declares its voltage (direction §0.7). The 12 V adapter's tolerance is documented nowhere here: the
+# number is this example's, for its owner to replace. The 5 V tolerance is the TPS54202's feedback reference alone
+# (its divider resistors' tolerance would add to it).
+Rail("VIN", nominal=12, tol_pct=10, source="example assumption: the 12 V adapter, tolerance not documented")
+Rail("5V", nominal=5, tol_pct=2.5, source="TI TPS54202 SLVSD26C (rev. 2026-02) section 5.5: VFB 0.581 / 0.596 / 0.611 V")
 NetReq("SW", span_mm=6)
 # The switch current: the regulator's SW pin to the inductor. The boot cap's branch stays thin.
 Path("SW", "U1.SW", "L1.1", amps=2)

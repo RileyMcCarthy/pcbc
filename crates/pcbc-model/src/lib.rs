@@ -3,6 +3,7 @@
 //! Everything a stage reads or writes is one of these values. Facts (§4) and verdicts (§5) are here too, so every
 //! crate speaks the same error and result language.
 
+pub mod compiled;
 pub mod design;
 pub mod fab;
 pub mod fact;
@@ -12,12 +13,12 @@ pub mod spec;
 pub mod stamp;
 pub mod verdict;
 
-pub use design::{Board, Bridge, BridgeKind, Design, Environment, Instance, Net, NetKind, Plane, WidthStandard};
-pub use fab::{Assembly, FabLimits, FabProfile, ImpedanceRow, StackItem, Structure, ViaFill};
+pub use design::{Board, Bridge, BridgeKind, Design, Environment, Instance, Net, NetKind, Plane};
+pub use fab::{Assembly, FabLimits, FabProfile, ImpedanceRow, StackItem, Structure, Via, ViaFill, WidthStandard};
 pub use fact::{Fact, Severity};
 pub use num::{Num, Source, Unit};
-pub use part::{Pad, PartDef, PartKind, Pin};
-pub use spec::{PadRef, ReqBody, Requirement, Subject};
+pub use part::{JlcLand, Model3d, Pad, PartDef, PartKind, Pin, Ratings, Registration, RegistrationStatus};
+pub use spec::{merged, PadRef, ReqBody, Requirement, Subject};
 pub use stamp::{sha256, ReadLog, Stamp};
 pub use verdict::{Status, Verdict};
 

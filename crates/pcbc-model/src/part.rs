@@ -1,6 +1,7 @@
 //! What a component is (direction §0.1 layer 1): its pins from the symbol, its pads from the footprint, the map
 //! between them proven when it loads, and its sourcing.
 
+use crate::num::Num;
 use crate::Span;
 use serde::{Deserialize, Serialize};
 
@@ -60,7 +61,111 @@ pub struct PartDef {
     pub symmetric: Option<Vec<u32>>,
     /// A vendor SPICE model file in the part directory, and where it came from.
     pub spice_model: Option<String>,
+    /// The 3D models the footprint names (`(model …)`), each found on disk or not.
+    pub models_3d: Vec<Model3d>,
+    /// The `LCSC Part` property the board footprint records (easyeda2kicad writes it): the footprint is JLC's own
+    /// for that number.
+    pub footprint_lcsc: Option<String>,
+    /// JLC's footprint for the part's LCSC number, when the board footprint is not it and JLC's is on disk.
+    pub jlc_land: Option<JlcLand>,
+    /// What the part is rated for, from its datasheet.
+    pub ratings: Ratings,
     pub defined_at: Span,
+}
+
+/// One 3D model a footprint names.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Model3d {
+    /// As the footprint writes it.
+    pub path: String,
+    /// The file it resolves to beside the footprint, relative to the board, when it is there.
+    pub found: Option<String>,
+}
+
+/// JLC's footprint for a part's LCSC number (a `.kicad_mod` whose `LCSC Part` is that number), read so the board
+/// footprint can be registered against it (direction §4c, §4d; the Python tree's `cpl.register`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct JlcLand {
+    pub file: String,
+    pub pads: Vec<Pad>,
+    /// The pad JLC's own symbol (the `.kicad_sym` with the same `LCSC Part`) names the cathode, and the `+`, when a
+    /// symbol is on disk.
+    pub cathode_pad: Option<String>,
+    pub plus_pad: Option<String>,
+    /// JLC's symbol file, when one is on disk.
+    pub symbol: Option<String>,
+}
+
+/// A part's ratings, each from its datasheet (`ratings_source=`). A rating the part does not declare is not
+/// checked, and the record says so.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Ratings {
+    /// Two-pin part: the voltage across it. Larger part: the voltage any pin may reach against the board's ground.
+    pub volts_max: Option<Num>,
+    /// Per pin, overriding `volts_max` for that pin.
+    pub pin_volts_max: Vec<(String, Num)>,
+    /// Two-pin part: the current through it.
+    pub amps_max: Option<Num>,
+    /// Two-pin part: the power it may dissipate.
+    pub watts_max: Option<Num>,
+    pub cite: Option<String>,
+}
+
+impl Ratings {
+    pub fn is_empty(&self) -> bool {
+        self.volts_max.is_none() && self.pin_volts_max.is_empty() && self.amps_max.is_none() && self.watts_max.is_none()
+    }
+
+    /// Every rating number, by name.
+    pub fn numbers(&self) -> Vec<(String, &Num)> {
+        let mut out = Vec::new();
+        if let Some(n) = &self.volts_max {
+            out.push(("volts_max".to_string(), n));
+        }
+        for (pin, n) in &self.pin_volts_max {
+            out.push((format!("pin_volts_max[{pin}]"), n));
+        }
+        if let Some(n) = &self.amps_max {
+            out.push(("amps_max".to_string(), n));
+        }
+        if let Some(n) = &self.watts_max {
+            out.push(("watts_max".to_string(), n));
+        }
+        out
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RegistrationStatus {
+    /// The board footprint is JLC's own for the part's LCSC number.
+    Identity,
+    /// JLC's footprint lands pad for pad on the board footprint at one quarter turn (or, for a part that is its own
+    /// turned self, at several alike).
+    Registered,
+    /// Not registered: the fact says why.
+    NotRegistered,
+    /// No LCSC number: JLC does not place it.
+    NoLcsc,
+}
+
+/// A part's registration against JLC's footprint for its LCSC number: the quarter turn and shift from the board
+/// footprint's frame to JLC's, independent of where the part is placed (the Python tree's `cpl.registration`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Registration {
+    /// `PartDef::key`.
+    pub part: String,
+    pub lcsc: Option<String>,
+    pub status: RegistrationStatus,
+    /// Degrees, a quarter turn.
+    pub theta: Option<u32>,
+    /// mm, in the board footprint's frame.
+    pub shift: (f64, f64),
+    pub jlc_footprint: Option<String>,
+    /// Whether the part's orientation matters (a turn that fits its pads changes the part): a part that is not
+    /// registered fails fab only when it does.
+    pub orientation_matters: bool,
+    pub evidence: String,
 }
 
 impl PartDef {

@@ -116,15 +116,21 @@ impl Insulation {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ReqBody {
     NetReq {
+        /// The highest voltage the node reaches against its ground, signed (DC, or an AC or switching peak). On a
+        /// signal or switch net it overrides the voltage derived from the parts that drive it (direction §0.7); a
+        /// supply's voltage is its `Rail()`'s.
         volts: Option<Num>,
-        volts_rms: Option<Num>,
         rise_ps: Option<Num>,
         pf_max: Option<Num>,
         span_mm: Option<Num>,
         noise_mv: Option<Num>,
     },
     Rail {
+        /// The rail's nominal voltage, signed (direction §0.7: every rail declares its voltage).
+        nominal: Option<Num>,
         tol_pct: Option<Num>,
+        /// A peak the rail reaches above its nominal plus tolerance (an AC line, a rail that rings); its magnitude.
+        peak: Option<Num>,
         ripple_mv: Option<Num>,
         step_a: Option<Num>,
         step_ns: Option<Num>,
@@ -147,7 +153,6 @@ pub enum ReqBody {
         sense: bool,
     },
     Pair {
-        standard: Option<String>,
         z_diff_ohm: Option<Num>,
         z_tol_pct: Option<Num>,
         skew_ps: Option<Num>,
@@ -159,7 +164,6 @@ pub enum ReqBody {
         vias_max: Option<Num>,
     },
     Bus {
-        standard: Option<String>,
         clock_hz: Option<Num>,
         skew_ps: Option<Num>,
         length_mm: Option<Num>,
@@ -201,8 +205,8 @@ impl ReqBody {
     /// The numeric fields this statement takes, in the order it lists them.
     pub fn number_fields(&self) -> &'static [&'static str] {
         match self {
-            ReqBody::NetReq { .. } => &["volts", "volts_rms", "rise_ps", "pf_max", "span_mm", "noise_mv"],
-            ReqBody::Rail { .. } => &["tol_pct", "ripple_mv", "step_a", "step_ns"],
+            ReqBody::NetReq { .. } => &["volts", "rise_ps", "pf_max", "span_mm", "noise_mv"],
+            ReqBody::Rail { .. } => &["nominal", "tol_pct", "peak", "ripple_mv", "step_a", "step_ns"],
             ReqBody::Path { .. } => &["amps", "temp_rise_c", "z_se_ohm", "z_tol_pct", "length_mm", "vias_max"],
             ReqBody::Pair { .. } => {
                 &["z_diff_ohm", "z_tol_pct", "skew_ps", "uncoupled_mm", "gap_mm", "length_mm", "vias_max"]
@@ -224,12 +228,13 @@ impl ReqBody {
     pub fn number(&self, name: &str) -> Option<&Num> {
         match (self, name) {
             (ReqBody::NetReq { volts, .. }, "volts") => volts.as_ref(),
-            (ReqBody::NetReq { volts_rms, .. }, "volts_rms") => volts_rms.as_ref(),
             (ReqBody::NetReq { rise_ps, .. }, "rise_ps") => rise_ps.as_ref(),
             (ReqBody::NetReq { pf_max, .. }, "pf_max") => pf_max.as_ref(),
             (ReqBody::NetReq { span_mm, .. }, "span_mm") => span_mm.as_ref(),
             (ReqBody::NetReq { noise_mv, .. }, "noise_mv") => noise_mv.as_ref(),
+            (ReqBody::Rail { nominal, .. }, "nominal") => nominal.as_ref(),
             (ReqBody::Rail { tol_pct, .. }, "tol_pct") => tol_pct.as_ref(),
+            (ReqBody::Rail { peak, .. }, "peak") => peak.as_ref(),
             (ReqBody::Rail { ripple_mv, .. }, "ripple_mv") => ripple_mv.as_ref(),
             (ReqBody::Rail { step_a, .. }, "step_a") => step_a.as_ref(),
             (ReqBody::Rail { step_ns, .. }, "step_ns") => step_ns.as_ref(),
@@ -272,6 +277,122 @@ pub struct Requirement {
     pub cite: Option<String>,
     pub at: Span,
     pub trace: Vec<Span>,
+    /// Other statements of the same kind on the same subject, merged into this one (their ids and lines): one home
+    /// per property, so two lines that give different fields of one Pair state one requirement (`merged`).
+    #[serde(default)]
+    pub merges: Vec<(String, Span)>,
+}
+
+impl Requirement {
+    /// Every id this requirement answers for: its own and those merged into it.
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.id.as_str()).chain(self.merges.iter().map(|(id, _)| id.as_str()))
+    }
+}
+
+impl ReqBody {
+    /// This body with every field it leaves out taken from `other` (of the same statement); a field both give keeps
+    /// this one's (the conflict is `spec.conflict`'s, reported on the lines).
+    pub fn merged(&self, other: &ReqBody) -> ReqBody {
+        fn or<T: Clone>(a: &Option<T>, b: &Option<T>) -> Option<T> {
+            a.clone().or_else(|| b.clone())
+        }
+        match (self, other) {
+            (
+                ReqBody::NetReq { volts, rise_ps, pf_max, span_mm, noise_mv },
+                ReqBody::NetReq { volts: v2, rise_ps: r2, pf_max: p2, span_mm: s2, noise_mv: n2 },
+            ) => ReqBody::NetReq {
+                volts: or(volts, v2),
+                rise_ps: or(rise_ps, r2),
+                pf_max: or(pf_max, p2),
+                span_mm: or(span_mm, s2),
+                noise_mv: or(noise_mv, n2),
+            },
+            (
+                ReqBody::Rail { nominal, tol_pct, peak, ripple_mv, step_a, step_ns },
+                ReqBody::Rail { nominal: a, tol_pct: b, peak: c, ripple_mv: d, step_a: e, step_ns: f },
+            ) => ReqBody::Rail {
+                nominal: or(nominal, a),
+                tol_pct: or(tol_pct, b),
+                peak: or(peak, c),
+                ripple_mv: or(ripple_mv, d),
+                step_a: or(step_a, e),
+                step_ns: or(step_ns, f),
+            },
+            (
+                ReqBody::Pair {
+                    z_diff_ohm,
+                    z_tol_pct,
+                    skew_ps,
+                    uncoupled_mm,
+                    gap_mm,
+                    layers,
+                    reference,
+                    length_mm,
+                    vias_max,
+                },
+                ReqBody::Pair {
+                    z_diff_ohm: a,
+                    z_tol_pct: b,
+                    skew_ps: c,
+                    uncoupled_mm: d,
+                    gap_mm: e,
+                    layers: f,
+                    reference: g,
+                    length_mm: h,
+                    vias_max: i,
+                },
+            ) => ReqBody::Pair {
+                z_diff_ohm: or(z_diff_ohm, a),
+                z_tol_pct: or(z_tol_pct, b),
+                skew_ps: or(skew_ps, c),
+                uncoupled_mm: or(uncoupled_mm, d),
+                gap_mm: or(gap_mm, e),
+                layers: or(layers, f),
+                reference: or(reference, g),
+                length_mm: or(length_mm, h),
+                vias_max: or(vias_max, i),
+            },
+            (ReqBody::Bus { clock_hz, skew_ps, length_mm }, ReqBody::Bus { clock_hz: a, skew_ps: b, length_mm: c }) => {
+                ReqBody::Bus { clock_hz: or(clock_hz, a), skew_ps: or(skew_ps, b), length_mm: or(length_mm, c) }
+            }
+            (ReqBody::Loop { max_nh }, ReqBody::Loop { max_nh: a }) => ReqBody::Loop { max_nh: or(max_nh, a) },
+            (ReqBody::Thermal { watts, rise_c }, ReqBody::Thermal { watts: a, rise_c: b }) => {
+                ReqBody::Thermal { watts: or(watts, a), rise_c: or(rise_c, b) }
+            }
+            (ReqBody::KeepAway { mm }, ReqBody::KeepAway { mm: a }) => ReqBody::KeepAway { mm: or(mm, a) },
+            (
+                ReqBody::Isolation { volts, volts_rms, insulation },
+                ReqBody::Isolation { volts: a, volts_rms: b, insulation: c },
+            ) => ReqBody::Isolation { volts: or(volts, a), volts_rms: or(volts_rms, b), insulation: or(insulation, c) },
+            // A Path names its stations: two Paths on one subject are two copper runs the paths rules judge
+            // (`path.link_twice`), never merged; and statements of two kinds never share a key.
+            _ => self.clone(),
+        }
+    }
+}
+
+/// The spec with every group of statements of one kind on one subject merged into its first (one home per property:
+/// `Pair(p, n, **usb2_hs)` and `Pair(p, n, skew_ps=…)` state one pair). Paths are never merged: two Paths on one
+/// subject are two copper runs.
+pub fn merged(spec: &[Requirement]) -> Vec<Requirement> {
+    let mut out: Vec<Requirement> = Vec::new();
+    let mut at: std::collections::BTreeMap<(String, &'static str), usize> = std::collections::BTreeMap::new();
+    for r in spec {
+        let key = (r.subject.key(), r.body.statement());
+        match at.get(&key) {
+            Some(&i) if !matches!(r.body, ReqBody::Path { .. }) => {
+                let first = &mut out[i];
+                first.body = first.body.merged(&r.body);
+                first.merges.push((r.id.clone(), r.at.clone()));
+            }
+            _ => {
+                at.insert(key, out.len());
+                out.push(r.clone());
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]

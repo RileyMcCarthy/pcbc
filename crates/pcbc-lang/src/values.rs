@@ -109,5 +109,6 @@ pub struct ComponentSpec {
     pub optional_pins: Vec<String>,
     pub symmetric: Option<Vec<u32>>,
     pub spice_model: Option<String>,
+    pub ratings: pcbc_model::Ratings,
     pub at: Option<Span>,
 }

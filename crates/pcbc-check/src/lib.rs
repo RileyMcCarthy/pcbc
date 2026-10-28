@@ -37,6 +37,10 @@ pub struct Report {
     pub summary: Summary,
     pub facts: Vec<Fact>,
     pub verdicts: Vec<Verdict>,
+    /// Each part's registration against JLC's footprint for its LCSC number (direction §4d), in library order.
+    pub registrations: Vec<pcbc_model::Registration>,
+    /// Requirements whose subject does not resolve, or that say what they may not: nothing is derived for them.
+    pub unresolved: Vec<String>,
 }
 
 /// The design, looked up by name: built once per check, so every rule is a map lookup and not a scan of the design
@@ -52,6 +56,9 @@ pub(crate) struct Index<'d> {
     /// Each net's NetReq statements, in file order, and the nets a Rail() names.
     netreqs: BTreeMap<&'d str, Vec<&'d Requirement>>,
     rails: std::collections::BTreeSet<&'d str>,
+    /// The spec with the statements of one kind on one subject merged (`pcbc_model::merged`): what completeness and
+    /// verdicts judge.
+    pub merged: Vec<Requirement>,
 }
 
 impl<'d> Index<'d> {
@@ -93,7 +100,8 @@ impl<'d> Index<'d> {
                 _ => {}
             }
         }
-        Index { design, nets, parts, instances, pads_on, planes, netreqs, rails }
+        let merged = pcbc_model::merged(&design.spec);
+        Index { design, nets, parts, instances, pads_on, planes, netreqs, rails, merged }
     }
 
     pub fn net(&self, name: &str) -> Option<&'d Net> {
@@ -174,6 +182,17 @@ pub(crate) struct Resolved<'d> {
     pub by_pad: bool,
 }
 
+/// Sort facts into the one order every report uses: severity, then file and line, then code.
+pub fn sort_facts(facts: &mut [Fact]) {
+    facts.sort_by(|a, b| {
+        (a.severity, a.at.as_ref().map(|s| (&s.file, s.line)), &a.code).cmp(&(
+            b.severity,
+            b.at.as_ref().map(|s| (&s.file, s.line)),
+            &b.code,
+        ))
+    });
+}
+
 /// A fact about one requirement: its line, subject, call chain and id.
 pub(crate) fn on(req: &Requirement, f: Fact) -> Fact {
     f.at(Some(req.at.clone())).subject(req.subject.clone()).trace(req.trace.clone()).req(&req.id)
@@ -181,6 +200,8 @@ pub(crate) fn on(req: &Requirement, f: Fact) -> Fact {
 
 pub fn check(design: &Design) -> Report {
     let mut facts: Vec<Fact> = design.load_facts.clone();
+    let mut registrations = Vec::new();
+    let mut unresolved = Vec::new();
     // A board that stopped loading is a prefix of itself: what it has not reached yet is not missing, so only the
     // fact that stopped it (and what was recorded before it) is reported.
     let verdicts = if design.stopped {
@@ -193,15 +214,12 @@ pub fn check(design: &Design) -> Report {
         topology::check(&idx, &mut facts);
         paths::check(&idx, &mut facts);
         grounds::check(&idx, &mut facts);
-        verdicts::of(design, &facts)
+        registrations = library::registrations(&idx, &mut facts);
+        let (v, u) = verdicts::of(design, &idx.merged, &facts);
+        unresolved = u;
+        v
     };
-    facts.sort_by(|a, b| {
-        (a.severity, a.at.as_ref().map(|s| (&s.file, s.line)), &a.code).cmp(&(
-            b.severity,
-            b.at.as_ref().map(|s| (&s.file, s.line)),
-            &b.code,
-        ))
-    });
+    sort_facts(&mut facts);
     let count = |s: Severity| facts.iter().filter(|f| f.severity == s).count();
     let summary = Summary {
         parts: design.library.len(),
@@ -212,7 +230,7 @@ pub fn check(design: &Design) -> Report {
         warnings: count(Severity::Warning),
         notes: count(Severity::Note),
     };
-    Report { ok: summary.errors == 0, summary, facts, verdicts }
+    Report { ok: summary.errors == 0, summary, facts, verdicts, registrations, unresolved }
 }
 
 #[cfg(test)]

@@ -70,6 +70,34 @@ pub fn load_board(path: &Path) -> Design {
     design
 }
 
+/// Load one part directory on its own (`pcbc part pins <dir>`): a design holding only that part's library entry, the
+/// facts its files give, and the reads. `path` is the directory (or its `part.star`).
+pub fn load_part(path: &Path) -> Design {
+    let full = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir().map(|d| d.join(path)).unwrap_or_else(|_| path.to_path_buf())
+    };
+    let mut dir = normalize(&full);
+    if dir.extension().is_some_and(|e| e == "star") {
+        dir.pop();
+    }
+    let root = dir.parent().map(Path::to_path_buf).unwrap_or_default();
+    let shared = shared(&root, path.display().to_string());
+    let rel = display_path(&root, &dir);
+    // The one statement a part needs, evaluated as a board line: the same loader, facts and read log as a board's.
+    let text = format!("part({rel:?})\n");
+    if let Err(e) = evaluate(&shared, "<part>", text, Mode::Board, |_, _| Ok(())) {
+        if !e.to_string().contains(RECORDED) {
+            shared.fact(starlark_fact(&e, "<part>"));
+        }
+        shared.design.borrow_mut().stopped = true;
+    }
+    let mut design = shared.design.replace(Design::default());
+    design.reads = shared.reads.borrow().clone();
+    design
+}
+
 /// What each standard-library file exports, as data: every public name and its value (a fab profile with every
 /// number and its source, a standard's dict), so the AI reads the library from the binary it runs.
 pub fn stdlib_exports() -> Vec<serde_json::Value> {

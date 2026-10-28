@@ -193,9 +193,11 @@ D_RED(
 Board(fab=jlcpcb_2l_1oz)
 Plane("GND", "B.Cu")
 
-Pair("USB_DP", "USB_DN", standard=usb2_hs)
-NetReq("VBUS", volts=5)
-NetReq("3V3", volts=3.3)
+# The pair's physics, spliced from the library with its citation: 90 ohm +-15 %. No gap_mm= is written, so its
+# width is not derived (a pair's width and gap are two unknowns of one impedance).
+Pair("USB_DP", "USB_DN", **usb2_hs)
+Rail("VBUS", nominal=5, tol_pct=5, source="USB 2.0 specification, section 7.2.2: a high-powered port supplies 4.75 V to 5.25 V")
+Rail("3V3", nominal=3.3, tol_pct=1.5, source="Diodes AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA)")
 Path("VBUS", "J1.VBUS", "U2.VIN", amps=0.5)
 Path("3V3", "U2.VOUT", "U1.3V3", amps=0.5)
 # The pair's feed order: connector, ESD, module. Three pads on a high-speed net need the order

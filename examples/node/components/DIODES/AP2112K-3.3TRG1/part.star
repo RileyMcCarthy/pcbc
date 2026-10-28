@@ -9,4 +9,6 @@ part = Component(
     footprint="SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod",
     symbol="AP2112K-3.3TRG1.kicad_sym",
     body_mm=(2.90, 1.60),
+    volts_max=6.5,
+    ratings_source="Diodes AP2112 datasheet (2017-06), Absolute Maximum Ratings: Power Supply Voltage 6.5 V",
 )

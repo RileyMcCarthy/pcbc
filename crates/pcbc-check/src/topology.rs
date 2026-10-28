@@ -202,7 +202,14 @@ fn kicad_pairs(p: &str, n: &str) -> bool {
 fn timed_members(idx: &Index, facts: &mut Vec<Fact>) {
     let design = idx.design;
     let mut timed: BTreeMap<&str, &Requirement> = BTreeMap::new();
+    // Two statements of one kind on one subject are one requirement (`pcbc_model::merged`), timed once.
+    let mut seen: std::collections::BTreeSet<(String, &str)> = std::collections::BTreeSet::new();
     for req in &design.spec {
+        if matches!(req.subject, Subject::Pair { .. } | Subject::Bus { .. })
+            && !seen.insert((req.subject.key(), req.body.statement()))
+        {
+            continue;
+        }
         let members: Vec<&str> = match &req.subject {
             Subject::Pair { p, n } => {
                 if !kicad_pairs(p, n) {

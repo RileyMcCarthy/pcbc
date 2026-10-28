@@ -5,6 +5,6 @@ pub mod footprint;
 pub mod sexp;
 pub mod symbol;
 
-pub use footprint::{read_footprint_pads, FootprintError};
+pub use footprint::{lcsc_part, read_footprint, read_footprint_pads, Footprint, FootprintError};
 pub use sexp::{parse, Sexp, SexpError};
 pub use symbol::{read_symbol_pins, SymbolError, SymbolPins};

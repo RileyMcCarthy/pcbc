@@ -13,6 +13,10 @@ const BUILD: &str = env!("PCBC_BUILD");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The version of `pcbc check --json`'s shape.
 const CHECK_SCHEMA: &str = "pcbc.check/1";
+/// The version of `pcbc compile --json`'s shape: check's document plus `compiled` and `registrations`.
+const COMPILE_SCHEMA: &str = "pcbc.compile/1";
+/// The version of `pcbc part pins --json`'s shape.
+const PART_SCHEMA: &str = "pcbc.part/1";
 
 #[derive(Parser)]
 #[command(name = "pcbc", version, about = "PCBs from a physics spec, checked by validated tools")]
@@ -46,7 +50,7 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Compile requirements into widths, clearances and KiCad rules (migration step 2).
+    /// Check, then derive every number the later stages need from the declared physics, each with its derivation.
     Compile {
         board: PathBuf,
         #[arg(long)]
@@ -96,9 +100,25 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Read one part directory on its own.
+    Part {
+        #[command(subcommand)]
+        action: PartCommand,
+    },
     /// Convert a Python board.py to board.star (tools/migrate_board.py during the migration).
     MigrateBoard {
         board: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum PartCommand {
+    /// Every pin of a part: its name, the pads it lands on, its electrical type, its unit, whether it may stay unbound.
+    Pins {
+        /// The part directory (or its part.star).
+        part: PathBuf,
         #[arg(long)]
         json: bool,
     },
@@ -125,7 +145,8 @@ fn main() -> ExitCode {
         Command::Lang { json } => lang(json),
         Command::Std { path, json } => std_file(path.as_deref(), json),
         Command::Explain { code, json } => explain(code.as_deref(), json),
-        Command::Compile { .. } => not_yet("compile", "2"),
+        Command::Compile { board, json } => compile(&board, json),
+        Command::Part { action: PartCommand::Pins { part, json } } => part_pins(&part, json),
         Command::Sch { .. } => not_yet("sch", "3"),
         Command::Place { .. } => not_yet("place", "4"),
         Command::Route { .. } => not_yet("route", "5"),
@@ -260,6 +281,194 @@ fn explain(code: Option<&str>, json: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn print_facts(facts: &[Fact]) {
+    for f in facts {
+        println!("{f}");
+        for t in &f.trace {
+            println!("    called from {t}");
+        }
+    }
+}
+
+fn compile(board: &Path, json: bool) -> ExitCode {
+    let design = pcbc_lang::load_board(board);
+    let mut report = pcbc_check::check(&design);
+    let out = if design.stopped { None } else { pcbc_compile::compile(&design, &report.verdicts, &report.unresolved) };
+    let mut facts = report.facts.clone();
+    if let Some(o) = &out {
+        facts.extend(o.facts.iter().cloned());
+        report.verdicts = o.verdicts.clone();
+    }
+    pcbc_check::sort_facts(&mut facts);
+    let count = |s: pcbc_model::Severity| facts.iter().filter(|f| f.severity == s).count();
+    let errors = count(pcbc_model::Severity::Error);
+    let stamp = Stamp::new("compile", VERSION, BUILD, &design.reads, BTreeMap::new(), BTreeMap::new());
+    let compiled = out.as_ref().map(|o| &o.compiled);
+    if json {
+        print_json(&serde_json::json!({
+            "schema": COMPILE_SCHEMA,
+            "ok": errors == 0,
+            "board": board.display().to_string(),
+            "summary": {
+                "parts": design.library.len(),
+                "instances": design.instances.len(),
+                "nets": design.nets.len(),
+                "requirements": design.spec.len(),
+                "errors": errors,
+                "warnings": count(pcbc_model::Severity::Warning),
+                "notes": count(pcbc_model::Severity::Note),
+            },
+            "facts": facts,
+            "verdicts": report.verdicts,
+            "requirements": design.spec,
+            "registrations": report.registrations,
+            "compiled": compiled,
+            "stamp": stamp,
+        }));
+    } else {
+        print_facts(&facts);
+        if let Some(c) = compiled {
+            print_compiled(c);
+        }
+        println!(
+            "{}: {} error(s), {} warning(s), {} note(s); stamp {}",
+            if errors == 0 { "ok" } else { "failed" },
+            errors,
+            count(pcbc_model::Severity::Warning),
+            count(pcbc_model::Severity::Note),
+            &stamp.sha[..12]
+        );
+    }
+    if errors == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+fn outcome(o: &pcbc_model::compiled::Outcome) -> String {
+    match o {
+        pcbc_model::compiled::Outcome::Derived(d) => {
+            let notes = if d.notes.is_empty() { String::new() } else { format!(" [{}]", d.notes.join("; ")) };
+            format!("{} {} ({}){notes}", d.value, d.unit.symbol(), d.formula)
+        }
+        pcbc_model::compiled::Outcome::NotDerived { missing, reason } => {
+            if missing.is_empty() {
+                format!("not derived: {reason}")
+            } else {
+                format!("not derived: missing {} ({reason})", missing.join(", "))
+            }
+        }
+    }
+}
+
+/// The compiled record in words, one line per number.
+fn print_compiled(c: &pcbc_model::compiled::Compiled) {
+    println!("compiled:");
+    for n in &c.nets {
+        match (n.lo, n.hi) {
+            (Some(lo), Some(hi)) => println!("  voltage {}: {lo} to {hi} V ({:?}: {})", n.net, n.basis, n.how),
+            _ => println!("  voltage {}: unknown ({})", n.net, n.how),
+        }
+    }
+    for r in &c.clearances {
+        let names = |v: &[String]| {
+            if v.len() > 4 {
+                format!("{} and {} more", v[..4].join(", "), v.len() - 4)
+            } else {
+                v.join(", ")
+            }
+        };
+        println!("  clearance [{}] to [{}]: volts {}", names(&r.a), names(&r.b), outcome(&r.volts));
+        println!("      external {}", outcome(&r.external));
+        if let Some(i) = &r.internal {
+            println!("      internal {}", outcome(i));
+        }
+    }
+    for p in &c.paths {
+        if let Some(l) = &p.pour {
+            println!("  {}: the pour on {l} is its copper", p.req);
+        }
+        for l in &p.links {
+            let amps = l.amps.as_ref().map(|a| format!("{} A", a.value)).unwrap_or_else(|| "no current".into());
+            println!("  {} {}{} -> {}: {amps}", p.req, if l.lead { "lead " } else { "" }, l.from, l.to);
+            for w in &l.layers {
+                if let Some(cur) = &w.current {
+                    println!("      {} current width {}", w.layer, outcome(cur));
+                }
+                if let Some(width) = &w.width {
+                    println!("      {} width {} mm ({})", w.layer, width.value, width.formula);
+                }
+            }
+            if let (Some(a), Some(n)) = (&l.via_amps, &l.vias_per_change) {
+                println!("      vias per layer change {} (one via {} A, {})", n.value, a.value, a.formula);
+            }
+        }
+    }
+    for l in &c.lines {
+        let r = l.reference.as_ref().map(|(n, ly)| format!(" over {n} on {ly}")).unwrap_or_default();
+        let gap = l.gap_mm.map(|g| format!(" gap {g} mm")).unwrap_or_default();
+        let band = l.band.map(|(a, b)| format!(" band {a} to {b} mm")).unwrap_or_default();
+        println!("  {} {} {} ohm on {}{r}{gap}: {}{band}", l.req, l.structure, l.z_target, l.layer, outcome(&l.width));
+    }
+    for t in &c.timing {
+        println!("  {} skew {} ps: {}", t.req, t.skew_ps, outcome(&t.length));
+    }
+    for r in &c.ratings {
+        println!(
+            "  rating {} {} {} {}: {:?} ({})",
+            r.reference,
+            r.rating,
+            r.limit,
+            r.unit.symbol(),
+            r.status,
+            outcome(&r.value)
+        );
+    }
+}
+
+fn part_pins(part: &Path, json: bool) -> ExitCode {
+    let design = pcbc_lang::load_part(part);
+    let mut facts = design.load_facts.clone();
+    pcbc_check::sort_facts(&mut facts);
+    let errors = facts.iter().filter(|f| f.is_error()).count();
+    let def = design.library.first();
+    if json {
+        print_json(&serde_json::json!({
+            "schema": PART_SCHEMA,
+            "ok": errors == 0 && def.is_some(),
+            "part": def.map(|p| serde_json::json!({
+                "key": p.key, "name": p.name, "prefix": p.prefix, "mpn": p.mpn, "manufacturer": p.manufacturer,
+                "lcsc": p.lcsc, "symbol": p.symbol_file, "footprint": p.footprint_file, "footprint_lcsc": p.footprint_lcsc,
+                "models_3d": p.models_3d, "spice_model": p.spice_model, "ratings": p.ratings, "through_hole": p.through_hole(),
+            })),
+            "pins": def.map(|p| p.pins.clone()).unwrap_or_default(),
+            "pads": def.map(|p| p.pads.clone()).unwrap_or_default(),
+            "facts": facts,
+        }));
+    } else {
+        print_facts(&facts);
+        if let Some(p) = def {
+            println!("{} ({} {}, prefix {}), {} pins:", p.name, p.manufacturer, p.mpn, p.prefix, p.pins.len());
+            for pin in &p.pins {
+                println!(
+                    "  {}: pads {} ({}{}{})",
+                    pin.name,
+                    pin.pads.join(", "),
+                    pin.etype,
+                    if pin.unit > 0 { format!(", unit {}", pin.unit) } else { String::new() },
+                    if pin.optional { ", may stay unbound" } else { "" }
+                );
+            }
+        }
+    }
+    if errors == 0 && def.is_some() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
 fn check(board: &Path, json: bool) -> ExitCode {
     let design = pcbc_lang::load_board(board);
     let report = pcbc_check::check(&design);
@@ -276,12 +485,7 @@ fn check(board: &Path, json: bool) -> ExitCode {
             "stamp": stamp,
         }));
     } else {
-        for f in &report.facts {
-            println!("{f}");
-            for t in &f.trace {
-                println!("    called from {t}");
-            }
-        }
+        print_facts(&report.facts);
         let s = &report.summary;
         println!(
             "{}: {} part(s), {} instance(s), {} net(s), {} requirement(s); {} error(s), {} warning(s), {} note(s); stamp {}",

@@ -168,7 +168,14 @@ fn check_as(call: &str, f: &Field, v: &Lit) -> Result<(), BindError> {
             }
             _ => finite(&|x| x > 0.0),
         },
-        Ty::Standard => matches!(v, Lit::Dict(_)),
+        Ty::PinNums(_) => match v {
+            Lit::Dict(d) => {
+                !d.is_empty()
+                    && d.iter()
+                        .all(|(k, x)| !k.trim().is_empty() && x.as_f64().is_some_and(|a| a.is_finite() && a > 0.0))
+            }
+            _ => false,
+        },
         Ty::Record(keys) => {
             let Lit::Dict(d) = v else { return Err(bad(f.ty.describe())) };
             return record(&inner(), keys, d);

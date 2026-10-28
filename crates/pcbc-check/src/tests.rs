@@ -13,8 +13,8 @@ const SYM: &str = r#"(kicad_symbol_lib (version 20251024)
     (pin power_in line (at 0 0 0) (name "GND") (number "2"))
     (pin power_in line (at 0 0 0) (name "GND") (number "4"))
     (pin power_out line (at 0 0 0) (name "VOUT") (number "3")))))"#;
-const MOD: &str = r#"(footprint "SOT" (pad "1" smd rect (at -1 0) (size 0.6 1)) (pad "2" smd rect (at 0 0) (size 0.6 1))
-  (pad "3" smd rect (at 1 0) (size 0.6 1)) (pad "4" smd rect (at 0 2) (size 2 1)))"#;
+const MOD: &str = r#"(footprint "SOT" (property "LCSC Part" "C1") (pad "1" smd rect (at -1 0) (size 0.6 1)) (pad "2" smd rect (at 0 0) (size 0.6 1))
+  (pad "3" smd rect (at 1 0) (size 0.6 1)) (pad "4" smd rect (at 0 2) (size 2 1)) (model "ldo.step"))"#;
 const PART: &str = r#"part = Component(name = "LDO1", prefix = "U", mpn = "LDO1", manufacturer = "Acme", lcsc = "C1")"#;
 
 const HEAD: &str = r#"load("@pcbc//fab/jlcpcb.star", "jlcpcb_2l_1oz")
@@ -25,10 +25,8 @@ LDO = part("parts/ldo")
 LDO("U1", VIN = VIN, GND = GND, VOUT = V3)
 Capacitor("C1", "1uF", package = "0402", mpn = "X", lcsc = "C2", p1 = V3, p2 = GND)
 Board(fab = jlcpcb_2l_1oz)
-NetReq("VIN", volts = 5, source = "USB")
-NetReq("3V3", volts = 3.3, source = "LDO datasheet")
-Rail("VIN", tol_pct = 5, ripple_mv = 100, step_a = 0.1, step_ns = 100, source = "USB 2.0")
-Rail("3V3", tol_pct = 3, ripple_mv = 30, step_a = 0.1, step_ns = 100, source = "LDO datasheet")
+Rail("VIN", nominal = 5, tol_pct = 5, ripple_mv = 100, step_a = 0.1, step_ns = 100, source = "USB 2.0")
+Rail("3V3", nominal = 3.3, tol_pct = 3, ripple_mv = 30, step_a = 0.1, step_ns = 100, source = "LDO datasheet")
 "#;
 
 fn load(files: &[(&str, &str)]) -> Design {
@@ -52,6 +50,7 @@ fn board(extra: &str) -> Design {
         ("parts/ldo/part.star", PART),
         ("parts/ldo/ldo.kicad_sym", SYM),
         ("parts/ldo/ldo.kicad_mod", MOD),
+        ("parts/ldo/ldo.step", "3D"),
     ])
 }
 
@@ -64,7 +63,7 @@ fn a_complete_board_is_ok_and_every_requirement_has_a_verdict() {
     let d = board("Path(\"3V3\", \"U1.VOUT\", \"C1.1\", amps = 0.3, temp_rise_c = 10, source = \"load\")\n");
     let r = check(&d);
     assert!(r.ok, "{:#?}", r.facts);
-    assert!(r.facts.is_empty(), "{:#?}", r.facts);
+    assert!(r.facts.iter().all(|f| f.severity == Severity::Note), "{:#?}", r.facts);
     let props: Vec<&str> =
         r.verdicts.iter().filter(|v| v.req.starts_with("Path(")).map(|v| v.property.as_str()).collect();
     assert_eq!(props, ["topology", "current"]);
@@ -77,7 +76,7 @@ fn a_current_with_no_temperature_rise_is_an_error_on_its_line() {
     let r = check(&d);
     let f = r.facts.iter().find(|f| f.code == "path.no_temp_rise").expect("fact");
     assert_eq!(f.severity, Severity::Error);
-    assert_eq!(f.at.as_ref().map(|s| (s.file.as_str(), s.line)), Some(("board.star", 13)));
+    assert_eq!(f.at.as_ref().map(|s| (s.file.as_str(), s.line)), Some(("board.star", 11)));
     assert_eq!(f.numbers["amps"].value, 0.3);
     let v = r.verdicts.iter().find(|v| v.property == "current").unwrap();
     assert_eq!(v.stage, "spec", "the verdict names the missing input");
@@ -110,25 +109,37 @@ fn a_thermal_on_a_pin_of_several_pads_is_refused() {
 
 #[test]
 fn one_property_written_twice_with_two_values_conflicts() {
-    let d = board("NetReq(\"3V3\", volts = 3.0, source = \"other\")\n");
+    let d = board("Rail(\"3V3\", nominal = 3.0, tol_pct = 3, source = \"other\")\n");
     let r = check(&d);
     let f = r.facts.iter().find(|f| f.code == "spec.conflict").expect("fact");
     assert_eq!(f.related.len(), 1);
 }
 
 #[test]
-fn a_standard_supplies_cited_numbers_and_the_line_overrides_them() {
-    let extra = "load(\"@pcbc//std/usb.star\", \"usb2_hs\")\nDP = Net(\"DP\")\nDN = Net(\"DN\")\nPair(\"DP\", \"DN\", standard = usb2_hs, z_tol_pct = 10, source = \"board\")\n";
+fn a_library_dict_splices_cited_numbers_and_two_lines_on_one_pair_are_one_requirement() {
+    // Direction §0.7: no standards in the language. A library dict is plain keywords with its citation as source=, and
+    // a second statement on the same Pair gives the fields the first does not: one requirement, one home per field.
+    let extra = "load(\"@pcbc//std/usb.star\", \"usb2_hs\")\nDP = Net(\"DP\")\nDN = Net(\"DN\")\nPair(\"DP\", \"DN\", **usb2_hs)\nPair(\"DP\", \"DN\", gap_mm = 0.15, skew_ps = 10, source = \"board\")\n";
     let d = board(extra);
     let pair = d.spec.iter().find(|r| r.id == "Pair(DP/DN)").unwrap();
-    let ReqBody::Pair { z_diff_ohm, z_tol_pct, .. } = &pair.body else { panic!() };
+    let ReqBody::Pair { z_diff_ohm, .. } = &pair.body else { panic!() };
     assert!(
-        matches!(&z_diff_ohm.as_ref().unwrap().source, Source::Standard { standard, .. } if standard == "USB 2.0 high speed")
+        matches!(&z_diff_ohm.as_ref().unwrap().source, Source::Written { cite: Some(c) } if c.contains("Universal Serial Bus"))
     );
-    assert_eq!(z_tol_pct.as_ref().unwrap().value, 10.0);
-    assert!(matches!(&z_tol_pct.as_ref().unwrap().source, Source::Written { cite: Some(c) } if c == "board"));
+    let r = check(&d);
     let c = codes(&d);
-    assert!(c.contains(&"pair.no_skew".to_string()) && !c.contains(&"pair.no_impedance".to_string()));
+    for gone in ["pair.no_skew", "pair.no_gap", "pair.no_impedance", "timing.twice"] {
+        assert!(!c.contains(&gone.to_string()), "{gone}: {c:?}");
+    }
+    let props: Vec<&str> = r.verdicts.iter().filter(|v| v.req == "Pair(DP/DN)").map(|v| v.property.as_str()).collect();
+    assert_eq!(props, ["impedance", "skew", "uncoupled"], "one requirement");
+    assert!(!r.verdicts.iter().any(|v| v.req == "Pair(DP/DN)#2"), "merged into the first");
+    let skew = r.verdicts.iter().find(|v| v.req == "Pair(DP/DN)" && v.property == "skew").unwrap();
+    assert_eq!(skew.affects.len(), 2, "both lines bear on it");
+    assert!(has(
+        &board("DP = Net(\"DP\")\nDN = Net(\"DN\")\nPair(\"DP\", \"DN\", standard = {})\n"),
+        "lang.keyword_elsewhere"
+    ));
 }
 
 #[test]
@@ -150,7 +161,7 @@ fn a_statement_in_a_helper_names_its_line_and_the_call_that_ran_it() {
     ]);
     let f = check(&d).facts.into_iter().find(|f| f.code == "path.no_temp_rise").expect("fact");
     assert_eq!(f.at.as_ref().map(|s| (s.file.as_str(), s.line)), Some(("helpers.star", 2)));
-    assert_eq!(f.trace.iter().map(|s| (s.file.as_str(), s.line)).collect::<Vec<_>>(), [("board.star", 14)]);
+    assert_eq!(f.trace.iter().map(|s| (s.file.as_str(), s.line)).collect::<Vec<_>>(), [("board.star", 12)]);
     assert!(d.reads.contains_key("helpers.star") && d.reads.contains_key("parts/ldo/ldo.kicad_sym"));
     assert!(d.reads.contains_key("@pcbc//fab/jlcpcb.star"));
 }
@@ -211,14 +222,25 @@ fn a_supply_with_no_voltage_is_an_error() {
         "board.star",
         "load(\"@pcbc//fab/jlcpcb.star\", \"jlcpcb_2l_1oz\")\nBoard(fab = jlcpcb_2l_1oz)\nV = Power(\"V\")\n",
     )]);
-    let c = codes(&d);
-    assert!(c.contains(&"net.no_volts".to_string()) && c.contains(&"rail.missing".to_string()), "{c:?}");
+    let r = check(&d);
+    assert_eq!(fact(&r, "rail.missing").severity, Severity::Error, "every rail declares its voltage (direction §0.7)");
 }
 
 #[test]
-fn a_voltage_at_es1_needs_the_safety_environment() {
-    assert!(codes(&board("HV = Power(\"HV\")\nNetReq(\"HV\", volts = 120, source = \"mains\")\n"))
-        .contains(&"board.no_safety_environment".to_string()));
+fn a_supplys_voltage_is_its_rails_and_no_safety_gate_stands_in_for_physics() {
+    // Direction §0.7: no built-in safety-standard gate; a 120 V rail needs no environment unless an Isolation says so.
+    let d = board("HV = Power(\"HV\")\nRail(\"HV\", nominal = 120, tol_pct = 10, source = \"mains\")\nCapacitor(\"C8\", \"1nF\", package = \"0402\", mpn = \"X\", lcsc = \"C2\", p1 = HV, p2 = GND)\n");
+    assert!(check(&d).ok, "{:#?}", check(&d).facts);
+    let twice = board("NetReq(\"VIN\", volts = 5, source = \"x\")\n");
+    assert!(has(&twice, "net.volts_on_rail"));
+    let r = check(&twice);
+    let v = r.verdicts.iter().find(|v| v.req == "NetReq(VIN)").unwrap();
+    assert_eq!(v.stage, "spec");
+    assert!(has(&board("Rail(\"VIN\", nominal = 5, tol_pct = 5, peak = 5.1, source = \"x\")\n"), "rail.peak_low"));
+    assert!(
+        has(&board("Rail(\"V2\", tol_pct = 5, source = \"x\")\nV2 = Power(\"V2\")\n"), "lang.missing_argument"),
+        "nominal= is required"
+    );
 }
 
 #[test]
@@ -360,42 +382,16 @@ fn fact<'a>(r: &'a crate::Report, code: &str) -> &'a pcbc_model::Fact {
 const C2: &str = "Capacitor(\"C2\", \"1uF\", package = \"0402\", mpn = \"X\", lcsc = \"C2\", p1 = V3, p2 = GND)\n";
 
 #[test]
-fn es1_is_60_v_dc_and_30_v_rms_or_42_4_v_peak_ac() {
-    let net = |line: &str| {
-        board(&format!("HV = Net(\"HV\")\nCapacitor(\"C8\", \"1nF\", package = \"0402\", mpn = \"X\", lcsc = \"C2\", p1 = HV, p2 = GND)\n{line}\n"))
-    };
-    let fires = |line: &str| has(&net(line), "board.no_safety_environment");
-    assert!(fires("NetReq(\"HV\", volts = 56.6, volts_rms = 40, source = \"x\")"), "40 V rms is above ES1's 30 V rms");
-    assert!(fires("NetReq(\"HV\", volts = 50, volts_rms = 20, source = \"x\")"), "50 V peak AC is above 42.4 V");
-    assert!(!fires("NetReq(\"HV\", volts = 42.4, source = \"x\")"), "ES1 includes its 42.4 V AC peak limit");
-    let r = check(&net("NetReq(\"HV\", volts = 60, source = \"x\")"));
-    assert!(
-        fact(&r, "board.no_safety_environment").message.contains("only as DC"),
-        "60 V with no volts_rms= may be an AC peak"
-    );
-    assert!(fires("NetReq(\"HV\", volts = 61, source = \"x\")"));
-    assert!(fires("NetReq(\"HV\", volts = 50, source = \"x\")"), "50 V is ES1 only as DC; the net does not say");
-    assert!(fires("NetReq(\"HV\", volts = -120, source = \"x\")"), "a negative rail's magnitude");
-    assert!(!fires("NetReq(\"HV\", volts = 24, volts_rms = 17, source = \"x\")"));
-    let env = board("HV = Net(\"HV\")\nNetReq(\"HV\", volts = 400, volts_rms = 283, source = \"x\")\n")
-        .board
-        .map(|b| b.environment);
-    assert!(env.is_some());
-}
-
-#[test]
-fn a_signal_net_with_no_voltage_claims_no_clearance_row() {
+fn a_signal_nets_voltage_is_not_checks_to_require() {
+    // Direction §0.7: a signal net's voltage is derived from the parts that drive it (compile), so check asks for none.
     let d = board("S = Net(\"S\")\nCapacitor(\"C8\", \"1nF\", package = \"0402\", mpn = \"X\", lcsc = \"C2\", p1 = S, p2 = GND)\n");
-    let r = check(&d);
-    let f = fact(&r, "net.no_volts_signal");
-    assert_eq!(f.items, ["S"]);
-    assert!(!f.message.contains("15") && !f.message.contains("IPC"), "{}", f.message);
-    assert!(f.numbers.is_empty());
+    assert!(check(&d).ok);
+    assert!(codes(&d).is_empty(), "{:#?}", check(&d).facts);
 }
 
 #[test]
 fn a_source_is_text_and_every_number_is_source_checked() {
-    let empty = board("NetReq(\"3V3\", volts = 3.3, source = \" \")\n");
+    let empty = board("Rail(\"3V3\", nominal = 3.3, tol_pct = 3, source = \" \")\n");
     assert!(has(&empty, "lang.type"), "an empty source= is refused");
     let r = check(&board("Path(\"3V3\", \"U1.VOUT\", \"C1.1\", vias_max = 3)\n"));
     assert_eq!(fact(&r, "spec.no_source").items, ["vias_max"]);
@@ -455,17 +451,19 @@ fn isolation_takes_peak_and_rms_apart() {
 
 #[test]
 fn ranges_and_vocabularies_are_checked() {
-    assert!(has(&board("Rail(\"VIN\", tol_pct = 500, source = \"x\")\n"), "lang.type"));
+    assert!(has(&board("Rail(\"VIN\", nominal = 5, tol_pct = 500, source = \"x\")\n"), "lang.type"));
     assert!(has(&board("Path(\"3V3\", \"U1.VOUT\", \"C1.1\", vias_max = 4294967296)\n"), "lang.type"));
-    let ok = board("VN = Power(\"VNEG\")\nNetReq(\"VNEG\", volts = -12, source = \"op-amp rail\")\n");
+    let ok = board("VN = Power(\"VNEG\")\nRail(\"VNEG\", nominal = -12, tol_pct = 5, source = \"op-amp rail\")\n");
     assert!(!has(&ok, "lang.type"), "a negative rail is a voltage");
 }
 
 const FAB: &str = r#"
 F = Fab(name = "acme_2l", manufacturer = "ACME", source = "acme caps", stack = [Copper("F.Cu", 0.035), Dielectric("core", 1.5, dk = DK, source = "Isola 370HR datasheet"), Copper("B.Cu", 0.035)],
-    track_min_mm = 0.1, clearance_min_mm = 0.1, via_drill_mm = 0.3, via_diameter_mm = 0.5, annular_min_mm = 0.1,
-    hole_clearance_mm = 0.25, hole_to_hole_mm = 0.5, edge_clearance_mm = 0.3, mask_bridge_min_mm = 0.1,
-    pour_min_mm = 0.1, silk_text_mm = 1, silk_line_mm = 0.15, silk_clearance_mm = 0.15, via_plating_mm = 0.018,
+    track_min_mm = 0.1, clearance_min_mm = 0.1, pad_track_clearance_mm = 0.1, smd_pad_clearance_mm = 0.15,
+    via_drill_min_mm = 0.15, via_diameter_min_mm = 0.25, via_annular_min_mm = 0.05, pth_annular_min_mm = 0.18,
+    via_hole_clearance_mm = 0.2, pth_hole_clearance_mm = 0.28, via_hole_to_hole_mm = 0.2, pad_hole_to_hole_mm = 0.45,
+    edge_clearance_mm = 0.2, mask_bridge_min_mm = 0.1, pour_min_mm = 0.1, silk_text_mm = 1, silk_line_mm = 0.15,
+    silk_clearance_mm = 0.15, via_plating_mm = 0.018, via_drill_mm = 0.3, via_diameter_mm = 0.5, width_standard = "max",
     EXTRA)
 "#;
 
@@ -525,6 +523,19 @@ fn a_fab_profile_is_checked_key_by_key() {
         "Plane(\"GND\", \"B.Cu\")\nThermal(\"U1.4\", watts = 0.5, rise_c = 20, source = \"x\")\n",
     );
     assert!(check(&filled).ok, "{:#?}", check(&filled).facts);
+    // The via a profile places must be one it makes; the width standard is the profile's.
+    let small = load(&[(
+        "board.star",
+        &format!(
+            "{}Board(fab = F)\n",
+            FAB.replace("DK", "4.5")
+                .replace("via_drill_mm = 0.3, via_diameter_mm = 0.5", "via_drill_mm = 0.1, via_diameter_mm = 0.5")
+                .replace("EXTRA", "")
+        ),
+    )]);
+    assert!(small.load_facts.iter().any(|f| f.code == "fab.via"), "{:#?}", small.load_facts);
+    assert_eq!(ok.board.as_ref().unwrap().fab.width_standard, pcbc_model::WidthStandard::Max);
+    assert!(has(&fab_board("4.5", "", "Board(fab = F, width_standard = \"ipc2221\")\n"), "lang.keyword_elsewhere"));
 }
 
 #[test]
@@ -541,22 +552,12 @@ fn a_single_ended_impedance_needs_its_band() {
 
 #[test]
 fn a_pair_kicad_cannot_see_is_a_warning_that_blocks_only_the_drc_verdicts() {
-    let d = board("A = Net(\"DP\")\nB = Net(\"DM\")\nPair(\"DP\", \"DM\", z_diff_ohm = 90, z_tol_pct = 10, skew_ps = 5, uncoupled_mm = 2, source = \"x\")\n");
+    let d = board("A = Net(\"DP\")\nB = Net(\"DM\")\nPair(\"DP\", \"DM\", z_diff_ohm = 90, z_tol_pct = 10, gap_mm = 0.2, skew_ps = 5, uncoupled_mm = 2, source = \"x\")\n");
     let r = check(&d);
     assert_eq!(fact(&r, "pair.kicad_names").severity, Severity::Warning);
     let stage = |p: &str| r.verdicts.iter().find(|v| v.property == p).unwrap().stage.clone();
     assert_eq!(stage("impedance"), "verify");
     assert_eq!(stage("skew"), "spec");
-}
-
-#[test]
-fn a_line_over_its_standard_is_a_note_with_both_numbers() {
-    let d = board("load(\"@pcbc//std/usb.star\", \"usb2_hs\")\nP = Net(\"D_P\")\nN = Net(\"D_N\")\nPair(\"D_P\", \"D_N\", standard = usb2_hs, z_tol_pct = 40, source = \"my guess\")\n");
-    let r = check(&d);
-    let f = fact(&r, "spec.overrides_standard");
-    assert_eq!(f.numbers["z_tol_pct"].value, 40.0);
-    assert_eq!(f.numbers["z_tol_pct.standard"].value, 15.0);
-    assert_eq!(f.req.as_deref(), Some("Pair(D_P/D_N)"));
 }
 
 #[test]
@@ -653,9 +654,11 @@ fn a_generic_passive_is_its_own_declaration_on_kicads_land() {
     for order in [[0, 1, 2], [2, 0, 1]] {
         let d = lines(&order);
         let c = codes(&d);
+        let notes: Vec<String> =
+            check(&d).facts.iter().filter(|f| f.severity == Severity::Note).map(|f| f.code.clone()).collect();
         assert!(
-            c.contains(&"part.lcsc".to_string()) && c.contains(&"part.passive_mismatch".to_string()),
-            "{order:?}: {c:?}"
+            notes.contains(&"part.lcsc".to_string()) && c.contains(&"part.passive_mismatch".to_string()),
+            "{order:?}: {c:?} {notes:?}"
         );
     }
     let d = board("");
@@ -751,10 +754,10 @@ fn a_part_that_does_not_load_hides_no_later_fact() {
 
 #[test]
 fn an_empty_requirement_still_ends_in_a_verdict() {
-    let d = board("NetReq(\"VIN\")\nRail(\"VIN\")\n");
+    let d = board("S = Net(\"S\")\nCapacitor(\"C8\", \"1nF\", package = \"0402\", mpn = \"X\", lcsc = \"C2\", p1 = S, p2 = GND)\nNetReq(\"S\")\nV9 = Power(\"V9\")\nRail(\"V9\", nominal = 5, tol_pct = 5)\nCapacitor(\"C9\", \"1nF\", package = \"0402\", mpn = \"X\", lcsc = \"C2\", p1 = V9, p2 = GND)\n");
     let r = check(&d);
     assert!(has(&d, "spec.empty"));
-    assert!(r.facts.iter().any(|f| f.code == "rail.partial" && f.items.len() == 4));
+    assert!(r.facts.iter().any(|f| f.code == "rail.partial" && f.items.len() == 3), "{:#?}", r.facts);
     for req in &d.spec {
         assert!(r.verdicts.iter().any(|v| v.req == req.id), "{} has no verdict", req.id);
     }
@@ -802,10 +805,9 @@ fn every_code_a_rule_names_is_explained() {
         assert!(known.contains(c), "{c}");
     }
     for body in [
-        ReqBody::NetReq { volts: None, volts_rms: None, rise_ps: None, pf_max: None, span_mm: None, noise_mv: None },
-        ReqBody::Rail { tol_pct: None, ripple_mv: None, step_a: None, step_ns: None },
+        ReqBody::NetReq { volts: None, rise_ps: None, pf_max: None, span_mm: None, noise_mv: None },
+        ReqBody::Rail { nominal: None, tol_pct: None, peak: None, ripple_mv: None, step_a: None, step_ns: None },
         ReqBody::Pair {
-            standard: None,
             z_diff_ohm: None,
             z_tol_pct: None,
             skew_ps: None,
@@ -816,7 +818,7 @@ fn every_code_a_rule_names_is_explained() {
             length_mm: None,
             vias_max: None,
         },
-        ReqBody::Bus { standard: None, clock_hz: None, skew_ps: None, length_mm: None },
+        ReqBody::Bus { clock_hz: None, skew_ps: None, length_mm: None },
         ReqBody::Loop { max_nh: None },
         ReqBody::Thermal { watts: None, rise_c: None },
         ReqBody::KeepAway { mm: None },
@@ -885,6 +887,97 @@ fn a_part_placed_by_a_helper_carries_the_call_that_placed_it() {
     let r = check(&d);
     let f = fact(&r, "pin.unbound");
     assert_eq!(f.at.as_ref().map(|s| (s.file.as_str(), s.line)), Some(("helpers.star", 2)));
-    assert_eq!(f.trace.iter().map(|s| (s.file.as_str(), s.line)).collect::<Vec<_>>(), [("board.star", 14)]);
+    assert_eq!(f.trace.iter().map(|s| (s.file.as_str(), s.line)).collect::<Vec<_>>(), [("board.star", 12)]);
     assert_eq!(f.items, ["GND", "VOUT"]);
+}
+
+/// A diode fetched with KiCad's land and JLC's own footprint beside it: `files` is the part directory's.
+fn diode(files: &[(&str, &str)], part: &str) -> crate::Report {
+    let board = "load(\"@pcbc//fab/jlcpcb.star\", \"jlcpcb_2l_1oz\")\nA = Net(\"A\")\nGND = Ground(\"GND\")\nD = part(\"parts/d\")\nD(\"D1\", A = A, K = GND)\nBoard(fab = jlcpcb_2l_1oz)\nResistor(\"R1\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = A, p2 = GND)\n";
+    let mut all: Vec<(&str, &str)> = vec![("board.star", board), ("parts/d/part.star", part)];
+    all.extend_from_slice(files);
+    check(&load(&all))
+}
+
+const D_SYM: &str = r#"(kicad_symbol_lib (symbol "D" (symbol "D_1_1" (pin passive line (at 0 0 0) (name "A") (number "1")) (pin passive line (at 0 0 0) (name "K") (number "2")))))"#;
+const D_MOD: &str = r#"(footprint "D" (pad "1" smd rect (at -0.8 0) (size 0.8 0.8)) (pad "2" smd rect (at 0.8 0) (size 0.8 0.8)) (model "d.step"))"#;
+const D_PART: &str = r#"part = Component(name = "D", prefix = "D", mpn = "D", manufacturer = "A", lcsc = "C9", symbol = "d.kicad_sym", footprint = "d.kicad_mod")"#;
+
+/// Direction §4d, the Python tree's cpl.registration: a part whose orientation matters with no JLC footprint on disk
+/// is not registered (an error); JLC's land beside it registers through JLC's own symbol's cathode, here turned 180
+/// degrees (JLC numbers the cathode 1); a JLC land that fits at no quarter turn is a wrong land.
+#[test]
+fn a_parts_registration_against_jlcs_footprint() {
+    let none =
+        diode(&[("parts/d/d.kicad_sym", D_SYM), ("parts/d/d.kicad_mod", D_MOD), ("parts/d/d.step", "3D")], D_PART);
+    let f = fact(&none, "part.registration");
+    assert_eq!(f.severity, Severity::Error, "{}", f.message);
+    assert!(f.message.contains("no JLC footprint for C9"));
+    let jlc_mod = r#"(footprint "J" (property "LCSC Part" "C9") (pad "1" smd rect (at -0.8 0) (size 0.8 0.8)) (pad "2" smd rect (at 0.8 0) (size 0.8 0.8)))"#;
+    let jlc_sym = r#"(kicad_symbol_lib (symbol "J" (property "LCSC Part" "C9") (symbol "J_1_1" (pin passive line (at 0 0 0) (name "K") (number "1")) (pin passive line (at 0 0 0) (name "A") (number "2")))))"#;
+    let files = [
+        ("parts/d/d.kicad_sym", D_SYM),
+        ("parts/d/d.kicad_mod", D_MOD),
+        ("parts/d/d.step", "3D"),
+        ("parts/d/jlc.kicad_mod", jlc_mod),
+        ("parts/d/jlc.kicad_sym", jlc_sym),
+    ];
+    let ok = diode(&files, D_PART);
+    let reg = ok.registrations.iter().find(|r| r.part == "parts/d").unwrap();
+    assert_eq!((reg.status, reg.theta), (pcbc_model::RegistrationStatus::Registered, Some(180)), "{}", reg.evidence);
+    assert!(reg.orientation_matters);
+    assert!(!ok
+        .facts
+        .iter()
+        .any(|f| f.code == "part.registration"
+            && f.subject == Some(pcbc_model::Subject::Library { part: "parts/d".into() })));
+    let wide = r#"(footprint "J" (property "LCSC Part" "C9") (pad "1" smd rect (at -3 0) (size 0.8 0.8)) (pad "2" smd rect (at 3 0) (size 0.8 0.8)))"#;
+    let wrong = diode(
+        &[
+            ("parts/d/d.kicad_sym", D_SYM),
+            ("parts/d/d.kicad_mod", D_MOD),
+            ("parts/d/d.step", "3D"),
+            ("parts/d/jlc.kicad_mod", wide),
+            ("parts/d/jlc.kicad_sym", jlc_sym),
+        ],
+        D_PART,
+    );
+    let f = fact(&wrong, "part.registration");
+    assert!(f.message.contains("no quarter turn") && f.message.contains("wrong land"), "{}", f.message);
+    // The board footprint that is JLC's own is registered as it is.
+    let own = D_MOD.replace("(footprint \"D\"", "(footprint \"D\" (property \"LCSC Part\" \"C9\")");
+    let id = diode(&[("parts/d/d.kicad_sym", D_SYM), ("parts/d/d.kicad_mod", &own), ("parts/d/d.step", "3D")], D_PART);
+    let reg = id.registrations.iter().find(|r| r.part == "parts/d").unwrap();
+    assert_eq!(reg.status, pcbc_model::RegistrationStatus::Identity);
+    assert!(!id.facts.iter().any(|f| f.code == "part.no_3d"));
+    let no3d = diode(&[("parts/d/d.kicad_sym", D_SYM), ("parts/d/d.kicad_mod", &own)], D_PART);
+    assert!(no3d.facts.iter().any(|f| f.code == "part.no_3d"), "the footprint names d.step and it is not there");
+}
+
+/// A reference names its part's kind; a rating names real pins and two-pin ratings sit on two-pin parts.
+#[test]
+fn a_reference_prefix_and_a_parts_ratings_are_checked() {
+    let own = D_MOD.replace("(footprint \"D\"", "(footprint \"D\" (property \"LCSC Part\" \"C9\")");
+    let files = [("parts/d/d.kicad_sym", D_SYM), ("parts/d/d.kicad_mod", own.as_str()), ("parts/d/d.step", "3D")];
+    let ok = diode(&files, D_PART);
+    assert!(ok.ok, "{:#?}", ok.facts);
+    let wrong_prefix = D_PART.replace("prefix = \"D\"", "prefix = \"LED\"");
+    assert_eq!(fact(&diode(&files, &wrong_prefix), "instance.prefix").items, ["LED"]);
+    assert!(crate::circuit::prefix_fits("R_FB_TOP", "R") && crate::circuit::prefix_fits("SW_RST", "SW"));
+    assert!(!crate::circuit::prefix_fits("RST1", "R") && !crate::circuit::prefix_fits("U7", "C"));
+    let pin = D_PART.replace(")", ", pin_volts_max = {\"Q\": 5}, ratings_source = \"ds\")");
+    assert!(diode(&files, &pin).facts.iter().any(|f| f.code == "part.rating_pin"));
+    let unsourced = D_PART.replace(")", ", volts_max = 5)");
+    assert!(diode(&files, &unsourced).facts.iter().any(|f| f.code == "part.no_source"));
+    let three = board("Thing = part(\"parts/ldo\")\n").library[0].clone();
+    assert_eq!(three.pins.len(), 3);
+    let amps = PART.replace(")", ", amps_max = 1, ratings_source = \"ds\")");
+    let d = load(&[
+        ("board.star", HEAD),
+        ("parts/ldo/part.star", &amps),
+        ("parts/ldo/ldo.kicad_sym", SYM),
+        ("parts/ldo/ldo.kicad_mod", MOD),
+        ("parts/ldo/ldo.step", "3D"),
+    ]);
+    assert!(has(&d, "part.rating_pins"), "amps_max is a two-pin part's rating");
 }

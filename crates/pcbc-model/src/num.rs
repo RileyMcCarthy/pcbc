@@ -80,8 +80,6 @@ impl Unit {
 pub enum Source {
     /// Written on a board statement; `cite` is the statement's `source=` (None when the line gives none).
     Written { cite: Option<String> },
-    /// From a standard in the library (`@pcbc//std/usb.star`'s `usb2_hs`), with that standard's citation.
-    Standard { standard: String, cite: String },
     /// A fab limit from the board's fab profile.
     Fab { profile: String, cite: String },
     /// An owner preference written in docs/direction.md.

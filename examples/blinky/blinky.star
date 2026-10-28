@@ -28,4 +28,6 @@ D_RED(
 Board(fab=jlcpcb_2l_1oz)
 Plane("GND", "B.Cu")
 
-NetReq("VCC", volts=3.3)
+# Every rail declares its voltage (direction §0.7). VCC comes in from off the board; no document here gives its
+# tolerance, so the number below is this example's, for its owner to replace with the supply's.
+Rail("VCC", nominal=3.3, tol_pct=5, source="example assumption: blinky's off-board 3.3 V supply, tolerance not documented")

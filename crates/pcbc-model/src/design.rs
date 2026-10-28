@@ -2,7 +2,7 @@
 
 use crate::fab::FabProfile;
 use crate::fact::Fact;
-use crate::num::{Num, Source};
+use crate::num::Num;
 use crate::part::PartDef;
 use crate::spec::Requirement;
 use crate::stamp::ReadLog;
@@ -64,16 +64,6 @@ pub struct Plane {
     pub at: Span,
 }
 
-/// Which standard sizes a current-carrying width (direction §0.4b).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WidthStandard {
-    Ipc2221,
-    Ipc2152,
-    /// The larger width of the two.
-    Max,
-}
-
 /// The physical environment the spec is judged in. Every number carries `Board(source=)`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Environment {
@@ -83,6 +73,8 @@ pub struct Environment {
     /// IEC 60664-1 overvoltage category, I to IV as 1 to 4.
     pub overvoltage_category: Option<Num>,
     pub altitude_m: Option<Num>,
+    /// Conformal coating over the assembly (IPC-2221B Table 6-1 column A5 for external conductors). Absent: the
+    /// board as declared carries no coating, so no clearance relies on one.
     pub coated: Option<bool>,
     /// `Board(source=)`: where the environment comes from.
     pub cite: Option<String>,
@@ -107,8 +99,6 @@ impl Environment {
 pub struct Board {
     pub fab: FabProfile,
     pub environment: Environment,
-    pub width_standard: WidthStandard,
-    pub width_standard_source: Source,
     pub at: Span,
 }
 

@@ -6,12 +6,11 @@ use crate::lit::{Bound, Lit};
 use crate::stdlib;
 use crate::table::{Ty, FAB_CITABLE, STATEMENTS};
 use crate::values::{ComponentSpec, FabValue, PartValue, StackValue};
-use pcbc_model::num::Quantity;
 use pcbc_model::spec::Insulation;
 use pcbc_model::{
-    Assembly, Board, Bridge, BridgeKind, Environment, FabLimits, FabProfile, Fact, ImpedanceRow, Instance, Net,
-    NetKind, Num, Pad, PadRef, PartDef, PartKind, Pin, Plane, ReqBody, Requirement, Source, Span, StackItem, Structure,
-    Subject, Unit, ViaFill, WidthStandard,
+    Assembly, Board, Bridge, BridgeKind, Environment, FabLimits, FabProfile, Fact, ImpedanceRow, Instance, JlcLand,
+    Model3d, Net, NetKind, Num, Pad, PadRef, PartDef, PartKind, Pin, Plane, Ratings, ReqBody, Requirement, Source,
+    Span, StackItem, Structure, Subject, Unit, Via, ViaFill, WidthStandard,
 };
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -103,73 +102,17 @@ fn unit_of(stmt: &str, field: &str) -> Unit {
         .unwrap_or(Unit::Count)
 }
 
-/// A `standard=` dict: its name, its citation and the numbers it gives.
-struct Standard {
-    name: String,
-    cite: String,
-    vals: Vec<(String, Lit)>,
-}
-
-/// The numbers of a statement: the line's own, else a standard's.
+/// The numbers of a statement, each with the statement's `source=`.
 struct Numbers<'a> {
     b: &'a Bound,
     written: Source,
-    standard: Option<Standard>,
 }
 
 impl Numbers<'_> {
-    fn standard_value(&self, field: &str) -> Option<f64> {
-        self.standard.as_ref()?.vals.iter().find(|(k, _)| k == field)?.1.as_f64()
-    }
-
     fn get(&self, field: &str) -> Option<Num> {
         let unit = unit_of(self.b.stmt.name, field);
-        if let Some(v) = self.b.num(field) {
-            return Some(Num::new(v, unit, self.written.clone()));
-        }
-        let std = self.standard.as_ref()?;
-        let v = self.standard_value(field)?;
-        Some(Num::new(v, unit, Source::Standard { standard: std.name.clone(), cite: std.cite.clone() }))
+        self.b.num(field).map(|v| Num::new(v, unit, self.written.clone()))
     }
-
-    /// Fields the line writes over the standard it names: (field, the standard's value, the line's).
-    fn overridden(&self) -> Vec<(&'static str, f64, f64)> {
-        self.b
-            .stmt
-            .named
-            .iter()
-            .filter_map(|f| Some((f.name, self.standard_value(f.name)?, self.b.num(f.name)?)))
-            .collect()
-    }
-}
-
-fn standard(b: &Bound) -> Result<Option<Standard>, BuildError> {
-    let Some(Lit::Dict(d)) = b.lit("standard") else { return Ok(None) };
-    let text = |k: &str| d.iter().find(|(key, _)| key == k).and_then(|(_, v)| v.as_str()).map(str::to_string);
-    let name = text("name")
-        .ok_or_else(|| err("lang.standard", format!("{}(standard=): the standard has no \"name\"", b.stmt.name)))?;
-    let cite = text("source").ok_or_else(|| {
-        err("lang.standard", format!("{}(standard=): standard {name:?} has no \"source\"", b.stmt.name))
-    })?;
-    let stmt = b.stmt;
-    let mut vals = Vec::new();
-    for (k, v) in d {
-        if k == "name" || k == "source" {
-            continue;
-        }
-        let field = stmt.named.iter().find(|f| f.name == k && unit_of(stmt.name, f.name) != Unit::Count);
-        if field.is_none() || v.as_f64().is_none() {
-            return Err(err(
-                "lang.standard",
-                format!(
-                    "{}(standard=): standard {name:?} gives {k}={v:?}, which is not a number {}() takes",
-                    stmt.name, stmt.name
-                ),
-            ));
-        }
-        vals.push((k.clone(), v.clone()));
-    }
-    Ok(Some(Standard { name, cite, vals }))
 }
 
 fn pad(text: &str) -> PadRef {
@@ -182,9 +125,7 @@ fn count(b: &Bound, field: &str, written: &Source) -> Option<Num> {
 
 fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
     let cite = b.str("source").map(|s| s.trim().to_string());
-    let std = standard(b)?;
-    let standard_name = std.as_ref().map(|s| s.name.clone());
-    let n = Numbers { b, written: Source::Written { cite: cite.clone() }, standard: std };
+    let n = Numbers { b, written: Source::Written { cite: cite.clone() } };
     let rest = b.rest_strs();
     let one = |k: &str| text(b, k);
     let mut out: Vec<(Subject, ReqBody)> = Vec::new();
@@ -195,7 +136,6 @@ fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
                     Subject::Net { net: net.clone() },
                     ReqBody::NetReq {
                         volts: n.get("volts"),
-                        volts_rms: n.get("volts_rms"),
                         rise_ps: n.get("rise_ps"),
                         pf_max: n.get("pf_max"),
                         span_mm: n.get("span_mm"),
@@ -207,7 +147,9 @@ fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
         "Rail" => out.push((
             Subject::Rail { net: one("net") },
             ReqBody::Rail {
+                nominal: n.get("nominal"),
                 tol_pct: n.get("tol_pct"),
+                peak: n.get("peak"),
                 ripple_mv: n.get("ripple_mv"),
                 step_a: n.get("step_a"),
                 step_ns: n.get("step_ns"),
@@ -255,7 +197,6 @@ fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
         "Pair" => out.push((
             Subject::Pair { p: one("p"), n: one("n") },
             ReqBody::Pair {
-                standard: standard_name,
                 z_diff_ohm: n.get("z_diff_ohm"),
                 z_tol_pct: n.get("z_tol_pct"),
                 skew_ps: n.get("skew_ps"),
@@ -273,12 +214,7 @@ fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
             }
             out.push((
                 Subject::Bus { nets: rest.clone() },
-                ReqBody::Bus {
-                    standard: standard_name,
-                    clock_hz: n.get("clock_hz"),
-                    skew_ps: n.get("skew_ps"),
-                    length_mm: n.get("length_mm"),
-                },
+                ReqBody::Bus { clock_hz: n.get("clock_hz"), skew_ps: n.get("skew_ps"), length_mm: n.get("length_mm") },
             ));
         }
         "Loop" => {
@@ -311,7 +247,6 @@ fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
         )),
         other => return Err(err("load.eval", format!("pcbc: no builder for {other}()"))),
     }
-    let overridden = n.overridden();
     let mut ids = ctx.shared.ids.borrow_mut();
     let mut design = ctx.shared.design.borrow_mut();
     for (subject, body) in out {
@@ -319,33 +254,15 @@ fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
         let taken = ids.entry(base.clone()).or_insert(0);
         *taken += 1;
         let id = if *taken == 1 { base } else { format!("{base}#{taken}") };
-        if !overridden.is_empty() {
-            let mut f = Fact::note(
-                "spec.overrides_standard",
-                format!(
-                    "{id}: the line writes {} over standard {:?}",
-                    overridden
-                        .iter()
-                        .map(|(k, s, l)| format!("{k}={l} (the standard gives {s})"))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    n.standard.as_ref().map(|s| s.name.as_str()).unwrap_or("")
-                ),
-            )
-            .at(Some(at.clone()))
-            .trace(trace.clone())
-            .subject(subject.clone())
-            .req(&id)
-            .items(overridden.iter().map(|(k, _, _)| k.to_string()));
-            for (k, s, l) in &overridden {
-                let unit = unit_of(b.stmt.name, k);
-                f = f
-                    .number(&format!("{k}.standard"), Quantity { value: *s, unit })
-                    .number(k, Quantity { value: *l, unit });
-            }
-            design.load_facts.push(f);
-        }
-        design.spec.push(Requirement { id, subject, body, cite: cite.clone(), at: at.clone(), trace: trace.clone() });
+        design.spec.push(Requirement {
+            id,
+            subject,
+            body,
+            cite: cite.clone(),
+            at: at.clone(),
+            trace: trace.clone(),
+            merges: Vec::new(),
+        });
     }
     Ok(Ret::None)
 }
@@ -371,17 +288,6 @@ fn board(ctx: &Ctx, b: &Bound, at: Span) -> Built {
     let Some(Lit::Fab(fab)) = b.lit("fab") else { return Err(err("lang.type", "Board(): fab= is not a Fab()")) };
     let cite = b.str("source").map(|s| s.trim().to_string());
     let written = Source::Written { cite: cite.clone() };
-    let (width_standard, width_standard_source) = match b.str("width_standard") {
-        Some("ipc2221") => (WidthStandard::Ipc2221, written.clone()),
-        Some("ipc2152") => (WidthStandard::Ipc2152, written.clone()),
-        Some(_) => (WidthStandard::Max, written.clone()),
-        None => (
-            WidthStandard::Max,
-            Source::Owner {
-                cite: "docs/direction.md §0.4b: the larger of IPC-2221 and IPC-2152 until a board names one".into(),
-            },
-        ),
-    };
     let num = |k: &str, unit: Unit| b.num(k).map(|v| Num::new(v, unit, written.clone()));
     let level = |k: &str| b.int(k).map(|v| Num::new(v as f64, Unit::Count, written.clone()));
     let environment = Environment {
@@ -401,7 +307,7 @@ fn board(ctx: &Ctx, b: &Bound, at: Span) -> Built {
         design.load_facts.push(fact);
         return Ok(Ret::None);
     }
-    design.board = Some(Board { fab: *fab.clone(), environment, width_standard, width_standard_source, at });
+    design.board = Some(Board { fab: *fab.clone(), environment, at });
     Ok(Ret::None)
 }
 
@@ -474,6 +380,10 @@ fn fab(b: &Bound, at: Span) -> Result<FabProfile, BuildError> {
         _ => None,
     };
     let via_fill = b.str("via_fill").map(|k| ViaFill { ipc4761: k.to_string(), source: source("via_fill") });
+    let via = Via { drill: mm("via_drill_mm"), diameter: mm("via_diameter_mm") };
+    check_via(&name, &via, b)?;
+    let width_standard =
+        b.str("width_standard").and_then(WidthStandard::parse).expect("the binder holds the width standard's word");
     Ok(FabProfile {
         name: name.clone(),
         manufacturer: text(b, "manufacturer"),
@@ -483,11 +393,16 @@ fn fab(b: &Bound, at: Span) -> Result<FabProfile, BuildError> {
         limits: FabLimits {
             track_min: mm("track_min_mm"),
             clearance_min: mm("clearance_min_mm"),
-            via_drill: mm("via_drill_mm"),
-            via_diameter: mm("via_diameter_mm"),
-            annular_min: mm("annular_min_mm"),
-            hole_clearance: mm("hole_clearance_mm"),
-            hole_to_hole: mm("hole_to_hole_mm"),
+            pad_track_clearance: mm("pad_track_clearance_mm"),
+            smd_pad_clearance: mm("smd_pad_clearance_mm"),
+            via_drill_min: mm("via_drill_min_mm"),
+            via_diameter_min: mm("via_diameter_min_mm"),
+            via_annular_min: mm("via_annular_min_mm"),
+            pth_annular_min: mm("pth_annular_min_mm"),
+            via_hole_clearance: mm("via_hole_clearance_mm"),
+            pth_hole_clearance: mm("pth_hole_clearance_mm"),
+            via_hole_to_hole: mm("via_hole_to_hole_mm"),
+            pad_hole_to_hole: mm("pad_hole_to_hole_mm"),
             edge_clearance: mm("edge_clearance_mm"),
             mask_bridge_min: mm("mask_bridge_min_mm"),
             pour_min: mm("pour_min_mm"),
@@ -496,6 +411,9 @@ fn fab(b: &Bound, at: Span) -> Result<FabProfile, BuildError> {
             silk_clearance: mm("silk_clearance_mm"),
             via_plating: mm("via_plating_mm"),
         },
+        via,
+        width_standard,
+        width_standard_source: source("width_standard"),
         z_bias_se: ratio("z_bias_se"),
         z_bias_diff: ratio("z_bias_diff"),
         rows,
@@ -503,6 +421,33 @@ fn fab(b: &Bound, at: Span) -> Result<FabProfile, BuildError> {
         assembly,
         defined_at: at,
     })
+}
+
+/// The via a profile places meets the profile's own limits: hole and pad at least the smallest the fab makes, and a
+/// ring at least its narrowest.
+fn check_via(name: &str, via: &Via, b: &Bound) -> Result<(), BuildError> {
+    let (drill, dia) = (via.drill.value, via.diameter.value);
+    let ring = (dia - drill) / 2.0;
+    let short: Vec<String> = [
+        ("via_drill_mm", drill, "via_drill_min_mm"),
+        ("via_diameter_mm", dia, "via_diameter_min_mm"),
+        ("its ring (via_diameter_mm - via_drill_mm) / 2", ring, "via_annular_min_mm"),
+    ]
+    .iter()
+    .filter_map(|(what, v, lim)| {
+        let l = need_num(b, lim);
+        (*v < l - 1e-9).then(|| format!("{what} = {} is under {lim} = {l}", round_mm(*v)))
+    })
+    .collect();
+    if short.is_empty() {
+        Ok(())
+    } else {
+        Err(err("fab.via", format!("Fab({name:?}): the via it places is not one it makes: {}", short.join("; "))))
+    }
+}
+
+fn round_mm(v: f64) -> f64 {
+    (v * 1e6).round() / 1e6
 }
 
 /// A stack is copper and dielectric alternating, F.Cu first and B.Cu last.
@@ -605,6 +550,7 @@ fn component(ctx: &Ctx, b: &Bound, at: Span) -> Built {
         optional_pins: b.strs("optional_pins").unwrap_or_default(),
         symmetric,
         spice_model: b.str("spice_model").map(str::to_string),
+        ratings: ratings(b),
         at: Some(at),
     };
     let mut slot = ctx.component.borrow_mut();
@@ -616,6 +562,98 @@ fn component(ctx: &Ctx, b: &Bound, at: Span) -> Built {
     }
     *slot = Some(spec);
     Ok(Ret::None)
+}
+
+/// A part's ratings as written, each with `ratings_source=`.
+fn ratings(b: &Bound) -> Ratings {
+    let cite = b.str("ratings_source").map(|s| s.trim().to_string());
+    let written = Source::Written { cite: cite.clone() };
+    let n = |k: &str, u: Unit| b.num(k).map(|v| Num::new(v, u, written.clone()));
+    let pin_volts_max = match b.lit("pin_volts_max") {
+        Some(Lit::Dict(d)) => d
+            .iter()
+            .filter_map(|(k, v)| Some((k.trim().to_string(), Num::new(v.as_f64()?, Unit::V, written.clone()))))
+            .collect(),
+        _ => Vec::new(),
+    };
+    Ratings {
+        volts_max: n("volts_max", Unit::V),
+        pin_volts_max,
+        amps_max: n("amps_max", Unit::A),
+        watts_max: n("watts_max", Unit::W),
+        cite,
+    }
+}
+
+/// Every file of this extension in a part directory, sorted; the listing is recorded (a file added changes the stamp).
+fn listing(ctx: &Ctx, dir: &Path, ext: &str) -> Vec<String> {
+    let mut found: Vec<String> = std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(ext))
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort();
+    ctx.shared.record_listing(dir, ext, &found);
+    found
+}
+
+/// The 3D models a footprint names, each resolved beside the footprint. A model path that names an environment
+/// variable (`${KICAD9_3DMODEL_DIR}/…`) resolves outside the part and is reported unresolved. Whether each is there
+/// is recorded, so a model added or removed changes the stamp.
+fn models_3d(ctx: &Ctx, dir: &Path, models: &[String]) -> Vec<Model3d> {
+    models
+        .iter()
+        .map(|m| {
+            let local = (!m.contains("${") && !Path::new(m).is_absolute()).then(|| crate::ctx::normalize(&dir.join(m)));
+            let found = local.filter(|p| p.is_file());
+            let shown = found.as_ref().map(|p| display_path(&ctx.shared.root, p));
+            let key = format!("{}/{m}?3d", display_path(&ctx.shared.root, dir));
+            ctx.shared
+                .reads
+                .borrow_mut()
+                .insert(key, crate::ctx::sha256(if shown.is_some() { b"found" } else { b"absent" }));
+            Model3d { path: m.clone(), found: shown }
+        })
+        .collect()
+}
+
+/// A JLC symbol's cathode names: KiCad's `K`, EasyEDA's `-`, Everlight's `C` (the Python tree's `cpl.CATHODE`).
+const JLC_CATHODE: &[&str] = &["K", "KA", "CATHODE", "C", "-"];
+
+/// JLC's footprint for `lcsc` in the part directory (a `.kicad_mod` other than the board footprint whose `LCSC Part`
+/// is that number), with the cathode and `+` pads its own symbol names.
+fn jlc_land(ctx: &Ctx, dir: &Path, board_footprint: Option<&str>, lcsc: &str) -> Option<JlcLand> {
+    let shared = &ctx.shared;
+    let lcsc = lcsc.trim().to_uppercase();
+    let file =
+        listing(ctx, dir, ".kicad_mod").into_iter().filter(|f| Some(f.as_str()) != board_footprint).find(|f| {
+            shared.read(&dir.join(f)).ok().and_then(|t| pcbc_kicad::lcsc_part(&t)).as_deref() == Some(lcsc.as_str())
+        })?;
+    let pads = shared.read(&dir.join(&file)).ok().and_then(|t| pcbc_kicad::read_footprint_pads(&t).ok())?;
+    let mut land = JlcLand {
+        file: display_path(&shared.root, &dir.join(&file)),
+        pads,
+        cathode_pad: None,
+        plus_pad: None,
+        symbol: None,
+    };
+    for sym in listing(ctx, dir, ".kicad_sym") {
+        let Ok(text) = shared.read(&dir.join(&sym)) else { continue };
+        if pcbc_kicad::lcsc_part(&text).as_deref() != Some(lcsc.as_str()) {
+            continue;
+        }
+        let Ok(pins) = pcbc_kicad::read_symbol_pins(&text) else { continue };
+        let one = |p: &Pin| (p.pads.len() == 1).then(|| p.pads[0].clone());
+        land.cathode_pad =
+            pins.pins.iter().find(|p| JLC_CATHODE.contains(&p.name.to_uppercase().as_str())).and_then(one);
+        land.plus_pad = pins.pins.iter().find(|p| p.name == "+").and_then(one);
+        land.symbol = Some(display_path(&shared.root, &dir.join(&sym)));
+        break;
+    }
+    Some(land)
 }
 
 /// The one file of this extension in a part directory, when the part does not name it. The listing is a read: it is
@@ -693,17 +731,29 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
         Err(e) => fact("part.symbol", format!("{}: {e} (the symbol is the pin map)", spec.name)),
     }
     let mut pads: Vec<Pad> = Vec::new();
+    let mut footprint_lcsc = None;
+    let mut models = Vec::new();
     let footprint_file = spec.footprint.clone().map(Ok).unwrap_or_else(|| only_file(ctx, &dir, ".kicad_mod"));
     match &footprint_file {
         Ok(f) => {
-            match shared.read(&dir.join(f)).and_then(|t| pcbc_kicad::read_footprint_pads(&t).map_err(|e| e.to_string()))
-            {
-                Ok(p) => pads = p,
+            match shared.read(&dir.join(f)).and_then(|t| pcbc_kicad::read_footprint(&t).map_err(|e| e.to_string())) {
+                Ok(fp) => {
+                    pads = fp.pads;
+                    footprint_lcsc = fp.lcsc_part;
+                    models = models_3d(ctx, &dir, &fp.models);
+                }
                 Err(e) => fact("part.footprint", format!("{}: footprint {f}: {e}", spec.name)),
             }
         }
         Err(e) => fact("part.footprint", format!("{}: {e}", spec.name)),
     }
+    let lcsc = spec.lcsc.as_deref().map(str::trim).filter(|l| !l.is_empty());
+    let jlc = match lcsc {
+        Some(l) if footprint_lcsc.as_deref() != Some(l.to_uppercase().as_str()) => {
+            jlc_land(ctx, &dir, footprint_file.as_ref().ok().map(String::as_str), l)
+        }
+        _ => None,
+    };
     let have_pins = !pins.is_empty();
     for name in &spec.optional_pins {
         match pins.iter_mut().find(|p| &p.name == name) {
@@ -761,6 +811,10 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
         body_mm: spec.body_mm,
         symmetric: spec.symmetric.clone(),
         spice_model: spec.spice_model.clone(),
+        models_3d: models,
+        footprint_lcsc,
+        jlc_land: jlc,
+        ratings: spec.ratings.clone(),
         defined_at,
     };
     let mut design = shared.design.borrow_mut();
@@ -895,7 +949,13 @@ fn passive(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
         .ok_or_else(|| err("part.value", format!("{}(\"{reference}\"): value {value:?} is not {what}", b.stmt.name)))?;
     // One library entry per distinct declaration: two lines that give one MPN different sourcing are two entries,
     // and `pcbc check` says they disagree; nothing is taken from whichever line came first.
-    let key = format!("passive:{prefix}:{package}:{mpn}:{}:{manufacturer}", lcsc.as_deref().unwrap_or(""));
+    let rated = ratings(b);
+    let rating_key: Vec<String> = rated.numbers().iter().map(|(k, n)| format!("{k}={}", n.value)).collect();
+    let key = format!(
+        "passive:{prefix}:{package}:{mpn}:{}:{manufacturer}{}",
+        lcsc.as_deref().unwrap_or(""),
+        if rating_key.is_empty() { String::new() } else { format!(":{}", rating_key.join(",")) }
+    );
     let land = stdlib::land(prefix, &package)
         .ok_or_else(|| err("part.footprint", format!("{}(): no vendored land for package {package}", b.stmt.name)))?;
     let land_path = format!("@pcbc//footprints/{land}");
@@ -924,6 +984,10 @@ fn passive(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
             body_mm: None,
             symmetric: None,
             spice_model: None,
+            models_3d: Vec::new(),
+            footprint_lcsc: None,
+            jlc_land: None,
+            ratings: rated,
             defined_at: at.clone(),
         };
         ctx.shared.add_part(&mut design, def);

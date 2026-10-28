@@ -93,6 +93,18 @@ fn instances(idx: &Index, facts: &mut Vec<Fact>) {
             );
         }
         let Some(part) = idx.part(&inst.part) else { continue };
+        if !prefix_fits(&inst.reference, &part.prefix) {
+            facts.push(fact(
+                Fact::error(
+                    "instance.prefix",
+                    format!(
+                        "reference {} does not start with {}'s prefix {} (the prefix, then a number, an underscore or nothing)",
+                        inst.reference, part.name, part.prefix
+                    ),
+                )
+                .items([part.prefix.clone()]),
+            ));
+        }
         let names: Vec<&str> = part.pins.iter().map(|p| p.name.as_str()).collect();
         let bound = inst.pins.iter().map(|(p, n)| (p, Some(n))).chain(inst.no_connect.iter().map(|p| (p, None)));
         for (pin, net) in bound {
@@ -156,10 +168,10 @@ fn instances(idx: &Index, facts: &mut Vec<Fact>) {
             {
                 let at = if part.kind == PartKind::Fetched { Some(part.defined_at.clone()) } else { at.clone() };
                 facts.push(
-                    Fact::error(
+                    Fact::note(
                         "part.lcsc",
                         format!(
-                            "{} ({}): no lcsc=, and {} needs an LCSC number on every placed part ({})",
+                            "{} ({}): no lcsc=, so {} does not place it ({}); an LCSC number is optional per part (direction §0.7)",
                             inst.reference, part.name, a.service, a.cite
                         ),
                     )
@@ -169,6 +181,18 @@ fn instances(idx: &Index, facts: &mut Vec<Fact>) {
                 );
             }
         }
+    }
+}
+
+/// A reference names its part's kind: the part's prefix, then nothing, a digit or an underscore (`R1`, `R_FB_TOP`,
+/// `SW_RST` for prefix `SW`; not `U7` for a capacitor, nor `RST1` for a resistor).
+pub(crate) fn prefix_fits(reference: &str, prefix: &str) -> bool {
+    if prefix.is_empty() {
+        return true;
+    }
+    match reference.strip_prefix(prefix) {
+        None => false,
+        Some(rest) => rest.chars().next().is_none_or(|c| c.is_ascii_digit() || c == '_'),
     }
 }
 
@@ -184,18 +208,21 @@ fn passives(idx: &Index, facts: &mut Vec<Fact>) {
             .map(|d| {
                 let refs: Vec<&str> =
                     idx.design.instances.iter().filter(|i| i.part == d.key).map(|i| i.reference.as_str()).collect();
+                let ratings: Vec<String> =
+                    d.ratings.numbers().iter().map(|(k, n)| format!(", {k}={}", n.value)).collect();
                 format!(
-                    "{} (lcsc={}, manufacturer={})",
+                    "{} (lcsc={}, manufacturer={}{})",
                     refs.join(", "),
                     d.lcsc.as_deref().unwrap_or("none"),
-                    if d.manufacturer.is_empty() { "none" } else { &d.manufacturer }
+                    if d.manufacturer.is_empty() { "none" } else { &d.manufacturer },
+                    ratings.join("")
                 )
             })
             .collect();
         let mut f = Fact::error(
             "part.passive_mismatch",
             format!(
-                "{prefix} {} mpn {mpn:?} is declared {} ways: {}; one MPN is one part, with one LCSC number and one manufacturer",
+                "{prefix} {} mpn {mpn:?} is declared {} ways: {}; one MPN is one part, with one LCSC number, one manufacturer and one set of ratings",
                 package.unwrap_or(""),
                 defs.len(),
                 ways.join("; ")

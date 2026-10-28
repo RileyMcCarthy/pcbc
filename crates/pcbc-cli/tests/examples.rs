@@ -112,7 +112,8 @@ fn every_fact_has_one_shape_and_the_requirements_carry_their_sources() {
     let reqs = doc["requirements"].as_array().unwrap();
     assert!(!reqs.is_empty());
     let pair = reqs.iter().find(|r| r["id"] == "Pair(USB_DP/USB_DN)").unwrap();
-    assert_eq!(pair["body"]["Pair"]["z_diff_ohm"]["source"]["kind"], "standard");
+    assert_eq!(pair["body"]["Pair"]["z_diff_ohm"]["source"]["kind"], "written", "a library dict is plain keywords");
+    assert!(pair["body"]["Pair"]["z_diff_ohm"]["source"]["cite"].as_str().unwrap().contains("Universal Serial Bus"));
     assert!(doc["stamp"]["build"].as_str().is_some_and(|b| b.len() == 16));
 }
 
@@ -148,4 +149,156 @@ fn lang_names_the_standard_library_and_the_part_call() {
     let (code, out) = run(&["std", "@pcbc//fab/jlcpcb.star"]);
     assert_eq!(code, 0);
     assert!(out.contains("jlcpcb_2l_1oz = _jlc2("));
+}
+
+fn compile(board: &str) -> (i32, serde_json::Value) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let out = Command::new(env!("CARGO_BIN_EXE_pcbc"))
+        .arg("compile")
+        .arg(root.join(board))
+        .arg("--json")
+        .output()
+        .expect("run pcbc");
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("one JSON document");
+    (out.status.code().unwrap_or(-1), doc)
+}
+
+fn net<'a>(doc: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
+    doc["compiled"]["nets"].as_array().unwrap().iter().find(|n| n["net"] == name).unwrap()
+}
+
+/// Every rail's voltage comes from its Rail(nominal=, tol_pct=); a signal's from the parts that drive it.
+#[test]
+fn compile_derives_every_nets_voltage() {
+    let (_, doc) = compile("c3_usb/c3_usb.star");
+    assert_eq!(doc["schema"], "pcbc.compile/1");
+    let vbus = net(&doc, "VBUS");
+    assert_eq!((vbus["basis"].as_str(), vbus["hi"].as_f64()), (Some("rail"), Some(5.25)));
+    let en = net(&doc, "EN");
+    assert_eq!(en["basis"], "derived");
+    assert_eq!(en["certain"][1].as_f64(), Some(3.3495), "R_EN from 3V3 (+1.5 %)");
+    let cc1 = net(&doc, "CC1");
+    assert_eq!(cc1["hi"].as_f64(), Some(0.0), "pulled down to GND, nothing else drives it");
+    // The USB data lines: the bound counts the ESD array's untyped pins at its VBUS; nothing typed sets them.
+    let dp = net(&doc, "USB_DP");
+    assert_eq!(dp["hi"].as_f64(), Some(5.25));
+    assert!(dp["certain"].is_null(), "{dp}");
+    assert_eq!(doc["compiled"]["width_standard"], "max");
+}
+
+/// Clearances: every pair of voltage classes, from IPC-2221B Table 6-1, never under the fab's minimum.
+#[test]
+fn compile_derives_clearances_from_voltages() {
+    let (_, doc) = compile("node/node.star");
+    let rows = doc["compiled"]["clearances"].as_array().unwrap();
+    assert!(!rows.is_empty());
+    for r in rows {
+        let ext = &r["external"]["Derived"];
+        assert_eq!(ext["value"].as_f64(), Some(0.1), "B2 at up to 15 V on outer copper: {r}");
+        let int = &r["internal"]["Derived"];
+        assert_eq!(int["value"].as_f64(), Some(0.09), "B1's 0.05 is under JLC's 0.09: the fab governs");
+    }
+}
+
+/// node's 90 ohm pair on JLC04161H-7628 at the row's 0.15 mm gap: 0.2303 mm (docs/impedance.md); inner layers have no
+/// coupled form; c3_usb writes no gap, so its pair is not derived and its verdict says what is missing.
+#[test]
+fn compile_solves_the_pair_and_names_what_it_cannot() {
+    let (_, doc) = compile("node/node.star");
+    let lines = doc["compiled"]["lines"].as_array().unwrap();
+    let f = lines.iter().find(|l| l["layer"] == "F.Cu").unwrap();
+    assert_eq!(f["width"]["Derived"]["value"].as_f64(), Some(0.2303));
+    assert_eq!(f["reference"][0], "GND");
+    let b = lines.iter().find(|l| l["layer"] == "B.Cu").unwrap();
+    assert_eq!(b["reference"][0], "3V3", "B.Cu returns on the 3V3 plane");
+    assert!(lines.iter().any(|l| l["layer"] == "In1.Cu" && l["width"]["NotDerived"].is_object()));
+    let v = doc["verdicts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["req"] == "Pair(USB_DP/USB_DN)" && v["property"] == "impedance")
+        .unwrap();
+    assert_eq!(v["stage"], "verify");
+    assert!(v["evidence"].as_array().unwrap().iter().any(|m| m["limit"]["value"].as_f64() == Some(0.2303)));
+    let (_, c3) = compile("c3_usb/c3_usb.star");
+    let v = c3["verdicts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["req"] == "Pair(USB_DP/USB_DN)" && v["property"] == "impedance")
+        .unwrap();
+    assert_eq!(v["stage"], "spec");
+    assert!(v["reason"].as_str().unwrap().contains("pair.no_gap"), "{v}");
+}
+
+/// A multi-pad end station gets a tee: one lead per pad at an even share, an assumption it states.
+#[test]
+fn compile_builds_the_tee_of_a_multi_pad_station() {
+    let (_, doc) = compile("node/node.star");
+    let path =
+        doc["compiled"]["paths"].as_array().unwrap().iter().find(|p| p["req"] == "Path(VBUS:J1.VBUS>U2.VIN)").unwrap();
+    let leads: Vec<&serde_json::Value> =
+        path["links"].as_array().unwrap().iter().filter(|l| l["lead"] == true).collect();
+    assert_eq!(leads.len(), 2);
+    for l in &leads {
+        assert_eq!(l["amps"]["value"].as_f64(), Some(0.5));
+        assert!(l["amps"]["notes"][0].as_str().unwrap().contains("assumption"));
+    }
+    let pour =
+        doc["compiled"]["paths"].as_array().unwrap().iter().find(|p| p["req"] == "Path(3V3:U2.VOUT>J_LOAD.1)").unwrap();
+    assert_eq!(pour["pour"], "In2.Cu", "the pour is its copper");
+}
+
+/// buck's EN is pulled to its 12 V input through R_EN: 13.2 V on a pin rated 7 V (TPS54202 section 5.1). FB is not
+/// failed: what is known to set it (the divider from 5V) is within; the regulator's own untyped pin is only a bound.
+#[test]
+fn compile_checks_ratings_against_the_circuit() {
+    let (code, doc) = compile("buck/buck.star");
+    assert_eq!(code, 1);
+    let rating = |r: &str| {
+        doc["compiled"]["ratings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["rating"] == r)
+            .unwrap_or_else(|| panic!("{r}"))
+            .clone()
+    };
+    assert_eq!(rating("pin_volts_max[EN]")["status"], "fail");
+    assert_eq!(rating("pin_volts_max[FB]")["status"], "not_checked");
+    assert_eq!(rating("pin_volts_max[VIN]")["status"], "pass");
+    let fails: Vec<&serde_json::Value> =
+        doc["facts"].as_array().unwrap().iter().filter(|f| f["code"] == "part.rating_volts").collect();
+    assert_eq!(fails.len(), 1);
+    assert_eq!(fails[0]["numbers"]["circuit"]["value"].as_f64(), Some(13.2));
+}
+
+#[test]
+fn compile_is_deterministic_and_every_example_compiles() {
+    for b in ["blinky/blinky.star", "buck/buck.star", "c3_usb/c3_usb.star", "node/node.star"] {
+        let (_, a) = compile(b);
+        let (_, c) = compile(b);
+        assert_eq!(a.to_string(), c.to_string(), "{b}");
+        assert!(a["compiled"].is_object(), "{b}");
+    }
+    let (code, doc) = compile("blinky/blinky.star");
+    assert_eq!(code, 0, "{doc:#}");
+}
+
+#[test]
+fn part_pins_lists_a_parts_pins() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/buck/components/TI/TPS54202DDCR");
+    let out =
+        Command::new(env!("CARGO_BIN_EXE_pcbc")).arg("part").arg("pins").arg(&root).arg("--json").output().unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(doc["schema"], "pcbc.part/1");
+    let names: Vec<&str> = doc["pins"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+    for n in ["VIN", "GND", "SW", "FB", "EN", "BOOT"] {
+        assert!(names.contains(&n), "{names:?}");
+    }
+    assert_eq!(doc["part"]["footprint_lcsc"], "C191884");
+    assert_eq!(doc["part"]["ratings"]["pin_volts_max"][0][0], "VIN");
+    let text = Command::new(env!("CARGO_BIN_EXE_pcbc")).arg("part").arg("pins").arg(&root).output().unwrap();
+    assert!(String::from_utf8_lossy(&text.stdout).contains("VIN: pads"));
 }

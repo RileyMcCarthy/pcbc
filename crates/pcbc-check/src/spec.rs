@@ -10,18 +10,13 @@ use pcbc_model::num::Quantity;
 use pcbc_model::{Fact, NetKind, Num, PadRef, ReqBody, Requirement, Subject, Unit};
 use std::collections::BTreeMap;
 
-/// IEC 62368-1:2018 Table 4 (steady-state ES1 limits, at or below 1 kHz). ES1 *includes* each limit: a net is above
-/// ES1 only when it exceeds one.
-const ES1_DC_V: f64 = 60.0;
-const ES1_AC_RMS_V: f64 = 30.0;
-const ES1_AC_PEAK_V: f64 = 42.4;
-const ES1_SOURCE: &str = "IEC 62368-1:2018 Table 4 ES1: 60 V DC; 30 V rms and 42.4 V peak AC";
-
 pub(crate) fn check(idx: &Index, facts: &mut Vec<Fact>) {
     let design = idx.design;
+    for req in &idx.merged {
+        complete(idx, req, facts);
+    }
     for req in &design.spec {
         subjects(idx, req, facts);
-        complete(idx, req, facts);
         let unsourced: Vec<&str> =
             req.body.numbers().iter().filter(|(_, n)| !n.source.is_cited()).map(|(f, _)| *f).collect();
         if !unsourced.is_empty() {
@@ -49,7 +44,6 @@ pub(crate) fn check(idx: &Index, facts: &mut Vec<Fact>) {
     }
     one_home(design, facts);
     nets(idx, facts);
-    safety(idx, facts);
 }
 
 fn net_known(idx: &Index, req: &Requirement, net: &str, role: &str, facts: &mut Vec<Fact>) -> bool {
@@ -117,17 +111,23 @@ fn subjects(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
     };
     match (&req.subject, &req.body) {
         (Subject::Net { net }, ReqBody::NetReq { volts, .. }) => {
-            if net_known(idx, req, net, "net", facts)
-                && volts.is_some()
-                && idx.net(net).is_some_and(|n| n.kind == NetKind::Ground)
-            {
-                facts.push(on(
+            let kind = if net_known(idx, req, net, "net", facts) { idx.net(net).map(|n| n.kind) } else { None };
+            match (kind, volts) {
+                (Some(NetKind::Ground), Some(_)) => facts.push(on(
                     req,
                     Fact::error(
                         "net.ground_volts",
                         format!("NetReq(\"{net}\", volts=): {net} is a Ground(), the 0 V its domain is measured from"),
                     ),
-                ));
+                )),
+                (Some(NetKind::Power), Some(_)) => facts.push(on(
+                    req,
+                    Fact::error(
+                        "net.volts_on_rail",
+                        format!("NetReq(\"{net}\", volts=): {net} is a Power(), whose voltage is its Rail(nominal=, tol_pct=), and peak= where it reaches higher (direction §0.7)"),
+                    ),
+                )),
+                _ => {}
             }
         }
         (Subject::Rail { net }, _) => {
@@ -278,10 +278,25 @@ fn complete(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
     match &req.body {
         ReqBody::NetReq { .. } if req.body.numbers().is_empty() => facts
             .push(warn("spec.empty", format!("{st}: states no number; nothing about {} is judged", req.subject.key()))),
-        ReqBody::Rail { tol_pct, ripple_mv, step_a, step_ns } => {
+        ReqBody::Rail { nominal, tol_pct, peak, ripple_mv, step_a, step_ns } => {
             let mut missing = Vec::new();
-            if tol_pct.is_none() {
-                missing.push("tol_pct");
+            if let (Some(n), Some(t), Some(p)) = (nominal, tol_pct, peak) {
+                let top = n.value.abs() * (1.0 + t.value / 100.0);
+                if p.value <= top {
+                    facts.push(on(
+                        req,
+                        Fact::error(
+                            "rail.peak_low",
+                            format!(
+                                "{st}: peak={} is not above nominal plus tolerance ({}); peak= is a voltage the rail reaches above that",
+                                p.value,
+                                (top * 1e6).round() / 1e6
+                            ),
+                        )
+                        .number("peak", Quantity::from(p))
+                        .number("top", Quantity { value: top, unit: Unit::V }),
+                    ));
+                }
             }
             if ripple_mv.is_none() {
                 missing.push("ripple_mv");
@@ -297,7 +312,7 @@ fn complete(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
                     warn(
                         "rail.partial",
                         format!(
-                            "{st}: no {}; the rail's {} not checked and the decoupling and loop budgets that derive from them are not derived",
+                            "{st}: no {}; the rail's {} not checked and the decoupling and loop budgets that derive from them are not derived (its voltage, which spacing derives from, is given)",
                             missing.iter().map(|m| format!("{m}=")).collect::<Vec<_>>().join(", "),
                             if missing.len() == 1 { "budget it sets is" } else { "budgets they set are" }
                         ),
@@ -337,10 +352,22 @@ fn complete(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
             }
             facts.push(on(req, f));
         }
-        ReqBody::Pair { z_diff_ohm, z_tol_pct, skew_ps, uncoupled_mm, .. } => {
+        ReqBody::Pair { z_diff_ohm, z_tol_pct, skew_ps, uncoupled_mm, gap_mm, .. } => {
             if z_diff_ohm.is_none() {
-                facts.push(on(req, Fact::error("pair.no_impedance", format!("{st}: no z_diff_ohm= and no standard= that gives one; the pair's width and gap are sized from it"))));
-            } else if z_tol_pct.is_none() {
+                facts.push(on(
+                    req,
+                    Fact::error(
+                        "pair.no_impedance",
+                        format!("{st}: no z_diff_ohm=; the pair's width and gap are sized from it"),
+                    ),
+                ));
+            } else if gap_mm.is_none() {
+                facts.push(warn(
+                    "pair.no_gap",
+                    format!("{st}: no gap_mm=; a pair's width and gap are two unknowns of one impedance, so its width is not derived"),
+                ));
+            }
+            if z_diff_ohm.is_some() && z_tol_pct.is_none() {
                 facts.push(warn(
                     "pair.no_tolerance",
                     format!("{st}: no z_tol_pct=; the impedance has no band to be judged against"),
@@ -423,37 +450,16 @@ fn one_home(design: &pcbc_model::Design, facts: &mut Vec<Fact>) {
 /// Per-net inputs: a supply's voltage, a switch node's edge and voltage, a supply's rail budget.
 fn nets(idx: &Index, facts: &mut Vec<Fact>) {
     let design = idx.design;
-    let mut no_volts: Vec<&str> = Vec::new();
     for net in &design.nets {
         let at = Some(net.at.clone());
         let subject = Subject::Net { net: net.name.clone() };
-        let v = netreq_field(idx, &net.name, "volts");
-        match net.kind {
-            NetKind::Power if v.is_none() => facts.push(
-                Fact::error(
-                    "net.no_volts",
-                    format!(
-                        "supply {} has no NetReq(volts=); its clearance and every rating against it are sized from it",
-                        net.name
-                    ),
-                )
-                .at(at.clone())
-                .subject(subject.clone()),
-            ),
-            NetKind::Switch => {
-                for (field, what) in [("volts", "voltage"), ("rise_ps", "edge")] {
-                    if netreq_field(idx, &net.name, field).is_none() {
-                        facts.push(
-                            Fact::warning("switch.no_input", format!("switch node {}: no NetReq({field}=); its hot-loop and coupling budgets need its {what} and are not checked", net.name))
-                                .at(at.clone())
-                                .subject(subject.clone())
-                                .items([field.to_string()]),
-                        );
-                    }
-                }
-            }
-            NetKind::Signal | NetKind::Analog if v.is_none() => no_volts.push(&net.name),
-            _ => {}
+        if net.kind == NetKind::Switch && netreq_field(idx, &net.name, "rise_ps").is_none() {
+            facts.push(
+                Fact::warning("switch.no_input", format!("switch node {}: no NetReq(rise_ps=); its hot-loop and coupling budgets need its edge and are not checked", net.name))
+                    .at(at.clone())
+                    .subject(subject.clone())
+                    .items(["rise_ps".to_string()]),
+            );
         }
         if net.kind == NetKind::Analog && netreq_field(idx, &net.name, "noise_mv").is_none() {
             facts.push(
@@ -470,66 +476,10 @@ fn nets(idx: &Index, facts: &mut Vec<Fact>) {
         }
         if net.kind == NetKind::Power && !idx.has_rail(&net.name) {
             facts.push(
-                Fact::warning("rail.missing", format!("supply {} has no Rail(); its decoupling, PDN impedance and loop budgets have nothing to derive from and are not checked", net.name))
+                Fact::error("rail.missing", format!("supply {} has no Rail(nominal=, tol_pct=); every rail declares its voltage (direction §0.7), and its spacing, the voltage of every net its parts drive and every rating against it derive from it", net.name))
                     .at(at.clone())
                     .subject(Subject::Rail { net: net.name.clone() }),
             );
         }
-    }
-    if !no_volts.is_empty() {
-        facts.push(
-            Fact::warning(
-                "net.no_volts_signal",
-                format!(
-                    "{} net(s) declare no NetReq(volts=): {}; no clearance is derived for them, and none is checked against a voltage",
-                    no_volts.len(),
-                    no_volts.join(", ")
-                ),
-            )
-            .items(no_volts.iter().map(|s| s.to_string())),
-        );
-    }
-}
-
-/// A working voltage above ES1 needs the safety environment creepage is judged in.
-fn safety(idx: &Index, facts: &mut Vec<Fact>) {
-    let design = idx.design;
-    let Some(board) = &design.board else { return };
-    if board.environment.pollution_degree.is_some() && board.environment.overvoltage_category.is_some() {
-        return;
-    }
-    let v = |q: f64| Quantity { value: q, unit: Unit::V };
-    for r in &design.spec {
-        let ReqBody::NetReq { volts, volts_rms, .. } = &r.body else { continue };
-        let peak = volts.as_ref().map(|n| n.value.abs());
-        let rms = volts_rms.as_ref().map(|n| n.value);
-        let why = match (peak, rms) {
-            (_, Some(rms)) if rms > ES1_AC_RMS_V => Some(format!("{rms} V rms is above ES1's {ES1_AC_RMS_V} V rms AC")),
-            (Some(p), Some(_)) if p > ES1_AC_PEAK_V => Some(format!("{p} V peak is above ES1's {ES1_AC_PEAK_V} V peak AC")),
-            (Some(p), None) if p > ES1_DC_V => Some(format!("{p} V is above ES1's {ES1_DC_V} V DC and its {ES1_AC_PEAK_V} V AC peak")),
-            (Some(p), None) if p > ES1_AC_PEAK_V => Some(format!(
-                "{p} V is within ES1 only as DC ({ES1_DC_V} V); as an AC peak it is above {ES1_AC_PEAK_V} V, and with no volts_rms= the net does not say which"
-            )),
-            _ => None,
-        };
-        let Some(why) = why else { continue };
-        let mut f = on(
-            r,
-            Fact::error(
-                "board.no_safety_environment",
-                format!("{}: {why} ({ES1_SOURCE}), and Board() gives no pollution_degree= and overvoltage_category= to judge creepage in", r.id),
-            ),
-        )
-        .number("es1_dc_v", v(ES1_DC_V))
-        .number("es1_ac_rms_v", v(ES1_AC_RMS_V))
-        .number("es1_ac_peak_v", v(ES1_AC_PEAK_V))
-        .related(board.at.clone());
-        if let Some(p) = peak {
-            f = f.number("volts", v(p));
-        }
-        if let Some(q) = rms {
-            f = f.number("volts_rms", v(q));
-        }
-        facts.push(f);
     }
 }

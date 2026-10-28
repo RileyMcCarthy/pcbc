@@ -1,6 +1,7 @@
 # pcbc in Rust: the architecture
 
-Written 2026-10-26 for migration step 1. Governed by `docs/direction.md` §0 (the physics spec is the main input; known and
+Written 2026-10-26 for migration step 1; brought to step 2 on 2026-10-27, applying the owner's decisions of direction
+§0.7 (§11 records each answer, §12 is step 2 as built). Governed by `docs/direction.md` §0 (the physics spec is the main input; known and
 proven tools validate it; pcbc builds only what is missing; the AI iterates fast and validation runs prove the spec; §0.6
 Rust + Starlark). Owner, 2026-10-26: *"we dont have to make the output 1-1, we should use this as an opportunity to build a
 tool from the ground up with good structure and code quality that can scale and be maintained."* So this document is
@@ -10,8 +11,9 @@ merges something the Python tree does, §9 says so and cites the audit row.
 ## 1. Five rules the structure enforces
 
 1. **The spec is data with a subject and a source.** Every physics number is a typed requirement attached to exactly one
-   subject (net, path, pair, bus, rail, loop, pad, net-to-net, board environment) and carries where it came from. A
-   standard is a file of sourced numbers the AI can read (`@pcbc//std/usb.star`), never a hidden preset table.
+   subject (net, path, pair, bus, rail, loop, pad, net-to-net, board environment) and carries where it came from. The
+   language knows physics, never an interface (§0.7): a library file may hold an interface's cited numbers as a dict of
+   plain keywords (`@pcbc//std/usb.star`'s `usb2_hs`), spliced into a statement (`Pair(p, n, **usb2_hs)`).
 2. **No silent defaults** (§0.3). A number pcbc needs and the spec does not give is a fact. The only defaults are owner
    preferences written in `direction.md`, and the compiled record names them as such.
 3. **One fact model, one verdict model.** Every stage speaks `Fact` (§4) and every requirement ends in a `Verdict` (§5).
@@ -37,9 +39,9 @@ pcbc-cli ──► pcbc-check ─┐
 | `pcbc-model` | Units, spans, sources, the design model (circuit, spec, fab profile, part library), facts, verdicts, stamps (`Stamp::new`, pure). Serde only; every type reads back what it writes (enums holding numbers are externally tagged, because `starlark` turns on serde_json's `arbitrary_precision` for the whole binary; serde_json's `float_roundtrip` keeps every f64 exact). | 1 |
 | `pcbc-kicad` | An S-expression reader (iterative, nesting bounded at 1000, so fetched text can never abort the process) and a value writer (it writes back the values it read, not the formatting), and readers for `.kicad_sym` (pins, units, electrical types) and `.kicad_mod` (pads). Later: the board and sheet writers — the direct KiCad image of §4, which must keep formatting and will need a formatting-preserving writer. | 1 (readers) |
 | `pcbc-lang` | Starlark (`starlark-rust`) → `Design`. The board globals, `load()` of local `.star` helpers and of the embedded standard library `@pcbc//…`, part loading, the read log that becomes the stamp. | 1 |
-| `pcbc-check` | Design → facts: the circuit (binding, refs, nets), the spec (subjects resolve, required inputs present, one home per property), the part library (pin↔pad proven), grounds and bridges. Produces the requirement list with `not_checked` verdicts naming the stage that will check each. | 1 |
+| `pcbc-check` | Design → facts: the circuit (binding, refs and their prefixes, nets), the spec (subjects resolve, required inputs present, one home per property, statements of one kind on one subject merged), the part library (pin↔pad proven, ratings, 3D models, the registration against JLC's footprint), grounds and bridges. Produces the requirement list with `not_checked` verdicts naming the stage that will check each. | 1, 2 |
 | `pcbc-cli` | The `pcbc` binary (clap). Every command has `--json`. Its `build.rs` hashes the workspace's sources and standard library into the build identity every stamp carries. | 1 (check, lang, std, explain; migrate-board via tools/) |
-| `pcbc-compile` | Requirements + fab profile → the compiled record: widths from currents (IPC-2221/2152, the owner's "larger of the two"), clearances from voltage rows, impedance geometry, skew in mm from ps and the stackup's velocity, KiCad custom rules. Every compiled number is `Derived { value, unit, formula, inputs }`. | 2 |
+| `pcbc-compile` | Requirements + fab profile → the compiled record (§12): every net's voltage range, clearances per voltage-class pair (IPC-2221B Table 6-1), widths per link and layer from currents (the profile's width standard), vias per layer change, tee leads, single-ended and differential impedance geometry, skew in mm from ps, ratings against the circuit. Every compiled number is `Derived { value, unit, formula, inputs, notes }` or `NotDerived { missing, reason }`. KiCad custom rules from it: with emit (step 5). | 2 |
 | `pcbc-stage` | The pipeline runner: stage inputs → outputs, stamps, the cache, staged replacement (`.prev/`), incremental invalidation by subject. | 2 |
 | `pcbc-sch` | Schematic auto-layout around `schematic.core.star` locks, emitted through `pcbc-kicad`. | 3 |
 | `pcbc-place` | Relational placement legaliser, outline, silk, orientation marks. | 4 |
@@ -90,6 +92,15 @@ LCSC number, manufacturer) is its own library entry, and one MPN declared two wa
 (`part.passive_mismatch`). The value is read as a number (`10k`, `4k7`, `100nF`, `4u7`; words after it describe the
 part); one that is not is `part.value`.
 
+When a part is selected it carries (§0.7): its symbol and footprint (proven when it loads), the 3D models its footprint
+names (each found in the part directory or `part.no_3d`), an optional SPICE model, its LCSC number (optional per part:
+a part with none is not placed by the assembly service, `part.lcsc` a note), and its registration against JLC's
+footprint for that number (`part.registration`, §12.4). Its ratings are datasheet numbers on `Component()`,
+`Resistor()` and `Capacitor()`: `volts_max=` (across a two-pin part; any pin against ground otherwise),
+`pin_volts_max={pin: V}`, `amps_max=` and `watts_max=` (two-pin parts), with `ratings_source=`; compile checks them
+against the circuit (§12.1). A reference starts with its part's prefix (`instance.prefix`). `pcbc part pins <dir>`
+lists a part's pins, pads, types and units.
+
 Why a builtin `part()` and not Starlark `load()`: `load()` imports *values from Starlark modules*; a part is mostly
 KiCad files that pcbc parses and proves, and `part()` is the one place that reads them and records each read.
 
@@ -103,8 +114,9 @@ enum Subject { Net(String), Nets(Vec<String>), Path { net, stations: Vec<PadRef>
 
 A count (`vias_max=`) is a `Num` in `count` like every other number, so it is source-checked and conflict-checked;
 percentages are 0 to 100, a dk at least 1, a pollution degree and overvoltage category 1 to 4, and an empty `source=`
-is refused. A requirement with no number at all is a warning (`spec.empty`); a `Rail()` that leaves out any of
-`tol_pct=`, `ripple_mv=`, `step_a=`/`step_ns=` is one (`rail.partial`), naming what is missing.
+is refused; a number with no `source=` is a warning (`spec.no_source`, §0.7). A requirement with no number at all is a
+warning (`spec.empty`); a `Rail()` that leaves out `ripple_mv=` or `step_a=`/`step_ns=` is one (`rail.partial`), naming
+what is missing.
 
 Each body field is a typed quantity (`Volts`, `Amps`, `Ohms`, `Mm`, `Ps`, `Celsius`, `Watts`, `Hz`, `NanoHenry`,
 `Percent`) with its own `Source`: the statement's `source=`, or the standard it came from. The statements, one per
@@ -113,21 +125,22 @@ says):
 
 | Statement | Subject | Fields |
 |---|---|---|
-| `NetReq(*nets, volts=, volts_rms=, rise_ps=, pf_max=, span_mm=, noise_mv=, source=)` | net | what is the same at every pad of a node; `volts=` is signed (a negative rail), DC or peak; `volts_rms=` given says the net is AC |
-| `Rail(net, tol_pct=, ripple_mv=, step_a=, step_ns=, source=)` | rail (a power net) | the supply's tolerance and transient budget: what decoupling, loop and feedback budgets derive from |
+| `NetReq(*nets, volts=, rise_ps=, pf_max=, span_mm=, noise_mv=, source=)` | net | what is the same at every pad of a node; `volts=` (signed, DC or peak) on a signal or switch net overrides the voltage compile derives from the parts that drive it; on a `Power()` it is refused (`net.volts_on_rail`) |
+| `Rail(net, nominal=, tol_pct=, peak=, ripple_mv=, step_a=, step_ns=, source=)` | rail (a power net) | the supply's voltage (`nominal=` and `tol_pct=` required; `peak=` where it reaches higher, e.g. an AC line) and its ripple and transient budget; every `Power()` has one (`rail.missing`, an error) |
 | `Path(net, *stations, amps=, temp_rise_c=, vias=, vias_max=, layers=, reference=, z_se_ohm=, z_tol_pct=, length_mm=, sense=, source=)` | path | the copper between named pads |
-| `Pair(p, n, standard=, z_diff_ohm=, z_tol_pct=, skew_ps=, uncoupled_mm=, gap_mm=, layers=, reference=, length_mm=, vias_max=, source=)` | pair | two paths as one coupled object |
-| `Bus(*nets, standard=, clock_hz=, skew_ps=, length_mm=, source=)` | bus | timing of two or more paths |
+| `Pair(p, n, z_diff_ohm=, z_tol_pct=, skew_ps=, uncoupled_mm=, gap_mm=, layers=, reference=, length_mm=, vias_max=, source=)` | pair | two paths as one coupled object; any two nets (the emitted files name them for KiCad, §0.7); no `gap_mm=` is `pair.no_gap` (its width is not derived) |
+| `Bus(*nets, clock_hz=, skew_ps=, length_mm=, source=)` | bus | timing of two or more paths |
 | `Loop(*pads, max_nh=, source=)` | loop | the inductance of a current loop through parts |
 | `Thermal(pad, watts=, rise_c=, source=)` | pad | heat out of one land |
 | `KeepAway(victim, aggressor, mm=, source=)` | net-to-net | separation for coupling |
 | `Isolation(a=[nets], b=[nets], volts=, volts_rms=, insulation=, source=)` | net-to-net | a safety barrier between two domains: `volts=` peak (clearance), `volts_rms=` rms (creepage), both required (IEC 60664-1); the impulse voltage derives from `Board(overvoltage_category=)` at compile |
 
-`standard=` takes a dict from the standard library (`load("@pcbc//std/usb.star", "usb2_hs")`): its numbers enter the
-record with the standard's citation, and a number written on the line overrides with the line's source; the override
-is a note (`spec.overrides_standard`) carrying both numbers, and `pcbc check --json` lists every requirement with every
-number's source (`requirements`). A standard is therefore readable text, and a `kind=` shorthand can never hide a number (§0.3: "a `kind=` shorthand must expand to
-explicit numbers in the compiled record").
+There is no `standard=` (§0.7: "USB is not a configuration"). A library dict holds an interface's cited numbers as plain
+keywords with `source=` (`usb2_hs = {"z_diff_ohm": 90, "z_tol_pct": 15, "source": "USB 2.0 … chapter 7"}`) and is
+spliced into the statement: `Pair("USB_DP", "USB_DN", **usb2_hs)`. A number from elsewhere goes on a second statement on
+the same subject with its own source: statements of one kind on one subject are one requirement
+(`pcbc_model::merged`; one home per property, so two lines giving one field differently are `spec.conflict`), its
+verdicts list both lines. `pcbc check --json` lists every requirement with every number's source (`requirements`).
 
 ### 3.3 The fab profile and the environment
 
@@ -139,15 +152,17 @@ calibration `z_bias_se`/`z_bias_diff` (absent when none is captured: the closed 
 impedance verdict says so), what the fab puts in a via barrel as an IPC-4761 type (`via_fill="VII"`: filled and
 capped) and the assembly rules (`{service, requires_lcsc, source}`, every key checked), each number with its
 citation. `pcbc lang` lists every profile with its numbers and `pcbc std` prints the file. Another manufacturer is another file, written by the AI or
-the owner, without a pcbc release. The copper count is the profile's, so `Board(layers=)` is gone (§9).
+the owner, without a pcbc release. The copper count is the profile's, so `Board(layers=)` is gone (§9). The width
+standard is a profile setting (`Fab(width_standard="ipc2221" | "ipc2152" | "max")`, required, cited; the JLC profiles
+carry the owner's preference, direction §0.4b). The via a profile places (`via_drill_mm=`, `via_diameter_mm=`) is not a
+limit: the limits are `via_drill_min_mm=`/`via_diameter_min_mm=`/`via_annular_min_mm=`, and a profile whose via breaks
+them is refused (`fab.via`). Every JLC number was checked against JLC's published pages on 2026-10-27 (§12.3).
 
-The environment that physics depends on is on `Board()`: `ambient_c=` (thermal, signed), and the safety environment
-(`pollution_degree=`, `overvoltage_category=`, `altitude_m=`, `coated=`), with `source=` for its numbers
-(`board.no_source` when absent). The safety environment is required when a net is above IEC 62368-1 ES1 (Table 4: 60
-V DC; 30 V rms and 42.4 V peak AC; ES1 includes each limit): a `volts_rms=` above 30, a peak above 42.4 on an AC net,
-any `volts=` above 60, and a `volts=` between 42.4 and 60 with no `volts_rms=` (DC within ES1, an AC peak above it, and
-the net does not say which). These limits are constants in `pcbc-check/src/spec.rs` with their citation (§11 Q9). `width_standard=` names IPC-2221, IPC-2152 or their maximum; with none, the
-owner's preference (the larger, §0.4b) applies and the record says "owner preference, direction §0.4b".
+The environment that physics depends on is on `Board()`: `ambient_c=` (thermal, signed), `altitude_m=` and `coated=`
+(they choose IPC-2221B Table 6-1's column for outer copper, §12.1), and `pollution_degree=`/`overvoltage_category=`
+(IEC 60664-1, read only by a declared `Isolation()`), with `source=` for its numbers (`board.no_source` when absent).
+There is no safety-standard gate (§0.7): pcbc checks the physics the board declares, and an isolation requirement
+exists only when an `Isolation()` declares it.
 
 `Plane(net, layer)` declares a pour; nothing is poured implicitly (§9).
 
@@ -259,8 +274,13 @@ would have produced are `not_checked`, never silently skipped.
 | `kind="power"` on a `Net()` | the converter rewrites the declaration as `Power()` | The net was a supply in the Python tree. |
 | Net kinds with numbers (`power`/`analog`/`switch_node`/`clock`/`i2c` → 0.20 mm clearance, 8 / 25 mm airwire stops, 6 / 20 mm² loops) | `Net(kind=)` decides *which inputs are required*, never a number | Rules of thumb (#14, #22, #23, #25, #27). |
 | `NetReq(kind="power")` on a `Power()`/`Ground()` net, `kind="digital"` | gone | The net's declaration already says it; "digital" changed nothing. |
-| Kindless `Pair()` → 90 Ω / 0.5 mm / 2.0 mm credited to the line | `z_diff_ohm=` required (or a `standard=`); no skew or uncoupled budget means `not_checked` | Physics in disguise (#2–#4). |
-| `Pair(kind="usb_hs")`, `USB_Z_DIFF`, `DEFAULT_MATCH_MM` (three copies of SPI's 2.5 mm) | `standard=usb2_hs` from `@pcbc//std/usb.star`; SPI skew derived from `clock_hz` or written | One home for each standard, readable, cited (#5, #33–#36). |
+| Kindless `Pair()` → 90 Ω / 0.5 mm / 2.0 mm credited to the line | `z_diff_ohm=` required; no skew or uncoupled budget means `not_checked` | Physics in disguise (#2–#4). |
+| `Pair(kind="usb_hs")`, `USB_Z_DIFF`, `DEFAULT_MATCH_MM` (three copies of SPI's 2.5 mm) | `Pair(p, n, **usb2_hs)`: a cited library dict spliced as keywords; skew written with its own source | One home for each number, readable, cited (#5, #33–#36); no interface in the language (§0.7). |
+| Pair gap `max(0.15, clearance_min)` (JLC's row gap) | `gap_mm=` written, else `pair.no_gap` and the width not derived | A gap is a design choice, not physics (§11, open question 7). |
+| `NetReq(volts=)` on a supply | `Rail(nominal=, tol_pct=)`; `NetReq(volts=)` on a `Power()` refused | Every rail declares its voltage, and spacing uses nominal plus tolerance (§0.7). |
+| A signal net's clearance from its own `volts=` only | compile derives every net's range from the parts that drive it; `NetReq(volts=)` overrides | §0.7. |
+| IEC 62368-1 ES1 safety gate, `NetReq(volts_rms=)` | gone; `Isolation()` holds the rms voltage when a barrier is declared | No built-in safety-standard gate (§0.7). |
+| `Board(width_standard=)` | `Fab(width_standard=)`, required in a profile | A fab-profile setting (§0.7). |
 | `match_mm` (skew as length) | `skew_ps=` (time); compile converts with the stackup's velocity | The physics is time; mm depends on the stackup (#3, #5, #34). |
 | `amps=` sized at 10 °C | `temp_rise_c=` required with `amps=` | Physics in disguise (#8). |
 | `Thermal(rise_c=10)`; `across_planes=`, `fill=` | `rise_c=` required; `across_planes`/`fill` are layout decisions (step 4, `layout.core.star`) | #9; a decision is not physics (direction §2). |
@@ -282,8 +302,8 @@ would have produced are `not_checked`, never silently skipped.
 | `DEFAULT_MATCH_MM["clock"]`, compile `tolerances`, `spacing_w`, `CompiledClass` via defaults, `EDGE_CLEAR` | not ported | Dead code (#6, #7, #24, #59, #91). |
 | `chain_rewrite`, `Chain()` refusals, refusals of keywords that moved in 2026-09/10 | not ported | Migration aids for a language that is being replaced; Starlark reports an unknown keyword itself, and `pcbc lang` lists what each statement takes. |
 | `check` output `{"ok", "instances", "nets", "notes"}`, prose strings | `{schema, ok, facts[], verdicts[], requirements[], summary, stamp}` | One fact model (§4). |
-| KiCad pair names refused (`pair.kicad_names` an error) | a warning; the pair's skew and uncoupled-length verdicts are `not_checked` | The pair is valid physics; KiCad's DRC cannot see it (§0.2: a tool's gap is a fact, not a refusal of the spec). Owner to confirm (§11 Q13). |
-| `stackup.py` hole clearance 0.25 mm | 0.254 mm, JLC's quoted 10 mil | A fab limit is the fab's number (§0.3 kind 2). |
+| KiCad pair names refused (`pair.kicad_names` an error) | any two nets are a pair; the emitted files will name them for KiCad (step 5) | §0.7 "Pairs get KiCad-recognisable names in the emitted files automatically". |
+| `stackup.py` hole clearance 0.25 mm, hole-to-hole 0.5, edge 0.3, annular 0.075 / 0.1, track 0.0889 / 0.127 | JLC's published numbers, split by what the page states (via and PTH hole clearance, via and pad hole-to-hole, via and PTH annular ring, pad-track and SMD pad-pad clearance), each cited (§12.3) | A fab limit is the fab's number (§0.3 kind 2, §0.7). |
 | `z_bias = 1.0` on profiles with no calibration | absent | 1.0 was a placeholder meaning "uncalibrated". |
 | `via_fill="epoxy_capped"` (free text) | `via_fill="VII"` (IPC-4761) | A word list cannot be mistyped into "offered". |
 | Generic passive keyed by package and MPN, sourcing from the first line | one library entry per declaration; disagreement is `part.passive_mismatch` | The first line silently won. |
@@ -318,57 +338,178 @@ brings them. `tools/migrate_board.py` converts a `board.py` (and its parts' `par
 | pin ends off the 1.27 mm grid, pins drawn on top of each other | deferred to the sch stage (step 3): they matter to the sheet, not to the netlist |
 | plated hole with no annular ring | deferred to KiCad DRC (step 6) |
 | unknown generic package | ported, by the language table (`Ty::Word`) |
-| §4d registration against JLC's footprint, orientation need (G1) | deferred to fetch/fab (open question 4) |
+| §4d registration against JLC's footprint, orientation need (G1) | ported in step 2 (`part.registration`, §12.4); G1 measured on the pads alone |
 | `Place()` missing or written twice | layout core, step 4 |
 | Path refusals (`paths._path_refusals`, `_link_cycles`, `_backwards`, `_balance`): stations, a station named twice, a draw at the first station or off the stations, a multi-pad station in the middle of a Path or on a pair net, fields on a Pair member's Path, `length_mm=` on a Bus member's Path, a sense Path on a pour, amps= on a poured ground (a return path), a copper field on a poured Path with amps=, sense with amps=, `temp_rise_c=` with no amps=, a link carried twice, links that close a loop, a sense Path written backwards (far station on the load, at a connector or power pin, or named by another Path and its first not), currents that do not balance at a station | ported (`path.*`, `spec.*`), each with Python's order: the first refusal of a Path is reported and a refused Path is left out of the net-level rules |
-| Loop, Thermal, Pair, Bus, Bridge refusals (loop shape and steps, one land per Thermal, a passive's pad, no pour for the heat, no via fill, KiCad pair names, a member with more than two pads and not one Path, a net timed twice, a ground pair bridged twice) | ported (`loop.*`, `thermal.*`, `pair.kicad_names` — now a warning, §9 —, `timing.*`, `bridge.*`); the KiCad pair-name rule covers every Pair, not only kindless ones |
+| Loop, Thermal, Pair, Bus, Bridge refusals (loop shape and steps, one land per Thermal, a passive's pad, no pour for the heat, no via fill, KiCad pair names, a member with more than two pads and not one Path, a net timed twice, a ground pair bridged twice) | ported (`loop.*`, `thermal.*`, `timing.*`, `bridge.*`); the KiCad pair-name rule is gone (§0.7: the emitted files name pairs) |
 | `Thermal()` antipads (`constraints`: "12 of them punch 12 antipads in 3V3 on In2.Cu … no across_planes=True") | deferred: `across_planes` is a layout decision (step 4) and the via count is the compiled array (step 2) |
 | `part.py` `symmetric=` refused on parts whose turned pins are not interchangeable (owner 2026-10-26, `orient.refused_turns`) | ported (`part.symmetric`), at check, on every loaded part |
 | `layout.core.py` facts: `Place()` missing or written twice, `Place(to=)` naming a pin whose net the placed part does not share | layout core, step 4 |
 | `schematic.core.py` facts (`sch_auto.resolve`: `SchPlace(to=)` naming a pin on another net, …) | schematic core, step 3 |
 | `compile_constraints` facts: a pad on no Path whose branch carries no declared current, a current into a pour whose joint nothing checks, "KiCad does not check Path line N's copper", a pair's return current that cannot reach its reference, a pair written at the fab floor and its impedance | compile (step 2) and route (step 5): each derives a number or measures copper |
-| impedance with no reference plane, I2C length from `pf_max`, net-class numbers | compile, step 2 (they derive numbers) |
+| impedance with no reference plane, I2C length from `pf_max`, net-class numbers | compile, step 2: impedance with no plane is `NotDerived` naming `Plane()`; the I2C length needs the line's capacitance per mm, so a width: not derived until routing gives one (open question 13); net classes are the clearance rows of §12.1 |
 | Isolation between Regions | changed with the statement (net groups); the Region geometry is layout |
 | untied grounds (a note); a capacitor bridge (a note) | ported as notes (`grounds.untied`, naming the parts that bind both and the two-pin parts on each side; `bridge.ac`) |
 
-## 11. Open questions for the owner
 
-1. Should a requirement with no `source=` stop the build (error) or be a warning? Step 1 makes it a warning: every
-   example would otherwise fail on lines whose sources are in comments.
-2. `Rail()` as its own statement (chosen) or `NetReq(tol_pct=, ripple_mv=)` on power nets.
-3. Planes: `Plane(net, layer)` in `board.star` (chosen; it sets the impedance reference) or a layout decision in
-   `layout.core.star`.
-4. §4d JLC registration at load needs JLC's footprint on disk; step 1 does not port it (it reports `not_checked`, stage
-   fab). Port it with fetch (step 8), or earlier?
-5. Pair skew: the USB 2.0 standard file carries only the 90 Ω ±15 % it can cite; the 0.5 mm TI app-note skew is not
-   carried. Which document should the USB skew budget cite?
-6. The 2-layer JLC profile keeps 0.127 mm track and clearance, cited as pcbc's margin over JLC's published 0.10 mm
-   (audit-numbers #87). Keep it as an owner preference (and write it in direction.md), or use JLC's 0.10?
-7. A signal net with no `volts=` is one aggregated warning: no voltage clearance is derived for it and none is checked
-   (the fab minimum is not claimed to hold any voltage: on the 4-layer JLC profiles 0.0889 mm is under IPC-2221B B2's
-   0.1 mm, and B2 assumes uncoated below 3050 m). Should every net's voltage be required, or derived from the supply
-   pins of the parts that drive it?
-8. Through-hole-only parts stay exempt from the LCSC requirement (as in Python). Correct for JLC's SMT line; a TH
-   assembly service would need its own profile field.
-9. **The safety gate's standard.** ES1's limits (IEC 62368-1 Table 4) are constants in `pcbc-check` with their citation,
-   not a standard the board declares (audit-numbers #28 recommends `Board()` naming it). A `volts=` between 42.4 and
-   60 V with no `volts_rms=` cannot say whether it is DC: today that needs the safety environment. Should `NetReq` say
-   DC or AC explicitly, and should the product-safety standard be a `Board()` input from `@pcbc//std`?
-10. **What a `Thermal()` requires.** `thermal.passive`, `thermal.no_plane` and `thermal.via_fill` carry the Python
-    tree's solution (a via-in-pad array to a pour) into the requirement, so a valid heat requirement on a shunt
-    resistor is refused. Keep them (the array is the only heat path pcbc builds), or make the requirement heat out of
-    a land and move the solution's rules to the layout stage?
-11. **A rail's nominal voltage.** `Rail(tol_pct=)` is relative to `NetReq(volts=)`, which is also the peak working
-    voltage clearance is sized from; a 5 V ±5 % input written `volts=5.5` reads as 5.5 V ±5 %. A `Rail(nominal_v=)`, or
-    `volts=` defined as nominal with a separate peak?
-12. **JLC numbers without a citation.** `hole_to_hole_mm` 0.5, `edge_clearance_mm` 0.3 and the 2-layer
-    `annular_min_mm` 0.1 are cited as carried from stackup.py with none; `via_fill="VII"` is cited to pcbc's own
-    router-plan row on every profile, 2-layer included (whether JLC fills vias on two layers is not cited); the
-    2-layer core's dk 4.6 is the 4-layer core's. Which JLC pages should they cite?
-13. **KiCad pair names** are a warning now (§9); confirm, or restore the refusal.
-14. **Voltage between nets.** `volts=` is against the net's own ground; IPC-2221's clearance is between conductors.
-    A `+12 V` and a `-12 V` net are 24 V apart, which no statement says. Derive it from the two nets' signed `volts=`
-    at compile, or a net-to-net statement?
-15. **Smaller language questions:** a reference prefix that disagrees with the part (`U7` for a capacitor) is
-    accepted; passives have no voltage or power rating field; there is no command that lists a part's pins (place it
-    with nothing bound and read `pin.unbound`'s `items`).
+## 11. The owner's answers (2026-10-27, direction §0.7) and the questions still open
+
+Step 1 asked fifteen questions. The owner answered them in direction §0.7 ("ok lets do it"); this is what each answer
+became in step 2.
+
+| # | Question (step 1) | Answer | What changed |
+|---|---|---|---|
+| 1 | A requirement with no `source=`: error or warning? | Warning. | Kept (`spec.no_source`); the ratings' `part.no_source` follows it. |
+| 2 | `Rail()` as its own statement? | Yes: `Rail(nominal=, tol_pct=)`, with ripple and transient. | `Rail(net, nominal=, tol_pct=, peak=, ripple_mv=, step_a=, step_ns=)`; `nominal=` and `tol_pct=` required. |
+| 3 | `Plane()` in the board or the layout? | In the board: it is physics. | Kept; compile reads the planes for every reference and every IPC-2152 plane modifier. |
+| 4 | JLC registration: with fetch, or earlier? | Parts carry their JLC registration when selected. | Ported from `cpl.py` at check (§12.4). |
+| 5 | Which document should the USB skew cite? | No standards in the language. | `standard=` gone; `usb2_hs` is a dict of the spec's own numbers; a skew budget is the board's, on its own line with its own source. |
+| 6 | 2-layer 0.127 mm: owner margin or JLC's 0.10? | Fab limits are cited to the fab or recorded as an owner preference with its reason. | JLC's published 0.10 (no preference is recorded); open question 4 asks whether the owner wants the margin. |
+| 7 | Every net's voltage required, or derived? | Rails declare; a signal's is derived from the supply of the parts that drive it, with an override. | `voltage.rs` (§12.1); `NetReq(volts=)` overrides on a signal and is refused on a supply. |
+| 8 | Through-hole parts exempt from LCSC? | An LCSC number is optional per part. | `part.lcsc` is a note on every part without one. |
+| 9 | The safety gate's standard? | No built-in safety gate; isolation only when declared. | `board.no_safety_environment` and `NetReq(volts_rms=)` gone. |
+| 10 | What a `Thermal()` requires | Not in §0.7. | Unchanged; still open (open question 10). |
+| 11 | A rail's nominal voltage | `Rail(nominal=…, tol_pct=…)`; spacing uses nominal plus tolerance, or a declared peak where higher. | `nominal=`, `tol_pct=`, `peak=` (`rail.peak_low` when it is not higher). |
+| 12 | JLC numbers without a citation | Each cited to the fab's published capability or an owner preference with its reason. | Checked against JLC's pages on 2026-10-27 (§12.3); the uncited ones replaced by what the page states. |
+| 13 | KiCad pair names: warning or refusal? | Pairs get KiCad names in the emitted files automatically. | `pair.kicad_names` gone; any two nets are a pair (the emitter names them, step 5). |
+| 14 | Voltage between two nets | Spacing derives from declared voltages via a published table. | The largest difference two ranges allow (a +12 V and a -12 V rail are 24 V + tolerance apart), into IPC-2221B Table 6-1. |
+| 15 | Prefix check, passive ratings, a pin-listing command | Parts' ratings are checked against the circuit. | `instance.prefix`, `volts_max=`/`pin_volts_max=`/`amps_max=`/`watts_max=` on every part kind, `pcbc part pins`. |
+
+Also in §0.7 and not step 2's: the track-angle rule (0/45/90 by construction, the minimum bend a fab setting) belongs
+to the judge (step 5) and `pcbc tool move` to the session (step 8).
+
+### Open questions (step 2)
+
+1. **IPC-2221B or IPC-2221C.** The owner named IPC-2221B Table 6-1; KiCad replaced its table with IPC-2221C (Dec 2023)
+   on 2026-05-29 (commit 64e6689b), whose values differ (B2 at 31 to 150 V is 0.64 mm, B4 up to 30 V 0.075 mm, and a
+   new B5 column). Which edition governs?
+2. **Component leads (A6/A7).** Table 6-1 also gives spacing for external component leads (A6 uncoated: 0.13 mm to
+   15 V, 0.25 mm to 30 V). Compile applies the conductor columns only; a fine-pitch part's own pins cannot meet A6 at
+   30 V. Apply A6/A7 between pads of different parts only, or not at all (the part's datasheet governs its own pins)?
+3. **The via each JLC profile places.** 0.3/0.5 mm on two layers (base price) and 0.2/0.35 mm on four (JLC's page:
+   "0.2mm or 0.25mm hole size with via diameter less than 0.45mm, will cost more"). Both are carried from stackup.py
+   and cited as awaiting the owner. Keep them, or 0.2/0.45 on four layers (base price)?
+4. **A track margin over JLC's minimum** (the old 0.127 mm on two layers): record it as an owner preference with its
+   reason, or keep JLC's 0.10?
+5. **Via fill on two layers.** JLC's capability page lists "Epoxy Filled & Capped" with no layer count, and its blog
+   says four-layer boards pay for it; no page confirms it on two layers. The 2-layer profiles still say `VII`.
+6. **Untied grounds.** Every `Ground()` is 0 V in the voltage ranges, so two untied grounds (DS2's GND and VSS) are 0 V
+   apart. Should an untied ground's nets be voltage-unknown against the other domain's until a `Bridge()` ties them?
+7. **A pair with no gap.** Strict now: no `gap_mm=`, no width (`pair.no_gap`). The Python tree used JLC's row gap
+   (0.15 mm) or the fab minimum. Keep strict?
+8. **Untyped pins.** Every fetched EasyEDA symbol types its pins `unspecified`, so a derived voltage through an IC pin
+   is a bound, not certain, and a rating it alone exceeds is `not_checked` (buck's FB). Should `part.star` declare pin
+   directions (e.g. `outputs=[…]`, `inputs=[…]`) so the derivation can be certain?
+9. **The examples' rail tolerances.** blinky's VCC (5 %) and buck's 12 V input (10 %) are labelled example assumptions;
+   their owner should replace them. USB VBUS is cited to USB 2.0 §7.2.2 (4.75 to 5.25 V); a USB-C board may see up to
+   5.5 V (the Type-C specification and a USB 2.0 ECN, not verified here): `peak=5.5`?
+10. **Thermal()** (step 1 question 10) is unchanged.
+11. **buck's EN.** The example pulls TPS54202's EN to its 12 V input through 100 kΩ; the datasheet rates EN to 7 V
+    (SLVSD26C §5.1), and compile fails it (`part.rating_volts`, 13.2 V). Fix the example (a divider, as the datasheet's
+    UVLO section does), or does the pin's clamp make it safe (then the part should declare it)?
+12. **Where JLC's footprint is looked for.** Only the part's own directory (recorded as a read). The Python tree also
+    searched the board's and the checkout's `components/`.
+13. **What compile does not derive yet:** the I2C length budget from `pf_max=` (needs the line's capacitance per mm, so
+    a width), a via group's worst barrel (needs pitch and landing: layout), Isolation clearance and creepage (IEC
+    60664-1 tables, PD2/OV II only in the Python tree), a `Thermal()` via array, and KiCad custom rules (with emit).
+14. **2 oz pad-to-track and SMD pad-to-pad.** JLC's page gives them for 1 oz; the 2 oz profiles use the 2 oz spacing
+    row, and say so.
+
+## 12. Step 2, as built
+
+`pcbc compile board.star [--json]` runs check, then compile, and prints one document (`pcbc.compile/1`): check's
+`facts`, `verdicts`, `requirements`, plus `registrations` and `compiled` (`pcbc_model::compiled::Compiled`). Each
+verdict compile can say more about carries the derived limits as `evidence`, or moves to stage `compile` with
+`not derived: missing …`. Compile skips what check could not resolve (`Report::unresolved`) and every property check
+stopped at stage `spec` (a current with no temperature rise has no width).
+
+### 12.1 What compile derives
+
+- **Voltages** (`voltage.rs`): a range per net, 0 V included. A rail: nominal × (1 + tol), or `peak=` where higher. A
+  signal: `NetReq(volts=)` when written, else the fixed point over the netlist: a pin of a larger part drives at its
+  part's rails (certain when its symbol types it a driver, a bound when `unspecified`/`passive`), a two-pin part that
+  conducts DC (R, L, FB, F, SW, S, JP, D, LED) carries its other net's range, a capacitor carries no DC, a connector is
+  driven from off the board. Nets nothing reaches: `net.volts_not_derived` (one warning naming them).
+- **Clearances** (`clearances.rs`): nets with one range are a class; each pair of classes gets the voltage between them
+  (the largest difference the ranges allow) and IPC-2221B Table 6-1 at it: B1 on inner copper; outer copper A5 when
+  `Board(coated=True)`, else B2 (≤ 3050 m) or B3 (> 3050 m), which agree up to 30 V, so above 30 V with no
+  `Board(altitude_m=)` the external clearance is `NotDerived`. Never under the fab's `clearance_min`, and the record
+  says which governed.
+- **Widths** (`paths.rs`, `widths.rs`): each Path link's current (its `amps=`, or the draws past it), and per allowed
+  layer the width by the profile's standard: IPC-2221B eq. 6-2 on that layer's copper (k 0.048 outer, 0.024 inner),
+  IPC-2152's fits with the board-thickness and nearest-plane modifiers (extrapolations stated), or the larger; the
+  governing width is the larger of that and `track_min`. A poured net's Path is its pour: no width.
+- **Vias**: one via's current is IPC-2221B's internal curve on the plated barrel (π · drill · plating) at the Path's
+  rise; a layer change needs ⌈I / I_via⌉ of the profile's via.
+- **Tees**: a first or last station of several pads gets one lead per pad at the station's throughput split evenly
+  (stated as an assumption on every lead), each with its width and vias.
+- **Impedance**: single-ended on outer copper, the H&J microstrip over the nearer declared plane (or `reference=`),
+  solved for z / `z_bias_se`; on inner copper the asymmetric stripline between the planes on both sides (formula
+  only). A pair: Kirschning-Jansen coupled microstrip with Jansen's thickness widths at the written gap, solved for
+  z / `z_bias_diff`; inner layers are `NotDerived` (no coupled-stripline form). Each with the widths at the band's edges.
+  The formulas are `stackup.py`'s with the corrections of `docs/impedance.md`, and their known-answer tests ported
+  (`physics/impedance.rs`: the openEMS rows, JLC's rows through the calibration, Wadell's limit, node's 0.2303 mm pair).
+- **Skew**: `skew_ps` × c / √Dk_max, Dk_max the highest Dk touching any allowed layer (no line there is slower).
+- **Ratings** (`ratings.rs`): a two-pin part's voltage across it (the largest difference its nets allow), a resistor's
+  V²/R, the current a compiled Path link carries into it; a larger part's pins against ground. Judged on the certain
+  range: fail only when it exceeds the rating; `not_checked` when only the bound does (naming both numbers); pass when
+  even the bound is within.
+- **Facts**: `path.current_over_impedance`, `path.impedance_unbuildable`, `pair.impedance_unbuildable`,
+  `pair.gap_under_clearance`, `part.rating_volts`/`_amps`/`_watts`, `net.volts_not_derived`.
+
+### 12.2 What each §0.7 decision changed in the examples
+
+| Board | Before (step 1) | After |
+|---|---|---|
+| blinky | `NetReq("VCC", volts=3.3)` | `Rail("VCC", nominal=3.3, tol_pct=5)` (an example assumption, labelled); compiles with no error |
+| buck | `NetReq("VIN"/"5V", volts=)` | `Rail`s (VIN 12 V ± 10 % labelled an assumption; 5 V ± 2.5 % from TPS54202's VFB); the TPS54202 declares its absolute maximum ratings, and compile fails EN at 13.2 V against 7 V |
+| c3_usb | `Pair(…, standard=usb2_hs)`, `NetReq` volts on VBUS/3V3 | `Pair(…, **usb2_hs)` (no gap: width not derived), `Rail`s cited to USB 2.0 §7.2.2 and the AP2112 datasheet; the AP2112 declares 6.5 V; USBLC6's part prefix is U (the boards name it U3) |
+| node | as c3_usb | as c3_usb, plus a second `Pair` line with JLC's row gap 0.15 mm: the 90 Ω pair is 0.2303 mm on F.Cu over GND and on B.Cu over 3V3 |
+
+### 12.3 The JLCPCB profiles, checked (read 2026-10-27)
+
+`https://jlcpcb.com/capabilities/pcb-capabilities` (CAPS) and `https://jlcpcb.com/impedance` (IMP), each row quoted in
+`@pcbc//fab/jlcpcb.star`.
+
+| Field | 2L 1 oz | 2L 2 oz | 4L 1 oz | 4L 2 oz | Source |
+|---|---|---|---|---|---|
+| track_min / clearance_min | 0.10 (was 0.127) | 0.16 | 0.09 (was 0.0889) | 0.15 | CAPS "Min. track width and spacing" rows |
+| pad_track_clearance (new) | 0.10 | 0.16 | 0.10 | 0.15 | CAPS "Pad to track clearance (1oz) Min. 0.1 mm"; 2 oz: the 2 oz spacing (no row) |
+| smd_pad_clearance (new) | 0.15 | 0.16 | 0.15 | 0.15 | CAPS "SMD pad to pad clearance (different nets) 0.15mm"; 2 oz: ≥ the 2 oz spacing |
+| via_drill_min / via_diameter_min (new) | 0.15 / 0.25 | 0.15 / 0.25 | 0.15 / 0.25 | 0.15 / 0.25 | CAPS "Min. Via hole size/diameter" |
+| via_annular_min (was annular_min) | 0.05 (was 0.1) | 0.05 | 0.05 (was 0.075) | 0.05 | CAPS "Via diameter should be 0.1mm (0.15mm preferred) larger than Via hole size" |
+| pth_annular_min (new) | 0.18 | 0.254 | 0.15 | 0.254 | CAPS "PTH annular ring" |
+| via_hole_clearance (was hole_clearance 0.254) | 0.2 | 0.2 | 0.2 | 0.2 | CAPS "Via hole to Track 0.2mm"; "Inner layer via hole to copper 0.2mm" |
+| pth_hole_clearance (new) | 0.28 | 0.28 | 0.3 | 0.3 | CAPS "PTH to Track … minimum 0.28mm"; "Inner layer PTH pad hole to copper 0.3mm" |
+| via_hole_to_hole / pad_hole_to_hole (was hole_to_hole 0.5, uncited) | 0.2 / 0.45 | same | same | same | CAPS "Via/Pad Hole-to-Hole Spacing" |
+| edge_clearance (was 0.3, uncited) | 0.2 | 0.2 | 0.2 | 0.2 | CAPS "Copper clearance from routed board edges ≧0.2 mm" (V-cut 0.4) |
+| mask_bridge_min | 0.10 | 0.20 | 0.10 | 0.20 | CAPS "Soldermask bridge" (black/white 0.13) |
+| pour_min | 0.10 | 0.16 | 0.09 | 0.15 | the track minimum: JLC publishes no solid-pour minimum |
+| silk_text / silk_line / silk_clearance | 1.0 / 0.15 / 0.15 | same | same | same | CAPS "Legend" rows |
+| via_plating | 0.018 | same | same | same | CAPS "Average Hole Plating Thickness 18μm" |
+| via placed (drill / pad) | 0.3 / 0.5 | 0.3 / 0.5 | 0.2 / 0.35 | 0.2 / 0.35 | not a limit: pcbc's, awaiting the owner (open question 3) |
+| via_fill | VII | VII | VII | VII | CAPS "Epoxy Filled & Capped … 0.15 to 0.55 mm" (no layer count; open question 5) |
+| width_standard | max | max | max | max | owner preference, direction §0.4b |
+| core / prepreg Dk | 4.5 (was 4.6) | 4.5 | 4.4 (7628), 4.1 (3313), 4.16 (2116), 3.91 (1080); core 4.6 | same | CAPS "FR-4 Dielectric Constants: 4.5 (2-Layer PCB)"; IMP prepreg and core rows |
+| stack thicknesses | core 1.53 | core 1.46 | IMP JLC04161H rows (7628 0.2104 / core 1.065; 3313 0.0994, 2116 0.1164, 1080 0.0764 / core 1.265; copper 0.035 / 0.0152) | outer 0.07 from the JLC04162H template (gsuberland capture) | 2-layer: the order less its coppers (JLC publishes no 2-layer stack) |
+| z_bias_diff | none | none | 0.8836 (7628), 0.8842 (1080), 0.8839 (3313, 2116) | none | docs/impedance.md re-fit (was 0.8532 / 0.8308 / 0.842) |
+
+### 12.4 Parts
+
+`pcbc-lang` reads with each part: the footprint's `LCSC Part` and `(model …)` entries (each model resolved beside the
+footprint and recorded found or absent), and, when the board footprint is not JLC's own for the part's LCSC number,
+JLC's footprint from the part directory (a `.kicad_mod` whose `LCSC Part` is that number) with the cathode and `+`
+pads JLC's own symbol names. `pcbc-check` registers it (`library::register`, the Python tree's `cpl.register`: each
+quarter turn of JLC's land, moved by the least-squares shift, must land every pad inside the board pad of its pin, and
+a two-terminal marked part pairs its cathode by JLC's symbol): `Identity`, `Registered` (θ, shift), `NotRegistered`
+or `NoLcsc`, in `Report::registrations`. Not registered is an error when the part's orientation matters (a turn that
+fits its pads moves a pin onto a pin it is not interchangeable with, or an IC not its own self at 180°: the Python
+tree's G1 on the pads, without the body box) or when JLC's land fits at no turn; a note otherwise.
+
+### 12.5 The DS2 copy
+
+DS2 (read from `~/Documents/MaD/Hardware/DS2Addon/pcbc`, converted in a scratch copy): as converted, it fails on its
+two rails' missing tolerances (`lang.missing_argument` ×2, then `rail.missing` ×2), the converter having refused to
+invent them; every signal is then voltage-unknown. With the tolerances given as a labelled what-if (5 %), it compiles
+with no error: every net derives 0 to 3.465 V (through the ADS122U04's untyped pins and the series resistors), three
+clearance classes, all 0.1 mm external.

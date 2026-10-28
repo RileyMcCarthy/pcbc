@@ -482,6 +482,7 @@ fn check(board: &Path, json: bool) -> ExitCode {
             "facts": report.facts,
             "verdicts": report.verdicts,
             "requirements": design.spec,
+            "registrations": report.registrations,
             "stamp": stamp,
         }));
     } else {

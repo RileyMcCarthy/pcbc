@@ -112,8 +112,8 @@ def _fmt(p) -> str:
 @dataclass
 class Vertex:
     """One vertex of a polyline as draw lays it: where it is (nm), the layer the copper arrives and leaves on (they
-    differ at a layer change: the via), what it is snapped to (`pad`/`via`: a centre, fixed; `grid`; `corner`: put in by
-    draw), and the AI's own point and its number in the polyline (0 for a corner)."""
+    differ at a layer change: the via), what it is snapped to (`pad`/`via`: a centre, fixed; `tee`: a tee's point, fixed;
+    `grid`; `corner`: put in by draw), and the AI's own point and its number in the polyline (0 for a corner)."""
 
     at: tuple[int, int]
     layer_in: str
@@ -127,7 +127,7 @@ class Vertex:
 
     @property
     def fixed(self) -> bool:
-        return self.kind in ("pad", "via")
+        return self.kind in ("pad", "via", "tee")
 
     @property
     def via(self) -> bool:
@@ -989,9 +989,111 @@ def _moves(n_poly: int, verts: list[Vertex], final: dict) -> tuple[list[str], li
     return facts, rows
 
 
+def _tee_link(cs, net: str, verts):
+    """(the link, why) a call draws when one of its ends is a pad of a tee and the other is not a pad: the lead of a
+    multi-pad end station's pad, or the trunk whose far station holds that pad (§1.2); None when it names neither, or
+    more than one."""
+    tees = cs.tees(net) if hasattr(cs, "tees") else {}
+    if not tees:
+        return None
+    A, B = verts[0][0], verts[-1][-1]
+    found = []
+    for P, Q in ((A, B), (B, A)):
+        if P.kind != "pad" or Q.kind == "pad":
+            continue
+        for station, leads in tees.items():
+            found += [(x, f"the call's end pad {P.owner}, a pad of the tee station {'/'.join(station)}: its lead") for x in leads if P.owner in x.a]
+            for t in cs.trunks(net, station):
+                far = t.b if t.a == station else t.a
+                if P.owner in far:
+                    found.append((t, f"the call's end pad {P.owner}, the far station of {'/'.join(station)}'s trunk"))
+    keys = {lk.key for lk, _w in found}
+    return found[0] if len(keys) == 1 else None
+
+
+def tee_station(cs, net: str, lk):
+    """The multi-pad end station whose tee `lk` is a lead or a trunk of, or None."""
+    if lk is None or not hasattr(cs, "tees"):
+        return None
+    tees = cs.tees(net)
+    if lk.lead:
+        return lk.tee if lk.tee in tees else None
+    return next((s for s in (lk.a, lk.b) if s in tees), None)
+
+
+def tee_side(lk, station, verts) -> int | None:
+    """Which end of the call is its tee point: -1 (the last point) or 0 (the first): the end that is not the lead's own
+    pad (a lead), or not a pad of the far station (a trunk). None when both ends are such pads or neither is, or when that
+    end is in a pad of the tee's station (a trunk drawn from a station pad: the junction rule refuses it as it stands)."""
+    own = set(lk.a) if lk.lead else set(lk.b if lk.a == station else lk.a)
+    A, B = verts[0][0], verts[-1][-1]
+    a_own = A.kind == "pad" and A.owner in own
+    b_own = B.kind == "pad" and B.owner in own
+    side = -1 if (a_own and not b_own) else 0 if (b_own and not a_own) else None
+    T = verts[side][side] if side is not None else None
+    if T is not None and T.kind == "pad" and T.owner in station:
+        return None  # the tee end in a station pad: no tee point (a trunk meets its station only at one, §5b)
+    return side
+
+
+def tee_end(sc, cs, net: str, station, vx: Vertex) -> Vertex:
+    """The call's tee end as draw holds it (a fixed vertex, `tee`): the tee's point on the board when it has one
+    (`route_scene.tee_points`), else the nearest end of a lead's or the trunk's track of this tee laid before, when the
+    call's point is within the tee's region of it, else the point as snapped. A via's or a pad's centre stays."""
+    from .route_scene import tee_points
+
+    if vx.kind != "grid":
+        return vx
+    st = tuple(station)
+    keys = {x.key for x in cs.tees(net)[st]} | {t.key for t in cs.trunks(net, st)}
+    _f, (_pt, r) = tee_facts(sc, cs, net, station, vx.at, "")
+    have = tee_points(sc, cs, net).get(st)
+    p = _ptmm(vx.at)
+    if have is not None:
+        ends = [(tuple(have[0]), "the tee's point on the board")]
+    else:
+        ends = [(tuple(q), f"the end of the {it.link} track {handle}") for it in sc.items if it.kind == "track" and it.net == net and it.link in keys and it.copper is not None and len(it.copper.pts) == 2
+                for handle in [f"({it.copper.pts[0][0]:g},{it.copper.pts[0][1]:g})-({it.copper.pts[1][0]:g},{it.copper.pts[1][1]:g})"] for q in it.copper.pts]
+    near = sorted((math.dist(p, q), q, what) for q, what in ends if math.dist(p, q) <= r + 1e-9)
+    if near:
+        _d, q, what = near[0]
+        return replace(vx, at=(_nm(q[0]), _nm(q[1])), kind="tee", why=f"onto {what} at ({q[0]:g},{q[1]:g}), within {r:g} mm (the tee's region): a tee has one point")
+    return replace(vx, kind="tee", why=f"{vx.why}, held there as the tee's point")
+
+
+def tee_facts(sc, cs, net: str, station, pt_nm, kind: str) -> tuple[list[str], tuple]:
+    """(the facts that refuse a tee point at `pt_nm` for `station`, (the point in mm, its region radius)): the point
+    within the station's span of every pad (`constraints.tee_bound`, the build's `tee_far` rule), and the one point the
+    tee already has on the board (`route_scene.tee_points`: where a lead's and a trunk's tracks, or two leads', end
+    together), if any."""
+    from .constraints import tee_bound, tee_radius
+    from .route_scene import tee_points
+
+    pt = _ptmm(pt_nm)
+    name = "/".join(station)
+    pads: dict = {}
+    for it in sc.items:  # a pad's first item, as the router's tee takes it (a pad of several shapes has an item each)
+        if it.kind == "pad" and it.net == net and it.owner.split("@")[0] in station:
+            pads.setdefault(it.owner.split("@")[0], it.at())
+    facts = []
+    bound = tee_bound(list(pads.values()))
+    for pid, at in sorted(pads.items()):
+        d = math.dist(pt, at)
+        if d > bound + 1e-6:
+            facts.append(f"the {kind}'s tee end ({pt[0]:g},{pt[1]:g}) is {d:.4f} mm from pad {pid}, farther than {bound:g} mm, the span of {name} (the bound a tee point sits within, constraints.tee_bound)")
+    have = tee_points(sc, cs, net).get(tuple(station))
+    if have is not None and math.dist(have[0], pt) > 1e-6:
+        facts.append(f"the tee of {name} has its point at ({have[0][0]:g},{have[0][1]:g}) on the board (where its leads' or a lead's and the trunk's tracks end together, route_scene.tee_points); this {kind} ends at ({pt[0]:g},{pt[1]:g})")
+    c = cs.by_net(net)
+    clr = c.clearance_mm.value if c is not None else 0.0
+    w = max([x.widest() for x in cs.tees(net)[tuple(station)]] + [t.widest() for t in cs.trunks(net, tuple(station))])
+    return facts, (pt, tee_radius(clr, w))
+
+
 def cmd_draw(ctx, a) -> dict:
     from .route_emit import seg_piece, via_piece
     from .route_native import GROUP_REASON, _through_net, link_physics
+    from .route_scene import junction_rule, tee_points
     from .tool import Entry, Refused, _budget_doc, _judge, _lengths, _net_view, _open_counts, _physics_doc, _scene, _spec, merge_net, narrow, open_list, piece_doc, preview_current
     from .via_budget import left as via_left
 
@@ -1025,6 +1127,24 @@ def cmd_draw(ctx, a) -> dict:
             if lk is not None:
                 link_from = f"the call's end pads {A.owner} and {B.owner}"
                 lnc, llayers = link_physics(sc, cs, net, v.nc, v.layers, lk, v.fielded)
+    if lk is None:
+        got = _tee_link(cs, net, verts)
+        if got is not None:
+            lk, link_from = got
+            lnc, llayers = link_physics(sc, cs, net, v.nc, v.layers, lk, v.fielded)
+    # A lead or a trunk of a multi-pad end station's tee (§1.2): its tee point is the call's end away from its own pad
+    # (a lead) or from its far station (a trunk), and its junction rule allows exactly the merge inside that tee's region.
+    station = tee_station(cs, net, lk)
+    side = tee_side(lk, station, verts) if station is not None else None
+    tee_doc = None
+    if station is not None and side is not None:
+        kind = "lead" if lk.lead else "trunk"
+        verts[side][side] = tee_end(sc, cs, net, station, verts[side][side])
+        tf, tee_at = tee_facts(sc, cs, net, station, verts[side][side].at, kind)
+        if tf:
+            raise Refused(tf)
+        lnc = replace(lnc, rule=junction_rule(sc, cs, net, lk, lnc, tees={**tee_points(sc, cs, net), tuple(station): tee_at}))
+        tee_doc = {"station": "/".join(station), "as": kind, "point": list(tee_at[0]), "region_mm": tee_at[1]}
     used = sorted({x for poly in verts for vx in poly for x in (vx.layer_in, vx.layer_out)})
     lnc, _ll, facts = narrow(lnc, llayers, lk, layers=used, width=a.width, vias_max=a.vias_max)
     if facts:
@@ -1100,6 +1220,14 @@ def cmd_draw(ctx, a) -> dict:
         if fail:
             return {"ok": False, "call": f"t{st.calls}", "net": net, "snapped": snapped, "facts": [fail]}
 
+    if tee_doc is not None and _ptmm(lines[side][side].at) != tuple(tee_doc["point"]):
+        # the tee end moved (a grid point put on a ray): the region is where the copper ends
+        tf, tee_at = tee_facts(sc, cs, net, station, lines[side][side].at, tee_doc["as"])
+        if tf:
+            return {"ok": False, "call": f"t{st.calls}", "net": net, "snapped": snapped, "facts": tf}
+        lnc = replace(lnc, rule=junction_rule(sc, cs, net, lk, lnc, tees={**tee_points(sc, cs, net), tuple(station): tee_at}))
+        tee_doc = {**tee_doc, "point": list(tee_at[0])}
+
     pieces = []
     groups_doc = []
     necks: list[dict] = []
@@ -1145,7 +1273,7 @@ def cmd_draw(ctx, a) -> dict:
            "physics": _physics_doc(lnc, tuple(used), lk, cs), "snapped": snapped, "moved": moved, "corners": corner_rows,
            "chamfers": chamfers, "vias_moved": vias_moved, "necks": necks,
            "polylines": [[[*_ptmm(vx.at), vx.layer_in] + ([vx.layer_out] if vx.via else []) for vx in poly] for poly in lines],
-           "vias": vias, "via_budget": budget, **({"via_groups": groups_doc} if groups_doc else {})}
+           "vias": vias, "via_budget": budget, **({"via_groups": groups_doc} if groups_doc else {}), **({"tee": tee_doc} if tee_doc else {})}
     if left is not None and vias > left:
         at = ", ".join(f"({x:g},{y:g})" for x, y in spent)
         room = (vb.max - len(spent)) if vb is not None else None

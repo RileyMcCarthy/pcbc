@@ -30,7 +30,7 @@ one of `hj_microstrip`, `hj_coupled_microstrip`, `wadell_stripline`, `wadell_str
 line prints the value, the unit, the formula, what it was evaluated against, and the note:
 
 ```
-USB_DP: pair with USB_DN, 0.2288 mm wide, gap 0.15 mm on F.Cu over In1.Cu (GND): 90 ohm (hj_coupled_microstrip x 0.85 JLC04161H-7628; JLC row 0.2332/0.15; target 90 +-15 %; NetReq line 143)
+USB_DP: pair with USB_DN, 0.2303 mm wide, gap 0.15 mm on F.Cu over In1.Cu (GND): 90 ohm (hj_coupled_microstrip x 0.8836 JLC04161H-7628; JLC row 0.2332/0.15; target 90 +-15 %; NetReq line 143)
 VBUS: width 0.4 mm (pcbc_floor amps >= 0.2; ipc2221_ext 1 A 10 C 1 oz 0.300; ipc2152_fit x board 1.099 x plane 0.430 at 0.2104 mm In1.Cu 0.134)
 VBUS: via 0.8/0.4 mm (preset power), 2 per layer change (via_barrel 0.4/0.018 mm 0.871 A at 10 C) [report only in R1]
 ```
@@ -115,11 +115,14 @@ where bare H&J gives 53.858. R1 shipped with that factor in Z0 and no `q_t`, rea
 which was neither; corrected 2026-09-20. Vectors 1-5: alumina 49.289 ohm / eeff 6.579; 7628 54.660; 1080 55.754; the 2-layer
 core 83.033 at 1 mm and 2.7966 mm for 50 ohm; 0.3244 mm for 50 ohm on 7628 with the bias.
 
-### Coupled microstrip, edge-coupled (C.3): Hammerstad and Jensen 1980 even / odd, static
+### Coupled microstrip, edge-coupled (C.3): Kirschning and Jansen 1984 even / odd, static, with Jansen 1978's thickness widths
 
-`coupled_microstrip(w, s, h, t, er) -> (ze, zo, eps_e, eps_o)`; `zdiff = 2 zo`. `z0, eeff` are
-the thickness-corrected single line at width `w`; `u = w/h` is the bare ratio (not `ur`) and
-`g = s/h`; thickness enters only through `z0` and `eeff`.
+`coupled_microstrip(w, s, h, t, er) -> (ze, zo, eps_e, eps_o)`; `zdiff = 2 zo`; `coupling_k = (ze - zo)/(ze + zo)`.
+The zero-thickness forms below are evaluated with the zero-thickness H&J single line (`z0 = Z01(u)/sqrt(eeff(u))`) at
+each mode's own width; `g = s/h` is not narrowed. Thickness (2026-10-26, `docs/impedance.md`) is Jansen's even/odd
+widths, `dt = (t/h)/(g er)`, `du_e = du (1 - 0.5 exp(-0.69 du/dt))`, `du_o = du_e + dt`, `du` C.1's `_hj_du`:
+`Ze = Ze0(u + du_e(er))`, `Zo = Zo0(u + du_o(er))`, and each mode's permittivity carries the air-filled widening as H&J
+assemble the single strip, `eps_m = eps_m0(u_m(er)) (Za_m(u_m(1))/Za_m(u_m(er)))^2`.
 
 ```
 v      = u (20 + g^2)/(10 + g^2) + g exp(-g)
@@ -138,12 +141,12 @@ Q9 = ln(Q7)(Q8 + 1/16.5);   Q10 = (Q2 Q4 - Q5 exp(ln(u) Q6 u^-Q9))/Q2
 Zo = z0 sqrt(eeff/eps_o) / (1 - z0 sqrt(eeff) Q10/eta0)
 ```
 
-Reference: Hammerstad and Jensen 1980, "Coupled microstrip" (Q1..Q10 are theirs; Kirschning
-and Jansen 1984 is the dispersion model and is not used); KiCad 10 `coupled_microstrip.cpp`
-(separate even / odd thickness widths, under 1 ohm from this single-`du` treatment in the
-fitted range). Valid 0.1 <= u <= 10, 0.1 <= g <= 10. Feeding `ur` into the Q terms gives
-103.67 ohm at vector 6 instead of 104.635 and 133.08 at the 2L clamp instead of 140.1, which is
-what the vectors are there to catch. Vectors 6-10.
+References: Kirschning and Jansen, IEEE MTT-32(1):83-90, 1984 (static even/odd, Q1..Q10; their dispersion is not used)
+on Hammerstad and Jensen 1980's single line; R. H. Jansen, IEEE MTT-26(2):75-82, 1978 (the even/odd thickness widths,
+as KiCad 10 `coupled_microstrip.cpp` also cites; pcbc's assembly is its own, see `docs/impedance.md`). Valid
+0.1 <= u <= 10, 0.1 <= g <= 10. Against openEMS with 35 um copper the pair reads -4.7 to +4.3 % (it read +6.5 to
++11.9 % when C.1's thickness-corrected `z0, eeff` were fed into the Q-terms at the bare `u`); k still reads 12 to 25 %
+low. Vectors 6-10 and `tests/test_impedance.py`.
 
 Gap policy: `gap = max(0.15, clearance_min)` (JLC's own 4-layer pair gap), `Pair(gap_mm=)`
 overrides. Width is solved for `z_diff / z_bias_diff`. **Pair fit clamp**: a solved member
@@ -173,23 +176,26 @@ thickness correction) and 4.2.2. As `t -> 0` it reproduces the exact conformal m
 IPC-2141's `60/sqrt(er) ln(1.9 b/(0.8 w + t))` is kept as `ipc2141_stripline` for the
 cross-check column only. Vectors 11-13.
 
-### Coplanar waveguide with ground (C.5): Ghione and Naldi 1987, t = 0
+### Coplanar waveguide with ground (C.5): Ghione and Naldi 1987, with Gupta's thickness widening
 
-`cpwg(w, s, h, er) -> (z0, eeff)`:
+`cpwg(w, s, h, er, t=0.0) -> (z0, eeff)`; `bare_z0` passes the layer's copper:
 
 ```
-k1 = w/(w + 2 s);   k3 = tanh(pi w/(4 h)) / tanh(pi (w + 2 s)/(4 h))
-q1 = K(k1)/K(k1'),  q3 = K(k3)/K(k3')      (K by the arithmetic-geometric mean, k' = sqrt(1 - k^2))
-eeff = 1 + q3 (er - 1)/(q1 + q3)
+D   = (1.25 t/pi)(1 + ln(4 pi w/t))                 (gupta_cpw_delta; 0 at t = 0)
+k1e = (w + D)/(w + 2 s - D);   k3 = tanh(pi w/(4 h)) / tanh(pi (w + 2 s)/(4 h))
+q1 = K(k1e)/K(k1e'),  q3 = K(k3)/K(k3')      (K by the arithmetic-geometric mean, k' = sqrt(1 - k^2))
+eeff = (q1 + er q3)/(q1 + q3)
 Z0   = (eta0/2) / ((q1 + q3) sqrt(eeff))
 ```
 
-Reference: G. Ghione, C. Naldi, "Coplanar waveguides for MMIC applications", IEEE MTT-35(3)
-1987, eqs. 6-7 (conductor-backed CPW); KiCad 10 `coplanar.cpp` (`backMetal`). Thickness is
-not applied in R1 (KiCad's Gupta-Garg term is second order at 0.035 mm; the report says
-`t = 0`). Used only where a pour flanks the track: a 2-layer `z_se_ohm` request (gap
-`s = max(0.3, 2 x clearance)`) and `Guard`. Validity `s/h <= 1`; beyond it pcbc takes
-`min(cpwg, microstrip)` and says so. Vector 14.
+References: G. Ghione, C. Naldi, "Coplanar waveguides for MMIC applications", IEEE MTT-35(3) 1987, eqs. 6-7
+(conductor-backed CPW); KiCad 10 `coplanar.cpp` (`backMetal`). Thickness (2026-10-26): Gupta, Garg, Bahl and Bhartia,
+*Microstrip Lines and Slotlines*, 2nd ed. 1996, ch. 7 / Simons 2001 section 2.2 for `D` and `k_e`, applied to the air
+half only (the sidewall capacitance is above the substrate); `docs/impedance.md` has why, and the forms that read
+worse. Against openEMS: -1.1 to +3.9 % (was +5.5 to +12.5 % at t = 0). Where `D` would close the slot the effective
+slot is held at `0.05 s` (`CPWG_SLOT_FLOOR`). Used only where a pour flanks the track: a 2-layer `z_se_ohm` request (gap
+`s = max(0.3, 2 x clearance)`) and `Guard`. Validity `s/h <= 1`; beyond it pcbc takes `min(cpwg, microstrip)` and says
+so. Vector 14.
 
 ### Current (C.6): IPC-2152 with the IPC-2221 floor
 
@@ -323,7 +329,8 @@ it binds only on long buses on thin prepregs, which is the point of printing it.
 ## Calibration to JLC (C.2): the per-stackup fab bias
 
 At JLC's own 50 ohm width the bare H&J formula gives 55.16 ohm (7628) and 56.11 ohm (1080);
-at their 90 ohm pair geometries the bare coupled formula gives 105.1 and 111.7 ohm. The
+at their 90 ohm pair geometries the bare coupled formula gives 101.3 and 104.3 ohm (105.1 and 111.7 before the
+2026-10-26 thickness correction, `docs/impedance.md`; the diff fits were refitted then). The
 residual is systematic: JLC's Polar-type solver models the solder mask fill between and over
 the traces and the trapezoid etch; the closed forms do not. The KiCad solder-mask term
 (`ApplySoldermaskCorrection`, Wan-Hoorfar filling factor) could not be verified from a source
@@ -338,17 +345,17 @@ width synthesis: solve Z_bare(w) = Z_target / z_bias
 
 | code | z_bias_se (fit) | z_bias_diff (fit) | residuals at JLC's rows | source string |
 |---|---|---|---|---|
-| 7628 | 0.9147 (= 50 / 54.660) | 0.8532 (geometric mean of 90/104.635 and 100/118.170) | 90 row -> 89.3 ohm (-0.8 %), 100 row -> 100.9 (+0.9 %) | `fitted to JLC04161H-7628 rows (JITX), 2026-09-19` |
-| 1080 | 0.8968 (= 50 / 55.754) | 0.8308 (geometric mean of 90/111.331 and 100/117.114) | 90 row -> 92.4 (+2.7 %), 100 row -> 97.3 (-2.7 %) | same, 1080 |
-| 3313, 2116 | 0.9058 | 0.842 | none: interpolated (mean of the two fits) | `interpolated between 7628 and 1080 fits; capture JLC rows to replace` |
+| 7628 | 0.9147 (= 50 / 54.660) | 0.8836 (geometric mean of 90/101.347 and 100/113.735) | 90 row -> 89.55 ohm (-0.5 %), 100 row -> 100.50 (+0.5 %) | `fitted to JLC04161H-7628 rows (JITX), 2026-09-19` |
+| 1080 | 0.8968 (= 50 / 55.754) | 0.8842 (geometric mean of 90/104.341 and 100/110.336) | 90 row -> 92.26 (+2.5 %), 100 row -> 97.56 (-2.4 %) | same, 1080 |
+| 3313, 2116 | 0.9058 | 0.8839 | none: interpolated (mean of the two fits) | `interpolated between 7628 and 1080 fits; capture JLC rows to replace` |
 | 2L | 1.0 | 1.0 | none; c/h = 0.02, the mask barely matters | `uncalibrated: formula only` |
 
 Synthesised widths with the bias against JLC's rows:
 
 | code | 50 ohm SE | 90 ohm pair (gap) | 100 ohm pair (gap) |
 |---|---|---|---|
-| 7628 | 0.3244 (row 0.3244, by construction) | 0.2288 at 0.15 (row 0.2332, -1.8 %) | 0.1759 at 0.15 (row 0.1722, +2.3 %) |
-| 1080 | 0.1176 (row 0.1176) | 0.0958 at 0.09 (row 0.09, +6 %) | 0.0889 at 0.137 (the solve is 0.0846, under the fab floor the bisection starts from) |
+| 7628 | 0.3244 (row 0.3244, by construction) | 0.2303 at 0.15 (row 0.2332, -1.2 %) | 0.1746 at 0.15 (row 0.1722, +1.4 %) |
+| 1080 | 0.1176 (row 0.1176) | 0.0957 at 0.09 (row 0.09, +6 %) | 0.0889 at 0.137 (the solve is 0.0846, under the fab floor the bisection starts from) |
 
 Stated accuracy: **+-3 % impedance / +-3 % width on 7628, +-3 % / +-6 % on 1080**, inside
 USB 2.0's +-15 % and 100 ohm Ethernet's +-10 %; off-row stackups and 2L print `uncalibrated`

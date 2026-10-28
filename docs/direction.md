@@ -155,6 +155,36 @@ writing Python-like board files and nothing needs Python at run time. External v
 The port changes no verdict: each stage is proven against golden outputs of the Python tree before the next starts, and a
 behaviour change is its own decision. The plan is `docs/rust-migration.md`.
 
+### 0.7 Owner decisions for the Rust rebuild's language and checks (2026-10-27, "ok lets do it")
+
+- **Rails.** `Rail()` is its own statement: nominal voltage, tolerance, ripple and transient, computed across the rail
+  whatever its routing. `Rail(nominal=…, tol_pct=…)`; spacing uses the highest voltage the net reaches (nominal plus
+  tolerance, or a declared peak where it is higher, e.g. a switch node or an AC line).
+- **Net voltages.** Every rail declares its voltage. A signal net's voltage is derived from the supply of the parts that
+  drive it, with an explicit override; it sets spacing and is checked against the parts' ratings.
+- **Spacing between nets** is derived from their declared voltages (a published clearance table), checked by KiCad DRC.
+  No built-in safety-standard gate: pcbc checks the physics the board declares; an isolation requirement exists only
+  when declared.
+- **No standards in the language.** USB (or any interface) is not a configuration; the board states the physics the
+  interface needs (differential impedance, skew, …), each number with its source. Helpers that fill those numbers may live
+  in a library, never in the language.
+- **Sources.** A requirement number with no `source=` is a warning (a reminder to record where it came from), not an error.
+- **Reference planes** (`Plane(net, layer)`) are physics and live in the board file.
+- **Fab limits** are properties of the chosen fab profile (track, clearance, hole, annular ring, edge, via fill, Dk), each
+  cited to the fab's published capability or recorded as an owner preference with its reason.
+- **Parts** carry their symbol, footprint, SPICE model and JLC registration when they are selected; an LCSC number is
+  optional per part; a part's ratings (voltage, power) are checked against the circuit.
+- **Pairs** get KiCad-recognisable names in the emitted files automatically, so KiCad's pair rules apply.
+- **Track angles** (replaces the strict 135° turn rule of §5d): every segment exactly horizontal, vertical or 45° by
+  default (dx = 0, dy = 0 or |dx| = |dy| on integer nm), so near-miss angles cannot be produced; opt-in exceptions are
+  declared once (arc corners, or an extra exact direction for a part placed at an angle); the minimum bend is checked only
+  between consecutive segments of one track, never between branches of a junction, and is a fab-profile setting, default
+  90°. Research: no CAD tool forces 0/45/90 but all default and snap to it; 90° corners have no electrical effect at these
+  speeds; T-junctions failed only because of pcbc's own 135° rule.
+- **`pcbc tool move`** moves the named part (and parts hung on it by `Place(to=)`); knock-on shifts of generated items
+  (the derived outline, fiducials, edge-docked parts) happen and are reported; moving another part with its own `Place()`
+  decision needs the AI's explicit `--accept`.
+
 ### 0.5 Open items (2026-10-23)
 
 The audit (`docs/audit.md`: every check and every constant sorted into KiCad DRC, SPICE, external solver, or custom with

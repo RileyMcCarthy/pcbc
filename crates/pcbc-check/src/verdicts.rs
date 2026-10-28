@@ -40,8 +40,8 @@ pub(crate) fn plan(body: &ReqBody) -> &'static [Plan] {
         ],
         ReqBody::Pair { .. } => &[
             ("impedance", None, "verify", IMPEDANCE, &["pair.no_impedance", "pair.no_tolerance", "pair.no_gap"]),
-            ("skew", None, "verify", DRC, &["pair.no_skew", "timing.member_path", "pair.kicad_names"]),
-            ("uncoupled", None, "verify", DRC, &["pair.no_uncoupled", "pair.kicad_names"]),
+            ("skew", None, "verify", DRC, &["pair.no_skew", "timing.member_path"]),
+            ("uncoupled", None, "verify", DRC, &["pair.no_uncoupled"]),
         ],
         ReqBody::Bus { .. } => &[("skew", None, "verify", DRC, &["bus.no_skew", "timing.member_path"])],
         ReqBody::Loop { .. } => {

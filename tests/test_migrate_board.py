@@ -57,7 +57,8 @@ def test_two_layers_pour_gnd_when_a_power_glob_matches_it(tmp_path, capsys):
 def test_a_power_kind_on_a_net_declaration_becomes_power(tmp_path, capsys):
     star, _ = convert(tmp_path, 'Board(layers=2, stackup="jlcpcb_2l_1oz")\nNetReq("LED", kind="power", volts=3.3)\n', capsys)
     assert 'LED = Power("LED")' in star
-    assert 'NetReq("LED", volts=3.3)' in star
+    assert 'Rail("LED", nominal=3.3)' in star, "a supply's voltage is its Rail (direction §0.7); tol_pct= is not invented"
+    assert 'NetReq("LED"' not in star
 
 
 def test_a_glob_is_expanded_and_its_kind_moves_to_every_match(tmp_path, capsys):

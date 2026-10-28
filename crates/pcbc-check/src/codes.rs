@@ -142,10 +142,6 @@ pub const CODES: &[(&str, &str)] = &[
     ("thermal.passive", "A Thermal on a two-terminal passive's pad: the thermal array is via-in-pad, which pcbc refuses on passives (router-plan §3, R-M4)."),
     ("thermal.no_plane", "A Thermal's net is poured on no layer; the heat has no copper to reach."),
     ("thermal.via_fill", "A thermal array is via-in-pad and the fab profile offers no IPC-4761 Type VII (filled and capped)."),
-    (
-        "pair.kicad_names",
-        "KiCad pairs nets whose names end P/N, _P/_N or +/-; another pair is valid physics KiCad's DRC cannot judge (skew, uncoupled length not checked).",
-    ),
     ("timing.twice", "A net is timed by two Pairs/Buses; its skew budget is one statement's."),
     ("timing.member_path", "A Pair or Bus member with more than two pads needs exactly one Path naming its stations (physics-subjects KD8)."),
     ("bridge.twice", "Two Bridges tie the same grounds."),

@@ -384,10 +384,27 @@ class Converter:
                 self.report.change(line, "NetReq(class_name=) dropped", "net classes are compiled from requirements")
             else:
                 keep.append((k, src(v)))
-        out = [call("NetReq", nets, keep)] if keep else []
-        if not keep:
+        # Direction §0.7: a supply's voltage is its Rail(nominal=, tol_pct=). A volts= on a supply becomes the Rail's
+        # nominal; tol_pct= has no Python source, so it is not invented: the Rail is written without it, and pcbc check
+        # names it as missing (lang.missing_argument) until the board's owner gives the supply's tolerance.
+        volts = next((v for k, v in keep if k == "volts"), None)
+        supplies = [n for n in nets if self.is_power(json.loads(n) if n.startswith('"') else n)]
+        if volts is not None and supplies:
+            source = [(k, v) for k, v in keep if k == "source"]
+            for n in supplies:
+                extra.insert(0, call("Rail", [n], [("nominal", volts), *source]))
+                self.report.refuse(line, f"NetReq({n}, volts={volts}) → Rail({n}, nominal={volts}); tol_pct= is not converted: the Python board gives none, and a Rail needs it (direction §0.7)")
+            nets = [n for n in nets if n not in supplies]
+            if not [k for k, _ in keep if k not in ("volts", "source")]:
+                keep = []
+        out = [call("NetReq", nets, keep)] if keep and nets else []
+        if not out and not extra:
             self.report.change(line, f"NetReq({', '.join(nets)}) dropped", "after the kind moved it states no number")
         return "\n".join(out + extra)
+
+    def is_power(self, name: str) -> bool:
+        """A supply: declared Power(), or a Net() a power NetReq made one."""
+        return self.declared.get(name) == "Power" or name in self.to_power
 
     def reference(self, stmt: str, v: ast.expr, line: int) -> str | None:
         """Python's reference= named a layer; Starlark's names the net poured on it."""
@@ -432,8 +449,7 @@ class Converter:
         if std:
             module, name, numbers = std
             self.need(module, name)
-            given.append(("standard", name))
-            self.report.change(line, f'Pair(kind="{kind}") → standard={name}', f"the standard's numbers are cited data in {module}")
+            self.report.change(line, f'Pair(kind="{kind}") → **{name}', f"the language knows no interface (direction §0.7): the numbers are a cited dict in {module}, spliced as keywords")
         for k, v in kws:
             if k == "kind":
                 continue
@@ -455,6 +471,12 @@ class Converter:
             given.append((k, src(v)))
         if not kind and not any(k == "z_diff_ohm" for k, _ in kws):
             self.report.change(line, "kindless Pair() keeps no 90 ohm default", "audit-numbers #2: check reports pair.no_impedance")
+        if std:
+            # The library dict carries its own source=; a number the line also writes stays on a second Pair statement
+            # (one requirement: pcbc merges statements of one kind on one subject), so each keeps its own source.
+            own = call("Pair", [src(a) for a in c.args], given) if given else None
+            spliced = call("Pair", [src(a) for a in c.args], [("", "**" + std[1])])
+            return spliced if own is None else spliced + "\n" + own
         return call("Pair", [src(a) for a in c.args], given)
 
     def on_Loop(self, c: ast.Call, line: int) -> str:

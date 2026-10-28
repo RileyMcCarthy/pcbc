@@ -188,15 +188,6 @@ fn thermals(idx: &Index, facts: &mut Vec<Fact>) {
     }
 }
 
-/// KiCad pairs nets whose names differ by a P/N, _P/_N or +/- suffix (either order).
-fn kicad_pairs(p: &str, n: &str) -> bool {
-    let (Some(a), Some(b)) = (p.chars().last(), n.chars().last()) else { return false };
-    p.len() >= 2
-        && n.len() >= 2
-        && p[..p.len() - a.len_utf8()] == n[..n.len() - b.len_utf8()]
-        && matches!((a, b), ('P', 'N') | ('N', 'P') | ('+', '-') | ('-', '+'))
-}
-
 /// A Pair's or a Bus's member net with more than two pads needs exactly one Path naming the stations compared, and a
 /// net's skew budget is one Pair's or one Bus's.
 fn timed_members(idx: &Index, facts: &mut Vec<Fact>) {
@@ -211,17 +202,8 @@ fn timed_members(idx: &Index, facts: &mut Vec<Fact>) {
             continue;
         }
         let members: Vec<&str> = match &req.subject {
-            Subject::Pair { p, n } => {
-                if !kicad_pairs(p, n) {
-                    // The pair is valid physics; KiCad's DRC cannot see it as a pair (§0.2: a tool that cannot
-                    // express a requirement is a fact, and the verdicts it would give are not_checked).
-                    facts.push(on(
-                        req,
-                        Fact::warning("pair.kicad_names", format!("{}: KiCad pairs nets whose names end P/N, _P/_N or +/-, and {p}/{n} are not such a pair, so its DRC cannot judge the pair's skew or uncoupled length", req.id)),
-                    ));
-                }
-                vec![p, n]
-            }
+            // Any two nets are a pair: the emitted KiCad files name them so KiCad's pair rules apply (direction §0.7).
+            Subject::Pair { p, n } => vec![p, n],
             Subject::Bus { nets } => nets.iter().map(String::as_str).collect(),
             _ => continue,
         };
@@ -278,15 +260,5 @@ fn bridges_once(idx: &Index, facts: &mut Vec<Fact>) {
         } else {
             seen.insert(key, br);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn kicad_pairs_by_suffix() {
-        assert!(super::kicad_pairs("USB_DP", "USB_DN"));
-        assert!(super::kicad_pairs("CLK-", "CLK+"));
-        assert!(!super::kicad_pairs("DP", "DM"));
     }
 }

@@ -329,9 +329,10 @@ fn a_thermal_needs_a_plane_of_its_net() {
 }
 
 #[test]
-fn a_pair_needs_names_kicad_pairs() {
+fn any_two_nets_are_a_pair_whatever_their_names() {
+    // Direction §0.7: the emitted files name a pair so KiCad's pair rules apply; the board's names are its own.
     let d = board("A = Net(\"DP\")\nB = Net(\"DM\")\nPair(\"DP\", \"DM\", z_diff_ohm = 90, source = \"x\")\n");
-    assert!(codes(&d).contains(&"pair.kicad_names".to_string()));
+    assert!(!codes(&d).iter().any(|c| c.contains("kicad")), "{:?}", codes(&d));
 }
 
 #[test]
@@ -551,13 +552,13 @@ fn a_single_ended_impedance_needs_its_band() {
 }
 
 #[test]
-fn a_pair_kicad_cannot_see_is_a_warning_that_blocks_only_the_drc_verdicts() {
+fn a_complete_pair_is_judged_at_verify_whatever_its_names() {
     let d = board("A = Net(\"DP\")\nB = Net(\"DM\")\nPair(\"DP\", \"DM\", z_diff_ohm = 90, z_tol_pct = 10, gap_mm = 0.2, skew_ps = 5, uncoupled_mm = 2, source = \"x\")\n");
     let r = check(&d);
-    assert_eq!(fact(&r, "pair.kicad_names").severity, Severity::Warning);
     let stage = |p: &str| r.verdicts.iter().find(|v| v.property == p).unwrap().stage.clone();
     assert_eq!(stage("impedance"), "verify");
-    assert_eq!(stage("skew"), "spec");
+    assert_eq!(stage("skew"), "verify");
+    assert_eq!(stage("uncoupled"), "verify");
 }
 
 #[test]

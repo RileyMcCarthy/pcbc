@@ -93,3 +93,11 @@ def test_comments_inside_a_rewritten_statement_are_kept(tmp_path, capsys):
 def test_a_numbered_pin_splat_becomes_p_keywords(tmp_path, capsys):
     star, _ = convert(tmp_path, 'Board(layers=2, stackup="jlcpcb_2l_1oz")\nD("D2", **{"A": LED, "2": GND})\n', capsys)
     assert 'D("D2", p2=GND, **{"A": LED})' in star
+
+
+def test_a_part_with_no_device_is_refused_not_inferred_from_its_prefix(tmp_path, capsys):
+    # What a part does between its pins is part data (direction §0.7): the converter never reads it off the prefix.
+    _, report = convert(tmp_path, 'Board(layers=2, stackup="jlcpcb_2l_1oz")\n', capsys)
+    assert any("names no device=" in u["what"] for u in report["unconverted"]), report["unconverted"]
+    star = (tmp_path / "components" / "KENTO" / "KT-0603R" / "part.star").read_text()
+    assert "device=" not in star

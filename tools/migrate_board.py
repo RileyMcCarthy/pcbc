@@ -29,7 +29,7 @@ LAYER = re.compile(r"^(F|B|In\d+)\.Cu$")
 GLOB = re.compile(r"[*?\[]")
 PAIR_STANDARDS = {"usb_hs": ("@pcbc//std/usb.star", "usb2_hs", {"z_diff_ohm": 90})}
 COMPONENT_FIELDS = {
-    "name", "prefix", "mpn", "manufacturer", "lcsc", "footprint", "symbol", "body_mm", "optional_pins", "symmetric",
+    "name", "prefix", "device", "mpn", "manufacturer", "lcsc", "footprint", "symbol", "body_mm", "optional_pins", "symmetric",
     "spice_model", "value",
 }
 
@@ -615,6 +615,10 @@ def convert_part(part_dir: pathlib.Path, report: Report) -> None:
                     report.change(k.lineno, f"{src_file}: Component(kind=\"th\") dropped", "through-hole is read off the footprint's pads")
                 elif k.arg not in COMPONENT_FIELDS:
                     report.refuse(stmt.lineno, f"{src_file}: Component({k.arg}=) is not a Component field")
+            if not any(k.arg == "device" for k in stmt.value.keywords):
+                # What a part does between its pins is part data (direction §0.7); the prefix is a naming convention,
+                # so the converter does not infer it, and the Rust loader refuses the part until it is written.
+                report.refuse(stmt.lineno, f"{src_file}: Component() names no device= (resistor, capacitor, inductor, ..., connector, ic, other); write it")
             out.extend(call_lines)
         else:
             report.refuse(stmt.lineno, f"{src_file}: a statement other than part = Component(...)")

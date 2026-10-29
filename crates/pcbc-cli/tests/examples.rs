@@ -146,9 +146,49 @@ fn lang_names_the_standard_library_and_the_part_call() {
     assert_eq!(doc["schema"], "pcbc.lang/1");
     assert!(doc["part_call"]["no_connect"].as_str().unwrap().contains("NC"));
     assert!(out.contains("jlcpcb_2l_1oz") && out.contains("usb2_hs"));
+    assert!(doc["part_call"]["pin_names"].as_str().unwrap().contains("pcbc part pins"));
     let (code, out) = run(&["std", "@pcbc//fab/jlcpcb.star"]);
     assert_eq!(code, 0);
     assert!(out.contains("jlcpcb_2l_1oz = _jlc2("));
+    // The text names the command that lists pin names, and says what a missing field raises in plain words.
+    let (_, text) = run(&["lang"]);
+    assert!(text.contains("pcbc part pins"), "the pin names' source is named");
+    assert!(text.contains("(if absent: warning rail.partial)"), "{text}");
+    assert!(text.contains("(if absent while step_a= is given: warning rail.partial)"), "{text}");
+    assert!(!text.contains("absent when"));
+}
+
+/// The text output spells every status and basis as the JSON does, names every net a clearance covers, and a rating
+/// the bound passes cites the bound (buck's SW reaches 13.2 V by its range; 5.125 V is only what is known to set it).
+#[test]
+fn compile_text_speaks_the_jsons_words_and_hides_nothing() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let (_, text) = run(&["compile", root.join("buck/buck.star").to_str().unwrap()]);
+    let ratings: Vec<&str> = text.lines().filter(|l| l.trim_start().starts_with("rating ")).collect();
+    assert!(!ratings.is_empty());
+    for l in &ratings {
+        assert!([": pass (", ": fail (", ": not_checked ("].iter().any(|w| l.contains(w)), "{l}");
+    }
+    for debug in ["Pass", "Fail", "NotChecked", "(Derived:", "(Rail:", "(Ground:"] {
+        assert!(!text.contains(debug), "{debug} in the text output");
+    }
+    assert!(!text.contains(" more]"), "a clearance's nets are all named");
+    assert!(text.contains("[VIN, SW, FB, BOOT, EN]"), "{text}");
+    let sw = ratings.iter().find(|l| l.contains("pin_volts_max[SW]")).unwrap();
+    assert!(sw.contains(": pass (13.2 V") && !sw.contains("5.125"), "{sw}");
+    let (_, doc) = compile("buck/buck.star");
+    let sw =
+        doc["compiled"]["ratings"].as_array().unwrap().iter().find(|r| r["rating"] == "pin_volts_max[SW]").unwrap();
+    assert_eq!(sw["value"]["derived"]["value"].as_f64(), Some(13.2));
+    // No float noise among the inputs a rating cites.
+    let noisy = doc["compiled"]["ratings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|r| r["value"]["derived"]["inputs"].as_array().cloned().unwrap_or_default())
+        .filter_map(|i| i["value"].as_f64())
+        .find(|v| (v * 1e6).round() / 1e6 != *v);
+    assert_eq!(noisy, None);
 }
 
 fn compile(board: &str) -> (i32, serde_json::Value) {
@@ -193,32 +233,34 @@ fn compile_derives_clearances_from_voltages() {
     let rows = doc["compiled"]["clearances"].as_array().unwrap();
     assert!(!rows.is_empty());
     for r in rows {
-        let ext = &r["external"]["Derived"];
+        let ext = &r["external"]["derived"];
         assert_eq!(ext["value"].as_f64(), Some(0.1), "B2 at up to 15 V on outer copper: {r}");
-        let int = &r["internal"]["Derived"];
+        let int = &r["internal"]["derived"];
         assert_eq!(int["value"].as_f64(), Some(0.09), "B1's 0.05 is under JLC's 0.09: the fab governs");
     }
 }
 
 /// node's 90 ohm pair on JLC04161H-7628 at the row's 0.15 mm gap: 0.2303 mm (docs/impedance.md); inner layers have no
-/// coupled form; c3_usb writes no gap, so its pair is not derived and its verdict says what is missing.
+/// coupled form, so the verdict stops at compile naming them, with the outer widths as evidence; c3_usb writes no gap, so its pair is not derived and its verdict says what is missing.
 #[test]
 fn compile_solves_the_pair_and_names_what_it_cannot() {
     let (_, doc) = compile("node/node.star");
     let lines = doc["compiled"]["lines"].as_array().unwrap();
     let f = lines.iter().find(|l| l["layer"] == "F.Cu").unwrap();
-    assert_eq!(f["width"]["Derived"]["value"].as_f64(), Some(0.2303));
+    assert_eq!(f["width"]["derived"]["value"].as_f64(), Some(0.2303));
     assert_eq!(f["reference"][0], "GND");
     let b = lines.iter().find(|l| l["layer"] == "B.Cu").unwrap();
     assert_eq!(b["reference"][0], "3V3", "B.Cu returns on the 3V3 plane");
-    assert!(lines.iter().any(|l| l["layer"] == "In1.Cu" && l["width"]["NotDerived"].is_object()));
+    assert!(lines.iter().any(|l| l["layer"] == "In1.Cu" && l["width"]["not_derived"].is_object()));
     let v = doc["verdicts"]
         .as_array()
         .unwrap()
         .iter()
         .find(|v| v["req"] == "Pair(USB_DP/USB_DN)" && v["property"] == "impedance")
         .unwrap();
-    assert_eq!(v["stage"], "verify");
+    // The pair may run on In1.Cu and In2.Cu, where no width is derived: it is not judged on its outer widths alone.
+    assert_eq!(v["stage"], "compile", "{v}");
+    assert!(v["reason"].as_str().unwrap().contains("In1.Cu is inner"), "{v}");
     assert!(v["evidence"].as_array().unwrap().iter().any(|m| m["limit"]["value"].as_f64() == Some(0.2303)));
     let (_, c3) = compile("c3_usb/c3_usb.star");
     let v = c3["verdicts"]

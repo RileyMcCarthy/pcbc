@@ -4,12 +4,16 @@
 //!
 //! The column: inner copper is B1. Outer copper is A5 when `Board(coated=True)` (conformal coating over the assembly),
 //! else B2 up to 3050 m and B3 above; B2 and B3 agree up to 30 V, so a board's altitude is needed only above that.
+//!
+//! A clearance not derived for want of a board input (the altitude) is `clearance.not_derived`, one warning per
+//! missing input naming every class pair it leaves without a number. One not derived for want of a net's voltage is
+//! already `net.volts_not_derived`.
 
 use crate::physics::clearance::{spacing_mm, Column, SOURCE};
 use crate::stack::Stack;
 use crate::voltage::{round, Range};
 use pcbc_model::compiled::{Clearance, Derived, Input, Outcome};
-use pcbc_model::{Design, Source, Unit};
+use pcbc_model::{Design, Fact, Source, Subject, Unit};
 use std::collections::BTreeMap;
 
 /// Altitude above which IPC-2221B's B3 column applies, m.
@@ -29,7 +33,12 @@ fn fab_cite(s: &Source) -> String {
 /// A voltage class: its range (None: unknown) and its nets.
 type Class = (Option<(f64, f64)>, Vec<String>);
 
-pub(crate) fn derive(design: &Design, stack: &Stack, ranges: &BTreeMap<String, Range>) -> Vec<Clearance> {
+pub(crate) fn derive(
+    design: &Design,
+    stack: &Stack,
+    ranges: &BTreeMap<String, Range>,
+    facts: &mut Vec<Fact>,
+) -> Vec<Clearance> {
     let board = design.board.as_ref().expect("compile runs on a board");
     let fab_min = &board.fab.limits.clearance_min;
     // Classes: one per distinct range, in the order their first net is declared; nets with none last.
@@ -140,5 +149,41 @@ pub(crate) fn derive(design: &Design, stack: &Stack, ranges: &BTreeMap<String, R
             out.push(Clearance { a: a.clone(), b: b.clone(), volts, internal, external });
         }
     }
+    board_inputs_missing(board, &out, facts);
     out
+}
+
+/// One `clearance.not_derived` per board input whose absence leaves a clearance with no number (a missing net voltage
+/// is `net.volts_not_derived`'s, and is not repeated).
+fn board_inputs_missing(board: &pcbc_model::Board, rows: &[Clearance], facts: &mut Vec<Fact>) {
+    let mut by_input: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for r in rows {
+        let volts = r.volts.derived().map(|d| d.value);
+        for (side, o) in [("external", Some(&r.external)), ("internal", r.internal.as_ref())] {
+            let Some(Outcome::NotDerived { missing, .. }) = o else { continue };
+            for m in missing.iter().filter(|m| m.starts_with("Board(")) {
+                let at = volts.map(|v| format!(" at {v} V")).unwrap_or_default();
+                by_input.entry(m.as_str()).or_default().push(format!(
+                    "{side} [{}] to [{}]{at}",
+                    r.a.join(", "),
+                    r.b.join(", ")
+                ));
+            }
+        }
+    }
+    for (input, pairs) in by_input {
+        facts.push(
+            Fact::warning(
+                "clearance.not_derived",
+                format!(
+                    "{} clearance(s) are not derived: IPC-2221B's column for them needs {input}, which the board does not give: {}",
+                    pairs.len(),
+                    pairs.join("; ")
+                ),
+            )
+            .at(Some(board.at.clone()))
+            .subject(Subject::Board)
+            .items(pairs),
+        );
+    }
 }

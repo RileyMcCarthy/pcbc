@@ -2,62 +2,82 @@
 //! will judge it, or the fact (a missing input, a subject that does not resolve) that stops it from being judged. A
 //! fact belongs to a requirement by its `req` id, never by where it was written.
 
-use pcbc_model::{Design, Fact, ReqBody, Requirement, Severity, Status, Verdict};
+use pcbc_model::{Design, Fact, Property, ReqBody, Requirement, Severity, Stage, Status, Verdict};
 
 /// (property, the field that carries it or None when it always applies, stage, checker, the fact codes that block it)
-pub(crate) type Plan = (&'static str, Option<&'static str>, &'static str, &'static str, &'static [&'static str]);
+pub(crate) type Plan = (Property, Option<&'static str>, Stage, &'static str, &'static [&'static str]);
 
 const DRC: &str = "KiCad DRC (rules generated from the requirement)";
 const IMPEDANCE: &str = "closed form in the loop; openEMS at commit";
+/// A property whose limit compile must derive before any later stage can hold it, and does not yet: its verdict stops
+/// at stage `compile` saying so, never naming a checker that would have nothing to check.
+const CAPACITANCE_NOT_DERIVED: &str = "compile does not derive the length budget pf_max= sets yet: it needs the line's capacitance per mm, so a width (docs/rust-architecture.md open question 13); no later stage judges it until compile does";
+const ISOLATION_NOT_DERIVED: &str = "compile does not derive an Isolation's spacing yet: it needs IEC 60664-1's tables at the declared environment (docs/rust-architecture.md open question 13); no later stage judges it until compile does";
 
 pub(crate) fn plan(body: &ReqBody) -> &'static [Plan] {
     match body {
         ReqBody::NetReq { .. } => &[
-            ("clearance", Some("volts"), "verify", DRC, &[]),
-            ("edge", Some("rise_ps"), "route", "pcbc return-path and stitch rules", &[]),
-            ("capacitance", Some("pf_max"), "verify", DRC, &[]),
-            ("span", Some("span_mm"), "place", "pcbc placement, then KiCad DRC", &[]),
-            ("noise", Some("noise_mv"), "verify", "ngspice", &[]),
+            (Property::Clearance, Some("volts"), Stage::Verify, DRC, &[]),
+            (Property::Edge, Some("rise_ps"), Stage::Route, "pcbc return-path and stitch rules", &[]),
+            (Property::Capacitance, Some("pf_max"), Stage::Compile, CAPACITANCE_NOT_DERIVED, &[]),
+            (Property::Span, Some("span_mm"), Stage::Place, "pcbc placement, then KiCad DRC", &[]),
+            (Property::Noise, Some("noise_mv"), Stage::Verify, "ngspice", &[]),
         ],
         ReqBody::Rail { .. } => &[
-            ("clearance", Some("nominal"), "verify", DRC, &[]),
-            ("tolerance", Some("tol_pct"), "verify", "ngspice (IR drop)", &[]),
-            ("ripple", Some("ripple_mv"), "verify", "ngspice (PDN AC sweep)", &[]),
-            ("transient", Some("step_a"), "verify", "ngspice (PDN AC sweep)", &[]),
+            (Property::Clearance, Some("nominal"), Stage::Verify, DRC, &[]),
+            (Property::Tolerance, Some("tol_pct"), Stage::Verify, "ngspice (IR drop)", &[]),
+            (Property::Ripple, Some("ripple_mv"), Stage::Verify, "ngspice (PDN AC sweep)", &[]),
+            (Property::Transient, Some("step_a"), Stage::Verify, "ngspice (PDN AC sweep)", &[]),
         ],
         ReqBody::Path { .. } => &[
-            ("topology", None, "verify", "pcbc judge (station order, junction rules)", &[]),
+            (Property::Topology, None, Stage::Verify, "pcbc judge (station order, junction rules)", &[]),
             (
-                "current",
+                Property::Current,
                 Some("amps"),
-                "verify",
+                Stage::Verify,
                 "ngspice (solved current) and KiCad DRC (width)",
                 &["path.no_temp_rise"],
             ),
-            ("impedance", Some("z_se_ohm"), "verify", IMPEDANCE, &["path.no_tolerance"]),
-            ("length", Some("length_mm"), "verify", DRC, &[]),
-            ("vias", Some("vias"), "verify", DRC, &["path.vias_conflict"]),
+            (Property::Impedance, Some("z_se_ohm"), Stage::Verify, IMPEDANCE, &["path.no_tolerance"]),
+            (Property::Length, Some("length_mm"), Stage::Verify, DRC, &[]),
+            (Property::Vias, Some("vias"), Stage::Verify, DRC, &["path.vias_conflict"]),
         ],
         ReqBody::Pair { .. } => &[
-            ("impedance", None, "verify", IMPEDANCE, &["pair.no_impedance", "pair.no_tolerance", "pair.no_gap"]),
-            ("skew", None, "verify", DRC, &["pair.no_skew", "timing.member_path"]),
-            ("uncoupled", None, "verify", DRC, &["pair.no_uncoupled"]),
+            (
+                Property::Impedance,
+                None,
+                Stage::Verify,
+                IMPEDANCE,
+                &["pair.no_impedance", "pair.no_tolerance", "pair.no_gap"],
+            ),
+            (Property::Skew, None, Stage::Verify, DRC, &["pair.no_skew", "timing.member_path"]),
+            (Property::Uncoupled, None, Stage::Verify, DRC, &["pair.no_uncoupled"]),
         ],
-        ReqBody::Bus { .. } => &[("skew", None, "verify", DRC, &["bus.no_skew", "timing.member_path"])],
-        ReqBody::Loop { .. } => {
-            &[("inductance", None, "verify", "pcbc fast loop inductance; openEMS at commit", &["loop.no_budget"])]
-        }
-        ReqBody::Thermal { .. } => &[(
-            "thermal",
+        ReqBody::Bus { .. } => &[(Property::Skew, None, Stage::Verify, DRC, &["bus.no_skew", "timing.member_path"])],
+        ReqBody::Loop { .. } => &[(
+            Property::Inductance,
             None,
-            "route",
+            Stage::Verify,
+            "pcbc fast loop inductance; openEMS at commit",
+            &["loop.no_budget"],
+        )],
+        ReqBody::Thermal { .. } => &[(
+            Property::Thermal,
+            None,
+            Stage::Route,
             "pcbc thermal via array (barrel conduction)",
             &["thermal.no_rise", "thermal.no_plane", "thermal.via_fill", "thermal.passive"],
         )],
-        ReqBody::KeepAway { .. } => &[("separation", None, "verify", DRC, &[])],
+        ReqBody::KeepAway { .. } => &[(Property::Separation, None, Stage::Verify, DRC, &[])],
         ReqBody::Isolation { .. } => &[
-            ("clearance", Some("volts"), "verify", DRC, &["isolation.no_environment"]),
-            ("creepage", Some("volts_rms"), "verify", DRC, &["isolation.no_environment"]),
+            (Property::Clearance, Some("volts"), Stage::Compile, ISOLATION_NOT_DERIVED, &["isolation.no_environment"]),
+            (
+                Property::Creepage,
+                Some("volts_rms"),
+                Stage::Compile,
+                ISOLATION_NOT_DERIVED,
+                &["isolation.no_environment"],
+            ),
         ],
     }
 }
@@ -139,11 +159,11 @@ pub(crate) fn of(design: &Design, merged: &[Requirement], facts: &[Fact]) -> (Ve
         let mut affects = vec![req.at.clone()];
         affects.extend(req.trace.iter().cloned());
         affects.extend(req.merges.iter().map(|(_, at)| at.clone()));
-        let verdict = |property: &str, stage: &str, reason: String| Verdict {
+        let verdict = |property: Property, stage: Stage, reason: String| Verdict {
             req: req.id.clone(),
-            property: property.to_string(),
+            property,
             status: Status::NotChecked,
-            stage: stage.to_string(),
+            stage,
             checker: None,
             evidence: Vec::new(),
             affects: affects.clone(),
@@ -156,13 +176,17 @@ pub(crate) fn of(design: &Design, merged: &[Requirement], facts: &[Fact]) -> (Ve
             }
             let blocked = unresolved.or_else(|| own.iter().copied().find(|f| blockers.contains(&f.code.as_str())));
             out.push(match blocked {
-                Some(f) => verdict(property, "spec", format!("not judged: [{}] {}", f.code, f.message)),
+                Some(f) => verdict(*property, Stage::Spec, format!("not judged: [{}] {}", f.code, f.message)),
+                None if *stage == Stage::Compile => verdict(*property, *stage, format!("not derived: {checker}")),
                 None => {
-                    let extra =
-                        if *property == "impedance" { uncalibrated.clone().unwrap_or_default() } else { String::new() };
+                    let extra = if *property == Property::Impedance {
+                        uncalibrated.clone().unwrap_or_default()
+                    } else {
+                        String::new()
+                    };
                     verdict(
-                        property,
-                        stage,
+                        *property,
+                        *stage,
                         format!("judged at {stage} by {checker}; check runs before placement{extra}"),
                     )
                 }
@@ -174,7 +198,7 @@ pub(crate) fn of(design: &Design, merged: &[Requirement], facts: &[Fact]) -> (Ve
                 || "it states no property a stage judges".to_string(),
                 |f| format!("[{}] {}", f.code, f.message),
             );
-            out.push(verdict("statement", "spec", format!("not judged: {why}")));
+            out.push(verdict(Property::Statement, Stage::Spec, format!("not judged: {why}")));
         }
     }
     (out, unresolved_ids)

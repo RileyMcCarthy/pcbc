@@ -184,7 +184,11 @@ fn lang(json: bool) -> ExitCode {
             let need = if f["required"].as_bool() == Some(true) {
                 " (required)".to_string()
             } else if let Some(code) = f["absent"]["fact"].as_str() {
-                format!(" (absent when {}: {code})", f["absent"]["when"].as_str().unwrap_or(""))
+                let severity = f["absent"]["severity"].as_str().unwrap_or("");
+                match f["absent"]["when"].as_str().unwrap_or("always") {
+                    "always" => format!(" (if absent: {severity} {code})"),
+                    when => format!(" (if absent while {when}: {severity} {code})"),
+                }
             } else {
                 String::new()
             };
@@ -367,19 +371,13 @@ fn print_compiled(c: &pcbc_model::compiled::Compiled) {
     println!("compiled:");
     for n in &c.nets {
         match (n.lo, n.hi) {
-            (Some(lo), Some(hi)) => println!("  voltage {}: {lo} to {hi} V ({:?}: {})", n.net, n.basis, n.how),
+            (Some(lo), Some(hi)) => println!("  voltage {}: {lo} to {hi} V ({}: {})", n.net, n.basis, n.how),
             _ => println!("  voltage {}: unknown ({})", n.net, n.how),
         }
     }
     for r in &c.clearances {
-        let names = |v: &[String]| {
-            if v.len() > 4 {
-                format!("{} and {} more", v[..4].join(", "), v.len() - 4)
-            } else {
-                v.join(", ")
-            }
-        };
-        println!("  clearance [{}] to [{}]: volts {}", names(&r.a), names(&r.b), outcome(&r.volts));
+        // Every net of both classes: the line is the only place the text output names what a clearance covers.
+        println!("  clearance [{}] to [{}]: volts {}", r.a.join(", "), r.b.join(", "), outcome(&r.volts));
         println!("      external {}", outcome(&r.external));
         if let Some(i) = &r.internal {
             println!("      internal {}", outcome(i));
@@ -397,7 +395,7 @@ fn print_compiled(c: &pcbc_model::compiled::Compiled) {
                     println!("      {} current width {}", w.layer, outcome(cur));
                 }
                 if let Some(width) = &w.width {
-                    println!("      {} width {} mm ({})", w.layer, width.value, width.formula);
+                    println!("      {} width {}", w.layer, outcome(width));
                 }
             }
             if let (Some(a), Some(n)) = (&l.via_amps, &l.vias_per_change) {
@@ -416,7 +414,7 @@ fn print_compiled(c: &pcbc_model::compiled::Compiled) {
     }
     for r in &c.ratings {
         println!(
-            "  rating {} {} {} {}: {:?} ({})",
+            "  rating {} {} {} {}: {} ({})",
             r.reference,
             r.rating,
             r.limit,

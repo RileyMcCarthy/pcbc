@@ -2,7 +2,7 @@
 //! vectors in docs/constraints.md C.10, docs/impedance.md, and IPC-2221B Table 6-1).
 
 use pcbc_model::compiled::{Compiled, Outcome};
-use pcbc_model::{Design, Fact, Status, Verdict};
+use pcbc_model::{Design, Fact, Property, Stage, Status, Verdict};
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -79,7 +79,16 @@ fn value(o: &Outcome) -> f64 {
 
 fn width(out: &Out, req: &str, link: usize, layer: &str) -> f64 {
     let p = out.compiled.paths.iter().find(|p| p.req == req).unwrap_or_else(|| panic!("{req}: {:#?}", out.check));
-    p.links[link].layers.iter().find(|l| l.layer == layer).unwrap().width.as_ref().unwrap().value
+    p.links[link]
+        .layers
+        .iter()
+        .find(|l| l.layer == layer)
+        .unwrap()
+        .width
+        .as_ref()
+        .and_then(|w| w.derived())
+        .unwrap()
+        .value
 }
 
 /// docs/constraints.md C.10 vector 18: 2 A at 10 C on 1 oz over the 2-layer pour at 1.53 mm: IPC-2221 0.781 over
@@ -101,7 +110,7 @@ fn a_currents_width_per_layer_by_the_profiles_standard_and_its_vias() {
     let Outcome::Derived(d) = f else { panic!() };
     assert!(d.formula.contains("IPC-2221B governs"), "{}", d.formula);
     assert!(d.notes.iter().any(|n| n.contains("§0.4b")), "the width standard and its source are on the record");
-    let v = out.verdicts.iter().find(|v| v.req == req && v.property == "current").unwrap();
+    let v = out.verdicts.iter().find(|v| v.req == req && v.property == Property::Current).unwrap();
     assert!(v.evidence.iter().any(|m| m.limit.is_some_and(|q| (q.value - 0.7808).abs() < 0.001)), "{v:#?}");
 }
 
@@ -114,7 +123,7 @@ fn the_fab_minimum_governs_a_small_current_and_an_extrapolation_is_stated() {
         "Plane(\"GND\", \"B.Cu\")\nPath(\"3V3\", \"U1.VOUT\", \"C1.1\", amps = 0.05, temp_rise_c = 10, source = \"load\")\n",
     );
     let lw = &out.compiled.paths[0].links[0].layers[0];
-    let w = lw.width.as_ref().unwrap();
+    let w = lw.width.as_ref().and_then(|w| w.derived()).unwrap();
     assert_eq!(w.value, 0.1, "JLC's 2-layer 1 oz track minimum");
     assert!(w.notes.iter().any(|n| n.contains("narrowest track governs")));
     let Some(Outcome::Derived(c)) = &lw.current else { panic!() };
@@ -143,7 +152,7 @@ fn a_poured_paths_copper_is_its_pour() {
     let p = &out.compiled.paths[0];
     assert_eq!(p.pour.as_deref(), Some("B.Cu"));
     assert!(p.links[0].layers.is_empty());
-    let v = out.verdicts.iter().find(|v| v.property == "current").unwrap();
+    let v = out.verdicts.iter().find(|v| v.property == Property::Current).unwrap();
     assert!(v.reason.contains("pour"), "{}", v.reason);
 }
 
@@ -176,8 +185,8 @@ fn an_impedance_with_no_reference_names_the_missing_plane() {
         "jlcpcb_2l_1oz",
         "S = Net(\"S\")\nResistor(\"R1\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = S, p2 = GND)\nResistor(\"R2\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = S, p2 = GND)\nPath(\"S\", \"R1.1\", \"R2.1\", z_se_ohm = 50, z_tol_pct = 10, source = \"x\")\n",
     );
-    let v = out.verdicts.iter().find(|v| v.property == "impedance").unwrap();
-    assert_eq!(v.stage, "compile");
+    let v = out.verdicts.iter().find(|v| v.property == Property::Impedance).unwrap();
+    assert_eq!(v.stage, Stage::Compile);
     assert!(v.reason.contains("Plane(net, layer)"), "{}", v.reason);
 }
 
@@ -262,8 +271,8 @@ fn a_skew_budget_is_a_length_at_the_slowest_velocity() {
     assert!((value(&outer.compiled.timing[0].length) - 1.4292).abs() < 0.0001, "{:?}", outer.compiled.timing);
     let inner = compile("jlcpcb_4l_1oz", &pair("[\"F.Cu\", \"In1.Cu\"]"));
     assert!((value(&inner.compiled.timing[0].length) - 1.3978).abs() < 0.0001);
-    let v = outer.verdicts.iter().find(|v| v.property == "skew").unwrap();
-    assert_eq!(v.stage, "verify");
+    let v = outer.verdicts.iter().find(|v| v.property == Property::Skew).unwrap();
+    assert_eq!(v.stage, Stage::Verify);
     assert_eq!(v.evidence.len(), 1);
 }
 
@@ -310,4 +319,82 @@ fn a_net_no_part_drives_has_no_voltage() {
     let row = out.compiled.clearances.iter().find(|c| c.a == ["S"] || c.b == ["S"]).unwrap();
     let Outcome::NotDerived { missing, .. } = &row.volts else { panic!() };
     assert_eq!(missing, &["NetReq(\"S\", volts=)"]);
+}
+
+/// The refutation's hv2 board: ±12 V and 100 V rails on four layers with no `Board(altitude_m=)`. Above 30 V the
+/// outer clearance needs the altitude, so it is not derived; the rails' clearance verdicts stop at compile naming it
+/// (never a "largest clearance" over only the rows that were derived), and a fact names every pair it leaves open.
+#[test]
+fn a_clearance_not_derived_is_never_hidden_behind_those_that_are() {
+    let out = compile(
+        "jlcpcb_4l_1oz",
+        "P12 = Power(\"P12\")\nN12 = Power(\"N12\")\nHV = Power(\"HV\")\n\
+         Resistor(\"R4\", \"10k\", package = \"0603\", mpn = \"X\", lcsc = \"C3\", p1 = P12, p2 = GND)\n\
+         Resistor(\"R5\", \"10k\", package = \"0603\", mpn = \"X\", lcsc = \"C3\", p1 = N12, p2 = GND)\n\
+         Resistor(\"R3\", \"1M\", package = \"0603\", mpn = \"Y\", lcsc = \"C4\", p1 = HV, p2 = GND)\n\
+         Rail(\"P12\", nominal = 12, tol_pct = 5, source = \"x\")\nRail(\"N12\", nominal = -12, tol_pct = 5, source = \"x\")\n\
+         Rail(\"HV\", nominal = 100, tol_pct = 5, source = \"x\")\n",
+    );
+    let row = out
+        .compiled
+        .clearances
+        .iter()
+        .find(|c| c.a.contains(&"P12".to_string()) && c.b.contains(&"HV".to_string()))
+        .expect("a P12 to HV row");
+    assert!(matches!(&row.external, Outcome::NotDerived { missing, .. } if missing == &["Board(altitude_m=)"]));
+    for rail in ["Rail(P12)", "Rail(HV)"] {
+        let v = out.verdicts.iter().find(|v| v.req == rail && v.property == Property::Clearance).unwrap();
+        assert_eq!(v.stage, Stage::Compile, "{v:#?}");
+        assert!(v.reason.contains("Board(altitude_m=)"), "{}", v.reason);
+        let ext = v.evidence.iter().find(|m| m.name.contains("external"));
+        match rail {
+            // P12 to N12 and to GND are under 30 V: derived, and evidence only as "of those derived".
+            "Rail(P12)" => assert!(ext.expect("the derived rows stay as evidence").name.contains("of those derived")),
+            // Every external row of HV is above 30 V: no external number at all, not a smaller one.
+            _ => assert!(ext.is_none(), "{:#?}", v.evidence),
+        }
+        assert!(v.evidence.iter().any(|m| m.name.contains("internal")), "inner copper is derived: {:#?}", v.evidence);
+    }
+    let v3 = out.verdicts.iter().find(|v| v.req == "Rail(3V3)" && v.property == Property::Clearance).unwrap();
+    assert_eq!(v3.stage, Stage::Compile, "3V3 to HV is above 30 V too: {v3:#?}");
+    let f = out.facts.iter().find(|f| f.code == "clearance.not_derived").expect("a fact");
+    assert!(f.message.contains("Board(altitude_m=)"), "{}", f.message);
+    assert!(
+        f.items.iter().any(|i| i.contains("[P12]") && i.contains("[HV]") && i.starts_with("external")),
+        "{:?}",
+        f.items
+    );
+    assert!(f.items.iter().all(|i| !i.starts_with("internal")), "inner copper needs no altitude: {:?}", f.items);
+    // At 12 V no altitude is needed, so a board without one raises nothing.
+    let low = compile("jlcpcb_4l_1oz", "");
+    assert!(low.facts.iter().all(|f| f.code != "clearance.not_derived"));
+    let v = low.verdicts.iter().find(|v| v.req == "Rail(VIN)" && v.property == Property::Clearance).unwrap();
+    assert_eq!(v.stage, Stage::Verify);
+    assert!(v.evidence.iter().all(|m| !m.name.contains("of those derived")));
+}
+
+/// A Path current with no temperature rise: the compiled record says why each width is absent, as the verdict does.
+#[test]
+fn a_width_not_derived_names_its_missing_input_in_the_record() {
+    let out = compile("jlcpcb_2l_1oz", "Path(\"3V3\", \"U1.VOUT\", \"C1.1\", amps = 2, source = \"load\")\n");
+    let lw = &out.compiled.paths[0].links[0].layers[0];
+    for o in [lw.current.as_ref(), lw.width.as_ref()] {
+        let Some(Outcome::NotDerived { missing, .. }) = o else { panic!("{lw:#?}") };
+        assert_eq!(missing, &["Path(temp_rise_c=)"]);
+    }
+    let none = compile("jlcpcb_2l_1oz", "Path(\"3V3\", \"U1.VOUT\", \"C1.1\", length_mm = 20, source = \"x\")\n");
+    let lw = &none.compiled.paths[0].links[0].layers[0];
+    assert!(lw.current.is_none() && lw.width.is_none(), "no current and no impedance ask for a width: {lw:#?}");
+}
+
+/// pf_max= sets a length budget compile does not derive yet: its verdict says that, never that KiCad DRC judges it.
+#[test]
+fn a_capacitance_budget_compile_does_not_derive_says_so() {
+    let out = compile(
+        "jlcpcb_2l_1oz",
+        "SDA = Net(\"SDA\")\nResistor(\"R1\", \"4k7\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = V3, p2 = SDA)\nNetReq(\"SDA\", pf_max = 400, source = \"UM10204 rev 7 Table 10\")\n",
+    );
+    let v = out.verdicts.iter().find(|v| v.property == Property::Capacitance).expect("a capacitance verdict");
+    assert_eq!(v.stage, Stage::Compile, "{v:#?}");
+    assert!(v.reason.starts_with("not derived:") && !v.reason.contains("DRC"), "{}", v.reason);
 }

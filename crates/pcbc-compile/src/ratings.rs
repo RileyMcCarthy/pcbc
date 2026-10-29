@@ -20,20 +20,26 @@ fn status(value: &Outcome, limit: f64) -> Status {
     }
 }
 
-/// The certain number where it settles the rating, else the bound where even it is within the limit, else not checked.
+/// The number a rating is judged on (module doc): the certain one where it fails the rating; the bound where even it
+/// is within the rating (the bound is the number that passes it, and the one the evidence cites); not checked where
+/// only the bound exceeds it, naming both.
 fn judged(sure: Outcome, bound: Outcome, limit: f64) -> Outcome {
+    let over = |v: f64| v > limit + 1e-12;
     match (sure, bound) {
-        (Outcome::Derived(s), Outcome::Derived(b)) if s.value <= limit + 1e-12 && b.value > limit + 1e-12 => Outcome::NotDerived {
+        (Outcome::Derived(s), _) if over(s.value) => Outcome::Derived(s),
+        (Outcome::Derived(s), Outcome::Derived(b)) if over(b.value) => Outcome::NotDerived {
             missing: vec!["NetReq(volts=)".into()],
             reason: format!(
                 "what is known to set it reaches {} V, within the rating; pins whose symbols do not say whether they drive could take it to {} V",
                 s.value, b.value
             ),
         },
-        (Outcome::Derived(s), _) => Outcome::Derived(s),
-        (_, Outcome::Derived(b)) if b.value <= limit + 1e-12 => {
+        // What is known to set it reaches the bound itself: the certain number is the whole story.
+        (Outcome::Derived(s), Outcome::Derived(b)) if b.value <= s.value + 1e-12 => Outcome::Derived(s),
+        (_, Outcome::Derived(b)) if !over(b.value) => {
             Outcome::Derived(b.note("the bound: pins whose symbols do not say whether they drive, at their parts' supplies"))
         }
+        (Outcome::Derived(s), Outcome::NotDerived { .. }) => Outcome::Derived(s),
         (_, Outcome::Derived(b)) => Outcome::NotDerived {
             missing: vec!["NetReq(volts=)".into()],
             reason: format!(
@@ -52,10 +58,10 @@ fn across(ranges: &BTreeMap<String, Range>, a: &str, b: &str) -> Outcome {
             Unit::V,
             "the largest difference the two nets' ranges allow",
             vec![
-                Input::new(&format!("{a}.lo"), ra.lo, Unit::V, "compile's voltage range"),
-                Input::new(&format!("{a}.hi"), ra.hi, Unit::V, "compile's voltage range"),
-                Input::new(&format!("{b}.lo"), rb.lo, Unit::V, "compile's voltage range"),
-                Input::new(&format!("{b}.hi"), rb.hi, Unit::V, "compile's voltage range"),
+                Input::new(&format!("{a}.lo"), round(ra.lo), Unit::V, "compile's voltage range"),
+                Input::new(&format!("{a}.hi"), round(ra.hi), Unit::V, "compile's voltage range"),
+                Input::new(&format!("{b}.lo"), round(rb.lo), Unit::V, "compile's voltage range"),
+                Input::new(&format!("{b}.hi"), round(rb.hi), Unit::V, "compile's voltage range"),
             ],
         )),
         (None, _) => Outcome::missing(&[], format!("{a}'s voltage is not known")),
@@ -71,8 +77,8 @@ fn peak(ranges: &BTreeMap<String, Range>, net: &str) -> Outcome {
             Unit::V,
             "the largest voltage the pin's net reaches against ground",
             vec![
-                Input::new(&format!("{net}.lo"), r.lo, Unit::V, "compile's voltage range"),
-                Input::new(&format!("{net}.hi"), r.hi, Unit::V, "compile's voltage range"),
+                Input::new(&format!("{net}.lo"), round(r.lo), Unit::V, "compile's voltage range"),
+                Input::new(&format!("{net}.hi"), round(r.hi), Unit::V, "compile's voltage range"),
             ],
         )),
     }
@@ -199,4 +205,53 @@ pub(crate) fn check(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(x: f64) -> Outcome {
+        Outcome::Derived(Derived::new(x, Unit::V, "test", Vec::new()))
+    }
+
+    fn value(o: &Outcome) -> Option<f64> {
+        o.derived().map(|d| d.value)
+    }
+
+    /// A rating the bound also passes cites the bound (the number that passes it), never the smaller certain one: a
+    /// switch node known to reach 5.125 V and bounded at 13.2 V passes 30 V at 13.2 V.
+    #[test]
+    fn a_passing_rating_cites_the_bound() {
+        let got = judged(v(5.125), v(13.2), 30.0);
+        assert_eq!(value(&got), Some(13.2));
+        assert!(got.derived().unwrap().notes.iter().any(|n| n.contains("the bound")));
+        let rail = judged(v(13.2), v(13.2), 30.0);
+        assert!(rail.derived().unwrap().notes.is_empty(), "a rail's certain number is not called a bound");
+    }
+
+    #[test]
+    fn a_certain_number_over_the_rating_fails_it_and_a_bound_alone_is_not_checked() {
+        assert_eq!(value(&judged(v(13.2), v(13.2), 7.0)), Some(13.2));
+        let Outcome::NotDerived { reason, .. } = judged(v(5.0), v(13.2), 7.0) else { panic!("only the bound is over") };
+        assert!(reason.contains("5 V") && reason.contains("13.2 V"), "{reason}");
+        assert_eq!(value(&judged(Outcome::missing(&[], "x"), v(3.3), 7.0)), Some(3.3));
+        assert!(judged(Outcome::missing(&[], "x"), v(13.2), 7.0).derived().is_none());
+    }
+
+    /// The inputs a rating cites are rounded as its value is: no 13.200000000000001 beside 13.2.
+    #[test]
+    fn a_ratings_inputs_are_rounded() {
+        let ranges = BTreeMap::from([
+            ("EN".to_string(), Range { lo: 0.0, hi: 12.0 * 1.1 }),
+            ("GND".to_string(), Range { lo: 0.0, hi: 0.0 }),
+        ]);
+        assert_ne!(12.0 * 1.1, 13.2, "the float noise this test is about");
+        for o in [peak(&ranges, "EN"), across(&ranges, "EN", "GND")] {
+            let d = o.derived().unwrap();
+            assert_eq!(d.value, 13.2);
+            assert!(d.inputs.iter().any(|i| i.value == 13.2), "{:?}", d.inputs);
+            assert!(d.inputs.iter().all(|i| i.value != 12.0 * 1.1), "{:?}", d.inputs);
+        }
+    }
 }

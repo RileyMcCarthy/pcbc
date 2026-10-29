@@ -1,7 +1,7 @@
 //! Boards written as Starlark, loaded by pcbc-lang and checked: each test states one rule.
 
 use crate::check;
-use pcbc_model::{Design, ReqBody, Severity, Source, Status};
+use pcbc_model::{Design, Property, ReqBody, Severity, Source, Stage, Status};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -67,7 +67,7 @@ fn a_complete_board_is_ok_and_every_requirement_has_a_verdict() {
     let props: Vec<&str> =
         r.verdicts.iter().filter(|v| v.req.starts_with("Path(")).map(|v| v.property.as_str()).collect();
     assert_eq!(props, ["topology", "current"]);
-    assert!(r.verdicts.iter().all(|v| v.status == Status::NotChecked && v.stage != "spec"));
+    assert!(r.verdicts.iter().all(|v| v.status == Status::NotChecked && v.stage != Stage::Spec));
 }
 
 #[test]
@@ -78,8 +78,8 @@ fn a_current_with_no_temperature_rise_is_an_error_on_its_line() {
     assert_eq!(f.severity, Severity::Error);
     assert_eq!(f.at.as_ref().map(|s| (s.file.as_str(), s.line)), Some(("board.star", 11)));
     assert_eq!(f.numbers["amps"].value, 0.3);
-    let v = r.verdicts.iter().find(|v| v.property == "current").unwrap();
-    assert_eq!(v.stage, "spec", "the verdict names the missing input");
+    let v = r.verdicts.iter().find(|v| v.property == Property::Current).unwrap();
+    assert_eq!(v.stage, Stage::Spec, "the verdict names the missing input");
 }
 
 #[test]
@@ -134,7 +134,7 @@ fn a_library_dict_splices_cited_numbers_and_two_lines_on_one_pair_are_one_requir
     let props: Vec<&str> = r.verdicts.iter().filter(|v| v.req == "Pair(DP/DN)").map(|v| v.property.as_str()).collect();
     assert_eq!(props, ["impedance", "skew", "uncoupled"], "one requirement");
     assert!(!r.verdicts.iter().any(|v| v.req == "Pair(DP/DN)#2"), "merged into the first");
-    let skew = r.verdicts.iter().find(|v| v.req == "Pair(DP/DN)" && v.property == "skew").unwrap();
+    let skew = r.verdicts.iter().find(|v| v.req == "Pair(DP/DN)" && v.property == Property::Skew).unwrap();
     assert_eq!(skew.affects.len(), 2, "both lines bear on it");
     assert!(has(
         &board("DP = Net(\"DP\")\nDN = Net(\"DN\")\nPair(\"DP\", \"DN\", standard = {})\n"),
@@ -235,7 +235,7 @@ fn a_supplys_voltage_is_its_rails_and_no_safety_gate_stands_in_for_physics() {
     assert!(has(&twice, "net.volts_on_rail"));
     let r = check(&twice);
     let v = r.verdicts.iter().find(|v| v.req == "NetReq(VIN)").unwrap();
-    assert_eq!(v.stage, "spec");
+    assert_eq!(v.stage, Stage::Spec);
     assert!(has(&board("Rail(\"VIN\", nominal = 5, tol_pct = 5, peak = 5.1, source = \"x\")\n"), "rail.peak_low"));
     assert!(
         has(&board("Rail(\"V2\", tol_pct = 5, source = \"x\")\nV2 = Power(\"V2\")\n"), "lang.missing_argument"),
@@ -445,9 +445,26 @@ fn isolation_takes_peak_and_rms_apart() {
     let one = board("Isolation(a = [\"VIN\"], b = [\"3V3\"], volts = 400, insulation = \"basic\", source = \"x\")\n");
     assert!(has(&one, "lang.missing_argument"), "volts_rms= is required");
     let both = board("Isolation(a = [\"VIN\"], b = [\"3V3\"], volts = 400, volts_rms = 283, insulation = \"basic\", source = \"x\")\n");
-    let props: Vec<String> =
-        check(&both).verdicts.iter().filter(|v| v.req.starts_with("Isolation")).map(|v| v.property.clone()).collect();
-    assert_eq!(props, ["clearance", "creepage"]);
+    let r = check(&both);
+    let iso: Vec<_> = r.verdicts.iter().filter(|v| v.req.starts_with("Isolation")).collect();
+    assert_eq!(iso.iter().map(|v| v.property).collect::<Vec<_>>(), [Property::Clearance, Property::Creepage]);
+    // With the environment given, compile derives no IEC 60664-1 spacing yet, so no later stage has a limit to
+    // hold: the verdict says so instead of naming KiCad DRC.
+    let env = format!("{HEAD}Isolation(a = [\"VIN\"], b = [\"3V3\"], volts = 400, volts_rms = 283, insulation = \"basic\", source = \"x\")\n")
+        .replace("Board(fab = jlcpcb_2l_1oz)", "Board(fab = jlcpcb_2l_1oz, pollution_degree = 2, overvoltage_category = 2, source = \"x\")");
+    let d = load(&[
+        ("board.star", &env),
+        ("parts/ldo/part.star", PART),
+        ("parts/ldo/ldo.kicad_sym", SYM),
+        ("parts/ldo/ldo.kicad_mod", MOD),
+    ]);
+    let r = check(&d);
+    let iso: Vec<_> = r.verdicts.iter().filter(|v| v.req.starts_with("Isolation")).collect();
+    assert_eq!(iso.len(), 2, "{:#?}", r.facts);
+    for v in iso {
+        assert_eq!(v.stage, Stage::Compile, "{v:?}");
+        assert!(v.reason.starts_with("not derived:") && !v.reason.contains("DRC"), "{}", v.reason);
+    }
 }
 
 #[test]
@@ -543,11 +560,11 @@ fn a_fab_profile_is_checked_key_by_key() {
 fn a_single_ended_impedance_needs_its_band() {
     let d = board("Plane(\"GND\", \"B.Cu\")\nPath(\"3V3\", \"U1.VOUT\", \"C1.1\", z_se_ohm = 50, reference = \"GND\", source = \"x\")\n");
     assert!(has(&d, "path.no_tolerance"));
-    let v = check(&d).verdicts.into_iter().find(|v| v.property == "impedance").unwrap();
-    assert_eq!(v.stage, "spec");
+    let v = check(&d).verdicts.into_iter().find(|v| v.property == Property::Impedance).unwrap();
+    assert_eq!(v.stage, Stage::Spec);
     assert!(v.reason.contains("path.no_tolerance"));
     let ok = board("Plane(\"GND\", \"B.Cu\")\nPath(\"3V3\", \"U1.VOUT\", \"C1.1\", z_se_ohm = 50, z_tol_pct = 10, reference = \"GND\", source = \"x\")\n");
-    let v = check(&ok).verdicts.into_iter().find(|v| v.property == "impedance").unwrap();
+    let v = check(&ok).verdicts.into_iter().find(|v| v.property == Property::Impedance).unwrap();
     assert!(v.reason.contains("uncalibrated"), "the 2-layer profile has no calibration: {}", v.reason);
 }
 
@@ -555,10 +572,10 @@ fn a_single_ended_impedance_needs_its_band() {
 fn a_complete_pair_is_judged_at_verify_whatever_its_names() {
     let d = board("A = Net(\"DP\")\nB = Net(\"DM\")\nPair(\"DP\", \"DM\", z_diff_ohm = 90, z_tol_pct = 10, gap_mm = 0.2, skew_ps = 5, uncoupled_mm = 2, source = \"x\")\n");
     let r = check(&d);
-    let stage = |p: &str| r.verdicts.iter().find(|v| v.property == p).unwrap().stage.clone();
-    assert_eq!(stage("impedance"), "verify");
-    assert_eq!(stage("skew"), "verify");
-    assert_eq!(stage("uncoupled"), "verify");
+    let stage = |p: Property| r.verdicts.iter().find(|v| v.property == p).unwrap().stage;
+    assert_eq!(stage(Property::Impedance), Stage::Verify);
+    assert_eq!(stage(Property::Skew), Stage::Verify);
+    assert_eq!(stage(Property::Uncoupled), Stage::Verify);
 }
 
 #[test]
@@ -703,6 +720,10 @@ fn a_pin_is_bound_once_by_one_spelling_or_left_nc_on_purpose() {
         Some("X"),
         "the refused binding is not taken"
     );
+    // A refused spelling is one fact per pin, not also `pin.unbound` for the same pins.
+    let spelled = codes(&with("S(\"SW1\", **{\"1\": X, \"2\": GND})"));
+    assert_eq!(spelled.iter().filter(|c| *c == "instance.pin_spelling").count(), 2, "{spelled:?}");
+    assert!(!spelled.contains(&"pin.unbound".to_string()), "{spelled:?}");
     assert!(check(&with("S(\"SW1\", p1 = X, p2 = GND)\nResistor(\"R5\", \"1k\", package = \"0402\", mpn = \"M\", lcsc = \"C1\", p1 = X, p2 = GND)")).ok);
     let nc = board("LDO(\"U2\", VIN = VIN, GND = GND, VOUT = NC)\n");
     assert!(check(&nc).ok, "{:#?}", check(&nc).facts);
@@ -780,13 +801,12 @@ fn a_fact_belongs_to_its_requirement_by_id_not_by_line() {
     let stage = |req: &str| {
         r.verdicts
             .iter()
-            .find(|v| v.req == req && v.property == "topology")
+            .find(|v| v.req == req && v.property == Property::Topology)
             .unwrap_or_else(|| panic!("{req}: {:#?}", r.verdicts))
             .stage
-            .clone()
     };
-    assert_eq!(stage("Path(3V3:U1.VOUT>C1.1)#2"), "spec", "the second statement carries the link twice");
-    assert_eq!(stage("Path(3V3:U1.VOUT>C1.1)"), "verify", "the first is not blocked by the second's fact");
+    assert_eq!(stage("Path(3V3:U1.VOUT>C1.1)#2"), Stage::Spec, "the second statement carries the link twice");
+    assert_eq!(stage("Path(3V3:U1.VOUT>C1.1)"), Stage::Verify, "the first is not blocked by the second's fact");
 }
 
 #[test]
@@ -831,47 +851,6 @@ fn every_code_a_rule_names_is_explained() {
             }
         }
     }
-}
-
-#[test]
-fn every_emitted_code_is_explained() {
-    // Every code literal a crate hands to a fact (Fact::error/warning/note, err(), a BindError, a code: field).
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let known: Vec<&str> = crate::CODES.iter().map(|(c, _)| *c).collect();
-    let mut files = Vec::new();
-    for krate in std::fs::read_dir(&root).unwrap().flatten() {
-        let src = krate.path().join("src");
-        for f in std::fs::read_dir(&src).into_iter().flatten().flatten() {
-            if f.path().extension().is_some_and(|e| e == "rs") && f.file_name() != "tests.rs" {
-                files.push(f.path());
-            }
-        }
-    }
-    let mut seen = 0;
-    for f in files {
-        let text = std::fs::read_to_string(&f).unwrap();
-        for pat in [
-            "Fact::error(\"",
-            "Fact::warning(\"",
-            "Fact::note(\"",
-            "err(\"",
-            "code: \"",
-            "fail(\"",
-            "fact(\"",
-            "refuse(\"",
-        ] {
-            for (i, _) in text.match_indices(pat) {
-                let rest = &text[i + pat.len()..];
-                let code = &rest[..rest.find('"').unwrap()];
-                if !code.contains('.') || code.contains(' ') {
-                    continue;
-                }
-                seen += 1;
-                assert!(known.contains(&code), "{}: {code} is emitted and not in CODES", f.display());
-            }
-        }
-    }
-    assert!(seen > 50, "the scan found {seen} codes");
 }
 
 #[test]

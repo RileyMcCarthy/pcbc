@@ -142,7 +142,12 @@ fn instances(idx: &Index, facts: &mut Vec<Fact>) {
         let unbound: Vec<&str> = part
             .pins
             .iter()
-            .filter(|p| !p.optional && !inst.pins.contains_key(&p.name) && !inst.no_connect.contains(&p.name))
+            .filter(|p| {
+                !p.optional
+                    && !inst.pins.contains_key(&p.name)
+                    && !inst.no_connect.contains(&p.name)
+                    && !inst.refused.contains(&p.name)
+            })
             .map(|p| p.name.as_str())
             .collect();
         if !unbound.is_empty() {

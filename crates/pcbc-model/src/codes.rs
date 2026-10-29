@@ -1,5 +1,6 @@
 //! What each fact code means (`pcbc explain <code>`). The statement that fixes the *input* is named; the fix is not.
-//! Every code any crate emits is here: `every_emitted_code_is_explained` reads the sources and holds it.
+//! Every code any crate emits is here: `every_emitted_code_is_explained` reads the sources and holds it. The registry
+//! lives in the model, beside `Fact`, because every stage emits facts and every stage depends on the model.
 
 pub const CODES: &[(&str, &str)] = &[
     ("cli.not_yet", "The command is not in the Rust tool yet; the fact names the migration step that brings it."),
@@ -36,7 +37,12 @@ pub const CODES: &[(&str, &str)] = &[
     (
         "net.volts_not_derived",
         "Nets whose voltage nothing gives: no Rail, no NetReq(volts=), and no part with a rail drives them (a capacitor carries no DC); spacing to them is not derived.",
-    ),    ("net.ground_volts", "NetReq(volts=) on a Ground(): a ground is the 0 V its domain is measured from."),
+    ),
+    (
+        "clearance.not_derived",
+        "Clearances between voltage classes that compile does not derive because the board does not give an input IPC-2221B's column needs (Board(altitude_m=) above 30 V on uncoated outer copper); the fact names every pair, and those requirements' clearance verdicts stop at compile.",
+    ),
+    ("net.ground_volts", "NetReq(volts=) on a Ground(): a ground is the 0 V its domain is measured from."),
     ("part.duplicate_ref", "A reference is used twice."),
     ("part.symbol", "A part's symbol is missing or does not parse; the symbol is the pin map."),
     ("part.footprint", "A part's footprint is missing or does not parse."),
@@ -174,4 +180,48 @@ pub const CODES: &[(&str, &str)] = &[
 
 pub fn explain(code: &str) -> Option<&'static str> {
     CODES.iter().find(|(c, _)| *c == code).map(|(_, m)| *m)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_emitted_code_is_explained() {
+        // Every code literal a crate hands to a fact (Fact::error/warning/note, err(), a BindError, a code: field).
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let known: Vec<&str> = super::CODES.iter().map(|(c, _)| *c).collect();
+        let mut files = Vec::new();
+        for krate in std::fs::read_dir(&root).unwrap().flatten() {
+            let src = krate.path().join("src");
+            for f in std::fs::read_dir(&src).into_iter().flatten().flatten() {
+                if f.path().extension().is_some_and(|e| e == "rs") && f.file_name() != "tests.rs" {
+                    files.push(f.path());
+                }
+            }
+        }
+        let mut seen = 0;
+        for f in files {
+            let text = std::fs::read_to_string(&f).unwrap();
+            for pat in [
+                "Fact::error(\"",
+                "Fact::warning(\"",
+                "Fact::note(\"",
+                "err(\"",
+                "code: \"",
+                "fail(\"",
+                "fact(\"",
+                "refuse(\"",
+            ] {
+                for (i, _) in text.match_indices(pat) {
+                    let rest = &text[i + pat.len()..];
+                    let code = &rest[..rest.find('"').unwrap()];
+                    if !code.contains('.') || code.contains(' ') {
+                        continue;
+                    }
+                    seen += 1;
+                    assert!(known.contains(&code), "{}: {code} is emitted and not in CODES", f.display());
+                }
+            }
+        }
+        assert!(seen > 50, "the scan found {seen} codes");
+    }
 }

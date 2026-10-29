@@ -1001,6 +1001,7 @@ fn passive(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
         quantity: Some(Num::new(quantity, unit, Source::Written { cite: None })),
         pins,
         no_connect: Vec::new(),
+        refused: Vec::new(),
         at,
         trace,
     });
@@ -1052,9 +1053,11 @@ pub(crate) fn instance(
         (!names.iter().any(|x| x == pin) && names.iter().any(|x| x == n)).then(|| n.to_string())
     };
     let mut facts = Vec::new();
+    let mut refused = Vec::new();
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     for (written, value) in named {
         if !written.is_empty() && written.chars().all(|c| c.is_ascii_digit()) && names.iter().any(|x| x == &written) {
+            refused.push(written.clone());
             facts.push(
                 fact("instance.pin_spelling", format!("{reference}.{written} is bound as \"{written}\"; a pin named by a bare number is bound as p{written}="))
                     .items([written.clone()]),
@@ -1078,6 +1081,7 @@ pub(crate) fn instance(
             }
             Lit::NoConnect => no_connect.push(pin),
             other => {
+                refused.push(pin.clone());
                 let why = if other == Lit::None {
                     "None (a statement that failed hands back None; its own fact says why)".to_string()
                 } else {
@@ -1098,6 +1102,7 @@ pub(crate) fn instance(
         quantity: None,
         pins,
         no_connect,
+        refused,
         at,
         trace,
     });

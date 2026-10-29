@@ -2,7 +2,8 @@
 //! the declared physics and the fab profile, each with the formula, the citation and every input it was computed
 //! from. A number that cannot be derived is `NotDerived`, naming the missing input; it is never filled in.
 //!
-//! Enums holding numbers are externally tagged (serde's default), for the reason `spec.rs` gives.
+//! Enums holding numbers are externally tagged (serde's default), for the reason `spec.rs` gives, and spelled in
+//! snake_case like every other word of the JSON (`{"derived": {…}}`, `{"not_derived": {…}}`).
 
 use crate::fab::WidthStandard;
 use crate::num::{Source, Unit};
@@ -56,6 +57,7 @@ impl Derived {
 
 /// A derived number, or why it is not: the missing inputs, named as the statement and keyword that would give them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Outcome {
     Derived(Derived),
     NotDerived { missing: Vec<String>, reason: String },
@@ -88,6 +90,19 @@ pub enum VoltageBasis {
     Derived,
     /// Nothing gives it.
     Unknown,
+}
+
+impl std::fmt::Display for VoltageBasis {
+    /// The JSON's word (`derived`), so the text output and the JSON spell it one way.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            VoltageBasis::Ground => "ground",
+            VoltageBasis::Rail => "rail",
+            VoltageBasis::Declared => "declared",
+            VoltageBasis::Derived => "derived",
+            VoltageBasis::Unknown => "unknown",
+        })
+    }
 }
 
 /// The voltage range a net reaches against the board's ground, 0 V included (a board is also off), and how it was
@@ -129,9 +144,14 @@ pub struct Clearance {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LayerWidth {
     pub layer: String,
+    /// The width the link's current needs; None only when the link carries no current (the Path has no `amps=`). A
+    /// current whose width is not derived (no `temp_rise_c=`) is `NotDerived`, naming the missing input.
     pub current: Option<Outcome>,
+    /// The width the Path's `z_se_ohm=` needs on this layer; None when it states no impedance.
     pub impedance: Option<Outcome>,
-    pub width: Option<Derived>,
+    /// The width that governs; None only when neither a current nor an impedance asks for one. When one does and it
+    /// is not derived, this is `NotDerived` with the same missing input.
+    pub width: Option<Outcome>,
 }
 
 /// One link of a Path (two consecutive stations), or one lead of a multi-pad end station's tee.

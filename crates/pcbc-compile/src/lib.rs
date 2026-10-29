@@ -19,25 +19,21 @@ mod widths;
 use pcbc_model::compiled::{Compiled, Outcome};
 use pcbc_model::num::Quantity;
 use pcbc_model::verdict::Measure;
-use pcbc_model::{Design, Fact, ReqBody, Requirement, Status, Subject, Verdict};
+use pcbc_model::{Design, Fact, Property, ReqBody, Requirement, Stage, Status, Subject, Verdict};
 use std::collections::BTreeSet;
 
 /// What check could not judge: requirements that do not resolve, and (requirement, property) pairs check stopped at
 /// stage `spec` (a missing input such as a current's temperature rise).
 pub struct Blocked {
     unresolved: BTreeSet<String>,
-    at_spec: BTreeSet<(String, String)>,
+    at_spec: BTreeSet<(String, Property)>,
 }
 
 impl Blocked {
     pub fn new(verdicts: &[Verdict], unresolved: &[String]) -> Self {
         Blocked {
             unresolved: unresolved.iter().cloned().collect(),
-            at_spec: verdicts
-                .iter()
-                .filter(|v| v.stage == "spec")
-                .map(|v| (v.req.clone(), v.property.clone()))
-                .collect(),
+            at_spec: verdicts.iter().filter(|v| v.stage == Stage::Spec).map(|v| (v.req.clone(), v.property)).collect(),
         }
     }
 
@@ -45,8 +41,8 @@ impl Blocked {
         self.unresolved.contains(&r.id)
     }
 
-    pub(crate) fn property(&self, r: &Requirement, property: &str) -> bool {
-        self.at_spec.contains(&(r.id.clone(), property.to_string()))
+    pub(crate) fn property(&self, r: &Requirement, property: Property) -> bool {
+        self.at_spec.contains(&(r.id.clone(), property))
     }
 }
 
@@ -72,7 +68,7 @@ pub fn compile(design: &Design, verdicts: &[Verdict], unresolved: &[String]) -> 
     let stack = stack::Stack::new(&board.fab, &design.planes);
     let mut facts = Vec::new();
     let volts = voltage::derive(design, &merged, &mut facts);
-    let clearances = clearances::derive(design, &stack, &volts.ranges);
+    let clearances = clearances::derive(design, &stack, &volts.ranges, &mut facts);
     let p = paths::derive(design, &stack, &merged, &blocked, &mut facts);
     let mut lines = p.lines;
     lines.extend(lines::pairs(&stack, &merged, &blocked, &volts.ranges, &mut facts));
@@ -100,7 +96,7 @@ fn measure(name: String, limit: Option<Quantity>) -> Measure {
     Measure { name, measured: None, limit, at: None }
 }
 
-fn missing_text(outcomes: &[&Outcome]) -> Option<String> {
+fn missing_text<'a>(outcomes: impl IntoIterator<Item = &'a Outcome>) -> Option<String> {
     let mut parts: Vec<String> = Vec::new();
     for o in outcomes {
         if let Outcome::NotDerived { missing, reason } = o {
@@ -114,96 +110,157 @@ fn missing_text(outcomes: &[&Outcome]) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("; "))
 }
 
-/// Check's verdicts, each with what compile derived for it.
+/// What compile adds to one verdict: the limits it derived, and what it could not derive. Both can be present: a
+/// requirement with some of its numbers derived is not judged on those alone, so `missing` still stops it.
+#[derive(Default)]
+struct Refined {
+    evidence: Vec<Measure>,
+    missing: Option<String>,
+}
+
+/// The largest of the derived outcomes, named; " of those derived" when some are not.
+fn largest(what: &str, all: &[&Outcome]) -> Option<Measure> {
+    let worst =
+        all.iter().filter_map(|o| o.derived()).map(|d| (d.value, d.unit)).reduce(|a, b| if b.0 > a.0 { b } else { a });
+    let not = all.iter().filter(|o| o.derived().is_none()).count();
+    worst.map(|(w, unit)| {
+        let name = if not == 0 {
+            what.to_string()
+        } else {
+            format!("{what}, of those derived ({not} of {} not derived)", all.len())
+        };
+        measure(name, q(w, unit))
+    })
+}
+
+fn clearance(net: &str, c: &Compiled) -> Refined {
+    let rows: Vec<_> = c.clearances.iter().filter(|r| r.a.iter().chain(&r.b).any(|n| n == net)).collect();
+    if rows.is_empty() {
+        return Refined { evidence: Vec::new(), missing: Some(format!("{net} has no other net to keep clear of")) };
+    }
+    let external: Vec<&Outcome> = rows.iter().map(|r| &r.external).collect();
+    let internal: Vec<&Outcome> = rows.iter().filter_map(|r| r.internal.as_ref()).collect();
+    let mut out = Refined::default();
+    out.evidence.extend(largest("largest clearance to another net, external copper", &external));
+    out.evidence.extend(largest("largest clearance to another net, internal copper", &internal));
+    out.missing = missing_text(external.iter().chain(&internal).copied());
+    out
+}
+
+fn current(req: &Requirement, c: &Compiled) -> Option<Refined> {
+    let p = c.paths.iter().find(|p| p.req == req.id)?;
+    let mut out = Refined::default();
+    let mut outs: Vec<&Outcome> = Vec::new();
+    for l in &p.links {
+        for lw in &l.layers {
+            if let Some(w) = lw.width.as_ref() {
+                match w {
+                    Outcome::Derived(w) => out.evidence.push(measure(
+                        format!("{}{} -> {} width on {}", if l.lead { "lead " } else { "" }, l.from, l.to, lw.layer),
+                        q(w.value, w.unit),
+                    )),
+                    o => outs.push(o),
+                }
+            }
+            outs.extend(lw.current.iter());
+        }
+        if let Some(n) = &l.vias_per_change {
+            out.evidence.push(measure(format!("{} -> {} vias per layer change", l.from, l.to), q(n.value, n.unit)));
+        }
+    }
+    out.missing = missing_text(outs);
+    Some(out)
+}
+
+fn impedance(req: &Requirement, c: &Compiled) -> Refined {
+    let ls: Vec<_> = c.lines.iter().filter(|l| l.req == req.id).collect();
+    let mut out = Refined::default();
+    for l in &ls {
+        if let Some(d) = l.width.derived() {
+            out.evidence
+                .push(measure(format!("{} width on {} ({})", l.structure, l.layer, l.z_target), q(d.value, d.unit)));
+        }
+    }
+    out.missing = missing_text(ls.iter().map(|l| &l.width));
+    if out.evidence.is_empty() && out.missing.is_none() {
+        out.missing = Some("no layer it may run on has a closed form".into());
+    }
+    out
+}
+
+/// Check's verdicts, each with what compile derived for it. The match is on every property, so a property check's
+/// plan adds is a compile error here until this says what compile does for it.
 fn refine(merged: &[Requirement], verdicts: &[Verdict], c: &Compiled) -> Vec<Verdict> {
     verdicts
         .iter()
         .map(|v| {
             let mut v = v.clone();
-            if v.stage == "spec" || v.status != Status::NotChecked {
+            // Stopped by check (spec), already not derived (compile), or judged: nothing for compile to add.
+            if matches!(v.stage, Stage::Spec | Stage::Compile) || v.status != Status::NotChecked {
                 return v;
             }
             let Some(req) = merged.iter().find(|r| r.id == v.req) else { return v };
-            let mut evidence: Vec<Measure> = Vec::new();
-            let mut not_derived: Option<String> = None;
-            match (&req.body, v.property.as_str()) {
-                (ReqBody::NetReq { .. } | ReqBody::Rail { .. }, "clearance") => {
-                    let net = match &req.subject {
-                        Subject::Net { net } | Subject::Rail { net } => net.as_str(),
-                        _ => "",
-                    };
-                    let rows: Vec<_> =
-                        c.clearances.iter().filter(|r| r.a.iter().chain(&r.b).any(|n| n == net)).collect();
-                    let mut outcomes: Vec<&Outcome> = Vec::new();
-                    for (side, pick) in [("external", 0), ("internal", 1)] {
-                        let all: Vec<&Outcome> = rows
-                            .iter()
-                            .filter_map(|r| if pick == 0 { Some(&r.external) } else { r.internal.as_ref() })
-                            .collect();
-                        let worst = all.iter().filter_map(|o| o.derived()).map(|d| d.value).reduce(f64::max);
-                        if let Some(w) = worst {
-                            evidence.push(measure(format!("largest clearance to another net, {side} copper"), q(w, pcbc_model::Unit::Mm)));
-                        }
-                        outcomes.extend(all);
+            let refined = match v.property {
+                Property::Clearance => match (&req.body, &req.subject) {
+                    (ReqBody::NetReq { .. } | ReqBody::Rail { .. }, Subject::Net { net } | Subject::Rail { net }) => {
+                        clearance(net, c)
                     }
-                    if evidence.is_empty() {
-                        not_derived = missing_text(&outcomes).or_else(|| Some(format!("{net} has no other net to keep clear of")));
-                    }
-                }
-                (ReqBody::Path { .. }, "current") => {
+                    _ => return v,
+                },
+                Property::Current => {
                     if let Some(p) = c.paths.iter().find(|p| p.req == req.id) {
                         if let Some(layer) = &p.pour {
                             v.reason = format!("the {} pour on {layer} is the copper between its stations: no width is derived; its DC drop is judged at verify by padne", p.net);
                             return v;
                         }
-                        let mut outs: Vec<&Outcome> = Vec::new();
-                        for l in &p.links {
-                            for lw in &l.layers {
-                                if let Some(w) = &lw.width {
-                                    evidence.push(measure(
-                                        format!("{}{} -> {} width on {}", if l.lead { "lead " } else { "" }, l.from, l.to, lw.layer),
-                                        q(w.value, w.unit),
-                                    ));
-                                }
-                                outs.extend(lw.current.iter());
-                            }
-                            if let Some(n) = &l.vias_per_change {
-                                evidence.push(measure(format!("{} -> {} vias per layer change", l.from, l.to), q(n.value, n.unit)));
-                            }
-                        }
-                        if evidence.is_empty() {
-                            not_derived = missing_text(&outs);
-                        }
+                    }
+                    match current(req, c) {
+                        Some(r) => r,
+                        None => return v,
                     }
                 }
-                (ReqBody::Path { .. } | ReqBody::Pair { .. }, "impedance") => {
-                    let ls: Vec<_> = c.lines.iter().filter(|l| l.req == req.id).collect();
-                    for l in &ls {
-                        if let Some(d) = l.width.derived() {
-                            evidence.push(measure(format!("{} width on {} ({})", l.structure, l.layer, l.z_target), q(d.value, d.unit)));
-                        }
-                    }
-                    if evidence.is_empty() {
-                        not_derived = missing_text(&ls.iter().map(|l| &l.width).collect::<Vec<_>>())
-                            .or_else(|| Some("no layer it may run on has a closed form".into()));
-                    }
+                Property::Impedance => impedance(req, c),
+                Property::Skew => match c.timing.iter().find(|t| t.req == req.id) {
+                    Some(t) => match &t.length {
+                        Outcome::Derived(d) => Refined {
+                            evidence: vec![measure(format!("skew {} ps as length", t.skew_ps), q(d.value, d.unit))],
+                            missing: None,
+                        },
+                        o => Refined { evidence: Vec::new(), missing: missing_text([o]) },
+                    },
+                    None => return v,
+                },
+                // Check stops these at stage compile itself (the limit is not derived yet); they never reach here.
+                Property::Capacitance | Property::Creepage => return v,
+                // The requirement's own number is the limit the later stage holds: compile derives nothing for it.
+                Property::Edge
+                | Property::Span
+                | Property::Noise
+                | Property::Tolerance
+                | Property::Ripple
+                | Property::Transient
+                | Property::Topology
+                | Property::Length
+                | Property::Vias
+                | Property::Uncoupled
+                | Property::Inductance
+                | Property::Thermal
+                | Property::Separation
+                | Property::Statement => return v,
+            };
+            let had = !refined.evidence.is_empty();
+            v.evidence = refined.evidence;
+            match refined.missing {
+                Some(why) => {
+                    v.stage = Stage::Compile;
+                    v.reason = if had {
+                        format!("not derived: {why}; the evidence is only the limits compile did derive")
+                    } else {
+                        format!("not derived: {why}")
+                    };
                 }
-                (ReqBody::Pair { .. } | ReqBody::Bus { .. }, "skew") => {
-                    if let Some(t) = c.timing.iter().find(|t| t.req == req.id) {
-                        match &t.length {
-                            Outcome::Derived(d) => evidence.push(measure(format!("skew {} ps as length", t.skew_ps), q(d.value, d.unit))),
-                            o => not_derived = missing_text(&[o]),
-                        }
-                    }
-                }
-                _ => return v,
-            }
-            if let Some(why) = not_derived {
-                v.stage = "compile".into();
-                v.reason = format!("not derived: {why}");
-            } else if !evidence.is_empty() {
-                v.reason = format!("{}; compile derived the limits (evidence)", v.reason);
-                v.evidence = evidence;
+                None if had => v.reason = format!("{}; compile derived the limits (evidence)", v.reason),
+                None => {}
             }
             v
         })

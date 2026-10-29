@@ -13,7 +13,7 @@ use crate::voltage::Range;
 use crate::widths::num_input;
 use crate::Blocked;
 use pcbc_model::compiled::{CompiledLine, CompiledTiming, Derived, Input, Outcome};
-use pcbc_model::{Fact, Num, ReqBody, Requirement, Subject, Unit};
+use pcbc_model::{Fact, Num, Property, ReqBody, Requirement, Subject, Unit};
 use std::collections::BTreeMap;
 
 fn r4(v: f64) -> f64 {
@@ -36,7 +36,7 @@ pub(crate) fn pairs(
         else {
             continue;
         };
-        if blocked.any(r) || blocked.property(r, "impedance") {
+        if blocked.any(r) || blocked.property(r, Property::Impedance) {
             continue;
         }
         let at = format!("{} line {}", r.id, r.at.line);
@@ -188,7 +188,7 @@ pub(crate) fn timing(stack: &Stack, merged: &[Requirement], blocked: &Blocked) -
             ReqBody::Bus { skew_ps: Some(s), .. } => (s, None),
             _ => continue,
         };
-        if blocked.any(r) || blocked.property(r, "skew") {
+        if blocked.any(r) || blocked.property(r, Property::Skew) {
             continue;
         }
         let allowed: Vec<String> =

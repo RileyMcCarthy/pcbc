@@ -748,6 +748,7 @@ pub fn part_call() -> serde_json::Value {
         "call": "U1 = part(\"components/TI/TPS54202DDCR\"); U1(\"U1\", VIN=VIN, GND=GND, ...)",
         "reference": "one positional argument: the reference, non-empty, with no dot and no white space",
         "pins": "each pin is a keyword naming a declared net: PIN=NET",
+        "pin_names": "a part's pin names, pads and electrical types are its symbol's: `pcbc part pins <part directory>` lists them (--json for data)",
         "numeric_pin": "a pin named by a bare number is bound with p<number>= (p1=, p2=), the one spelling for it",
         "other_pin": "a pin whose name is not an identifier (3V3, I/O1, +) is bound with **{\"3V3\": V33}",
         "twice": "a pin bound twice in one call is refused",

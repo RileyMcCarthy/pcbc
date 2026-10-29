@@ -53,6 +53,9 @@ pub struct Instance {
     pub pins: BTreeMap<String, String>,
     /// Pins this instance leaves unconnected on purpose (`IO18 = NC`).
     pub no_connect: Vec<String>,
+    /// Pins the call wrote whose binding a load fact refused (`instance.pin_spelling`, `instance.pin_value`): bound to
+    /// nothing, and not reported unbound a second time (`pin.unbound`).
+    pub refused: Vec<String>,
     pub at: Span,
     pub trace: Vec<Span>,
 }

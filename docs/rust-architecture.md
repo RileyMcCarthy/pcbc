@@ -192,7 +192,8 @@ struct Fact {
 
 Every key is in the JSON of every fact (an empty list or `null` when it has nothing), so a fact has one shape. `code`
 is a `String` so a fact reads back from JSON; a test reads every crate's sources and holds every emitted code to the
-`CODES` table that `pcbc explain` prints.
+`CODES` table that `pcbc explain` prints. `CODES` lives in `pcbc-model` (`codes.rs`), beside `Fact`: every stage emits
+facts and every stage depends on the model, so no stage registers its codes in another stage's crate.
 
 There is no `suggestion` field, so a fact cannot carry one. `code` is stable across releases; `pcbc explain <code>` prints
 what it means and which statement fixes the *input* (never the fix). A warning is used for exactly one situation: a
@@ -202,7 +203,10 @@ hole in the spec without the build stopping on budgets it never had.
 ## 5. Verdicts
 
 Every requirement ends in at least one `Verdict { req, property, status: pass | fail | not_checked, stage, checker,
-evidence: [Measure], affects: [Span], reason }`, one per property it states (a requirement that states none gets one,
+evidence: [Measure], affects: [Span], reason }`, one per property it states. `property` and `stage` are closed enums
+(`pcbc_model::{Property, Stage}`, snake_case in the JSON and in the text output): check's plan and compile's refinement
+both match on them, and compile's match is exhaustive, so a property check adds does not compile until compile says
+what it does for it (a requirement that states none gets one,
 `statement`, saying so). A verdict finds the facts that block it by the fact's `req` id, never by where it was
 written (two calls of one helper line are two requirements). `Checker` names the tool and its version (`kicad-cli 10.0.1 DRC`, `ngspice 44`,
 `pcbc closed-form microstrip`), `Measure` is `{ name, measured, limit, unit, where }`, and `affects` lists the requirement
@@ -414,14 +418,35 @@ to the judge (step 5) and `pcbc tool move` to the session (step 8).
     60664-1 tables, PD2/OV II only in the Python tree), a `Thermal()` via array, and KiCad custom rules (with emit).
 14. **2 oz pad-to-track and SMD pad-to-pad.** JLC's page gives them for 1 oz; the 2 oz profiles use the 2 oz spacing
     row, and say so.
+15. **A missing input: warning or error?** §0.3 says a missing input is a fact the build stops on; compile's
+    `net.volts_not_derived` and `clearance.not_derived` (like check's `rail.partial`) are warnings, so `ok` stays true
+    and the verdicts say `not_checked` at stage `compile`. Should a clearance compile cannot derive stop the build?
+16. **A switch node's certain range.** buck's SW is certain to 5.125 V only because L1 carries 5V's range as DC; its
+    bound is 13.2 V (U1's untyped SW pin at VIN). A rating now cites the bound when the bound passes, but the certain
+    range still understates a switch node's peak. Should a net a converter's switch pin drives need `NetReq(volts=)` (or
+    `Rail(peak=)`), or should an inductor not carry a range onto a net a switching pin drives?
+17. **A pair or Path allowed onto a layer with no closed form.** node's 90 Ω pair may run on In1.Cu/In2.Cu, where no
+    coupled-stripline form exists, so its impedance verdict now stops at compile (outer widths as evidence). Keep, or
+    should such layers be excluded from the line's allowed layers (a fact) so the verdict can reach verify?
+18. **`pcbc explain` severity.** A code's severity is decided where it is emitted (`part.registration` is an error or a
+    note by case), so `CODES` does not carry one; listing it needs every emission site to name its severity statically.
 
 ## 12. Step 2, as built
 
 `pcbc compile board.star [--json]` runs check, then compile, and prints one document (`pcbc.compile/1`): check's
 `facts`, `verdicts`, `requirements`, plus `registrations` and `compiled` (`pcbc_model::compiled::Compiled`). Each
 verdict compile can say more about carries the derived limits as `evidence`, or moves to stage `compile` with
-`not derived: missing …`. Compile skips what check could not resolve (`Report::unresolved`) and every property check
-stopped at stage `spec` (a current with no temperature rise has no width).
+`not derived: missing …`. A requirement with only some of its numbers derived (a rail whose clearance to one net needs
+the board's altitude, a pair allowed onto a layer with no closed form) also moves to stage `compile` naming what is
+missing; the numbers that were derived stay as evidence, named "of those derived". Compile skips what check could not
+resolve (`Report::unresolved`) and every property check stopped at stage `spec` (a current with no temperature rise has
+no width). A property whose limit compile must derive and does not yet (`NetReq(pf_max=)`, `Isolation`'s clearance and
+creepage, open question 13) is put at stage `compile` by check itself, never at a later stage with a checker that would
+have nothing to hold.
+
+JSON words: every enum is snake_case (`{"derived": {…}}`, `{"not_derived": {…}}`, `not_checked`, `rail`), and the
+text output prints the same words. A width a requirement asks for and compile does not derive is `not_derived` in the
+record too (`LayerWidth.width`), naming the missing input (`Path(temp_rise_c=)`); `null` means nothing asked for one.
 
 ### 12.1 What compile derives
 
@@ -433,8 +458,9 @@ stopped at stage `spec` (a current with no temperature rise has no width).
 - **Clearances** (`clearances.rs`): nets with one range are a class; each pair of classes gets the voltage between them
   (the largest difference the ranges allow) and IPC-2221B Table 6-1 at it: B1 on inner copper; outer copper A5 when
   `Board(coated=True)`, else B2 (≤ 3050 m) or B3 (> 3050 m), which agree up to 30 V, so above 30 V with no
-  `Board(altitude_m=)` the external clearance is `NotDerived`. Never under the fab's `clearance_min`, and the record
-  says which governed.
+  `Board(altitude_m=)` the external clearance is `NotDerived`, and `clearance.not_derived` (one warning per missing board
+  input) names every class pair it leaves open. Never under the fab's `clearance_min`, and the record says which
+  governed.
 - **Widths** (`paths.rs`, `widths.rs`): each Path link's current (its `amps=`, or the draws past it), and per allowed
   layer the width by the profile's standard: IPC-2221B eq. 6-2 on that layer's copper (k 0.048 outer, 0.024 inner),
   IPC-2152's fits with the board-thickness and nearest-plane modifiers (extrapolations stated), or the larger; the
@@ -453,9 +479,9 @@ stopped at stage `spec` (a current with no temperature rise has no width).
 - **Ratings** (`ratings.rs`): a two-pin part's voltage across it (the largest difference its nets allow), a resistor's
   V²/R, the current a compiled Path link carries into it; a larger part's pins against ground. Judged on the certain
   range: fail only when it exceeds the rating; `not_checked` when only the bound does (naming both numbers); pass when
-  even the bound is within.
+  even the bound is within, citing the bound (the number that passes it), or the certain number where they agree.
 - **Facts**: `path.current_over_impedance`, `path.impedance_unbuildable`, `pair.impedance_unbuildable`,
-  `pair.gap_under_clearance`, `part.rating_volts`/`_amps`/`_watts`, `net.volts_not_derived`.
+  `pair.gap_under_clearance`, `part.rating_volts`/`_amps`/`_watts`, `net.volts_not_derived`, `clearance.not_derived`.
 
 ### 12.2 What each §0.7 decision changed in the examples
 

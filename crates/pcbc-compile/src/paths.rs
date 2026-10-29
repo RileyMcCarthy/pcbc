@@ -18,7 +18,7 @@ use crate::stack::Stack;
 use crate::widths::{current_width, impedance_width, num_input};
 use crate::Blocked;
 use pcbc_model::compiled::{CompiledLine, CompiledLink, CompiledPath, Derived, Input, LayerWidth, Outcome};
-use pcbc_model::{Design, Fact, PadRef, ReqBody, Requirement, Subject, Unit};
+use pcbc_model::{Design, Fact, PadRef, Property, ReqBody, Requirement, Subject, Unit};
 use std::collections::BTreeMap;
 
 /// The pads a station names and whether it is a pin of several pads named by its name.
@@ -95,11 +95,11 @@ pub(crate) fn derive(
         let allowed: Vec<String> =
             layers.clone().unwrap_or_else(|| stack.coppers().iter().map(|s| s.to_string()).collect());
         let pour = design.planes.iter().find(|p| &p.net == net).map(|p| p.layer.clone());
-        let current_ok = !blocked.property(r, "current") && pour.is_none();
+        let current_ok = !blocked.property(r, Property::Current) && pour.is_none();
         let rise = temp_rise_c.as_ref().map(|t| num_input("temp_rise_c", t, &format!("{} line {}", r.id, r.at.line)));
         // The impedance width, once per layer for the Path.
         let mut z_width: BTreeMap<String, Outcome> = BTreeMap::new();
-        if let (Some(z), false) = (z_se_ohm, blocked.property(r, "impedance")) {
+        if let (Some(z), false) = (z_se_ohm, blocked.property(r, Property::Impedance)) {
             let zi = num_input("z_se_ohm", z, &format!("{} line {}", r.id, r.at.line));
             let mut any_buildable = false;
             for layer in &allowed {
@@ -147,14 +147,21 @@ pub(crate) fn derive(
             allowed
                 .iter()
                 .map(|layer| {
-                    let current = match (amps, &rise, current_ok) {
-                        (Some(a), Some(t), true) => Some(current_width(stack, layer, a, t)),
-                        _ => None,
-                    };
+                    // A current always has an outcome: its width, or the input that would give it.
+                    let current = amps.map(|a| match (&rise, current_ok) {
+                        (Some(t), true) => current_width(stack, layer, a, t),
+                        (None, _) => Outcome::missing(
+                            &["Path(temp_rise_c=)"],
+                            format!(
+                                "{} A sets a width only with the temperature rise it may cause (path.no_temp_rise)",
+                                a.value
+                            ),
+                        ),
+                        (Some(_), false) => Outcome::missing(&[], "check stopped the Path's current at stage spec"),
+                    });
                     let impedance = z_width.get(layer).cloned();
                     let width = match (&current, &impedance) {
-                        (_, Some(Outcome::Derived(z))) => Some(z.clone()),
-                        (_, Some(Outcome::NotDerived { .. })) => None,
+                        (_, Some(z)) => Some(z.clone()),
                         (Some(Outcome::Derived(c)), None) => {
                             let governs = c.value.max(track_min.value);
                             let mut d = Derived::new(
@@ -169,9 +176,10 @@ pub(crate) fn derive(
                             if track_min.value > c.value {
                                 d = d.note("the fab's narrowest track governs: the current asks less");
                             }
-                            Some(d)
+                            Some(Outcome::Derived(d))
                         }
-                        _ => None,
+                        (Some(not), None) => Some(not.clone()),
+                        (None, None) => None,
                     };
                     LayerWidth { layer: layer.clone(), current, impedance, width }
                 })

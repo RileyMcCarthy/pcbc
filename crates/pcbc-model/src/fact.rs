@@ -24,7 +24,7 @@ pub enum Severity {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Fact {
     /// Stable dotted identifier (`path.no_temp_rise`); `pcbc explain <code>` says what it means. Every code a stage
-    /// emits is in `pcbc_check::CODES` (a test holds it).
+    /// emits is in `pcbc_model::CODES` (a test holds it).
     pub code: String,
     pub severity: Severity,
     pub subject: Option<Subject>,

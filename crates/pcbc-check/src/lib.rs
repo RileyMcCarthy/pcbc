@@ -7,7 +7,6 @@
 //! that will judge each property, or the fact (a missing input, a subject that does not resolve) that blocks it.
 
 mod circuit;
-mod codes;
 mod grounds;
 mod library;
 mod paths;
@@ -15,7 +14,7 @@ mod spec;
 mod topology;
 mod verdicts;
 
-pub use codes::{explain, CODES};
+pub use pcbc_model::codes::{explain, CODES};
 use pcbc_model::{Design, Fact, Instance, Net, PadRef, PartDef, Pin, Plane, Requirement, Severity, Verdict};
 use serde::Serialize;
 use std::collections::BTreeMap;

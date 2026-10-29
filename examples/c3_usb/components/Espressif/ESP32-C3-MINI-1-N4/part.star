@@ -6,6 +6,7 @@
 part = Component(
     name="ESP32-C3-MINI-1-N4",
     prefix="U",
+    device="ic",
     mpn="ESP32-C3-MINI-1-N4",
     manufacturer="ESPRESSIF",
     lcsc="C2838502",

@@ -44,23 +44,33 @@ fn buck_lacks_only_its_temperature_rises() {
 }
 
 #[test]
-fn c3_usb_lacks_only_its_temperature_rises() {
+/// c3_usb and node lack their temperature rises, and their Thermal() via-in-pad array has no via fill on JLC's 2- and
+/// 4-layer profiles (the page states its filled-and-capped process for 6 layers and above).
+fn c3_usb_lacks_its_temperature_rises_and_a_via_fill() {
     let (code, doc) = check("c3_usb/c3_usb.star");
     assert_eq!(code, 1);
     assert_eq!(
         errors(&doc),
-        BTreeMap::from([("path.no_temp_rise".to_string(), 2), ("thermal.no_rise".to_string(), 1)])
+        BTreeMap::from([
+            ("path.no_temp_rise".to_string(), 2),
+            ("thermal.no_rise".to_string(), 1),
+            ("thermal.via_fill".to_string(), 1)
+        ])
     );
     assert_eq!(doc["summary"]["instances"], 19);
 }
 
 #[test]
-fn node_lacks_only_its_temperature_rises() {
+fn node_lacks_its_temperature_rises_and_a_via_fill() {
     let (code, doc) = check("node/node.star");
     assert_eq!(code, 1);
     assert_eq!(
         errors(&doc),
-        BTreeMap::from([("path.no_temp_rise".to_string(), 3), ("thermal.no_rise".to_string(), 1)])
+        BTreeMap::from([
+            ("path.no_temp_rise".to_string(), 3),
+            ("thermal.no_rise".to_string(), 1),
+            ("thermal.via_fill".to_string(), 1)
+        ])
     );
     assert_eq!(doc["summary"]["instances"], 31);
 }
@@ -158,8 +168,8 @@ fn lang_names_the_standard_library_and_the_part_call() {
     assert!(!text.contains("absent when"));
 }
 
-/// The text output spells every status and basis as the JSON does, names every net a clearance covers, and a rating
-/// the bound passes cites the bound (buck's SW reaches 13.2 V by its range; 5.125 V is only what is known to set it).
+/// The text output spells every status and basis as the JSON does, names every net a clearance covers, and prints
+/// every verdict; buck's SW pin is judged on its declared 13.2 V.
 #[test]
 fn compile_text_speaks_the_jsons_words_and_hides_nothing() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
@@ -173,9 +183,11 @@ fn compile_text_speaks_the_jsons_words_and_hides_nothing() {
         assert!(!text.contains(debug), "{debug} in the text output");
     }
     assert!(!text.contains(" more]"), "a clearance's nets are all named");
-    assert!(text.contains("clearance [VIN, SW, FB, BOOT, EN] to [5V]"), "{text}");
+    assert!(text.contains("clearance [VIN, SW, FB, EN] to [5V]"), "{text}");
+    assert!(text.contains("clearance [GND] to [BOOT]: volts 20.2 V"), "{text}");
     let sw = ratings.iter().find(|l| l.contains("pin_volts_max[SW]")).unwrap();
-    assert!(sw.contains(": pass (13.2 V") && !sw.contains("5.125"), "{sw}");
+    assert!(sw.contains(": pass (13.2 V"), "{sw}");
+    assert!(text.contains("verdicts:\n") && text.contains("Rail(VIN) clearance: not_checked at verify"), "{text}");
     let (_, doc) = compile("buck/buck.star");
     let sw =
         doc["compiled"]["ratings"].as_array().unwrap().iter().find(|r| r["rating"] == "pin_volts_max[SW]").unwrap();
@@ -214,15 +226,19 @@ fn compile_derives_every_nets_voltage() {
     assert_eq!(doc["schema"], "pcbc.compile/1");
     let vbus = net(&doc, "VBUS");
     assert_eq!((vbus["basis"].as_str(), vbus["hi"].as_f64()), (Some("rail"), Some(5.25)));
+    // EN: R_EN from 3V3 (+1.5 %), the reset switch to GND and the module's untyped pin: bounded by 3V3, and no one
+    // number it surely reaches (two sources, and a switch).
     let en = net(&doc, "EN");
     assert_eq!(en["basis"], "derived");
-    assert_eq!(en["certain"][1].as_f64(), Some(3.3495), "R_EN from 3V3 (+1.5 %)");
-    let cc1 = net(&doc, "CC1");
-    assert_eq!(cc1["hi"].as_f64(), Some(0.0), "pulled down to GND, nothing else drives it");
-    // The USB data lines: the bound counts the ESD array's untyped pins at its VBUS; nothing typed sets them.
-    let dp = net(&doc, "USB_DP");
-    assert_eq!(dp["hi"].as_f64(), Some(5.25));
-    assert!(dp["certain"].is_null(), "{dp}");
+    assert_eq!(en["hi"].as_f64(), Some(3.3495));
+    assert!(en["certain"].is_null(), "{en}");
+    // CC1 and the USB data lines arrive through the connector: driven from off the board, so not derived (CC1 was
+    // [0, 0] from its pull-down alone).
+    for n in ["CC1", "USB_DP"] {
+        let v = net(&doc, n);
+        assert_eq!(v["basis"], "unknown", "{v}");
+        assert!(v["how"].as_str().unwrap().contains("off the board"), "{v}");
+    }
     assert_eq!(doc["compiled"]["width_standard"], "max");
 }
 
@@ -232,12 +248,23 @@ fn compile_derives_clearances_from_voltages() {
     let (_, doc) = compile("node/node.star");
     let rows = doc["compiled"]["clearances"].as_array().unwrap();
     assert!(!rows.is_empty());
+    let mut derived = 0;
     for r in rows {
+        if r["volts"]["not_derived"].is_object() {
+            // The connector's nets: each names its missing NetReq(volts=), once.
+            let missing = r["volts"]["not_derived"]["missing"].as_array().unwrap();
+            let mut names: Vec<&str> = missing.iter().filter_map(|m| m.as_str()).collect();
+            names.dedup();
+            assert_eq!(names.len(), missing.len(), "{r}");
+            continue;
+        }
+        derived += 1;
         let ext = &r["external"]["derived"];
         assert_eq!(ext["value"].as_f64(), Some(0.1), "B2 at up to 15 V on outer copper: {r}");
         let int = &r["internal"]["derived"];
         assert_eq!(int["value"].as_f64(), Some(0.09), "B1's 0.05 is under JLC's 0.09: the fab governs");
     }
+    assert!(derived > 0);
 }
 
 /// node's 90 ohm pair on JLC04161H-7628 at the row's 0.15 mm gap: 0.2303 mm (docs/impedance.md); inner layers have no
@@ -283,16 +310,17 @@ fn compile_builds_the_tee_of_a_multi_pad_station() {
         path["links"].as_array().unwrap().iter().filter(|l| l["lead"] == true).collect();
     assert_eq!(leads.len(), 2);
     for l in &leads {
-        assert_eq!(l["amps"]["value"].as_f64(), Some(0.5));
-        assert!(l["amps"]["notes"][0].as_str().unwrap().contains("assumption"));
+        assert_eq!(l["amps"]["derived"]["value"].as_f64(), Some(0.5));
+        assert!(l["amps"]["derived"]["notes"][0].as_str().unwrap().contains("assumption"));
     }
     let pour =
         doc["compiled"]["paths"].as_array().unwrap().iter().find(|p| p["req"] == "Path(3V3:U2.VOUT>J_LOAD.1)").unwrap();
     assert_eq!(pour["pour"], "In2.Cu", "the pour is its copper");
 }
 
-/// buck's EN is pulled to its 12 V input through R_EN: 13.2 V on a pin rated 7 V (TPS54202 section 5.1). FB is not
-/// failed: what is known to set it (the divider from 5V) is within; the regulator's own untyped pin is only a bound.
+/// buck's EN is pulled to its 12 V input through R_EN: 13.2 V on a pin rated 7 V (TPS54202 section 5.1). FB passes: what
+/// the rest of the circuit applies to it is the divider from 5V, bounded by 5.125 V (the regulator's own pin is not a
+/// source of what is applied to it).
 #[test]
 fn compile_checks_ratings_against_the_circuit() {
     let (code, doc) = compile("buck/buck.star");
@@ -307,7 +335,8 @@ fn compile_checks_ratings_against_the_circuit() {
             .clone()
     };
     assert_eq!(rating("pin_volts_max[EN]")["status"], "fail");
-    assert_eq!(rating("pin_volts_max[FB]")["status"], "not_checked");
+    assert_eq!(rating("pin_volts_max[FB]")["status"], "pass");
+    assert_eq!(rating("pin_volts_max[FB]")["value"]["derived"]["value"].as_f64(), Some(5.125));
     assert_eq!(rating("pin_volts_max[VIN]")["status"], "pass");
     let fails: Vec<&serde_json::Value> =
         doc["facts"].as_array().unwrap().iter().filter(|f| f["code"] == "part.rating_volts").collect();

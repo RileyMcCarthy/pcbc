@@ -15,7 +15,8 @@ const SYM: &str = r#"(kicad_symbol_lib (version 20251024)
     (pin power_out line (at 0 0 0) (name "VOUT") (number "3")))))"#;
 const MOD: &str = r#"(footprint "SOT" (property "LCSC Part" "C1") (pad "1" smd rect (at -1 0) (size 0.6 1)) (pad "2" smd rect (at 0 0) (size 0.6 1))
   (pad "3" smd rect (at 1 0) (size 0.6 1)) (pad "4" smd rect (at 0 2) (size 2 1)) (model "ldo.step"))"#;
-const PART: &str = r#"part = Component(name = "LDO1", prefix = "U", mpn = "LDO1", manufacturer = "Acme", lcsc = "C1")"#;
+const PART: &str =
+    r#"part = Component(name = "LDO1", prefix = "U", device = "ic", mpn = "LDO1", manufacturer = "Acme", lcsc = "C1")"#;
 
 const HEAD: &str = r#"load("@pcbc//fab/jlcpcb.star", "jlcpcb_2l_1oz")
 VIN = Power("VIN")
@@ -98,7 +99,9 @@ fn a_station_off_the_paths_net_is_an_error() {
 #[test]
 fn a_pad_number_resolves_to_its_pin() {
     let d = board("Path(\"3V3\", \"U1.3\", \"C1.1\")\nPlane(\"GND\", \"B.Cu\")\nThermal(\"U1.4\", watts = 0.5, rise_c = 20, source = \"x\")\n");
-    assert!(check(&d).ok, "{:#?}", check(&d).facts);
+    let errors: Vec<String> =
+        check(&d).facts.iter().filter(|f| f.severity == Severity::Error).map(|f| f.code.clone()).collect();
+    assert_eq!(errors, ["thermal.via_fill"], "U1.3 and U1.4 resolve; only the profile's via fill is missing");
 }
 
 #[test]
@@ -325,7 +328,12 @@ fn a_thermal_needs_a_plane_of_its_net() {
     let none = board("Thermal(\"U1.4\", watts = 0.5, rise_c = 20, source = \"x\")\n");
     assert!(codes(&none).contains(&"thermal.no_plane".to_string()));
     let poured = board("Plane(\"GND\", \"B.Cu\")\nThermal(\"U1.4\", watts = 0.5, rise_c = 20, source = \"x\")\n");
-    assert!(check(&poured).ok, "{:#?}", check(&poured).facts);
+    assert!(!codes(&poured).contains(&"thermal.no_plane".to_string()));
+    // JLC's page states its filled-and-capped via-in-pad for 6 layers and above only: the 2-layer profile offers no
+    // fill, so the via-in-pad array is refused on it (it was accepted on a VII the page does not state).
+    let r = check(&poured);
+    let f = fact(&r, "thermal.via_fill");
+    assert!(f.message.contains("jlcpcb_2l_1oz offers none"), "{}", f.message);
 }
 
 #[test]
@@ -553,7 +561,26 @@ fn a_fab_profile_is_checked_key_by_key() {
     )]);
     assert!(small.load_facts.iter().any(|f| f.code == "fab.via"), "{:#?}", small.load_facts);
     assert_eq!(ok.board.as_ref().unwrap().fab.width_standard, pcbc_model::WidthStandard::Max);
-    assert!(has(&fab_board("4.5", "", "Board(fab = F, width_standard = \"ipc2221\")\n"), "lang.keyword_elsewhere"));
+    // Direction §0.4b: the profile or Board() names the width standard; Board()'s takes its source=.
+    let named = |board_line: &str| {
+        let head = HEAD.replace(
+            "Board(fab = jlcpcb_2l_1oz)",
+            &format!("{}{board_line}", FAB.replace("DK", "4.5").replace("EXTRA", "")),
+        );
+        load(&[
+            ("board.star", &head),
+            ("parts/ldo/part.star", PART),
+            ("parts/ldo/ldo.kicad_sym", SYM),
+            ("parts/ldo/ldo.kicad_mod", MOD),
+        ])
+    };
+    let own = named("Board(fab = F, width_standard = \"ipc2221\", source = \"owner, 2026-10-28\")");
+    let fab = &own.board.as_ref().unwrap().fab;
+    assert_eq!(fab.width_standard, pcbc_model::WidthStandard::Ipc2221);
+    assert_eq!(fab.width_standard_source, pcbc_model::Source::Written { cite: Some("owner, 2026-10-28".into()) });
+    assert!(!has(&own, "board.no_source"));
+    let r = check(&named("Board(fab = F, width_standard = \"ipc2221\")"));
+    assert_eq!(fact(&r, "board.no_source").items, ["width_standard"]);
 }
 
 #[test]
@@ -635,7 +662,7 @@ fn symmetric_is_refused_where_a_turn_moves_a_pin_onto_another() {
             ("parts/ldo/part.star", PART),
             ("parts/ldo/ldo.kicad_sym", SYM),
             ("parts/ldo/ldo.kicad_mod", MOD),
-            ("parts/sw/part.star", "part = Component(name = \"SW\", prefix = \"SW\", mpn = \"S\", manufacturer = \"A\", lcsc = \"C5\", symmetric = [180])"),
+            ("parts/sw/part.star", "part = Component(name = \"SW\", prefix = \"SW\", device = \"switch\", mpn = \"S\", manufacturer = \"A\", lcsc = \"C5\", symmetric = [180])"),
             ("parts/sw/sw.kicad_sym", sym),
             ("parts/sw/sw.kicad_mod", SW_MOD),
         ])
@@ -652,7 +679,7 @@ fn symmetric_is_refused_where_a_turn_moves_a_pin_onto_another() {
         ("parts/ldo/part.star", PART),
         ("parts/ldo/ldo.kicad_sym", SYM),
         ("parts/ldo/ldo.kicad_mod", MOD),
-        ("parts/sw/part.star", "part = Component(name = \"SW\", prefix = \"SW\", mpn = \"S\", manufacturer = \"A\", lcsc = \"C5\", symmetric = [180])"),
+        ("parts/sw/part.star", "part = Component(name = \"SW\", prefix = \"SW\", device = \"switch\", mpn = \"S\", manufacturer = \"A\", lcsc = \"C5\", symmetric = [180])"),
         ("parts/sw/sw.kicad_sym", &plain),
         ("parts/sw/sw.kicad_mod", SW_MOD),
     ]);
@@ -705,7 +732,7 @@ fn a_pin_is_bound_once_by_one_spelling_or_left_nc_on_purpose() {
             ("parts/ldo/ldo.kicad_mod", MOD),
             (
                 "parts/sw/part.star",
-                "part = Component(name = \"SW\", prefix = \"SW\", mpn = \"S\", manufacturer = \"A\", lcsc = \"C5\")",
+                "part = Component(name = \"SW\", prefix = \"SW\", device = \"switch\", mpn = \"S\", manufacturer = \"A\", lcsc = \"C5\")",
             ),
             ("parts/sw/sw.kicad_sym", &plain),
             ("parts/sw/sw.kicad_mod", SW_MOD),
@@ -748,7 +775,7 @@ fn a_pin_name_that_is_another_pins_pad_is_ambiguous() {
         ("parts/ldo/ldo.kicad_mod", MOD),
         (
             "parts/x/part.star",
-            "part = Component(name = \"X\", prefix = \"J\", mpn = \"X\", manufacturer = \"A\", lcsc = \"C5\")",
+            "part = Component(name = \"X\", prefix = \"J\", device = \"connector\", mpn = \"X\", manufacturer = \"A\", lcsc = \"C5\")",
         ),
         ("parts/x/x.kicad_sym", SW_CROSS),
         ("parts/x/x.kicad_mod", SW_MOD),
@@ -881,7 +908,7 @@ fn diode(files: &[(&str, &str)], part: &str) -> crate::Report {
 
 const D_SYM: &str = r#"(kicad_symbol_lib (symbol "D" (symbol "D_1_1" (pin passive line (at 0 0 0) (name "A") (number "1")) (pin passive line (at 0 0 0) (name "K") (number "2")))))"#;
 const D_MOD: &str = r#"(footprint "D" (pad "1" smd rect (at -0.8 0) (size 0.8 0.8)) (pad "2" smd rect (at 0.8 0) (size 0.8 0.8)) (model "d.step"))"#;
-const D_PART: &str = r#"part = Component(name = "D", prefix = "D", mpn = "D", manufacturer = "A", lcsc = "C9", symbol = "d.kicad_sym", footprint = "d.kicad_mod")"#;
+const D_PART: &str = r#"part = Component(name = "D", prefix = "D", device = "diode", mpn = "D", manufacturer = "A", lcsc = "C9", symbol = "d.kicad_sym", footprint = "d.kicad_mod")"#;
 
 /// Direction §4d, the Python tree's cpl.registration: a part whose orientation matters with no JLC footprint on disk
 /// is not registered (an error); JLC's land beside it registers through JLC's own symbol's cathode, here turned 180
@@ -960,4 +987,55 @@ fn a_reference_prefix_and_a_parts_ratings_are_checked() {
         ("parts/ldo/ldo.step", "3D"),
     ]);
     assert!(has(&d, "part.rating_pins"), "amps_max is a two-pin part's rating");
+}
+
+/// A sense Path's far station on a connector is refused by the part's `device=`, never its reference prefix: the same
+/// circuit with the connector named CN1 (the refutation's sense_CN board, which passed) and J1.
+#[test]
+fn a_connector_is_its_device_not_its_prefix() {
+    let plain = SW_SYM
+        .replace("power_in line (at 0 0 0) (name \"VIN\")", "passive line (at 0 0 0) (name \"1\")")
+        .replace("power_in line (at 0 0 0) (name \"GND\")", "passive line (at 0 0 0) (name \"2\")");
+    let with = |prefix: &str, device: &str| {
+        let text = format!(
+            "{HEAD}X = part(\"parts/x\")\nX(\"{prefix}1\", p1 = V3, p2 = GND)\nPath(\"3V3\", \"U1.VOUT\", \"C1.1\", amps = 0.1, temp_rise_c = 10, source = \"x\")\nPath(\"3V3\", \"C1.1\", \"{prefix}1.1\", sense = True)\n"
+        );
+        let part = format!(
+            "part = Component(name = \"X\", prefix = \"{prefix}\", device = \"{device}\", mpn = \"X\", manufacturer = \"A\", lcsc = \"C5\")"
+        );
+        let d = load(&[
+            ("board.star", &text),
+            ("parts/ldo/part.star", PART),
+            ("parts/ldo/ldo.kicad_sym", SYM),
+            ("parts/ldo/ldo.kicad_mod", MOD),
+            ("parts/x/part.star", &part),
+            ("parts/x/x.kicad_sym", &plain),
+            ("parts/x/x.kicad_mod", SW_MOD),
+        ]);
+        check(&d).facts.into_iter().find(|f| f.code == "path.sense_backwards").map(|f| f.message)
+    };
+    for prefix in ["J", "CN"] {
+        let m = with(prefix, "connector").unwrap_or_else(|| panic!("{prefix}: a connector's pad is refused"));
+        assert!(m.contains("connector"), "{m}");
+    }
+    assert!(with("J", "jumper").is_none_or(|m| !m.contains("connector")), "a J that is a jumper is no connector");
+}
+
+/// A draw names its station by its pads: `U1.3` is pad 3, pin VOUT's only pad, so it is the station `U1.VOUT` (the
+/// refutation's `amps={"D1.1": 0.02}` for the station `D1.A`), and its current reaches the link.
+#[test]
+fn a_draw_names_its_station_by_its_pads() {
+    let d = board("Path(\"3V3\", \"C1.1\", \"U1.VOUT\", amps = {\"U1.3\": 0.2}, temp_rise_c = 10, source = \"x\")\n");
+    assert!(!has(&d, "path.draw_station"), "{:?}", codes(&d));
+    let st = [pcbc_model::PadRef::parse("C1.1").unwrap(), pcbc_model::PadRef::parse("U1.VOUT").unwrap()];
+    let draws = [(
+        pcbc_model::PadRef::parse("U1.3").unwrap(),
+        pcbc_model::Num::new(0.2, pcbc_model::Unit::A, pcbc_model::Source::Written { cite: None }),
+    )];
+    assert_eq!(d.link_amps(&st, None, &draws), [Some(0.2)]);
+    let wrong =
+        board("Path(\"3V3\", \"C1.1\", \"U1.VOUT\", amps = {\"U1.1\": 0.2}, temp_rise_c = 10, source = \"x\")\n");
+    let r = check(&wrong);
+    let f = fact(&r, "path.draw_station");
+    assert!(f.message.contains("U1.VOUT (U1.3)") && f.message.contains("pad(s) U1.1"), "{}", f.message);
 }

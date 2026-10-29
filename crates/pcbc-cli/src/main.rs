@@ -285,6 +285,27 @@ fn explain(code: Option<&str>, json: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Every verdict in words: the requirement, the property, its status and stage, the reason and the evidence.
+fn print_verdicts(verdicts: &[pcbc_model::Verdict]) {
+    if verdicts.is_empty() {
+        return;
+    }
+    println!("verdicts:");
+    for v in verdicts {
+        let property =
+            serde_json::to_value(v.property).ok().and_then(|p| p.as_str().map(str::to_string)).unwrap_or_default();
+        println!("  {} {property}: {} at {}: {}", v.req, v.status, v.stage, v.reason);
+        for m in &v.evidence {
+            let q = |x: &Option<pcbc_model::num::Quantity>| x.map(|q| format!("{} {}", q.value, q.unit.symbol()));
+            let parts: Vec<String> = [("measured", q(&m.measured)), ("limit", q(&m.limit))]
+                .into_iter()
+                .filter_map(|(k, v)| v.map(|v| format!("{k} {v}")))
+                .collect();
+            println!("      {}: {}", m.name, parts.join(", "));
+        }
+    }
+}
+
 fn print_facts(facts: &[Fact]) {
     for f in facts {
         println!("{f}");
@@ -331,6 +352,7 @@ fn compile(board: &Path, json: bool) -> ExitCode {
         }));
     } else {
         print_facts(&facts);
+        print_verdicts(&report.verdicts);
         if let Some(c) = compiled {
             print_compiled(c);
         }
@@ -388,7 +410,7 @@ fn print_compiled(c: &pcbc_model::compiled::Compiled) {
             println!("  {}: the pour on {l} is its copper", p.req);
         }
         for l in &p.links {
-            let amps = l.amps.as_ref().map(|a| format!("{} A", a.value)).unwrap_or_else(|| "no current".into());
+            let amps = l.amps.as_ref().map(outcome).unwrap_or_else(|| "no current".into());
             println!("  {} {}{} -> {}: {amps}", p.req, if l.lead { "lead " } else { "" }, l.from, l.to);
             for w in &l.layers {
                 if let Some(cur) = &w.current {
@@ -410,7 +432,8 @@ fn print_compiled(c: &pcbc_model::compiled::Compiled) {
         println!("  {} {} {} ohm on {}{r}{gap}: {}{band}", l.req, l.structure, l.z_target, l.layer, outcome(&l.width));
     }
     for t in &c.timing {
-        println!("  {} skew {} ps: {}", t.req, t.skew_ps, outcome(&t.length));
+        let when = if t.one_velocity { "" } else { " (for members of one velocity; verify judges it as time)" };
+        println!("  {} skew {} ps: {}{when}", t.req, t.skew_ps, outcome(&t.length));
     }
     for r in &c.ratings {
         println!(
@@ -485,6 +508,7 @@ fn check(board: &Path, json: bool) -> ExitCode {
         }));
     } else {
         print_facts(&report.facts);
+        print_verdicts(&report.verdicts);
         let s = &report.summary;
         println!(
             "{}: {} part(s), {} instance(s), {} net(s), {} requirement(s); {} error(s), {} warning(s), {} note(s); stamp {}",

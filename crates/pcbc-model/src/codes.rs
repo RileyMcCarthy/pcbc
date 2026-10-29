@@ -36,11 +36,11 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "net.volts_not_derived",
-        "Nets whose voltage nothing gives: no Rail, no NetReq(volts=), and no part with a rail drives them (a capacitor carries no DC); spacing to them is not derived.",
+        "Nets whose voltage compile does not derive, each with why: nothing drives it; a connector (driven from off the board); a capacitor or crystal to a net that moves (a bootstrap, a charge pump, an AC coupling: it sits at that net plus the stored charge); an inductor on a pin a part drives, or kind=\"switch\" (a switch node, past its DC levels); a device=\"other\" part; a driving pin whose part has no rail; a ground nothing ties it to. Each needs NetReq(volts=); spacing to them is not derived.",
     ),
     (
         "clearance.not_derived",
-        "Clearances between voltage classes that compile does not derive because the board does not give an input IPC-2221B's column needs (Board(altitude_m=) above 30 V on uncoated outer copper); the fact names every pair, and those requirements' clearance verdicts stop at compile.",
+        "Clearances between voltage classes that compile does not derive for want of a board input or a ground tie: Board(altitude_m=) above 30 V on uncoated outer copper (IPC-2221's B2 and B3 part there), or a Bridge() between grounds nothing ties (no voltage between their nets is defined). The fact names every pair, and those requirements' clearance verdicts stop at compile.",
     ),
     ("net.ground_volts", "NetReq(volts=) on a Ground(): a ground is the 0 V its domain is measured from."),
     ("part.duplicate_ref", "A reference is used twice."),
@@ -62,7 +62,8 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     ("part.rating_volts", "The voltage a part sees in this circuit is above its volts_max= or pin_volts_max=."),
     ("part.rating_amps", "The current a Path puts through a two-pin part is above its amps_max=."),
-    ("part.rating_watts", "The power a two-pin part dissipates at the voltage across it is above its watts_max=."),
+    ("part.rating_watts", "The power a resistor dissipates is above its watts_max=: V² / R, V the voltage across it the circuit surely reaches (both nets fixed, or a resistive divider solved at every tolerance corner; R at its high tolerance). A larger bound alone (the largest difference the two nets' ranges allow, R at its low tolerance) never fails it: that is part.rating_not_checked."),
+    ("part.rating_not_checked", "Declared ratings the circuit could not be judged against: no number the circuit surely reaches is over the rating, but its bound is, or a voltage is not known. Each item names the rating, both numbers and the missing input (NetReq(volts=), or tol_pct= on a divider's resistors)."),
     ("part.load", "A part() directory does not load (no part.star, or it does not evaluate); its instances have no library entry."),
     ("part.component_twice", "part.star declares more than one Component()."),
     ("part.value", "A generic passive's value is not a resistance or a capacitance pcbc reads (10k, 4k7, 100nF, 4u7)."),
@@ -175,7 +176,8 @@ pub const CODES: &[(&str, &str)] = &[
         "A Path's single-ended impedance needs a track under the fab's narrowest on every layer it may run on.",
     ),
     ("pair.impedance_unbuildable", "A Pair's impedance at its gap needs members under the fab's narrowest track on every layer it may run on."),
-    ("pair.gap_under_clearance", "A Pair's gap_mm= is under the clearance its two nets need (the fab's minimum, or the voltage between them)."),
+    ("pair.gap_under_clearance", "A Pair's gap_mm= is under the clearance its two nets need on a layer it may run on (the fab's minimum, or IPC-2221 Table 6-1 at the voltage between them in the board's own column: B1 inner, A5 coated, B2/B3 by altitude)."),
+    ("pair.gap_not_judged", "A Pair's gap_mm= is judged against the fab's minimum only: the clearance between its nets is not derived (a voltage not known, grounds not tied, or Board(altitude_m=) above 30 V); the fact names the missing input."),
 ];
 
 pub fn explain(code: &str) -> Option<&'static str> {

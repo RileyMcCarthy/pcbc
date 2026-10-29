@@ -2,6 +2,7 @@
 part = Component(
     name="TPS54202DDCR",
     prefix="U",
+    device="ic",
     mpn="TPS54202DDCR",
     manufacturer="Texas Instruments",
     lcsc="C191884",

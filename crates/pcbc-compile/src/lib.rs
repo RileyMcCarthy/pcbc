@@ -68,16 +68,16 @@ pub fn compile(design: &Design, verdicts: &[Verdict], unresolved: &[String]) -> 
     let stack = stack::Stack::new(&board.fab, &design.planes);
     let mut facts = Vec::new();
     let volts = voltage::derive(design, &merged, &mut facts);
-    let clearances = clearances::derive(design, &stack, &volts.ranges, &mut facts);
+    let clearances = clearances::derive(design, &stack, &volts, &mut facts);
     let p = paths::derive(design, &stack, &merged, &blocked, &mut facts);
     let mut lines = p.lines;
-    lines.extend(lines::pairs(&stack, &merged, &blocked, &volts.ranges, &mut facts));
+    lines.extend(lines::pairs(&stack, &board.environment, &merged, &blocked, &volts, &mut facts));
     let timing = lines::timing(&stack, &merged, &blocked);
-    let ratings = ratings::check(design, &volts.certain, &volts.ranges, &p.paths, &mut facts);
+    let ratings = ratings::check(design, &volts, &p.paths, &mut facts);
     let compiled = Compiled {
         width_standard: board.fab.width_standard,
         width_standard_source: board.fab.width_standard_source.clone(),
-        nets: volts.nets,
+        nets: volts.nets.clone(),
         clearances,
         paths: p.paths,
         lines,
@@ -222,10 +222,23 @@ fn refine(merged: &[Requirement], verdicts: &[Verdict], c: &Compiled) -> Vec<Ver
                 Property::Impedance => impedance(req, c),
                 Property::Skew => match c.timing.iter().find(|t| t.req == req.id) {
                     Some(t) => match &t.length {
-                        Outcome::Derived(d) => Refined {
+                        Outcome::Derived(d) if t.one_velocity => Refined {
                             evidence: vec![measure(format!("skew {} ps as length", t.skew_ps), q(d.value, d.unit))],
                             missing: None,
                         },
+                        Outcome::Derived(d) => {
+                            v.reason = format!(
+                                "{}; the members may differ in velocity (another layer or width), so the skew is judged as time at verify, the length only where they share one",
+                                v.reason
+                            );
+                            Refined {
+                                evidence: vec![measure(
+                                    format!("skew {} ps as length, for members of one velocity", t.skew_ps),
+                                    q(d.value, d.unit),
+                                )],
+                                missing: None,
+                            }
+                        }
                         o => Refined { evidence: Vec::new(), missing: missing_text([o]) },
                     },
                     None => return v,

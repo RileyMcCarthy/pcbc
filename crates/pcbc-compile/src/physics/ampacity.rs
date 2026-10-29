@@ -56,9 +56,20 @@ pub fn ipc2152_width_mm(amps: f64, rise_c: f64, t_mm: f64, board_mm: f64, plane_
     area / (t_mm / MM_PER_MIL) * MM_PER_MIL
 }
 
-/// The plated barrel's cross-section, mil²: `π drill plating` (the wall thin against the hole).
+/// IPC-2221's charts (the source of eq. 6-2) cover up to 35 A, widths up to 0.4 in, rises of 10 to 100 °C and copper
+/// of 0.5 to 3 oz/ft² (advancedpcb.com's trace width calculator, quoting IPC-2221, read 2026-10-28); 1 oz/ft² is taken
+/// as 0.035 mm, the thickness the fab profiles give 1 oz. Outside them eq. 6-2 extrapolates, and the record says so.
+pub const IPC2221_AMPS_MAX: f64 = 35.0;
+pub const IPC2221_WIDTH_MAX_MM: f64 = 0.4 * 25.4;
+pub const IPC2221_RISE_C: (f64, f64) = (10.0, 100.0);
+pub const IPC2221_COPPER_MM: (f64, f64) = (0.5 * 0.035, 3.0 * 0.035);
+
+/// The plated barrel's cross-section, mil²: the annulus `π plating (drill - plating)`, the via's drill read as the hole
+/// drilled before plating, so the plating sits inside it. JLC's capability page does not say whether its "hole size"
+/// is drilled or finished; read as finished the annulus would be `π plating (drill + plating)`, larger, so this is the
+/// smaller of the two readings: a via's current is never overstated by the convention.
 pub fn via_barrel_mil2(drill_mm: f64, plating_mm: f64) -> f64 {
-    std::f64::consts::PI * drill_mm * plating_mm / (MM_PER_MIL * MM_PER_MIL)
+    std::f64::consts::PI * plating_mm * (drill_mm - plating_mm) / (MM_PER_MIL * MM_PER_MIL)
 }
 
 /// One via's current at `rise_c`: IPC-2221B eq. 6-2's internal curve on the barrel (Brooks and Adam, *PCB Trace and
@@ -102,12 +113,18 @@ mod tests {
         assert_eq!(ipc2152_plane_modifier(Some(0.05)), ipc2152_plane_modifier(Some(0.144)), "held at the fit's edge");
     }
 
+    /// The Python tree's vector 20 took the thin-wall `π drill plating` (26.30 and 17.53 mil²: 0.707 and 0.527 A at
+    /// 10 °C). The annulus inside the drilled hole is smaller: 0.3 mm: π 0.018 0.282 = 0.015947 mm² = 24.72 mil²;
+    /// 0.2 mm: π 0.018 0.182 = 0.010292 mm² = 15.95 mil² (the refutation's hand figure); I = 0.024 10^0.44 A^0.725.
     #[test]
-    fn vector_20_one_via_at_its_rise() {
-        assert!((via_barrel_mil2(0.3, 0.018) - 26.30).abs() <= 0.01);
-        assert!((via_barrel_mil2(0.2, 0.018) - 17.53).abs() <= 0.01);
-        assert!((via_amps(0.3, 0.018, 10.0) - 0.707).abs() <= 0.002);
-        assert!((via_amps(0.2, 0.018, 10.0) - 0.527).abs() <= 0.002);
-        assert!((via_amps(0.3, 0.018, 20.0) - 0.960).abs() <= 0.002);
+    fn one_via_at_its_rise_on_the_annulus_inside_the_drilled_hole() {
+        assert!((via_barrel_mil2(0.3, 0.018) - 24.72).abs() <= 0.01, "{}", via_barrel_mil2(0.3, 0.018));
+        assert!((via_barrel_mil2(0.2, 0.018) - 15.95).abs() <= 0.01, "{}", via_barrel_mil2(0.2, 0.018));
+        let at = |a: f64, rise: f64| 0.024 * rise.powf(0.44) * a.powf(0.725);
+        assert!((via_amps(0.3, 0.018, 10.0) - at(24.72, 10.0)).abs() <= 0.001);
+        assert!((via_amps(0.2, 0.018, 10.0) - 0.492).abs() <= 0.001, "{}", via_amps(0.2, 0.018, 10.0));
+        assert!(via_amps(0.2, 0.018, 10.0) < 0.527, "smaller than the thin-wall reading");
+        // The refutation's case: 2 A on JLC's 4-layer via at 10 °C needs 5 vias (4 under the thin-wall reading).
+        assert_eq!((2.0 / via_amps(0.2, 0.018, 10.0)).ceil(), 5.0);
     }
 }

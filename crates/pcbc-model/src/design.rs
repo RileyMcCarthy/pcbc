@@ -3,8 +3,8 @@
 use crate::fab::FabProfile;
 use crate::fact::Fact;
 use crate::num::Num;
-use crate::part::PartDef;
-use crate::spec::Requirement;
+use crate::part::{PartDef, Pin};
+use crate::spec::{PadRef, Requirement};
 use crate::stamp::ReadLog;
 use crate::Span;
 use serde::{Deserialize, Serialize};
@@ -169,5 +169,66 @@ impl Design {
 
     pub fn instance(&self, reference: &str) -> Option<&Instance> {
         self.instances.iter().find(|i| i.reference == reference)
+    }
+
+    /// The pin a station `REF.X` names: `X` a pin name, else the pin that owns pad number `X`, and whether `X` was a
+    /// pad number. None when it does not resolve, or when `X` is one pin's name and another pin's pad number (check's
+    /// `spec.ambiguous_pin`). Check and compile both read stations through this.
+    pub fn station_pin(&self, s: &PadRef) -> Option<(&Instance, &PartDef, &Pin, bool)> {
+        let inst = self.instance(&s.part)?;
+        let part = self.part(&inst.part)?;
+        let by_name = part.pin(&s.pin);
+        let by_pad = part.pins.iter().find(|p| p.pads.iter().any(|n| n == &s.pin));
+        match (by_name, by_pad) {
+            (Some(a), Some(b)) if a.name != b.name => None,
+            (Some(pin), _) => Some((inst, part, pin, false)),
+            (None, Some(pin)) => Some((inst, part, pin, true)),
+            (None, None) => None,
+        }
+    }
+
+    /// The pads one station names, as `REF.PAD`, sorted: every pad of a pin named by its name, the one pad named by
+    /// its number. Empty when it does not resolve.
+    pub fn station_pads(&self, s: &PadRef) -> Vec<String> {
+        let Some((inst, _, pin, by_pad)) = self.station_pin(s) else { return Vec::new() };
+        let mut out: Vec<String> = if by_pad {
+            vec![format!("{}.{}", inst.reference, s.pin)]
+        } else {
+            pin.pads.iter().map(|n| format!("{}.{n}", inst.reference)).collect()
+        };
+        out.sort();
+        out
+    }
+
+    /// Two spellings of one station: the same pads (`D1.A` and `D1.1` when pad 1 is pin A's only pad), or the same
+    /// text.
+    pub fn same_station(&self, a: &PadRef, b: &PadRef) -> bool {
+        if a == b {
+            return true;
+        }
+        let pa = self.station_pads(a);
+        !pa.is_empty() && pa == self.station_pads(b)
+    }
+
+    /// The station of `stations` a draw (`amps={"REF.X": A}`) names, by its pads.
+    pub fn draw_station(&self, stations: &[PadRef], draw: &PadRef) -> Option<usize> {
+        stations.iter().position(|s| self.same_station(s, draw))
+    }
+
+    /// The current each link of a Path carries, first link first: its `amps=`, or with draws the sum of the draws of
+    /// the stations past it (Kirchhoff), to 1e-9 A. None on every link when the Path states no current.
+    pub fn link_amps(&self, stations: &[PadRef], amps: Option<f64>, draws: &[(PadRef, Num)]) -> Vec<Option<f64>> {
+        let at: Vec<(Option<usize>, f64)> =
+            draws.iter().map(|(s, a)| (self.draw_station(stations, s), a.value)).collect();
+        (0..stations.len().saturating_sub(1))
+            .map(|i| {
+                if draws.is_empty() {
+                    amps
+                } else {
+                    let beyond: f64 = at.iter().filter(|(j, _)| j.is_some_and(|j| j > i)).map(|(_, a)| a).sum();
+                    Some(crate::num::round_to(beyond, 9))
+                }
+            })
+            .collect()
     }
 }

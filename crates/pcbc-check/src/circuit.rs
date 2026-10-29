@@ -172,14 +172,22 @@ fn instances(idx: &Index, facts: &mut Vec<Fact>) {
                 && lcsc_reported.insert(part.key.as_str())
             {
                 let at = if part.kind == PartKind::Fetched { Some(part.defined_at.clone()) } else { at.clone() };
+                // Every instance of the part: one lcsc= on one line would make two declarations of one MPN.
+                let refs: Vec<String> =
+                    idx.design.instances.iter().filter(|i| i.part == part.key).map(|i| i.reference.clone()).collect();
                 facts.push(
                     Fact::note(
                         "part.lcsc",
                         format!(
-                            "{} ({}): no lcsc=, so {} does not place it ({}); an LCSC number is optional per part (direction §0.7)",
-                            inst.reference, part.name, a.service, a.cite
+                            "{} ({}): no lcsc=, so {} does not place {} ({}); an LCSC number is optional per part (direction §0.7), and is given on every line that declares it",
+                            refs.join(", "),
+                            part.name,
+                            a.service,
+                            if refs.len() == 1 { "it" } else { "them" },
+                            a.cite
                         ),
                     )
+                    .items(refs.iter().cloned())
                     .at(at)
                     .trace(if part.kind == PartKind::Fetched { Vec::new() } else { inst.trace.clone() })
                     .subject(Subject::Library { part: part.key.clone() }),

@@ -2,6 +2,7 @@
 part = Component(
     name="B2B-XH-A",
     prefix="J",
+    device="connector",
     mpn="B2B-XH-A(LF)(SN)",
     manufacturer="JST",
     lcsc="C158012",

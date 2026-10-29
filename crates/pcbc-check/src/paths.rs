@@ -17,7 +17,10 @@ struct P<'a> {
     /// Each station's pads (`REF.PAD`), sorted.
     st: Vec<Vec<String>>,
     amps: Option<f64>,
-    draws: &'a [(PadRef, pcbc_model::Num)],
+    /// Each draw (`amps={station: A}`) at the index of the station it names by its pads; None: it names none.
+    draws: Vec<(Option<usize>, f64)>,
+    /// Each link's current (`Design::link_amps`, the one compile reads).
+    links: Vec<Option<f64>>,
     sense: bool,
 }
 
@@ -26,7 +29,7 @@ impl P<'_> {
     /// station and nothing in between.
     fn draw_at(&self, i: usize) -> f64 {
         if !self.draws.is_empty() {
-            return self.draws.iter().filter(|(k, _)| k == &self.written[i]).map(|(_, a)| a.value).sum();
+            return self.draws.iter().filter(|(k, _)| *k == Some(i)).map(|(_, a)| a).sum();
         }
         if i == self.st.len() - 1 {
             self.amps.unwrap_or(0.0)
@@ -35,12 +38,9 @@ impl P<'_> {
         }
     }
 
-    /// The current each link carries: the draws beyond it (Kirchhoff), or the number on every link.
+    /// The current link `i` carries: the draws beyond it (Kirchhoff), or the number on every link.
     fn link_amps(&self, i: usize) -> f64 {
-        if self.draws.is_empty() {
-            return self.amps.unwrap_or(0.0);
-        }
-        ((i + 1)..self.st.len()).map(|j| self.draw_at(j)).sum()
+        self.links.get(i).copied().flatten().unwrap_or(0.0)
     }
 
     fn who(&self) -> &str {
@@ -49,7 +49,7 @@ impl P<'_> {
 }
 
 fn g(x: f64) -> String {
-    let r = (x * 1e9).round() / 1e9;
+    let r = pcbc_model::num::round_to(x, 9);
     format!("{r}")
 }
 
@@ -97,13 +97,21 @@ pub(crate) fn check(idx: &Index, facts: &mut Vec<Fact>) {
         if !on_net || idx.net(net).is_none() {
             continue; // spec.rs names the station that does not resolve or is off the net
         }
-        let p = P { req, written: stations, st, amps: amps.as_ref().map(|a| a.value), draws, sense: *sense };
+        let p = P {
+            req,
+            written: stations,
+            st,
+            amps: amps.as_ref().map(|a| a.value),
+            draws: draws.iter().map(|(s, a)| (design.draw_station(stations, s), a.value)).collect(),
+            links: design.link_amps(stations, amps.as_ref().map(|a| a.value), draws),
+            sense: *sense,
+        };
         if let Some(f) = refusal(idx, &p, net, pair_of.get(net.as_str()).copied(), bus_of.get(net.as_str()).copied()) {
             facts.push(f);
             continue;
         }
         let twice = (0..p.st.len()).any(|i| (0..i).any(|j| p.st[i] == p.st[j] || p.written[i] == p.written[j]));
-        let bad_draw = p.draws.iter().any(|(k, _)| Some(k) == p.written.first() || !p.written.contains(k));
+        let bad_draw = p.draws.iter().any(|(k, _)| matches!(k, None | Some(0)));
         if twice || bad_draw {
             continue; // spec.rs states it
         }
@@ -412,7 +420,7 @@ fn backwards(idx: &Index, net: &str, p: &P, paths: &[P]) -> Option<String> {
         let Some((r, num)) = x.split_once('.') else { continue };
         let Some(inst) = idx.instance(r) else { continue };
         let Some(part) = idx.part(&inst.part) else { continue };
-        let why = if matches!(part.prefix.as_str(), "J" | "P") {
+        let why = if part.device == pcbc_model::Device::Connector {
             Some(format!("a pad of connector {r}, where its current comes onto or off the board"))
         } else {
             part.pins

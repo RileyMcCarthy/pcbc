@@ -5,7 +5,7 @@
 # Unused GPIOs may float: they are optional_pins (the example's own edit to the fetched part.py).
 part = Component(
     name="ESP32-C3-MINI-1-N4",
-    prefix="U",
+    prefix="U", device="ic",
     mpn="ESP32-C3-MINI-1-N4",
     manufacturer="ESPRESSIF",
     lcsc="C2838502",

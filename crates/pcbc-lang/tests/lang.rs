@@ -22,7 +22,8 @@ const SYM: &str = r#"(kicad_symbol_lib (symbol "D" (symbol "D_1_1"
     (pin passive line (at 0 0 0) (name "A") (number "1")) (pin passive line (at 0 0 0) (name "K") (number "2")))))"#;
 const MOD: &str =
     r#"(footprint "D" (pad "1" smd rect (at -1 0) (size 0.6 1)) (pad "2" smd rect (at 1 0) (size 0.6 1)))"#;
-const PART: &str = r#"part = Component(name = "D", prefix = "D", mpn = "D", manufacturer = "A", lcsc = "C1")"#;
+const PART: &str =
+    r#"part = Component(name = "D", prefix = "D", device = "diode", mpn = "D", manufacturer = "A", lcsc = "C1")"#;
 const BOARD: &str = r#"load("@pcbc//fab/jlcpcb.star", "jlcpcb_2l_1oz")
 A = Net("A")
 GND = Ground("GND")
@@ -140,7 +141,7 @@ fn every_jlc_number_is_cited() {
 /// A part.star's ratings and a footprint's LCSC Part and 3D models are read with the part.
 #[test]
 fn a_part_carries_its_ratings_its_lcsc_footprint_and_its_3d_model() {
-    let part = r#"part = Component(name = "D", prefix = "D", mpn = "D", manufacturer = "A", lcsc = "C1", volts_max = 30, pin_volts_max = {"A": 5}, ratings_source = "datasheet table 1")"#;
+    let part = r#"part = Component(name = "D", prefix = "D", device = "diode", mpn = "D", manufacturer = "A", lcsc = "C1", volts_max = 30, pin_volts_max = {"A": 5}, ratings_source = "datasheet table 1")"#;
     let fp = r#"(footprint "D" (property "LCSC Part" "C1") (pad "1" smd rect (at -1 0) (size 0.6 1)) (pad "2" smd rect (at 1 0) (size 0.6 1)) (model "d.step"))"#;
     let d = dir(&[
         ("board.star", BOARD),
@@ -168,7 +169,7 @@ fn a_part_carries_its_ratings_its_lcsc_footprint_and_its_3d_model() {
 fn jlcs_own_land_is_found_by_its_lcsc_part() {
     let jlc_fp = r#"(footprint "J" (property "LCSC Part" "C1") (pad "1" smd rect (at 0 -1) (size 1 0.6)) (pad "2" smd rect (at 0 1) (size 1 0.6)))"#;
     let jlc_sym = r#"(kicad_symbol_lib (symbol "J" (property "LCSC Part" "C1") (symbol "J_1_1" (pin passive line (at 0 0 0) (name "-") (number "1")) (pin passive line (at 0 0 0) (name "+") (number "2")))))"#;
-    let part = r#"part = Component(name = "D", prefix = "D", mpn = "D", manufacturer = "A", lcsc = "C1", symbol = "d.kicad_sym", footprint = "d.kicad_mod")"#;
+    let part = r#"part = Component(name = "D", prefix = "D", device = "diode", mpn = "D", manufacturer = "A", lcsc = "C1", symbol = "d.kicad_sym", footprint = "d.kicad_mod")"#;
     let d = dir(&[
         ("board.star", BOARD),
         ("parts/d/part.star", part),

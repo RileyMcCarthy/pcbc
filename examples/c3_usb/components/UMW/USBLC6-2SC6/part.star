@@ -5,6 +5,7 @@ part = Component(
     # An ESD array in an IC package: the boards name it U3 (the fetched prefix was D; `instance.prefix` holds a
     # reference to its part's prefix).
     prefix="U",
+    device="ic",
     mpn="USBLC6-2SC6",
     manufacturer="UMW",
     lcsc="C2687116",

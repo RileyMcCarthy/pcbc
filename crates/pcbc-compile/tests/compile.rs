@@ -17,7 +17,8 @@ const SYM: &str = r#"(kicad_symbol_lib (version 20251024)
     (pin power_out line (at 0 0 0) (name "VOUT") (number "3")))))"#;
 const MOD: &str = r#"(footprint "SOT" (property "LCSC Part" "C1") (pad "1" smd rect (at -1 0) (size 0.6 1)) (pad "2" smd rect (at 0 0) (size 0.6 1))
   (pad "3" smd rect (at 1 0) (size 0.6 1)) (pad "4" smd rect (at 0 2) (size 2 1)) (model "ldo.step"))"#;
-const PART: &str = r#"part = Component(name = "LDO1", prefix = "U", mpn = "LDO1", manufacturer = "Acme", lcsc = "C1")"#;
+const PART: &str =
+    r#"part = Component(name = "LDO1", prefix = "U", device = "ic", mpn = "LDO1", manufacturer = "Acme", lcsc = "C1")"#;
 
 fn head(fab: &str) -> String {
     format!(
@@ -36,17 +37,24 @@ Rail("3V3", nominal = 3.3, tol_pct = 3, ripple_mv = 30, step_a = 0.1, step_ns = 
     )
 }
 
-fn load(fab: &str, extra: &str) -> Design {
+/// A board with extra part files, and its `Board()` line replaced when `board` is given.
+fn load_with(fab: &str, extra: &str, files: &[(&str, &str)], board: Option<&str>) -> Design {
     let dir =
         std::env::temp_dir().join(format!("pcbc-compile-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
     let _ = std::fs::remove_dir_all(&dir);
-    for (name, text) in [
-        ("board.star", format!("{}{extra}", head(fab))),
+    let mut text = format!("{}{extra}", head(fab));
+    if let Some(b) = board {
+        text = text.replace(&format!("Board(fab = {fab})"), b);
+    }
+    let mut all: Vec<(&str, String)> = vec![
+        ("board.star", text),
         ("parts/ldo/part.star", PART.to_string()),
         ("parts/ldo/ldo.kicad_sym", SYM.to_string()),
         ("parts/ldo/ldo.kicad_mod", MOD.to_string()),
         ("parts/ldo/ldo.step", "3D".to_string()),
-    ] {
+    ];
+    all.extend(files.iter().map(|(n, t)| (*n, t.to_string())));
+    for (name, text) in all {
         let path: PathBuf = dir.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, text).unwrap();
@@ -64,7 +72,11 @@ struct Out {
 }
 
 fn compile(fab: &str, extra: &str) -> Out {
-    let d = load(fab, extra);
+    compile_with(fab, extra, &[], None)
+}
+
+fn compile_with(fab: &str, extra: &str, files: &[(&str, &str)], board: Option<&str>) -> Out {
+    let d = load_with(fab, extra, files, board);
     let r = pcbc_check::check(&d);
     let o = pcbc_compile::compile(&d, &r.verdicts, &r.unresolved).expect("a board");
     Out { compiled: o.compiled, facts: o.facts, verdicts: o.verdicts, check: r.facts }
@@ -93,7 +105,8 @@ fn width(out: &Out, req: &str, link: usize, layer: &str) -> f64 {
 
 /// docs/constraints.md C.10 vector 18: 2 A at 10 C on 1 oz over the 2-layer pour at 1.53 mm: IPC-2221 0.781 over
 /// IPC-2152 0.646, so the larger is 0.781 on F.Cu; on B.Cu (the pour's own layer, no plane next to it) IPC-2152 raises
-/// it to 1.090. Vector 21: ceil(2 / 0.707) = 3 vias of 0.3 mm per layer change.
+/// it to 1.090. Vias: ceil(2 / 0.676) = 3 of 0.3 mm per layer change (vector 21 had 0.707 A on the thin-wall barrel; the annulus
+/// inside the drilled hole carries 0.676).
 #[test]
 fn a_currents_width_per_layer_by_the_profiles_standard_and_its_vias() {
     let out = compile(
@@ -105,7 +118,7 @@ fn a_currents_width_per_layer_by_the_profiles_standard_and_its_vias() {
     assert!((width(&out, req, 0, "B.Cu") - 1.090).abs() < 0.002, "{}", width(&out, req, 0, "B.Cu"));
     let link = &out.compiled.paths[0].links[0];
     assert_eq!(link.vias_per_change.as_ref().unwrap().value, 3.0);
-    assert!((link.via_amps.as_ref().unwrap().value - 0.707).abs() <= 0.002);
+    assert!((link.via_amps.as_ref().unwrap().value - 0.676).abs() <= 0.002, "{:?}", link.via_amps);
     let f = link.layers.iter().find(|l| l.layer == "F.Cu").unwrap().current.as_ref().unwrap();
     let Outcome::Derived(d) = f else { panic!() };
     assert!(d.formula.contains("IPC-2221B governs"), "{}", d.formula);
@@ -138,8 +151,8 @@ fn draws_set_each_links_current() {
         "Plane(\"GND\", \"B.Cu\")\nPath(\"3V3\", \"U1.VOUT\", \"C1.1\", \"C2.1\", amps = {\"C1.1\": 0.3, \"C2.1\": 0.2}, temp_rise_c = 10, source = \"load\")\n",
     );
     let links = &out.compiled.paths[0].links;
-    assert_eq!(links[0].amps.as_ref().unwrap().value, 0.5);
-    assert_eq!(links[1].amps.as_ref().unwrap().value, 0.2);
+    assert_eq!(value(links[0].amps.as_ref().unwrap()), 0.5);
+    assert_eq!(value(links[1].amps.as_ref().unwrap()), 0.2);
 }
 
 /// A Path on a poured net: the pour is its copper, and no width is derived.
@@ -152,6 +165,10 @@ fn a_poured_paths_copper_is_its_pour() {
     let p = &out.compiled.paths[0];
     assert_eq!(p.pour.as_deref(), Some("B.Cu"));
     assert!(p.links[0].layers.is_empty());
+    // 1 A reaches the pour from a station's pad off B.Cu through ceil(1 / 0.676) = 2 of the profile's 0.3 mm vias.
+    let n = p.links[0].vias_per_change.as_ref().expect("a pour still has its vias");
+    assert_eq!(n.value, 2.0);
+    assert!(n.notes.iter().any(|x| x.contains("pour on B.Cu")), "{:?}", n.notes);
     let v = out.verdicts.iter().find(|v| v.property == Property::Current).unwrap();
     assert!(v.reason.contains("pour"), "{}", v.reason);
 }
@@ -418,4 +435,305 @@ fn a_path_with_one_layer_not_derived_is_not_judged_on_the_others() {
         assert!(v.evidence.iter().any(|m| m.name.contains("F.Cu")), "{:#?}", v.evidence);
         assert!(v.evidence.iter().all(|m| !m.name.contains("B.Cu")), "{:#?}", v.evidence);
     }
+}
+
+// ---- Refutation round 2: voltages, ratings, grounds, pairs, skew (docs/rust-architecture.md §13) ----
+
+/// A converter IC: VIN and GND typed power_in, EN, BOOT and SW untyped (as EasyEDA's symbols type them).
+const IC_SYM: &str = r#"(kicad_symbol_lib (version 20251024)
+  (symbol "BUCK" (symbol "BUCK_1_1"
+    (pin power_in line (at 0 0 0) (name "VIN") (number "1"))
+    (pin power_in line (at 0 0 0) (name "GND") (number "2"))
+    (pin unspecified line (at 0 0 0) (name "EN") (number "3"))
+    (pin unspecified line (at 0 0 0) (name "BOOT") (number "4"))
+    (pin unspecified line (at 0 0 0) (name "SW") (number "5")))))"#;
+const IC_MOD: &str = r#"(footprint "SOT6" (pad "1" smd rect (at -1 0) (size 0.6 1)) (pad "2" smd rect (at 0 0) (size 0.6 1))
+  (pad "3" smd rect (at 1 0) (size 0.6 1)) (pad "4" smd rect (at -1 2) (size 0.6 1)) (pad "5" smd rect (at 1 2) (size 0.6 1)))"#;
+const IC_PART: &str = r#"part = Component(name = "BUCK", prefix = "U", device = "ic", mpn = "BUCK", manufacturer = "A", lcsc = "C7", pin_volts_max = {"EN": 7, "SW": 30}, ratings_source = "datasheet 5.1")"#;
+const TWO_SYM: &str = r#"(kicad_symbol_lib (version 20251024)
+  (symbol "TWO" (symbol "TWO_1_1"
+    (pin passive line (at 0 0 0) (name "1") (number "1"))
+    (pin passive line (at 0 0 0) (name "2") (number "2")))))"#;
+const TWO_MOD: &str =
+    r#"(footprint "TWO" (pad "1" smd rect (at -1 0) (size 0.6 1)) (pad "2" smd rect (at 1 0) (size 0.6 1)))"#;
+
+/// The parts of these tests: the converter, and two-pin parts of a given device under one prefix.
+fn parts(two: &[(&str, &str, &str)]) -> Vec<(String, String)> {
+    let mut out = vec![
+        ("parts/buck/part.star".to_string(), IC_PART.to_string()),
+        ("parts/buck/buck.kicad_sym".to_string(), IC_SYM.to_string()),
+        ("parts/buck/buck.kicad_mod".to_string(), IC_MOD.to_string()),
+    ];
+    for (dir, prefix, device) in two {
+        out.push((
+            format!("parts/{dir}/part.star"),
+            format!("part = Component(name = \"{dir}\", prefix = \"{prefix}\", device = \"{device}\", mpn = \"{dir}\", manufacturer = \"A\", lcsc = \"C8\")"),
+        ));
+        out.push((format!("parts/{dir}/two.kicad_sym"), TWO_SYM.to_string()));
+        out.push((format!("parts/{dir}/two.kicad_mod"), TWO_MOD.to_string()));
+    }
+    out
+}
+
+fn compile_parts(extra: &str, two: &[(&str, &str, &str)], board: Option<&str>) -> Out {
+    let files = parts(two);
+    let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    compile_with("jlcpcb_2l_1oz", extra, &refs, board)
+}
+
+/// 24 V ± 10 % into the converter: the head's other rails, and its EN, BOOT and SW nets.
+const VH: &str = "VH = Power(\"VH\")\nRail(\"VH\", nominal = 24, tol_pct = 10, source = \"x\")\n\
+    Capacitor(\"C_VH\", \"1uF\", package = \"0402\", mpn = \"X\", lcsc = \"C2\", p1 = VH, p2 = GND)\n\
+    EN = Net(\"EN\")\nBOOT = Net(\"BOOT\")\nSWN = Net(\"SWN\")\nB = part(\"parts/buck\")\n\
+    B(\"U5\", VIN = VH, GND = GND, EN = EN, BOOT = BOOT, SW = SWN)\n";
+
+fn net<'a>(out: &'a Out, name: &str) -> &'a pcbc_model::compiled::NetVoltage {
+    out.compiled.nets.iter().find(|n| n.net == name).unwrap_or_else(|| panic!("no net {name}"))
+}
+
+fn rating<'a>(out: &'a Out, reference: &str, name: &str) -> &'a pcbc_model::compiled::RatingCheck {
+    out.compiled
+        .ratings
+        .iter()
+        .find(|r| r.reference == reference && r.rating == name)
+        .unwrap_or_else(|| panic!("no rating {reference} {name}: {:#?}", out.compiled.ratings))
+}
+
+/// The refutation's buck24: BOOT sits on SW plus the boot capacitor's charge, so it is not bounded by U5's rails
+/// (26.4 V, against a truth of 28.5 to 33.4 V); and SW, an inductor on a pin U5 drives, is a switch node. Neither is
+/// derived; with their peaks written, BOOT at 33.4 V needs the board's altitude.
+#[test]
+fn a_bootstrap_node_and_a_switch_node_are_not_derived() {
+    let circuit = format!(
+        "{VH}L = part(\"parts/ind\")\nL(\"L1\", p1 = SWN, p2 = V3)\n\
+         Capacitor(\"C_BOOT\", \"100nF\", package = \"0402\", mpn = \"Y\", lcsc = \"C4\", p1 = BOOT, p2 = SWN)\n\
+         Resistor(\"R_EN\", \"100k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = VH, p2 = EN)\n"
+    );
+    let out = compile_parts(&circuit, &[("ind", "L", "inductor")], None);
+    let boot = net(&out, "BOOT");
+    assert_eq!(boot.basis, pcbc_model::compiled::VoltageBasis::Unknown, "{boot:#?}");
+    assert!(boot.how.contains("C_BOOT couples BOOT to SWN"), "{}", boot.how);
+    let sw = net(&out, "SWN");
+    assert_eq!(sw.basis, pcbc_model::compiled::VoltageBasis::Unknown);
+    assert!(sw.how.contains("L1 is an inductor on SWN") && sw.how.contains("U5.SW"), "{}", sw.how);
+    let f = out.facts.iter().find(|f| f.code == "net.volts_not_derived").expect("a fact");
+    assert!(f.items.contains(&"BOOT".to_string()) && f.items.contains(&"SWN".to_string()), "{:?}", f.items);
+    let row = out.compiled.clearances.iter().find(|c| c.b.contains(&"BOOT".to_string())).unwrap();
+    assert!(
+        matches!(&row.volts, Outcome::NotDerived { missing, .. } if missing.contains(&"NetReq(\"BOOT\", volts=)".to_string()))
+    );
+    // With the peaks written (SW at VH's 26.4 V, BOOT 7 V above it), BOOT to GND is 33.4 V: B2/B3 need the altitude.
+    let written = compile_parts(
+        &format!(
+            "{circuit}NetReq(\"SWN\", volts = 26.4, source = \"x\")\nNetReq(\"BOOT\", volts = 33.4, source = \"x\")\n"
+        ),
+        &[("ind", "L", "inductor")],
+        None,
+    );
+    let row = written
+        .compiled
+        .clearances
+        .iter()
+        .find(|c| {
+            c.a.contains(&"BOOT".to_string()) && c.b.contains(&"GND".to_string())
+                || c.b.contains(&"BOOT".to_string()) && c.a.contains(&"GND".to_string())
+        })
+        .unwrap();
+    assert!(
+        matches!(&row.external, Outcome::NotDerived { missing, .. } if missing == &["Board(altitude_m=)"]),
+        "{row:#?}"
+    );
+}
+
+/// The refutation's CC1: a connector pin and a pull-down. What drives a connector's net is off the board, so the net
+/// is not derived (it was [0, 0] from the pull-down alone).
+#[test]
+fn a_connector_net_is_not_derived_whatever_pulls_it() {
+    let out = compile_parts(
+        "CC = Net(\"CC\")\nJ = part(\"parts/conn\")\nJ(\"J9\", p1 = CC, p2 = GND)\n\
+         Resistor(\"R_CC\", \"5.1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = CC, p2 = GND)\n",
+        &[("conn", "J", "connector")],
+        None,
+    );
+    let cc = net(&out, "CC");
+    assert_eq!(cc.basis, pcbc_model::compiled::VoltageBasis::Unknown, "{cc:#?}");
+    assert!(cc.how.contains("J9") && cc.how.contains("off the board"), "{}", cc.how);
+    // A device="other" part derives nothing either: what it joins is not known.
+    let other = compile_parts(
+        "X = Net(\"X\")\nO = part(\"parts/oth\")\nO(\"Z1\", p1 = X, p2 = GND)\n\
+         Resistor(\"R_X\", \"5.1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = X, p2 = V3)\n",
+        &[("oth", "Z", "other")],
+        None,
+    );
+    assert!(net(&other, "X").how.contains("device=\"other\""), "{}", net(&other, "X").how);
+}
+
+/// A pin's rating is judged on what the rest of the circuit applies: R_EN pulls EN to VH (26.4 V) and nothing else
+/// sets it, so the 7 V rating fails; the datasheet's UVLO divider (100k over 10k) is bounded only by its sources
+/// (26.4 V: not_checked, a warning) until the resistors' tolerances are declared, then solved at their corners
+/// (26.4 × 10.1 / 109.1 = 2.444 V) and passed.
+#[test]
+fn a_pins_rating_is_judged_on_what_the_circuit_applies_and_a_divider_is_solved() {
+    let pull = format!(
+        "{VH}Resistor(\"R_EN\", \"100k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = VH, p2 = EN{{tol}})\n"
+    );
+    let bot = "Resistor(\"R_BOT\", \"10k\", package = \"0402\", mpn = \"R2\", lcsc = \"C9\", p1 = EN, p2 = GND{tol})\n";
+    let t = |s: &str, tol: &str| s.replace("{tol}", tol);
+    let up = compile_parts(&t(&pull, ""), &[], None);
+    let en = rating(&up, "U5", "pin_volts_max[EN]");
+    assert_eq!(en.status, Status::Fail, "{en:#?}");
+    assert!((value(&en.value) - 26.4).abs() < 1e-9);
+    assert!(up.facts.iter().any(|f| f.code == "part.rating_volts"));
+    let div = compile_parts(&format!("{}{}", t(&pull, ""), t(bot, "")), &[], None);
+    let en = rating(&div, "U5", "pin_volts_max[EN]");
+    assert_eq!(en.status, Status::NotChecked, "a divider without tolerances is only bounded: {en:#?}");
+    assert!(div.facts.iter().all(|f| f.code != "part.rating_volts"), "no false failure");
+    let f = div.facts.iter().find(|f| f.code == "part.rating_not_checked").expect("an unchecked rating is a fact");
+    assert!(f.items.iter().any(|i| i.starts_with("U5 pin_volts_max[EN]")), "{:?}", f.items);
+    let tol = ", tol_pct = 1, ratings_source = \"x\"";
+    let solved = compile_parts(&format!("{}{}", t(&pull, tol), t(bot, tol)), &[], None);
+    let en = rating(&solved, "U5", "pin_volts_max[EN]");
+    assert_eq!(en.status, Status::Pass, "{en:#?}");
+    assert!((value(&en.value) - 26.4 * 10.1 / 109.1).abs() < 1e-5, "{en:#?}");
+    let v = net(&solved, "EN");
+    assert!(v.hi.unwrap() > 13.0, "EN's own bound still counts U5's untyped pin, at VH: {v:#?}");
+}
+
+/// The refutation's div.star: a 10k/10k divider off VIN (5.25 V) with watts_max = 2 mW. Each resistor sees at most
+/// 2.65 V; pairing VIN's peak with MID's 0 V charged 2.756 mW and failed the build. Without tolerances the across is
+/// only bounded (not_checked); with them it is solved: 5.25 × 10.1 / 20 = 2.651 V, V² / (10k × 0.99) = 0.71 mW, a pass.
+#[test]
+fn a_dividers_resistors_are_not_charged_their_sources_whole_range() {
+    let div = |tol: &str| {
+        format!(
+            "MID = Net(\"MID\")\n\
+             Resistor(\"R1\", \"10k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = VIN, p2 = MID, watts_max = 0.002, ratings_source = \"x\"{tol})\n\
+             Resistor(\"R2\", \"10k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = MID, p2 = GND, watts_max = 0.002, ratings_source = \"x\"{tol})\n"
+        )
+    };
+    let plain = compile("jlcpcb_2l_1oz", &div(""));
+    let w = rating(&plain, "R1", "watts_max");
+    assert_eq!(w.status, Status::NotChecked, "{w:#?}");
+    assert!(plain.facts.iter().all(|f| f.code != "part.rating_watts"), "{:#?}", plain.facts);
+    let solved = compile("jlcpcb_2l_1oz", &div(", tol_pct = 1"));
+    let w = rating(&solved, "R1", "watts_max");
+    assert_eq!(w.status, Status::Pass, "{w:#?}");
+    let v = 5.25 * 10.1 / 20.0;
+    assert!((value(&w.value) - v * v / 9900.0).abs() < 1e-8, "{w:#?}");
+    let mid = net(&solved, "MID");
+    assert!((mid.hi.unwrap() - v).abs() < 1e-6 && mid.certain.is_some(), "{mid:#?}");
+}
+
+/// Two grounds nothing ties: a net measured from one has no voltage against a net measured from the other, so their
+/// clearance is not derived and a fact names the tie that would give it; a 0 R between them makes one domain.
+#[test]
+fn untied_grounds_have_no_voltage_between_them() {
+    let iso = "IG = Ground(\"ISO_GND\")\nIV = Power(\"ISO_V\")\nRail(\"ISO_V\", nominal = 3.3, tol_pct = 5, source = \"x\")\n\
+               Capacitor(\"C_ISO\", \"1uF\", package = \"0402\", mpn = \"X\", lcsc = \"C2\", p1 = IV, p2 = IG)\n";
+    let out = compile("jlcpcb_2l_1oz", iso);
+    let row = out
+        .compiled
+        .clearances
+        .iter()
+        .find(|c| c.a.contains(&"GND".to_string()) && c.b.contains(&"ISO_GND".to_string()))
+        .unwrap_or_else(|| panic!("a GND to ISO_GND row: {:#?}", out.compiled.clearances));
+    assert!(
+        matches!(&row.volts, Outcome::NotDerived { missing, .. } if missing == &["Bridge(\"GND\", \"ISO_GND\")"]),
+        "{row:#?}"
+    );
+    assert_eq!(net(&out, "ISO_V").ground.as_deref(), Some("ISO_GND"));
+    let f = out.facts.iter().find(|f| f.code == "clearance.not_derived").expect("a fact");
+    assert!(f.message.contains("Bridge(\"GND\", \"ISO_GND\")"), "{}", f.message);
+    let tied = compile(
+        "jlcpcb_2l_1oz",
+        &format!(
+            "{iso}Resistor(\"R_TIE\", \"0R\", package = \"0402\", mpn = \"R0\", lcsc = \"C5\", p1 = GND, p2 = IG)\n"
+        ),
+    );
+    assert!(tied.compiled.nets.iter().all(|n| n.ground.is_none()), "one domain: no ground named");
+    assert!(tied.compiled.clearances.iter().all(|c| c.volts.derived().is_some()), "{:#?}", tied.compiled.clearances);
+}
+
+/// A pair's gap is judged by the clearance compile derives for its nets on every layer it may run on: on a coated
+/// board that is A5's 0.13 mm, so 0.12 is under it (it was judged by B2's 0.1); above 30 V uncoated with no altitude it
+/// is not judged, and a warning says so.
+#[test]
+fn a_pairs_gap_is_judged_by_the_boards_own_clearance_column() {
+    let pair = |v: f64, gap: f64| {
+        format!(
+            "P = Net(\"D_P\")\nM = Net(\"D_N\")\nResistor(\"R1\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = P, p2 = M)\n\
+             NetReq(\"D_P\", volts = {v}, source = \"x\")\nNetReq(\"D_N\", volts = {v}, source = \"x\")\n\
+             Pair(\"D_P\", \"D_N\", z_diff_ohm = 90, z_tol_pct = 10, gap_mm = {gap}, skew_ps = 10, uncoupled_mm = 1, layers = [\"F.Cu\"], source = \"x\")\nPlane(\"GND\", \"B.Cu\")\n"
+        )
+    };
+    let coated = compile_with(
+        "jlcpcb_2l_1oz",
+        &pair(3.3, 0.12),
+        &[],
+        Some("Board(fab = jlcpcb_2l_1oz, coated = True, source = \"x\")"),
+    );
+    let f = coated.facts.iter().find(|f| f.code == "pair.gap_under_clearance").expect("under A5");
+    assert!(f.message.contains("0.13 mm") && f.message.contains("A5"), "{}", f.message);
+    let bare = compile("jlcpcb_2l_1oz", &pair(3.3, 0.12));
+    assert!(bare.facts.iter().all(|f| f.code != "pair.gap_under_clearance"), "B2 asks 0.1: {:#?}", bare.facts);
+    let high = compile("jlcpcb_2l_1oz", &pair(48.0, 0.12));
+    let f = high.facts.iter().find(|f| f.code == "pair.gap_not_judged").expect("above 30 V with no altitude");
+    assert!(f.message.contains("Board(altitude_m=)"), "{}", f.message);
+}
+
+/// A Bus's members may run on layers or widths of different velocity, so its length budget holds only for members of
+/// one velocity, and the record and the verdict say so; a Pair's coupled members share one.
+#[test]
+fn a_bus_skew_length_holds_only_for_members_of_one_velocity() {
+    let out = compile(
+        "jlcpcb_4l_1oz",
+        "A = Net(\"A\")\nB = Net(\"B\")\n\
+         Resistor(\"R1\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = A, p2 = GND)\n\
+         Resistor(\"R2\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = B, p2 = GND)\n\
+         Bus(\"A\", \"B\", skew_ps = 100, source = \"x\")\nPlane(\"GND\", \"In1.Cu\")\n",
+    );
+    let t = &out.compiled.timing[0];
+    assert!(!t.one_velocity);
+    assert!((value(&t.length) - 13.9779).abs() < 0.0001, "{t:#?}");
+    assert!(t.length.derived().unwrap().notes.iter().any(|n| n.contains("one velocity")), "{t:#?}");
+    let v = out.verdicts.iter().find(|v| v.property == Property::Skew).unwrap();
+    assert!(v.reason.contains("as time"), "{}", v.reason);
+    assert!(v.evidence[0].name.contains("one velocity"), "{:#?}", v.evidence);
+}
+
+/// IPC-2221B eq. 6-2's charts stop at 35 A, 0.4 in, 10-100 °C and 0.5-3 oz: a width past them says it extrapolates
+/// (the refutation's 30 A at 20 °C on In1.Cu: 128.8 mm, on 0.0152 mm copper).
+#[test]
+fn an_ipc2221_extrapolation_is_stated() {
+    let out = compile(
+        "jlcpcb_4l_1oz",
+        "Plane(\"GND\", \"In1.Cu\")\nPath(\"3V3\", \"U1.VOUT\", \"C1.1\", amps = 30, temp_rise_c = 20, layers = [\"In2.Cu\"], source = \"load\")\n",
+    );
+    let lw = &out.compiled.paths[0].links[0].layers[0];
+    let Some(Outcome::Derived(c)) = &lw.current else { panic!("{lw:#?}") };
+    let note = c.notes.iter().find(|n| n.contains("IPC-2221B eq. 6-2 extrapolates")).expect("a note");
+    assert!(note.contains("wider than its 10.16 mm") && note.contains("0.0152 mm copper"), "{note}");
+    let small = compile(
+        "jlcpcb_2l_1oz",
+        "Plane(\"GND\", \"B.Cu\")\nPath(\"3V3\", \"U1.VOUT\", \"C1.1\", amps = 1, temp_rise_c = 10, layers = [\"F.Cu\"], source = \"x\")\n",
+    );
+    let Some(Outcome::Derived(c)) = &small.compiled.paths[0].links[0].layers[0].current else { panic!() };
+    assert!(c.notes.iter().all(|n| !n.contains("IPC-2221B eq. 6-2 extrapolates")), "{:?}", c.notes);
+}
+
+/// Direction §0.4b: the fab profile or Board() names the width standard. A board naming IPC-2221 sizes B.Cu's 2 A at
+/// 10 °C by eq. 6-2 (0.781 mm), where the profile's "max" takes IPC-2152's 1.090 mm.
+#[test]
+fn a_board_names_its_width_standard_over_the_profiles() {
+    let path = "Plane(\"GND\", \"B.Cu\")\nPath(\"3V3\", \"U1.VOUT\", \"C1.1\", amps = 2, temp_rise_c = 10, source = \"load\")\n";
+    let own = compile_with(
+        "jlcpcb_2l_1oz",
+        path,
+        &[],
+        Some("Board(fab = jlcpcb_2l_1oz, width_standard = \"ipc2221\", source = \"owner, 2026-10-28\")"),
+    );
+    assert_eq!(own.compiled.width_standard, pcbc_model::WidthStandard::Ipc2221);
+    let req = "Path(3V3:U1.VOUT>C1.1)";
+    assert!((width(&own, req, 0, "B.Cu") - 0.781).abs() < 0.0006, "{}", width(&own, req, 0, "B.Cu"));
+    assert!((width(&compile("jlcpcb_2l_1oz", path), req, 0, "B.Cu") - 1.090).abs() < 0.002);
 }

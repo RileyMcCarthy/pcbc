@@ -46,6 +46,13 @@ pub enum Unit {
     Ratio,
     #[serde(rename = "F")]
     F,
+    #[serde(rename = "mm/ps")]
+    MmPerPs,
+    #[serde(rename = "ps/mm")]
+    PsPerMm,
+    /// IPC-2221B eq. 6-2's k: amps per (°C^0.44 · mil²^0.725).
+    #[serde(rename = "A/(C^0.44 mil2^0.725)")]
+    Ipc2221K,
 }
 
 impl Unit {
@@ -68,9 +75,23 @@ impl Unit {
             Unit::M => "m",
             Unit::Count => "",
             Unit::Dk => "Dk",
-            Unit::Ratio => "x",
+            Unit::Ratio => "ratio",
             Unit::F => "F",
+            Unit::MmPerPs => "mm/ps",
+            Unit::PsPerMm => "ps/mm",
+            Unit::Ipc2221K => "A/(C^0.44 mil2^0.725)",
         }
+    }
+}
+
+/// `v` rounded to `places` decimals, with -0 written 0: the one rounding every record uses.
+pub fn round_to(v: f64, places: i32) -> f64 {
+    let k = 10f64.powi(places);
+    let r = (v * k).round() / k;
+    if r == 0.0 {
+        0.0
+    } else {
+        r
     }
 }
 

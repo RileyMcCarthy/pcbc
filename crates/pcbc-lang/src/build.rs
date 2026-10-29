@@ -173,7 +173,7 @@ fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
                         .filter_map(|(k, v)| Some((pad(k), Num::new(v.as_f64()?, Unit::A, n.written.clone()))))
                         .collect();
                     let total = draws.iter().map(|(_, a)| a.value).sum::<f64>();
-                    (Some(Num::new((total * 1e9).round() / 1e9, Unit::A, n.written.clone())), draws)
+                    (Some(Num::new(pcbc_model::num::round_to(total, 9), Unit::A, n.written.clone())), draws)
                 }
                 _ => (n.get("amps"), Vec::new()),
             };
@@ -307,7 +307,14 @@ fn board(ctx: &Ctx, b: &Bound, at: Span) -> Built {
         design.load_facts.push(fact);
         return Ok(Ret::None);
     }
-    design.board = Some(Board { fab: *fab.clone(), environment, at });
+    let mut fab = *fab.clone();
+    // Board(width_standard=) names the standard for this board over the profile's (direction §0.4b), with the
+    // board's source=; check's board.no_source says when it has none.
+    if let Some(w) = b.str("width_standard").and_then(WidthStandard::parse) {
+        fab.width_standard = w;
+        fab.width_standard_source = written.clone();
+    }
+    design.board = Some(Board { fab, environment, at });
     Ok(Ret::None)
 }
 
@@ -447,7 +454,7 @@ fn check_via(name: &str, via: &Via, b: &Bound) -> Result<(), BuildError> {
 }
 
 fn round_mm(v: f64) -> f64 {
-    (v * 1e6).round() / 1e6
+    pcbc_model::num::round_to(v, 6)
 }
 
 /// A stack is copper and dielectric alternating, F.Cu first and B.Cu last.
@@ -540,6 +547,7 @@ fn component(ctx: &Ctx, b: &Bound, at: Span) -> Built {
     let spec = ComponentSpec {
         name: text(b, "name"),
         prefix: text(b, "prefix"),
+        device: b.str("device").and_then(pcbc_model::Device::parse),
         mpn: text(b, "mpn"),
         manufacturer: text(b, "manufacturer"),
         lcsc: b.str("lcsc").map(str::to_string),
@@ -581,6 +589,7 @@ fn ratings(b: &Bound) -> Ratings {
         pin_volts_max,
         amps_max: n("amps_max", Unit::A),
         watts_max: n("watts_max", Unit::W),
+        tol_pct: n("tol_pct", Unit::Pct),
         cite,
     }
 }
@@ -799,6 +808,7 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
         kind: PartKind::Fetched,
         name: spec.name.clone(),
         prefix: spec.prefix.clone(),
+        device: spec.device.unwrap_or(pcbc_model::Device::Other),
         mpn: spec.mpn.clone(),
         manufacturer: spec.manufacturer.clone(),
         lcsc: spec.lcsc.clone(),
@@ -972,6 +982,7 @@ fn passive(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
             kind: PartKind::Passive,
             name: mpn.clone(),
             prefix: prefix.into(),
+            device: if prefix == "R" { pcbc_model::Device::Resistor } else { pcbc_model::Device::Capacitor },
             mpn,
             manufacturer,
             lcsc,

@@ -111,21 +111,24 @@ impl std::fmt::Display for VoltageBasis {
 pub struct NetVoltage {
     pub net: String,
     pub basis: VoltageBasis,
-    /// Volts, lo <= 0 <= hi; None when unknown. An upper bound: it counts pins whose symbol does not say whether they
-    /// drive (`unspecified`, `passive`), at their part's supplies. Spacing is sized from it.
+    /// Volts, lo <= 0 <= hi; None when unknown. An upper bound: the hull of the net's sources (or a resistive
+    /// divider's tolerance corners), counting pins whose symbol does not say whether they drive at their part's
+    /// supplies. Spacing is sized from it.
     pub lo: Option<f64>,
     pub hi: Option<f64>,
-    /// The range from what is known to set the net: rails, `NetReq(volts=)`, pins typed as drivers (`output`,
-    /// `bidirectional`, `tri_state`, `power_out`, `open_collector`, `open_emitter`) and DC paths from those. Ratings are
-    /// judged on it; None when nothing certain sets the net.
+    /// A range the net surely reaches: a fixed net's own; a resistive divider's at its tolerance corners least in its
+    /// favour; or, for a net with one source and nothing that sinks DC between, that source's. A rating fails only on
+    /// it; None when no such number is known.
     pub certain: Option<(f64, f64)>,
+    /// The ground the range is measured from, on a board whose grounds are not all tied (None on a board with one).
+    pub ground: Option<String>,
     /// The derivation in words: the rail and its tolerance, or the parts and rails it was derived through.
     pub how: String,
     pub inputs: Vec<Input>,
 }
 
 /// The clearance between every net of `a` and every net of `b` (two voltage classes; `a == b` for nets of one class),
-/// from the voltage between them: IPC-2221B Table 6-1, never under the fab's own minimum.
+/// from the voltage between them: IPC-2221 Table 6-1, never under the fab's own minimum.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Clearance {
     pub a: Vec<String>,
@@ -161,7 +164,8 @@ pub struct CompiledLink {
     pub to: String,
     /// A tee lead: one pad of a multi-pad station to the tee point (direction §5b, "the tee").
     pub lead: bool,
-    pub amps: Option<Derived>,
+    /// The link's current; None when the Path states none.
+    pub amps: Option<Outcome>,
     pub layers: Vec<LayerWidth>,
     /// One via's current at the path's temperature rise, and how many vias a layer change of this link needs.
     pub via_amps: Option<Derived>,
@@ -194,12 +198,17 @@ pub struct CompiledLine {
     pub band: Option<(f64, f64)>,
 }
 
-/// A skew budget as a length: time × the slowest propagation velocity a line on the allowed layers can have.
+/// A skew budget as a length: time × the slowest propagation velocity a line on the allowed layers can have. The length
+/// bounds the skew of members that share one velocity.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CompiledTiming {
     pub req: String,
     pub skew_ps: f64,
     pub length: Outcome,
+    /// The members share one velocity by construction (a Pair: coupled, one layer at a time, one cross-section), so the
+    /// length is the whole budget. False for a Bus: its members may differ in velocity, and verify judges its skew as
+    /// time.
+    pub one_velocity: bool,
 }
 
 /// One rating of one placed part against the circuit.

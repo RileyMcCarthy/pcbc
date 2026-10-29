@@ -99,6 +99,7 @@ impl<'v> StarlarkValue<'v> for StackValue {}
 pub struct ComponentSpec {
     pub name: String,
     pub prefix: String,
+    pub device: Option<pcbc_model::Device>,
     pub mpn: String,
     pub manufacturer: String,
     pub lcsc: Option<String>,

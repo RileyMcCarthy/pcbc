@@ -80,7 +80,8 @@ pub(crate) fn check(idx: &Index, facts: &mut Vec<Fact>) {
             );
             continue;
         }
-        if br.kind == BridgeKind::Cap || idx.part(&inst.part).is_some_and(|p| p.prefix == "C") {
+        if br.kind == BridgeKind::Cap || idx.part(&inst.part).is_some_and(|p| p.device == pcbc_model::Device::Capacitor)
+        {
             facts.push(
                 Fact::note("bridge.ac", format!("{who}: {tie} is a capacitor, so the tie is AC only; {} and {} have no DC reference between them", br.a, br.b))
                     .at(Some(br.at.clone()))

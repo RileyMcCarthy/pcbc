@@ -158,17 +158,9 @@ impl<'d> Index<'d> {
         }
     }
 
-    /// The pads one station names, as `REF.PAD`, sorted: every pad of a pin named by its name, the one pad named by
-    /// its number. Empty when it does not resolve.
+    /// The pads one station names, as `REF.PAD`, sorted (`Design::station_pads`, which compile reads too).
     pub fn station_pads(&self, pad: &PadRef) -> Vec<String> {
-        let Ok(r) = self.resolve(pad) else { return Vec::new() };
-        let mut out: Vec<String> = if r.by_pad {
-            vec![format!("{}.{}", r.inst.reference, pad.pin)]
-        } else {
-            r.pin.pads.iter().map(|n| format!("{}.{n}", r.inst.reference)).collect()
-        };
-        out.sort();
-        out
+        self.design.station_pads(pad)
     }
 }
 

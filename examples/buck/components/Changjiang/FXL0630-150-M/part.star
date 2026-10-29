@@ -2,6 +2,7 @@
 part = Component(
     name="FXL0630-150-M",
     prefix="L",
+    device="inductor",
     mpn="FXL0630-150-M",
     manufacturer="Changjiang Microelectronics",
     lcsc="C177243",

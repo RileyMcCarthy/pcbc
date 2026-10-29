@@ -1,36 +1,51 @@
-//! Every net's voltage range against the board's ground (direction §0.7): a rail's from its `Rail(nominal=, tol_pct=,
-//! peak=)`, a signal's from `NetReq(volts=)` when written, else from the supplies of the parts that drive it.
+//! Every net's voltage range against its ground (direction §0.7): a rail's from its `Rail(nominal=, tol_pct=,
+//! peak=)`, a signal's from `NetReq(volts=)` when written, else derived from the parts that drive it. What a part does
+//! between its pins is its `device=` (never its reference prefix).
 //!
-//! The derivation, a fixed point over the netlist (each step only widens a range, so it ends):
+//! **Fixed nets** are the grounds (0 V), the rails and the declared signals. Every other net belongs to a **DC group**:
+//! the nets joined by two-pin parts that conduct DC (resistor, inductor, bead, fuse, thermistor, switch, jumper, diode,
+//! LED). A group's voltage comes from its **sources**: the fixed nets those parts reach, and the pins of ICs and
+//! transistors on it that may drive (an `output`/`bidirectional`/`tri_state`/`power_out` pin sets a level; an
+//! `unspecified`/`passive`/`free`/`open_collector`/`open_emitter` pin may), each at the supplies on its part's other
+//! pins (owner, §0.7: "derived from the supply of the parts that drive it"). An `input`, `no_connect` or `power_in`
+//! pin takes a level and sets none.
 //!
-//! - A part of more than two pins drives a net through a pin, at the range of the rails bound to its other pins: a
-//!   pin cannot swing past its part's supplies. A pin its symbol types as a driver (`output`, `bidirectional`,
-//!   `tri_state`, `power_out`, `open_collector`, `open_emitter`) sets the net's **certain** range; a pin typed
-//!   `unspecified`, `passive` or `free` may or may not drive, so it widens only the **bound**; an `input`,
-//!   `power_in` or `no_connect` pin drives nothing.
-//! - A two-pin part that conducts DC (`DC_TWO_PIN`: a resistor, inductor, bead, fuse, switch, jumper or diode) carries
-//!   the range of the net on its other pin, certain where that net's is.
-//! - A capacitor carries no DC; a connector's pins are driven from off the board. Neither derives a voltage: such a
-//!   net needs `NetReq(volts=)`.
+//! - **The bound** (what spacing is sized from, and what passes a rating) is the hull of the sources, 0 V included: a
+//!   network of resistors, conductors and diodes between sources cannot leave the range of its sources (the maximum
+//!   principle), whatever the parts' values. A resistive group whose every resistor declares `tol_pct=` is bounded
+//!   tighter: its node voltages at every corner of the tolerances (each one is monotonic in each resistance, so the
+//!   extremes are at corners).
+//! - **The certain range** (what a rating fails on) is a number the net surely reaches: a fixed net's range; a
+//!   resistive group's at the tolerance corners least in its favour; or a group with exactly one source and nothing
+//!   that sinks DC (no `power_in` pin, no pin that may drive, no diode, LED or switch between): the source's range.
+//!   Anything else has none, and a rating only its bound exceeds is `not_checked`.
 //!
-//! Spacing is sized from the bound (it can only be wider than the truth); ratings are judged on the certain range,
-//! and a bound that alone exceeds a rating is `not_checked`, naming the pins that set it.
+//! A group's voltage is **not derived** — the net needs `NetReq(volts=)` — where the derivation's premise fails, each
+//! named in the record:
 //!
-//! Every range holds 0 V (a board is also off), so the voltage between two nets is the largest difference their
-//! ranges allow, and a +12 V and a -12 V net are 24 V (+ tolerance) apart.
+//! - a connector on it: it is driven from off the board;
+//! - a capacitor or crystal to a net that is not fixed: it sits at that net's voltage plus the stored charge (a
+//!   bootstrap, a charge pump's flying capacitor, an AC coupling), which a DC derivation does not bound;
+//! - an inductor on a net a part's pin drives, or a net declared `kind="switch"`: a switch node, which L·di/dt takes
+//!   past its DC levels (a diode's drop below ground, a boost's flyback above its output);
+//! - a part whose `device=` is `other`, or a two-terminal kind with more than two pins: what it joins is not known;
+//! - a driving pin whose part has no rail on its other pins; a `Power()` with no `Rail()`.
+//!
+//! **Grounds.** Grounds joined by a part that conducts DC or by a `Bridge()` (not `kind="cap"`) are one domain. On a
+//! board with more than one, a net is measured from the domain its two-pin parts and its single-ground parts reach;
+//! a net that reaches none, or several, has no voltage, and the voltage between nets of two domains is not derived
+//! (nothing defines one ground against the other).
+//!
+//! Every range holds 0 V (a board is also off), so between two nets that share no derivation the voltage is the
+//! largest difference their ranges allow: a +12 V and a -12 V rail are 24 V (+ tolerance) apart.
 
 use pcbc_model::compiled::{Input, NetVoltage, VoltageBasis};
-use pcbc_model::{Design, Fact, NetKind, PartDef, ReqBody, Requirement, Subject, Unit};
-use std::collections::BTreeMap;
+use pcbc_model::{BridgeKind, Design, Device, Fact, NetKind, ReqBody, Requirement, Subject, Unit};
+use std::collections::{BTreeMap, BTreeSet};
 
-/// Two-pin parts that conduct DC between their pins, by reference prefix.
-pub(crate) const DC_TWO_PIN: &[&str] = &["R", "L", "FB", "F", "SW", "S", "JP", "D", "LED"];
-/// Parts whose pins are driven from off the board.
-pub(crate) const CONNECTOR: &[&str] = &["J", "P", "CN", "CON", "X"];
-/// Symbol pin types that take a level and never set one.
-const NOT_DRIVING: &[&str] = &["input", "power_in", "no_connect"];
-/// Symbol pin types that set a level.
-const DRIVING: &[&str] = &["output", "bidirectional", "tri_state", "power_out", "open_collector", "open_emitter"];
+/// Above this many resistors in one group, its tolerance corners are not enumerated (2^n solves): the group is
+/// bounded by its sources.
+const MAX_CORNER_RESISTORS: usize = 12;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Range {
@@ -39,11 +54,13 @@ pub(crate) struct Range {
 }
 
 impl Range {
+    const ZERO: Range = Range { lo: 0.0, hi: 0.0 };
+
     fn union(&self, o: &Range) -> Range {
         Range { lo: self.lo.min(o.lo), hi: self.hi.max(o.hi) }
     }
 
-    /// The largest voltage between a net of this range and one of `o`'s.
+    /// The largest voltage between a net of this range and one of `o`'s, when nothing relates the two.
     pub fn across(&self, o: &Range) -> f64 {
         (self.hi - o.lo).max(o.hi - self.lo)
     }
@@ -54,6 +71,9 @@ impl Range {
     }
 }
 
+/// A node voltage as a weighted sum of fixed nets' voltages (a resistive divider's solution).
+type Form = BTreeMap<String, f64>;
+
 fn cite(r: &Requirement) -> String {
     match &r.cite {
         Some(c) => format!("{} line {} (source: {c})", r.id, r.at.line),
@@ -61,49 +81,147 @@ fn cite(r: &Requirement) -> String {
     }
 }
 
-/// One net's voltage as found so far.
+/// A net whose voltage is given: a ground, a rail, or a declared signal.
 #[derive(Clone, Debug)]
-struct Known {
-    bound: Range,
-    certain: Option<Range>,
+struct Fixed {
+    range: Range,
     basis: VoltageBasis,
     how: String,
     inputs: Vec<Input>,
 }
 
-pub(crate) struct Voltages {
-    pub nets: Vec<NetVoltage>,
-    /// The bound of each net with a voltage: what spacing is sized from.
-    pub ranges: BTreeMap<String, Range>,
-    /// The certain range of each net that has one: what ratings are judged on.
-    pub certain: BTreeMap<String, Range>,
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Drive {
+    /// `input`, `no_connect`: takes a level, draws no current to speak of.
+    Input,
+    /// `power_in`: takes a level and draws current.
+    PowerIn,
+    /// Sets a level at its part's supplies.
+    Sets,
+    /// Its symbol does not say whether it drives.
+    May,
 }
 
-fn union_opt(a: Option<Range>, b: Option<Range>) -> Option<Range> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(a.union(&b)),
-        (a, b) => a.or(b),
+fn drive(etype: &str) -> Drive {
+    match etype {
+        "input" | "no_connect" => Drive::Input,
+        "power_in" => Drive::PowerIn,
+        "output" | "bidirectional" | "tri_state" | "power_out" => Drive::Sets,
+        _ => Drive::May,
     }
 }
 
-pub(crate) fn derive(design: &Design, merged: &[Requirement], facts: &mut Vec<Fact>) -> Voltages {
-    let mut known: BTreeMap<String, Known> = BTreeMap::new();
-    let fixed_known = |range: Range, basis: VoltageBasis, how: String, inputs: Vec<Input>| Known {
-        bound: range.clone(),
-        certain: Some(range),
-        basis,
-        how,
-        inputs,
+/// What one part does to one net.
+#[derive(Clone, Debug)]
+enum Att {
+    /// A two-pin part that conducts DC to `other`.
+    Dc { inst: usize, other: String, device: Device, ohms: Option<f64>, tol: Option<f64> },
+    /// A capacitor or crystal to `other`.
+    Couple { inst: usize, other: String },
+    /// A pin of an IC or transistor; its supply is the range of the fixed nets on its part's other pins.
+    Pin { inst: usize, pin: String, etype: String, drive: Drive, supply: Result<(Range, Vec<String>), String> },
+    /// A connector's pin.
+    Offboard { inst: usize },
+    /// A part whose effect is not known.
+    Opaque { inst: usize, why: String },
+}
+
+impl Att {
+    fn inst(&self) -> usize {
+        match self {
+            Att::Dc { inst, .. }
+            | Att::Couple { inst, .. }
+            | Att::Pin { inst, .. }
+            | Att::Offboard { inst }
+            | Att::Opaque { inst, .. } => *inst,
+        }
+    }
+}
+
+/// One net of a group, as analysed.
+#[derive(Clone, Debug)]
+struct NetResult {
+    bound: Range,
+    certain: Option<Range>,
+    how: String,
+}
+
+/// A group's analysis.
+#[derive(Clone, Debug)]
+enum Group {
+    Unknown(Vec<String>),
+    Known {
+        nets: BTreeMap<String, NetResult>,
+        /// A resistive group with every tolerance declared: each member's form at every tolerance corner.
+        corners: Option<Vec<BTreeMap<String, Form>>>,
+    },
+}
+
+/// The voltage between two nets.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Between {
+    Known {
+        /// An upper bound on the largest voltage between them.
+        bound: f64,
+        /// A voltage surely reached between them, when one is known.
+        certain: Option<f64>,
+        how: String,
+    },
+    NotKnown {
+        missing: Vec<String>,
+        reason: String,
+    },
+}
+
+pub(crate) struct Voltages<'a> {
+    pub nets: Vec<NetVoltage>,
+    /// The bound of each net with a voltage: what spacing is sized from.
+    pub ranges: BTreeMap<String, Range>,
+    design: &'a Design,
+    fixed: BTreeMap<String, Fixed>,
+    att: BTreeMap<String, Vec<Att>>,
+    /// Each non-fixed net's group index, and the groups (their members).
+    group_of: BTreeMap<String, usize>,
+    groups: Vec<Vec<String>>,
+    analysed: Vec<Group>,
+    /// Each net's ground domain (None: unknown); the domains' names.
+    domain: BTreeMap<String, Option<usize>>,
+    domain_names: Vec<String>,
+}
+
+pub(crate) fn derive<'a>(design: &'a Design, merged: &[Requirement], facts: &mut Vec<Fact>) -> Voltages<'a> {
+    let fixed = fixed_nets(design, merged);
+    let att = attachments(design, &fixed);
+    let (group_of, groups) = dc_groups(design, &fixed, &att);
+    let (domain, domain_names) = domains(design);
+    let mut v = Voltages {
+        nets: Vec::new(),
+        ranges: BTreeMap::new(),
+        design,
+        fixed,
+        att,
+        group_of,
+        groups,
+        analysed: Vec::new(),
+        domain,
+        domain_names,
     };
+    v.analysed = (0..v.groups.len()).map(|g| v.analyse(g, None)).collect();
+    v.record(facts);
+    v
+}
+
+fn fixed_nets(design: &Design, merged: &[Requirement]) -> BTreeMap<String, Fixed> {
+    let mut fixed: BTreeMap<String, Fixed> = BTreeMap::new();
     for net in design.nets.iter().filter(|n| n.kind == NetKind::Ground) {
-        known.insert(
+        fixed.insert(
             net.name.clone(),
-            fixed_known(
-                Range { lo: 0.0, hi: 0.0 },
-                VoltageBasis::Ground,
-                "a Ground(): the 0 V its domain is measured from".into(),
-                Vec::new(),
-            ),
+            Fixed {
+                range: Range::ZERO,
+                basis: VoltageBasis::Ground,
+                how: "a Ground(): the 0 V its domain is measured from".into(),
+                inputs: Vec::new(),
+            },
         );
     }
     for r in merged {
@@ -126,172 +244,792 @@ pub(crate) fn derive(design: &Design, merged: &[Requirement], facts: &mut Vec<Fa
                     inputs.push(Input::new("peak", p.value, Unit::V, cite(r)));
                     how.push_str(&format!(", peak {} V", p.value));
                 }
-                known.insert(net.clone(), fixed_known(range, VoltageBasis::Rail, how, inputs));
+                fixed.insert(net.clone(), Fixed { range, basis: VoltageBasis::Rail, how, inputs });
             }
             (Subject::Net { net }, ReqBody::NetReq { volts: Some(v), .. }) => {
                 let is_signal = design.net(net).is_some_and(|n| !matches!(n.kind, NetKind::Power | NetKind::Ground));
                 if is_signal {
-                    known.insert(
+                    fixed.insert(
                         net.clone(),
-                        fixed_known(
-                            Range { lo: v.value.min(0.0), hi: v.value.max(0.0) },
-                            VoltageBasis::Declared,
-                            format!("NetReq(volts={}) written on the net", v.value),
-                            vec![Input::new("volts", v.value, Unit::V, cite(r))],
-                        ),
+                        Fixed {
+                            range: Range { lo: v.value.min(0.0), hi: v.value.max(0.0) },
+                            basis: VoltageBasis::Declared,
+                            how: format!("NetReq(volts={}) written on the net", v.value),
+                            inputs: vec![Input::new("volts", v.value, Unit::V, cite(r))],
+                        },
                     );
                 }
             }
             _ => {}
         }
     }
-    let parts: BTreeMap<&str, &PartDef> = design.library.iter().map(|p| (p.key.as_str(), p)).collect();
-    let mut on: BTreeMap<&str, Vec<(usize, &str)>> = BTreeMap::new();
-    for (i, inst) in design.instances.iter().enumerate() {
-        for (pin, net) in &inst.pins {
-            on.entry(net.as_str()).or_default().push((i, pin.as_str()));
-        }
-    }
-    let fixed: Vec<String> = known.keys().cloned().collect();
-    for _ in 0..=design.nets.len() {
-        let mut changed = false;
-        for net in &design.nets {
-            if fixed.contains(&net.name) || net.kind == NetKind::Power {
-                continue;
-            }
-            let mut bound: Option<Range> = None;
-            let mut certain: Option<Range> = None;
-            let mut because: Vec<String> = Vec::new();
-            for &(i, pin) in on.get(net.name.as_str()).map(Vec::as_slice).unwrap_or(&[]) {
-                let inst = &design.instances[i];
-                let Some(part) = parts.get(inst.part.as_str()) else { continue };
-                let prefix = part.prefix.to_uppercase();
-                if CONNECTOR.contains(&prefix.as_str()) {
-                    continue;
-                }
-                if part.pins.len() == 2 {
-                    if !DC_TWO_PIN.contains(&prefix.as_str()) {
-                        continue;
-                    }
-                    let other = inst.pins.iter().find(|(p, _)| p.as_str() != pin).map(|(_, n)| n.as_str());
-                    let Some(k) = other.and_then(|o| known.get(o)) else { continue };
-                    bound = union_opt(bound, Some(k.bound.clone()));
-                    certain = union_opt(certain, k.certain.clone());
-                    because.push(format!("{} ({}) from {}", inst.reference, part.name, other.unwrap_or_default()));
-                } else {
-                    let etype = part.pin(pin).map(|p| p.etype.as_str()).unwrap_or("");
-                    if NOT_DRIVING.contains(&etype) {
-                        continue;
-                    }
-                    let mut supply: Option<Range> = None;
-                    let mut rails: Vec<&str> = Vec::new();
-                    for (p, n) in &inst.pins {
-                        if p.as_str() == pin {
-                            continue;
-                        }
-                        if let Some(k) = known.get(n).filter(|k| k.basis == VoltageBasis::Rail) {
-                            supply = union_opt(supply, Some(k.bound.clone()));
-                            if !rails.contains(&n.as_str()) {
-                                rails.push(n);
-                            }
-                        }
-                    }
-                    let Some(s) = supply else { continue };
-                    let sure = DRIVING.contains(&etype);
-                    bound = union_opt(bound, Some(s.clone()));
-                    if sure {
-                        certain = union_opt(certain, Some(s));
-                    }
-                    because.push(format!(
-                        "{}.{pin} ({}, {}{}) on its rail(s) {}",
-                        inst.reference,
-                        part.name,
-                        if etype.is_empty() { "untyped" } else { etype },
-                        if sure { "" } else { ": may drive" },
-                        rails.join(", ")
-                    ));
-                }
-            }
-            let Some(b) = bound else { continue };
-            let zero = Range { lo: 0.0, hi: 0.0 };
-            let b = b.union(&zero);
-            let c = certain.map(|c| c.union(&zero));
-            let prev = known.get(&net.name).map(|k| (k.bound.clone(), k.certain.clone()));
-            if prev != Some((b.clone(), c.clone())) {
-                changed = true;
-                because.sort();
-                because.dedup();
-                let how = format!("derived from the parts that drive it: {}", because.join("; "));
-                known.insert(
-                    net.name.clone(),
-                    Known { bound: b, certain: c, basis: VoltageBasis::Derived, how, inputs: Vec::new() },
-                );
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-    let mut out = Voltages { nets: Vec::new(), ranges: BTreeMap::new(), certain: BTreeMap::new() };
-    let mut unknown: Vec<&str> = Vec::new();
-    for net in &design.nets {
-        match known.get(&net.name) {
-            Some(k) => {
-                out.ranges.insert(net.name.clone(), k.bound.clone());
-                if let Some(c) = &k.certain {
-                    out.certain.insert(net.name.clone(), c.clone());
-                }
-                out.nets.push(NetVoltage {
-                    net: net.name.clone(),
-                    basis: k.basis,
-                    lo: Some(round(k.bound.lo)),
-                    hi: Some(round(k.bound.hi)),
-                    certain: k.certain.as_ref().map(|c| (round(c.lo), round(c.hi))),
-                    how: k.how.clone(),
-                    inputs: k.inputs.clone(),
-                });
-            }
-            None => {
-                if net.kind != NetKind::Power {
-                    unknown.push(&net.name);
-                }
-                out.nets.push(NetVoltage {
-                    net: net.name.clone(),
-                    basis: VoltageBasis::Unknown,
-                    lo: None,
-                    hi: None,
-                    certain: None,
-                    how: if net.kind == NetKind::Power {
-                        "a Power() with no Rail(nominal=, tol_pct=)".into()
-                    } else {
-                        "no Rail, no NetReq(volts=), and no part with a rail drives it".into()
-                    },
-                    inputs: Vec::new(),
-                });
-            }
-        }
-    }
-    if !unknown.is_empty() {
-        facts.push(
-            Fact::warning(
-                "net.volts_not_derived",
-                format!(
-                    "{} net(s) have no voltage: {}; nothing gives one (no NetReq(volts=), and no part with a rail drives them: a capacitor carries no DC, a connector is driven from off the board), so no spacing to them is derived",
-                    unknown.len(),
-                    unknown.join(", ")
-                ),
-            )
-            .items(unknown.iter().map(|s| s.to_string())),
-        );
-    }
-    out
+    fixed
 }
 
-pub(crate) fn round(v: f64) -> f64 {
-    let r = (v * 1e6).round() / 1e6;
-    if r == 0.0 {
-        0.0
-    } else {
+/// What every part does to every net it touches.
+fn attachments(design: &Design, fixed: &BTreeMap<String, Fixed>) -> BTreeMap<String, Vec<Att>> {
+    let mut att: BTreeMap<String, Vec<Att>> = BTreeMap::new();
+    for (i, inst) in design.instances.iter().enumerate() {
+        let Some(part) = design.part(&inst.part) else { continue };
+        let d = part.device;
+        let mut push = |net: &str, a: Att| att.entry(net.to_string()).or_default().push(a);
+        if d.active() {
+            for (pin, net) in &inst.pins {
+                let etype = part.pin(pin).map(|p| p.etype.clone()).unwrap_or_default();
+                let dr = drive(&etype);
+                let mut supply: Option<Range> = None;
+                let mut names: Vec<String> = Vec::new();
+                for (p, n) in &inst.pins {
+                    if p == pin || n == net {
+                        continue;
+                    }
+                    let Some(f) = fixed.get(n) else { continue };
+                    let counts = match d {
+                        // A transistor joins its pins: a closed switch puts one pin at another's net.
+                        Device::Transistor => true,
+                        _ => matches!(f.basis, VoltageBasis::Rail | VoltageBasis::Ground),
+                    };
+                    if counts {
+                        supply = Some(supply.map_or(f.range.clone(), |s| s.union(&f.range)));
+                        if !names.contains(n) {
+                            names.push(n.clone());
+                        }
+                    }
+                }
+                let supply = match supply {
+                    Some(s)
+                        if names.iter().any(|n| fixed[n].basis != VoltageBasis::Ground) || d == Device::Transistor =>
+                    {
+                        Ok((s, names))
+                    }
+                    _ => Err(format!(
+                        "{}.{pin} ({}) may drive it, and none of {}'s other pins is on a Rail()",
+                        inst.reference, part.name, inst.reference
+                    )),
+                };
+                push(net, Att::Pin { inst: i, pin: pin.clone(), etype, drive: dr, supply });
+            }
+            continue;
+        }
+        if d == Device::Connector {
+            for net in inst.pins.values() {
+                push(net, Att::Offboard { inst: i });
+            }
+            continue;
+        }
+        let two_terminal = d.conducts_dc() || d.couples_ac();
+        if d == Device::Other || (two_terminal && part.pins.len() != 2) {
+            let why = if d == Device::Other {
+                format!(
+                    "{} ({}) is device=\"other\": what it does between its pins is not known",
+                    inst.reference, part.name
+                )
+            } else {
+                format!(
+                    "{} ({}) is a {d} with {} pins: which of them it joins is not known",
+                    inst.reference,
+                    part.name,
+                    part.pins.len()
+                )
+            };
+            for net in inst.pins.values() {
+                push(net, Att::Opaque { inst: i, why: why.clone() });
+            }
+            continue;
+        }
+        let nets: Vec<&String> = part.pins.iter().filter_map(|p| inst.pins.get(&p.name)).collect();
+        let [a, b] = nets.as_slice() else { continue };
+        if a == b {
+            continue;
+        }
+        let ohms = inst.quantity.as_ref().filter(|q| q.unit == Unit::Ohm && q.value > 0.0).map(|q| q.value);
+        let tol = part.ratings.tol_pct.as_ref().map(|t| t.value);
+        for (x, y) in [(a, b), (b, a)] {
+            let at = if d.conducts_dc() {
+                Att::Dc { inst: i, other: (*y).clone(), device: d, ohms, tol }
+            } else {
+                Att::Couple { inst: i, other: (*y).clone() }
+            };
+            push(x, at);
+        }
+    }
+    att
+}
+
+/// The DC groups: nets that are not fixed, joined by parts that conduct DC.
+fn dc_groups(
+    design: &Design,
+    fixed: &BTreeMap<String, Fixed>,
+    att: &BTreeMap<String, Vec<Att>>,
+) -> (BTreeMap<String, usize>, Vec<Vec<String>>) {
+    let mut group_of: BTreeMap<String, usize> = BTreeMap::new();
+    let mut groups: Vec<Vec<String>> = Vec::new();
+    for net in &design.nets {
+        if fixed.contains_key(&net.name) || group_of.contains_key(&net.name) {
+            continue;
+        }
+        let g = groups.len();
+        let mut members = vec![net.name.clone()];
+        group_of.insert(net.name.clone(), g);
+        let mut i = 0;
+        while i < members.len() {
+            for a in att.get(&members[i]).map(Vec::as_slice).unwrap_or(&[]) {
+                if let Att::Dc { other, .. } = a {
+                    if !fixed.contains_key(other) && !group_of.contains_key(other) {
+                        group_of.insert(other.clone(), g);
+                        members.push(other.clone());
+                    }
+                }
+            }
+            i += 1;
+        }
+        groups.push(members);
+    }
+    (group_of, groups)
+}
+
+/// Ground domains (grounds joined by a part that conducts DC, or by a `Bridge()` that is not `kind="cap"`), and each
+/// net's domain: on a board with one domain (or none), every net is in it.
+fn domains(design: &Design) -> (BTreeMap<String, Option<usize>>, Vec<String>) {
+    let grounds: Vec<&str> =
+        design.nets.iter().filter(|n| n.kind == NetKind::Ground).map(|n| n.name.as_str()).collect();
+    let mut parent: Vec<usize> = (0..grounds.len()).collect();
+    fn find(p: &mut [usize], x: usize) -> usize {
+        let mut r = x;
+        while p[r] != r {
+            r = p[r];
+        }
+        p[x] = r;
         r
     }
+    let idx = |n: &str| grounds.iter().position(|g| *g == n);
+    let tie = |p: &mut Vec<usize>, a: &str, b: &str| {
+        if let (Some(x), Some(y)) = (idx(a), idx(b)) {
+            let (rx, ry) = (find(p, x), find(p, y));
+            if rx != ry {
+                p[rx.max(ry)] = rx.min(ry);
+            }
+        }
+    };
+    for inst in &design.instances {
+        let Some(part) = design.part(&inst.part) else { continue };
+        if part.device.conducts_dc() && part.pins.len() == 2 {
+            let nets: Vec<&String> = inst.pins.values().collect();
+            if let [a, b] = nets.as_slice() {
+                tie(&mut parent, a, b);
+            }
+        }
+    }
+    for br in &design.bridges {
+        let through_cap = br
+            .via
+            .first()
+            .and_then(|r| design.instance(r))
+            .and_then(|i| design.part(&i.part))
+            .is_some_and(|p| p.device == Device::Capacitor);
+        if br.kind != BridgeKind::Cap && !through_cap {
+            tie(&mut parent, &br.a, &br.b);
+        }
+    }
+    let mut roots: Vec<usize> = Vec::new();
+    let mut of_ground: BTreeMap<String, usize> = BTreeMap::new();
+    for (i, g) in grounds.iter().enumerate() {
+        let r = find(&mut parent, i);
+        let d = match roots.iter().position(|x| *x == r) {
+            Some(d) => d,
+            None => {
+                roots.push(r);
+                roots.len() - 1
+            }
+        };
+        of_ground.insert(g.to_string(), d);
+    }
+    let names: Vec<String> = (0..roots.len())
+        .map(|d| grounds.iter().filter(|g| of_ground[**g] == d).copied().collect::<Vec<_>>().join("+"))
+        .collect();
+    let mut out: BTreeMap<String, Option<usize>> = BTreeMap::new();
+    if roots.len() <= 1 {
+        for n in &design.nets {
+            out.insert(n.name.clone(), Some(0));
+        }
+        return (out, names);
+    }
+    // Per net: the grounds its two-pin parts reach (through other nets, not through a ground), and the ground of each
+    // larger part on it that touches one domain only.
+    let mut two_pin: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    let mut single: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
+    for inst in &design.instances {
+        let Some(part) = design.part(&inst.part) else { continue };
+        let nets: Vec<&str> = inst.pins.values().map(String::as_str).collect();
+        if part.pins.len() == 2 {
+            if let [a, b] = nets.as_slice() {
+                two_pin.entry(a).or_default().push(b);
+                two_pin.entry(b).or_default().push(a);
+            }
+        } else {
+            let doms: BTreeSet<usize> = nets.iter().filter_map(|n| of_ground.get(*n).copied()).collect();
+            if doms.len() == 1 {
+                for n in &nets {
+                    single.entry(n).or_default().extend(doms.iter().copied());
+                }
+            }
+        }
+    }
+    for net in &design.nets {
+        if let Some(d) = of_ground.get(&net.name) {
+            out.insert(net.name.clone(), Some(*d));
+            continue;
+        }
+        let mut seen: BTreeSet<&str> = BTreeSet::from([net.name.as_str()]);
+        let mut todo: Vec<&str> = vec![net.name.as_str()];
+        let mut found: BTreeSet<usize> = BTreeSet::new();
+        while let Some(n) = todo.pop() {
+            found.extend(single.get(n).into_iter().flatten().copied());
+            for m in two_pin.get(n).map(Vec::as_slice).unwrap_or(&[]) {
+                if let Some(d) = of_ground.get(*m) {
+                    found.insert(*d);
+                } else if seen.insert(m) {
+                    todo.push(m);
+                }
+            }
+        }
+        out.insert(net.name.clone(), if found.len() == 1 { found.into_iter().next() } else { None });
+    }
+    (out, names)
+}
+
+/// Solve a resistive group's node voltages as forms over the fixed nets. `g` holds one conductance per resistor, in
+/// `edges` order.
+fn solve(members: &[String], edges: &[(usize, Result<usize, String>)], g: &[f64]) -> Option<BTreeMap<String, Form>> {
+    let n = members.len();
+    let mut sources: Vec<String> = Vec::new();
+    for (_, b) in edges {
+        if let Err(f) = b {
+            if !sources.contains(f) {
+                sources.push(f.clone());
+            }
+        }
+    }
+    let k = sources.len();
+    let mut m = vec![vec![0.0; n + k]; n];
+    for (e, (a, b)) in edges.iter().enumerate() {
+        let c = g[e];
+        m[*a][*a] += c;
+        match b {
+            Ok(b) => {
+                m[*b][*b] += c;
+                m[*a][*b] -= c;
+                m[*b][*a] -= c;
+            }
+            Err(f) => {
+                let j = sources.iter().position(|s| s == f).expect("listed");
+                m[*a][n + j] += c;
+            }
+        }
+    }
+    for col in 0..n {
+        let piv = (col..n).max_by(|x, y| m[*x][col].abs().total_cmp(&m[*y][col].abs()))?;
+        if m[piv][col].abs() < 1e-300 {
+            return None;
+        }
+        m.swap(col, piv);
+        let p = m[col][col];
+        for x in m[col].iter_mut() {
+            *x /= p;
+        }
+        for r in 0..n {
+            if r != col && m[r][col] != 0.0 {
+                let f = m[r][col];
+                let row = m[col].clone();
+                for (x, y) in m[r].iter_mut().zip(row) {
+                    *x -= f * y;
+                }
+            }
+        }
+    }
+    Some(
+        members
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                (name.clone(), sources.iter().enumerate().map(|(j, s)| (s.clone(), m[i][n + j])).collect())
+            })
+            .collect(),
+    )
+}
+
+impl<'a> Voltages<'a> {
+    fn fixed_range(&self, net: &str) -> Range {
+        self.fixed.get(net).map(|f| f.range.clone()).unwrap_or(Range::ZERO)
+    }
+
+    /// A form's range over its sources' ranges.
+    fn form_range(&self, form: &Form) -> Range {
+        let mut r = Range::ZERO;
+        let (mut lo, mut hi) = (0.0, 0.0);
+        for (s, w) in form {
+            let f = self.fixed_range(s);
+            lo += (w * f.lo).min(w * f.hi);
+            hi += (w * f.lo).max(w * f.hi);
+        }
+        r.lo = r.lo.min(lo);
+        r.hi = r.hi.max(hi);
+        r
+    }
+
+    /// The largest value of `a - b` over the sources' ranges, either sign.
+    fn form_across(&self, a: &Form, b: &Form) -> f64 {
+        let mut d: Form = a.clone();
+        for (s, w) in b {
+            *d.entry(s.clone()).or_default() -= w;
+        }
+        let side = |sign: f64| -> f64 {
+            d.iter()
+                .map(|(s, w)| {
+                    let f = self.fixed_range(s);
+                    (sign * w * f.lo).max(sign * w * f.hi)
+                })
+                .sum()
+        };
+        side(1.0).max(side(-1.0))
+    }
+
+    /// Analyse one group; `exclude` leaves out one instance's pins as sources (a rating judges what the rest of the
+    /// circuit applies to a part, not what the part itself drives).
+    fn analyse(&self, g: usize, exclude: Option<usize>) -> Group {
+        let design = self.design;
+        let members = &self.groups[g];
+        let refname = |i: usize| design.instances[i].reference.clone();
+        let mut poison: Vec<String> = Vec::new();
+        let mut sources: Vec<(String, Range, bool)> = Vec::new(); // (who, range, sets a level surely)
+        let mut fixed_sources: BTreeSet<&str> = BTreeSet::new();
+        let mut may = false;
+        let mut sinks = false;
+        let mut blocking = false; // a diode, LED or switch between
+        let mut resistive = true;
+        let mut tol_all = true;
+        let mut because: Vec<String> = Vec::new();
+        let mut edges: Vec<(usize, Result<usize, String>)> = Vec::new();
+        let mut edge_parts: Vec<(usize, Option<f64>, Option<f64>)> = Vec::new();
+        let mut seen_inst: BTreeSet<usize> = BTreeSet::new();
+        for (mi, net) in members.iter().enumerate() {
+            match design.net(net).map(|n| n.kind) {
+                Some(NetKind::Power) => poison.push(format!("{net} is a Power() with no Rail(nominal=, tol_pct=)")),
+                Some(NetKind::Switch) => poison.push(format!(
+                    "{net} is declared kind=\"switch\": a switch node swings past its DC levels, so its peak is NetReq(\"{net}\", volts=)'s"
+                )),
+                _ => {}
+            }
+            let atts = self.att.get(net).map(Vec::as_slice).unwrap_or(&[]);
+            let drives_here = atts.iter().any(|a| matches!(a, Att::Pin { drive: Drive::Sets | Drive::May, .. }));
+            for a in atts {
+                let excluded = exclude == Some(a.inst());
+                match a {
+                    Att::Offboard { inst } => poison.push(format!(
+                        "{} ({}) is a connector on {net}: what drives it is off the board",
+                        refname(*inst),
+                        design.part(&design.instances[*inst].part).map_or("", |p| p.name.as_str())
+                    )),
+                    Att::Opaque { why, .. } => poison.push(why.clone()),
+                    Att::Couple { inst, other } => {
+                        if !self.fixed.contains_key(other) {
+                            poison.push(format!(
+                                "{} couples {net} to {other}, which is not fixed: {net} sits at {other}'s voltage plus the stored charge (a bootstrap, a charge pump, an AC coupling), which a DC derivation does not bound",
+                                refname(*inst)
+                            ));
+                        }
+                    }
+                    Att::Dc { inst, other, device, ohms, tol } => {
+                        if *device == Device::Inductor && drives_here {
+                            let pins: Vec<String> = atts
+                                .iter()
+                                .filter_map(|x| match x {
+                                    Att::Pin { inst, pin, drive: Drive::Sets | Drive::May, .. } => {
+                                        Some(format!("{}.{pin}", refname(*inst)))
+                                    }
+                                    _ => None,
+                                })
+                                .collect();
+                            poison.push(format!(
+                                "{} is an inductor on {net}, which {} drive(s): a switch node, which L·di/dt takes past its DC levels (a diode's drop below ground, a boost's flyback above its output)",
+                                refname(*inst),
+                                pins.join(", ")
+                            ));
+                        }
+                        if matches!(device, Device::Diode | Device::Led | Device::Switch) {
+                            blocking = true;
+                        }
+                        let first = seen_inst.insert(*inst);
+                        if *device != Device::Resistor || ohms.is_none() {
+                            resistive = false;
+                        }
+                        if tol.is_none() {
+                            tol_all = false;
+                        }
+                        if let Some(f) = self.fixed.get(other) {
+                            if fixed_sources.insert(other.as_str()) {
+                                sources.push((other.clone(), f.range.clone(), true));
+                            }
+                            edges.push((mi, Err(other.clone())));
+                            edge_parts.push((*inst, *ohms, *tol));
+                            because.push(format!("{} ({device}) from {other}", refname(*inst)));
+                        } else if first {
+                            let j = members.iter().position(|m| m == other).expect("one group");
+                            edges.push((mi, Ok(j)));
+                            edge_parts.push((*inst, *ohms, *tol));
+                        }
+                    }
+                    Att::Pin { inst, pin, etype, drive, supply } => {
+                        if excluded {
+                            continue;
+                        }
+                        match drive {
+                            Drive::Input => {}
+                            Drive::PowerIn => sinks = true,
+                            Drive::Sets | Drive::May => match supply {
+                                Err(why) => poison.push(why.clone()),
+                                Ok((range, rails)) => {
+                                    let sure = *drive == Drive::Sets;
+                                    may |= !sure;
+                                    sources.push((format!("{}.{pin}", refname(*inst)), range.clone(), sure));
+                                    because.push(format!(
+                                        "{}.{pin} ({}{}) at {}",
+                                        refname(*inst),
+                                        if etype.is_empty() { "untyped" } else { etype },
+                                        if sure { "" } else { ": may drive" },
+                                        rails.join(", ")
+                                    ));
+                                }
+                            },
+                        }
+                    }
+                }
+            }
+        }
+        if !poison.is_empty() {
+            poison.sort();
+            poison.dedup();
+            return Group::Unknown(poison);
+        }
+        if sources.is_empty() {
+            return Group::Unknown(vec![format!(
+                "nothing drives {}: no Rail, no NetReq(volts=), no part with a supply on it, and no part that conducts DC to a net with a voltage",
+                members.join(", ")
+            )]);
+        }
+        because.sort();
+        because.dedup();
+        let hull = sources.iter().fold(Range::ZERO, |acc, (_, r, _)| acc.union(r));
+        let pin_sources = sources.iter().any(|(w, _, _)| w.contains('.'));
+        let mut nets: BTreeMap<String, NetResult> = BTreeMap::new();
+        let mut corners: Option<Vec<BTreeMap<String, Form>>> = None;
+        if resistive && !pin_sources && !sinks && !edges.is_empty() {
+            let nominal: Vec<f64> = edge_parts.iter().map(|(_, o, _)| 1.0 / o.unwrap_or(f64::INFINITY)).collect();
+            let nom = solve(members, &edges, &nominal);
+            // One tolerance per resistor (a part appears once per edge it makes, and a resistor between two members
+            // makes one edge).
+            let n_res = edge_parts.len();
+            if fixed_sources.len() == 1 {
+                // One source and no current path to another: every node sits at the source, whatever the values.
+                let only = fixed_sources.iter().next().expect("one").to_string();
+                corners = Some(vec![members.iter().map(|m| (m.clone(), Form::from([(only.clone(), 1.0)]))).collect()]);
+            } else if tol_all && n_res <= MAX_CORNER_RESISTORS {
+                let mut all = Vec::new();
+                for bits in 0..(1u32 << n_res) {
+                    let gs: Vec<f64> = edge_parts
+                        .iter()
+                        .enumerate()
+                        .map(|(e, (_, o, t))| {
+                            let t = t.unwrap_or(0.0) / 100.0;
+                            let r = o.unwrap_or(f64::INFINITY) * if bits >> e & 1 == 1 { 1.0 + t } else { 1.0 - t };
+                            1.0 / r
+                        })
+                        .collect();
+                    if let Some(f) = solve(members, &edges, &gs) {
+                        all.push(f);
+                    }
+                }
+                if !all.is_empty() {
+                    corners = Some(all);
+                }
+            }
+            for m in members {
+                let nominal_text = nom.as_ref().and_then(|f| f.get(m)).map(|f| {
+                    let terms: Vec<String> = f.iter().map(|(s, w)| format!("{} × {s}", round4(*w))).collect();
+                    terms.join(" + ")
+                });
+                let (bound, certain, how) = match &corners {
+                    Some(all) if fixed_sources.len() == 1 => {
+                        let r = self.form_range(&all[0][m]);
+                        (
+                            r.clone(),
+                            Some(r),
+                            "through resistors from one source and nothing else: no DC current flows, so it sits at the source".to_string(),
+                        )
+                    }
+                    Some(all) => {
+                        let ranges: Vec<Range> = all.iter().map(|c| self.form_range(&c[m])).collect();
+                        let bound = ranges.iter().fold(Range::ZERO, |a, r| a.union(r));
+                        let lo = ranges.iter().map(|r| r.lo).fold(f64::NEG_INFINITY, f64::max).min(0.0);
+                        let hi = ranges.iter().map(|r| r.hi).fold(f64::INFINITY, f64::min).max(0.0);
+                        (
+                            bound,
+                            Some(Range { lo, hi }),
+                            format!(
+                                "a resistive divider: {} at nominal values, bounded at the corners of every resistor's tol_pct=",
+                                nominal_text.unwrap_or_default()
+                            ),
+                        )
+                    }
+                    None => (
+                        hull.clone(),
+                        None,
+                        format!(
+                            "a resistive divider: {} at nominal values; {}, so it is bounded by its sources",
+                            nominal_text.unwrap_or_default(),
+                            if tol_all {
+                                format!("more than {MAX_CORNER_RESISTORS} resistors")
+                            } else {
+                                "a resistor in it declares no tol_pct=".to_string()
+                            }
+                        ),
+                    ),
+                };
+                nets.insert(
+                    m.clone(),
+                    NetResult { bound, certain, how: format!("{how} (through {})", because.join("; ")) },
+                );
+            }
+            return Group::Known { nets, corners };
+        }
+        let single = sources.len() == 1 && sources[0].2 && !may && !sinks && !blocking;
+        let certain = single.then(|| sources[0].1.clone());
+        for m in members {
+            nets.insert(
+                m.clone(),
+                NetResult {
+                    bound: hull.clone(),
+                    certain: certain.clone(),
+                    how: format!(
+                        "from the parts that drive {}: {}{}",
+                        if members.len() > 1 { "its DC group" } else { "it" },
+                        because.join("; "),
+                        if single {
+                            String::new()
+                        } else {
+                            "; the hull of its sources (nothing settles one number it surely reaches)".to_string()
+                        }
+                    ),
+                },
+            );
+        }
+        Group::Known { nets, corners: None }
+    }
+
+    /// The bound and the certain range of a net, and why when unknown.
+    fn view(&self, net: &str, exclude: Option<usize>) -> Result<(Range, Option<Range>), String> {
+        if let Some(f) = self.fixed.get(net) {
+            return Ok((f.range.clone(), Some(f.range.clone())));
+        }
+        if self.domain_names.len() > 1 && self.domain.get(net).copied().flatten().is_none() {
+            return Err(self.no_ground(net));
+        }
+        let Some(&g) = self.group_of.get(net) else { return Err(format!("{net} is not a net of the board")) };
+        let touches =
+            |i: usize| self.groups[g].iter().any(|m| self.att.get(m).is_some_and(|a| a.iter().any(|x| x.inst() == i)));
+        let group = match exclude {
+            Some(i) if touches(i) => self.analyse(g, exclude),
+            _ => self.analysed[g].clone(),
+        };
+        match group {
+            Group::Unknown(why) => Err(why.join("; ")),
+            Group::Known { nets, .. } => {
+                let r = &nets[net];
+                Ok((r.bound.clone(), r.certain.clone()))
+            }
+        }
+    }
+
+    fn no_ground(&self, net: &str) -> String {
+        format!(
+            "its ground is not known: the board's grounds are not tied ({}), and {net}'s two-pin parts and single-ground parts reach none of them, or several",
+            self.domain_names.join("; ")
+        )
+    }
+
+    /// The voltage between two nets.
+    pub(crate) fn between(&self, a: &str, b: &str) -> Between {
+        let need = |n: &str, why: String| Between::NotKnown {
+            missing: vec![format!("NetReq(\"{n}\", volts=)")],
+            reason: format!("{n}'s voltage is not known: {why}"),
+        };
+        let (ra, ca) = match self.view(a, None) {
+            Ok(x) => x,
+            Err(why) => return need(a, why),
+        };
+        let (rb, cb) = match self.view(b, None) {
+            Ok(x) => x,
+            Err(why) => return need(b, why),
+        };
+        if let Some(why) = self.cross_domain(a, b) {
+            return why;
+        }
+        let _ = (ca, cb);
+        match (self.form(a), self.form(b)) {
+            (Some(fa), Some(fb)) => {
+                // One group's corners are one set of tolerances: its nets are paired corner by corner. Two groups'
+                // tolerances are independent: every pair of corners.
+                let same = self.group_of.contains_key(a) && self.group_of.get(a) == self.group_of.get(b);
+                let values: Vec<f64> = if same {
+                    fa.iter().zip(fb.iter()).map(|(x, y)| self.form_across(x, y)).collect()
+                } else {
+                    fa.iter()
+                        .flat_map(|x| fb.iter().map(move |y| (x, y)))
+                        .map(|(x, y)| self.form_across(x, y))
+                        .collect()
+                };
+                let (lo, hi) =
+                    values.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+                Between::Known {
+                    bound: round(hi),
+                    certain: Some(round(lo)),
+                    how: "solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner".into(),
+                }
+            }
+            _ => Between::Known {
+                bound: round(ra.across(&rb)),
+                certain: None,
+                how: "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)".into(),
+            },
+        }
+    }
+
+    /// Each tolerance corner's form of a net, when it is fixed (one form, itself) or in a resistive group with every
+    /// tolerance declared.
+    fn form(&self, net: &str) -> Option<Vec<Form>> {
+        if self.fixed.contains_key(net) {
+            return Some(vec![Form::from([(net.to_string(), 1.0)])]);
+        }
+        match &self.analysed[*self.group_of.get(net)?] {
+            Group::Known { corners: Some(all), .. } => Some(all.iter().map(|c| c[net].clone()).collect()),
+            _ => None,
+        }
+    }
+
+    /// Why the voltage between two nets is not defined: they are measured from grounds nothing ties.
+    pub(crate) fn cross_domain(&self, a: &str, b: &str) -> Option<Between> {
+        if self.domain_names.len() <= 1 {
+            return None;
+        }
+        let (da, db) = (self.domain.get(a).copied().flatten()?, self.domain.get(b).copied().flatten()?);
+        (da != db).then(|| {
+            let (ga, gb) = (&self.domain_names[da], &self.domain_names[db]);
+            Between::NotKnown {
+                missing: vec![format!("Bridge(\"{}\", \"{}\")", first(ga), first(gb))],
+                reason: format!(
+                    "{a} is measured from {ga} and {b} from {gb}, which no part that conducts DC and no Bridge() ties: the voltage between them is not defined"
+                ),
+            }
+        })
+    }
+
+    /// The ground domain a net is measured from, by name.
+    pub(crate) fn ground(&self, net: &str) -> Option<&str> {
+        self.domain.get(net).copied().flatten().and_then(|d| self.domain_names.get(d)).map(String::as_str)
+    }
+
+    /// What the circuit outside instance `inst` applies to its pin's net: the bound, and the certain range.
+    pub(crate) fn at_pin(&self, inst: usize, net: &str) -> Result<(Range, Option<Range>), String> {
+        self.view(net, Some(inst))
+    }
+
+    fn record(&mut self, facts: &mut Vec<Fact>) {
+        let mut unknown: Vec<(String, String)> = Vec::new();
+        let design = self.design;
+        for net in &design.nets {
+            let ground = self.ground(&net.name).filter(|_| self.domain_names.len() > 1).map(str::to_string);
+            if let Some(f) = self.fixed.get(&net.name) {
+                self.ranges.insert(net.name.clone(), f.range.clone());
+                self.nets.push(NetVoltage {
+                    net: net.name.clone(),
+                    basis: f.basis,
+                    lo: Some(round(f.range.lo)),
+                    hi: Some(round(f.range.hi)),
+                    certain: Some((round(f.range.lo), round(f.range.hi))),
+                    ground,
+                    how: f.how.clone(),
+                    inputs: f.inputs.clone(),
+                });
+                continue;
+            }
+            let found = self.view(&net.name, None).map(|(b, c)| {
+                let how = match &self.analysed[self.group_of[&net.name]] {
+                    Group::Known { nets, .. } => nets[&net.name].how.clone(),
+                    Group::Unknown(_) => String::new(),
+                };
+                (b, c, how)
+            });
+            match found {
+                Ok((bound, certain, how)) => {
+                    self.ranges.insert(net.name.clone(), bound.clone());
+                    self.nets.push(NetVoltage {
+                        net: net.name.clone(),
+                        basis: VoltageBasis::Derived,
+                        lo: Some(round(bound.lo)),
+                        hi: Some(round(bound.hi)),
+                        certain: certain.map(|c| (round(c.lo), round(c.hi))),
+                        ground,
+                        how,
+                        inputs: Vec::new(),
+                    });
+                }
+                Err(why) => {
+                    // A Power() with no Rail is check's rail.missing; it is not repeated here.
+                    if net.kind != NetKind::Power {
+                        unknown.push((net.name.clone(), why.clone()));
+                    }
+                    self.nets.push(NetVoltage {
+                        net: net.name.clone(),
+                        basis: VoltageBasis::Unknown,
+                        lo: None,
+                        hi: None,
+                        certain: None,
+                        ground,
+                        how: if net.kind == NetKind::Power {
+                            "a Power() with no Rail(nominal=, tol_pct=)".into()
+                        } else {
+                            why
+                        },
+                        inputs: Vec::new(),
+                    });
+                }
+            }
+        }
+        if !unknown.is_empty() {
+            facts.push(
+                Fact::warning(
+                    "net.volts_not_derived",
+                    format!(
+                        "{} net(s) have no voltage, so no spacing to them is derived; each needs NetReq(volts=): {}",
+                        unknown.len(),
+                        unknown.iter().map(|(n, w)| format!("{n} ({w})")).collect::<Vec<_>>().join("; ")
+                    ),
+                )
+                .items(unknown.iter().map(|(n, _)| n.clone())),
+            );
+        }
+    }
+}
+
+fn first(domain: &str) -> &str {
+    domain.split('+').next().unwrap_or(domain)
+}
+
+fn round4(v: f64) -> f64 {
+    pcbc_model::num::round_to(v, 4)
+}
+
+/// Volts in the record: to the µV.
+pub(crate) fn round(v: f64) -> f64 {
+    pcbc_model::num::round_to(v, 6)
 }

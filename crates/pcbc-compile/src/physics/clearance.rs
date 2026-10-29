@@ -1,15 +1,16 @@
-//! IPC-2221B Table 6-1, electrical conductor spacing (owner, 2026-10-27: "spacing derives from declared voltages via a
-//! published clearance table"). IPC-2221B itself is not public; the values are the table as KiCad's PCB calculator
-//! encoded it for IPC-2221B, `pcb_calculator/calculator_panels/panel_electrical_spacing_ipc2221.cpp` at commit
+//! Table 6-1 of IPC-2221, electrical conductor spacing (owner, 2026-10-27: "spacing derives from declared voltages via
+//! a published clearance table"; the owner named IPC-2221B). IPC-2221 itself is not public; the values are the table as
+//! KiCad's PCB calculator encoded it, `pcb_calculator/calculator_panels/panel_electrical_spacing_ipc2221.cpp` at commit
 //! 0b2d4d487964108acd8375de1d74e23c6b6a5604 (2025-01-01), read 2026-10-27 from
-//! https://gitlab.com/kicad/code/kicad/-/raw/0b2d4d48/pcb_calculator/calculator_panels/panel_electrical_spacing_ipc2221.cpp
-//! (the Python tree's `stackup.IPC2221_TABLE_6_1` carries the same B1, B2 and B4). KiCad replaced it with IPC-2221C
-//! (Dec 2023) values on 2026-05-29 (commit 64e6689b), which differ (B2 at 31-150 V is 0.64 mm there, B4 at up to 30 V
-//! 0.075 mm); which edition governs is the owner's (docs/rust-architecture.md §11).
+//! https://gitlab.com/kicad/code/kicad/-/raw/0b2d4d48/pcb_calculator/calculator_panels/panel_electrical_spacing_ipc2221.cpp,
+//! whose only provenance is the comment "These values come from IPC2221": it names no edition, so the record says
+//! "IPC-2221 Table 6-1" and that the edition is not stated by the source (the Python tree's `stackup.IPC2221_TABLE_6_1`
+//! carries the same B1, B2 and B4). KiCad replaced it with values it labels IPC-2221C (Dec 2023) on 2026-05-29 (commit
+//! 64e6689b), which differ (B2 at 31-150 V is 0.64 mm there, B4 at up to 30 V 0.075 mm); which edition governs is the
+//! owner's (docs/rust-architecture.md §11).
 
 /// The table's source, for every derivation that reads it.
-pub const SOURCE: &str =
-    "IPC-2221B Table 6-1 (as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 0b2d4d48, read 2026-10-27)";
+pub const SOURCE: &str = "IPC-2221 Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 0b2d4d48 (read 2026-10-27; the file says only 'These values come from IPC2221', no edition)";
 
 /// The columns of Table 6-1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

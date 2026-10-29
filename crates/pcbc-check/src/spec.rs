@@ -31,8 +31,11 @@ pub(crate) fn check(idx: &Index, facts: &mut Vec<Fact>) {
         }
     }
     if let Some(board) = &design.board {
-        let unsourced: Vec<&str> =
+        let mut unsourced: Vec<&str> =
             board.environment.numbers().iter().filter(|(_, n)| !n.source.is_cited()).map(|(f, _)| *f).collect();
+        if board.fab.width_standard_source == (pcbc_model::Source::Written { cite: None }) {
+            unsourced.push("width_standard");
+        }
         if !unsourced.is_empty() {
             facts.push(
                 Fact::warning("board.no_source", format!("Board(): {} written with no source=", unsourced.join(", ")))
@@ -145,15 +148,24 @@ fn subjects(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
                 }
             }
             for (station, _) in draws {
-                if !stations.contains(station) {
+                let at = idx.design.draw_station(stations, station);
+                if at.is_none() {
+                    let pads = idx.station_pads(station);
+                    let names =
+                        if pads.is_empty() { "no pad".to_string() } else { format!("pad(s) {}", pads.join(", ")) };
+                    let listed: Vec<String> =
+                        stations.iter().map(|s| format!("{s} ({})", idx.station_pads(s).join(", "))).collect();
                     facts.push(on(
                         req,
                         Fact::error(
                             "path.draw_station",
-                            format!("Path(\"{net}\"): amps= names {station}, which is not one of its stations"),
+                            format!(
+                                "Path(\"{net}\"): amps= names {station}, which names {names}, none of them a station's: a draw is matched to a station by the pads both name (stations: {})",
+                                listed.join(", ")
+                            ),
                         ),
                     ));
-                } else if Some(station) == stations.first() {
+                } else if at == Some(0) {
                     facts.push(on(
                         req,
                         Fact::error(
@@ -290,7 +302,7 @@ fn complete(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
                             format!(
                                 "{st}: peak={} is not above nominal plus tolerance ({}); peak= is a voltage the rail reaches above that",
                                 p.value,
-                                (top * 1e6).round() / 1e6
+                                pcbc_model::num::round_to(top, 6)
                             ),
                         )
                         .number("peak", Quantity::from(p))

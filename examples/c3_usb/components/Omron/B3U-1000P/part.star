@@ -1,6 +1,7 @@
 part = Component(
     name="B3U-1000P",
     prefix="SW",
+    device="switch",
     mpn="B3U-1000P",
     manufacturer="Omron",
     lcsc="C231329",

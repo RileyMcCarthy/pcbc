@@ -15,6 +15,7 @@ _CORE_2L = "thickness: the 1.6 mm order less its two coppers (docs/r1-design.md 
 _WIDTH = "owner preference, docs/direction.md §0.4b: the larger of IPC-2221 and IPC-2152"
 _VIA_2L = "pcbc's via, carried from stackup.py ('the standard via, no extra cost'): not a JLC limit (those are via_drill_min_mm, via_diameter_min_mm); " + _CAPS + " note 3 prices a 0.3 mm hole at base; awaiting the owner (rust-architecture.md §11)"
 _VIA_4L = "pcbc's via, carried from stackup.py: not a JLC limit (those are via_drill_min_mm, via_diameter_min_mm); " + _CAPS + " note 3: '0.2mm or 0.25mm hole size with via diameter less than 0.45mm, will cost more'; awaiting the owner (rust-architecture.md §11)"
+_MASK_1OZ = _CAPS + ": 'Soldermask bridge 1oz: Min. pad spacing: 0.10 mm (green, red, yellow, blue, purple)' and '0.13 mm (black, white)': the profile names no mask colour, so its limit is the one every colour JLC offers holds, 0.13 mm"
 _REFIT = "re-fitted on the thickness-corrected coupled pair, docs/impedance.md (2026-10-26): the geometric mean over the stack's two JLC diff rows"
 
 _ASSEMBLY = {
@@ -69,8 +70,14 @@ _COMMON_CITES = {
     "silk_clearance_mm": _CAPS + ": 'The Minimum Distance Between Pad and Silkscreen is 0.15mm'",
     "via_plating_mm": _CAPS + ": 'Average Hole Plating Thickness 18um'",
     "width_standard": _WIDTH,
-    "via_fill": _CAPS + ": 'JLCPCB Via-in-Pad Process: Epoxy Filled & Capped ... Compatible with via diameters from 0.15 to 0.55 mm', an order option (IPC-4761 Type VII); the page states no layer count",
 }
+
+# Via fill (IPC-4761 Type VII, filled and capped) is not in the 2- and 4-layer profiles: JLC's capability page states
+# its via-in-pad process ("Vias are filled with epoxy resin or copper paste and then plated over") as "the default for
+# 6-layer and above multilayer boards" and states no availability for 1 to 4 layers (_CAPS, read 2026-10-28); its
+# via-covering guide lists "Epoxy-filled & capped" with no layer count and "resin filling is now available for free"
+# for "6-layer and above" (https://jlcpcb.com/help/article/pcb-via-covering, read 2026-10-28). Absent, a profile offers
+# no fill, so a Thermal() via-in-pad array on it is thermal.via_fill until an order option is cited.
 
 def _pour(oz):
     return "a pour's thinnest neck is copper as narrow as a track: the " + oz + " track minimum; JLC publishes no solid-pour minimum (" + _CAPS + ": 'Hatched grid width and spacing 0.25 mm')"
@@ -82,7 +89,7 @@ _FOUR_1OZ = dict(
     smd_pad_clearance_mm = 0.15,
     pth_annular_min_mm = 0.15,
     pth_hole_clearance_mm = 0.3,
-    mask_bridge_min_mm = 0.10,
+    mask_bridge_min_mm = 0.13,
     pour_min_mm = 0.09,
     via_drill_mm = 0.2,
     via_diameter_mm = 0.35,
@@ -95,7 +102,7 @@ _FOUR_1OZ_CITES = {
     "smd_pad_clearance_mm": _CAPS + ": 'SMD pad to pad clearance (different nets) 0.15mm'",
     "pth_annular_min_mm": _CAPS + ": 'PTH annular ring, Multilayer: 1 oz: Recommended 0.20 mm or above; absolute minimum 0.15 mm'",
     "pth_hole_clearance_mm": _CAPS + ": 'PTH to Track ... minimum 0.28mm' and 'Inner layer PTH pad hole to copper clearance 0.3mm': the larger",
-    "mask_bridge_min_mm": _CAPS + ": 'Soldermask bridge 1oz: Min. pad spacing: 0.10 mm (green, red, yellow, blue, purple)' (0.13 mm black or white)",
+    "mask_bridge_min_mm": _MASK_1OZ,
     "pour_min_mm": _pour("multilayer 1 oz"),
     "via_drill_mm": _VIA_4L,
     "via_diameter_mm": _VIA_4L,
@@ -148,7 +155,6 @@ def _jlc4(name, code, prepreg, h, dk, core, z_se, z_diff, z_source, rows = [], t
         z_bias_se = z_se,
         z_bias_diff = z_diff,
         rows = rows,
-        via_fill = "VII",
         assembly = _ASSEMBLY,
         cite = _cites(_FOUR_2OZ_CITES if two_oz else _FOUR_1OZ_CITES, z_cites),
         **limits
@@ -167,11 +173,12 @@ _ROWS_1080 = [
 ]
 
 _FITTED = "fitted to the JLC04161H-{code} rows (JITX, read 2026-09-19), docs/constraints.md C.2"
-_INTERPOLATED = "interpolated between the 7628 and 1080 fits (docs/constraints.md C.2); uncalibrated until JLC rows are captured"
 
 jlcpcb_4l_1oz = _jlc4("jlcpcb_4l_1oz", "JLC04161H-7628", "7628", 0.2104, 4.4, 1.065, 0.9147, 0.8836, (_FITTED.format(code = "7628"), _REFIT), _ROWS_7628)
-jlcpcb_4l_1oz_3313 = _jlc4("jlcpcb_4l_1oz_3313", "JLC04161H-3313", "3313", 0.0994, 4.1, 1.265, 0.9058, 0.8839, (_INTERPOLATED, _INTERPOLATED + "; " + _REFIT))
-jlcpcb_4l_1oz_2116 = _jlc4("jlcpcb_4l_1oz_2116", "JLC04161H-2116", "2116", 0.1164, 4.16, 1.265, 0.9058, 0.8839, (_INTERPOLATED, _INTERPOLATED + "; " + _REFIT))
+# 3313 and 2116 have no JLC rows captured: a calibration interpolated between the 7628 and 1080 fits would be a number
+# no measurement gives, so they carry none and their impedance is the closed form alone (its record says so).
+jlcpcb_4l_1oz_3313 = _jlc4("jlcpcb_4l_1oz_3313", "JLC04161H-3313", "3313", 0.0994, 4.1, 1.265, None, None, None)
+jlcpcb_4l_1oz_2116 = _jlc4("jlcpcb_4l_1oz_2116", "JLC04161H-2116", "2116", 0.1164, 4.16, 1.265, None, None, None)
 jlcpcb_4l_1oz_1080 = _jlc4("jlcpcb_4l_1oz_1080", "JLC04161H-1080", "1080", 0.0764, 3.91, 1.265, 0.8968, 0.8842, (_FITTED.format(code = "1080"), _REFIT), _ROWS_1080)
 jlcpcb_4l_2oz = _jlc4("jlcpcb_4l_2oz", "JLC04162H-7628", "7628", 0.2104, 4.4, 1.065, None, None, None, two_oz = True)
 jlcpcb_4l_2oz_3313 = _jlc4("jlcpcb_4l_2oz_3313", "JLC04162H-3313", "3313", 0.0994, 4.1, 1.265, None, None, None, two_oz = True)
@@ -188,7 +195,6 @@ def _jlc2(name, outer, outer_source, core, limits, cites, source):
             Dielectric("core", core, dk = 4.5, source = _CORE_2L),
             Copper("B.Cu", outer, source = outer_source),
         ],
-        via_fill = "VII",
         assembly = _ASSEMBLY,
         cite = _cites(cites),
         **all_limits
@@ -206,7 +212,7 @@ jlcpcb_2l_1oz = _jlc2(
         smd_pad_clearance_mm = 0.15,
         pth_annular_min_mm = 0.18,
         pth_hole_clearance_mm = 0.28,
-        mask_bridge_min_mm = 0.10,
+        mask_bridge_min_mm = 0.13,
         pour_min_mm = 0.10,
         via_drill_mm = 0.3,
         via_diameter_mm = 0.5,
@@ -218,7 +224,7 @@ jlcpcb_2l_1oz = _jlc2(
         "smd_pad_clearance_mm": _CAPS + ": 'SMD pad to pad clearance (different nets) 0.15mm'",
         "pth_annular_min_mm": _CAPS + ": 'PTH annular ring, 2-layer: 1 oz: Recommended 0.25 mm or above; absolute minimum 0.18 mm'",
         "pth_hole_clearance_mm": _CAPS + ": 'PTH to Track: 0.35mm is recommended, minimum 0.28mm'",
-        "mask_bridge_min_mm": _CAPS + ": 'Soldermask bridge 1oz: Min. pad spacing: 0.10 mm (green, red, yellow, blue, purple)' (0.13 mm black or white)",
+        "mask_bridge_min_mm": _MASK_1OZ,
         "pour_min_mm": _pour("2-layer 1 oz"),
         "via_drill_mm": _VIA_2L,
         "via_diameter_mm": _VIA_2L,

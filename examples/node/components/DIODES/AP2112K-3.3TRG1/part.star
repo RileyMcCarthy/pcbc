@@ -3,6 +3,7 @@
 part = Component(
     name="AP2112K-3.3TRG1",
     prefix="U",
+    device="ic",
     mpn="AP2112K-3.3TRG1",
     manufacturer="DIODES",
     lcsc="C51118",

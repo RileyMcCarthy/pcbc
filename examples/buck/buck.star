@@ -44,6 +44,10 @@ Plane("GND", "B.Cu")
 Rail("VIN", nominal=12, tol_pct=10, source="example assumption: the 12 V adapter, tolerance not documented")
 Rail("5V", nominal=5, tol_pct=2.5, source="TI TPS54202 SLVSD26C (rev. 2026-02) section 5.5: VFB 0.581 / 0.596 / 0.611 V")
 NetReq("SW", span_mm=6)
+# A switch node and a bootstrap node are not derived from the parts that drive them (an inductor on a switched pin; a
+# capacitor riding on SW): their peaks are written, as direction §0.7 says a switch node's is.
+NetReq("SW", volts=13.2, source="the high-side switch puts VIN on SW: VIN's 13.2 V (the Rail's top); ringing above it and the body diode's drop below ground are not counted (example assumption)")
+NetReq("BOOT", volts=20.2, source="SW's 13.2 V plus BOOT to SW at its 7 V absolute maximum, TI TPS54202 SLVSD26C section 5.1")
 # The switch current: the regulator's SW pin to the inductor. The boot cap's branch stays thin.
 Path("SW", "U1.SW", "L1.1", amps=2)
 # The load current: the inductor's output, through the first output cap, to the connector.

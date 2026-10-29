@@ -1,6 +1,7 @@
 part = Component(
     name="TYPE-C-31-M-12",
     prefix="J",
+    device="connector",
     mpn="TYPE-C-31-M-12",
     manufacturer="HRO",
     lcsc="C165948",

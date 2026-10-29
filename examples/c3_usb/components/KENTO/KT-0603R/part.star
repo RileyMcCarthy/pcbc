@@ -3,6 +3,7 @@
 part = Component(
     name="KT-0603R",
     prefix="D",
+    device="led",
     mpn="KT-0603R",
     manufacturer="KENTO",
     lcsc="C2286",

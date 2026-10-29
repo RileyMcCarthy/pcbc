@@ -3,28 +3,35 @@
 //! - A Pair's width is solved for `z_diff_ohm` at its written `gap_mm=` on each allowed outer layer, over the plane
 //!   it returns on: Kirschning-Jansen's coupled microstrip with Jansen's thickness widths, divided by the profile's
 //!   `z_bias_diff` when it has one. A pair on inner copper is not derived: pcbc has no coupled-stripline form.
-//! - A skew budget (`skew_ps=`) is a length: `skew × c / sqrt(Dk_max)`, Dk_max the highest Dk touching any layer the
-//!   members may run on. No line there is slower, so the length never overstates the budget.
+//! - A Pair's gap is judged against the clearance its two nets need on every layer it may run on (`clearances::spacing`,
+//!   the same column as the class rows: B1 inner, A5 coated, B2/B3 by altitude) and the fab's minimum; where that
+//!   clearance is not derived, `pair.gap_not_judged` says what is missing.
+//! - A skew budget (`skew_ps=`) as a length: `skew × c / sqrt(Dk_max)`, Dk_max the highest Dk touching any layer the
+//!   members may run on. It bounds the skew of members that share one velocity: then their delay difference is their
+//!   length difference × sqrt(eeff) / c, and eeff ≤ Dk_max. A Pair's members are coupled on one layer at a time with
+//!   one cross-section, so they share it. A Bus's members need not (another layer, another width): equal lengths then
+//!   differ in delay by L × (sqrt(eeff_a) - sqrt(eeff_b)) / c, which no length budget bounds, so the record says the
+//!   length holds only for members of one velocity and verify judges a Bus's skew as time.
 
-use crate::physics::clearance::{spacing_mm, Column};
+use crate::clearances::spacing;
 use crate::physics::impedance as z;
 use crate::stack::Stack;
-use crate::voltage::Range;
+use crate::voltage::{Between, Voltages};
 use crate::widths::num_input;
 use crate::Blocked;
 use pcbc_model::compiled::{CompiledLine, CompiledTiming, Derived, Input, Outcome};
-use pcbc_model::{Fact, Num, Property, ReqBody, Requirement, Subject, Unit};
-use std::collections::BTreeMap;
+use pcbc_model::{Environment, Fact, Num, Property, ReqBody, Requirement, Subject, Unit};
 
 fn r4(v: f64) -> f64 {
-    (v * 1e4).round() / 1e4
+    pcbc_model::num::round_to(v, 4)
 }
 
 pub(crate) fn pairs(
     stack: &Stack,
+    env: &Environment,
     merged: &[Requirement],
     blocked: &Blocked,
-    ranges: &BTreeMap<String, Range>,
+    volts: &Voltages,
     facts: &mut Vec<Fact>,
 ) -> Vec<CompiledLine> {
     let fab = stack.fab;
@@ -40,35 +47,11 @@ pub(crate) fn pairs(
             continue;
         }
         let at = format!("{} line {}", r.id, r.at.line);
-        if let Some(g) = gap_mm {
-            let mut need =
-                vec![(lim.clearance_min.value, format!("the fab's clearance_min {} mm", lim.clearance_min.value))];
-            if let (Some(a), Some(b)) = (ranges.get(p), ranges.get(n)) {
-                let v = a.across(b);
-                if v <= 30.0 {
-                    let (mm, row) = spacing_mm(v, Column::B2);
-                    need.push((mm, format!("IPC-2221B Table 6-1 B2 {row} at {} V between them: {mm} mm", r4(v))));
-                }
-            }
-            let short: Vec<&String> = need.iter().filter(|(mm, _)| g.value < mm - 1e-9).map(|(_, w)| w).collect();
-            if !short.is_empty() {
-                facts.push(crate::on(
-                    r,
-                    Fact::error(
-                        "pair.gap_under_clearance",
-                        format!(
-                            "{}: gap_mm={} is under {}",
-                            r.id,
-                            g.value,
-                            short.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" and ")
-                        ),
-                    )
-                    .number("gap_mm", g.into()),
-                ));
-            }
-        }
         let allowed: Vec<String> =
             layers.clone().unwrap_or_else(|| stack.coppers().iter().map(|s| s.to_string()).collect());
+        if let Some(g) = gap_mm {
+            gap(r, g, (p, n), &allowed, stack, env, volts, facts);
+        }
         let mut derived_any = false;
         let mut buildable = false;
         for layer in &allowed {
@@ -179,13 +162,85 @@ pub(crate) fn pairs(
     out
 }
 
+/// A Pair's gap against the clearance between its two nets on every layer it may run on, and the fab's minimum.
+#[allow(clippy::too_many_arguments)]
+fn gap(
+    r: &Requirement,
+    g: &Num,
+    (p, n): (&str, &str),
+    allowed: &[String],
+    stack: &Stack,
+    env: &Environment,
+    volts: &Voltages,
+    facts: &mut Vec<Fact>,
+) {
+    let lim = &stack.fab.limits;
+    let mut need = vec![(lim.clearance_min.value, format!("the fab's clearance_min {} mm", lim.clearance_min.value))];
+    let mut open: Vec<String> = Vec::new();
+    match volts.between(p, n) {
+        Between::NotKnown { missing, reason } => open.push(format!("{reason} (missing {})", missing.join(", "))),
+        Between::Known { bound, how, .. } => {
+            let v = Derived::new(bound, Unit::V, how, Vec::new());
+            let outer: Vec<bool> = {
+                let mut o: Vec<bool> = allowed.iter().map(|l| stack.is_outer(l)).collect();
+                o.sort();
+                o.dedup();
+                o
+            };
+            for side in outer {
+                let which = if side { "outer" } else { "inner" };
+                match spacing(env, &lim.clearance_min, &v, side) {
+                    Outcome::Derived(d) => need.push((
+                        d.value,
+                        format!("{} mm on {which} copper at {} V between them ({})", d.value, r4(bound), d.formula),
+                    )),
+                    Outcome::NotDerived { missing, reason } => {
+                        open.push(format!("{which} copper: {reason} (missing {})", missing.join(", ")))
+                    }
+                }
+            }
+        }
+    }
+    let short: Vec<&String> = need.iter().filter(|(mm, _)| g.value < mm - 1e-9).map(|(_, w)| w).collect();
+    if !short.is_empty() {
+        facts.push(crate::on(
+            r,
+            Fact::error(
+                "pair.gap_under_clearance",
+                format!(
+                    "{}: gap_mm={} is under {}",
+                    r.id,
+                    g.value,
+                    short.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" and ")
+                ),
+            )
+            .number("gap_mm", g.into()),
+        ));
+    }
+    if !open.is_empty() {
+        facts.push(crate::on(
+            r,
+            Fact::warning(
+                "pair.gap_not_judged",
+                format!(
+                    "{}: gap_mm={} is judged against the fab's minimum only; the clearance between {p} and {n} is not derived: {}",
+                    r.id,
+                    g.value,
+                    open.join("; ")
+                ),
+            )
+            .number("gap_mm", g.into()),
+        ));
+    }
+}
+
 pub(crate) fn timing(stack: &Stack, merged: &[Requirement], blocked: &Blocked) -> Vec<CompiledTiming> {
     let fab = stack.fab;
     let mut out = Vec::new();
     for r in merged {
-        let (skew, layers): (&Num, Option<&Vec<String>>) = match &r.body {
-            ReqBody::Pair { skew_ps: Some(s), layers, .. } => (s, layers.as_ref()),
-            ReqBody::Bus { skew_ps: Some(s), .. } => (s, None),
+        let (skew, layers, coupled): (&Num, Option<&Vec<String>>, bool) = match &r.body {
+            ReqBody::Pair { skew_ps: Some(s), layers, .. } => (s, layers.as_ref(), true),
+            ReqBody::Bus { skew_ps: Some(s), .. } => (s, None, false),
             _ => continue,
         };
         if blocked.any(r) || blocked.property(r, Property::Skew) {
@@ -199,21 +254,25 @@ pub(crate) fn timing(stack: &Stack, merged: &[Requirement], blocked: &Blocked) -
             .max_by(|a, b| a.1.total_cmp(&b.1));
         let length = match worst {
             None => Outcome::missing(&["layers="], "no allowed layer is a copper layer of the profile"),
-            Some((layer, dk)) => Outcome::Derived(
-                Derived::new(
+            Some((layer, dk)) => {
+                let d = Derived::new(
                     r4(skew.value * z::C_MM_PER_PS / dk.sqrt()),
                     Unit::Mm,
-                    "skew × c / sqrt(Dk_max): the slowest a line on the allowed layers can be",
+                    "skew × c / sqrt(Dk_max): the length mismatch of members that share one velocity, at the slowest a line on the allowed layers can be (eeff ≤ the Dk around the line)",
                     vec![
                         num_input("skew_ps", skew, &format!("{} line {}", r.id, r.at.line)),
-                        Input::new("c_mm_per_ps", z::C_MM_PER_PS, Unit::Ratio, "the speed of light"),
+                        Input::new("c_mm_per_ps", z::C_MM_PER_PS, Unit::MmPerPs, "the speed of light in vacuum"),
                         Input::new("dk_max", dk, Unit::Dk, format!("fab {}: the highest Dk touching {layer}", fab.name)),
                     ],
-                )
-                .note("eeff is at most the Dk around the line; with the line's own eeff the budget is longer, never shorter"),
-            ),
+                );
+                Outcome::Derived(if coupled {
+                    d.note("a pair's members are coupled on one layer at a time with one cross-section, so they share one velocity")
+                } else {
+                    d.note("holds only for members of one velocity (one layer, one cross-section): on different layers or widths equal lengths differ in delay by L × (sqrt(eeff_a) - sqrt(eeff_b)) / c, which no length budget bounds, so verify judges this skew as time, the sum of length × sqrt(eeff) / c over each member's layers")
+                })
+            }
         };
-        out.push(CompiledTiming { req: r.id.clone(), skew_ps: skew.value, length });
+        out.push(CompiledTiming { req: r.id.clone(), skew_ps: skew.value, length, one_velocity: coupled });
     }
     out
 }

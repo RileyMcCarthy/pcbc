@@ -21,7 +21,7 @@ pub(crate) fn num_input(name: &str, n: &Num, from: &str) -> Input {
 }
 
 fn r4(v: f64) -> f64 {
-    (v * 1e4).round() / 1e4
+    pcbc_model::num::round_to(v, 4)
 }
 
 /// The width copper on `layer` needs to carry `amps` at `rise` (°C), by the profile's width standard: IPC-2221B eq.
@@ -56,7 +56,7 @@ pub(crate) fn current_width(stack: &Stack, layer: &str, amps: &Input, rise: &Inp
         Input::new(
             "ipc2221_k",
             amp::ipc2221_k(outer),
-            Unit::Ratio,
+            Unit::Ipc2221K,
             if outer { "IPC-2221B eq. 6-2, external conductor" } else { "IPC-2221B eq. 6-2, internal conductor" },
         ),
         Input::new("ipc2221_mm", r4(w2221), Unit::Mm, "IPC-2221B eq. 6-2"),
@@ -87,6 +87,34 @@ pub(crate) fn current_width(stack: &Stack, layer: &str, amps: &Input, rise: &Inp
         },
         source_text(&fab.width_standard_source)
     ));
+    if standard != WidthStandard::Ipc2152 {
+        let mut off = Vec::new();
+        if amps.value > amp::IPC2221_AMPS_MAX {
+            off.push(format!("{} A is over its {} A", amps.value, amp::IPC2221_AMPS_MAX));
+        }
+        if w2221 > amp::IPC2221_WIDTH_MAX_MM {
+            off.push(format!("{} mm is wider than its {} mm (0.4 in)", r4(w2221), amp::IPC2221_WIDTH_MAX_MM));
+        }
+        if rise.value < amp::IPC2221_RISE_C.0 || rise.value > amp::IPC2221_RISE_C.1 {
+            off.push(format!(
+                "a {} °C rise is outside its {}-{} °C",
+                rise.value,
+                amp::IPC2221_RISE_C.0,
+                amp::IPC2221_RISE_C.1
+            ));
+        }
+        if t < amp::IPC2221_COPPER_MM.0 - 1e-12 || t > amp::IPC2221_COPPER_MM.1 + 1e-12 {
+            off.push(format!(
+                "{} mm copper is outside its 0.5-3 oz ({}-{} mm)",
+                t,
+                amp::IPC2221_COPPER_MM.0,
+                amp::IPC2221_COPPER_MM.1
+            ));
+        }
+        if !off.is_empty() {
+            d = d.note(format!("IPC-2221B eq. 6-2 extrapolates past the charts it was fitted to: {}", off.join("; ")));
+        }
+    }
     if standard != WidthStandard::Ipc2221 {
         let mut off = Vec::new();
         if amps.value < amp::IPC2152_AMPS.0 || amps.value > amp::IPC2152_AMPS.1 {

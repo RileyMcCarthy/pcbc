@@ -8,46 +8,24 @@
 //!   needs more is `path.current_over_impedance`; otherwise the width is the larger of the current's and the fab's
 //!   narrowest track.
 //! - A layer change of a link with a current needs `ceil(amps / one via's amps)` of the profile's via, one via's amps
-//!   from IPC-2221B's internal curve on its plated barrel at the Path's temperature rise.
+//!   from IPC-2221B's internal curve on its plated barrel (the annulus inside the drilled hole) at the Path's
+//!   temperature rise.
 //! - A first or last station naming a pin of several pads is joined by a tee: one lead per pad at an even share of the
 //!   station's throughput (the larger of the currents the Paths ending there bring and those starting there take),
 //!   an assumption every lead states, since the board files do not say how the mate divides the current.
-//! - A Path on a poured net: the pour is its copper, and no width is derived.
+//! - A Path on a poured net: the pour is its copper, and no width is derived; each link still gets the vias a station
+//!   whose pads are not on the pour's layer needs to reach it at the link's current (which pads those are depends on
+//!   the side each part is placed on: layout).
 
 use crate::stack::Stack;
 use crate::widths::{current_width, impedance_width, num_input};
 use crate::Blocked;
 use pcbc_model::compiled::{CompiledLine, CompiledLink, CompiledPath, Derived, Input, LayerWidth, Outcome};
-use pcbc_model::{Design, Fact, PadRef, Property, ReqBody, Requirement, Subject, Unit};
+use pcbc_model::{Design, Fact, Property, ReqBody, Requirement, Subject, Unit};
 use std::collections::BTreeMap;
 
-/// The pads a station names and whether it is a pin of several pads named by its name.
-fn station_pads(design: &Design, s: &PadRef) -> Vec<String> {
-    let Some(inst) = design.instance(&s.part) else { return Vec::new() };
-    let Some(part) = design.part(&inst.part) else { return Vec::new() };
-    match part.pin(&s.pin) {
-        Some(p) => p.pads.iter().map(|n| format!("{}.{n}", inst.reference)).collect(),
-        None => vec![s.to_string()],
-    }
-}
-
-/// Each link's current, first link first; None when the Path states none.
-fn link_amps(stations: &[PadRef], amps: Option<f64>, draws: &[(PadRef, pcbc_model::Num)]) -> Vec<Option<f64>> {
-    (0..stations.len().saturating_sub(1))
-        .map(|i| {
-            if draws.is_empty() {
-                amps
-            } else {
-                let beyond: f64 =
-                    draws.iter().filter(|(s, _)| stations[i + 1..].contains(s)).map(|(_, a)| a.value).sum();
-                Some((beyond * 1e9).round() / 1e9)
-            }
-        })
-        .collect()
-}
-
 fn r4(v: f64) -> f64 {
-    (v * 1e4).round() / 1e4
+    pcbc_model::num::round_to(v, 4)
 }
 
 pub(crate) struct PathsOut {
@@ -73,7 +51,7 @@ pub(crate) fn derive(
         if blocked.any(r) {
             continue;
         }
-        let la = link_amps(stations, amps.as_ref().map(|a| a.value), draws);
+        let la = design.link_amps(stations, amps.as_ref().map(|a| a.value), draws);
         if let (Some(Some(first)), Some(Some(last))) = (la.first(), la.last()) {
             through.entry(stations[0].to_string()).or_default().1 += first;
             through.entry(stations[stations.len() - 1].to_string()).or_default().0 += last;
@@ -95,7 +73,7 @@ pub(crate) fn derive(
         let allowed: Vec<String> =
             layers.clone().unwrap_or_else(|| stack.coppers().iter().map(|s| s.to_string()).collect());
         let pour = design.planes.iter().find(|p| &p.net == net).map(|p| p.layer.clone());
-        let current_ok = !blocked.property(r, Property::Current) && pour.is_none();
+        let current_ok = !blocked.property(r, Property::Current);
         let rise = temp_rise_c.as_ref().map(|t| num_input("temp_rise_c", t, &format!("{} line {}", r.id, r.at.line)));
         // The impedance width, once per layer for the Path.
         let mut z_width: BTreeMap<String, Outcome> = BTreeMap::new();
@@ -148,7 +126,7 @@ pub(crate) fn derive(
                 .iter()
                 .map(|layer| {
                     // A current always has an outcome: its width, or the input that would give it.
-                    let current = amps.map(|a| match (&rise, current_ok) {
+                    let current = amps.map(|a| match (&rise, current_ok && pour.is_none()) {
                         (Some(t), true) => current_width(stack, layer, a, t),
                         (None, _) => Outcome::missing(
                             &["Path(temp_rise_c=)"],
@@ -191,9 +169,9 @@ pub(crate) fn derive(
             let (drill, plating) = (&fab.via.drill, &fab.limits.via_plating);
             let one = crate::physics::ampacity::via_amps(drill.value, plating.value, t.value);
             let one = Derived::new(
-                (one * 1e3).round() / 1e3,
+                pcbc_model::num::round_to(one, 3),
                 Unit::A,
-                "IPC-2221B eq. 6-2, internal curve, on the plated barrel π·drill·plating (Brooks and Adam 2021, ch. 9)",
+                "IPC-2221B eq. 6-2, internal curve, on the plated barrel π·plating·(drill - plating): the annulus inside the drilled hole, the smaller of the two readings of a fab's hole size (Brooks and Adam 2021, ch. 9)",
                 vec![
                     num_input("via_drill_mm", drill, &format!("fab {}", fab.name)),
                     num_input("via_plating_mm", plating, &format!("fab {}", fab.name)),
@@ -201,12 +179,17 @@ pub(crate) fn derive(
                 ],
             );
             let count = (a.value / one.value - 1e-9).ceil().max(1.0);
-            let n = Derived::new(count, Unit::Count, "ceil(amps / one via's amps), at least one", vec![a.clone(), one.as_input("via_amps")])
+            let mut n = Derived::new(count, Unit::Count, "ceil(amps / one via's amps), at least one", vec![a.clone(), one.as_input("via_amps")])
                 .note("a group's barrels do not share evenly; the flow-through line's worst barrel (stackup.py via_group) needs the group's pitch and landing, which are layout");
+            if let Some(layer) = &pour {
+                n = n.note(format!(
+                    "the {net} pour on {layer} is this link's copper: each of its stations whose pads are not on {layer} reaches the pour through this many vias"
+                ));
+            }
             (Some(one), Some(n))
         };
         let mut links = Vec::new();
-        let la = link_amps(stations, amps.as_ref().map(|a| a.value), draws);
+        let la = design.link_amps(stations, amps.as_ref().map(|a| a.value), draws);
         for (i, a) in la.iter().enumerate() {
             let amps_d = a.map(|v| {
                 let at = format!("{} line {}", r.id, r.at.line);
@@ -215,7 +198,7 @@ pub(crate) fn derive(
                 } else {
                     let beyond: Vec<Input> = draws
                         .iter()
-                        .filter(|(s, _)| stations[i + 1..].contains(s))
+                        .filter(|(s, _)| design.draw_station(stations, s).is_some_and(|j| j > i))
                         .map(|(s, n)| Input::new(&format!("draw {s}"), n.value, Unit::A, at.clone()))
                         .collect();
                     Derived::new(v, Unit::A, "the sum of the draws of the stations past this link", beyond)
@@ -245,7 +228,7 @@ pub(crate) fn derive(
                 from: stations[i].to_string(),
                 to: stations[i + 1].to_string(),
                 lead: false,
-                amps: amps_d,
+                amps: amps_d.map(Outcome::Derived),
                 layers,
                 via_amps,
                 vias_per_change,
@@ -253,7 +236,7 @@ pub(crate) fn derive(
         }
         // The tees of multi-pad end stations, built once per station.
         for s in [stations.first(), stations.last()].into_iter().flatten() {
-            let pads = station_pads(design, s);
+            let pads = design.station_pads(s);
             if pads.len() < 2 || teed.contains(&s.to_string()) || pour.is_some() {
                 continue;
             }
@@ -279,7 +262,7 @@ pub(crate) fn derive(
                     from: p.clone(),
                     to: format!("tee({s})"),
                     lead: true,
-                    amps: share.clone(),
+                    amps: share.clone().map(Outcome::Derived),
                     layers: width_of(si.as_ref()),
                     via_amps: via_amps.clone(),
                     vias_per_change: vias_per_change.clone(),

@@ -2,7 +2,7 @@
 //!
 //! `symmetric=` (owner, 2026-10-26, direction §4c G1: *"refuse symmetric on non-interchangeable parts"*): a declared
 //! turn is accepted only where every pin it moves lands on an electrically interchangeable pin, both typed passive (or
-//! unspecified) and named by a number alone (`1`, `P1`, `Pin_1`). A diode (prefix `D`/`LED`), a cathode or `+` pin,
+//! unspecified) and named by a number alone (`1`, `P1`, `Pin_1`). A diode or LED (`device=`), a cathode or `+` pin,
 //! a pin with a function of its own moved onto another, or a pin moved onto a pad no pin has, is a fact naming the
 //! pins. Carried from the Python tree's `orient.refused_turns`; the land fit is its `fit` (pads turned about the centre
 //! of their box land on pads of the same kind and size within 0.03 mm, `FIT_TOL`).
@@ -11,10 +11,7 @@ use crate::Index;
 use pcbc_model::{Fact, Pad, PartDef, PartKind, Registration, RegistrationStatus, Subject};
 
 const FIT_TOL: f64 = 0.03;
-const POLAR_PREFIX: &[&str] = &["D", "LED"];
 const CATHODE: &[&str] = &["K", "KA", "CATHODE"];
-/// Parts that get a pin-1 mark where their pads fit one way only (the Python tree's `orient.IC_PREFIX`).
-const IC_PREFIX: &[&str] = &["U", "IC", "Q"];
 /// A turned pad centre lands on a pad when inside its copper by this much slack, mm (the Python tree's
 /// `cpl.LAND_TOL`, a measuring tolerance for library coordinates written to 0.01 mm).
 const LAND_TOL: f64 = 0.01;
@@ -102,7 +99,7 @@ pub(crate) fn orientation_matters(part: &PartDef) -> bool {
     let pads: Vec<Pad> = numbered.iter().map(|p| (*p).clone()).collect();
     let anon = !part.pins.is_empty() && part.pins.iter().all(|p| p.pads.len() == 1 && p.pads[0] == p.name);
     let named = part.pins.iter().any(|p| CATHODE.contains(&p.name.to_uppercase().as_str()) || p.name == "+");
-    let polar = POLAR_PREFIX.contains(&part.prefix.to_uppercase().as_str());
+    let polar = part.device.polar();
     let same_at: Vec<u32> = match &part.symmetric {
         None if anon && !polar => vec![90, 180, 270],
         None => Vec::new(),
@@ -118,8 +115,9 @@ pub(crate) fn orientation_matters(part: &PartDef) -> bool {
             return true;
         }
     }
-    let ic = IC_PREFIX.contains(&part.prefix.to_uppercase().as_str());
-    ic && !same_at.contains(&180)
+    // An IC or transistor gets a pin-1 mark where its pads fit one way only (the Python tree's `orient.IC_PREFIX`,
+    // U/IC/Q, read here off `device=`).
+    part.device.active() && !same_at.contains(&180)
 }
 
 /// Every part's registration against JLC's footprint for its LCSC number (direction §4c, §4d; the Python tree's
@@ -390,12 +388,7 @@ pub(crate) fn register(board: &[Pad], jlc: &[Pad], pairs: &[(String, String)]) -
 }
 
 fn round4(v: f64) -> f64 {
-    let r = (v * 1e4).round() / 1e4;
-    if r == 0.0 {
-        0.0
-    } else {
-        r
-    }
+    pcbc_model::num::round_to(v, 4)
 }
 
 /// `(?i)(P|PIN_?)?0*\d+`: a pin named by a number alone.
@@ -442,8 +435,12 @@ fn fit(pads: &[Pad], deg: u32) -> Option<Vec<(usize, usize)>> {
 fn refused_turns(part: &PartDef) -> Option<String> {
     let declared = part.symmetric.as_ref().filter(|t| !t.is_empty())?;
     let mut out: Vec<String> = Vec::new();
-    if POLAR_PREFIX.contains(&part.prefix.to_uppercase().as_str()) {
-        out.push(format!("it is a diode (prefix {})", part.prefix));
+    if part.device.polar() {
+        out.push(format!(
+            "it is a {} (device={})",
+            if part.device == pcbc_model::Device::Led { "LED" } else { "diode" },
+            part.device
+        ));
     }
     for pin in &part.pins {
         if CATHODE.contains(&pin.name.to_uppercase().as_str()) {

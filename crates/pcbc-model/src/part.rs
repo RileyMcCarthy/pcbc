@@ -14,6 +14,124 @@ pub enum PartKind {
     Passive,
 }
 
+/// What a part does between its pins, declared with the part (`Component(device=)`; `Resistor()` and `Capacitor()`
+/// are their own). Everything pcbc derives from a part's kind reads this, never the reference prefix, which is a
+/// naming convention (`instance.prefix` checks it as one).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Device {
+    Resistor,
+    Capacitor,
+    Inductor,
+    FerriteBead,
+    Fuse,
+    Thermistor,
+    Switch,
+    Jumper,
+    Diode,
+    Led,
+    Crystal,
+    /// Its pins are driven from off the board.
+    Connector,
+    /// An integrated circuit or a module: its pins drive at the supplies on its other pins.
+    Ic,
+    Transistor,
+    /// Anything else: pcbc derives nothing through it.
+    Other,
+}
+
+impl Device {
+    /// Every word, as `Component(device=)` takes it.
+    pub const WORDS: &'static [&'static str] = &[
+        "resistor",
+        "capacitor",
+        "inductor",
+        "ferrite_bead",
+        "fuse",
+        "thermistor",
+        "switch",
+        "jumper",
+        "diode",
+        "led",
+        "crystal",
+        "connector",
+        "ic",
+        "transistor",
+        "other",
+    ];
+
+    pub fn parse(s: &str) -> Option<Device> {
+        use Device::*;
+        const ALL: [Device; 15] = [
+            Resistor,
+            Capacitor,
+            Inductor,
+            FerriteBead,
+            Fuse,
+            Thermistor,
+            Switch,
+            Jumper,
+            Diode,
+            Led,
+            Crystal,
+            Connector,
+            Ic,
+            Transistor,
+            Other,
+        ];
+        Device::WORDS.iter().position(|w| *w == s).map(|i| ALL[i])
+    }
+
+    pub fn word(self) -> &'static str {
+        use Device::*;
+        let i = match self {
+            Resistor => 0,
+            Capacitor => 1,
+            Inductor => 2,
+            FerriteBead => 3,
+            Fuse => 4,
+            Thermistor => 5,
+            Switch => 6,
+            Jumper => 7,
+            Diode => 8,
+            Led => 9,
+            Crystal => 10,
+            Connector => 11,
+            Ic => 12,
+            Transistor => 13,
+            Other => 14,
+        };
+        Device::WORDS[i]
+    }
+
+    /// A two-terminal part that carries DC between its pins (its resistance, or a diode's forward drop, aside).
+    pub fn conducts_dc(self) -> bool {
+        use Device::*;
+        matches!(self, Resistor | Inductor | FerriteBead | Fuse | Thermistor | Switch | Jumper | Diode | Led)
+    }
+
+    /// Two terminals that carry no DC but couple one pin's change onto the other.
+    pub fn couples_ac(self) -> bool {
+        matches!(self, Device::Capacitor | Device::Crystal)
+    }
+
+    /// A diode or LED: polarised, with a cathode.
+    pub fn polar(self) -> bool {
+        matches!(self, Device::Diode | Device::Led)
+    }
+
+    /// Pins that drive at the supplies on the part's other pins (an IC, a module, a transistor).
+    pub fn active(self) -> bool {
+        matches!(self, Device::Ic | Device::Transistor)
+    }
+}
+
+impl std::fmt::Display for Device {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.word())
+    }
+}
+
 /// One symbol pin name and the pads it lands on (`GND` on pads 1 and 44).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pin {
@@ -44,8 +162,10 @@ pub struct PartDef {
     pub key: String,
     pub kind: PartKind,
     pub name: String,
-    /// The reference prefix (`U`, `R`, `J`).
+    /// The reference prefix (`U`, `R`, `J`): a naming convention, checked as one; never read for physics.
     pub prefix: String,
+    /// What the part does between its pins.
+    pub device: Device,
     pub mpn: String,
     pub manufacturer: String,
     pub lcsc: Option<String>,
@@ -108,10 +228,14 @@ pub struct Ratings {
     pub amps_max: Option<Num>,
     /// Two-pin part: the power it may dissipate.
     pub watts_max: Option<Num>,
+    /// A resistor's resistance tolerance, percent: not a rating, but datasheet data cited with them. With it compile
+    /// bounds a resistive divider's voltage at the tolerance's corners; without it, by the divider's sources alone.
+    pub tol_pct: Option<Num>,
     pub cite: Option<String>,
 }
 
 impl Ratings {
+    /// No rating to check against the circuit (a tolerance is not a rating).
     pub fn is_empty(&self) -> bool {
         self.volts_max.is_none() && self.pin_volts_max.is_empty() && self.amps_max.is_none() && self.watts_max.is_none()
     }
@@ -130,6 +254,9 @@ impl Ratings {
         }
         if let Some(n) = &self.watts_max {
             out.push(("watts_max".to_string(), n));
+        }
+        if let Some(n) = &self.tol_pct {
+            out.push(("tol_pct".to_string(), n));
         }
         out
     }

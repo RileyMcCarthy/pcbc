@@ -398,3 +398,24 @@ fn a_capacitance_budget_compile_does_not_derive_says_so() {
     assert_eq!(v.stage, Stage::Compile, "{v:#?}");
     assert!(v.reason.starts_with("not derived:") && !v.reason.contains("DRC"), "{}", v.reason);
 }
+
+/// A Path with an impedance on a 2-layer board poured with GND on B.Cu: F.Cu is a microstrip over it, B.Cu has no
+/// plane to reference. Its current and impedance verdicts stop at compile naming B.Cu's missing plane, with F.Cu's
+/// width as evidence, never judged on F.Cu alone.
+#[test]
+fn a_path_with_one_layer_not_derived_is_not_judged_on_the_others() {
+    let out = compile(
+        "jlcpcb_2l_1oz",
+        "Plane(\"GND\", \"B.Cu\")\nS = Net(\"S\")\nResistor(\"R1\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = S, p2 = GND)\nResistor(\"R2\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = S, p2 = GND)\nPath(\"S\", \"R1.1\", \"R2.1\", amps = 0.1, temp_rise_c = 10, z_se_ohm = 50, z_tol_pct = 10, source = \"x\")\n",
+    );
+    let lws = &out.compiled.paths[0].links[0].layers;
+    assert!(matches!(lws.iter().find(|l| l.layer == "F.Cu").unwrap().width, Some(Outcome::Derived(_))), "{lws:#?}");
+    assert!(matches!(lws.iter().find(|l| l.layer == "B.Cu").unwrap().width, Some(Outcome::NotDerived { .. })));
+    for p in [Property::Current, Property::Impedance] {
+        let v = out.verdicts.iter().find(|v| v.property == p).unwrap();
+        assert_eq!(v.stage, Stage::Compile, "{v:#?}");
+        assert!(v.reason.contains("Plane(net, layer)"), "{}", v.reason);
+        assert!(v.evidence.iter().any(|m| m.name.contains("F.Cu")), "{:#?}", v.evidence);
+        assert!(v.evidence.iter().all(|m| !m.name.contains("B.Cu")), "{:#?}", v.evidence);
+    }
+}

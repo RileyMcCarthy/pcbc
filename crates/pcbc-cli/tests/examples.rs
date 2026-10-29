@@ -173,7 +173,7 @@ fn compile_text_speaks_the_jsons_words_and_hides_nothing() {
         assert!(!text.contains(debug), "{debug} in the text output");
     }
     assert!(!text.contains(" more]"), "a clearance's nets are all named");
-    assert!(text.contains("[VIN, SW, FB, BOOT, EN]"), "{text}");
+    assert!(text.contains("clearance [VIN, SW, FB, BOOT, EN] to [5V]"), "{text}");
     let sw = ratings.iter().find(|l| l.contains("pin_volts_max[SW]")).unwrap();
     assert!(sw.contains(": pass (13.2 V") && !sw.contains("5.125"), "{sw}");
     let (_, doc) = compile("buck/buck.star");

@@ -98,8 +98,13 @@ a part with none is not placed by the assembly service, `part.lcsc` a note), and
 footprint for that number (`part.registration`, §12.4). Its ratings are datasheet numbers on `Component()`,
 `Resistor()` and `Capacitor()`: `volts_max=` (across a two-pin part; any pin against ground otherwise),
 `pin_volts_max={pin: V}`, `amps_max=` and `watts_max=` (two-pin parts), with `ratings_source=`; compile checks them
-against the circuit (§12.1). A reference starts with its part's prefix (`instance.prefix`). `pcbc part pins <dir>`
-lists a part's pins, pads, types and units.
+against the circuit (§12.1). `Resistor(tol_pct=)` is its resistance tolerance (cited with the ratings), which lets
+compile solve a divider (§13). A part's `device=` (`resistor`, `capacitor`, `inductor`, `ferrite_bead`, `fuse`,
+`thermistor`, `switch`, `jumper`, `diode`, `led`, `crystal`, `connector`, `ic`, `transistor`, `other`; required on
+`Component()`, `Resistor()`/`Capacitor()` are their own) is what the part does between its pins: everything pcbc
+derives from a part's kind reads it (voltages, a connector's pads, a diode's polarity, an IC's pin-1 mark), never the
+reference prefix, which is a naming convention checked as one (`instance.prefix`). `pcbc part pins <dir>` lists a
+part's pins, pads, types and units.
 
 Why a builtin `part()` and not Starlark `load()`: `load()` imports *values from Starlark modules*; a part is mostly
 KiCad files that pcbc parses and proves, and `part()` is the one place that reads them and records each read.
@@ -450,23 +455,27 @@ record too (`LayerWidth.width`), naming the missing input (`Path(temp_rise_c=)`)
 
 ### 12.1 What compile derives
 
-- **Voltages** (`voltage.rs`): a range per net, 0 V included. A rail: nominal × (1 + tol), or `peak=` where higher. A
-  signal: `NetReq(volts=)` when written, else the fixed point over the netlist: a pin of a larger part drives at its
-  part's rails (certain when its symbol types it a driver, a bound when `unspecified`/`passive`), a two-pin part that
-  conducts DC (R, L, FB, F, SW, S, JP, D, LED) carries its other net's range, a capacitor carries no DC, a connector is
-  driven from off the board. Nets nothing reaches: `net.volts_not_derived` (one warning naming them).
+- **Voltages** (`voltage.rs`, rewritten in round 2, §13): a range per net, 0 V included, with a certain range where a
+  number is surely reached. A rail: nominal × (1 + tol), or `peak=` where higher. A signal: `NetReq(volts=)` when
+  written, else from its DC group's sources (the hull: the maximum principle), solved where it is a resistive divider
+  whose resistors declare `tol_pct=`, and not derived (each reason named) where the derivation's premise fails: a
+  connector, a capacitor to a moving net, a switch node, a `device="other"` part, a ground nothing ties it to.
+  `net.volts_not_derived` names each net and why.
 - **Clearances** (`clearances.rs`): nets with one range are a class; each pair of classes gets the voltage between them
-  (the largest difference the ranges allow) and IPC-2221B Table 6-1 at it: B1 on inner copper; outer copper A5 when
+  (the largest difference the ranges allow) and IPC-2221 Table 6-1 at it: B1 on inner copper; outer copper A5 when
   `Board(coated=True)`, else B2 (≤ 3050 m) or B3 (> 3050 m), which agree up to 30 V, so above 30 V with no
   `Board(altitude_m=)` the external clearance is `NotDerived`, and `clearance.not_derived` (one warning per missing board
   input) names every class pair it leaves open. Never under the fab's `clearance_min`, and the record says which
-  governed.
+  governed. Nets of two untied ground domains have no voltage between them: not derived, `clearance.not_derived`
+  naming the `Bridge()`.
 - **Widths** (`paths.rs`, `widths.rs`): each Path link's current (its `amps=`, or the draws past it), and per allowed
   layer the width by the profile's standard: IPC-2221B eq. 6-2 on that layer's copper (k 0.048 outer, 0.024 inner),
   IPC-2152's fits with the board-thickness and nearest-plane modifiers (extrapolations stated), or the larger; the
-  governing width is the larger of that and `track_min`. A poured net's Path is its pour: no width.
-- **Vias**: one via's current is IPC-2221B's internal curve on the plated barrel (π · drill · plating) at the Path's
-  rise; a layer change needs ⌈I / I_via⌉ of the profile's via.
+  governing width is the larger of that and `track_min`; eq. 6-2 past its charts (35 A, 0.4 in, 10-100 °C, 0.5-3 oz)
+  says it extrapolates. A poured net's Path is its pour: no width, but its vias.
+- **Vias**: one via's current is IPC-2221B's internal curve on the plated barrel at the Path's rise, the barrel the
+  annulus π · plating · (drill − plating) inside the drilled hole (the smaller of the two readings of a fab's "hole
+  size"; it was π · drill · plating); a layer change needs ⌈I / I_via⌉ of the profile's via.
 - **Tees**: a first or last station of several pads gets one lead per pad at the station's throughput split evenly
   (stated as an assumption on every lead), each with its width and vias.
 - **Impedance**: single-ended on outer copper, the H&J microstrip over the nearer declared plane (or `reference=`),
@@ -475,20 +484,24 @@ record too (`LayerWidth.width`), naming the missing input (`Path(temp_rise_c=)`)
   z / `z_bias_diff`; inner layers are `NotDerived` (no coupled-stripline form). Each with the widths at the band's edges.
   The formulas are `stackup.py`'s with the corrections of `docs/impedance.md`, and their known-answer tests ported
   (`physics/impedance.rs`: the openEMS rows, JLC's rows through the calibration, Wadell's limit, node's 0.2303 mm pair).
-- **Skew**: `skew_ps` × c / √Dk_max, Dk_max the highest Dk touching any allowed layer (no line there is slower).
-- **Ratings** (`ratings.rs`): a two-pin part's voltage across it (the largest difference its nets allow), a resistor's
-  V²/R, the current a compiled Path link carries into it; a larger part's pins against ground. Judged on the certain
-  range: fail only when it exceeds the rating; `not_checked` when only the bound does (naming both numbers); pass when
-  even the bound is within, citing the bound (the number that passes it), or the certain number where they agree.
+- **Skew**: `skew_ps` × c / √Dk_max, Dk_max the highest Dk touching any allowed layer: the mismatch budget of members
+  that share one velocity (a Pair's do; `one_velocity`). A Bus's may not, so its length holds only for members of one
+  velocity and its skew is judged as time at verify (§13).
+- **Ratings** (`ratings.rs`): a two-pin part's voltage across it (solved for a divider with tolerances, else the
+  largest difference its nets allow, a bound only), a resistor's V²/R (R at its tolerance's edge), the current a
+  compiled Path link carries into it; a larger part's pins against ground, as the rest of the circuit applies them (its
+  own pins left out as sources). Fail only on a number surely reached; pass when even the bound is within; otherwise
+  `not_checked` naming both, and a `part.rating_not_checked` warning.
 - **Facts**: `path.current_over_impedance`, `path.impedance_unbuildable`, `pair.impedance_unbuildable`,
-  `pair.gap_under_clearance`, `part.rating_volts`/`_amps`/`_watts`, `net.volts_not_derived`, `clearance.not_derived`.
+  `pair.gap_under_clearance`, `pair.gap_not_judged`, `part.rating_volts`/`_amps`/`_watts`, `part.rating_not_checked`,
+  `net.volts_not_derived`, `clearance.not_derived`.
 
 ### 12.2 What each §0.7 decision changed in the examples
 
 | Board | Before (step 1) | After |
 |---|---|---|
 | blinky | `NetReq("VCC", volts=3.3)` | `Rail("VCC", nominal=3.3, tol_pct=5)` (an example assumption, labelled); compiles with no error |
-| buck | `NetReq("VIN"/"5V", volts=)` | `Rail`s (VIN 12 V ± 10 % labelled an assumption; 5 V ± 2.5 % from TPS54202's VFB); the TPS54202 declares its absolute maximum ratings, and compile fails EN at 13.2 V against 7 V |
+| buck | `NetReq("VIN"/"5V", volts=)` | `Rail`s (VIN 12 V ± 10 % labelled an assumption; 5 V ± 2.5 % from TPS54202's VFB); the TPS54202 declares its absolute maximum ratings, and compile fails EN at 13.2 V against 7 V; round 2: SW and BOOT are not derived (a switch node, a bootstrap), so their peaks are written (13.2 V; 20.2 V = SW + BOOT-SW's 7 V absolute maximum) |
 | c3_usb | `Pair(…, standard=usb2_hs)`, `NetReq` volts on VBUS/3V3 | `Pair(…, **usb2_hs)` (no gap: width not derived), `Rail`s cited to USB 2.0 §7.2.2 and the AP2112 datasheet; the AP2112 declares 6.5 V; USBLC6's part prefix is U (the boards name it U3) |
 | node | as c3_usb | as c3_usb, plus a second `Pair` line with JLC's row gap 0.15 mm: the 90 Ω pair is 0.2303 mm on F.Cu over GND and on B.Cu over 3V3 |
 
@@ -509,16 +522,16 @@ record too (`LayerWidth.width`), naming the missing input (`Path(temp_rise_c=)`)
 | pth_hole_clearance (new) | 0.28 | 0.28 | 0.3 | 0.3 | CAPS "PTH to Track … minimum 0.28mm"; "Inner layer PTH pad hole to copper 0.3mm" |
 | via_hole_to_hole / pad_hole_to_hole (was hole_to_hole 0.5, uncited) | 0.2 / 0.45 | same | same | same | CAPS "Via/Pad Hole-to-Hole Spacing" |
 | edge_clearance (was 0.3, uncited) | 0.2 | 0.2 | 0.2 | 0.2 | CAPS "Copper clearance from routed board edges ≧0.2 mm" (V-cut 0.4) |
-| mask_bridge_min | 0.10 | 0.20 | 0.10 | 0.20 | CAPS "Soldermask bridge" (black/white 0.13) |
+| mask_bridge_min | 0.13 (was 0.10) | 0.20 | 0.13 (was 0.10) | 0.20 | CAPS "Soldermask bridge": 0.10 green/red/yellow/blue/purple, 0.13 black/white; no profile names a colour, so the one every colour holds (round 2) |
 | pour_min | 0.10 | 0.16 | 0.09 | 0.15 | the track minimum: JLC publishes no solid-pour minimum |
 | silk_text / silk_line / silk_clearance | 1.0 / 0.15 / 0.15 | same | same | same | CAPS "Legend" rows |
 | via_plating | 0.018 | same | same | same | CAPS "Average Hole Plating Thickness 18μm" |
 | via placed (drill / pad) | 0.3 / 0.5 | 0.3 / 0.5 | 0.2 / 0.35 | 0.2 / 0.35 | not a limit: pcbc's, awaiting the owner (open question 3) |
-| via_fill | VII | VII | VII | VII | CAPS "Epoxy Filled & Capped … 0.15 to 0.55 mm" (no layer count; open question 5) |
+| via_fill | none (was VII) | none | none | none | CAPS: the filled-and-capped via-in-pad process "is the default for 6-layer and above multilayer boards"; no availability stated for 1-4 layers (read 2026-10-28, round 2) |
 | width_standard | max | max | max | max | owner preference, direction §0.4b |
 | core / prepreg Dk | 4.5 (was 4.6) | 4.5 | 4.4 (7628), 4.1 (3313), 4.16 (2116), 3.91 (1080); core 4.6 | same | CAPS "FR-4 Dielectric Constants: 4.5 (2-Layer PCB)"; IMP prepreg and core rows |
 | stack thicknesses | core 1.53 | core 1.46 | IMP JLC04161H rows (7628 0.2104 / core 1.065; 3313 0.0994, 2116 0.1164, 1080 0.0764 / core 1.265; copper 0.035 / 0.0152) | outer 0.07 from the JLC04162H template (gsuberland capture) | 2-layer: the order less its coppers (JLC publishes no 2-layer stack) |
-| z_bias_diff | none | none | 0.8836 (7628), 0.8842 (1080), 0.8839 (3313, 2116) | none | docs/impedance.md re-fit (was 0.8532 / 0.8308 / 0.842) |
+| z_bias_diff | none | none | 0.8836 (7628), 0.8842 (1080); none for 3313, 2116 (was interpolated, round 2) | none | docs/impedance.md re-fit (was 0.8532 / 0.8308 / 0.842) |
 
 ### 12.4 Parts
 
@@ -539,3 +552,63 @@ two rails' missing tolerances (`lang.missing_argument` ×2, then `rail.missing` 
 invent them; every signal is then voltage-unknown. With the tolerances given as a labelled what-if (5 %), it compiles
 with no error: every net derives 0 to 3.465 V (through the ADS122U04's untyped pins and the series resistors), three
 clearance classes, all 0.1 mm external.
+
+## 13. Refutation round 2 (step 2), as fixed
+
+Three refuters (physics; direction §0.7/§0.3; structure and AI use) tested c098a40. What each major became, and the
+test that holds it (each fails when the fix is reverted; checked by mutation, 2026-10-28):
+
+| Finding | Fix | Test |
+|---|---|---|
+| A bootstrap node bounded by its IC's rails (BOOT 26.4 V at 24 V in; truth 28.5-33.4 V, 0.6 mm and an altitude) | "A pin cannot swing past its part's supplies" is kept only where its premise holds: a net with a capacitor or crystal to a net that is not fixed is not derived (it sits at that net plus the stored charge); an inductor on a pin a part drives, or `kind="switch"`, is a switch node, not derived. Each needs `NetReq(volts=)`; buck now writes SW 13.2 V and BOOT 20.2 V with their sources | `a_bootstrap_node_and_a_switch_node_are_not_derived` |
+| A connector net with a pull-down bounded at [0, 0] (node's CC1) | A connector anywhere in a net's DC group leaves it not derived: its drive is off the board | `a_connector_net_is_not_derived_whatever_pulls_it`; examples `compile_derives_every_nets_voltage` |
+| A resistor passed its far net's whole range as certain: dividers failed (buck's documented EN fix; div.star's 2 mW resistors; LED resistors) | The bound is the hull of a DC group's sources (maximum principle); the certain range exists only for fixed nets, one source with nothing sinking, or a resistive divider solved at every corner of its resistors' `tol_pct=` (new on `Resistor()`). The voltage across a two-pin part is certain only when both nets are solved or fixed; V²/R takes R at its tolerance edge | `a_dividers_resistors_are_not_charged_their_sources_whole_range`, `a_pins_rating_is_judged_on_what_the_circuit_applies_and_a_divider_is_solved` |
+| A pin's rating counted its own pin as a source | A pin is judged on what the rest of the circuit applies: its own part's pins are left out as sources (buck's FB passes at 5.125 V; EN still fails at 13.2 V) | same; examples `compile_checks_ratings_against_the_circuit` |
+| Untied grounds silently 0 V apart | Ground domains (joined by a DC-conducting part or a non-`cap` `Bridge()`); on a board with several, a net's domain is the one its two-pin and single-ground parts reach (none or several: no voltage); nets of two domains have no voltage between them, so no clearance, and `clearance.not_derived` names the `Bridge()` | `untied_grounds_have_no_voltage_between_them` |
+| Skew-as-length not conservative across layers (109.5 ps at 100 mm, 100 ps budget) | The length bounds members of one velocity only: a Pair's (coupled, one layer and cross-section at a time) or a Bus's on one layer and width. `CompiledTiming.one_velocity`; a Bus's verdict says its skew is judged as time at verify | `a_bus_skew_length_holds_only_for_members_of_one_velocity` |
+| `pair.gap_under_clearance` used B2 always, nothing over 30 V | The gap is judged in the board's own column (`clearances::spacing`: B1 inner, A5 coated, B2/B3 by altitude) on every layer the pair may run on; where that is not derived, `pair.gap_not_judged` | `a_pairs_gap_is_judged_by_the_boards_own_clearance_column` |
+| `via_fill = "VII"` on 2/4 layers against a page that says 6+ layers | Removed; the profile's comment quotes both JLC pages. c3_usb's and node's `Thermal()` are now `thermal.via_fill` | check `a_thermal_needs_a_plane_of_its_net`; examples `*_lacks_its_temperature_rises_and_a_via_fill` |
+| Part kind from the reference prefix, three disagreeing lists (J vs CN) | `Component(device=)`, required; every physics rule reads it. The converter refuses a part with none | check `a_connector_is_its_device_not_its_prefix`; `test_a_part_with_no_device_is_refused_not_inferred_from_its_prefix` |
+
+Minors fixed: IPC-2221B eq. 6-2 past its charts is stated (`an_ipc2221_extrapolation_is_stated`); the via barrel is the
+annulus inside the drilled hole (`one_via_at_its_rise_on_the_annulus_inside_the_drilled_hole`: 0.527 → 0.492 A,
+4 → 5 vias in the refutation's case); a Path on a pour gets its vias (`a_poured_paths_copper_is_its_pour`);
+`Board(width_standard=)` as §0.4b says (`a_board_names_its_width_standard_over_the_profiles`); the mask bridge is the
+colour-independent 0.13 mm; 3313/2116 carry no interpolated calibration; the clearance table is "IPC-2221 Table 6-1",
+its source naming no edition; a draw names its station by its pads (`a_draw_names_its_station_by_its_pads`); station
+resolution, `link_amps` and rounding are one implementation each in `pcbc-model`; `mm/ps` and IPC-2221's k have
+units, and `ratio` is spelled one way; a link's `amps` is an `Outcome` like its widths; every unchecked rating is
+`part.rating_not_checked`; text `check` and `compile` print the verdicts; `part.lcsc` names every reference; `lang`
+says a Bus or Pair member of three pads needs its Path; `explain part.rating_watts` says what V and R are.
+
+### Open questions (round 2), for the owner, with the facts
+
+1. **A pin's voltage beyond its part's supplies.** §0.7's "derived from the supply of the parts that drive it" is kept,
+   and refused where the netlist shows it fails (a coupling capacitor, a switch node). A part whose pins exceed its
+   supplies with no external part to show it (an internal charge pump, an integrated boost) is still bounded by its
+   rails. Should a part declare its pins' ranges (e.g. `pin_volts={"BOOT": ("SW", 0, 7)}`, the datasheet's
+   recommended conditions), so the derivation reads part data instead?
+2. **`NetReq(volts=)` takes one number**, so a net that goes below ground (a buck's SW during dead time, about −0.7 V;
+   a negative charge pump's flying node) cannot be written as a range. Should it take `(lo, hi)`?
+3. **Connector nets** (node's and c3_usb's USB_DP/USB_DN and CC1/CC2) now need `NetReq(volts=)` and warn
+   (`net.volts_not_derived`; node's pair gap is `pair.gap_not_judged`). Which document should the examples cite for
+   them (USB 2.0's short-circuit withstand for D+/D−; the Type-C specification's CC voltages; neither verified here)?
+4. **Via-in-pad on 2 and 4 layers.** No JLC page states filled-and-capped vias below 6 layers, so c3_usb's and node's
+   `Thermal()` fail `thermal.via_fill`. Is there an order option to cite, or should those boards' thermal pads take
+   another approach?
+5. **Untyped pins** (step 2 question 8) stand: a net's bound still counts an untyped pin at its part's supplies (buck's
+   FB net is bounded at 13.2 V for spacing, though its pin rating now passes at 5.125 V).
+6. **`Isolation(volts=)` between ground domains.** Compile gives no voltage between untied domains; an `Isolation()`
+   declares the barrier's working voltage, but compile reads it for nothing yet (its IEC 60664-1 clearance and creepage
+   are step 2 question 13). Should it also set the IPC-2221 spacing between its two sides?
+7. **A Bus's `layers=`.** A Bus has none, so its members may always differ in velocity and its skew waits for verify's
+   time-domain judgement. Add `Bus(layers=)` (one layer and width: the length budget alone suffices)?
+8. **Mask colour.** The 1 oz profiles now take the 0.13 mm every colour holds; a board ordered green could use 0.10.
+   `Board(mask_color=)`, or keep the colour-independent number?
+9. **Fab numbers still uncited**: the via each profile places (step 2 question 3), `pour_min_mm` set to the track
+   minimum (JLC publishes none; nothing reads it until step 5), the 2-layer core thicknesses (the 1.6 mm order less its
+   coppers), and the 2 oz pad rows taken from the 2 oz spacing row. Each needs a JLC citation or an owner preference.
+
+Step 2 questions answered by facts in this round: 5 (via fill: no page states it below 6 layers), 6 (untied grounds:
+no voltage between them), 11 (buck's EN: a divider with declared tolerances is solved and passes; the shipped example
+keeps the pull-up and its failure), 16 (a switch node is not derived; buck writes its peak).

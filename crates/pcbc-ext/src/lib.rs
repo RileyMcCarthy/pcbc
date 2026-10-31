@@ -28,7 +28,7 @@ pub trait Runner {
     /// The tool's name (`kicad-cli`).
     fn id(&self) -> &'static str;
     /// The version it reports, recorded in every stamp that used it.
-    fn version(&self) -> Result<ToolVersion, Fact>;
+    fn version(&self) -> Result<ToolVersion, Box<Fact>>;
 }
 
 /// A file to put in the run directory: its name there and its bytes.
@@ -67,8 +67,8 @@ impl Drop for RunDir {
     }
 }
 
-fn failed(tool: &str, what: String) -> Fact {
-    Fact::error("ext.failed", format!("{tool}: {what}"))
+fn failed(tool: &str, what: String) -> Box<Fact> {
+    Box::new(Fact::error("ext.failed", format!("{tool}: {what}")))
 }
 
 /// Run `program args` in a fresh directory holding `inputs`, with a cleared environment and `timeout`; collect the
@@ -80,7 +80,7 @@ fn run(
     inputs: &[Input<'_>],
     outputs: &[&str],
     timeout: Duration,
-) -> Result<Outcome, Fact> {
+) -> Result<Outcome, Box<Fact>> {
     let dir = RunDir::new(tool).map_err(|e| failed(tool, format!("no run directory: {e}")))?;
     for i in inputs {
         let p = dir.0.join(i.name);
@@ -111,10 +111,10 @@ fn run(
             Ok(None) if start.elapsed() > timeout => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(Fact::error(
+                return Err(Box::new(Fact::error(
                     "ext.timeout",
                     format!("{tool} {} ran past its {} s limit and was stopped", args.join(" "), timeout.as_secs()),
-                ));
+                )));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(10)),
             Err(e) => return Err(failed(tool, format!("waiting: {e}"))),
@@ -183,35 +183,35 @@ pub struct SheetFiles<'a> {
 }
 
 impl KicadCli {
-    pub fn find() -> Result<KicadCli, Fact> {
+    pub fn find() -> Result<KicadCli, Box<Fact>> {
         let path = match std::env::var_os("PCBC_KICAD_CLI") {
             Some(p) => PathBuf::from(p),
             None => on_path("kicad-cli").ok_or_else(|| {
-                Fact::warning(
+                Box::new(Fact::warning(
                     "ext.missing",
                     "kicad-cli is on no PATH (and PCBC_KICAD_CLI names none): the sheet's netlist, ERC and drawing are not checked",
-                )
+                ))
             })?,
         };
         if !path.is_file() {
-            return Err(Fact::warning(
+            return Err(Box::new(Fact::warning(
                 "ext.missing",
                 format!(
                     "kicad-cli: {} is not a file: the sheet's netlist, ERC and drawing are not checked",
                     path.display()
                 ),
-            ));
+            )));
         }
         Ok(KicadCli { path, timeout: Duration::from_secs(120) })
     }
 
-    fn sheet_run(&self, sheet: &SheetFiles<'_>, args: &[&str], outputs: &[&str]) -> Result<Outcome, Fact> {
+    fn sheet_run(&self, sheet: &SheetFiles<'_>, args: &[&str], outputs: &[&str]) -> Result<Outcome, Box<Fact>> {
         run(self.id(), &self.path, args, &sheet.files, outputs, self.timeout)
     }
 
     /// The netlist KiCad reads from the sheet: net name (a root-sheet label's leading `/` dropped) → nodes. Power
     /// and flag symbols (`#…` references) are not nodes.
-    pub fn sch_netlist(&self, sheet: &SheetFiles<'_>) -> Result<Netlist, Fact> {
+    pub fn sch_netlist(&self, sheet: &SheetFiles<'_>) -> Result<Netlist, Box<Fact>> {
         let out = self.sheet_run(
             sheet,
             &["sch", "export", "netlist", "--format", "kicadsexpr", "-o", "netlist.net", sheet.sheet],
@@ -226,7 +226,7 @@ impl KicadCli {
     }
 
     /// KiCad's ERC of the sheet, every severity.
-    pub fn sch_erc(&self, sheet: &SheetFiles<'_>) -> Result<Vec<ErcItem>, Fact> {
+    pub fn sch_erc(&self, sheet: &SheetFiles<'_>) -> Result<Vec<ErcItem>, Box<Fact>> {
         let out = self.sheet_run(
             sheet,
             &["sch", "erc", "--format", "json", "--severity-all", "-o", "erc.json", sheet.sheet],
@@ -240,7 +240,7 @@ impl KicadCli {
     }
 
     /// KiCad's own drawing of the sheet (no drawing sheet, no background), as SVG text.
-    pub fn sch_svg(&self, sheet: &SheetFiles<'_>) -> Result<String, Fact> {
+    pub fn sch_svg(&self, sheet: &SheetFiles<'_>) -> Result<String, Box<Fact>> {
         let out = self.sheet_run(
             sheet,
             &["sch", "export", "svg", "--exclude-drawing-sheet", "--no-background-color", "-o", "svg", sheet.sheet],
@@ -259,7 +259,7 @@ impl Runner for KicadCli {
         "kicad-cli"
     }
 
-    fn version(&self) -> Result<ToolVersion, Fact> {
+    fn version(&self) -> Result<ToolVersion, Box<Fact>> {
         let out = run(self.id(), &self.path, &["version"], &[], &[], self.timeout)?;
         let v = out.stdout.trim().to_string();
         if out.status != Some(0) || v.is_empty() {

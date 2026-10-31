@@ -296,7 +296,7 @@ pub fn load_schematic(board: &Path) -> SchLoad {
             }
         }
     }
-    facts.extend(shared.design.borrow_mut().load_facts.drain(..));
+    facts.append(&mut shared.design.borrow_mut().load_facts);
     let mut core = shared.sch.replace(SchCore::default());
     core.file = file;
     let reads = shared.reads.borrow().clone();

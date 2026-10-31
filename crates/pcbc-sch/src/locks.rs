@@ -40,8 +40,12 @@ fn at(f: Fact, s: &Span) -> Fact {
     f.at(Some(s.clone()))
 }
 
+fn boxed(f: Fact, s: &Span) -> Box<Fact> {
+    Box::new(at(f, s))
+}
+
 /// The sheet symbol a key names, or the fact.
-fn key_sym(board: &Board, key: &str, what: &str, line: &Span) -> Result<usize, Fact> {
+fn key_sym(board: &Board, key: &str, what: &str, line: &Span) -> Result<usize, Box<Fact>> {
     if let Some(s) = board.sym(key) {
         return Ok(s);
     }
@@ -49,7 +53,7 @@ fn key_sym(board: &Board, key: &str, what: &str, line: &Span) -> Result<usize, F
     match board.units_of.get(r) {
         Some(units) if !u.is_empty() => {
             let have: Vec<&str> = units.iter().map(|&s| board.syms[s].key.as_str()).collect();
-            Err(at(
+            Err(boxed(
                 Fact::error(
                     "sch.unknown",
                     if units.len() == 1 {
@@ -63,7 +67,7 @@ fn key_sym(board: &Board, key: &str, what: &str, line: &Span) -> Result<usize, F
         }
         Some(units) => {
             let have: Vec<&str> = units.iter().map(|&s| board.syms[s].key.as_str()).collect();
-            Err(at(
+            Err(boxed(
                 Fact::error(
                     "sch.unknown",
                     format!(
@@ -75,12 +79,12 @@ fn key_sym(board: &Board, key: &str, what: &str, line: &Span) -> Result<usize, F
                 line,
             ))
         }
-        None => Err(at(Fact::error("sch.unknown", format!("{what}: the board has no part {r}")), line)),
+        None => Err(boxed(Fact::error("sch.unknown", format!("{what}: the board has no part {r}")), line)),
     }
 }
 
 /// `KEY.PIN` → (symbol, pin), or the fact.
-fn pin_of(board: &Board, token: &str, what: &str, line: &Span) -> Result<(usize, usize), Fact> {
+fn pin_of(board: &Board, token: &str, what: &str, line: &Span) -> Result<(usize, usize), Box<Fact>> {
     let (key, pin) = token.split_once('.').unwrap_or((token, ""));
     let s = match board.sym(key) {
         Some(s) => s,
@@ -101,7 +105,7 @@ fn pin_of(board: &Board, token: &str, what: &str, line: &Span) -> Result<(usize,
             // Another unit of the part draws it?
             if let Some(units) = board.units_of.get(&sym.reference) {
                 if let Some(&u) = units.iter().find(|&&u| u != s && board.syms[u].pin(pin).is_some()) {
-                    return Err(at(
+                    return Err(boxed(
                         Fact::error(
                             "sch.unknown",
                             format!("{what}: {} does not draw pin {pin}; {} does", sym.key, board.syms[u].key),
@@ -112,7 +116,7 @@ fn pin_of(board: &Board, token: &str, what: &str, line: &Span) -> Result<(usize,
             }
             let mut have: Vec<String> = sym.pins.iter().enumerate().map(|(i, _)| sym.pin_token(i)).collect();
             have.dedup();
-            Err(at(
+            Err(boxed(
                 Fact::error(
                     "sch.unknown",
                     format!("{what}: {} has no pin {pin} (its pins: {})", sym.key, have.join(", ")),
@@ -154,7 +158,7 @@ pub fn resolve(board: &Board, core: &SchCore, region_of: &BTreeMap<usize, String
         for m in &r.members {
             if board.sym(m).is_none() && !board.units_of.contains_key(m) {
                 if let Err(f) = key_sym(board, m, &what, &r.at) {
-                    facts.push(f);
+                    facts.push(*f);
                 }
             }
         }
@@ -179,7 +183,7 @@ pub fn resolve(board: &Board, core: &SchCore, region_of: &BTreeMap<usize, String
         let s = match key_sym(board, &p.key, &what, &p.at) {
             Ok(s) => s,
             Err(f) => {
-                facts.push(f);
+                facts.push(*f);
                 continue;
             }
         };
@@ -204,7 +208,7 @@ pub fn resolve(board: &Board, core: &SchCore, region_of: &BTreeMap<usize, String
             PlaceAnchor::Below { target } => match key_sym(board, target, &format!("{what}: below="), &p.at) {
                 Ok(t) => Relation::Below { target: t },
                 Err(f) => {
-                    facts.push(f);
+                    facts.push(*f);
                     continue;
                 }
             },
@@ -219,7 +223,7 @@ pub fn resolve(board: &Board, core: &SchCore, region_of: &BTreeMap<usize, String
                 let (t, tp) = match pin_of(board, target, &format!("{what}: {key}="), &p.at) {
                     Ok(x) => x,
                     Err(f) => {
-                        facts.push(f);
+                        facts.push(*f);
                         continue;
                     }
                 };
@@ -366,7 +370,7 @@ pub fn resolve(board: &Board, core: &SchCore, region_of: &BTreeMap<usize, String
                 l.text.insert((s, t.field), t.clone());
                 l.lines.insert(t.at.line);
             }
-            Err(f) => facts.push(f),
+            Err(f) => facts.push(*f),
         }
     }
     for (lab, kind) in core
@@ -380,7 +384,7 @@ pub fn resolve(board: &Board, core: &SchCore, region_of: &BTreeMap<usize, String
         let (s, p) = match pin_of(board, lab, &what, span) {
             Ok(x) => x,
             Err(f) => {
-                facts.push(f);
+                facts.push(*f);
                 continue;
             }
         };

@@ -611,14 +611,14 @@ fn sch(board: &Path, json: bool, no_kicad: bool) -> ExitCode {
         }
         if !no_kicad {
             match pcbc_ext::KicadCli::find() {
-                Err(f) => facts.push(f),
+                Err(f) => facts.push(*f),
                 Ok(cli) => {
                     use pcbc_ext::Runner;
                     match cli.version() {
                         Ok(v) => {
                             tools.insert(v.tool.clone(), v.version.clone());
                         }
-                        Err(f) => facts.push(f),
+                        Err(f) => facts.push(*f),
                     }
                     let inputs = pcbc_ext::SheetFiles {
                         sheet: "schematic.kicad_sch",
@@ -637,7 +637,7 @@ fn sch(board: &Path, json: bool, no_kicad: bool) -> ExitCode {
                             serde_json::json!(if equal { "equal" } else { "differs" })
                         }
                         Err(f) => {
-                            facts.push(f);
+                            facts.push(*f);
                             serde_json::json!("not checked")
                         }
                     };
@@ -658,7 +658,7 @@ fn sch(board: &Path, json: bool, no_kicad: bool) -> ExitCode {
                             serde_json::json!({ "errors": errors, "warnings": warnings, "by_kind": by_kind })
                         }
                         Err(f) => {
-                            facts.push(f);
+                            facts.push(*f);
                             serde_json::Value::Null
                         }
                     };
@@ -675,7 +675,7 @@ fn sch(board: &Path, json: bool, no_kicad: bool) -> ExitCode {
                             vector = v;
                             svg_matched = serde_json::json!(matched);
                         }
-                        Err(f) => facts.push(f),
+                        Err(f) => facts.push(*f),
                     }
                     kicad = serde_json::json!({ "checked": true, "netlist": netlist, "erc": erc, "svg_texts_matched": svg_matched });
                 }
@@ -705,8 +705,7 @@ fn sch(board: &Path, json: bool, no_kicad: bool) -> ExitCode {
         }));
     } else {
         print_facts(&facts);
-        if let Some(line) = readability.as_object().map(|_| ()) {
-            let _ = line;
+        if readability.is_object() {
             println!(
                 "readability: hard {} | labels {}, partner {} mm, power symbols {}, extent {:?} mm, paper {} (text boxes: {})",
                 readability["hard"], readability["labels"], readability["label_partner_mm"], readability["power_symbols"], readability["extent_mm"], readability["paper"], readability["text_source"]

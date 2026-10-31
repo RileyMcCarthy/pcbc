@@ -99,18 +99,6 @@ pub fn draw(inp: &Inputs<'_>) -> Output {
     let mut drawings = Vec::new();
     for r in &regions {
         let st = layout::structure(&board, r, &locks, &chains);
-        if std::env::var_os("PCBC_SCH_DEBUG").is_some() {
-            let k = |s: usize| board.syms[s].key.clone();
-            eprintln!("region {} members {:?}", r.name, r.members.iter().map(|&s| k(s)).collect::<Vec<_>>());
-            eprintln!("  roots {:?}", st.roots.iter().map(|(s, b)| (k(*s), b.map(k))).collect::<Vec<_>>());
-            for ((s, p), v) in &st.children {
-                eprintln!(
-                    "  {} -> {:?}",
-                    board.pin_name(*s, *p),
-                    v.iter().map(|(c, o)| board.pin_name(*c, *o)).collect::<Vec<_>>()
-                );
-            }
-        }
         let mut l = layout::Layout::new(&board, &locks, &mut flagged);
         l.face = r.face;
         l.draw(r, &st);

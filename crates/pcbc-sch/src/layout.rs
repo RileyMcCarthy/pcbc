@@ -147,7 +147,7 @@ pub fn power_boxes(at: Pt, points: Side, name: &str, ground: bool, flag: bool) -
     let w = font::width(name) + 0.2;
     let centre = match points {
         // KiCad's own field places: GND's name 3.81 below its pin, VCC's 3.556 above, PWR_FLAG's 3.81 above.
-        Side::Bottom => step(at, points, if ground { 3.81 } else { 3.81 }),
+        Side::Bottom => step(at, points, 3.81),
         Side::Top => step(at, points, if flag { 3.81 } else { 3.556 }),
         Side::Left | Side::Right => step(at, points, PITCH + 0.5 + w / 2.0),
     };
@@ -385,10 +385,10 @@ pub fn structure(board: &Board, region: &Region, locks: &Locks, chains: &[Vec<(u
                 st.children.entry(node).or_default().push((m, *own));
                 st.parent.insert(m, (node.0, node.1, *own));
             }
-            Some(Relation::Below { .. }) | Some(Relation::Anchor) | None => {
-                if !roots.contains(&m) && !st.parent.contains_key(&m) {
-                    roots.push(m);
-                }
+            Some(Relation::Below { .. }) | Some(Relation::Anchor) | None
+                if !roots.contains(&m) && !st.parent.contains_key(&m) =>
+            {
+                roots.push(m);
             }
             _ => {}
         }
@@ -405,6 +405,9 @@ pub fn structure(board: &Board, region: &Region, locks: &Locks, chains: &[Vec<(u
     st
 }
 
+/// A pin of a sheet symbol: (symbol, pin).
+pub type PinKey = (usize, usize);
+
 /// The drawing of one region.
 pub struct Layout<'a> {
     pub board: &'a Board,
@@ -420,8 +423,6 @@ pub struct Layout<'a> {
     pub flagged: &'a mut BTreeSet<u32>,
     /// Inside a candidate: a failure is the candidate's, not a fact.
     quiet: u32,
-    /// `PCBC_SCH_TRACE=REF.PIN`: print why each spot for that pin's name is refused.
-    trace_pin: bool,
     /// The side the region's connectors face (toward its hub).
     pub face: Option<Side>,
 }
@@ -463,7 +464,6 @@ impl<'a> Layout<'a> {
             held: BTreeMap::new(),
             flagged,
             quiet: 0,
-            trace_pin: false,
             face: None,
         }
     }
@@ -537,7 +537,6 @@ impl<'a> Layout<'a> {
     /// The symbol's body and pin lines, if clean (nothing within a grid step of its graphics).
     fn body_clear(&self, s: usize, at: Pt, o: Orient) -> bool {
         let sym = self.sym(s);
-        let dbg = std::env::var_os("PCBC_SCH_TRACE").is_some_and(|k| k.to_string_lossy() == sym.key);
         let g = graphics(sym, at, o);
         let grown = g.grow(BODY_GAP);
         for it in self.d.occ.near(&grown) {
@@ -550,26 +549,17 @@ impl<'a> Layout<'a> {
                 _ => overlaps(&g, &it.rect),
             };
             if hit {
-                if dbg {
-                    eprintln!("   body {:?} meets {:?} {:?} owner {}", g, it.kind, it.rect, it.owner);
-                }
                 return false;
             }
         }
         for i in 0..sym.pins.len() {
             let pg = pin_geo(sym, i, at, o);
             if !self.pin_line_clear(&pg, sym.pins[i].net, s) {
-                if dbg {
-                    eprintln!("   pin {} line {:?} not clear", sym.pins[i].number, pg.line);
-                }
                 return false;
             }
         }
         for t in pin_texts(self.board, sym, at, o) {
             if !self.d.occ.rect_clear(&t, Kind::PinText, s as u32, None) {
-                if dbg {
-                    eprintln!("   pin text {t:?} not clear");
-                }
                 return false;
             }
         }
@@ -963,11 +953,11 @@ impl<'a> Layout<'a> {
     /// The order a root's hung pins are drawn in, and the side each one's hangers drop to: on each side, the pins
     /// whose hangers lean up (toward a supply) from the first pin down, then those that lean down from the last pin
     /// up, so a pin's hangers go out past its neighbours' (no wire crosses a hanger's body).
-    fn root_order(&self, root: usize, st: &Structure) -> (Vec<(usize, usize)>, BTreeMap<(usize, usize), Side>) {
+    fn root_order(&self, root: usize, st: &Structure) -> (Vec<PinKey>, BTreeMap<PinKey, Side>) {
         let sym = self.sym(root);
         let Some(pl) = self.d.placed.get(&root) else { return (Vec::new(), BTreeMap::new()) };
         let mut lean = BTreeMap::new();
-        let mut by_side: BTreeMap<Side, Vec<(f64, (usize, usize), Side)>> = BTreeMap::new();
+        let mut by_side: BTreeMap<Side, Vec<(f64, PinKey, Side)>> = BTreeMap::new();
         for p in 0..sym.pins.len() {
             let Some(kids) = st.children.get(&(root, p)) else { continue };
             if kids.is_empty() {
@@ -1026,7 +1016,7 @@ impl<'a> Layout<'a> {
         let mut corridors: BTreeMap<(usize, usize), u32> = BTreeMap::new();
         if let Some(pl) = self.d.placed.get(&root).cloned() {
             for p in 0..self.sym(root).pins.len() {
-                if !st.children.get(&(root, p)).is_some_and(|v| !v.is_empty()) {
+                if st.children.get(&(root, p)).is_none_or(|v| v.is_empty()) {
                     continue;
                 }
                 let Some(net) = self.sym(root).pins[p].net else { continue };
@@ -1106,13 +1096,6 @@ impl<'a> Layout<'a> {
         order.extend(kids.iter().copied().filter(|c| !series(c) && boxed(c)));
         order.extend(kids.iter().copied().filter(|c| series(c)));
         let n = order.len();
-        if std::env::var_os("PCBC_SCH_TRACE").is_some_and(|k| k == "ORDER") {
-            eprintln!(
-                "node {} -> {:?}",
-                self.board.pin_name(node.0, node.1),
-                order.iter().map(|(c, o)| self.board.pin_name(*c, *o)).collect::<Vec<_>>()
-            );
-        }
         let snap = self.snapshot();
         let start = ns;
         let mut hung = Vec::new();
@@ -1262,18 +1245,11 @@ impl<'a> Layout<'a> {
         last: bool,
     ) -> bool {
         let net = self.sym(node.0).pins[node.1].net.unwrap_or(0);
-        let dbg = std::env::var_os("PCBC_SCH_TRACE").is_some_and(|k| k.to_string_lossy() == self.sym(c).key);
         if !self.body_clear(c, at, o) {
-            if dbg {
-                eprintln!("{} at {:?} {:?}: body", self.sym(c).key, at, o);
-            }
             return false;
         }
         let wire = Seg::new(ns.tail, tap);
         if !wire.is_point() && !self.d.occ.seg_clear(&wire, net) {
-            if dbg {
-                eprintln!("{} at {:?} {:?}: wire {:?}", self.sym(c).key, at, o, wire);
-            }
             return false;
         }
         // The new part's own pin must land exactly on the tap (it does by construction).
@@ -1291,9 +1267,6 @@ impl<'a> Layout<'a> {
         let texts = self.place_texts(c, at, o);
         self.quiet -= 1;
         let Some(texts) = texts else {
-            if dbg {
-                eprintln!("{} at {:?} {:?}: texts", self.sym(c).key, at, o);
-            }
             self.restore(saved_labels, saved_powers, saved_ncs, saved_wires, saved_drawn, saved_groups);
             return false;
         };
@@ -1310,9 +1283,6 @@ impl<'a> Layout<'a> {
         }
         self.quiet -= 1;
         if !named {
-            if dbg {
-                eprintln!("{} at {:?} {:?}: far pins unnamed", self.sym(c).key, at, o);
-            }
             self.d.placed.remove(&c);
             self.restore(saved_labels, saved_powers, saved_ncs, saved_wires, saved_drawn, saved_groups);
             return false;
@@ -1495,8 +1465,7 @@ impl<'a> Layout<'a> {
         };
         let g = self.group(pin);
         // Locks on any pin of the group.
-        let members: Vec<(usize, usize)> =
-            self.group_of.keys().copied().filter(|&k| self.group_of.get(&k).is_some()).collect::<Vec<_>>();
+        let members: Vec<(usize, usize)> = self.group_of.keys().copied().collect();
         let mut mine = Vec::new();
         for k in members {
             if self.group(k) == g {
@@ -1528,8 +1497,6 @@ impl<'a> Layout<'a> {
             return false;
         }
         let kind = self.board.net(net).kind;
-        self.trace_pin =
-            std::env::var_os("PCBC_SCH_TRACE").is_some_and(|k| k.to_string_lossy() == self.board.pin_name(s, p));
         let ok = if kind == NetKind::Signal { self.auto_label(&mine, net) } else { self.auto_power(&mine, net, false) };
         if ok {
             let g = self.group(pin);
@@ -1708,17 +1675,6 @@ impl<'a> Layout<'a> {
     ) -> bool {
         let r = font::label_box(name, at, runs);
         if !self.d.occ.rect_clear(&r, Kind::Label, NONE, Some(net)) {
-            if self.trace_pin {
-                let hits: Vec<String> = self
-                    .d
-                    .occ
-                    .near(&r)
-                    .iter()
-                    .filter(|it| overlaps(&r.grow(0.3), &it.rect))
-                    .map(|it| format!("{:?}@{:?} owner {} net {:?}", it.kind, it.rect, it.owner, it.net))
-                    .collect();
-                eprintln!("label {name} at {at:?} runs {runs:?}: {hits:?}");
-            }
             return false;
         }
         // Its anchor may sit on nothing of another net.
@@ -1834,18 +1790,6 @@ impl<'a> Layout<'a> {
         if !self.d.occ.rect_clear(&graphic, Kind::Power, NONE, Some(net))
             || !self.d.occ.rect_clear(&text, Kind::PowerText, NONE, Some(net))
         {
-            if self.trace_pin {
-                let both = graphic.union(text);
-                let hits: Vec<String> = self
-                    .d
-                    .occ
-                    .near(&both)
-                    .iter()
-                    .filter(|it| overlaps(&graphic.grow(0.3), &it.rect) || overlaps(&text.grow(0.3), &it.rect))
-                    .map(|it| format!("{:?}@{:?} owner {} net {:?}", it.kind, it.rect, it.owner, it.net))
-                    .collect();
-                eprintln!("power {name} at {at:?} points {points:?}: {hits:?}");
-            }
             return false;
         }
         if overlaps(&graphic, &text) {
@@ -2034,7 +1978,6 @@ impl<'a> Layout<'a> {
     /// symbol of the net has room for the flag.
     fn flag_island(&mut self, net: u32, pin: (usize, usize)) -> bool {
         let Some(d) = self.d.drawn else { return false };
-        self.trace_pin = std::env::var_os("PCBC_SCH_TRACE").is_some_and(|k| k == "ISLAND");
         let ground = self.board.net(net).kind == NetKind::Ground;
         let natural = if ground { Side::Bottom } else { Side::Top };
         for k in 0..40 {

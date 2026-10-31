@@ -294,38 +294,40 @@ fn scene(board: &Board, prims: &[Prim], members: &BTreeMap<String, Vec<String>>)
         g[i] = r;
         r
     }
-    for i in 0..n {
-        for j in (i + 1)..n {
-            let (a, b) = (raw_wires[i], raw_wires[j]);
-            if a.touches(b.a) || a.touches(b.b) || b.touches(a.a) || b.touches(a.b) {
-                let (ri, rj) = (find(&mut group, i), find(&mut group, j));
-                group[rj] = ri;
+    // Wires meet where one's end touches the other: compare only wires that share a grid cell.
+    let mut cells: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
+    for (i, w) in raw_wires.iter().enumerate() {
+        let r = w.bounds();
+        for cx in ((r.x0 / 5.08).floor() as i64)..=((r.x1 / 5.08).floor() as i64) {
+            for cy in ((r.y0 / 5.08).floor() as i64)..=((r.y1 / 5.08).floor() as i64) {
+                cells.entry((cx, cy)).or_default().push(i);
+            }
+        }
+    }
+    for ids in cells.values() {
+        for (k, &i) in ids.iter().enumerate() {
+            for &j in &ids[k + 1..] {
+                let (a, b) = (raw_wires[i], raw_wires[j]);
+                if a.touches(b.a) || a.touches(b.b) || b.touches(a.a) || b.touches(a.b) {
+                    let (ri, rj) = (find(&mut group, i), find(&mut group, j));
+                    group[rj] = ri;
+                }
             }
         }
     }
     let mut net_of: BTreeMap<usize, String> = BTreeMap::new();
-    for i in 0..n {
+    for (i, w) in raw_wires.iter().enumerate() {
         let r = find(&mut group, i);
         if net_of.contains_key(&r) {
             continue;
         }
-        if let Some((_, net)) = points.iter().find(|(p, _)| raw_wires[i].touches(*p)) {
+        if let Some((_, net)) = points.iter().find(|(p, _)| w.touches(*p)) {
             net_of.insert(r, net.clone());
         }
     }
-    for i in 0..n {
+    for (i, w) in raw_wires.iter().enumerate() {
         let r = find(&mut group, i);
-        if !net_of.contains_key(&r) {
-            for j in 0..n {
-                if find(&mut group, j) == r {
-                    if let Some((_, net)) = points.iter().find(|(p, _)| raw_wires[j].touches(*p)) {
-                        net_of.insert(r, net.clone());
-                        break;
-                    }
-                }
-            }
-        }
-        sc.wires.push((raw_wires[i], net_of.get(&r).cloned().unwrap_or_else(|| format!("?{r}"))));
+        sc.wires.push((*w, net_of.get(&r).cloned().unwrap_or_else(|| format!("?{r}"))));
     }
     // Each region's title stands just inside its frame's top-left corner.
     for (name, r, refs) in sc.regions.iter_mut() {
@@ -353,11 +355,7 @@ pub fn svg_texts(svg: &str) -> Vec<(String, Rect)> {
         let tag = &rest[..end];
         if tag.starts_with("<g") && tag.contains("rotate(") {
             let inner = &tag[tag.find("rotate(").unwrap_or(0) + 7..];
-            let nums: Vec<f64> = inner
-                .split(|c: char| c == ')' || c == ' ' || c == ',')
-                .take(3)
-                .filter_map(|s| s.parse().ok())
-                .collect();
+            let nums: Vec<f64> = inner.split([')', ' ', ',']).take(3).filter_map(|s| s.parse().ok()).collect();
             if nums.len() == 3 {
                 pending_rot = Some((nums[0], nums[1], nums[2]));
             }

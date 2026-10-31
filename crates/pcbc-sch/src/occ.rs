@@ -54,6 +54,9 @@ pub struct Item {
 
 pub const NONE: u32 = u32::MAX;
 
+/// What sits at a point: its net, its kind, its owner.
+pub type PointAt = (u32, PointKind, u32);
+
 /// What sits at a connection point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PointKind {
@@ -82,7 +85,7 @@ fn pkey(p: Pt) -> (i64, i64) {
 pub struct Occ {
     pub items: Vec<Item>,
     grid: HashMap<(i32, i32), Vec<u32>>,
-    points: HashMap<(i64, i64), Vec<(u32, PointKind, u32)>>,
+    points: HashMap<(i64, i64), Vec<PointAt>>,
     /// What changed since the start, so a candidate can be taken back whole.
     log: Vec<Change>,
 }
@@ -157,7 +160,7 @@ impl Occ {
     }
 
     /// What sits at a point (within the file's precision).
-    pub fn at_point(&self, p: Pt) -> Vec<(u32, PointKind, u32)> {
+    pub fn at_point(&self, p: Pt) -> Vec<PointAt> {
         let (kx, ky) = pkey(p);
         let mut out = Vec::new();
         for dx in -1..=1 {

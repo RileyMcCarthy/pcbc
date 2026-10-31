@@ -65,10 +65,13 @@ Plane("3V3", "In2.Cu")
 Pair("USB_DP", "USB_DN", **usb2_hs)
 # The gap JLC's own 90 ohm row on this stack uses; one Pair subject, two lines, one requirement.
 Pair("USB_DP", "USB_DN", gap_mm=0.15, source="JLC04161H-7628 90 ohm differential row: width 0.2332, gap 0.15 (JLCPCB impedance calculator as recorded by JITX, read 2026-09-19)")
-Rail("VBUS", nominal=5, tol_pct=5, source="USB 2.0 specification, section 7.2.2: a high-powered port supplies 4.75 V to 5.25 V")
+Rail("VBUS", nominal=5, tol_pct=5, peak=5.5, source="Universal Serial Bus Specification Revision 2.0, section 7.2.2 as the USB 2.0 ECN 'USB 2.0 VBUS Max Limit' amends it: a high-powered port supplies 4.75 V to 5.50 V (usb.org USB 2.0 package usb_20_20250603, read 2026-10-31)")
+# The connector's nets are driven from off the board, so their voltages are the interface's, each from its document.
+NetReq("USB_DP", "USB_DN", volts=3.6, source="Universal Serial Bus Specification Revision 2.0, Table 7-7: VOH (high, driven) and VTERM (the upstream port's pull-up voltage) at most 3.6 V")
+NetReq("CC1", "CC2", volts=2.18, source="USB Type-C Cable and Connector Specification Release 2.5 (March 2026), Table 4-28: a sink's 5.1 kOhm +-20 % Rd to GND, max voltage on the pin 2.18 V")
 Rail("3V3", nominal=3.3, tol_pct=1.5, source="Diodes AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA)")
 Path("VBUS", "J1.VBUS", "U2.VIN", amps=1)
-NetReq("LOAD", volts=3.3)
+NetReq("LOAD", volts=3.35, source="J_LOAD puts the off-board load between 3V3 and LOAD, so with Q1 off LOAD reaches 3V3's top: 3.3 V +1.5 % (AP2112-3.3 datasheet), 3.3495 V; a resistive load (an inductive one flies back above it)")
 Path("LOAD", "J_LOAD.2", "Q1.D", amps=1)
 Path("USB_DP", "J1.B6", "U3.6", "U1.27")  # the pair's feed order: connector, ESD, module; a third pad off the line is a stub
 Path("USB_DN", "J1.A7", "U3.4", "U1.26")

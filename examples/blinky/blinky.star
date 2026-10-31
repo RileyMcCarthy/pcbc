@@ -28,6 +28,7 @@ D_RED(
 Board(fab=jlcpcb_2l_1oz)
 Plane("GND", "B.Cu")
 
-# Every rail declares its voltage (direction §0.7). VCC comes in from off the board; no document here gives its
-# tolerance, so the number below is this example's, for its owner to replace with the supply's.
-Rail("VCC", nominal=3.3, tol_pct=5, source="example assumption: blinky's off-board 3.3 V supply, tolerance not documented")
+# Every rail declares its voltage (direction §0.7). VCC comes in from off the board, from the host's 3.3 V regulator:
+# this example's host is a Diodes AP2112K-3.3, the regulator c3_usb and node carry, so its tolerance is that
+# datasheet's.
+Rail("VCC", nominal=3.3, tol_pct=1.5, source="the host's Diodes AP2112K-3.3: AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA)")

@@ -849,9 +849,8 @@ fn land_faults(pads: &[Pad]) -> Vec<(&'static str, String)> {
             if a.number.is_empty() || b.number.is_empty() || a.number == b.number {
                 continue;
             }
-            let gap_x = (a.at.0 - b.at.0).abs() - (a.size.0 + b.size.0) / 2.0;
-            let gap_y = (a.at.1 - b.at.1).abs() - (a.size.1 + b.size.1) / 2.0;
-            if gap_x < 0.0 && gap_y < 0.0 {
+            // Measured on the copper itself; a superset's overlap (a pad pcbc draws as its hull) proves nothing.
+            if a.gap(b) == (0.0, true) {
                 touching.push(format!("{}/{}", a.number, b.number));
             }
         }

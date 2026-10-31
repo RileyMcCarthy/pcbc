@@ -411,7 +411,7 @@ pub const STATEMENTS: &[Stmt] = &[
             opt("pollution_degree", Ty::Level(1, 4), "IEC 60664-1 pollution degree (needed at creepage voltages)"),
             opt("overvoltage_category", Ty::Level(1, 4), "IEC 60664-1 overvoltage category, I to IV written 1 to 4"),
             opt("altitude_m", Ty::Real(Unit::M), "operating altitude"),
-            opt("coated", Ty::Bool, "conformal coating over the assembly (IPC-2221 column A5); absent: no coating is relied on"),
+            opt("coated", Ty::Bool, "conformal coating over the assembly (IPC-2221C columns B5 and A6); absent: no coating is relied on"),
             opt(
                 "width_standard",
                 Ty::Word(&["ipc2221", "ipc2152", "max"]),

@@ -76,7 +76,7 @@ pub struct Environment {
     /// IEC 60664-1 overvoltage category, I to IV as 1 to 4.
     pub overvoltage_category: Option<Num>,
     pub altitude_m: Option<Num>,
-    /// Conformal coating over the assembly (IPC-2221B Table 6-1 column A5 for external conductors). Absent: the
+    /// Conformal coating over the assembly (IPC-2221C Table 6-1: column B5 for external conductors, A6 for component leads). Absent: the
     /// board as declared carries no coating, so no clearance relies on one.
     pub coated: Option<bool>,
     /// `Board(source=)`: where the environment comes from.

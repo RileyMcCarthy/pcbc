@@ -8,6 +8,7 @@ pub mod compiled;
 pub mod design;
 pub mod fab;
 pub mod fact;
+pub mod geom;
 pub mod num;
 pub mod part;
 pub mod spec;

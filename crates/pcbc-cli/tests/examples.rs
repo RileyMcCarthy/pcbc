@@ -40,7 +40,7 @@ fn buck_lacks_only_its_temperature_rises() {
     let (code, doc) = check("buck/buck.star");
     assert_eq!(code, 1);
     assert_eq!(errors(&doc), BTreeMap::from([("path.no_temp_rise".to_string(), 3)]));
-    assert_eq!(doc["summary"]["instances"], 12);
+    assert_eq!(doc["summary"]["instances"], 13);
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn lang_names_the_standard_library_and_the_part_call() {
 }
 
 /// The text output spells every status and basis as the JSON does, names every net a clearance covers, and prints
-/// every verdict; buck's SW pin is judged on its declared 13.2 V.
+/// every verdict; buck's SW pin is judged on its declared 12.36 V (the GST25A12's 12 V +3 %).
 #[test]
 fn compile_text_speaks_the_jsons_words_and_hides_nothing() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
@@ -184,14 +184,14 @@ fn compile_text_speaks_the_jsons_words_and_hides_nothing() {
     }
     assert!(!text.contains(" more]"), "a clearance's nets are all named");
     assert!(text.contains("clearance [VIN, SW, FB, EN] to [5V]"), "{text}");
-    assert!(text.contains("clearance [GND] to [BOOT]: volts 20.2 V"), "{text}");
+    assert!(text.contains("clearance [GND] to [BOOT]: volts 19.36 V"), "{text}");
     let sw = ratings.iter().find(|l| l.contains("pin_volts_max[SW]")).unwrap();
-    assert!(sw.contains(": pass (13.2 V"), "{sw}");
+    assert!(sw.contains(": pass (12.36 V"), "{sw}");
     assert!(text.contains("verdicts:\n") && text.contains("Rail(VIN) clearance: not_checked at verify"), "{text}");
     let (_, doc) = compile("buck/buck.star");
     let sw =
         doc["compiled"]["ratings"].as_array().unwrap().iter().find(|r| r["rating"] == "pin_volts_max[SW]").unwrap();
-    assert_eq!(sw["value"]["derived"]["value"].as_f64(), Some(13.2));
+    assert_eq!(sw["value"]["derived"]["value"].as_f64(), Some(12.36));
     // No float noise among the inputs a rating cites.
     let noisy = doc["compiled"]["ratings"]
         .as_array()
@@ -225,24 +225,25 @@ fn compile_derives_every_nets_voltage() {
     let (_, doc) = compile("c3_usb/c3_usb.star");
     assert_eq!(doc["schema"], "pcbc.compile/1");
     let vbus = net(&doc, "VBUS");
-    assert_eq!((vbus["basis"].as_str(), vbus["hi"].as_f64()), (Some("rail"), Some(5.25)));
+    // USB 2.0 as its VBUS Max Limit ECN amends it: 4.75 V to 5.50 V.
+    assert_eq!((vbus["basis"].as_str(), vbus["hi"].as_f64()), (Some("rail"), Some(5.5)));
     // EN: R_EN from 3V3 (+1.5 %), the reset switch to GND and the module's untyped pin: bounded by 3V3, and no one
     // number it surely reaches (two sources, and a switch).
     let en = net(&doc, "EN");
     assert_eq!(en["basis"], "derived");
     assert_eq!(en["hi"].as_f64(), Some(3.3495));
     assert!(en["certain"].is_null(), "{en}");
-    // CC1 and the USB data lines arrive through the connector: driven from off the board, so not derived (CC1 was
-    // [0, 0] from its pull-down alone).
-    for n in ["CC1", "USB_DP"] {
-        let v = net(&doc, n);
-        assert_eq!(v["basis"], "unknown", "{v}");
-        assert!(v["how"].as_str().unwrap().contains("off the board"), "{v}");
+    // CC1 and the USB data lines arrive through the connector, driven from off the board: the board declares their
+    // voltages from the interface's documents (USB 2.0 Table 7-7, Type-C Table 4-28).
+    for (n, v) in [("CC1", 2.18), ("USB_DP", 3.6)] {
+        let got = net(&doc, n);
+        assert_eq!((got["basis"].as_str(), got["hi"].as_f64()), (Some("declared"), Some(v)), "{got}");
     }
     assert_eq!(doc["compiled"]["width_standard"], "max");
 }
 
-/// Clearances: every pair of voltage classes, from IPC-2221B Table 6-1, never under the fab's minimum.
+/// Clearances: every pair of voltage classes, from IPC-2221C Table 6-1, never under the fab's minimum; every one is
+/// derived (one that is not stops the build).
 #[test]
 fn compile_derives_clearances_from_voltages() {
     let (_, doc) = compile("node/node.star");
@@ -250,14 +251,7 @@ fn compile_derives_clearances_from_voltages() {
     assert!(!rows.is_empty());
     let mut derived = 0;
     for r in rows {
-        if r["volts"]["not_derived"].is_object() {
-            // The connector's nets: each names its missing NetReq(volts=), once.
-            let missing = r["volts"]["not_derived"]["missing"].as_array().unwrap();
-            let mut names: Vec<&str> = missing.iter().filter_map(|m| m.as_str()).collect();
-            names.dedup();
-            assert_eq!(names.len(), missing.len(), "{r}");
-            continue;
-        }
+        assert!(r["volts"]["derived"].is_object(), "{r}");
         derived += 1;
         let ext = &r["external"]["derived"];
         assert_eq!(ext["value"].as_f64(), Some(0.1), "B2 at up to 15 V on outer copper: {r}");
@@ -318,13 +312,12 @@ fn compile_builds_the_tee_of_a_multi_pad_station() {
     assert_eq!(pour["pour"], "In2.Cu", "the pour is its copper");
 }
 
-/// buck's EN is pulled to its 12 V input through R_EN: 13.2 V on a pin rated 7 V (TPS54202 section 5.1). FB passes: what
-/// the rest of the circuit applies to it is the divider from 5V, bounded by 5.125 V (the regulator's own pin is not a
-/// source of what is applied to it).
+/// buck's EN is TPS54202's UVLO divider (511k over 105k, 1 %, from the 12.36 V input): solved at its corners it puts at
+/// most 2.142 V on a pin rated 7 V (TPS54202 section 5.1). FB passes: what the rest of the circuit applies to it is
+/// the divider from 5V, bounded by 5.125 V (the regulator's own pin is not a source of what is applied to it).
 #[test]
 fn compile_checks_ratings_against_the_circuit() {
-    let (code, doc) = compile("buck/buck.star");
-    assert_eq!(code, 1);
+    let (_, doc) = compile("buck/buck.star");
     let rating = |r: &str| {
         doc["compiled"]["ratings"]
             .as_array()
@@ -334,14 +327,28 @@ fn compile_checks_ratings_against_the_circuit() {
             .unwrap_or_else(|| panic!("{r}"))
             .clone()
     };
-    assert_eq!(rating("pin_volts_max[EN]")["status"], "fail");
+    assert_eq!(rating("pin_volts_max[EN]")["status"], "pass");
+    assert_eq!(rating("pin_volts_max[EN]")["value"]["derived"]["value"].as_f64(), Some(2.142004));
     assert_eq!(rating("pin_volts_max[FB]")["status"], "pass");
     assert_eq!(rating("pin_volts_max[FB]")["value"]["derived"]["value"].as_f64(), Some(5.125));
     assert_eq!(rating("pin_volts_max[VIN]")["status"], "pass");
-    let fails: Vec<&serde_json::Value> =
-        doc["facts"].as_array().unwrap().iter().filter(|f| f["code"] == "part.rating_volts").collect();
-    assert_eq!(fails.len(), 1);
-    assert_eq!(fails[0]["numbers"]["circuit"]["value"].as_f64(), Some(13.2));
+    assert!(doc["facts"].as_array().unwrap().iter().all(|f| f["code"] != "part.rating_volts"), "{doc:#}");
+}
+
+/// The USB-C receptacle's land (JLC's EasyEDA footprint for C165948, as easyeda2kicad writes it) puts VBUS's custom
+/// pad 0.1 mm from GND's: its polygons are 0.6 mm wide and stroked 0.1 mm, so 0.7 mm of copper at a 0.8 mm pitch. At
+/// VBUS's 5.5 V IPC-2221C's A7 asks 0.13 mm: an error naming both pins (owner, 2026-10-31).
+#[test]
+fn the_usb_c_lands_own_pins_are_too_close_for_vbus() {
+    for b in ["c3_usb/c3_usb.star", "node/node.star"] {
+        let (code, doc) = compile(b);
+        assert_eq!(code, 1);
+        let f: Vec<&serde_json::Value> =
+            doc["facts"].as_array().unwrap().iter().filter(|f| f["code"] == "part.pin_spacing").collect();
+        assert_eq!(f.len(), 1, "{b}");
+        let m = f[0]["message"].as_str().unwrap();
+        assert!(m.starts_with("J1 (TYPE-C-31-M-12)") && m.contains("GND (pad B1A12, GND) and VBUS (pad B4A9, VBUS) are 0.099976 mm apart; 5.5 V between them asks 0.13 mm"), "{m}");
+    }
 }
 
 #[test]

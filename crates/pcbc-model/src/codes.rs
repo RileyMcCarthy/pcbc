@@ -36,11 +36,11 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "net.volts_not_derived",
-        "Nets whose voltage compile does not derive, each with why: nothing drives it; a connector (driven from off the board); a capacitor or crystal to a net that moves (a bootstrap, a charge pump, an AC coupling: it sits at that net plus the stored charge); an inductor on a pin a part drives, or kind=\"switch\" (a switch node, past its DC levels); a device=\"other\" part; a driving pin whose part has no rail; a ground nothing ties it to. Each needs NetReq(volts=); spacing to them is not derived.",
+        "Nets whose voltage compile does not derive, each with why: nothing drives it; a connector (driven from off the board); a capacitor or crystal to a net that moves (a bootstrap, a charge pump, an AC coupling: it sits at that net plus the stored charge); an inductor on a pin a part drives, or kind=\"switch\" (a switch node, past its DC levels); a device=\"other\" part; a driving pin whose part has no rail; a ground nothing ties it to. Each needs NetReq(volts=); no clearance to them is derived, and a clearance compile cannot derive stops the build (owner, 2026-10-31).",
     ),
     (
         "clearance.not_derived",
-        "Clearances between voltage classes that compile does not derive for want of a board input or a ground tie: Board(altitude_m=) above 30 V on uncoated outer copper (IPC-2221's B2 and B3 part there), or a Bridge() between grounds nothing ties (no voltage between their nets is defined). The fact names every pair, and those requirements' clearance verdicts stop at compile.",
+        "Clearances between voltage classes that compile does not derive for want of a board input or a ground tie: Board(altitude_m=) above 30 V on uncoated outer copper (IPC-2221C's B2 and B3 part there), or a Bridge() between grounds nothing ties (no voltage between their nets is defined). The fact names every pair, those requirements' clearance verdicts stop at compile, and the build stops (owner, 2026-10-31).",
     ),
     ("net.ground_volts", "NetReq(volts=) on a Ground(): a ground is the 0 V its domain is measured from."),
     ("part.duplicate_ref", "A reference is used twice."),
@@ -60,6 +60,8 @@ pub const CODES: &[(&str, &str)] = &[
         "part.registration",
         "A part's footprint is not registered against JLC's footprint for its LCSC number (direction §4d): an error when its orientation matters or JLC's land does not fit, a note when the part is its own turned self.",
     ),
+    ("part.pin_spacing", "Two pads of one placed part on different nets are closer than IPC-2221C Table 6-1's component-lead column asks at the voltage between those nets (A6 coated; A7 uncoated up to 3050 m, A8 above). The fact names the pins, pads, nets, the gap and the spacing; the part's land or the voltage on its pins is the input."),
+    ("part.pin_spacing_bound", "As part.pin_spacing, measured on pad copper pcbc draws as a superset (a chamfered corner, a trapezoid, a custom primitive it holds by its hull): the gap shown is a lower bound, so whether the pins are too close is not judged."),
     ("part.rating_volts", "The voltage a part sees in this circuit is above its volts_max= or pin_volts_max=."),
     ("part.rating_amps", "The current a Path puts through a two-pin part is above its amps_max=."),
     ("part.rating_watts", "The power a resistor dissipates is above its watts_max=: V² / R, V the voltage across it the circuit surely reaches (both nets fixed, or a resistive divider solved at every tolerance corner; R at its high tolerance). A larger bound alone (the largest difference the two nets' ranges allow, R at its low tolerance) never fails it: that is part.rating_not_checked."),
@@ -176,7 +178,7 @@ pub const CODES: &[(&str, &str)] = &[
         "A Path's single-ended impedance needs a track under the fab's narrowest on every layer it may run on.",
     ),
     ("pair.impedance_unbuildable", "A Pair's impedance at its gap needs members under the fab's narrowest track on every layer it may run on."),
-    ("pair.gap_under_clearance", "A Pair's gap_mm= is under the clearance its two nets need on a layer it may run on (the fab's minimum, or IPC-2221 Table 6-1 at the voltage between them in the board's own column: B1 inner, A5 coated, B2/B3 by altitude)."),
+    ("pair.gap_under_clearance", "A Pair's gap_mm= is under the clearance its two nets need on a layer it may run on (the fab's minimum, or IPC-2221C Table 6-1 at the voltage between them in the board's own column: B1 inner, B5 coated, B2/B3 by altitude)."),
     ("pair.gap_not_judged", "A Pair's gap_mm= is judged against the fab's minimum only: the clearance between its nets is not derived (a voltage not known, grounds not tied, or Board(altitude_m=) above 30 V); the fact names the missing input."),
 ];
 

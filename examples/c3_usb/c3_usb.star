@@ -196,7 +196,10 @@ Plane("GND", "B.Cu")
 # The pair's physics, spliced from the library with its citation: 90 ohm +-15 %. No gap_mm= is written, so its
 # width is not derived (a pair's width and gap are two unknowns of one impedance).
 Pair("USB_DP", "USB_DN", **usb2_hs)
-Rail("VBUS", nominal=5, tol_pct=5, source="USB 2.0 specification, section 7.2.2: a high-powered port supplies 4.75 V to 5.25 V")
+Rail("VBUS", nominal=5, tol_pct=5, peak=5.5, source="Universal Serial Bus Specification Revision 2.0, section 7.2.2 as the USB 2.0 ECN 'USB 2.0 VBUS Max Limit' amends it: a high-powered port supplies 4.75 V to 5.50 V (usb.org USB 2.0 package usb_20_20250603, read 2026-10-31)")
+# The connector's nets are driven from off the board, so their voltages are the interface's, each from its document.
+NetReq("USB_DP", "USB_DN", volts=3.6, source="Universal Serial Bus Specification Revision 2.0, Table 7-7: VOH (high, driven) and VTERM (the upstream port's pull-up voltage) at most 3.6 V")
+NetReq("CC1", "CC2", volts=2.18, source="USB Type-C Cable and Connector Specification Release 2.5 (March 2026), Table 4-28: a sink's 5.1 kOhm +-20 % Rd to GND, max voltage on the pin 2.18 V")
 Rail("3V3", nominal=3.3, tol_pct=1.5, source="Diodes AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA)")
 Path("VBUS", "J1.VBUS", "U2.VIN", amps=0.5)
 Path("3V3", "U2.VOUT", "U1.3V3", amps=0.5)

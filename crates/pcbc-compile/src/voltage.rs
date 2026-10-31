@@ -1006,11 +1006,13 @@ impl<'a> Voltages<'a> {
             }
         }
         if !unknown.is_empty() {
+            // A clearance compile cannot derive stops the build (owner, 2026-10-31): a net with no voltage has no
+            // clearance to any other.
             facts.push(
-                Fact::warning(
+                Fact::error(
                     "net.volts_not_derived",
                     format!(
-                        "{} net(s) have no voltage, so no spacing to them is derived; each needs NetReq(volts=): {}",
+                        "{} net(s) have no voltage, so no clearance to them is derived and the build stops; each needs NetReq(volts=): {}",
                         unknown.len(),
                         unknown.iter().map(|(n, w)| format!("{n} ({w})")).collect::<Vec<_>>().join("; ")
                     ),

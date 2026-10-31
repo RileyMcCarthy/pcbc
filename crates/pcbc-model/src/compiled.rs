@@ -128,7 +128,7 @@ pub struct NetVoltage {
 }
 
 /// The clearance between every net of `a` and every net of `b` (two voltage classes; `a == b` for nets of one class),
-/// from the voltage between them: IPC-2221 Table 6-1, never under the fab's own minimum.
+/// from the voltage between them: IPC-2221C Table 6-1, never under the fab's own minimum.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Clearance {
     pub a: Vec<String>,
@@ -137,7 +137,7 @@ pub struct Clearance {
     pub volts: Outcome,
     /// On inner copper (column B1); None on a board with no inner layers.
     pub internal: Option<Outcome>,
-    /// On outer copper (column B2, B3 or A5 by the board's altitude and coating).
+    /// On outer copper (column B2, B3 or B5 by the board's altitude and coating).
     pub external: Outcome,
 }
 
@@ -223,6 +223,36 @@ pub struct RatingCheck {
     pub status: Status,
 }
 
+/// Two pads of one placed part on different nets: the gap between their copper and the spacing the voltage between
+/// their nets asks of component leads (IPC-2221C Table 6-1, A6 coated, A7/A8 uncoated by altitude).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PinGap {
+    /// The pins, as the part's symbol names them, and the pads.
+    pub pins: (String, String),
+    pub pads: (String, String),
+    pub nets: (String, String),
+    /// mm between the two pads' copper; a lower bound when `exact` is false (a pad drawn as a superset).
+    pub gap_mm: f64,
+    pub exact: bool,
+    pub required: Derived,
+}
+
+/// A placed part's own pins against the voltages between them (owner, 2026-10-31: the component-lead columns apply
+/// between a part's own pins; a part whose pins are too close for the voltage is an error naming them).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PinSpacing {
+    pub reference: String,
+    /// Pad pairs on two nets whose spacing was derived and judged.
+    pub judged: usize,
+    /// The judged pair with the least margin (gap less spacing).
+    pub tightest: Option<PinGap>,
+    /// Pairs whose gap is under the spacing (each named by `part.pin_spacing`), or, on a pad drawn as a superset,
+    /// whose lower bound is (`part.pin_spacing_bound`).
+    pub short: Vec<PinGap>,
+    /// Pairs whose spacing is not derived, with why (a net's voltage, an altitude: their own facts stop the build).
+    pub not_judged: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Compiled {
     pub width_standard: WidthStandard,
@@ -233,4 +263,5 @@ pub struct Compiled {
     pub lines: Vec<CompiledLine>,
     pub timing: Vec<CompiledTiming>,
     pub ratings: Vec<RatingCheck>,
+    pub pin_spacing: Vec<PinSpacing>,
 }

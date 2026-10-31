@@ -218,7 +218,7 @@ fn a_current_over_its_impedance_width_is_a_fact() {
 }
 
 /// The voltage between two nets is the largest difference their ranges allow: ±12 V rails at 5 % are 25.2 V apart
-/// (IPC-2221B B2, 16-30 V: 0.1 mm). Above 30 V the board's altitude decides B2 or B3; coated, A5.
+/// (IPC-2221C B2, 16-30 V: 0.1 mm). Above 30 V the board's altitude decides B2 or B3; coated, B5.
 #[test]
 fn clearance_from_the_voltage_between_two_nets() {
     let rails = |n: f64| {
@@ -272,9 +272,10 @@ fn clearance_from_the_voltage_between_two_nets() {
             .find(|c| c.a.contains(&"VP".to_string()) && c.b.contains(&"VN".to_string()))
             .unwrap()
     };
-    assert_eq!(value(&env("altitude_m = 100").external), 0.6, "B2, 51-100 V");
+    // IPC-2221C (owner, 2026-10-31): B2 is 0.64 mm at 51-100 V, where IPC-2221B gave 0.6.
+    assert_eq!(value(&env("altitude_m = 100").external), 0.64, "B2, 51-100 V");
     assert_eq!(value(&env("altitude_m = 4000").external), 1.5, "B3, 51-100 V");
-    assert_eq!(value(&env("coated = True").external), 0.13, "A5, 51-100 V");
+    assert_eq!(value(&env("coated = True").external), 0.13, "B5, 51-100 V");
 }
 
 /// A skew budget as a length: 10 ps × c / sqrt(4.4) on 7628's outer layers is 1.4292 mm; a member allowed onto
@@ -324,7 +325,8 @@ fn ratings_against_the_circuit() {
     assert!(unsourced.check.iter().any(|f| f.code == "part.no_source"));
 }
 
-/// A net only a capacitor touches has no voltage, and that is a warning naming it.
+/// A net only a capacitor touches has no voltage, so no clearance to it: an error naming it (owner, 2026-10-31: a
+/// clearance compile cannot derive stops the build).
 #[test]
 fn a_net_no_part_drives_has_no_voltage() {
     let out = compile(
@@ -333,6 +335,7 @@ fn a_net_no_part_drives_has_no_voltage() {
     );
     let f = out.facts.iter().find(|f| f.code == "net.volts_not_derived").expect("a fact");
     assert_eq!(f.items, ["S"]);
+    assert_eq!(f.severity, pcbc_model::Severity::Error, "the build stops");
     let row = out.compiled.clearances.iter().find(|c| c.a == ["S"] || c.b == ["S"]).unwrap();
     let Outcome::NotDerived { missing, .. } = &row.volts else { panic!() };
     assert_eq!(missing, &["NetReq(\"S\", volts=)"]);
@@ -376,6 +379,7 @@ fn a_clearance_not_derived_is_never_hidden_behind_those_that_are() {
     assert_eq!(v3.stage, Stage::Compile, "3V3 to HV is above 30 V too: {v3:#?}");
     let f = out.facts.iter().find(|f| f.code == "clearance.not_derived").expect("a fact");
     assert!(f.message.contains("Board(altitude_m=)"), "{}", f.message);
+    assert_eq!(f.severity, pcbc_model::Severity::Error, "a clearance compile cannot derive stops the build");
     assert!(
         f.items.iter().any(|i| i.contains("[P12]") && i.contains("[HV]") && i.starts_with("external")),
         "{:?}",
@@ -388,6 +392,47 @@ fn a_clearance_not_derived_is_never_hidden_behind_those_that_are() {
     let v = low.verdicts.iter().find(|v| v.req == "Rail(VIN)" && v.property == Property::Clearance).unwrap();
     assert_eq!(v.stage, Stage::Verify);
     assert!(v.evidence.iter().all(|m| !m.name.contains("of those derived")));
+}
+
+/// A part's own pins against the voltage between them (owner, 2026-10-31): IPC-2221C Table 6-1's component-lead
+/// columns. A second LDO on a 48 V rail (+5 %: 50.4 V, the 51-100 V row) has VIN's pad 0.4 mm from GND's: uncoated at
+/// sea level A7 asks 0.5 mm, an error naming both pins; over 3050 m A8 asks 1.0; under conformal coating A6 asks 0.13
+/// and it passes; with no altitude the column is not known and the pair is not judged (clearance.not_derived stops the
+/// build for it). The 5 V LDO's pins pass at A7's 0.13 mm.
+#[test]
+fn a_parts_own_pins_are_judged_by_the_component_lead_columns() {
+    let hv = "HV = Power(\"HV\")\nLDO(\"U9\", VIN = HV, GND = GND, VOUT = V3)\nRail(\"HV\", nominal = 48, tol_pct = 5, source = \"x\")\n";
+    let at = |board: &str| compile_with("jlcpcb_2l_1oz", hv, &[], Some(board));
+    let sea = at("Board(fab = jlcpcb_2l_1oz, altitude_m = 100, source = \"x\")");
+    let f = sea.facts.iter().find(|f| f.code == "part.pin_spacing").expect("U9's VIN is too close to GND");
+    assert_eq!(f.severity, pcbc_model::Severity::Error);
+    assert!(f.message.starts_with("U9 (LDO1)"), "{}", f.message);
+    assert!(
+        f.message.contains("VIN (pad 1, HV) and GND (pad 2, GND) are 0.4 mm apart; 50.4 V between them asks 0.5 mm"),
+        "{}",
+        f.message
+    );
+    assert_eq!(f.items, ["VIN", "GND"]);
+    let u9 = sea.compiled.pin_spacing.iter().find(|p| p.reference == "U9").unwrap();
+    assert_eq!(u9.short.len(), 1);
+    assert!(u9.short[0].required.formula.contains("A7"), "{}", u9.short[0].required.formula);
+    let u1 = sea.compiled.pin_spacing.iter().find(|p| p.reference == "U1").unwrap();
+    assert!(u1.short.is_empty() && u1.judged > 0, "{u1:#?}");
+    assert_eq!(u1.tightest.as_ref().unwrap().required.value, 0.13, "A7 at 5.25 V");
+    let high = at("Board(fab = jlcpcb_2l_1oz, altitude_m = 4000, source = \"x\")");
+    let u9 = high.compiled.pin_spacing.iter().find(|p| p.reference == "U9").unwrap();
+    assert_eq!(u9.short[0].required.value, 1.0, "A8, 51-100 V");
+    assert_eq!(
+        u9.short.len(),
+        1,
+        "GND's pad 4 is 1.0 mm below pad 1, which A8 still meets, and VOUT's pad 3 is 1.4 mm off: {u9:#?}"
+    );
+    let coated = at("Board(fab = jlcpcb_2l_1oz, coated = True, source = \"x\")");
+    assert!(coated.facts.iter().all(|f| f.code != "part.pin_spacing"), "A6 asks 0.13: {:#?}", coated.facts);
+    let unknown = compile("jlcpcb_2l_1oz", hv);
+    assert!(unknown.facts.iter().all(|f| f.code != "part.pin_spacing"));
+    let u9 = unknown.compiled.pin_spacing.iter().find(|p| p.reference == "U9").unwrap();
+    assert!(u9.not_judged.iter().any(|w| w.contains("U9.VIN (pad 1)") && w.contains("A7 up to 3050 m")), "{u9:#?}");
 }
 
 /// A Path current with no temperature rise: the compiled record says why each width is absent, as the verdict does.
@@ -654,9 +699,9 @@ fn untied_grounds_have_no_voltage_between_them() {
     assert!(tied.compiled.clearances.iter().all(|c| c.volts.derived().is_some()), "{:#?}", tied.compiled.clearances);
 }
 
-/// A pair's gap is judged by the clearance compile derives for its nets on every layer it may run on: on a coated
-/// board that is A5's 0.13 mm, so 0.12 is under it (it was judged by B2's 0.1); above 30 V uncoated with no altitude it
-/// is not judged, and a warning says so.
+/// A pair's gap is judged by the clearance compile derives for its nets on every layer it may run on: at 48 V on a
+/// coated board that is B5's 0.13 mm, so 0.12 is under it; at 3.3 V uncoated it is B2's 0.1 (the fab's 0.1 too); above
+/// 30 V uncoated with no altitude it is not judged, and a warning says so.
 #[test]
 fn a_pairs_gap_is_judged_by_the_boards_own_clearance_column() {
     let pair = |v: f64, gap: f64| {
@@ -668,12 +713,12 @@ fn a_pairs_gap_is_judged_by_the_boards_own_clearance_column() {
     };
     let coated = compile_with(
         "jlcpcb_2l_1oz",
-        &pair(3.3, 0.12),
+        &pair(48.0, 0.12),
         &[],
         Some("Board(fab = jlcpcb_2l_1oz, coated = True, source = \"x\")"),
     );
-    let f = coated.facts.iter().find(|f| f.code == "pair.gap_under_clearance").expect("under A5");
-    assert!(f.message.contains("0.13 mm") && f.message.contains("A5"), "{}", f.message);
+    let f = coated.facts.iter().find(|f| f.code == "pair.gap_under_clearance").expect("under B5");
+    assert!(f.message.contains("0.13 mm") && f.message.contains("B5"), "{}", f.message);
     let bare = compile("jlcpcb_2l_1oz", &pair(3.3, 0.12));
     assert!(bare.facts.iter().all(|f| f.code != "pair.gap_under_clearance"), "B2 asks 0.1: {:#?}", bare.facts);
     let high = compile("jlcpcb_2l_1oz", &pair(48.0, 0.12));

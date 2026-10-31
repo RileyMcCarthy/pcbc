@@ -1,16 +1,17 @@
-//! Clearance between nets, from the voltage between them (direction §0.7): IPC-2221 Table 6-1 at the largest
+//! Clearance between nets, from the voltage between them (direction §0.7): IPC-2221C Table 6-1 at the largest
 //! difference the two nets' ranges allow, never under the fab's own track-to-track minimum. Nets with one voltage range
 //! and one ground form a class, and each pair of classes is one row of the record, so every net pair is covered once.
 //!
-//! The column (`spacing`, which a Pair's gap is judged by too): inner copper is B1. Outer copper is A5 when
-//! `Board(coated=True)` (conformal coating over the assembly), else B2 up to 3050 m and B3 above; B2 and B3 agree up to
-//! 30 V, so a board's altitude is needed only above that.
+//! The column (`column`, which a Pair's gap and a part's own pins are judged by too): inner copper is B1. Outer copper
+//! is B5 when `Board(coated=True)` (conformal coating over the assembly), else B2 up to 3050 m and B3 above; B2 and B3
+//! agree up to 30 V, so a board's altitude is needed only above that. IPC-2221C (owner, 2026-10-31).
 //!
 //! Nets measured from grounds nothing ties (voltage.rs) have no voltage between them, so no clearance.
 //!
 //! A clearance not derived for want of a board input (the altitude) or a tie between grounds is
-//! `clearance.not_derived`, one warning per missing input naming every class pair it leaves without a number. One not
-//! derived for want of a net's voltage is already `net.volts_not_derived`.
+//! `clearance.not_derived`, one error per missing input naming every class pair it leaves without a number: a
+//! clearance compile cannot derive stops the build (owner, 2026-10-31). One not derived for want of a net's voltage is
+//! `net.volts_not_derived`'s, an error too.
 
 use crate::physics::clearance::{spacing_mm, Column, SOURCE};
 use crate::stack::Stack;
@@ -19,10 +20,10 @@ use pcbc_model::compiled::{Clearance, Derived, Input, Outcome};
 use pcbc_model::{Design, Environment, Fact, Num, Source, Subject, Unit};
 use std::collections::BTreeMap;
 
-/// Altitude above which IPC-2221's B3 column applies, m.
-const B2_MAX_ALTITUDE_M: f64 = 3050.0;
-/// Up to this voltage B2 and B3 agree.
-const B2_IS_B3_UP_TO_V: f64 = 30.0;
+/// Altitude above which IPC-2221C's B3 and A8 columns apply, m.
+const MAX_ALTITUDE_M: f64 = 3050.0;
+/// Up to this voltage each uncoated pair (B2/B3, A7/A8) agrees.
+const UNCOATED_AGREE_UP_TO_V: f64 = 30.0;
 
 pub(crate) fn fab_cite(s: &Source) -> String {
     match s {
@@ -33,49 +34,85 @@ pub(crate) fn fab_cite(s: &Source) -> String {
     }
 }
 
-/// The clearance Table 6-1 asks at `v` volts on outer (`outer`) or inner copper, never under the fab's minimum.
-pub(crate) fn spacing(env: &Environment, fab_min: &Num, v: &Derived, outer: bool) -> Outcome {
-    let table = |column: Column| -> Derived {
-        let (mm, row) = spacing_mm(v.value, column);
-        let governs = mm.max(fab_min.value);
-        let mut d = Derived::new(
-            governs,
-            Unit::Mm,
-            format!("max({SOURCE}, column {}, {row}; the fab's clearance_min)", column.name()),
-            vec![
-                v.as_input("volts"),
-                Input::new("table_mm", mm, Unit::Mm, SOURCE),
-                Input::new("clearance_min_mm", fab_min.value, Unit::Mm, fab_cite(&fab_min.source)),
-            ],
-        );
-        if fab_min.value > mm {
-            d = d.note("the fab's minimum governs: the voltage asks less");
-        }
-        d
+/// What a spacing separates: conductors on inner or outer copper, or the leads and terminations of one component on
+/// outer copper (Table 6-1's A columns).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Side {
+    Inner,
+    Outer,
+    Lead,
+}
+
+/// Table 6-1's column for `side` on this board at `volts`: inner copper is B1; outer conductors B5 when coated, else B2
+/// (up to 3050 m) or B3; component leads A6 when coated, else A7 or A8 by altitude. The uncoated pairs agree up to
+/// 30 V, so above it with no `Board(altitude_m=)` there is no column. With the column: a note and the inputs it read.
+pub(crate) fn column(env: &Environment, volts: f64, side: Side) -> Result<(Column, String, Vec<Input>), Outcome> {
+    let (coated, low, high) = match side {
+        Side::Inner => return Ok((Column::B1, "inner copper".into(), Vec::new())),
+        Side::Outer => (Column::B5, Column::B2, Column::B3),
+        Side::Lead => (Column::A6, Column::A7, Column::A8),
     };
-    if !outer {
-        return Outcome::Derived(table(Column::B1));
-    }
     if env.coated == Some(true) {
-        return Outcome::Derived(table(Column::A5).note("Board(coated=True): conformal coating over the assembly"));
+        return Ok((coated, "Board(coated=True): conformal coating over the assembly".into(), Vec::new()));
     }
-    if v.value <= B2_IS_B3_UP_TO_V {
-        return Outcome::Derived(
-            table(Column::B2).note("no coating declared; B2 and B3 agree up to 30 V, so the altitude does not matter"),
-        );
+    if volts <= UNCOATED_AGREE_UP_TO_V {
+        return Ok((
+            low,
+            format!(
+                "no coating declared; {} and {} agree up to 30 V, so the altitude does not matter",
+                short(low),
+                short(high)
+            ),
+            Vec::new(),
+        ));
     }
     match &env.altitude_m {
-        None => Outcome::missing(
+        None => Err(Outcome::missing(
             &["Board(altitude_m=)"],
-            format!("{} V is above 30 V, where IPC-2221's uncoated columns part: B2 up to 3050 m, B3 above", v.value),
-        ),
-        Some(alt) => {
-            let col = if alt.value > B2_MAX_ALTITUDE_M { Column::B3 } else { Column::B2 };
-            let mut d = table(col).note("no coating declared");
-            d.inputs.push(Input::new("altitude_m", alt.value, Unit::M, "Board(altitude_m=)"));
-            Outcome::Derived(d)
-        }
+            format!(
+                "{volts} V is above 30 V, where IPC-2221C's uncoated columns part: {} up to 3050 m, {} above",
+                short(low),
+                short(high)
+            ),
+        )),
+        Some(alt) => Ok((
+            if alt.value > MAX_ALTITUDE_M { high } else { low },
+            "no coating declared".into(),
+            vec![Input::new("altitude_m", alt.value, Unit::M, "Board(altitude_m=)")],
+        )),
     }
+}
+
+fn short(c: Column) -> &'static str {
+    c.name().split(' ').next().unwrap_or_default()
+}
+
+/// The clearance Table 6-1 asks at `v` volts between conductors on outer (`outer`) or inner copper, never under the
+/// fab's minimum.
+pub(crate) fn spacing(env: &Environment, fab_min: &Num, v: &Derived, outer: bool) -> Outcome {
+    let (col, note, extra) = match column(env, v.value, if outer { Side::Outer } else { Side::Inner }) {
+        Ok(c) => c,
+        Err(o) => return o,
+    };
+    let (mm, row) = spacing_mm(v.value, col);
+    let governs = mm.max(fab_min.value);
+    let mut inputs = vec![
+        v.as_input("volts"),
+        Input::new("table_mm", mm, Unit::Mm, SOURCE),
+        Input::new("clearance_min_mm", fab_min.value, Unit::Mm, fab_cite(&fab_min.source)),
+    ];
+    inputs.extend(extra);
+    let mut d = Derived::new(
+        governs,
+        Unit::Mm,
+        format!("max({SOURCE}, column {}, {row}; the fab's clearance_min)", col.name()),
+        inputs,
+    )
+    .note(note);
+    if fab_min.value > mm {
+        d = d.note("the fab's minimum governs: the voltage asks less");
+    }
+    Outcome::Derived(d)
 }
 
 /// A voltage class: its range (None: unknown), its ground, and its nets.
@@ -180,10 +217,11 @@ fn inputs_missing(board: &pcbc_model::Board, rows: &[Clearance], facts: &mut Vec
         let why = if input.starts_with("Bridge(") {
             "their nets are measured from grounds nothing ties, so no voltage between them is defined".to_string()
         } else {
-            format!("IPC-2221's column for them needs {input}, which the board does not give")
+            format!("IPC-2221C's column for them needs {input}, which the board does not give")
         };
+        // A clearance compile cannot derive stops the build (owner, 2026-10-31).
         facts.push(
-            Fact::warning(
+            Fact::error(
                 "clearance.not_derived",
                 format!("{} clearance(s) are not derived ({input}): {why}: {}", pairs.len(), pairs.join("; ")),
             )

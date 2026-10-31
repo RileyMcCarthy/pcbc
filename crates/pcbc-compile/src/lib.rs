@@ -11,6 +11,7 @@ mod clearances;
 mod lines;
 mod paths;
 pub mod physics;
+mod pins;
 mod ratings;
 mod stack;
 mod voltage;
@@ -74,6 +75,7 @@ pub fn compile(design: &Design, verdicts: &[Verdict], unresolved: &[String]) -> 
     lines.extend(lines::pairs(&stack, &board.environment, &merged, &blocked, &volts, &mut facts));
     let timing = lines::timing(&stack, &merged, &blocked);
     let ratings = ratings::check(design, &volts, &p.paths, &mut facts);
+    let pin_spacing = pins::check(design, &volts, &mut facts);
     let compiled = Compiled {
         width_standard: board.fab.width_standard,
         width_standard_source: board.fab.width_standard_source.clone(),
@@ -83,6 +85,7 @@ pub fn compile(design: &Design, verdicts: &[Verdict], unresolved: &[String]) -> 
         lines,
         timing,
         ratings,
+        pin_spacing,
     };
     let verdicts = refine(&merged, verdicts, &compiled);
     Some(Output { compiled, facts, verdicts })

@@ -493,7 +493,7 @@ mod tests {
     use pcbc_model::Pad;
 
     fn pad(n: &str, x: f64, y: f64, w: f64, h: f64) -> Pad {
-        Pad { number: n.into(), kind: "smd".into(), at: (x, y), size: (w, h) }
+        Pad::rect(n, "smd", (x, y), (w, h))
     }
 
     /// The Python tree's cpl tests: KiCad's SOT-23-5 has pad 1 top-left, JLC's bottom-right (180 degrees apart); a

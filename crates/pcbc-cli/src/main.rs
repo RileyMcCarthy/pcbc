@@ -446,6 +446,25 @@ fn print_compiled(c: &pcbc_model::compiled::Compiled) {
             outcome(&r.value)
         );
     }
+    for s in &c.pin_spacing {
+        let tight = s.tightest.as_ref().map_or_else(String::new, |g| {
+            format!(
+                "; tightest {}/{} (pads {}/{}) {} mm{} against {} mm ({})",
+                g.pins.0,
+                g.pins.1,
+                g.pads.0,
+                g.pads.1,
+                g.gap_mm,
+                if g.exact { "" } else { " at least" },
+                g.required.value,
+                g.required.formula
+            )
+        });
+        println!("  pins of {}: {} pad pair(s) judged, {} short{tight}", s.reference, s.judged, s.short.len());
+        for why in &s.not_judged {
+            println!("      not judged: {why}");
+        }
+    }
 }
 
 fn part_pins(part: &Path, json: bool) -> ExitCode {

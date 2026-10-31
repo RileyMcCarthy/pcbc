@@ -4,7 +4,7 @@
 //!   it returns on: Kirschning-Jansen's coupled microstrip with Jansen's thickness widths, divided by the profile's
 //!   `z_bias_diff` when it has one. A pair on inner copper is not derived: pcbc has no coupled-stripline form.
 //! - A Pair's gap is judged against the clearance its two nets need on every layer it may run on (`clearances::spacing`,
-//!   the same column as the class rows: B1 inner, A5 coated, B2/B3 by altitude) and the fab's minimum; where that
+//!   the same column as the class rows: B1 inner, B5 coated, B2/B3 by altitude) and the fab's minimum; where that
 //!   clearance is not derived, `pair.gap_not_judged` says what is missing.
 //! - A skew budget (`skew_ps=`) as a length: `skew × c / sqrt(Dk_max)`, Dk_max the highest Dk touching any layer the
 //!   members may run on. It bounds the skew of members that share one velocity: then their delay difference is their

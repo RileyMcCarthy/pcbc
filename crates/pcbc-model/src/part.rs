@@ -1,6 +1,7 @@
 //! What a component is (direction §0.1 layer 1): its pins from the symbol, its pads from the footprint, the map
 //! between them proven when it loads, and its sourcing.
 
+use crate::geom::Convex;
 use crate::num::Num;
 use crate::Span;
 use serde::{Deserialize, Serialize};
@@ -152,7 +153,33 @@ pub struct Pad {
     /// `smd`, `thru_hole`, `np_thru_hole`, `connect`.
     pub kind: String,
     pub at: (f64, f64),
+    /// The box centred on `at` that holds the pad's copper, as it lies on the footprint (a turned pad's box; a custom
+    /// pad's anchor and primitives).
     pub size: (f64, f64),
+    /// The copper as convex pieces in the footprint's frame (`geom`): the gap between two pads is measured on these.
+    pub copper: Vec<Convex>,
+    /// `copper` is the pad's copper exactly. False when it is a superset (a chamfered corner, a trapezoid, a custom
+    /// primitive pcbc draws as its hull): a gap measured on it is then a lower bound.
+    pub exact: bool,
+}
+
+impl Pad {
+    /// A rectangular pad, not turned.
+    pub fn rect(number: &str, kind: &str, at: (f64, f64), size: (f64, f64)) -> Pad {
+        Pad {
+            number: number.into(),
+            kind: kind.into(),
+            at,
+            size,
+            copper: vec![Convex::rect(size.0, size.1, 0.0).placed(0.0, at)],
+            exact: true,
+        }
+    }
+
+    /// The gap between this pad's copper and another's (mm), and whether it is exact (else a lower bound).
+    pub fn gap(&self, other: &Pad) -> (f64, bool) {
+        (crate::geom::gap_between(&self.copper, &other.copper), self.exact && other.exact)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

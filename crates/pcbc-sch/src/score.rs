@@ -13,6 +13,7 @@
 //! not upright, crowded texts, ambiguous names, the smallest gap between bodies and the pairs closer than 2.54 mm, the
 //! extent, the fill, and the wire length.
 
+use crate::bins::{diameter, Bins, Meets};
 use crate::font::{self, HJust};
 use crate::geom::{gap, near, overlap_area, overlaps, rect, Orient, Pt, Rect, Seg};
 use crate::layout::power_boxes;
@@ -25,6 +26,8 @@ use std::collections::BTreeMap;
 
 pub const COLLIDE_MM2: f64 = 0.6;
 const CROWD_MM: f64 = 0.25;
+/// Two bodies closer than this are a tight pair (two grid steps).
+const TIGHT_MM: f64 = 2.54;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum TKind {
@@ -316,13 +319,14 @@ fn scene(board: &Board, prims: &[Prim], members: &BTreeMap<String, Vec<String>>)
         }
     }
     let mut net_of: BTreeMap<usize, String> = BTreeMap::new();
+    let point_bins = Bins::of(points.iter().map(|(p, _)| rect(p.0, p.1, p.0, p.1)));
     for (i, w) in raw_wires.iter().enumerate() {
         let r = find(&mut group, i);
         if net_of.contains_key(&r) {
             continue;
         }
-        if let Some((_, net)) = points.iter().find(|(p, _)| w.touches(*p)) {
-            net_of.insert(r, net.clone());
+        if let Some(k) = point_bins.near(&w.bounds()).into_iter().find(|&k| w.touches(points[k].0)) {
+            net_of.insert(r, points[k].1.clone());
         }
     }
     for (i, w) in raw_wires.iter().enumerate() {
@@ -330,11 +334,15 @@ fn scene(board: &Board, prims: &[Prim], members: &BTreeMap<String, Vec<String>>)
         sc.wires.push((*w, net_of.get(&r).cloned().unwrap_or_else(|| format!("?{r}"))));
     }
     // Each region's title stands just inside its frame's top-left corner.
+    let title_bins = Bins::of(titles.iter().map(|(p, _)| rect(p.0, p.1, p.0, p.1)));
     for (name, r, refs) in sc.regions.iter_mut() {
-        if let Some((_, t)) =
-            titles.iter().find(|(p, _)| (p.0 - r.x0 - 1.27).abs() < 0.01 && (p.1 - r.y0 - 1.27).abs() < 0.01)
-        {
-            *name = t.clone();
+        let corner = (r.x0 + 1.27, r.y0 + 1.27);
+        let probe = rect(corner.0 - 0.01, corner.1 - 0.01, corner.0 + 0.01, corner.1 + 0.01);
+        if let Some(k) = title_bins.near(&probe).into_iter().find(|&k| {
+            let p = titles[k].0;
+            (p.0 - corner.0).abs() < 0.01 && (p.1 - corner.1).abs() < 0.01
+        }) {
+            *name = titles[k].1.clone();
         }
         if let Some(m) = members.get(name.as_str()) {
             *refs = m.clone();
@@ -431,21 +439,24 @@ pub fn score(
     let mut sc = scene(board, prims, members);
     let mut matched = 0;
     if let Some(svg) = svg {
-        let mut boxes: BTreeMap<String, Vec<(Rect, bool)>> = BTreeMap::new();
+        // Per string, KiCad's boxes and their bins: a text takes the nearest unused box of its string within 8 mm.
+        let mut boxes: BTreeMap<String, (Vec<(Rect, bool)>, Bins)> = BTreeMap::new();
         for (s, r) in svg_texts(svg) {
-            boxes.entry(s).or_default().push((r, false));
+            let e = boxes.entry(s).or_default();
+            e.1.insert(e.0.len(), &r);
+            e.0.push((r, false));
         }
         for t in sc.texts.iter_mut() {
             if t.kind == TKind::PinText || t.s.is_empty() {
                 continue;
             }
             let c = ((t.rect.x0 + t.rect.x1) / 2.0, (t.rect.y0 + t.rect.y1) / 2.0);
-            let Some(v) = boxes.get_mut(&font::drawn(&t.s)) else { continue };
-            let best = v
-                .iter()
-                .enumerate()
-                .filter(|(_, (_, used))| !used)
-                .map(|(i, (r, _))| (i, ((r.x0 + r.x1) / 2.0 - c.0).hypot((r.y0 + r.y1) / 2.0 - c.1)))
+            let Some((v, bins)) = boxes.get_mut(&font::drawn(&t.s)) else { continue };
+            let best = bins
+                .near(&rect(c.0 - 8.0, c.1 - 8.0, c.0 + 8.0, c.1 + 8.0))
+                .into_iter()
+                .filter(|&i| !v[i].1)
+                .map(|i| (i, ((v[i].0.x0 + v[i].0.x1) / 2.0 - c.0).hypot((v[i].0.y0 + v[i].0.y1) / 2.0 - c.1)))
                 .filter(|(_, d)| *d <= 8.0)
                 .min_by(|a, b| a.1.total_cmp(&b.1));
             if let Some((i, _)) = best {
@@ -461,35 +472,54 @@ pub fn score(
         ..Default::default()
     };
     let b = &sc.bodies;
-    // Bodies.
-    let mut gaps = Vec::new();
+    let body_bins = Bins::of(b.iter().map(|x| x.graphics));
+    // Bodies: overlaps and the pairs closer than 2.54 mm.
     for i in 0..b.len() {
-        for j in (i + 1)..b.len() {
-            if overlap_area(&b[i].graphics, &b[j].graphics) > 0.0 {
+        for j in body_bins.near(&b[i].graphics.grow(TIGHT_MM)) {
+            if j <= i {
+                continue;
+            }
+            let ov = overlap_area(&b[i].graphics, &b[j].graphics);
+            if ov > 0.0 {
                 v.body_overlaps += 1;
-                v.detail.push(format!(
-                    "body_overlaps: {} overlaps {} by {:.2} mm²",
-                    b[i].key,
-                    b[j].key,
-                    overlap_area(&b[i].graphics, &b[j].graphics)
-                ));
-            } else {
-                gaps.push(gap(&b[i].graphics, &b[j].graphics));
+                v.detail.push(format!("body_overlaps: {} overlaps {} by {:.2} mm²", b[i].key, b[j].key, ov));
+            } else if gap(&b[i].graphics, &b[j].graphics) < TIGHT_MM - 1e-3 {
+                v.tight_pairs += 1;
             }
         }
     }
-    v.tight_pairs = gaps.iter().filter(|&&g| g < 2.54 - 1e-3).count();
-    v.min_gap_mm = gaps.iter().cloned().reduce(f64::min).map(|g| (g * 1000.0).round() / 1000.0);
+    // The smallest gap between two bodies that do not overlap, exactly: each body against those within a reach that
+    // doubles until a gap within it is found (or the reach spans every body).
+    let span = b.iter().map(|x| x.graphics).reduce(|a, c| a.union(c)).map_or(0.0, |e| e.width().hypot(e.height()));
+    let mut reach = 4.0 * TIGHT_MM;
+    v.min_gap_mm = loop {
+        let mut best: Option<f64> = None;
+        for i in 0..b.len() {
+            for j in body_bins.near(&b[i].graphics.grow(reach)) {
+                if j > i && overlap_area(&b[i].graphics, &b[j].graphics) <= 0.0 {
+                    let g = gap(&b[i].graphics, &b[j].graphics);
+                    best = Some(best.map_or(g, |x: f64| x.min(g)));
+                }
+            }
+        }
+        match best {
+            Some(g) if g <= reach => break Some(g),
+            _ if reach >= span => break best,
+            _ => reach *= 2.0,
+        }
+    }
+    .map(|g| (g * 1000.0).round() / 1000.0);
     // Texts against everything.
     let t = &sc.texts;
-    let solids: Vec<(String, Rect)> = b.iter().map(|x| (x.key.clone(), x.graphics)).collect();
+    let reach = |x: &TextItem| x.graphic.map_or(x.rect, |g| x.rect.union(g));
+    let text_bins = Bins::of(t.iter().map(reach));
     let mut seen_pairs = std::collections::BTreeSet::new();
     for i in 0..t.len() {
         if !matches!(t[i].kind, TKind::Ref | TKind::Value | TKind::Label | TKind::Power) {
             continue;
         }
         let mine = [Some(t[i].rect), t[i].graphic];
-        for j in 0..t.len() {
+        for j in text_bins.near(&reach(&t[i]).grow(CROWD_MM)) {
             if i == j || (j < i && matches!(t[j].kind, TKind::Ref | TKind::Value | TKind::Label | TKind::Power)) {
                 continue;
             }
@@ -529,7 +559,8 @@ pub fn score(
                 }
             }
         }
-        for (k, r) in &solids {
+        for k in body_bins.near(&reach(&t[i])) {
+            let (k, r) = (&b[k].key, &b[k].graphics);
             if k == &t[i].owner {
                 continue;
             }
@@ -545,9 +576,11 @@ pub fn score(
     }
     // Wires.
     let w = &sc.wires;
+    // A body's reach: its graphics and its pins' lines.
+    let body_reach = Bins::of(b.iter().map(|x| x.pins.iter().fold(x.graphics, |r, (l, _)| r.union(l.bounds()))));
     for (seg, net) in w {
         let pad = seg.padded(0.25);
-        for x in t {
+        for x in text_bins.near(&pad).into_iter().map(|k| &t[k]) {
             if x.net.as_deref() == Some(net.as_str()) || x.kind == TKind::Title {
                 continue;
             }
@@ -561,7 +594,7 @@ pub fn score(
                 ));
             }
         }
-        for body in b {
+        for body in body_reach.near(&pad).into_iter().map(|k| &b[k]) {
             if seg.through(&body.graphics) {
                 v.wire_through_symbol += 1;
                 v.detail.push(format!("wire_through_symbol: wire {net} runs through {}", body.key));
@@ -574,8 +607,12 @@ pub fn score(
             }
         }
     }
+    let wire_bins = Bins::of(w.iter().map(|(s, _)| s.bounds()));
     for i in 0..w.len() {
-        for j in (i + 1)..w.len() {
+        for j in wire_bins.near(&w[i].0.bounds()) {
+            if j <= i {
+                continue;
+            }
             if w[i].0.crosses(&w[j].0) {
                 v.wire_crossings += 1;
                 v.detail.push(format!("wire_crossings: wire {} crosses wire {}", w[i].1, w[j].1));
@@ -589,17 +626,10 @@ pub fn score(
     // A junction where fewer than three ways meet.
     let pin_ends: Vec<Pt> =
         b.iter().flat_map(|x| x.pins.iter().filter(|(_, n)| n.is_some()).map(|(l, _)| l.a)).collect();
+    let wire_nets: Vec<(Seg, u32)> = w.iter().map(|(s, _)| (*s, 0)).collect();
+    let meets = Meets::new(&wire_nets, &pin_ends, &sc.power_pts);
     for j in &sc.junctions {
-        let mut ways = 0;
-        for (seg, _) in w {
-            if near(seg.a, *j) || near(seg.b, *j) {
-                ways += 1;
-            } else if seg.interior(*j) {
-                ways += 2;
-            }
-        }
-        ways += pin_ends.iter().filter(|p| near(**p, *j)).count();
-        ways += sc.power_pts.iter().filter(|p| near(**p, *j)).count();
+        let ways = meets.ways(*j);
         if ways < 3 {
             v.wire_overlaps += 1;
             v.detail.push(format!("wire_overlaps: a junction at ({:.2}, {:.2}) where {ways} ways meet", j.0, j.1));
@@ -621,15 +651,20 @@ pub fn score(
     }
     // Region frames.
     let r = &sc.regions;
+    let region_bins = Bins::of(r.iter().map(|x| x.1));
     for i in 0..r.len() {
-        for j in (i + 1)..r.len() {
+        for j in region_bins.near(&r[i].1) {
+            if j <= i {
+                continue;
+            }
             if overlap_area(&r[i].1, &r[j].1) > 0.0 {
                 v.region_frames += 1;
                 v.detail.push(format!("region_frames: region {} overlaps region {}", r[i].0, r[j].0));
             }
         }
-        for body in b {
-            if !r[i].2.contains(&body.key) && overlap_area(&r[i].1, &body.graphics) > 0.0 {
+        let members: std::collections::BTreeSet<&String> = r[i].2.iter().collect();
+        for body in body_bins.near(&r[i].1).into_iter().map(|k| &b[k]) {
+            if !members.contains(&body.key) && overlap_area(&r[i].1, &body.graphics) > 0.0 {
                 v.region_frames += 1;
                 v.detail.push(format!(
                     "region_frames: {} is inside region {} and not one of its members",
@@ -644,24 +679,25 @@ pub fn score(
         labels.entry(x.s.as_str()).or_default().push(((x.rect.x0 + x.rect.x1) / 2.0, (x.rect.y0 + x.rect.y1) / 2.0));
     }
     v.labels = t.iter().filter(|x| x.kind == TKind::Label).count();
-    let mut partner: f64 = 0.0;
-    for pts in labels.values() {
-        for i in 0..pts.len() {
-            for j in (i + 1)..pts.len() {
-                partner = partner.max((pts[i].0 - pts[j].0).hypot(pts[i].1 - pts[j].1));
-            }
-        }
-    }
+    let partner = labels.values().map(|pts| diameter(pts)).fold(0.0, f64::max);
     v.label_partner_mm = r1(partner);
     v.power_symbols = t.iter().filter(|x| x.kind == TKind::Power && x.net.is_some()).count();
     v.power_flags = sc.flags;
     v.upside_down_power = sc.upside;
     // Ambiguous names: a Reference or Value nearer another body than its own.
     let mut amb = std::collections::BTreeSet::new();
+    let body_of: BTreeMap<&str, usize> = b.iter().enumerate().map(|(i, x)| (x.key.as_str(), i)).collect();
     for x in t.iter().filter(|x| matches!(x.kind, TKind::Ref | TKind::Value)) {
-        let Some(own) = b.iter().find(|y| y.key == x.owner) else { continue };
+        let Some(own) = body_of.get(x.owner.as_str()).map(|&i| &b[i]) else { continue };
         let d_own = gap(&x.rect, &own.graphics);
-        let d_other = b.iter().filter(|y| y.key != x.owner).map(|y| gap(&x.rect, &y.graphics)).fold(f64::MAX, f64::min);
+        // Only a body nearer than its own can make a name ambiguous: those within d_own of it.
+        let d_other = body_bins
+            .near(&x.rect.grow(d_own))
+            .into_iter()
+            .map(|k| &b[k])
+            .filter(|y| y.key != x.owner)
+            .map(|y| gap(&x.rect, &y.graphics))
+            .fold(f64::MAX, f64::min);
         if d_other + 0.5 < d_own {
             amb.insert(x.owner.clone());
         }

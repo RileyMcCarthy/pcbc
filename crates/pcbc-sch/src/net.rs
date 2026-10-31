@@ -271,5 +271,28 @@ pub fn board(design: &Design, core: &SchCore, power: [&SymbolDef; 3], sheet_wire
             }
         }
     }
+    // A supply net a part's output drives, with no power output, is drawn as a signal. KiCad's power symbols carry a
+    // power input pin that must be driven, and the PWR_FLAG that would drive it is an error beside an output, a
+    // tri-state, an open-collector or an open-emitter pin (its default pin map, eeschema/erc/erc_settings.cpp,
+    // https://gitlab.com/kicad/code/kicad/-/raw/master/eeschema/erc/erc_settings.cpp): labels name it instead.
+    for (n, on) in pins_on.iter().enumerate() {
+        if !nets[n].kind.is_supply() {
+            continue;
+        }
+        let etype = |&(s, p): &(usize, usize)| syms[s].pins[p].etype.as_str();
+        let driver = on.iter().find(|x| matches!(etype(x), "output" | "tri_state" | "open_collector" | "open_emitter"));
+        if let Some(&(s, p)) = driver {
+            if !on.iter().any(|x| etype(x) == "power_out") {
+                facts.push(Fact::note(
+                    "sch.supply_as_signal",
+                    format!(
+                        "{}: {}.{} ({}) drives it and no power output does, so the sheet names it with labels, not power symbols (KiCad's ERC refuses a PWR_FLAG beside that pin)",
+                        nets[n].name, syms[s].key, syms[s].pins[p].number, syms[s].pins[p].etype
+                    ),
+                ));
+                nets[n].kind = Kind::Signal;
+            }
+        }
+    }
     Board { syms, nets, net_index, libs, by_key, pins_on, units_of, ground_lib, supply_lib, flag_lib, facts }
 }

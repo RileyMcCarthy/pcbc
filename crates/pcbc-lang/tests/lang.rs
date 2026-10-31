@@ -202,3 +202,46 @@ fn jlcs_own_land_is_found_by_its_lcsc_part() {
     assert!(design.reads.keys().any(|k| k.starts_with("components/JLC/C1/*.kicad_mod")), "{:?}", design.reads);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// A sheet statement in the board file is refused by name, and a board statement in the sheet's core is too.
+#[test]
+fn sheet_and_board_statements_stay_in_their_own_files() {
+    let in_board = dir(&[
+        ("parts/d/d.kicad_sym", SYM),
+        ("parts/d/d.kicad_mod", MOD),
+        ("parts/d/part.star", PART),
+        ("board.star", &format!("{BOARD}SchRegion(\"power\", members = [\"D1\"])\n")),
+    ]);
+    let d = pcbc_lang::load_board(&in_board.join("board.star"));
+    assert!(d.load_facts.iter().any(|f| f.code == "lang.schematic_in_board"), "{:?}", d.load_facts);
+    let in_core = dir(&[
+        ("parts/d/d.kicad_sym", SYM),
+        ("parts/d/d.kicad_mod", MOD),
+        ("parts/d/part.star", PART),
+        ("board.star", BOARD),
+        ("schematic.core.star", "X = Net(\"X\")\n"),
+    ]);
+    let s = pcbc_lang::load_schematic(&in_core.join("board.star"));
+    assert!(s.facts.iter().any(|f| f.code == "lang.board_in_schematic"), "{:?}", s.facts);
+}
+
+/// Each core line is checked alone: the grid, one anchor, one line per key; a clean core reads with its lines placed.
+#[test]
+fn the_schematic_core_checks_each_line_alone() {
+    let core = |text: &str| {
+        let d = dir(&[("board.star", BOARD), ("schematic.core.star", text)]);
+        pcbc_lang::load_schematic(&d.join("board.star"))
+    };
+    let codes = |text: &str| core(text).facts.iter().map(|f| f.code.clone()).collect::<Vec<_>>();
+    assert!(codes("SchPlace(\"D1\", at = (1.0, 0))\n").contains(&"sch.grid".to_string()));
+    assert!(codes("SchPlace(\"D1\", at = (0, 0), below = \"R1\")\n").contains(&"sch.anchors".to_string()));
+    assert!(codes("SchPlace(\"D1\", at = (0, 0))\nSchPlace(\"D1\", at = (2.54, 0))\n")
+        .contains(&"sch.duplicate".to_string()));
+    assert!(codes("SchLabel(\"A\", pin = \"D1\", side = \"left\")\n").contains(&"sch.pin_ref".to_string()));
+    let ok = core("SchSheet(paper = \"A3\")\nSchPlace(\"D1\", at = (2.54, 5.08), rotate = 90)\nSchLabel(\"A\", pin = \"D1.A\", side = \"left\")\n");
+    assert!(ok.facts.iter().all(|f| !f.is_error()), "{:?}", ok.facts);
+    assert_eq!(ok.core.places.len(), 1);
+    assert_eq!(ok.core.labels.len(), 1);
+    assert!(ok.core.sheet.is_some() && ok.power.is_some());
+    assert!(ok.reads.keys().any(|f| f.ends_with("schematic.core.star")), "the core is in its own read log");
+}

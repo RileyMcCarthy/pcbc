@@ -202,3 +202,52 @@ fn kicad_reads_each_example_sheet_as_the_boards_netlist_with_no_erc_error() {
         assert_eq!(v.hard, 0, "{name}: {:?}", v.detail);
     }
 }
+
+/// A core line the circuit refutes is a fact at its line, and the sheet is drawn without it.
+#[test]
+fn a_core_line_the_circuit_refutes_is_a_fact_at_its_line() {
+    let (s, board) = example("blinky");
+    let cases = [
+        ("SchPlace(\"R9\", at = (0, 0))", "sch.unknown"),
+        ("SchNet(\"NOPE\", wire_mm = 10.16)", "sch.unknown"),
+        ("SchLabel(\"LED\", pin = \"R1.1\", side = \"left\")", "sch.relation"),
+        ("SchPlace(\"D1\", to = \"D1.A\", pin = \"K\")", "sch.relation"),
+        ("SchRegion(\"a\", members = [\"R1\"])\nSchRegion(\"b\", members = [\"R1\"])", "sch.duplicate"),
+    ];
+    for (line, code) in cases {
+        std::fs::write(s.0.join("schematic.core.star"), format!("{line}\n")).unwrap();
+        let out = draw(&board);
+        let f =
+            out.facts.iter().find(|f| f.code == code).unwrap_or_else(|| panic!("{line}: no {code} in {:?}", out.facts));
+        assert!(f.at.as_ref().is_some_and(|a| a.file.ends_with("schematic.core.star")), "{line}: {f:?}");
+        assert_eq!(out.readability.hard, 0, "{line}: the sheet is still drawn clean");
+    }
+}
+
+/// How the layout's time grows with the board: 6 to 48 channels (126 to 1008 parts). `cargo test --release -- --ignored
+/// scaling --nocapture` prints the table; it fails when doubling the board more than triples the time.
+#[test]
+#[ignore]
+fn scaling() {
+    let mut last: Option<f64> = None;
+    for blocks in [6, 12, 24, 48] {
+        let (_s, board) = synthetic(blocks);
+        let t = Instant::now();
+        let out = draw(&board);
+        let secs = t.elapsed().as_secs_f64();
+        eprintln!(
+            "{:5} parts: {secs:.3} s, {} errors, hard {}, paper {}",
+            blocks * 21,
+            errors(&out).len(),
+            out.readability.hard,
+            out.readability.paper
+        );
+        let mut codes: Vec<String> = out.facts.iter().filter(|f| f.is_error()).map(|f| f.code.clone()).collect();
+        codes.dedup();
+        eprintln!("        error codes: {codes:?}");
+        if let Some(prev) = last {
+            assert!(secs < 3.0 * prev.max(0.05), "{secs} s after {prev} s");
+        }
+        last = Some(secs);
+    }
+}

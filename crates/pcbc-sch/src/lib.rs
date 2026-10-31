@@ -11,6 +11,7 @@
 //! primitives, the library and gen's lock lines (`emit`) → the readability numbers recomputed from the primitives
 //! (`score`).
 
+pub mod bins;
 pub mod emit;
 pub mod font;
 pub mod geom;

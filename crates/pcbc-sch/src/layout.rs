@@ -32,6 +32,8 @@ pub const G: f64 = 1.27;
 const PITCH: f64 = 2.54;
 /// How far out a hanger may go from its node before it is drawn free and named at both ends.
 const MAX_REACH: f64 = 60.96;
+/// How many grid pitches past the group's own wire a name's stub may run (its fact names the length).
+const STUB_STEPS: usize = 12;
 /// The clearance kept between two bodies (a grid step).
 const BODY_GAP: f64 = 1.27;
 
@@ -1225,7 +1227,21 @@ impl<'a> Layout<'a> {
             }
             g += PITCH;
         }
-        // Free: near the node, named at both ends.
+        // Free: near the node, named at both ends. A relation line that asked for a wire here is unmet, and says so.
+        if self.quiet == 0 {
+            if let Some((Relation::To { .. }, span)) = self.locks.relation.get(&c) {
+                self.d.facts.push(
+                    Fact::warning(
+                        "sch.lock_unmet",
+                        format!(
+                            "{}: its relation line found no clean spot on a wire from its node; it is drawn apart, named at both ends",
+                            self.sym(c).key
+                        ),
+                    )
+                    .at(Some(span.clone())),
+                );
+            }
+        }
         self.hang_free(node, ns, c, own, st)
     }
 
@@ -1464,11 +1480,11 @@ impl<'a> Layout<'a> {
             return true;
         };
         let g = self.group(pin);
-        // Locks on any pin of the group.
-        let members: Vec<(usize, usize)> = self.group_of.keys().copied().collect();
+        // Locks on any pin of the group (a group's pins are its net's).
+        let on_net: Vec<(usize, usize)> = self.board.pins_on[net as usize].clone();
         let mut mine = Vec::new();
-        for k in members {
-            if self.group(k) == g {
+        for k in on_net {
+            if self.group_of.contains_key(&k) && self.group(k) == g {
                 mine.push(k);
             }
         }
@@ -1505,10 +1521,11 @@ impl<'a> Layout<'a> {
             self.d.facts.push(Fact::error(
                 "sch.unnamed",
                 format!(
-                    "{}: no clean spot for {}'s {} within 12.7 mm of its pins; the sheet leaves the group unnamed",
+                    "{}: no clean spot for {}'s {} on the group's wires or at the end of a stub of up to {:.2} mm off its pins; the sheet leaves the group unnamed",
                     self.board.pin_name(s, p),
                     self.net_name(net),
-                    if kind == NetKind::Signal { "label" } else { "power symbol" }
+                    if kind == NetKind::Signal { "label" } else { "power symbol" },
+                    (STUB_STEPS - 1) as f64 * PITCH
                 ),
             ));
         }
@@ -1529,13 +1546,7 @@ impl<'a> Layout<'a> {
     fn auto_label(&mut self, mine: &[(usize, usize)], net: u32) -> bool {
         let name = self.net_name(net).to_string();
         // On a wire of the group, reading along it, nearest its first pin.
-        let wires: Vec<Seg> = self
-            .d
-            .wires
-            .iter()
-            .filter(|(w, n)| *n == net && mine.iter().any(|&(s, p)| self.wire_in_group(w, s, p)))
-            .map(|(w, _)| *w)
-            .collect();
+        let wires: Vec<Seg> = self.group_wires(mine, net);
         let anchor_pin = mine.first().copied();
         for w in &wires {
             let (lo, hi) = if w.horizontal() {
@@ -1566,7 +1577,7 @@ impl<'a> Layout<'a> {
             }
         }
         // At the end of a stub off a pin, out past the group's wire on that line; then across it.
-        for k in 0..12 {
+        for k in 0..STUB_STEPS {
             for (s, p, pg) in self.ports(mine) {
                 let base = self.ray_reach(pg.end, pg.out, net);
                 let stub = base + k as f64 * PITCH;
@@ -1640,27 +1651,28 @@ impl<'a> Layout<'a> {
         true
     }
 
-    /// Whether a wire belongs to the group of pin (s, p): it is joined to it through wires of its net.
-    fn wire_in_group(&self, w: &Seg, s: usize, p: usize) -> bool {
-        let Some(pl) = self.d.placed.get(&s) else { return false };
-        let start = pin_geo(self.sym(s), p, pl.at, pl.orient).end;
-        let net = self.sym(s).pins[p].net;
-        let mine: Vec<Seg> = self.d.wires.iter().filter(|(_, n)| Some(*n) == net).map(|(w, _)| *w).collect();
-        let mut reached: Vec<Seg> = Vec::new();
-        let mut frontier: Vec<Pt> = vec![start];
+    /// The wires of the group of `mine`'s pins, in drawing order: those joined to one of its pins through wires of
+    /// its net (one walk over the net's wires from all the pins at once).
+    fn group_wires(&self, mine: &[(usize, usize)], net: u32) -> Vec<Seg> {
+        let net_wires: Vec<Seg> = self.d.wires.iter().filter(|(_, n)| *n == net).map(|(w, _)| *w).collect();
+        let bins = crate::bins::Bins::of(net_wires.iter().map(Seg::bounds));
+        let mut reached = vec![false; net_wires.len()];
+        let mut frontier: Vec<Pt> = Vec::new();
+        for &(s, p) in mine {
+            if let Some(pl) = self.d.placed.get(&s) {
+                frontier.push(pin_geo(self.sym(s), p, pl.at, pl.orient).end);
+            }
+        }
         while let Some(pt) = frontier.pop() {
-            for x in &mine {
-                if reached.contains(x) {
-                    continue;
-                }
-                if x.touches(pt) {
-                    reached.push(*x);
-                    frontier.push(x.a);
-                    frontier.push(x.b);
+            for i in bins.near(&rect(pt.0, pt.1, pt.0, pt.1)) {
+                if !reached[i] && net_wires[i].touches(pt) {
+                    reached[i] = true;
+                    frontier.push(net_wires[i].a);
+                    frontier.push(net_wires[i].b);
                 }
             }
         }
-        reached.contains(w)
+        net_wires.into_iter().zip(reached).filter(|(_, r)| *r).map(|(w, _)| w).collect()
     }
 
     /// Try a label at `at` (with its stub from a pin when `stub` is given); commit when clean.
@@ -1718,7 +1730,7 @@ impl<'a> Layout<'a> {
         // Upright at the pin or one grid step out first, then pointing out along the pin, then the rest, farther.
         let mut tries: Vec<(f64, Option<Side>)> =
             vec![(0.0, Some(natural)), (PITCH, Some(natural)), (0.0, None), (PITCH, None)];
-        for k in 2..12 {
+        for k in 2..STUB_STEPS {
             tries.push((k as f64 * PITCH, Some(natural)));
             tries.push((k as f64 * PITCH, None));
         }
@@ -1931,11 +1943,13 @@ impl<'a> Layout<'a> {
     /// A PWR_FLAG on each supply net this region draws first, so KiCad's ERC knows the net is driven (a net with a
     /// power output pin of its own needs none).
     fn flags(&mut self, region: &Region) {
+        // A net KiCad's ERC wants driven: a supply (its power symbols carry a power input pin) or one a part's power
+        // input pin is on. A power output drives it; else a PWR_FLAG does.
         let mut nets: Vec<u32> = Vec::new();
         for &s in &region.members {
             for p in &self.sym(s).pins {
                 if let Some(n) = p.net {
-                    if self.board.net(n).kind.is_supply() && !nets.contains(&n) {
+                    if (self.board.net(n).kind.is_supply() || p.etype == "power_in") && !nets.contains(&n) {
                         nets.push(n);
                     }
                 }
@@ -1951,16 +1965,17 @@ impl<'a> Layout<'a> {
                 self.flagged.insert(n);
                 continue;
             }
-            let mine: Vec<(usize, usize)> = self
-                .group_of
-                .keys()
+            let mine: Vec<(usize, usize)> = self.board.pins_on[n as usize]
+                .iter()
                 .copied()
-                .filter(|&(s, p)| self.board.syms[s].pins[p].net == Some(n) && self.d.placed.contains_key(&s))
+                .filter(|k| self.group_of.contains_key(k) && self.d.placed.contains_key(&k.0))
                 .collect();
             if mine.is_empty() {
                 continue;
             }
-            if self.flag_off_symbol(n) || self.auto_power(&mine, n, true) || self.flag_island(n, mine[0]) {
+            // An island is a power symbol beside its flag: only a supply has one.
+            let supply = self.board.net(n).kind.is_supply();
+            if self.flag_off_symbol(n) || self.auto_power(&mine, n, true) || (supply && self.flag_island(n, mine[0])) {
                 self.flagged.insert(n);
             } else {
                 self.d.facts.push(Fact::error(

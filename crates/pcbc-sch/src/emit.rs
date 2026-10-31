@@ -494,30 +494,23 @@ pub fn place_line(x: &pcbc_model::sch::SchPlace) -> String {
     format!("SchPlace({}{})", lit(&x.key), kw.iter().map(|k| format!(", {k}")).collect::<String>())
 }
 
-/// Points where three or more ways meet: wire ends, wire interiors (two ways), pin ends, power pins.
+/// Points where three or more ways meet (`bins::Meets`): wire ends, wire interiors (two ways), pin ends, power pins.
 pub fn junctions(wires: &[(Seg, u32)], pins: &[Pt], powers: &[Pt]) -> Vec<Pt> {
+    let meets = crate::bins::Meets::new(wires, pins, powers);
+    let mut seen = crate::bins::Bins::default();
     let mut ends: Vec<Pt> = Vec::new();
+    let mut out = Vec::new();
     for (w, _) in wires {
         for p in [w.a, w.b] {
-            if !ends.iter().any(|e| near(*e, p)) {
-                ends.push(p);
+            let dot = crate::geom::rect(p.0, p.1, p.0, p.1);
+            if seen.near(&dot).into_iter().any(|i| near(ends[i], p)) {
+                continue;
             }
-        }
-    }
-    let mut out = Vec::new();
-    for p in ends {
-        let mut ways = 0;
-        for (w, _) in wires {
-            if near(w.a, p) || near(w.b, p) {
-                ways += 1;
-            } else if w.interior(p) {
-                ways += 2;
+            seen.insert(ends.len(), &dot);
+            ends.push(p);
+            if meets.ways(p) >= 3 {
+                out.push(p);
             }
-        }
-        ways += pins.iter().filter(|x| near(**x, p)).count();
-        ways += powers.iter().filter(|x| near(**x, p)).count();
-        if ways >= 3 {
-            out.push(p);
         }
     }
     out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));

@@ -168,6 +168,13 @@ fn check_as(call: &str, f: &Field, v: &Lit) -> Result<(), BindError> {
             }
             _ => finite(&|x| x > 0.0),
         },
+        Ty::PinWords(words) => match v {
+            Lit::Dict(d) => {
+                !d.is_empty()
+                    && d.iter().all(|(k, x)| !k.trim().is_empty() && x.as_str().is_some_and(|w| words.contains(&w)))
+            }
+            _ => false,
+        },
         Ty::PinNums(_) => match v {
             Lit::Dict(d) => {
                 !d.is_empty()

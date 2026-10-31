@@ -20,7 +20,9 @@ pub use design::{Board, Bridge, BridgeKind, Design, Environment, Instance, Net, 
 pub use fab::{Assembly, FabLimits, FabProfile, ImpedanceRow, StackItem, Structure, Via, ViaFill, WidthStandard};
 pub use fact::{Fact, Severity};
 pub use num::{Num, Source, Unit};
-pub use part::{Device, JlcLand, Model3d, Pad, PartDef, PartKind, Pin, Ratings, Registration, RegistrationStatus};
+pub use part::{
+    Device, JlcLand, Model3d, Pad, PartDef, PartKind, Pin, PinRole, Ratings, Registration, RegistrationStatus,
+};
 pub use spec::{merged, PadRef, ReqBody, Requirement, Subject};
 pub use stamp::{sha256, ReadLog, Stamp};
 pub use verdict::{Property, Stage, Status, Verdict};

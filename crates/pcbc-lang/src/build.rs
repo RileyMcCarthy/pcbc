@@ -559,6 +559,13 @@ fn component(ctx: &Ctx, b: &Bound, at: Span) -> Built {
         symmetric,
         spice_model: b.str("spice_model").map(str::to_string),
         ratings: ratings(b),
+        pin_roles: match b.lit("pin_roles") {
+            Some(Lit::Dict(d)) => {
+                d.iter().filter_map(|(k, v)| Some((k.trim().to_string(), v.as_str()?.to_string()))).collect()
+            }
+            _ => Vec::new(),
+        },
+        roles_cite: b.str("pin_roles_source").map(|s| s.trim().to_string()),
         at: Some(at),
     };
     let mut slot = ctx.component.borrow_mut();
@@ -774,6 +781,17 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
             None => {}
         }
     }
+    // Each role names a pin of the symbol (the word itself is checked when Component() binds).
+    for (name, word) in &spec.pin_roles {
+        match (pins.iter_mut().find(|p| &p.name == name), pcbc_model::PinRole::parse(word)) {
+            (Some(p), Some(r)) => p.role = Some(r),
+            (None, _) if have_pins => fact(
+                "part.pin_role",
+                format!("{}: pin_roles names {name}, which is not a pin of its symbol", spec.name),
+            ),
+            _ => {}
+        }
+    }
     for (code, msg) in land_faults(&pads) {
         fact(code, format!("{}: {msg}", spec.name));
     }
@@ -825,6 +843,7 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
         footprint_lcsc,
         jlc_land: jlc,
         ratings: spec.ratings.clone(),
+        roles_cite: spec.roles_cite.clone(),
         defined_at,
     };
     let mut design = shared.design.borrow_mut();
@@ -974,8 +993,14 @@ fn passive(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
     if !ctx.shared.has_part(&key) {
         let pads = pcbc_kicad::read_footprint_pads(land_text)
             .map_err(|e| err("part.footprint", format!("{land_path}: {e}")))?;
-        let pin =
-            |n: &str| Pin { name: n.into(), pads: vec![n.into()], etype: "passive".into(), unit: 0, optional: false };
+        let pin = |n: &str| Pin {
+            name: n.into(),
+            pads: vec![n.into()],
+            etype: "passive".into(),
+            unit: 0,
+            optional: false,
+            role: None,
+        };
         let def = PartDef {
             key: key.clone(),
             kind: PartKind::Passive,
@@ -998,6 +1023,7 @@ fn passive(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
             footprint_lcsc: None,
             jlc_land: None,
             ratings: rated,
+            roles_cite: None,
             defined_at: at.clone(),
         };
         ctx.shared.add_part(&mut design, def);

@@ -41,6 +41,8 @@ pub enum Ty {
     AmpsOrDraws,
     /// A dict of pin name → a number in this unit, each greater than zero.
     PinNums(Unit),
+    /// A dict of pin name → one of these words.
+    PinWords(&'static [&'static str]),
     /// A `Fab()` value.
     Fab,
     /// A list of `Copper()` / `Dielectric()` values.
@@ -77,6 +79,7 @@ impl Ty {
             Ty::Strs => "list of strings".into(),
             Ty::AmpsOrDraws => "amps, or {\"REF.PIN\": amps} draws".into(),
             Ty::PinNums(u) => format!("dict of pin name → number ({}) > 0", u.symbol()),
+            Ty::PinWords(w) => format!("dict of pin name → one of {}", w.join(", ")),
             Ty::Fab => "Fab() profile".into(),
             Ty::Stack => "list of Copper()/Dielectric()".into(),
             Ty::Record(k) => format!("dict with keys {}", keys(k)),
@@ -111,6 +114,9 @@ impl Ty {
             Ty::AmpsOrDraws => json!({ "kind": "amps_or_draws", "unit": "A", "min": 0.0, "min_exclusive": true }),
             Ty::PinNums(u) => {
                 json!({ "kind": "dict", "keys": { "kind": "pin_name" }, "values": num(u, Some(0.0), true, None) })
+            }
+            Ty::PinWords(w) => {
+                json!({ "kind": "dict", "keys": { "kind": "pin_name" }, "values": { "kind": "string", "enum": w } })
             }
             Ty::Fab => json!({ "kind": "fab" }),
             Ty::Stack => json!({ "kind": "list", "of": { "kind": "stack_layer" } }),
@@ -737,6 +743,19 @@ pub const STATEMENTS: &[Stmt] = &[
             opt("optional_pins", Ty::Strs, "pins every board may leave unbound (a board leaves one unbound with NC)"),
             opt("symmetric", Ty::Counts, "quarter turns (90, 180, 270) at which the part is its own turned self"),
             opt("spice_model", Ty::Text, "vendor SPICE model file in the directory"),
+            opt(
+                "pin_roles",
+                Ty::PinWords(pcbc_model::PinRole::WORDS),
+                "each pin's role from the datasheet (power_in, power_out, driver, input, open_drain, passive): compile derives a net's voltage from it, before the symbol's electrical type; a pin with neither is bounded by its part's supplies (part.pin_roles)",
+            ),
+            fact(
+                "pin_roles_source",
+                Ty::Text,
+                "part.no_source",
+                "warning",
+                "pin_roles= is given",
+                "the datasheet the pin roles come from (its pin-function table)",
+            ),
             RATINGS[0],
             RATINGS[1],
             RATINGS[2],

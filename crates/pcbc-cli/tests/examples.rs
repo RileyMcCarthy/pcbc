@@ -184,7 +184,9 @@ fn compile_text_speaks_the_jsons_words_and_hides_nothing() {
         assert!(!text.contains(debug), "{debug} in the text output");
     }
     assert!(!text.contains(" more]"), "a clearance's nets are all named");
-    assert!(text.contains("clearance [VIN, SW, FB, EN] to [5V]"), "{text}");
+    // With TPS54202's pin roles, FB is its divider from 5V and EN its UVLO divider: neither is bounded by VIN.
+    assert!(text.contains("clearance [VIN, SW] to [5V, FB]"), "{text}");
+    assert!(text.contains("clearance [GND] to [EN]: volts 2.142004 V"), "{text}");
     assert!(text.contains("clearance [GND] to [BOOT]: volts 19.36 V"), "{text}");
     let sw = ratings.iter().find(|l| l.contains("pin_volts_max[SW]")).unwrap();
     assert!(sw.contains(": pass (12.36 V"), "{sw}");
@@ -384,6 +386,11 @@ fn part_pins_lists_a_parts_pins() {
     }
     assert_eq!(doc["part"]["footprint_lcsc"], "C191884");
     assert_eq!(doc["part"]["ratings"]["pin_volts_max"][0][0], "VIN");
+    // Its roles, from SLVSD26C Table 4-1 (owner, 2026-10-31).
+    let en = doc["pins"].as_array().unwrap().iter().find(|p| p["name"] == "EN").unwrap();
+    assert_eq!(en["role"], "input");
+    assert!(doc["part"]["pin_roles_source"].as_str().unwrap().contains("Table 4-1"));
     let text = Command::new(env!("CARGO_BIN_EXE_pcbc")).arg("part").arg("pins").arg(&root).output().unwrap();
-    assert!(String::from_utf8_lossy(&text.stdout).contains("VIN: pads"));
+    let text = String::from_utf8_lossy(&text.stdout);
+    assert!(text.contains("VIN: pads") && text.contains("role power_in"), "{text}");
 }

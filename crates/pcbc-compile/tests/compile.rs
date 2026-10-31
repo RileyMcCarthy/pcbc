@@ -672,6 +672,43 @@ fn a_pins_rating_is_judged_on_what_the_circuit_applies_and_a_divider_is_solved()
     assert!(v.hi.unwrap() > 13.0, "EN's own bound still counts U5's untyped pin, at VH: {v:#?}");
 }
 
+/// Pin roles from the datasheet (owner, 2026-10-31): with EN declared an input, U5's pin sets no level on its net, so
+/// the UVLO divider is the whole of EN: solved at its corners, 2.444 V and certain (it was bounded at VH's 26.4 V by
+/// U5's untyped pin). Without the roles, part.pin_roles names the pins that leave a net bounded.
+#[test]
+fn a_pins_declared_role_lets_its_net_be_derived() {
+    let circuit = format!(
+        "{VH}Resistor(\"R_EN\", \"100k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = VH, p2 = EN, tol_pct = 1, ratings_source = \"x\")\n\
+         Resistor(\"R_BOT\", \"10k\", package = \"0402\", mpn = \"R2\", lcsc = \"C9\", p1 = EN, p2 = GND, tol_pct = 1, ratings_source = \"x\")\n"
+    );
+    let untyped = compile_parts(&circuit, &[], None);
+    let note = untyped.check.iter().find(|f| f.code == "part.pin_roles").expect("the untyped pins are named");
+    assert_eq!(note.severity, pcbc_model::Severity::Note);
+    assert_eq!(note.items, ["EN", "BOOT", "SW"]);
+    let roled = IC_PART.replace(
+        "ratings_source = \"datasheet 5.1\")",
+        "ratings_source = \"datasheet 5.1\", pin_roles = {\"EN\": \"input\", \"BOOT\": \"driver\", \"SW\": \"driver\"}, pin_roles_source = \"datasheet 4.1\")",
+    );
+    let mut files = parts(&[]);
+    files[0].1 = roled;
+    let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let out = compile_with("jlcpcb_2l_1oz", &circuit, &refs, None);
+    assert!(out.check.iter().all(|f| f.code != "part.pin_roles" && f.code != "part.no_source"), "{:#?}", out.check);
+    let en = net(&out, "EN");
+    let want = 26.4 * 10.1 / 109.1;
+    assert!((en.hi.unwrap() - want).abs() < 1e-5, "{en:#?}");
+    assert!(en.certain.is_some_and(|(_, hi)| hi > 2.0), "a solved divider surely reaches its corners: {en:#?}");
+    assert!(!en.how.contains("U5.EN"), "U5's input is not a source: {}", en.how);
+    // A role on a pin the symbol does not have is refused.
+    files[0].1 = IC_PART.replace(
+        "ratings_source = \"datasheet 5.1\")",
+        "ratings_source = \"x\", pin_roles = {\"ENX\": \"input\"}, pin_roles_source = \"x\")",
+    );
+    let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let bad = compile_with("jlcpcb_2l_1oz", &circuit, &refs, None);
+    assert!(bad.check.iter().any(|f| f.code == "part.pin_role" && f.message.contains("ENX")), "{:#?}", bad.check);
+}
+
 /// The refutation's div.star: a 10k/10k divider off VIN (5.25 V) with watts_max = 2 mW. Each resistor sees at most
 /// 2.65 V; pairing VIN's peak with MID's 0 V charged 2.756 mW and failed the build. Without tolerances the across is
 /// only bounded (not_checked); with them it is solved: 5.25 × 10.1 / 20 = 2.651 V, V² / (10k × 0.99) = 0.71 mW, a pass.

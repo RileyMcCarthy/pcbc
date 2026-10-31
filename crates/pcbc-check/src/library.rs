@@ -44,6 +44,39 @@ pub(crate) fn check(idx: &Index, facts: &mut Vec<Fact>) {
                 ));
             }
         }
+        // Roles (owner, 2026-10-31): a part whose pins drive at its supplies is derived through them; a pin with no
+        // declared role and no electrical type that states one is bounded by its part's supplies, never certain.
+        if part.device.active() {
+            let untyped: Vec<&str> = part
+                .pins
+                .iter()
+                .filter(|p| p.effective_role().is_none() && p.etype != "no_connect")
+                .map(|p| p.name.as_str())
+                .collect();
+            if !untyped.is_empty() {
+                facts.push(fact(
+                    Fact::note(
+                        "part.pin_roles",
+                        format!(
+                            "{}: pin(s) {} have no role in part.star (pin_roles=) and a symbol type that states none: a net one of them may drive is bounded by {}'s supplies, never a number it surely reaches",
+                            part.name,
+                            untyped.join(", "),
+                            part.name
+                        ),
+                    )
+                    .items(untyped.iter().map(|s| s.to_string())),
+                ));
+            }
+            if part.pins.iter().any(|p| p.role.is_some()) && part.roles_cite.is_none() {
+                facts.push(fact(
+                    Fact::warning(
+                        "part.no_source",
+                        format!("{}: pin_roles written with no pin_roles_source=", part.name),
+                    )
+                    .items(["pin_roles".to_string()]),
+                ));
+            }
+        }
         let r = &part.ratings;
         let unknown: Vec<&str> =
             r.pin_volts_max.iter().map(|(p, _)| p.as_str()).filter(|p| part.pin(p).is_none()).collect();

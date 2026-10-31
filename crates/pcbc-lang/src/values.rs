@@ -111,5 +111,8 @@ pub struct ComponentSpec {
     pub symmetric: Option<Vec<u32>>,
     pub spice_model: Option<String>,
     pub ratings: pcbc_model::Ratings,
+    /// Pin name → role word, from the datasheet.
+    pub pin_roles: Vec<(String, String)>,
+    pub roles_cite: Option<String>,
     pub at: Option<Span>,
 }

@@ -484,6 +484,7 @@ fn part_pins(part: &Path, json: bool) -> ExitCode {
                 "key": p.key, "name": p.name, "prefix": p.prefix, "mpn": p.mpn, "manufacturer": p.manufacturer,
                 "lcsc": p.lcsc, "symbol": p.symbol_file, "footprint": p.footprint_file, "footprint_lcsc": p.footprint_lcsc,
                 "models_3d": p.models_3d, "spice_model": p.spice_model, "ratings": p.ratings, "through_hole": p.through_hole(),
+                "pin_roles_source": p.roles_cite,
             })),
             "pins": def.map(|p| p.pins.clone()).unwrap_or_default(),
             "pads": def.map(|p| p.pads.clone()).unwrap_or_default(),
@@ -495,10 +496,11 @@ fn part_pins(part: &Path, json: bool) -> ExitCode {
             println!("{} ({} {}, prefix {}), {} pins:", p.name, p.manufacturer, p.mpn, p.prefix, p.pins.len());
             for pin in &p.pins {
                 println!(
-                    "  {}: pads {} ({}{}{})",
+                    "  {}: pads {} ({}{}{}{})",
                     pin.name,
                     pin.pads.join(", "),
                     pin.etype,
+                    pin.role.map(|r| format!(", role {}", r.word())).unwrap_or_default(),
                     if pin.unit > 0 { format!(", unit {}", pin.unit) } else { String::new() },
                     if pin.optional { ", may stay unbound" } else { "" }
                 );

@@ -5,10 +5,12 @@
 //! **Fixed nets** are the grounds (0 V), the rails and the declared signals. Every other net belongs to a **DC group**:
 //! the nets joined by two-pin parts that conduct DC (resistor, inductor, bead, fuse, thermistor, switch, jumper, diode,
 //! LED). A group's voltage comes from its **sources**: the fixed nets those parts reach, and the pins of ICs and
-//! transistors on it that may drive (an `output`/`bidirectional`/`tri_state`/`power_out` pin sets a level; an
-//! `unspecified`/`passive`/`free`/`open_collector`/`open_emitter` pin may), each at the supplies on its part's other
-//! pins (owner, §0.7: "derived from the supply of the parts that drive it"). An `input`, `no_connect` or `power_in`
-//! pin takes a level and sets none.
+//! transistors on it that drive, each at the supplies on its part's other pins (owner, §0.7: "derived from the supply
+//! of the parts that drive it"). What a pin does is its role from the datasheet (`part.star`'s `pin_roles=`, owner
+//! 2026-10-31), else the role its symbol's electrical type states (`PinRole::of_etype`): a `driver` or `power_out` pin
+//! sets a level; an `input`, `passive` or `open_drain` pin sets none (an open drain pulls to 0 V, which every range
+//! holds), and a `power_in` pin sets none and sinks current. A pin with neither (a fetched symbol's `unspecified`)
+//! may drive: a source of the bound, never of a certain range (`part.pin_roles` names such pins).
 //!
 //! - **The bound** (what spacing is sized from, and what passes a rating) is the hull of the sources, 0 V included: a
 //!   network of resistors, conductors and diodes between sources cannot leave the range of its sources (the maximum
@@ -40,7 +42,7 @@
 //! largest difference their ranges allow: a +12 V and a -12 V rail are 24 V (+ tolerance) apart.
 
 use pcbc_model::compiled::{Input, NetVoltage, VoltageBasis};
-use pcbc_model::{BridgeKind, Design, Device, Fact, NetKind, ReqBody, Requirement, Subject, Unit};
+use pcbc_model::{BridgeKind, Design, Device, Fact, NetKind, Pin, PinRole, ReqBody, Requirement, Subject, Unit};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Above this many resistors in one group, its tolerance corners are not enumerated (2^n solves): the group is
@@ -102,12 +104,24 @@ enum Drive {
     May,
 }
 
-fn drive(etype: &str) -> Drive {
-    match etype {
-        "input" | "no_connect" => Drive::Input,
-        "power_in" => Drive::PowerIn,
-        "output" | "bidirectional" | "tri_state" | "power_out" => Drive::Sets,
-        _ => Drive::May,
+/// What a pin does to its net: its declared role (`pin_roles=`, from the datasheet), else the role its symbol's
+/// electrical type states; with neither, it may drive at its part's supplies.
+fn drive(pin: Option<&Pin>) -> Drive {
+    match pin.and_then(Pin::effective_role) {
+        Some(PinRole::PowerIn) => Drive::PowerIn,
+        Some(PinRole::PowerOut | PinRole::Driver) => Drive::Sets,
+        Some(PinRole::Input | PinRole::OpenDrain | PinRole::Passive) => Drive::Input,
+        None => Drive::May,
+    }
+}
+
+/// How a pin's drive was read, in words: its role and where the role came from.
+fn drive_words(pin: Option<&Pin>) -> String {
+    match pin {
+        Some(p) if p.role.is_some() => format!("{}, its datasheet role", p.role.map_or("", PinRole::word)),
+        Some(p) if p.effective_role().is_some() => format!("{}, its symbol's type", p.etype),
+        Some(p) if !p.etype.is_empty() => format!("{}: no role", p.etype),
+        _ => "untyped".into(),
     }
 }
 
@@ -275,8 +289,8 @@ fn attachments(design: &Design, fixed: &BTreeMap<String, Fixed>) -> BTreeMap<Str
         let mut push = |net: &str, a: Att| att.entry(net.to_string()).or_default().push(a);
         if d.active() {
             for (pin, net) in &inst.pins {
-                let etype = part.pin(pin).map(|p| p.etype.clone()).unwrap_or_default();
-                let dr = drive(&etype);
+                let etype = drive_words(part.pin(pin));
+                let dr = drive(part.pin(pin));
                 let mut supply: Option<Range> = None;
                 let mut names: Vec<String> = Vec::new();
                 for (p, n) in &inst.pins {
@@ -695,7 +709,7 @@ impl<'a> Voltages<'a> {
                                     because.push(format!(
                                         "{}.{pin} ({}{}) at {}",
                                         refname(*inst),
-                                        if etype.is_empty() { "untyped" } else { etype },
+                                        etype,
                                         if sure { "" } else { ": may drive" },
                                         rails.join(", ")
                                     ));

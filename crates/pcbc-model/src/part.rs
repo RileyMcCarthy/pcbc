@@ -133,6 +133,54 @@ impl std::fmt::Display for Device {
     }
 }
 
+/// What a pin does, from the part's datasheet (`part.star`'s `pin_roles=`; owner, 2026-10-31). The voltage derivation
+/// reads it before the symbol's electrical type, which a fetched symbol leaves `unspecified`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PinRole {
+    /// Takes the part's supply (or its ground) and draws current: sets no level.
+    PowerIn,
+    /// Supplies other parts: sets a level at the part's supplies.
+    PowerOut,
+    /// A push-pull output (or a bidirectional pin that drives): sets a level at the part's supplies.
+    Driver,
+    /// Takes a level and sets none.
+    Input,
+    /// Pulls to the part's ground or lets go: sets no level above 0 V, which every range already holds.
+    OpenDrain,
+    /// Neither sources nor sinks a level of its own (an analog sense pin, a pin a passive network sets): sets none.
+    Passive,
+}
+
+impl PinRole {
+    /// Every word, as `pin_roles=` takes them.
+    pub const WORDS: &'static [&'static str] = &["power_in", "power_out", "driver", "input", "open_drain", "passive"];
+
+    pub fn parse(s: &str) -> Option<PinRole> {
+        use PinRole::*;
+        const ALL: [PinRole; 6] = [PowerIn, PowerOut, Driver, Input, OpenDrain, Passive];
+        PinRole::WORDS.iter().position(|w| *w == s).map(|i| ALL[i])
+    }
+
+    pub fn word(self) -> &'static str {
+        PinRole::WORDS[self as usize]
+    }
+
+    /// The role a symbol's KiCad electrical type states, when it states one (`unspecified`, `passive` and `free` on
+    /// a part's own symbol say nothing about what the pin does: a fetched symbol types every pin so).
+    pub fn of_etype(etype: &str) -> Option<PinRole> {
+        match etype {
+            "power_in" => Some(PinRole::PowerIn),
+            "power_out" => Some(PinRole::PowerOut),
+            "output" | "bidirectional" | "tri_state" => Some(PinRole::Driver),
+            "input" | "no_connect" => Some(PinRole::Input),
+            "open_collector" => Some(PinRole::OpenDrain),
+            // An open emitter pulls up or lets go: it may set a level, which no role here says alone.
+            _ => None,
+        }
+    }
+}
+
 /// One symbol pin name and the pads it lands on (`GND` on pads 1 and 44).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pin {
@@ -144,6 +192,15 @@ pub struct Pin {
     pub unit: u32,
     /// May be left unbound: `NC`/`DNC`, a `no_connect` pin, or named in `optional_pins`.
     pub optional: bool,
+    /// Its role from the datasheet (`pin_roles=`), when `part.star` declares one.
+    pub role: Option<PinRole>,
+}
+
+impl Pin {
+    /// What the pin does: its declared role, else the one its symbol's electrical type states; None when neither says.
+    pub fn effective_role(&self) -> Option<PinRole> {
+        self.role.or_else(|| PinRole::of_etype(&self.etype))
+    }
 }
 
 /// One footprint pad.
@@ -217,6 +274,8 @@ pub struct PartDef {
     pub jlc_land: Option<JlcLand>,
     /// What the part is rated for, from its datasheet.
     pub ratings: Ratings,
+    /// Where `pin_roles=` come from (`pin_roles_source=`).
+    pub roles_cite: Option<String>,
     pub defined_at: Span,
 }
 

@@ -83,7 +83,7 @@ fn add_pin(pin: &Sexp, unit: u32, pins: &mut Vec<Pin>, split: &mut Vec<String>) 
         return;
     }
     let optional = OPTIONAL_NAMES.contains(&name.to_uppercase().as_str()) || etype == "no_connect";
-    pins.push(Pin { name, pads: vec![number.to_string()], etype, unit, optional });
+    pins.push(Pin { name, pads: vec![number.to_string()], etype, unit, optional, role: None });
 }
 
 #[cfg(test)]

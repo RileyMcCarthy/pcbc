@@ -801,6 +801,14 @@ fn a_pairs_gap_is_judged_by_the_boards_own_clearance_column() {
     );
     let f = coated.facts.iter().find(|f| f.code == "pair.gap_under_clearance").expect("under B5");
     assert!(f.message.contains("0.13 mm") && f.message.contains("B5"), "{}", f.message);
+    // Coated at 3.3 V, B5 asks 0.075 mm (the conductor column, not the component leads' A6 0.13): the fab's 0.1 governs.
+    let coated_low = compile_with(
+        "jlcpcb_2l_1oz",
+        &pair(3.3, 0.12),
+        &[],
+        Some("Board(fab = jlcpcb_2l_1oz, coated = True, source = \"x\")"),
+    );
+    assert!(coated_low.facts.iter().all(|f| f.code != "pair.gap_under_clearance"), "{:#?}", coated_low.facts);
     let bare = compile("jlcpcb_2l_1oz", &pair(3.3, 0.12));
     assert!(bare.facts.iter().all(|f| f.code != "pair.gap_under_clearance"), "B2 asks 0.1: {:#?}", bare.facts);
     let high = compile("jlcpcb_2l_1oz", &pair(48.0, 0.12));

@@ -134,8 +134,8 @@ impl<'d> Index<'d> {
 
     /// The instance, part and pin a `REF.X` names: `X` a pin name, else the pin that owns pad number `X`. A token
     /// that is one pin's name and another pin's pad number is refused: the two readings land on different pins.
-    pub fn resolve(&self, pad: &PadRef) -> Result<Resolved<'d>, (&'static str, String)> {
-        let unknown = |m: String| ("spec.unknown_pad", m);
+    pub fn resolve(&self, pad: &PadRef) -> Result<Resolved<'d>, Box<Fact>> {
+        let unknown = |m: String| Box::new(Fact::error("spec.unknown_pad", m));
         let inst =
             self.instance(&pad.part).ok_or_else(|| unknown(format!("{pad}: no part {} on this board", pad.part)))?;
         let part =
@@ -143,7 +143,7 @@ impl<'d> Index<'d> {
         let by_name = part.pin(&pad.pin);
         let by_pad = part.pins.iter().find(|p| p.pads.iter().any(|n| n == &pad.pin));
         match (by_name, by_pad) {
-            (Some(a), Some(b)) if a.name != b.name => Err((
+            (Some(a), Some(b)) if a.name != b.name => Err(Box::new(Fact::error(
                 "spec.ambiguous_pin",
                 format!(
                     "{pad}: {} is the name of pin {} (pads {}) and the number of a pad of pin {}; name the pin, or the pad by a name no pin has",
@@ -152,7 +152,7 @@ impl<'d> Index<'d> {
                     a.pads.join(", "),
                     b.name
                 ),
-            )),
+            ))),
             (Some(pin), _) | (None, Some(pin)) => Ok(Resolved { inst, pin, by_pad: by_name.is_none() }),
             (None, None) => Err(unknown(format!("{pad}: {} ({}) has no pin or pad {}", pad.part, part.name, pad.pin))),
         }

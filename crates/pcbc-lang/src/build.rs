@@ -748,9 +748,8 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
     };
     let defined_at = spec.at.clone().unwrap_or_else(|| Span::new(shown.clone(), 0, 0));
     let mut facts = Vec::new();
-    let mut fact = |code: &str, msg: String| {
-        facts.push(Fact::error(code, msg).at(Some(defined_at.clone())).subject(Subject::Library { part: key.clone() }))
-    };
+    // Every fact about the part file is on its Component() line; each call writes its own severity.
+    let mut add = |f: Fact| facts.push(f.at(Some(defined_at.clone())).subject(Subject::Library { part: key.clone() }));
 
     let mut pins: Vec<Pin> = Vec::new();
     let symbol_file = spec.symbol.clone().map(Ok).unwrap_or_else(|| only_file(ctx, &dir, ".kicad_sym"));
@@ -760,17 +759,17 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
                 Ok(s) => {
                     if !s.split_names.is_empty() {
                         let names = s.split_names.join(", ");
-                        fact(
+                        add(Fact::error(
                             "part.pin_name_units",
                             format!("{}: pin names drawn on several units with different pads: {names}", spec.name),
-                        );
+                        ));
                     }
                     pins = s.pins;
                 }
-                Err(e) => fact("part.symbol", format!("{}: symbol {f}: {e}", spec.name)),
+                Err(e) => add(Fact::error("part.symbol", format!("{}: symbol {f}: {e}", spec.name))),
             }
         }
-        Err(e) => fact("part.symbol", format!("{}: {e} (the symbol is the pin map)", spec.name)),
+        Err(e) => add(Fact::error("part.symbol", format!("{}: {e} (the symbol is the pin map)", spec.name))),
     }
     let mut pads: Vec<Pad> = Vec::new();
     let mut footprint_lcsc = None;
@@ -784,10 +783,10 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
                     footprint_lcsc = fp.lcsc_part;
                     models = models_3d(ctx, &dir, &fp.models);
                 }
-                Err(e) => fact("part.footprint", format!("{}: footprint {f}: {e}", spec.name)),
+                Err(e) => add(Fact::error("part.footprint", format!("{}: footprint {f}: {e}", spec.name))),
             }
         }
-        Err(e) => fact("part.footprint", format!("{}: {e}", spec.name)),
+        Err(e) => add(Fact::error("part.footprint", format!("{}: {e}", spec.name))),
     }
     let lcsc = spec.lcsc.as_deref().map(str::trim).filter(|l| !l.is_empty());
     let jlc = match lcsc {
@@ -800,10 +799,10 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
     for name in &spec.optional_pins {
         match pins.iter_mut().find(|p| &p.name == name) {
             Some(p) => p.optional = true,
-            None if have_pins => fact(
+            None if have_pins => add(Fact::error(
                 "part.optional_pin",
                 format!("{}: optional_pins names {name}, which is not a pin of its symbol", spec.name),
-            ),
+            )),
             None => {}
         }
     }
@@ -811,22 +810,25 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
     for (name, word) in &spec.pin_roles {
         match (pins.iter_mut().find(|p| &p.name == name), pcbc_model::PinRole::parse(word)) {
             (Some(p), Some(r)) => p.role = Some(r),
-            (None, _) if have_pins => fact(
+            (None, _) if have_pins => add(Fact::error(
                 "part.pin_role",
                 format!("{}: pin_roles names {name}, which is not a pin of its symbol", spec.name),
-            ),
+            )),
             _ => {}
         }
     }
-    for (code, msg) in land_faults(&pads) {
-        fact(code, format!("{}: {msg}", spec.name));
+    for f in land_faults(&spec.name, &pads) {
+        add(f);
     }
     let mut owner: BTreeMap<&str, &str> = BTreeMap::new();
     for p in &pins {
         for n in &p.pads {
             if let Some(other) = owner.insert(n, &p.name) {
                 if other != p.name {
-                    fact("part.pad_two_pins", format!("{}: pad {n} carries pins {other} and {}", spec.name, p.name));
+                    add(Fact::error(
+                        "part.pad_two_pins",
+                        format!("{}: pad {n} carries pins {other} and {}", spec.name, p.name),
+                    ));
                 }
             }
         }
@@ -840,10 +842,10 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
             .map(|(p, n)| format!("{} (pad {n})", p.name))
             .collect();
         if !missing.is_empty() {
-            fact(
+            add(Fact::error(
                 "part.pin_without_pad",
                 format!("{}: symbol pins with no pad on the footprint: {}", spec.name, missing.join(", ")),
-            );
+            ));
         }
     }
     let rel = |r: &Result<String, String>| r.as_ref().ok().map(|f| display_path(&shared.root, &dir.join(f)));
@@ -880,13 +882,13 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
 
 /// What a land itself gets wrong: a pad with no size, and pads of different numbers that overlap (one copper island,
 /// so the two nets the netlist puts on them short on the land).
-fn land_faults(pads: &[Pad]) -> Vec<(&'static str, String)> {
+fn land_faults(name: &str, pads: &[Pad]) -> Vec<Fact> {
     let mut out = Vec::new();
     let copper: Vec<&Pad> = pads.iter().filter(|p| p.kind != "np_thru_hole").collect();
     let empty: Vec<&str> =
         copper.iter().filter(|p| p.size.0 <= 0.0 || p.size.1 <= 0.0).map(|p| p.number.as_str()).collect();
     if !empty.is_empty() {
-        out.push(("part.pad_no_size", format!("pads with no size: {}", empty.join(", "))));
+        out.push(Fact::error("part.pad_no_size", format!("{name}: pads with no size: {}", empty.join(", "))));
     }
     let mut touching = Vec::new();
     for (i, a) in copper.iter().enumerate() {
@@ -901,9 +903,9 @@ fn land_faults(pads: &[Pad]) -> Vec<(&'static str, String)> {
         }
     }
     if !touching.is_empty() {
-        out.push((
+        out.push(Fact::error(
             "part.pads_touch",
-            format!("pads of different numbers overlap on the land: {}", touching.join(", ")),
+            format!("{name}: pads of different numbers overlap on the land: {}", touching.join(", ")),
         ));
     }
     out
@@ -1081,11 +1083,11 @@ pub(crate) fn instance(
 ) {
     debug_assert_eq!(ctx.mode, Mode::Board);
     let mut design = ctx.shared.design.borrow_mut();
-    let fact = |code: &str, msg: String| Fact::error(code, msg).at(Some(at.clone())).trace(trace.clone());
+    let error = |code: &str, msg: String| Fact::error(code, msg).at(Some(at.clone())).trace(trace.clone());
     let reference = match positional.as_slice() {
         [Lit::Str(r)] => r.trim().to_string(),
         _ => {
-            let f = fact(
+            let f = error(
                 "instance.reference",
                 format!(
                     "part {key:?} placed with {} positional argument(s); it takes one, the reference (\"U1\")",
@@ -1097,7 +1099,7 @@ pub(crate) fn instance(
         }
     };
     if let Some(why) = reference_fault(&reference) {
-        design.load_facts.push(fact("instance.reference", format!("part {key:?}: {why}")));
+        design.load_facts.push(error("instance.reference", format!("part {key:?}: {why}")));
         return;
     }
     let mut pins = BTreeMap::new();
@@ -1121,7 +1123,7 @@ pub(crate) fn instance(
         if !written.is_empty() && written.chars().all(|c| c.is_ascii_digit()) && names.iter().any(|x| x == &written) {
             refused.push(written.clone());
             facts.push(
-                fact("instance.pin_spelling", format!("{reference}.{written} is bound as \"{written}\"; a pin named by a bare number is bound as p{written}="))
+                error("instance.pin_spelling", format!("{reference}.{written} is bound as \"{written}\"; a pin named by a bare number is bound as p{written}="))
                     .items([written.clone()]),
             );
             continue;
@@ -1129,7 +1131,7 @@ pub(crate) fn instance(
         let pin = numbered(&written).unwrap_or_else(|| written.clone());
         if let Some(first) = seen.insert(pin.clone(), written.clone()) {
             facts.push(
-                fact(
+                error(
                     "instance.pin_twice",
                     format!("{reference}.{pin} is bound twice ({first}= and {written}=); a pin binds one net"),
                 )
@@ -1150,8 +1152,11 @@ pub(crate) fn instance(
                     other.type_name()
                 };
                 facts.push(
-                    fact("instance.pin_value", format!("{reference}.{pin} is bound to {why}; a pin binds a net or NC"))
-                        .items([pin.clone()]),
+                    error(
+                        "instance.pin_value",
+                        format!("{reference}.{pin} is bound to {why}; a pin binds a net or NC"),
+                    )
+                    .items([pin.clone()]),
                 );
             }
         }

@@ -132,6 +132,12 @@ fn explain_lists_every_code_and_speaks_json() {
     let (_, out) = run(&["explain", "--json", "path.balance"]);
     let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(doc[0]["code"], "path.balance");
+    assert_eq!(doc[0]["severity"], serde_json::json!(["error"]));
+    // Each code's severity, as its emission sites write it (owner, 2026-10-31).
+    let (_, text) = run(&["explain", "part.registration"]);
+    assert!(text.starts_with("part.registration (error | note): "), "{text}");
+    let (_, text) = run(&["explain", "thermal.no_rise"]);
+    assert!(text.starts_with("thermal.no_rise (warning): "), "{text}");
 }
 
 #[test]

@@ -919,7 +919,7 @@ fn untied_grounds_name_the_parts_that_bind_both() {
 
 #[test]
 fn every_code_a_rule_names_is_explained() {
-    let known: Vec<&str> = crate::CODES.iter().map(|(c, _)| *c).collect();
+    let known: Vec<&str> = crate::CODES.iter().map(|c| c.code).collect();
     for c in crate::verdicts::UNRESOLVED {
         assert!(known.contains(c), "{c}");
     }

@@ -135,9 +135,10 @@ fn starlark_fact(e: &starlark::Error, file: &str) -> Fact {
     let span = e.span().map(span_of);
     let span = span.or_else(|| e.call_stack().frames.iter().rev().find_map(|f| f.location.as_ref()).map(span_of));
     let message = e.without_diagnostic().to_string();
-    let code = match e.kind() {
-        starlark::ErrorKind::Parser(_) => "load.syntax",
-        _ => "load.eval",
+    let message = message.trim().to_string();
+    let f = match e.kind() {
+        starlark::ErrorKind::Parser(_) => Fact::error("load.syntax", message),
+        _ => Fact::error("load.eval", message),
     };
-    Fact::error(code, message.trim().to_string()).at(span.or_else(|| Some(Span::new(file, 0, 0))))
+    f.at(span.or_else(|| Some(Span::new(file, 0, 0))))
 }

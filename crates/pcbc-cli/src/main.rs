@@ -255,14 +255,14 @@ fn std_file(path: Option<&str>, json: bool) -> ExitCode {
 }
 
 fn explain(code: Option<&str>, json: bool) -> ExitCode {
-    let codes: Vec<(&str, &str)> = match code {
-        None => pcbc_check::CODES.to_vec(),
+    let codes: Vec<&pcbc_model::codes::Code> = match code {
+        None => pcbc_check::CODES.iter().collect(),
         Some(c) => match pcbc_check::explain(c) {
-            Some(text) => vec![(c, text)],
+            Some(known) => vec![known],
             None => {
                 let prefix = c.split('.').next().unwrap_or(c);
                 let near: Vec<&str> =
-                    pcbc_check::CODES.iter().map(|(k, _)| *k).filter(|k| k.starts_with(prefix)).collect();
+                    pcbc_check::CODES.iter().map(|k| k.code).filter(|k| k.starts_with(prefix)).collect();
                 eprintln!(
                     "no fact code {c:?}{}; `pcbc explain` lists every code",
                     if near.is_empty() {
@@ -276,11 +276,13 @@ fn explain(code: Option<&str>, json: bool) -> ExitCode {
         },
     };
     if json {
-        let v: Vec<serde_json::Value> =
-            codes.iter().map(|(c, m)| serde_json::json!({ "code": c, "meaning": m })).collect();
+        let v: Vec<serde_json::Value> = codes
+            .iter()
+            .map(|c| serde_json::json!({ "code": c.code, "severity": c.severity, "meaning": c.meaning }))
+            .collect();
         print_json(&serde_json::Value::Array(v));
     } else {
-        codes.iter().for_each(|(c, m)| println!("{c}: {m}"));
+        codes.iter().for_each(|c| println!("{} ({}): {}", c.code, c.severity_words(), c.meaning));
     }
     ExitCode::SUCCESS
 }

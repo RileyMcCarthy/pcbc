@@ -26,50 +26,53 @@ pub(crate) fn check(idx: &Index, facts: &mut Vec<Fact>) {
     for br in &design.bridges {
         let subject = Subject::Grounds { a: br.a.clone(), b: br.b.clone() };
         let who = format!("Bridge(\"{}\", \"{}\")", br.a, br.b);
-        let mut f = |code: &str, msg: String| {
+        let mut error = |code: &str, msg: String| {
             facts.push(Fact::error(code, msg).at(Some(br.at.clone())).subject(subject.clone()))
         };
         if br.a == br.b {
-            f("bridge.same_net", format!("{who}: both sides name one net"));
+            error("bridge.same_net", format!("{who}: both sides name one net"));
             continue;
         }
         if let Some(n) = [&br.a, &br.b].into_iter().find(|n| !grounds.contains(&n.as_str())) {
-            f("bridge.not_ground", format!("{who}: {n} is not a Ground()"));
+            error("bridge.not_ground", format!("{who}: {n} is not a Ground()"));
             continue;
         }
         if br.kind == BridgeKind::OffBoard {
             if br.via.len() != 2 || br.why.trim().is_empty() {
-                f("bridge.off_board", format!("{who}: kind=\"off_board\" names the two REF.PAD that leave the board, one per ground, and why= where the tie is made"));
+                error("bridge.off_board", format!("{who}: kind=\"off_board\" names the two REF.PAD that leave the board, one per ground, and why= where the tie is made"));
                 continue;
             }
             for (pad, net) in br.via.iter().zip([&br.a, &br.b]) {
                 if !idx.pads_on(net).contains(pad) {
-                    f("bridge.off_board_pad", format!("{who}: {pad} is not a pad of {net}"));
+                    error("bridge.off_board_pad", format!("{who}: {pad} is not a pad of {net}"));
                 }
             }
             continue;
         }
         let [tie] = br.via.as_slice() else {
-            f("bridge.at", format!("{who}: at= names one part (only kind=\"off_board\" takes two pads)"));
+            error("bridge.at", format!("{who}: at= names one part (only kind=\"off_board\" takes two pads)"));
             continue;
         };
         let Some(inst) = idx.instance(tie) else {
-            f("bridge.no_part", format!("{who}: no part {tie} on this board"));
+            error("bridge.no_part", format!("{who}: no part {tie} on this board"));
             continue;
         };
         let pins = idx.part(&inst.part).map_or(0, |p| p.pins.len());
         if pins != 2 {
-            f("bridge.not_two_pin", format!("{who}: {tie} has {pins} pins; a tie is a part the current goes through"));
+            error(
+                "bridge.not_two_pin",
+                format!("{who}: {tie} has {pins} pins; a tie is a part the current goes through"),
+            );
             continue;
         }
         let ties = two_pin_ties(idx, &br.a, &br.b);
         if !ties.contains(tie) {
-            f("bridge.not_across", format!("{who}: {tie} is not one pad on {} and one on {}", br.a, br.b));
+            error("bridge.not_across", format!("{who}: {tie} is not one pad on {} and one on {}", br.a, br.b));
             continue;
         }
         let others: Vec<&String> = ties.iter().filter(|r| *r != tie).collect();
         if !others.is_empty() {
-            f(
+            error(
                 "bridge.not_one_point",
                 format!(
                     "{who}: {} also join {} to {}, so the tie is not one point",

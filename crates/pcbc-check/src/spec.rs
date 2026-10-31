@@ -59,7 +59,11 @@ fn net_known(idx: &Index, req: &Requirement, net: &str, role: &str, facts: &mut 
 
 fn pad_on(idx: &Index, req: &Requirement, pad: &PadRef, net: Option<&str>, facts: &mut Vec<Fact>) {
     match idx.resolve(pad) {
-        Err((code, e)) => facts.push(on(req, Fact::error(code, format!("{}: {e}", req.id)))),
+        Err(f) => {
+            let mut f = *f;
+            f.message = format!("{}: {}", req.id, f.message);
+            facts.push(on(req, f));
+        }
         Ok(r) => {
             if let Some(net) = net {
                 let bound = r.inst.pins.get(&r.pin.name).map(String::as_str);
@@ -323,10 +327,13 @@ fn netreq_field<'a>(idx: &Index<'a>, net: &str, field: &str) -> Option<&'a Num> 
 fn complete(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
     let design = idx.design;
     let st = req.id.as_str();
-    let warn = |code: &str, msg: String| on(req, Fact::warning(code, msg));
+    // A warning on this requirement: each call names its severity (warning("code", …)), which `pcbc explain` reads.
+    let warning = |code: &str, msg: String| on(req, Fact::warning(code, msg));
     match &req.body {
-        ReqBody::NetReq { .. } if req.body.numbers().is_empty() => facts
-            .push(warn("spec.empty", format!("{st}: states no number; nothing about {} is judged", req.subject.key()))),
+        ReqBody::NetReq { .. } if req.body.numbers().is_empty() => facts.push(warning(
+            "spec.empty",
+            format!("{st}: states no number; nothing about {} is judged", req.subject.key()),
+        )),
         ReqBody::Rail { nominal, tol_pct, peak, ripple_mv, step_a, step_ns } => {
             let mut missing = Vec::new();
             if let (Some(n), Some(t), Some(p)) = (nominal, tol_pct, peak) {
@@ -358,7 +365,7 @@ fn complete(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
             }
             if !missing.is_empty() {
                 facts.push(
-                    warn(
+                    warning(
                         "rail.partial",
                         format!(
                             "{st}: no {}; the rail's {} not checked and the decoupling and loop budgets that derive from them are not derived (its voltage, which spacing derives from, is given)",
@@ -385,7 +392,7 @@ fn complete(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
                 ));
             }
             if z_se_ohm.is_some() && z_tol_pct.is_none() {
-                facts.push(warn(
+                facts.push(warning(
                     "path.no_tolerance",
                     format!("{st}: no z_tol_pct=; the impedance has no band to be judged against"),
                 ));
@@ -476,26 +483,26 @@ fn complete(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
                 }
             }
             if z_diff_ohm.is_some() && z_tol_pct.is_none() {
-                facts.push(warn(
+                facts.push(warning(
                     "pair.no_tolerance",
                     format!("{st}: no z_tol_pct=; the impedance has no band to be judged against"),
                 ));
             }
             if skew_ps.is_none() {
-                facts.push(warn("pair.no_skew", format!("{st}: no skew_ps=; intra-pair skew is not checked")));
+                facts.push(warning("pair.no_skew", format!("{st}: no skew_ps=; intra-pair skew is not checked")));
             }
             if uncoupled_mm.is_none() {
-                facts.push(warn(
+                facts.push(warning(
                     "pair.no_uncoupled",
                     format!("{st}: no uncoupled_mm=; uncoupled length is not checked"),
                 ));
             }
         }
         ReqBody::Bus { skew_ps: None, .. } => {
-            facts.push(warn("bus.no_skew", format!("{st}: no skew_ps=; the members' skew is not checked")))
+            facts.push(warning("bus.no_skew", format!("{st}: no skew_ps=; the members' skew is not checked")))
         }
         ReqBody::Loop { max_nh: None } => {
-            facts.push(warn("loop.no_budget", format!("{st}: no max_nh=; the loop's inductance is not checked")))
+            facts.push(warning("loop.no_budget", format!("{st}: no max_nh=; the loop's inductance is not checked")))
         }
         ReqBody::Isolation { .. } => {
             let env = design.board.as_ref().map(|b| &b.environment);

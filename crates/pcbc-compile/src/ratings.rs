@@ -139,24 +139,22 @@ pub(crate) fn check(design: &Design, v: &Voltages, paths: &[CompiledPath], facts
             continue;
         }
         let from = |what: &str| format!("{} ({}) {what}", inst.reference, part.name);
-        let mut push = |rating: String, limit: &Num, value: Outcome, code: &str, what: &str| {
+        // `fail` builds the fact a failed rating is, its code and severity written at each call.
+        let mut push = |rating: String, limit: &Num, value: Outcome, fail: fn(String) -> Fact, what: &str| {
             let st = status(&value, limit.value);
             match (&st, &value) {
                 (Status::Fail, _) => {
                     let v = value.derived().map(|d| d.value).unwrap_or_default();
                     facts.push(
-                        Fact::error(
-                            code,
-                            format!(
-                                "{} ({}): {what} reaches {} {}, over its {rating} {} {}",
-                                inst.reference,
-                                part.name,
-                                v,
-                                limit.unit.symbol(),
-                                limit.value,
-                                limit.unit.symbol()
-                            ),
-                        )
+                        fail(format!(
+                            "{} ({}): {what} reaches {} {}, over its {rating} {} {}",
+                            inst.reference,
+                            part.name,
+                            v,
+                            limit.unit.symbol(),
+                            limit.value,
+                            limit.unit.symbol()
+                        ))
                         .at(Some(inst.at.clone()))
                         .trace(inst.trace.clone())
                         .subject(Subject::Part { reference: inst.reference.clone() })
@@ -201,7 +199,7 @@ pub(crate) fn check(design: &Design, v: &Voltages, paths: &[CompiledPath], facts
                     "volts_max".into(),
                     lim,
                     judged(sure.clone(), bound.clone(), lim.value, missing),
-                    "part.rating_volts",
+                    |m| Fact::error("part.rating_volts", m),
                     "the voltage across it",
                 );
             }
@@ -243,7 +241,7 @@ pub(crate) fn check(design: &Design, v: &Voltages, paths: &[CompiledPath], facts
                     }
                 };
                 let value = judged(power(&sure, 1.0), power(&bound, -1.0), w.value, missing);
-                push("watts_max".into(), w, value, "part.rating_watts", "the power it dissipates");
+                push("watts_max".into(), w, value, |m| Fact::error("part.rating_watts", m), "the power it dissipates");
             }
             if let Some(a) = &ratings.amps_max {
                 let mine = |s: &str| PadRef::parse(s).is_some_and(|p| p.part == inst.reference);
@@ -267,7 +265,7 @@ pub(crate) fn check(design: &Design, v: &Voltages, paths: &[CompiledPath], facts
                         carried.iter().map(|(s, v)| Input::new(s, *v, Unit::A, "a compiled Path link")).collect(),
                     )),
                 };
-                push("amps_max".into(), a, value, "part.rating_amps", "the current through it");
+                push("amps_max".into(), a, value, |m| Fact::error("part.rating_amps", m), "the current through it");
             }
         } else {
             for (pin, net) in &inst.pins {
@@ -281,7 +279,7 @@ pub(crate) fn check(design: &Design, v: &Voltages, paths: &[CompiledPath], facts
                 } else {
                     format!("volts_max ({pin})")
                 };
-                push(rating, limit, value, "part.rating_volts", &format!("pin {pin} on {net}"));
+                push(rating, limit, value, |m| Fact::error("part.rating_volts", m), &format!("pin {pin} on {net}"));
             }
         }
     }

@@ -208,6 +208,6 @@ Path("3V3", "U2.VOUT", "U1.3V3", amps=0.5)
 # said, else the third is a stub (`pcbc pcb` asks for these lines).
 Path("USB_DP", "J1.A6", "U3.1", "U1.27")
 Path("USB_DN", "J1.A7", "U3.3", "U1.26")
-# The module's exposed pad is nine `pad_prop_heatsink` blocks on GND. Two layers and one pour, so
-# there is no foreign plane to consent to and the pitch is the fab's hole-to-hole alone.
+# The module's exposed pad carries its heat: a requirement only (owner, 2026-10-31). How the heat leaves (a via array
+# to the GND pour) is layout's choice; its limit (rise_c= or tj_max_c=) is not written yet (thermal.no_rise).
 Thermal("U1.49", watts=0.35)

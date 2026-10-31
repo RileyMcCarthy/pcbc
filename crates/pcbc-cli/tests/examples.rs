@@ -44,35 +44,20 @@ fn buck_lacks_only_its_temperature_rises() {
 }
 
 #[test]
-/// c3_usb and node lack their temperature rises, and their Thermal() via-in-pad array has no via fill on JLC's 2- and
-/// 4-layer profiles (the page states its filled-and-capped process for 6 layers and above).
-fn c3_usb_lacks_its_temperature_rises_and_a_via_fill() {
+/// c3_usb and node lack their Paths' temperature rises; c3_usb's pair has no gap on a profile with no row. Their
+/// Thermal() is a requirement only (owner, 2026-10-31): it lacks its limit, a warning, and its via array is layout's.
+fn c3_usb_lacks_its_temperature_rises_and_its_pairs_gap() {
     let (code, doc) = check("c3_usb/c3_usb.star");
     assert_eq!(code, 1);
-    assert_eq!(
-        errors(&doc),
-        BTreeMap::from([
-            ("pair.no_gap".to_string(), 1),
-            ("path.no_temp_rise".to_string(), 2),
-            ("thermal.no_rise".to_string(), 1),
-            ("thermal.via_fill".to_string(), 1)
-        ])
-    );
+    assert_eq!(errors(&doc), BTreeMap::from([("pair.no_gap".to_string(), 1), ("path.no_temp_rise".to_string(), 2),]));
     assert_eq!(doc["summary"]["instances"], 19);
 }
 
 #[test]
-fn node_lacks_its_temperature_rises_and_a_via_fill() {
+fn node_lacks_its_temperature_rises() {
     let (code, doc) = check("node/node.star");
     assert_eq!(code, 1);
-    assert_eq!(
-        errors(&doc),
-        BTreeMap::from([
-            ("path.no_temp_rise".to_string(), 3),
-            ("thermal.no_rise".to_string(), 1),
-            ("thermal.via_fill".to_string(), 1)
-        ])
-    );
+    assert_eq!(errors(&doc), BTreeMap::from([("path.no_temp_rise".to_string(), 3)]));
     assert_eq!(doc["summary"]["instances"], 31);
 }
 

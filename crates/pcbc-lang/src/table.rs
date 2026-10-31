@@ -607,17 +607,26 @@ pub const STATEMENTS: &[Stmt] = &[
         name: "Thermal",
         role: Role::Requirement,
         subject: "pad",
-        doc: "Heat that must leave one land.",
+        doc: "Heat that must leave one land: the watts and the limit, a rise or a junction temperature. How the heat leaves (a via array, a pour) is layout's choice.",
         positional: &[req("pad", Ty::Pad, "\"REF.PIN\": the pin (of one pad) or the pad number whose land carries the heat")],
         variadic: None,
         named: &[
             req("watts", Ty::Num(Unit::W), "power the land carries"),
-            fact("rise_c", Ty::Num(Unit::C), "thermal.no_rise", "error", "always", "temperature rise allowed"),
+            fact(
+                "rise_c",
+                Ty::Num(Unit::C),
+                "thermal.no_rise",
+                "warning",
+                "neither rise_c= nor tj_max_c= is given",
+                "the land's temperature rise allowed over Board(ambient_c=)",
+            ),
+            opt("tj_max_c", Ty::Real(Unit::C), "the junction temperature allowed (the datasheet's), judged with Board(ambient_c=); one of rise_c= and tj_max_c="),
             SOURCE,
         ],
         elsewhere: &[
             ("across_planes", "consent to antipads is a layout decision (layout.core.star)"),
             ("fill", "filling every via site is a layout decision (layout.core.star)"),
+            ("vias", "the heat path's vias are a layout choice (layout.core.star); Thermal() states the requirement"),
         ],
     },
     Stmt {

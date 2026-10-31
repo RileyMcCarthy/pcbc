@@ -64,9 +64,9 @@ pub(crate) fn plan(body: &ReqBody) -> &'static [Plan] {
         ReqBody::Thermal { .. } => &[(
             Property::Thermal,
             None,
-            Stage::Route,
-            "pcbc thermal via array (barrel conduction)",
-            &["thermal.no_rise", "thermal.no_plane", "thermal.via_fill", "thermal.passive"],
+            Stage::Verify,
+            "a thermal solve of the land on the copper layout chose (its rise at its watts)",
+            &["thermal.no_rise", "thermal.no_ambient", "thermal.two_limits", "thermal.tj_under_ambient"],
         )],
         ReqBody::KeepAway { .. } => &[(Property::Separation, None, Stage::Verify, DRC, &[])],
         ReqBody::Isolation { .. } => &[

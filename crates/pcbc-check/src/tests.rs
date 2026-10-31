@@ -101,7 +101,7 @@ fn a_pad_number_resolves_to_its_pin() {
     let d = board("Path(\"3V3\", \"U1.3\", \"C1.1\")\nPlane(\"GND\", \"B.Cu\")\nThermal(\"U1.4\", watts = 0.5, rise_c = 20, source = \"x\")\n");
     let errors: Vec<String> =
         check(&d).facts.iter().filter(|f| f.severity == Severity::Error).map(|f| f.code.clone()).collect();
-    assert_eq!(errors, ["thermal.via_fill"], "U1.3 and U1.4 resolve; only the profile's via fill is missing");
+    assert!(errors.is_empty(), "U1.3 and U1.4 resolve: {errors:?}");
 }
 
 #[test]
@@ -357,17 +357,45 @@ fn a_loop_closes_through_two_parts_and_two_nets() {
     assert!(codes(&twice).contains(&"loop.twice".to_string()));
 }
 
+/// A Thermal is a requirement only (owner, 2026-10-31): the watts and one limit, a rise or a junction temperature.
+/// How the heat leaves is layout's, so a land with no plane of its net, a passive's pad and a profile that fills no via
+/// are not refused here; the verdict waits for verify.
 #[test]
-fn a_thermal_needs_a_plane_of_its_net() {
-    let none = board("Thermal(\"U1.4\", watts = 0.5, rise_c = 20, source = \"x\")\n");
-    assert!(codes(&none).contains(&"thermal.no_plane".to_string()));
-    let poured = board("Plane(\"GND\", \"B.Cu\")\nThermal(\"U1.4\", watts = 0.5, rise_c = 20, source = \"x\")\n");
-    assert!(!codes(&poured).contains(&"thermal.no_plane".to_string()));
-    // JLC's page states its filled-and-capped via-in-pad for 6 layers and above only: the 2-layer profile offers no
-    // fill, so the via-in-pad array is refused on it (it was accepted on a VII the page does not state).
-    let r = check(&poured);
-    let f = fact(&r, "thermal.via_fill");
-    assert!(f.message.contains("jlcpcb_2l_1oz offers none"), "{}", f.message);
+fn a_thermal_states_its_watts_and_one_limit() {
+    for land in [
+        "Thermal(\"U1.4\", watts = 0.5, rise_c = 20, source = \"x\")\n",
+        "Thermal(\"C1.2\", watts = 0.1, rise_c = 20, source = \"x\")\n",
+    ] {
+        let r = check(&board(land));
+        assert!(r.ok, "no plane, a passive's pad, no via fill: none is the requirement's: {:#?}", r.facts);
+        let v = r.verdicts.iter().find(|v| v.property == Property::Thermal).unwrap();
+        assert_eq!(v.stage, Stage::Verify, "{v:#?}");
+    }
+    let none = check(&board("Thermal(\"U1.4\", watts = 0.5, source = \"x\")\n"));
+    let f = fact(&none, "thermal.no_rise");
+    assert_eq!(f.severity, Severity::Warning);
+    assert_eq!(none.verdicts.iter().find(|v| v.property == Property::Thermal).unwrap().stage, Stage::Spec);
+    let both = board("Thermal(\"U1.4\", watts = 0.5, rise_c = 20, tj_max_c = 125, source = \"x\")\n");
+    assert!(codes(&both).contains(&"thermal.two_limits".to_string()));
+    // A junction limit is a rise only over the board's ambient.
+    let tj = board("Thermal(\"U1.4\", watts = 0.5, tj_max_c = 125, source = \"x\")\n");
+    assert!(codes(&tj).contains(&"thermal.no_ambient".to_string()));
+    let with = |ambient: f64| {
+        let head = HEAD.replace(
+            "Board(fab = jlcpcb_2l_1oz)",
+            &format!("Board(fab = jlcpcb_2l_1oz, ambient_c = {ambient}, source = \"enclosure\")"),
+        );
+        let text = format!("{head}Thermal(\"U1.4\", watts = 0.5, tj_max_c = 125, source = \"x\")\n");
+        load(&[
+            ("board.star", &text),
+            ("parts/ldo/part.star", PART),
+            ("parts/ldo/ldo.kicad_sym", SYM),
+            ("parts/ldo/ldo.kicad_mod", MOD),
+            ("parts/ldo/ldo.step", "3D"),
+        ])
+    };
+    assert!(check(&with(40.0)).ok, "{:#?}", check(&with(40.0)).facts);
+    assert!(codes(&with(130.0)).contains(&"thermal.tj_under_ambient".to_string()));
 }
 
 #[test]
@@ -571,12 +599,6 @@ fn a_fab_profile_is_checked_key_by_key() {
         "",
     );
     assert_eq!(codes(&odd), ["lang.type"]);
-    let none = fab_board(
-        "4.5",
-        "via_fill = \"none\"",
-        "Plane(\"GND\", \"B.Cu\")\nThermal(\"U1.4\", watts = 0.5, rise_c = 20, source = \"x\")\n",
-    );
-    assert!(has(&none, "thermal.via_fill"));
     let filled = fab_board(
         "4.5",
         "via_fill = \"VII\", cite = {\"via_fill\": \"acme order form\"}",
@@ -902,7 +924,7 @@ fn every_code_a_rule_names_is_explained() {
         },
         ReqBody::Bus { clock_hz: None, skew_ps: None, length_mm: None },
         ReqBody::Loop { max_nh: None },
-        ReqBody::Thermal { watts: None, rise_c: None },
+        ReqBody::Thermal { watts: None, rise_c: None, tj_max_c: None },
         ReqBody::KeepAway { mm: None },
         ReqBody::Isolation { volts: None, volts_rms: None, insulation: None },
     ] {

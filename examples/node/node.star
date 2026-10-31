@@ -75,11 +75,10 @@ NetReq("LOAD", volts=3.35, source="J_LOAD puts the off-board load between 3V3 an
 Path("LOAD", "J_LOAD.2", "Q1.D", amps=1)
 Path("USB_DP", "J1.B6", "U3.6", "U1.27")  # the pair's feed order: connector, ESD, module; a third pad off the line is a stub
 Path("USB_DN", "J1.A7", "U3.4", "U1.26")
-# The module's exposed pad is nine `pad_prop_heatsink` blocks on GND; 0.35 W is the C3's own
-# figure for a Wi-Fi duty cycle this board runs. `across_planes=True` consents to the twelve
-# antipads a through array cuts in the 3V3 plane on In2.Cu, which the derived pitch keeps a
-# web between: see `patterns.stitch.thermal_pitch`.
-Thermal("U1.49", watts=0.35)  # layout decision (layout.core.star, step 4): across_planes=True
+# The module's exposed pad carries its heat: a requirement only (owner, 2026-10-31). How it leaves (a through array
+# to the GND plane, antipads in the 3V3 plane on In2.Cu) is layout's choice (layout.core.star, step 4); its limit
+# (rise_c= or tj_max_c=) is not written yet (thermal.no_rise).
+Thermal("U1.49", watts=0.35)
 # The load's 1 A on the 3V3 pour (In2.Cu): the pour is the copper between the stations, and each station's joint
 # to it (the LDO's tap vias, the connector's own barrel) is sized for its draw (physics-subjects PR 8).
 Path("3V3", "U2.VOUT", "J_LOAD.1", amps=1)

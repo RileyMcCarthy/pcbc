@@ -354,16 +354,49 @@ fn complete(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
                 ));
             }
         }
-        ReqBody::Thermal { watts, rise_c: None } => {
-            let mut f = Fact::error(
-                "thermal.no_rise",
-                format!("{st}: no rise_c=; the heat path is sized from the rise its watts may cause"),
-            );
-            if let Some(w) = watts {
-                f = f.number("watts", Quantity::from(w));
+        // A requirement only (owner, 2026-10-31): the watts and one limit; the heat path is layout's.
+        ReqBody::Thermal { watts, rise_c, tj_max_c } => match (rise_c, tj_max_c) {
+            (None, None) => {
+                let mut f = Fact::warning(
+                    "thermal.no_rise",
+                    format!("{st}: neither rise_c= nor tj_max_c=; the land's heat has no limit to be judged against"),
+                );
+                if let Some(w) = watts {
+                    f = f.number("watts", Quantity::from(w));
+                }
+                facts.push(on(req, f));
             }
-            facts.push(on(req, f));
-        }
+            (Some(_), Some(_)) => facts.push(on(
+                req,
+                Fact::error(
+                    "thermal.two_limits",
+                    format!("{st}: rise_c= and tj_max_c= are two limits on one land; a Thermal states one"),
+                ),
+            )),
+            (None, Some(tj)) => {
+                let ambient = design.board.as_ref().and_then(|b| b.environment.ambient_c.as_ref());
+                match ambient {
+                    None => facts.push(on(
+                        req,
+                        Fact::warning(
+                            "thermal.no_ambient",
+                            format!("{st}: tj_max_c={} is a rise only over Board(ambient_c=), which the board does not give", tj.value),
+                        ),
+                    )),
+                    Some(a) if tj.value <= a.value => facts.push(on(
+                        req,
+                        Fact::error(
+                            "thermal.tj_under_ambient",
+                            format!("{st}: tj_max_c={} is not above Board(ambient_c={}): no heat can leave", tj.value, a.value),
+                        )
+                        .number("tj_max_c", Quantity::from(tj))
+                        .number("ambient_c", Quantity::from(a)),
+                    )),
+                    Some(_) => {}
+                }
+            }
+            (Some(_), None) => {}
+        },
         ReqBody::Pair { z_diff_ohm, z_tol_pct, skew_ps, uncoupled_mm, gap_mm, .. } => {
             if z_diff_ohm.is_none() {
                 facts.push(on(

@@ -171,9 +171,14 @@ pub enum ReqBody {
     Loop {
         max_nh: Option<Num>,
     },
+    /// Heat out of one land: what it must carry and the limit it is judged against, never how (owner, 2026-10-31: the
+    /// via array is a layout choice).
     Thermal {
         watts: Option<Num>,
+        /// The land's temperature rise allowed over the board's ambient.
         rise_c: Option<Num>,
+        /// The junction temperature allowed: with `Board(ambient_c=)`, a rise.
+        tj_max_c: Option<Num>,
     },
     KeepAway {
         mm: Option<Num>,
@@ -213,7 +218,7 @@ impl ReqBody {
             }
             ReqBody::Bus { .. } => &["clock_hz", "skew_ps", "length_mm"],
             ReqBody::Loop { .. } => &["max_nh"],
-            ReqBody::Thermal { .. } => &["watts", "rise_c"],
+            ReqBody::Thermal { .. } => &["watts", "rise_c", "tj_max_c"],
             ReqBody::KeepAway { .. } => &["mm"],
             ReqBody::Isolation { .. } => &["volts", "volts_rms"],
         }
@@ -257,6 +262,7 @@ impl ReqBody {
             (ReqBody::Loop { max_nh }, "max_nh") => max_nh.as_ref(),
             (ReqBody::Thermal { watts, .. }, "watts") => watts.as_ref(),
             (ReqBody::Thermal { rise_c, .. }, "rise_c") => rise_c.as_ref(),
+            (ReqBody::Thermal { tj_max_c, .. }, "tj_max_c") => tj_max_c.as_ref(),
             (ReqBody::KeepAway { mm }, "mm") => mm.as_ref(),
             (ReqBody::Isolation { volts, .. }, "volts") => volts.as_ref(),
             (ReqBody::Isolation { volts_rms, .. }, "volts_rms") => volts_rms.as_ref(),
@@ -357,8 +363,8 @@ impl ReqBody {
                 ReqBody::Bus { clock_hz: or(clock_hz, a), skew_ps: or(skew_ps, b), length_mm: or(length_mm, c) }
             }
             (ReqBody::Loop { max_nh }, ReqBody::Loop { max_nh: a }) => ReqBody::Loop { max_nh: or(max_nh, a) },
-            (ReqBody::Thermal { watts, rise_c }, ReqBody::Thermal { watts: a, rise_c: b }) => {
-                ReqBody::Thermal { watts: or(watts, a), rise_c: or(rise_c, b) }
+            (ReqBody::Thermal { watts, rise_c, tj_max_c }, ReqBody::Thermal { watts: a, rise_c: b, tj_max_c: c }) => {
+                ReqBody::Thermal { watts: or(watts, a), rise_c: or(rise_c, b), tj_max_c: or(tj_max_c, c) }
             }
             (ReqBody::KeepAway { mm }, ReqBody::KeepAway { mm: a }) => ReqBody::KeepAway { mm: or(mm, a) },
             (

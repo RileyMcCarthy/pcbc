@@ -99,7 +99,7 @@ fn the_language_table_says_which_absence_is_which_fact() {
     };
     let rise = field("Thermal", "rise_c");
     assert_eq!(rise["absent"]["fact"], "thermal.no_rise");
-    assert_eq!(rise["absent"]["severity"], "error");
+    assert_eq!(rise["absent"]["severity"], "warning", "a Thermal sizes nothing: its limit only judges");
     assert_eq!(field("Path", "temp_rise_c")["absent"]["when"], "amps= is given");
     assert_eq!(field("Rail", "tol_pct")["schema"]["max"], 100.0);
     assert_eq!(field("Board", "pollution_degree")["schema"]["max"], 4);

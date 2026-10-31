@@ -231,7 +231,7 @@ fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
         }
         "Thermal" => out.push((
             Subject::Pad { pad: pad(&one("pad")) },
-            ReqBody::Thermal { watts: n.get("watts"), rise_c: n.get("rise_c") },
+            ReqBody::Thermal { watts: n.get("watts"), rise_c: n.get("rise_c"), tj_max_c: n.get("tj_max_c") },
         )),
         "KeepAway" => out.push((
             Subject::NetToNet { victim: one("victim"), aggressor: one("aggressor") },

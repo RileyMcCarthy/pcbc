@@ -153,7 +153,7 @@ impl<'d> Index<'d> {
                     b.name
                 ),
             )),
-            (Some(pin), _) | (None, Some(pin)) => Ok(Resolved { inst, part, pin, by_pad: by_name.is_none() }),
+            (Some(pin), _) | (None, Some(pin)) => Ok(Resolved { inst, pin, by_pad: by_name.is_none() }),
             (None, None) => Err(unknown(format!("{pad}: {} ({}) has no pin or pad {}", pad.part, part.name, pad.pin))),
         }
     }
@@ -167,7 +167,6 @@ impl<'d> Index<'d> {
 /// What a `REF.X` resolved to.
 pub(crate) struct Resolved<'d> {
     pub inst: &'d Instance,
-    pub part: &'d PartDef,
     pub pin: &'d Pin,
     /// `X` was a pad number, not a pin name.
     pub by_pad: bool,

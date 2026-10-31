@@ -3,7 +3,7 @@
 //! rules are `paths.rs`.
 
 use crate::{on, Index};
-use pcbc_model::{Fact, PartKind, ReqBody, Requirement, Subject};
+use pcbc_model::{Fact, ReqBody, Requirement, Subject};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn check(idx: &Index, facts: &mut Vec<Fact>) {
@@ -120,11 +120,8 @@ fn loops(idx: &Index, facts: &mut Vec<Fact>) {
     }
 }
 
-/// One land per Thermal; never a passive's pad; a land with a plane of its net to reach; a fab that fills vias.
-///
-/// These carry the Python tree's thermal array (a via-in-pad array to a pour, docs/router-plan.md §3 and R-M4) into
-/// the requirement; whether a heat requirement should name its solution is an open question for the owner
-/// (docs/rust-architecture.md §11).
+/// One Thermal per land. A Thermal is a requirement only (owner, 2026-10-31): the via array, the pour it reaches and
+/// the fill its vias need are layout's choices, judged where layout makes them, never refused here.
 fn thermals(idx: &Index, facts: &mut Vec<Fact>) {
     let design = idx.design;
     let mut seen: BTreeMap<String, &Requirement> = BTreeMap::new();
@@ -139,52 +136,14 @@ fn thermals(idx: &Index, facts: &mut Vec<Fact>) {
                     req,
                     Fact::error(
                         "thermal.twice",
-                        format!("{}: {key} already has {}; one land, one array", req.id, first.id),
+                        format!("{}: {key} already has {}; one land, one requirement", req.id, first.id),
                     ),
                 )
                 .related(first.at.clone()),
             );
             continue;
         }
-        seen.insert(key.clone(), req);
-        if r.part.kind == PartKind::Passive {
-            facts.push(on(
-                req,
-                Fact::error(
-                    "thermal.passive",
-                    format!(
-                        "{}: {} is a two-terminal passive, and the thermal array is via-in-pad, which pcbc refuses on a passive's pad (docs/router-plan.md §3, R-M4)",
-                        req.id, r.inst.reference
-                    ),
-                ),
-            ));
-        }
-        if let Some(net) = r.inst.pins.get(&r.pin.name) {
-            if idx.plane(net).is_none() {
-                facts.push(on(
-                    req,
-                    Fact::error(
-                        "thermal.no_plane",
-                        format!("{}: {net} is poured on no layer, so the array's heat has no copper to reach", req.id),
-                    ),
-                ));
-            }
-        }
-        if let Some(board) = &design.board {
-            if !board.fab.via_fill.as_ref().is_some_and(|f| f.filled_and_capped()) {
-                let has = board.fab.via_fill.as_ref().map_or("none", |f| f.ipc4761.as_str());
-                facts.push(on(
-                    req,
-                    Fact::error(
-                        "thermal.via_fill",
-                        format!(
-                            "{}: a thermal array is via-in-pad, which needs IPC-4761 Type VII (filled and capped), and fab profile {} offers {has}",
-                            req.id, board.fab.name
-                        ),
-                    ),
-                ));
-            }
-        }
+        seen.insert(key, req);
     }
 }
 

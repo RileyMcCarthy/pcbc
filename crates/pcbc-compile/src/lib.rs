@@ -73,7 +73,7 @@ pub fn compile(design: &Design, verdicts: &[Verdict], unresolved: &[String]) -> 
     let p = paths::derive(design, &stack, &merged, &blocked, &mut facts);
     let mut lines = p.lines;
     lines.extend(lines::pairs(&stack, &board.environment, &merged, &blocked, &volts, &mut facts));
-    let timing = lines::timing(&stack, &merged, &blocked);
+    let timing = lines::timing(&stack, &merged, &blocked, &lines);
     let ratings = ratings::check(design, &volts, &p.paths, &mut facts);
     let pin_spacing = pins::check(design, &volts, &mut facts);
     let compiled = Compiled {
@@ -119,6 +119,8 @@ fn missing_text<'a>(outcomes: impl IntoIterator<Item = &'a Outcome>) -> Option<S
 struct Refined {
     evidence: Vec<Measure>,
     missing: Option<String>,
+    /// What the verdict must also say (the layers only openEMS judges).
+    also: Option<String>,
 }
 
 /// The largest of the derived outcomes, named; " of those derived" when some are not.
@@ -139,7 +141,7 @@ fn largest(what: &str, all: &[&Outcome]) -> Option<Measure> {
 fn clearance(net: &str, c: &Compiled) -> Refined {
     let rows: Vec<_> = c.clearances.iter().filter(|r| r.a.iter().chain(&r.b).any(|n| n == net)).collect();
     if rows.is_empty() {
-        return Refined { evidence: Vec::new(), missing: Some(format!("{net} has no other net to keep clear of")) };
+        return Refined { missing: Some(format!("{net} has no other net to keep clear of")), ..Refined::default() };
     }
     let external: Vec<&Outcome> = rows.iter().map(|r| &r.external).collect();
     let internal: Vec<&Outcome> = rows.iter().filter_map(|r| r.internal.as_ref()).collect();
@@ -176,7 +178,8 @@ fn current(req: &Requirement, c: &Compiled) -> Option<Refined> {
 }
 
 fn impedance(req: &Requirement, c: &Compiled) -> Refined {
-    let ls: Vec<_> = c.lines.iter().filter(|l| l.req == req.id).collect();
+    let (em, ls): (Vec<&pcbc_model::compiled::CompiledLine>, Vec<_>) =
+        c.lines.iter().filter(|l| l.req == req.id).partition(|l| l.em_check);
     let mut out = Refined::default();
     for l in &ls {
         if let Some(d) = l.width.derived() {
@@ -185,8 +188,14 @@ fn impedance(req: &Requirement, c: &Compiled) -> Refined {
         }
     }
     out.missing = missing_text(ls.iter().map(|l| &l.width));
-    if out.evidence.is_empty() && out.missing.is_none() {
+    if out.evidence.is_empty() && out.missing.is_none() && em.is_empty() {
         out.missing = Some("no layer it may run on has a closed form".into());
+    }
+    if !em.is_empty() {
+        out.also = Some(format!(
+            "openEMS must judge it on {} at validation (em_layers=: pcbc derives no width there)",
+            em.iter().map(|l| l.layer.as_str()).collect::<Vec<_>>().join(", ")
+        ));
     }
     out
 }
@@ -227,7 +236,7 @@ fn refine(merged: &[Requirement], verdicts: &[Verdict], c: &Compiled) -> Vec<Ver
                     Some(t) => match &t.length {
                         Outcome::Derived(d) if t.one_velocity => Refined {
                             evidence: vec![measure(format!("skew {} ps as length", t.skew_ps), q(d.value, d.unit))],
-                            missing: None,
+                            ..Refined::default()
                         },
                         Outcome::Derived(d) => {
                             v.reason = format!(
@@ -239,10 +248,10 @@ fn refine(merged: &[Requirement], verdicts: &[Verdict], c: &Compiled) -> Vec<Ver
                                     format!("skew {} ps as length, for members of one velocity", t.skew_ps),
                                     q(d.value, d.unit),
                                 )],
-                                missing: None,
+                                ..Refined::default()
                             }
                         }
-                        o => Refined { evidence: Vec::new(), missing: missing_text([o]) },
+                        o => Refined { missing: missing_text([o]), ..Refined::default() },
                     },
                     None => return v,
                 },
@@ -277,6 +286,9 @@ fn refine(merged: &[Requirement], verdicts: &[Verdict], c: &Compiled) -> Vec<Ver
                 }
                 None if had => v.reason = format!("{}; compile derived the limits (evidence)", v.reason),
                 None => {}
+            }
+            if let Some(also) = refined.also {
+                v.reason = format!("{}; {also}", v.reason);
             }
             v
         })

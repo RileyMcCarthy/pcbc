@@ -5,7 +5,7 @@
 //!   `z_bias_diff` when it has one. A pair with no `gap_mm=` takes the profile's published differential row at its
 //!   impedance, width and gap (owner, 2026-10-31; check refuses one with no row, `pair.no_gap`): the fab's own solver's
 //!   width on outer copper, the closed form's at that gap beside it. A pair on inner copper is not derived: pcbc has no
-//!   coupled-stripline form.
+//!   coupled-stripline form, so it may run there only when `em_layers=` opts the layer in (`line_layers`).
 //! - A Pair's gap is judged against the clearance its two nets need on every layer it may run on (`clearances::spacing`,
 //!   the same column as the class rows: B1 inner, B5 coated, B2/B3 by altitude) and the fab's minimum; where that
 //!   clearance is not derived, `pair.gap_not_judged` says what is missing.
@@ -29,6 +29,93 @@ fn r4(v: f64) -> f64 {
     pcbc_model::num::round_to(v, 4)
 }
 
+/// The layers an impedance-controlled line may run on (owner, 2026-10-31): only those whose impedance pcbc can derive,
+/// unless `em_layers=` opts a layer in, which then requires the openEMS check at validation. Absent `layers=`, a layer
+/// with no closed form is left out (`impedance.layers_narrowed`, a note); named in `layers=` and not opted in, it is
+/// refused (`impedance.no_form`); none left is `impedance.no_layer`. Each layer comes with whether it is opted in.
+pub(crate) fn line_layers(
+    stack: &Stack,
+    r: &Requirement,
+    (layers, em_layers): (Option<&Vec<String>>, Option<&Vec<String>>),
+    reference: Option<&str>,
+    coupled: bool,
+    facts: &mut Vec<Fact>,
+) -> Vec<(String, bool)> {
+    let em: Vec<&String> = em_layers.map(|v| v.iter().collect()).unwrap_or_default();
+    let candidates: Vec<String> =
+        layers.cloned().unwrap_or_else(|| stack.coppers().iter().map(|s| s.to_string()).collect());
+    let mut run = Vec::new();
+    let (mut left, mut refused) = (Vec::new(), Vec::new());
+    for layer in &candidates {
+        match stack.closed_form(layer, reference, coupled) {
+            Ok(()) => run.push((layer.clone(), em.contains(&layer))),
+            Err(_) if em.contains(&layer) => run.push((layer.clone(), true)),
+            Err(why) if layers.is_some() => refused.push(format!("{layer} ({why})")),
+            Err(why) => left.push(format!("{layer} ({why})")),
+        }
+    }
+    if !refused.is_empty() {
+        facts.push(crate::on(
+            r,
+            Fact::error(
+                "impedance.no_form",
+                format!(
+                    "{}: layers= names {}, where pcbc derives no impedance; a layer it cannot derive is allowed only with em_layers=, which requires the openEMS check at validation",
+                    r.id,
+                    refused.join(", ")
+                ),
+            )
+            .items(refused.iter().map(|x| x.split(' ').next().unwrap_or_default().to_string())),
+        ));
+    }
+    if !left.is_empty() && !run.is_empty() {
+        facts.push(crate::on(
+            r,
+            Fact::note(
+                "impedance.layers_narrowed",
+                format!(
+                    "{}: no layers=, so it runs only where pcbc derives its impedance ({}); left out: {}",
+                    r.id,
+                    run.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>().join(", "),
+                    left.join(", ")
+                ),
+            )
+            .items(left.iter().map(|x| x.split(' ').next().unwrap_or_default().to_string())),
+        ));
+    }
+    if run.is_empty() && refused.is_empty() {
+        facts.push(crate::on(
+            r,
+            Fact::error(
+                "impedance.no_layer",
+                format!(
+                    "{}: no layer it may run on has an impedance pcbc can derive: {}; a Plane() beside one, or em_layers= with the openEMS check at validation, gives it one",
+                    r.id,
+                    left.join(", ")
+                ),
+            ),
+        ));
+    }
+    run
+}
+
+pub(crate) fn em_line(r: &Requirement, layer: &str, structure: &str, z: f64, gap_mm: Option<f64>) -> CompiledLine {
+    CompiledLine {
+        req: r.id.clone(),
+        layer: layer.to_string(),
+        reference: None,
+        structure: structure.into(),
+        z_target: z,
+        width: Outcome::missing(
+            &[],
+            format!("{layer} is opted in with em_layers=: pcbc derives no width there; layout chooses it and openEMS judges it at validation"),
+        ),
+        gap_mm,
+        band: None,
+        em_check: true,
+    }
+}
+
 pub(crate) fn pairs(
     stack: &Stack,
     env: &Environment,
@@ -41,8 +128,10 @@ pub(crate) fn pairs(
     let lim = &fab.limits;
     let mut out = Vec::new();
     for r in merged {
-        let (Subject::Pair { p, n }, ReqBody::Pair { z_diff_ohm: Some(zd), z_tol_pct, gap_mm, layers, reference, .. }) =
-            (&r.subject, &r.body)
+        let (
+            Subject::Pair { p, n },
+            ReqBody::Pair { z_diff_ohm: Some(zd), z_tol_pct, gap_mm, layers, em_layers, reference, .. },
+        ) = (&r.subject, &r.body)
         else {
             continue;
         };
@@ -50,8 +139,8 @@ pub(crate) fn pairs(
             continue;
         }
         let at = format!("{} line {}", r.id, r.at.line);
-        let allowed: Vec<String> =
-            layers.clone().unwrap_or_else(|| stack.coppers().iter().map(|s| s.to_string()).collect());
+        let run = line_layers(stack, r, (layers.as_ref(), em_layers.as_ref()), reference.as_deref(), true, facts);
+        let allowed: Vec<String> = run.iter().map(|(l, _)| l.clone()).collect();
         // The written gap, or the profile's published row at the impedance (owner, 2026-10-31).
         let row = if gap_mm.is_none() { fab.diff_row(zd.value) } else { None };
         let row_cite =
@@ -71,7 +160,11 @@ pub(crate) fn pairs(
         }
         let mut derived_any = false;
         let mut buildable = false;
-        for layer in &allowed {
+        for (layer, em) in &run {
+            if *em {
+                out.push(em_line(r, layer, "coupled microstrip", zd.value, gap_mm.as_ref().map(|g| g.value)));
+                continue;
+            }
             let mut line = CompiledLine {
                 req: r.id.clone(),
                 layer: layer.clone(),
@@ -81,13 +174,8 @@ pub(crate) fn pairs(
                 width: Outcome::missing(&["gap_mm="], "a pair's width and gap are two unknowns of one impedance"),
                 gap_mm: gap_mm.as_ref().map(|g| g.value),
                 band: None,
+                em_check: false,
             };
-            if !stack.is_outer(layer) {
-                line.width =
-                    Outcome::missing(&[], format!("{layer} is inner: pcbc has no coupled-stripline closed form"));
-                out.push(line);
-                continue;
-            }
             let rf = match stack.reference(layer, reference.as_deref()) {
                 Ok(rf) => rf,
                 Err(why) => {
@@ -286,7 +374,14 @@ fn gap(
     }
 }
 
-pub(crate) fn timing(stack: &Stack, merged: &[Requirement], blocked: &Blocked) -> Vec<CompiledTiming> {
+/// Skew budgets as lengths. A Pair whose impedance compile planned runs on its lines' layers (`line_layers`); otherwise
+/// on its `layers=` or every copper layer.
+pub(crate) fn timing(
+    stack: &Stack,
+    merged: &[Requirement],
+    blocked: &Blocked,
+    lines: &[CompiledLine],
+) -> Vec<CompiledTiming> {
     let fab = stack.fab;
     let mut out = Vec::new();
     for r in merged {
@@ -298,8 +393,12 @@ pub(crate) fn timing(stack: &Stack, merged: &[Requirement], blocked: &Blocked) -
         if blocked.any(r) || blocked.property(r, Property::Skew) {
             continue;
         }
-        let allowed: Vec<String> =
-            layers.cloned().unwrap_or_else(|| stack.coppers().iter().map(|s| s.to_string()).collect());
+        let planned: Vec<String> = lines.iter().filter(|l| l.req == r.id).map(|l| l.layer.clone()).collect();
+        let allowed: Vec<String> = if planned.is_empty() {
+            layers.cloned().unwrap_or_else(|| stack.coppers().iter().map(|s| s.to_string()).collect())
+        } else {
+            planned
+        };
         let worst = allowed
             .iter()
             .filter_map(|l| stack.adjacent_dk_max(l).map(|dk| (l.clone(), dk)))

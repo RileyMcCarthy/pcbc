@@ -132,6 +132,18 @@ impl<'a> Stack<'a> {
             .ok_or_else(|| format!("no Plane() on a copper layer next to {layer}"))
     }
 
+    /// Whether pcbc has a closed form for a line on `layer` (a microstrip over a plane on outer copper, a stripline
+    /// between two planes on inner, a coupled microstrip on outer only); Err says why not.
+    pub fn closed_form(&self, layer: &str, reference: Option<&str>, coupled: bool) -> Result<(), String> {
+        if self.is_outer(layer) {
+            self.reference(layer, reference).map(|_| ())
+        } else if coupled {
+            Err(format!("{layer} is inner: pcbc has no coupled-stripline closed form"))
+        } else {
+            self.both_planes(layer).map(|_| ())
+        }
+    }
+
     /// The planes on both sides of an inner layer (a stripline's two references).
     pub fn both_planes(&self, layer: &str) -> Result<(Reference, Reference), String> {
         let (above, below) = self.neighbours(layer);

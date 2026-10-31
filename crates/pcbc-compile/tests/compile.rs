@@ -223,16 +223,20 @@ fn single_ended_impedance_on_outer_and_inner_copper() {
     assert!((value(&line.width) - 0.2968).abs() <= 0.0005, "{:?}", line.width);
 }
 
-/// An impedance with no plane next to its layer is not derived, and its verdict names what is missing.
+/// An impedance with no plane next to any layer has no layer pcbc can derive it on: an error naming why, and the
+/// verdict stops at compile.
 #[test]
 fn an_impedance_with_no_reference_names_the_missing_plane() {
     let out = compile(
         "jlcpcb_2l_1oz",
         "S = Net(\"S\")\nResistor(\"R1\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = S, p2 = GND)\nResistor(\"R2\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = S, p2 = GND)\nPath(\"S\", \"R1.1\", \"R2.1\", z_se_ohm = 50, z_tol_pct = 10, source = \"x\")\n",
     );
+    let f = out.facts.iter().find(|f| f.code == "impedance.no_layer").expect("no layer has a closed form");
+    assert_eq!(f.severity, pcbc_model::Severity::Error);
+    assert!(f.message.contains("no Plane() on a copper layer next to F.Cu"), "{}", f.message);
     let v = out.verdicts.iter().find(|v| v.property == Property::Impedance).unwrap();
     assert_eq!(v.stage, Stage::Compile);
-    assert!(v.reason.contains("Plane(net, layer)"), "{}", v.reason);
+    assert!(v.reason.contains("no layer it may run on has a closed form"), "{}", v.reason);
 }
 
 /// A current the impedance width cannot carry is a fact.
@@ -306,8 +310,8 @@ fn clearance_from_the_voltage_between_two_nets() {
     assert_eq!(value(&env("coated = True").external), 0.13, "B5, 51-100 V");
 }
 
-/// A skew budget as a length: 10 ps × c / sqrt(4.4) on 7628's outer layers is 1.4292 mm; a member allowed onto
-/// In1.Cu (the 4.6 core beside it) is held to 1.3978 mm.
+/// A skew budget as a length: 10 ps × c / sqrt(4.4) on 7628's outer layers is 1.4292 mm; a pair opted onto In1.Cu
+/// (em_layers=, the 4.6 core beside it) is held to 1.3978 mm.
 #[test]
 fn a_skew_budget_is_a_length_at_the_slowest_velocity() {
     let pair = |layers: &str| {
@@ -315,7 +319,7 @@ fn a_skew_budget_is_a_length_at_the_slowest_velocity() {
     };
     let outer = compile("jlcpcb_4l_1oz", &pair("[\"F.Cu\", \"B.Cu\"]"));
     assert!((value(&outer.compiled.timing[0].length) - 1.4292).abs() < 0.0001, "{:?}", outer.compiled.timing);
-    let inner = compile("jlcpcb_4l_1oz", &pair("[\"F.Cu\", \"In1.Cu\"]"));
+    let inner = compile("jlcpcb_4l_1oz", &pair("[\"F.Cu\", \"In1.Cu\"], em_layers = [\"In1.Cu\"]"));
     assert!((value(&inner.compiled.timing[0].length) - 1.3978).abs() < 0.0001);
     let v = outer.verdicts.iter().find(|v| v.property == Property::Skew).unwrap();
     assert_eq!(v.stage, Stage::Verify);
@@ -489,25 +493,38 @@ fn a_capacitance_budget_compile_does_not_derive_says_so() {
     assert!(v.reason.starts_with("not derived:") && !v.reason.contains("DRC"), "{}", v.reason);
 }
 
-/// A Path with an impedance on a 2-layer board poured with GND on B.Cu: F.Cu is a microstrip over it, B.Cu has no
-/// plane to reference. Its current and impedance verdicts stop at compile naming B.Cu's missing plane, with F.Cu's
-/// width as evidence, never judged on F.Cu alone.
+/// An impedance Path may only run on layers whose impedance pcbc derives (owner, 2026-10-31). On a 2-layer board
+/// poured with GND on B.Cu, F.Cu is a microstrip over it and B.Cu has no plane to reference: with no layers= it runs on
+/// F.Cu alone (a note names B.Cu), and its verdicts go on to verify with F.Cu's width; layers= naming B.Cu is refused;
+/// em_layers= opts B.Cu in, recorded on its line, and the verdict says openEMS must judge it there.
 #[test]
-fn a_path_with_one_layer_not_derived_is_not_judged_on_the_others() {
-    let out = compile(
-        "jlcpcb_2l_1oz",
-        "Plane(\"GND\", \"B.Cu\")\nS = Net(\"S\")\nResistor(\"R1\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = S, p2 = GND)\nResistor(\"R2\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = S, p2 = GND)\nPath(\"S\", \"R1.1\", \"R2.1\", amps = 0.1, temp_rise_c = 10, z_se_ohm = 50, z_tol_pct = 10, source = \"x\")\n",
-    );
+fn an_impedance_runs_only_where_pcbc_derives_it_unless_opted_into_openems() {
+    let path = |extra: &str| {
+        compile(
+            "jlcpcb_2l_1oz",
+            &format!("Plane(\"GND\", \"B.Cu\")\nS = Net(\"S\")\nResistor(\"R1\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = S, p2 = GND)\nResistor(\"R2\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = S, p2 = GND)\nPath(\"S\", \"R1.1\", \"R2.1\", amps = 0.1, temp_rise_c = 10, z_se_ohm = 50, z_tol_pct = 10{extra}, source = \"x\")\n"),
+        )
+    };
+    let out = path("");
     let lws = &out.compiled.paths[0].links[0].layers;
-    assert!(matches!(lws.iter().find(|l| l.layer == "F.Cu").unwrap().width, Some(Outcome::Derived(_))), "{lws:#?}");
-    assert!(matches!(lws.iter().find(|l| l.layer == "B.Cu").unwrap().width, Some(Outcome::NotDerived { .. })));
+    assert_eq!(lws.iter().map(|l| l.layer.as_str()).collect::<Vec<_>>(), ["F.Cu"], "{lws:#?}");
+    let n = out.facts.iter().find(|f| f.code == "impedance.layers_narrowed").expect("a note");
+    assert_eq!((n.severity, n.items.clone()), (pcbc_model::Severity::Note, vec!["B.Cu".to_string()]));
     for p in [Property::Current, Property::Impedance] {
         let v = out.verdicts.iter().find(|v| v.property == p).unwrap();
-        assert_eq!(v.stage, Stage::Compile, "{v:#?}");
-        assert!(v.reason.contains("Plane(net, layer)"), "{}", v.reason);
+        assert_eq!(v.stage, Stage::Verify, "{v:#?}");
         assert!(v.evidence.iter().any(|m| m.name.contains("F.Cu")), "{:#?}", v.evidence);
-        assert!(v.evidence.iter().all(|m| !m.name.contains("B.Cu")), "{:#?}", v.evidence);
     }
+    let named = path(", layers = [\"F.Cu\", \"B.Cu\"]");
+    let f = named.facts.iter().find(|f| f.code == "impedance.no_form").expect("B.Cu refused");
+    assert_eq!((f.severity, f.items.clone()), (pcbc_model::Severity::Error, vec!["B.Cu".to_string()]));
+    let em = path(", em_layers = [\"B.Cu\"]");
+    assert!(em.facts.iter().all(|f| !f.code.starts_with("impedance.")), "{:#?}", em.facts);
+    let b = em.compiled.lines.iter().find(|l| l.layer == "B.Cu").unwrap();
+    assert!(b.em_check && b.width.derived().is_none(), "{b:#?}");
+    let v = em.verdicts.iter().find(|v| v.property == Property::Impedance).unwrap();
+    assert_eq!(v.stage, Stage::Verify, "{v:#?}");
+    assert!(v.reason.contains("openEMS must judge it on B.Cu"), "{}", v.reason);
 }
 
 // ---- Refutation round 2: voltages, ratings, grounds, pairs, skew (docs/rust-architecture.md §13) ----

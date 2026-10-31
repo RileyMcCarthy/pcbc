@@ -201,6 +201,9 @@ pub struct CompiledLine {
     pub gap_mm: Option<f64>,
     /// The widths at the edges of the impedance band (`z_tol_pct=`): the narrower at the high impedance.
     pub band: Option<(f64, f64)>,
+    /// A layer pcbc has no closed form for, opted into with `em_layers=`: its width is layout's, and validation must
+    /// run openEMS on it (owner, 2026-10-31).
+    pub em_check: bool,
 }
 
 /// A skew budget as a length: time × the slowest propagation velocity a line on the allowed layers can have. The length

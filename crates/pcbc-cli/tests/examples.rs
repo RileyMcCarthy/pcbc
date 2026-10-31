@@ -250,9 +250,10 @@ fn compile_derives_clearances_from_voltages() {
 }
 
 /// node's 90 ohm pair writes no gap, so it takes JLC04161H-7628's published 90 ohm row: 0.2332 mm at 0.15 mm, with the
-/// closed form's 0.2303 mm at that gap beside it (docs/impedance.md); inner layers have no coupled form, so the
-/// verdict stops at compile naming them, with the outer widths as evidence. c3_usb writes no gap on a profile that
-/// publishes no row, so its pair is pair.no_gap, an error its verdict names.
+/// closed form's 0.2303 mm at that gap beside it (docs/impedance.md). Inner layers have no coupled form, so with no
+/// layers= the pair runs on the outer ones only (owner, 2026-10-31; a note names In1.Cu and In2.Cu) and its verdict
+/// goes on to verify. c3_usb writes no gap on a profile that publishes no row, so its pair is pair.no_gap, an error
+/// its verdict names.
 #[test]
 fn compile_solves_the_pair_and_names_what_it_cannot() {
     let (_, doc) = compile("node/node.star");
@@ -266,16 +267,17 @@ fn compile_solves_the_pair_and_names_what_it_cannot() {
     assert_eq!(f["reference"][0], "GND");
     let b = lines.iter().find(|l| l["layer"] == "B.Cu").unwrap();
     assert_eq!(b["reference"][0], "3V3", "B.Cu returns on the 3V3 plane");
-    assert!(lines.iter().any(|l| l["layer"] == "In1.Cu" && l["width"]["not_derived"].is_object()));
+    let layers: Vec<&str> = lines.iter().map(|l| l["layer"].as_str().unwrap()).collect();
+    assert_eq!(layers, ["F.Cu", "B.Cu"]);
+    let narrowed = doc["facts"].as_array().unwrap().iter().find(|f| f["code"] == "impedance.layers_narrowed").unwrap();
+    assert_eq!(narrowed["items"], serde_json::json!(["In1.Cu", "In2.Cu"]));
     let v = doc["verdicts"]
         .as_array()
         .unwrap()
         .iter()
         .find(|v| v["req"] == "Pair(USB_DP/USB_DN)" && v["property"] == "impedance")
         .unwrap();
-    // The pair may run on In1.Cu and In2.Cu, where no width is derived: it is not judged on its outer widths alone.
-    assert_eq!(v["stage"], "compile", "{v}");
-    assert!(v["reason"].as_str().unwrap().contains("In1.Cu is inner"), "{v}");
+    assert_eq!(v["stage"], "verify", "{v}");
     assert!(v["evidence"].as_array().unwrap().iter().any(|m| m["limit"]["value"].as_f64() == Some(0.2332)));
     let (_, c3) = compile("c3_usb/c3_usb.star");
     let v = c3["verdicts"]

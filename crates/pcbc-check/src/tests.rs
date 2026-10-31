@@ -144,6 +144,21 @@ fn a_pair_with_no_gap_takes_the_profiles_row_or_is_refused() {
     assert!(codes(&d).contains(&"pair.no_gap".to_string()));
 }
 
+/// em_layers= opts a layer into the openEMS check (owner, 2026-10-31): it names copper layers, within layers= when
+/// that is given, and on a Path only with an impedance to check.
+#[test]
+fn em_layers_name_copper_within_layers_and_need_an_impedance() {
+    let dp = "DP = Net(\"DP\")\nDN = Net(\"DN\")\nPair(\"DP\", \"DN\", z_diff_ohm = 90, z_tol_pct = 15, gap_mm = 0.15, skew_ps = 10, uncoupled_mm = 1, source = \"x\", ";
+    let outside = board(&format!("{dp}layers = [\"F.Cu\"], em_layers = [\"B.Cu\"])\n"));
+    assert!(codes(&outside).contains(&"impedance.em_outside_layers".to_string()));
+    let unknown = board(&format!("{dp}em_layers = [\"In7.Cu\"])\n"));
+    assert!(codes(&unknown).contains(&"spec.layer".to_string()));
+    let within = board(&format!("{dp}layers = [\"F.Cu\", \"B.Cu\"], em_layers = [\"B.Cu\"])\n"));
+    assert!(check(&within).ok, "{:#?}", check(&within).facts);
+    let path = board("Path(\"3V3\", \"U1.VOUT\", \"C1.1\", em_layers = [\"B.Cu\"])\n");
+    assert!(codes(&path).contains(&"impedance.em_without_impedance".to_string()));
+}
+
 #[test]
 fn one_property_written_twice_with_two_values_conflicts() {
     let d = board("Rail(\"3V3\", nominal = 3.0, tol_pct = 3, source = \"other\")\n");
@@ -918,6 +933,7 @@ fn every_code_a_rule_names_is_explained() {
             uncoupled_mm: None,
             gap_mm: None,
             layers: None,
+            em_layers: None,
             reference: None,
             length_mm: None,
             vias_max: None,

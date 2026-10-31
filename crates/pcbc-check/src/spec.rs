@@ -99,6 +99,24 @@ fn subjects(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
             }
         }
     };
+    // A layer opted into the openEMS check is one the line may run on: within layers= when that is given.
+    let em_within = |given: &Option<Vec<String>>, em: &Option<Vec<String>>, facts: &mut Vec<Fact>| {
+        let (Some(given), Some(em)) = (given, em) else { return };
+        let outside: Vec<&String> = em.iter().filter(|l| !given.contains(l)).collect();
+        if !outside.is_empty() {
+            facts.push(on(
+                req,
+                Fact::error(
+                    "impedance.em_outside_layers",
+                    format!(
+                        "{}: em_layers= names {}, which layers= does not allow",
+                        req.id,
+                        outside.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+                    ),
+                ),
+            ));
+        }
+    };
     let reference = |r: &Option<String>, facts: &mut Vec<Fact>| {
         if let Some(r) = r {
             if net_known(idx, req, r, "reference", facts) && idx.plane(r).is_none() {
@@ -141,7 +159,10 @@ fn subjects(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
                 ));
             }
         }
-        (Subject::Path { net, stations }, ReqBody::Path { draws, layers: given, reference: r, vias, vias_max, .. }) => {
+        (
+            Subject::Path { net, stations },
+            ReqBody::Path { draws, layers: given, em_layers, reference: r, vias, vias_max, z_se_ohm, .. },
+        ) => {
             if net_known(idx, req, net, "net", facts) {
                 for s in stations {
                     pad_on(idx, req, s, Some(net), facts);
@@ -188,6 +209,20 @@ fn subjects(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
                 ));
             }
             check_layers(given, facts);
+            check_layers(em_layers, facts);
+            em_within(given, em_layers, facts);
+            if em_layers.is_some() && z_se_ohm.is_none() {
+                facts.push(on(
+                    req,
+                    Fact::error(
+                        "impedance.em_without_impedance",
+                        format!(
+                            "{}: em_layers= opts layers into an impedance check, and the Path states no z_se_ohm=",
+                            req.id
+                        ),
+                    ),
+                ));
+            }
             reference(r, facts);
             let budget = vias_max.as_ref().map(|n| n.value);
             if let (Some(v), Some(m)) = (vias, budget) {
@@ -206,7 +241,7 @@ fn subjects(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
                 }
             }
         }
-        (Subject::Pair { p, n }, ReqBody::Pair { layers: given, reference: r, .. }) => {
+        (Subject::Pair { p, n }, ReqBody::Pair { layers: given, em_layers, reference: r, .. }) => {
             net_known(idx, req, p, "p", facts);
             net_known(idx, req, n, "n", facts);
             if p == n {
@@ -216,6 +251,8 @@ fn subjects(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
                 ));
             }
             check_layers(given, facts);
+            check_layers(em_layers, facts);
+            em_within(given, em_layers, facts);
             reference(r, facts);
         }
         (Subject::Bus { nets }, _) => {

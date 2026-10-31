@@ -144,6 +144,9 @@ pub enum ReqBody {
         vias: Option<bool>,
         vias_max: Option<Num>,
         layers: Option<Vec<String>>,
+        /// Layers whose impedance pcbc has no closed form for, on which the line may run all the same: each requires
+        /// the openEMS check at validation (owner, 2026-10-31).
+        em_layers: Option<Vec<String>>,
         reference: Option<String>,
         z_se_ohm: Option<Num>,
         /// The single-ended impedance's band.
@@ -159,6 +162,8 @@ pub enum ReqBody {
         uncoupled_mm: Option<Num>,
         gap_mm: Option<Num>,
         layers: Option<Vec<String>>,
+        /// As a Path's: layers with no closed form, opted into, each requiring openEMS at validation.
+        em_layers: Option<Vec<String>>,
         reference: Option<String>,
         length_mm: Option<Num>,
         vias_max: Option<Num>,
@@ -333,6 +338,7 @@ impl ReqBody {
                     uncoupled_mm,
                     gap_mm,
                     layers,
+                    em_layers,
                     reference,
                     length_mm,
                     vias_max,
@@ -344,6 +350,7 @@ impl ReqBody {
                     uncoupled_mm: d,
                     gap_mm: e,
                     layers: f,
+                    em_layers: em,
                     reference: g,
                     length_mm: h,
                     vias_max: i,
@@ -355,6 +362,7 @@ impl ReqBody {
                 uncoupled_mm: or(uncoupled_mm, d),
                 gap_mm: or(gap_mm, e),
                 layers: or(layers, f),
+                em_layers: or(em_layers, em),
                 reference: or(reference, g),
                 length_mm: or(length_mm, h),
                 vias_max: or(vias_max, i),
@@ -416,6 +424,7 @@ mod tests {
             vias: None,
             vias_max: n(3.0),
             layers: None,
+            em_layers: None,
             reference: None,
             z_se_ohm: n(4.0),
             z_tol_pct: n(5.0),

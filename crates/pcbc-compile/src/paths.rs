@@ -71,7 +71,19 @@ pub(crate) fn derive(
     for r in merged {
         let (
             Subject::Path { net, stations },
-            ReqBody::Path { amps, draws, temp_rise_c, vias, vias_max, layers, reference, z_se_ohm, z_tol_pct, .. },
+            ReqBody::Path {
+                amps,
+                draws,
+                temp_rise_c,
+                vias,
+                vias_max,
+                layers,
+                em_layers,
+                reference,
+                z_se_ohm,
+                z_tol_pct,
+                ..
+            },
         ) = (&r.subject, &r.body)
         else {
             continue;
@@ -79,17 +91,40 @@ pub(crate) fn derive(
         if blocked.any(r) {
             continue;
         }
-        let allowed: Vec<String> =
-            layers.clone().unwrap_or_else(|| stack.coppers().iter().map(|s| s.to_string()).collect());
         let pour = design.planes.iter().find(|p| &p.net == net).map(|p| p.layer.clone());
+        // An impedance-controlled Path runs only on layers whose impedance pcbc derives, or ones opted in with
+        // em_layers= (owner, 2026-10-31); any other Path on its layers= or every copper layer.
+        let impedance = z_se_ohm.as_ref().filter(|_| !blocked.property(r, Property::Impedance));
+        let run: Vec<(String, bool)> = match impedance {
+            Some(_) => crate::lines::line_layers(
+                stack,
+                r,
+                (layers.as_ref(), em_layers.as_ref()),
+                reference.as_deref(),
+                false,
+                facts,
+            ),
+            None => layers
+                .clone()
+                .unwrap_or_else(|| stack.coppers().iter().map(|s| s.to_string()).collect())
+                .into_iter()
+                .map(|l| (l, false))
+                .collect(),
+        };
+        let allowed: Vec<String> = run.iter().map(|(l, _)| l.clone()).collect();
         let current_ok = !blocked.property(r, Property::Current);
         let rise = temp_rise_c.as_ref().map(|t| num_input("temp_rise_c", t, &format!("{} line {}", r.id, r.at.line)));
         // The impedance width, once per layer for the Path.
         let mut z_width: BTreeMap<String, Outcome> = BTreeMap::new();
-        if let (Some(z), false) = (z_se_ohm, blocked.property(r, Property::Impedance)) {
+        if let Some(z) = impedance {
             let zi = num_input("z_se_ohm", z, &format!("{} line {}", r.id, r.at.line));
             let mut any_buildable = false;
-            for layer in &allowed {
+            for (layer, em) in &run {
+                if *em {
+                    let structure = if stack.is_outer(layer) { "microstrip" } else { "stripline" };
+                    out.lines.push(crate::lines::em_line(r, layer, structure, z.value, None));
+                    continue;
+                }
                 let got = impedance_width(stack, layer, &zi, z_tol_pct.as_ref().map(|t| t.value), reference.as_deref());
                 let w = match got.width {
                     Outcome::Derived(d) if d.value < track_min.value => Outcome::Derived(
@@ -110,6 +145,7 @@ pub(crate) fn derive(
                     width: w.clone(),
                     gap_mm: None,
                     band: got.band,
+                    em_check: false,
                 });
                 z_width.insert(layer.clone(), w);
             }

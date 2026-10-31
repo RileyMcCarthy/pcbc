@@ -167,9 +167,14 @@ pub struct CompiledLink {
     /// The link's current; None when the Path states none.
     pub amps: Option<Outcome>,
     pub layers: Vec<LayerWidth>,
-    /// One via's current at the path's temperature rise, and how many vias a layer change of this link needs.
+    /// One via's current at the path's temperature rise, and how many of the profile's vias a layer change of this
+    /// link needs.
     pub via_amps: Option<Derived>,
     pub vias_per_change: Option<Derived>,
+    /// Where one via of the profile's does not carry the current: the drill of the one larger via that does (owner,
+    /// 2026-10-31: a profile places its base-price via; a larger via only where the current needs it). Layout chooses
+    /// between this and `vias_per_change`.
+    pub one_via_drill: Option<Derived>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

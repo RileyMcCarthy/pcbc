@@ -7,9 +7,10 @@
 //!   standard) and, with `z_se_ohm=`, the width its impedance needs. An impedance width is exact, so a current that
 //!   needs more is `path.current_over_impedance`; otherwise the width is the larger of the current's and the fab's
 //!   narrowest track.
-//! - A layer change of a link with a current needs `ceil(amps / one via's amps)` of the profile's via, one via's amps
-//!   from IPC-2221B's internal curve on its plated barrel (the annulus inside the drilled hole) at the Path's
-//!   temperature rise.
+//! - A layer change of a link with a current needs `ceil(amps / one via's amps)` of the profile's via (its base-price
+//!   via), one via's amps from IPC-2221B's internal curve on its plated barrel (the annulus inside the drilled hole) at
+//!   the Path's temperature rise. Where that is more than one, the drill of the one larger via that carries the
+//!   current is derived too (owner, 2026-10-31: a larger via only where the current needs it).
 //! - A first or last station naming a pin of several pads is joined by a tee: one lead per pad at an even share of the
 //!   station's throughput (the larger of the currents the Paths ending there bring and those starting there take),
 //!   an assumption every lead states, since the board files do not say how the mate divides the current.
@@ -26,6 +27,14 @@ use std::collections::BTreeMap;
 
 fn r4(v: f64) -> f64 {
     pcbc_model::num::round_to(v, 4)
+}
+
+/// A link's vias: one via's current, how many of the profile's a layer change needs, and the one larger via.
+#[derive(Default)]
+struct Vias {
+    one: Option<Derived>,
+    count: Option<Derived>,
+    larger: Option<Derived>,
 }
 
 pub(crate) struct PathsOut {
@@ -164,8 +173,8 @@ pub(crate) fn derive(
                 .collect()
         };
         let via_allowed = *vias != Some(false) && vias_max.as_ref().is_none_or(|m| m.value > 0.0);
-        let vias_of = |a: Option<&Input>| -> (Option<Derived>, Option<Derived>) {
-            let (Some(a), Some(t), true, true) = (a, &rise, via_allowed, current_ok) else { return (None, None) };
+        let vias_of = |a: Option<&Input>| -> Vias {
+            let (Some(a), Some(t), true, true) = (a, &rise, via_allowed, current_ok) else { return Vias::default() };
             let (drill, plating) = (&fab.via.drill, &fab.limits.via_plating);
             let one = crate::physics::ampacity::via_amps(drill.value, plating.value, t.value);
             let one = Derived::new(
@@ -186,7 +195,22 @@ pub(crate) fn derive(
                     "the {net} pour on {layer} is this link's copper: each of its stations whose pads are not on {layer} reaches the pour through this many vias"
                 ));
             }
-            (Some(one), Some(n))
+            // The one larger via, only where the profile's does not carry the current alone.
+            let larger = (count > 1.0).then(|| {
+                let d = crate::physics::ampacity::via_drill_for(a.value, plating.value, t.value);
+                Derived::new(
+                    r4(d),
+                    Unit::Mm,
+                    "the drill whose plated barrel carries the link's current alone: IPC-2221B eq. 6-2's internal curve solved for π·plating·(drill - plating)",
+                    vec![a.clone(), num_input("via_plating_mm", plating, &format!("fab {}", fab.name)), t.clone()],
+                )
+                .note(format!(
+                    "an alternative to {count} of the profile's {} mm vias (owner, 2026-10-31: a larger via only where the current needs it); its pad is wider than its drill by the profile's {} mm",
+                    drill.value,
+                    r4(fab.via.diameter.value - drill.value)
+                ))
+            });
+            Vias { one: Some(one), count: Some(n), larger }
         };
         let mut links = Vec::new();
         let la = design.link_amps(stations, amps.as_ref().map(|a| a.value), draws);
@@ -205,7 +229,7 @@ pub(crate) fn derive(
                 }
             });
             let ai = amps_d.as_ref().map(|d| d.as_input("amps"));
-            let (via_amps, vias_per_change) = vias_of(ai.as_ref());
+            let vias = vias_of(ai.as_ref());
             let layers = if pour.is_some() { Vec::new() } else { width_of(ai.as_ref()) };
             for lw in &layers {
                 if let (Some(Outcome::Derived(c)), Some(Outcome::Derived(z))) = (&lw.current, &lw.impedance) {
@@ -230,8 +254,9 @@ pub(crate) fn derive(
                 lead: false,
                 amps: amps_d.map(Outcome::Derived),
                 layers,
-                via_amps,
-                vias_per_change,
+                via_amps: vias.one,
+                vias_per_change: vias.count,
+                one_via_drill: vias.larger,
             });
         }
         // The tees of multi-pad end stations, built once per station.
@@ -256,7 +281,7 @@ pub(crate) fn derive(
                 .note("an assumption: the board files do not say how the mate divides the current between the pads")
             });
             let si = share.as_ref().map(|d| d.as_input("amps"));
-            let (via_amps, vias_per_change) = vias_of(si.as_ref());
+            let vias = vias_of(si.as_ref());
             for p in &pads {
                 links.push(CompiledLink {
                     from: p.clone(),
@@ -264,8 +289,9 @@ pub(crate) fn derive(
                     lead: true,
                     amps: share.clone().map(Outcome::Derived),
                     layers: width_of(si.as_ref()),
-                    via_amps: via_amps.clone(),
-                    vias_per_change: vias_per_change.clone(),
+                    via_amps: vias.one.clone(),
+                    vias_per_change: vias.count.clone(),
+                    one_via_drill: vias.larger.clone(),
                 });
             }
         }

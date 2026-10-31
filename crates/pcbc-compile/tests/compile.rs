@@ -119,12 +119,40 @@ fn a_currents_width_per_layer_by_the_profiles_standard_and_its_vias() {
     let link = &out.compiled.paths[0].links[0];
     assert_eq!(link.vias_per_change.as_ref().unwrap().value, 3.0);
     assert!((link.via_amps.as_ref().unwrap().value - 0.676).abs() <= 0.002, "{:?}", link.via_amps);
+    // Or one larger via (owner, 2026-10-31: only where the current needs it): 110.3 mil² of barrel, a 1.2762 mm drill.
+    assert_eq!(link.one_via_drill.as_ref().unwrap().value, 1.2762, "{:?}", link.one_via_drill);
     let f = link.layers.iter().find(|l| l.layer == "F.Cu").unwrap().current.as_ref().unwrap();
     let Outcome::Derived(d) = f else { panic!() };
     assert!(d.formula.contains("IPC-2221B governs"), "{}", d.formula);
     assert!(d.notes.iter().any(|n| n.contains("§0.4b")), "the width standard and its source are on the record");
     let v = out.verdicts.iter().find(|v| v.req == req && v.property == Property::Current).unwrap();
     assert!(v.evidence.iter().any(|m| m.limit.is_some_and(|q| (q.value - 0.7808).abs() < 0.001)), "{v:#?}");
+}
+
+/// Each JLC profile places its base-price via (owner, 2026-10-31): 0.2 mm in 0.45 mm on four layers (the capability
+/// page's note 3), 0.3 mm in 0.45 mm on two (the help page's standard hole, note 1's preferred ring); a current one via
+/// carries asks for no larger one.
+#[test]
+fn each_jlc_profile_places_its_base_price_via() {
+    for (fab, drill) in [
+        ("jlcpcb_2l_1oz", 0.3),
+        ("jlcpcb_2l_2oz", 0.3),
+        ("jlcpcb_4l_1oz", 0.2),
+        ("jlcpcb_4l_1oz_1080", 0.2),
+        ("jlcpcb_4l_2oz", 0.2),
+    ] {
+        let d = load_with(fab, "", &[], None);
+        let via = &d.board.as_ref().unwrap().fab.via;
+        assert_eq!((via.drill.value, via.diameter.value), (drill, 0.45), "{fab}");
+        assert!(format!("{:?}", via.drill.source).contains("base-price"), "{fab}: {:?}", via.drill.source);
+    }
+    let small = compile(
+        "jlcpcb_4l_1oz",
+        "Plane(\"GND\", \"In1.Cu\")\nPath(\"3V3\", \"U1.VOUT\", \"C1.1\", amps = 0.3, temp_rise_c = 10, source = \"load\")\n",
+    );
+    let link = &small.compiled.paths[0].links[0];
+    assert_eq!(link.vias_per_change.as_ref().unwrap().value, 1.0);
+    assert!(link.one_via_drill.is_none(), "one base-price via carries 0.3 A");
 }
 
 /// A small current: the fab's narrowest track governs, and the record says so; IPC-2152's fit below 0.274 A is

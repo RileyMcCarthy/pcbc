@@ -78,6 +78,12 @@ pub fn via_amps(drill_mm: f64, plating_mm: f64, rise_c: f64) -> f64 {
     0.024 * rise_c.powf(0.44) * via_barrel_mil2(drill_mm, plating_mm).powf(0.725)
 }
 
+/// The drill (mm) of the one via whose barrel carries `amps` at `rise_c`: `via_amps` solved for the drill.
+pub fn via_drill_for(amps: f64, plating_mm: f64, rise_c: f64) -> f64 {
+    let area_mil2 = (amps / (0.024 * rise_c.powf(0.44))).powf(1.0 / 0.725);
+    area_mil2 * MM_PER_MIL * MM_PER_MIL / (std::f64::consts::PI * plating_mm) + plating_mm
+}
+
 #[cfg(test)]
 mod tests {
     //! Known answers: the Python tree's `tests/test_stackup.py` vectors 15-20 (docs/constraints.md C.10).
@@ -124,7 +130,11 @@ mod tests {
         assert!((via_amps(0.3, 0.018, 10.0) - at(24.72, 10.0)).abs() <= 0.001);
         assert!((via_amps(0.2, 0.018, 10.0) - 0.492).abs() <= 0.001, "{}", via_amps(0.2, 0.018, 10.0));
         assert!(via_amps(0.2, 0.018, 10.0) < 0.527, "smaller than the thin-wall reading");
-        // The refutation's case: 2 A on JLC's 4-layer via at 10 °C needs 5 vias (4 under the thin-wall reading).
+        // The refutation's case: 2 A on a 0.2 mm via at 10 °C needs 5 vias (4 under the thin-wall reading).
         assert_eq!((2.0 / via_amps(0.2, 0.018, 10.0)).ceil(), 5.0);
+        // The one via that carries it: the inverse.
+        for d in [0.2, 0.3, 0.8] {
+            assert!((via_drill_for(via_amps(d, 0.018, 10.0), 0.018, 10.0) - d).abs() < 1e-12);
+        }
     }
 }

@@ -423,6 +423,9 @@ fn print_compiled(c: &pcbc_model::compiled::Compiled) {
             if let (Some(a), Some(n)) = (&l.via_amps, &l.vias_per_change) {
                 println!("      vias per layer change {} (one via {} A, {})", n.value, a.value, a.formula);
             }
+            if let Some(d) = &l.one_via_drill {
+                println!("      or one via of drill {} mm ({})", d.value, d.formula);
+            }
         }
     }
     for l in &c.lines {

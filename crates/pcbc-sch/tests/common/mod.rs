@@ -122,3 +122,95 @@ pub fn synthetic(blocks: usize) -> (Scratch, PathBuf) {
     std::fs::write(&board, b).unwrap();
     (s, board)
 }
+
+/// A module with an RC filter chain of `stages` (a series resistor, a capacitor to ground) off each of its 16 signal
+/// pins: the pattern of the waist board's tail connector, 1 + 32 × `stages` parts on the node example's parts.
+pub fn rc_board(stages: usize) -> (Scratch, PathBuf) {
+    let s = Scratch::new("rc");
+    let comp = root().join("examples/node/components");
+    copy_dir(&comp.join("Espressif/ESP32-C3-MINI-1-N4"), &s.0.join("components/Espressif/ESP32-C3-MINI-1-N4"));
+    let mut b = String::from(
+        "load(\"@pcbc//fab/jlcpcb.star\", \"jlcpcb_4l_1oz\")\nBoard(fab=jlcpcb_4l_1oz)\nV33, GND = Power(\"3V3\"), Ground(\"GND\")\nMCU = part(\"components/Espressif/ESP32-C3-MINI-1-N4\")\nr = dict(package=\"0402\", manufacturer=\"UniOhm\", mpn=\"0402WGF1002TCE\")\nc = dict(package=\"0402\", manufacturer=\"Samsung\", mpn=\"CL05B104KO5NNNC\")\n",
+    );
+    let pins = [
+        "EN", "IO0", "IO1", "IO2", "IO3", "IO4", "IO5", "IO6", "IO7", "IO8", "IO9", "IO10", "IO18", "IO19", "RXD0",
+        "TXD0",
+    ];
+    let mut bind = Vec::new();
+    for (k, pin) in pins.iter().enumerate() {
+        for st in 0..=stages {
+            b.push_str(&format!("S{k}_{st} = Net(\"S{k}_{st}\")\n"));
+        }
+        for st in 0..stages {
+            b.push_str(&format!("Resistor(\"R{k}_{st}\", \"1k\", p1=S{k}_{st}, p2=S{k}_{}, **r)\n", st + 1));
+            b.push_str(&format!("Capacitor(\"C{k}_{st}\", \"100nF\", p1=S{k}_{}, p2=GND, **c)\n", st + 1));
+        }
+        bind.push(format!("\"{pin}\": S{k}_0"));
+    }
+    b.push_str(&format!("MCU(\"U1\", GND=GND, **{{\"3V3\": V33, {}}})\n", bind.join(", ")));
+    let board = s.0.join("rc.star");
+    std::fs::write(&board, b).unwrap();
+    (s, board)
+}
+
+/// A one-row header of `n` pins, all on the symbol's left side at 2.54 mm (a connector drawn as the waist board's
+/// tail connector is), written into `dir/components/Test/HDR`.
+pub fn header_part(dir: &Path, n: usize) {
+    let d = dir.join("components/Test/HDR");
+    std::fs::create_dir_all(&d).unwrap();
+    let top = 2.54 * (n as f64 - 1.0) / 2.0;
+    let mut sym = format!(
+        "(kicad_symbol_lib (version 20251024) (generator \"pcbc-test\")\n (symbol \"HDR\" (in_bom yes) (on_board yes)\n  (property \"Reference\" \"J\" (at 0 0 0) (effects (font (size 1.27 1.27))))\n  (property \"Value\" \"HDR\" (at 0 0 0) (effects (font (size 1.27 1.27))))\n  (symbol \"HDR_0_1\" (rectangle (start -7.62 {}) (end 7.62 {}) (stroke (width 0.254) (type default)) (fill (type background))))\n  (symbol \"HDR_1_1\"\n",
+        top + 2.54,
+        -top - 2.54
+    );
+    let mut fp = String::from("(footprint \"HDR\" (version 20260206) (layer \"F.Cu\")\n");
+    for i in 0..n {
+        sym.push_str(&format!(
+            "   (pin passive line (at -10.16 {} 0) (length 2.54) (name \"P{}\" (effects (font (size 1.27 1.27)))) (number \"{}\" (effects (font (size 1.27 1.27)))))\n",
+            top - 2.54 * i as f64,
+            i + 1,
+            i + 1
+        ));
+        fp.push_str(&format!(
+            " (pad \"{}\" thru_hole circle (at 0 {}) (size 1.7 1.7) (drill 1) (layers \"*.Cu\" \"*.Mask\"))\n",
+            i + 1,
+            2.54 * i as f64
+        ));
+    }
+    sym.push_str("  )\n )\n)\n");
+    fp.push_str(")\n");
+    std::fs::write(d.join("HDR.kicad_sym"), sym).unwrap();
+    std::fs::write(d.join("HDR.kicad_mod"), fp).unwrap();
+    let pins: Vec<String> = (1..=n).map(|i| format!("\"P{i}\"")).collect();
+    std::fs::write(
+        d.join("part.star"),
+        format!("part = Component(device=\"connector\", name=\"HDR-2x20-P2.54-V\", prefix=\"J\", mpn=\"HDR-2x20-P2.54-V\", manufacturer=\"Test\", footprint=\"HDR.kicad_mod\", symbol=\"HDR.kicad_sym\", optional_pins=({},))\n", pins.join(", ")),
+    )
+    .unwrap();
+}
+
+/// A 40-pin one-sided header with an RC filter chain of `stages` off each pin (1 + 80 × `stages` parts): the
+/// crowding at which parts go apart and, deep enough, under the region's drawing.
+pub fn header_rc_board(stages: usize) -> (Scratch, PathBuf) {
+    let s = Scratch::new("hdr");
+    header_part(&s.0, 40);
+    let mut b = String::from(
+        "load(\"@pcbc//fab/jlcpcb.star\", \"jlcpcb_4l_1oz\")\nBoard(fab=jlcpcb_4l_1oz)\nGND = Ground(\"GND\")\nHDR = part(\"components/Test/HDR\")\nr = dict(package=\"0402\", manufacturer=\"UniOhm\", mpn=\"0402WGF1002TCE\")\nc = dict(package=\"0402\", manufacturer=\"Samsung\", mpn=\"CL05B104KO5NNNC\")\n",
+    );
+    let mut bind = Vec::new();
+    for p in 1..=40 {
+        for st in 0..=stages {
+            b.push_str(&format!("S{p}_{st} = Net(\"S{p}_{st}\")\n"));
+        }
+        for st in 0..stages {
+            b.push_str(&format!("Resistor(\"R{p}_{st}\", \"1k\", p1=S{p}_{st}, p2=S{p}_{}, **r)\n", st + 1));
+            b.push_str(&format!("Capacitor(\"C{p}_{st}\", \"100nF\", p1=S{p}_{}, p2=GND, **c)\n", st + 1));
+        }
+        bind.push(format!("P{p}=S{p}_0"));
+    }
+    b.push_str(&format!("HDR(\"J1\", {})\n", bind.join(", ")));
+    let board = s.0.join("hdr.star");
+    std::fs::write(&board, b).unwrap();
+    (s, board)
+}

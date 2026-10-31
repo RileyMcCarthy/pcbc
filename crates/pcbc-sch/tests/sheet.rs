@@ -15,6 +15,10 @@ fn every_example_draws_with_no_error_and_no_hard_finding() {
         let out = draw(&board);
         assert_eq!(errors(&out), Vec::<String>::new(), "{name}");
         assert_eq!(out.readability.hard, 0, "{name}: {:?}", out.readability.detail);
+        // Every line of the example's core is met: a converted owner decision the sheet does not honour is a fact.
+        let unmet: Vec<&str> =
+            out.facts.iter().filter(|f| f.code == "sch.lock_unmet").map(|f| f.message.as_str()).collect();
+        assert!(unmet.is_empty(), "{name}: {unmet:?}");
     }
 }
 
@@ -163,46 +167,6 @@ fn a_synthetic_board_of_252_parts_lays_out_clean_in_seconds() {
     assert!(secs < 60.0, "{secs} s");
 }
 
-#[test]
-fn kicad_reads_each_example_sheet_as_the_boards_netlist_with_no_erc_error() {
-    let cli = match pcbc_ext::KicadCli::find() {
-        Ok(c) => c,
-        Err(f) => {
-            eprintln!("skipped: {}", f.message);
-            return;
-        }
-    };
-    for name in EXAMPLES {
-        let (_s, board) = example(name);
-        let out = draw(&board);
-        let files = pcbc_ext::SheetFiles {
-            sheet: "schematic.kicad_sch",
-            files: vec![
-                pcbc_ext::Input { name: "schematic.kicad_sch", bytes: out.sheet.as_bytes() },
-                pcbc_ext::Input { name: pcbc_sch::LIBRARY_FILE, bytes: out.library.as_bytes() },
-                pcbc_ext::Input { name: "sym-lib-table", bytes: out.sym_lib_table.as_bytes() },
-                pcbc_ext::Input { name: "schematic.kicad_pro", bytes: out.project.as_bytes() },
-            ],
-        };
-        let net = cli.sch_netlist(&files).unwrap();
-        let diffs = pcbc_sch::compare_netlists(&out.expected, &net);
-        assert!(diffs.is_empty(), "{name}: {:?}", diffs.iter().map(|f| &f.message).collect::<Vec<_>>());
-        let erc = cli.sch_erc(&files).unwrap();
-        let bad: Vec<String> =
-            erc.iter().filter(|e| e.severity == "error").map(|e| format!("{}: {}", e.kind, e.description)).collect();
-        assert!(bad.is_empty(), "{name}: {bad:?}");
-        // Only the symbols' own pin types are warned about: every symbol is in the project library, unchanged.
-        let other: Vec<&str> = erc.iter().filter(|e| e.kind != "pin_to_pin").map(|e| e.kind.as_str()).collect();
-        assert!(other.is_empty(), "{name}: {other:?}");
-        // KiCad's own text boxes: no hard finding.
-        let svg = cli.sch_svg(&files).unwrap();
-        let paper = pcbc_model::sch::Paper::parse(&out.header.paper).unwrap();
-        let (v, matched) = pcbc_sch::score::score(&out.board, &out.prims, paper, &out.members, Some(&svg));
-        assert!(matched > 0, "{name}: no text matched KiCad's drawing");
-        assert_eq!(v.hard, 0, "{name}: {:?}", v.detail);
-    }
-}
-
 /// A core line the circuit refutes is a fact at its line, and the sheet is drawn without it.
 #[test]
 fn a_core_line_the_circuit_refutes_is_a_fact_at_its_line() {
@@ -250,4 +214,134 @@ fn scaling() {
         }
         last = Some(secs);
     }
+}
+
+/// An RC filter chain off every signal pin of one side of a module (the waist board's tail-connector pattern): every
+/// net is named and every part placed, whatever the depth; a part with no clean place near its node is drawn apart,
+/// named at both ends, and says so (`sch.drawn_apart`), never left out or unnamed.
+#[test]
+fn an_rc_filter_off_every_pin_names_every_net_and_places_every_part() {
+    for stages in [1, 2, 4] {
+        let (_s, board) = common::rc_board(stages);
+        let out = draw(&board);
+        assert_eq!(errors(&out), Vec::<String>::new(), "x{stages}");
+        assert_eq!(out.readability.hard, 0, "x{stages}: {:?}", out.readability.detail);
+        // Every part on the sheet (power symbols and flags carry a `#` reference).
+        let placed = out
+            .prims
+            .iter()
+            .filter(|p| {
+                matches!(p, pcbc_model::prim::Prim::Symbol(s)
+                    if s.fields.iter().any(|f| f.name == "Reference" && !f.value.starts_with('#')))
+            })
+            .count();
+        assert_eq!(placed, 1 + 32 * stages, "x{stages}");
+    }
+    // A 40-pin header with two stages off each pin: parts that find no clean place near their node go under the
+    // region's drawing, row by row, and stay named.
+    let (_s, board) = common::header_rc_board(2);
+    let out = draw(&board);
+    assert_eq!(errors(&out), Vec::<String>::new());
+    assert_eq!(out.readability.hard, 0, "{:?}", out.readability.detail);
+}
+
+/// A small deterministic generator for the random subsets (no dependency for one test).
+fn lcg(seed: &mut u64) -> u64 {
+    *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    *seed >> 33
+}
+
+/// The fixed point where the layout is busiest: on the RC board (parts drawn apart, nodes drawn twice when their
+/// hangers box in their name), every gen line together, random subsets, and each line of a part drawn apart alone,
+/// redraw the same sheet. Names and fields are applied after the layout and poses at the layout's own turn (never
+/// inside a pass that is drawn again), so a line copied from gen meets the decision it was copied from.
+#[test]
+fn gen_lines_on_a_crowded_board_are_a_fixed_point() {
+    for (name, (_s, board)) in [("rc x2", common::rc_board(2)), ("header x2", common::header_rc_board(2))] {
+        fixed_point_on(name, &board);
+    }
+}
+
+fn fixed_point_on(name: &str, board: &std::path::Path) {
+    let board = board.to_path_buf();
+    let base = draw(&board);
+    assert!(base.facts.iter().any(|f| f.code == "sch.drawn_apart"), "{name}: the board is crowded enough to test");
+    let all = lock_lines(&base.gen);
+    let together = with_core(&board, &all, &all);
+    assert!(errors(&together).is_empty(), "{name}: {:?}", errors(&together));
+    assert!(together.sheet == base.sheet, "{name}: every line together changed the sheet");
+    let mut seed = 7u64;
+    for k in 0..12 {
+        let pick: Vec<String> = all.iter().filter(|_| matches!(lcg(&mut seed) % 3, 0)).cloned().collect();
+        let out = with_core(&board, &pick, &all);
+        assert!(errors(&out).is_empty(), "{name}: subset {k}: {:?}", errors(&out));
+        assert!(out.sheet == base.sheet, "{name}: subset {k} ({} lines) changed the sheet", pick.len());
+    }
+    let apart: Vec<String> = base
+        .gen
+        .lines()
+        .filter(|l| l.starts_with("SchPlace(") && l.contains("(named at both ends)"))
+        .map(|l| l.split("  #").next().unwrap_or(l).to_string())
+        .collect();
+    assert!(!apart.is_empty());
+    for l in &apart {
+        let one = with_core(&board, std::slice::from_ref(l), &all);
+        assert!(one.sheet == base.sheet, "{name}: {l} changed the sheet");
+    }
+}
+
+/// A lock that is not clean where it says is drawn without it, with a fact at its line: a label whose stub would run
+/// back through its own part, and a second part posed on the first, never short two nets or overlap two bodies.
+#[test]
+fn a_dirty_lock_is_unmet_at_its_line_and_the_sheet_stays_clean() {
+    let (_s, board) = example("blinky");
+    let base = draw(&board);
+    let gen = &base.gen;
+    let region = gen.lines().find(|l| l.starts_with("SchRegion(")).unwrap().split("  #").next().unwrap().to_string();
+    // R1's pin 2 and the side its body lies on, from gen's pose of R1.
+    let pose = gen.lines().find(|l| l.starts_with("SchPlace(\"R1\"")).unwrap();
+    let rot: u32 = pose.split("rotate=").nth(1).unwrap().split(',').next().unwrap().trim().parse().unwrap();
+    // Pin 2 of the library resistor points down at rotation 0; its body lies toward pin 1, up.
+    let back = match rot {
+        0 => "top",
+        90 => "left",
+        180 => "bottom",
+        _ => "right",
+    };
+    let label = format!("SchLabel(\"LED\", pin=\"R1.2\", side=\"{back}\", stub=5.08)");
+    let out = with_core(&board, std::slice::from_ref(&label), &[]);
+    let f =
+        out.facts.iter().find(|f| f.code == "sch.lock_unmet").unwrap_or_else(|| panic!("{label}: {:#?}", out.facts));
+    assert!(f.at.as_ref().is_some_and(|a| a.file.ends_with("schematic.core.star")), "{f:?}");
+    assert_eq!(out.readability.hard, 0, "{:?}", out.readability.detail);
+    assert!(out.sheet == base.sheet, "the layout's own name stands");
+    let posed = with_core(
+        &board,
+        &[
+            region.clone(),
+            "SchPlace(\"R1\", at=(0, 0), rotate=0, mirror=None)".into(),
+            "SchPlace(\"D1\", at=(0, 0), rotate=0, mirror=None)".into(),
+        ],
+        &[],
+    );
+    assert_eq!(posed.readability.hard, 0, "{:?}", posed.readability.detail);
+    let unmet: Vec<_> = posed.facts.iter().filter(|f| f.code == "sch.lock_unmet").collect();
+    assert_eq!(unmet.len(), 1, "{unmet:#?}");
+    assert!(unmet[0].message.starts_with("D1") || unmet[0].message.starts_with("R1"), "{}", unmet[0].message);
+    assert!(unmet[0].at.is_some());
+}
+
+/// A relation whose side the node's wire does not offer hangs on the wire anyway, and the side is a fact at its line
+/// (the Python cores' `along=…, side="bottom"` off a pin whose wire runs sideways).
+#[test]
+fn a_side_the_node_does_not_offer_is_unmet_and_the_part_still_hangs_on_the_wire() {
+    let (_s, board) = example("c3_usb");
+    let line = "SchPlace(\"C_MCU_HF\", along=\"C_MCU.1\", side=\"bottom\")".to_string();
+    let out = with_core(&board, &[line], &[]);
+    let f = out.facts.iter().find(|f| f.code == "sch.lock_unmet").expect("the side is unmet");
+    assert!(f.message.contains("side=\"bottom\"") && f.message.contains("without the side"), "{}", f.message);
+    assert!(out.facts.iter().all(|f| f.code != "sch.drawn_apart"), "{:#?}", out.facts);
+    // Drawn as the example's own line without the side draws it: on U1.3V3's wire.
+    let (_s2, plain) = example("c3_usb");
+    assert!(out.sheet == draw(&plain).sheet);
 }

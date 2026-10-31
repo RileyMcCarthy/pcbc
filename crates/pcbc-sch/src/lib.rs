@@ -150,7 +150,7 @@ pub fn draw(inp: &Inputs<'_>) -> Output {
     );
     let project =
         "{\n  \"meta\": {\n    \"filename\": \"schematic.kicad_pro\",\n    \"version\": 3\n  }\n}\n".to_string();
-    hard_facts(&readability, &mut facts);
+    readability_facts(&readability, &mut facts);
     let mut seen = BTreeSet::new();
     facts.retain(|f| seen.insert((f.code.clone(), f.message.clone(), f.at.clone())));
     Output {
@@ -169,10 +169,20 @@ pub fn draw(inp: &Inputs<'_>) -> Output {
     }
 }
 
-/// Each hard finding as a fact (an error: the sheet is not readable).
-pub fn hard_facts(r: &Readability, facts: &mut Vec<Fact>) {
+/// The codes `readability_facts` emits: a score made again (on KiCad's text boxes) replaces them.
+pub const READABILITY_CODES: [&str; 2] = ["sch.readability", "sch.symbol_text"];
+
+/// Each hard finding as a fact (an error: the sheet is not readable), and each symbol whose library draws its own pin
+/// texts over one another (a warning: the layout cannot move them, the library symbol is the part's input).
+pub fn readability_facts(r: &Readability, facts: &mut Vec<Fact>) {
     for d in &r.detail {
         facts.push(Fact::error("sch.readability", d.clone()));
+    }
+    for key in &r.symbol_texts {
+        facts.push(Fact::warning(
+            "sch.symbol_text",
+            format!("{key}: its library symbol draws its own pin numbers or names over one another; the layout cannot move them"),
+        ));
     }
 }
 

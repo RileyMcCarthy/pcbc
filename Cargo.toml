@@ -16,6 +16,7 @@ pcbc-check = { path = "crates/pcbc-check" }
 pcbc-compile = { path = "crates/pcbc-compile" }
 pcbc-ext = { path = "crates/pcbc-ext" }
 pcbc-sch = { path = "crates/pcbc-sch" }
+pcbc-stage = { path = "crates/pcbc-stage" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"

@@ -13,7 +13,6 @@ sha2.workspace = true
 
 [dev-dependencies]
 pcbc-lang.workspace = true
-pcbc-ext.workspace = true
 pcbc-check.workspace = true
 
 [lints]

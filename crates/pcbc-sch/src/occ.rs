@@ -30,6 +30,8 @@ pub enum Kind {
     NoConnect,
     /// Room held for something not drawn yet: only its own net's wires may pass.
     Reserve,
+    /// Room held for a pin's name until its node is drawn: nothing may use it.
+    NameRoom,
     /// A region's title.
     Title,
 }
@@ -95,6 +97,7 @@ enum Change {
     Cell((i32, i32)),
     Point((i64, i64)),
     Removed(u32),
+    PointRemoved((i64, i64), usize, PointAt),
 }
 
 /// A point in the log: `rollback` takes back everything after it.
@@ -124,6 +127,10 @@ impl Occ {
                     }
                 }
                 Some(Change::Removed(id)) => self.items[id as usize].alive = true,
+                Some(Change::PointRemoved(k, i, e)) => {
+                    let v = self.points.entry(k).or_default();
+                    v.insert(i.min(v.len()), e);
+                }
                 None => {}
             }
         }
@@ -159,6 +166,17 @@ impl Occ {
         self.log.push(Change::Point(k));
     }
 
+    /// Take one thing of `net` and `kind` off the point `p` (undone by `rollback`).
+    pub fn remove_point(&mut self, p: Pt, net: u32, kind: PointKind) {
+        let k = pkey(p);
+        if let Some(v) = self.points.get_mut(&k) {
+            if let Some(i) = v.iter().position(|e| e.0 == net && e.1 == kind) {
+                let e = v.remove(i);
+                self.log.push(Change::PointRemoved(k, i, e));
+            }
+        }
+    }
+
     /// What sits at a point (within the file's precision).
     pub fn at_point(&self, p: Pt) -> Vec<PointAt> {
         let (kx, ky) = pkey(p);
@@ -175,10 +193,16 @@ impl Occ {
 
     /// Live items whose box shares a cell with `r`, each once.
     pub fn near(&self, r: &Rect) -> Vec<&Item> {
+        self.near_ids(r).into_iter().map(|i| &self.items[i as usize]).collect()
+    }
+
+    /// The ids of the live items whose box shares a cell with `r`, ascending, each once.
+    pub fn near_ids(&self, r: &Rect) -> Vec<u32> {
         let mut ids: Vec<u32> = cells(r).filter_map(|c| self.grid.get(&c)).flatten().copied().collect();
         ids.sort_unstable();
         ids.dedup();
-        ids.into_iter().map(|i| &self.items[i as usize]).filter(|i| i.alive).collect()
+        ids.retain(|&i| self.items[i as usize].alive);
+        ids
     }
 
     /// Every point on `seg` (ends included) where something connects, with its net.
@@ -339,7 +363,11 @@ impl Occ {
 
     /// The box of everything drawn.
     pub fn bounds(&self) -> Option<Rect> {
-        self.items.iter().filter(|i| i.alive && i.kind != Kind::Reserve).map(|i| i.rect).reduce(|a, b| a.union(b))
+        self.items
+            .iter()
+            .filter(|i| i.alive && !matches!(i.kind, Kind::Reserve | Kind::NameRoom))
+            .map(|i| i.rect)
+            .reduce(|a, b| a.union(b))
     }
 }
 

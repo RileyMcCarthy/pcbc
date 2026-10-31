@@ -1086,6 +1086,7 @@ dependencies = [
  "pcbc-lang",
  "pcbc-model",
  "pcbc-sch",
+ "pcbc-stage",
  "serde",
  "serde_json",
  "sha2",
@@ -1147,13 +1148,25 @@ name = "pcbc-sch"
 version = "0.1.0"
 dependencies = [
  "pcbc-check",
- "pcbc-ext",
  "pcbc-kicad",
  "pcbc-lang",
  "pcbc-model",
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "pcbc-stage"
+version = "0.1.0"
+dependencies = [
+ "pcbc-check",
+ "pcbc-ext",
+ "pcbc-lang",
+ "pcbc-model",
+ "pcbc-sch",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

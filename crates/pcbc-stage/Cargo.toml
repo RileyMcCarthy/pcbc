@@ -1,0 +1,17 @@
+[package]
+name = "pcbc-stage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pcbc-model.workspace = true
+pcbc-lang.workspace = true
+pcbc-check.workspace = true
+pcbc-sch.workspace = true
+pcbc-ext.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

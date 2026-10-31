@@ -7,10 +7,11 @@
 //! symbol); parts off the paper; region frames (two overlapping, or a body inside a region it is not a member of);
 //! wires over pins (a wire crossing, along or ending on a pin's line anywhere but its electrical end); wire overlaps
 //! (two wires on one stretch, or a junction where fewer than three ways meet). Two more are the generator's
-//! invariants, counted with the hard numbers: wires crossing, and wires through a symbol's graphics.
+//! invariants, counted with the hard numbers: wires crossing, wires through a symbol's graphics, and wires that are
+//! neither horizontal nor vertical.
 //!
 //! **Soft** (reported): labels, the longest distance between two labels of one net, power symbols, power symbols
-//! not upright, crowded texts, ambiguous names, the smallest gap between bodies and the pairs closer than 2.54 mm, the
+//! not upright, crowded texts, symbols whose library draws their own pin texts over one another, ambiguous names, the smallest gap between bodies and the pairs closer than 2.54 mm, the
 //! extent, the fill, and the wire length.
 
 use crate::bins::{diameter, Bins, Meets};
@@ -67,6 +68,8 @@ pub struct Readability {
     pub wire_overlaps: usize,
     pub wire_crossings: usize,
     pub wire_through_symbol: usize,
+    /// Wires that are not horizontal or vertical: the layout draws none (an invariant, counted with the hard ones).
+    pub wire_diagonal: usize,
     pub hard: usize,
     pub labels: usize,
     pub label_partner_mm: f64,
@@ -74,6 +77,10 @@ pub struct Readability {
     pub power_flags: usize,
     pub upside_down_power: usize,
     pub text_crowding: usize,
+    /// Symbols whose own pin numbers and names, as their library draws them, overlap one another (the layout cannot
+    /// move them: the library symbol is the part's input). Each is named in `symbol_texts`.
+    pub symbol_text_overlaps: usize,
+    pub symbol_texts: Vec<String>,
     pub ambiguous_names: usize,
     pub min_gap_mm: Option<f64>,
     pub tight_pairs: usize,
@@ -90,7 +97,7 @@ pub struct Readability {
 impl Readability {
     pub fn line(&self) -> String {
         format!(
-            "hard {} {} {} {} {} {} {} | invariants {} {} | labels {}, partner {:.1} mm, power symbols {}, extent {:.1} x {:.1} mm, paper {}",
+            "hard {} {} {} {} {} {} {} | invariants {} {} {} | labels {}, partner {:.1} mm, power symbols {}, extent {:.1} x {:.1} mm, paper {}",
             self.body_overlaps,
             self.text_collisions,
             self.wire_through_text,
@@ -100,6 +107,7 @@ impl Readability {
             self.wire_overlaps,
             self.wire_crossings,
             self.wire_through_symbol,
+            self.wire_diagonal,
             self.labels,
             self.label_partner_mm,
             self.power_symbols,
@@ -574,6 +582,23 @@ pub fn score(
             }
         }
     }
+    // A symbol's own pin texts over one another: its library's drawing, counted once per symbol.
+    let mut own_text: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for i in 0..t.len() {
+        if t[i].kind != TKind::PinText || own_text.contains(&t[i].owner) {
+            continue;
+        }
+        if text_bins.near(&t[i].rect).into_iter().any(|j| {
+            j != i
+                && t[j].kind == TKind::PinText
+                && t[j].owner == t[i].owner
+                && overlap_area(&t[i].rect, &t[j].rect) >= COLLIDE_MM2
+        }) {
+            own_text.insert(t[i].owner.clone());
+        }
+    }
+    v.symbol_text_overlaps = own_text.len();
+    v.symbol_texts = own_text.into_iter().collect();
     // Wires.
     let w = &sc.wires;
     // A body's reach: its graphics and its pins' lines.
@@ -605,6 +630,15 @@ pub fn score(
                     v.detail.push(format!("wire_over_pin: wire {net} ({:.2}, {:.2})-({:.2}, {:.2}) runs over {}'s pin line at ({:.2}, {:.2})", seg.a.0, seg.a.1, seg.b.0, seg.b.1, body.key, line.a.0, line.a.1));
                 }
             }
+        }
+    }
+    for (seg, net) in w {
+        if !seg.horizontal() && !seg.vertical() {
+            v.wire_diagonal += 1;
+            v.detail.push(format!(
+                "wire_diagonal: wire {net} ({:.2}, {:.2})-({:.2}, {:.2}) is neither horizontal nor vertical",
+                seg.a.0, seg.a.1, seg.b.0, seg.b.1
+            ));
         }
     }
     let wire_bins = Bins::of(w.iter().map(|(s, _)| s.bounds()));
@@ -729,7 +763,8 @@ pub fn score(
         + v.wire_over_pin
         + v.wire_overlaps
         + v.wire_crossings
-        + v.wire_through_symbol;
+        + v.wire_through_symbol
+        + v.wire_diagonal;
     (v, matched)
 }
 

@@ -60,6 +60,24 @@ pub fn fits(paper: Paper, frames: &[Rect]) -> bool {
         .all(|f| f.x0 >= BORDER && f.y0 >= BORDER && f.x1 <= w - BORDER && f.y1 <= h - BORDER && !overlaps(f, &tb))
 }
 
+/// Regions in shelves from (`START`, `top`), each shelf no wider than `width`: each region's origin.
+fn shelves(order: &[usize], local: &[Rect], width: f64, top: f64) -> BTreeMap<usize, Pt> {
+    let mut out = BTreeMap::new();
+    let (mut cx, mut cy, mut shelf) = (START, top, 0.0f64);
+    for &i in order {
+        let f = &local[i];
+        if cx > START && cx + f.width() > START + width {
+            cx = START;
+            cy += shelf + GUTTER;
+            shelf = 0.0;
+        }
+        out.insert(i, (snap(cx - f.x0, G), snap(cy - f.y0, G)));
+        cx += f.width() + GUTTER;
+        shelf = shelf.max(f.height());
+    }
+    out
+}
+
 pub fn pack(regions: &[Region], drawings: &[Drawing], core: &SchCore) -> Packed {
     let n = regions.len();
     let local: Vec<Rect> = (0..n).map(|i| local_frame(&regions[i], &drawings[i])).collect();
@@ -145,9 +163,25 @@ pub fn pack(regions: &[Region], drawings: &[Drawing], core: &SchCore) -> Packed 
     // far wider than the balanced sheet (a board of many hubs) flows whole, in the grid's order, so neighbours stay
     // near.
     let grid_w = x - START;
-    let flow_all = grid_w > 1.6 * balanced * 1.41;
-    let mut alone: Vec<usize> = (0..n).filter(|&i| regions[i].alone).collect();
-    if flow_all {
+    let alone: Vec<usize> = (0..n).filter(|&i| regions[i].alone).collect();
+    if !alone.is_empty() {
+        let width = grid_w.max(balanced * 1.41).max(alone.iter().map(|&i| local[i].width()).fold(0.0, f64::max));
+        for (i, o) in shelves(&alone, &local, width, if cells.is_empty() { START } else { y }) {
+            origin[i] = o;
+        }
+    }
+    // The whole board flowed in the grid's order (neighbours stay near), in shelves as wide as a paper: where that
+    // fits a smaller paper than the grid does (a board of many hubs, whose grid is one long row), the flow is the
+    // sheet. The papers are A4 up to A0, or the one a SchSheet line names.
+    if cells.len() > 1 {
+        let papers: Vec<Paper> = match core.sheet.as_ref().and_then(|s| s.paper) {
+            Some(p) => vec![p],
+            None => Paper::ALL.to_vec(),
+        };
+        let rank = |o: &[Pt]| {
+            let frames: Vec<Rect> = (0..n).map(|i| translate(&local[i], o[i])).collect();
+            papers.iter().position(|&p| fits(p, &frames)).unwrap_or(papers.len())
+        };
         let mut order: Vec<((i64, i64, u32), usize)> = Vec::new();
         for ((row, col, sub), v) in &cells {
             for (k, &i) in v.iter().enumerate() {
@@ -155,22 +189,42 @@ pub fn pack(regions: &[Region], drawings: &[Drawing], core: &SchCore) -> Packed 
             }
         }
         order.sort();
-        alone = order.into_iter().map(|(_, i)| i).chain(alone).collect();
-    }
-    if !alone.is_empty() {
-        let width = if flow_all { balanced * 1.41 * 1.6 } else { grid_w.max(balanced * 1.41) };
-        let width = width.max(alone.iter().map(|&i| local[i].width()).fold(0.0, f64::max));
-        let (mut cx, mut cy, mut shelf) = (START, if cells.is_empty() || flow_all { START } else { y }, 0.0f64);
-        for i in alone {
-            let f = &local[i];
-            if cx > START && cx + f.width() > START + width {
-                cx = START;
-                cy += shelf + GUTTER;
-                shelf = 0.0;
+        let order: Vec<usize> = order.into_iter().map(|(_, i)| i).chain(alone.iter().copied()).collect();
+        let widest = order.iter().map(|&i| local[i].width()).fold(0.0, f64::max);
+        let flow_at = |p: Paper| {
+            let mut flow = origin.clone();
+            for (i, o) in shelves(&order, &local, (p.size().0 - BORDER - START).max(widest), START) {
+                flow[i] = o;
             }
-            origin[i] = (snap(cx - f.x0, G), snap(cy - f.y0, G));
-            cx += f.width() + GUTTER;
-            shelf = shelf.max(f.height());
+            flow
+        };
+        let grid_rank = rank(&origin);
+        let mut chosen = None;
+        for (k, p) in papers.iter().enumerate().take(grid_rank) {
+            let flow = flow_at(*p);
+            if rank(&flow) == k {
+                chosen = Some(flow);
+                break;
+            }
+        }
+        // Neither fits the largest paper: the arrangement that overflows it least.
+        if chosen.is_none() && grid_rank == papers.len() {
+            let last = papers[papers.len() - 1];
+            let (pw, ph) = last.size();
+            let over = |o: &[Pt]| {
+                let e = (0..n)
+                    .map(|i| translate(&local[i], o[i]))
+                    .reduce(|a, b| a.union(b))
+                    .unwrap_or(rect(0.0, 0.0, 0.0, 0.0));
+                ((e.x1 - e.x0) / (pw - 2.0 * BORDER)).max((e.y1 - e.y0) / (ph - 2.0 * BORDER))
+            };
+            let flow = flow_at(last);
+            if over(&flow) < over(&origin) {
+                chosen = Some(flow);
+            }
+        }
+        if let Some(flow) = chosen {
+            origin = flow;
         }
     }
     let mut facts = Vec::new();
@@ -183,8 +237,12 @@ pub fn pack(regions: &[Region], drawings: &[Drawing], core: &SchCore) -> Packed 
     }
     let frame: Vec<Rect> = (0..n).map(|i| translate(&local[i], origin[i])).collect();
     // A region whose origin a line locks never sits on another's frame.
+    let bins = crate::bins::Bins::of(frame.iter().copied());
     for i in 0..n {
-        for j in (i + 1)..n {
+        for j in bins.near(&frame[i]) {
+            if j <= i {
+                continue;
+            }
             if overlaps(&frame[i], &frame[j]) {
                 let locked: Vec<String> = [i, j]
                     .iter()

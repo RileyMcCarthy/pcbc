@@ -210,7 +210,7 @@ pub fn run(board: &Path, opts: &Options, version: &str, build: &str) -> SchRun {
                     if let Some(v) = j.readability {
                         // The numbers KiCad's drawing gives replace the model's.
                         facts.retain(|f| !pcbc_sch::READABILITY_CODES.contains(&f.code.as_str()));
-                        pcbc_sch::readability_facts(&v, &mut facts);
+                        pcbc_sch::readability_facts(&v, &out.board, &mut facts);
                         vector = v;
                     }
                     kicad = j.report;

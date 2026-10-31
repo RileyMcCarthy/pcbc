@@ -345,3 +345,49 @@ fn a_side_the_node_does_not_offer_is_unmet_and_the_part_still_hangs_on_the_wire(
     let (_s2, plain) = example("c3_usb");
     assert!(out.sheet == draw(&plain).sheet);
 }
+
+/// `SchRegion(at=)` is where the region's lead anchor stands, as `pcbc lang` documents it (not its box's corner):
+/// the lead's origin lands on the point the line names, and its frame is drawn around the drawing.
+#[test]
+fn a_regions_at_is_where_its_lead_anchor_stands() {
+    let doc = pcbc_lang::table::statement("SchRegion").named.iter().find(|f| f.name == "at").unwrap().doc;
+    assert!(doc.contains("lead anchor") && doc.contains("not its box"), "{doc}");
+    let (_s, board) = example("blinky");
+    let base = draw(&board);
+    let region = base.gen.lines().find(|l| l.starts_with("SchRegion(")).unwrap().split("  #").next().unwrap();
+    let lead = base.gen.lines().find(|l| l.contains("# region anchor")).unwrap().split('"').nth(1).unwrap().to_string();
+    let i = region.find(", at=(").unwrap();
+    let j = i + region[i..].find(')').unwrap() + 1;
+    let moved = format!("{}, at=(101.6, 76.2){}", &region[..i], &region[j..]);
+    let out = with_core(&board, &[moved], &[]);
+    let at = out.prims.iter().find_map(|p| match p {
+        pcbc_model::prim::Prim::Symbol(s) if s.fields.iter().any(|f| f.name == "Reference" && f.value == lead) => {
+            Some(s.at)
+        }
+        _ => None,
+    });
+    assert_eq!(at, Some((101.6, 76.2)), "{lead}");
+}
+
+/// A board of 24 channels (504 parts) fits one A0 sheet: each channel's decoupling caps stay in its own sensor's
+/// region (with the IC on their rail the board declares last before them; they all piled into U0's region, which
+/// then overflowed A0).
+#[test]
+fn a_board_of_many_channels_keeps_each_channels_caps_and_fits_its_paper() {
+    let (_s, board) = synthetic(24);
+    let out = draw(&board);
+    assert_eq!(errors(&out), Vec::<String>::new());
+    assert_eq!(out.readability.paper, "A0");
+    let region = |key: &str| {
+        out.gen
+            .lines()
+            .find(|l| l.starts_with("SchRegion(") && l.contains(&format!("\"{key}\"")))
+            .and_then(|l| l.split('"').nth(1))
+            .unwrap_or_default()
+            .to_string()
+    };
+    for k in [0, 5, 23] {
+        // The op-amp U_A{k} is the channel's IC on 3V3 declared last before its caps.
+        assert_eq!(region(&format!("C_D0_{k}")), region(&format!("U_A{k}")), "channel {k}");
+    }
+}

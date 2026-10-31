@@ -25,6 +25,8 @@ use pcbc_model::sch::{Mirror, Paper, Side};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+/// Two boxes overlapping by less than this touch, they do not collide: the Python tree's lint threshold
+/// (`sch_score.py` COLLIDE_MM2, docs/schematic-layout.md §2.6 `text_collisions`), kept as the owner's measure.
 pub const COLLIDE_MM2: f64 = 0.6;
 const CROWD_MM: f64 = 0.25;
 /// Two bodies closer than this are a tight pair (two grid steps).
@@ -305,24 +307,17 @@ fn scene(board: &Board, prims: &[Prim], members: &BTreeMap<String, Vec<String>>)
         g[i] = r;
         r
     }
-    // Wires meet where one's end touches the other: compare only wires that share a grid cell.
-    let mut cells: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
-    for (i, w) in raw_wires.iter().enumerate() {
-        let r = w.bounds();
-        for cx in ((r.x0 / 5.08).floor() as i64)..=((r.x1 / 5.08).floor() as i64) {
-            for cy in ((r.y0 / 5.08).floor() as i64)..=((r.y1 / 5.08).floor() as i64) {
-                cells.entry((cx, cy)).or_default().push(i);
+    // Wires meet where one's end touches the other: compare only wires that share a bin.
+    let wire_bins = Bins::of(raw_wires.iter().map(Seg::bounds));
+    for i in 0..n {
+        for j in wire_bins.near(&raw_wires[i].bounds()) {
+            if j <= i {
+                continue;
             }
-        }
-    }
-    for ids in cells.values() {
-        for (k, &i) in ids.iter().enumerate() {
-            for &j in &ids[k + 1..] {
-                let (a, b) = (raw_wires[i], raw_wires[j]);
-                if a.touches(b.a) || a.touches(b.b) || b.touches(a.a) || b.touches(a.b) {
-                    let (ri, rj) = (find(&mut group, i), find(&mut group, j));
-                    group[rj] = ri;
-                }
+            let (a, b) = (raw_wires[i], raw_wires[j]);
+            if a.touches(b.a) || a.touches(b.b) || b.touches(a.a) || b.touches(a.b) {
+                let (ri, rj) = (find(&mut group, i), find(&mut group, j));
+                group[rj] = ri;
             }
         }
     }

@@ -15,6 +15,7 @@ pub mod bins;
 pub mod emit;
 pub mod font;
 pub mod geom;
+pub mod groups;
 pub mod layout;
 pub mod locks;
 pub mod net;
@@ -150,7 +151,7 @@ pub fn draw(inp: &Inputs<'_>) -> Output {
     );
     let project =
         "{\n  \"meta\": {\n    \"filename\": \"schematic.kicad_pro\",\n    \"version\": 3\n  }\n}\n".to_string();
-    readability_facts(&readability, &mut facts);
+    readability_facts(&readability, &board, &mut facts);
     let mut seen = BTreeSet::new();
     facts.retain(|f| seen.insert((f.code.clone(), f.message.clone(), f.at.clone())));
     Output {
@@ -174,14 +175,23 @@ pub const READABILITY_CODES: [&str; 2] = ["sch.readability", "sch.symbol_text"];
 
 /// Each hard finding as a fact (an error: the sheet is not readable), and each symbol whose library draws its own pin
 /// texts over one another (a warning: the layout cannot move them, the library symbol is the part's input).
-pub fn readability_facts(r: &Readability, facts: &mut Vec<Fact>) {
+pub fn readability_facts(r: &Readability, board: &net::Board, facts: &mut Vec<Fact>) {
     for d in &r.detail {
         facts.push(Fact::error("sch.readability", d.clone()));
     }
+    // One fact per library symbol, naming the parts drawn with it.
+    let mut by_lib: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     for key in &r.symbol_texts {
+        let lib = board.sym(key).map_or_else(|| key.clone(), |s| board.libs[board.syms[s].lib].name.clone());
+        by_lib.entry(lib).or_default().push(key);
+    }
+    for (lib, keys) in by_lib {
         facts.push(Fact::warning(
             "sch.symbol_text",
-            format!("{key}: its library symbol draws its own pin numbers or names over one another; the layout cannot move them"),
+            format!(
+                "{lib} ({}): its library symbol draws its own pin numbers or names over one another; the layout cannot move them",
+                keys.join(", ")
+            ),
         ));
     }
 }

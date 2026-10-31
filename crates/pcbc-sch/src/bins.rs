@@ -5,10 +5,11 @@
 use crate::geom::{near, rect, Pt, Rect, Seg};
 use std::collections::HashMap;
 
-/// A bin's side: four of the schematic's 1.27 mm grid steps (the layout's occupancy grid uses the same).
-pub const CELL: f64 = 5.08;
+/// A bin's side: four of the schematic's 1.27 mm grid steps (the layout's occupancy grid, `occ`, uses these cells).
+pub const CELL: f64 = 4.0 * pcbc_model::sch::GRID_MM;
 
-fn cells(r: &Rect) -> impl Iterator<Item = (i64, i64)> {
+/// The cells a box covers.
+pub fn cells(r: &Rect) -> impl Iterator<Item = (i64, i64)> {
     // A box touching a bin's edge is in both bins.
     let lo = |v: f64| ((v - 0.01) / CELL).floor() as i64;
     let hi = |v: f64| ((v + 0.01) / CELL).floor() as i64;

@@ -69,14 +69,23 @@ pub enum PointKind {
     NoConnect,
 }
 
-const CELL: f64 = 5.08;
+/// The air a text or power symbol keeps from another net's wire or pin line, so it never seems to touch it.
+pub const TEXT_AIR: f64 = 0.3;
+/// The air a power symbol's name keeps from another net's wire: a grid step, so the name is never read as naming a
+/// wire or junction just past its symbol's tip (DS2: a VSS name 0.3 mm over a GND junction read as VSS there).
+pub const NAME_AIR: f64 = 1.27;
 
-fn cells(r: &Rect) -> impl Iterator<Item = (i32, i32)> {
-    let x0 = ((r.x0 - 0.1) / CELL).floor() as i32;
-    let x1 = ((r.x1 + 0.1) / CELL).floor() as i32;
-    let y0 = ((r.y0 - 0.1) / CELL).floor() as i32;
-    let y1 = ((r.y1 + 0.1) / CELL).floor() as i32;
-    (x0..=x1).flat_map(move |x| (y0..=y1).map(move |y| (x, y)))
+/// The air a box of `kind` keeps from another net's wire.
+pub fn air(kind: Kind) -> f64 {
+    match kind {
+        Kind::PowerText => NAME_AIR,
+        Kind::Label | Kind::Power | Kind::Field => TEXT_AIR,
+        _ => 0.0,
+    }
+}
+
+fn cells(r: &Rect) -> impl Iterator<Item = (i64, i64)> {
+    crate::bins::cells(&r.grow(0.1))
 }
 
 fn pkey(p: Pt) -> (i64, i64) {
@@ -86,7 +95,7 @@ fn pkey(p: Pt) -> (i64, i64) {
 #[derive(Default, Clone)]
 pub struct Occ {
     pub items: Vec<Item>,
-    grid: HashMap<(i32, i32), Vec<u32>>,
+    grid: HashMap<(i64, i64), Vec<u32>>,
     points: HashMap<(i64, i64), Vec<PointAt>>,
     /// What changed since the start, so a candidate can be taken back whole.
     log: Vec<Change>,
@@ -94,7 +103,7 @@ pub struct Occ {
 
 #[derive(Clone)]
 enum Change {
-    Cell((i32, i32)),
+    Cell((i64, i64)),
     Point((i64, i64)),
     Removed(u32),
     PointRemoved((i64, i64), usize, PointAt),
@@ -253,11 +262,7 @@ impl Occ {
                     }
                     // A text or symbol keeps a little air from another net's wire or pin (it may not seem to touch it).
                     let own = net.is_some() && it.net == net;
-                    let probe = if !own && matches!(kind, Kind::Label | Kind::Power | Kind::PowerText | Kind::Field) {
-                        r.grow(0.3)
-                    } else {
-                        *r
-                    };
+                    let probe = if own { *r } else { r.grow(air(kind)) };
                     if s.through(&probe) {
                         return false;
                     }
@@ -333,11 +338,7 @@ impl Occ {
                 _ => {
                     // Keep a little air from another net's text or symbol, as they keep from wires.
                     let own = it.net == Some(net);
-                    let r = if !own && matches!(it.kind, Kind::Label | Kind::Power | Kind::PowerText | Kind::Field) {
-                        it.rect.grow(0.3)
-                    } else {
-                        it.rect
-                    };
+                    let r = if own { it.rect } else { it.rect.grow(air(it.kind)) };
                     if seg.through(&r) {
                         return false;
                     }

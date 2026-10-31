@@ -5,7 +5,8 @@
 //! **Anchors** are symbols of more than two pins, and connectors that carry a signal. **Passive units** (two-pin parts
 //! joined by signal nets) join one anchor whole: a connector on their nets, else the anchor of fewest pins.
 //! **Banks** (two-pin parts on supplies only) join the anchor a `Path()` names beside them, else their rail's
-//! regulator, else the IC of most pins on the rail, else an anchor on it. A **power-only connector** joins its rail's
+//! regulator, else (several ICs on the rail) the IC the board declares last before the part, else the IC of most pins
+//! on the rail, else an anchor on it. A **power-only connector** joins its rail's
 //! region. The anchor graph (two anchors joined by a signal net) is split at its **hubs**: a component of more than
 //! two anchors loses its most connected anchor, a region alone, until none has.
 //!
@@ -263,8 +264,21 @@ fn infer(board: &Board, core: &SchCore, parts: &[usize], chains: &[Vec<(usize, u
                 .filter(|o| !rest.contains(o))
                 .find_map(|o| home.get(&o).copied());
         }
+        // With several ICs on the rail and no regulator, a cap goes with the IC the board declares last before it
+        // (a part's decoupling is written beside it): a board of many channels keeps each channel's caps, instead
+        // of every cap on the rail piling into one region.
+        let ics_in_order: Vec<usize> = {
+            let mut v: Vec<usize> = on_rail.iter().copied().filter(|&a| !board.syms[a].connector()).collect();
+            v.sort_by_key(|a| pos[a]);
+            v
+        };
         for &c in &rest {
-            home.insert(c, pick.unwrap_or(rest[0]));
+            let near = if regs.is_empty() && ics_in_order.len() > 1 {
+                ics_in_order.iter().copied().take_while(|a| pos[a] < pos[&c]).last()
+            } else {
+                None
+            };
+            home.insert(c, near.or(pick).unwrap_or(rest[0]));
         }
     }
     for &c in &power_only {

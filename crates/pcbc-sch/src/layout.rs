@@ -1,12 +1,21 @@
 //! A region's drawing, in the region's own frame (its lead anchor's origin at (0, 0)).
 //!
-//! **One pass, first clean candidate.** Every object is decided once, in a fixed order (the region's anchors, each
-//! followed by what hangs off it, breadth first), by trying candidates in a fixed order and keeping the first one the
-//! occupancy index (`occ`) finds clean: nothing is pushed, flipped or repaired afterwards. So the hard readability
-//! numbers are zero by construction, and a lock is a fixed point by construction: a core line is applied at the turn
-//! the layout would decide its object, so a line equal to what the layout decides changes nothing; a pose a line fixes
-//! is held from the start, and the objects decided before it never needed its room (it was placed after them, clear
-//! of them).
+//! **First clean candidate.** Every object is decided in a fixed order (the region's anchors, each followed by what
+//! hangs off it, depth first), by trying candidates in a fixed order and keeping the first one the occupancy index
+//! (`occ`) finds clean: nothing is pushed or repaired afterwards, so the hard readability numbers are zero by
+//! construction. A node's hangers are drawn in up to three passes: the layout's own (the core's pose and side/gap
+//! lines left out), then with those lines, then with the node's name first when its hangers boxed the name in; a pass
+//! that is not kept is taken back whole.
+//!
+//! **Locks.** A pose line is tried as the layout's own candidate at its object's turn, in a pass that applies lines;
+//! a field, label or power symbol line is applied once the region is drawn, over what the layout drew (taken back and
+//! replaced when the line's spot is clean, else the layout's stands). A line that is not met is `sch.lock_unmet` at
+//! its line. So a line copied from gen meets the decision it was copied from and changes nothing: the first pass never
+//! sees it, and a name or field never takes part in a candidate.
+//!
+//! **Room for what comes later.** A hung pin's way out is held (`Kind::Reserve`) until its node is drawn; a series
+//! part is placed only where its far node can be named, and that name's room (`Kind::NameRoom`) is held until the node
+//! is drawn; a part with no clean place near its node goes under the region's drawing, named at both ends.
 //!
 //! **What hangs where.** Each anchor's pins, in pin order, are nodes. A two-pin part on a node's signal net hangs off
 //! it; its other pin is a node in turn (a passive unit: R6 off J2.3, C7 and C8 off R6.2). A part on supplies only (a
@@ -22,13 +31,13 @@ use crate::font::{self, HJust};
 use crate::geom::{add, overlaps, q, rect, side_from, step, translate, Orient, Pt, Rect, Seg};
 use crate::locks::{Locks, Relation};
 use crate::net::{Board, Kind as NetKind, Sym};
-use crate::occ::{Kind, Occ, PointKind, NONE};
+use crate::occ::{Kind, Occ, PointKind, NONE, TEXT_AIR};
 use crate::regions::Region;
 use pcbc_model::sch::{FieldName, Mirror, Side};
 use pcbc_model::{Fact, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const G: f64 = 1.27;
+pub const G: f64 = pcbc_model::sch::GRID_MM;
 const PITCH: f64 = 2.54;
 /// How far out a hanger may go from its node before it is drawn free and named at both ends.
 const MAX_REACH: f64 = 60.96;
@@ -420,18 +429,16 @@ pub fn structure(board: &Board, region: &Region, locks: &Locks, chains: &[Vec<(u
     st
 }
 
-/// A pin of a sheet symbol: (symbol, pin).
-pub type PinKey = (usize, usize);
+use crate::groups::Groups;
+pub use crate::groups::PinKey;
 
 /// The drawing of one region.
 pub struct Layout<'a> {
     pub board: &'a Board,
     pub locks: &'a Locks,
     pub d: Drawing,
-    /// Union-find over pin groups: (symbol, pin) → group id.
-    group_of: BTreeMap<(usize, usize), usize>,
-    parent: Vec<usize>,
-    named: Vec<bool>,
+    /// The pins joined by wires so far, and which groups carry their name.
+    pins: Groups,
     /// Supply nets that already have their PWR_FLAG (across regions).
     pub flagged: &'a mut BTreeSet<u32>,
     /// Inside a candidate: a failure is the candidate's, not a fact.
@@ -446,9 +453,6 @@ pub struct Layout<'a> {
     no_locks: u32,
 }
 
-/// The pin groups' union-find: (symbol, pin) → group id, each group's parent, whether it carries its name.
-type Groups = (BTreeMap<PinKey, usize>, Vec<usize>, Vec<bool>);
-
 /// What one candidate may change, so it can be taken back whole.
 #[derive(Clone)]
 struct Saved {
@@ -458,7 +462,7 @@ struct Saved {
     ncs: usize,
     wires: usize,
     drawn: Option<Rect>,
-    groups: Groups,
+    groups: usize,
     rooms: BTreeMap<PinKey, Vec<u32>>,
 }
 
@@ -487,9 +491,7 @@ impl<'a> Layout<'a> {
             board,
             locks,
             d: Drawing::default(),
-            group_of: BTreeMap::new(),
-            parent: Vec::new(),
-            named: Vec::new(),
+            pins: Groups::default(),
             flagged,
             quiet: 0,
             face: None,
@@ -499,37 +501,12 @@ impl<'a> Layout<'a> {
         }
     }
 
-    fn find(&mut self, g: usize) -> usize {
-        let mut r = g;
-        while self.parent[r] != r {
-            r = self.parent[r];
-        }
-        let mut c = g;
-        while self.parent[c] != r {
-            let n = self.parent[c];
-            self.parent[c] = r;
-            c = n;
-        }
-        r
+    fn group(&mut self, pin: PinKey) -> usize {
+        self.pins.group(pin)
     }
 
-    fn group(&mut self, pin: (usize, usize)) -> usize {
-        if let Some(&g) = self.group_of.get(&pin) {
-            return self.find(g);
-        }
-        let g = self.parent.len();
-        self.parent.push(g);
-        self.named.push(false);
-        self.group_of.insert(pin, g);
-        g
-    }
-
-    fn join(&mut self, a: (usize, usize), b: (usize, usize)) {
-        let (ga, gb) = (self.group(a), self.group(b));
-        if ga != gb {
-            self.parent[gb] = ga;
-            self.named[ga] = self.named[ga] || self.named[gb];
-        }
+    fn join(&mut self, a: PinKey, b: PinKey) {
+        self.pins.join(a, b);
     }
 
     fn grow(&mut self, r: Rect) {
@@ -798,10 +775,10 @@ impl<'a> Layout<'a> {
             self.expand(root, st);
         }
         // Every pin group carries its name.
-        let pins: Vec<(usize, usize)> = self.group_of.keys().copied().collect();
+        let pins: Vec<PinKey> = self.pins.pins();
         for pin in pins {
             let g = self.group(pin);
-            if !self.named[g] {
+            if !self.pins.named(g) {
                 self.name_group(pin);
             }
         }
@@ -1016,7 +993,9 @@ impl<'a> Layout<'a> {
                 }
                 let Some(net) = self.sym(root).pins[p].net else { continue };
                 let pg = pin_geo(self.sym(root), p, pl.at, pl.orient);
-                let len = self.board.net(net).wire_mm.min(25.4);
+                // The way out held is the net's wire limit, at most the sheet default: a net allowed a long wire
+                // does not hold a whole row of the region before its node is drawn.
+                let len = self.board.net(net).wire_mm.min(pcbc_model::sch::SHEET_WIRE_MM);
                 if len < PITCH {
                     continue;
                 }
@@ -1101,7 +1080,11 @@ impl<'a> Layout<'a> {
         let pass = |me: &mut Self, locks: bool, name_first: bool| -> (bool, Vec<(usize, usize)>) {
             let mut ns = ns;
             if name_first {
+                // Unnamed here, the group may still be named once its hangers join it: the region's last pass over
+                // every group (`draw`) says which stay unnamed.
+                me.quiet += 1;
                 me.name_group(node);
+                me.quiet -= 1;
             }
             if !locks {
                 me.no_locks += 1;
@@ -1119,7 +1102,7 @@ impl<'a> Layout<'a> {
                 me.no_locks -= 1;
             }
             let g = me.group(node);
-            let named = name_first || me.named[g] || {
+            let named = name_first || me.pins.named(g) || {
                 me.quiet += 1;
                 let ok = me.name_group(node);
                 me.quiet -= 1;
@@ -1365,7 +1348,7 @@ impl<'a> Layout<'a> {
         // The last hanger of a node leaves room for the node's own name.
         if named && last {
             let g = self.group(node);
-            if !self.named[g] {
+            if !self.pins.named(g) {
                 named = self.name_group(node);
             }
         }
@@ -1388,7 +1371,7 @@ impl<'a> Layout<'a> {
             ncs: self.d.ncs.len(),
             wires: self.d.wires.len(),
             drawn: self.d.drawn,
-            groups: (self.group_of.clone(), self.parent.clone(), self.named.clone()),
+            groups: self.pins.mark(),
             rooms: self.rooms.clone(),
         }
     }
@@ -1400,7 +1383,7 @@ impl<'a> Layout<'a> {
         self.d.ncs.truncate(s.ncs);
         self.d.wires.truncate(s.wires);
         self.d.drawn = s.drawn;
-        (self.group_of, self.parent, self.named) = s.groups;
+        self.pins.undo(s.groups);
         self.rooms = s.rooms;
     }
 
@@ -1431,33 +1414,44 @@ impl<'a> Layout<'a> {
             if p == own || st.children.get(&(c, p)).is_none_or(|v| v.is_empty()) || self.sym(c).pins[p].net.is_none() {
                 continue;
             }
-            let saved = self.save();
-            self.quiet += 1;
-            let ok = self.name_group((c, p));
-            self.quiet -= 1;
-            let mut room: Vec<Rect> = Vec::new();
-            if ok {
-                let made: Vec<&Made> = self.d.labels[saved.labels..]
-                    .iter()
-                    .map(|l| &l.made)
-                    .chain(self.d.powers[saved.powers..].iter().map(|p| &p.made))
-                    .collect();
-                for m in made {
-                    room.extend(m.ids.iter().map(|&id| self.d.occ.items[id as usize].rect));
-                    if let Some((w, _)) = m.wire {
-                        room.push(w.padded(0.3));
-                    }
-                }
-            }
-            let net = self.sym(c).pins[p].net;
-            self.back(saved);
-            if !ok {
+            if !self.hold_name_room((c, p)) {
                 return false;
             }
-            let ids = room.into_iter().map(|r| self.d.occ.add(Kind::NameRoom, r, None, net, NONE)).collect();
-            self.rooms.insert((c, p), ids);
         }
         true
+    }
+
+    /// Try a name for `pin`'s group, take it back, and hold its room (`Kind::NameRoom`, with the air a name keeps
+    /// from another net's wire, `Occ::rect_clear`) until the pin's node is drawn. False, holding nothing, when no
+    /// name has room.
+    fn hold_name_room(&mut self, pin: PinKey) -> bool {
+        let saved = self.save();
+        self.quiet += 1;
+        let ok = self.name_group(pin);
+        self.quiet -= 1;
+        let mut room: Vec<Rect> = Vec::new();
+        if ok {
+            let made = self.d.labels[saved.labels..]
+                .iter()
+                .map(|l| &l.made)
+                .chain(self.d.powers[saved.powers..].iter().map(|p| &p.made));
+            for m in made {
+                room.extend(m.ids.iter().map(|&id| {
+                    let it = &self.d.occ.items[id as usize];
+                    it.rect.grow(crate::occ::air(it.kind) + 0.05)
+                }));
+                if let Some((w, _)) = m.wire {
+                    room.push(w.padded(TEXT_AIR + 0.05));
+                }
+            }
+        }
+        let net = self.sym(pin.0).pins[pin.1].net;
+        self.back(saved);
+        if ok {
+            let ids = room.into_iter().map(|r| self.d.occ.add(Kind::NameRoom, r, None, net, NONE)).collect();
+            self.rooms.insert(pin, ids);
+        }
+        ok
     }
 
     /// One place apart from the node: the symbol clean at `at`, its fields placed, its pin on the node's net and its
@@ -1608,7 +1602,7 @@ impl<'a> Layout<'a> {
         let on_net: Vec<(usize, usize)> = self.board.pins_on[net as usize].clone();
         let mut mine = Vec::new();
         for k in on_net {
-            if self.group_of.contains_key(&k) && self.group(k) == g {
+            if self.pins.has(k) && self.group(k) == g {
                 mine.push(k);
             }
         }
@@ -1616,7 +1610,7 @@ impl<'a> Layout<'a> {
         let ok = if kind == NetKind::Signal { self.auto_label(&mine, net) } else { self.auto_power(&mine, net, false) };
         if ok {
             let g = self.group(pin);
-            self.named[g] = true;
+            self.pins.set_named(g);
         } else if self.quiet == 0 {
             self.d.facts.push(Fact::error(
                 "sch.unnamed",
@@ -2114,7 +2108,7 @@ impl<'a> Layout<'a> {
         let g = self.group(pin);
         let mut mine = Vec::new();
         for k in self.board.pins_on[net as usize].clone() {
-            if self.group_of.contains_key(&k) && self.group(k) == g {
+            if self.pins.has(k) && self.group(k) == g {
                 mine.push(k);
             }
         }
@@ -2173,7 +2167,7 @@ impl<'a> Layout<'a> {
                     }
                 }
             }
-            self.named[g] = true;
+            self.pins.set_named(g);
         } else {
             self.d.occ.rollback(mark);
             (self.d.labels, self.d.powers, self.d.wires, self.d.drawn) = kept;
@@ -2224,7 +2218,7 @@ impl<'a> Layout<'a> {
             let mine: Vec<(usize, usize)> = self.board.pins_on[n as usize]
                 .iter()
                 .copied()
-                .filter(|k| self.group_of.contains_key(k) && self.d.placed.contains_key(&k.0))
+                .filter(|k| self.pins.has(*k) && self.d.placed.contains_key(&k.0))
                 .collect();
             if mine.is_empty() {
                 continue;

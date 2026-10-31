@@ -38,6 +38,10 @@ pub struct Region {
     pub stack: u32,
     /// How the layout chose its cell, for gen's comment.
     pub note: String,
+    /// The side its pins should face: toward the hub it stands beside.
+    pub face: Option<pcbc_model::sch::Side>,
+    /// It shares a cell with no hub: the packer flows it into rows under the grid.
+    pub alone: bool,
 }
 
 fn sig(board: &Board, n: Option<u32>) -> bool {
@@ -102,7 +106,12 @@ fn infer(board: &Board, core: &SchCore, parts: &[usize], chains: &[Vec<(usize, u
     let mine: BTreeSet<usize> = parts.iter().copied().collect();
     let mut follows: BTreeMap<usize, usize> = BTreeMap::new();
     for &s in parts {
-        if let Some(t) = relation_target(board, core, s) {
+        // A part hung off another (to=, along=) follows it; one standing under another (below=) is still an anchor.
+        let below = core
+            .places
+            .iter()
+            .any(|p| p.key == board.syms[s].key && matches!(p.anchor, pcbc_model::sch::PlaceAnchor::Below { .. }));
+        if let Some(t) = relation_target(board, core, s).filter(|_| !below) {
             if mine.contains(&t) {
                 follows.insert(s, t);
             }
@@ -156,11 +165,8 @@ fn infer(board: &Board, core: &SchCore, parts: &[usize], chains: &[Vec<(usize, u
             }
         }
     }
-    let passives: Vec<usize> = parts
-        .iter()
-        .copied()
-        .filter(|s| !anchors.contains(s) && !power_only.contains(s) && !follows.contains_key(s))
-        .collect();
+    let passives: Vec<usize> =
+        parts.iter().copied().filter(|s| !anchors.contains(s) && !power_only.contains(s)).collect();
     // Passive units: two-pin parts joined by signal nets.
     let mut unit_of: BTreeMap<usize, usize> = BTreeMap::new();
     let mut units: Vec<Vec<usize>> = Vec::new();
@@ -406,6 +412,8 @@ fn infer(board: &Board, core: &SchCore, parts: &[usize], chains: &[Vec<(usize, u
             col: 0,
             stack: 0,
             note: String::new(),
+            face: None,
+            alone: false,
         });
     }
     out
@@ -519,6 +527,8 @@ pub fn regions(board: &Board, core: &SchCore, chains: &[Vec<(usize, usize)>]) ->
             col: 0,
             stack: 0,
             note: String::new(),
+            face: None,
+            alone: false,
         });
     }
     declared.sort_by_key(|r| (r.members.first().map(|&s| (board.syms[s].order, board.syms[s].unit)), r.name.clone()));
@@ -617,11 +627,14 @@ fn grid(board: &Board, core: &SchCore, regions: &mut [Region]) {
             col = if right > left { col_of_hub[&h] + 1 } else { col_of_hub[&h] - 1 };
             key = mean;
             note = format!("beside {} ({} pins left, {} right)", hub.name, left, right);
+            regions[i].face =
+                Some(if right > left { pcbc_model::sch::Side::Left } else { pcbc_model::sch::Side::Right });
         } else {
             row = 1;
             col = 3 * order.len() as u32 + i as u32;
             key = 0.0;
             note = "alone".to_string();
+            regions[i].alone = decl.is_none_or(|d| d.row.is_none() && d.col.is_none());
         }
         let row = decl.and_then(|d| d.row).unwrap_or(row);
         let col = decl.and_then(|d| d.col).unwrap_or(col);

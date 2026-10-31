@@ -67,6 +67,7 @@ pub const CODES: &[Code] = &[
     Code::new("sch.relation", E, "A relation no drawing can meet: a target pin on no net, a pin= on another net than its target's, a part with no pin on the target's net, a label on a supply or a power symbol on a signal, attachments that go round in a circle."),
     Code::new("sch.unplaced", E, "The layout found no clean place for a symbol within its reach; the sheet leaves it out (so its netlist is short)."),
     Code::new("sch.unnamed", E, "The layout found no clean spot for a group's label or power symbol near its pins; the group carries no name (so KiCad names its net itself)."),
+    Code::new("sch.unflagged", E, "A supply net's PWR_FLAG found no clean spot, so KiCad's ERC finds its power pins undriven."),
     Code::new("sch.text_crowded", W, "A symbol's Reference and Value have no clean spot; they are drawn where they collide, and the score counts it."),
     Code::new("sch.region_overlap", E, "Two regions' frames overlap on the sheet (a locked origin, SchRegion(at=), named where one is)."),
     Code::new("sch.paper", E, "The drawing does not fit the paper (SchSheet(paper=), or the largest pcbc picks) inside its border and clear of its title block."),

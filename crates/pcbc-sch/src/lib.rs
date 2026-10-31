@@ -112,6 +112,7 @@ pub fn draw(inp: &Inputs<'_>) -> Output {
             }
         }
         let mut l = layout::Layout::new(&board, &locks, &mut flagged);
+        l.face = r.face;
         l.draw(r, &st);
         facts.append(&mut l.d.facts);
         drawings.push(l.d);
@@ -161,6 +162,8 @@ pub fn draw(inp: &Inputs<'_>) -> Output {
     let project =
         "{\n  \"meta\": {\n    \"filename\": \"schematic.kicad_pro\",\n    \"version\": 3\n  }\n}\n".to_string();
     hard_facts(&readability, &mut facts);
+    let mut seen = BTreeSet::new();
+    facts.retain(|f| seen.insert((f.code.clone(), f.message.clone(), f.at.clone())));
     Output {
         facts,
         header,

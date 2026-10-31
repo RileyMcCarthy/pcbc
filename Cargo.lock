@@ -1146,6 +1146,8 @@ dependencies = [
 name = "pcbc-sch"
 version = "0.1.0"
 dependencies = [
+ "pcbc-check",
+ "pcbc-ext",
  "pcbc-kicad",
  "pcbc-lang",
  "pcbc-model",

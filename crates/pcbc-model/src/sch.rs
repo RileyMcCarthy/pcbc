@@ -101,11 +101,12 @@ pub enum Paper {
     A3,
     A2,
     A1,
+    A0,
 }
 
 impl Paper {
-    pub const WORDS: &'static [&'static str] = &["A4", "A3", "A2", "A1"];
-    pub const ALL: [Paper; 4] = [Paper::A4, Paper::A3, Paper::A2, Paper::A1];
+    pub const WORDS: &'static [&'static str] = &["A4", "A3", "A2", "A1", "A0"];
+    pub const ALL: [Paper; 5] = [Paper::A4, Paper::A3, Paper::A2, Paper::A1, Paper::A0];
 
     pub fn parse(s: &str) -> Option<Paper> {
         Paper::ALL.into_iter().find(|p| p.word() == s)
@@ -117,6 +118,7 @@ impl Paper {
             Paper::A3 => "A3",
             Paper::A2 => "A2",
             Paper::A1 => "A1",
+            Paper::A0 => "A0",
         }
     }
 
@@ -127,6 +129,7 @@ impl Paper {
             Paper::A3 => (420.0, 297.0),
             Paper::A2 => (594.0, 420.0),
             Paper::A1 => (841.0, 594.0),
+            Paper::A0 => (1189.0, 841.0),
         }
     }
 }

@@ -215,7 +215,7 @@ pub fn emit(
             };
             labels_at.entry(sym).or_default().push(line);
         }
-        for pw in d.powers.iter().filter(|p| !p.flag) {
+        for pw in d.powers.iter().filter(|p| !p.flag && !p.island) {
             if let Port::Stub { sym, pin, side, stub } = &pw.port {
                 let line = format!(
                     "SchPower({}, pin={}, side={}, stub={}, rotate={})",

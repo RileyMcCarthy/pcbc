@@ -63,48 +63,114 @@ pub fn fits(paper: Paper, frames: &[Rect]) -> bool {
 pub fn pack(regions: &[Region], drawings: &[Drawing], core: &SchCore) -> Packed {
     let n = regions.len();
     let local: Vec<Rect> = (0..n).map(|i| local_frame(&regions[i], &drawings[i])).collect();
-    let mut cols: Vec<u32> = regions.iter().map(|r| r.col).collect();
-    cols.sort_unstable();
-    cols.dedup();
+    // Cells, each a stack down its column.
+    let mut by_cell: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
+    for (i, r) in regions.iter().enumerate() {
+        by_cell.entry((r.row, r.col)).or_default().push(i);
+    }
+    for v in by_cell.values_mut() {
+        v.sort_by_key(|&i| (regions[i].stack, i));
+    }
+    let stack_h =
+        |v: &[usize]| v.iter().map(|&i| local[i].height()).sum::<f64>() + GUTTER * (v.len().saturating_sub(1)) as f64;
+    // A stack beside a hub taller than the row's hub (or its tallest region) opens further columns outward, so the
+    // sheet grows across before it grows down.
+    // The height a sheet of the regions' total area would have at the paper's 1.41 aspect.
+    let area: f64 = local.iter().map(|f| (f.width() + GUTTER) * (f.height() + GUTTER)).sum();
+    let balanced = (area / 1.41).sqrt();
+    let mut limit: BTreeMap<u32, f64> = BTreeMap::new();
+    for ((row, _), v) in &by_cell {
+        let hub = v.iter().filter(|&&i| regions[i].hub).map(|&i| local[i].height()).fold(0.0, f64::max);
+        let tallest = v.iter().map(|&i| local[i].height()).fold(0.0, f64::max);
+        let e = limit.entry(*row).or_insert(balanced);
+        *e = e.max(hub).max(tallest);
+    }
+    // (row, col, sub) → stack; sub grows outward from the hub (negative to its left).
+    let mut cells: BTreeMap<(u32, i64, i64), Vec<usize>> = BTreeMap::new();
+    for ((row, col), v) in &by_cell {
+        if v.iter().all(|&i| regions[i].alone) {
+            continue;
+        }
+        let face = v.iter().find_map(|&i| regions[i].face);
+        let outward: i64 = match face {
+            Some(pcbc_model::sch::Side::Right) => -1,
+            Some(pcbc_model::sch::Side::Left) => 1,
+            _ => 0,
+        };
+        let mut sub = 0i64;
+        let mut cur: Vec<usize> = Vec::new();
+        for &i in v {
+            let mut next = cur.clone();
+            next.push(i);
+            if outward != 0 && !cur.is_empty() && stack_h(&next) > limit[row] + 1e-6 {
+                cells.insert((*row, *col as i64, sub), std::mem::take(&mut cur));
+                sub += outward;
+            }
+            cur.push(i);
+        }
+        cells.insert((*row, *col as i64, sub), cur);
+    }
+    let mut col_w: BTreeMap<(i64, i64), f64> = BTreeMap::new();
+    for ((_, col, sub), v) in &cells {
+        let w = v.iter().map(|&i| local[i].width()).fold(0.0, f64::max);
+        let e = col_w.entry((*col, *sub)).or_insert(0.0);
+        *e = e.max(w);
+    }
+    let mut col_x: BTreeMap<(i64, i64), f64> = BTreeMap::new();
+    let mut x = START;
+    for (k, w) in &col_w {
+        col_x.insert(*k, x);
+        x += w + GUTTER;
+    }
     let mut rows: Vec<u32> = regions.iter().map(|r| r.row).collect();
     rows.sort_unstable();
     rows.dedup();
-    // Column widths and cell heights.
-    let mut col_w: BTreeMap<u32, f64> = BTreeMap::new();
-    let mut cell_h: BTreeMap<(u32, u32), f64> = BTreeMap::new();
-    let mut by_cell: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
-    for i in 0..n {
-        let r = &regions[i];
-        by_cell.entry((r.row, r.col)).or_default().push(i);
-    }
-    for (cell, v) in by_cell.iter_mut() {
-        v.sort_by_key(|&i| (regions[i].stack, i));
-        let h: f64 = v.iter().map(|&i| local[i].height()).sum::<f64>() + GUTTER * (v.len().saturating_sub(1)) as f64;
-        cell_h.insert(*cell, h);
-        let w = v.iter().map(|&i| local[i].width()).fold(0.0, f64::max);
-        let e = col_w.entry(cell.1).or_insert(0.0);
-        *e = e.max(w);
-    }
-    let mut col_x: BTreeMap<u32, f64> = BTreeMap::new();
-    let mut x = START;
-    for c in &cols {
-        col_x.insert(*c, x);
-        x += col_w[c] + GUTTER;
-    }
     let mut row_y: BTreeMap<u32, f64> = BTreeMap::new();
     let mut y = START;
     for r in &rows {
         row_y.insert(*r, y);
-        let h = cell_h.iter().filter(|((rr, _), _)| rr == r).map(|(_, h)| *h).fold(0.0, f64::max);
+        let h = cells.iter().filter(|((rr, _, _), _)| rr == r).map(|(_, v)| stack_h(v)).fold(0.0, f64::max);
         y += h + GUTTER;
     }
     let mut origin = vec![(0.0, 0.0); n];
-    for ((row, col), v) in &by_cell {
+    for ((row, col, sub), v) in &cells {
         let mut y = row_y[row];
         for &i in v {
             let f = &local[i];
-            origin[i] = (snap(col_x[col] - f.x0, G), snap(y - f.y0, G));
+            origin[i] = (snap(col_x[&(*col, *sub)] - f.x0, G), snap(y - f.y0, G));
             y += f.height() + GUTTER;
+        }
+    }
+    // Regions beside no hub flow in rows under the grid, each row as wide as the grid or the balanced sheet. A grid
+    // far wider than the balanced sheet (a board of many hubs) flows whole, in the grid's order, so neighbours stay
+    // near.
+    let grid_w = x - START;
+    let flow_all = grid_w > 1.6 * balanced * 1.41;
+    let mut alone: Vec<usize> = (0..n).filter(|&i| regions[i].alone).collect();
+    if flow_all {
+        let mut order: Vec<((i64, i64, u32), usize)> = Vec::new();
+        for ((row, col, sub), v) in &cells {
+            for (k, &i) in v.iter().enumerate() {
+                order.push(((*col, *sub, *row * 1000 + k as u32), i));
+            }
+        }
+        order.sort();
+        alone = order.into_iter().map(|(_, i)| i).chain(alone).collect();
+    }
+    if !alone.is_empty() {
+        let width = if flow_all { balanced * 1.41 * 1.6 } else { grid_w.max(balanced * 1.41) };
+        let width = width.max(alone.iter().map(|&i| local[i].width()).fold(0.0, f64::max));
+        let (mut cx, mut cy, mut shelf) = (START, if cells.is_empty() || flow_all { START } else { y }, 0.0f64);
+        for i in alone {
+            let f = &local[i];
+            if cx > START && cx + f.width() > START + width {
+                cx = START;
+                cy += shelf + GUTTER;
+                shelf = 0.0;
+            }
+            origin[i] = (snap(cx - f.x0, G), snap(cy - f.y0, G));
+            cx += f.width() + GUTTER;
+            shelf = shelf.max(f.height());
         }
     }
     let mut facts = Vec::new();
@@ -157,9 +223,9 @@ pub fn pack(regions: &[Region], drawings: &[Drawing], core: &SchCore) -> Packed 
             None => {
                 facts.push(Fact::error(
                     "sch.paper",
-                    "the drawing does not fit an A1 sheet; the sheet is A1 and parts of it lie past its border",
+                    "the drawing does not fit an A0 sheet; the sheet is A0 and parts of it lie past its border",
                 ));
-                Paper::A1
+                Paper::A0
             }
         },
     };

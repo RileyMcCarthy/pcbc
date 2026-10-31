@@ -75,6 +75,8 @@ pub struct PowerOut {
     pub flag: bool,
     /// A ground symbol (it points down at rotation 0).
     pub ground: bool,
+    /// Drawn only to carry the net's PWR_FLAG (no pin had room for one): not a lock line.
+    pub island: bool,
     pub port: Port,
     pub locked: Option<u32>,
 }
@@ -420,6 +422,24 @@ pub struct Layout<'a> {
     quiet: u32,
     /// `PCBC_SCH_TRACE=REF.PIN`: print why each spot for that pin's name is refused.
     trace_pin: bool,
+    /// The side the region's connectors face (toward its hub).
+    pub face: Option<Side>,
+}
+
+/// What a node's hangers changed, so they can be drawn again.
+struct Snapshot {
+    mark: crate::occ::Mark,
+    labels: usize,
+    powers: usize,
+    ncs: usize,
+    wires: usize,
+    order: usize,
+    facts: usize,
+    drawn: Option<Rect>,
+    placed: BTreeMap<usize, Placed>,
+    how: BTreeMap<usize, How>,
+    #[allow(clippy::type_complexity)]
+    groups: (BTreeMap<(usize, usize), usize>, Vec<usize>, Vec<bool>),
 }
 
 /// Each node's state while its hangers are placed: the end of its wire so far.
@@ -444,6 +464,7 @@ impl<'a> Layout<'a> {
             flagged,
             quiet: 0,
             trace_pin: false,
+            face: None,
         }
     }
 
@@ -689,32 +710,42 @@ impl<'a> Layout<'a> {
             .collect();
         let mut cands = self.text_candidates(s, at, o);
         for c in cands.iter_mut() {
-            for k in 0..2 {
-                if let Some(l) = locked[k] {
-                    c[k] = l;
-                }
-                c[k].at = q(c[k].at);
+            for spot in c.iter_mut() {
+                spot.at = q(spot.at);
             }
         }
-        cands.dedup();
-        for c in cands {
+        let clean = |me: &Self, c: &[TextSpot; 2], skip: [bool; 2]| {
             let boxes = [text_box(&names[0], &c[0]), text_box(&names[1], &c[1])];
-            let ok = (0..2).all(|k| {
-                c[k].hide
-                    || locked[k].is_some()
-                    || (self.text_clear(&boxes[k], s) && !fronts.iter().any(|f| overlaps(f, &boxes[k])))
-            }) && (c[0].hide || c[1].hide || !overlaps(&boxes[0], &boxes[1]));
-            if ok {
+            (0..2).all(|k| {
+                c[k].hide || skip[k] || (me.text_clear(&boxes[k], s) && !fronts.iter().any(|f| overlaps(f, &boxes[k])))
+            }) && (c[0].hide || c[1].hide || !overlaps(&boxes[0], &boxes[1]))
+        };
+        // The layout's own choice first; a locked field then takes its place in that choice. Inside a candidate the
+        // locked field must be clean like any spot, so a line equal to the layout's field changes nothing.
+        let chosen = cands.iter().find(|c| clean(self, c, [false, false])).copied();
+        let pick = match (chosen, locked[0].is_some() || locked[1].is_some()) {
+            (Some(c), false) => Some(c),
+            (chosen, true) => {
+                let mut c = chosen.unwrap_or(cands[0]);
                 for k in 0..2 {
-                    if !c[k].hide {
-                        self.d.occ.add(Kind::Field, boxes[k], None, None, s as u32);
-                        self.grow(boxes[k]);
+                    if let Some(l) = locked[k] {
+                        c[k] = l;
                     }
                 }
-                return Some(c);
+                let forced = [locked[0].is_some() && self.quiet == 0, locked[1].is_some() && self.quiet == 0];
+                (chosen.is_some() || forced[0] && forced[1]).then_some(c).filter(|c| clean(self, c, forced))
+            }
+            (None, false) => None,
+        };
+        let c = pick?;
+        for k in 0..2 {
+            if !c[k].hide {
+                let b = text_box(&names[k], &c[k]);
+                self.d.occ.add(Kind::Field, b, None, None, s as u32);
+                self.grow(b);
             }
         }
-        None
+        Some(c)
     }
 
     fn text_clear(&self, r: &Rect, owner: usize) -> bool {
@@ -895,10 +926,22 @@ impl<'a> Layout<'a> {
     /// A root's turn: a core line's, else unturned (a connector with all its pins on one side faces into the sheet,
     /// toward the region's other symbols, which the region's place decides: unturned here).
     fn root_turn(&self, s: usize) -> Orient {
-        match self.locks.turn.get(&s) {
-            Some((rot, mirror, _)) => Orient::new(rot.unwrap_or(0), *mirror),
-            None => Orient::PLAIN,
+        if let Some((rot, mirror, _)) = self.locks.turn.get(&s) {
+            return Orient::new(rot.unwrap_or(0), *mirror);
         }
+        // A connector whose pins all leave one side faces the hub its region stands beside.
+        let sym = self.sym(s);
+        if let (true, Some(face)) = (sym.connector(), self.face) {
+            let sides: BTreeSet<Side> =
+                (0..sym.pins.len()).map(|p| Orient::PLAIN.apply_angle(sym.pins[p].angle).opposite()).collect();
+            if sides.len() == 1
+                && sides.iter().next() == Some(&face.opposite())
+                && matches!(face, Side::Left | Side::Right)
+            {
+                return Orient::new(0, Some(Mirror::Y));
+            }
+        }
+        Orient::PLAIN
     }
 
     /// The pins of a placed symbol not hanging anything: each named now (its own group).
@@ -1070,6 +1113,8 @@ impl<'a> Layout<'a> {
                 order.iter().map(|(c, o)| self.board.pin_name(*c, *o)).collect::<Vec<_>>()
             );
         }
+        let snap = self.snapshot();
+        let start = ns;
         let mut hung = Vec::new();
         for (i, &(c, own)) in order.iter().enumerate() {
             let last = i + 1 == n;
@@ -1081,7 +1126,24 @@ impl<'a> Layout<'a> {
         }
         let g = self.group(node);
         if !self.named[g] {
-            self.name_group(node);
+            self.quiet += 1;
+            let named = self.name_group(node);
+            self.quiet -= 1;
+            if !named {
+                // The hangers boxed the node's name in: draw again, the name first.
+                self.restore_snapshot(snap);
+                ns = start;
+                self.name_group(node);
+                hung.clear();
+                for (i, &(c, own)) in order.iter().enumerate() {
+                    let last = i + 1 == n;
+                    let inline_first = series(&(c, own)) || boxed(&(c, own));
+                    if self.hang(node, &mut ns, c, own, last, inline_first, lean, st) {
+                        self.d.how.entry(c).or_insert(How::Hang { parent: node.0, pin: node.1, own });
+                        hung.push((c, own));
+                    }
+                }
+            }
         }
         for (c, own) in hung {
             for p in 0..self.sym(c).pins.len() {
@@ -1225,7 +1287,10 @@ impl<'a> Layout<'a> {
         if !wire.is_point() {
             self.add_wire(wire, net);
         }
-        let Some(texts) = self.place_texts(c, at, o) else {
+        self.quiet += 1;
+        let texts = self.place_texts(c, at, o);
+        self.quiet -= 1;
+        let Some(texts) = texts else {
             if dbg {
                 eprintln!("{} at {:?} {:?}: texts", self.sym(c).key, at, o);
             }
@@ -1254,6 +1319,32 @@ impl<'a> Layout<'a> {
         }
         self.d.order.push(c);
         true
+    }
+
+    /// Everything drawn so far, to draw a node's hangers again.
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            mark: self.d.occ.mark(),
+            labels: self.d.labels.len(),
+            powers: self.d.powers.len(),
+            ncs: self.d.ncs.len(),
+            wires: self.d.wires.len(),
+            order: self.d.order.len(),
+            facts: self.d.facts.len(),
+            drawn: self.d.drawn,
+            placed: self.d.placed.clone(),
+            how: self.d.how.clone(),
+            groups: (self.group_of.clone(), self.parent.clone(), self.named.clone()),
+        }
+    }
+
+    fn restore_snapshot(&mut self, s: Snapshot) {
+        self.d.occ.rollback(s.mark);
+        self.d.order.truncate(s.order);
+        self.d.facts.truncate(s.facts);
+        self.d.placed = s.placed;
+        self.d.how = s.how;
+        self.restore(s.labels, s.powers, s.ncs, s.wires, s.drawn, s.groups);
     }
 
     #[allow(clippy::type_complexity)]
@@ -1345,7 +1436,10 @@ impl<'a> Layout<'a> {
                         let groups = (self.group_of.clone(), self.parent.clone(), self.named.clone());
                         if self.body_clear(c, at, o) {
                             self.commit_sym(c, at, o);
-                            if let Some(texts) = self.place_texts(c, at, o) {
+                            self.quiet += 1;
+                            let texts = self.place_texts(c, at, o);
+                            self.quiet -= 1;
+                            if let Some(texts) = texts {
                                 self.d.placed.insert(c, Placed { at, orient: o, texts });
                                 self.quiet += 1;
                                 let named = self.name_group((c, own)) && self.name_free_pins(c, st);
@@ -1410,13 +1504,16 @@ impl<'a> Layout<'a> {
             }
         }
         let mut locked = false;
+        let mut lines = 0;
         for &k in &mine {
             if let Some(l) = self.locks.label.get(&k).cloned() {
+                lines += 1;
                 if self.apply_label_lock(k, &l, net) {
                     locked = true;
                 }
             }
             if let Some(l) = self.locks.power.get(&k).cloned() {
+                lines += 1;
                 if self.apply_power_lock(k, &l, net) {
                     locked = true;
                 }
@@ -1425,6 +1522,10 @@ impl<'a> Layout<'a> {
         if locked {
             self.named[g] = true;
             return true;
+        }
+        if lines > 0 && self.quiet > 0 {
+            // Inside a candidate, the group's locked name has no clean spot: the candidate is refused.
+            return false;
         }
         let kind = self.board.net(net).kind;
         self.trace_pin =
@@ -1498,7 +1599,7 @@ impl<'a> Layout<'a> {
             }
         }
         // At the end of a stub off a pin, out past the group's wire on that line; then across it.
-        for k in 0..8 {
+        for k in 0..12 {
             for (s, p, pg) in self.ports(mine) {
                 let base = self.ray_reach(pg.end, pg.out, net);
                 let stub = base + k as f64 * PITCH;
@@ -1508,7 +1609,7 @@ impl<'a> Layout<'a> {
                 }
             }
         }
-        for k in 1..6 {
+        for k in 1..10 {
             for (s, p, pg) in self.ports(mine) {
                 let across = match pg.out {
                     Side::Left | Side::Right => [Side::Top, Side::Bottom],
@@ -1661,7 +1762,7 @@ impl<'a> Layout<'a> {
         // Upright at the pin or one grid step out first, then pointing out along the pin, then the rest, farther.
         let mut tries: Vec<(f64, Option<Side>)> =
             vec![(0.0, Some(natural)), (PITCH, Some(natural)), (0.0, None), (PITCH, None)];
-        for k in 2..8 {
+        for k in 2..12 {
             tries.push((k as f64 * PITCH, Some(natural)));
             tries.push((k as f64 * PITCH, None));
         }
@@ -1689,6 +1790,28 @@ impl<'a> Layout<'a> {
                     }
                     if self.try_power(net, at, points, flag, (s, p), (pg.end, pg.out, stub)) {
                         return true;
+                    }
+                }
+            }
+        }
+        // Across the pin, as a last resort.
+        for k in 1..10 {
+            for (s, p, pg) in self.ports(mine) {
+                let across = match pg.out {
+                    Side::Left | Side::Right => [Side::Top, Side::Bottom],
+                    _ => [Side::Left, Side::Right],
+                };
+                for side in across {
+                    let base = self.ray_reach(pg.end, side, net);
+                    let stub = base + k as f64 * PITCH;
+                    let at = q(step(pg.end, side, stub));
+                    for points in [natural, side] {
+                        if points == side.opposite() {
+                            continue;
+                        }
+                        if self.try_power(net, at, points, flag, (s, p), (pg.end, side, stub)) {
+                            return true;
+                        }
                     }
                 }
             }
@@ -1769,6 +1892,7 @@ impl<'a> Layout<'a> {
             port: Port::Stub { sym: pin.0, pin: pin.1, side, stub: len },
             locked: None,
             ground: ground && !flag,
+            island: false,
         });
         true
     }
@@ -1781,6 +1905,22 @@ impl<'a> Layout<'a> {
             None => q(step(pg.end, l.side, l.stub)),
         };
         let name = self.net_name(net).to_string();
+        if self.quiet > 0 {
+            let stub = match l.on_wire {
+                Some(_) => None,
+                None => Some((pg.end, l.side, l.stub)),
+            };
+            if !self.try_label(net, &name, at, l.side, Some(pin), stub) {
+                return false;
+            }
+            if let Some(last) = self.d.labels.last_mut() {
+                last.locked = Some(l.at.line);
+                if let Some(off) = l.on_wire {
+                    last.port = Port::Wire { sym: pin.0, pin: pin.1, offset: off };
+                }
+            }
+            return true;
+        }
         let r = font::label_box(&name, at, l.side);
         let base = self.ray_reach(pg.end, l.side, net);
         if l.stub > base + 1e-6 && l.on_wire.is_none() {
@@ -1812,6 +1952,15 @@ impl<'a> Layout<'a> {
             .find(|&s| power_rotate(s, ground) == l.rotate % 360)
             .unwrap_or(if ground { Side::Bottom } else { Side::Top });
         let name = self.net_name(net).to_string();
+        if self.quiet > 0 {
+            if !self.try_power(net, at, points, false, pin, (pg.end, l.side, l.stub)) {
+                return false;
+            }
+            if let Some(last) = self.d.powers.last_mut() {
+                last.locked = Some(l.at.line);
+            }
+            return true;
+        }
         let (graphic, text, _) = power_boxes(at, points, &name, ground, false);
         let base = self.ray_reach(pg.end, l.side, net);
         if l.stub > base + 1e-6 {
@@ -1830,6 +1979,7 @@ impl<'a> Layout<'a> {
             port: Port::Stub { sym: pin.0, pin: pin.1, side: l.side, stub: l.stub },
             locked: Some(l.at.line),
             ground,
+            island: false,
         });
         true
     }
@@ -1866,10 +2016,54 @@ impl<'a> Layout<'a> {
             if mine.is_empty() {
                 continue;
             }
-            if self.flag_off_symbol(n) || self.auto_power(&mine, n, true) {
+            if self.flag_off_symbol(n) || self.auto_power(&mine, n, true) || self.flag_island(n, mine[0]) {
                 self.flagged.insert(n);
+            } else {
+                self.d.facts.push(Fact::error(
+                    "sch.unflagged",
+                    format!(
+                        "{}: no clean spot for its PWR_FLAG, so KiCad's ERC finds its power pins undriven",
+                        self.net_name(n)
+                    ),
+                ));
             }
         }
+    }
+
+    /// The net's power symbol wired to a PWR_FLAG, standing alone under the region's drawing: where no pin and no
+    /// symbol of the net has room for the flag.
+    fn flag_island(&mut self, net: u32, pin: (usize, usize)) -> bool {
+        let Some(d) = self.d.drawn else { return false };
+        self.trace_pin = std::env::var_os("PCBC_SCH_TRACE").is_some_and(|k| k == "ISLAND");
+        let ground = self.board.net(net).kind == NetKind::Ground;
+        let natural = if ground { Side::Bottom } else { Side::Top };
+        for k in 0..40 {
+            for i in 0..20 {
+                let p = q((
+                    crate::geom::snap(d.x0, G) + i as f64 * 2.0 * PITCH,
+                    crate::geom::snap(d.y1, G) + PITCH * (2 + k) as f64,
+                ));
+                let mark = self.d.occ.mark();
+                let saved =
+                    (self.d.labels.len(), self.d.powers.len(), self.d.ncs.len(), self.d.wires.len(), self.d.drawn);
+                let groups = (self.group_of.clone(), self.parent.clone(), self.named.clone());
+                // Far enough apart that the two names do not meet.
+                let gap =
+                    crate::geom::snap((font::width(self.net_name(net)) + font::width("PWR_FLAG")) / 2.0 + 1.5, PITCH);
+                if self.try_power(net, p, natural, false, pin, (p, Side::Right, 0.0)) {
+                    let q2 = q(step(p, Side::Right, gap));
+                    if self.try_power(net, q2, Side::Top, true, pin, (p, Side::Right, gap)) {
+                        if let Some(sym) = self.d.powers.iter_mut().rev().find(|x| !x.flag) {
+                            sym.island = true;
+                        }
+                        return true;
+                    }
+                }
+                self.d.occ.rollback(mark);
+                self.restore(saved.0, saved.1, saved.2, saved.3, saved.4, groups);
+            }
+        }
+        false
     }
 
     /// A flag on a branch off one of the net's power symbols' stubs, where no pin has room.

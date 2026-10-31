@@ -43,12 +43,12 @@ pcbc-cli ──► pcbc-check ─┐
 | `pcbc-cli` | The `pcbc` binary (clap). Every command has `--json`. Its `build.rs` hashes the workspace's sources and standard library into the build identity every stamp carries. | 1 (check, lang, std, explain; migrate-board via tools/) |
 | `pcbc-compile` | Requirements + fab profile → the compiled record (§12): every net's voltage range, clearances per voltage-class pair (IPC-2221C Table 6-1), a part's own pins by the component-lead columns, widths per link and layer from currents (the profile's width standard), vias per layer change, tee leads, single-ended and differential impedance geometry, skew in mm from ps, ratings against the circuit. Every compiled number is `Derived { value, unit, formula, inputs, notes }` or `NotDerived { missing, reason }`. KiCad custom rules from it: with emit (step 5). | 2 |
 | `pcbc-stage` | The pipeline runner: stage inputs → outputs, stamps, the cache, staged replacement (`.prev/`), incremental invalidation by subject. | 2 |
-| `pcbc-sch` | Schematic auto-layout around `schematic.core.star` locks, emitted through `pcbc-kicad`. | 3 |
+| `pcbc-sch` | The sheet (§15): auto-layout from the netlist around `schematic.core.star` locks, one primitive list written as `schematic.gen.star` and, through `pcbc-kicad::sheet`, as `schematic.kicad_sch`; the readability score. Pure: no process, no environment, no file I/O. | 3 |
 | `pcbc-place` | Relational placement legaliser, outline, silk, orientation marks. | 4 |
 | `pcbc-judge` | The legality judge (scene, geometry, grid rules): milliseconds per question, used by the router, `draw` and the fast check. | 5 |
 | `pcbc-route` | The router search and pattern copper. Removable (§1 rule 5). | 5 |
 | `pcbc-verify` | Requirement → checker dispatch: KiCad DRC (generated `.kicad_dru`), ngspice, openEMS, padne, the fast internal inductance and impedance methods. Writes verdicts. | 6 |
-| `pcbc-ext` | `trait Runner` and its adapters: kicad-cli, ngspice, openEMS, padne (container), easyeda2kicad/LCSC fetch. | 6 |
+| `pcbc-ext` | `trait Runner` and its adapters: kicad-cli (step 3: netlist, ERC, SVG of a sheet), ngspice, openEMS, padne (container), easyeda2kicad/LCSC fetch. | 3, 6 |
 | `pcbc-fab`, `pcbc-review` | Gerbers via kicad-cli, BOM/CPL with JLC registration, review pages. | 7 |
 | `pcbc-tool` | The AI session (route, draw, move, rip, check, commit judged by verdict difference). | 8 |
 
@@ -738,3 +738,114 @@ rises; c3_usb on `part.pin_spacing` (the USB-C land), `pair.no_gap` and two temp
    divider solve with pin currents needs them as part data (`pin_current_ua=`?), or the datasheet's own equations
    govern the example.
 
+
+## 15. Step 3, as built: the sheet
+
+`pcbc sch board.star [--json] [--no-kicad]` loads the board (the circuit must load clean, else `sch.not_drawn`), reads
+`schematic.core.star` beside it with its own read log (so editing the core redraws the sheet and stales no other
+stage), draws the sheet, and writes `layout/<board>/`: `schematic.kicad_sch`, `schematic.gen.star`, the project
+library `pcbc.kicad_sym`, `sym-lib-table` and `schematic.kicad_pro`. It then has kicad-cli judge the sheet (§15.4) and
+prints one document (`pcbc.sch/1`): `facts`, `readability`, `kicad` (`netlist`, `erc`, `svg_texts_matched`), `files`,
+`stamp` (with `tools`: kicad-cli's version). The same board gives the same bytes.
+
+### 15.1 The core vocabulary
+
+Each statement checks itself alone in `pcbc-lang` (the 1.27 mm grid, one anchor per line, `KEY.PIN`, one line per key:
+`sch.grid`, `sch.anchors`, `sch.pin_ref`, `sch.duplicate`); what needs the circuit is `pcbc-sch::locks`
+(`sch.unknown`, `sch.relation`, `sch.frame`), a fact at its line, and the sheet is drawn without that line. A sheet
+statement in the board file is `lang.schematic_in_board`; a board statement in the core is `lang.board_in_schematic`.
+
+| Statement | Says | Changed from the Python tree |
+|---|---|---|
+| `SchSheet(paper=, wire_mm=)` | the paper (else the smallest of A4..A0 that holds the drawing inside its border, clear of the title block), the longest wire between two pins | — |
+| `SchNet(net, wire_mm=)` | one net's longest wire | — |
+| `SchRegion(name, members=, title=, at=, row=, col=, outline=)` | a region: its members, its frame's origin, its cell on the region grid | — |
+| `SchPlace(KEY, at= / to=KEY.PIN, pin=, side=, gap= / along= / below=, rotate=, mirror=)` | a pose in its region's frame (the lead anchor's origin is (0, 0)), or a relation | `REF:UNIT` names one unit of a part of several |
+| `SchText(KEY, field=, at=, rotate=, justify=, hide=)` | a Reference or Value field's offset | — |
+| `SchLabel(net, pin=, side=, stub= / at=)` | a label at the end of a stub, or on the group's wire at an offset | `at=` (on the wire) replaces the Python label forms; `align=`/`jog=` dropped (no layout used them) |
+| `SchPower(net, pin=, side=, stub=, rotate=)` | a power symbol | `rotate=` 0/90/180/270 |
+
+`tools/migrate_board.py` writes `schematic.core.star` from `schematic.core.py`, refusing any keyword the Rust table
+does not hold (a `reason=` becomes a comment); the examples carry the converted cores.
+
+### 15.2 The layout (`pcbc-sch`)
+
+One pass, no search over whole sheets. `regions` infers regions from the netlist when the core declares none (an
+anchor is a part of more than two pins or a connector carrying a signal; a passive hangs off the lowest-degree signal
+node; a part on supplies only goes to the anchor its `Path()` station sits beside, else the first on its rail).
+`layout` draws each region in its own frame from its lead anchor: every node's hangers in depth-first order, each at
+the first clean candidate (drops on the side the node leans to, then boxes and connectors, then series parts inline),
+each candidate committed into an occupancy grid (`occ`, 5.08 mm cells, rollback by mark) and refused unless its wire,
+body, fields and the names of its far pins are all clean. A pin is named on a wire of its group (labels both
+directions), else at the end of a stub past the group's own wire, else across the pin; a supply by a power symbol
+(upright, then outward, then any side). A supply KiCad wants driven gets a PWR_FLAG on a branch off one of its power
+symbols, at a pin, or as an island under the region (§15.4). `pack` places the region frames on the region grid (hubs,
+their beside-columns by pin side, tall stacks split outward, lone regions shelf-flowed) and chooses the paper.
+
+**Locks are a fixed point by construction.** A lock is applied at the decision it fixes, and a candidate that holds a
+locked object is accepted only if the lock is clean there; so any set of `schematic.gen.star` lines pasted into the
+core redraws the same sheet (tested: every line alone, all together, and on the node example's core). A relation line
+whose part finds no clean spot on a wire from its node is drawn apart, named at both ends, and is `sch.lock_unmet`.
+
+### 15.3 One writer
+
+The layout's output is a list of primitives (`pcbc_model::prim`: symbol, wire, junction, no-connect, label, rect,
+text). `schematic.gen.star` holds one primitive per line after its lock lines; `schematic.kicad_sch` is written from
+those lines read back (`emit::gen_prims`), and decompiles to them (`pcbc_kicad::sheet::decompile`, which refuses any
+token it does not map): `sch.generator` if either fails. Junctions stand only where three or more ways meet. A core
+relation or cell line is written back verbatim (the drawn pose as a comment), an automatic decision as a `# auto:`
+comment.
+
+### 15.4 Judged by KiCad, through `pcbc-ext`
+
+`KicadCli` runs `sch export netlist` (kicadsexpr), `sch erc` (JSON) and `sch export svg` in a fresh directory with a
+cleared environment, a timeout, and the project's own `sym-lib-table` and `pcbc.kicad_sym`, so no user library is
+read and no library warning is raised. Its version is stamped. A missing kicad-cli is `ext.missing`.
+
+- **Netlist.** KiCad's netlist of the sheet must equal the board's, net by net, pad by pad (`sch.netlist`).
+- **ERC.** Each item is a fact (`sch.erc`, KiCad's severity). Which nets get a PWR_FLAG follows KiCad's default pin map
+  (`eeschema/erc/erc_settings.cpp`, https://gitlab.com/kicad/code/kicad/-/raw/master/eeschema/erc/erc_settings.cpp:
+  power output against output, tri-state, open-collector, open-emitter is an error): a supply (its power symbols'
+  power input pin) or a signal net carrying a part's power input pin, unless a power output drives it. A supply net a
+  part's output drives with no power output is drawn with labels (`sch.supply_as_signal`, a note), since a flag beside
+  that output is an ERC error and no flag leaves the power symbols undriven. The remaining warnings are `pin_to_pin`
+  between EasyEDA symbols' `unspecified` pins.
+- **Readability.** The score is recomputed from the written primitives and the library geometry, never from the
+  layout's bookkeeping; with KiCad's SVG every text box is the one KiCad drew. Hard (each a fact,
+  `sch.readability`): body overlaps, text collisions, wires through text, parts off the paper, region frames, wires
+  over pins, wire overlaps (and junctions where fewer than three ways meet), and the generator's invariants: wire
+  crossings and wires through a body. Soft: labels, the longest distance between two labels of a net, power symbols
+  and flags, power symbols not upright (any rotation: sideways counts), crowded texts, ambiguous names, the smallest
+  body gap and pairs under 2.54 mm, extent, fill and wire length.
+
+**No all-pairs loops.** Every pair test (score, junctions, group wires) goes through grid bins (`bins.rs`); the smallest
+body gap is exact, by a reach that doubles until a gap within it is found. The layout's own index is `occ`.
+
+### 15.5 Measurements (2026-10-31, KiCad 10.0.6, release build, M-series Mac)
+
+`pcbc sch --json`, KiCad's SVG text boxes; c3_usb and node with their converted cores, the others automatic. Python:
+the dev tree's `pcbc sch` on the same boards with its `.py` cores, its readability vector as it prints it ("lint" has no
+Rust counterpart).
+
+| Board (parts) | Rust: errors / netlist / ERC E,W / hard | Rust: labels, partner mm, power symbols, extent mm, paper | Python: hard / labels, partner, power symbols, extent, paper |
+|---|---|---|---|
+| blinky (2) | 0 / equal / 0, 2 / 0 | 1, 0.0, 2, 32.7 × 19.8, A4 | 0 / 1, 0.0, 4, 26.2 × 36.9, A4 |
+| buck (13) | 0 / equal / 0, 12 / 0 | 5, 42.2, 14, 120.6 × 35.0, A4 | 0 / 5, 41.1, 16, 123.7 × 39.1, A4 |
+| c3_usb (19) | 0 / equal / 0, 56 / 0 | 16, 138.1, 52, 75.4 × 210.6, A3 | 0 / 16, 141.7, 32, 183.1 × 139.8, A4 |
+| node (31) | 0 / equal / 0, 74 / 0 | 30, 220.0, 69, 236.1 × 151.9, A4 | 0 / 28, 207.4, 50, 260.9 × 160.1, A3 |
+| DS2 copy (28), auto | 0 / equal / 0, 30 / 0 | 35, 165.3, 21, 223.7 × 88.3, A4 | — |
+| DS2 copy, owner's core | 0 / equal / 0, 30 / 0 | 35, 146.2, 22, 230.0 × 86.1, A4 | 1 (wire AIN3 through the VSS symbol) / 35, 162.2, 23, 311.4 × 87.7, A3 |
+| synthetic (252) | 0 / equal / 0, 168 / 0 | 216, 175.8, 248, 766.4 × 303.8, A1 | — |
+| waist copy (228) | 24 / differs (8 nets) / 8, 183 / 0 | 343, 643.3, 224, 751.5 × 489.4, A1 | 277 (2 body overlaps, 55 text collisions, 43 wires through text, 177 parts off the paper); netlist differs (LK and RVL_M merged); ERC 3 errors (two PWR_FLAGs beside U_REF's outputs, U_5V's L undriven) / 330, 1301.6, 230, 1974.8 × 287.3, A2 (no core: its `schematic.core.py` places `U_REF` without a unit, which the Python tree itself refuses) |
+
+Time (`pcbc sch`, wall): 0.01-0.20 s for the layout alone (DS2 0.01 s, synthetic 0.08 s, waist 0.20 s); 1.3-1.7 s
+with kicad-cli's three runs. Python: 2.9-4.6 s per example, 13 min 14 s on the waist copy. Growth (the ignored `scaling` test): 126 parts 0.04 s, 252
+0.08 s, 504 0.18 s, 1008 0.47 s. One sheet holds about 500 such parts: 504 is `sch.paper` (past A0), 1008 also
+`sch.unplaced`; a board that size needs hierarchical sheets, which step 3 does not draw.
+
+**The waist copy is not clean.** Eight groups find no clean spot for their name (`sch.unnamed`: R_15.1, R_16.2, R_32.2,
+R_37.2, R_45.2, R_48.2, R_66.1, U_ADS.VREFP — the input-filter tangles off J_TAIL and the ADC's reference pin), so
+KiCad's netlist splits those eight nets and its ERC finds the eight pins unconnected. No hard readability finding.
+VCM and MID (driven by U_REF's op-amp outputs) are drawn with labels (`sch.supply_as_signal`). The soft weaknesses
+against the Python sheets: more power symbols per sheet (c3_usb 52 against 32, node 69 against 50: each group of a
+rail is named by its own symbol), many not upright (the count includes sideways symbols), and c3_usb drawn tall (A3) where Python drew A4.

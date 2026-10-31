@@ -521,6 +521,7 @@ fn row(profile: &str, r: &Lit) -> Result<ImpedanceRow, BuildError> {
         z_ohm,
         width_mm: get("width_mm").and_then(Lit::as_f64).unwrap_or_default(),
         gap_mm,
+        ref_h_mm: get("ref_h_mm").and_then(Lit::as_f64).unwrap_or_default(),
         cite: get("source").and_then(Lit::as_str).unwrap_or_default().into(),
     })
 }

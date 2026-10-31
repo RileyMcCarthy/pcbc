@@ -249,6 +249,11 @@ const ROW_KEYS: &[Field] = &[
     req("z_ohm", Ty::Num(Unit::Ohm), "impedance"),
     req("width_mm", Ty::Num(Unit::Mm), "track width"),
     opt("gap_mm", Ty::Num(Unit::Mm), "pair gap (diff only)"),
+    req(
+        "ref_h_mm",
+        Ty::Num(Unit::Mm),
+        "the dielectric between the track and its reference plane the row was solved over; the row holds only on outer copper whose reference is that far",
+    ),
     req("source", Ty::Text, "the fab's calculator or table"),
 ];
 

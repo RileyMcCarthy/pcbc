@@ -158,9 +158,59 @@ pub(crate) fn pairs(
         if let Some(g) = gap_mm {
             gap(r, g, (p, n), &allowed, stack, env, volts, facts);
         }
+        // The row holds only where it was solved: outer copper whose reference is the row's height away. Elsewhere
+        // a pair that writes no gap has none (the gap is required there).
+        let row_off = |layer: &str, em: bool| -> Option<String> {
+            let rw = row?;
+            let h = if em || !stack.is_outer(layer) {
+                None
+            } else {
+                stack.reference(layer, reference.as_deref()).ok().map(|rf| (rf.h, rf.layer))
+            };
+            match h {
+                Some((h, _)) if rw.holds_over(h) => None,
+                Some((h, l)) => Some(format!(
+                    "{layer}'s reference {l} is {} mm away, and fab {}'s {} ohm row was solved over {} mm ({})",
+                    r4(h),
+                    fab.name,
+                    rw.z_ohm,
+                    rw.ref_h_mm,
+                    rw.cite
+                )),
+                None => Some(format!(
+                    "{layer} is not outer copper over a plane, and fab {}'s {} ohm row was solved for outer copper over {} mm ({})",
+                    fab.name, rw.z_ohm, rw.ref_h_mm, rw.cite
+                )),
+            }
+        };
+        let mut off_row: Vec<String> = Vec::new();
         let mut derived_any = false;
         let mut buildable = false;
         for (layer, em) in &run {
+            if let Some(why) = row_off(layer, *em) {
+                let mut line = if *em {
+                    em_line(r, layer, "coupled microstrip", zd.value, None)
+                } else {
+                    CompiledLine {
+                        req: r.id.clone(),
+                        layer: layer.clone(),
+                        reference: None,
+                        structure: "coupled microstrip".into(),
+                        z_target: zd.value,
+                        width: Outcome::missing(&[], ""),
+                        gap_mm: None,
+                        band: None,
+                        em_check: false,
+                    }
+                };
+                line.width = Outcome::missing(
+                    &["gap_mm="],
+                    format!("the pair writes no gap and its row does not hold here: {why}"),
+                );
+                out.push(line);
+                off_row.push(why);
+                continue;
+            }
             if *em {
                 out.push(em_line(r, layer, "coupled microstrip", zd.value, gap_mm.as_ref().map(|g| g.value)));
                 continue;
@@ -282,6 +332,19 @@ pub(crate) fn pairs(
                 }
             };
             out.push(line);
+        }
+        if !off_row.is_empty() {
+            facts.push(crate::on(
+                r,
+                Fact::error(
+                    "pair.row_geometry",
+                    format!(
+                        "{}: no gap_mm=, and the profile's row it would take does not hold on every layer it may run on: {}; the gap is required there",
+                        r.id,
+                        off_row.join("; ")
+                    ),
+                ),
+            ));
         }
         if derived_any && !buildable {
             facts.push(crate::on(

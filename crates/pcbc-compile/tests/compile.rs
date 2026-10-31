@@ -872,3 +872,56 @@ fn a_board_names_its_width_standard_over_the_profiles() {
     assert!((width(&own, req, 0, "B.Cu") - 0.781).abs() < 0.0006, "{}", width(&own, req, 0, "B.Cu"));
     assert!((width(&compile("jlcpcb_2l_1oz", path), req, 0, "B.Cu") - 1.090).abs() < 0.002);
 }
+
+/// A pair with no gap takes the profile's published row only where the row was solved: JLC04161H-7628's 90 ohm row is
+/// JITX's `symmetric_routing_layers` layer 0, outer copper over the 0.2104 mm prepreg
+/// (https://docs.jitx.com/en/4.0/_modules/jitxlib/jlcpcb/JLC04161H_7628.html). On F.Cu over In1.Cu it gives 0.2332 mm
+/// at 0.15 mm; on F.Cu referenced to a plane on In2.Cu (about 1.29 mm away) it does not hold, so the gap is required
+/// there: `pair.row_geometry`, and no width credited to the fab's solver.
+#[test]
+fn a_pair_takes_the_profiles_row_only_over_the_geometry_it_was_solved_for() {
+    let pair = |planes: &str| {
+        compile(
+            "jlcpcb_4l_1oz",
+            &format!("P = Net(\"D_P\")\nM = Net(\"D_N\")\nResistor(\"R1\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = P, p2 = M)\nPair(\"D_P\", \"D_N\", z_diff_ohm = 90, z_tol_pct = 10, skew_ps = 10, uncoupled_mm = 1, reference = \"GND\", layers = [\"F.Cu\"], source = \"x\")\n{planes}"),
+        )
+    };
+    let over_in1 = pair("Plane(\"GND\", \"In1.Cu\")\n");
+    let l = over_in1.compiled.lines.iter().find(|l| l.layer == "F.Cu").unwrap();
+    assert_eq!(value(&l.width), 0.2332, "{l:#?}");
+    assert!(over_in1.facts.iter().all(|f| f.code != "pair.row_geometry"), "{:#?}", over_in1.facts);
+    let over_in2 = pair("Plane(\"GND\", \"In2.Cu\")\n");
+    let l = over_in2.compiled.lines.iter().find(|l| l.layer == "F.Cu").unwrap();
+    assert!(l.width.derived().is_none() && l.gap_mm.is_none(), "{l:#?}");
+    let f = over_in2.facts.iter().find(|f| f.code == "pair.row_geometry").expect("the row does not hold");
+    assert_eq!(f.severity, pcbc_model::Severity::Error);
+    assert!(f.message.contains("solved over 0.2104 mm"), "{}", f.message);
+}
+
+/// Pins found too close on copper pcbc can only hold by a superset are an error, never a pass: the true gap is not
+/// derived (owner, 2026-10-31, L: a clearance compile cannot derive stops the build). The 48 V LDO's VIN pad, a
+/// rounded rectangle with a chamfered corner, is 0.4 mm (at least) from GND where A7 asks 0.5 mm.
+#[test]
+fn pins_too_close_on_superset_copper_stop_the_build() {
+    let chamfered = MOD.replace(
+        "(pad \"1\" smd rect (at -1 0) (size 0.6 1))",
+        "(pad \"1\" smd roundrect (at -1 0) (size 0.6 1) (roundrect_rratio 0.25) (chamfer_ratio 0.2) (chamfer top_left))",
+    );
+    assert_ne!(chamfered, MOD);
+    let part = PART.replace("LDO1", "LDO2");
+    let hv = "HV = Power(\"HV\")\nLDO2 = part(\"parts/ldo2\")\nLDO2(\"U9\", VIN = HV, GND = GND, VOUT = V3)\nRail(\"HV\", nominal = 48, tol_pct = 5, source = \"x\")\n";
+    let out = compile_with(
+        "jlcpcb_2l_1oz",
+        hv,
+        &[
+            ("parts/ldo2/part.star", &part),
+            ("parts/ldo2/ldo.kicad_sym", SYM),
+            ("parts/ldo2/ldo.kicad_mod", &chamfered),
+            ("parts/ldo2/ldo.step", "3D"),
+        ],
+        Some("Board(fab = jlcpcb_2l_1oz, altitude_m = 100, source = \"x\")"),
+    );
+    let f = out.facts.iter().find(|f| f.code == "part.pin_spacing_bound").unwrap_or_else(|| panic!("{:#?}", out.facts));
+    assert_eq!(f.severity, pcbc_model::Severity::Error);
+    assert!(f.message.contains("the build stops"), "{}", f.message);
+}

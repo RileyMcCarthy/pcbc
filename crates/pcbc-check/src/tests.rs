@@ -605,15 +605,22 @@ fn a_fab_profile_is_checked_key_by_key() {
     assert_eq!(codes(&missing), ["lang.missing_argument"]);
     let free = fab_board("4.5", "via_fill = \"not offered\"", "");
     assert_eq!(codes(&free), ["lang.type"], "via_fill is an IPC-4761 type");
-    let row =
-        fab_board("4.5", "rows = [{\"structure\": \"diff\", \"z_ohm\": 90, \"width_mm\": 0.2, \"source\": \"x\"}]", "");
+    let row = fab_board(
+        "4.5",
+        "rows = [{\"structure\": \"diff\", \"z_ohm\": 90, \"width_mm\": 0.2, \"ref_h_mm\": 0.2, \"source\": \"x\"}]",
+        "",
+    );
     assert_eq!(codes(&row), ["fab.row"], "a diff row names its gap");
     let odd = fab_board(
         "4.5",
-        "rows = [{\"structure\": \"coplanar-ish\", \"z_ohm\": 90, \"width_mm\": 0.2, \"source\": \"x\"}]",
+        "rows = [{\"structure\": \"coplanar-ish\", \"z_ohm\": 90, \"width_mm\": 0.2, \"ref_h_mm\": 0.2, \"source\": \"x\"}]",
         "",
     );
     assert_eq!(codes(&odd), ["lang.type"]);
+    // A row says what it was solved over: without its reference height it would hold on any layer.
+    let unplaced =
+        fab_board("4.5", "rows = [{\"structure\": \"se\", \"z_ohm\": 50, \"width_mm\": 0.2, \"source\": \"x\"}]", "");
+    assert_eq!(codes(&unplaced), ["lang.missing_argument"]);
     let filled = fab_board(
         "4.5",
         "via_fill = \"VII\", cite = {\"via_fill\": \"acme order form\"}",

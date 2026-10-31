@@ -150,7 +150,17 @@ pub struct ImpedanceRow {
     pub z_ohm: f64,
     pub width_mm: f64,
     pub gap_mm: Option<f64>,
+    /// The dielectric between the track and its reference plane the row was solved over: the row holds only on
+    /// outer copper whose reference is that far (JLC's rows are JITX's layer 0, the outer layer over its prepreg).
+    pub ref_h_mm: f64,
     pub cite: String,
+}
+
+impl ImpedanceRow {
+    /// Whether the row holds on outer copper whose reference plane is `h_mm` away.
+    pub fn holds_over(&self, h_mm: f64) -> bool {
+        (self.ref_h_mm - h_mm).abs() < 1e-6
+    }
 }
 
 /// What the assembly service needs on every placed part.

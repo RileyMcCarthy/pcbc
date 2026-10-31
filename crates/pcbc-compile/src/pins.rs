@@ -129,12 +129,12 @@ pub(crate) fn check(design: &Design, volts: &Voltages, facts: &mut Vec<Fact>) ->
         }
         if !bound.is_empty() {
             let msg = format!(
-                "{} ({}): measured on pad copper pcbc draws as a superset, these pins' gap is at least what is shown, which is under the voltage's spacing, so the true gap is not judged: {}",
+                "{} ({}): measured on pad copper pcbc can only hold by a superset, these pins' gap is at least what is shown, which is under the voltage's spacing: the true gap is not derived, so the build stops until the land is drawn in copper pcbc measures exactly: {}",
                 inst.reference,
                 part.name,
                 bound.iter().map(|g| line(g)).collect::<Vec<_>>().join("; ")
             );
-            push(Fact::warning("part.pin_spacing_bound", msg), &bound);
+            push(Fact::error("part.pin_spacing_bound", msg), &bound);
         }
         if rec.judged > 0 || !rec.not_judged.is_empty() {
             out.push(rec);

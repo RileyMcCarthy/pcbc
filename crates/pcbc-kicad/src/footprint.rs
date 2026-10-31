@@ -67,9 +67,37 @@ fn pad_copper(p: &Sexp, (w, h): (f64, f64)) -> (Vec<Convex>, bool) {
         }
         "roundrect" => {
             let r = ratio("roundrect_rratio").clamp(0.0, 0.5) * w.min(h);
-            // A chamfered corner cuts copper away: the rounded rectangle is then a superset.
-            let chamfered = ratio("chamfer_ratio") > 0.0 && p.child("chamfer").is_some_and(|c| c.items().len() > 1);
-            (vec![Convex::rect(w - 2.0 * r, h - 2.0 * r, r)], !chamfered)
+            let corners: Vec<&str> = p
+                .child("chamfer")
+                .map(|c| c.items().iter().skip(1).filter_map(Sexp::text).collect())
+                .unwrap_or_default();
+            let c = ratio("chamfer_ratio").clamp(0.0, 0.5) * w.min(h);
+            if c <= 0.0 || corners.is_empty() {
+                return (vec![Convex::rect(w - 2.0 * r, h - 2.0 * r, r)], true);
+            }
+            if r > 0.0 {
+                // Rounded corners beside sharp chamfers are no polygon swept by one radius: the rounded rectangle
+                // holds it (a superset).
+                return (vec![Convex::rect(w - 2.0 * r, h - 2.0 * r, r)], false);
+            }
+            // Square corners and chamfers: the copper is the rectangle with those corners cut, a convex polygon.
+            let (x, y) = (w / 2.0, h / 2.0);
+            let mut pts = Vec::new();
+            // KiCad's corner names in the pad's frame (y down), walked round the rectangle.
+            for (name, (cx, cy), (ax, ay), (bx, by)) in [
+                ("top_left", (-x, -y), (0.0, 1.0), (1.0, 0.0)),
+                ("top_right", (x, -y), (-1.0, 0.0), (0.0, 1.0)),
+                ("bottom_right", (x, y), (0.0, -1.0), (-1.0, 0.0)),
+                ("bottom_left", (-x, y), (1.0, 0.0), (0.0, -1.0)),
+            ] {
+                if corners.contains(&name) {
+                    pts.push((cx + ax * c, cy + ay * c));
+                    pts.push((cx + bx * c, cy + by * c));
+                } else {
+                    pts.push((cx, cy));
+                }
+            }
+            (vec![Convex::new(pts, 0.0)], true)
         }
         "trapezoid" => {
             // (rect_delta dx dy) widens one side and narrows the other: the box of the wider side holds it.
@@ -126,8 +154,17 @@ fn pad_copper(p: &Sexp, (w, h): (f64, f64)) -> (Vec<Convex>, bool) {
                         (Some(a), Some(b)) => out.push(Convex::new(vec![a, b], r)),
                         _ => exact = false,
                     },
-                    // An arc and anything else: held by the hull of the points it names, a superset only when it does
-                    // not bulge past them, so the gap is not exact.
+                    // An arc: the circle through its three points, walked from start through mid to end by a polygon
+                    // whose sides touch the arc from outside, then its hull swept by half the stroke: a superset (the
+                    // hull fills the chord), never a subset.
+                    Some("gr_arc") => match (pt("start"), pt("mid"), pt("end")) {
+                        (Some(a), Some(m), Some(b)) => {
+                            exact = false;
+                            out.push(Convex::new(hull(&arc_outside(a, m, b)), r));
+                        }
+                        _ => exact = false,
+                    },
+                    // Anything else: held by the hull of the points it names, not exact.
                     _ => {
                         let pts: Vec<(f64, f64)> = prim.items().iter().skip(1).filter_map(pair).collect();
                         if !pts.is_empty() {
@@ -142,6 +179,35 @@ fn pad_copper(p: &Sexp, (w, h): (f64, f64)) -> (Vec<Convex>, bool) {
         // rect, and a shape KiCad may add: its box.
         other => (vec![Convex::rect(w, h, 0.0)], other == "rect"),
     }
+}
+
+/// Points whose hull holds the arc from `a` through `m` to `b`: the arc's circle walked in steps of at most 15
+/// degrees, each step's points pushed out by 1/cos(half the step) so the polygon's sides lie outside the arc. Three
+/// points on a line are their segment.
+fn arc_outside(a: (f64, f64), m: (f64, f64), b: (f64, f64)) -> Vec<(f64, f64)> {
+    let d = 2.0 * (a.0 * (m.1 - b.1) + m.0 * (b.1 - a.1) + b.0 * (a.1 - m.1));
+    if d.abs() < 1e-12 {
+        return vec![a, m, b];
+    }
+    let sq = |p: (f64, f64)| p.0 * p.0 + p.1 * p.1;
+    let cx = (sq(a) * (m.1 - b.1) + sq(m) * (b.1 - a.1) + sq(b) * (a.1 - m.1)) / d;
+    let cy = (sq(a) * (b.0 - m.0) + sq(m) * (a.0 - b.0) + sq(b) * (m.0 - a.0)) / d;
+    let rad = ((a.0 - cx).powi(2) + (a.1 - cy).powi(2)).sqrt();
+    let ang = |p: (f64, f64)| (p.1 - cy).atan2(p.0 - cx);
+    let tau = std::f64::consts::TAU;
+    let (t0, tm, t1) = (ang(a), ang(m), ang(b));
+    // The sweep from a to b that passes m.
+    let ccw = |from: f64, to: f64| (to - from).rem_euclid(tau);
+    let sweep = if ccw(t0, tm) <= ccw(t0, t1) { ccw(t0, t1) } else { ccw(t0, t1) - tau };
+    let n = ((sweep.abs() / 15f64.to_radians()).ceil() as usize).max(1);
+    let step = sweep / n as f64;
+    let out_r = rad / (step.abs() / 2.0).cos();
+    let mut pts = vec![a, b];
+    for i in 0..=n {
+        let t = t0 + step * i as f64;
+        pts.push((cx + out_r * t.cos(), cy + out_r * t.sin()));
+    }
+    pts
 }
 
 /// A footprint: its pads, its `LCSC Part`, its 3D models.
@@ -265,5 +331,53 @@ mod tests {
     #[test]
     fn refuses_kicad5() {
         assert!(read_footprint_pads("(module X (pad 1 smd rect))").is_err());
+    }
+
+    /// A square-cornered pad with chamfers is its polygon, exact: chamfers on the far corners leave the facing edges,
+    /// so the gap is the facing edges' (refutation round 3: 0.1 mm, once only a bound).
+    #[test]
+    fn a_chamfered_square_pad_is_exact_and_its_far_chamfers_keep_the_facing_gap() {
+        let p = read_footprint_pads(
+            r#"(footprint "X"
+                (pad "1" smd roundrect (at -0.45 0) (size 0.8 0.8) (roundrect_rratio 0) (chamfer_ratio 0.25) (chamfer top_left bottom_left))
+                (pad "2" smd roundrect (at 0.45 0) (size 0.8 0.8) (roundrect_rratio 0) (chamfer_ratio 0.25) (chamfer top_right bottom_right)))"#,
+        )
+        .unwrap();
+        let (g, exact) = p[0].gap(&p[1]);
+        assert!(exact && (g - 0.1).abs() < 1e-9, "{g} {exact}");
+        // A chamfer cuts its corner away: pad 2 lies below and to the right, so its nearest copper on pad 1 is the
+        // bottom-right corner; cut 0.2 each way, the nearest point is (-0.25, 0.4), not (-0.05, 0.4).
+        let q = read_footprint_pads(
+            r#"(footprint "X"
+                (pad "1" smd roundrect (at -0.45 0) (size 0.8 0.8) (roundrect_rratio 0) (chamfer_ratio 0.25) (chamfer bottom_right))
+                (pad "2" smd rect (at 0.45 2) (size 0.8 0.8)))"#,
+        )
+        .unwrap();
+        let (g2, exact2) = q[0].gap(&q[1]);
+        assert!(exact2 && (g2 - (0.3f64.powi(2) + 1.2f64.powi(2)).sqrt()).abs() < 1e-9, "{g2}");
+        // Rounded corners beside a chamfer: held by the rounded rectangle, not exact.
+        let r = read_footprint_pads(
+            r#"(footprint "X" (pad "1" smd roundrect (at 0 0) (size 0.8 0.8) (roundrect_rratio 0.25) (chamfer_ratio 0.25) (chamfer top_left)) (pad "2" smd rect (at 2 0) (size 0.8 0.8)))"#,
+        )
+        .unwrap();
+        assert!(!r[0].gap(&r[1]).1);
+    }
+
+    /// An arc in a custom pad is held by a polygon outside it: an r = 0.6 arc through 180 degrees bulges to x = -0.6,
+    /// past the hull of its three points (-0.5796 at the mid point); the gap to a pad whose edge is at x = -0.77 is at
+    /// most the true 0.12 mm (refutation round 3: 0.1404 was reported "at least" and passed).
+    #[test]
+    fn an_arc_in_a_custom_pad_is_held_from_outside() {
+        let p = read_footprint_pads(
+            r#"(footprint "X"
+                (pad "1" smd custom (at 0 0) (size 0.005 0.005) (options (clearance outline) (anchor circle))
+                  (primitives (gr_arc (start -0.519615 0.3) (mid -0.579555 -0.155291) (end -0.3 -0.519615) (width 0.1))))
+                (pad "2" smd rect (at -1.17 0) (size 0.8 0.8)))"#,
+        )
+        .unwrap();
+        let (g, exact) = p[0].gap(&p[1]);
+        assert!(!exact);
+        assert!(g <= 0.12 + 1e-9, "{g}: the measured gap must not exceed the true one");
+        assert!(g > 0.11, "{g}: the polygon is close to the arc");
     }
 }

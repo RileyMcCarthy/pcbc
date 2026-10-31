@@ -38,6 +38,8 @@ pub(crate) struct Shared {
     pub part_index: RefCell<BTreeMap<String, usize>>,
     pub board_globals: Globals,
     pub part_globals: Globals,
+    /// What `schematic.core.star` records (`Mode::SchCore`).
+    pub sch: RefCell<pcbc_model::sch::SchCore>,
 }
 
 /// The message of an error whose fact is already recorded: whoever catches it records nothing more.
@@ -54,6 +56,8 @@ pub(crate) enum Mode {
     Board,
     Library(String),
     Part,
+    /// `schematic.core.star`: only the schematic's decisions (docs/rust-architecture.md §15).
+    SchCore,
 }
 
 #[derive(ProvidesStaticType)]
@@ -188,8 +192,33 @@ impl Ctx {
                     "part.star: {name}() is a board statement; part.star declares one Component()"
                 )));
             }
-            (Mode::Board | Mode::Library(_), Role::PartFile) => {
+            (Mode::Board | Mode::Library(_) | Mode::SchCore, Role::PartFile) => {
                 return Err(other(format!("{name}() is part.star's; a board loads a part with part(\"dir\")")));
+            }
+            (Mode::Library(file), Role::Schematic) => {
+                return Err(other(format!(
+                    "{file}: {name}() at the top level of a loaded file; a loaded file defines values and functions, and schematic.core.star states the sheet's decisions"
+                )));
+            }
+            (Mode::Board, Role::Schematic) => {
+                let f = Fact::error(
+                    "lang.schematic_in_board",
+                    format!("{name}() is schematic layout; the board file holds the circuit and its physics, and the sheet's decisions are schematic.core.star's, beside it"),
+                )
+                .at(Some(at))
+                .trace(trace);
+                self.shared.fact(f);
+                return Ok(Value::new_none());
+            }
+            (Mode::SchCore, Role::Circuit | Role::Requirement | Role::Board) => {
+                let f = Fact::error(
+                    "lang.board_in_schematic",
+                    format!("{name}() is the board file's; schematic.core.star holds the sheet's decisions only (SchSheet, SchNet, SchRegion, SchPlace, SchText, SchLabel, SchPower)"),
+                )
+                .at(Some(at))
+                .trace(trace);
+                self.shared.fact(f);
+                return Ok(Value::new_none());
             }
             _ => {}
         }
@@ -200,6 +229,8 @@ impl Ctx {
             let mut f = Fact::error(code, message).at(Some(at.clone())).trace(trace.clone());
             if stmt.role == Role::Board {
                 f = f.subject(Subject::Board);
+            } else if stmt.role == Role::Requirement {
+                f = f.subject(Subject::Spec { statement: stmt.name.to_string() });
             }
             self.shared.fact(f);
             if stops {

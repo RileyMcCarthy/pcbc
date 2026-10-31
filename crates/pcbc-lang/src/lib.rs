@@ -7,6 +7,7 @@ mod build;
 mod builtins;
 mod ctx;
 pub mod lit;
+mod sch;
 mod stdlib;
 pub mod table;
 mod values;
@@ -21,10 +22,11 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
+pub use sch::{load_schematic, SchLoad};
 pub use stdlib::file as stdlib_file;
 pub use stdlib::names as stdlib_names;
 
-fn shared(root: &Path, source: String) -> Rc<Shared> {
+pub(crate) fn shared(root: &Path, source: String) -> Rc<Shared> {
     Rc::new(Shared {
         root: root.to_path_buf(),
         reads: RefCell::new(Default::default()),
@@ -36,6 +38,7 @@ fn shared(root: &Path, source: String) -> Rc<Shared> {
         part_index: RefCell::new(Default::default()),
         board_globals: GlobalsBuilder::standard().with(builtins::board_builtins).with(builtins::board_values).build(),
         part_globals: GlobalsBuilder::standard().with(builtins::part_builtins).build(),
+        sch: RefCell::new(Default::default()),
     })
 }
 
@@ -131,7 +134,7 @@ pub fn stdlib_exports() -> Vec<serde_json::Value> {
 }
 
 /// A Starlark error as a fact: its own span when it has one, else the innermost frame of its call stack.
-fn starlark_fact(e: &starlark::Error, file: &str) -> Fact {
+pub(crate) fn starlark_fact(e: &starlark::Error, file: &str) -> Fact {
     let span = e.span().map(span_of);
     let span = span.or_else(|| e.call_stack().frames.iter().rev().find_map(|f| f.location.as_ref()).map(span_of));
     let message = e.without_diagnostic().to_string();

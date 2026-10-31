@@ -257,6 +257,9 @@ pub struct PartDef {
     /// The value printed on the sheet (`15uH`); a generic passive's is per instance.
     pub value: Option<String>,
     pub symbol_file: Option<String>,
+    /// The symbol as the sheet draws it: its units' pins and graphics, and its text for the sheet's library. None when
+    /// the symbol did not load (`part.symbol` says why).
+    pub symbol: Option<crate::symbol::SymbolDef>,
     pub footprint_file: Option<String>,
     pub pins: Vec<Pin>,
     pub pads: Vec<Pad>,

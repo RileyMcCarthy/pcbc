@@ -17,6 +17,8 @@ const CHECK_SCHEMA: &str = "pcbc.check/1";
 const COMPILE_SCHEMA: &str = "pcbc.compile/1";
 /// The version of `pcbc part pins --json`'s shape.
 const PART_SCHEMA: &str = "pcbc.part/1";
+/// The version of `pcbc sch --json`'s shape.
+const SCH_SCHEMA: &str = "pcbc.sch/1";
 
 #[derive(Parser)]
 #[command(name = "pcbc", version, about = "PCBs from a physics spec, checked by validated tools")]
@@ -56,11 +58,15 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Lay out the schematic (migration step 3).
+    /// Lay out the schematic around schematic.core.star's decisions, write it under layout/<board>/, and check it
+    /// with KiCad: its netlist must be the board's, its ERC clean, its readability numbers hard 0.
     Sch {
         board: PathBuf,
         #[arg(long)]
         json: bool,
+        /// Skip KiCad (the netlist, the ERC and its drawing's text boxes are then not checked, and the output says so).
+        #[arg(long)]
+        no_kicad: bool,
     },
     /// Place the parts (migration step 4).
     Place {
@@ -147,7 +153,7 @@ fn main() -> ExitCode {
         Command::Explain { code, json } => explain(code.as_deref(), json),
         Command::Compile { board, json } => compile(&board, json),
         Command::Part { action: PartCommand::Pins { part, json } } => part_pins(&part, json),
-        Command::Sch { .. } => not_yet("sch", "3"),
+        Command::Sch { board, json, no_kicad } => sch(&board, json, no_kicad),
         Command::Place { .. } => not_yet("place", "4"),
         Command::Route { .. } => not_yet("route", "5"),
         Command::Verify { .. } => not_yet("verify", "6"),
@@ -550,6 +556,176 @@ fn check(board: &Path, json: bool) -> ExitCode {
         );
     }
     if report.ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+/// `pcbc sch`: the sheet, its files, and KiCad's judgement of it.
+fn sch(board: &Path, json: bool, no_kicad: bool) -> ExitCode {
+    let design = pcbc_lang::load_board(board);
+    let mut facts = pcbc_check::circuit_facts(&design);
+    let circuit_errors = facts.iter().any(Fact::is_error);
+    let load = pcbc_lang::load_schematic(board);
+    facts.extend(load.facts.iter().cloned());
+    let mut reads = design.reads.clone();
+    reads.extend(load.reads.iter().map(|(k, v)| (k.clone(), v.clone())));
+    let title = board.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "board".into());
+    let out_dir = board.parent().unwrap_or(Path::new(".")).join("layout").join(&title);
+    let mut files: Vec<String> = Vec::new();
+    let mut readability = serde_json::Value::Null;
+    let mut kicad = serde_json::json!({ "checked": false });
+    let mut tools = BTreeMap::new();
+    if circuit_errors || design.stopped {
+        facts.push(Fact::error(
+            "sch.not_drawn",
+            "the circuit does not load clean (the errors above): the sheet is not drawn",
+        ));
+    } else if let Some(power) = &load.power {
+        let out = pcbc_sch::draw(&pcbc_sch::Inputs {
+            design: &design,
+            core: &load.core,
+            power: [&power.ground, &power.supply, &power.flag],
+            title: &title,
+        });
+        facts.extend(out.facts.iter().cloned());
+        let written = [
+            ("schematic.kicad_sch", &out.sheet),
+            ("schematic.gen.star", &out.gen),
+            (pcbc_sch::LIBRARY_FILE, &out.library),
+            ("sym-lib-table", &out.sym_lib_table),
+            ("schematic.kicad_pro", &out.project),
+        ];
+        let mut vector = out.readability.clone();
+        if let Err(e) = std::fs::create_dir_all(&out_dir) {
+            facts.push(Fact::error("sch.write", format!("{}: {e}", out_dir.display())));
+        } else {
+            for (name, text) in written {
+                let p = out_dir.join(name);
+                match std::fs::write(&p, text) {
+                    Ok(()) => files.push(p.display().to_string()),
+                    Err(e) => facts.push(Fact::error("sch.write", format!("{}: {e}", p.display()))),
+                }
+            }
+        }
+        if !no_kicad {
+            match pcbc_ext::KicadCli::find() {
+                Err(f) => facts.push(f),
+                Ok(cli) => {
+                    use pcbc_ext::Runner;
+                    match cli.version() {
+                        Ok(v) => {
+                            tools.insert(v.tool.clone(), v.version.clone());
+                        }
+                        Err(f) => facts.push(f),
+                    }
+                    let inputs = pcbc_ext::SheetFiles {
+                        sheet: "schematic.kicad_sch",
+                        files: vec![
+                            pcbc_ext::Input { name: "schematic.kicad_sch", bytes: out.sheet.as_bytes() },
+                            pcbc_ext::Input { name: pcbc_sch::LIBRARY_FILE, bytes: out.library.as_bytes() },
+                            pcbc_ext::Input { name: "sym-lib-table", bytes: out.sym_lib_table.as_bytes() },
+                            pcbc_ext::Input { name: "schematic.kicad_pro", bytes: out.project.as_bytes() },
+                        ],
+                    };
+                    let netlist = match cli.sch_netlist(&inputs) {
+                        Ok(actual) => {
+                            let diffs = pcbc_sch::compare_netlists(&out.expected, &actual);
+                            let equal = diffs.is_empty();
+                            facts.extend(diffs);
+                            serde_json::json!(if equal { "equal" } else { "differs" })
+                        }
+                        Err(f) => {
+                            facts.push(f);
+                            serde_json::json!("not checked")
+                        }
+                    };
+                    let erc = match cli.sch_erc(&inputs) {
+                        Ok(items) => {
+                            let rows: Vec<(String, String, String, Vec<String>)> = items
+                                .iter()
+                                .map(|i| (i.severity.clone(), i.kind.clone(), i.description.clone(), i.items.clone()))
+                                .collect();
+                            let ef = pcbc_sch::erc_facts(&rows);
+                            let errors = ef.iter().filter(|f| f.is_error()).count();
+                            let warnings = ef.len() - errors;
+                            let mut by_kind: BTreeMap<String, usize> = BTreeMap::new();
+                            for i in &items {
+                                *by_kind.entry(format!("{}:{}", i.severity, i.kind)).or_default() += 1;
+                            }
+                            facts.extend(ef);
+                            serde_json::json!({ "errors": errors, "warnings": warnings, "by_kind": by_kind })
+                        }
+                        Err(f) => {
+                            facts.push(f);
+                            serde_json::Value::Null
+                        }
+                    };
+                    let mut svg_matched = serde_json::Value::Null;
+                    match cli.sch_svg(&inputs) {
+                        Ok(svg) => {
+                            let paper =
+                                pcbc_model::sch::Paper::parse(&out.header.paper).unwrap_or(pcbc_model::sch::Paper::A4);
+                            let (v, matched) =
+                                pcbc_sch::score::score(&out.board, &out.prims, paper, &out.members, Some(&svg));
+                            // The hard numbers KiCad's drawing gives replace the model's.
+                            facts.retain(|f| f.code != "sch.readability");
+                            pcbc_sch::hard_facts(&v, &mut facts);
+                            vector = v;
+                            svg_matched = serde_json::json!(matched);
+                        }
+                        Err(f) => facts.push(f),
+                    }
+                    kicad = serde_json::json!({ "checked": true, "netlist": netlist, "erc": erc, "svg_texts_matched": svg_matched });
+                }
+            }
+        }
+        readability = serde_json::to_value(&vector).unwrap_or_default();
+    }
+    pcbc_check::sort_facts(&mut facts);
+    let count = |s: pcbc_model::Severity| facts.iter().filter(|f| f.severity == s).count();
+    let errors = count(pcbc_model::Severity::Error);
+    let stamp = Stamp::new("sch", VERSION, BUILD, &reads, BTreeMap::new(), BTreeMap::new()).with_tools(tools);
+    if json {
+        print_json(&serde_json::json!({
+            "schema": SCH_SCHEMA,
+            "ok": errors == 0,
+            "board": board.display().to_string(),
+            "summary": {
+                "errors": errors,
+                "warnings": count(pcbc_model::Severity::Warning),
+                "notes": count(pcbc_model::Severity::Note),
+            },
+            "facts": facts,
+            "readability": readability,
+            "kicad": kicad,
+            "files": files,
+            "stamp": stamp,
+        }));
+    } else {
+        print_facts(&facts);
+        if let Some(line) = readability.as_object().map(|_| ()) {
+            let _ = line;
+            println!(
+                "readability: hard {} | labels {}, partner {} mm, power symbols {}, extent {:?} mm, paper {} (text boxes: {})",
+                readability["hard"], readability["labels"], readability["label_partner_mm"], readability["power_symbols"], readability["extent_mm"], readability["paper"], readability["text_source"]
+            );
+        }
+        println!("kicad: {kicad}");
+        for f in &files {
+            println!("wrote {f}");
+        }
+        println!(
+            "{}: {} error(s), {} warning(s), {} note(s); stamp {}",
+            if errors == 0 { "ok" } else { "failed" },
+            errors,
+            count(pcbc_model::Severity::Warning),
+            count(pcbc_model::Severity::Note),
+            &stamp.sha[..12]
+        );
+    }
+    if errors == 0 {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)

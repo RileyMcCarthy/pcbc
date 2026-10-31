@@ -49,19 +49,54 @@ impl fmt::Display for PadRef {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Subject {
     Board,
-    Net { net: String },
-    Rail { net: String },
-    Path { net: String, stations: Vec<PadRef> },
-    Pair { p: String, n: String },
-    Bus { nets: Vec<String> },
-    Loop { pads: Vec<PadRef> },
-    Pad { pad: PadRef },
-    NetToNet { victim: String, aggressor: String },
-    Domains { a: Vec<String>, b: Vec<String> },
-    Grounds { a: String, b: String },
-    Part { reference: String },
-    Library { part: String },
-    File { path: String },
+    Net {
+        net: String,
+    },
+    Rail {
+        net: String,
+    },
+    Path {
+        net: String,
+        stations: Vec<PadRef>,
+    },
+    Pair {
+        p: String,
+        n: String,
+    },
+    Bus {
+        nets: Vec<String>,
+    },
+    Loop {
+        pads: Vec<PadRef>,
+    },
+    Pad {
+        pad: PadRef,
+    },
+    NetToNet {
+        victim: String,
+        aggressor: String,
+    },
+    Domains {
+        a: Vec<String>,
+        b: Vec<String>,
+    },
+    Grounds {
+        a: String,
+        b: String,
+    },
+    Part {
+        reference: String,
+    },
+    Library {
+        part: String,
+    },
+    File {
+        path: String,
+    },
+    /// A requirement statement that did not bind or build: its subject is not known, and it is the spec's.
+    Spec {
+        statement: String,
+    },
 }
 
 impl Subject {
@@ -83,6 +118,7 @@ impl Subject {
             Subject::Part { reference } => reference.clone(),
             Subject::Library { part } => part.clone(),
             Subject::File { path } => path.clone(),
+            Subject::Spec { statement } => statement.clone(),
         }
     }
 }

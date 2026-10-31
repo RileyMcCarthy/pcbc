@@ -11,8 +11,11 @@ pub mod fact;
 pub mod geom;
 pub mod num;
 pub mod part;
+pub mod prim;
+pub mod sch;
 pub mod spec;
 pub mod stamp;
+pub mod symbol;
 pub mod verdict;
 
 pub use codes::{explain, CODES};
@@ -25,6 +28,7 @@ pub use part::{
 };
 pub use spec::{merged, PadRef, ReqBody, Requirement, Subject};
 pub use stamp::{sha256, ReadLog, Stamp};
+pub use symbol::{Bounds, SymbolDef, SymbolField, SymbolPin, SymbolUnit};
 pub use verdict::{Property, Stage, Status, Verdict};
 
 use serde::{Deserialize, Serialize};

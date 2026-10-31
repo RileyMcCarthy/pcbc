@@ -20,6 +20,9 @@ pub struct Stamp {
     /// The stamps of the stages this one read, by stage name.
     pub inputs: BTreeMap<String, String>,
     pub options: BTreeMap<String, String>,
+    /// The external tools the stage ran, by name, with the version each reported.
+    #[serde(default)]
+    pub tools: BTreeMap<String, String>,
     /// sha-256 over everything above, in a fixed order.
     pub sha: String,
 }
@@ -54,8 +57,22 @@ impl Stamp {
             reads: reads.clone(),
             inputs,
             options,
+            tools: BTreeMap::new(),
             sha: sha256(text.as_bytes()),
         }
+    }
+
+    /// The stamp with the tools the stage ran: each tool's version enters the hash.
+    pub fn with_tools(mut self, tools: BTreeMap<String, String>) -> Stamp {
+        let mut text = format!("{}\n", self.sha);
+        for (k, v) in &tools {
+            text.push_str(&format!("tool {k} {v}\n"));
+        }
+        if !tools.is_empty() {
+            self.sha = sha256(text.as_bytes());
+        }
+        self.tools = tools;
+        self
     }
 }
 
@@ -77,6 +94,8 @@ mod tests {
             Stamp::new("check", "0.1.0", "b1", &other_reads, none(), none()),
             Stamp::new("check", "0.1.0", "b1", &reads, BTreeMap::from([("load".into(), "x".into())]), none()),
             Stamp::new("check", "0.1.0", "b1", &reads, none(), BTreeMap::from([("fast".into(), "1".into())])),
+            Stamp::new("check", "0.1.0", "b1", &reads, none(), none())
+                .with_tools(BTreeMap::from([("kicad-cli".into(), "10.0.6".into())])),
         ] {
             assert_ne!(changed.sha, base.sha, "{changed:?}");
         }

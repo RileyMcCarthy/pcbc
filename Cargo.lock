@@ -1082,8 +1082,10 @@ dependencies = [
  "clap",
  "pcbc-check",
  "pcbc-compile",
+ "pcbc-ext",
  "pcbc-lang",
  "pcbc-model",
+ "pcbc-sch",
  "serde",
  "serde_json",
  "sha2",
@@ -1097,6 +1099,16 @@ dependencies = [
  "pcbc-lang",
  "pcbc-model",
  "serde",
+]
+
+[[package]]
+name = "pcbc-ext"
+version = "0.1.0"
+dependencies = [
+ "pcbc-kicad",
+ "pcbc-model",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1125,6 +1137,18 @@ dependencies = [
 name = "pcbc-model"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "pcbc-sch"
+version = "0.1.0"
+dependencies = [
+ "pcbc-kicad",
+ "pcbc-lang",
+ "pcbc-model",
  "serde",
  "serde_json",
  "sha2",

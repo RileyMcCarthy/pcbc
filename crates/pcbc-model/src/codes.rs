@@ -38,6 +38,7 @@ const E: &[Severity] = &[Severity::Error];
 const W: &[Severity] = &[Severity::Warning];
 const N: &[Severity] = &[Severity::Note];
 const EN: &[Severity] = &[Severity::Error, Severity::Note];
+const EW: &[Severity] = &[Severity::Error, Severity::Warning];
 
 pub const CODES: &[Code] = &[
     Code::new("cli.not_yet", E, "The command is not in the Rust tool yet; the fact names the migration step that brings it."),
@@ -49,6 +50,31 @@ pub const CODES: &[Code] = &[
     Code::new("lang.unknown_keyword", E, "The statement takes no such keyword."),
     Code::new("lang.keyword_elsewhere", E, "The keyword is a property of another subject; the fact names where it lives (docs/physics-subjects.md)."),
     Code::new("lang.missing_argument", E, "A required argument is absent."),
+    Code::new("lang.schematic_in_board", E, "A schematic statement (SchPlace, SchRegion, …) in the board file: the board is the circuit and its physics, and the sheet's decisions live in schematic.core.star beside it."),
+    Code::new("lang.board_in_schematic", E, "A board statement in schematic.core.star: that file holds the sheet's decisions only."),
+    Code::new("sch.grid", E, "A schematic position or stub off the 1.27 mm grid KiCad connects on."),
+    Code::new("sch.pin_ref", E, "A schematic pin is written KEY.PIN (the reference, or REF:UNIT, a dot, a pin's name or number)."),
+    Code::new("sch.duplicate", E, "Two schematic.core.star lines lock one fact (one SchPlace per symbol, one SchRegion per name, one SchText per field, one SchLabel or SchPower per pin, one SchNet per net, one SchSheet), or a region names a member twice."),
+    Code::new("sch.anchors", E, "A SchPlace with more than one anchor (at=, to=, along=, below=), a keyword its anchor does not take (pin= is to='s; side= and gap= are to='s and along='s), or a SchRegion with at= and row=/col=."),
+    Code::new("sch.region_name", E, "A region named auto-… is the layout's region of that anchor; its anchor must be among its members."),
+    Code::new("ext.missing", W, "An external tool pcbc validates with is not installed (or not where PCBC_<TOOL> names): what it would have checked is not checked, and the output says so."),
+    Code::new("ext.failed", E, "An external tool ran and did not give the result pcbc asked for; the fact carries what it said."),
+    Code::new("ext.timeout", E, "An external tool ran past its time limit and was stopped."),
+    Code::new("sch.not_drawn", E, "The sheet is not drawn: the circuit it would draw has an error (load, bindings, references, nets, a part's symbol or footprint)."),
+    Code::new("sch.no_symbol", E, "A part has no symbol the sheet can draw (part.symbol says why)."),
+    Code::new("sch.unknown", E, "A schematic.core.star line names a part, unit, pin or net the board does not have, or a part of several units by its reference where one unit is meant (REF:UNIT)."),
+    Code::new("sch.frame", E, "A pose (SchPlace(at=)) for a symbol in no declared region (a pose is in its region's frame), or a relation to a symbol of another region."),
+    Code::new("sch.relation", E, "A relation no drawing can meet: a target pin on no net, a pin= on another net than its target's, a part with no pin on the target's net, a label on a supply or a power symbol on a signal, attachments that go round in a circle."),
+    Code::new("sch.unplaced", E, "The layout found no clean place for a symbol within its reach; the sheet leaves it out (so its netlist is short)."),
+    Code::new("sch.unnamed", E, "The layout found no clean spot for a group's label or power symbol near its pins; the group carries no name (so KiCad names its net itself)."),
+    Code::new("sch.text_crowded", W, "A symbol's Reference and Value have no clean spot; they are drawn where they collide, and the score counts it."),
+    Code::new("sch.region_overlap", E, "Two regions' frames overlap on the sheet (a locked origin, SchRegion(at=), named where one is)."),
+    Code::new("sch.paper", E, "The drawing does not fit the paper (SchSheet(paper=), or the largest pcbc picks) inside its border and clear of its title block."),
+    Code::new("sch.generator", E, "A generator defect: gen's primitive lines do not read back, or the written sheet does not decompile to them."),
+    Code::new("sch.readability", E, "A hard readability finding on the drawn sheet (an overlap, a wire through text, over a pin or along another wire, a part off the paper, a region frame, a wire crossing or through a symbol); with KiCad, judged on KiCad's own drawing."),
+    Code::new("sch.netlist", E, "KiCad's netlist of the sheet differs from the board's: a net split, joined, missing a pad, carrying another, or named otherwise."),
+    Code::new("sch.erc", EW, "A finding of KiCad's ERC on the sheet, at KiCad's severity (pin_to_pin warnings are the symbols' own pin types)."),
+    Code::new("sch.write", E, "A sheet file could not be written."),
     Code::new("fab.stack", E, "A Fab() stack is not copper and dielectric alternating from F.Cu to B.Cu with inner layers In1.Cu, In2.Cu, …"),
     Code::new("fab.row", E, "A Fab() impedance row: a diff row names its gap_mm, an se row has none."),
     Code::new("fab.via", E, "The via a Fab() places (via_drill_mm, via_diameter_mm) is under the profile's own via limits."),

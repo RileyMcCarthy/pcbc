@@ -109,6 +109,58 @@ impl fmt::Display for Sexp {
     }
 }
 
+impl Sexp {
+    /// The text in KiCad's own layout: one list per line, tab-indented, a list of atoms alone on one line. Reads back
+    /// to an equal value.
+    pub fn pretty(&self, indent: usize) -> String {
+        let mut out = String::new();
+        self.pretty_into(indent, &mut out);
+        out
+    }
+
+    fn pretty_into(&self, indent: usize, out: &mut String) {
+        let tabs = "\t".repeat(indent);
+        match self {
+            Sexp::List(items) if items.iter().any(|i| matches!(i, Sexp::List(_))) => {
+                out.push_str(&tabs);
+                out.push('(');
+                let mut first = true;
+                let mut lists = Vec::new();
+                for item in items {
+                    if let Sexp::List(_) = item {
+                        lists.push(item);
+                    } else if lists.is_empty() {
+                        if !first {
+                            out.push(' ');
+                        }
+                        out.push_str(&item.to_string());
+                        first = false;
+                    } else {
+                        lists.push(item);
+                    }
+                }
+                for l in lists {
+                    out.push('\n');
+                    match l {
+                        Sexp::List(_) => l.pretty_into(indent + 1, out),
+                        _ => {
+                            out.push_str(&"\t".repeat(indent + 1));
+                            out.push_str(&l.to_string());
+                        }
+                    }
+                }
+                out.push('\n');
+                out.push_str(&tabs);
+                out.push(')');
+            }
+            other => {
+                out.push_str(&tabs);
+                out.push_str(&other.to_string());
+            }
+        }
+    }
+}
+
 /// Parse one top-level expression (a KiCad file is one list).
 pub fn parse(text: &str) -> Result<Sexp, SexpError> {
     let mut p = Parser { chars: text.chars().peekable(), line: 1 };
@@ -226,6 +278,14 @@ mod tests {
         assert_eq!(s.arg(0), Some("passive"));
         assert_eq!(s.child("name").and_then(|n| n.arg(0)), Some("A \"x\""));
         assert_eq!(s.child("at").and_then(|a| a.items()[1].number()), Some(1.27));
+    }
+
+    #[test]
+    fn pretty_text_reads_back_to_the_same_value() {
+        let s = parse("(symbol \"R\" (pin passive line (at 0 3.81 270) (length 1.27)) (in_bom yes) \"tail\")").unwrap();
+        let text = s.pretty(1);
+        assert!(text.starts_with("\t(symbol \"R\""), "{text}");
+        assert_eq!(parse(&text).unwrap(), s);
     }
 
     #[test]

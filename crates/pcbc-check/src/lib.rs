@@ -188,6 +188,25 @@ pub(crate) fn on(req: &Requirement, f: Fact) -> Fact {
     f.at(Some(req.at.clone())).subject(req.subject.clone()).trace(req.trace.clone()).req(&req.id)
 }
 
+/// The facts about what the schematic draws: loading, the circuit (bindings, references, nets) and the part library
+/// (each symbol and footprint, the pin → pad map). The sheet stage stops on an error among these, and on nothing else:
+/// a missing physics input is the spec's, and the sheet is the netlist's.
+pub fn circuit_facts(design: &Design) -> Vec<Fact> {
+    let mut facts: Vec<Fact> = design
+        .load_facts
+        .iter()
+        .filter(|f| !matches!(f.subject, Some(pcbc_model::Subject::Spec { .. })))
+        .cloned()
+        .collect();
+    if !design.stopped {
+        let idx = Index::new(design);
+        circuit::check(&idx, &mut facts);
+        library::check(&idx, &mut facts);
+    }
+    sort_facts(&mut facts);
+    facts
+}
+
 pub fn check(design: &Design) -> Report {
     let mut facts: Vec<Fact> = design.load_facts.clone();
     let mut registrations = Vec::new();

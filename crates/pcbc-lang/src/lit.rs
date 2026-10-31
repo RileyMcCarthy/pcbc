@@ -224,6 +224,10 @@ fn check_as(call: &str, f: &Field, v: &Lit) -> Result<(), BindError> {
         Ty::Counts => {
             matches!(v, Lit::List(items) if items.iter().all(|i| matches!(i, Lit::Int(x) if u32::try_from(*x).is_ok())))
         }
+        Ty::Point => {
+            matches!(v, Lit::List(items) if items.len() == 2 && items.iter().all(|i| i.as_f64().is_some_and(f64::is_finite)))
+        }
+        Ty::Angle(set) => matches!(v, Lit::Int(i) if set.contains(i)),
     };
     if ok {
         Ok(())

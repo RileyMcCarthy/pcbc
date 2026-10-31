@@ -14,6 +14,8 @@ pcbc-kicad = { path = "crates/pcbc-kicad" }
 pcbc-lang = { path = "crates/pcbc-lang" }
 pcbc-check = { path = "crates/pcbc-check" }
 pcbc-compile = { path = "crates/pcbc-compile" }
+pcbc-ext = { path = "crates/pcbc-ext" }
+pcbc-sch = { path = "crates/pcbc-sch" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"

@@ -1,7 +1,8 @@
-//! `.kicad_sym` → pins: name, electrical type, unit, and the pad numbers each name lands on.
+//! `.kicad_sym` → pins: name, electrical type, unit, and the pad numbers each name lands on; and the symbol as the
+//! sheet draws it (`read_symbol_def`): each unit's pins and graphics in the library frame, its fields, and its text.
 
 use crate::sexp::{parse, Sexp};
-use pcbc_model::Pin;
+use pcbc_model::{Bounds, Pin, SymbolDef, SymbolField, SymbolPin, SymbolUnit};
 use std::fmt;
 
 #[derive(Debug)]
@@ -86,6 +87,197 @@ fn add_pin(pin: &Sexp, unit: u32, pins: &mut Vec<Pin>, split: &mut Vec<String>) 
     pins.push(Pin { name, pads: vec![number.to_string()], etype, unit, optional, role: None });
 }
 
+/// The first symbol of a library file as the sheet draws it: every unit's pins (shared unit-0 pins on each), the box
+/// of its graphics, its fields and its text. A symbol that `extends` another is refused: its drawing is in a file pcbc
+/// did not read.
+pub fn read_symbol_def(text: &str) -> Result<SymbolDef, SymbolError> {
+    let lib = parse(text).map_err(|e| SymbolError(format!("not an S-expression: {e}")))?;
+    if lib.head() != Some("kicad_symbol_lib") {
+        return Err(SymbolError("not a kicad_symbol_lib".into()));
+    }
+    let main = lib.child("symbol").ok_or_else(|| SymbolError("no symbol in the library".into()))?;
+    symbol_def(main)
+}
+
+/// One `(symbol …)` node as the sheet draws it.
+pub fn symbol_def(main: &Sexp) -> Result<SymbolDef, SymbolError> {
+    let name = main.arg(0).unwrap_or_default().to_string();
+    if main.child("extends").is_some() {
+        return Err(SymbolError(format!("symbol {name:?} extends another symbol, whose drawing is not in this file")));
+    }
+    // Sub-symbols NAME_<unit>_<style>: unit 0 is drawn on every unit, style 0 in both body styles; style 2 (De Morgan)
+    // is not drawn.
+    let mut subs: Vec<(u32, u32, &Sexp)> = Vec::new();
+    for child in main.children("symbol") {
+        let sub = child.arg(0).unwrap_or_default();
+        let tail = sub.strip_prefix(name.as_str()).and_then(|r| r.strip_prefix('_')).unwrap_or(sub);
+        let mut parts = tail.rsplitn(2, '_');
+        let style = parts.next().and_then(|s| s.parse().ok());
+        let unit = parts.next().and_then(|s| s.rsplit('_').next()).and_then(|s| s.parse().ok());
+        if let (Some(u), Some(s)) = (unit, style) {
+            subs.push((u, s, child));
+        }
+    }
+    let count = subs.iter().map(|(u, _, _)| *u).max().unwrap_or(0).max(1);
+    let mut units = Vec::new();
+    for unit in 1..=count {
+        let mut pins: Vec<SymbolPin> = Vec::new();
+        let mut graphics: Option<Bounds> = None;
+        for (u, s, node) in &subs {
+            if (*u != 0 && *u != unit) || *s > 1 {
+                continue;
+            }
+            for item in node.items() {
+                match item.head() {
+                    Some("pin") => {
+                        if let Some(p) = symbol_pin(item) {
+                            if !pins.iter().any(|q| q.number == p.number) {
+                                pins.push(p);
+                            }
+                        }
+                    }
+                    Some(_) => {
+                        if let Some(b) = graphic_bounds(item) {
+                            graphics = Some(graphics.map_or(b, |g| g.union(b)));
+                        }
+                    }
+                    None => {}
+                }
+            }
+        }
+        units.push(SymbolUnit { unit, pins, graphics });
+    }
+    if units.iter().all(|u| u.pins.is_empty()) && main.child("power").is_none() {
+        return Err(SymbolError(format!("symbol {name:?} has no pins")));
+    }
+    let hidden = |node: Option<&Sexp>| {
+        node.is_some_and(|n| {
+            n.items().iter().any(|i| i.text() == Some("hide"))
+                || n.child("hide").is_some_and(|h| h.arg(0) != Some("no"))
+        })
+    };
+    let pin_names = main.child("pin_names");
+    let pin_name_offset = pin_names
+        .and_then(|n| n.child("offset"))
+        .and_then(|o| o.items().get(1))
+        .and_then(Sexp::number)
+        .unwrap_or(0.508);
+    let fields = main
+        .children("property")
+        .map(|p| {
+            let at = p.child("at");
+            let num = |i: usize| at.and_then(|a| a.items().get(i)).and_then(Sexp::number).unwrap_or(0.0);
+            let effects = p.child("effects");
+            let justify = effects
+                .and_then(|e| e.child("justify"))
+                .map(|j| {
+                    j.items()[1..]
+                        .iter()
+                        .filter_map(Sexp::text)
+                        .filter(|w| *w == "left" || *w == "right")
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .unwrap_or_default();
+            SymbolField {
+                name: p.arg(0).unwrap_or_default().to_string(),
+                value: p.arg(1).unwrap_or_default().to_string(),
+                at: (num(1), num(2)),
+                angle: num(3),
+                hidden: hidden(Some(p)) || hidden(effects),
+                justify,
+            }
+        })
+        .collect();
+    Ok(SymbolDef {
+        name: name.clone(),
+        text: main.pretty(0),
+        power: main.child("power").is_some(),
+        units,
+        pin_names_hidden: hidden(pin_names),
+        pin_name_offset,
+        pin_numbers_hidden: hidden(main.child("pin_numbers")),
+        fields,
+    })
+}
+
+fn symbol_pin(pin: &Sexp) -> Option<SymbolPin> {
+    let number = pin.child("number").and_then(|n| n.arg(0))?.to_string();
+    let at = pin.child("at")?;
+    let n = |i: usize| at.items().get(i).and_then(Sexp::number);
+    let angle = n(3).unwrap_or(0.0).round().rem_euclid(360.0) as u32;
+    let hidden = pin.items().iter().any(|i| i.text() == Some("hide"))
+        || pin.child("hide").is_some_and(|h| h.arg(0) != Some("no"));
+    Some(SymbolPin {
+        number,
+        name: pin.child("name").and_then(|n| n.arg(0)).unwrap_or_default().to_string(),
+        etype: pin.arg(0).unwrap_or("unspecified").to_string(),
+        at: (n(1)?, n(2)?),
+        angle,
+        length: pin.child("length").and_then(|l| l.items().get(1)).and_then(Sexp::number).unwrap_or(2.54),
+        hidden,
+    })
+}
+
+/// The box of one drawn item of a sub-symbol (lines, rectangles, arcs, circles, curves, text), or None.
+fn graphic_bounds(item: &Sexp) -> Option<Bounds> {
+    let pt = |node: Option<&Sexp>| -> Option<(f64, f64)> {
+        let n = node?;
+        Some((n.items().get(1)?.number()?, n.items().get(2)?.number()?))
+    };
+    let from = |pts: &[(f64, f64)]| -> Option<Bounds> {
+        let (first, rest) = pts.split_first()?;
+        Some(rest.iter().fold(Bounds::point(first.0, first.1), |b, p| b.union(Bounds::point(p.0, p.1))))
+    };
+    match item.head()? {
+        "rectangle" => from(&[pt(item.child("start"))?, pt(item.child("end"))?]),
+        "polyline" | "bezier" => {
+            let pts: Vec<(f64, f64)> = item.child("pts")?.children("xy").filter_map(|xy| pt(Some(xy))).collect();
+            from(&pts)
+        }
+        "arc" => {
+            let pts: Vec<(f64, f64)> = ["start", "mid", "end"].iter().filter_map(|k| pt(item.child(k))).collect();
+            from(&pts)
+        }
+        "circle" => {
+            let (cx, cy) = pt(item.child("center"))?;
+            let r = item.child("radius")?.items().get(1)?.number()?;
+            Some(Bounds::new(cx - r, cy - r, cx + r, cy + r))
+        }
+        "text" => {
+            let (x, y) = pt(item.child("at"))?;
+            let s = item.arg(0).unwrap_or_default();
+            let half = 0.6 * s.chars().count() as f64;
+            Some(Bounds::new(x - half, y - 0.8, x + half, y + 0.8))
+        }
+        _ => None,
+    }
+}
+
+/// `node`, the main symbol, renamed: its own name and its sub-symbols' prefix (KiCad names a sub-symbol by its parent).
+pub fn renamed_symbol(node: &Sexp, name: &str) -> Sexp {
+    let old = node.arg(0).unwrap_or_default().to_string();
+    let Sexp::List(items) = node else { return node.clone() };
+    let mut out = items.clone();
+    if out.len() > 1 {
+        out[1] = Sexp::Str(name.to_string());
+    }
+    let short = name.rsplit(':').next().unwrap_or(name).to_string();
+    let old_short = old.rsplit(':').next().unwrap_or(&old).to_string();
+    for item in out.iter_mut() {
+        if item.head() == Some("symbol") {
+            if let Sexp::List(sub) = item {
+                if let Some(Sexp::Str(s)) = sub.get_mut(1) {
+                    if let Some(rest) = s.strip_prefix(old_short.as_str()) {
+                        *s = format!("{short}{rest}");
+                    }
+                }
+            }
+        }
+    }
+    Sexp::List(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +308,45 @@ mod tests {
         let lib = r#"(kicad_symbol_lib (symbol "D" (symbol "D_1_1" (pin output line (name "OUT") (number "1")))
             (symbol "D_2_1" (pin output line (name "OUT") (number "7")))))"#;
         assert_eq!(read_symbol_pins(lib).unwrap().split_names, ["OUT"]);
+    }
+
+    #[test]
+    fn a_symbol_def_draws_each_unit_with_the_shared_pins() {
+        let def = read_symbol_def(LIB).unwrap();
+        assert_eq!(def.units.len(), 2);
+        let a: Vec<&str> = def.units[0].pins.iter().map(|p| p.number.as_str()).collect();
+        let b: Vec<&str> = def.units[1].pins.iter().map(|p| p.number.as_str()).collect();
+        assert_eq!(a, ["5", "3", "6"]);
+        assert_eq!(b, ["5", "2", "7", "8"]);
+        assert!(crate::parse(&def.text).is_ok());
+    }
+
+    #[test]
+    fn a_symbol_def_reads_geometry_fields_and_hiding() {
+        let lib = r#"(kicad_symbol_lib (symbol "R" (pin_numbers (hide yes)) (pin_names (offset 0))
+            (property "Reference" "R" (at 2.032 0 90) (effects (font (size 1.27 1.27))))
+            (property "Footprint" "" (at 0 0 0) (hide yes) (effects (font (size 1.27 1.27))))
+            (symbol "R_0_1" (rectangle (start -1.016 -2.54) (end 1.016 2.54)))
+            (symbol "R_1_1" (pin passive line (at 0 3.81 270) (length 1.27) (name "" ) (number "1"))
+                            (pin passive line (at 0 -3.81 90) (length 1.27) (name "") (number "2")))))"#;
+        let def = read_symbol_def(lib).unwrap();
+        assert!(def.pin_numbers_hidden && !def.pin_names_hidden);
+        assert_eq!(def.pin_name_offset, 0.0);
+        let u = &def.units[0];
+        assert_eq!(u.graphics, Some(Bounds::new(-1.016, -2.54, 1.016, 2.54)));
+        assert_eq!(u.pins[0].at, (0.0, 3.81));
+        assert_eq!(u.pins[0].angle, 270);
+        assert!(def.field("Footprint").unwrap().hidden && !def.field("Reference").unwrap().hidden);
+        assert_eq!(def.field("Reference").unwrap().angle, 90.0);
+    }
+
+    #[test]
+    fn renaming_a_symbol_renames_its_sub_symbols() {
+        let s = crate::parse(r#"(symbol "GND" (power) (symbol "GND_0_1" (polyline)) (symbol "GND_1_1"))"#).unwrap();
+        let r = renamed_symbol(&s, "pcbc:GND_2");
+        assert_eq!(r.arg(0), Some("pcbc:GND_2"));
+        let subs: Vec<&str> = r.children("symbol").filter_map(|c| c.arg(0)).collect();
+        assert_eq!(subs, ["GND_2_0_1", "GND_2_1_1"]);
     }
 
     #[test]

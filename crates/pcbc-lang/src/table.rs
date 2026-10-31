@@ -57,6 +57,10 @@ pub enum Ty {
     Pair2(Unit),
     /// A list of whole numbers.
     Counts,
+    /// A point `(x, y)` in millimetres, either sign (a position on the schematic sheet).
+    Point,
+    /// A whole number of degrees, one of these.
+    Angle(&'static [i64]),
 }
 
 impl Ty {
@@ -87,6 +91,8 @@ impl Ty {
             Ty::Cites(k) => format!("dict of citations keyed by {}", k.join(", ")),
             Ty::Pair2(u) => format!("(x, y) in {}", u.symbol()),
             Ty::Counts => "list of whole numbers".into(),
+            Ty::Point => "(x, y) in mm".into(),
+            Ty::Angle(a) => format!("degrees, one of {}", a.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")),
         }
     }
 
@@ -125,6 +131,8 @@ impl Ty {
             Ty::Cites(k) => json!({ "kind": "dict", "key_enum": k, "values": { "kind": "string", "non_empty": true } }),
             Ty::Pair2(u) => json!({ "kind": "tuple", "len": 2, "of": num(u, Some(0.0), true, None) }),
             Ty::Counts => json!({ "kind": "list", "of": { "kind": "integer", "min": 0 } }),
+            Ty::Point => json!({ "kind": "tuple", "len": 2, "of": { "kind": "number", "unit": "mm" } }),
+            Ty::Angle(a) => json!({ "kind": "integer", "unit": "deg", "enum": a }),
         }
     }
 }
@@ -204,6 +212,8 @@ pub enum Role {
     Board,
     Value,
     PartFile,
+    /// A decision of `schematic.core.star` (docs/rust-architecture.md §15): only that file states it.
+    Schematic,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -774,6 +784,111 @@ pub const STATEMENTS: &[Stmt] = &[
             RATINGS[4],
         ],
         elsewhere: &[("kind", "through-hole is read off the footprint's pads")],
+    },
+    Stmt {
+        name: "SchSheet",
+        role: Role::Schematic,
+        subject: "sheet",
+        doc: "The sheet: the paper (absent: the smallest that holds the drawing) and the longest wire drawn between two pins before their net is joined by labels instead (absent: 25.4 mm).",
+        positional: &[],
+        variadic: None,
+        named: &[
+            opt("paper", Ty::Word(pcbc_model::sch::Paper::WORDS), "A4, A3, A2 or A1, landscape"),
+            opt("wire_mm", Ty::NumZero(Unit::Mm), "the sheet's wire limit (0: labels only)"),
+        ],
+        elsewhere: &[],
+    },
+    Stmt {
+        name: "SchNet",
+        role: Role::Schematic,
+        subject: "net",
+        doc: "One net's wire limit on the sheet.",
+        positional: &[req("net", Ty::Text, "the net")],
+        variadic: None,
+        named: &[req("wire_mm", Ty::NumZero(Unit::Mm), "the longest wire drawn for it (0: labels only)")],
+        elsewhere: &[],
+    },
+    Stmt {
+        name: "SchRegion",
+        role: Role::Schematic,
+        subject: "sheet",
+        doc: "A titled group of sheet symbols, outlined by a dashed box. members= is closed and is membership's one home (a part of several units by its reference stands for every unit no other region names; one unit is REF:UNIT). The origin is at= in sheet mm, or a grid cell row=/col=, or left to the layout. A name starting auto- is the layout's own region of that anchor.",
+        positional: &[req("name", Ty::Text, "the region's name")],
+        variadic: None,
+        named: &[
+            req("members", Ty::Strs, "every sheet symbol of the region, and no other"),
+            opt("title", Ty::Str, "the title drawn over the box (absent: the name)"),
+            opt("at", Ty::Point, "the region's origin (its box's top-left corner) on the sheet, on the 1.27 mm grid"),
+            opt("row", Ty::Count, "the grid row"),
+            opt("col", Ty::Count, "the grid column"),
+            opt("outline", Ty::Bool, "draw the box and title (absent: drawn when the sheet has more than one region)"),
+        ],
+        elsewhere: &[],
+    },
+    Stmt {
+        name: "SchPlace",
+        role: Role::Schematic,
+        subject: "sheet",
+        doc: "A sheet symbol's pose or relation, by at most one anchor: at= (its origin from its region's origin; rotate=, mirror= absent are 0 and none), to= (it hangs off that pin by its pin on that net, or by pin=), along= (it hangs beside that part on the net of that pin), below= (it stands under that part), or none (it is its region's anchor). rotate= and mirror= fix the turn.",
+        positional: &[req("key", Ty::Text, "the reference, or REF:UNIT for one unit of a part of several")],
+        variadic: None,
+        named: &[
+            opt("at", Ty::Point, "the symbol origin, from its region's origin, on the 1.27 mm grid"),
+            opt("to", Ty::Text, "KEY.PIN it hangs off"),
+            opt("pin", Ty::Text, "its own pin that hangs there (absent: its pin on that net)"),
+            opt("along", Ty::Text, "KEY.PIN beside which it hangs, on that pin's net"),
+            opt("below", Ty::Text, "the KEY it stands under"),
+            opt("side", Ty::Word(pcbc_model::sch::Side::WORDS), "with to= or along=: the side it hangs toward"),
+            opt("gap", Ty::NumZero(Unit::Mm), "with to= or along=: the wire from the target, at least this long"),
+            opt("rotate", Ty::Angle(&[0, 90, 180, 270]), "degrees counter-clockwise"),
+            opt("mirror", Ty::Word(&["x", "y"]), "x flips top and bottom, y flips left and right"),
+        ],
+        elsewhere: &[("align", "not in the Rust sheet: a relation is to=, along= or below=")],
+    },
+    Stmt {
+        name: "SchText",
+        role: Role::Schematic,
+        subject: "sheet",
+        doc: "A Reference or Value as it is seen: at= from the symbol origin in sheet axes, rotate 0 (reads across) or 90 (reads up), justify as drawn (absent: centred), hide.",
+        positional: &[req("key", Ty::Text, "the sheet symbol"), req("field", Ty::Word(&["Reference", "Value"]), "Reference or Value")],
+        variadic: None,
+        named: &[
+            req("at", Ty::Point, "from the symbol origin, mm"),
+            opt("rotate", Ty::Angle(&[0, 90]), "0 reads across, 90 reads up"),
+            opt("justify", Ty::Word(&["left", "right"]), "as drawn; absent: centred"),
+            opt("hide", Ty::Bool, "not drawn"),
+        ],
+        elsewhere: &[],
+    },
+    Stmt {
+        name: "SchLabel",
+        role: Role::Schematic,
+        subject: "sheet",
+        doc: "The label naming a signal net of a pin's group: at the end of a wire of stub= mm leaving pin= toward side= (its text reads on toward side=), or on the group's wire at= from the pin's end, reading toward side=.",
+        positional: &[req("net", Ty::Text, "the net (the pin's)")],
+        variadic: None,
+        named: &[
+            req("pin", Ty::Text, "KEY.PIN"),
+            req("side", Ty::Word(pcbc_model::sch::Side::WORDS), "the side the stub leaves the pin toward, and the text reads toward"),
+            opt("stub", Ty::NumZero(Unit::Mm), "the stub's length, on the 1.27 mm grid (absent: 0)"),
+            opt("at", Ty::Point, "on the group's wire, from the pin's end (instead of a stub)"),
+        ],
+        elsewhere: &[],
+    },
+    Stmt {
+        name: "SchPower",
+        role: Role::Schematic,
+        subject: "sheet",
+        doc: "The power symbol of a Power() or Ground() net at a pin: at the end of a wire of stub= mm leaving pin= toward side=, turned rotate= degrees from upright (a ground points down and a supply up at 0).",
+        positional: &[req("net", Ty::Text, "the net (the pin's)")],
+        variadic: None,
+        named: &[
+            req("pin", Ty::Text, "KEY.PIN"),
+            req("side", Ty::Word(pcbc_model::sch::Side::WORDS), "the side the wire leaves the pin toward"),
+            opt("stub", Ty::NumZero(Unit::Mm), "the wire's length, on the 1.27 mm grid (absent: 0)"),
+            opt("rotate", Ty::Angle(&[0, 90, 180, 270]), "degrees counter-clockwise from upright"),
+        ],
+        elsewhere: &[("jog", "not in the Rust sheet: a power symbol stands at the end of its stub")],
     },
 ];
 

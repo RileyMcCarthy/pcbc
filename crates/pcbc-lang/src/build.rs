@@ -22,11 +22,11 @@ pub(crate) struct BuildError {
     pub message: String,
 }
 
-fn err(code: &'static str, message: impl Into<String>) -> BuildError {
+pub(crate) fn err(code: &'static str, message: impl Into<String>) -> BuildError {
     BuildError { code, message: message.into() }
 }
 
-type Built = Result<Ret, BuildError>;
+pub(crate) type Built = Result<Ret, BuildError>;
 
 pub(crate) fn statement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
     match b.stmt.name {
@@ -43,6 +43,7 @@ pub(crate) fn statement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Bui
         "Fab" => fab(b, at).map(|f| Ret::Fab(FabValue(Box::new(f)))),
         "Copper" | "Dielectric" => Ok(Ret::Stack(stack_layer(b))),
         "Component" => component(ctx, b, at),
+        name if name.starts_with("Sch") => crate::sch::statement(ctx, b, at),
         _ => requirement(ctx, b, at, trace),
     }
 }
@@ -752,10 +753,18 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
     let mut add = |f: Fact| facts.push(f.at(Some(defined_at.clone())).subject(Subject::Library { part: key.clone() }));
 
     let mut pins: Vec<Pin> = Vec::new();
+    let mut symbol = None;
     let symbol_file = spec.symbol.clone().map(Ok).unwrap_or_else(|| only_file(ctx, &dir, ".kicad_sym"));
     match &symbol_file {
         Ok(f) => {
-            match shared.read(&dir.join(f)).and_then(|t| pcbc_kicad::read_symbol_pins(&t).map_err(|e| e.to_string())) {
+            let read = shared.read(&dir.join(f));
+            if let Ok(text) = &read {
+                match pcbc_kicad::read_symbol_def(text) {
+                    Ok(d) => symbol = Some(d),
+                    Err(e) => add(Fact::error("part.symbol", format!("{}: symbol {f}: {e}", spec.name))),
+                }
+            }
+            match read.and_then(|t| pcbc_kicad::read_symbol_pins(&t).map_err(|e| e.to_string())) {
                 Ok(s) => {
                     if !s.split_names.is_empty() {
                         let names = s.split_names.join(", ");
@@ -861,6 +870,7 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
         package: None,
         value: spec.value.clone(),
         symbol_file: rel(&symbol_file),
+        symbol,
         footprint_file: rel(&footprint_file),
         pins,
         pads,
@@ -1014,6 +1024,11 @@ fn passive(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
     );
     let land = stdlib::land(prefix, &package)
         .ok_or_else(|| err("part.footprint", format!("{}(): no vendored land for package {package}", b.stmt.name)))?;
+    let sym_file = if prefix == "R" { "Device_R.kicad_sym" } else { "Device_C.kicad_sym" };
+    let sym_path = format!("@pcbc//symbols/{sym_file}");
+    let sym_text = stdlib::symbol(sym_file).unwrap_or_default();
+    ctx.shared.reads.borrow_mut().insert(sym_path.clone(), crate::ctx::sha256(sym_text.as_bytes()));
+    let symbol = pcbc_kicad::read_symbol_def(sym_text).map_err(|e| err("part.symbol", format!("{sym_path}: {e}")))?;
     let land_path = format!("@pcbc//footprints/{land}");
     let land_text = stdlib::footprint(&land).unwrap_or_default();
     ctx.shared.reads.borrow_mut().insert(land_path.clone(), crate::ctx::sha256(land_text.as_bytes()));
@@ -1040,7 +1055,8 @@ fn passive(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
             lcsc,
             package: Some(package.clone()),
             value: None,
-            symbol_file: None,
+            symbol_file: Some(sym_path),
+            symbol: Some(symbol),
             footprint_file: Some(land_path),
             pins: vec![pin("1"), pin("2")],
             pads,

@@ -50,34 +50,67 @@ fn auto_lines(gen: &str) -> Vec<String> {
         .collect()
 }
 
-/// Write `lines` as the board's core (a pose line with its region line) and draw.
+/// What makes two core lines one fact: the statement, its key, a field's name, a label's or power symbol's pin.
+fn key_of(line: &str) -> String {
+    let stmt = line.split('(').next().unwrap_or_default();
+    let quoted: Vec<&str> = line.split('"').skip(1).step_by(2).collect();
+    match stmt {
+        "SchSheet" => stmt.to_string(),
+        "SchText" => format!("{stmt}:{}:{}", quoted.first().unwrap_or(&""), quoted.get(1).unwrap_or(&"")),
+        "SchLabel" | "SchPower" => {
+            let pin = line.split("pin=\"").nth(1).and_then(|r| r.split('"').next()).unwrap_or_default();
+            format!("{stmt}:{pin}")
+        }
+        _ => format!("{stmt}:{}", quoted.first().unwrap_or(&"")),
+    }
+}
+
+/// The board's own core with `lines` pasted over it (a line replaces the core's line of the same key; a pose line
+/// brings its region line), drawn.
 fn with_core(board: &std::path::Path, lines: &[String], all: &[String]) -> pcbc_sch::Output {
-    let mut text = String::new();
+    let path = board.with_file_name("schematic.core.star");
+    let original = std::fs::read_to_string(&path).ok();
+    let mut paste: Vec<String> = Vec::new();
     for l in lines {
         if l.starts_with("SchPlace(") && l.contains(" at=(") {
-            // A pose is in its region's frame: the region line goes with it.
             let key = l.split('"').nth(1).unwrap_or_default();
             if let Some(r) = all.iter().find(|r| r.starts_with("SchRegion(") && r.contains(&format!("\"{key}\""))) {
-                if !text.contains(r.as_str()) {
-                    text.push_str(r);
-                    text.push('\n');
+                if !paste.contains(r) {
+                    paste.push(r.clone());
                 }
             }
         }
-        if !text.contains(l.as_str()) {
-            text.push_str(l);
-            text.push('\n');
+        if !paste.contains(l) {
+            paste.push(l.clone());
         }
     }
-    std::fs::write(board.with_file_name("schematic.core.star"), text).unwrap();
+    let keys: Vec<String> = paste.iter().map(|l| key_of(l)).collect();
+    let mut text = String::new();
+    for l in original.as_deref().unwrap_or_default().lines() {
+        if l.starts_with("Sch") && keys.contains(&key_of(l)) {
+            continue;
+        }
+        text.push_str(l);
+        text.push('\n');
+    }
+    for l in &paste {
+        text.push_str(l);
+        text.push('\n');
+    }
+    std::fs::write(&path, text).unwrap();
     let out = draw(board);
-    let _ = std::fs::remove_file(board.with_file_name("schematic.core.star"));
+    match original {
+        Some(o) => std::fs::write(&path, o).unwrap(),
+        None => {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
     out
 }
 
 #[test]
 fn every_gen_line_pasted_into_the_core_alone_or_all_together_is_a_fixed_point() {
-    for name in ["blinky", "buck", "c3_usb"] {
+    for name in ["blinky", "buck", "c3_usb", "node"] {
         let (_s, board) = example(name);
         let base = draw(&board);
         let all = lock_lines(&base.gen);

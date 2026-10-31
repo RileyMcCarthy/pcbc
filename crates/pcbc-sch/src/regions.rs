@@ -85,6 +85,15 @@ fn relation_target(board: &Board, core: &SchCore, s: usize) -> Option<usize> {
     (target != s).then_some(target)
 }
 
+/// The symbol a core line hangs a part off (`to=`, `along=`); one standing `below=` another is not hung.
+fn hung_target(board: &Board, core: &SchCore, s: usize) -> Option<usize> {
+    let below = core
+        .places
+        .iter()
+        .any(|p| p.key == board.syms[s].key && matches!(p.anchor, pcbc_model::sch::PlaceAnchor::Below { .. }));
+    relation_target(board, core, s).filter(|_| !below)
+}
+
 /// Station pads of every `Path()`, as symbol sequences (adjacent stations name adjacent parts).
 pub fn path_chains(board: &Board, design: &pcbc_model::Design) -> Vec<Vec<(usize, usize)>> {
     let mut out = Vec::new();
@@ -107,11 +116,7 @@ fn infer(board: &Board, core: &SchCore, parts: &[usize], chains: &[Vec<(usize, u
     let mut follows: BTreeMap<usize, usize> = BTreeMap::new();
     for &s in parts {
         // A part hung off another (to=, along=) follows it; one standing under another (below=) is still an anchor.
-        let below = core
-            .places
-            .iter()
-            .any(|p| p.key == board.syms[s].key && matches!(p.anchor, pcbc_model::sch::PlaceAnchor::Below { .. }));
-        if let Some(t) = relation_target(board, core, s).filter(|_| !below) {
+        if let Some(t) = hung_target(board, core, s) {
             if mine.contains(&t) {
                 follows.insert(s, t);
             }
@@ -507,7 +512,7 @@ pub fn regions(board: &Board, core: &SchCore, chains: &[Vec<(usize, usize)>]) ->
             members
                 .iter()
                 .copied()
-                .filter(|&m| Some(m) != anchor && is_anchor(board, m) && relation_target(board, core, m).is_none()),
+                .filter(|&m| Some(m) != anchor && is_anchor(board, m) && hung_target(board, core, m).is_none()),
         );
         let regulator = anchor.is_some_and(|a| {
             !board.syms[a].connector()

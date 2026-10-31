@@ -154,13 +154,29 @@ pub fn emit(
             }
             None => format!("inferred; row {}, col {}: {}", region.row, region.col, region.note),
         };
+        // A cell the core names stays the lock (copied over the core's line, it is the same line); the origin it gave
+        // is then a comment. Otherwise the origin is the line's.
+        let cell = region.declared.map(|i| &core.regions[i]).filter(|l| l.row.is_some() || l.col.is_some());
+        let place = match cell {
+            Some(l) => {
+                let mut v = Vec::new();
+                if let Some(r) = l.row {
+                    v.push(format!("row={r}"));
+                }
+                if let Some(c) = l.col {
+                    v.push(format!("col={c}"));
+                }
+                v.join(", ")
+            }
+            None => format!("at={}", pt(o)),
+        };
+        let comment = if cell.is_some() { format!("{comment}; drawn at={}", pt(o)) } else { comment };
         lock_lines.push(format!(
-            "SchRegion({}, title={}, members=({}{}), at={}, outline={})  # {comment}",
+            "SchRegion({}, title={}, members=({}{}), {place}, outline={})  # {comment}",
             lit(&region.name),
             lit(&region.title),
             members.join(", "),
             if members.len() == 1 { "," } else { "" },
-            pt(o),
             if region.outline { "True" } else { "False" }
         ));
         if region.outline {
@@ -235,11 +251,8 @@ pub fn emit(
         for &s in &d.order {
             let p = &d.placed[&s];
             let sym = &board.syms[s];
-            let note = match core
-                .places
-                .iter()
-                .find(|x| x.key == sym.key && matches!(x.anchor, pcbc_model::sch::PlaceAnchor::Pose { .. }))
-            {
+            let note = match core.places.iter().find(|x| x.key == sym.key) {
+                // A pose line, or a relation the core states (gen writes the pose; the core keeps the relation).
                 Some(x) => format!("locked: {core_file}:{}", x.at.line),
                 None => match d.how.get(&s) {
                     Some(How::Anchor) | None => "region anchor".to_string(),
@@ -264,13 +277,23 @@ pub fn emit(
                     }
                 },
             };
-            lock_lines.push(format!(
-                "SchPlace({}, at={}, rotate={}, mirror={})  # {note}",
+            let pose = format!(
+                "SchPlace({}, at={}, rotate={}, mirror={})",
                 lit(&sym.key),
                 pt(p.at),
                 p.orient.rot,
                 p.orient.mirror.map_or("None".to_string(), |m| lit(m.word()))
-            ));
+            );
+            match core
+                .places
+                .iter()
+                .find(|x| x.key == sym.key && !matches!(x.anchor, pcbc_model::sch::PlaceAnchor::Pose { .. }))
+            {
+                // The core states a relation: gen writes that line (copied over it, it is the same lock), the pose
+                // it drew as a comment.
+                Some(x) => lock_lines.push(format!("{}  # {note}; drawn {pose}", place_line(x))),
+                None => lock_lines.push(format!("{pose}  # {note}")),
+            }
             for (k, fname) in ["Reference", "Value"].iter().enumerate() {
                 let t = &p.texts[k];
                 let off = q((t.at.0 - p.at.0, t.at.1 - p.at.1));
@@ -430,6 +453,45 @@ pub fn emit(
         .collect();
     let project_libs: Vec<String> = board.libs.iter().map(|l| l.def.text.clone()).collect();
     Sheet { prims, sheet_libs, project_libs, lock_lines }
+}
+
+/// A core `SchPlace` line, written back.
+pub fn place_line(x: &pcbc_model::sch::SchPlace) -> String {
+    use pcbc_model::sch::PlaceAnchor;
+    let mut kw: Vec<String> = Vec::new();
+    match &x.anchor {
+        PlaceAnchor::Region => {}
+        PlaceAnchor::Pose { x: px, y: py } => kw.push(format!("at={}", pt((*px, *py)))),
+        PlaceAnchor::To { target, pin, side, gap } => {
+            kw.push(format!("to={}", lit(target)));
+            if let Some(p) = pin {
+                kw.push(format!("pin={}", lit(p)));
+            }
+            if let Some(s) = side {
+                kw.push(format!("side={}", lit(s.word())));
+            }
+            if let Some(g) = gap {
+                kw.push(format!("gap={}", num(*g)));
+            }
+        }
+        PlaceAnchor::Along { target, side, gap } => {
+            kw.push(format!("along={}", lit(target)));
+            if let Some(s) = side {
+                kw.push(format!("side={}", lit(s.word())));
+            }
+            if let Some(g) = gap {
+                kw.push(format!("gap={}", num(*g)));
+            }
+        }
+        PlaceAnchor::Below { target } => kw.push(format!("below={}", lit(target))),
+    }
+    if let Some(r) = x.rotate {
+        kw.push(format!("rotate={r}"));
+    }
+    if let Some(m) = x.mirror {
+        kw.push(format!("mirror={}", lit(m.word())));
+    }
+    format!("SchPlace({}{})", lit(&x.key), kw.iter().map(|k| format!(", {k}")).collect::<String>())
 }
 
 /// Points where three or more ways meet: wire ends, wire interiors (two ways), pin ends, power pins.

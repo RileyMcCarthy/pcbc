@@ -101,3 +101,25 @@ def test_a_part_with_no_device_is_refused_not_inferred_from_its_prefix(tmp_path,
     assert any("names no device=" in u["what"] for u in report["unconverted"]), report["unconverted"]
     star = (tmp_path / "components" / "KENTO" / "KT-0603R" / "part.star").read_text()
     assert "device=" not in star
+
+
+def test_a_schematic_core_is_kept_line_for_line_and_a_keyword_the_rust_sheet_lacks_is_refused(tmp_path, capsys):
+    (tmp_path / "schematic.core.py").write_text(
+        "from pcbc import SchPlace, SchRegion\n"
+        "# the decoupling hangs off the pin\n"
+        'SchRegion("led", title="LED", members=("D1",))\n'
+        'SchPlace("D1", to="R1.2", reason="beside its resistor")\n'
+        'SchPlace("R1", along="D1.1", align="D1.2")\n'
+        'SchLabel("LED", pin="D1.A", at=(1.27, 0), rotate=0, justify="left")\n'
+    )
+    _, report = convert(tmp_path, 'Board(layers=2, stackup="jlcpcb_2l_1oz")\n', capsys)
+    core = (tmp_path / "schematic.core.star").read_text()
+    assert report["schematic_core"].endswith("schematic.core.star")
+    assert "import" not in core
+    assert "# the decoupling hangs off the pin" in core
+    assert 'SchRegion("led", title="LED", members=("D1",))' in core
+    assert 'SchPlace("D1", to="R1.2")  # beside its resistor' in core
+    assert "align" not in core and "SchLabel" not in core
+    refused = [u["what"] for u in report["unconverted"]]
+    assert any("SchPlace() takes no align" in w for w in refused)
+    assert any("SchLabel() takes no at" in w for w in refused)

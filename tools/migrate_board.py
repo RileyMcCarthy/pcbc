@@ -8,7 +8,8 @@ does not need to change verbatim, rewrites what the language changed (docs/rust-
 change. It never invents a number: an input the stricter spec needs and the file does not give stays absent, and
 `pcbc check` reports it.
 
-part.star is written beside each part.py (the board's own copy of the part; the owner's files are converted on copies).
+part.star is written beside each part.py (the board's own copy of the part; the owner's files are converted on copies),
+and schematic.core.star beside schematic.core.py.
 """
 
 from __future__ import annotations
@@ -628,6 +629,62 @@ def convert_part(part_dir: pathlib.Path, report: Report) -> None:
     (part_dir / "part.star").write_text("\n".join(out).lstrip("\n").rstrip() + "\n")
 
 
+# The schematic core's statements and the keywords the Rust language takes for each (docs/rust-architecture.md §15).
+SCH_KEYWORDS = {
+    "SchSheet": {"paper", "wire_mm"},
+    "SchNet": {"wire_mm"},
+    "SchRegion": {"members", "title", "at", "row", "col", "outline"},
+    "SchPlace": {"at", "to", "pin", "along", "below", "side", "gap", "rotate", "mirror"},
+    "SchText": {"at", "rotate", "justify", "hide"},
+    "SchLabel": {"pin", "side", "stub"},
+    "SchPower": {"pin", "side", "stub", "rotate"},
+}
+
+
+def convert_sch_core(board_dir: pathlib.Path, report: Report) -> pathlib.Path | None:
+    """schematic.core.py -> schematic.core.star beside it: every Sch* line verbatim (its syntax is Starlark's), a
+    keyword the Rust sheet does not take refused by name (the line is left out, never rewritten into another lock),
+    `reason=` dropped (a comment says it)."""
+    src_file = board_dir / "schematic.core.py"
+    if not src_file.exists():
+        return None
+    text = src_file.read_text()
+    tree = ast.parse(text, str(src_file))
+    lines = text.splitlines()
+    out: list[str] = []
+    done = 0
+    for stmt in tree.body:
+        out.extend(lines[done : stmt.lineno - 1])
+        end = stmt.end_lineno or stmt.lineno
+        done = end
+        c = stmt.value if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) else None
+        name = getattr(c.func, "id", None) if c is not None else None
+        if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+            report.change(stmt.lineno, "schematic.core.py: import dropped", "the Sch* statements need no import in schematic.core.star")
+            continue
+        if name not in SCH_KEYWORDS:
+            report.refuse(stmt.lineno, f"schematic.core.py: {ast.unparse(stmt)[:60]} is no schematic statement")
+            continue
+        bad = [k.arg for k in c.keywords if k.arg not in SCH_KEYWORDS[name] and k.arg != "reason"]
+        if name == "SchLabel" and any(k.arg == "at" for k in c.keywords):
+            bad.append("at (the Python form's offset, rotate and justify; the Rust on-wire form is at= with side=)")
+        if bad:
+            report.refuse(stmt.lineno, f"schematic.core.py: {name}() takes no {', '.join(str(b) for b in bad)} in the Rust sheet; the line is left out")
+            continue
+        segment = lines[stmt.lineno - 1 : end]
+        if any(k.arg == "reason" for k in c.keywords):
+            reason = next(const(k.value) for k in c.keywords if k.arg == "reason")
+            kept = [k for k in c.keywords if k.arg != "reason"]
+            c2 = ast.Call(func=c.func, args=c.args, keywords=kept)
+            segment = [f"{src(c2)}  # {reason}"]
+            report.change(stmt.lineno, f"schematic.core.py: {name}(reason=) moved to a comment", "a lock's reason is a comment")
+        out.extend(segment)
+    out.extend(lines[done:])
+    dst = board_dir / "schematic.core.star"
+    dst.write_text("\n".join(out).rstrip() + "\n")
+    return dst
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("board", type=pathlib.Path)
@@ -640,7 +697,15 @@ def main(argv: list[str]) -> int:
     out.write_text(star)
     for rel in sorted(set(conv.parts)):
         convert_part(args.board.parent / rel, conv.report)
-    doc = {"board": str(args.board), "wrote": str(out), "parts": sorted(set(conv.parts)), "changes": conv.report.changes, "unconverted": conv.report.unconverted}
+    core = convert_sch_core(args.board.parent, conv.report)
+    doc = {
+        "board": str(args.board),
+        "wrote": str(out),
+        "schematic_core": str(core) if core else None,
+        "parts": sorted(set(conv.parts)),
+        "changes": conv.report.changes,
+        "unconverted": conv.report.unconverted,
+    }
     if args.json:
         print(json.dumps(doc, indent=2))
     else:

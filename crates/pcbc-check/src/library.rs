@@ -193,7 +193,7 @@ pub(crate) fn registrations(idx: &Index, facts: &mut Vec<Fact>) -> Vec<Registrat
                         None => "the board footprint is not JLC's (it records no LCSC Part)".into(),
                     };
                     reg.evidence = format!(
-                        "no JLC footprint for {l} in the part's directory (a .kicad_mod whose LCSC Part is {l}); {whose}"
+                        "no JLC footprint for {l} in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is {l}); {whose}"
                     );
                 }
                 Some(land) => {

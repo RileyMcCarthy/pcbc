@@ -639,15 +639,39 @@ fn models_3d(ctx: &Ctx, dir: &Path, models: &[String]) -> Vec<Model3d> {
 /// A JLC symbol's cathode names: KiCad's `K`, EasyEDA's `-`, Everlight's `C` (the Python tree's `cpl.CATHODE`).
 const JLC_CATHODE: &[&str] = &["K", "KA", "CATHODE", "C", "-"];
 
-/// JLC's footprint for `lcsc` in the part directory (a `.kicad_mod` other than the board footprint whose `LCSC Part`
-/// is that number), with the cathode and `+` pads its own symbol names.
+/// JLC's footprint for `lcsc`: a `.kicad_mod` whose `LCSC Part` is that number, other than the board footprint, in the
+/// part's own directory, then anywhere under the board's `components/` (owner, 2026-10-31: the search covers both;
+/// `pcbc fetch C… --into components` writes JLC's pair there). Its cathode and `+` pads are the ones the `.kicad_sym`
+/// beside it with the same `LCSC Part` names. Every directory listed is recorded, so a land added changes the stamp.
 fn jlc_land(ctx: &Ctx, dir: &Path, board_footprint: Option<&str>, lcsc: &str) -> Option<JlcLand> {
-    let shared = &ctx.shared;
     let lcsc = lcsc.trim().to_uppercase();
-    let file =
-        listing(ctx, dir, ".kicad_mod").into_iter().filter(|f| Some(f.as_str()) != board_footprint).find(|f| {
-            shared.read(&dir.join(f)).ok().and_then(|t| pcbc_kicad::lcsc_part(&t)).as_deref() == Some(lcsc.as_str())
-        })?;
+    let mut dirs = vec![dir.to_path_buf()];
+    let library = ctx.shared.root.join("components");
+    let mut todo = vec![library];
+    while let Some(d) = todo.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        let mut subs: Vec<std::path::PathBuf> =
+            rd.filter_map(|e| e.ok()).filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect();
+        subs.sort();
+        // The subdirectories are a listing too: a directory added under components/ changes the stamp.
+        let names: Vec<String> =
+            subs.iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
+        ctx.shared.record_listing(&d, "/", &names);
+        // Depth first in name order, so the first land found is the same on every machine.
+        todo.extend(subs.iter().rev().cloned());
+        if crate::ctx::normalize(&d) != crate::ctx::normalize(dir) {
+            dirs.push(d);
+        }
+    }
+    dirs.iter().find_map(|d| jlc_land_in(ctx, d, if d == dir { board_footprint } else { None }, &lcsc))
+}
+
+fn jlc_land_in(ctx: &Ctx, dir: &Path, board_footprint: Option<&str>, lcsc: &str) -> Option<JlcLand> {
+    let shared = &ctx.shared;
+    let file = listing(ctx, dir, ".kicad_mod")
+        .into_iter()
+        .filter(|f| Some(f.as_str()) != board_footprint)
+        .find(|f| shared.read(&dir.join(f)).ok().and_then(|t| pcbc_kicad::lcsc_part(&t)).as_deref() == Some(lcsc))?;
     let pads = shared.read(&dir.join(&file)).ok().and_then(|t| pcbc_kicad::read_footprint_pads(&t).ok())?;
     let mut land = JlcLand {
         file: display_path(&shared.root, &dir.join(&file)),
@@ -658,7 +682,7 @@ fn jlc_land(ctx: &Ctx, dir: &Path, board_footprint: Option<&str>, lcsc: &str) ->
     };
     for sym in listing(ctx, dir, ".kicad_sym") {
         let Ok(text) = shared.read(&dir.join(&sym)) else { continue };
-        if pcbc_kicad::lcsc_part(&text).as_deref() != Some(lcsc.as_str()) {
+        if pcbc_kicad::lcsc_part(&text).as_deref() != Some(lcsc) {
             continue;
         }
         let Ok(pins) = pcbc_kicad::read_symbol_pins(&text) else { continue };

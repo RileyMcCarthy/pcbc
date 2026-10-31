@@ -184,4 +184,21 @@ fn jlcs_own_land_is_found_by_its_lcsc_part() {
     assert_eq!(land.cathode_pad.as_deref(), Some("1"));
     assert_eq!(land.plus_pad.as_deref(), Some("2"));
     let _ = std::fs::remove_dir_all(&d);
+    // Not in the part's directory: the search goes on through the board's components/ (owner, 2026-10-31), where
+    // `pcbc fetch C… --into components` writes JLC's pair, and the listing is recorded.
+    let d = dir(&[
+        ("board.star", BOARD),
+        ("parts/d/part.star", part),
+        ("parts/d/d.kicad_sym", SYM),
+        ("parts/d/d.kicad_mod", MOD),
+        ("components/ACME/other/x.kicad_mod", MOD),
+        ("components/JLC/C1/jlc.kicad_mod", jlc_fp),
+        ("components/JLC/C1/jlc.kicad_sym", jlc_sym),
+    ]);
+    let design = pcbc_lang::load_board(&d.join("board.star"));
+    let land = design.library[0].jlc_land.as_ref().expect("JLC's land under components/");
+    assert_eq!(land.file, "components/JLC/C1/jlc.kicad_mod");
+    assert_eq!(land.cathode_pad.as_deref(), Some("1"));
+    assert!(design.reads.keys().any(|k| k.starts_with("components/JLC/C1/*.kicad_mod")), "{:?}", design.reads);
+    let _ = std::fs::remove_dir_all(&d);
 }

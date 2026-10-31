@@ -405,4 +405,15 @@ mod tests {
         assert!(!o.seg_clear(&Seg::new((1.27, -2.54), (1.27, 2.54)), 3), "across the pin line");
         assert!(!o.seg_clear(&Seg::new((-5.08, 0.0), (1.27, 0.0)), 3), "along the pin line");
     }
+
+    #[test]
+    fn a_point_taken_off_comes_back_on_rollback() {
+        let mut o = Occ::default();
+        o.add_point((1.27, 2.54), 5, PointKind::Label, NONE);
+        let m = o.mark();
+        o.remove_point((1.27, 2.54), 5, PointKind::Label);
+        assert!(o.at_point((1.27, 2.54)).is_empty());
+        o.rollback(m);
+        assert_eq!(o.at_point((1.27, 2.54)), vec![(5, PointKind::Label, NONE)]);
+    }
 }

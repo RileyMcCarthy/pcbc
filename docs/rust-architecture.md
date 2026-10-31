@@ -31,7 +31,7 @@ pcbc-cli ──► pcbc-check ─┐
    │                     ├─► pcbc-model   (types only: no I/O, no Starlark, no KiCad text)
    ├──────► pcbc-lang ───┤
    │           └──────────► pcbc-kicad   (S-expression text ⇄ values: symbols, footprints; later boards, sheets)
-   └──(later) pcbc-stage ─► pcbc-ext     (the one place a process is spawned)
+   └──────► pcbc-stage ─► pcbc-ext      (the one place a process is spawned)
 ```
 
 | Crate | Owns | Step |
@@ -42,7 +42,7 @@ pcbc-cli ──► pcbc-check ─┐
 | `pcbc-check` | Design → facts: the circuit (binding, refs and their prefixes, nets), the spec (subjects resolve, required inputs present, one home per property, statements of one kind on one subject merged), the part library (pin↔pad proven, ratings, 3D models, the registration against JLC's footprint), grounds and bridges. Produces the requirement list with `not_checked` verdicts naming the stage that will check each. | 1, 2 |
 | `pcbc-cli` | The `pcbc` binary (clap). Every command has `--json`. Its `build.rs` hashes the workspace's sources and standard library into the build identity every stamp carries. | 1 (check, lang, std, explain; migrate-board via tools/) |
 | `pcbc-compile` | Requirements + fab profile → the compiled record (§12): every net's voltage range, clearances per voltage-class pair (IPC-2221C Table 6-1), a part's own pins by the component-lead columns, widths per link and layer from currents (the profile's width standard), vias per layer change, tee leads, single-ended and differential impedance geometry, skew in mm from ps, ratings against the circuit. Every compiled number is `Derived { value, unit, formula, inputs, notes }` or `NotDerived { missing, reason }`. KiCad custom rules from it: with emit (step 5). | 2 |
-| `pcbc-stage` | The pipeline runner: stage inputs → outputs, stamps, the cache, staged replacement (`.prev/`), incremental invalidation by subject. | 2 |
+| `pcbc-stage` | The pipeline runner: stage inputs → outputs, stamps, the cache, staged replacement (`.prev/`), incremental invalidation by subject. Step 3 brought it for the sheet (§16): `sch::run` (load, draw, judge, replace whole), `sch::judge` through a `SheetJudge`, `files::replace_whole`. | 3 |
 | `pcbc-sch` | The sheet (§15): auto-layout from the netlist around `schematic.core.star` locks, one primitive list written as `schematic.gen.star` and, through `pcbc-kicad::sheet`, as `schematic.kicad_sch`; the readability score. Pure: no process, no environment, no file I/O. | 3 |
 | `pcbc-place` | Relational placement legaliser, outline, silk, orientation marks. | 4 |
 | `pcbc-judge` | The legality judge (scene, geometry, grid rules): milliseconds per question, used by the router, `draw` and the fast check. | 5 |
@@ -661,8 +661,9 @@ inputs; every new fact is in `CODES` with its severity.
   their copper against the lead column at the largest voltage the two nets allow (`Voltages::between`'s bound). Pads
   carry their copper as convex pieces swept by a radius (`pcbc_model::geom`): rect, roundrect, circle, oval, trapezoid
   and custom primitives (a polygon swept by half its stroke), turned as KiCad turns a pad, so the gap is exact; a
-  chamfered corner, a concave or unfilled primitive or an arc is held by a superset (`Pad::exact` false), and a gap
-  under the spacing measured on it is `part.pin_spacing_bound`, a warning, never a failure. The fab's own spacing
+  square-cornered chamfered pad is its exact polygon (§16); rounded corners beside a chamfer, a concave or unfilled
+  primitive or an arc (a polygon outside the arc) is held by a superset (`Pad::exact` false), and a gap under the
+  spacing measured on it is `part.pin_spacing_bound`, an error since round 3 (§16: the true gap is not derived, L). The fab's own spacing
   minimum is not applied to a part's land. A pair whose voltage or column is not known is listed as not judged; the
   facts that stop the build for it are `net.volts_not_derived` and `clearance.not_derived`. The record is
   `Compiled.pin_spacing`: per part, the pairs judged, the tightest and the short ones. A custom pad's `size` was its
@@ -674,12 +675,14 @@ inputs; every new fact is in `CODES` with its severity.
 - **Vias (C, D).** The 4-layer profiles place 0.2/0.45 mm and the 2-layer 0.3/0.45 mm (`jlcpcb.star` cites both JLC
   pages). The pages disagree below 0.3 mm: the capability page's note 3 charges a 0.2-0.25 mm hole only under a 0.45 mm
   pad, while the help page "In what cases will there be charged extra" calls holes of 0.3 mm and more "standard" and
-  smaller ones dearer; 0.3/0.45 is base price by both, 0.2/0.45 by note 3 alone. Where a link needs more than one of
+  smaller ones dearer; 0.3/0.45 is base price by both, 0.2/0.45 by note 3 alone. The help page names no layer count,
+  so it bears on the 4-layer 0.2/0.45 too; `_VIA_4L` now cites it (§16). Where a link needs more than one of
   the profile's vias, compile also derives the one drill whose barrel carries the current (`one_via_drill`, IPC-2221B's
   internal curve solved for π·plating·(drill - plating)); layout chooses between them. The 2-layer 0.10 mm track and
   clearance stay JLC's, with no margin.
 - **Pair rows (F).** A Pair with no `gap_mm=` takes `FabProfile::diff_row(z_diff_ohm)`: the row's width on outer
-  copper and its gap for the clearance judgement, the closed form's width at that gap beside it (`closed_form_mm`). node
+  copper whose reference plane is the row's own height away (`ref_h_mm`, §16; elsewhere `pair.row_geometry`) and its
+  gap for the clearance judgement, the closed form's width at that gap beside it (`closed_form_mm`). node
   now writes no gap and runs JLC04161H-7628's 0.2332 mm at 0.15 mm (the closed form gives 0.2303). JLC publishes no
   2-layer rows, so c3_usb's pair is `pair.no_gap`, an error.
 - **Pin roles (G).** `PinRole` (power_in, power_out, driver, input, open_drain, passive) per pin from
@@ -770,22 +773,31 @@ does not hold (a `reason=` becomes a comment); the examples carry the converted 
 
 ### 15.2 The layout (`pcbc-sch`)
 
-One pass, no search over whole sheets. `regions` infers regions from the netlist when the core declares none (an
+No search over whole sheets. `regions` infers regions from the netlist when the core declares none (an
 anchor is a part of more than two pins or a connector carrying a signal; a passive hangs off the lowest-degree signal
-node; a part on supplies only goes to the anchor its `Path()` station sits beside, else the first on its rail).
+node; a part on supplies only goes to the anchor its `Path()` station sits beside, else its rail's regulator, else
+(several ICs on the rail) the IC the board declares last before it, else the IC of most pins on the rail).
 `layout` draws each region in its own frame from its lead anchor: every node's hangers in depth-first order, each at
 the first clean candidate (drops on the side the node leans to, then boxes and connectors, then series parts inline),
 each candidate committed into an occupancy grid (`occ`, 5.08 mm cells, rollback by mark) and refused unless its wire,
-body, fields and the names of its far pins are all clean. A pin is named on a wire of its group (labels both
+body, fields and the names of its far pins are all clean; a series part only where its far node can still be named,
+that name's room then held until the node is drawn. A part with no clean place within reach goes apart near its
+node, else under the region's drawing row by row, named at both ends (`sch.drawn_apart`). A pin is named on a wire of its group (labels both
 directions), else at the end of a stub past the group's own wire, else across the pin; a supply by a power symbol
 (upright, then outward, then any side). A supply KiCad wants driven gets a PWR_FLAG on a branch off one of its power
 symbols, at a pin, or as an island under the region (§15.4). `pack` places the region frames on the region grid (hubs,
-their beside-columns by pin side, tall stacks split outward, lone regions shelf-flowed) and chooses the paper.
+their beside-columns by pin side, tall stacks split outward, lone regions shelf-flowed) and chooses the paper; where
+the whole board flowed in shelves as wide as a paper fits a smaller paper than the grid (a board of many hubs), the
+flow is the sheet, and where neither fits A0, the one that overflows it least.
 
-**Locks are a fixed point by construction.** A lock is applied at the decision it fixes, and a candidate that holds a
-locked object is accepted only if the lock is clean there; so any set of `schematic.gen.star` lines pasted into the
-core redraws the same sheet (tested: every line alone, all together, and on the node example's core). A relation line
-whose part finds no clean spot on a wire from its node is drawn apart, named at both ends, and is `sch.lock_unmet`.
+**Locks are a fixed point (§16).** A node's hangers are drawn first in the layout's own pass, with the core's pose and
+side/gap lines left out, and that pass stands when it names the node and every hanger stands where its line says;
+else the lines are applied (a pose tried as the layout's own candidate at its turn), the name last, then first. A
+field, label or power symbol line is applied once the region is drawn, over what the layout drew: taken back whole and
+replaced when the line's spot is clean, else the layout's stands. So a line copied from gen meets the decision it was
+copied from (the first pass never sees it; a name or field never takes part in a candidate), and a line that is not
+met is `sch.lock_unmet` at its line, never drawn unchecked. A part drawn apart from its node is `sch.drawn_apart` (a
+relation line's, `sch.lock_unmet`).
 
 ### 15.3 One writer
 
@@ -796,7 +808,7 @@ token it does not map): `sch.generator` if either fails. Junctions stand only wh
 relation or cell line is written back verbatim (the drawn pose as a comment), an automatic decision as a `# auto:`
 comment.
 
-### 15.4 Judged by KiCad, through `pcbc-ext`
+### 15.4 Judged by KiCad, through `pcbc-ext`, as the stage `pcbc_stage::sch` (§16)
 
 `KicadCli` runs `sch export netlist` (kicadsexpr), `sch erc` (JSON) and `sch export svg` in a fresh directory with a
 cleared environment, a timeout, and the project's own `sym-lib-table` and `pcbc.kicad_sym`, so no user library is
@@ -814,9 +826,10 @@ read and no library warning is raised. Its version is stamped. A missing kicad-c
   layout's bookkeeping; with KiCad's SVG every text box is the one KiCad drew. Hard (each a fact,
   `sch.readability`): body overlaps, text collisions, wires through text, parts off the paper, region frames, wires
   over pins, wire overlaps (and junctions where fewer than three ways meet), and the generator's invariants: wire
-  crossings and wires through a body. Soft: labels, the longest distance between two labels of a net, power symbols
-  and flags, power symbols not upright (any rotation: sideways counts), crowded texts, ambiguous names, the smallest
-  body gap and pairs under 2.54 mm, extent, fill and wire length.
+  crossings, wires through a body, and wires neither horizontal nor vertical. Soft: labels, the longest distance
+  between two labels of a net, power symbols and flags, power symbols not upright (any rotation: sideways counts),
+  crowded texts, symbols whose library draws their own pin texts over one another (`sch.symbol_text`, a warning per
+  library symbol), ambiguous names, the smallest body gap and pairs under 2.54 mm, extent, fill and wire length.
 
 **No all-pairs loops.** Every pair test (score, junctions, group wires) goes through grid bins (`bins.rs`); the smallest
 body gap is exact, by a reach that doubles until a gap within it is found. The layout's own index is `occ`.
@@ -840,7 +853,8 @@ Rust counterpart).
 
 Time (`pcbc sch`, wall): 0.01-0.20 s for the layout alone (DS2 0.01 s, synthetic 0.08 s, waist 0.20 s); 1.3-1.7 s
 with kicad-cli's three runs. Python: 2.9-4.6 s per example, 13 min 14 s on the waist copy. Growth (the ignored `scaling` test): 126 parts 0.04 s, 252
-0.08 s, 504 0.18 s, 1008 0.47 s. One sheet holds about 500 such parts: 504 is `sch.paper` (past A0), 1008 also
+0.08 s, 504 0.18 s, 1008 0.47 s. (Superseded by §16.4: 504 parts now fit A0 with no error; 1008 overflow A0 by a
+little, `sch.paper`, and no part is unplaced.) Before round 3: 504 was `sch.paper` (past A0), 1008 also
 `sch.unplaced`; a board that size needs hierarchical sheets, which step 3 does not draw.
 
 **The waist copy is not clean.** Eight groups find no clean spot for their name (`sch.unnamed`: R_15.1, R_16.2, R_32.2,
@@ -849,3 +863,115 @@ KiCad's netlist splits those eight nets and its ERC finds the eight pins unconne
 VCM and MID (driven by U_REF's op-amp outputs) are drawn with labels (`sch.supply_as_signal`). The soft weaknesses
 against the Python sheets: more power symbols per sheet (c3_usb 52 against 32, node 69 against 50: each group of a
 rail is named by its own symbol), many not upright (the count includes sideways symbols), and c3_usb drawn tall (A3) where Python drew A4.
+
+## 16. Refutation round 3 (step 3), as fixed
+
+Three refuters ran on 45e7def (logs under the session's `verify/rust3/sch-refute*`, `answers-refute`); every blocker
+and major is fixed below with a test that fails under its mutation; §16.5 lists what needs the owner.
+
+### 16.1 The sheet names every net
+
+- **Split nets on crowded boards (blocker).** An RC filter off every pin of a one-sided connector split nets from 16
+  pins and left parts out from two stages (the waist copy's eight split nets are this pattern, off J_TAIL). Causes and
+  fixes: a series part was placed where its far node could never be named, so `try_hang`/`try_free` now place it only
+  where a name for that node has room, and hold that room (`Kind::NameRoom`, with the air a name keeps) until the
+  node is drawn; a part with no clean place within reach goes under the region's drawing, row by row, named at both
+  ends, instead of being left out; a name-first pass no longer emits a stale `sch.unnamed` for a group its hangers name
+  later (unnamed is decided once, at the end of the region). Every part drawn apart is `sch.drawn_apart` (an automatic
+  run used to say nothing). Tests: `an_rc_filter_off_every_pin_names_every_net_and_places_every_part` (16 pins × 1, 2,
+  4 stages; a 40-pin header × 2), `kicad_reads_an_rc_filter_on_every_pin_as_the_boards_netlist`.
+- **The waist copy** goes from 8 split nets (24 errors) to 1: `U_ADS.VREFP`, a pin whose label band above its wire is
+  taken by its neighbours' AGND symbols at 2.54 mm on either side (open, §16.5).
+
+### 16.2 Locks: checked, and a fixed point
+
+- **Dirty locks (major).** `SchLabel`/`SchPower` lines were drawn unchecked outside a candidate (one shorted S2_0 into
+  S2_1, every fact `at=None`). Names and fields are now applied after the region is drawn: a line equal to a drawn
+  name marks it locked; one that differs takes back its group's name whole (boxes, point, stub) and is drawn checked
+  (`try_label`/`try_power`, an on-wire label only on the group's wire), else the layout's name stands and the line is
+  `sch.lock_unmet` at its line. A pose line is tried as the layout's own candidate at its turn (a wired tap when it is
+  one, else apart), else unmet at its line; poses are no longer held from the start. Tests:
+  `a_dirty_lock_is_unmet_at_its_line_and_the_sheet_stays_clean`, `a_lock_that_differs_moves_its_object_and_the_line_is_named`.
+- **The fixed point on the waist copy (major, two refuters).** A line applied inside a pass that was later drawn again
+  changed what that pass accepted. A node's first pass now leaves the core's pose and side/gap lines out; names and
+  fields never take part in a candidate. Measured (`verify/rust3/fix3/fp_*.log`, the refuter's harness): the waist copy,
+  all 1302 lines together, 300 to 400 alone and 40 to 60 random subsets per run, three runs: no sheet changed; the
+  examples and both DS2 runs: none. The only differences left are an automatic relation of a part drawn apart pasted
+  as a line, which is then `sch.lock_unmet` where the automatic run says `sch.drawn_apart` (same sheet). Test:
+  `gen_lines_on_a_crowded_board_are_a_fixed_point` (a 40-pin header × 2 and a 16-pin module × 2: all lines, 12 random
+  subsets, each pose of a part drawn apart alone; it fails with the lines applied in the first pass).
+- **A diagonal wire** is now a hard invariant (`wire_diagonal`) and the layout's own `add_wire` refuses to be silent
+  about one (`sch.generator`).
+- **Converted cores' unmet lines (major).** `along="C_MCU.1", side="bottom"` asks for a side U1.3V3's wire does not
+  offer (it runs left: a part on it goes up or on in line). Such a side is now `sch.lock_unmet` naming the sides the
+  wire offers, and the part still hangs on the wire; the c3_usb and node cores drop the side and are met (test:
+  `every_example_draws_with_no_error_and_no_hard_finding` now asserts no `sch.lock_unmet`;
+  `a_side_the_node_does_not_offer_is_unmet_and_the_part_still_hangs_on_the_wire`). The owner's DS2 core keeps its
+  two unmet lines (§16.5).
+
+### 16.3 One stage, one judge
+
+`pcbc-stage` (§2) holds the sheet stage: `sch::run` loads, draws, has KiCad judge through `SheetJudge` (`KicadCli`
+implements it), writes gen's readability line from the final score (KiCad's text boxes when it judged), and replaces
+`layout/<board>/`'s five files whole (`files::replace_whole`: staged, the previous result to `.pcbc/sch/prev/`, a run
+with no error kept as `.pcbc/sch/ok/`); the stamp's options record `kicad`. The CLI prints the run; the KiCad tests
+call `sch::judge` (no copy). Tests: `the_stage_replaces_its_files_whole_and_stamps_its_options`,
+`gens_readability_line_is_replaced_by_the_final_one`.
+
+### 16.4 Packing, readability, structure
+
+- **Banks and packing (major).** Every channel's decoupling caps went to U0 (the IC of most pins on the rail), which
+  overflowed A0 at 504 parts. With several ICs on a rail and no regulator, a cap now goes with the IC the board
+  declares last before it; where the board flowed in shelves fits a smaller paper than the grid, the flow is the sheet.
+  Test: `a_board_of_many_channels_keeps_each_channels_caps_and_fits_its_paper` (504 parts: A0, no error).
+- **`pcbc lang` (major).** `SchRegion(at=)` is where the lead anchor stands, not the box's corner (test:
+  `a_regions_at_is_where_its_lead_anchor_stands`); paper lists A0; `mirror=`/`justify=` take `None`; every `at=` says
+  x right, y down.
+- **Readability.** KiCad overprints pin texts inside some library symbols (KT-0603R's A/K, LMV321's GND/V+/OUT,
+  TYPE-C-31-M-12's numbers): counted and named per library symbol (`sch.symbol_text`, a warning: the layout cannot move
+  them). A power symbol's name keeps a grid step from another net's wire (DS2: VSS 0.3 mm over a GND junction).
+  `COLLIDE_MM2` cites the Python tree's lint.
+- **Structure.** Candidate state is one `Saved` (the pin groups an undoable union-find, `groups.rs`); occ and bins
+  share one cell index; `G` is `GRID_MM`; the corridor cap is `SHEET_WIRE_MM`; region overlaps and the score's wire
+  groups go through bins; the layout's header says depth first and how locks apply.
+
+### 16.5 Open, for the owner, with the facts
+
+1. **U_ADS.VREFP on the waist copy.** Its label stands above its wire, and the AGND symbols its neighbours (pins 23,
+   25) carry at 2.54 mm take that band for the first 11 grid steps out; holding every hung signal pin's name room from
+   the start names VREFP but then leaves two supply pins (AVDD1, pin 57) unnamed. A layout with bent stubs (or the
+   owner's lock on VREFP) would clear it; which does the owner want?
+2. **The owner's DS2 core** (`schematic.core.py` converted): line 25 `SchPlace("C5", to="U1.DVDD")` finds no clean
+   spot on DVDD's wire (DRDY's wire to R5 above it and AVDD's to C4 below it run past the wire limit), and line 26
+   `along="C5.1", side="bottom"` follows it apart. Both are `sch.lock_unmet` at their lines. Keep, move C5 to
+   `to="U1.DVDD", gap=` past R5, or let the layout choose?
+3. **Library symbols that overprint their own pin texts** (`sch.symbol_text`): accept JLC's EasyEDA symbols as they
+   are, or redraw them (the symbol is part of the part's input)?
+4. **Fab rows for other references.** JLC04161H-7628's rows hold over the 0.2104 mm prepreg only; a pair referenced
+   to In2.Cu now needs `gap_mm=` (or a row from JLC's calculator for that geometry).
+5. **The cost of the name air.** A power name a grid step clear of other nets' wires moved node's R_EN (drawn apart)
+   and made its sheet A3 where it was A4; a smaller air keeps A4 and lets DS2's misreading back.
+
+### 16.6 Measurements (2026-10-31, KiCad 10.0.6, release build, M-series Mac)
+
+`pcbc sch --json` with KiCad, wall time of the run (`verify/rust3/fix3/measure.txt`); c3_usb and node with their cores,
+DS2 both ways, the rest automatic. "Apart": parts drawn apart from their node (`sch.drawn_apart`).
+
+| Board (parts) | errors / netlist / ERC E,W / hard | labels, partner mm, power symbols, extent mm, paper | apart, unmet | time |
+|---|---|---|---|---|
+| blinky (2) | 0 / equal / 0, 2 / 0 | 1, 0.0, 2, 32.7 × 19.8, A4 | 0, 0 | 2.0 s |
+| buck (13) | 0 / equal / 0, 12 / 0 | 5, 42.2, 14, 120.6 × 30.7, A4 | 1, 0 | 1.4 s |
+| c3_usb (19) | 0 / equal / 0, 56 / 0 | 16, 139.0, 51, 77.9 × 210.6, A3 | 0, 0 | 1.4 s |
+| node (31) | 0 / equal / 0, 74 / 0 | 30, 219.2, 68, 236.1 × 151.9, A3 (was A4: §16.5 item 5) | 1, 0 | 1.4 s |
+| DS2 copy (28), auto | 0 / equal / 0, 30 / 0 | 35, 165.3, 21, 223.7 × 89.1, A4 | 1, 0 | 1.4 s |
+| DS2 copy, owner's core | 0 / equal / 0, 30 / 0 | 35, 146.2, 22, 230.0 × 86.1, A4 | 0, 2 | 1.4 s |
+| synthetic (252) | 0 / equal / 0, 168 / 0 | 216, 154.7, 228, 742.3 × 281.0, A1 | 36, 0 | 1.7 s |
+| synthetic (504) | 0 / equal / 0, 336 / 0 | 432, 1092.6, 456, 1124.5 × 434.6, A0 | 72, 0 | 2.0 s |
+| waist copy (228) | 3 / differs (VREFP) / 1, 182 / 0 | 344, 644.0, 222, 755.3 × 453.9, A1 | 69, 0 | 1.8 s |
+| 16-pin header, RC each (33) | 0 / equal / 0, 0 / 0 | 42, 40.5, 16, 72.5 × 143.0, A4 | 10, 0 | 1.4 s |
+| 40-pin header, 1 RC (81) | 0 / equal / 0, 0 / 0 | 120, 60.8, 40, 100.4 × 172.4, A3 | 40, 0 | 1.5 s |
+| 40-pin header, 8 RC (641) | 0 / equal / 0, 0 / 0 | 494, 311.2, 320, 336.1 × 351.6, A2 | 134, 0 | 2.3 s |
+
+Layout alone (the ignored `scaling` test): 126 parts 0.04 s, 252 0.06 s, 504 0.13 s (A0, no error), 1008 0.26 s
+(`sch.paper`: 12 parts past A0's border; no part unplaced). A board past A0 needs hierarchical sheets, which step 3
+does not draw.

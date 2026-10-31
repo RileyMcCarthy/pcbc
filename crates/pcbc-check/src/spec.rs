@@ -374,10 +374,36 @@ fn complete(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
                     ),
                 ));
             } else if gap_mm.is_none() {
-                facts.push(warn(
-                    "pair.no_gap",
-                    format!("{st}: no gap_mm=; a pair's width and gap are two unknowns of one impedance, so its width is not derived"),
-                ));
+                // A pair with no gap takes the fab profile's published row at its impedance (owner, 2026-10-31);
+                // where the profile publishes none, the gap is required: width and gap are two unknowns of one
+                // impedance.
+                let fab = design.board.as_ref().map(|b| &b.fab);
+                let z = z_diff_ohm.as_ref().map_or(0.0, |z| z.value);
+                match fab.and_then(|f| f.diff_row(z).map(|r| (f, r))) {
+                    Some((f, row)) => facts.push(on(
+                        req,
+                        Fact::note(
+                            "pair.gap_from_row",
+                            format!(
+                                "{st}: no gap_mm=; fab profile {} publishes a {z} ohm differential row, width {} mm at gap {} mm ({}), which the pair takes",
+                                f.name,
+                                row.width_mm,
+                                row.gap_mm.unwrap_or_default(),
+                                row.cite
+                            ),
+                        ),
+                    )),
+                    None => facts.push(on(
+                        req,
+                        Fact::error(
+                            "pair.no_gap",
+                            format!(
+                                "{st}: no gap_mm=, and {} publishes no {z} ohm differential row: a pair's width and gap are two unknowns of one impedance",
+                                fab.map_or_else(|| "the board's fab profile".to_string(), |f| format!("fab profile {}", f.name))
+                            ),
+                        ),
+                    )),
+                }
             }
             if z_diff_ohm.is_some() && z_tol_pct.is_none() {
                 facts.push(warn(

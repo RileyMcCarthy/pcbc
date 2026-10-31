@@ -193,8 +193,9 @@ D_RED(
 Board(fab=jlcpcb_2l_1oz)
 Plane("GND", "B.Cu")
 
-# The pair's physics, spliced from the library with its citation: 90 ohm +-15 %. No gap_mm= is written, so its
-# width is not derived (a pair's width and gap are two unknowns of one impedance).
+# The pair's physics, spliced from the library with its citation: 90 ohm +-15 %. No gap_mm= is written and JLC
+# publishes no 2-layer differential row, so the pair needs one (pair.no_gap: width and gap are two unknowns of one
+# impedance).
 Pair("USB_DP", "USB_DN", **usb2_hs)
 Rail("VBUS", nominal=5, tol_pct=5, peak=5.5, source="Universal Serial Bus Specification Revision 2.0, section 7.2.2 as the USB 2.0 ECN 'USB 2.0 VBUS Max Limit' amends it: a high-powered port supplies 4.75 V to 5.50 V (usb.org USB 2.0 package usb_20_20250603, read 2026-10-31)")
 # The connector's nets are driven from off the board, so their voltages are the interface's, each from its document.

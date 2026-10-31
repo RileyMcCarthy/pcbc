@@ -213,6 +213,13 @@ impl FabProfile {
             .collect()
     }
 
+    /// The profile's published differential row at `z_ohm` (its width and gap), when it publishes one.
+    pub fn diff_row(&self, z_ohm: f64) -> Option<&ImpedanceRow> {
+        self.rows
+            .iter()
+            .find(|r| r.structure == Structure::Diff && r.gap_mm.is_some() && (r.z_ohm - z_ohm).abs() < 1e-9)
+    }
+
     pub fn layer_count(&self) -> usize {
         self.copper_layers().len()
     }

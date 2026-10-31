@@ -52,6 +52,7 @@ fn c3_usb_lacks_its_temperature_rises_and_a_via_fill() {
     assert_eq!(
         errors(&doc),
         BTreeMap::from([
+            ("pair.no_gap".to_string(), 1),
             ("path.no_temp_rise".to_string(), 2),
             ("thermal.no_rise".to_string(), 1),
             ("thermal.via_fill".to_string(), 1)
@@ -261,14 +262,20 @@ fn compile_derives_clearances_from_voltages() {
     assert!(derived > 0);
 }
 
-/// node's 90 ohm pair on JLC04161H-7628 at the row's 0.15 mm gap: 0.2303 mm (docs/impedance.md); inner layers have no
-/// coupled form, so the verdict stops at compile naming them, with the outer widths as evidence; c3_usb writes no gap, so its pair is not derived and its verdict says what is missing.
+/// node's 90 ohm pair writes no gap, so it takes JLC04161H-7628's published 90 ohm row: 0.2332 mm at 0.15 mm, with the
+/// closed form's 0.2303 mm at that gap beside it (docs/impedance.md); inner layers have no coupled form, so the
+/// verdict stops at compile naming them, with the outer widths as evidence. c3_usb writes no gap on a profile that
+/// publishes no row, so its pair is pair.no_gap, an error its verdict names.
 #[test]
 fn compile_solves_the_pair_and_names_what_it_cannot() {
     let (_, doc) = compile("node/node.star");
     let lines = doc["compiled"]["lines"].as_array().unwrap();
     let f = lines.iter().find(|l| l["layer"] == "F.Cu").unwrap();
-    assert_eq!(f["width"]["derived"]["value"].as_f64(), Some(0.2303));
+    assert_eq!(f["width"]["derived"]["value"].as_f64(), Some(0.2332), "{f}");
+    assert_eq!(f["gap_mm"].as_f64(), Some(0.15));
+    let closed =
+        f["width"]["derived"]["inputs"].as_array().unwrap().iter().find(|i| i["name"] == "closed_form_mm").unwrap();
+    assert_eq!(closed["value"].as_f64(), Some(0.2303));
     assert_eq!(f["reference"][0], "GND");
     let b = lines.iter().find(|l| l["layer"] == "B.Cu").unwrap();
     assert_eq!(b["reference"][0], "3V3", "B.Cu returns on the 3V3 plane");
@@ -282,7 +289,7 @@ fn compile_solves_the_pair_and_names_what_it_cannot() {
     // The pair may run on In1.Cu and In2.Cu, where no width is derived: it is not judged on its outer widths alone.
     assert_eq!(v["stage"], "compile", "{v}");
     assert!(v["reason"].as_str().unwrap().contains("In1.Cu is inner"), "{v}");
-    assert!(v["evidence"].as_array().unwrap().iter().any(|m| m["limit"]["value"].as_f64() == Some(0.2303)));
+    assert!(v["evidence"].as_array().unwrap().iter().any(|m| m["limit"]["value"].as_f64() == Some(0.2332)));
     let (_, c3) = compile("c3_usb/c3_usb.star");
     let v = c3["verdicts"]
         .as_array()

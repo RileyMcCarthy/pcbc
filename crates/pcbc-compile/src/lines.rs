@@ -2,7 +2,10 @@
 //!
 //! - A Pair's width is solved for `z_diff_ohm` at its written `gap_mm=` on each allowed outer layer, over the plane
 //!   it returns on: Kirschning-Jansen's coupled microstrip with Jansen's thickness widths, divided by the profile's
-//!   `z_bias_diff` when it has one. A pair on inner copper is not derived: pcbc has no coupled-stripline form.
+//!   `z_bias_diff` when it has one. A pair with no `gap_mm=` takes the profile's published differential row at its
+//!   impedance, width and gap (owner, 2026-10-31; check refuses one with no row, `pair.no_gap`): the fab's own solver's
+//!   width on outer copper, the closed form's at that gap beside it. A pair on inner copper is not derived: pcbc has no
+//!   coupled-stripline form.
 //! - A Pair's gap is judged against the clearance its two nets need on every layer it may run on (`clearances::spacing`,
 //!   the same column as the class rows: B1 inner, B5 coated, B2/B3 by altitude) and the fab's minimum; where that
 //!   clearance is not derived, `pair.gap_not_judged` says what is missing.
@@ -49,6 +52,20 @@ pub(crate) fn pairs(
         let at = format!("{} line {}", r.id, r.at.line);
         let allowed: Vec<String> =
             layers.clone().unwrap_or_else(|| stack.coppers().iter().map(|s| s.to_string()).collect());
+        // The written gap, or the profile's published row at the impedance (owner, 2026-10-31).
+        let row = if gap_mm.is_none() { fab.diff_row(zd.value) } else { None };
+        let row_cite =
+            |r: &pcbc_model::ImpedanceRow| format!("fab {}: {} ohm differential row: {}", fab.name, r.z_ohm, r.cite);
+        let gap_mm: Option<Num> = gap_mm.clone().or_else(|| {
+            row.map(|r| {
+                Num::new(
+                    r.gap_mm.unwrap_or_default(),
+                    Unit::Mm,
+                    pcbc_model::Source::Fab { profile: fab.name.clone(), cite: r.cite.clone() },
+                )
+            })
+        });
+        let gap_mm = &gap_mm;
         if let Some(g) = gap_mm {
             gap(r, g, (p, n), &allowed, stack, env, volts, facts);
         }
@@ -106,9 +123,44 @@ pub(crate) fn pairs(
             if let Some(b) = &fab.z_bias_diff {
                 inputs.push(num_input("z_bias_diff", b, "the profile's calibration"));
             }
-            line.width = match solve(zd.value) {
-                None => Outcome::missing(&[], format!("no width reaches {} ohm at gap {} mm", zd.value, g.value)),
-                Some(w) => {
+            line.width = match (solve(zd.value), row) {
+                // The fab's own solver's row: its width, with the closed form's at that gap beside it.
+                (closed, Some(rw)) => {
+                    derived_any = true;
+                    let mut ins = vec![
+                        num_input("z_diff_ohm", zd, &at),
+                        Input::new("row_width_mm", rw.width_mm, Unit::Mm, row_cite(rw)),
+                        Input::new("row_gap_mm", g.value, Unit::Mm, row_cite(rw)),
+                    ];
+                    if let Some(c) = closed {
+                        ins.push(Input::new(
+                            "closed_form_mm",
+                            r4(c),
+                            Unit::Mm,
+                            "Kirschning-Jansen 1984 coupled microstrip at the row's gap, solved for z / z_bias_diff",
+                        ));
+                    }
+                    let mut d = Derived::new(
+                        rw.width_mm,
+                        Unit::Mm,
+                        format!("the fab profile's published {} ohm differential row: width at its gap", rw.z_ohm),
+                        ins,
+                    )
+                    .note("the pair writes no gap_mm=, so it takes the profile's row (owner, 2026-10-31)");
+                    if rw.width_mm < lim.track_min.value {
+                        d = d.note(format!(
+                            "under the fab's track_min {} mm: not buildable on {layer}",
+                            lim.track_min.value
+                        ));
+                    } else {
+                        buildable = true;
+                    }
+                    Outcome::Derived(d)
+                }
+                (None, None) => {
+                    Outcome::missing(&[], format!("no width reaches {} ohm at gap {} mm", zd.value, g.value))
+                }
+                (Some(w), None) => {
                     derived_any = true;
                     let mut d = Derived::new(
                         w,

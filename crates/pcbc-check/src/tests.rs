@@ -110,6 +110,40 @@ fn a_thermal_on_a_pin_of_several_pads_is_refused() {
     assert!(codes(&d).contains(&"thermal.pin_of_many_pads".to_string()));
 }
 
+/// A Pair with no gap_mm= takes the fab profile's published differential row at its impedance (owner, 2026-10-31): on
+/// JLC04161H-7628 the 90 ohm row is a note; JLC publishes no 2-layer row, so there the gap is required, an error.
+#[test]
+fn a_pair_with_no_gap_takes_the_profiles_row_or_is_refused() {
+    let pair = "DP = Net(\"DP\")\nDN = Net(\"DN\")\nPair(\"DP\", \"DN\", z_diff_ohm = 90, z_tol_pct = 15, skew_ps = 10, uncoupled_mm = 1, source = \"x\")\n";
+    let two = check(&board(pair));
+    let f = two.facts.iter().find(|f| f.code == "pair.no_gap").expect("no row on two layers");
+    assert_eq!(f.severity, Severity::Error);
+    assert!(f.message.contains("publishes no 90 ohm differential row"), "{}", f.message);
+    let text = format!("{}{pair}", HEAD.replace("jlcpcb_2l_1oz", "jlcpcb_4l_1oz"));
+    let d = load(&[
+        ("board.star", &text),
+        ("parts/ldo/part.star", PART),
+        ("parts/ldo/ldo.kicad_sym", SYM),
+        ("parts/ldo/ldo.kicad_mod", MOD),
+        ("parts/ldo/ldo.step", "3D"),
+    ]);
+    let r = check(&d);
+    assert!(r.facts.iter().all(|f| f.code != "pair.no_gap"), "{:#?}", r.facts);
+    let n = r.facts.iter().find(|f| f.code == "pair.gap_from_row").expect("a note");
+    assert_eq!(n.severity, Severity::Note);
+    assert!(n.message.contains("width 0.2332 mm at gap 0.15 mm"), "{}", n.message);
+    // A target the profile has no row for is refused there too.
+    let text = text.replace("z_diff_ohm = 90", "z_diff_ohm = 85");
+    let d = load(&[
+        ("board.star", &text),
+        ("parts/ldo/part.star", PART),
+        ("parts/ldo/ldo.kicad_sym", SYM),
+        ("parts/ldo/ldo.kicad_mod", MOD),
+        ("parts/ldo/ldo.step", "3D"),
+    ]);
+    assert!(codes(&d).contains(&"pair.no_gap".to_string()));
+}
+
 #[test]
 fn one_property_written_twice_with_two_values_conflicts() {
     let d = board("Rail(\"3V3\", nominal = 3.0, tol_pct = 3, source = \"other\")\n");

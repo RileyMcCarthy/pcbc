@@ -62,9 +62,9 @@ Board(fab=jlcpcb_4l_1oz)
 Plane("GND", "In1.Cu")
 Plane("3V3", "In2.Cu")
 
+# No gap_mm=: the pair takes JLC's own 90 ohm row on this stack, width 0.2332 mm at gap 0.15 mm (the profile's
+# published row, owner 2026-10-31).
 Pair("USB_DP", "USB_DN", **usb2_hs)
-# The gap JLC's own 90 ohm row on this stack uses; one Pair subject, two lines, one requirement.
-Pair("USB_DP", "USB_DN", gap_mm=0.15, source="JLC04161H-7628 90 ohm differential row: width 0.2332, gap 0.15 (JLCPCB impedance calculator as recorded by JITX, read 2026-09-19)")
 Rail("VBUS", nominal=5, tol_pct=5, peak=5.5, source="Universal Serial Bus Specification Revision 2.0, section 7.2.2 as the USB 2.0 ECN 'USB 2.0 VBUS Max Limit' amends it: a high-powered port supplies 4.75 V to 5.50 V (usb.org USB 2.0 package usb_20_20250603, read 2026-10-31)")
 # The connector's nets are driven from off the board, so their voltages are the interface's, each from its document.
 NetReq("USB_DP", "USB_DN", volts=3.6, source="Universal Serial Bus Specification Revision 2.0, Table 7-7: VOH (high, driven) and VTERM (the upstream port's pull-up voltage) at most 3.6 V")

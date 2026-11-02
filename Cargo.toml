@@ -33,3 +33,15 @@ all = { level = "warn", priority = -1 }
 
 [profile.dev.package."*"]
 opt-level = 1
+
+# The physics objective and the placement search run in every test of a board; unoptimised they take ten times as
+# long (node's place stage: 7.4 s against 0.9 s, measured 2026-11-01), so the default `cargo test` tier builds them
+# optimised.
+[profile.dev.package.pcbc-physics]
+opt-level = 2
+
+[profile.dev.package.pcbc-place]
+opt-level = 2
+
+[profile.dev.package.pcbc-model]
+opt-level = 2

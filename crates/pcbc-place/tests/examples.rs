@@ -89,6 +89,7 @@ fn with(core: &str, extra: &[String]) -> String {
 }
 
 #[test]
+#[ignore = "slow tier (every gen line of four examples pasted, each alone and in subsets): cargo test -- --ignored"]
 fn every_example_places_clean_and_its_gen_lines_are_a_fixed_point() {
     for name in ["blinky", "buck", "c3_usb", "node"] {
         let l = load(name);

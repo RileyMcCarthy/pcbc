@@ -40,6 +40,7 @@ fn placed(board: &std::path::Path) -> (pcbc_place::Output, pcbc_sch::Output) {
 }
 
 #[test]
+#[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
 fn kicad_finds_no_drc_error_and_no_parity_finding_on_the_placed_examples() {
     let Some(cli) = cli() else { return };
     for name in ["blinky", "buck"] {
@@ -64,6 +65,7 @@ fn kicad_finds_no_drc_error_and_no_parity_finding_on_the_placed_examples() {
 /// The nets the board names must be KiCad's sheet netlist's: named by the design's own names, parity finds every
 /// labelled net in conflict.
 #[test]
+#[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
 fn parity_finds_a_board_that_names_nets_otherwise() {
     let Some(cli) = cli() else { return };
     let (_s, board) = example("blinky");

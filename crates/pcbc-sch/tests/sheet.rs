@@ -113,6 +113,7 @@ fn with_core(board: &std::path::Path, lines: &[String], all: &[String]) -> pcbc_
 }
 
 #[test]
+#[ignore = "slow tier (every gen line pasted, each alone: minutes unoptimised): cargo test -- --ignored"]
 fn every_gen_line_pasted_into_the_core_alone_or_all_together_is_a_fixed_point() {
     for name in ["blinky", "buck", "c3_usb", "node"] {
         let (_s, board) = example(name);
@@ -256,6 +257,7 @@ fn lcg(seed: &mut u64) -> u64 {
 /// redraw the same sheet. Names and fields are applied after the layout and poses at the layout's own turn (never
 /// inside a pass that is drawn again), so a line copied from gen meets the decision it was copied from.
 #[test]
+#[ignore = "slow tier (every gen line pasted, each alone: minutes unoptimised): cargo test -- --ignored"]
 fn gen_lines_on_a_crowded_board_are_a_fixed_point() {
     for (name, (_s, board)) in [("rc x2", common::rc_board(2)), ("header x2", common::header_rc_board(2))] {
         fixed_point_on(name, &board);

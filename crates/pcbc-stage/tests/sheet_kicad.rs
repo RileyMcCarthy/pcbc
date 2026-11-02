@@ -33,6 +33,7 @@ fn judged_clean(name: &str, out: &pcbc_sch::Output, cli: &pcbc_ext::KicadCli) {
 }
 
 #[test]
+#[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
 fn kicad_reads_each_example_sheet_as_the_boards_netlist_with_no_erc_error() {
     let Some(cli) = cli() else { return };
     for name in ["blinky", "buck", "c3_usb", "node"] {
@@ -44,6 +45,7 @@ fn kicad_reads_each_example_sheet_as_the_boards_netlist_with_no_erc_error() {
 /// An RC filter off every signal pin of one side of a module (the waist board's tail-connector pattern, where the
 /// layout once left nets unnamed and KiCad split them): every net is named and KiCad reads the board's netlist.
 #[test]
+#[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
 fn kicad_reads_an_rc_filter_on_every_pin_as_the_boards_netlist() {
     let Some(cli) = cli() else { return };
     for stages in [1, 2] {
@@ -54,6 +56,7 @@ fn kicad_reads_an_rc_filter_on_every_pin_as_the_boards_netlist() {
 
 /// A label at the end of a turned stub (two legs meeting at a corner) is on its pin's net in KiCad's netlist.
 #[test]
+#[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
 fn kicad_reads_a_turned_stub_as_the_boards_netlist() {
     let Some(cli) = cli() else { return };
     let (_s, board) = boxed_pin_board();

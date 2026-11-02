@@ -65,6 +65,7 @@ fn sch_writes_the_sheet_and_answers_in_one_document() {
 /// With kicad-cli installed, its netlist of the sheet is the board's, its ERC finds no error, and its version is in
 /// the stamp.
 #[test]
+#[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
 fn sch_has_kicad_judge_the_sheet_where_kicad_cli_is_installed() {
     let dir = scratch("blinky");
     let (code, doc) = sch(&dir.join("blinky.star"), &[]);

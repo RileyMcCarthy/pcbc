@@ -469,6 +469,17 @@ pub fn place(input: &Input<'_>) -> Output {
                 (None, vec![pin_name(&scene, (c, d.rail_pad)), pin_name(&scene, (c, d.ground_pad))])
             }
         };
+        if d.budget.is_none() {
+            // Why this loop is not judged, named (a missing input is a fact, never a default).
+            let rail = input.compiled.and_then(|c| c.rails.iter().find(|r| r.net == d.rail));
+            notes.push(match rail.map(|r| &r.loop_max_nh) {
+                Some(pcbc_model::compiled::Outcome::NotDerived { missing, reason }) => {
+                    format!("no budget: {}'s loop budget is not derived ({reason}; missing {})", d.rail, missing.join(", "))
+                }
+                Some(_) => format!("no budget: {}'s loop budget is not derived", d.rail),
+                None => format!("no budget: no Rail({:?}) is declared, so no ripple over a load step bounds this loop", d.rail),
+            });
+        }
         if let (Some(v), Some((limit, req))) = (nh, &d.budget) {
             if v > *limit {
                 facts.push(

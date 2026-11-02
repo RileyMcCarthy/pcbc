@@ -1415,3 +1415,188 @@ constructed.
 10. **The waist core's `from_box="origin"` lines** (C_83, C_84, L_3V3, R_98, R_106) write origins off the grid by up to
     0.025 mm; they are refused (`place.grid`) and the parts drafted. Rewrite them on the grid?
 11. **A footprint with no courtyard** (the waist's NetTie) stands on its pads' box (`place.no_courtyard`, a warning).
+
+## 20. Step 4 as built (builder B): silk, the examples cut to intent, goldens, the test tiers
+
+Built 2026-11-01 on §18's seams and builder A's commits. Logs: the session's `verify/rust4/builder-b/`.
+
+### 20.1 Orientation marks and reference designators (direction §4c, re-evaluated)
+
+`pcbc-place::silk` runs after the parts, the outline and the fiducials, and before the primitives (`silk/mod.rs` the
+pass, `field.rs` the board as silk sees it and the judge, `marks.rs`, `refs.rs`; `font.rs` KiCad's stroke font).
+
+- **Who takes a mark (G1) is one function**, `pcbc_model::orient::orientation`, read by check (registration, §4d) and
+  by place. It now holds §4c's body test: a part whose pins are named by number alone is its own turned self only where
+  its body box (`F.Fab`, else the courtyard) lands on itself (a keyed JST XH is not). Required: a turn that fits the pads
+  moves a pin onto another; optional: an IC or transistor not its own turned self at 180 degrees. Which pin: a
+  two-terminal part's cathode (a bar) or `+` (a `+`), else pad 1 (else A1) (a dot).
+- **Library marks are read by shape**: a dot is a circle, an arc its stroke closes, or a polygon of eight or more
+  corners on one circle; a filled polygon is a directional mark. A drawing that holds a pad, or its pads' centre, is
+  an outline and points at no pin; this replaces the Python tree's `MARK_MM = 2.0` (a round drawing no wider than
+  2 mm), a rule of thumb. What a mark names is measured (G6): the nearest of its part's pads by 0.2 mm, or in line with
+  its pad and 0.2 mm nearer than any other in-line pad; its part 0.2 mm nearer than every other part (a dot against
+  every part, a directional mark against the parts that take a mark; a pad under its body read at the body's edge). A
+  library mark naming another pin, another part or no pin is left out of the board (`omit`, by its index among the
+  footprint's silk drawings), with `place.mark_left_out`: node's BME280 dot at pad 5 and its vent dot, c3_usb's and
+  node's KT-0603R anode dot, the ESP32 module's second dot (§4c's cases, found again).
+- **Generated** where no library or core mark is good: a filled dot (`gr_circle`) by pin 1, 0.40-1.00 mm, the pad's
+  narrower side first; a filled bar (`gr_poly`) past the cathode's outer end, 0.30/0.25/0.20 mm wide, the pad's width
+  plus 0.2 long. Candidates on the 0.05 mm grid, ranked by clearance tier (0.20 mm from mask openings, else the fab's
+  0.15), size, nearness to the pad. Each must keep the fab's 0.15 mm from every other silk drawing, stand outside every
+  body, inside the edge by its tolerance, within 1.0 mm of its pad's opening (of the body's edge for a pad under the
+  body), and name its pad (G6). The part's own library outline yields when no spot clears it: the drawings the mark
+  comes within 0.15 mm of are left out whole (`place.outline_yield`; §4c cut them, `omit` leaves out by drawing). A
+  required mark with no spot fails the stage (`place.mark`, the obstacles counted); an optional dot is a note. A `+`
+  is not generated: no board has one and its arms' size has no source (`place.mark_shape`, an error, question 15).
+- **Placement keeps the room**: a part that must take a mark reserves, in its own frame, the mark it would generate on
+  the footprint alone (`silk::reserve`, once per library part); its keep holds that mark grown so every other part's
+  mask opening stands the G6 margin farther than its own pad. Before this, the 252-part synthetic board's drafts left
+  17 required marks no spot. The keep also holds the library silk (half the fab's silk clearance), so a neighbour's pad
+  or silk keeps 0.15 mm from it; the edge box holds the silk the edge's tolerance inside.
+- **References**: every printed reference is the footprint's own Reference field, written on F.SilkS at the fab's
+  smallest legible text (JLC 1.0 mm high, stroke 1/6 of it, the profile's new `silk_stroke_ratio`, cited), centred,
+  reading across or up, at the nearest spot (rings of 0.05 mm round its body) outside every body, 0.15 mm from every mask
+  opening and silk drawing, inside the edge by its tolerance, and **nearer its own part than any other** (the rule §4c
+  applies to marks; it replaces the Python tree's `RINGS`, `BIG_MM`, `EDGE_MM`, `OUTLINE_GAP`). No spot: hidden, a note
+  (`place.ref_hidden`). A fiducial's reference is hidden. The text's box is KiCad's own: `font.rs` holds each glyph's
+  advance and ink box measured with KiCad 10.0.6's `pcbnew` and checked against it on 917 strings to 0.00002 mm (the
+  Python tree's 0.95/1.30 per-mm factors were maxima, and a pair of them read 0.14 mm on the waist board).
+- **Lines and primitives**: `Ref(KEY, at=, rotate=)`, `SilkCircle(at=, diameter=)`, `SilkPoly(pts=)` in
+  `layout.core.star` (in `pcbc lang`; a drawing is no origin, so off the grid is no fact); gen writes one per generated
+  item, and any set of them pasted is a fixed point (the fast and slow fixed-point tests now compare every reference
+  field, every left-out drawing and every mark). A core drawing within 3.0 mm of a part is its mark, judged by what it
+  names (`place.mark_core` at its line); farther it is decoration, held to the fab's limits. The board primitives gain
+  `GrCircle`, `GrPoly` and the footprint's `ref_*` and `omit` fields, lossless through `decompile`.
+- **The `.kicad_dru`'s silk rules**: KiCad's `silk_clearance` is "between objects on silkscreen layers and other
+  objects" (its manual), so step 4's unconditioned rule flagged silk over F.Fab and F.CrtYd, which are never printed
+  (35 of blinky's 45 warnings). Now: silk over anything unprinted is no finding (`min -1`, the manual's way to allow a
+  collision); silk to silk and silk to a pad keep JLC's 0.15 mm; silk to the edge JLC's routed-edge tolerance, 0.2 mm
+  (the profile's new `outline_tolerance_mm`, cited); and a footprint's own drawing against its own pad, which is the
+  library's, is stated by pcbc (`place.library_silk`, its distance) and not judged by KiCad, so its findings cannot
+  crowd placement's out of KiCad's 199-per-kind report (the synthetic and waist boards hit that cap).
+- **KiCad measures an edge clearance from the outline stroke's edge**, not its line (measured: DS2's J1 silk 0.205 mm
+  from the line read 0.18 mm; a zero-width outline reads 0.175, KiCad drawing its own default). Every distance to the
+  edge adds half the 0.05 mm stroke (`foot::OUTLINE_STROKE`).
+- **A derived outline's fiducials**: step 4 placed them just outside the parts and grew the free sides to them, so a
+  fiducial that walked out left the others off the inset, and the derived outline pasted alone moved them (found when
+  the silk keep changed a walk). Now each free side moves out by the fiducial's reach plus the inset and the fiducials
+  are placed inside it as a declared outline places them: pasting the outline, or a fiducial, is a fixed point.
+
+**Every number the silk pass enforces** (`placement.silk_numbers` in `pcbc place --json`):
+
+| Number | Kind | Source |
+|---|---|---|
+| silk to a mask opening, silk to silk: 0.15 mm | fab limit | JLC capabilities: "The Minimum Distance Between Pad and Silkscreen is 0.15mm" (silk to silk: §4c's "else the fab's 0.15") |
+| silk line 0.15 mm, text 1.0 mm high, stroke 1/6 of the height | fab limit | JLC capabilities: line ">=0.15mm", "Minimum text height 40 mil (1.0mm)", "The preferred ratio of width to height is 1:6" (read 2026-11-01) |
+| silk to a routed edge 0.2 mm | fab limit | JLC capabilities: "Dimension tolerance for routed board edges: ±0.2 mm (regular precision)" |
+| 0.20 mm from mask openings, tried first | owner preference | direction §4c G3 (question 5 of §18.10) |
+| dot 0.40-1.00 mm; bars 0.30/0.25/0.20 mm, the pad's width + 0.2 long | owner preference | direction §4c "Kept, generated, failed" (0.40 cites pcblibraries.com) |
+| within 1.0 mm of its pad; 0.2 mm nearer; a board drawing a part's mark within 3.0 mm | owner preference | direction §4c G5, G6, "Whose mark it is" |
+| the 0.05 mm search grid | owner preference | direction §5d, §4c |
+| the reference text box | measured | KiCad's stroke font (`font.rs`); KiCad's DRC judges the text |
+| pads coincide within 0.03 mm, a body lands on itself within 0.05 mm, a polygon is round within 10% of its radius | measuring tolerance | the Python tree's `orient.FIT_TOL`, `BODY_TOL`, `ROUND_TOL`: neither a fab limit nor an owner preference; each run states them (`place.silk_number`, a warning) and question 13 asks |
+| §4c's "clearest of every other pin (to 0.6 mm)", the `+`'s 0.60 mm arms | not used | dropped: ranking by tier, size and nearness needs no 0.6; no `+` is generated (question 15) |
+
+### 20.2 The examples cut to intent (owner, 2026-10-19)
+
+Each `layout.core.star` keeps only what an engineer pins: buck its two connectors on their edges; c3_usb its USB-C on
+the south edge and the module with its antenna keep-out; node those and its load connector on the east edge; blinky
+nothing (no connector, no module). Dropped: every `to=` hint, the decaps' lines, c3_usb's and node's U2 lock (its
+comment was about a land registration since settled at load, §4d), buck's U1 box, node's BME280 corner lock (a thermal
+intent, "away from the regulator", that is physics: it belongs in the board file as a requirement once one exists, not
+as a coordinate; question 16). The Python `layout.core.py` files are left as they were. All four place with no
+placement error and KiCad's DRC clean but for the USB-C land's own holes (question 9); every decap loop is measured and
+reported with why it is not judged: none of the examples declares `Rail(ripple_mv=, step_a=, step_ns=)`, and the loop
+record names the missing inputs (`no budget: 3V3's loop budget is not derived ...; missing Rail(ripple_mv=), Rail(step_a=),
+Rail(step_ns=)`). Their datasheet numbers are an owner input, not a default (question 17).
+
+### 20.3 Goldens
+
+`examples/<board>/golden/schematic.gen.star` and `layout.gen.star`, as `pcbc sch` and `pcbc place` write them without
+KiCad. `pcbc-stage/tests/goldens.rs` regenerates both from copies and fails naming every changed line (`- n: old`,
+`+ m: new`, a line diff); `PCBC_UPDATE_GOLDENS=1 cargo test -p pcbc-stage --test goldens` rewrites them.
+
+### 20.4 Test tiers
+
+Default `cargo test` is the fast tier: unit tests and small boards, no kicad-cli. The slow tier is `#[ignore = "slow
+tier (...)"]`, run by `cargo test -- --ignored` (or `--include-ignored` for both): the fixed-point proofs over every gen
+line (the sheet's two, the placement's on the four examples), every KiCad judge (`place_kicad.rs`, `sheet_kicad.rs`, the
+CLI's), and the 252-part board (`place_big.rs`). `pcbc-physics`, `pcbc-place` and `pcbc-model` build optimised in the dev
+profile (node's place stage 7.4 s to 3.2 s unoptimised). Measured under the machine lock on a loaded machine (load
+average about 50; CPU-bound numbers are user + sys): fast tier 22.7 s wall, 289 tests (276 run, 11 ignored... see the
+log); slow tier 652 s wall in debug, 11 tests, the examples' fixed point 342 s and the sheet's 254 s of it (`--release`
+is the way to run it). Before: one tier, 164 s.
+
+### 20.5 Measurements (2026-11-01, KiCad 10.0.6, release build; `table.py`, `md.py` in the log directory)
+
+The examples with their cores as cut; the DS2 copy (each header given `rotate=`, §19.2); the waist copy (its five
+`from_box` lines refused, §19.4 question 10); the 252-part synthetic board, every part a draft. CPU seconds (user +
+sys of the stage and kicad-cli, the machine loaded by other work). KiCad's DRC with the generated rules.
+
+| Board (parts) | place errors | KiCad DRC errors | KiCad DRC warnings | parity | grid | marks: required, optional (how) | references printed / hidden | decap loops: n, sum / max nH, budgets | airwire mm | outline mm (mm²) | CPU s alone / with KiCad |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| blinky (2) | 0 | 0 | lib_footprint_mismatch 1 | 0 | 0 | 1/1, 0/0 (1 generated) | 2 / 0 | 0 | 1.3 | 17.4 x 13.3 (231) | 0.03 / 1.44 |
+| buck (13) | 0 | 0 | lib_footprint_mismatch 2 | 0 | 0 | 3/3, 0/0 (3 generated) | 7 / 6 | 2, 7.17 / 4.00, 0 | 76.7 | 25.45 x 26.85 (683) | 0.23 / 1.53 |
+| c3_usb (19) | 0 | hole_clearance 2 | lib_footprint_mismatch 3 | 0 | 0 | 2/2, 2/2 (3 generated, 1 library) | 11 / 8 | 6, 23.44 / 4.52, 0 | 229.0 | 38.7 x 23.7 (917) | 0.56 / 1.97 |
+| node (31) | 0 | hole_clearance 4 | lib_footprint_mismatch 5 | 0 | 0 | 4/4, 4/4 (7 generated, 1 library) | 12 / 19 | 8, 13.21 / 2.09, 0 | 338.9 | 30.15 x 33.25 (1002) | 2.73 / 4.08 |
+| DS2 copy (28) | 0 | 0 | lib_footprint_mismatch 1 | 0 | 0 | 1/1, 0/0 (1 generated) | 25 / 3 | 0 | 407.5 | 47 x 25.4 (1194) | 0.17 / 1.53 |
+| synthetic (252) | 0 | 0 | lib_footprint_mismatch 13 | 0 | 0 | 36/36, 0/12 (36 generated) | 116 / 136 | 0 | 5789.1 | 200.75 x 38.65 (7759) | 3.16 / 5.32 |
+| waist copy (228) | place.grid 5 (its own lines) | 0 | lib_footprint_mismatch 3 | 0 | 5 | 22/22, 2/2 (19 generated, 5 library) | 189 / 39 | 0 | 6960.7 | 103.05 x 183 (18858) | 3.39 / 5.34 |
+
+- **KiCad's silk DRC finds nothing on any board**: no silk_overlap, silk_over_copper or silk_edge_clearance item
+  (step 4 as built: 45 to 403 warnings a board). Every `lib_footprint_mismatch` is a footprint whose library silk the
+  pass left out (the stage's fact says which drawings; `place_kicad.rs` holds the count to exactly those). The hole
+  clearance errors are the USB-C land's own (question 9).
+- The libraries' own drawings nearer their own pads than 0.15 mm, stated by pcbc: blinky 2 parts, buck 6, c3_usb 12,
+  node 23, DS2 1, synthetic 228, waist 39 (every KiCad 0402/0603 passive: its silk line 0.10 mm from its pads).
+- **Cutting the cores to intent costs CPU, not legality**: node with its step-4 core (3 drafts) places in 0.62 s CPU,
+  cut (28 drafts) in 2.1 s: the decap objective's closed-form inductance (`parallel_bars`, its double-double fallback)
+  dominates the drafts. The cut boards are smaller where the old hints spread them (node 1002 mm² against 1856) and
+  airwire is lower (node 338.9 mm against 481.2).
+- **References hidden** are the drafts' density: the drafts pack parts as close as their keeps allow, and the
+  reference finds no spot nearer its own part (node 19 of 31). Placement reserves no room for references (question 18).
+
+**Against the Python placements** (§19.2's method: Python's poses as `at=` locks snapped to the grid, its outline
+declared; then the same stage):
+
+| Board | place errors | KiCad DRC | marks (how) | references printed / hidden | decap loops sum / max nH | airwire mm | outline mm² |
+|---|---|---|---|---|---|---|---|
+| blinky | 0 | 0 errors; mismatch 1 | 1/1 (generated) | 2 / 0 | — | 1.3 | 160 |
+| buck | place.overlap 2, place.outside 2 | 0 errors; silk_edge_clearance 10, silk_overlap 10 | 3/3 (2 generated, 1 library) | 12 / 1 | 7.67 / 4.30 | 103.7 | 1000 |
+| c3_usb | place.overlap 4, place.outside 1 | hole_clearance 2; silk_edge 3, silk_over_copper 1, silk_overlap 3 | 4/4 (1 generated, 3 library) | 14 / 5 | 32.03 / 9.77 | 244.6 | 1028 |
+| node | place.overlap 13, place.outside 3 | clearance 2, hole_clearance 4; silk_edge 8, silk_over_copper 1, silk_overlap 12 | 8/8 (6 generated, 2 library) | 27 / 4 | 15.27 / 2.72 | 500.5 | 2605 |
+
+Python's poses break the silk-aware keeps (a part's silk, or its reserved mark, over a neighbour's pad or past the
+edge), which KiCad then reports. Python's own placed boards judged with the same rules (their own references and trimmed
+silk): buck silk_edge_clearance 10, silk_overlap 12, silk_over_copper 4, and 12 references under JLC's 1.0 mm height and
+1/6 stroke; c3_usb silk 4; node silk 8. Python prints more references because its outlines carry routing room.
+
+### 20.6 Mutations (`mutate.py`, `mutations.log`)
+
+See the log; summarised in §20.8 when the run finished.
+
+### 20.7 Questions for the owner (in addition to §18.10 and §19.4)
+
+12. **Library silk within the fab's 0.15 mm of its own pads** (every KiCad passive: 0.10 mm). Built: printed as the
+    library draws it, stated (`place.library_silk`), not judged by KiCad; the fab clips it. Trim it to the clearance (a
+    footprint body that differs from its library, and KiCad's `lib_footprint_mismatch` on every passive), or keep?
+13. **The measuring tolerances** (`FIT_TOL` 0.03 mm, `BODY_TOL` 0.05 mm, `ROUND_TOL` 10%): neither fab limits nor written
+    preferences; they decide whether a part needs a mark and whether a library polygon is a dot. Write them in direction
+    §4c, or name others?
+14. **Left out whole, not cut**: a library mark that names the wrong pin, and the outline drawings a generated mark
+    needs, are left out by drawing (`omit`), so KiCad reads those footprints as not matching their library. Cut the
+    outline at the mark instead (a new primitive per piece), or keep?
+15. **A `+` mark**: no board has a two-terminal part with a `+` pin; its arms' size has no source. Its size?
+16. **Thermal separation as a requirement**: node's BME280 sat "away from the regulator" by a coordinate. A
+    `Thermal()`-style distance or coupling requirement in the board file, or the AI's pin?
+17. **Decap loop budgets for the examples**: each rail's `ripple_mv`, `step_a`, `step_ns` from the ESP32-C3, TPS54202 and
+    LDO datasheets would make the drafts judge their loops; until then they minimise nH and judge nothing.
+18. **Room for references**: drafts leave node 19 of 31 references no spot. Reserve each reference's box in the keep (a
+    bigger board), print it smaller (below JLC's legible 1.0 mm), or hide it (built)?
+19. **Silk to silk**: built at the fab's 0.15 mm (§4c's fallback); JLC publishes no silk-to-silk number. Keep?
+
+### 20.8 Open items
+
+- The decap objective's cost (node 2.1 s CPU cut): `parallel_bars` and its double-double fallback dominate; a memo or a
+  cheaper bound for far candidates is step 5's or verify's concern.
+- The sheet's slow fixed-point tests take 254 s unoptimised; `pcbc-sch` is not in the optimised dev set.

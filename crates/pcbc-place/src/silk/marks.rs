@@ -12,14 +12,14 @@ use pcbc_model::Fact;
 use std::collections::BTreeMap;
 
 /// Part `i`'s library marks read (step 1): a mark naming the wrong pin, another part or no pin is left out with its
-/// fact; true when one is a good mark of the pin the part's mark names.
-pub(super) fn library_marks(f: &mut Field<'_>, i: usize, facts: &mut Vec<Fact>) -> bool {
+/// fact; the ink of a good mark of the pin the part's mark names, when there is one.
+pub(super) fn library_marks(f: &mut Field<'_>, i: usize, facts: &mut Vec<Fact>) -> Option<Vec<Convex>> {
     let scene = f.scene;
     let rules = f.rules;
     let ft = &scene.feet[i];
-    let Some(pose) = scene.poses[i] else { return false };
-    let Some(o) = &ft.orient else { return false };
-    let mut good = false;
+    let pose = scene.poses[i]?;
+    let o = ft.orient.as_ref()?;
+    let mut good: Option<Vec<Convex>> = None;
     let pads_centre = ft.pad_box().map(|b| pose.place_rect(&b)).map(|b| centre_of(&b));
     for d in &ft.ink {
         let directional = d.round.is_none() && d.filled && d.kind == "fp_poly";
@@ -70,7 +70,7 @@ pub(super) fn library_marks(f: &mut Field<'_>, i: usize, facts: &mut Vec<Fact>) 
                     if f.judge(&ink, i, want, directional, rules.mask, &skip).is_ok()
                         && d.round.is_none_or(|r| r.2 >= rules.dot_min - EPS)
                     {
-                        good = true;
+                        good = good.or(Some(ink));
                     }
                 }
             }
@@ -80,10 +80,11 @@ pub(super) fn library_marks(f: &mut Field<'_>, i: usize, facts: &mut Vec<Fact>) 
 }
 
 /// The mark a part that must take one reserves in its own frame (placement grows its keep by it, so no part placed
-/// beside it takes its room): the mark the silk pass would generate on the footprint alone, and how far its nearest
-/// ink stands from the pad it names (G6's reading distance). None when the part needs no mark, a library mark of its
-/// own is good, or no spot exists even on the footprint alone (the silk pass then states it).
-pub fn reserve(foot: &Foot, rules: &Rules) -> Option<(SilkShape, f64)> {
+/// beside it takes its room or comes near enough to change what it names): its good library mark, else the mark the
+/// silk pass would generate on the footprint alone; its box (nm, the footprint's frame) and how far its nearest ink
+/// stands from the pad it names (G6's reading distance). None when the part needs no mark or no spot exists even on the
+/// footprint alone (the silk pass then states it).
+pub fn reserve(foot: &Foot, rules: &Rules) -> Option<(Rect, f64)> {
     let o = foot.orient.clone()?;
     if o.need != Need::Required || o.shape == Shape::Plus {
         return None;
@@ -93,14 +94,17 @@ pub fn reserve(foot: &Foot, rules: &Rules) -> Option<(SilkShape, f64)> {
     scene.commit(0, Pose { at: (0, 0), turn: pcbc_model::layout::Turn::R0 });
     let mut f = Field::new(&scene, rules, None);
     let mut facts = Vec::new();
-    if library_marks(&mut f, 0, &mut facts) {
-        return None;
-    }
-    let mut blocks = BTreeMap::new();
-    let (s, _, _) =
-        generate(&f, 0, &o, &pad, false, &mut blocks).or_else(|| generate(&f, 0, &o, &pad, true, &mut blocks))?;
-    let d = f.reach_of(&shape_ink(&s), 0, &pad);
-    Some((s, d))
+    let ink = match library_marks(&mut f, 0, &mut facts) {
+        Some(ink) => ink,
+        None => {
+            let mut blocks = BTreeMap::new();
+            let (s, _, _) = generate(&f, 0, &o, &pad, false, &mut blocks)
+                .or_else(|| generate(&f, 0, &o, &pad, true, &mut blocks))?;
+            shape_ink(&s)
+        }
+    };
+    let d = f.reach_of(&ink, 0, &pad);
+    Some((box_of(&ink), d))
 }
 
 /// The part's own library outline yields to its mark: each drawing the mark's ink comes within the fab's clearance of is

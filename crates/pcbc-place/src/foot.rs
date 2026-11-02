@@ -227,21 +227,19 @@ pub fn keep_of(courtyard: &Rect, pads: &[FootPad], ink: &[Ink], c: &Clearances) 
     ink.iter().fold(k, |k, d| k.union(&d.bbox.grown(c.silk_half)))
 }
 
-/// A part that must take a mark keeps room for it (`silk::reserve`): its keep holds the mark grown so that every other
-/// part's mask opening stands the mark's reading margin farther from it than its own pad (G6), and its edge box holds
-/// the mark inside the edge.
+/// A part that must take a mark keeps room for it (`silk::reserve`: its good library mark, else the one it would
+/// generate): its keep holds the mark grown so that every other part's mask opening stands the mark's reading margin
+/// farther from it than its own pad (G6), and its edge box holds the mark inside the edge.
 fn reserve_mark(
     foot: &mut Foot,
     rules: Option<&crate::silk::Rules>,
     cl: &Clearances,
-    cache: &mut std::collections::HashMap<String, Option<(crate::silk::SilkShape, f64)>>,
+    cache: &mut std::collections::HashMap<String, Option<(Rect, f64)>>,
 ) {
     let Some(rules) = rules else { return };
     // One footprint reserves the same room wherever it stands: measured once per library part.
-    let got = cache.entry(foot.part.clone()).or_insert_with(|| crate::silk::reserve(foot, rules)).clone();
-    let Some((shape, d_own)) = got else { return };
-    let ink = crate::silk::shape_ink(&shape);
-    let b = convex_box(&ink).unwrap_or(Rect::new(0, 0, 0, 0));
+    let got = *cache.entry(foot.part.clone()).or_insert_with(|| crate::silk::reserve(foot, rules));
+    let Some((b, d_own)) = got else { return };
     let grow = (nm(d_own + rules.nearer) - cl.silk_half).max(cl.silk_half);
     foot.keep = foot.keep.union(&b.grown(grow));
     foot.edge_box = foot.edge_box.union(&b.grown(cl.tolerance));

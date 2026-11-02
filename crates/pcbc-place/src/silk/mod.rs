@@ -275,7 +275,7 @@ pub fn pass(
     // 1. Library marks read; the ones that name the wrong pin, another part, or nothing are left out.
     let mut library_good: BTreeMap<usize, bool> = BTreeMap::new();
     for i in 0..scene.feet.len() {
-        if placed(i).is_some() && library_marks(&mut f, i, &mut out.facts) {
+        if placed(i).is_some() && library_marks(&mut f, i, &mut out.facts).is_some() {
             library_good.insert(i, true);
         }
     }

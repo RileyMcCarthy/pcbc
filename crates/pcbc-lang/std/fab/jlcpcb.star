@@ -69,6 +69,8 @@ _COMMON = dict(
     silk_text_mm = 1.0,
     silk_line_mm = 0.15,
     silk_clearance_mm = 0.15,
+    silk_stroke_ratio = 1 / 6,
+    outline_tolerance_mm = 0.2,
     via_plating_mm = 0.018,
     width_standard = "max",
 )
@@ -84,6 +86,8 @@ _COMMON_CITES = {
     "silk_text_mm": _CAPS + ": 'Minimum text height 40 mil (1.0mm)'",
     "silk_line_mm": _CAPS + ": 'Minimum Line Width >=0.15mm'",
     "silk_clearance_mm": _CAPS + ": 'The Minimum Distance Between Pad and Silkscreen is 0.15mm'",
+    "silk_stroke_ratio": _CAPS + " (read 2026-11-01): 'Character width-to-height ratio: The preferred ratio of width to height is 1:6'",
+    "outline_tolerance_mm": _CAPS + " (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision); ±0.1 mm (high precision)'",
     "via_plating_mm": _CAPS + ": 'Average Hole Plating Thickness 18um'",
     "width_standard": _WIDTH,
 }

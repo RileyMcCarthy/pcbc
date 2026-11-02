@@ -44,7 +44,9 @@ pub(crate) fn statement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Bui
         "Copper" | "Dielectric" => Ok(Ret::Stack(stack_layer(b))),
         "Component" => component(ctx, b, at),
         name if name.starts_with("Sch") => crate::sch::statement(ctx, b, at),
-        "Place" | "Keepout" | "Outline" | "Fiducial" => crate::layout::statement(ctx, b, at),
+        "Place" | "Keepout" | "Outline" | "Fiducial" | "Ref" | "SilkCircle" | "SilkPoly" => {
+            crate::layout::statement(ctx, b, at)
+        }
         _ => requirement(ctx, b, at, trace),
     }
 }
@@ -434,6 +436,8 @@ fn fab(b: &Bound, at: Span) -> Result<FabProfile, BuildError> {
             silk_text: mm("silk_text_mm"),
             silk_line: mm("silk_line_mm"),
             silk_clearance: mm("silk_clearance_mm"),
+            silk_stroke_ratio: Num::new(need_num(b, "silk_stroke_ratio"), Unit::Ratio, source("silk_stroke_ratio")),
+            outline_tolerance: mm("outline_tolerance_mm"),
             via_plating: mm("via_plating_mm"),
         },
         via,

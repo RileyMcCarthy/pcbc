@@ -18,7 +18,7 @@ pub enum StackItem {
 
 /// The manufacturer's limits (direction §0.3 kind 2, §0.7: each cited to the fab's published capability, or recorded
 /// as an owner preference with its reason). Every field is required in a profile: a profile that omits one is refused
-/// when it loads, so no stage falls back to a default. All in mm.
+/// when it loads, so no stage falls back to a default. All in mm except `silk_stroke_ratio`, a ratio.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FabLimits {
     /// Narrowest track.
@@ -49,13 +49,18 @@ pub struct FabLimits {
     pub silk_text: Num,
     pub silk_line: Num,
     pub silk_clearance: Num,
+    /// A silk character's stroke over its height (the fab's preferred width-to-height ratio): with `silk_text` it sets
+    /// the stroke of the smallest legible text. A ratio, not mm.
+    pub silk_stroke_ratio: Num,
+    /// How far a routed board edge may land from where it is drawn: ink nearer the drawn edge than this may be cut off.
+    pub outline_tolerance: Num,
     /// Average plating in a hole: the barrel a via's current and heat run in.
     pub via_plating: Num,
 }
 
 impl FabLimits {
-    /// The keyword names `Fab()` takes for the limits, all in mm, in the struct's order.
-    pub const FIELDS: [&'static str; 19] = [
+    /// The keyword names `Fab()` takes for the limits, in the struct's order.
+    pub const FIELDS: [&'static str; 21] = [
         "track_min_mm",
         "clearance_min_mm",
         "pad_track_clearance_mm",
@@ -74,11 +79,13 @@ impl FabLimits {
         "silk_text_mm",
         "silk_line_mm",
         "silk_clearance_mm",
+        "silk_stroke_ratio",
+        "outline_tolerance_mm",
         "via_plating_mm",
     ];
 
     /// Every limit by its keyword name, in `FIELDS` order.
-    pub fn all(&self) -> [(&'static str, &Num); 19] {
+    pub fn all(&self) -> [(&'static str, &Num); 21] {
         let f = Self::FIELDS;
         [
             (f[0], &self.track_min),
@@ -99,7 +106,9 @@ impl FabLimits {
             (f[15], &self.silk_text),
             (f[16], &self.silk_line),
             (f[17], &self.silk_clearance),
-            (f[18], &self.via_plating),
+            (f[18], &self.silk_stroke_ratio),
+            (f[19], &self.outline_tolerance),
+            (f[20], &self.via_plating),
         ]
     }
 }

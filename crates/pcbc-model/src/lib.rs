@@ -11,6 +11,7 @@ pub mod fact;
 pub mod geom;
 pub mod layout;
 pub mod num;
+pub mod orient;
 pub mod part;
 pub mod prim;
 pub mod sch;

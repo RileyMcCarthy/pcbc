@@ -323,15 +323,24 @@ fn the_layout_core_checks_each_line_alone() {
         ("Place(\"D1\", at = (1, 1), rotate = 45)\n", "lang.type"),
         ("Place(\"D1\", at = (1, 1), rot = 90)\n", "lang.keyword_elsewhere"),
         ("Keepout(\"K\", box = (0, 0, 1, 1), layers = \"all\")\n", "lang.missing_argument"),
+        ("Ref(\"D1\", at = (1, 1))\nRef(\"D1\", at = (2, 2))\n", "place.duplicate"),
+        ("Ref(\"D1\", at = (1, 1), rotate = 180)\n", "lang.type"),
+        ("SilkCircle(at = (1, 1), diameter = 0.5)\nSilkCircle(at = (1, 1), diameter = 0.5)\n", "place.duplicate"),
+        ("SilkPoly(pts = [(0, 0), (1, 0)])\n", "lang.type"),
+        ("SilkCircle(at = (1, 1))\n", "lang.missing_argument"),
     ] {
         assert!(codes(text).contains(&code.to_string()), "{text}: {:?}", codes(text));
     }
     let ok = core(
-        "Outline(at = (0, 0), width = 40, height = 25)\nPlace(\"D1\", left = 8, top = 12.03, rotate = 90)\nPlace(\"J1\", edge = \"bottom\", left = 12)\nPlace(\"C1\", to = \"D1.A\", side = \"top\")\nKeepout(\"K\", box = (0, 0, 4, 15), no = [\"tracks\", \"vias\"], layers = [\"F.Cu\"])\nFiducial(\"FID1\", at = (5, 5))\n",
+        "Outline(at = (0, 0), width = 40, height = 25)\nPlace(\"D1\", left = 8, top = 12.03, rotate = 90)\nPlace(\"J1\", edge = \"bottom\", left = 12)\nPlace(\"C1\", to = \"D1.A\", side = \"top\")\nKeepout(\"K\", box = (0, 0, 4, 15), no = [\"tracks\", \"vias\"], layers = [\"F.Cu\"])\nFiducial(\"FID1\", at = (5, 5))\nRef(\"D1\", at = (3.01, 4), rotate = 90)\nSilkCircle(at = (7.03, 1), diameter = 0.5)\nSilkPoly(pts = [(0, 0), (1, 0), (1, 0.3)])\n",
     );
     assert!(ok.facts.is_empty(), "{:?}", ok.facts);
     assert_eq!(ok.core.places.len(), 3);
     assert_eq!(ok.core.keepouts[0].layers, ["F.Cu"]);
     assert!(ok.core.outline.is_some() && ok.core.fiducials.len() == 1);
+    // Silk lines are drawings, not origins: off the grid is no fact.
+    assert_eq!(ok.core.refs.len(), 1);
+    assert_eq!(ok.core.refs[0].rotate, 90);
+    assert_eq!(ok.core.silk.len(), 2);
     assert!(ok.reads.keys().any(|f| f.ends_with("layout.core.star")), "the core is in its own read log");
 }

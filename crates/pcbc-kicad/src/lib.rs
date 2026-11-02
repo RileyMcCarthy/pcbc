@@ -8,6 +8,7 @@ pub mod dru;
 pub mod footprint;
 pub mod sexp;
 pub mod sheet;
+pub mod silk;
 pub mod symbol;
 
 pub use footprint::{lcsc_part, read_footprint, read_footprint_pads, Footprint, FootprintError};

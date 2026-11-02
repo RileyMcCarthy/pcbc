@@ -8,7 +8,7 @@ use crate::ctx::{display_path, evaluate, normalize, Ctx, Mode, Ret, Shared, RECO
 use crate::lit::{Bound, Lit};
 use pcbc_model::layout::{
     grid_nearest, mm_text, nm, on_grid, Anchor, BoxTerm, FiducialDecl, Keepout, KeepoutWord, LayoutCore, OutlineDecl,
-    Place, Rect, Side, Turn, GRID_MM,
+    Place, Rect, RefDecl, Side, SilkDecl, SilkShape, Turn, GRID_MM,
 };
 use pcbc_model::{Fact, ReadLog, Span};
 use std::path::Path;
@@ -67,6 +67,12 @@ fn grid_length(b: &Bound, name: &str, what: &str) -> Result<i64, BuildError> {
             ),
         ))
     }
+}
+
+/// A point in mm (any position: a silk drawing is no origin, §5d's grid is for parts).
+fn point(b: &Bound, name: &str) -> Option<(i64, i64)> {
+    let Some(Lit::List(items)) = b.lit(name) else { return None };
+    Some((nm(items[0].as_f64().unwrap_or(0.0)), nm(items[1].as_f64().unwrap_or(0.0))))
 }
 
 /// `REF.PIN`, each part non-empty.
@@ -216,6 +222,37 @@ pub(crate) fn statement(ctx: &Ctx, b: &Bound, at: Span) -> Built {
             }
             let at_nm = grid_point(b, "at", &what)?.unwrap_or_default();
             core.fiducials.push(FiducialDecl { name, at_nm, at });
+        }
+        "Ref" => {
+            let key = text("key");
+            let what = format!("Ref({key:?})");
+            if let Some(o) = core.refs.iter().find(|r| r.key == key) {
+                return Err(twice(&what, o.at.line));
+            }
+            let at_nm = point(b, "at").unwrap_or_default();
+            let rotate = b.int("rotate").unwrap_or(0) as u32;
+            core.refs.push(RefDecl { key, at_nm, rotate, at });
+        }
+        "SilkCircle" | "SilkPoly" => {
+            let shape = if b.stmt.name == "SilkCircle" {
+                SilkShape::Circle { center: point(b, "at").unwrap_or_default(), diameter: nm(b.num("diameter").unwrap_or(0.0)) }
+            } else {
+                let pts = match b.lit("pts") {
+                    Some(Lit::List(items)) => items
+                        .iter()
+                        .filter_map(|p| match p {
+                            Lit::List(xy) => Some((nm(xy[0].as_f64().unwrap_or(0.0)), nm(xy[1].as_f64().unwrap_or(0.0)))),
+                            _ => None,
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                SilkShape::Poly { pts }
+            };
+            if let Some(o) = core.silk.iter().find(|s| s.shape == shape) {
+                return Err(twice(&format!("{}()", b.stmt.name), o.at.line));
+            }
+            core.silk.push(SilkDecl { shape, at });
         }
         other => return Err(err("lang.type", format!("{other}() is no layout statement"))),
     }

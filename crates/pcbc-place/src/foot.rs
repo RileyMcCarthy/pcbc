@@ -1,8 +1,57 @@
 //! A part as placement sees it: its courtyard, its pads with their nets and copper boxes, in its own frame in nm, and
 //! what the board writer needs to draw it. Built once per instance from the design (`feet`).
 
+use pcbc_model::geom::Convex;
 use pcbc_model::layout::{nm, Nm, Pose, Rect};
+use pcbc_model::orient::Orientation;
 use pcbc_model::{Design, Device, Fact, NetKind, PartDef};
+
+/// The outline's stroke on Edge.Cuts (KiCad's default line width there, a drawing's choice, not a fab number). KiCad
+/// measures every edge clearance from the stroke's edge, not its centre line (measured 2026-11-01: DS2's J1 silk
+/// 0.205 mm from the line read 0.18 mm; with a zero width KiCad draws its own default and read 0.175 mm), so every
+/// distance to the edge adds half of it.
+pub const OUTLINE_STROKE: Nm = 50_000;
+
+/// The clearances a part's keep and edge box are grown by, from the fab profile (each cited there), nm.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Clearances {
+    /// Half the pad-to-pad clearance between parts.
+    pub pad_half: Nm,
+    /// Half the silk-to-mask clearance (the fab's pad-to-silkscreen distance; silk to silk keeps the same, §4c G3).
+    pub silk_half: Nm,
+    /// Copper to a routed edge's line: the fab's edge clearance and half the outline's stroke.
+    pub edge: Nm,
+    /// Ink to a routed edge's line: the edge's dimension tolerance and half the outline's stroke.
+    pub tolerance: Nm,
+}
+
+impl Clearances {
+    pub fn of(design: &Design) -> Clearances {
+        let Some(b) = &design.board else { return Clearances::default() };
+        let l = &b.fab.limits;
+        let half = |v: f64| (nm(v) + 1) / 2;
+        Clearances {
+            pad_half: half(l.smd_pad_clearance.value),
+            silk_half: half(l.silk_clearance.value),
+            edge: nm(l.edge_clearance.value) + OUTLINE_STROKE / 2,
+            tolerance: nm(l.outline_tolerance.value) + OUTLINE_STROKE / 2,
+        }
+    }
+}
+
+/// One library `F.SilkS` drawing, in the footprint's frame (mm, as KiCad draws it).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ink {
+    /// Its index among the footprint's silk drawings (what the board writer leaves out by).
+    pub index: u32,
+    pub kind: String,
+    pub ink: Vec<Convex>,
+    pub filled: bool,
+    /// (centre x, centre y, outer diameter) when it reads as a dot.
+    pub round: Option<(f64, f64, f64)>,
+    /// Its box, nm.
+    pub bbox: Rect,
+}
 
 /// One pad: its number, the net its pin is on (None: unconnected or unnumbered), its centre and its copper's box in the
 /// footprint's frame.
@@ -14,6 +63,10 @@ pub struct FootPad {
     pub pin: Option<String>,
     pub at: (Nm, Nm),
     pub copper: Rect,
+    /// The solder-mask opening: the copper grown by the pad's mask margin, as convex pieces in the footprint's frame
+    /// (mm), and its box (nm).
+    pub mask: Vec<Convex>,
+    pub mask_box: Rect,
 }
 
 impl FootPad {
@@ -52,6 +105,16 @@ pub struct Foot {
     /// The sheet symbol its footprint's path names: the reference, or for a part of several units its first unit
     /// (`U1:A`), as the sheet keys it. Empty for a part the sheet does not draw (a fiducial).
     pub sheet_key: String,
+    /// What must stand inside the outline: the courtyard, every pad's copper grown by the fab's edge clearance, every
+    /// silk drawing grown by the edge's tolerance.
+    pub edge_box: Rect,
+    /// The body (`F.Fab`'s box, else the courtyard: an EasyEDA courtyard is the body), where a mark is not seen after
+    /// assembly (direction §4c G4).
+    pub body: Rect,
+    /// The library's silk drawings.
+    pub ink: Vec<Ink>,
+    /// Its orientation (direction §4c G1); None for a fiducial.
+    pub orient: Option<Orientation>,
 }
 
 impl Foot {
@@ -81,6 +144,19 @@ impl Foot {
         out
     }
 
+    /// The box of every silk drawing, nm.
+    pub fn ink_box(&self) -> Option<Rect> {
+        self.ink.iter().map(|d| d.bbox).reduce(|a, b| a.union(&b))
+    }
+
+    pub fn world_body(&self, pose: &Pose) -> Rect {
+        pose.place_rect(&self.body)
+    }
+
+    pub fn world_edge_box(&self, pose: &Pose) -> Rect {
+        pose.place_rect(&self.edge_box)
+    }
+
     /// The numbered pads' copper box in the footprint's frame.
     pub fn pad_box(&self) -> Option<Rect> {
         self.pads.iter().filter(|p| !p.number.is_empty()).map(|p| p.copper).reduce(|a, b| a.union(&b))
@@ -91,10 +167,25 @@ fn rect_mm(b: (f64, f64, f64, f64)) -> Rect {
     Rect::of_mm(b.0, b.1, b.2, b.3)
 }
 
-fn pads_of(part: &PartDef, pins: &std::collections::BTreeMap<String, String>) -> Vec<FootPad> {
+fn convex_box(pieces: &[Convex]) -> Option<Rect> {
+    let mut b: Option<Rect> = None;
+    for c in pieces {
+        let ((x0, y0), (x1, y1)) = c.extent();
+        let r = Rect::of_mm(x0, y0, x1, y1);
+        b = Some(b.map_or(r, |o| o.union(&r)));
+    }
+    b
+}
+
+fn grown_pieces(pieces: &[Convex], by: f64) -> Vec<Convex> {
+    pieces.iter().map(|c| Convex::new(c.pts.clone(), c.r + by)).collect()
+}
+
+fn pads_of(part: &PartDef, pins: &std::collections::BTreeMap<String, String>, margins: &[f64]) -> Vec<FootPad> {
     part.pads
         .iter()
-        .map(|p| {
+        .enumerate()
+        .map(|(k, p)| {
             let pin = part.pins.iter().find(|pin| pin.pads.iter().any(|n| n == &p.number));
             let net = pin.and_then(|pin| pins.get(&pin.name)).cloned();
             let (mut lo, mut hi) = ((f64::INFINITY, f64::INFINITY), (f64::NEG_INFINITY, f64::NEG_INFINITY));
@@ -108,37 +199,94 @@ fn pads_of(part: &PartDef, pins: &std::collections::BTreeMap<String, String>) ->
             } else {
                 Rect::of_mm(p.at.0 - p.size.0 / 2.0, p.at.1 - p.size.1 / 2.0, p.at.0 + p.size.0 / 2.0, p.at.1 + p.size.1 / 2.0)
             };
+            let pieces = if p.copper.is_empty() {
+                vec![Convex::rect(p.size.0, p.size.1, 0.0).placed(0.0, p.at)]
+            } else {
+                p.copper.clone()
+            };
+            let mask = grown_pieces(&pieces, margins.get(k).copied().unwrap_or(0.0));
             FootPad {
                 number: p.number.clone(),
                 net,
                 pin: pin.map(|pin| pin.name.clone()),
                 at: (nm(p.at.0), nm(p.at.1)),
                 copper,
+                mask_box: convex_box(&mask).unwrap_or(copper),
+                mask,
             }
         })
         .collect()
 }
 
-/// The keep box: the courtyard and the pads grown by `half` (nm).
-pub fn keep_of(courtyard: &Rect, pads: &[FootPad], half: Nm) -> Rect {
-    pads.iter().fold(*courtyard, |k, p| k.union(&p.copper.grown(half)))
+/// The keep box: the courtyard, each pad's copper grown by half the pad clearance and its mask opening by half the silk
+/// clearance, and each silk drawing grown by half the silk clearance. Two parts whose keeps share no area have
+/// disjoint courtyards, pads the fab's pad clearance apart, and one's silk the fab's silk clearance from the other's
+/// mask openings and silk.
+pub fn keep_of(courtyard: &Rect, pads: &[FootPad], ink: &[Ink], c: &Clearances) -> Rect {
+    let k = pads.iter().fold(*courtyard, |k, p| k.union(&p.copper.grown(c.pad_half)).union(&p.mask_box.grown(c.silk_half)));
+    ink.iter().fold(k, |k, d| k.union(&d.bbox.grown(c.silk_half)))
 }
 
-/// Half the fab's pad-to-pad clearance between parts, rounded up to the nanometre.
-pub fn half_pad_clearance(design: &Design) -> Nm {
-    design.board.as_ref().map_or(0, |b| (nm(b.fab.limits.smd_pad_clearance.value) + 1) / 2)
+/// A part that must take a mark keeps room for it (`silk::reserve`): its keep holds the mark grown so that every other
+/// part's mask opening stands the mark's reading margin farther from it than its own pad (G6), and its edge box holds
+/// the mark inside the edge.
+fn reserve_mark(
+    foot: &mut Foot,
+    rules: Option<&crate::silk::Rules>,
+    cl: &Clearances,
+    cache: &mut std::collections::HashMap<String, Option<(crate::silk::SilkShape, f64)>>,
+) {
+    let Some(rules) = rules else { return };
+    // One footprint reserves the same room wherever it stands: measured once per library part.
+    let got = cache.entry(foot.part.clone()).or_insert_with(|| crate::silk::reserve(foot, rules)).clone();
+    let Some((shape, d_own)) = got else { return };
+    let ink = crate::silk::shape_ink(&shape);
+    let b = convex_box(&ink).unwrap_or(Rect::new(0, 0, 0, 0));
+    let grow = (nm(d_own + rules.nearer) - cl.silk_half).max(cl.silk_half);
+    foot.keep = foot.keep.union(&b.grown(grow));
+    foot.edge_box = foot.edge_box.union(&b.grown(cl.tolerance));
+}
+
+/// What must stand inside the outline (`Foot::edge_box`).
+pub fn edge_box_of(courtyard: &Rect, pads: &[FootPad], ink: &[Ink], c: &Clearances) -> Rect {
+    let k = pads.iter().fold(*courtyard, |k, p| k.union(&p.copper.grown(c.edge)));
+    ink.iter().fold(k, |k, d| k.union(&d.bbox.grown(c.tolerance)))
+}
+
+/// A footprint's library silk and each pad's mask margin, read from its text.
+fn silk_of(text: &str) -> (Vec<Ink>, Vec<f64>) {
+    match pcbc_kicad::silk::read_silk(text) {
+        Ok(s) => (
+            s.drawings
+                .into_iter()
+                .map(|d| Ink {
+                    index: d.index,
+                    kind: d.kind,
+                    bbox: convex_box(&d.ink).unwrap_or(Rect::new(0, 0, 0, 0)),
+                    ink: d.ink,
+                    filled: d.filled,
+                    round: d.round,
+                })
+                .collect(),
+            s.mask_margin,
+        ),
+        Err(_) => (Vec::new(), Vec::new()),
+    }
 }
 
 /// Every instance as a part to place, in the design's order, and the facts its footprint gives (`place.no_courtyard`).
 pub fn feet(design: &Design) -> (Vec<Foot>, Vec<Fact>) {
-    let half = half_pad_clearance(design);
+    let cl = Clearances::of(design);
+    let rules = crate::silk::Rules::of(design);
+    let mut reserved = std::collections::HashMap::new();
     let libs = design.footprint_libs();
     let mut out = Vec::new();
     let mut facts = Vec::new();
     for inst in &design.instances {
         let Some(part) = design.library.iter().find(|p| p.key == inst.part) else { continue };
         let Some(geom) = &part.footprint else { continue };
-        let pads = pads_of(part, &inst.pins);
+        let (ink, margins) = silk_of(&geom.text);
+        let pads = pads_of(part, &inst.pins, &margins);
         let pad_box = pads.iter().map(|p| p.copper).reduce(|a, b| a.union(&b)).unwrap_or(Rect::new(0, 0, 0, 0));
         let (courtyard, drawn) = match geom.courtyard {
             Some(c) => (rect_mm(c), true),
@@ -165,36 +313,50 @@ pub fn feet(design: &Design) -> (Vec<Foot>, Vec<Fact>) {
             }
             _ => inst.reference.clone(),
         };
-        out.push(Foot {
+        let mut foot = Foot {
             reference: inst.reference.clone(),
             part: part.key.clone(),
             device: Some(part.device),
             value: inst.shown_value(part),
-            keep: keep_of(&courtyard, &pads, half),
+            keep: keep_of(&courtyard, &pads, &ink, &cl),
+            edge_box: edge_box_of(&courtyard, &pads, &ink, &cl),
+            body: geom.body.map(rect_mm).unwrap_or(courtyard),
             courtyard,
             courtyard_drawn: drawn,
             pads,
+            ink,
+            orient: Some(pcbc_model::orient::orientation(part)),
             footprint: libs.get(&part.key).map(|(n, _)| n.clone()).unwrap_or_else(|| geom.name.clone()),
             source: libs.get(&part.key).map(|(_, s)| s.clone()).unwrap_or_default(),
             text: geom.text.clone(),
             sheet_key,
-        });
+        };
+        reserve_mark(&mut foot, rules.as_ref(), &cl, &mut reserved);
+        out.push(foot);
     }
     (out, facts)
 }
 
 /// A fiducial as a part: the fab profile's land.
-pub fn fiducial(name: &str, file: &str, text: &str, half: Nm) -> Option<Foot> {
+pub fn fiducial(name: &str, file: &str, text: &str, cl: &Clearances) -> Option<Foot> {
     let fp = pcbc_kicad::read_footprint(text).ok()?;
+    let (ink, margins) = silk_of(text);
     let pads: Vec<FootPad> = fp
         .pads
         .iter()
-        .map(|p| FootPad {
-            number: p.number.clone(),
-            net: None,
-            pin: None,
-            at: (nm(p.at.0), nm(p.at.1)),
-            copper: Rect::of_mm(p.at.0 - p.size.0 / 2.0, p.at.1 - p.size.1 / 2.0, p.at.0 + p.size.0 / 2.0, p.at.1 + p.size.1 / 2.0),
+        .enumerate()
+        .map(|(k, p)| {
+            let copper = Rect::of_mm(p.at.0 - p.size.0 / 2.0, p.at.1 - p.size.1 / 2.0, p.at.0 + p.size.0 / 2.0, p.at.1 + p.size.1 / 2.0);
+            let mask = grown_pieces(&p.copper, margins.get(k).copied().unwrap_or(0.0));
+            FootPad {
+                number: p.number.clone(),
+                net: None,
+                pin: None,
+                at: (nm(p.at.0), nm(p.at.1)),
+                copper,
+                mask_box: convex_box(&mask).unwrap_or(copper),
+                mask,
+            }
         })
         .collect();
     let courtyard = rect_mm(fp.courtyard?);
@@ -203,10 +365,14 @@ pub fn fiducial(name: &str, file: &str, text: &str, half: Nm) -> Option<Foot> {
         part: String::new(),
         device: None,
         value: fp.name.clone(),
-        keep: keep_of(&courtyard, &pads, half),
+        keep: keep_of(&courtyard, &pads, &ink, cl),
+        edge_box: edge_box_of(&courtyard, &pads, &ink, cl),
+        body: fp.body.map(rect_mm).unwrap_or(courtyard),
         courtyard,
         courtyard_drawn: true,
         pads,
+        ink,
+        orient: None,
         footprint: fp.name,
         source: format!("@pcbc//footprints/{file}"),
         text: text.to_string(),

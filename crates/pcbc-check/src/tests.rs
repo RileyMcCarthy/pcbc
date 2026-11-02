@@ -566,7 +566,7 @@ F = Fab(name = "acme_2l", manufacturer = "ACME", source = "acme caps", stack = [
     via_drill_min_mm = 0.15, via_diameter_min_mm = 0.25, via_annular_min_mm = 0.05, pth_annular_min_mm = 0.18,
     via_hole_clearance_mm = 0.2, pth_hole_clearance_mm = 0.28, via_hole_to_hole_mm = 0.2, pad_hole_to_hole_mm = 0.45,
     edge_clearance_mm = 0.2, mask_bridge_min_mm = 0.1, pour_min_mm = 0.1, silk_text_mm = 1, silk_line_mm = 0.15,
-    silk_clearance_mm = 0.15, via_plating_mm = 0.018, via_drill_mm = 0.3, via_diameter_mm = 0.5, width_standard = "max",
+    silk_clearance_mm = 0.15, silk_stroke_ratio = 0.16, outline_tolerance_mm = 0.2, via_plating_mm = 0.018, via_drill_mm = 0.3, via_diameter_mm = 0.5, width_standard = "max",
     EXTRA)
 "#;
 

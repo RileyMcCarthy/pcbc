@@ -350,17 +350,10 @@ fn shifted(p: Pose, dir: Side, by: Nm) -> Pose {
     Pose { at: if horizontal(dir) { (p.at.0 + by, p.at.1) } else { (p.at.0, p.at.1 + by) }, turn: p.turn }
 }
 
-/// The edge part's line offset from its origin toward `side`: its courtyard's face, or its pads plus the clearance,
-/// whichever reaches farther out.
-fn line_offset(f: &Foot, turn: Turn, side: Side, clearance: Nm) -> Nm {
-    let cb = f.courtyard.turned(turn);
-    let pads = f.pad_box().map(|r| r.turned(turn)).unwrap_or(cb);
-    match side {
-        Side::Right => cb.x1.max(pads.x1 + clearance),
-        Side::Left => cb.x0.min(pads.x0 - clearance),
-        Side::Bottom => cb.y1.max(pads.y1 + clearance),
-        Side::Top => cb.y0.min(pads.y0 - clearance),
-    }
+/// The edge part's line offset from its origin toward `side`: its edge box's face (its courtyard, its pads plus the
+/// fab's edge clearance, its silk plus the edge's tolerance, whichever reaches farthest out).
+fn line_offset(f: &Foot, turn: Turn, side: Side) -> Nm {
+    f.edge_box.turned(turn).side(side)
 }
 
 /// Run the pass.
@@ -602,7 +595,7 @@ fn place_group(
     // Shape: the edge part at the origin, each member beside its target, against the group alone and inside the edge
     // part's line.
     let clearance = scene.clearance;
-    let k = line_offset(&f, turn, side, clearance);
+    let k = line_offset(&f, turn, side);
     let mut shaped: Vec<(usize, Pose)> = vec![(e, Pose { at: (0, 0), turn })];
     for &m in members {
         let md = &decisions[m];
@@ -700,6 +693,9 @@ fn place_group(
             if let Some((keeps, lpads)) = locks {
                 far(keeps.side(side));
                 far(lpads.side(side) + sg * clearance);
+            }
+            if let Some(e) = scene.edge_extent() {
+                far(e.side(side));
             }
             if let Some((fixed, _)) = edge_lines.get(&side) {
                 far(*fixed);

@@ -10,8 +10,7 @@
 use crate::Index;
 use pcbc_model::{Fact, Pad, PartDef, PartKind, Registration, RegistrationStatus, Subject};
 
-const FIT_TOL: f64 = 0.03;
-const CATHODE: &[&str] = &["K", "KA", "CATHODE"];
+use pcbc_model::orient::{fit, rot, CATHODE};
 /// A turned pad centre lands on a pad when inside its copper by this much slack, mm (the Python tree's
 /// `cpl.LAND_TOL`, a measuring tolerance for library coordinates written to 0.01 mm).
 const LAND_TOL: f64 = 0.01;
@@ -118,39 +117,9 @@ pub(crate) fn check(idx: &Index, facts: &mut Vec<Fact>) {
     }
 }
 
-/// Whether a part's orientation matters, measured on its pads (the Python tree's `orient.need`, G1, without the body
-/// box): some quarter turn fits its pads and moves a pin onto a pin it is not interchangeable with, or it is an IC
-/// that is not its own turned self at 180 degrees.
+/// Whether a part's orientation matters (direction §4c G1, `pcbc_model::orient`: one measure for check and place).
 pub(crate) fn orientation_matters(part: &PartDef) -> bool {
-    let numbered: Vec<&Pad> = part.pads.iter().filter(|p| !p.number.is_empty() && p.kind != "np_thru_hole").collect();
-    let mut nums: Vec<&str> = numbered.iter().map(|p| p.number.as_str()).collect();
-    nums.sort();
-    nums.dedup();
-    if nums.len() < 2 {
-        return false;
-    }
-    let pads: Vec<Pad> = numbered.iter().map(|p| (*p).clone()).collect();
-    let anon = !part.pins.is_empty() && part.pins.iter().all(|p| p.pads.len() == 1 && p.pads[0] == p.name);
-    let named = part.pins.iter().any(|p| CATHODE.contains(&p.name.to_uppercase().as_str()) || p.name == "+");
-    let polar = part.device.polar();
-    let same_at: Vec<u32> = match &part.symmetric {
-        None if anon && !polar => vec![90, 180, 270],
-        None => Vec::new(),
-        Some(_) if polar || named => Vec::new(),
-        Some(turns) => turns.clone(),
-    };
-    let owner = |num: &str| part.pins.iter().find(|p| p.pads.iter().any(|n| n == num)).map(|p| p.name.clone());
-    let pin_of = |num: &str| owner(num).unwrap_or_else(|| format!("pad {num}"));
-    for deg in [90, 180, 270] {
-        let Some(perm) = fit(&pads, deg) else { continue };
-        let moved = perm.iter().any(|&(i, j)| pin_of(&pads[i].number) != pin_of(&pads[j].number));
-        if moved && !same_at.contains(&deg) {
-            return true;
-        }
-    }
-    // An IC or transistor gets a pin-1 mark where its pads fit one way only (the Python tree's `orient.IC_PREFIX`,
-    // U/IC/Q, read here off `device=`).
-    part.device.active() && !same_at.contains(&180)
+    pcbc_model::orient::orientation(part).matters()
 }
 
 /// Every part's registration against JLC's footprint for its LCSC number (direction §4c, §4d; the Python tree's
@@ -430,39 +399,6 @@ fn plain_name(name: &str) -> bool {
     let rest = upper.strip_prefix("PIN_").or_else(|| upper.strip_prefix("PIN")).or_else(|| upper.strip_prefix('P'));
     let digits = rest.unwrap_or(&upper);
     !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
-}
-
-/// KiCad's rotation for a y-down frame (the Python tree's `silk._rot_pt`).
-fn rot(x: f64, y: f64, deg: f64) -> (f64, f64) {
-    let a = (-deg).to_radians();
-    let (c, s) = (a.cos(), a.sin());
-    (x * c - y * s, x * s + y * c)
-}
-
-/// The pad permutation when the land turns `deg` about the centre of its pads, or None when some pad lands on no pad
-/// of the same kind and size.
-fn fit(pads: &[Pad], deg: u32) -> Option<Vec<(usize, usize)>> {
-    let xs = pads.iter().map(|p| p.at.0);
-    let ys = pads.iter().map(|p| p.at.1);
-    let (x0, x1) = (xs.clone().fold(f64::INFINITY, f64::min), xs.fold(f64::NEG_INFINITY, f64::max));
-    let (y0, y1) = (ys.clone().fold(f64::INFINITY, f64::min), ys.fold(f64::NEG_INFINITY, f64::max));
-    let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-    let quarter = deg % 180 == 90;
-    let mut perm = Vec::new();
-    for (i, p) in pads.iter().enumerate() {
-        let (qx, qy) = rot(p.at.0 - cx, p.at.1 - cy, f64::from(deg));
-        let (qx, qy) = (qx + cx, qy + cy);
-        let size = if quarter { (p.size.1, p.size.0) } else { p.size };
-        let hit = pads.iter().position(|o| {
-            (o.at.0 - qx).abs() <= FIT_TOL
-                && (o.at.1 - qy).abs() <= FIT_TOL
-                && o.kind == p.kind
-                && (o.size.0 - size.0).abs() < FIT_TOL
-                && (o.size.1 - size.1).abs() < FIT_TOL
-        })?;
-        perm.push((i, hit));
-    }
-    Some(perm)
 }
 
 fn refused_turns(part: &PartDef) -> Option<String> {

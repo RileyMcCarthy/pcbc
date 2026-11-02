@@ -66,6 +66,16 @@ pub(crate) const RAIL: &str = r#"Rail("3V3", nominal = 3.3, tol_pct = 3, source 
 
 /// The board written to a fresh directory, loaded, checked and compiled, with its layout core.
 pub(crate) fn load(board_text: &str, core: &str) -> (Design, Option<pcbc_model::compiled::Compiled>, Vec<pcbc_model::Verdict>, LayoutCore, Vec<pcbc_model::Fact>) {
+    load_with(board_text, core, &[])
+}
+
+/// `load`, with more files beside the board (a part of a test's own), written after the standard ones.
+#[allow(clippy::type_complexity)]
+pub(crate) fn load_with(
+    board_text: &str,
+    core: &str,
+    more: &[(&str, &str)],
+) -> (Design, Option<pcbc_model::compiled::Compiled>, Vec<pcbc_model::Verdict>, LayoutCore, Vec<pcbc_model::Fact>) {
     let dir = std::env::temp_dir().join(format!("pcbc-place-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
     let _ = std::fs::remove_dir_all(&dir);
     for (name, text) in [
@@ -77,7 +87,10 @@ pub(crate) fn load(board_text: &str, core: &str) -> (Design, Option<pcbc_model::
         ("parts/conn/part.star", CONN_PART),
         ("parts/conn/conn.kicad_sym", CONN_SYM),
         ("parts/conn/conn.kicad_mod", CONN_MOD),
-    ] {
+    ]
+    .into_iter()
+    .chain(more.iter().copied())
+    {
         let path: PathBuf = dir.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, text).unwrap();
@@ -101,7 +114,12 @@ pub(crate) fn land() -> FiducialLand {
 
 /// Place a board and its core.
 pub(crate) fn run(board_text: &str, core: &str) -> (Output, Vec<pcbc_model::Fact>) {
-    let (design, compiled, verdicts, core, lfacts) = load(board_text, core);
+    run_with(board_text, core, &[])
+}
+
+/// `run`, with more files beside the board.
+pub(crate) fn run_with(board_text: &str, core: &str, more: &[(&str, &str)]) -> (Output, Vec<pcbc_model::Fact>) {
+    let (design, compiled, verdicts, core, lfacts) = load_with(board_text, core, more);
     let out = place(&Input {
         design: &design,
         compiled: compiled.as_ref(),
@@ -120,7 +138,7 @@ pub(crate) fn fab_for_tests() -> FabProfile {
     design.board.unwrap().fab
 }
 
-fn pose(out: &Output, r: &str) -> pcbc_model::layout::Pose {
+pub(crate) fn pose(out: &Output, r: &str) -> pcbc_model::layout::Pose {
     out.poses.get(r).copied().flatten().unwrap_or_else(|| panic!("{r} not placed: {:#?}", out.facts))
 }
 
@@ -144,16 +162,27 @@ fn every_part_of_a_small_board_is_placed_on_the_grid_and_legal() {
     assert!(!out.board.is_empty());
 }
 
-fn decision_lines(gen: &str) -> Vec<String> {
+pub(crate) fn decision_lines(gen: &str) -> Vec<String> {
     gen.lines()
-        .filter(|l| l.starts_with("Place(") || l.starts_with("Outline(") || l.starts_with("Fiducial(") || l.starts_with("Keepout("))
+        .filter(|l| ["Place(", "Outline(", "Fiducial(", "Keepout(", "Ref(", "SilkCircle(", "SilkPoly("].iter().any(|p| l.starts_with(p)))
         .map(|l| l.split("  #").next().unwrap().to_string())
         .collect()
 }
 
-fn poses_text(out: &Output) -> String {
+/// What a run decided: the poses, the outline, and the silk (each reference field, each library drawing left out, each
+/// mark drawn).
+pub(crate) fn poses_text(out: &Output) -> String {
     let mut v: Vec<String> = out.poses.iter().map(|(r, p)| format!("{r} {p:?}")).collect();
     v.push(format!("outline {:?}", out.outline));
+    for p in &out.prims {
+        match p {
+            pcbc_model::layout::BoardPrim::Footprint(f) => v.push(format!("{} ref {:?} omit {:?}", f.reference, f.ref_text, f.omit)),
+            pcbc_model::layout::BoardPrim::Circle(c) => v.push(format!("circle {:?} {}", c.center, c.radius)),
+            pcbc_model::layout::BoardPrim::Poly(g) => v.push(format!("poly {:?}", g.pts)),
+            _ => {}
+        }
+    }
+    v.sort();
     v.join("\n")
 }
 
@@ -173,6 +202,7 @@ fn gen_lines_pasted_into_the_core_are_a_fixed_point() {
     assert!(crate::ok(&first.facts), "{:#?}", first.facts);
     let lines = decision_lines(&first.gen);
     assert!(lines.iter().any(|l| l.starts_with("Outline(")) && lines.iter().any(|l| l.contains("C1")), "{}", first.gen);
+    assert!(lines.iter().any(|l| l.starts_with("Ref(")) && lines.iter().any(|l| l.starts_with("SilkCircle(")), "{}", first.gen);
     let want = poses_text(&first);
     let check = |extra: &[String], what: &str| {
         let core: Vec<String> = rich_core().lines().map(str::to_string).collect();
@@ -437,16 +467,20 @@ fn a_lock_over_a_lock_or_past_the_outline_is_a_fact_at_its_line() {
     let (out, _) = run(&board("", RAIL), core);
     let codes: Vec<&str> = out.facts.iter().map(|f| f.code.as_str()).collect();
     assert!(codes.contains(&"place.overlap") && codes.contains(&"place.outside") && codes.contains(&"place.unknown"), "{codes:?}");
-    assert!(out.facts.iter().filter(|f| f.code.starts_with("place.")).all(|f| f.at.is_some() || f.code == "place.no_spot" || f.code == "place.fiducial_spots"));
+    // Every fact about a core line names the line (the silk pass's facts are about parts, and name them).
+    let of_lines = ["place.overlap", "place.outside", "place.unknown", "place.grid", "place.anchors"];
+    assert!(out.facts.iter().filter(|f| of_lines.contains(&f.code.as_str())).all(|f| f.at.is_some()));
 }
 
 /// A lock later in the schedule still keeps every earlier part off it: R1 (locked) stands where C1, scheduled before
-/// it, would draft. Fails when legality counts only the earlier items.
+/// it, would draft (below U1, at (9.5, 12); a 0402 resistor's courtyard is 0.02 mm wider than the capacitor's: U1's pin-1 mark keeps the room left of pin 1). Fails when legality counts
+/// only the earlier items.
 #[test]
 fn a_later_lock_keeps_an_earlier_draft_off_it() {
-    let (out, _) = run(&board("", RAIL), "Place(\"U1\", at=(10, 10))\nPlace(\"R1\", at=(8, 10), rotate=90)\n");
+    let (out, _) = run(&board("", RAIL), "Place(\"U1\", at=(10, 10))\nPlace(\"R1\", at=(9.5, 12.05))\n");
     assert!(crate::ok(&out.facts), "{:#?}", out.facts);
     let c = pose(&out, "C1").place_rect(&out.keeps["C1"]);
     let r = pose(&out, "R1").place_rect(&out.keeps["R1"]);
     assert!(!c.overlaps(&r), "C1 {c:?} over the lock R1 {r:?}");
 }
+

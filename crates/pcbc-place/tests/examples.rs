@@ -44,15 +44,26 @@ fn place(l: &Loaded, core_text: &str) -> pcbc_place::Output {
     })
 }
 
+/// What a run decided: every pose, the outline, and the silk (each reference field, each library drawing left out,
+/// each mark drawn).
 fn poses(out: &pcbc_place::Output) -> String {
     let mut v: Vec<String> = out.poses.iter().map(|(r, p)| format!("{r} {p:?}")).collect();
     v.push(format!("outline {:?}", out.outline));
+    for p in &out.prims {
+        match p {
+            pcbc_model::layout::BoardPrim::Footprint(f) => v.push(format!("{} ref {:?} omit {:?}", f.reference, f.ref_text, f.omit)),
+            pcbc_model::layout::BoardPrim::Circle(c) => v.push(format!("circle {:?} {}", c.center, c.radius)),
+            pcbc_model::layout::BoardPrim::Poly(g) => v.push(format!("poly {:?}", g.pts)),
+            _ => {}
+        }
+    }
+    v.sort();
     v.join("\n")
 }
 
 fn decision_lines(gen: &str) -> Vec<String> {
     gen.lines()
-        .filter(|l| ["Place(", "Outline(", "Fiducial(", "Keepout("].iter().any(|p| l.starts_with(p)))
+        .filter(|l| ["Place(", "Outline(", "Fiducial(", "Keepout(", "Ref(", "SilkCircle(", "SilkPoly("].iter().any(|p| l.starts_with(p)))
         .map(|l| l.split("  #").next().unwrap().to_string())
         .collect()
 }
@@ -60,10 +71,13 @@ fn decision_lines(gen: &str) -> Vec<String> {
 /// The core with `extra` lines replacing the lines of the same key.
 fn with(core: &str, extra: &[String]) -> String {
     let key = |l: &str| -> Option<String> {
-        for p in ["Place(\"", "Fiducial(\"", "Keepout(\""] {
+        for p in ["Place(\"", "Fiducial(\"", "Keepout(\"", "Ref(\""] {
             if let Some(r) = l.strip_prefix(p) {
                 return Some(format!("{p}{}\"", r.split('"').next().unwrap()));
             }
+        }
+        if l.starts_with("SilkCircle(") || l.starts_with("SilkPoly(") {
+            return Some(l.to_string());
         }
         l.starts_with("Outline(").then(|| "Outline(".to_string())
     };

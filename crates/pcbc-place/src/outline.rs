@@ -56,16 +56,14 @@ fn farther(s: Side, a: Nm, b: Nm) -> Nm {
     }
 }
 
-/// The box of every placed courtyard, the keepouts, and every pad grown by the clearance.
+/// The box of every placed part's edge box (its courtyard, its pads grown by the fab's edge clearance, its silk grown by
+/// the edge's tolerance) and the keepouts.
 pub fn placed_box(scene: &Scene) -> Option<Rect> {
     let mut out: Option<Rect> = None;
     let mut add = |r: Rect| out = Some(out.map_or(r, |o| o.union(&r)));
     for (i, f) in scene.feet.iter().enumerate() {
         let Some(p) = scene.poses[i].filter(|_| scene.placed[i]) else { continue };
-        add(f.world_courtyard(&p));
-        for pad in &f.pads {
-            add(pad.world_copper(&p).grown(scene.clearance));
-        }
+        add(f.world_edge_box(&p));
     }
     for k in &scene.keepouts {
         add(k.rect);

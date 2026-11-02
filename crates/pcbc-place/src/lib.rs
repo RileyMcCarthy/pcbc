@@ -7,6 +7,7 @@
 pub mod attach;
 pub mod engine;
 pub mod emit;
+pub mod font;
 pub mod foot;
 pub mod index;
 pub mod loops;
@@ -14,6 +15,7 @@ pub mod moves;
 pub mod objective;
 pub mod outline;
 pub mod scene;
+pub mod silk;
 
 use crate::engine::{How, Slot};
 use crate::objective::{Objective, Physics};
@@ -112,6 +114,12 @@ pub struct Record {
     pub lengths: Vec<LengthRecord>,
     /// How many parts each way: lock, edge, relation, draft.
     pub counts: BTreeMap<String, usize>,
+    /// Every part that takes an orientation mark, and how it is marked.
+    pub marks: Vec<silk::MarkRecord>,
+    /// Every reference designator's place.
+    pub refs: Vec<silk::RefRecord>,
+    /// Every number the silk pass enforces, with its kind and source.
+    pub silk_numbers: Vec<silk::NumberRecord>,
 }
 
 /// What placing a board gives.
@@ -194,7 +202,52 @@ pub fn placement_rules(design: &Design) -> Vec<Rule> {
     };
     vec![
         rule("edge_clearance", "edge_clearance", l.edge_clearance.value, "", cite(&l.edge_clearance)),
-        rule("silk_clearance", "silk_clearance", l.silk_clearance.value, "", cite(&l.silk_clearance)),
+        // KiCad reads silk against every layer (its manual: "the clearance between objects on silkscreen layers and
+        // other objects"); F.Fab and F.CrtYd are never printed, so a silk drawing over them is no defect ("To allow
+        // silkscreen objects to overlap (collide) with other objects, create a silk_clearance constraint with the min
+        // value less than zero"). The printed pairs follow, each with its own number; the last matching rule wins.
+        rule(
+            "silk_unprinted",
+            "silk_clearance",
+            -1.0,
+            "",
+            "KiCad 9 manual, Custom design rules, silk_clearance: F.Fab and F.CrtYd are not printed (https://docs.kicad.org/9.0/en/pcbnew/pcbnew.html, read 2026-11-01)".into(),
+        ),
+        rule(
+            "silk_to_silk",
+            "silk_clearance",
+            l.silk_clearance.value,
+            "A.Layer == 'F.Silkscreen' && B.Layer == 'F.Silkscreen'",
+            format!(
+                "direction §4c G3: a mark keeps 0.20 mm, else the fab's {} mm, from other silk; the fab's number is the floor ({})",
+                l.silk_clearance.value,
+                cite(&l.silk_clearance)
+            ),
+        ),
+        rule(
+            "silk_to_edge",
+            "silk_clearance",
+            l.outline_tolerance.value,
+            "A.Layer == 'Edge.Cuts' || B.Layer == 'Edge.Cuts'",
+            format!("ink nearer a routed edge than its tolerance may be cut off: {}", cite(&l.outline_tolerance)),
+        ),
+        rule(
+            "silk_to_mask",
+            "silk_clearance",
+            l.silk_clearance.value,
+            "A.Type == 'Pad' || B.Type == 'Pad'",
+            cite(&l.silk_clearance),
+        ),
+        // A footprint's own drawing against its own pad is the library's, not placement's: the fab clips silk that
+        // near a pad, and the silk pass states each such drawing with its distance (place.library_silk). A reference
+        // field (a 'Text') and pcbc's own marks (board drawings, of no footprint) stay judged by silk_to_mask.
+        rule(
+            "library_own_silk",
+            "silk_clearance",
+            -1.0,
+            "A.Reference == B.Reference && A.Type != 'Text' && B.Type != 'Text' && (A.Type == 'Pad' || B.Type == 'Pad')",
+            "the library's own drawing against its own pad: stated by pcbc's silk pass (place.library_silk), not judged as placement's".into(),
+        ),
         rule(
             "courtyards",
             "courtyard_clearance",
@@ -267,6 +320,9 @@ pub fn place(input: &Input<'_>) -> Output {
             loops: Vec::new(),
             lengths: Vec::new(),
             counts: BTreeMap::new(),
+            marks: Vec::new(),
+            refs: Vec::new(),
+            silk_numbers: Vec::new(),
         },
         prims: Vec::new(),
         gen: String::new(),
@@ -301,6 +357,7 @@ pub fn place(input: &Input<'_>) -> Output {
     // Fiducials, then the outline.
     let prov = outline::provisional(&scene, &pass.edge_lines);
     let mut fid_feet: Vec<usize> = Vec::new();
+    let mut derived_with_fiducials: Option<Rect> = None;
     let mut ins = 0;
     let rule = fab.assembly.as_ref().and_then(|a| a.fiducials.clone());
     match (&rule, &input.fiducial_land, &prov) {
@@ -316,16 +373,43 @@ pub fn place(input: &Input<'_>) -> Output {
             ),
         )),
         (Some(r), Some(land), Some(p)) => {
-            if let Some(lf) = foot::fiducial("FID", &land.file, &land.text, foot::half_pad_clearance(design)) {
-                let fd = outline::fiducials(&mut scene, r, &lf, &input.core.fiducials, p);
-                facts.extend(fd.facts);
-                fid_feet = fd.feet;
+            if let Some(lf) = foot::fiducial("FID", &land.file, &land.text, &foot::Clearances::of(design)) {
                 ins = outline::inset(r);
+                if input.core.outline.is_none() {
+                    // A derived outline: each free side moves out by the fiducial's reach plus the inset, and the
+                    // fiducials are then placed inside it exactly as a declared outline places them, so the derived
+                    // outline pasted into the core, or a fiducial pinned, places them the same.
+                    let reach = lf.keep.x1.max(lf.keep.y1).max(-lf.keep.x0).max(-lf.keep.y0);
+                    let g = pcbc_model::layout::grid_toward(reach + ins, 1);
+                    let mut o = p.0;
+                    for (s, why) in &p.1 {
+                        if matches!(why, outline::SideWhy::Fit) {
+                            match s {
+                                pcbc_model::layout::Side::Left => o.x0 -= g,
+                                pcbc_model::layout::Side::Right => o.x1 += g,
+                                pcbc_model::layout::Side::Top => o.y0 -= g,
+                                pcbc_model::layout::Side::Bottom => o.y1 += g,
+                            }
+                        }
+                    }
+                    let saved = scene.outline;
+                    scene.outline = Some(o);
+                    let fixed = (o, outline::SIDES.iter().map(|s| (*s, outline::SideWhy::Declared)).collect());
+                    let fd = outline::fiducials(&mut scene, r, &lf, &input.core.fiducials, &fixed);
+                    scene.outline = saved;
+                    facts.extend(fd.facts);
+                    fid_feet = fd.feet;
+                    derived_with_fiducials = Some(o);
+                } else {
+                    let fd = outline::fiducials(&mut scene, r, &lf, &input.core.fiducials, p);
+                    facts.extend(fd.facts);
+                    fid_feet = fd.feet;
+                }
             }
         }
         _ => {}
     }
-    let final_outline = prov.as_ref().map(|p| outline::grown(p, &scene, &fid_feet, ins));
+    let final_outline = derived_with_fiducials.or_else(|| prov.as_ref().map(|p| outline::grown(p, &scene, &fid_feet, ins)));
     // Records.
     let mut parts = Vec::new();
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
@@ -508,8 +592,19 @@ pub fn place(input: &Input<'_>) -> Output {
     let kicad_net = |n: &str| -> String {
         input.net_names.as_ref().and_then(|m| m.get(n).cloned()).unwrap_or_else(|| n.to_string())
     };
-    let prims =
-        emit::prims(&scene, &decisions, &fid_feet, &pinned, final_outline.as_ref(), &copper, input.title, &kicad_net);
+    let silk = silk::pass(design, &scene, final_outline, &input.core.refs, &input.core.silk, &fid_feet);
+    facts.extend(silk.facts.iter().cloned());
+    let prims = emit::prims(
+        &scene,
+        &decisions,
+        &fid_feet,
+        &pinned,
+        final_outline.as_ref(),
+        &copper,
+        input.title,
+        &kicad_net,
+        &silk,
+    );
     let fid_lines: Vec<(String, Pose, bool)> = fid_feet
         .iter()
         .filter_map(|&i| Some((scene.feet[i].reference.clone(), scene.poses[i]?, pinned.contains(&scene.feet[i].reference))))
@@ -521,7 +616,7 @@ pub fn place(input: &Input<'_>) -> Output {
         outline_why: prov.as_ref().map(|p| &p.1),
         derived,
     };
-    let gen = emit::gen_text(&head, &scene, &decisions, &order, &fid_lines, final_outline.as_ref(), &prims);
+    let gen = emit::gen_text(&head, &scene, &decisions, &order, &fid_lines, final_outline.as_ref(), &prims, &silk);
     let libs: BTreeMap<String, String> =
         scene.feet.iter().map(|f| (f.source.clone(), f.text.clone())).collect();
     let by_id: BTreeMap<String, (String, String)> = scene
@@ -597,6 +692,9 @@ pub fn place(input: &Input<'_>) -> Output {
             loops: loops_rec,
             lengths: lengths_rec,
             counts,
+            marks: silk.marks.clone(),
+            refs: silk.ref_records.clone(),
+            silk_numbers: silk.numbers.clone(),
         },
         prims,
         gen,

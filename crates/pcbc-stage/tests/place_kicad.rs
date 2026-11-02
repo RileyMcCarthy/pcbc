@@ -51,10 +51,13 @@ fn kicad_finds_no_drc_error_and_no_parity_finding_on_the_placed_examples() {
         let bad: Vec<String> = facts.iter().filter(|f| f.is_error()).map(|f| format!("[{}] {}", f.code, f.message)).collect();
         assert!(bad.is_empty(), "{name}: {bad:#?}");
         assert_eq!(report.parity, Some(0), "{name}: {:#?}", facts.iter().filter(|f| f.code == "place.parity").collect::<Vec<_>>());
-        // The only warnings are the libraries' own silkscreen against pads, edges and other silk (references and marks
-        // are builder B's), never a courtyard, a clearance or a library mismatch.
-        let other: Vec<&String> = report.by_kind.keys().filter(|k| !k.contains(":silk_")).collect();
-        assert!(other.is_empty(), "{name}: {other:?}");
+        // KiCad finds nothing on the placed board, silk included (the references, the marks, every library drawing
+        // against the pads, the silk and the edge of other parts), but a footprint whose library silk the silk pass left
+        // out, which no longer matches its library.
+        let mismatches = report.by_kind.get("warning:lib_footprint_mismatch").copied().unwrap_or(0);
+        assert_eq!(mismatches, report.left_out, "{name}: {:#?}", facts);
+        let other: Vec<&String> = report.by_kind.keys().filter(|k| *k != "warning:lib_footprint_mismatch").collect();
+        assert!(other.is_empty(), "{name}: {other:?} {:#?}", facts.iter().filter(|f| f.code == "place.drc").collect::<Vec<_>>());
     }
 }
 

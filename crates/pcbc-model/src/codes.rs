@@ -79,6 +79,16 @@ pub const CODES: &[Code] = &[
     Code::new("place.length_bound", E, "A length budget no route can meet: the stations are farther apart along the shortest 0/45/90 path than the budget."),
     Code::new("place.generator", E, "layout.gen.star's primitive lines do not read back, the board is not written from them, or it does not decompile to them."),
     Code::new("place.drc", EW, "A finding of KiCad's DRC on the placed board (the generated .kicad_dru: courtyards, silk, edge and hole clearance, pad clearance between parts), at KiCad's severity."),
+    Code::new("place.mark", E, "A part whose orientation matters (direction §4c G1) has no good mark and no legal spot for one: the fact names the part, its pad and pin, why it is required, and how many spots each obstacle blocked."),
+    Code::new("place.mark_optional", N, "An IC or transistor whose pads fit one way only has no room for its optional pin-1 dot."),
+    Code::new("place.mark_left_out", W, "A library silk mark names another pin of its part, another part's pin, or no pin (direction §4c G6): it is left out of the board."),
+    Code::new("place.mark_shape", E, "A part's mark is a + (a two-terminal part's + pin), and no + is generated: its size is no fab limit or owner preference written in direction.md."),
+    Code::new("place.mark_core", E, "A SilkCircle/SilkPoly in layout.core.star within reach of a part names another pin or no pin, or breaks a rule of a good mark (G2-G5), or a decoration breaks the fab's silk limits."),
+    Code::new("place.ref", E, "A Ref() line puts its text within the fab's clearance of a mask opening or silk, over a body, or past the edge's tolerance."),
+    Code::new("place.ref_hidden", N, "No spot for a part's reference designator (outside every body, the fab's clearances, inside the edge, nearer its own part than any other): it is not printed."),
+    Code::new("place.outline_yield", N, "A part's own library outline yields to its mark: the drawings the mark comes within the fab's clearance of are left out."),
+    Code::new("place.silk_number", W, "The silk pass reads with a measuring tolerance that is neither a fab limit nor an owner preference written in direction.md (an owner question)."),
+    Code::new("place.library_silk", N, "A footprint's own silk drawings stand nearer its own pads than the fab's pad-to-silkscreen distance: the library draws them so and the fab clips them."),
     Code::new("place.parity", EW, "A finding of KiCad's schematic parity between the placed board and the sheet pcbc sch draws, at KiCad's severity."),
     Code::new("move.unknown", E, "A move names no placed part, a pose off the 0.05 mm grid, or a part with no courtyard."),
     Code::new("move.needs_accept", E, "A move would overlap parts with their own Place() lines; each moves only when the move accepts it by name."),
@@ -341,13 +351,28 @@ mod tests {
     fn every_emitted_code_is_explained() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut found: BTreeMap<String, BTreeSet<Severity>> = BTreeMap::new();
-        for krate in std::fs::read_dir(&root).unwrap().flatten() {
-            for f in std::fs::read_dir(krate.path().join("src")).into_iter().flatten().flatten() {
-                let name = f.file_name().to_string_lossy().into_owned();
+        // Every source file of every crate, a module directory's included.
+        let mut files: Vec<std::path::PathBuf> = Vec::new();
+        let mut dirs: Vec<std::path::PathBuf> =
+            std::fs::read_dir(&root).unwrap().flatten().map(|k| k.path().join("src")).collect();
+        while let Some(d) = dirs.pop() {
+            for f in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = f.path();
+                if p.is_dir() {
+                    dirs.push(p);
+                } else {
+                    files.push(p);
+                }
+            }
+        }
+        files.sort();
+        for path in files {
+            {
+                let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 if !name.ends_with(".rs") || name == "tests.rs" {
                     continue;
                 }
-                let text = std::fs::read_to_string(f.path()).unwrap();
+                let text = std::fs::read_to_string(&path).unwrap();
                 for (code, sev) in emitted(&name, &text) {
                     let c = explain(&code).unwrap_or_else(|| panic!("{name}: {code} is emitted and not in CODES"));
                     assert!(

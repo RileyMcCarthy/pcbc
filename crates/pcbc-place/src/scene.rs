@@ -31,6 +31,7 @@ impl Blocker {
     }
 }
 
+#[derive(Clone)]
 pub struct Scene {
     pub feet: Vec<Foot>,
     pub poses: Vec<Option<Pose>>,
@@ -141,6 +142,20 @@ impl Scene {
         Some((keep?, pads?))
     }
 
+    /// The box of every placed part's edge box, and of every lock's not yet placed.
+    pub fn edge_extent(&self) -> Option<Rect> {
+        let mut out: Option<Rect> = None;
+        for (i, f) in self.feet.iter().enumerate() {
+            if !(self.placed[i] || self.lock[i]) {
+                continue;
+            }
+            let Some(pose) = &self.poses[i] else { continue };
+            let r = f.world_edge_box(pose);
+            out = Some(out.map_or(r, |o| o.union(&r)));
+        }
+        out
+    }
+
     /// The box of every placed pad's copper.
     pub fn earlier_pads(&self) -> Option<Rect> {
         let mut out: Option<Rect> = None;
@@ -186,18 +201,17 @@ impl Scene {
         out
     }
 
-    /// The edges a pose crosses: a courtyard past a side, or a pad within the clearance of it.
+    /// The edges a pose crosses: its edge box (its courtyard, its pads grown by the fab's edge clearance, its silk grown
+    /// by the edge's tolerance) past a side.
     pub fn edge_hits(&self, i: usize, pose: &Pose) -> Vec<Blocker> {
-        let court = self.feet[i].world_keep(pose);
-        let pads: Vec<Rect> = self.feet[i].pads.iter().map(|p| p.world_copper(pose)).collect();
+        let e = self.feet[i].world_edge_box(pose);
         let mut out = Vec::new();
         let mut side = |s: Side, line: Nm| {
-            let c = self.clearance;
             let past = match s {
-                Side::Left => court.x0 < line || pads.iter().any(|p| p.x0 < line + c),
-                Side::Right => court.x1 > line || pads.iter().any(|p| p.x1 > line - c),
-                Side::Top => court.y0 < line || pads.iter().any(|p| p.y0 < line + c),
-                Side::Bottom => court.y1 > line || pads.iter().any(|p| p.y1 > line - c),
+                Side::Left => e.x0 < line,
+                Side::Right => e.x1 > line,
+                Side::Top => e.y0 < line,
+                Side::Bottom => e.y1 > line,
             };
             if past {
                 out.push(Blocker::Edge(s));

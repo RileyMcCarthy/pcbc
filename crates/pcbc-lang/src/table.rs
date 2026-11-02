@@ -65,6 +65,8 @@ pub enum Ty {
     Box4,
     /// `"all"` (every copper layer), or a list of copper layer names.
     Layers,
+    /// A list of three or more points `(x, y)` in millimetres.
+    Points,
 }
 
 impl Ty {
@@ -99,6 +101,7 @@ impl Ty {
             Ty::Angle(a) => format!("degrees, one of {}", a.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")),
             Ty::Box4 => "(x0, y0, x1, y1) in mm, x0 < x1 and y0 < y1".into(),
             Ty::Layers => "\"all\", or a list of copper layer names".into(),
+            Ty::Points => "list of three or more (x, y) in mm".into(),
         }
     }
 
@@ -141,6 +144,7 @@ impl Ty {
             Ty::Angle(a) => json!({ "kind": "integer", "unit": "deg", "enum": a }),
             Ty::Box4 => json!({ "kind": "tuple", "len": 4, "of": { "kind": "number", "unit": "mm" } }),
             Ty::Layers => json!({ "kind": "layers", "one_of": ["\"all\"", { "kind": "list", "of": { "kind": "string" } }] }),
+            Ty::Points => json!({ "kind": "list", "min_len": 3, "of": { "kind": "tuple", "len": 2, "of": { "kind": "number", "unit": "mm" } } }),
         }
     }
 }
@@ -296,6 +300,8 @@ pub const FAB_CITABLE: &[&str] = &[
     "silk_text_mm",
     "silk_line_mm",
     "silk_clearance_mm",
+    "silk_stroke_ratio",
+    "outline_tolerance_mm",
     "via_plating_mm",
     "via_drill_mm",
     "via_diameter_mm",
@@ -722,6 +728,8 @@ pub const STATEMENTS: &[Stmt] = &[
             req("silk_text_mm", Ty::Num(Unit::Mm), "smallest silk character height"),
             req("silk_line_mm", Ty::Num(Unit::Mm), "thinnest silk line"),
             req("silk_clearance_mm", Ty::NumZero(Unit::Mm), "silk to a mask opening"),
+            req("silk_stroke_ratio", Ty::Num(Unit::Ratio), "a silk character's stroke over its height (the fab's preferred ratio)"),
+            req("outline_tolerance_mm", Ty::NumZero(Unit::Mm), "how far a routed edge may land from where it is drawn"),
             req("via_plating_mm", Ty::Num(Unit::Mm), "average hole plating thickness"),
             req("via_drill_mm", Ty::Num(Unit::Mm), "the via this profile places: its drill (at least via_drill_min_mm)"),
             req("via_diameter_mm", Ty::Num(Unit::Mm), "the via this profile places: its pad (at least via_diameter_min_mm)"),
@@ -988,6 +996,39 @@ pub const STATEMENTS: &[Stmt] = &[
         positional: &[req("name", Ty::Text, "the fiducial's reference (FID1)")],
         variadic: None,
         named: &[req("at", Ty::Point, "its centre in frame mm, on the 0.05 mm grid")],
+        elsewhere: &[],
+    },
+    Stmt {
+        name: "Ref",
+        role: Role::Layout,
+        subject: "layout",
+        doc: "Where a part's reference designator prints: its text's centre at= in the frame, reading across (rotate=0) or up (rotate=90), on F.SilkS at the fab's smallest legible height and stroke. A lock: the place stage judges it (the fab's clearance from every mask opening and silk drawing, outside every body, inside the edge by its tolerance) and never moves it. A part with no line gets the nearest spot nearer its own part than any other; gen writes one line per printed reference.",
+        positional: &[req("key", Ty::Text, "the part's reference")],
+        variadic: None,
+        named: &[
+            req("at", Ty::Point, "the text's centre in frame mm"),
+            opt("rotate", Ty::Angle(&[0, 90]), "0 reads across, 90 reads up (absent: 0)"),
+        ],
+        elsewhere: &[("hide", "not in the Rust layout: a reference with no spot is hidden by the place stage, with a note")],
+    },
+    Stmt {
+        name: "SilkCircle",
+        role: Role::Layout,
+        subject: "layout",
+        doc: "A filled dot on F.SilkS (one gr_circle): an orientation mark, or decoration. Whose mark it is is measured, not declared (direction §4c): the part nearest it within 3 mm. As a mark it must name that part's pin-1 (or its mark's pin) and be a good mark (G2-G6), else the stage fails at this line; the part then gets no generated mark. gen writes one line per generated mark; a line copied here locks it.",
+        positional: &[],
+        variadic: None,
+        named: &[req("at", Ty::Point, "the centre in frame mm"), req("diameter", Ty::Num(Unit::Mm), "mm")],
+        elsewhere: &[],
+    },
+    Stmt {
+        name: "SilkPoly",
+        role: Role::Layout,
+        subject: "layout",
+        doc: "A filled polygon on F.SilkS (one gr_poly): a directional orientation mark (a cathode bar, a pin-1 triangle), or decoration. Read like SilkCircle, against the parts that take a mark.",
+        positional: &[],
+        variadic: None,
+        named: &[req("pts", Ty::Points, "its corners in frame mm, in order")],
         elsewhere: &[],
     },
 ];

@@ -98,6 +98,16 @@ impl Turn {
         }
     }
 
+    /// The turn that undoes this one.
+    pub fn inverse(self) -> Turn {
+        match self {
+            Turn::R0 => Turn::R0,
+            Turn::R90 => Turn::R270,
+            Turn::R180 => Turn::R180,
+            Turn::R270 => Turn::R90,
+        }
+    }
+
     /// The same for mm.
     pub fn apply_mm(self, (x, y): (f64, f64)) -> (f64, f64) {
         match self {
@@ -151,6 +161,12 @@ impl Rect {
 
     pub fn grown(&self, by: Nm) -> Rect {
         Rect { x0: self.x0 - by, y0: self.y0 - by, x1: self.x1 + by, y1: self.y1 + by }
+    }
+
+    /// The box both share, when they share one (touching edges give a box with no area).
+    pub fn intersection(&self, o: &Rect) -> Option<Rect> {
+        let r = Rect { x0: self.x0.max(o.x0), y0: self.y0.max(o.y0), x1: self.x1.min(o.x1), y1: self.y1.min(o.y1) };
+        (r.x0 <= r.x1 && r.y0 <= r.y1).then_some(r)
     }
 
     /// The two boxes share area (touching edges do not).
@@ -313,6 +329,31 @@ pub struct FiducialDecl {
     pub at: Span,
 }
 
+/// `Ref(KEY, at=, rotate=)`: where a part's reference designator prints (its centre), reading across (0) or up (90).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RefDecl {
+    pub key: String,
+    pub at_nm: (Nm, Nm),
+    pub rotate: u32,
+    pub at: Span,
+}
+
+/// A silk drawing on F.SilkS, filled: a dot or a polygon (an orientation mark, or decoration).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SilkShape {
+    /// `SilkCircle(at=, diameter=)`.
+    Circle { center: (Nm, Nm), diameter: Nm },
+    /// `SilkPoly(pts=[…])`.
+    Poly { pts: Vec<(Nm, Nm)> },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SilkDecl {
+    pub shape: SilkShape,
+    pub at: Span,
+}
+
 /// Everything `layout.core.star` decides.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LayoutCore {
@@ -322,6 +363,10 @@ pub struct LayoutCore {
     pub keepouts: Vec<Keepout>,
     pub outline: Option<OutlineDecl>,
     pub fiducials: Vec<FiducialDecl>,
+    #[serde(default)]
+    pub refs: Vec<RefDecl>,
+    #[serde(default)]
+    pub silk: Vec<SilkDecl>,
 }
 
 impl LayoutCore {
@@ -351,6 +396,39 @@ pub struct BoardFootprint {
     pub path: String,
     /// (pad number, net name) for every pad on a net, in pad order.
     pub nets: Vec<(String, String)>,
+    /// Its Reference field as the board prints it.
+    pub ref_text: RefText,
+    /// The library's `F.SilkS` drawings left out, by their index among the footprint's silk drawings in file order (a
+    /// library mark that names another pin, another part or no pin: direction §4c G6).
+    pub omit: Vec<u32>,
+}
+
+/// A footprint's Reference field on the board: its centre in the frame, its angle on the board (0 reads across, 90
+/// reads up), its height and stroke, and whether it prints. Written on F.SilkS, centred.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RefText {
+    pub at: (Nm, Nm),
+    pub angle: u32,
+    pub size: Nm,
+    pub thickness: Nm,
+    pub hide: bool,
+}
+
+/// `(gr_circle (center) (end) (stroke (width 0) (type solid)) (fill yes) (layer) (uuid))`: a filled dot, a silk mark.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BoardCircle {
+    pub center: (Nm, Nm),
+    pub radius: Nm,
+    pub layer: String,
+    pub uuid: String,
+}
+
+/// `(gr_poly (pts …) (stroke (width 0) (type solid)) (fill yes) (layer) (uuid))`: a filled polygon, a silk mark.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BoardPoly {
+    pub pts: Vec<(Nm, Nm)>,
+    pub layer: String,
+    pub uuid: String,
 }
 
 /// `(gr_rect (start) (end) (stroke (width) (type default)) (fill no) (layer) (uuid))`: the outline on Edge.Cuts.
@@ -381,6 +459,8 @@ pub enum BoardPrim {
     Footprint(BoardFootprint),
     Rect(BoardRect),
     RuleArea(BoardRuleArea),
+    Circle(BoardCircle),
+    Poly(BoardPoly),
 }
 
 impl BoardPrim {
@@ -389,6 +469,8 @@ impl BoardPrim {
             BoardPrim::Footprint(p) => &p.uuid,
             BoardPrim::Rect(p) => &p.uuid,
             BoardPrim::RuleArea(p) => &p.uuid,
+            BoardPrim::Circle(p) => &p.uuid,
+            BoardPrim::Poly(p) => &p.uuid,
         }
     }
 
@@ -397,7 +479,7 @@ impl BoardPrim {
         match self {
             BoardPrim::Footprint(_) => 0,
             BoardPrim::RuleArea(_) => 1,
-            BoardPrim::Rect(_) => 2,
+            BoardPrim::Rect(_) | BoardPrim::Circle(_) | BoardPrim::Poly(_) => 2,
         }
     }
 }

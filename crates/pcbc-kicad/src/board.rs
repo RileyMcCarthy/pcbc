@@ -12,7 +12,8 @@ use crate::call::{args, as_bool, as_num, as_pt, as_str, as_words, Args, P, V};
 use crate::sexp::{parse, Sexp};
 use crate::sheet::Unmapped;
 use pcbc_model::layout::{
-    mm_text, nm, BoardFootprint, BoardHeader, BoardPrim, BoardRect, BoardRuleArea, KeepoutWord, Nm,
+    mm_text, nm, BoardCircle, BoardFootprint, BoardHeader, BoardPoly, BoardPrim, BoardRect, BoardRuleArea, KeepoutWord, Nm,
+    RefText, Turn,
 };
 use std::collections::BTreeMap;
 
@@ -113,9 +114,12 @@ pub fn footprint_sexp(fp: &BoardFootprint, library: &str) -> Result<Sexp, Unmapp
         out.push(kv("sheetname", string("/")));
         out.push(kv("sheetfile", string(SHEET_FILE)));
     }
-    // A library footprint with no Reference or Value property gets one, hidden on F.Fab: KiCad names a footprint by
-    // them, and a hidden text prints nothing.
-    for (name, value) in [("Reference", &fp.reference), ("Value", &fp.value)] {
+    // A library footprint with no Reference property gets one (the board's), and one with no Value gets one hidden on
+    // F.Fab: KiCad names a footprint by them, and a hidden text prints nothing.
+    if !lib.children("property").any(|p| p.arg(0) == Some("Reference")) {
+        out.push(reference_property(fp, &[atom("property"), string("Reference"), string(&fp.reference)]));
+    }
+    for (name, value) in [("Value", &fp.value)] {
         if !lib.children("property").any(|p| p.arg(0) == Some(name)) {
             out.push(list(vec![
                 atom("property"),
@@ -132,15 +136,27 @@ pub fn footprint_sexp(fp: &BoardFootprint, library: &str) -> Result<Sexp, Unmapp
         }
     }
     let mut pad_i = 0usize;
+    let mut silk_i = 0u32;
     for c in lib.items().iter().skip(2) {
         let head = c.head().unwrap_or_default();
+        if is_silk_drawing(c) {
+            let k = silk_i;
+            silk_i += 1;
+            if fp.omit.contains(&k) {
+                continue;
+            }
+        }
         match head {
             "version" | "generator" | "generator_version" | "layer" | "uuid" | "at" | "locked" | "path" | "sheetname"
             | "sheetfile" => continue,
             "property" => {
                 let mut items: Vec<Sexp> = c.items().to_vec();
                 match c.arg(0) {
-                    Some("Reference") => items[2] = string(&fp.reference),
+                    Some("Reference") => {
+                        items[2] = string(&fp.reference);
+                        out.push(reference_property(fp, &items));
+                        continue;
+                    }
                     Some("Value") => items[2] = string(&fp.value),
                     _ => {}
                 }
@@ -180,6 +196,71 @@ pub fn footprint_sexp(fp: &BoardFootprint, library: &str) -> Result<Sexp, Unmapp
         }
     }
     Ok(list(out))
+}
+
+/// A library `F.SilkS` drawing (the writer counts them for `omit`).
+fn is_silk_drawing(c: &Sexp) -> bool {
+    c.head().is_some_and(|h| crate::silk::DRAWINGS.contains(&h)) && c.child("layer").and_then(|l| l.arg(0)) == Some("F.SilkS")
+}
+
+/// The Reference field as the board prints it: the library property's own children kept (its uuid, its unlock), its
+/// position the board's (in the footprint's frame, its angle the board's), on F.SilkS, centred, at the board's height
+/// and stroke, hidden or not.
+fn reference_property(fp: &BoardFootprint, items: &[Sexp]) -> Sexp {
+    let r = &fp.ref_text;
+    let turn = Turn::of_degrees(i64::from(fp.angle)).unwrap_or(Turn::R0);
+    let local = turn.inverse().apply((r.at.0 - fp.at.0, r.at.1 - fp.at.1));
+    let mut at = vec![atom("at"), atom(&n(local.0)), atom(&n(local.1))];
+    if r.angle != 0 {
+        at.push(atom(&r.angle.to_string()));
+    }
+    let mut out: Vec<Sexp> = items.iter().take(3).cloned().collect();
+    out.push(list(at));
+    out.push(kv("layer", string("F.SilkS")));
+    if r.hide {
+        out.push(kv("hide", atom("yes")));
+    }
+    for x in items.iter().skip(3) {
+        if !matches!(x.head(), Some("at" | "layer" | "hide" | "effects")) {
+            out.push(x.clone());
+        }
+    }
+    out.push(list(vec![
+        atom("effects"),
+        list(vec![
+            atom("font"),
+            list(vec![atom("size"), atom(&n(r.size)), atom(&n(r.size))]),
+            kv("thickness", atom(&n(r.thickness))),
+        ]),
+    ]));
+    list(out)
+}
+
+fn filled(head: &str, geometry: Vec<Sexp>, layer: &str, uuid: &str) -> Sexp {
+    let mut items = vec![atom(head)];
+    items.extend(geometry);
+    items.push(list(vec![atom("stroke"), kv("width", atom("0")), kv("type", atom("solid"))]));
+    items.push(kv("fill", atom("yes")));
+    items.push(kv("layer", string(layer)));
+    items.push(kv("uuid", string(uuid)));
+    list(items)
+}
+
+fn gr_circle(c: &BoardCircle) -> Sexp {
+    filled(
+        "gr_circle",
+        vec![
+            list(vec![atom("center"), atom(&n(c.center.0)), atom(&n(c.center.1))]),
+            list(vec![atom("end"), atom(&n(c.center.0 + c.radius)), atom(&n(c.center.1))]),
+        ],
+        &c.layer,
+        &c.uuid,
+    )
+}
+
+fn gr_poly(p: &BoardPoly) -> Sexp {
+    let pts = std::iter::once(atom("pts")).chain(p.pts.iter().map(|q| list(vec![atom("xy"), atom(&n(q.0)), atom(&n(q.1))]))).collect();
+    filled("gr_poly", vec![list(pts)], &p.layer, &p.uuid)
 }
 
 fn rule_area(a: &BoardRuleArea) -> Sexp {
@@ -285,6 +366,8 @@ pub fn board_text(
             }
             BoardPrim::RuleArea(a) => rule_area(a),
             BoardPrim::Rect(r) => edge_rect(r),
+            BoardPrim::Circle(c) => gr_circle(c),
+            BoardPrim::Poly(p) => gr_poly(p),
         });
     }
     Ok(list(items).pretty(0) + "\n")
@@ -353,17 +436,49 @@ pub fn decompile(
                         }
                     }
                 }
+                let lib_tree = parse(&lib).map_err(|e| Unmapped(format!("{source}: {e}")))?;
+                let pos = pt_nm(at)?;
+                let angle = at.items().get(3).and_then(Sexp::number).unwrap_or(0.0).round() as u32;
+                let ref_text = match c.children("property").find(|p| p.arg(0) == Some("Reference")) {
+                    Some(p) => {
+                        let rat = p.child("at").ok_or_else(|| Unmapped(format!("footprint {lib_id}: a Reference with no (at)")))?;
+                        let local = pt_nm(rat)?;
+                        let turn = Turn::of_degrees(i64::from(angle)).unwrap_or(Turn::R0);
+                        let off = turn.apply(local);
+                        let font = p.child("effects").and_then(|e| e.child("font"));
+                        RefText {
+                            at: (pos.0 + off.0, pos.1 + off.1),
+                            angle: rat.items().get(3).and_then(Sexp::number).unwrap_or(0.0).round() as u32,
+                            size: nm(font.and_then(|f| f.child("size")).and_then(|s| s.items().get(1)).and_then(Sexp::number).unwrap_or(0.0)),
+                            thickness: nm(font.and_then(|f| f.child("thickness")).and_then(|s| s.items().get(1)).and_then(Sexp::number).unwrap_or(0.0)),
+                            hide: p.child("hide").and_then(|h| h.arg(0)) == Some("yes"),
+                        }
+                    }
+                    None => return Err(Unmapped(format!("footprint {lib_id}: no Reference field"))),
+                };
+                let mut omit = Vec::new();
+                let mut k = 0u32;
+                for d in lib_tree.items().iter().skip(2) {
+                    if is_silk_drawing(d) {
+                        if !c.items().iter().any(|x| x == d) {
+                            omit.push(k);
+                        }
+                        k += 1;
+                    }
+                }
                 let fp = BoardFootprint {
                     lib_id: lib_id.clone(),
                     source,
                     reference: prop("Reference"),
                     value: prop("Value"),
-                    at: pt_nm(at)?,
-                    angle: at.items().get(3).and_then(Sexp::number).unwrap_or(0.0).round() as u32,
+                    at: pos,
+                    angle,
                     locked: c.child("locked").and_then(|l| l.arg(0)) == Some("yes"),
                     uuid: c.child("uuid").and_then(|u| u.arg(0)).unwrap_or_default().to_string(),
                     path: c.child("path").and_then(|u| u.arg(0)).unwrap_or_default().to_string(),
                     nets: fp_nets,
+                    ref_text,
+                    omit,
                 };
                 let want = footprint_sexp(&fp, &lib)?;
                 if &want != c {
@@ -412,6 +527,33 @@ pub fn decompile(
                 }
                 prims.push(BoardPrim::Rect(r));
             }
+            "gr_circle" => {
+                let get = |h: &str| c.child(h).ok_or_else(|| Unmapped(format!("gr_circle: no ({h})")));
+                let center = pt_nm(get("center")?)?;
+                let end = pt_nm(get("end")?)?;
+                let g = BoardCircle {
+                    center,
+                    radius: end.0 - center.0,
+                    layer: get("layer")?.arg(0).unwrap_or_default().to_string(),
+                    uuid: get("uuid")?.arg(0).unwrap_or_default().to_string(),
+                };
+                if gr_circle(&g) != *c {
+                    return Err(Unmapped("gr_circle: a field pcbc does not carry".into()));
+                }
+                prims.push(BoardPrim::Circle(g));
+            }
+            "gr_poly" => {
+                let get = |h: &str| c.child(h).ok_or_else(|| Unmapped(format!("gr_poly: no ({h})")));
+                let g = BoardPoly {
+                    pts: get("pts")?.children("xy").map(pt_nm).collect::<Result<Vec<_>, _>>()?,
+                    layer: get("layer")?.arg(0).unwrap_or_default().to_string(),
+                    uuid: get("uuid")?.arg(0).unwrap_or_default().to_string(),
+                };
+                if gr_poly(&g) != *c {
+                    return Err(Unmapped("gr_poly: a field pcbc does not carry".into()));
+                }
+                prims.push(BoardPrim::Poly(g));
+            }
             other => return Err(Unmapped(format!("({other} …) is no primitive pcbc writes on a board"))),
         }
     }
@@ -432,7 +574,7 @@ fn q(s: &str) -> String {
 pub fn prim_line(p: &BoardPrim) -> String {
     match p {
         BoardPrim::Footprint(f) => format!(
-            "Footprint({}, source={}, reference={}, value={}, at={}, angle={}, locked={}, uuid={}, path={}, nets=[{}])",
+            "Footprint({}, source={}, reference={}, value={}, at={}, angle={}, locked={}, uuid={}, path={}, nets=[{}], ref_at={}, ref_angle={}, ref_size={}, ref_thickness={}, ref_hide={}, omit=[{}])",
             q(&f.lib_id),
             q(&f.source),
             q(&f.reference),
@@ -442,7 +584,13 @@ pub fn prim_line(p: &BoardPrim) -> String {
             if f.locked { "True" } else { "False" },
             q(&f.uuid),
             q(&f.path),
-            f.nets.iter().map(|(p, n)| format!("({}, {})", q(p), q(n))).collect::<Vec<_>>().join(", ")
+            f.nets.iter().map(|(p, n)| format!("({}, {})", q(p), q(n))).collect::<Vec<_>>().join(", "),
+            pt_text(f.ref_text.at),
+            f.ref_text.angle,
+            n(f.ref_text.size),
+            n(f.ref_text.thickness),
+            if f.ref_text.hide { "True" } else { "False" },
+            f.omit.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")
         ),
         BoardPrim::RuleArea(a) => format!(
             "RuleArea({}, layers=[{}], no=[{}], pts=[{}], uuid={})",
@@ -451,6 +599,19 @@ pub fn prim_line(p: &BoardPrim) -> String {
             a.no.iter().map(|w| q(w.word())).collect::<Vec<_>>().join(", "),
             a.pts.iter().map(|p| pt_text(*p)).collect::<Vec<_>>().join(", "),
             q(&a.uuid)
+        ),
+        BoardPrim::Circle(c) => format!(
+            "GrCircle(center={}, radius={}, layer={}, uuid={})",
+            pt_text(c.center),
+            n(c.radius),
+            q(&c.layer),
+            q(&c.uuid)
+        ),
+        BoardPrim::Poly(p) => format!(
+            "GrPoly(pts=[{}], layer={}, uuid={})",
+            p.pts.iter().map(|x| pt_text(*x)).collect::<Vec<_>>().join(", "),
+            q(&p.layer),
+            q(&p.uuid)
         ),
         BoardPrim::Rect(r) => format!(
             "EdgeRect(start={}, end={}, width={}, layer={}, uuid={})",
@@ -464,7 +625,7 @@ pub fn prim_line(p: &BoardPrim) -> String {
 }
 
 /// The names a board primitive line may start with.
-pub const PRIM_NAMES: &[&str] = &["Footprint", "RuleArea", "EdgeRect"];
+pub const PRIM_NAMES: &[&str] = &["Footprint", "RuleArea", "EdgeRect", "GrCircle", "GrPoly"];
 
 fn pt_of(v: V, what: &str) -> Result<(Nm, Nm), Unmapped> {
     let (x, y) = as_pt(v, what)?;
@@ -519,6 +680,17 @@ pub fn parse_prim_line(line: &str) -> Result<BoardPrim, Unmapped> {
                 uuid: as_str(take(&mut a, "uuid", None)?, "uuid")?,
                 path: as_str(take(&mut a, "path", None)?, "path")?,
                 nets,
+                ref_text: RefText {
+                    at: pt_of(take(&mut a, "ref_at", None)?, "ref_at")?,
+                    angle: as_num(take(&mut a, "ref_angle", None)?, "ref_angle")? as u32,
+                    size: nm(as_num(take(&mut a, "ref_size", None)?, "ref_size")?),
+                    thickness: nm(as_num(take(&mut a, "ref_thickness", None)?, "ref_thickness")?),
+                    hide: as_bool(take(&mut a, "ref_hide", None)?, "ref_hide")?,
+                },
+                omit: seq(take(&mut a, "omit", None)?, "omit")?
+                    .into_iter()
+                    .map(|x| as_num(x, "omit").map(|v| v as u32))
+                    .collect::<Result<Vec<_>, _>>()?,
             })
         }
         "RuleArea" => BoardPrim::RuleArea(BoardRuleArea {
@@ -529,6 +701,17 @@ pub fn parse_prim_line(line: &str) -> Result<BoardPrim, Unmapped> {
                 .map(|w| KeepoutWord::parse(w).ok_or_else(|| Unmapped(format!("no: {w:?} is no rule-area word"))))
                 .collect::<Result<Vec<_>, _>>()?,
             pts: seq(take(&mut a, "pts", None)?, "pts")?.into_iter().map(|x| pt_of(x, "pts")).collect::<Result<Vec<_>, _>>()?,
+            uuid: as_str(take(&mut a, "uuid", None)?, "uuid")?,
+        }),
+        "GrCircle" => BoardPrim::Circle(BoardCircle {
+            center: pt_of(take(&mut a, "center", None)?, "center")?,
+            radius: nm(as_num(take(&mut a, "radius", None)?, "radius")?),
+            layer: as_str(take(&mut a, "layer", None)?, "layer")?,
+            uuid: as_str(take(&mut a, "uuid", None)?, "uuid")?,
+        }),
+        "GrPoly" => BoardPrim::Poly(BoardPoly {
+            pts: seq(take(&mut a, "pts", None)?, "pts")?.into_iter().map(|x| pt_of(x, "pts")).collect::<Result<Vec<_>, _>>()?,
+            layer: as_str(take(&mut a, "layer", None)?, "layer")?,
             uuid: as_str(take(&mut a, "uuid", None)?, "uuid")?,
         }),
         "EdgeRect" => BoardPrim::Rect(BoardRect {
@@ -552,6 +735,8 @@ mod tests {
         (property "Reference" "REF**" (at 0 -1.17 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))
         (property "Value" "R_0402" (at 0 1.17 0) (layer "F.Fab") (effects (font (size 1 1) (thickness 0.15))))
         (attr smd)
+        (fp_line (start -0.153641 -0.38) (end 0.153641 -0.38) (stroke (width 0.12) (type solid)) (layer "F.SilkS"))
+        (fp_line (start -0.153641 0.38) (end 0.153641 0.38) (stroke (width 0.12) (type solid)) (layer "F.SilkS"))
         (fp_rect (start -0.93 -0.47) (end 0.93 0.47) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
         (fp_text user "${REFERENCE}" (at 0 0 0) (layer "F.Fab") (effects (font (size 0.26 0.26) (thickness 0.04))))
         (pad "1" smd roundrect (at -0.51 0) (size 0.54 0.64) (layers "F.Cu" "F.Mask" "F.Paste") (roundrect_rratio 0.25))
@@ -570,6 +755,8 @@ mod tests {
                 uuid: "u-r1".into(),
                 path: "/s-r1".into(),
                 nets: vec![("1".into(), "VCC".into()), ("2".into(), "LED \"x\"".into())],
+                ref_text: RefText { at: (8_950_000, 11_000_000), angle: 0, size: 1_000_000, thickness: 166_667, hide: false },
+                omit: vec![1],
             }),
             BoardPrim::RuleArea(BoardRuleArea {
                 name: "ANTENNA".into(),
@@ -577,6 +764,12 @@ mod tests {
                 no: vec![KeepoutWord::Tracks, KeepoutWord::Footprints],
                 pts: vec![(0, 0), (4_000_000, 0), (4_000_000, 15_000_000), (0, 15_000_000)],
                 uuid: "u-k".into(),
+            }),
+            BoardPrim::Circle(BoardCircle { center: (1_000_000, 2_000_000), radius: 250_000, layer: "F.SilkS".into(), uuid: "u-c".into() }),
+            BoardPrim::Poly(BoardPoly {
+                pts: vec![(0, 0), (300_000, 0), (300_000, 1_000_000), (0, 1_000_000)],
+                layer: "F.SilkS".into(),
+                uuid: "u-p".into(),
             }),
             BoardPrim::Rect(BoardRect {
                 start: (-50_000, 0),
@@ -608,6 +801,11 @@ mod tests {
         assert!(text.contains("(at 0.51 0 180)"), "{text}");
         assert!(text.contains("(at -0.51 0 90)"));
         assert!(text.contains("(net \"VCC\")"));
+        // The left-out library drawing (#1, the second silk line) is not on the board; the first is.
+        assert!(text.contains("(start -0.153641 -0.38)") && !text.contains("(start -0.153641 0.38)"), "{text}");
+        // The reference prints where the board puts it: (8.95, 11) is (-1.5, 0) from the origin turned back by 90.
+        assert!(text.contains("\"R1\"\n\t\t\t(at 1.5 0)") || text.contains("(at 1.5 0)"), "{text}");
+        assert!(text.contains("(gr_circle") && text.contains("(gr_poly") && text.contains("(fill yes)"));
     }
 
     #[test]

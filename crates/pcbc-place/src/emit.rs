@@ -117,6 +117,7 @@ pub fn prims(
     copper: &[String],
     title: &str,
     net_name: &dyn Fn(&str) -> String,
+    silk: &crate::silk::Silk,
 ) -> Vec<BoardPrim> {
     let mut out = Vec::new();
     for (i, f) in scene.feet.iter().enumerate() {
@@ -149,7 +150,18 @@ pub fn prims(
                 format!("/{}", pcbc_model::uid(title, &format!("sym:{}", f.sheet_key)))
             },
             nets,
+            ref_text: silk.refs.get(&i).cloned().unwrap_or(pcbc_model::layout::RefText {
+                at: pose.at,
+                angle: 0,
+                size: 1_000_000,
+                thickness: 150_000,
+                hide: true,
+            }),
+            omit: silk.omit.get(&i).cloned().unwrap_or_default(),
         }));
+    }
+    for d in &silk.drawings {
+        out.push(crate::silk::prim(title, &d.shape));
     }
     for k in &scene.keepouts {
         let r = k.rect;
@@ -166,7 +178,7 @@ pub fn prims(
         out.push(BoardPrim::Rect(BoardRect {
             start: (o.x0, o.y0),
             end: (o.x1, o.y1),
-            width: 50_000,
+            width: crate::foot::OUTLINE_STROKE,
             layer: "Edge.Cuts".into(),
             uuid: pcbc_model::uid(title, "outline"),
         }));
@@ -193,6 +205,7 @@ pub fn gen_text(
     fiducials: &[(String, Pose, bool)],
     outline: Option<&Rect>,
     prims: &[BoardPrim],
+    silk: &crate::silk::Silk,
 ) -> String {
     let mut out = String::new();
     out.push_str(&format!(
@@ -229,6 +242,23 @@ pub fn gen_text(
     }
     for (name, p, pinned) in fiducials {
         out.push_str(&format!("Fiducial({}, at={})  # {}\n", q(name), pt(p.at), if *pinned { "core" } else { "auto" }));
+    }
+    for d in &silk.drawings {
+        let whose = d.mark_of.as_ref().map(|m| format!(": the mark of {m}")).unwrap_or_else(|| ": decoration".into());
+        out.push_str(&format!("{}  # {}{whose}\n", d.line(), if d.core { "core" } else { "auto" }));
+    }
+    for r in &silk.ref_records {
+        match (r.at, r.rotate) {
+            (Some(at), Some(rot)) => out.push_str(&format!(
+                "Ref({}, at=({}, {}), rotate={})  # {}\n",
+                q(&r.reference),
+                mm_text(pcbc_model::layout::nm(at.0)),
+                mm_text(pcbc_model::layout::nm(at.1)),
+                rot,
+                if r.by == "core" { "core" } else { "auto" }
+            )),
+            _ => out.push_str(&format!("# Ref({}): not printed (place.ref_hidden)\n", q(&r.reference))),
+        }
     }
     out.push_str("# The board, primitive by primitive (what layout.kicad_pcb is written from):\n");
     for p in pcbc_kicad::board::sorted(prims) {

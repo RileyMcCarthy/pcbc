@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 pcbc-model.workspace = true
+pcbc-physics.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

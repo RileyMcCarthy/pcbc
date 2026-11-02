@@ -10,7 +10,7 @@
 mod clearances;
 mod lines;
 mod paths;
-pub mod physics;
+pub use pcbc_physics as physics;
 mod pins;
 mod ratings;
 mod stack;

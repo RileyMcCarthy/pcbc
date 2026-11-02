@@ -28,7 +28,7 @@ pub use part::{
     Device, FootprintGeom, JlcLand, Model3d, Pad, PartDef, PartKind, Pin, PinRole, Ratings, Registration, RegistrationStatus,
 };
 pub use spec::{merged, PadRef, ReqBody, Requirement, Subject};
-pub use stamp::{sha256, ReadLog, Stamp};
+pub use stamp::{sha256, uid, ReadLog, Stamp};
 pub use symbol::{Bounds, SymbolDef, SymbolField, SymbolPin, SymbolUnit};
 pub use verdict::{Property, Stage, Status, Verdict};
 

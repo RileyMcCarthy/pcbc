@@ -27,6 +27,14 @@ pub struct Stamp {
     pub sha: String,
 }
 
+/// A uuid named by what it names (the board's title and a key), so one board gives one file byte for byte, and two
+/// stages that name one object (the sheet's symbol, the board's footprint path) give it one uuid.
+pub fn uid(title: &str, key: &str) -> String {
+    let h = Sha256::digest(format!("{title}\0{key}").as_bytes());
+    let x: String = h.iter().map(|b| format!("{b:02x}")).collect();
+    format!("{}-{}-4{}-8{}-{}", &x[0..8], &x[8..12], &x[13..16], &x[17..20], &x[20..32])
+}
+
 pub fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }

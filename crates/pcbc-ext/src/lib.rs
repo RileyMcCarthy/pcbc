@@ -254,6 +254,87 @@ impl KicadCli {
     }
 }
 
+/// The files a board run needs: the board and the project files beside it (the project, its custom rules, the sheet for
+/// schematic parity, the symbol and footprint libraries and their tables), each by its name.
+pub struct BoardFiles<'a> {
+    pub board: &'a str,
+    pub files: Vec<Input<'a>>,
+}
+
+/// One DRC finding, as KiCad reports it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DrcItem {
+    pub severity: String,
+    pub kind: String,
+    pub description: String,
+    pub items: Vec<String>,
+    /// Each item's position on the board, mm.
+    pub at: Vec<(f64, f64)>,
+}
+
+/// KiCad's DRC of a board: its violations, its unconnected items (counted), and, with parity, the schematic parity
+/// findings.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DrcReport {
+    pub violations: Vec<DrcItem>,
+    pub unconnected: usize,
+    pub parity: Vec<DrcItem>,
+}
+
+impl KicadCli {
+    /// KiCad's DRC of the board, every severity, in mm, with schematic parity when `parity`.
+    pub fn pcb_drc(&self, board: &BoardFiles<'_>, parity: bool) -> Result<DrcReport, Box<Fact>> {
+        let mut args = vec!["pcb", "drc", "--format", "json", "--severity-all", "--units", "mm", "-o", "drc.json"];
+        if parity {
+            args.push("--schematic-parity");
+        }
+        args.push(board.board);
+        let out = run(self.id(), &self.path, &args, &board.files, &["drc.json"], self.timeout)?;
+        let bytes = out
+            .files
+            .get("drc.json")
+            .ok_or_else(|| failed(self.id(), format!("pcb drc wrote no report: {}", out.stderr.trim())))?;
+        parse_drc(bytes).map_err(|e| failed(self.id(), format!("DRC report: {e}")))
+    }
+}
+
+/// KiCad's JSON DRC report → its findings.
+pub fn parse_drc(bytes: &[u8]) -> Result<DrcReport, String> {
+    let doc: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let items_of = |key: &str| -> Vec<DrcItem> {
+        doc.get(key)
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+            .map(|v| {
+                let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or_default().to_string();
+                let items: Vec<&serde_json::Value> = v.get("items").and_then(|i| i.as_array()).into_iter().flatten().collect();
+                DrcItem {
+                    severity: s("severity"),
+                    kind: s("type"),
+                    description: s("description"),
+                    items: items
+                        .iter()
+                        .map(|i| i.get("description").and_then(|d| d.as_str()).unwrap_or_default().to_string())
+                        .collect(),
+                    at: items
+                        .iter()
+                        .filter_map(|i| {
+                            let p = i.get("pos")?;
+                            Some((p.get("x")?.as_f64()?, p.get("y")?.as_f64()?))
+                        })
+                        .collect(),
+                }
+            })
+            .collect()
+    };
+    Ok(DrcReport {
+        violations: items_of("violations"),
+        unconnected: doc.get("unconnected_items").and_then(|v| v.as_array()).map_or(0, Vec::len),
+        parity: items_of("schematic_parity"),
+    })
+}
+
 impl Runner for KicadCli {
     fn id(&self) -> &'static str {
         "kicad-cli"
@@ -345,6 +426,17 @@ mod tests {
         assert_eq!(e.len(), 1);
         assert_eq!(e[0].kind, "pin_to_pin");
         assert_eq!(e[0].at, vec![(50.0, 25.0)]);
+    }
+
+    #[test]
+    fn a_drc_report_reads_violations_unconnected_and_parity() {
+        let json = br#"{"violations":[{"type":"courtyards_overlap","severity":"error","description":"Courtyards overlap","items":[{"description":"Footprint R1","pos":{"x":1.5,"y":2.0}},{"description":"Footprint C1","pos":{"x":1.7,"y":2.0}}]}],"unconnected_items":[{"type":"unconnected_items"},{"type":"unconnected_items"}],"schematic_parity":[{"type":"missing_footprint","severity":"warning","description":"Missing footprint","items":[{"description":"Symbol U2"}]}]}"#;
+        let r = parse_drc(json).unwrap();
+        assert_eq!(r.violations.len(), 1);
+        assert_eq!(r.violations[0].items, ["Footprint R1", "Footprint C1"]);
+        assert_eq!(r.violations[0].at[1], (1.7, 2.0));
+        assert_eq!(r.unconnected, 2);
+        assert_eq!(r.parity[0].kind, "missing_footprint");
     }
 
     #[test]

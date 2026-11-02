@@ -413,6 +413,12 @@ pub struct BoardHeader {
     pub thickness_mm: f64,
 }
 
+/// A footprint's library id on the board and in the sheet's Footprint field (one name, so KiCad's schematic parity
+/// matches them): the project library `pcbc`, the footprint's own name.
+pub fn footprint_id(name: &str) -> String {
+    format!("pcbc:{name}")
+}
+
 /// KiCad 10's board format version (what KiCad 10.0.6 writes).
 pub const BOARD_VERSION: &str = "20260206";
 

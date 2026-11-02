@@ -3,7 +3,8 @@
 //! the board, runs the external judges a stage needs through `pcbc-ext`, and writes the files, so the command line
 //! only prints and an AI session (step 8) calls the same functions.
 //!
-//! Step 3 brings the sheet (`sch`).
+//! Step 3 brings the sheet (`sch`), step 4 the placement (`place`).
 
 pub mod files;
+pub mod place;
 pub mod sch;

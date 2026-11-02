@@ -12,15 +12,9 @@ use pcbc_model::prim::{
     Prim, SheetField, SheetJunction, SheetLabel, SheetNoConnect, SheetRect, SheetSymbol, SheetText, SheetWire,
 };
 use pcbc_model::sch::{Mirror, SchCore, Side, Turn};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
-/// A uuid named by what it names, so one board gives one file byte for byte.
-pub fn uid(title: &str, key: &str) -> String {
-    let h = Sha256::digest(format!("{title}\0{key}").as_bytes());
-    let x: String = h.iter().map(|b| format!("{b:02x}")).collect();
-    format!("{}-{}-4{}-8{}-{}", &x[0..8], &x[8..12], &x[13..16], &x[17..20], &x[20..32])
-}
+pub use pcbc_model::uid;
 
 fn just_words(j: HJust) -> Vec<String> {
     match j {
@@ -343,7 +337,7 @@ pub fn emit(
             let fields = vec![
                 sym_field("Reference", &sym.reference, &placed.texts[0], &placed),
                 sym_field("Value", &sym.value, &placed.texts[1], &placed),
-                field("Footprint", "", at, 0.0, true, Vec::new()),
+                field("Footprint", &sym.footprint, at, 0.0, true, Vec::new()),
                 field("Datasheet", "", at, 0.0, true, Vec::new()),
                 field("Description", "", at, 0.0, true, Vec::new()),
             ];

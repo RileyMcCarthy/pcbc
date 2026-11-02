@@ -97,10 +97,12 @@ pub fn judge(out: &pcbc_sch::Output, j: &dyn SheetJudge) -> Judged {
         }
         Err(f) => facts.push(*f),
     }
-    let files = SheetFiles {
-        sheet: "schematic.kicad_sch",
-        files: sheet_files(out).into_iter().map(|(name, bytes)| Input { name, bytes }).collect(),
-    };
+    let pretty: Vec<(String, &[u8])> =
+        out.footprints.iter().map(|(n, t)| (format!("pcbc.pretty/{n}.kicad_mod"), t.as_bytes())).collect();
+    let mut inputs: Vec<Input<'_>> = sheet_files(out).into_iter().map(|(name, bytes)| Input { name, bytes }).collect();
+    inputs.extend(pretty.iter().map(|(n, b)| Input { name: n.as_str(), bytes: b }));
+    inputs.push(Input { name: "fp-lib-table", bytes: pcbc_sch::FP_LIB_TABLE.as_bytes() });
+    let files = SheetFiles { sheet: "schematic.kicad_sch", files: inputs };
     let mut report = KicadReport { checked: true, ..Default::default() };
     match j.netlist(&files) {
         Ok(actual) => {

@@ -232,3 +232,17 @@ impl Design {
             .collect()
     }
 }
+
+impl Instance {
+    /// The value the sheet and the board show: the instance's own (a passive's), else its part's, else the part's MPN,
+    /// else its name. One rule, so KiCad's schematic parity matches the two.
+    pub fn shown_value(&self, part: &crate::PartDef) -> String {
+        self.value.clone().or_else(|| part.value.clone()).unwrap_or_else(|| {
+            if part.mpn.is_empty() {
+                part.name.clone()
+            } else {
+                part.mpn.clone()
+            }
+        })
+    }
+}

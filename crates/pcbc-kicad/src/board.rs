@@ -1,0 +1,630 @@
+//! The placed board: `pcbc_model::layout::BoardPrim` values ⇄ `.kicad_pcb` text, and ⇄ the primitive lines of
+//! `layout.gen.star` (direction §4: one value per KiCad primitive, every field explicit, lossless both ways). One writer
+//! (`board_text`) writes every board pcbc makes; `decompile` reads one back into the same values and refuses any token
+//! it has no field for (`Unmapped`), and a footprint whose body is not its library's.
+//!
+//! A footprint's body (pads, graphics, the library's own properties) is its library footprint's, copied with what
+//! placing it changes: its library id `pcbc:<name>`, its layer, uuid, position and turn, its lock, the sheet symbol it
+//! is (`path`), its Reference and Value, each pad's net and uuid, and every pad's and text's angle made the board's
+//! (KiCad writes a pad's and a text's angle in board coordinates: its own plus the footprint's).
+
+use crate::call::{args, as_bool, as_num, as_pt, as_str, as_words, Args, P, V};
+use crate::sexp::{parse, Sexp};
+use crate::sheet::Unmapped;
+use pcbc_model::layout::{
+    mm_text, nm, BoardFootprint, BoardHeader, BoardPrim, BoardRect, BoardRuleArea, KeepoutWord, Nm,
+};
+use std::collections::BTreeMap;
+
+/// The sheet file a footprint's `sheetfile` names: the place stage hands KiCad the sheet under this name.
+pub const SHEET_FILE: &str = "layout.kicad_sch";
+
+/// A board coordinate as written: `mm_text` (at most 6 decimals, no trailing zeros).
+fn n(v: Nm) -> String {
+    mm_text(v)
+}
+
+fn atom(s: &str) -> Sexp {
+    Sexp::Atom(s.to_string())
+}
+
+fn string(s: &str) -> Sexp {
+    Sexp::Str(s.to_string())
+}
+
+fn list(items: Vec<Sexp>) -> Sexp {
+    Sexp::List(items)
+}
+
+fn kv(head: &str, value: Sexp) -> Sexp {
+    list(vec![atom(head), value])
+}
+
+/// A KiCad copper layer's id (F.Cu 0, B.Cu 2, In1.Cu 4, In2.Cu 6, ...).
+fn copper_id(name: &str) -> Option<u32> {
+    match name {
+        "F.Cu" => Some(0),
+        "B.Cu" => Some(2),
+        _ => name.strip_prefix("In").and_then(|r| r.strip_suffix(".Cu")).and_then(|k| k.parse::<u32>().ok()).map(|k| 2 * k + 2),
+    }
+}
+
+const USER_LAYERS: &[(u32, &str, &str, Option<&str>)] = &[
+    (9, "F.Adhes", "user", Some("F.Adhesive")),
+    (11, "B.Adhes", "user", Some("B.Adhesive")),
+    (13, "F.Paste", "user", None),
+    (15, "B.Paste", "user", None),
+    (5, "F.SilkS", "user", Some("F.Silkscreen")),
+    (7, "B.SilkS", "user", Some("B.Silkscreen")),
+    (1, "F.Mask", "user", None),
+    (3, "B.Mask", "user", None),
+    (17, "Dwgs.User", "user", Some("User.Drawings")),
+    (19, "Cmts.User", "user", Some("User.Comments")),
+    (21, "Eco1.User", "user", Some("User.Eco1")),
+    (23, "Eco2.User", "user", Some("User.Eco2")),
+    (25, "Edge.Cuts", "user", None),
+    (27, "Margin", "user", None),
+    (31, "F.CrtYd", "user", Some("F.Courtyard")),
+    (29, "B.CrtYd", "user", Some("B.Courtyard")),
+    (35, "F.Fab", "user", None),
+    (33, "B.Fab", "user", None),
+];
+
+fn turned(v: f64, by: u32) -> f64 {
+    let a = (v + by as f64).rem_euclid(360.0);
+    if (a - a.round()).abs() < 1e-9 {
+        a.round()
+    } else {
+        a
+    }
+}
+
+/// `(at x y [a])` with the footprint's turn added to its angle.
+fn at_turned(node: &Sexp, by: u32) -> Sexp {
+    let items = node.items();
+    let x = items.get(1).cloned().unwrap_or(atom("0"));
+    let y = items.get(2).cloned().unwrap_or(atom("0"));
+    let a = items.get(3).and_then(Sexp::number).unwrap_or(0.0);
+    let a = turned(a, by);
+    let mut out = vec![atom("at"), x, y];
+    if a != 0.0 {
+        out.push(atom(&crate::sheet::num(a)));
+    }
+    list(out)
+}
+
+/// The footprint placed: its library text with what placing it changes (the module note).
+pub fn footprint_sexp(fp: &BoardFootprint, library: &str) -> Result<Sexp, Unmapped> {
+    let lib = parse(library).map_err(|e| Unmapped(format!("{}: {e}", fp.source)))?;
+    if lib.head() != Some("footprint") {
+        return Err(Unmapped(format!("{}: not a footprint", fp.source)));
+    }
+    let nets: BTreeMap<&str, &str> = fp.nets.iter().map(|(p, n)| (p.as_str(), n.as_str())).collect();
+    let mut at = vec![atom("at"), atom(&n(fp.at.0)), atom(&n(fp.at.1))];
+    if fp.angle != 0 {
+        at.push(atom(&fp.angle.to_string()));
+    }
+    let mut out = vec![atom("footprint"), string(&fp.lib_id), kv("layer", string("F.Cu")), kv("uuid", string(&fp.uuid)), list(at)];
+    if fp.locked {
+        out.push(kv("locked", atom("yes")));
+    }
+    if !fp.path.is_empty() {
+        out.push(kv("path", string(&fp.path)));
+        out.push(kv("sheetname", string("/")));
+        out.push(kv("sheetfile", string(SHEET_FILE)));
+    }
+    // A library footprint with no Reference or Value property gets one, hidden on F.Fab: KiCad names a footprint by
+    // them, and a hidden text prints nothing.
+    for (name, value) in [("Reference", &fp.reference), ("Value", &fp.value)] {
+        if !lib.children("property").any(|p| p.arg(0) == Some(name)) {
+            out.push(list(vec![
+                atom("property"),
+                string(name),
+                string(value),
+                list(vec![atom("at"), atom("0"), atom("0")]),
+                kv("layer", string("F.Fab")),
+                kv("hide", atom("yes")),
+                list(vec![
+                    atom("effects"),
+                    list(vec![atom("font"), list(vec![atom("size"), atom("1"), atom("1")]), kv("thickness", atom("0.15"))]),
+                ]),
+            ]));
+        }
+    }
+    let mut pad_i = 0usize;
+    for c in lib.items().iter().skip(2) {
+        let head = c.head().unwrap_or_default();
+        match head {
+            "version" | "generator" | "generator_version" | "layer" | "uuid" | "at" | "locked" | "path" | "sheetname"
+            | "sheetfile" => continue,
+            "property" => {
+                let mut items: Vec<Sexp> = c.items().to_vec();
+                match c.arg(0) {
+                    Some("Reference") => items[2] = string(&fp.reference),
+                    Some("Value") => items[2] = string(&fp.value),
+                    _ => {}
+                }
+                out.push(list(items.into_iter().map(|x| if x.head() == Some("at") { at_turned(&x, fp.angle) } else { x }).collect()));
+            }
+            // A part the sheet does not draw (a fiducial) is board-only, so KiCad's parity does not call it extra.
+            "attr" if fp.path.is_empty() && !c.items().iter().any(|x| x.text() == Some("board_only")) => {
+                let mut items = c.items().to_vec();
+                items.push(atom("board_only"));
+                out.push(list(items));
+            }
+            "fp_text" => {
+                out.push(list(c.items().iter().map(|x| if x.head() == Some("at") { at_turned(x, fp.angle) } else { x.clone() }).collect()));
+            }
+            "pad" => {
+                let mut items: Vec<Sexp> = Vec::new();
+                let mut has_uuid = false;
+                for x in c.items() {
+                    match x.head() {
+                        Some("at") => items.push(at_turned(x, fp.angle)),
+                        Some("net") => {}
+                        Some("uuid") => has_uuid = true,
+                        _ => items.push(x.clone()),
+                    }
+                }
+                if let Some(net) = c.arg(0).and_then(|num| nets.get(num)) {
+                    items.push(kv("net", string(net)));
+                }
+                if !has_uuid {
+                    let num = c.arg(0).unwrap_or_default();
+                    items.push(kv("uuid", string(&pcbc_model::uid(&fp.uuid, &format!("pad:{num}:{pad_i}")))));
+                }
+                pad_i += 1;
+                out.push(list(items));
+            }
+            _ => out.push(c.clone()),
+        }
+    }
+    Ok(list(out))
+}
+
+fn rule_area(a: &BoardRuleArea) -> Sexp {
+    let word = |w: KeepoutWord| list(vec![atom(w.word()), atom(if a.no.contains(&w) { "not_allowed" } else { "allowed" })]);
+    let mut layers = vec![atom("layers")];
+    layers.extend(a.layers.iter().map(|l| string(l)));
+    list(vec![
+        atom("zone"),
+        kv("net", atom("0")),
+        kv("net_name", string("")),
+        list(layers),
+        kv("uuid", string(&a.uuid)),
+        kv("name", string(&a.name)),
+        list(vec![atom("hatch"), atom("edge"), atom("0.5")]),
+        list(vec![atom("connect_pads"), kv("clearance", atom("0"))]),
+        kv("min_thickness", atom("0.25")),
+        kv("filled_areas_thickness", atom("no")),
+        list(vec![
+            atom("keepout"),
+            word(KeepoutWord::Tracks),
+            word(KeepoutWord::Vias),
+            word(KeepoutWord::Pads),
+            word(KeepoutWord::Copperpour),
+            word(KeepoutWord::Footprints),
+        ]),
+        list(vec![atom("placement"), kv("enabled", atom("no")), kv("sheetname", string(""))]),
+        list(vec![atom("fill"), kv("thermal_gap", atom("0.5")), kv("thermal_bridge_width", atom("0.5"))]),
+        list(vec![
+            atom("polygon"),
+            list(
+                std::iter::once(atom("pts"))
+                    .chain(a.pts.iter().map(|p| list(vec![atom("xy"), atom(&n(p.0)), atom(&n(p.1))])))
+                    .collect(),
+            ),
+        ]),
+    ])
+}
+
+fn edge_rect(r: &BoardRect) -> Sexp {
+    list(vec![
+        atom("gr_rect"),
+        list(vec![atom("start"), atom(&n(r.start.0)), atom(&n(r.start.1))]),
+        list(vec![atom("end"), atom(&n(r.end.0)), atom(&n(r.end.1))]),
+        list(vec![atom("stroke"), kv("width", atom(&n(r.width))), kv("type", atom("default"))]),
+        kv("fill", atom("no")),
+        kv("layer", string(&r.layer)),
+        kv("uuid", string(&r.uuid)),
+    ])
+}
+
+/// The board's primitives in the writer's order: footprints, rule areas, graphics, each kind by uuid.
+pub fn sorted(prims: &[BoardPrim]) -> Vec<&BoardPrim> {
+    let mut v: Vec<&BoardPrim> = prims.iter().collect();
+    v.sort_by(|a, b| a.kind_rank().cmp(&b.kind_rank()).then(a.uuid().cmp(b.uuid())));
+    v
+}
+
+/// The board text: the header, the nets, then every primitive. `library` gives a footprint's library text by its
+/// source.
+pub fn board_text(
+    header: &BoardHeader,
+    nets: &[String],
+    prims: &[BoardPrim],
+    library: &dyn Fn(&str) -> Option<String>,
+) -> Result<String, Unmapped> {
+    let mut items = vec![
+        atom("kicad_pcb"),
+        kv("version", atom(&header.version)),
+        kv("generator", string("pcbc")),
+        kv("generator_version", string("0.1")),
+        list(vec![atom("general"), kv("thickness", atom(&crate::sheet::num(header.thickness_mm)))]),
+        kv("paper", string("A4")),
+        list(vec![atom("title_block"), kv("title", string(&header.title))]),
+    ];
+    let mut layers = vec![atom("layers")];
+    for c in &header.copper {
+        let id = copper_id(c).ok_or_else(|| Unmapped(format!("copper layer {c} has no KiCad id")))?;
+        layers.push(list(vec![atom(&id.to_string()), string(c), atom("signal")]));
+    }
+    for (id, name, kind, alias) in USER_LAYERS {
+        let mut l = vec![atom(&id.to_string()), string(name), atom(kind)];
+        if let Some(a) = alias {
+            l.push(string(a));
+        }
+        layers.push(list(l));
+    }
+    items.push(list(layers));
+    items.push(list(vec![
+        atom("setup"),
+        kv("pad_to_mask_clearance", atom("0")),
+        kv("allow_soldermask_bridges_in_footprints", atom("no")),
+        list(vec![atom("tenting"), kv("front", atom("yes")), kv("back", atom("yes"))]),
+    ]));
+    items.push(list(vec![atom("net"), atom("0"), string("")]));
+    for (k, name) in nets.iter().enumerate() {
+        items.push(list(vec![atom("net"), atom(&(k + 1).to_string()), string(name)]));
+    }
+    for p in sorted(prims) {
+        items.push(match p {
+            BoardPrim::Footprint(fp) => {
+                let lib = library(&fp.source).ok_or_else(|| Unmapped(format!("{}: no library text", fp.source)))?;
+                footprint_sexp(fp, &lib)?
+            }
+            BoardPrim::RuleArea(a) => rule_area(a),
+            BoardPrim::Rect(r) => edge_rect(r),
+        });
+    }
+    Ok(list(items).pretty(0) + "\n")
+}
+
+fn pt_nm(node: &Sexp) -> Result<(Nm, Nm), Unmapped> {
+    let x = node.items().get(1).and_then(Sexp::number);
+    let y = node.items().get(2).and_then(Sexp::number);
+    match (x, y) {
+        (Some(x), Some(y)) => Ok((nm(x), nm(y))),
+        _ => Err(Unmapped(format!("{node}: not two numbers"))),
+    }
+}
+
+/// A board read back into its header, nets and primitives. `library` maps a library id to (source, library text):
+/// a footprint is read back only when its body is exactly its library's placed (`footprint_sexp`).
+#[allow(clippy::type_complexity)]
+pub fn decompile(
+    text: &str,
+    library: &dyn Fn(&str) -> Option<(String, String)>,
+) -> Result<(BoardHeader, Vec<String>, Vec<BoardPrim>), Unmapped> {
+    let b = parse(text).map_err(|e| Unmapped(format!("not an S-expression: {e}")))?;
+    if b.head() != Some("kicad_pcb") {
+        return Err(Unmapped("not a kicad_pcb".into()));
+    }
+    let mut header = BoardHeader { version: String::new(), title: String::new(), copper: Vec::new(), thickness_mm: 0.0 };
+    let mut nets = Vec::new();
+    let mut prims = Vec::new();
+    for c in b.items().iter().skip(1) {
+        match c.head().unwrap_or_default() {
+            "version" => header.version = c.arg(0).unwrap_or_default().to_string(),
+            "generator" | "generator_version" | "paper" | "setup" => {}
+            "general" => {
+                header.thickness_mm = c.child("thickness").and_then(|t| t.items().get(1)).and_then(Sexp::number).unwrap_or(0.0)
+            }
+            "title_block" => header.title = c.child("title").and_then(|t| t.arg(0)).unwrap_or_default().to_string(),
+            "layers" => {
+                for l in c.items().iter().skip(1) {
+                    let name = l.items().get(1).and_then(Sexp::text).unwrap_or_default();
+                    if name.ends_with(".Cu") {
+                        header.copper.push(name.to_string());
+                    }
+                }
+            }
+            "net" => {
+                let name = c.arg(1).unwrap_or_default();
+                if !name.is_empty() {
+                    nets.push(name.to_string());
+                }
+            }
+            "footprint" => {
+                let lib_id = c.arg(0).unwrap_or_default().to_string();
+                let (source, lib) =
+                    library(&lib_id).ok_or_else(|| Unmapped(format!("footprint {lib_id}: no library footprint")))?;
+                let at = c.child("at").ok_or_else(|| Unmapped(format!("footprint {lib_id}: no (at)")))?;
+                let prop = |name: &str| {
+                    c.children("property").find(|p| p.arg(0) == Some(name)).and_then(|p| p.arg(1)).unwrap_or_default().to_string()
+                };
+                let mut fp_nets = Vec::new();
+                for p in c.children("pad") {
+                    if let Some(net) = p.child("net").and_then(|x| x.arg(0)) {
+                        let num = p.arg(0).unwrap_or_default().to_string();
+                        // Pads sharing a number are one pin: its net once.
+                        if !fp_nets.iter().any(|(k, _): &(String, String)| *k == num) {
+                            fp_nets.push((num, net.to_string()));
+                        }
+                    }
+                }
+                let fp = BoardFootprint {
+                    lib_id: lib_id.clone(),
+                    source,
+                    reference: prop("Reference"),
+                    value: prop("Value"),
+                    at: pt_nm(at)?,
+                    angle: at.items().get(3).and_then(Sexp::number).unwrap_or(0.0).round() as u32,
+                    locked: c.child("locked").and_then(|l| l.arg(0)) == Some("yes"),
+                    uuid: c.child("uuid").and_then(|u| u.arg(0)).unwrap_or_default().to_string(),
+                    path: c.child("path").and_then(|u| u.arg(0)).unwrap_or_default().to_string(),
+                    nets: fp_nets,
+                };
+                let want = footprint_sexp(&fp, &lib)?;
+                if &want != c {
+                    return Err(Unmapped(format!(
+                        "footprint {} ({lib_id}): its body is not its library footprint placed",
+                        fp.reference
+                    )));
+                }
+                prims.push(BoardPrim::Footprint(fp));
+            }
+            "zone" => {
+                let ko = c.child("keepout").ok_or_else(|| Unmapped("a zone that is no rule area".into()))?;
+                let no: Vec<KeepoutWord> = KeepoutWord::ALL
+                    .into_iter()
+                    .filter(|w| ko.child(w.word()).and_then(|x| x.arg(0)) == Some("not_allowed"))
+                    .collect();
+                let pts = c
+                    .child("polygon")
+                    .and_then(|p| p.child("pts"))
+                    .map(|p| p.children("xy").map(pt_nm).collect::<Result<Vec<_>, _>>())
+                    .transpose()?
+                    .unwrap_or_default();
+                let a = BoardRuleArea {
+                    name: c.child("name").and_then(|x| x.arg(0)).unwrap_or_default().to_string(),
+                    layers: c.child("layers").map(|l| l.items().iter().skip(1).filter_map(Sexp::text).map(str::to_string).collect()).unwrap_or_default(),
+                    no,
+                    pts,
+                    uuid: c.child("uuid").and_then(|x| x.arg(0)).unwrap_or_default().to_string(),
+                };
+                if rule_area(&a) != *c {
+                    return Err(Unmapped(format!("rule area {}: a field pcbc does not carry", a.name)));
+                }
+                prims.push(BoardPrim::RuleArea(a));
+            }
+            "gr_rect" => {
+                let get = |h: &str| c.child(h).ok_or_else(|| Unmapped(format!("gr_rect: no ({h})")));
+                let r = BoardRect {
+                    start: pt_nm(get("start")?)?,
+                    end: pt_nm(get("end")?)?,
+                    width: nm(get("stroke")?.child("width").and_then(|w| w.items().get(1)).and_then(Sexp::number).unwrap_or(0.0)),
+                    layer: get("layer")?.arg(0).unwrap_or_default().to_string(),
+                    uuid: get("uuid")?.arg(0).unwrap_or_default().to_string(),
+                };
+                if edge_rect(&r) != *c {
+                    return Err(Unmapped("gr_rect: a field pcbc does not carry".into()));
+                }
+                prims.push(BoardPrim::Rect(r));
+            }
+            other => return Err(Unmapped(format!("({other} …) is no primitive pcbc writes on a board"))),
+        }
+    }
+    let mut ordered: Vec<BoardPrim> = sorted(&prims).into_iter().cloned().collect();
+    ordered.dedup();
+    Ok((header, nets, ordered))
+}
+
+fn pt_text(p: (Nm, Nm)) -> String {
+    format!("({}, {})", n(p.0), n(p.1))
+}
+
+fn q(s: &str) -> String {
+    Sexp::Str(s.to_string()).to_string()
+}
+
+/// One primitive as a gen line, every field explicit.
+pub fn prim_line(p: &BoardPrim) -> String {
+    match p {
+        BoardPrim::Footprint(f) => format!(
+            "Footprint({}, source={}, reference={}, value={}, at={}, angle={}, locked={}, uuid={}, path={}, nets=[{}])",
+            q(&f.lib_id),
+            q(&f.source),
+            q(&f.reference),
+            q(&f.value),
+            pt_text(f.at),
+            f.angle,
+            if f.locked { "True" } else { "False" },
+            q(&f.uuid),
+            q(&f.path),
+            f.nets.iter().map(|(p, n)| format!("({}, {})", q(p), q(n))).collect::<Vec<_>>().join(", ")
+        ),
+        BoardPrim::RuleArea(a) => format!(
+            "RuleArea({}, layers=[{}], no=[{}], pts=[{}], uuid={})",
+            q(&a.name),
+            a.layers.iter().map(|l| q(l)).collect::<Vec<_>>().join(", "),
+            a.no.iter().map(|w| q(w.word())).collect::<Vec<_>>().join(", "),
+            a.pts.iter().map(|p| pt_text(*p)).collect::<Vec<_>>().join(", "),
+            q(&a.uuid)
+        ),
+        BoardPrim::Rect(r) => format!(
+            "EdgeRect(start={}, end={}, width={}, layer={}, uuid={})",
+            pt_text(r.start),
+            pt_text(r.end),
+            n(r.width),
+            q(&r.layer),
+            q(&r.uuid)
+        ),
+    }
+}
+
+/// The names a board primitive line may start with.
+pub const PRIM_NAMES: &[&str] = &["Footprint", "RuleArea", "EdgeRect"];
+
+fn pt_of(v: V, what: &str) -> Result<(Nm, Nm), Unmapped> {
+    let (x, y) = as_pt(v, what)?;
+    Ok((nm(x), nm(y)))
+}
+
+fn seq(v: V, what: &str) -> Result<Vec<V>, Unmapped> {
+    match v {
+        V::Seq(items) => Ok(items),
+        _ => Err(Unmapped(format!("{what} is not a list"))),
+    }
+}
+
+fn take(a: &mut Args, k: &str, i: Option<usize>) -> Result<V, Unmapped> {
+    a.take(k, i)
+}
+
+/// A gen line written by `prim_line`, read back.
+pub fn parse_prim_line(line: &str) -> Result<BoardPrim, Unmapped> {
+    let mut p = P { s: line.trim().as_bytes(), i: 0 };
+    let v = p.value()?;
+    p.ws();
+    if p.i != p.s.len() {
+        return Err(p.err("text after the primitive"));
+    }
+    let V::Call(name, _, _) = &v else { return Err(Unmapped("a gen primitive line is one call".into())) };
+    let name = name.clone();
+    let mut a = args(v, &name)?;
+    let out = match name.as_str() {
+        "Footprint" => {
+            let nets = seq(take(&mut a, "nets", None)?, "nets")?
+                .into_iter()
+                .map(|x| match x {
+                    V::Seq(pair) if pair.len() == 2 => {
+                        let mut it = pair.into_iter();
+                        Ok((
+                            as_str(it.next().unwrap_or(V::Bool(false)), "pad")?,
+                            as_str(it.next().unwrap_or(V::Bool(false)), "net")?,
+                        ))
+                    }
+                    _ => Err(Unmapped("a net entry is (pad, net)".into())),
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            BoardPrim::Footprint(BoardFootprint {
+                lib_id: as_str(take(&mut a, "lib_id", Some(0))?, "lib_id")?,
+                source: as_str(take(&mut a, "source", None)?, "source")?,
+                reference: as_str(take(&mut a, "reference", None)?, "reference")?,
+                value: as_str(take(&mut a, "value", None)?, "value")?,
+                at: pt_of(take(&mut a, "at", None)?, "at")?,
+                angle: as_num(take(&mut a, "angle", None)?, "angle")? as u32,
+                locked: as_bool(take(&mut a, "locked", None)?, "locked")?,
+                uuid: as_str(take(&mut a, "uuid", None)?, "uuid")?,
+                path: as_str(take(&mut a, "path", None)?, "path")?,
+                nets,
+            })
+        }
+        "RuleArea" => BoardPrim::RuleArea(BoardRuleArea {
+            name: as_str(take(&mut a, "name", Some(0))?, "name")?,
+            layers: as_words(take(&mut a, "layers", None)?, "layers")?,
+            no: as_words(take(&mut a, "no", None)?, "no")?
+                .iter()
+                .map(|w| KeepoutWord::parse(w).ok_or_else(|| Unmapped(format!("no: {w:?} is no rule-area word"))))
+                .collect::<Result<Vec<_>, _>>()?,
+            pts: seq(take(&mut a, "pts", None)?, "pts")?.into_iter().map(|x| pt_of(x, "pts")).collect::<Result<Vec<_>, _>>()?,
+            uuid: as_str(take(&mut a, "uuid", None)?, "uuid")?,
+        }),
+        "EdgeRect" => BoardPrim::Rect(BoardRect {
+            start: pt_of(take(&mut a, "start", None)?, "start")?,
+            end: pt_of(take(&mut a, "end", None)?, "end")?,
+            width: nm(as_num(take(&mut a, "width", None)?, "width")?),
+            layer: as_str(take(&mut a, "layer", None)?, "layer")?,
+            uuid: as_str(take(&mut a, "uuid", None)?, "uuid")?,
+        }),
+        other => return Err(Unmapped(format!("{other}() is no board primitive"))),
+    };
+    a.done()?;
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LIB: &str = r#"(footprint "R_0402" (version 20260206) (generator "kicad-footprint-generator") (layer "F.Cu")
+        (property "Reference" "REF**" (at 0 -1.17 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))
+        (property "Value" "R_0402" (at 0 1.17 0) (layer "F.Fab") (effects (font (size 1 1) (thickness 0.15))))
+        (attr smd)
+        (fp_rect (start -0.93 -0.47) (end 0.93 0.47) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+        (fp_text user "${REFERENCE}" (at 0 0 0) (layer "F.Fab") (effects (font (size 0.26 0.26) (thickness 0.04))))
+        (pad "1" smd roundrect (at -0.51 0) (size 0.54 0.64) (layers "F.Cu" "F.Mask" "F.Paste") (roundrect_rratio 0.25))
+        (pad "2" smd roundrect (at 0.51 0 90) (size 0.54 0.64) (layers "F.Cu" "F.Mask" "F.Paste") (roundrect_rratio 0.25)))"#;
+
+    fn sample() -> Vec<BoardPrim> {
+        vec![
+            BoardPrim::Footprint(BoardFootprint {
+                lib_id: "pcbc:R_0402".into(),
+                source: "@pcbc//footprints/R_0402.kicad_mod".into(),
+                reference: "R1".into(),
+                value: "1k".into(),
+                at: (8_950_000, 12_500_000),
+                angle: 90,
+                locked: true,
+                uuid: "u-r1".into(),
+                path: "/s-r1".into(),
+                nets: vec![("1".into(), "VCC".into()), ("2".into(), "LED \"x\"".into())],
+            }),
+            BoardPrim::RuleArea(BoardRuleArea {
+                name: "ANTENNA".into(),
+                layers: vec!["F.Cu".into(), "B.Cu".into()],
+                no: vec![KeepoutWord::Tracks, KeepoutWord::Footprints],
+                pts: vec![(0, 0), (4_000_000, 0), (4_000_000, 15_000_000), (0, 15_000_000)],
+                uuid: "u-k".into(),
+            }),
+            BoardPrim::Rect(BoardRect {
+                start: (-50_000, 0),
+                end: (20_000_000, 10_000_000),
+                width: 50_000,
+                layer: "Edge.Cuts".into(),
+                uuid: "u-e".into(),
+            }),
+        ]
+    }
+
+    fn lib(id: &str) -> Option<(String, String)> {
+        (id == "pcbc:R_0402").then(|| ("@pcbc//footprints/R_0402.kicad_mod".to_string(), LIB.to_string()))
+    }
+
+    #[test]
+    fn a_board_decompiles_to_the_primitives_it_was_written_from() {
+        let header = BoardHeader { version: "20260206".into(), title: "t".into(), copper: vec!["F.Cu".into(), "B.Cu".into()], thickness_mm: 1.6 };
+        let prims = sample();
+        let nets = vec!["LED \"x\"".to_string(), "VCC".to_string()];
+        let text = board_text(&header, &nets, &prims, &|_| Some(LIB.to_string())).unwrap();
+        let (h, n2, back) = decompile(&text, &lib).unwrap();
+        assert_eq!(h, header);
+        assert_eq!(n2, nets);
+        let want: Vec<BoardPrim> = sorted(&prims).into_iter().cloned().collect();
+        assert_eq!(back, want);
+        assert_eq!(board_text(&h, &n2, &back, &|_| Some(LIB.to_string())).unwrap(), text);
+        // A pad's angle is the board's: pad 2's own 90 plus the footprint's 90.
+        assert!(text.contains("(at 0.51 0 180)"), "{text}");
+        assert!(text.contains("(at -0.51 0 90)"));
+        assert!(text.contains("(net \"VCC\")"));
+    }
+
+    #[test]
+    fn a_gen_line_reads_back_to_its_primitive() {
+        for p in sample() {
+            let line = prim_line(&p);
+            assert_eq!(parse_prim_line(&line).unwrap(), p, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_footprint_whose_body_is_not_its_librarys_is_refused() {
+        let header = BoardHeader { version: "20260206".into(), title: "t".into(), copper: vec!["F.Cu".into(), "B.Cu".into()], thickness_mm: 1.6 };
+        let text = board_text(&header, &["VCC".into()], &sample()[..1], &|_| Some(LIB.to_string())).unwrap();
+        let edited = text.replace("(size 0.54 0.64)", "(size 0.6 0.64)");
+        assert!(decompile(&edited, &lib).unwrap_err().0.contains("not its library footprint"));
+        let extra = text.replacen("(footprint", "(gr_circle (center 0 0) (end 1 0))\n\t(footprint", 1);
+        assert!(decompile(&extra, &lib).is_err());
+    }
+}

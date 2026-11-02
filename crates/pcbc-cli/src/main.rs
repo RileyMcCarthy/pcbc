@@ -19,6 +19,8 @@ const COMPILE_SCHEMA: &str = "pcbc.compile/1";
 const PART_SCHEMA: &str = "pcbc.part/1";
 /// The version of `pcbc sch --json`'s shape.
 const SCH_SCHEMA: &str = "pcbc.sch/1";
+/// The version of `pcbc place --json`'s shape.
+const PLACE_SCHEMA: &str = "pcbc.place/1";
 
 #[derive(Parser)]
 #[command(name = "pcbc", version, about = "PCBs from a physics spec, checked by validated tools")]
@@ -68,11 +70,16 @@ enum Command {
         #[arg(long)]
         no_kicad: bool,
     },
-    /// Place the parts (migration step 4).
+    /// Place the parts around layout.core.star's decisions (the rest as the generator's first draft), derive the
+    /// outline when none is declared, add the fab's fiducials, write layout/<board>/placed/, and check it with KiCad:
+    /// DRC with the generated rules, and parity with the sheet.
     Place {
         board: PathBuf,
         #[arg(long)]
         json: bool,
+        /// Skip KiCad (the DRC and the parity are then not checked, and the output says so).
+        #[arg(long)]
+        no_kicad: bool,
     },
     /// Route the copper (migration step 5).
     Route {
@@ -154,7 +161,7 @@ fn main() -> ExitCode {
         Command::Compile { board, json } => compile(&board, json),
         Command::Part { action: PartCommand::Pins { part, json } } => part_pins(&part, json),
         Command::Sch { board, json, no_kicad } => sch(&board, json, no_kicad),
-        Command::Place { .. } => not_yet("place", "4"),
+        Command::Place { board, json, no_kicad } => place(&board, json, no_kicad),
         Command::Route { .. } => not_yet("route", "5"),
         Command::Verify { .. } => not_yet("verify", "6"),
         Command::Fab { .. } => not_yet("fab", "7"),
@@ -607,6 +614,74 @@ fn sch(board: &Path, json: bool, no_kicad: bool) -> ExitCode {
             count(pcbc_model::Severity::Warning),
             count(pcbc_model::Severity::Note),
             &stamp.sha[..12]
+        );
+    }
+    if errors == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+/// `pcbc place`: the placement, its files, and KiCad's judgement of it (the stage is `pcbc_stage::place`).
+fn place(board: &Path, json: bool, no_kicad: bool) -> ExitCode {
+    let run = pcbc_stage::place::run(board, &pcbc_stage::place::Options { kicad: !no_kicad }, VERSION, BUILD);
+    let facts = &run.facts;
+    let count = |s: pcbc_model::Severity| facts.iter().filter(|f| f.severity == s).count();
+    let errors = count(pcbc_model::Severity::Error);
+    if json {
+        print_json(&serde_json::json!({
+            "schema": PLACE_SCHEMA,
+            "ok": errors == 0,
+            "board": board.display().to_string(),
+            "summary": {
+                "errors": errors,
+                "warnings": count(pcbc_model::Severity::Warning),
+                "notes": count(pcbc_model::Severity::Note),
+            },
+            "facts": facts,
+            "verdicts": run.verdicts,
+            "placement": run.record,
+            "kicad": run.kicad,
+            "files": run.files,
+            "stamp": run.stamp,
+        }));
+    } else {
+        print_facts(facts);
+        if let Some(r) = &run.record {
+            for p in &r.parts {
+                match (p.at, p.rotate) {
+                    (Some((x, y)), Some(rot)) => println!("{} [{}] at ({x}, {y}) rotate {rot}", p.reference, p.how),
+                    _ => println!("{} [{}] not placed", p.reference, p.how),
+                }
+            }
+            for p in &r.fiducials {
+                if let Some((x, y)) = p.at {
+                    println!("{} [fiducial] at ({x}, {y})", p.reference);
+                }
+            }
+            if let Some(o) = &r.outline {
+                println!("outline ({}): {} x {} mm; sides {:?}", o.kind, o.width_mm, o.height_mm, o.sides);
+            }
+            for l in &r.loops {
+                match l.nh {
+                    Some(nh) => println!("loop {}: {nh:.3} nH ({})", l.name, l.stations.join(" -> ")),
+                    None => println!("loop {}: not estimated ({})", l.name, l.notes.join("; ")),
+                }
+            }
+            println!("airwire {:.3} mm ({})", r.airwire_mm, r.airwire);
+        }
+        println!("kicad: {}", serde_json::to_value(&run.kicad).unwrap_or_default());
+        for f in &run.files {
+            println!("wrote {f}");
+        }
+        println!(
+            "{}: {} error(s), {} warning(s), {} note(s); stamp {}",
+            if errors == 0 { "ok" } else { "failed" },
+            errors,
+            count(pcbc_model::Severity::Warning),
+            count(pcbc_model::Severity::Note),
+            &run.stamp.sha[..12]
         );
     }
     if errors == 0 {

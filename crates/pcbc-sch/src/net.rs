@@ -52,6 +52,8 @@ pub struct Sym {
     /// Index into `Board::libs`.
     pub lib: usize,
     pub value: String,
+    /// The footprint the board places for it (`pcbc:<name>`), its Footprint field.
+    pub footprint: String,
     pub device: Device,
     pub pins: Vec<SPin>,
     /// The unit's graphics, library frame (its pins' box when it draws none).
@@ -208,13 +210,7 @@ pub fn board(design: &Design, core: &SchCore, power: [&SymbolDef; 3], sheet_wire
             continue;
         };
         let lib = add_lib(&mut libs, def);
-        let value = inst.value.clone().or_else(|| part.value.clone()).unwrap_or_else(|| {
-            if part.mpn.is_empty() {
-                part.name.clone()
-            } else {
-                part.mpn.clone()
-            }
-        });
+        let value = inst.shown_value(part);
         let units = def.units.len() as u32;
         for u in &def.units {
             let mut pins = Vec::new();
@@ -249,6 +245,7 @@ pub fn board(design: &Design, core: &SchCore, power: [&SymbolDef; 3], sheet_wire
                 units,
                 lib,
                 value: value.clone(),
+                footprint: part.footprint.as_ref().map(|g| pcbc_model::layout::footprint_id(&g.name)).unwrap_or_default(),
                 device: part.device,
                 pins,
                 graphics,

@@ -2,7 +2,9 @@
 //! the sheet needs) and footprints (pads), and the schematic sheet's writer and decompiler (step 3). The board writer
 //! (the direct KiCad image, direction §4) lands here in a later step.
 
+pub mod board;
 mod call;
+pub mod dru;
 pub mod footprint;
 pub mod sexp;
 pub mod sheet;

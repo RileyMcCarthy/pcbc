@@ -9,14 +9,18 @@ pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// A fresh directory under the system's temporary directory, removed when dropped.
+/// A fresh directory under the system's temporary directory, removed when dropped. Named by a counter as well as the
+/// clock: two tests started in one microsecond (the clock's resolution on macOS) once shared one directory.
 pub struct Scratch(pub PathBuf);
+
+static SCRATCH: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 impl Scratch {
     pub fn new(name: &str) -> Scratch {
         let nanos =
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let p = std::env::temp_dir().join(format!("pcbc-sch-test-{name}-{}-{nanos}", std::process::id()));
+        let n = SCRATCH.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let p = std::env::temp_dir().join(format!("pcbc-sch-test-{name}-{}-{nanos}-{n}", std::process::id()));
         std::fs::create_dir_all(&p).unwrap();
         Scratch(p)
     }

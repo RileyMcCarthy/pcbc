@@ -9,7 +9,7 @@ change. It never invents a number: an input the stricter spec needs and the file
 `pcbc check` reports it.
 
 part.star is written beside each part.py (the board's own copy of the part; the owner's files are converted on copies),
-and schematic.core.star beside schematic.core.py.
+schematic.core.star beside schematic.core.py, and layout.core.star beside layout.core.py.
 """
 
 from __future__ import annotations
@@ -685,12 +685,183 @@ def convert_sch_core(board_dir: pathlib.Path, report: Report) -> pathlib.Path | 
     return dst
 
 
+# The layout core's Python keywords the Rust table drops, and why (docs/rust-architecture.md §18.2).
+LAYOUT_DROPPED = {
+    "position": "every Place is in frame coordinates",
+    "locked": "every Place in layout.core.star is a lock or a relation",
+}
+LAYOUT_REFUSED = {
+    "gap": "no courtyard gap in the Rust layout (courtyards may not overlap)",
+    "overhang": "not in the Rust layout",
+    "layer": "front side only (direction §4c)",
+    "margin_top": "a centred box: write the box term it resolves to",
+    "margin_bottom": "a centred box: write the box term it resolves to",
+    "margin_left": "a centred box: write the box term it resolves to",
+    "margin_right": "a centred box: write the box term it resolves to",
+    "style": "no CSS in the Rust layout",
+    "parent": "no Region in the Rust layout",
+    "transform": "no CSS in the Rust layout",
+    "width": "a Place's box is its courtyard",
+    "height": "a Place's box is its courtyard",
+}
+
+
+def _num_src(v: float) -> str:
+    r = round(v, 6)
+    return str(int(r)) if r == int(r) else repr(r)
+
+
+def convert_layout_core(board_dir: pathlib.Path, report: Report) -> pathlib.Path | None:
+    """layout.core.py -> layout.core.star beside it (docs/rust-architecture.md §18.2): Place(rot=) is rotate= (0, 90,
+    180, 270), toward= is side=, from_box="origin" with left/top is at=, position=/locked= dropped and reason= a comment;
+    a box term is a frame coordinate in the Rust layout, so a declared outline's right=/bottom= distance becomes the
+    coordinate it named; a Keepout's CSS box is box=(x0, y0, x1, y1) and its Python default (copper, via) is written out as
+    KiCad's words (copper: tracks, pads, pours); anything the Rust table does not take is refused by name and the
+    line left out."""
+    src_file = board_dir / "layout.core.py"
+    if not src_file.exists():
+        return None
+    text = src_file.read_text()
+    tree = ast.parse(text, str(src_file))
+    lines = text.splitlines()
+    outline = None
+    for stmt in tree.body:
+        c = stmt.value if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) else None
+        if c is not None and getattr(c.func, "id", None) == "Outline":
+            kw = {k.arg: ast.literal_eval(k.value) for k in c.keywords}
+            pos = [ast.literal_eval(a) for a in c.args]
+            w = kw.get("width", pos[0] if pos else None)
+            h = kw.get("height", pos[1] if len(pos) > 1 else None)
+            at = kw.get("at", (0.0, 0.0))
+            outline = (float(at[0]), float(at[1]), float(w), float(h))
+    out: list[str] = []
+    done = 0
+    for stmt in tree.body:
+        out.extend(lines[done : stmt.lineno - 1])
+        end = stmt.end_lineno or stmt.lineno
+        done = end
+        c = stmt.value if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) else None
+        name = getattr(c.func, "id", None) if c is not None else None
+        tail = ""
+        if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+            report.change(stmt.lineno, "layout.core.py: import dropped", "the layout statements need no import in layout.core.star")
+            continue
+        if name == "Outline":
+            ox, oy, w, h = outline
+            out.append(f"Outline(at=({_num_src(ox)}, {_num_src(oy)}), width={_num_src(w)}, height={_num_src(h)})")
+            continue
+        if name == "Keepout":
+            kw = {k.arg: k.value for k in c.keywords}
+            kname = ast.literal_eval(c.args[0]) if c.args else ast.literal_eval(kw.pop("name"))
+            if "box" in kw:
+                x0, y0, x1, y1 = (float(v) for v in ast.literal_eval(kw["box"]))
+            else:
+                try:
+                    left, top = float(ast.literal_eval(kw["left"])), float(ast.literal_eval(kw["top"]))
+                    x0, y0 = left, top
+                    x1, y1 = left + float(ast.literal_eval(kw["width"])), top + float(ast.literal_eval(kw["height"]))
+                except KeyError as e:
+                    report.refuse(stmt.lineno, f"layout.core.py: Keepout({kname!r}) has no {e.args[0]}=; the Rust form is box=(x0, y0, x1, y1)")
+                    continue
+            no_py = tuple(ast.literal_eval(kw["no"])) if "no" in kw else ("copper", "via")
+            words = []
+            for w in no_py:
+                words += {"copper": ["tracks", "pads", "copperpour"], "via": ["vias"]}.get(w, [w])
+            words = list(dict.fromkeys(words))
+            out.append(
+                f"Keepout({json.dumps(kname)}, box=({_num_src(x0)}, {_num_src(y0)}, {_num_src(x1)}, {_num_src(y1)}), no={json.dumps(words)}, layers=\"all\")"
+                f"  # converted: the Python keepout's no={list(no_py)!r} (copper: tracks, pads, pours; via: vias)"
+            )
+            report.change(stmt.lineno, f"layout.core.py: Keepout({kname!r}) written as box= with KiCad's words", "no silent no= set in the Rust layout")
+            continue
+        if name != "Place":
+            report.refuse(stmt.lineno, f"layout.core.py: {ast.unparse(stmt)[:60]} is no layout statement the Rust layout takes")
+            continue
+        kw = {k.arg: k.value for k in c.keywords}
+        ref = ast.literal_eval(c.args[0])
+        bad = [k for k in kw if k in LAYOUT_REFUSED and not (k in ("margin_top", "margin_bottom", "margin_left", "margin_right") and False)]
+        if bad:
+            report.refuse(stmt.lineno, f"layout.core.py: Place({ref!r}) {', '.join(f'{k}= ({LAYOUT_REFUSED[k]})' for k in bad)}; the line is left out")
+            continue
+        parts = [repr(ref).replace("'", '"')]
+        val = lambda k: ast.literal_eval(kw[k])
+        if val("from_box") == "origin" if "from_box" in kw else False:
+            parts.append(f"at=({_num_src(float(val('left')))}, {_num_src(float(val('top')))})")
+            report.change(stmt.lineno, f"Place({ref!r}, from_box=\"origin\") is at=", "at= is the origin")
+        elif "at" in kw:
+            x, y = val("at")
+            parts.append(f"at=({_num_src(float(x))}, {_num_src(float(y))})")
+        else:
+            if "edge" in kw:
+                parts.append(f"edge={json.dumps(val('edge'))}")
+            for k in ("left", "right", "top", "bottom"):
+                if k not in kw:
+                    continue
+                v = float(val(k))
+                if k in ("right", "bottom"):
+                    if outline is None:
+                        report.refuse(stmt.lineno, f"layout.core.py: Place({ref!r}, {k}=) measures from an edge, and the board declares no Outline(); the line is left out")
+                        parts = None
+                        break
+                    ox, oy, w, h = outline
+                    nv = (ox + w - v) if k == "right" else (oy + h - v)
+                    report.change(stmt.lineno, f"Place({ref!r}, {k}={_num_src(v)}) is {k}={_num_src(nv)}", "a box term is a frame coordinate in the Rust layout")
+                    v = nv
+                parts.append(f"{k}={_num_src(v)}")
+            if parts is None:
+                continue
+            if "to" in kw:
+                parts.append(f"to={json.dumps(val('to'))}")
+            if "toward" in kw:
+                parts.append(f"side={json.dumps(val('toward'))}")
+                report.change(stmt.lineno, f"Place({ref!r}, toward=) is side=", "the sheet's word")
+        if "rot" in kw or "rotate" in kw:
+            r = int(val("rot" if "rot" in kw else "rotate")) % 360
+            parts.append(f"rotate={r}")
+        if "reason" in kw:
+            tail = f"  # {val('reason')}"
+        for k in kw:
+            if k in LAYOUT_DROPPED:
+                report.change(stmt.lineno, f"Place({ref!r}, {k}=) dropped", LAYOUT_DROPPED[k])
+        known = {"at", "edge", "left", "right", "top", "bottom", "to", "toward", "rot", "rotate", "reason", "from_box"} | set(LAYOUT_DROPPED)
+        unknown = [k for k in kw if k not in known]
+        if unknown:
+            report.refuse(stmt.lineno, f"layout.core.py: Place({ref!r}) takes no {', '.join(unknown)} in the Rust layout; the line is left out")
+            continue
+        comment = ""
+        rest = lines[end - 1]
+        if "#" in rest and rest.rstrip().endswith(")") is False:
+            comment = ""
+        m = re.search(r"\)\s*(#.*)$", rest)
+        if m:
+            comment = "  " + m.group(1)
+        out.append(f"Place({', '.join(parts)}){tail}{comment}")
+    out.extend(lines[done:])
+    dst = board_dir / "layout.core.star"
+    dst.write_text("\n".join(out).rstrip() + "\n")
+    return dst
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("board", type=pathlib.Path)
     ap.add_argument("--out", type=pathlib.Path)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--layout-only", action="store_true", help="write layout.core.star from layout.core.py and nothing else")
     args = ap.parse_args(argv)
+    if args.layout_only:
+        report = Report(str(args.board))
+        lcore = convert_layout_core(args.board.parent, report)
+        doc = {"board": str(args.board), "layout_core": str(lcore) if lcore else None, "changes": report.changes, "unconverted": report.unconverted}
+        if args.json:
+            print(json.dumps(doc, indent=2))
+        else:
+            print(f"{args.board.parent / 'layout.core.py'} -> {lcore}")
+            for c in report.changes:
+                print(f"  line {c['line']}: {c['change']} — {c['why']}")
+            for u in report.unconverted:
+                print(f"  line {u['line']}: NOT CONVERTED: {u['what']}")
+        return 1 if report.unconverted else 0
     conv = Converter(args.board)
     star = conv.run()
     out = args.out or args.board.with_suffix(".star")
@@ -698,10 +869,12 @@ def main(argv: list[str]) -> int:
     for rel in sorted(set(conv.parts)):
         convert_part(args.board.parent / rel, conv.report)
     core = convert_sch_core(args.board.parent, conv.report)
+    lcore = convert_layout_core(args.board.parent, conv.report)
     doc = {
         "board": str(args.board),
         "wrote": str(out),
         "schematic_core": str(core) if core else None,
+        "layout_core": str(lcore) if lcore else None,
         "parts": sorted(set(conv.parts)),
         "changes": conv.report.changes,
         "unconverted": conv.report.unconverted,

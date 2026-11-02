@@ -1,0 +1,20 @@
+[package]
+name = "pcbc-place"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pcbc-model.workspace = true
+pcbc-physics.workspace = true
+pcbc-kicad.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pcbc-lang.workspace = true
+pcbc-check.workspace = true
+pcbc-compile.workspace = true
+
+[lints]
+workspace = true

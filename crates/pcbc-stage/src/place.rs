@@ -1,0 +1,257 @@
+//! `pcbc place` as a stage (docs/rust-architecture.md §18.7): the board, its layout core and its schematic core loaded,
+//! the board checked and compiled, the parts placed (`pcbc-place`), the placed board judged by KiCad (DRC with the
+//! generated `.kicad_dru`, schematic parity against the sheet `pcbc sch` draws from the same inputs), and the files
+//! replaced whole under `layout/<board>/placed/`. The command line prints what `run` returns.
+
+use pcbc_ext::{BoardFiles, DrcReport, Input, KicadCli, Runner, ToolVersion};
+use pcbc_model::{Fact, Stamp, Verdict};
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// What the place stage is asked to do.
+#[derive(Clone, Copy, Debug)]
+pub struct Options {
+    /// Have KiCad judge the placed board (`--no-kicad` turns it off).
+    pub kicad: bool,
+}
+
+impl Options {
+    pub fn stamp(&self) -> BTreeMap<String, String> {
+        BTreeMap::from([("kicad".to_string(), if self.kicad { "yes" } else { "no" }.to_string())])
+    }
+}
+
+/// What judges a placed board: KiCad, or a stand-in in a test.
+pub trait BoardJudge {
+    fn tool(&self) -> Result<ToolVersion, Box<Fact>>;
+    fn drc(&self, files: &BoardFiles<'_>, parity: bool) -> Result<DrcReport, Box<Fact>>;
+}
+
+impl BoardJudge for KicadCli {
+    fn tool(&self) -> Result<ToolVersion, Box<Fact>> {
+        self.version()
+    }
+    fn drc(&self, files: &BoardFiles<'_>, parity: bool) -> Result<DrcReport, Box<Fact>> {
+        self.pcb_drc(files, parity)
+    }
+}
+
+/// KiCad's judgement, counted.
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct BoardReport {
+    pub checked: bool,
+    pub errors: usize,
+    pub warnings: usize,
+    /// `severity:kind` → count.
+    pub by_kind: BTreeMap<String, usize>,
+    /// Unconnected items: no copper is laid yet, so they are counted, never facts (route's).
+    pub unconnected: usize,
+    /// Schematic parity findings, and whether parity was run.
+    pub parity: Option<usize>,
+}
+
+/// The files KiCad is handed for a placed board: the board, its project and rules, the sheet (named for the project)
+/// with its library and table, and the parts' footprints as a project library (so KiCad compares each footprint with
+/// its library's).
+pub fn board_files(out: &pcbc_place::Output, sheet: Option<&pcbc_sch::Output>) -> Vec<(String, Vec<u8>)> {
+    let mut files: Vec<(String, Vec<u8>)> = vec![
+        ("layout.kicad_pcb".into(), out.board.clone().into_bytes()),
+        ("layout.kicad_pro".into(), out.project.clone().into_bytes()),
+        ("layout.kicad_dru".into(), out.dru.clone().into_bytes()),
+    ];
+    if let Some(s) = sheet {
+        files.push((pcbc_kicad::board::SHEET_FILE.into(), s.sheet.clone().into_bytes()));
+        files.push((pcbc_sch::LIBRARY_FILE.into(), s.library.clone().into_bytes()));
+        files.push(("sym-lib-table".into(), s.sym_lib_table.clone().into_bytes()));
+    }
+    let mut libs: BTreeMap<String, String> = BTreeMap::new();
+    for p in &out.prims {
+        if let pcbc_model::layout::BoardPrim::Footprint(f) = p {
+            libs.entry(f.lib_id.trim_start_matches("pcbc:").to_string()).or_insert_with(|| f.source.clone());
+        }
+    }
+    let texts = &out.library;
+    for (name, source) in libs {
+        if let Some(t) = texts.get(&source) {
+            files.push((format!("pcbc.pretty/{name}.kicad_mod"), t.clone().into_bytes()));
+        }
+    }
+    files.push(("fp-lib-table".into(), pcbc_sch::FP_LIB_TABLE.as_bytes().to_vec()));
+    files
+}
+
+/// KiCad's judgement of a placed board: each DRC violation a fact (`place.drc`, KiCad's severity), each parity finding
+/// a fact (`place.parity`), unconnected items counted.
+pub fn judge(out: &pcbc_place::Output, sheet: Option<&pcbc_sch::Output>, j: &dyn BoardJudge) -> (Vec<Fact>, BoardReport, BTreeMap<String, String>) {
+    let mut facts = Vec::new();
+    let mut tools = BTreeMap::new();
+    match j.tool() {
+        Ok(v) => {
+            tools.insert(v.tool, v.version);
+        }
+        Err(f) => facts.push(*f),
+    }
+    let owned = board_files(out, sheet);
+    let files = BoardFiles {
+        board: "layout.kicad_pcb",
+        files: owned.iter().map(|(n, b)| Input { name: n.as_str(), bytes: b.as_slice() }).collect(),
+    };
+    let mut report = BoardReport { checked: true, ..Default::default() };
+    match j.drc(&files, sheet.is_some()) {
+        Ok(r) => {
+            report.unconnected = r.unconnected;
+            for v in &r.violations {
+                *report.by_kind.entry(format!("{}:{}", v.severity, v.kind)).or_default() += 1;
+                let m = format!("KiCad DRC {}: {} ({})", v.kind, v.description, v.items.join("; "));
+                let f = if v.severity == "error" {
+                    report.errors += 1;
+                    Fact::error("place.drc", m)
+                } else {
+                    report.warnings += 1;
+                    Fact::warning("place.drc", m)
+                };
+                facts.push(f.items(v.items.clone()));
+            }
+            if sheet.is_some() {
+                report.parity = Some(r.parity.len());
+                for v in &r.parity {
+                    let m = format!("KiCad schematic parity {}: {} ({})", v.kind, v.description, v.items.join("; "));
+                    let f = if v.severity == "error" { Fact::error("place.parity", m) } else { Fact::warning("place.parity", m) };
+                    facts.push(f.items(v.items.clone()));
+                }
+            }
+        }
+        Err(f) => facts.push(*f),
+    }
+    (facts, report, tools)
+}
+
+/// One run of the stage.
+pub struct PlaceRun {
+    pub facts: Vec<Fact>,
+    pub verdicts: Vec<Verdict>,
+    pub record: Option<pcbc_place::Record>,
+    pub kicad: BoardReport,
+    pub files: Vec<String>,
+    pub stamp: Stamp,
+}
+
+impl PlaceRun {
+    pub fn ok(&self) -> bool {
+        pcbc_place::ok(&self.facts)
+    }
+}
+
+/// The board, checked and compiled, placed: what both the stage and the move engine start from.
+pub struct Loaded {
+    pub design: pcbc_model::Design,
+    pub compiled: Option<pcbc_model::compiled::Compiled>,
+    pub verdicts: Vec<Verdict>,
+    pub layout: pcbc_lang::LayoutLoad,
+    pub sch: pcbc_lang::SchLoad,
+    pub facts: Vec<Fact>,
+    pub title: String,
+    /// The circuit does not load clean: nothing is placed.
+    pub stopped: bool,
+}
+
+/// Load a board for placing: the design, check and compile, the layout and schematic cores.
+pub fn load(board: &Path) -> Loaded {
+    let design = pcbc_lang::load_board(board);
+    let mut facts = pcbc_check::circuit_facts(&design);
+    let stopped = facts.iter().any(Fact::is_error) || design.stopped;
+    let report = pcbc_check::check(&design);
+    let (compiled, verdicts) = match pcbc_compile::compile(&design, &report.verdicts, &report.unresolved) {
+        Some(o) => (Some(o.compiled), o.verdicts),
+        None => (None, report.verdicts.clone()),
+    };
+    let layout = pcbc_lang::load_layout(board);
+    facts.extend(layout.facts.iter().cloned());
+    let sch = pcbc_lang::load_schematic(board);
+    let title = board.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "board".into());
+    Loaded { design, compiled, verdicts, layout, sch, facts, title, stopped }
+}
+
+/// The fab profile's fiducial land from pcbc's standard library, when its rule names one pcbc vendors.
+pub fn fiducial_land(design: &pcbc_model::Design) -> Option<pcbc_place::FiducialLand> {
+    let r = design.board.as_ref()?.fab.assembly.as_ref()?.fiducials.as_ref()?;
+    let file = pcbc_lang::fiducial_land(r.copper_mm, r.mask_mm)?;
+    Some(pcbc_place::FiducialLand { text: pcbc_lang::stdlib_footprint(&file)?.to_string(), file })
+}
+
+/// Place `board`, judge it, and replace its files under `layout/<board>/placed/` whole.
+pub fn run(board: &Path, opts: &Options, version: &str, build: &str) -> PlaceRun {
+    let l = load(board);
+    let mut facts = l.facts.clone();
+    let mut reads = l.design.reads.clone();
+    reads.extend(l.layout.reads.iter().map(|(k, v)| (k.clone(), v.clone())));
+    reads.extend(l.sch.reads.iter().map(|(k, v)| (k.clone(), v.clone())));
+    let out_dir = board.parent().unwrap_or(Path::new(".")).join("layout").join(&l.title).join("placed");
+    let mut files = Vec::new();
+    let mut kicad = BoardReport::default();
+    let mut tools = BTreeMap::new();
+    let mut record = None;
+    let mut verdicts = l.verdicts.clone();
+    if l.stopped {
+        facts.push(Fact::error(
+            "place.not_placed",
+            "the circuit does not load clean (the errors above): nothing is placed",
+        ));
+    } else {
+        // The sheet as `pcbc sch` draws it from the same inputs: KiCad's names for its nets, and parity.
+        let sheet = l.sch.power.as_ref().map(|p| {
+            pcbc_sch::draw(&pcbc_sch::Inputs {
+                design: &l.design,
+                core: &l.sch.core,
+                power: [&p.ground, &p.supply, &p.flag],
+                title: &l.title,
+            })
+        });
+        let out = pcbc_place::place(&pcbc_place::Input {
+            design: &l.design,
+            compiled: l.compiled.as_ref(),
+            verdicts: &l.verdicts,
+            core: &l.layout.core,
+            title: &l.title,
+            fiducial_land: fiducial_land(&l.design),
+            net_names: sheet.as_ref().map(|s| pcbc_sch::kicad_net_names(&s.prims)),
+        });
+        facts.extend(out.facts.iter().cloned());
+        verdicts = out.verdicts.clone();
+        if opts.kicad {
+            match KicadCli::find() {
+                Err(f) => facts.push(*f),
+                Ok(cli) => {
+                    let (jf, report, t) = judge(&out, sheet.as_ref(), &cli);
+                    facts.extend(jf);
+                    kicad = report;
+                    tools = t;
+                }
+            }
+        }
+        let written: Vec<(&str, &[u8])> = vec![
+            ("layout.gen.star", out.gen.as_bytes()),
+            ("layout.kicad_pcb", out.board.as_bytes()),
+            ("layout.kicad_dru", out.dru.as_bytes()),
+            ("layout.kicad_pro", out.project.as_bytes()),
+        ];
+        if let Err(e) = std::fs::create_dir_all(&out_dir) {
+            facts.push(Fact::error("stage.write", format!("creating {}: {e}", out_dir.display())));
+        } else {
+            match crate::files::replace_whole(&out_dir, "place", &written) {
+                Ok(paths) => files = paths.iter().map(|p| p.display().to_string()).collect(),
+                Err(f) => facts.push(*f),
+            }
+            if pcbc_place::ok(&facts) {
+                if let Err(f) = crate::files::keep_ok(&out_dir, "place", &written) {
+                    facts.push(*f);
+                }
+            }
+        }
+        record = Some(out.record);
+    }
+    pcbc_check::sort_facts(&mut facts);
+    let stamp = Stamp::new("place", version, build, &reads, BTreeMap::new(), opts.stamp()).with_tools(tools);
+    PlaceRun { facts, verdicts, record, kicad, files, stamp }
+}

@@ -61,9 +61,40 @@ pub struct Output {
     /// Region name → its members' keys (the score reads which bodies belong in which frame).
     pub members: BTreeMap<String, Vec<String>>,
     pub board: net::Board,
+    /// Every footprint a symbol's Footprint field names (`pcbc:<name>`), by name, with its text: KiCad is handed them as
+    /// the project's footprint library, so its ERC finds what each field links to.
+    pub footprints: BTreeMap<String, String>,
 }
 
+/// The project footprint library's table (`fp-lib-table`): the library `pcbc` in the project's `pcbc.pretty/`.
+pub const FP_LIB_TABLE: &str =
+    "(fp_lib_table\n\t(version 7)\n\t(lib (name \"pcbc\") (type \"KiCad\") (uri \"${KIPRJMOD}/pcbc.pretty\") (options \"\") (descr \"\"))\n)\n";
+
 pub const LIBRARY_FILE: &str = "pcbc.kicad_sym";
+
+/// The name KiCad's netlist gives each net the sheet draws: a power symbol names its net globally (`GND`), a local
+/// label on the root sheet as `/NAME`, and a power symbol wins where a net carries both. The board names its pads' nets
+/// the same, so KiCad's schematic parity reads one project.
+pub fn kicad_net_names(prims: &[pcbc_model::prim::Prim]) -> BTreeMap<String, String> {
+    use pcbc_model::prim::Prim;
+    let mut out = BTreeMap::new();
+    for p in prims {
+        if let Prim::Label(l) = p {
+            out.entry(l.text.clone()).or_insert_with(|| format!("/{}", l.text));
+        }
+    }
+    for p in prims {
+        if let Prim::Symbol(s) = p {
+            let field = |n: &str| s.fields.iter().find(|f| f.name == n).map(|f| f.value.as_str());
+            if field("Reference").is_some_and(|r| r.starts_with("#PWR")) {
+                if let Some(v) = field("Value") {
+                    out.insert(v.to_string(), v.to_string());
+                }
+            }
+        }
+    }
+    out
+}
 
 /// The netlist the sheet must carry: every bound pin's pads, by net.
 pub fn expected_nets(design: &Design) -> BTreeMap<String, BTreeSet<(String, String)>> {
@@ -167,6 +198,12 @@ pub fn draw(inp: &Inputs<'_>) -> Output {
         expected: expected_nets(inp.design),
         members,
         board,
+        footprints: inp
+            .design
+            .library
+            .iter()
+            .filter_map(|p| p.footprint.as_ref().map(|g| (g.name.clone(), g.text.clone())))
+            .collect(),
     }
 }
 

@@ -1296,3 +1296,122 @@ candidate's legality and every objective term looks up neighbours. Measured on t
    before it (B.2's rule), written into gen so the AI can pin it.
 7. **Load pins with no declared role** (fetched symbols type pins `unspecified`): default, a pad of an `ic`/`transistor`
    on the rail counts as a load and the loop record says the role is not declared.
+
+## 19. Step 4 as built (builder A)
+
+`pcbc place board.star [--json] [--no-kicad]` loads the board, checks and compiles it, reads `layout.core.star` and
+`schematic.core.star` beside it (each with its own read log), places the parts (`pcbc-place`), has KiCad judge the
+placed board, and replaces `layout/<board>/placed/` whole (`layout.gen.star`, `layout.kicad_pcb`, `layout.kicad_dru`,
+`layout.kicad_pro`; the last good run kept in `.pcbc/place/ok/`). It prints `pcbc.place/1`: `facts`, `verdicts`,
+`placement` (every part's pose and how it was decided, the outline and why each side stands where it does, the
+fiducials, the loops and length bounds measured, airwire stated as an engine objective), `kicad`, `files`, `stamp`.
+Logs: the session's `verify/rust4/builder-a/`.
+
+### 19.1 What differs from §18, and why
+
+- **Candidates are walks, not rings.** §18.3 named rings stopped by a lower bound. Built: for each target pad, side,
+  turn and own pad, the part starts with its pad on the target pad's line just clear of the target's keep (on the grid
+  outward), and walks three ways (on out, either way along the side) to the first free pose, jumping past what blocks it
+  (every skipped pose overlaps a blocker). No step, reach or bound constant; a handful of candidates per anchor.
+- **Legality is the keep, not the courtyard.** An EasyEDA courtyard is the body (§4c) and its pads stand outside it:
+  on the first KiCad run the drafts shorted J1's and U2's pads. A part's keep is its courtyard and every pad's copper
+  grown by half the fab's pad-to-pad clearance between parts (JLC 0.15 mm, cited); two disjoint keeps give disjoint
+  courtyards (KiCad's courtyard rule) and pads at least that clearance apart (the generated `.kicad_dru`'s
+  `pads_of_two_parts`). Box terms and edge lines still read the courtyard as drawn.
+- **The edge face is read past the pads' copper**, not past their centre: a JST XH's courtyard is widest along its
+  pins, so the centre metric tied left and right; past the copper its mating side wins (2.55 mm against 1.6 mm).
+- **Docking starts past every lock**, as well as past what is earlier (node's U2 lock stood below J1's first line).
+  A lock pasted from gen stood inside the line, so the start never passes where the group docked: Rule F holds.
+- **Fiducials grow the free sides.** On a fixed side a candidate stands the inset inside; on a free side it stands just
+  outside everything placed and the side grows to keep the inset. Pasting the derived outline (now declared) puts each
+  candidate where it stood; a pinned fiducial (pasted `Fiducial()`) fills the spot it was generated at. The inset is
+  JLC's 3.35 mm plus half the 2 mm mask opening ("including the fiducial keep-out area"), 4.35 mm (question 8).
+- **Board nets are named as KiCad's sheet netlist names them** (`/LED` for a label, `GND` for a power symbol), from
+  the sheet the stage draws from the same inputs (`pcbc_sch::kicad_net_names`), so schematic parity reads one project.
+  The sheet's Footprint field names the footprint (`pcbc:<name>`, one library id per distinct footprint text,
+  `Design::footprint_libs`), its symbol leaves the BOM where the footprint does (the waist's net tie), and a fiducial is
+  `board_only`. The sheet gen changes by those fields.
+- **A keepout's words.** The converter writes the Python default (copper, via) as `tracks, pads, copperpour, vias`:
+  the antenna keepout keeps pads and copper out, and the module that owns the antenna stands over it (KiCad flagged
+  `footprints` against U1).
+- **The along-edge default** is centred on what was placed before the edge part, in both modes (so a pasted outline
+  changes nothing); with nothing before it, the outline's centre (declared) or 0.
+
+### 19.2 Measurements (2026-11-01, KiCad 10.0.6, release build, M-series Mac; `measure.txt`)
+
+`pcbc place --json`; the examples with their converted cores; DS2 the copy with each header given `rotate=` (its
+symmetric courtyard states no mating side, `place.edge_face`; question 2); the waist copy converted (its five
+`from_box="origin"` lines are off the grid and refused, `place.grid`, so those parts are drafts); the 252-part
+synthetic board with no core (all drafts). DRC warnings are the libraries' own silkscreen (references and marks are
+builder B's); KiCad's JSON lists at most 199 items of a kind and 499 unconnected items.
+
+| Board (parts) | place errors | DRC E / W (kinds besides silk) | parity | outline mm (sides) | airwire mm | decap loops, sum / max nH | time, alone / with KiCad |
+|---|---|---|---|---|---|---|---|
+| blinky (2) | 0 | 0 / 45 | 0 | 14.25 x 13.9 (free) | 0.9 | — | 0.0 / 1.4 s |
+| buck (13) | 0 | 0 / 281 | 0 | 30.15 x 20.85 (left J_IN, right J_OUT) | 98.5 | 2: 7.62 / 4.04 | 0.01 / 0.9 s |
+| c3_usb (19) | 0 | 2 / 340 (hole_clearance ×2) | 0 | 43.4 x 25.55 (bottom J1, left and top ANTENNA) | 243.8 | 6: 23.86 / 6.28 | 0.06 / 1.0 s |
+| node (31) | 0 | 4 / 410 (hole_clearance ×4) | 0 | 56.6 x 32.8 (bottom J1, right J_LOAD, left and top ANTENNA) | 481.2 | 8: 10.40 / 1.69 | 0.18 / 1.1 s |
+| DS2 copy (28), declared | 0 | 0 / 208 | 0 | 47 x 25.4 (declared) | 371.1 | — (no `Rail` ripple budget, no IC load on a rail with a decap) | 0.02 / 0.9 s |
+| synthetic (252) | 0 | 0 / 398 | 0 | 166.55 x 36.2 (free) | 5552.6 | — | 0.27 / 1.4 s |
+| waist copy (228) | 5 `place.grid` (its lines) | 0 / 403 | 0 | 103.05 x 180.05 (top J_CELL) | 6899.5 | — | 0.21 / 1.5 s |
+
+The hole-clearance errors are inside the HRO TYPE-C-31-M-12 land itself (a GND pad's copper 0.26 mm from the land's
+own NPTH, against JLC's 0.28 mm on two layers and 0.30 mm on four): the land is the input (question 9), as its pin
+spacing already is (§14).
+
+**Against the Python placements** (`examples/*/layout/*/placed/layout.gen.py`, buck's `routed/`, dated 2026-10-07 and
+10-18, before the grid rule: every pose is off the 0.05 mm grid; measured by turning each pose into an `at=` lock
+snapped to the grid, under 0.025 mm, with Python's outline declared, `pyref.py`). Python's outlines carry its routing
+room, the Rust ones are placement-only and provisional; its parts are older in places (c3_usb's and node's U2 stood
+at 0 degrees, on a different land).
+
+| Board | outline mm² Rust / Python | airwire mm Rust / Python | decap loops sum nH Rust / Python | DRC errors Rust / Python | placement errors Rust / Python |
+|---|---|---|---|---|---|
+| blinky | 198 / 160 | 0.9 / 1.3 | — | 0 / 0 | 0 / 0 |
+| buck | 629 / 1000 | 98.5 / 102.9 | 7.62 / 7.67 | 0 / 0 | 0 / 0 |
+| c3_usb | 1109 / 1028 | 243.8 / 244.6 | 23.86 / 32.03 | 2 / 2 (the land) | 0 / 3 (`place.overlap`: C_3V3, C_3V3_HF over U2) |
+| node | 1856 / 2605 | 481.2 / 500.5 | 10.40 / 15.27 | 4 / 6 (the land; plus pad clearance 0.06 mm U3 against U2) | 0 / 4 (`place.overlap`) |
+
+**Rule F, measured:** every gen decision line pasted into the core, all together, each alone and 8 random subsets,
+places each of the four examples identically (`tests/examples.rs`, 12 s), and the test board likewise with 12 subsets.
+
+**Mutations** (`mutate.py`, each on a fresh `git archive` copy; `mutations*.log`): 26 of 27 caught: the decap loop left
+out of the score, box terms rounded to the nearest line, the face from the courtyard's centre, the docking start
+without the locks, `side=` ignored, the rail budget unread, a Euclidean length bound, a pads keepout unread, the
+fiducial inset without the mask opening, a lock overlap unreported, a move pushing a lock without accept, a pad's angle
+left the library's, legality blind to later locks, pinned fiducials not filling their spots, the keep without the
+pads, compile's budget upside down, the board's net names and the sheet's footprint field (both by KiCad's parity),
+and eight of the inductance port's own (the image's direction, a mutual pair once, no double-double fallback, the
+cavity pair's logarithm, a via at the bare drill, Campbell without its atan, Hoer-Love's atan sign, the corner not
+width-resolved). **Not caught:** candidates generated against every lock instead of the earlier items. On these boards
+a pasted lock that cuts a walk only pushes it farther out, to a worse candidate, so the argmin does not move; the
+design keeps the earlier-items rule because the proof of the fixed point needs it, and no counterexample was
+constructed.
+
+### 19.3 For builder B
+
+- **Silk references and marks:** the placed board carries each footprint's library silk and its Reference property
+  at the library's position (its angle made the board's); add `BoardPrim::Text`/`Circle`/`Poly` in
+  `pcbc_model::layout`, a writer arm in `pcbc_kicad::board`, and a pass in `pcbc_place::place` after the fiducials and
+  before `emit::prims`. Fiducials are feet in the scene (`Scene::feet` past the parts), so marks see them.
+- **The DRC warnings** today are silk only (`silk_overlap`, `silk_over_copper`, `silk_edge_clearance`); the stage test
+  `kicad_finds_no_drc_error_and_no_parity_finding_on_the_placed_examples` holds every other kind to zero.
+- **Examples cut to intent:** the cores are `tools/migrate_board.py --layout-only`'s output (buck's `R_EN` line, stale
+  against the board's R_EN1/R_EN2 divider, rewritten as `R_EN1`). Drafts follow the physics objective; the decap loop
+  needs a `Rail(ripple_mv=, step_a=, step_ns=)` to be judged rather than only minimised.
+- **Goldens:** `pcbc_place::place` is pure and deterministic (`a_board_places_the_same_every_time`); gen and the board
+  text are the outputs to pin. Note the sheet's gen changed with the Footprint field and `in_bom`.
+- **Fast tier:** the slow tests are `pcbc-place/tests/examples.rs` (12 s), `pcbc-stage/tests/place_kicad.rs`
+  (kicad-cli), and the sheet's existing ones.
+
+### 19.4 Questions for the owner (in addition to §18.10)
+
+8. **The fiducial edge distance.** JLC: "a minimum clearance of 3.35 mm from the board edge, including the fiducial
+   keep-out area". Built: the mask opening's edge 3.35 mm in (centre 4.35 mm). The centre at 3.35 mm is the other
+   reading.
+9. **The USB-C land's holes.** JLC's footprint for C165948 puts a GND pad 0.26 mm from the land's own NPTH, under JLC's
+   PTH-to-copper 0.28 / 0.30 mm; KiCad's DRC says so on c3_usb and node. Accept the land's own holes (exempt one
+   footprint's pads from its own holes in the `.kicad_dru`), or redraw the land?
+10. **The waist core's `from_box="origin"` lines** (C_83, C_84, L_3V3, R_98, R_106) write origins off the grid by up to
+    0.025 mm; they are refused (`place.grid`) and the parts drafted. Rewrite them on the grid?
+11. **A footprint with no courtyard** (the waist's NetTie) stands on its pads' box (`place.no_courtyard`, a warning).

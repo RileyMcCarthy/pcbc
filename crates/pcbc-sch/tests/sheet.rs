@@ -391,3 +391,82 @@ fn a_board_of_many_channels_keeps_each_channels_caps_and_fits_its_paper() {
         assert_eq!(region(&format!("C_D0_{k}")), region(&format!("U_A{k}")), "channel {k}");
     }
 }
+
+/// A pin whose straight name room is taken (the waist board's VREFP pattern, `common::boxed_pin_board`: its label's
+/// band is under a neighbour's long ground name out past where a straight stub reaches, and a stub across the pin
+/// meets its neighbours) is named at the end of a turned stub: out along its row, then across to free room on the
+/// grid, its text still reading out. The line gen writes for it is a fixed point, and a turned line that is not clean
+/// is unmet at its line with the layout's name standing.
+#[test]
+fn a_pin_whose_straight_name_room_is_taken_is_named_at_the_end_of_a_turned_stub() {
+    let (_s, board) = common::boxed_pin_board();
+    let out = draw(&board);
+    assert_eq!(errors(&out), Vec::<String>::new());
+    assert_eq!(out.readability.hard, 0, "{:?}", out.readability.detail);
+    let line = "SchLabel(\"VREFP\", pin=\"J1.P2\", side=\"left\", stub=7.62, turn=\"bottom\", run=2.54)";
+    assert!(out.gen.lines().any(|l| l == line), "{}", out.gen);
+    // Its two legs: down 2.54 mm to the label from a corner that a wire 7.62 mm long along the pin's row reaches.
+    let close = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3;
+    let mut wires = Vec::new();
+    let mut labels = Vec::new();
+    for p in &out.prims {
+        match p {
+            pcbc_model::prim::Prim::Wire(w) => wires.push((w.a, w.b)),
+            pcbc_model::prim::Prim::Label(l) if l.text == "VREFP" => labels.push(l.at),
+            _ => {}
+        }
+    }
+    let leg = |from: (f64, f64), to: (f64, f64)| {
+        wires.iter().any(|&(a, b)| (close(a, from) && close(b, to)) || (close(b, from) && close(a, to)))
+    };
+    let turned = labels.iter().any(|&at| {
+        let corner = (at.0, at.1 - 2.54);
+        leg(at, corner) && leg(corner, (corner.0 + 7.62, corner.1))
+    });
+    assert!(turned, "no label at the end of a 7.62 mm leg and a 2.54 mm leg down: {labels:?} {wires:?}");
+    let all = lock_lines(&out.gen);
+    let together = with_core(&board, &all, &all);
+    assert!(errors(&together).is_empty(), "{:?}", errors(&together));
+    assert!(together.sheet == out.sheet, "every line together changed the sheet");
+    let alone = with_core(&board, &[line.to_string()], &all);
+    assert!(alone.sheet == out.sheet, "the turned line alone changed the sheet");
+    assert!(alone.gen.contains(&format!("{line}  # locked: schematic.core.star:1")), "{}", alone.gen);
+    // Up from the first grid pitch out, the turn runs into P1's ground symbol.
+    let dirty = "SchLabel(\"VREFP\", pin=\"J1.P2\", side=\"left\", stub=2.54, turn=\"top\", run=2.54)".to_string();
+    let d = with_core(&board, std::slice::from_ref(&dirty), &all);
+    let f = d.facts.iter().find(|f| f.code == "sch.lock_unmet").unwrap_or_else(|| panic!("{:#?}", d.facts));
+    assert!(f.at.as_ref().is_some_and(|a| a.file.ends_with("schematic.core.star")), "{f:?}");
+    assert_eq!(d.readability.hard, 0, "{:?}", d.readability.detail);
+    assert!(d.sheet == out.sheet, "the layout's own name stands");
+}
+
+/// A library symbol that draws its own pin texts over one another (JLC's EasyEDA LMV321 in the node example: GND, V+
+/// and OUT) is accepted as the part supplies it (the owner, 2026-11-01): a warning naming the library symbol and its
+/// parts, never an error, and the sheet is still drawn clean.
+#[test]
+fn a_library_symbol_that_overprints_its_own_pin_texts_is_a_warning() {
+    let (_s, board) = example("node");
+    let out = draw(&board);
+    let f = out
+        .facts
+        .iter()
+        .find(|f| f.code == "sch.symbol_text" && f.message.contains("LMV321"))
+        .unwrap_or_else(|| panic!("{:#?}", out.facts.iter().map(|f| &f.code).collect::<Vec<_>>()));
+    assert_eq!(f.severity, pcbc_model::Severity::Warning, "{f:?}");
+    assert!(out.facts.iter().filter(|f| f.code == "sch.symbol_text").all(|f| !f.is_error()));
+    assert_eq!(errors(&out), Vec::<String>::new());
+}
+
+/// An L is a rescue, never a preference: on crowded boards whose every group a straight stub names (an RC filter off
+/// each of 16 pins, a 40-pin header with one stage off each), no stub turns, so the bends change no sheet that was
+/// already named. Tried inside a candidate (a series part's far node, a part apart), they would let candidates in that
+/// were refused before and reshape such sheets (both boards drew turned stubs that way).
+#[test]
+fn a_turned_stub_names_only_what_no_straight_stub_can() {
+    for (name, (_s, board)) in [("rc x1", common::rc_board(1)), ("header x1", common::header_rc_board(1))] {
+        let out = draw(&board);
+        assert_eq!(errors(&out), Vec::<String>::new(), "{name}");
+        let turned: Vec<&str> = out.gen.lines().filter(|l| l.contains("turn=")).collect();
+        assert!(turned.is_empty(), "{name}: {turned:?}");
+    }
+}

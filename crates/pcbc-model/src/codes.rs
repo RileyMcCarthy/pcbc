@@ -55,7 +55,7 @@ pub const CODES: &[Code] = &[
     Code::new("sch.grid", E, "A schematic position or stub off the 1.27 mm grid KiCad connects on."),
     Code::new("sch.pin_ref", E, "A schematic pin is written KEY.PIN (the reference, or REF:UNIT, a dot, a pin's name or number)."),
     Code::new("sch.duplicate", E, "Two schematic.core.star lines lock one fact (one SchPlace per symbol, one SchRegion per name, one SchText per field, one SchLabel or SchPower per pin, one SchNet per net, one SchSheet), or a region names a member twice."),
-    Code::new("sch.anchors", E, "A SchPlace with more than one anchor (at=, to=, along=, below=), a keyword its anchor does not take (pin= is to='s; side= and gap= are to='s and along='s), or a SchRegion with at= and row=/col=."),
+    Code::new("sch.anchors", E, "A SchPlace with more than one anchor (at=, to=, along=, below=), a keyword its anchor does not take (pin= is to='s; side= and gap= are to='s and along='s), a SchRegion with at= and row=/col=, a label with both a stub and at=, or a stub's turn= without run= (or the reverse) or not across its side=."),
     Code::new("sch.region_name", E, "A region named auto-… is the layout's region of that anchor; its anchor must be among its members."),
     Code::new("ext.missing", W, "An external tool pcbc validates with is not installed (or not where PCBC_<TOOL> names): what it would have checked is not checked, and the output says so."),
     Code::new("ext.failed", E, "An external tool ran and did not give the result pcbc asked for; the fact carries what it said."),

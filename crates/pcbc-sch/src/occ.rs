@@ -28,7 +28,8 @@ pub enum Kind {
     PowerText,
     Wire,
     NoConnect,
-    /// Room held for something not drawn yet: only its own net's wires may pass.
+    /// Room held for something not drawn yet (a pin's way out: its segment is the wire it holds room for): only its
+    /// own net's wires may pass.
     Reserve,
     /// Room held for a pin's name until its node is drawn: nothing may use it.
     NameRoom,
@@ -274,6 +275,13 @@ impl Occ {
                     if overlaps(r, &it.rect) {
                         return false;
                     }
+                    // A box keeps from a held way out the air it keeps from the wire that will run there, so the
+                    // wire is still clean when it comes (a power name a grid step from it: NAME_AIR).
+                    if let Some(s) = it.seg {
+                        if it.net != net && s.through(&r.grow(air(kind))) {
+                            return false;
+                        }
+                    }
                 }
                 _ => {
                     if it.owner == owner && owner != crate::occ::NONE && kind == Kind::Body && it.kind == Kind::PinText
@@ -404,6 +412,39 @@ mod tests {
         assert!(!o.seg_clear(&Seg::new((-5.08, 0.0), (0.0, 0.0)), 4), "another net's pin");
         assert!(!o.seg_clear(&Seg::new((1.27, -2.54), (1.27, 2.54)), 3), "across the pin line");
         assert!(!o.seg_clear(&Seg::new((-5.08, 0.0), (1.27, 0.0)), 3), "along the pin line");
+    }
+
+    /// A held way out keeps a box the air the box keeps from the wire that will run there: a power symbol's name
+    /// (NAME_AIR) just outside the held band would otherwise leave the wire no clean way when it comes (the waist
+    /// board's J_SALEAE.P39: a pull-up's V3V3 name beside its held row left ADS_RESET split).
+    #[test]
+    fn a_held_way_out_keeps_the_air_of_the_wire_it_holds() {
+        let mut o = Occ::default();
+        let way = Seg::new((0.0, 0.0), (-20.0, 0.0));
+        o.add(Kind::Reserve, way.padded(0.6), Some(way), Some(1), NONE);
+        // 0.7 mm below the held wire: outside the band, inside a name's air, outside a label's.
+        let near = rect(-10.0, 0.7, -5.0, 2.0);
+        assert!(!o.rect_clear(&near, Kind::PowerText, NONE, Some(2)), "a power name keeps NAME_AIR from the wire");
+        assert!(o.rect_clear(&near, Kind::Label, NONE, Some(2)), "a label keeps TEXT_AIR");
+        assert!(o.rect_clear(&near, Kind::PowerText, NONE, Some(1)), "its own net's name may stand beside it");
+        // Once the wire is drawn there, the same name would not be clean beside it either.
+        let mut w = Occ::default();
+        w.add_seg(Kind::Wire, way, Some(1), NONE);
+        assert!(!w.rect_clear(&near, Kind::PowerText, NONE, Some(2)));
+    }
+
+    /// A power symbol's name keeps a grid step (NAME_AIR, 1.27 mm) from another net's wire, a label only TEXT_AIR:
+    /// the owner kept this spacing on 2026-11-01 although it costs node an A3 sheet (DS2: a VSS name 0.3 mm over a GND
+    /// junction read as naming it).
+    #[test]
+    fn a_power_name_keeps_a_grid_step_from_another_nets_wire() {
+        let mut o = Occ::default();
+        o.add_seg(Kind::Wire, Seg::new((0.0, 0.0), (20.0, 0.0)), Some(1), NONE);
+        for (gap, name_clean) in [(0.5, false), (1.2, false), (1.3, true)] {
+            let r = rect(5.0, gap, 9.0, gap + 1.6);
+            assert_eq!(o.rect_clear(&r, Kind::PowerText, NONE, Some(2)), name_clean, "a power name {gap} mm off");
+            assert!(o.rect_clear(&r, Kind::Label, NONE, Some(2)), "a label {gap} mm off");
+        }
     }
 
     #[test]

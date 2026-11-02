@@ -5,7 +5,7 @@
 #[path = "../../pcbc-sch/tests/common/mod.rs"]
 mod common;
 
-use common::{draw, example, rc_board};
+use common::{boxed_pin_board, draw, example, rc_board};
 
 fn cli() -> Option<pcbc_ext::KicadCli> {
     match pcbc_ext::KicadCli::find() {
@@ -50,6 +50,16 @@ fn kicad_reads_an_rc_filter_on_every_pin_as_the_boards_netlist() {
         let (_s, board) = rc_board(stages);
         judged_clean(&format!("rc x{stages}"), &draw(&board), &cli);
     }
+}
+
+/// A label at the end of a turned stub (two legs meeting at a corner) is on its pin's net in KiCad's netlist.
+#[test]
+fn kicad_reads_a_turned_stub_as_the_boards_netlist() {
+    let Some(cli) = cli() else { return };
+    let (_s, board) = boxed_pin_board();
+    let out = draw(&board);
+    assert!(out.gen.contains("turn=\"bottom\""), "the board's pin is named on a turned stub");
+    judged_clean("boxed pin", &out, &cli);
 }
 
 #[test]

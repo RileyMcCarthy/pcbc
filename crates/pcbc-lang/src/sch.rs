@@ -8,7 +8,7 @@ use crate::ctx::{display_path, evaluate, normalize, Ctx, Mode, Ret, Shared, RECO
 use crate::lit::Bound;
 use pcbc_model::sch::{
     FieldName, Justify, Mirror, Paper, PlaceAnchor, SchCore, SchLabel, SchNet, SchPlace, SchPower, SchRegion, SchSheet,
-    SchText, Side, GRID_MM,
+    SchText, Side, Turn, GRID_MM,
 };
 use pcbc_model::{Fact, ReadLog, Span, SymbolDef};
 use std::path::Path;
@@ -68,6 +68,37 @@ fn pin_ref(what: &str, name: &str, v: &str) -> Result<String, BuildError> {
 
 fn side(b: &Bound) -> Option<Side> {
     b.str("side").and_then(Side::parse)
+}
+
+/// A stub's `turn=` and `run=`: both or neither, the turn across `side`, the run on the grid.
+fn turn(b: &Bound, what: &str, side: Side) -> Result<Option<Turn>, BuildError> {
+    let word = b.str("turn");
+    let run = b.num("run");
+    let (word, run) = match (word, run) {
+        (None, None) => return Ok(None),
+        (Some(w), Some(r)) => (w, r),
+        _ => {
+            return Err(err(
+                "sch.anchors",
+                format!("{what}: turn= and run= go together (the side the stub turns toward, and how far it runs on)"),
+            ))
+        }
+    };
+    let Some(t) = Side::parse(word) else {
+        return Err(err("sch.anchors", format!("{what}: turn={word:?} is not a side")));
+    };
+    if !side.across().contains(&t) {
+        return Err(err(
+            "sch.anchors",
+            format!(
+                "{what}: turn={:?} is not across side={:?}; a stub turns across its first leg",
+                t.word(),
+                side.word()
+            ),
+        ));
+    }
+    // The table holds run= above zero.
+    Ok(Some(Turn { side: t, mm: grid(&format!("{what}: run="), run)? }))
 }
 
 fn twice(what: &str, line: u32) -> BuildError {
@@ -218,29 +249,32 @@ pub(crate) fn statement(ctx: &Ctx, b: &Bound, at: Span) -> Built {
             let pin = pin_ref(&what, "pin", b.str("pin").unwrap_or_default())?;
             let stub = grid(&format!("{what}: stub="), b.num("stub").unwrap_or(0.0))?;
             let side = side(b).unwrap_or(Side::Left);
+            let turn = turn(b, &what, side)?;
             if name == "SchLabel" {
                 if let Some(o) = core.labels.iter().find(|l| l.pin == pin) {
                     return Err(twice(&format!("{what} at {pin}"), o.at.line));
                 }
                 let on_wire = match b.lit("at") {
                     Some(crate::lit::Lit::List(items)) => {
-                        if b.lit("stub").is_some() {
+                        if b.lit("stub").is_some() || turn.is_some() {
                             return Err(err(
                                 "sch.anchors",
-                                format!("{what}: stub= and at= are two places for one label; a label takes one"),
+                                format!(
+                                    "{what}: stub= (or turn=) and at= are two places for one label; a label takes one"
+                                ),
                             ));
                         }
                         Some((items[0].as_f64().unwrap_or(0.0), items[1].as_f64().unwrap_or(0.0)))
                     }
                     _ => None,
                 };
-                core.labels.push(SchLabel { net, pin, side, stub, on_wire, at });
+                core.labels.push(SchLabel { net, pin, side, stub, turn, on_wire, at });
             } else {
                 if let Some(o) = core.powers.iter().find(|l| l.pin == pin) {
                     return Err(twice(&format!("{what} at {pin}"), o.at.line));
                 }
                 let rotate = b.int("rotate").unwrap_or(0) as u32;
-                core.powers.push(SchPower { net, pin, side, stub, rotate, at });
+                core.powers.push(SchPower { net, pin, side, stub, turn, rotate, at });
             }
         }
         other => return Err(err("lang.type", format!("{other}() is no schematic statement"))),

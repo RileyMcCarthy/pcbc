@@ -25,7 +25,8 @@
 //! line. A wire is drawn only where it is clean and within the net's wire limit; otherwise the two ends are named.
 //!
 //! **Names.** Every connected group of a net carries its name: a label on its wire or at the end of a stub off one of
-//! its pins (a signal), a power symbol at the end of a stub (a supply), a no-connect mark (an unbound pin).
+//! its pins (a signal), a power symbol at the end of a stub (a supply), a no-connect mark (an unbound pin). A stub is
+//! straight; where no straight stub has room (outside a candidate only), it turns once across to free room (an L).
 
 use crate::font::{self, HJust};
 use crate::geom::{add, overlaps, q, rect, side_from, step, translate, Orient, Pt, Rect, Seg};
@@ -33,7 +34,7 @@ use crate::locks::{Locks, Relation};
 use crate::net::{Board, Kind as NetKind, Sym};
 use crate::occ::{Kind, Occ, PointKind, NONE, TEXT_AIR};
 use crate::regions::Region;
-use pcbc_model::sch::{FieldName, Mirror, Side};
+use pcbc_model::sch::{FieldName, Mirror, Side, Turn};
 use pcbc_model::{Fact, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -41,7 +42,8 @@ pub const G: f64 = pcbc_model::sch::GRID_MM;
 const PITCH: f64 = 2.54;
 /// How far out a hanger may go from its node before it is drawn free and named at both ends.
 const MAX_REACH: f64 = 60.96;
-/// How many grid pitches past the group's own wire a name's stub may run (its fact names the length).
+/// How many grid pitches past the group's own wire a name's stub may run (its fact names the length); a turned stub's
+/// each leg as far.
 const STUB_STEPS: usize = 12;
 /// The clearance kept between two bodies (a grid step).
 const BODY_GAP: f64 = 1.27;
@@ -63,11 +65,40 @@ pub struct Placed {
     pub texts: [TextSpot; 2],
 }
 
-/// Where a label or power symbol stands: at the end of a stub off a pin, or on its group's wire.
+/// Where a label or power symbol stands: at the end of a stub off a pin (straight, or turned once), or on its group's
+/// wire.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Port {
-    Stub { sym: usize, pin: usize, side: Side, stub: f64 },
+    Stub { sym: usize, pin: usize, side: Side, stub: f64, turn: Option<Turn> },
     Wire { sym: usize, pin: usize, offset: Pt },
+}
+
+/// A name's wire from a point: `len` mm toward `side`, then, when it turns, `turn.mm` toward `turn.side` (an L).
+#[derive(Clone, Copy, Debug)]
+struct Stub {
+    from: Pt,
+    side: Side,
+    len: f64,
+    turn: Option<Turn>,
+}
+
+impl Stub {
+    fn straight(from: Pt, side: Side, len: f64) -> Stub {
+        Stub { from, side, len, turn: None }
+    }
+
+    /// Where the first leg ends.
+    fn corner(&self) -> Pt {
+        q(step(self.from, self.side, self.len))
+    }
+
+    /// Where the name stands.
+    fn end(&self) -> Pt {
+        match self.turn {
+            Some(t) => q(step(self.corner(), t.side, t.mm)),
+            None => self.corner(),
+        }
+    }
 }
 
 /// What a label or power symbol put in the occupancy index, so a lock line can take it back whole.
@@ -75,8 +106,8 @@ pub enum Port {
 pub struct Made {
     pub ids: Vec<u32>,
     pub point: Option<(Pt, PointKind)>,
-    /// Its stub wire and the wire's occupancy id, when it drew one.
-    pub wire: Option<(Seg, u32)>,
+    /// Its stub's wires (from the pin out) and their occupancy ids, when it drew any.
+    pub wires: Vec<(Seg, u32)>,
 }
 
 #[derive(Clone, Debug)]
@@ -1000,8 +1031,8 @@ impl<'a> Layout<'a> {
                     continue;
                 }
                 let far = step(pg.end, pg.out, len);
-                let r = Seg::new(step(pg.end, pg.out, 0.3), far).padded(0.6);
-                corridors.insert((root, p), self.d.occ.add(Kind::Reserve, r, None, Some(net), NONE));
+                let w = Seg::new(step(pg.end, pg.out, 0.3), far);
+                corridors.insert((root, p), self.d.occ.add(Kind::Reserve, w.padded(0.6), Some(w), Some(net), NONE));
             }
         }
         // Hold the room just in front of each free pin while the root's pins are named, so one pin's name never stands
@@ -1019,8 +1050,8 @@ impl<'a> Layout<'a> {
                     NetKind::Signal => font::width(self.net_name(net)) + 0.6,
                     _ => 2.0 * PITCH,
                 };
-                let r = Seg::new(step(pg.end, pg.out, 0.3), step(pg.end, pg.out, len)).padded(0.9);
-                fronts.insert(p, self.d.occ.add(Kind::Reserve, r, None, Some(net), NONE));
+                let w = Seg::new(step(pg.end, pg.out, 0.3), step(pg.end, pg.out, len));
+                fronts.insert(p, self.d.occ.add(Kind::Reserve, w.padded(0.9), Some(w), Some(net), NONE));
             }
         }
         let n = self.sym(root).pins.len();
@@ -1440,9 +1471,7 @@ impl<'a> Layout<'a> {
                     let it = &self.d.occ.items[id as usize];
                     it.rect.grow(crate::occ::air(it.kind) + 0.05)
                 }));
-                if let Some((w, _)) = m.wire {
-                    room.push(w.padded(TEXT_AIR + 0.05));
-                }
+                room.extend(m.wires.iter().map(|(w, _)| w.padded(TEXT_AIR + 0.05)));
             }
         }
         let net = self.sym(pin.0).pins[pin.1].net;
@@ -1560,8 +1589,8 @@ impl<'a> Layout<'a> {
         (w, id)
     }
 
-    /// Take a name off the drawing: its boxes, its connection point, and its stub wire unless something else of the
-    /// net now ends on the stub's far end.
+    /// Take a name off the drawing: its boxes, its connection point, and its stub's wires unless something else of
+    /// the net now ends on the stub's far end or its corner.
     fn take_back(&mut self, made: &Made, net: u32) {
         for &id in &made.ids {
             self.d.occ.remove(id);
@@ -1569,10 +1598,16 @@ impl<'a> Layout<'a> {
         if let Some((p, k)) = made.point {
             self.d.occ.remove_point(p, net, k);
         }
-        if let Some((w, id)) = made.wire {
-            let others = self.d.occ.at_point(w.b).iter().filter(|e| e.1 != PointKind::WireEnd).count()
-                + self.d.occ.at_point(w.b).iter().filter(|e| e.1 == PointKind::WireEnd).count().saturating_sub(1);
-            if others == 0 {
+        // Each leg's far end carries the stub's own wire ends (one at the name's end, two at a corner) and nothing else.
+        let alone = made.wires.iter().enumerate().all(|(i, (w, _))| {
+            let own = if i + 1 == made.wires.len() { 1 } else { 2 };
+            let at = self.d.occ.at_point(w.b);
+            at.iter().filter(|e| e.1 != PointKind::WireEnd).count()
+                + at.iter().filter(|e| e.1 == PointKind::WireEnd).count().saturating_sub(own)
+                == 0
+        });
+        if alone {
+            for &(w, id) in &made.wires {
                 self.d.occ.remove(id);
                 self.d.occ.remove_point(w.a, net, PointKind::WireEnd);
                 self.d.occ.remove_point(w.b, net, PointKind::WireEnd);
@@ -1615,7 +1650,7 @@ impl<'a> Layout<'a> {
             self.d.facts.push(Fact::error(
                 "sch.unnamed",
                 format!(
-                    "{}: no clean spot for {}'s {} on the group's wires or at the end of a stub of up to {:.2} mm off its pins; the sheet leaves the group unnamed",
+                    "{}: no clean spot for {}'s {} on the group's wires or at the end of a stub off its pins (straight, or turned once, each leg up to {:.2} mm); the sheet leaves the group unnamed",
                     self.board.pin_name(s, p),
                     self.net_name(net),
                     if kind == NetKind::Signal { "label" } else { "power symbol" },
@@ -1676,7 +1711,7 @@ impl<'a> Layout<'a> {
                 let base = self.ray_reach(pg.end, pg.out, net);
                 let stub = base + k as f64 * PITCH;
                 let at = q(step(pg.end, pg.out, stub));
-                if self.try_label(net, &name, at, pg.out, Some((s, p)), Some((pg.end, pg.out, stub))) {
+                if self.try_label(net, &name, at, pg.out, Some((s, p)), Some(Stub::straight(pg.end, pg.out, stub))) {
                     return true;
                 }
             }
@@ -1691,13 +1726,73 @@ impl<'a> Layout<'a> {
                     let base = self.ray_reach(pg.end, side, net);
                     let stub = base + k as f64 * PITCH;
                     let at = q(step(pg.end, side, stub));
-                    if self.try_label(net, &name, at, side, Some((s, p)), Some((pg.end, side, stub))) {
+                    if self.try_label(net, &name, at, side, Some((s, p)), Some(Stub::straight(pg.end, side, stub))) {
                         return true;
                     }
                 }
             }
         }
+        // An L: out past the group's wire, then across to free room, the text still reading out. Only a name no
+        // straight stub could give (never inside a candidate): see `turned_stubs`.
+        if self.quiet == 0 {
+            for (pin, st) in self.turned_stubs(mine, net) {
+                if self.try_label(net, &name, st.end(), st.side, Some(pin), Some(st)) {
+                    return true;
+                }
+            }
+        }
         false
+    }
+
+    /// The turned stubs off the group's pins whose two legs are clean, shortest wire first: the first leg one to
+    /// `STUB_STEPS - 1` pitches past the group's own wire on its line, then a turn either way across it of two to
+    /// `2 (STUB_STEPS - 1)` grid steps (at least a pitch, so a name at its end keeps clear of the first leg), all on
+    /// the grid. A leg not clean at one length is not clean longer, so each stops at its first dirty length.
+    ///
+    /// An L is the last resort for a name that would otherwise be missing: it is tried only outside a candidate (an
+    /// anchor's free pin, the region's last pass over its unnamed groups, a PWR_FLAG), never in the name test a
+    /// candidate makes (a series part's far node, a part apart, a node's pass), so a sheet whose every group is named
+    /// straight is drawn exactly as before.
+    fn turned_stubs(&self, mine: &[(usize, usize)], net: u32) -> Vec<((usize, usize), Stub)> {
+        // (length in grid steps, first leg in pitches, pin, stub): sorted stably, so ties keep pin, then side order.
+        let mut out: Vec<(usize, usize, (usize, usize), Stub)> = Vec::new();
+        for (s, p, pg) in self.ports(mine) {
+            let base = self.ray_reach(pg.end, pg.out, net);
+            let from = q(step(pg.end, pg.out, base));
+            for a in 1..STUB_STEPS {
+                let len = base + a as f64 * PITCH;
+                let corner = q(step(pg.end, pg.out, len));
+                if !self.d.occ.seg_clear(&Seg::new(from, corner), net) {
+                    break;
+                }
+                for side in pg.out.across() {
+                    for b in 2..=2 * (STUB_STEPS - 1) {
+                        let mm = b as f64 * G;
+                        if !self.d.occ.seg_clear(&Seg::new(corner, q(step(corner, side, mm))), net) {
+                            break;
+                        }
+                        let st = Stub { from: pg.end, side: pg.out, len, turn: Some(Turn { side, mm }) };
+                        out.push((2 * a + b, a, (s, p), st));
+                    }
+                }
+            }
+        }
+        out.sort_by_key(|x| (x.0, x.1));
+        out.into_iter().map(|x| (x.2, x.3)).collect()
+    }
+
+    /// The wires a stub adds, from the pin out: its first leg past the group's own wire on that line, then its turned
+    /// leg. None when one of them is not clean.
+    fn stub_legs(&self, st: &Stub, net: u32) -> Option<Vec<Seg>> {
+        let base = self.ray_reach(st.from, st.side, net);
+        let mut legs = Vec::new();
+        if st.len > base + 1e-6 {
+            legs.push(Seg::new(q(step(st.from, st.side, base)), st.corner()));
+        }
+        if st.turn.is_some() {
+            legs.push(Seg::new(st.corner(), st.end()));
+        }
+        legs.iter().all(|w| self.d.occ.seg_clear(w, net)).then_some(legs)
     }
 
     /// How far the group's own wire already runs from `end` toward `side` along that line.
@@ -1777,7 +1872,7 @@ impl<'a> Layout<'a> {
         at: Pt,
         runs: Side,
         pin: Option<(usize, usize)>,
-        stub: Option<(Pt, Side, f64)>,
+        stub: Option<Stub>,
     ) -> bool {
         let r = font::label_box(name, at, runs);
         if !self.d.occ.rect_clear(&r, Kind::Label, NONE, Some(net)) {
@@ -1793,15 +1888,13 @@ impl<'a> Layout<'a> {
             }
         }
         let mut made = Made::default();
-        if let Some((from, side, len)) = stub {
-            let base = self.ray_reach(from, side, net);
-            if len > base + 1e-6 {
-                let w = Seg::new(q(step(from, side, base)), at);
-                if !self.d.occ.seg_clear(&w, net) {
-                    return false;
-                }
-                made.wire = Some(self.add_wire(w, net));
+        if let Some(st) = &stub {
+            let Some(legs) = self.stub_legs(st, net) else { return false };
+            // A leg before the last may not run through the label it leads to.
+            if legs.iter().rev().skip(1).any(|w| w.through(&r)) {
+                return false;
             }
+            made.wires = legs.into_iter().map(|w| self.add_wire(w, net)).collect();
         }
         made.ids.push(self.d.occ.add(Kind::Label, r, None, Some(net), NONE));
         self.d.occ.add_point(at, net, PointKind::Label, NONE);
@@ -1809,7 +1902,7 @@ impl<'a> Layout<'a> {
         self.grow(r);
         let (s, p) = pin.unwrap_or((0, 0));
         let port = match stub {
-            Some((_, side, len)) => Port::Stub { sym: s, pin: p, side, stub: len },
+            Some(st) => Port::Stub { sym: s, pin: p, side: st.side, stub: st.len, turn: st.turn },
             None => {
                 let pl = &self.d.placed[&s];
                 let end = pin_geo(self.sym(s), p, pl.at, pl.orient).end;
@@ -1852,7 +1945,7 @@ impl<'a> Layout<'a> {
                     if points == pg.out.opposite() {
                         continue;
                     }
-                    if self.try_power(net, at, points, flag, (s, p), (pg.end, pg.out, stub)) {
+                    if self.try_power(net, at, points, flag, (s, p), Stub::straight(pg.end, pg.out, stub)) {
                         return true;
                     }
                 }
@@ -1873,25 +1966,34 @@ impl<'a> Layout<'a> {
                         if points == side.opposite() {
                             continue;
                         }
-                        if self.try_power(net, at, points, flag, (s, p), (pg.end, side, stub)) {
+                        if self.try_power(net, at, points, flag, (s, p), Stub::straight(pg.end, side, stub)) {
                             return true;
                         }
                     }
                 }
             }
         }
+        // An L: out past the group's wire, then across to free room; the symbol upright, else pointing out, else on
+        // along its turn (never back along it). Only a name no straight stub could give: see `turned_stubs`.
+        let turned = if self.quiet == 0 { self.turned_stubs(mine, net) } else { Vec::new() };
+        for (pin, st) in turned {
+            let Some(turn) = st.turn else { continue };
+            let mut sides = vec![natural];
+            for x in [st.side, turn.side] {
+                if !sides.contains(&x) {
+                    sides.push(x);
+                }
+            }
+            for points in sides {
+                if points != turn.side.opposite() && self.try_power(net, st.end(), points, flag, pin, st) {
+                    return true;
+                }
+            }
+        }
         false
     }
 
-    fn try_power(
-        &mut self,
-        net: u32,
-        at: Pt,
-        points: Side,
-        flag: bool,
-        pin: (usize, usize),
-        stub: (Pt, Side, f64),
-    ) -> bool {
+    fn try_power(&mut self, net: u32, at: Pt, points: Side, flag: bool, pin: (usize, usize), stub: Stub) -> bool {
         let ground = self.board.net(net).kind == NetKind::Ground;
         let name = if flag { "PWR_FLAG".to_string() } else { self.net_name(net).to_string() };
         let (graphic, text, _) = power_boxes(at, points, &name, ground && !flag, flag);
@@ -1911,20 +2013,12 @@ impl<'a> Layout<'a> {
                 return false;
             }
         }
-        let (from, side, len) = stub;
-        let base = self.ray_reach(from, side, net);
-        let mut made = Made::default();
-        if len > base + 1e-6 {
-            let w = Seg::new(q(step(from, side, base)), at);
-            if !self.d.occ.seg_clear(&w, net) {
-                return false;
-            }
-            // The stub may not run through its own symbol's graphic or name.
-            if w.through(&graphic) || w.through(&text) {
-                return false;
-            }
-            made.wire = Some(self.add_wire(w, net));
+        let Some(legs) = self.stub_legs(&stub, net) else { return false };
+        // The stub may not run through its own symbol's graphic or name.
+        if legs.iter().any(|w| w.through(&graphic) || w.through(&text)) {
+            return false;
         }
+        let mut made = Made { wires: legs.into_iter().map(|w| self.add_wire(w, net)).collect(), ..Made::default() };
         made.ids.push(self.d.occ.add(Kind::Power, graphic, None, Some(net), NONE));
         made.ids.push(self.d.occ.add(Kind::PowerText, text, None, Some(net), NONE));
         self.d.occ.add_point(at, net, PointKind::PowerPin, NONE);
@@ -1943,7 +2037,7 @@ impl<'a> Layout<'a> {
             points,
             lib,
             flag,
-            port: Port::Stub { sym: pin.0, pin: pin.1, side, stub: len },
+            port: Port::Stub { sym: pin.0, pin: pin.1, side: stub.side, stub: stub.len, turn: stub.turn },
             locked: None,
             ground: ground && !flag,
             island: false,
@@ -2071,7 +2165,7 @@ impl<'a> Layout<'a> {
             NameLine::Label(l) => {
                 let want = match l.on_wire {
                     Some(off) => Port::Wire { sym, pin: p, offset: q(off) },
-                    None => Port::Stub { sym, pin: p, side: l.side, stub: l.stub },
+                    None => Port::Stub { sym, pin: p, side: l.side, stub: l.stub, turn: l.turn },
                 };
                 self.d
                     .labels
@@ -2080,7 +2174,7 @@ impl<'a> Layout<'a> {
                     .map(|i| (true, i))
             }
             NameLine::Power(l) => {
-                let want = Port::Stub { sym, pin: p, side: l.side, stub: l.stub };
+                let want = Port::Stub { sym, pin: p, side: l.side, stub: l.stub, turn: l.turn };
                 let pts = points(l.rotate);
                 self.d
                     .powers
@@ -2145,13 +2239,13 @@ impl<'a> Layout<'a> {
                     on_group && self.try_label(net, &name, at, l.side, Some(pin), None)
                 }
                 None => {
-                    let at = q(step(pg.end, l.side, l.stub));
-                    self.try_label(net, &name, at, l.side, Some(pin), Some((pg.end, l.side, l.stub)))
+                    let st = Stub { from: pg.end, side: l.side, len: l.stub, turn: l.turn };
+                    self.try_label(net, &name, st.end(), l.side, Some(pin), Some(st))
                 }
             },
             NameLine::Power(l) => {
-                let at = q(step(pg.end, l.side, l.stub));
-                self.try_power(net, at, points(l.rotate), false, pin, (pg.end, l.side, l.stub))
+                let st = Stub { from: pg.end, side: l.side, len: l.stub, turn: l.turn };
+                self.try_power(net, st.end(), points(l.rotate), false, pin, st)
             }
         };
         if ok {
@@ -2255,9 +2349,9 @@ impl<'a> Layout<'a> {
                 // Far enough apart that the two names do not meet.
                 let gap =
                     crate::geom::snap((font::width(self.net_name(net)) + font::width("PWR_FLAG")) / 2.0 + 1.5, PITCH);
-                if self.try_power(net, p, natural, false, pin, (p, Side::Right, 0.0)) {
+                if self.try_power(net, p, natural, false, pin, Stub::straight(p, Side::Right, 0.0)) {
                     let q2 = q(step(p, Side::Right, gap));
-                    if self.try_power(net, q2, Side::Top, true, pin, (p, Side::Right, gap)) {
+                    if self.try_power(net, q2, Side::Top, true, pin, Stub::straight(p, Side::Right, gap)) {
                         if let Some(sym) = self.d.powers.iter_mut().rev().find(|x| !x.flag) {
                             sym.island = true;
                         }
@@ -2278,7 +2372,8 @@ impl<'a> Layout<'a> {
             .iter()
             .filter(|p| p.net == net && !p.flag)
             .filter_map(|p| match p.port {
-                Port::Stub { sym, pin, side, .. } => Some((p.at, side, (sym, pin))),
+                // The way the stub's last leg runs.
+                Port::Stub { sym, pin, side, turn, .. } => Some((p.at, turn.map_or(side, |t| t.side), (sym, pin))),
                 _ => None,
             })
             .collect();
@@ -2297,7 +2392,7 @@ impl<'a> Layout<'a> {
                         if points == a.opposite() {
                             continue;
                         }
-                        if self.try_power(net, end, points, true, pin, (at, a, len)) {
+                        if self.try_power(net, end, points, true, pin, Stub::straight(at, a, len)) {
                             return true;
                         }
                     }
@@ -2327,8 +2422,16 @@ impl NameLine {
 fn port_eq(a: &Port, b: &Port) -> bool {
     let close = |x: f64, y: f64| (x - y).abs() < 1e-3;
     match (a, b) {
-        (Port::Stub { sym: s1, pin: p1, side: d1, stub: l1 }, Port::Stub { sym: s2, pin: p2, side: d2, stub: l2 }) => {
-            (s1, p1, d1) == (s2, p2, d2) && close(*l1, *l2)
+        (
+            Port::Stub { sym: s1, pin: p1, side: d1, stub: l1, turn: t1 },
+            Port::Stub { sym: s2, pin: p2, side: d2, stub: l2, turn: t2 },
+        ) => {
+            let turns = match (t1, t2) {
+                (None, None) => true,
+                (Some(a), Some(b)) => a.side == b.side && close(a.mm, b.mm),
+                _ => false,
+            };
+            (s1, p1, d1) == (s2, p2, d2) && close(*l1, *l2) && turns
         }
         (Port::Wire { sym: s1, pin: p1, offset: o1 }, Port::Wire { sym: s2, pin: p2, offset: o2 }) => {
             (s1, p1) == (s2, p2) && close(o1.0, o2.0) && close(o1.1, o2.1)

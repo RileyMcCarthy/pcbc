@@ -67,6 +67,21 @@ impl Side {
             Side::Bottom => Side::Top,
         }
     }
+
+    /// The two sides across this one, in a fixed order (top before bottom, left before right).
+    pub fn across(self) -> [Side; 2] {
+        match self {
+            Side::Left | Side::Right => [Side::Top, Side::Bottom],
+            Side::Top | Side::Bottom => [Side::Left, Side::Right],
+        }
+    }
+}
+
+/// A stub's turn: after its first leg the stub turns toward `side` (across the first leg) and runs on `mm`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Turn {
+    pub side: Side,
+    pub mm: f64,
 }
 
 /// KiCad's symbol mirror: `x` flips top and bottom, `y` flips left and right.
@@ -252,27 +267,33 @@ pub struct SchText {
 }
 
 /// `SchLabel(net, pin=, side=, stub=)`: the label naming `net` at the end of a wire of `stub` mm that leaves `pin`
-/// toward `side`, its text reading on toward `side`. `SchLabel(net, pin=, at=(dx, dy), side=)`: the label on the wire
-/// of `pin`'s group, `at` from the pin's end, its text reading toward `side`.
+/// toward `side`, its text reading on toward `side`; with `turn=, run=` the wire then turns toward `turn` and runs on
+/// `run` mm (an L), the label at its end still reading toward `side`. `SchLabel(net, pin=, at=(dx, dy), side=)`: the
+/// label on the wire of `pin`'s group, `at` from the pin's end, its text reading toward `side`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SchLabel {
     pub net: String,
     pub pin: String,
     pub side: Side,
     pub stub: f64,
+    /// The stub's turn (`turn=`, `run=`), when it bends.
+    pub turn: Option<Turn>,
     /// The on-wire form's offset from the pin's end.
     pub on_wire: Option<(f64, f64)>,
     pub at: Span,
 }
 
 /// `SchPower(net, pin=, side=, stub=, rotate=)`: the power symbol of `net` at the end of a wire of `stub` mm that
-/// leaves `pin` toward `side`, turned `rotate` degrees from upright (a ground points down, a supply up, at 0).
+/// leaves `pin` toward `side` (with `turn=, run=`, then turns toward `turn` and runs on `run` mm), turned `rotate`
+/// degrees from upright (a ground points down, a supply up, at 0).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SchPower {
     pub net: String,
     pub pin: String,
     pub side: Side,
     pub stub: f64,
+    /// The stub's turn (`turn=`, `run=`), when it bends.
+    pub turn: Option<Turn>,
     pub rotate: u32,
     pub at: Span,
 }

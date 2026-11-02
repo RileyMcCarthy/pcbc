@@ -190,6 +190,18 @@ pub fn header_part(dir: &Path, n: usize) {
     .unwrap();
 }
 
+/// The waist board's VREFP pattern (docs/rust-architecture.md §16.5, §17): a signal pin (J1.P2) between two pins of a
+/// ground whose power symbols point out beside it at 2.54 mm and whose long name takes the band its label would stand
+/// in, out past where a straight stub may reach; the signal's other pin on a second header.
+pub fn boxed_pin_board() -> (Scratch, PathBuf) {
+    let s = Scratch::new("boxed");
+    header_part(&s.0, 3);
+    let b = "load(\"@pcbc//fab/jlcpcb.star\", \"jlcpcb_4l_1oz\")\nBoard(fab=jlcpcb_4l_1oz)\nGND = Ground(\"AGND_REFERENCE_RETURN_PATH\")\nSIG = Net(\"VREFP\")\nHDR = part(\"components/Test/HDR\")\nHDR(\"J1\", P1=GND, P2=SIG, P3=GND)\nHDR(\"J2\", P1=SIG)\n";
+    let board = s.0.join("boxed.star");
+    std::fs::write(&board, b).unwrap();
+    (s, board)
+}
+
 /// A 40-pin one-sided header with an RC filter chain of `stages` off each pin (1 + 80 × `stages` parts): the
 /// crowding at which parts go apart and, deep enough, under the region's drawing.
 pub fn header_rc_board(stages: usize) -> (Scratch, PathBuf) {

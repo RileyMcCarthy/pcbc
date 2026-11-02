@@ -11,7 +11,7 @@ use pcbc_kicad::sheet::{num, prim_line};
 use pcbc_model::prim::{
     Prim, SheetField, SheetJunction, SheetLabel, SheetNoConnect, SheetRect, SheetSymbol, SheetText, SheetWire,
 };
-use pcbc_model::sch::{Mirror, SchCore, Side};
+use pcbc_model::sch::{Mirror, SchCore, Side, Turn};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
@@ -103,6 +103,14 @@ fn lit(s: &str) -> String {
 
 fn pt(p: Pt) -> String {
     format!("({}, {})", num(p.0), num(p.1))
+}
+
+/// A turned stub's keywords, after its `stub=`.
+fn turn_kw(turn: &Option<Turn>) -> String {
+    match turn {
+        Some(t) => format!(", turn={}, run={}", lit(t.side.word()), num(t.mm)),
+        None => String::new(),
+    }
 }
 
 /// Everything the sheet draws, in sheet coordinates.
@@ -201,15 +209,16 @@ pub fn emit(
         let mut labels_at: BTreeMap<usize, Vec<String>> = BTreeMap::new();
         for l in &d.labels {
             let (sym, pin, line) = match &l.port {
-                Port::Stub { sym, pin, side, stub } => (
+                Port::Stub { sym, pin, side, stub, turn } => (
                     *sym,
                     *pin,
                     format!(
-                        "SchLabel({}, pin={}, side={}, stub={})",
+                        "SchLabel({}, pin={}, side={}, stub={}{})",
                         lit(&board.net(l.net).name),
                         lit(&board.pin_name(*sym, *pin)),
                         lit(side.word()),
-                        num(*stub)
+                        num(*stub),
+                        turn_kw(turn)
                     ),
                 ),
                 Port::Wire { sym, pin, offset } => (
@@ -232,13 +241,14 @@ pub fn emit(
             labels_at.entry(sym).or_default().push(line);
         }
         for pw in d.powers.iter().filter(|p| !p.flag && !p.island) {
-            if let Port::Stub { sym, pin, side, stub } = &pw.port {
+            if let Port::Stub { sym, pin, side, stub, turn } = &pw.port {
                 let line = format!(
-                    "SchPower({}, pin={}, side={}, stub={}, rotate={})",
+                    "SchPower({}, pin={}, side={}, stub={}{}, rotate={})",
                     lit(&board.net(pw.net).name),
                     lit(&board.pin_name(*sym, *pin)),
                     lit(side.word()),
                     num(*stub),
+                    turn_kw(turn),
                     pw.rotate()
                 );
                 let line = match pw.locked {

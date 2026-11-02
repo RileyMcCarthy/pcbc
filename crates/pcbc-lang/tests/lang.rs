@@ -245,3 +245,30 @@ fn the_schematic_core_checks_each_line_alone() {
     assert!(ok.core.sheet.is_some() && ok.power.is_some());
     assert!(ok.reads.keys().any(|f| f.ends_with("schematic.core.star")), "the core is in its own read log");
 }
+
+/// A turned stub (`turn=`, `run=`) is read whole or refused at its line: both keywords or neither, the turn across the
+/// stub's side, the run on the grid, and never beside a label's `at=`.
+#[test]
+fn a_turned_stub_is_both_keywords_across_its_side_on_the_grid() {
+    let core = |text: &str| {
+        let d = dir(&[("board.star", BOARD), ("schematic.core.star", text)]);
+        pcbc_lang::load_schematic(&d.join("board.star"))
+    };
+    let codes = |text: &str| core(text).facts.iter().map(|f| f.code.clone()).collect::<Vec<_>>();
+    let ok = core("SchLabel(\"A\", pin = \"D1.A\", side = \"left\", stub = 2.54, turn = \"bottom\", run = 3.81)\nSchPower(\"GND\", pin = \"D1.K\", side = \"top\", stub = 0, turn = \"right\", run = 2.54)\n");
+    assert!(ok.facts.iter().all(|f| !f.is_error()), "{:?}", ok.facts);
+    let turn = pcbc_model::sch::Turn { side: pcbc_model::sch::Side::Bottom, mm: 3.81 };
+    assert_eq!(ok.core.labels[0].turn, Some(turn));
+    assert_eq!(ok.core.powers[0].turn.map(|t| t.side), Some(pcbc_model::sch::Side::Right));
+    for bad in [
+        "SchLabel(\"A\", pin = \"D1.A\", side = \"left\", stub = 2.54, turn = \"bottom\")\n",
+        "SchLabel(\"A\", pin = \"D1.A\", side = \"left\", stub = 2.54, run = 2.54)\n",
+        "SchLabel(\"A\", pin = \"D1.A\", side = \"left\", stub = 2.54, turn = \"right\", run = 2.54)\n",
+        "SchLabel(\"A\", pin = \"D1.A\", side = \"left\", at = (0, 0), turn = \"top\", run = 2.54)\n",
+        "SchPower(\"GND\", pin = \"D1.K\", side = \"top\", stub = 0, turn = \"bottom\", run = 2.54)\n",
+    ] {
+        assert!(codes(bad).contains(&"sch.anchors".to_string()), "{bad}: {:?}", codes(bad));
+    }
+    assert!(codes("SchLabel(\"A\", pin = \"D1.A\", side = \"left\", stub = 2.54, turn = \"top\", run = 2.0)\n")
+        .contains(&"sch.grid".to_string()));
+}

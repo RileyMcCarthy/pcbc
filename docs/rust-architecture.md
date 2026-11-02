@@ -1069,3 +1069,230 @@ the machine's load average was 50-130 during the runs. The layout's CPU time (`-
    by 0.01 mm (the label's 1.75 mm above its wire against the name's half height of 0.8 mm at 2.54 mm), so that band
    counts as taken all along the name. The boxes are the layout's model of KiCad's stroke font (`font.rs`), so the two
    texts would touch. No change was made: this is a fact for the owner, not a tolerance to add.
+
+## 18. Step 4: the placement, as designed
+
+Written 2026-11-01 from three independent designs (AI-first, physics-first, validation/structure-first) for the
+place stage. Where they disagreed this records the choice and the reason (direction §0: the physics spec is the main
+input, every enforced number is a physics requirement with its source, a cited fab limit or an owner preference in
+direction.md, a missing input is a fact, errors are facts). Builder A builds the core (§18.1-§18.8); builder B builds
+the silk reference designators, the orientation marks, the examples cut to intent, the goldens and the fast test tier
+on the seams §18.9 names.
+
+### 18.1 Crates
+
+- **`pcbc-physics`** (new, pure, std only): the formulas, each a pure function with its citation and its known-answer
+  tests. `ampacity`, `clearance` and `impedance` move here from `pcbc-compile/src/physics/` (compile keeps
+  `crate::physics` as a re-export, so no call site changes), and `inductance` is the port of `inductance.py` with every
+  known answer of `docs/inductance.md`. One home: place (step 4) and verify (step 6) call the same `loop_inductance`;
+  place hands it planned conductors, verify hands it copper. Python's 45-digit `decimal` fallback of the Hoer-Love sum
+  becomes a double-double (about 32 digits) evaluation of the same 64 terms with its own cancellation estimate; past it
+  the function returns `OutOfRange` with the fact, never a number (no new dependency).
+- **`pcbc-place`** (new, pure: no I/O, no environment, no process). Input: the design, the compiled record, the layout
+  core, the fab profile. Output: the placement (every part's pose, the outline, fiducials, keepouts), its primitives,
+  facts, verdicts and the gen text. Modules: `geom` (nm integers, the 0.05 mm grid, quarter turns, rectangles, the
+  spatial index), `foot` (a part's courtyard, pads and body per quarter turn), `scene` (placed items in the index),
+  `bind` (core lines against the circuit), `schedule`, `resolve` (locks, box terms, edge docking), `attach` (`to=`),
+  `objective` (the trait and the physics objective), `loops` (decap and declared loops as conductors), `outline`
+  (declared or derived, fiducials), `moves` (the move engine), `emit` (gen lines and board primitives), `verdicts`.
+- **`pcbc-model`** gains `layout.rs`: `LayoutCore` (the decisions), `Pose`, and `board::BoardPrim` (one value per
+  KiCad board primitive, every field explicit). `PartDef` gains `footprint: Option<FootprintGeom>` (courtyard box, body
+  box, the footprint's own text for the writer), filled by `pcbc-lang` when the part loads (rule 4: only `pcbc-lang`
+  reads files). `Fab(assembly=)` gains `fiducials={copper_mm, mask_mm, count_min, edge_min_mm, source}` (§18.5).
+- **`pcbc-kicad`**: `footprint.rs` reads the courtyard (`F.CrtYd`) and body (`F.Fab`, else the courtyard) boxes;
+  `board.rs` writes the placed `.kicad_pcb` (footprints from the parts' `.kicad_mod` with pads on their nets, the
+  outline on `Edge.Cuts`, keepouts as rule areas, no copper) and decompiles it back to the same primitives; `dru.rs`
+  writes the `.kicad_dru` placement owns.
+- **`pcbc-lang`**: `layout.rs` (`layout.core.star` beside the board, its own read log, `Mode::LayoutCore`,
+  `Role::Layout`); the statements in the one table, so `pcbc lang` lists them; `lang.layout_in_board`,
+  `lang.board_in_layout`, `lang.schematic_in_layout`, `lang.layout_in_schematic`.
+- **`pcbc-ext`**: `KicadCli::pcb_drc(files, parity) -> DrcReport` (KiCad's JSON report: violations, unconnected
+  items, schematic parity).
+- **`pcbc-stage`**: `place::run` (load, check, compile, place, judge, replace whole, stamp) and `place::judge` through
+  `trait BoardJudge` (KiCad implements it), mirroring the sheet's `SheetJudge`.
+- **`pcbc-cli`**: `pcbc place board.star [--json] [--no-kicad]` prints `pcbc.place/1`.
+
+### 18.2 The vocabulary (`layout.core.star`)
+
+Frame coordinates in mm, x right and y down, one meaning in both outline modes (D2, D3; D1 agreed): a box term is the
+courtyard edge at that frame coordinate, never a distance from an outline edge, so a line means the same whether the
+outline is declared or derived. `rotate=` is degrees counter-clockwise, 0/90/180/270 (the sheet's word, `SchPlace`).
+Each statement checks itself in `pcbc-lang` (span, stable code); what needs the circuit is `pcbc-place::bind`; a
+refused line is a fact at its line and placement runs without it.
+
+| Statement | Says | Facts |
+|---|---|---|
+| `Place(KEY, at=(x, y), rotate=)` | the origin: a lock, never moved (§6) | `place.grid` (names the line and the nearest grid origin), `place.rotate` |
+| `Place(KEY, left= or right=, top= or bottom=, rotate=)` | the courtyard's edge on each axis, one term per axis; resolved onto the grid away from the written side (§5d): a lock | `place.anchors` (two terms on one axis, a missing axis, two forms on one line) |
+| `Place(KEY, edge=SIDE, left=/right= or top=/bottom= along it, rotate=)` | flush with that side of the outline (declared) or docked as that side (derived), its pads at least the fab's `edge_clearance` inside; along it at the term, else centred on the span of what was placed before it; turned to face out unless `rotate=` | `place.edge_face` (the courtyard reaches equally far past the pads on two sides and no `rotate=`) |
+| `Place(KEY, to="REF.PIN", side=, rotate=)` | a relation: the part's pad on that pin's net as near the pin as is legal; `side=` the side of the target it stands on (the sheet's word) | `place.pin_ref`; `place.relation` (no pad on that net, itself), `place.cycle` |
+| `Keepout(NAME, box=(x0, y0, x1, y1), no=[…], layers=[…] or "all")` | a KiCad rule area; `no=` from KiCad's five words (`footprints`, `tracks`, `vias`, `pads`, `copperpour`), required, no silent set | `place.keepout` |
+| `Outline(at=(x, y), width=, height=)` | a declared rectangle, its top-left corner at `at`; with none the outline is derived | `place.outline_twice` |
+| `Fiducial(NAME, at=(x, y))` | pins one fiducial (gen writes one per fiducial) | `place.grid` |
+
+One line per key (`place.duplicate`). A physics keyword on a layout statement is `lang.keyword_elsewhere` naming the
+board file; a board statement in the core is `lang.board_in_layout`, a layout statement in the board
+`lang.layout_in_board`.
+
+**Dropped, each with its census** (four examples, four declared fixtures, the DS2 copy, the waist copy):
+`position="absolute"` (every Place wrote it: it carried nothing); `from_box="origin"` (the waist's 5 lines are `at=`);
+`margin*`, `%`, `auto`, `style=`, `parent=`, `transform=`, `padding`, Place `width/height`, `Region` (no use); a
+centred box (`top=0, bottom=0, margin auto`: only the declared fixtures, rewritten to the term it resolves to);
+`gap=` (no use, and a courtyard gap is a number, audit #58), `overhang=` (no use), `locked=` (every core Place is a
+lock; the writer locks them in KiCad), `reason=` (a comment), `layer=`/back side (§4c: no back silk, no back CPL),
+`toward=` (becomes `side=`), `rot=` (becomes `rotate=`, `-90` becomes `270`), `Omit` and copper (step 5), mounting
+holes and slots (no board has one; a mounting hole is a part with a KiCad `MountingHole_*` footprint, placed by
+`Place`, and a slot gets a statement when a board needs one). `tools/migrate_board.py` writes `layout.core.star` from
+`layout.core.py`, refusing what the table does not hold.
+
+### 18.3 The algorithm (one pass, a fixed point by construction)
+
+1. **Footprints** per quarter turn, in nm: the courtyard box (`F.CrtYd`; none: `place.no_courtyard`, a warning, and
+   the pads' copper box stands in, said in the fact), the pads with their copper.
+2. **Bind** each core line to the circuit; resolve every lock (`at=`, box terms) and every keepout up front: they are
+   fixed for everyone's legality.
+3. **Schedule σ**, from the circuit and the core's relations only, never from whether a line is a lock (D1/D3's Rule
+   F): parts by pad count descending then reference, each `to=` part after its target, fiducials last.
+4. **In σ**, each part takes its pose. Legality is judged against every fixed item (every lock, every keepout, every
+   part placed earlier, the outline's fixed sides, every pad at least `edge_clearance` inside them); the objective
+   counts only what is earlier in σ. So a gen line pasted into the core only removes candidates the run had already
+   passed over and changes no objective: the argmin is unchanged (proved by the test that pastes every gen line, each
+   alone and random subsets, on every example).
+   - A lock takes its pose (`place.overlap` if it overlaps an earlier fixed item, `place.outside` past a declared
+     outline).
+   - An edge part docks: rotation from its face; along at its term or centred; across, starting at the farther of the
+     earlier items' side and every earlier pad plus `edge_clearance`, rounded outward to the grid, then stepping out one
+     grid step at a time until legal (derived); flush at the declared side, stepping in until legal (declared). Its
+     `to=` children are shaped with it alone and docked with it rigidly (B.2), so a connector keeps its satellites.
+   - A `to=` part takes the best legal candidate around its target pin (its pad on the net outside the target's
+     courtyard, on the side the pin faces or `side=`), by the objective with the relation's distance first.
+   - Any other part (the generator's draft, §0.4) takes the best legal candidate in rings of grid steps around the
+     pads of earlier parts it shares a net with, four turns; a ring stops when the objective's lower bound at its radius
+     cannot beat the best found (no `_STEP`/`_REACH`, audit #62-63). A part with no earlier neighbour goes to the first
+     legal spot beside what is placed, `place.unanchored` (a note).
+   - No candidate anywhere: `place.no_spot`, naming every obstacle by how many candidates it blocked (§7b), and the
+     part is not placed.
+5. **Outline.** Declared: as written. Derived: sides with edge parts fixed at their outer line, sides a keepout reaches
+   at least as far as every courtyard fixed at its face, the others the box of courtyards, keepouts, pads plus
+   `edge_clearance`, and fiducials plus their cited clearance, rounded outward to the grid. No routing allowance
+   (audit #64): the free sides are provisional, and step 5 grows them to its copper.
+6. **Fiducials** (§18.5), then **verdicts**, **gen**, **board**, and KiCad's judgement (§18.7).
+
+### 18.4 The objective and the physics
+
+```rust
+pub trait Objective {                                   // step 5's router implements it
+    fn name(&self) -> &'static str;
+    fn score(&self, scene: &Scene, part: PartId, pose: Pose) -> Score;   // counts only what is earlier in σ
+    fn bound(&self, scene: &Scene, part: PartId, radius_nm: i64) -> Score; // a lower bound at that ring radius
+}
+pub struct Score { relation_mm, budget_fails, budget_excess, loop_nh, length_mm, airwire_mm }  // lexicographic
+```
+
+Compared tier by tier, so no weight is invented: the `to=` relation's pad-to-pin distance (the AI's decision first);
+how many budgets the candidate breaks; the sum of measured/limit - 1 over them; the decap loops' nH with no budget;
+the length bound of budgeted paths; airwire length, a tie-breaker. **Airwire is an engine objective, never an enforced
+number**: the JSON says so on every placement.
+
+- **Decap loops.** A capacitor (`device=capacitor`) between a `Power()` net with a `Rail()` and a ground: its loop is
+  the load pad on the rail (a pad of an `ic`/`transistor` part whose pin's role is `power_in`, `power_out` or not
+  stated) → the cap's rail pad → its ground pad → the load part's ground pad nearest it. The candidate's loop is the
+  least over the earlier load pads. Conductors: an octile bar between each net step's pads at the compiled link width
+  (else the fab's `track_min`) and outer copper thickness, the cap a bar between its pads (its ESL is the datasheet's,
+  not counted, and the record says so), and a via of the profile's at each ground pad down to the ground net's declared
+  `Plane` with image return over it (no plane: the ground step is a surface bar and the loop closes in free space).
+  `pcbc_physics::inductance::loop_inductance` evaluates it.
+- **Budget.** L ≤ ΔV·Δt/ΔI: compile derives `max_nh = ripple_mv · step_ns / (1000 · step_a)` per rail (`Derived`,
+  the formula and its three inputs) or `NotDerived` naming the missing fields; a declared `Loop(max_nh=)` is its own.
+  None of the examples declares `ripple_mv`/`step_a`/`step_ns`, so their drafts minimise nH and judge nothing.
+- **Lengths.** A `Path(length_mm=)` with stations, a `Pair`'s or `Bus`'s `length_mm=` on members of two pads: the
+  octile distance between consecutive stations is a true lower bound on 0/45/90 copper (§5d).
+- **Verdicts place writes.** A length whose lower bound already exceeds its budget: `fail` at stage `place`, checker
+  "pcbc octile lower bound", with `place.length_bound` (an error). Otherwise the bound is evidence and the verdict stays
+  `not_checked` at its stage. A loop's estimate is evidence on its `not_checked` verdict (verify judges copper); an
+  estimate over its budget is `place.loop_over_budget` (a warning, with both numbers): the placement model is no sound
+  bound either way (§18.10 question 3).
+
+### 18.5 Fiducials, grid and outline numbers
+
+Fiducials come from the fab profile, cited: JLC's "How to add edge rails/fiducials for PCB assembly order"
+(https://jlcpcb.com/help/article/how-to-add-edge-rails-fiducials-for-pcb-assembly-order, read 2026-11-01): "The
+recommended diameter of a fiducial marker is 1 mm", "The solder mask opening should be twice the diameter", "Three to
+four fiducial markers should be placed along the board edges", "a minimum clearance of 3.35 mm from the board edge,
+including the fiducial keep-out area". `Fab(assembly={…, "fiducials": {"copper_mm": 1.0, "mask_mm": 2.0, "count_min":
+3, "edge_min_mm": 3.35, "source": …}})`; the footprint is KiCad's `Fiducial_1mm_Mask2mm`, vendored under CC-BY-SA 4.0
+like the passives. A profile with none: no fiducials and `place.no_fiducial_rule` (a warning). Fewer free spots than
+`count_min`: `place.fiducial_spots` (a warning: the page says they "are often added on edge rails as well", §18.10
+question 4). Candidates: the placement box's corners, then its edge middles, centres `edge_min_mm` inside it, each
+stepped inward on the grid until its courtyard is legal; a derived outline's free sides then grow to keep every centre
+`edge_min_mm` inside.
+
+Every other number, classified:
+
+| Number | Was | Now |
+|---|---|---|
+| 0.05 mm grid, 90 degree steps | §5d | owner preference (direction §5d) |
+| courtyard `GAP` 0.2 mm (audit #58) | rule of thumb | dropped: courtyards may not overlap (KiCad's courtyard rule, `courtyard_clearance` 0); §18.10 question 1 |
+| `EDGE_CLEAR` 0.3 mm (#59) | duplicate | the profile's `edge_clearance_mm` (JLC 0.2, cited §12.3) |
+| `DECAP_MM` 2.5 / `DECAP_NEXT_MM` 5.0 (#55-56) | rule of thumb | dropped: the loop budget (§18.4) |
+| `EDGE_MM` 1.0 (#60), `_STEP` 0.25, `_REACH` 8, laterals 4 (#62-63) | engine | dropped: the edge is a decision; the search is bounded by the objective's lower bound |
+| fanout lanes (`pass_mm`) | engine | dropped from step 4: routing room is step 5's router objective |
+| derived-outline room (#64) | engine | none: the free sides are provisional until step 5 |
+| `FID_INSET` 4.0, `FID_HALF` 1.25, 3 fiducials (#61) | uncited | JLC's 3.35 mm, 1 mm / 2 mm, three (above) |
+| §4c 0.40 mm ink, 0.20 mm clearance, 1.0 mm reach, 0.2 mm "nearer", 3.0 mm ownership | direction §4c | owner preferences written in direction §4c (builder B); the 0.20 mm over the fab's 0.15 is §18.10 question 5 |
+
+### 18.6 Relations and the move engine
+
+`moves::move_part(input, key, to: Pose, accept: &[key]) -> Result<Moved, Vec<Fact>>` (`pcbc tool move` is step 8):
+the named part's line becomes `Place(KEY, at=, rotate=)` (a `to=` part's relation is dropped, and the report says
+so), placement runs again, and the report lists every item whose pose changed with its delta: the part, the parts hung
+on it by `to=` (they follow), and the knock-on of generated items (the derived outline's sides, fiducials, edge-docked
+parts, the draft parts). A lock the moved part would overlap is moved only when `accept` names it (to the nearest
+legal grid pose, reported); otherwise the move is refused with `move.needs_accept` naming each such lock (§0.7).
+
+### 18.7 Outputs and the judge
+
+- `layout/<board>/placed/`: `layout.gen.star` (one line per decision, then one primitive per line), `layout.kicad_pcb`
+  (written from gen's primitive lines read back, decompiling to them: `place.generator` if either fails),
+  `layout.kicad_dru`, `layout.kicad_pro`; replaced whole (`files::replace_whole`, stage `place`) and stamped (the
+  check/compile reads, the layout core's read log, every `.kicad_mod`, kicad-cli's version, the options).
+- gen's decision lines: a lock or a relation line verbatim, the pose as a comment; an edge part's line with its resolved
+  along term; a draft part `Place(KEY, at=, rotate=)  # auto`; the outline (`Outline(at=, width=, height=)  # derived`),
+  keepouts, fiducials. Any set of them pasted into the core is a fixed point.
+- KiCad judges through `pcbc-ext`: `kicad-cli pcb drc --format json --severity-all --schematic-parity` on the board,
+  the sheet (`pcbc sch`'s, named for the project), the project library and the generated `.kicad_dru`: courtyard
+  overlap, silk to mask/edge/silk, edge clearance, hole clearance, each item a fact (`place.drc`, KiCad's severity);
+  each parity item `place.parity`; unconnected items are counted, never facts (no copper yet: route's). The footprint
+  `path` is the sheet symbol's uuid (`pcbc_model::uid`, one function for both stages).
+
+### 18.8 Scale
+
+No all-pairs loops: one uniform-grid index of courtyards, keepouts and pads (`pcbc-place::geom::Bins`, nm); every
+candidate's legality and every objective term looks up neighbours. Measured on the four examples, the DS2 copy, a
+252-part synthetic board and the waist copy (§19 when built).
+
+### 18.9 Seams for builder B
+
+- Silk references and §4c marks: `BoardPrim::Text`/`Circle`/`Poly` on `F.SilkS` exist in the model and the writer;
+  `pcbc-place::emit::Silk` is the empty pass the stage calls after fiducials (references hidden in the library position
+  until it lands); the vocabulary leaves `Ref(...)`, `Circle(...)`, `Poly(...)` for B to add.
+- Examples cut to intent: the converted cores are `tools/migrate_board.py`'s output; trimming them is a core edit.
+- Goldens: `pcbc_place::place` is pure and the gen text deterministic; a golden test regenerates from copies.
+- Fast tier: the KiCad tests are `#[ignore]`-free but skip when `PCBC_KICAD_CLI`/`kicad-cli` is absent; B splits the
+  tiers.
+
+### 18.10 Owner questions, with the default the build proceeds on
+
+1. **Courtyard gap.** Default: courtyards may not overlap and nothing more (IPC-7351 courtyards already hold the
+   assembly excess; KiCad's own rule). Python held 0.2 mm (#58, uncited). Want an assembly gap in the profile?
+2. **Edge face.** Default: an edge part faces the side its courtyard reaches farthest past its pads; a tie is
+   `place.edge_face` unless `rotate=` is written. Should `part.star` declare the mating side instead?
+3. **Verdicts from the placement model.** Default: place writes `fail` only for a length whose octile lower bound
+   exceeds its budget; loop estimates are evidence and a warning. Should a loop estimate over budget stop the build?
+4. **Fiducials on the board or on the rails.** Default: on the board, from the profile's cited numbers; too few spots is
+   a warning. JLC's page also puts them on edge rails (a fab-stage panel).
+5. **§4c's 0.20 mm mark clearance** over the fab's 0.15 mm: keep (owner preference) or the fab's number?
+6. **The along-edge default.** Default: an edge part with no along term is centred on the span of what was placed
+   before it (B.2's rule), written into gen so the AI can pin it.
+7. **Load pins with no declared role** (fetched symbols type pins `unspecified`): default, a pad of an `ic`/`transistor`
+   on the rail counts as a load and the loop record says the role is not declared.

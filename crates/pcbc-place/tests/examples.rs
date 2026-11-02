@@ -94,6 +94,24 @@ fn every_example_places_clean_and_its_gen_lines_are_a_fixed_point() {
                 assert!(!keeps[i].1.overlaps(&keeps[j].1), "{name}: {} and {}", keeps[i].0, keeps[j].0);
             }
         }
+        // Pads of two parts keep the fab's pad-to-pad clearance (an EasyEDA courtyard is the body: its pads stand
+        // outside it, so courtyards alone do not hold this).
+        let clearance = pcbc_model::layout::nm(l.design.board.as_ref().unwrap().fab.limits.smd_pad_clearance.value);
+        let (feet, _) = pcbc_place::foot::feet(&l.design);
+        let pads: Vec<(String, pcbc_model::layout::Rect)> = feet
+            .iter()
+            .flat_map(|f| {
+                let p = out.poses[&f.reference].unwrap();
+                f.pads.iter().map(move |pad| (f.reference.clone(), pad.world_copper(&p)))
+            })
+            .collect();
+        for i in 0..pads.len() {
+            for j in i + 1..pads.len() {
+                if pads[i].0 != pads[j].0 {
+                    assert!(pads[i].1.gap(&pads[j].1) >= clearance, "{name}: pads of {} and {} closer than {clearance} nm", pads[i].0, pads[j].0);
+                }
+            }
+        }
         let want = poses(&out);
         let lines = decision_lines(&out.gen);
         let check = |extra: &[String], what: &str| {

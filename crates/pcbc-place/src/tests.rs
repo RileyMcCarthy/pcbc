@@ -439,3 +439,14 @@ fn a_lock_over_a_lock_or_past_the_outline_is_a_fact_at_its_line() {
     assert!(codes.contains(&"place.overlap") && codes.contains(&"place.outside") && codes.contains(&"place.unknown"), "{codes:?}");
     assert!(out.facts.iter().filter(|f| f.code.starts_with("place.")).all(|f| f.at.is_some() || f.code == "place.no_spot" || f.code == "place.fiducial_spots"));
 }
+
+/// A lock later in the schedule still keeps every earlier part off it: R1 (locked) stands where C1, scheduled before
+/// it, would draft. Fails when legality counts only the earlier items.
+#[test]
+fn a_later_lock_keeps_an_earlier_draft_off_it() {
+    let (out, _) = run(&board("", RAIL), "Place(\"U1\", at=(10, 10))\nPlace(\"R1\", at=(8, 10), rotate=90)\n");
+    assert!(crate::ok(&out.facts), "{:#?}", out.facts);
+    let c = pose(&out, "C1").place_rect(&out.keeps["C1"]);
+    let r = pose(&out, "R1").place_rect(&out.keeps["R1"]);
+    assert!(!c.overlaps(&r), "C1 {c:?} over the lock R1 {r:?}");
+}

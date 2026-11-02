@@ -28,6 +28,8 @@ pub struct Footprint {
     /// The box of its `F.CrtYd` drawings, and of its `F.Fab` drawings, in its own frame (mm: x0, y0, x1, y1).
     pub courtyard: Option<(f64, f64, f64, f64)>,
     pub body: Option<(f64, f64, f64, f64)>,
+    /// `(attr … exclude_from_bom)`: the part is not bought (a net tie, a fiducial).
+    pub exclude_from_bom: bool,
 }
 
 /// Every pad of a KiCad 6+ footprint, in file order. A KiCad 5 `(module` file is refused: it cannot be placed.
@@ -268,6 +270,7 @@ pub fn read_footprint(text: &str) -> Result<Footprint, FootprintError> {
         models,
         courtyard: layer_box(&fp, "F.CrtYd"),
         body: layer_box(&fp, "F.Fab"),
+        exclude_from_bom: fp.child("attr").is_some_and(|a| a.items().iter().any(|x| x.text() == Some("exclude_from_bom"))),
     })
 }
 

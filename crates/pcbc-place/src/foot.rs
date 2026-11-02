@@ -132,6 +132,7 @@ pub fn half_pad_clearance(design: &Design) -> Nm {
 /// Every instance as a part to place, in the design's order, and the facts its footprint gives (`place.no_courtyard`).
 pub fn feet(design: &Design) -> (Vec<Foot>, Vec<Fact>) {
     let half = half_pad_clearance(design);
+    let libs = design.footprint_libs();
     let mut out = Vec::new();
     let mut facts = Vec::new();
     for inst in &design.instances {
@@ -173,8 +174,8 @@ pub fn feet(design: &Design) -> (Vec<Foot>, Vec<Fact>) {
             courtyard,
             courtyard_drawn: drawn,
             pads,
-            footprint: geom.name.clone(),
-            source: part.footprint_file.clone().unwrap_or_default(),
+            footprint: libs.get(&part.key).map(|(n, _)| n.clone()).unwrap_or_else(|| geom.name.clone()),
+            source: libs.get(&part.key).map(|(_, s)| s.clone()).unwrap_or_default(),
             text: geom.text.clone(),
             sheet_key,
         });

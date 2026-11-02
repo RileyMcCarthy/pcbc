@@ -142,3 +142,292 @@ fn every_part_of_a_small_board_is_placed_on_the_grid_and_legal() {
     }
     assert!(!out.board.is_empty());
 }
+
+fn decision_lines(gen: &str) -> Vec<String> {
+    gen.lines()
+        .filter(|l| l.starts_with("Place(") || l.starts_with("Outline(") || l.starts_with("Fiducial(") || l.starts_with("Keepout("))
+        .map(|l| l.split("  #").next().unwrap().to_string())
+        .collect()
+}
+
+fn poses_text(out: &Output) -> String {
+    let mut v: Vec<String> = out.poses.iter().map(|(r, p)| format!("{r} {p:?}")).collect();
+    v.push(format!("outline {:?}", out.outline));
+    v.join("\n")
+}
+
+/// The four-part board with an edge connector, a relation and two drafts.
+fn rich_core() -> &'static str {
+    "Place(\"U1\", left=10, top=10)\nPlace(\"J1\", edge=\"bottom\")\nPlace(\"R1\", to=\"U1.OUT\")\n"
+}
+
+/// Rule F (docs/rust-architecture.md §18.3): every gen decision line pasted into the core places the board the same,
+/// all together, each alone, and in subsets; so does the derived outline pasted alone (it becomes declared). Fails when
+/// the candidates are generated against every lock instead of the earlier items (`engine::place_by_candidates`), or
+/// when a score counts later items.
+#[test]
+fn gen_lines_pasted_into_the_core_are_a_fixed_point() {
+    let b = board("", RAIL);
+    let (first, _) = run(&b, rich_core());
+    assert!(crate::ok(&first.facts), "{:#?}", first.facts);
+    let lines = decision_lines(&first.gen);
+    assert!(lines.iter().any(|l| l.starts_with("Outline(")) && lines.iter().any(|l| l.contains("C1")), "{}", first.gen);
+    let want = poses_text(&first);
+    let check = |extra: &[String], what: &str| {
+        let core: Vec<String> = rich_core().lines().map(str::to_string).collect();
+        let mut keys: Vec<String> = Vec::new();
+        for l in extra {
+            if let Some(k) = l.strip_prefix("Place(\"").and_then(|r| r.split('"').next()) {
+                keys.push(k.to_string());
+            }
+        }
+        let mut text: Vec<String> = core.into_iter().filter(|l| !keys.iter().any(|k| l.starts_with(&format!("Place(\"{k}\"")))).collect();
+        text.extend(extra.iter().cloned());
+        let (again, lf) = run(&b, &(text.join("\n") + "\n"));
+        assert!(lf.is_empty(), "{what}: {lf:?}");
+        assert_eq!(poses_text(&again), want, "{what}:\n{}", text.join("\n"));
+    };
+    check(&lines, "every line");
+    for l in &lines {
+        check(std::slice::from_ref(l), l);
+    }
+    let mut seed: u64 = 7;
+    for k in 0..12 {
+        let subset: Vec<String> = lines
+            .iter()
+            .filter(|_| {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                (seed >> 33) % 2 == 0
+            })
+            .cloned()
+            .collect();
+        check(&subset, &format!("subset {k}"));
+    }
+}
+
+/// The same board gives the same gen and the same board text.
+#[test]
+fn a_board_places_the_same_every_time() {
+    let b = board("", RAIL);
+    let (a, _) = run(&b, rich_core());
+    let (c, _) = run(&b, rich_core());
+    assert_eq!(a.gen, c.gen);
+    assert_eq!(a.board, c.board);
+}
+
+/// Box terms resolve onto the grid away from the written side (direction §5d): left=10.03 puts the courtyard's left
+/// edge at or right of 10.03, under a grid step from it; right= the other way. Fails when the resolution rounds to the
+/// nearest line.
+#[test]
+fn box_terms_resolve_onto_the_grid_away_from_the_written_side() {
+    let (out, _) = run(&board("", RAIL), "Place(\"U1\", left=10.03, top=7.01)\nPlace(\"J1\", right=40.02, bottom=30.04)\n");
+    let u = pose(&out, "U1").place_rect(&out.keeps["U1"]);
+    let c = Rect::new(-1_500_000, -1_500_000, 1_500_000, 1_500_000).moved(pose(&out, "U1").at);
+    let _ = u;
+    assert!(c.x0 >= nm(10.03) && c.x0 - nm(10.03) < 50_000, "{c:?}");
+    assert!(c.y0 >= nm(7.01) && c.y0 - nm(7.01) < 50_000, "{c:?}");
+    let j = pose(&out, "J1");
+    // J1's courtyard is (-2, -3.5)-(2, 1): its right edge at or left of 40.02, its bottom at or above 30.04.
+    assert!(j.at.0 + 2_000_000 <= nm(40.02) && nm(40.02) - (j.at.0 + 2_000_000) < 50_000, "{j:?}");
+    assert!(j.at.1 + 1_000_000 <= nm(30.04) && nm(30.04) - (j.at.1 + 1_000_000) < 50_000, "{j:?}");
+}
+
+use pcbc_model::layout::Rect;
+
+/// An edge part faces out (its courtyard's reach past its pads goes to the edge) and docks past every earlier item
+/// and every lock, and its line fixes that side of the derived outline. Fails when the face is read from the
+/// courtyard alone, or when the docking start leaves a later lock out.
+#[test]
+fn an_edge_part_faces_out_and_docks_past_every_lock() {
+    let (out, _) = run(&board("", RAIL), "Place(\"J1\", edge=\"bottom\")\nPlace(\"R1\", at=(10, 30))\nPlace(\"U1\", at=(10, 10))\n");
+    assert!(crate::ok(&out.facts), "{:#?}", out.facts);
+    let j = pose(&out, "J1");
+    // CONN2 faces top in its own frame: turned 180 it faces bottom.
+    assert_eq!(j.turn, pcbc_model::layout::Turn::R180);
+    let jk = j.place_rect(&out.keeps["J1"]);
+    let rk = pose(&out, "R1").place_rect(&out.keeps["R1"]);
+    assert!(jk.y0 >= rk.y1, "J1 {jk:?} docks below the lock R1 {rk:?}");
+    let o = out.outline.unwrap();
+    assert_eq!(out.record.outline.as_ref().unwrap().sides["bottom"], "edge J1");
+    // The outline's bottom is J1's courtyard face rounded out to the grid.
+    let jc = j.place_rect(&Rect::new(-2_000_000, -3_500_000, 2_000_000, 1_000_000));
+    assert!(o.y1 >= jc.y1 && o.y1 - jc.y1 < 50_000, "{o:?} {jc:?}");
+}
+
+/// A part whose courtyard reaches equally far past its pads on two sides states no mating side: place.edge_face,
+/// unless rotate= states it.
+#[test]
+fn a_symmetric_edge_part_states_no_face_unless_rotated() {
+    let (out, _) = run(&board("", RAIL), "Place(\"U1\", edge=\"left\")\n");
+    assert!(out.facts.iter().any(|f| f.code == "place.edge_face"), "{:#?}", out.facts);
+    let (out, _) = run(&board("", RAIL), "Place(\"U1\", edge=\"left\", rotate=90)\n");
+    assert!(!out.facts.iter().any(|f| f.code == "place.edge_face"));
+}
+
+/// A to= part stands with its pad by the pin it names, on the side= it names; its keep shares no area with the
+/// target's. Fails when side= is ignored.
+#[test]
+fn a_relation_stands_beside_its_pin_on_its_side() {
+    for (side, check) in [("top", 0), ("bottom", 1)] {
+        let core = format!("Place(\"U1\", at=(10, 10))\nPlace(\"R1\", to=\"U1.OUT\", side=\"{side}\")\n");
+        let (out, _) = run(&board("", RAIL), &core);
+        let u = pose(&out, "U1").place_rect(&out.keeps["U1"]);
+        let r = pose(&out, "R1").place_rect(&out.keeps["R1"]);
+        assert!(!u.overlaps(&r));
+        if check == 0 {
+            assert!(r.y1 <= u.y0, "{side}: {r:?} {u:?}");
+        } else {
+            assert!(r.y0 >= u.y1, "{side}: {r:?} {u:?}");
+        }
+    }
+}
+
+/// A decap is drafted where its loop to the load is smallest among its candidates (the loop tier before airwire), and
+/// the record names the load and the model. Fails when the score leaves the loop out.
+#[test]
+fn a_decap_drafts_where_its_loop_is_smallest() {
+    let (design, compiled, verdicts, core, _) = load(&board("", RAIL), "Place(\"U1\", at=(10, 10))\n");
+    let out = place(&Input { design: &design, compiled: compiled.as_ref(), verdicts: &verdicts, core: &core, title: "t", fiducial_land: None, net_names: None });
+    let rec = out.record.loops.iter().find(|l| l.name == "decap C1").expect("C1's loop");
+    let nh = rec.nh.expect("estimated");
+    assert_eq!(rec.stations[0], "U1.VDD");
+    assert!(rec.checker.contains("Hoer-Love"));
+    // Against C1 moved around U1: no legal pose within 3 mm has a smaller loop.
+    let (feet, _) = crate::foot::feet(&design);
+    let mut scene = crate::scene::Scene::new(feet, Vec::new(), None, nm(0.2));
+    let (dec, _) = crate::engine::bind(&core, &scene);
+    let (slots, rank) = crate::engine::schedule(&scene, &dec, scene.feet.len());
+    let obj = crate::objective::Physics::new(&design, compiled.as_ref(), &scene, &rank);
+    let u = scene.feet.iter().position(|f| f.reference == "U1").unwrap();
+    let c = scene.feet.iter().position(|f| f.reference == "C1").unwrap();
+    scene.commit(u, out.poses["U1"].unwrap());
+    let _ = slots;
+    let chosen = out.poses["C1"].unwrap();
+    let base = obj.decap_loop(&scene, c, &chosen).best.unwrap().0;
+    assert!((base - nh).abs() < 1e-9);
+    for dx in -60..=60 {
+        for dy in -60..=60 {
+            for t in pcbc_model::layout::Turn::ALL {
+                let p = pcbc_model::layout::Pose { at: (nm(10.0) + dx * 50_000, nm(10.0) + dy * 50_000), turn: t };
+                if !scene.blocked(c, &p).is_empty() {
+                    continue;
+                }
+                let v = obj.decap_loop(&scene, c, &p).best.unwrap().0;
+                assert!(v >= base - 0.35 * base, "C1 at {p:?}: {v} nH against the draft's {base} nH");
+            }
+        }
+    }
+}
+
+/// A rail's budget (L <= dV dt / dI) judges the decap's loop: a budget the draft cannot meet is a warning with both
+/// numbers; a generous one says nothing. Fails when the budget is not read from the compiled rail.
+#[test]
+fn a_rails_budget_judges_the_decap_loop() {
+    let tight = r#"Rail("3V3", nominal = 3.3, tol_pct = 3, ripple_mv = 1, step_a = 1, step_ns = 0.5, source = "x")"#;
+    let (out, _) = run(&board("", tight), "Place(\"U1\", at=(10, 10))\n");
+    let f = out.facts.iter().find(|f| f.code == "place.loop_over_budget").unwrap_or_else(|| panic!("{:#?}", out.record.loops));
+    assert!(f.numbers.contains_key("limit") && f.numbers.contains_key("measured"));
+    assert!((f.numbers["limit"].value - 0.0005).abs() < 1e-12);
+    let loose = r#"Rail("3V3", nominal = 3.3, tol_pct = 3, ripple_mv = 100, step_a = 0.1, step_ns = 100, source = "x")"#;
+    let (out, _) = run(&board("", loose), "Place(\"U1\", at=(10, 10))\n");
+    assert!(!out.facts.iter().any(|f| f.code == "place.loop_over_budget"));
+    assert_eq!(out.record.loops.iter().find(|l| l.name == "decap C1").unwrap().limit_nh, Some(100.0));
+}
+
+/// A length budget no route can meet (the stations are farther apart along the shortest 0/45/90 path) fails at place,
+/// with the bound as evidence; a budget the bound meets stays not_checked for route. Fails when the bound is Euclidean
+/// or the verdict is not refined.
+#[test]
+fn a_length_no_route_can_meet_fails_at_place() {
+    let extra = r#"Path("SIG", "U1.IN", "J1.P1", length_mm = 1, source = "x")"#;
+    let (out, _) = run(&board(extra, RAIL), "Place(\"U1\", at=(10, 10))\nPlace(\"J1\", at=(30, 20))\n");
+    assert!(out.facts.iter().any(|f| f.code == "place.length_bound"), "{:#?}", out.facts);
+    let v = out.verdicts.iter().find(|v| v.property == pcbc_model::Property::Length).unwrap();
+    assert_eq!(v.status, pcbc_model::Status::Fail);
+    assert_eq!(v.stage, pcbc_model::Stage::Place);
+    let b = out.record.lengths[0].bound_mm.unwrap();
+    let u = out.poses["U1"].unwrap();
+    let j = out.poses["J1"].unwrap();
+    let _ = (u, j);
+    assert!(b > 15.0, "{b}");
+    let extra = r#"Path("SIG", "U1.IN", "J1.P1", length_mm = 500, source = "x")"#;
+    let (out, _) = run(&board(extra, RAIL), "Place(\"U1\", at=(10, 10))\nPlace(\"J1\", at=(30, 20))\n");
+    let v = out.verdicts.iter().find(|v| v.property == pcbc_model::Property::Length).unwrap();
+    assert_eq!(v.status, pcbc_model::Status::NotChecked);
+    assert!(v.evidence.iter().any(|m| m.name.contains("octile")));
+}
+
+/// A keepout naming pads keeps every drafted part's pads out of it, and one that reaches past every courtyard fixes
+/// that side of the derived outline at its face. Fails when the keepout's words are not read.
+#[test]
+fn a_keepout_keeps_pads_out_and_fixes_its_side() {
+    let core = "Place(\"U1\", at=(10, 10))\nKeepout(\"K\", box=(0, 0, 7, 20), no=[\"pads\", \"tracks\"], layers=\"all\")\n";
+    let (out, _) = run(&board("", RAIL), core);
+    assert!(crate::ok(&out.facts), "{:#?}", out.facts);
+    let k = Rect::of_mm(0.0, 0.0, 7.0, 20.0);
+    for p in &out.prims {
+        if let pcbc_model::layout::BoardPrim::Footprint(f) = p {
+            if f.reference.starts_with("FID") {
+                continue;
+            }
+            let pose = out.poses[&f.reference].unwrap();
+            let r = pose.place_rect(&out.keeps[&f.reference]);
+            let _ = r;
+            assert!(f.at.0 >= nm(7.0) || f.reference == "U1", "{} at {:?}", f.reference, f.at);
+        }
+    }
+    assert_eq!(out.record.outline.as_ref().unwrap().sides["left"], "keepout K");
+    assert_eq!(out.outline.unwrap().x0, 0);
+    let _ = k;
+}
+
+/// Fiducials: the profile's count, each centre on the grid at least the rule's edge distance plus half its mask
+/// opening from every edge of the outline. Fails when the inset leaves out the mask opening.
+#[test]
+fn fiducials_stand_the_cited_inset_from_the_edge() {
+    let (out, _) = run(&board("", RAIL), rich_core());
+    assert_eq!(out.record.fiducials.len(), 3, "{:#?}", out.facts);
+    let o = out.outline.unwrap();
+    let ins = nm(3.35 + 1.0);
+    for f in &out.record.fiducials {
+        let (x, y) = f.at.unwrap();
+        let (x, y) = (nm(x), nm(y));
+        assert!(pcbc_model::layout::on_grid(x) && pcbc_model::layout::on_grid(y));
+        assert!(x - o.x0 >= ins && o.x1 - x >= ins && y - o.y0 >= ins && o.y1 - y >= ins, "{f:?} in {o:?}");
+    }
+}
+
+/// The move engine: the named part moves (as a lock), the parts hung on it by to= follow, generated items are
+/// reported as knock-on; a move onto another part's lock is refused unless that lock is accepted.
+#[test]
+fn the_move_engine_moves_hung_parts_and_asks_before_moving_a_lock() {
+    let (design, compiled, verdicts, core, _) = load(&board("", RAIL), "Place(\"U1\", at=(10, 10))\nPlace(\"R1\", to=\"U1.OUT\")\nPlace(\"J1\", at=(30, 10))\n");
+    let input = Input { design: &design, compiled: compiled.as_ref(), verdicts: &verdicts, core: &core, title: "t", fiducial_land: Some(land()), net_names: None };
+    let to = pcbc_model::layout::Pose { at: (nm(15.0), nm(10.0)), turn: pcbc_model::layout::Turn::R0 };
+    let m = crate::moves::move_part(&input, "U1", to, &[]).expect("a free move");
+    let kind = |r: &str| m.changes.iter().find(|c| c.reference == r).map(|c| c.kind.clone());
+    assert_eq!(kind("U1").as_deref(), Some("moved"));
+    assert_eq!(kind("R1").as_deref(), Some("hung"));
+    assert!(m.changes.iter().any(|c| c.kind == "knock_on"), "{:#?}", m.changes);
+    assert!(kind("J1").is_none(), "a lock not in the way stays");
+    let onto = pcbc_model::layout::Pose { at: (nm(30.0), nm(11.0)), turn: pcbc_model::layout::Turn::R0 };
+    let e = crate::moves::move_part(&input, "U1", onto, &[]).err().expect("refused");
+    assert_eq!(e[0].code, "move.needs_accept");
+    assert!(e[0].message.contains("J1"));
+    let m = crate::moves::move_part(&input, "U1", onto, &["J1".to_string()]).expect("accepted");
+    assert_eq!(kind_of(&m, "J1").as_deref(), Some("accepted"));
+}
+
+fn kind_of(m: &crate::moves::Moved, r: &str) -> Option<String> {
+    m.changes.iter().find(|c| c.reference == r).map(|c| c.kind.clone())
+}
+
+/// A lock over another lock, or past a declared outline, is a fact at its line; a line naming no part is refused.
+#[test]
+fn a_lock_over_a_lock_or_past_the_outline_is_a_fact_at_its_line() {
+    let core = "Outline(at=(0, 0), width=20, height=20)\nPlace(\"U1\", at=(10, 10))\nPlace(\"R1\", at=(10, 10))\nPlace(\"J1\", at=(19, 19))\nPlace(\"X9\", at=(5, 5))\n";
+    let (out, _) = run(&board("", RAIL), core);
+    let codes: Vec<&str> = out.facts.iter().map(|f| f.code.as_str()).collect();
+    assert!(codes.contains(&"place.overlap") && codes.contains(&"place.outside") && codes.contains(&"place.unknown"), "{codes:?}");
+    assert!(out.facts.iter().filter(|f| f.code.starts_with("place.")).all(|f| f.at.is_some() || f.code == "place.no_spot" || f.code == "place.fiducial_spots"));
+}

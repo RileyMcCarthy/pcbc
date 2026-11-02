@@ -293,6 +293,10 @@ pub struct FootprintGeom {
     pub text: String,
     pub courtyard: Option<(f64, f64, f64, f64)>,
     pub body: Option<(f64, f64, f64, f64)>,
+    /// The footprint excludes the part from the bill of materials (`(attr … exclude_from_bom)`): the sheet's symbol
+    /// says the same, so KiCad's parity matches them.
+    #[serde(default)]
+    pub exclude_from_bom: bool,
 }
 
 /// One 3D model a footprint names.

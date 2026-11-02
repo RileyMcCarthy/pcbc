@@ -813,6 +813,7 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
                         text,
                         courtyard: fp.courtyard,
                         body: fp.body,
+                        exclude_from_bom: fp.exclude_from_bom,
                     });
                     pads = fp.pads;
                     footprint_lcsc = fp.lcsc_part;
@@ -1068,6 +1069,7 @@ fn passive(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
             text: land_text.to_string(),
             courtyard: fp.courtyard,
             body: fp.body,
+            exclude_from_bom: fp.exclude_from_bom,
         };
         let pads = fp.pads;
         let pin = |n: &str| Pin {

@@ -198,12 +198,14 @@ pub fn draw(inp: &Inputs<'_>) -> Output {
         expected: expected_nets(inp.design),
         members,
         board,
-        footprints: inp
-            .design
-            .library
-            .iter()
-            .filter_map(|p| p.footprint.as_ref().map(|g| (g.name.clone(), g.text.clone())))
-            .collect(),
+        footprints: {
+            let libs = inp.design.footprint_libs();
+            inp.design
+                .library
+                .iter()
+                .filter_map(|p| Some((libs.get(&p.key)?.0.clone(), p.footprint.as_ref()?.text.clone())))
+                .collect()
+        },
     }
 }
 

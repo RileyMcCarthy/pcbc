@@ -1,0 +1,120 @@
+//! The place engine on the four examples (copied, with their converted layout.core.star): every part placed with no
+//! placement error, every origin on the grid, no two keeps sharing area, the board decompiling to gen, and gen's
+//! decision lines a fixed point when pasted into the core (all, each alone, random subsets).
+
+use pcbc_model::layout::on_grid;
+use std::path::{Path, PathBuf};
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+struct Loaded {
+    design: pcbc_model::Design,
+    compiled: Option<pcbc_model::compiled::Compiled>,
+    verdicts: Vec<pcbc_model::Verdict>,
+    dir: PathBuf,
+}
+
+fn load(name: &str) -> Loaded {
+    let dir = root().join("examples").join(name);
+    let board = dir.join(format!("{name}.star"));
+    let design = pcbc_lang::load_board(&board);
+    let r = pcbc_check::check(&design);
+    let c = pcbc_compile::compile(&design, &r.verdicts, &r.unresolved).expect("a board");
+    Loaded { design, compiled: Some(c.compiled), verdicts: c.verdicts, dir }
+}
+
+fn land() -> pcbc_place::FiducialLand {
+    let file = pcbc_lang::fiducial_land(1.0, 2.0).unwrap();
+    pcbc_place::FiducialLand { text: pcbc_lang::stdlib_footprint(&file).unwrap().to_string(), file }
+}
+
+fn place(l: &Loaded, core_text: &str) -> pcbc_place::Output {
+    let load = pcbc_lang::layout_from_text(&l.dir, core_text);
+    assert!(load.facts.is_empty(), "{:?}", load.facts);
+    pcbc_place::place(&pcbc_place::Input {
+        design: &l.design,
+        compiled: l.compiled.as_ref(),
+        verdicts: &l.verdicts,
+        core: &load.core,
+        title: "t",
+        fiducial_land: Some(land()),
+        net_names: None,
+    })
+}
+
+fn poses(out: &pcbc_place::Output) -> String {
+    let mut v: Vec<String> = out.poses.iter().map(|(r, p)| format!("{r} {p:?}")).collect();
+    v.push(format!("outline {:?}", out.outline));
+    v.join("\n")
+}
+
+fn decision_lines(gen: &str) -> Vec<String> {
+    gen.lines()
+        .filter(|l| ["Place(", "Outline(", "Fiducial(", "Keepout("].iter().any(|p| l.starts_with(p)))
+        .map(|l| l.split("  #").next().unwrap().to_string())
+        .collect()
+}
+
+/// The core with `extra` lines replacing the lines of the same key.
+fn with(core: &str, extra: &[String]) -> String {
+    let key = |l: &str| -> Option<String> {
+        for p in ["Place(\"", "Fiducial(\"", "Keepout(\""] {
+            if let Some(r) = l.strip_prefix(p) {
+                return Some(format!("{p}{}\"", r.split('"').next().unwrap()));
+            }
+        }
+        l.starts_with("Outline(").then(|| "Outline(".to_string())
+    };
+    let keys: Vec<String> = extra.iter().filter_map(|l| key(l)).collect();
+    let mut out: Vec<String> =
+        core.lines().filter(|l| key(l).is_none_or(|k| !keys.contains(&k))).map(str::to_string).collect();
+    out.extend(extra.iter().cloned());
+    out.join("\n") + "\n"
+}
+
+#[test]
+fn every_example_places_clean_and_its_gen_lines_are_a_fixed_point() {
+    for name in ["blinky", "buck", "c3_usb", "node"] {
+        let l = load(name);
+        let core = std::fs::read_to_string(l.dir.join("layout.core.star")).unwrap();
+        let out = place(&l, &core);
+        let errors: Vec<String> =
+            out.facts.iter().filter(|f| f.is_error() && f.code.starts_with("place.")).map(|f| format!("[{}] {}", f.code, f.message)).collect();
+        assert!(errors.is_empty(), "{name}: {errors:#?}");
+        let mut keeps = Vec::new();
+        for (r, p) in &out.poses {
+            let p = p.unwrap_or_else(|| panic!("{name}: {r} not placed"));
+            assert!(on_grid(p.at.0) && on_grid(p.at.1), "{name}: {r} {p:?}");
+            keeps.push((r.clone(), p.place_rect(&out.keeps[r])));
+        }
+        for i in 0..keeps.len() {
+            for j in i + 1..keeps.len() {
+                assert!(!keeps[i].1.overlaps(&keeps[j].1), "{name}: {} and {}", keeps[i].0, keeps[j].0);
+            }
+        }
+        let want = poses(&out);
+        let lines = decision_lines(&out.gen);
+        let check = |extra: &[String], what: &str| {
+            let again = place(&l, &with(&core, extra));
+            assert_eq!(poses(&again), want, "{name}, {what}");
+        };
+        check(&lines, "every line");
+        for line in &lines {
+            check(std::slice::from_ref(line), line);
+        }
+        let mut seed: u64 = 11;
+        for k in 0..8 {
+            let subset: Vec<String> = lines
+                .iter()
+                .filter(|_| {
+                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    (seed >> 33) % 2 == 0
+                })
+                .cloned()
+                .collect();
+            check(&subset, &format!("subset {k}"));
+        }
+    }
+}

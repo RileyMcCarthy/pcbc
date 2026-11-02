@@ -54,6 +54,8 @@ pub struct Sym {
     pub value: String,
     /// The footprint the board places for it (`pcbc:<name>`), its Footprint field.
     pub footprint: String,
+    /// In the bill of materials: not when its footprint excludes it.
+    pub in_bom: bool,
     pub device: Device,
     pub pins: Vec<SPin>,
     /// The unit's graphics, library frame (its pins' box when it draws none).
@@ -197,6 +199,7 @@ pub fn board(design: &Design, core: &SchCore, power: [&SymbolDef; 3], sheet_wire
         nets.push(NetInfo { name: n.name.clone(), kind, wire_mm });
     }
     let mut syms = Vec::new();
+    let libs_fp = design.footprint_libs();
     for (order, inst) in design.instances.iter().enumerate() {
         let Some(part) = design.part(&inst.part) else { continue };
         let Some(def) = &part.symbol else {
@@ -245,7 +248,8 @@ pub fn board(design: &Design, core: &SchCore, power: [&SymbolDef; 3], sheet_wire
                 units,
                 lib,
                 value: value.clone(),
-                footprint: part.footprint.as_ref().map(|g| pcbc_model::layout::footprint_id(&g.name)).unwrap_or_default(),
+                footprint: libs_fp.get(&part.key).map(|(n, _)| pcbc_model::layout::footprint_id(n)).unwrap_or_default(),
+                in_bom: !part.footprint.as_ref().is_some_and(|g| g.exclude_from_bom),
                 device: part.device,
                 pins,
                 graphics,

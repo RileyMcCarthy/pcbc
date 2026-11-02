@@ -272,3 +272,66 @@ fn a_turned_stub_is_both_keywords_across_its_side_on_the_grid() {
     assert!(codes("SchLabel(\"A\", pin = \"D1.A\", side = \"left\", stub = 2.54, turn = \"top\", run = 2.0)\n")
         .contains(&"sch.grid".to_string()));
 }
+
+/// Placement statements live in layout.core.star alone: one in the board file is `lang.layout_in_board`, a board
+/// statement in the layout core `lang.board_in_layout`, a sheet statement there `lang.schematic_in_layout`.
+#[test]
+fn layout_statements_stay_in_their_own_file() {
+    let files = |board: &str, core: &str| {
+        dir(&[
+            ("parts/d/d.kicad_sym", SYM),
+            ("parts/d/d.kicad_mod", MOD),
+            ("parts/d/part.star", PART),
+            ("board.star", board),
+            ("layout.core.star", core),
+        ])
+    };
+    let d = files(&format!("{BOARD}Place(\"D1\", at = (1, 1))\n"), "");
+    let b = pcbc_lang::load_board(&d.join("board.star"));
+    assert!(b.load_facts.iter().any(|f| f.code == "lang.layout_in_board"), "{:?}", b.load_facts);
+    let d = files(BOARD, "X = Net(\"X\")\nSchPlace(\"D1\", at = (0, 0))\n");
+    let l = pcbc_lang::load_layout(&d.join("board.star"));
+    let codes: Vec<&str> = l.facts.iter().map(|f| f.code.as_str()).collect();
+    assert!(codes.contains(&"lang.board_in_layout") && codes.contains(&"lang.schematic_in_layout"), "{codes:?}");
+}
+
+/// Each layout line is checked alone at its line: a written origin off the 0.05 mm grid names the nearest point on
+/// it; one form per Place; one box term per axis; an along term on the edge's own axis; side= only with to=; REF.PIN;
+/// a keepout's words KiCad's; one line per key; one Outline. A clean core reads whole, in its own read log.
+#[test]
+fn the_layout_core_checks_each_line_alone() {
+    let core = |text: &str| {
+        let d = dir(&[("board.star", BOARD), ("layout.core.star", text)]);
+        pcbc_lang::load_layout(&d.join("board.star"))
+    };
+    let codes = |text: &str| core(text).facts.iter().map(|f| f.code.clone()).collect::<Vec<_>>();
+    let grid = core("Place(\"D1\", at = (10.03, 5))\n");
+    let f = grid.facts.iter().find(|f| f.code == "place.grid").expect("place.grid");
+    assert!(f.message.contains("(10.05, 5)") && f.at.as_ref().is_some_and(|a| a.line == 1), "{f:?}");
+    for (text, code) in [
+        ("Place(\"D1\", at = (1, 1), to = \"U1.A\")\n", "place.anchors"),
+        ("Place(\"D1\", left = 1, right = 3, top = 1)\n", "place.anchors"),
+        ("Place(\"D1\", left = 1)\n", "place.anchors"),
+        ("Place(\"D1\", edge = \"left\", left = 3)\n", "place.anchors"),
+        ("Place(\"D1\", at = (1, 1), side = \"top\")\n", "place.anchors"),
+        ("Place(\"D1\")\n", "place.anchors"),
+        ("Place(\"D1\", to = \"U1\")\n", "place.pin_ref"),
+        ("Place(\"D1\", at = (1, 1))\nPlace(\"D1\", at = (2, 2))\n", "place.duplicate"),
+        ("Keepout(\"K\", box = (0, 0, 1, 1), no = [\"copper\"], layers = \"all\")\n", "place.keepout"),
+        ("Outline(at = (0, 0), width = 10, height = 10)\nOutline(at = (0, 0), width = 10, height = 10)\n", "place.outline_twice"),
+        ("Outline(at = (0, 0), width = 10.02, height = 10)\n", "place.grid"),
+        ("Place(\"D1\", at = (1, 1), rotate = 45)\n", "lang.type"),
+        ("Place(\"D1\", at = (1, 1), rot = 90)\n", "lang.keyword_elsewhere"),
+        ("Keepout(\"K\", box = (0, 0, 1, 1), layers = \"all\")\n", "lang.missing_argument"),
+    ] {
+        assert!(codes(text).contains(&code.to_string()), "{text}: {:?}", codes(text));
+    }
+    let ok = core(
+        "Outline(at = (0, 0), width = 40, height = 25)\nPlace(\"D1\", left = 8, top = 12.03, rotate = 90)\nPlace(\"J1\", edge = \"bottom\", left = 12)\nPlace(\"C1\", to = \"D1.A\", side = \"top\")\nKeepout(\"K\", box = (0, 0, 4, 15), no = [\"tracks\", \"vias\"], layers = [\"F.Cu\"])\nFiducial(\"FID1\", at = (5, 5))\n",
+    );
+    assert!(ok.facts.is_empty(), "{:?}", ok.facts);
+    assert_eq!(ok.core.places.len(), 3);
+    assert_eq!(ok.core.keepouts[0].layers, ["F.Cu"]);
+    assert!(ok.core.outline.is_some() && ok.core.fiducials.len() == 1);
+    assert!(ok.reads.keys().any(|f| f.ends_with("layout.core.star")), "the core is in its own read log");
+}

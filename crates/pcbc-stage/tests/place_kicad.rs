@@ -1,0 +1,103 @@
+//! The placed board judged by KiCad (where kicad-cli is installed): blinky's and buck's boards have no DRC error and
+//! no schematic parity finding against the sheet pcbc sch draws (the footprints' paths, values, library ids and the
+//! nets as KiCad's sheet netlist names them), and the stage run end to end writes its files whole and stamps whether
+//! KiCad judged.
+
+#[path = "../../pcbc-sch/tests/common/mod.rs"]
+mod common;
+
+use common::example;
+
+fn cli() -> Option<pcbc_ext::KicadCli> {
+    match pcbc_ext::KicadCli::find() {
+        Ok(c) => Some(c),
+        Err(f) => {
+            eprintln!("skipped: {}", f.message);
+            None
+        }
+    }
+}
+
+fn placed(board: &std::path::Path) -> (pcbc_place::Output, pcbc_sch::Output) {
+    let l = pcbc_stage::place::load(board);
+    let p = l.sch.power.as_ref().unwrap();
+    let sheet = pcbc_sch::draw(&pcbc_sch::Inputs {
+        design: &l.design,
+        core: &l.sch.core,
+        power: [&p.ground, &p.supply, &p.flag],
+        title: &l.title,
+    });
+    let out = pcbc_place::place(&pcbc_place::Input {
+        design: &l.design,
+        compiled: l.compiled.as_ref(),
+        verdicts: &l.verdicts,
+        core: &l.layout.core,
+        title: &l.title,
+        fiducial_land: pcbc_stage::place::fiducial_land(&l.design),
+        net_names: Some(pcbc_sch::kicad_net_names(&sheet.prims)),
+    });
+    (out, sheet)
+}
+
+#[test]
+fn kicad_finds_no_drc_error_and_no_parity_finding_on_the_placed_examples() {
+    let Some(cli) = cli() else { return };
+    for name in ["blinky", "buck"] {
+        let (_s, board) = example(name);
+        let (out, sheet) = placed(&board);
+        let (facts, report, tools) = pcbc_stage::place::judge(&out, Some(&sheet), &cli);
+        assert!(tools.contains_key("kicad-cli"));
+        assert!(report.checked);
+        let bad: Vec<String> = facts.iter().filter(|f| f.is_error()).map(|f| format!("[{}] {}", f.code, f.message)).collect();
+        assert!(bad.is_empty(), "{name}: {bad:#?}");
+        assert_eq!(report.parity, Some(0), "{name}: {:#?}", facts.iter().filter(|f| f.code == "place.parity").collect::<Vec<_>>());
+        // The only warnings are the libraries' own silkscreen against pads, edges and other silk (references and marks
+        // are builder B's), never a courtyard, a clearance or a library mismatch.
+        let other: Vec<&String> = report.by_kind.keys().filter(|k| !k.contains(":silk_")).collect();
+        assert!(other.is_empty(), "{name}: {other:?}");
+    }
+}
+
+/// The nets the board names must be KiCad's sheet netlist's: named by the design's own names, parity finds every
+/// labelled net in conflict.
+#[test]
+fn parity_finds_a_board_that_names_nets_otherwise() {
+    let Some(cli) = cli() else { return };
+    let (_s, board) = example("blinky");
+    let l = pcbc_stage::place::load(&board);
+    let p = l.sch.power.as_ref().unwrap();
+    let sheet = pcbc_sch::draw(&pcbc_sch::Inputs { design: &l.design, core: &l.sch.core, power: [&p.ground, &p.supply, &p.flag], title: &l.title });
+    let out = pcbc_place::place(&pcbc_place::Input {
+        design: &l.design,
+        compiled: l.compiled.as_ref(),
+        verdicts: &l.verdicts,
+        core: &l.layout.core,
+        title: &l.title,
+        fiducial_land: pcbc_stage::place::fiducial_land(&l.design),
+        net_names: None,
+    });
+    let (facts, report, _) = pcbc_stage::place::judge(&out, Some(&sheet), &cli);
+    assert!(report.parity.unwrap_or(0) > 0, "{facts:#?}");
+    assert!(facts.iter().any(|f| f.code == "place.parity" && f.message.contains("net_conflict")));
+}
+
+#[test]
+fn the_place_stage_replaces_its_files_whole_and_stamps_its_options() {
+    let (_s, board) = example("blinky");
+    let run = pcbc_stage::place::run(&board, &pcbc_stage::place::Options { kicad: false }, "0", "b");
+    assert!(run.ok(), "{:#?}", run.facts);
+    assert_eq!(run.stamp.options["kicad"], "no");
+    assert!(run.stamp.reads.keys().any(|k| k.ends_with("layout.core.star")));
+    assert!(run.stamp.reads.keys().any(|k| k.ends_with("blinky.star")));
+    let dir = board.parent().unwrap().join("layout/blinky/placed");
+    for f in ["layout.gen.star", "layout.kicad_pcb", "layout.kicad_dru", "layout.kicad_pro"] {
+        assert!(dir.join(f).is_file(), "{f}");
+    }
+    let first = std::fs::read(dir.join("layout.kicad_pcb")).unwrap();
+    let again = pcbc_stage::place::run(&board, &pcbc_stage::place::Options { kicad: false }, "0", "b");
+    assert!(again.ok());
+    assert_eq!(std::fs::read(dir.join("layout.kicad_pcb")).unwrap(), first);
+    assert_eq!(std::fs::read(dir.join(".pcbc/place/prev/layout.kicad_pcb")).unwrap(), first);
+    let dru = std::fs::read_to_string(dir.join("layout.kicad_dru")).unwrap();
+    assert!(dru.contains("(constraint edge_clearance (min 0.2mm))") && dru.contains("jlcpcb.com"), "{dru}");
+}

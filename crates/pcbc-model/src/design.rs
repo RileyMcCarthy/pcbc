@@ -233,6 +233,35 @@ impl Design {
     }
 }
 
+impl Design {
+    /// Each part's footprint as the board and the sheet name it in the project library: part key → (library name, the
+    /// source the board copies it from). Parts whose footprints share a name and a text share one entry (the first
+    /// part's source, by key); a footprint that shares a name with a different text is named `<name>~2`, `~3`, … in
+    /// key order, so one library id never stands for two footprints.
+    pub fn footprint_libs(&self) -> std::collections::BTreeMap<String, (String, String)> {
+        let mut parts: Vec<&crate::PartDef> = self.library.iter().filter(|p| p.footprint.is_some()).collect();
+        parts.sort_by(|a, b| a.key.cmp(&b.key));
+        // name -> [(text, assigned name, source)]
+        let mut seen: std::collections::BTreeMap<String, Vec<(String, String, String)>> = Default::default();
+        let mut out = std::collections::BTreeMap::new();
+        for p in parts {
+            let g = p.footprint.as_ref().expect("filtered");
+            let source = p.footprint_file.clone().unwrap_or_default();
+            let entries = seen.entry(g.name.clone()).or_default();
+            let assigned = match entries.iter().find(|(t, _, _)| *t == g.text) {
+                Some((_, n, s)) => (n.clone(), s.clone()),
+                None => {
+                    let n = if entries.is_empty() { g.name.clone() } else { format!("{}~{}", g.name, entries.len() + 1) };
+                    entries.push((g.text.clone(), n.clone(), source.clone()));
+                    (n, source)
+                }
+            };
+            out.insert(p.key.clone(), assigned);
+        }
+        out
+    }
+}
+
 impl Instance {
     /// The value the sheet and the board show: the instance's own (a passive's), else its part's, else the part's MPN,
     /// else its name. One rule, so KiCad's schematic parity matches the two.

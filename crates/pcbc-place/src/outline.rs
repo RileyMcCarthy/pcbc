@@ -138,6 +138,9 @@ pub fn fiducials(
 ) -> Fiducials {
     let mut facts = Vec::new();
     let mut feet = Vec::new();
+    // The placement box before any fiducial: candidates are named from the parts alone, so a fiducial pasted from gen
+    // as a Fiducial() line leaves the others where they stood.
+    let pb_parts = placed_box(scene);
     for d in pinned {
         let mut f = land.clone();
         f.reference = d.name.clone();
@@ -166,7 +169,9 @@ pub fn fiducials(
     let free = |s: Side| matches!(why.get(&s), Some(SideWhy::Fit));
     let r = land.keep.x1.max(land.keep.y1).max(-land.keep.x0).max(-land.keep.y0);
     let ins = inset(rule);
-    let pb = placed_box(scene).unwrap_or(*o);
+    let pb = pb_parts.unwrap_or(*o);
+    let pinned_at: Vec<(Nm, Nm)> = pinned.iter().map(|d| d.at_nm).collect();
+    let pinned_names: Vec<String> = pinned.iter().map(|d| d.name.clone()).collect();
     // A coordinate toward side s: inside a fixed side by the inset; outside everything placed on a free one.
     let coord = |s: Side| -> Nm {
         if free(s) {
@@ -215,6 +220,30 @@ pub fn fiducials(
                 Hit::Rects(Vec::new())
             }
         };
+        // Where this spot lands with the pinned fiducials left out (as the run that generated them saw it): a pinned one
+        // standing there fills the spot.
+        let free_of_pinned = |q: &Pose| -> Vec<crate::scene::Blocker> {
+            scene
+                .blocked(i, q)
+                .into_iter()
+                .filter(|b| !matches!(b, crate::scene::Blocker::Part(r) if pinned_names.contains(r)))
+                .collect()
+        };
+        let hit_unpinned = |q: &Pose| -> Hit {
+            let b = free_of_pinned(q);
+            if b.is_empty() {
+                Hit::Free
+            } else if b.iter().any(|x| matches!(x, crate::scene::Blocker::Edge(_))) && !free(toward) {
+                Hit::Wall
+            } else {
+                Hit::Rects(Vec::new())
+            }
+        };
+        let unpinned = if free_of_pinned(&p).is_empty() { Some(p) } else { walk(&f, p, dir, &world, &hit_unpinned) };
+        if unpinned.is_some_and(|q| pinned_at.contains(&q.at)) {
+            scene.pop_foot();
+            continue;
+        }
         let got = if scene.blocked(i, &p).is_empty() { Some(p) } else { walk(&f, p, dir, &world, &hit) };
         match got {
             Some(q) => {

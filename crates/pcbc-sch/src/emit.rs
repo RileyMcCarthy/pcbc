@@ -352,7 +352,7 @@ pub fn emit(
                 angle: p.orient.rot as f64,
                 mirror: p.orient.mirror.map_or(String::new(), |m| m.word().to_string()),
                 unit: sym.unit,
-                in_bom: true,
+                in_bom: sym.in_bom,
                 on_board: true,
                 uuid: uid(title, &format!("sym:{}", sym.key)),
                 fields,

@@ -9,6 +9,7 @@ pub mod design;
 pub mod fab;
 pub mod fact;
 pub mod geom;
+pub mod layout;
 pub mod num;
 pub mod part;
 pub mod prim;
@@ -20,11 +21,11 @@ pub mod verdict;
 
 pub use codes::{explain, CODES};
 pub use design::{Board, Bridge, BridgeKind, Design, Environment, Instance, Net, NetKind, Plane};
-pub use fab::{Assembly, FabLimits, FabProfile, ImpedanceRow, StackItem, Structure, Via, ViaFill, WidthStandard};
+pub use fab::{Assembly, FabLimits, FiducialRule, FabProfile, ImpedanceRow, StackItem, Structure, Via, ViaFill, WidthStandard};
 pub use fact::{Fact, Severity};
 pub use num::{Num, Source, Unit};
 pub use part::{
-    Device, JlcLand, Model3d, Pad, PartDef, PartKind, Pin, PinRole, Ratings, Registration, RegistrationStatus,
+    Device, FootprintGeom, JlcLand, Model3d, Pad, PartDef, PartKind, Pin, PinRole, Ratings, Registration, RegistrationStatus,
 };
 pub use spec::{merged, PadRef, ReqBody, Requirement, Subject};
 pub use stamp::{sha256, ReadLog, Stamp};

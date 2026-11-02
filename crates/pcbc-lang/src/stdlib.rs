@@ -17,6 +17,7 @@ const FOOTPRINTS: &[(&str, &str)] = &[
     ("C_0603_1608Metric.kicad_mod", include_str!("../std/footprints/C_0603_1608Metric.kicad_mod")),
     ("C_0805_2012Metric.kicad_mod", include_str!("../std/footprints/C_0805_2012Metric.kicad_mod")),
     ("C_1206_3216Metric.kicad_mod", include_str!("../std/footprints/C_1206_3216Metric.kicad_mod")),
+    ("Fiducial_1mm_Mask2mm.kicad_mod", include_str!("../std/footprints/Fiducial_1mm_Mask2mm.kicad_mod")),
 ];
 
 const SYMBOLS: &[(&str, &str)] = &[
@@ -42,8 +43,8 @@ pub fn names() -> Vec<String> {
     FILES.iter().map(|(p, _)| format!("@pcbc//{p}")).collect()
 }
 
-/// A vendored land, by file name.
-pub(crate) fn footprint(name: &str) -> Option<&'static str> {
+/// A vendored land, by file name (`@pcbc//footprints/<name>`).
+pub fn footprint(name: &str) -> Option<&'static str> {
     FOOTPRINTS.iter().find(|(p, _)| *p == name).map(|(_, t)| *t)
 }
 
@@ -57,5 +58,15 @@ pub(crate) fn land(prefix: &str, package: &str) -> Option<String> {
         _ => return None,
     };
     let name = format!("{prefix}_{package}_{metric}.kicad_mod");
+    footprint(&name).map(|_| name)
+}
+
+/// KiCad's fiducial land for a copper dot and mask opening across (mm), when pcbc vendors it: its file name.
+pub fn fiducial_land(copper_mm: f64, mask_mm: f64) -> Option<String> {
+    let num = |v: f64| {
+        let s = format!("{v}");
+        s.trim_end_matches(".0").to_string()
+    };
+    let name = format!("Fiducial_{}mm_Mask{}mm.kicad_mod", num(copper_mm), num(mask_mm));
     footprint(&name).map(|_| name)
 }

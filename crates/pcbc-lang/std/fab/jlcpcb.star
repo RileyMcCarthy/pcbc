@@ -25,10 +25,19 @@ _VIA_2L = "JLC's base-price via (owner, 2026-10-31, 'per JLC's base price'): the
 _MASK_1OZ = _CAPS + ": 'Soldermask bridge 1oz: Min. pad spacing: 0.10 mm (green, red, yellow, blue, purple)' and '0.13 mm (black, white)': the profile names no mask colour, so its limit is the one every colour JLC offers holds, 0.13 mm"
 _REFIT = "re-fitted on the thickness-corrected coupled pair, docs/impedance.md (2026-10-26): the geometric mean over the stack's two JLC diff rows"
 
+_FIDUCIALS_PAGE = "https://jlcpcb.com/help/article/how-to-add-edge-rails-fiducials-for-pcb-assembly-order, read 2026-11-01"
+
 _ASSEMBLY = {
     "service": "JLCPCB SMT",
     "requires_lcsc": True,
     "source": "JLCPCB SMT assembly places a BOM line by its LCSC part number; a part with none is not placed by it",
+    "fiducials": {
+        "copper_mm": 1.0,
+        "mask_mm": 2.0,
+        "count_min": 3,
+        "edge_min_mm": 3.35,
+        "source": _FIDUCIALS_PAGE + ": 'Edge rails and fiducials are required for standard PCB assembly at JLCPCB'; 'The recommended diameter of a fiducial marker is 1 mm'; 'The solder mask opening should be twice the diameter of the exposed copper pad'; 'Three to four fiducial markers should be placed along the board edges'; 'Fiducial markers must maintain a minimum clearance of 3.35 mm from the board edge, including the fiducial keep-out area'",
+    },
 }
 
 _OUTER_1OZ = 0.035

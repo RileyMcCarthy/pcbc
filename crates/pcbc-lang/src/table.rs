@@ -61,6 +61,10 @@ pub enum Ty {
     Point,
     /// A whole number of degrees, one of these.
     Angle(&'static [i64]),
+    /// A box `(x0, y0, x1, y1)` in millimetres, either sign, with x0 < x1 and y0 < y1.
+    Box4,
+    /// `"all"` (every copper layer), or a list of copper layer names.
+    Layers,
 }
 
 impl Ty {
@@ -93,6 +97,8 @@ impl Ty {
             Ty::Counts => "list of whole numbers".into(),
             Ty::Point => "(x, y) in mm".into(),
             Ty::Angle(a) => format!("degrees, one of {}", a.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")),
+            Ty::Box4 => "(x0, y0, x1, y1) in mm, x0 < x1 and y0 < y1".into(),
+            Ty::Layers => "\"all\", or a list of copper layer names".into(),
         }
     }
 
@@ -133,6 +139,8 @@ impl Ty {
             Ty::Counts => json!({ "kind": "list", "of": { "kind": "integer", "min": 0 } }),
             Ty::Point => json!({ "kind": "tuple", "len": 2, "of": { "kind": "number", "unit": "mm" } }),
             Ty::Angle(a) => json!({ "kind": "integer", "unit": "deg", "enum": a }),
+            Ty::Box4 => json!({ "kind": "tuple", "len": 4, "of": { "kind": "number", "unit": "mm" } }),
+            Ty::Layers => json!({ "kind": "layers", "one_of": ["\"all\"", { "kind": "list", "of": { "kind": "string" } }] }),
         }
     }
 }
@@ -214,6 +222,8 @@ pub enum Role {
     PartFile,
     /// A decision of `schematic.core.star` (docs/rust-architecture.md §15): only that file states it.
     Schematic,
+    /// A decision of `layout.core.star` (docs/rust-architecture.md §18.2): only that file states it.
+    Layout,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -238,10 +248,19 @@ const NET_KINDS: &[&str] = &["signal", "switch", "analog"];
 pub const VIA_FILL: &[&str] = &["none", "I", "II", "III", "IV", "V", "VI", "VII"];
 pub const PASSIVE_PACKAGES: &[&str] = &["0402", "0603", "0805", "1206"];
 
+const FIDUCIAL_KEYS: &[Field] = &[
+    req("copper_mm", Ty::Num(Unit::Mm), "the fiducial's copper dot, across"),
+    req("mask_mm", Ty::Num(Unit::Mm), "its solder-mask opening, across"),
+    req("count_min", Ty::Count, "how many the board carries at least"),
+    req("edge_min_mm", Ty::Num(Unit::Mm), "the least distance from a fiducial's centre to the board edge"),
+    req("source", Ty::Text, "the assembly service's page"),
+];
+
 const ASSEMBLY_KEYS: &[Field] = &[
     req("service", Ty::Text, "the assembly service"),
     req("requires_lcsc", Ty::Bool, "every SMT part names its LCSC number"),
     req("source", Ty::Text, "where the rule comes from"),
+    opt("fiducials", Ty::Record(FIDUCIAL_KEYS), "the fiducials the service places by, cited (absent: the place stage places none and says so)"),
 ];
 
 const ROW_KEYS: &[Field] = &[
@@ -898,6 +917,78 @@ pub const STATEMENTS: &[Stmt] = &[
             opt("rotate", Ty::Angle(&[0, 90, 180, 270]), "degrees counter-clockwise from upright"),
         ],
         elsewhere: &[("jog", "not in the Rust sheet: a turned stub is turn= (a side) and run= (mm)")],
+    },
+    Stmt {
+        name: "Place",
+        role: Role::Layout,
+        subject: "layout",
+        doc: "A part's place on the board, by one form: at= (its origin, a lock on the 0.05 mm grid), box terms (left= or right=, and top= or bottom=: its courtyard's edges at those frame coordinates, a lock resolved onto the grid away from the written side), edge= (flush with that side of the outline, or docked as that side of a derived one, its pads at least the fab's edge clearance inside, along it at left=/right= or top=/bottom=, else centred on what was placed before it; turned to face out unless rotate=), or to= (a relation: its pad on that pin's net as near the pin as is legal, on side= of the target when given). Frame coordinates: mm, x right, y down, one meaning whether the outline is declared or derived. rotate= is degrees counter-clockwise. Every part this file names keeps its line; a part it does not name is the generator's first draft.",
+        positional: &[req("key", Ty::Text, "the part's reference")],
+        variadic: None,
+        named: &[
+            opt("at", Ty::Point, "the origin in frame mm (x right, y down), on the 0.05 mm grid"),
+            opt("left", Ty::Real(Unit::Mm), "the courtyard's left edge at this frame x (with top= or bottom=; with edge=top/bottom, the along-edge position)"),
+            opt("right", Ty::Real(Unit::Mm), "the courtyard's right edge at this frame x"),
+            opt("top", Ty::Real(Unit::Mm), "the courtyard's top edge at this frame y"),
+            opt("bottom", Ty::Real(Unit::Mm), "the courtyard's bottom edge at this frame y"),
+            opt("edge", Ty::Word(pcbc_model::sch::Side::WORDS), "the side of the board the part stands on, facing out"),
+            opt("to", Ty::Text, "REF.PIN the part's pad on that pin's net stands by"),
+            opt("side", Ty::Word(pcbc_model::sch::Side::WORDS), "with to=: the side of the target the part stands on"),
+            opt("rotate", Ty::Angle(&[0, 90, 180, 270]), "degrees counter-clockwise (absent: a lock is 0; edge= faces out; to= and the draft choose)"),
+        ],
+        elsewhere: &[
+            ("rot", "rotate= (0, 90, 180 or 270)"),
+            ("toward", "side= (the side of the target a to= part stands on)"),
+            ("position", "dropped: every Place is in frame coordinates"),
+            ("from_box", "at= is the origin; box terms are the courtyard"),
+            ("locked", "every Place in layout.core.star is a lock or a relation; the board writer locks them in KiCad"),
+            ("reason", "a comment (# ...) on the line"),
+            ("layer", "front side only: pcbc prints no back silkscreen and places no back CPL (direction §4c)"),
+            ("gap", "no courtyard gap: courtyards may not overlap (KiCad's courtyard rule); a spacing is physics in the board file"),
+            ("overhang", "not in the Rust layout: an edge part's pads stay the fab's edge clearance inside"),
+            ("margin_left", "a box term is one courtyard edge at a frame coordinate"),
+            ("amps", "the board file: Path(amps=)"),
+            ("max_nh", "the board file: Loop(max_nh=)"),
+            ("length_mm", "the board file: Path/Pair/Bus(length_mm=)"),
+        ],
+    },
+    Stmt {
+        name: "Keepout",
+        role: Role::Layout,
+        subject: "layout",
+        doc: "A KiCad rule area: a box in frame mm where what no= names may not go, on the copper layers= names. Nothing is forbidden silently: no= is required. A keepout naming footprints keeps every courtyard out; one that reaches as far out as every courtyard fixes that side of a derived outline at its face.",
+        positional: &[req("name", Ty::Text, "the rule area's name")],
+        variadic: None,
+        named: &[
+            req("box", Ty::Box4, "(x0, y0, x1, y1) in frame mm"),
+            req("no", Ty::Strs, "what may not go there: tracks, vias, pads, copperpour, footprints (KiCad's rule-area words)"),
+            req("layers", Ty::Layers, "\"all\" (every copper layer), or the copper layers it holds on"),
+        ],
+        elsewhere: &[("left", "box=(x0, y0, x1, y1) in frame mm"), ("width", "box=(x0, y0, x1, y1) in frame mm")],
+    },
+    Stmt {
+        name: "Outline",
+        role: Role::Layout,
+        subject: "layout",
+        doc: "A declared board outline: a rectangle width x height mm whose top-left corner is at= in the frame. With none, the outline is derived from the placement (sides with edge parts at their line, sides a keepout reaches at its face, the rest round what is placed) and written to layout.gen.star; pasting that line freezes it.",
+        positional: &[],
+        variadic: None,
+        named: &[
+            req("at", Ty::Point, "the top-left corner in frame mm, on the 0.05 mm grid"),
+            req("width", Ty::Num(Unit::Mm), "mm, a whole number of 0.05 mm steps"),
+            req("height", Ty::Num(Unit::Mm), "mm, a whole number of 0.05 mm steps"),
+        ],
+        elsewhere: &[],
+    },
+    Stmt {
+        name: "Fiducial",
+        role: Role::Layout,
+        subject: "layout",
+        doc: "One fiducial pinned at at= (its centre, on the 0.05 mm grid). The place stage places the fab profile's fiducials itself; gen writes one line per fiducial, and a line copied here pins it.",
+        positional: &[req("name", Ty::Text, "the fiducial's reference (FID1)")],
+        variadic: None,
+        named: &[req("at", Ty::Point, "its centre in frame mm, on the 0.05 mm grid")],
+        elsewhere: &[],
     },
 ];
 

@@ -44,6 +44,7 @@ pub(crate) fn statement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Bui
         "Copper" | "Dielectric" => Ok(Ret::Stack(stack_layer(b))),
         "Component" => component(ctx, b, at),
         name if name.starts_with("Sch") => crate::sch::statement(ctx, b, at),
+        "Place" | "Keepout" | "Outline" | "Fiducial" => crate::layout::statement(ctx, b, at),
         _ => requirement(ctx, b, at, trace),
     }
 }
@@ -385,6 +386,20 @@ fn fab(b: &Bound, at: Span) -> Result<FabProfile, BuildError> {
                 service: get("service").and_then(Lit::as_str).unwrap_or_default().into(),
                 requires_lcsc: matches!(get("requires_lcsc"), Some(Lit::Bool(true))),
                 cite: get("source").and_then(Lit::as_str).unwrap_or_default().into(),
+                fiducials: match get("fiducials") {
+                    Some(Lit::Dict(f)) => {
+                        let g = |k: &str| f.iter().find(|(key, _)| key == k).map(|(_, v)| v);
+                        let n = |k: &str| g(k).and_then(Lit::as_f64).unwrap_or_default();
+                        Some(pcbc_model::FiducialRule {
+                            copper_mm: n("copper_mm"),
+                            mask_mm: n("mask_mm"),
+                            count_min: n("count_min") as u32,
+                            edge_min_mm: n("edge_min_mm"),
+                            cite: g("source").and_then(Lit::as_str).unwrap_or_default().into(),
+                        })
+                    }
+                    _ => None,
+                },
             })
         }
         _ => None,
@@ -784,11 +799,21 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
     let mut pads: Vec<Pad> = Vec::new();
     let mut footprint_lcsc = None;
     let mut models = Vec::new();
+    let mut geom = None;
     let footprint_file = spec.footprint.clone().map(Ok).unwrap_or_else(|| only_file(ctx, &dir, ".kicad_mod"));
     match &footprint_file {
         Ok(f) => {
-            match shared.read(&dir.join(f)).and_then(|t| pcbc_kicad::read_footprint(&t).map_err(|e| e.to_string())) {
-                Ok(fp) => {
+            match shared
+                .read(&dir.join(f))
+                .and_then(|t| pcbc_kicad::read_footprint(&t).map(|fp| (fp, t)).map_err(|e| e.to_string()))
+            {
+                Ok((fp, text)) => {
+                    geom = Some(pcbc_model::FootprintGeom {
+                        name: fp.name.clone(),
+                        text,
+                        courtyard: fp.courtyard,
+                        body: fp.body,
+                    });
                     pads = fp.pads;
                     footprint_lcsc = fp.lcsc_part;
                     models = models_3d(ctx, &dir, &fp.models);
@@ -875,6 +900,7 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
         footprint_file: rel(&footprint_file),
         pins,
         pads,
+        footprint: geom,
         body_mm: spec.body_mm,
         symmetric: spec.symmetric.clone(),
         spice_model: spec.spice_model.clone(),
@@ -1035,8 +1061,15 @@ fn passive(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
     ctx.shared.reads.borrow_mut().insert(land_path.clone(), crate::ctx::sha256(land_text.as_bytes()));
     let mut design = ctx.shared.design.borrow_mut();
     if !ctx.shared.has_part(&key) {
-        let pads = pcbc_kicad::read_footprint_pads(land_text)
-            .map_err(|e| err("part.footprint", format!("{land_path}: {e}")))?;
+        let fp =
+            pcbc_kicad::read_footprint(land_text).map_err(|e| err("part.footprint", format!("{land_path}: {e}")))?;
+        let geom = pcbc_model::FootprintGeom {
+            name: fp.name.clone(),
+            text: land_text.to_string(),
+            courtyard: fp.courtyard,
+            body: fp.body,
+        };
+        let pads = fp.pads;
         let pin = |n: &str| Pin {
             name: n.into(),
             pads: vec![n.into()],
@@ -1061,6 +1094,7 @@ fn passive(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
             footprint_file: Some(land_path),
             pins: vec![pin("1"), pin("2")],
             pads,
+            footprint: Some(geom),
             body_mm: None,
             symmetric: None,
             spice_model: None,

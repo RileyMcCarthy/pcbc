@@ -40,6 +40,8 @@ pub(crate) struct Shared {
     pub part_globals: Globals,
     /// What `schematic.core.star` records (`Mode::SchCore`).
     pub sch: RefCell<pcbc_model::sch::SchCore>,
+    /// What `layout.core.star` records (`Mode::LayoutCore`).
+    pub layout: RefCell<pcbc_model::layout::LayoutCore>,
 }
 
 /// The message of an error whose fact is already recorded: whoever catches it records nothing more.
@@ -58,6 +60,8 @@ pub(crate) enum Mode {
     Part,
     /// `schematic.core.star`: only the schematic's decisions (docs/rust-architecture.md §15).
     SchCore,
+    /// `layout.core.star`: only the placement's decisions (docs/rust-architecture.md §18.2).
+    LayoutCore,
 }
 
 #[derive(ProvidesStaticType)]
@@ -192,13 +196,58 @@ impl Ctx {
                     "part.star: {name}() is a board statement; part.star declares one Component()"
                 )));
             }
-            (Mode::Board | Mode::Library(_) | Mode::SchCore, Role::PartFile) => {
+            (Mode::Board | Mode::Library(_) | Mode::SchCore | Mode::LayoutCore, Role::PartFile) => {
                 return Err(other(format!("{name}() is part.star's; a board loads a part with part(\"dir\")")));
             }
             (Mode::Library(file), Role::Schematic) => {
                 return Err(other(format!(
                     "{file}: {name}() at the top level of a loaded file; a loaded file defines values and functions, and schematic.core.star states the sheet's decisions"
                 )));
+            }
+            (Mode::Library(file), Role::Layout) => {
+                return Err(other(format!(
+                    "{file}: {name}() at the top level of a loaded file; a loaded file defines values and functions, and layout.core.star states the placement's decisions"
+                )));
+            }
+            (Mode::Board, Role::Layout) => {
+                let f = Fact::error(
+                    "lang.layout_in_board",
+                    format!("{name}() is placement; the board file holds the circuit and its physics, and the placement's decisions are layout.core.star's, beside it"),
+                )
+                .at(Some(at))
+                .trace(trace);
+                self.shared.fact(f);
+                return Ok(Value::new_none());
+            }
+            (Mode::SchCore, Role::Layout) => {
+                let f = Fact::error(
+                    "lang.layout_in_schematic",
+                    format!("{name}() is placement; schematic.core.star holds the sheet's decisions, and the placement's are layout.core.star's"),
+                )
+                .at(Some(at))
+                .trace(trace);
+                self.shared.fact(f);
+                return Ok(Value::new_none());
+            }
+            (Mode::LayoutCore, Role::Circuit | Role::Requirement | Role::Board) => {
+                let f = Fact::error(
+                    "lang.board_in_layout",
+                    format!("{name}() is the board file's; layout.core.star holds the placement's decisions only (Place, Keepout, Outline, Fiducial)"),
+                )
+                .at(Some(at))
+                .trace(trace);
+                self.shared.fact(f);
+                return Ok(Value::new_none());
+            }
+            (Mode::LayoutCore, Role::Schematic) => {
+                let f = Fact::error(
+                    "lang.schematic_in_layout",
+                    format!("{name}() is the sheet's; schematic.core.star holds it, and layout.core.star the placement's decisions"),
+                )
+                .at(Some(at))
+                .trace(trace);
+                self.shared.fact(f);
+                return Ok(Value::new_none());
             }
             (Mode::Board, Role::Schematic) => {
                 let f = Fact::error(

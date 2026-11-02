@@ -228,6 +228,18 @@ fn check_as(call: &str, f: &Field, v: &Lit) -> Result<(), BindError> {
             matches!(v, Lit::List(items) if items.len() == 2 && items.iter().all(|i| i.as_f64().is_some_and(f64::is_finite)))
         }
         Ty::Angle(set) => matches!(v, Lit::Int(i) if set.contains(i)),
+        Ty::Box4 => match v {
+            Lit::List(items) if items.len() == 4 => {
+                let n: Vec<f64> = items.iter().filter_map(Lit::as_f64).filter(|x| x.is_finite()).collect();
+                n.len() == 4 && n[0] < n[2] && n[1] < n[3]
+            }
+            _ => false,
+        },
+        Ty::Layers => match v {
+            Lit::Str(s) => s == "all",
+            Lit::List(items) => !items.is_empty() && items.iter().all(|i| matches!(i, Lit::Str(s) if !s.trim().is_empty())),
+            _ => false,
+        },
     };
     if ok {
         Ok(())

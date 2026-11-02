@@ -925,3 +925,19 @@ fn pins_too_close_on_superset_copper_stop_the_build() {
     assert_eq!(f.severity, pcbc_model::Severity::Error);
     assert!(f.message.contains("the build stops"), "{}", f.message);
 }
+
+/// A rail's decoupling-loop budget is V = L di/dt solved for L: 3V3's 30 mV over a 0.1 A step in 100 ns is
+/// 30 · 100 / (1000 · 0.1) = 30 nH; a rail that leaves out its step is not derived and names what is missing.
+#[test]
+fn a_rails_loop_budget_is_its_ripple_over_its_step() {
+    let out = compile("jlcpcb_2l_1oz", "VX = Power(\"VX\")\nRail(\"VX\", nominal = 1.8, tol_pct = 3, ripple_mv = 20, source = \"x\")\n");
+    let rail = |net: &str| out.compiled.rails.iter().find(|r| r.net == net).unwrap();
+    let d = rail("3V3").loop_max_nh.derived().expect("derived");
+    assert!((d.value - 30.0).abs() < 1e-12, "{d:?}");
+    assert_eq!(d.inputs.len(), 3);
+    assert!((value(&rail("VIN").loop_max_nh) - 100.0).abs() < 1e-12);
+    match &rail("VX").loop_max_nh {
+        Outcome::NotDerived { missing, .. } => assert_eq!(missing, &["Rail(step_a=)", "Rail(step_ns=)"]),
+        o => panic!("{o:?}"),
+    }
+}

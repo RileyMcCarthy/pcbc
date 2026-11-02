@@ -170,6 +170,20 @@ pub struct Assembly {
     /// Every SMT part carries the service's part number (`lcsc=` for JLCPCB).
     pub requires_lcsc: bool,
     pub cite: String,
+    /// The fiducials the service places by; None when the profile states none.
+    #[serde(default)]
+    pub fiducials: Option<FiducialRule>,
+}
+
+/// The fiducials an assembly service places by, from its own page: the copper dot and its mask opening across, how
+/// many, and the least distance from a centre to the board edge.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FiducialRule {
+    pub copper_mm: f64,
+    pub mask_mm: f64,
+    pub count_min: u32,
+    pub edge_min_mm: f64,
+    pub cite: String,
 }
 
 /// What the fab puts inside a via barrel, as IPC-4761 names it (`VII`: filled and capped, the only type a pad may sit

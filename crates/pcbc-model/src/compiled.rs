@@ -261,6 +261,15 @@ pub struct PinSpacing {
     pub not_judged: Vec<String>,
 }
 
+/// A rail's decoupling-loop budget: the inductance a loop between the rail and its return may have so a load step of
+/// `step_a` within `step_ns` moves the rail by no more than `ripple_mv` (V = L di/dt, so L <= dV dt / dI).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompiledRail {
+    pub req: String,
+    pub net: String,
+    pub loop_max_nh: Outcome,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Compiled {
     pub width_standard: WidthStandard,
@@ -272,4 +281,7 @@ pub struct Compiled {
     pub timing: Vec<CompiledTiming>,
     pub ratings: Vec<RatingCheck>,
     pub pin_spacing: Vec<PinSpacing>,
+    /// Every rail's decoupling-loop budget.
+    #[serde(default)]
+    pub rails: Vec<CompiledRail>,
 }

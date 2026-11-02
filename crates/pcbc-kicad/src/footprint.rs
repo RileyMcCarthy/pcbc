@@ -20,9 +20,14 @@ impl std::error::Error for FootprintError {}
 /// footprint is JLC's own for that number), and the 3D models it names.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Footprint {
+    /// The footprint's own name (`(footprint "NAME" …)`).
+    pub name: String,
     pub pads: Vec<Pad>,
     pub lcsc_part: Option<String>,
     pub models: Vec<String>,
+    /// The box of its `F.CrtYd` drawings, and of its `F.Fab` drawings, in its own frame (mm: x0, y0, x1, y1).
+    pub courtyard: Option<(f64, f64, f64, f64)>,
+    pub body: Option<(f64, f64, f64, f64)>,
 }
 
 /// Every pad of a KiCad 6+ footprint, in file order. A KiCad 5 `(module` file is refused: it cannot be placed.
@@ -255,7 +260,66 @@ pub fn read_footprint(text: &str) -> Result<Footprint, FootprintError> {
     }
     let lcsc_part = property(&fp, "LCSC Part").map(|v| v.to_uppercase());
     let models = fp.children("model").filter_map(|m| m.arg(0)).map(str::to_string).collect();
-    Ok(Footprint { pads, lcsc_part, models })
+    let name = fp.arg(0).unwrap_or_default().to_string();
+    Ok(Footprint {
+        name,
+        pads,
+        lcsc_part,
+        models,
+        courtyard: layer_box(&fp, "F.CrtYd"),
+        body: layer_box(&fp, "F.Fab"),
+    })
+}
+
+/// The box of every drawing (`fp_line`, `fp_rect`, `fp_circle`, `fp_arc`, `fp_poly`) a footprint has on `layer`, in
+/// its own frame, its strokes left out (a courtyard is its centre line, as KiCad's courtyard test reads it).
+pub fn layer_box(fp: &Sexp, layer: &str) -> Option<(f64, f64, f64, f64)> {
+    let mut b: Option<(f64, f64, f64, f64)> = None;
+    let mut add = |(x, y): (f64, f64)| {
+        b = Some(match b {
+            None => (x, y, x, y),
+            Some((x0, y0, x1, y1)) => (x0.min(x), y0.min(y), x1.max(x), y1.max(y)),
+        });
+    };
+    for g in fp.items() {
+        let head = g.head().unwrap_or_default();
+        if !matches!(head, "fp_line" | "fp_rect" | "fp_circle" | "fp_arc" | "fp_poly") {
+            continue;
+        }
+        if g.child("layer").and_then(|l| l.arg(0)) != Some(layer) {
+            continue;
+        }
+        let pt = |h: &str| g.child(h).and_then(pair);
+        match head {
+            "fp_circle" => {
+                if let (Some(c), Some(e)) = (pt("center"), pt("end")) {
+                    let r = (e.0 - c.0).hypot(e.1 - c.1);
+                    add((c.0 - r, c.1 - r));
+                    add((c.0 + r, c.1 + r));
+                }
+            }
+            "fp_arc" => {
+                if let (Some(a), Some(m), Some(e)) = (pt("start"), pt("mid"), pt("end")) {
+                    for p in arc_outside(a, m, e) {
+                        add(p);
+                    }
+                }
+            }
+            "fp_poly" => {
+                for p in g.child("pts").map(|ps| ps.children("xy").filter_map(pair).collect::<Vec<_>>()).unwrap_or_default() {
+                    add(p);
+                }
+            }
+            _ => {
+                for h in ["start", "end"] {
+                    if let Some(p) = pt(h) {
+                        add(p);
+                    }
+                }
+            }
+        }
+    }
+    b
 }
 
 #[cfg(test)]

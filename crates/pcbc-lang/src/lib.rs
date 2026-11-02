@@ -6,6 +6,7 @@
 mod build;
 mod builtins;
 mod ctx;
+mod layout;
 pub mod lit;
 mod sch;
 mod stdlib;
@@ -22,8 +23,10 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
+pub use layout::{layout_from_text, load_layout, LayoutLoad, CORE_FILE as LAYOUT_CORE_FILE};
 pub use sch::{load_schematic, SchLoad};
 pub use stdlib::file as stdlib_file;
+pub use stdlib::{fiducial_land, footprint as stdlib_footprint};
 pub use stdlib::names as stdlib_names;
 
 pub(crate) fn shared(root: &Path, source: String) -> Rc<Shared> {
@@ -39,6 +42,7 @@ pub(crate) fn shared(root: &Path, source: String) -> Rc<Shared> {
         board_globals: GlobalsBuilder::standard().with(builtins::board_builtins).with(builtins::board_values).build(),
         part_globals: GlobalsBuilder::standard().with(builtins::part_builtins).build(),
         sch: RefCell::new(Default::default()),
+        layout: RefCell::new(Default::default()),
     })
 }
 

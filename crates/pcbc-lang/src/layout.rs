@@ -1,0 +1,274 @@
+//! `layout.core.star` → `LayoutCore` (docs/rust-architecture.md §18.2). The file beside the board holds the placement's
+//! decisions only; it is read with its own read log, so editing it re-places the board and never makes the sheet stale.
+//! Each statement is checked alone here (one form per line, the 0.05 mm grid, `REF.PIN`, one line per key); what needs
+//! the circuit (a reference, a pin, a net) is the place stage's (`pcbc-place`).
+
+use crate::build::{err, BuildError, Built};
+use crate::ctx::{display_path, evaluate, normalize, Ctx, Mode, Ret, Shared, RECORDED};
+use crate::lit::{Bound, Lit};
+use pcbc_model::layout::{
+    grid_nearest, mm_text, nm, on_grid, Anchor, BoxTerm, FiducialDecl, Keepout, KeepoutWord, LayoutCore, OutlineDecl,
+    Place, Rect, Side, Turn, GRID_MM,
+};
+use pcbc_model::{Fact, ReadLog, Span};
+use std::path::Path;
+use std::rc::Rc;
+
+/// The layout core file's name, beside the board file.
+pub const CORE_FILE: &str = "layout.core.star";
+
+/// What the place stage reads beside the design: the core's decisions, the facts its lines give, its own read log.
+#[derive(Clone, Debug)]
+pub struct LayoutLoad {
+    pub core: LayoutCore,
+    pub facts: Vec<Fact>,
+    pub reads: ReadLog,
+}
+
+fn twice(what: &str, line: u32) -> BuildError {
+    err(
+        "place.duplicate",
+        format!("{what} is already written at {CORE_FILE}:{line}; one line per key, and pcbc does not pick between them"),
+    )
+}
+
+/// A point that must be on the 0.05 mm grid: off it is `place.grid`, naming the nearest point on it.
+fn grid_point(b: &Bound, name: &str, what: &str) -> Result<Option<(i64, i64)>, BuildError> {
+    let Some(Lit::List(items)) = b.lit(name) else { return Ok(None) };
+    let (x, y) = (items[0].as_f64().unwrap_or(0.0), items[1].as_f64().unwrap_or(0.0));
+    let (xn, yn) = (nm(x), nm(y));
+    if on_grid(xn) && on_grid(yn) {
+        return Ok(Some((xn, yn)));
+    }
+    let (gx, gy) = (grid_nearest(xn), grid_nearest(yn));
+    Err(err(
+        "place.grid",
+        format!(
+            "{what}: {name}=({x}, {y}) is off the {GRID_MM} mm placement grid; the nearest point on it is ({}, {}), {:+} mm in x and {:+} mm in y from there. Every origin sits on the grid (direction §5d), and one a line writes is never moved onto it",
+            mm_text(gx),
+            mm_text(gy),
+            (gx - xn) as f64 / 1e6,
+            (gy - yn) as f64 / 1e6
+        ),
+    ))
+}
+
+fn grid_length(b: &Bound, name: &str, what: &str) -> Result<i64, BuildError> {
+    let v = b.num(name).unwrap_or(0.0);
+    let n = nm(v);
+    if on_grid(n) {
+        Ok(n)
+    } else {
+        Err(err(
+            "place.grid",
+            format!(
+                "{what}: {name}={v} is no whole number of {GRID_MM} mm steps (the nearest is {})",
+                mm_text(grid_nearest(n))
+            ),
+        ))
+    }
+}
+
+/// `REF.PIN`, each part non-empty.
+fn pin_ref(what: &str, v: &str) -> Result<String, BuildError> {
+    let v = v.trim();
+    match v.split_once('.') {
+        Some((k, p)) if !k.is_empty() && !p.is_empty() => Ok(v.to_string()),
+        _ => Err(err("place.pin_ref", format!("{what}: to={v:?} is not REF.PIN (\"U1.VIN\", \"J1.3\")"))),
+    }
+}
+
+fn place(core: &LayoutCore, b: &Bound, at: Span) -> Result<Place, BuildError> {
+    let key = b.str("key").map(|s| s.trim().to_string()).unwrap_or_default();
+    let what = format!("Place({key:?})");
+    if let Some(o) = core.places.iter().find(|p| p.key == key) {
+        return Err(twice(&what, o.at.line));
+    }
+    let has = |k: &str| b.lit(k).is_some();
+    let terms: Vec<&str> = ["left", "right", "top", "bottom"].into_iter().filter(|k| has(k)).collect();
+    let forms: Vec<&str> = [("at", has("at")), ("box terms", !terms.is_empty() && !has("edge")), ("edge", has("edge")), ("to", has("to"))]
+        .into_iter()
+        .filter(|(_, on)| *on)
+        .map(|(n, _)| n)
+        .collect();
+    let anchors = |m: String| err("place.anchors", format!("{what}: {m}"));
+    if forms.len() > 1 {
+        return Err(anchors(format!(
+            "{} are {} forms of place; a Place takes one (at=, box terms, edge=, or to=)",
+            forms.join(" and "),
+            forms.len()
+        )));
+    }
+    if has("side") && !has("to") {
+        return Err(anchors("side= belongs to to= (the side of the target the part stands on)".into()));
+    }
+    let term = |k: &str| -> BoxTerm {
+        BoxTerm { side: Side::parse(k).unwrap_or(Side::Left), at: nm(b.num(k).unwrap_or(0.0)) }
+    };
+    let rotate = b.int("rotate").and_then(Turn::of_degrees);
+    let anchor = match forms.first().copied() {
+        Some("at") => {
+            let (x, y) = grid_point(b, "at", &what)?.unwrap_or_default();
+            Anchor::At { x, y }
+        }
+        Some("edge") => {
+            let side = b.str("edge").and_then(Side::parse).unwrap_or(Side::Left);
+            let along_words: &[&str] =
+                if matches!(side, Side::Top | Side::Bottom) { &["left", "right"] } else { &["top", "bottom"] };
+            if terms.len() > 1 || terms.iter().any(|t| !along_words.contains(t)) {
+                return Err(anchors(format!(
+                    "edge={:?} takes at most one along-edge term ({}), and this line writes {}",
+                    side.word(),
+                    along_words.iter().map(|w| format!("{w}=")).collect::<Vec<_>>().join(" or "),
+                    terms.iter().map(|t| format!("{t}=")).collect::<Vec<_>>().join(", ")
+                )));
+            }
+            Anchor::Edge { side, along: terms.first().map(|t| term(t)) }
+        }
+        Some("to") => {
+            let target = pin_ref(&what, b.str("to").unwrap_or_default())?;
+            Anchor::To { target, side: b.str("side").and_then(Side::parse) }
+        }
+        Some(_) => {
+            let x: Vec<&&str> = terms.iter().filter(|t| matches!(**t, "left" | "right")).collect();
+            let y: Vec<&&str> = terms.iter().filter(|t| matches!(**t, "top" | "bottom")).collect();
+            if x.len() != 1 || y.len() != 1 {
+                return Err(anchors(format!(
+                    "box terms take one per axis, left= or right= and top= or bottom=; this line writes {}",
+                    terms.iter().map(|t| format!("{t}=")).collect::<Vec<_>>().join(", ")
+                )));
+            }
+            Anchor::Box { x: term(x[0]), y: term(y[0]) }
+        }
+        None => {
+            return Err(anchors(
+                "names no place: write at=, box terms (left=/right= and top=/bottom=), edge=, or to= (a part with no line is the generator's draft)"
+                    .into(),
+            ))
+        }
+    };
+    Ok(Place { key, anchor, rotate, at })
+}
+
+pub(crate) fn statement(ctx: &Ctx, b: &Bound, at: Span) -> Built {
+    if ctx.mode != Mode::LayoutCore {
+        return Err(err("lang.layout_in_board", format!("{}() belongs in {CORE_FILE}", b.stmt.name)));
+    }
+    let mut core = ctx.shared.layout.borrow_mut();
+    let text = |n: &str| b.str(n).map(|s| s.trim().to_string()).unwrap_or_default();
+    match b.stmt.name {
+        "Place" => {
+            let p = place(&core, b, at)?;
+            core.places.push(p);
+        }
+        "Keepout" => {
+            let name = text("name");
+            let what = format!("Keepout({name:?})");
+            if let Some(o) = core.keepouts.iter().find(|k| k.name == name) {
+                return Err(twice(&what, o.at.line));
+            }
+            let words = b.strs("no").unwrap_or_default();
+            let mut no: Vec<KeepoutWord> = Vec::new();
+            for w in &words {
+                match KeepoutWord::parse(w.trim()) {
+                    Some(k) if !no.contains(&k) => no.push(k),
+                    Some(_) => return Err(err("place.keepout", format!("{what}: no= names {w} twice"))),
+                    None => {
+                        return Err(err(
+                            "place.keepout",
+                            format!("{what}: no= names {w:?}; KiCad's rule-area words are {}", KeepoutWord::WORDS.join(", ")),
+                        ))
+                    }
+                }
+            }
+            if no.is_empty() {
+                return Err(err("place.keepout", format!("{what}: no= is empty; a rule area forbids something")));
+            }
+            no.sort();
+            let layers = match b.lit("layers") {
+                Some(Lit::List(items)) => items.iter().filter_map(Lit::as_str).map(|s| s.trim().to_string()).collect(),
+                _ => Vec::new(),
+            };
+            let Some(Lit::List(bx)) = b.lit("box") else { return Err(err("lang.missing_argument", format!("{what}: box="))) };
+            let v: Vec<f64> = bx.iter().map(|x| x.as_f64().unwrap_or(0.0)).collect();
+            core.keepouts.push(Keepout { name, rect: Rect::of_mm(v[0], v[1], v[2], v[3]), no, layers, at });
+        }
+        "Outline" => {
+            if let Some(o) = &core.outline {
+                return Err(err(
+                    "place.outline_twice",
+                    format!("Outline() is already declared at {CORE_FILE}:{}; a board has one outline", o.at.line),
+                ));
+            }
+            let (x, y) = grid_point(b, "at", "Outline()")?.unwrap_or_default();
+            let w = grid_length(b, "width", "Outline()")?;
+            let h = grid_length(b, "height", "Outline()")?;
+            core.outline = Some(OutlineDecl { rect: Rect::new(x, y, x + w, y + h), at });
+        }
+        "Fiducial" => {
+            let name = text("name");
+            let what = format!("Fiducial({name:?})");
+            if let Some(o) = core.fiducials.iter().find(|f| f.name == name) {
+                return Err(twice(&what, o.at.line));
+            }
+            if let Some(o) = core.places.iter().find(|p| p.key == name) {
+                return Err(twice(&what, o.at.line));
+            }
+            let at_nm = grid_point(b, "at", &what)?.unwrap_or_default();
+            core.fiducials.push(FiducialDecl { name, at_nm, at });
+        }
+        other => return Err(err("lang.type", format!("{other}() is no layout statement"))),
+    }
+    Ok(Ret::None)
+}
+
+/// Read `layout.core.star` beside `board` (when it is there), with its own read log.
+pub fn load_layout(board: &Path) -> LayoutLoad {
+    let full = if board.is_absolute() {
+        board.to_path_buf()
+    } else {
+        std::env::current_dir().map(|d| d.join(board)).unwrap_or_else(|_| board.to_path_buf())
+    };
+    let full = normalize(&full);
+    let root = full.parent().map(Path::to_path_buf).unwrap_or_default();
+    let shared: Rc<Shared> = crate::shared(&root, board.display().to_string());
+    let mut facts = Vec::new();
+    let core_path = root.join(CORE_FILE);
+    let mut file = None;
+    if core_path.is_file() {
+        let name = display_path(&root, &core_path);
+        file = Some(name.clone());
+        match shared.read(&core_path) {
+            Err(e) => facts.push(Fact::error("load.read", e)),
+            Ok(text) => {
+                if let Err(e) = evaluate(&shared, &name, text, Mode::LayoutCore, |_, _| Ok(())) {
+                    if !e.to_string().contains(RECORDED) {
+                        facts.push(crate::starlark_fact(&e, &name));
+                    }
+                }
+            }
+        }
+    }
+    facts.append(&mut shared.design.borrow_mut().load_facts);
+    let mut core = shared.layout.replace(LayoutCore::default());
+    core.file = file;
+    let reads = shared.reads.borrow().clone();
+    LayoutLoad { core, facts, reads }
+}
+
+/// Load a layout core from text (a test, or the move engine's edited core), as if it were the file beside a board in
+/// `root`.
+pub fn layout_from_text(root: &Path, text: &str) -> LayoutLoad {
+    let shared: Rc<Shared> = crate::shared(root, CORE_FILE.to_string());
+    let mut facts = Vec::new();
+    if let Err(e) = evaluate(&shared, CORE_FILE, text.to_string(), Mode::LayoutCore, |_, _| Ok(())) {
+        if !e.to_string().contains(RECORDED) {
+            facts.push(crate::starlark_fact(&e, CORE_FILE));
+        }
+    }
+    facts.append(&mut shared.design.borrow_mut().load_facts);
+    let mut core = shared.layout.replace(LayoutCore::default());
+    core.file = Some(CORE_FILE.to_string());
+    let reads = shared.reads.borrow().clone();
+    LayoutLoad { core, facts, reads }
+}

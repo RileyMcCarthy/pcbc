@@ -76,6 +76,7 @@ pub fn compile(design: &Design, verdicts: &[Verdict], unresolved: &[String]) -> 
     let timing = lines::timing(&stack, &merged, &blocked, &lines);
     let ratings = ratings::check(design, &volts, &p.paths, &mut facts);
     let pin_spacing = pins::check(design, &volts, &mut facts);
+    let rails = rail_budgets(&merged);
     let compiled = Compiled {
         width_standard: board.fab.width_standard,
         width_standard_source: board.fab.width_standard_source.clone(),
@@ -86,9 +87,48 @@ pub fn compile(design: &Design, verdicts: &[Verdict], unresolved: &[String]) -> 
         timing,
         ratings,
         pin_spacing,
+        rails,
     };
     let verdicts = refine(&merged, verdicts, &compiled);
     Some(Output { compiled, facts, verdicts })
+}
+
+/// Each rail's decoupling-loop budget, L <= dV dt / dI: `ripple_mv · step_ns / (1000 · step_a)` nH (mV · ns / A is
+/// 1e-12 H = 1e-3 nH). A field the rail does not give leaves it not derived, naming it (`rail.partial` warned at check).
+pub fn rail_budgets(merged: &[Requirement]) -> Vec<pcbc_model::compiled::CompiledRail> {
+    use pcbc_model::compiled::{CompiledRail, Derived, Input};
+    let mut out = Vec::new();
+    for r in merged {
+        let (ReqBody::Rail { ripple_mv, step_a, step_ns, .. }, Subject::Rail { net }) = (&r.body, &r.subject) else {
+            continue;
+        };
+        let missing: Vec<&str> = [("Rail(ripple_mv=)", ripple_mv), ("Rail(step_a=)", step_a), ("Rail(step_ns=)", step_ns)]
+            .into_iter()
+            .filter(|(_, v)| v.is_none())
+            .map(|(k, _)| k)
+            .collect();
+        let loop_max_nh = match (ripple_mv, step_a, step_ns) {
+            (Some(v), Some(i), Some(t)) => {
+                let from = |n: &pcbc_model::Num| match &n.source {
+                    pcbc_model::Source::Written { cite } => format!("{}: {}", r.id, cite.clone().unwrap_or_default()),
+                    other => format!("{other:?}"),
+                };
+                Outcome::Derived(Derived::new(
+                    v.value * t.value / (1000.0 * i.value),
+                    pcbc_model::Unit::NH,
+                    "L <= dV dt / dI (V = L di/dt): ripple_mv · step_ns / (1000 · step_a)",
+                    vec![
+                        Input::new("ripple_mv", v.value, pcbc_model::Unit::MV, from(v)),
+                        Input::new("step_ns", t.value, pcbc_model::Unit::Ns, from(t)),
+                        Input::new("step_a", i.value, pcbc_model::Unit::A, from(i)),
+                    ],
+                ).note("the whole step is held to each loop: a load pin's share of it is not declared"))
+            }
+            _ => Outcome::missing(&missing, "the decoupling-loop budget needs the rail's ripple and its load step"),
+        };
+        out.push(CompiledRail { req: r.id.clone(), net: net.clone(), loop_max_nh });
+    }
+    out
 }
 
 fn q(value: f64, unit: pcbc_model::Unit) -> Option<Quantity> {

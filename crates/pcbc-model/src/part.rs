@@ -263,6 +263,8 @@ pub struct PartDef {
     pub footprint_file: Option<String>,
     pub pins: Vec<Pin>,
     pub pads: Vec<Pad>,
+    /// What placement and the board writer need of the footprint beyond its pads; None when it did not load.
+    pub footprint: Option<FootprintGeom>,
     pub body_mm: Option<(f64, f64)>,
     /// Quarter turns at which the part is its own turned self (`part.star`'s `symmetric=`); None: measured later.
     pub symmetric: Option<Vec<u32>>,
@@ -280,6 +282,17 @@ pub struct PartDef {
     /// Where `pin_roles=` come from (`pin_roles_source=`).
     pub roles_cite: Option<String>,
     pub defined_at: Span,
+}
+
+/// A footprint as the place stage and the board writer read it: its name, its own text (the writer copies its body
+/// into the board), and its courtyard (`F.CrtYd`) and body (`F.Fab`) boxes in the footprint's frame, mm
+/// (x0, y0, x1, y1). A courtyard drawn as a polygon is held by its box, a superset.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FootprintGeom {
+    pub name: String,
+    pub text: String,
+    pub courtyard: Option<(f64, f64, f64, f64)>,
+    pub body: Option<(f64, f64, f64, f64)>,
 }
 
 /// One 3D model a footprint names.

@@ -1519,42 +1519,49 @@ KiCad. `pcbc-stage/tests/goldens.rs` regenerates both from copies and fails nami
 ### 20.4 Test tiers
 
 Default `cargo test` is the fast tier: unit tests and small boards, no kicad-cli. The slow tier is `#[ignore = "slow
-tier (...)"]`, run by `cargo test -- --ignored` (or `--include-ignored` for both): the fixed-point proofs over every gen
-line (the sheet's two, the placement's on the four examples), every KiCad judge (`place_kicad.rs`, `sheet_kicad.rs`, the
-CLI's), and the 252-part board (`place_big.rs`). `pcbc-physics`, `pcbc-place` and `pcbc-model` build optimised in the dev
-profile (node's place stage 7.4 s to 3.2 s unoptimised). Measured under the machine lock on a loaded machine (load
-average about 50; CPU-bound numbers are user + sys): fast tier 22.7 s wall, 289 tests (276 run, 11 ignored... see the
-log); slow tier 652 s wall in debug, 11 tests, the examples' fixed point 342 s and the sheet's 254 s of it (`--release`
-is the way to run it). Before: one tier, 164 s.
+tier (...)"]`, run by `cargo test --release -- --ignored` (`--include-ignored` runs both): the fixed-point proofs over
+every gen line (the sheet's two, the placement's on the four examples), every KiCad judge (`place_kicad.rs`,
+`sheet_kicad.rs`, the CLI's), and the 252-part board (`place_big.rs`). `pcbc-physics`, `pcbc-place` and `pcbc-model`
+build optimised in the dev profile (node's place stage 7.4 s to 3.2 s unoptimised). Measured on the final commit, built
+first, under the machine lock with the machine loaded by other work (load average 28-50):
+
+| Tier | Tests | Wall | CPU (user) | Longest |
+|---|---|---|---|---|
+| step 4 as built: one tier, debug | 296 run, 1 ignored | 164 s | 187 s | the sheet's fixed points (100 s), place's examples (24 s) |
+| fast: `cargo test` | 280 run, 11 ignored | 42 s (22.7 s on a quieter run) | 23 s | sheet 5.1 s, goldens 4.4 s |
+| slow: `cargo test --release -- --ignored` | 11 | 203 s | 205 s | place's examples' fixed point 154 s, the sheet's 16 s |
 
 ### 20.5 Measurements (2026-11-01, KiCad 10.0.6, release build; `table.py`, `md.py` in the log directory)
 
 The examples with their cores as cut; the DS2 copy (each header given `rotate=`, §19.2); the waist copy (its five
-`from_box` lines refused, §19.4 question 10); the 252-part synthetic board, every part a draft. CPU seconds (user +
-sys of the stage and kicad-cli, the machine loaded by other work). KiCad's DRC with the generated rules.
+`from_box` lines refused, §19.4 question 10); the 252-part synthetic board, every part a draft. CPU seconds (user + sys
+of the stage and kicad-cli). KiCad's DRC with the generated rules.
 
 | Board (parts) | place errors | KiCad DRC errors | KiCad DRC warnings | parity | grid | marks: required, optional (how) | references printed / hidden | decap loops: n, sum / max nH, budgets | airwire mm | outline mm (mm²) | CPU s alone / with KiCad |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| blinky (2) | 0 | 0 | lib_footprint_mismatch 1 | 0 | 0 | 1/1, 0/0 (1 generated) | 2 / 0 | 0 | 1.3 | 17.4 x 13.3 (231) | 0.03 / 1.44 |
-| buck (13) | 0 | 0 | lib_footprint_mismatch 2 | 0 | 0 | 3/3, 0/0 (3 generated) | 7 / 6 | 2, 7.17 / 4.00, 0 | 76.7 | 25.45 x 26.85 (683) | 0.23 / 1.53 |
-| c3_usb (19) | 0 | hole_clearance 2 | lib_footprint_mismatch 3 | 0 | 0 | 2/2, 2/2 (3 generated, 1 library) | 11 / 8 | 6, 23.44 / 4.52, 0 | 229.0 | 38.7 x 23.7 (917) | 0.56 / 1.97 |
-| node (31) | 0 | hole_clearance 4 | lib_footprint_mismatch 5 | 0 | 0 | 4/4, 4/4 (7 generated, 1 library) | 12 / 19 | 8, 13.21 / 2.09, 0 | 338.9 | 30.15 x 33.25 (1002) | 2.73 / 4.08 |
-| DS2 copy (28) | 0 | 0 | lib_footprint_mismatch 1 | 0 | 0 | 1/1, 0/0 (1 generated) | 25 / 3 | 0 | 407.5 | 47 x 25.4 (1194) | 0.17 / 1.53 |
-| synthetic (252) | 0 | 0 | lib_footprint_mismatch 13 | 0 | 0 | 36/36, 0/12 (36 generated) | 116 / 136 | 0 | 5789.1 | 200.75 x 38.65 (7759) | 3.16 / 5.32 |
-| waist copy (228) | place.grid 5 (its own lines) | 0 | lib_footprint_mismatch 3 | 0 | 5 | 22/22, 2/2 (19 generated, 5 library) | 189 / 39 | 0 | 6960.7 | 103.05 x 183 (18858) | 3.39 / 5.34 |
+| blinky (2) | 0 | 0 | lib_footprint_mismatch 1 | 0 | 0 | 1/1, 0/0 (1 generated) | 2 / 0 | 0 | 1.3 | 17.4 x 13.3 (231) | 0.03 / 1.38 |
+| buck (13) | 0 | 0 | lib_footprint_mismatch 1 | 0 | 0 | 3/3, 0/0 (2 generated, 1 library) | 8 / 5 | 2, 7.43 / 4.06, 0 | 76.3 | 24.25 x 27.9 (677) | 0.21 / 1.47 |
+| c3_usb (19) | 0 | hole_clearance 2 | lib_footprint_mismatch 2 | 0 | 0 | 2/2, 2/2 (2 generated, 2 library) | 12 / 7 | 6, 23.62 / 4.53, 0 | 234.8 | 38.85 x 23.7 (921) | 0.53 / 1.74 |
+| node (31) | 0 | hole_clearance 4 | lib_footprint_mismatch 5 | 0 | 0 | 4/4, 4/4 (7 generated, 1 library) | 14 / 17 | 8, 13.15 / 2.09, 0 | 329.7 | 30.15 x 33.3 (1004) | 2.67 / 3.49 |
+| DS2 copy (28) | 0 | 0 | lib_footprint_mismatch 1 | 0 | 0 | 1/1, 0/0 (1 generated) | 25 / 3 | 0 | 407.5 | 47 x 25.4 (1194) | 0.17 / 1.38 |
+| synthetic (252) | 0 | 0 | lib_footprint_mismatch 13 | 0 | 0 | 36/36, 0/12 (36 generated) | 116 / 136 | 0 | 5789.1 | 200.75 x 38.65 (7759) | 2.95 / 5.02 |
+| waist copy (228) | place.grid 5 (its own lines) | 0 | lib_footprint_mismatch 3 | 0 | 5 | 22/22, 2/2 (19 generated, 5 library) | 188 / 40 | 0 | 6965.8 | 103.05 x 183.2 (18879) | 2.91 / 4.98 |
 
 - **KiCad's silk DRC finds nothing on any board**: no silk_overlap, silk_over_copper or silk_edge_clearance item
   (step 4 as built: 45 to 403 warnings a board). Every `lib_footprint_mismatch` is a footprint whose library silk the
-  pass left out (the stage's fact says which drawings; `place_kicad.rs` holds the count to exactly those). The hole
-  clearance errors are the USB-C land's own (question 9).
-- The libraries' own drawings nearer their own pads than 0.15 mm, stated by pcbc: blinky 2 parts, buck 6, c3_usb 12,
-  node 23, DS2 1, synthetic 228, waist 39 (every KiCad 0402/0603 passive: its silk line 0.10 mm from its pads).
+  pass left out (the stage's fact names the drawings; `place_kicad.rs` holds the count to exactly those). The hole
+  clearance errors are the USB-C land's own (question 9). Parity is clean on all seven.
+- **Library marks left out** (G6): node's BME280 dot at pad 5 and its vent dot (pads 4 and 5 alike), the KT-0603R's
+  anode dot (blinky, c3_usb, node), the ESP32-C3-MINI's dot at pad 53, an SOT-23-5 arc nearer a neighbour than its own
+  pad, DS2's and the waist's dots between two pads (§4c's cases, measured again).
+- The libraries' own drawings nearer their own pads than 0.15 mm, stated by pcbc (`place.library_silk`): every KiCad
+  0402/0603 passive (its silk line 0.10 mm from its pads), in all 1 to 228 parts a board.
 - **Cutting the cores to intent costs CPU, not legality**: node with its step-4 core (3 drafts) places in 0.62 s CPU,
-  cut (28 drafts) in 2.1 s: the decap objective's closed-form inductance (`parallel_bars`, its double-double fallback)
-  dominates the drafts. The cut boards are smaller where the old hints spread them (node 1002 mm² against 1856) and
-  airwire is lower (node 338.9 mm against 481.2).
-- **References hidden** are the drafts' density: the drafts pack parts as close as their keeps allow, and the
-  reference finds no spot nearer its own part (node 19 of 31). Placement reserves no room for references (question 18).
+  cut (28 drafts) in 2.1 s: the decap objective's closed-form inductance (`parallel_bars` and its double-double fallback)
+  dominates the drafts. The cut boards are smaller where the old hints spread them (node 1004 mm² against 1856 with
+  step 4's core) and their airwire lower (node 329.7 mm against 481.2).
+- **References hidden** are the drafts' density: the drafts pack parts as close as their keeps allow and a reference
+  finds no spot nearer its own part (node 17 of 31). Placement reserves no room for references (question 18).
 
 **Against the Python placements** (§19.2's method: Python's poses as `at=` locks snapped to the grid, its outline
 declared; then the same stage):
@@ -1562,18 +1569,36 @@ declared; then the same stage):
 | Board | place errors | KiCad DRC | marks (how) | references printed / hidden | decap loops sum / max nH | airwire mm | outline mm² |
 |---|---|---|---|---|---|---|---|
 | blinky | 0 | 0 errors; mismatch 1 | 1/1 (generated) | 2 / 0 | — | 1.3 | 160 |
-| buck | place.overlap 2, place.outside 2 | 0 errors; silk_edge_clearance 10, silk_overlap 10 | 3/3 (2 generated, 1 library) | 12 / 1 | 7.67 / 4.30 | 103.7 | 1000 |
+| buck | place.overlap 2, place.outside 2 | 0 errors; silk_edge_clearance 10, silk_overlap 10 | 3/3 (2 generated, 1 library) | 12 / 1 | 7.67 / 4.30 | 103.9 | 1000 |
 | c3_usb | place.overlap 4, place.outside 1 | hole_clearance 2; silk_edge 3, silk_over_copper 1, silk_overlap 3 | 4/4 (1 generated, 3 library) | 14 / 5 | 32.03 / 9.77 | 244.6 | 1028 |
 | node | place.overlap 13, place.outside 3 | clearance 2, hole_clearance 4; silk_edge 8, silk_over_copper 1, silk_overlap 12 | 8/8 (6 generated, 2 library) | 27 / 4 | 15.27 / 2.72 | 500.5 | 2605 |
 
 Python's poses break the silk-aware keeps (a part's silk, or its reserved mark, over a neighbour's pad or past the
-edge), which KiCad then reports. Python's own placed boards judged with the same rules (their own references and trimmed
-silk): buck silk_edge_clearance 10, silk_overlap 12, silk_over_copper 4, and 12 references under JLC's 1.0 mm height and
-1/6 stroke; c3_usb silk 4; node silk 8. Python prints more references because its outlines carry routing room.
+edge), which KiCad then reports. Python's own placed boards judged with the same rules (their own references and
+trimmed silk): buck silk_edge_clearance 10, silk_overlap 12, silk_over_copper 4, and 12 references under JLC's 1.0 mm
+height and 1/6 stroke; c3_usb silk 4; node silk 8. Python prints more references because its outlines carry routing
+room; it prints fewer marks of its own (node 5 board marks).
 
-### 20.6 Mutations (`mutate.py`, `mutations.log`)
+### 20.6 Mutations (`mutate.py`, `mutations*.log`; `mutate_a.py`, `mutations-a.log`)
 
-See the log; summarised in §20.8 when the run finished.
+Builder B's 25, each on a fresh `git archive` copy, the fast tier's named tests: **all 25 caught** after three rounds.
+The first round missed 11; each miss became a test (a dot between two pads names none; every reference and mark keeps
+0.15 mm from every printed drawing; the judge's reach, edge and G6 across parts; a reference reading up; an edge part's
+silk at a grid line holding half the outline's stroke; a pad out of its body read by its opening; the outline yielding
+only when it must; a derived outline's fiducials outside the parts). Caught: G6 within the part and across parts, G3,
+silk to silk, G4, G5, the edge's tolerance, a wrong-pin library mark kept, no room reserved, the keep or the edge box
+without the silk, a turned reference box, a reference nearer another part, KiCad's centring offset, the unprinted
+layers judged, the library's own silk left to KiCad, G1's body box, a cathode by a dot, the writer keeping left-out
+drawings, the reference at the library's place, the fiducials' outline, a pad under its body by its centre, the outline
+never yielding, the stroke uncounted, the goldens' diff missing a line.
+
+Builder A's 27 re-run on this branch (release, every tier): 24 caught, now including the one step 4 missed (candidates
+against every lock: the cut examples' fixed point catches it); two missed because this work made their tests stale and
+one no longer applies, each settled: the docking start's lock term became redundant with the edge boxes, so the four
+overlapping extents are one (`Scene::dock_extent`) and its lock term is caught by
+`an_edge_part_faces_out_and_docks_past_every_lock`; the keepout test's decap now drafts below U1 (U1's mark keeps the
+room left of pin 1), so the test moved its keepout there and catches the pads rule again; the keep without the pads
+(the rewritten `keep_of`) is caught by the examples' slow test. Checked by hand on the working tree.
 
 ### 20.7 Questions for the owner (in addition to §18.10 and §19.4)
 

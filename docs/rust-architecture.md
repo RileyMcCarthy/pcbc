@@ -765,8 +765,8 @@ statement in the board file is `lang.schematic_in_board`; a board statement in t
 | `SchRegion(name, members=, title=, at=, row=, col=, outline=)` | a region: its members, its frame's origin, its cell on the region grid | — |
 | `SchPlace(KEY, at= / to=KEY.PIN, pin=, side=, gap= / along= / below=, rotate=, mirror=)` | a pose in its region's frame (the lead anchor's origin is (0, 0)), or a relation | `REF:UNIT` names one unit of a part of several |
 | `SchText(KEY, field=, at=, rotate=, justify=, hide=)` | a Reference or Value field's offset | — |
-| `SchLabel(net, pin=, side=, stub= / at=)` | a label at the end of a stub, or on the group's wire at an offset | `at=` (on the wire) replaces the Python label forms; `align=`/`jog=` dropped (no layout used them) |
-| `SchPower(net, pin=, side=, stub=, rotate=)` | a power symbol | `rotate=` 0/90/180/270 |
+| `SchLabel(net, pin=, side=, stub= / at=, turn=, run=)` | a label at the end of a stub (turned once toward `turn=` for `run=` mm: an L, §17), or on the group's wire at an offset | `at=` (on the wire) replaces the Python label forms; `align=`/`jog=` dropped (no layout used them); `turn=`/`run=` new (§17) |
+| `SchPower(net, pin=, side=, stub=, turn=, run=, rotate=)` | a power symbol | `rotate=` 0/90/180/270; Python's signed `jog=` is `turn=` (a side) and `run=` (§17) |
 
 `tools/migrate_board.py` writes `schematic.core.star` from `schematic.core.py`, refusing any keyword the Rust table
 does not hold (a `reason=` becomes a comment); the examples carry the converted cores.
@@ -783,8 +783,9 @@ each candidate committed into an occupancy grid (`occ`, 5.08 mm cells, rollback 
 body, fields and the names of its far pins are all clean; a series part only where its far node can still be named,
 that name's room then held until the node is drawn. A part with no clean place within reach goes apart near its
 node, else under the region's drawing row by row, named at both ends (`sch.drawn_apart`). A pin is named on a wire of its group (labels both
-directions), else at the end of a stub past the group's own wire, else across the pin; a supply by a power symbol
-(upright, then outward, then any side). A supply KiCad wants driven gets a PWR_FLAG on a branch off one of its power
+directions), else at the end of a stub past the group's own wire, else across the pin, else (outside a candidate
+only) at the end of a stub turned once across to free room (an L, §17); a supply by a power symbol (upright, then
+outward, then any side). A supply KiCad wants driven gets a PWR_FLAG on a branch off one of its power
 symbols, at a pin, or as an island under the region (§15.4). `pack` places the region frames on the region grid (hubs,
 their beside-columns by pin side, tall stacks split outward, lone regions shelf-flowed) and chooses the paper; where
 the whole board flowed in shelves as wide as a paper fits a smaller paper than the grid (a board of many hubs), the
@@ -935,7 +936,7 @@ call `sch::judge` (no copy). Tests: `the_stage_replaces_its_files_whole_and_stam
   share one cell index; `G` is `GRID_MM`; the corridor cap is `SHEET_WIRE_MM`; region overlaps and the score's wire
   groups go through bins; the layout's header says depth first and how locks apply.
 
-### 16.5 Open, for the owner, with the facts
+### 16.5 Open, for the owner, with the facts (answered 2026-11-01: §17)
 
 1. **U_ADS.VREFP on the waist copy.** Its label stands above its wire, and the AGND symbols its neighbours (pins 23,
    25) carry at 2.54 mm take that band for the first 11 grid steps out; holding every hung signal pin's name room from
@@ -975,3 +976,96 @@ DS2 both ways, the rest automatic. "Apart": parts drawn apart from their node (`
 Layout alone (the ignored `scaling` test): 126 parts 0.04 s, 252 0.06 s, 504 0.13 s (A0, no error), 1008 0.26 s
 (`sch.paper`: 12 parts past A0's border; no part unplaced). A board past A0 needs hierarchical sheets, which step 3
 does not draw.
+
+## 17. The owner's answers (2026-11-01), as built
+
+The owner answered §16.5 with "go". Each answer, what it became, and its test (each test fails under the mutation
+named; logs under the session's `verify/rust4/owner-answers/`).
+
+1. **A boxed-in name takes a turned stub, not a lock line (§16.5 item 1).** Answer: the layout bends short wire stubs
+   to reach free room, generically, on any board. It became: a name's stub may turn once (an L). The first leg runs out
+   along the pin's line one to 11 pitches past the group's own wire, then the stub turns either way across it and runs
+   2.54 to 27.94 mm in 1.27 mm steps. Every point is on the grid and every leg is horizontal or vertical, and each leg is
+   clean in `occ`: never through a body, a text, a pin line or another net's wire, with the air every box keeps. A
+   label at the end still reads out (`side=`); a power symbol stands upright, else pointing out, else on along the
+   turn. The shortest wire comes first, after every straight and across-the-pin stub, and **only outside a candidate**
+   (an anchor's free pin, the region's last pass over its unnamed groups, a PWR_FLAG). It is never part of the name
+   test a candidate makes (a series part's far node, a part apart, a node's pass). So a sheet whose every group is named
+   straight is drawn exactly as before. The vocabulary: `SchLabel`/`SchPower(…, stub=, turn=, run=)`, where `turn=` is a
+   side across `side=` and `run=` is mm on the grid, both or neither, never beside `at=` (else `sch.anchors`). gen writes
+   the line, and the line applies like any name line: the fixed point and the dirty-lock rule of §16.2 are unchanged.
+   Tests:
+   - `a_pin_whose_straight_name_room_is_taken_is_named_at_the_end_of_a_turned_stub` (`common::boxed_pin_board`, the
+     VREFP pattern: a signal pin between two pins of a ground whose long name takes its label's band, 0.01 mm box to
+     box, out past the straight stub's reach, and whose symbols close the stubs across the pin). It checks the L
+     (`stub=7.62, turn="bottom", run=2.54`), that every gen line together and the turned line alone are a fixed point,
+     and that a turned line through P1's symbol is `sch.lock_unmet` at its line with the layout's name standing. With
+     turns disabled it fails: `sch.unnamed J1.P2`.
+   - `a_turned_stub_names_only_what_no_straight_stub_can` (the RC boards x1). Tried inside candidates, turns reshape
+     them: rc x1 draws `SchLabel("S4_1", pin="R4_0.2", …, turn="top", run=2.54)`, and the 40-pin header x8 gained 7
+     parts apart.
+   - `a_turned_stub_is_both_keywords_across_its_side_on_the_grid` (`pcbc-lang`).
+   - `kicad_reads_a_turned_stub_as_the_boards_netlist`: KiCad joins the two legs, the netlist is equal and the ERC is
+     clean.
+
+   **What the waist copy needed.** Measured again at f23e2e6, its one split net is not VREFP but ADS_RESET at
+   `J_SALEAE.P39`, and turned stubs alone do not name it. P39 sits between P38's and P40's DGND symbols, and every way
+   out of its row was closed by the V3V3 name of R_106. R_106 is BUTTON's pull-up, drawn apart before P39's node, and
+   its name stood about 0.7 mm from P39's held way out. The cause is a defect in the held way out (`Kind::Reserve`: the
+   wire to come, padded 0.6 mm). A box only had to stay off that band, so a power name could stand inside the NAME_AIR
+   it keeps from a wire (§16.4), and when the wire came it was not clean. **Fix:** a box keeps from a held way out the
+   air it keeps from the wire that will run there (`Occ::rect_clear`; the reserve now carries its segment). Test:
+   `a_held_way_out_keeps_the_air_of_the_wire_it_holds`, which fails with the check removed. Attribution, without KiCad
+   (`attribution.txt`): turns alone leave P39 split; the air alone names it (0 errors, 67 parts apart); both together
+   draw the same sheet as the air alone, with no L on the waist.
+2. **The owner's DS2 core lines 25-26** (`SchPlace("C5", to="U1.DVDD")`, `SchPlace("C6", along="C5.1",
+   side="bottom")`) are dropped on the copies: the scratchpad's `sch/ds2/schematic.core.py`, and the measuring copy's
+   `.py` and converted `.star`. **The owner applies the change to his own file himself.** No Rust test fixture holds
+   them. The Python tree's own tests hold them for the Python sheet (`tests/test_sch_sets.py:767-768`,
+   `tests/fixtures/ds2_addon.baseline.py:106-107`) and are left as the reference. Measured with the lines dropped (the
+   same at f23e2e6 and now): the sheet is clean (netlist equal, ERC 0 errors and 30 warnings, hard 0). The layout draws
+   C5 apart itself (`sch.drawn_apart`: no clean spot on DVDD's wire) and hangs C6 at the far end of DVDD's wire. The
+   owner's line 31, `SchPlace("R5", to="U1.GPIO2/~{DRDY}")` (line 29 once the two lines are gone), becomes
+   `sch.lock_unmet`: R5 is drawn apart and named at both ends. This is open (§17.2).
+3. **Library symbols that overprint their own pin texts** are accepted as JLC/EasyEDA supply them. `sch.symbol_text`
+   stays a warning. Test: `a_library_symbol_that_overprints_its_own_pin_texts_is_a_warning` (node's LMV321; it fails
+   when the fact is an error).
+4. **A pair referenced to anything but the adjacent plane needs `gap_mm=`** (`pair.row_geometry`): kept, and no gap is
+   guessed. Test: `a_pair_takes_the_profiles_row_only_over_the_geometry_it_was_solved_for` (`pcbc-compile`, unchanged).
+   F.Cu over In1.Cu takes the row's 0.2332 mm. F.Cu referenced to In2.Cu is the error, with no width credited.
+5. **A power name keeps a grid step from other nets' wires** (NAME_AIR 1.27 mm), even though node goes to A3: kept.
+   Test: `a_power_name_keeps_a_grid_step_from_another_nets_wire` (`occ`: 0.5 and 1.2 mm are refused for a power name
+   and clean for a label; it fails with NAME_AIR equal to TEXT_AIR).
+
+### 17.1 Measurements (2026-11-01, KiCad 10.0.6, release build, M-series Mac)
+
+`pcbc sch --json` with KiCad (`measure_new.txt`; f23e2e6 on the same copies: `measure_head.txt`). The DS2 core has
+lines 25-26 dropped in both runs. **gen is byte-identical to f23e2e6** for blinky, buck, c3_usb, node, DS2 both ways,
+the 252- and 504-part synthetic boards and the three RC boards (`gen_identical.txt`). Wall times are not comparable:
+the machine's load average was 50-130 during the runs. The layout's CPU time (`--no-kicad`, user+sys,
+`cpu_final.txt`) is unchanged: waist 0.51 → 0.52 s, 504 parts 0.37 → 0.34 s, the 40-pin header x8 0.86 → 0.86 s.
+
+| Board (parts) | errors / netlist / ERC E,W / hard | labels, partner mm, power symbols, extent mm, paper | apart, unmet, turned |
+|---|---|---|---|
+| blinky, buck, c3_usb, node | unchanged from §16.6 (identical gen) | unchanged | unchanged, 0 turned |
+| DS2 copy (28), auto | 0 / equal / 0, 30 / 0 | 35, 165.3, 21, 223.7 × 89.1, A4 | 1, 0, 0 |
+| DS2 copy, owner's core less 25-26 | 0 / equal / 0, 30 / 0 | 36, 142.2, 21, 228.7 × 86.0, A4 | 1 (C5), 1 (R5), 0 |
+| synthetic (252) | 0 / equal / 0, 168 / 0 | 216, 154.7, 228, 742.3 × 281.0, A1 | 36, 0, 0 |
+| synthetic (504) | 0 / equal / 0, 336 / 0 | 432, 1092.6, 456, 1124.5 × 434.6, A0 | 72, 0, 0 |
+| **waist copy (228)** | **0 / equal / 0, 182 / 0** (f23e2e6: 3 / differs (ADS_RESET) / 1, 182 / 0) | 343, 644.0, 222, 755.3 × 453.0, A1 | 67 (was 69), 0, 0 |
+| 16-pin header, RC each (33) | 0 / equal / 0, 0 / 0 | 42, 40.5, 16, 72.5 × 143.0, A4 | 10, 0, 0 |
+| 40-pin header, 1 RC (81) | 0 / equal / 0, 0 / 0 | 120, 60.8, 40, 100.4 × 172.4, A3 | 40, 0, 0 |
+| 40-pin header, 8 RC (641) | 0 / equal / 0, 0 / 0 | 494, 311.2, 320, 336.1 × 351.6, A2 | 134, 0, 0 |
+| boxed pin (`boxed_pin_board`, 2) | 0 / equal / 0, 0 / 0 (f23e2e6: 3 / differs / 1, 1) | 2, 32.1, 2, 58.1 × 39.2, A4 | 0, 0, 1 |
+
+### 17.2 Open, for the owner, with the facts
+
+1. **The DS2 core without lines 25-26** leaves the owner's line 31 (R5 to `U1.GPIO2/~{DRDY}`) unmet, and the layout
+   draws C5 apart. Before, C5's and C6's lines were the unmet ones. Pin 14 (DRDY) lies between TX (15), with R4 and
+   its texts on its wire, and DVDD (13), whose wire the layout runs out to C6. The fact says R5 found "no clean spot on
+   a wire from U1.GPIO2/~{DRDY}". Keep the R5 line (it is `sch.lock_unmet`, a warning, and the sheet is clean), drop
+   it, or give C6 a line?
+2. **The VREFP band is closed by 0.01 mm.** A label's box above its wire meets a neighbour's power name a pitch above
+   by 0.01 mm (the label's 1.75 mm above its wire against the name's half height of 0.8 mm at 2.54 mm), so that band
+   counts as taken all along the name. The boxes are the layout's model of KiCad's stroke font (`font.rs`), so the two
+   texts would touch. No change was made: this is a fact for the owner, not a tolerance to add.

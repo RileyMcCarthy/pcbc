@@ -166,6 +166,11 @@ fn a_library_mark_is_kept_when_it_names_its_pin_and_left_out_when_not() {
         _ => None,
     });
     assert_eq!(fp.unwrap().omit, vec![0]);
+    // Left of the body, level with the gap between pads 1 and 2: as near one as the other, it names no pad.
+    let between = ic_with("(fp_circle (center -2.05 0) (end -1.8 0) (stroke (width 0) (type solid)) (fill yes) (layer \"F.SilkS\"))");
+    let (out, _) = run_with(&board("", RAIL), "Place(\"U1\", at=(10, 10))\nPlace(\"R1\", at=(30, 30))\nPlace(\"C1\", at=(30, 35))\n", &[("parts/ic/ic.kicad_mod", &between)]);
+    assert!(out.facts.iter().any(|f| f.code == "place.mark_left_out" && f.message.contains("pads 1 and 2 alike")), "{:#?}", out.facts);
+    assert_eq!(out.record.marks.iter().find(|m| m.reference == "U1").unwrap().by, "generated");
     // Left of pad 1 (-1, -0.5), outside the body: a good pin-1 dot.
     let good = ic_with("(fp_circle (center -2.05 -0.5) (end -1.8 -0.5) (stroke (width 0) (type solid)) (fill yes) (layer \"F.SilkS\"))");
     let (out, _) = run_with(&board("", RAIL), "Place(\"U1\", at=(10, 10))\n", &[("parts/ic/ic.kicad_mod", &good)]);
@@ -224,6 +229,49 @@ fn a_reference_prints_by_its_own_part_and_clear_of_the_pads() {
         );
     }
     assert!(out.record.refs.iter().filter(|r| r.by == "generated").count() >= 4, "{:#?}", out.record.refs);
+    // Every reference and every mark keeps the fab's 0.15 mm from every library drawing the board prints, and from each
+    // other (silk to silk).
+    let (design, ..) = crate::tests::load_with(&led_board(), core, &led_files());
+    let (feet, _) = crate::foot::feet(&design);
+    let omitted: std::collections::BTreeMap<String, Vec<u32>> = out
+        .prims
+        .iter()
+        .filter_map(|p| match p {
+            BoardPrim::Footprint(f) => Some((f.reference.clone(), f.omit.clone())),
+            _ => None,
+        })
+        .collect();
+    let mut printed: Vec<(String, Vec<pcbc_model::geom::Convex>)> = Vec::new();
+    for f in &feet {
+        let p = pose(&out, &f.reference);
+        for d in f.ink.iter().filter(|d| !omitted[&f.reference].contains(&d.index)) {
+            printed.push((format!("{} #{}", f.reference, d.index), d.ink.iter().map(|c| super::field::world(&p, c)).collect()));
+        }
+    }
+    let mut ours: Vec<(String, Vec<pcbc_model::geom::Convex>)> = Vec::new();
+    for r in &out.record.refs {
+        let (Some(at), Some(rot)) = (r.at, r.rotate) else { continue };
+        let bx = super::refs::text_box(&rules, &r.reference, (pcbc_model::layout::nm(at.0), pcbc_model::layout::nm(at.1)), rot);
+        ours.push((format!("{}'s reference", r.reference), vec![super::field::convex_mm(&bx)]));
+    }
+    for p in &out.prims {
+        match p {
+            BoardPrim::Circle(c) => {
+                ours.push((format!("mark at {:?}", c.center), vec![pcbc_model::geom::Convex::new(vec![(mm(c.center.0), mm(c.center.1))], mm(c.radius))]))
+            }
+            BoardPrim::Poly(g) => ours.push((
+                format!("bar at {:?}", g.pts[0]),
+                vec![pcbc_model::geom::Convex::new(g.pts.iter().map(|q| (mm(q.0), mm(q.1))).collect(), 0.0)],
+            )),
+            _ => {}
+        }
+    }
+    for (i, (a, ia)) in ours.iter().enumerate() {
+        for (b, ib) in printed.iter().chain(ours[i + 1..].iter()) {
+            let g = pcbc_model::geom::gap_between(ia, ib);
+            assert!(g >= 0.15 - 1e-6, "{a} is {g} mm from {b}");
+        }
+    }
     let (out, _) = run_with(&board("", RAIL), "Place(\"U1\", at=(10, 10))\nRef(\"U1\", at=(9, 9.5))\n", &[]);
     let f = out.facts.iter().find(|f| f.code == "place.ref").expect("refused");
     assert_eq!(f.at.as_ref().map(|s| s.line), Some(2));
@@ -259,4 +307,95 @@ fn the_silk_rules_judge_what_is_printed() {
             && rules[own].condition.contains("A.Reference == B.Reference")
             && rules[own].condition.contains("'Text'")
     );
+}
+
+/// The judge alone, on one placed IC: a dot past the reach (G5) is refused, and so is one inside the edge's tolerance;
+/// a reference reading up is its box turned. Fails when the reach, the edge or the turn is dropped.
+#[test]
+fn the_judge_holds_the_reach_and_the_edge_and_a_turned_reference_is_turned() {
+    let (design, ..) = crate::tests::load(&board("", RAIL), "");
+    let rules = super::Rules::of(&design).unwrap();
+    let (feet, _) = crate::foot::feet(&design);
+    let u1 = feet.iter().find(|f| f.reference == "U1").unwrap().clone();
+    let mut scene = crate::scene::Scene::new(vec![u1], Vec::new(), None, 0);
+    scene.commit(0, pcbc_model::layout::Pose { at: (0, 0), turn: pcbc_model::layout::Turn::R0 });
+    let dot = |x: f64, y: f64| vec![pcbc_model::geom::Convex::new(vec![(x, y)], 0.25)];
+    let none = |_: &super::field::Owner| false;
+    // U1's pad 1 at (-1, -0.5); its body (the courtyard) to x = -1.5. Just outside the body: good.
+    let f = super::field::Field::new(&scene, &rules, None);
+    assert!(f.judge(&dot(-1.8, -0.5), 0, "1", false, 0.15, &none).is_ok());
+    // 1.4 mm out from the body's edge: past the reach.
+    assert_eq!(f.judge(&dot(-3.15, -0.5), 0, "1", false, 0.15, &none), Err(super::field::Block::Reach));
+    // An outline whose left side is 0.2 mm from the dot's ink: inside the 0.2 mm tolerance plus half the 0.05 mm
+    // stroke, refused.
+    let o = pcbc_model::layout::Rect::of_mm(-2.25, -5.0, 5.0, 5.0);
+    let f = super::field::Field::new(&scene, &rules, Some(o));
+    assert_eq!(f.judge(&dot(-1.8, -0.5), 0, "1", false, 0.15, &none), Err(super::field::Block::Edge));
+    let across = super::refs::text_box(&rules, "C_MCU_HF", (0, 0), 0);
+    let up = super::refs::text_box(&rules, "C_MCU_HF", (0, 0), 90);
+    assert!(across.width() > across.height() && up.height() == across.width() && up.width() == across.height(), "{across:?} {up:?}");
+}
+
+/// A connector whose silk reaches past its courtyard toward its mating side docks with that silk the edge's tolerance
+/// (and half the outline's stroke) inside the edge. Fails when the edge box leaves the silk out.
+#[test]
+fn an_edge_parts_silk_stands_the_tolerance_inside_the_edge() {
+    let conn = crate::tests::CONN_MOD.replacen(
+        "  (pad \"1\"",
+        "  (fp_line (start -3 -3.7) (end 3 -3.7) (stroke (width 0.12) (type solid)) (layer \"F.SilkS\"))\n  (pad \"1\"",
+        1,
+    );
+    let (out, _) = run_with(&board("", RAIL), "Place(\"J1\", edge=\"top\")\nPlace(\"U1\", at=(10, 10))\n", &[("parts/conn/conn.kicad_mod", &conn)]);
+    assert!(crate::ok(&out.facts), "{:#?}", out.facts);
+    let o = out.outline.unwrap();
+    let p = pose(&out, "J1");
+    // The silk line's ink: y = -3.7 - 0.06 in J1's frame, turned to face top (rotate 0: top stays top).
+    let ink_top = p.place_rect(&pcbc_model::layout::Rect::of_mm(-3.06, -3.76, 3.06, -3.64));
+    assert!(ink_top.y0 - o.y0 >= 225_000, "the silk stands {} mm inside the top edge", mm(ink_top.y0 - o.y0));
+}
+
+/// An LED land with its silk outline round the cathode end. A pad that stands out of its body is read by its opening
+/// (G5), so the bar fits past the outline's single line and nothing yields; past a double line it does not, and the
+/// outline yields to the required mark. Fails when a pad counts as under its body by its centre, or when the outline
+/// never yields.
+#[test]
+fn a_pad_out_of_its_body_is_read_by_its_opening_and_the_outline_yields_only_when_it_must() {
+    let line = |x: f64| format!("(fp_line (start {x} -0.7) (end {x} 0.7) (stroke (width 0.25) (type solid)) (layer \"F.SilkS\"))");
+    let with = |lines: &[f64]| {
+        let d: Vec<String> = lines.iter().map(|x| line(*x)).collect();
+        LED_MOD.replacen("  (pad \"1\"", &format!("  {}\n  (pad \"1\"", d.join("\n  ")), 1)
+    };
+    let core = "Place(\"U1\", at=(10, 10))\nPlace(\"D1\", at=(25, 20))\n";
+    let files = |m: &str| -> Vec<(&'static str, String)> {
+        vec![("parts/led/part.star", LED_PART.into()), ("parts/led/led.kicad_sym", LED_SYM.into()), ("parts/led/led.kicad_mod", m.into())]
+    };
+    let run = |m: &str| {
+        let f = files(m);
+        let refs: Vec<(&str, &str)> = f.iter().map(|(a, b)| (*a, b.as_str())).collect();
+        run_with(&led_board(), core, &refs).0
+    };
+    let single = run(&with(&[1.75]));
+    assert!(crate::ok(&single.facts), "{:#?}", single.facts);
+    assert_eq!(single.record.marks.iter().find(|m| m.reference == "D1").unwrap().by, "generated");
+    assert!(!single.facts.iter().any(|f| f.code == "place.outline_yield" && f.message.starts_with("D1")), "{:#?}", single.facts);
+    let double = run(&with(&[1.75, 2.1]));
+    assert!(crate::ok(&double.facts), "{:#?}", double.facts);
+    assert_eq!(double.record.marks.iter().find(|m| m.reference == "D1").unwrap().by, "generated");
+    assert!(double.facts.iter().any(|f| f.code == "place.outline_yield" && f.message.starts_with("D1")), "{:#?}", double.facts);
+}
+
+/// A derived outline's free sides stand the fiducial's reach plus the inset past the parts: every generated fiducial
+/// stands clear of the box of every part's edge box. Fails when the free sides do not move out for the fiducials.
+#[test]
+fn a_derived_outlines_fiducials_stand_outside_the_parts() {
+    let (out, _) = run_with(&board("", RAIL), "Place(\"U1\", at=(10, 10))\n", &[]);
+    let (design, ..) = crate::tests::load(&board("", RAIL), "Place(\"U1\", at=(10, 10))\n");
+    let (feet, _) = crate::foot::feet(&design);
+    let parts = feet.iter().map(|f| f.world_edge_box(&pose(&out, &f.reference))).reduce(|a, b| a.union(&b)).unwrap();
+    assert!(!out.record.fiducials.is_empty());
+    for fid in &out.record.fiducials {
+        let c = fid.courtyard.unwrap();
+        let r = Rect::of_mm(c.0, c.1, c.2, c.3);
+        assert!(!r.overlaps(&parts), "{} {r:?} inside the parts {parts:?}", fid.reference);
+    }
 }

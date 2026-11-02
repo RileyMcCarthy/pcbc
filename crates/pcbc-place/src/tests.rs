@@ -31,9 +31,10 @@ pub(crate) const CONN_SYM: &str = r#"(kicad_symbol_lib (version 20251024)
     (pin passive line (at 0 0 0) (name "P1") (number "1"))
     (pin passive line (at 0 0 0) (name "P2") (number "2")))))"#;
 
-/// A two-pin connector whose courtyard reaches 3 mm past its pads toward -y: it faces top in its own frame.
+/// A two-pin connector whose courtyard reaches 2.75 mm past its pads toward -y (and 2.5 mm either way along them, 4 mm
+/// from their centre): it faces top in its own frame, which only its pads' extent shows.
 pub(crate) const CONN_MOD: &str = r#"(footprint "CONN2" (property "LCSC Part" "C9")
-  (fp_rect (start -2 -3.5) (end 2 1) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+  (fp_rect (start -4 -3.5) (end 4 1) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
   (pad "1" smd rect (at -1 0) (size 1 1.5) (layers "F.Cu" "F.Mask"))
   (pad "2" smd rect (at 1 0) (size 1 1.5) (layers "F.Cu" "F.Mask")))"#;
 
@@ -227,8 +228,8 @@ fn box_terms_resolve_onto_the_grid_away_from_the_written_side() {
     assert!(c.x0 >= nm(10.03) && c.x0 - nm(10.03) < 50_000, "{c:?}");
     assert!(c.y0 >= nm(7.01) && c.y0 - nm(7.01) < 50_000, "{c:?}");
     let j = pose(&out, "J1");
-    // J1's courtyard is (-2, -3.5)-(2, 1): its right edge at or left of 40.02, its bottom at or above 30.04.
-    assert!(j.at.0 + 2_000_000 <= nm(40.02) && nm(40.02) - (j.at.0 + 2_000_000) < 50_000, "{j:?}");
+    // J1's courtyard is (-4, -3.5)-(4, 1): its right edge at or left of 40.02, its bottom at or above 30.04.
+    assert!(j.at.0 + 4_000_000 <= nm(40.02) && nm(40.02) - (j.at.0 + 4_000_000) < 50_000, "{j:?}");
     assert!(j.at.1 + 1_000_000 <= nm(30.04) && nm(30.04) - (j.at.1 + 1_000_000) < 50_000, "{j:?}");
 }
 
@@ -250,7 +251,7 @@ fn an_edge_part_faces_out_and_docks_past_every_lock() {
     let o = out.outline.unwrap();
     assert_eq!(out.record.outline.as_ref().unwrap().sides["bottom"], "edge J1");
     // The outline's bottom is J1's courtyard face rounded out to the grid.
-    let jc = j.place_rect(&Rect::new(-2_000_000, -3_500_000, 2_000_000, 1_000_000));
+    let jc = j.place_rect(&Rect::new(-4_000_000, -3_500_000, 4_000_000, 1_000_000));
     assert!(o.y1 >= jc.y1 && o.y1 - jc.y1 < 50_000, "{o:?} {jc:?}");
 }
 
@@ -346,10 +347,8 @@ fn a_length_no_route_can_meet_fails_at_place() {
     assert_eq!(v.status, pcbc_model::Status::Fail);
     assert_eq!(v.stage, pcbc_model::Stage::Place);
     let b = out.record.lengths[0].bound_mm.unwrap();
-    let u = out.poses["U1"].unwrap();
-    let j = out.poses["J1"].unwrap();
-    let _ = (u, j);
-    assert!(b > 15.0, "{b}");
+    // U1.IN is at (11, 9.5), J1.P1 at (29, 20): 18 + (sqrt 2 - 1) 10.5 along 0/45/90 (the straight line is 20.84).
+    assert!((b - (18.0 + (2f64.sqrt() - 1.0) * 10.5)).abs() < 1e-9, "{b}");
     let extra = r#"Path("SIG", "U1.IN", "J1.P1", length_mm = 500, source = "x")"#;
     let (out, _) = run(&board(extra, RAIL), "Place(\"U1\", at=(10, 10))\nPlace(\"J1\", at=(30, 20))\n");
     let v = out.verdicts.iter().find(|v| v.property == pcbc_model::Property::Length).unwrap();

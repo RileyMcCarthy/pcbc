@@ -110,7 +110,7 @@ fn every_example_places_clean_and_its_gen_lines_are_a_fixed_point() {
                 .iter()
                 .filter(|_| {
                     seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                    (seed >> 33) % 2 == 0
+                    (seed >> 33) & 1 == 0
                 })
                 .cloned()
                 .collect();

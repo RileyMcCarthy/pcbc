@@ -197,7 +197,7 @@ fn gen_lines_pasted_into_the_core_are_a_fixed_point() {
             .iter()
             .filter(|_| {
                 seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                (seed >> 33) % 2 == 0
+                (seed >> 33) & 1 == 0
             })
             .cloned()
             .collect();

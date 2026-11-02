@@ -386,7 +386,9 @@ pub fn run(design: &Design, scene: &mut Scene, decisions: &[Decision], slots: &[
                 match &d.how {
                     How::Lock => {
                         let p = d.pose.unwrap_or(Pose { at: (0, 0), turn: Turn::R0 });
-                        let blocked = scene.blocked(i, &p);
+                        // What is earlier (a lock later in the schedule reports the pair itself), and the edges.
+                        let mut blocked = scene.blocked_earlier(i, &p);
+                        blocked.extend(scene.edge_hits(i, &p));
                         let parts: Vec<String> = blocked
                             .iter()
                             .filter(|b| !matches!(b, Blocker::Edge(_)))
@@ -486,7 +488,7 @@ fn no_spot(reference: &str, near: &str, counts: &str) -> Fact {
 
 /// The draft's anchors: the earlier pads on its nets (a decoupling capacitor's rail; else its signal nets; else its
 /// supplies; never a ground, which every part shares), and its own pads on those nets.
-fn anchors(scene: &Scene, i: usize, kind: &dyn Fn(&str) -> Option<NetKind>) -> (Vec<usize>, Vec<Target>) {
+pub(crate) fn anchors(scene: &Scene, i: usize, kind: &dyn Fn(&str) -> Option<NetKind>) -> (Vec<usize>, Vec<Target>) {
     let f = &scene.feet[i];
     let nets = f.nets();
     let signal: Vec<&str> = nets.iter().copied().filter(|n| !matches!(kind(n), Some(NetKind::Power | NetKind::Ground))).collect();

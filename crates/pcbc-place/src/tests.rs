@@ -221,16 +221,18 @@ fn a_board_places_the_same_every_time() {
 /// nearest line.
 #[test]
 fn box_terms_resolve_onto_the_grid_away_from_the_written_side() {
-    let (out, _) = run(&board("", RAIL), "Place(\"U1\", left=10.03, top=7.01)\nPlace(\"J1\", right=40.02, bottom=30.04)\n");
+    // Values the nearest grid line would round the wrong way: U1's courtyard is +-1.5, so left=10.01 asks an origin of
+    // 11.51 (nearest 11.5, which puts the edge at 10.0), and J1's right edge +4 asks 36.04 for right=40.04.
+    let (out, _) = run(&board("", RAIL), "Place(\"U1\", left=10.01, top=7.01)\nPlace(\"J1\", right=40.04, bottom=30.03)\n");
     let u = pose(&out, "U1").place_rect(&out.keeps["U1"]);
     let c = Rect::new(-1_500_000, -1_500_000, 1_500_000, 1_500_000).moved(pose(&out, "U1").at);
     let _ = u;
-    assert!(c.x0 >= nm(10.03) && c.x0 - nm(10.03) < 50_000, "{c:?}");
+    assert!(c.x0 >= nm(10.01) && c.x0 - nm(10.01) < 50_000, "{c:?}");
     assert!(c.y0 >= nm(7.01) && c.y0 - nm(7.01) < 50_000, "{c:?}");
     let j = pose(&out, "J1");
     // J1's courtyard is (-4, -3.5)-(4, 1): its right edge at or left of 40.02, its bottom at or above 30.04.
-    assert!(j.at.0 + 4_000_000 <= nm(40.02) && nm(40.02) - (j.at.0 + 4_000_000) < 50_000, "{j:?}");
-    assert!(j.at.1 + 1_000_000 <= nm(30.04) && nm(30.04) - (j.at.1 + 1_000_000) < 50_000, "{j:?}");
+    assert!(j.at.0 + 4_000_000 <= nm(40.04) && nm(40.04) - (j.at.0 + 4_000_000) < 50_000, "{j:?}");
+    assert!(j.at.1 + 1_000_000 <= nm(30.03) && nm(30.03) - (j.at.1 + 1_000_000) < 50_000, "{j:?}");
 }
 
 use pcbc_model::layout::Rect;
@@ -283,8 +285,9 @@ fn a_relation_stands_beside_its_pin_on_its_side() {
     }
 }
 
-/// A decap is drafted where its loop to the load is smallest among its candidates (the loop tier before airwire), and
-/// the record names the load and the model. Fails when the score leaves the loop out.
+/// A decap is drafted where its loop to the load is smallest among the candidates the engine considers (the loop tier
+/// before airwire), and the record names the load and the model. Fails when the score leaves the loop out or ranks
+/// airwire first.
 #[test]
 fn a_decap_drafts_where_its_loop_is_smallest() {
     let (design, compiled, verdicts, core, _) = load(&board("", RAIL), "Place(\"U1\", at=(10, 10))\n");
@@ -293,31 +296,40 @@ fn a_decap_drafts_where_its_loop_is_smallest() {
     let nh = rec.nh.expect("estimated");
     assert_eq!(rec.stations[0], "U1.VDD");
     assert!(rec.checker.contains("Hoer-Love"));
-    // Against C1 moved around U1: no legal pose within 3 mm has a smaller loop.
+    // The scene as C1's turn found it: U1 alone (C1 is its first two-pad part by reference... the schedule's order).
     let (feet, _) = crate::foot::feet(&design);
     let mut scene = crate::scene::Scene::new(feet, Vec::new(), None, nm(0.2));
     let (dec, _) = crate::engine::bind(&core, &scene);
     let (slots, rank) = crate::engine::schedule(&scene, &dec, scene.feet.len());
     let obj = crate::objective::Physics::new(&design, compiled.as_ref(), &scene, &rank);
-    let u = scene.feet.iter().position(|f| f.reference == "U1").unwrap();
     let c = scene.feet.iter().position(|f| f.reference == "C1").unwrap();
-    scene.commit(u, out.poses["U1"].unwrap());
-    let _ = slots;
-    let chosen = out.poses["C1"].unwrap();
-    let base = obj.decap_loop(&scene, c, &chosen).best.unwrap().0;
-    assert!((base - nh).abs() < 1e-9);
-    for dx in -60..=60 {
-        for dy in -60..=60 {
-            for t in pcbc_model::layout::Turn::ALL {
-                let p = pcbc_model::layout::Pose { at: (nm(10.0) + dx * 50_000, nm(10.0) + dy * 50_000), turn: t };
-                if !scene.blocked(c, &p).is_empty() {
-                    continue;
-                }
-                let v = obj.decap_loop(&scene, c, &p).best.unwrap().0;
-                assert!(v >= base - 0.35 * base, "C1 at {p:?}: {v} nH against the draft's {base} nH");
-            }
+    for s in &slots {
+        let crate::engine::Slot::One(i) = s else { continue };
+        if *i == c {
+            break;
         }
+        scene.commit(*i, out.poses[&scene.feet[*i].reference].unwrap());
     }
+    let kind = |n: &str| design.nets.iter().find(|x| x.name == n).map(|x| x.kind);
+    let (own, targets) = crate::engine::anchors(&scene, c, &kind);
+    let f = scene.feet[c].clone();
+    let world = scene.world().unwrap().grown(50_000_000);
+    let cands = crate::attach::candidates(&f, &own, &targets, None, &pcbc_model::layout::Turn::ALL, &world, &|p| scene.hit(c, p, false));
+    let legal: Vec<_> = cands.into_iter().filter(|p| scene.blocked(c, p).is_empty()).collect();
+    assert!(legal.len() > 4);
+    let loop_at = |p: &pcbc_model::layout::Pose| obj.decap_loop(&scene, c, p).best.unwrap().0;
+    let best = legal.iter().map(loop_at).fold(f64::INFINITY, f64::min);
+    assert!((nh - best).abs() < 1e-9, "the draft's {nh} nH against the least candidate {best} nH");
+    use crate::objective::Objective;
+    // Every candidate's score carries its loop (no budget here: the unbudgeted tier), and the tiers rank a smaller loop
+    // above any airwire.
+    use crate::objective::Score;
+    for p in &legal {
+        assert!((obj.score(&scene, c, p, None).loop_nh - loop_at(p)).abs() < 1e-12, "{p:?}");
+    }
+    let near = Score { loop_nh: 1.0, airwire_mm: 100.0, ..Score::default() };
+    let far = Score { loop_nh: 2.0, airwire_mm: 0.0, ..Score::default() };
+    assert_eq!(near.order(&far), std::cmp::Ordering::Less);
 }
 
 /// A rail's budget (L <= dV dt / dI) judges the decap's loop: a budget the draft cannot meet is a warning with both
@@ -356,28 +368,25 @@ fn a_length_no_route_can_meet_fails_at_place() {
     assert!(v.evidence.iter().any(|m| m.name.contains("octile")));
 }
 
-/// A keepout naming pads keeps every drafted part's pads out of it, and one that reaches past every courtyard fixes
-/// that side of the derived outline at its face. Fails when the keepout's words are not read.
+/// A keepout naming pads keeps every drafted part's pads out of it (its courtyard may stand over it), and one that
+/// reaches past every courtyard fixes that side of the derived outline at its face. The keepout here lies against U1's
+/// VDD side, where its decap would stand; the test fails when the keepout's words are not read.
 #[test]
 fn a_keepout_keeps_pads_out_and_fixes_its_side() {
-    let core = "Place(\"U1\", at=(10, 10))\nKeepout(\"K\", box=(0, 0, 7, 20), no=[\"pads\", \"tracks\"], layers=\"all\")\n";
-    let (out, _) = run(&board("", RAIL), core);
+    let core = "Place(\"U1\", at=(10, 10))\nKeepout(\"K\", box=(0, 0, 8.6, 20), no=[\"pads\", \"tracks\"], layers=\"all\")\n";
+    let (design, compiled, verdicts, lcore, _) = load(&board("", RAIL), core);
+    let out = place(&Input { design: &design, compiled: compiled.as_ref(), verdicts: &verdicts, core: &lcore, title: "t", fiducial_land: Some(land()), net_names: None });
     assert!(crate::ok(&out.facts), "{:#?}", out.facts);
-    let k = Rect::of_mm(0.0, 0.0, 7.0, 20.0);
-    for p in &out.prims {
-        if let pcbc_model::layout::BoardPrim::Footprint(f) = p {
-            if f.reference.starts_with("FID") {
-                continue;
-            }
-            let pose = out.poses[&f.reference].unwrap();
-            let r = pose.place_rect(&out.keeps[&f.reference]);
-            let _ = r;
-            assert!(f.at.0 >= nm(7.0) || f.reference == "U1", "{} at {:?}", f.reference, f.at);
+    let k = Rect::of_mm(0.0, 0.0, 8.6, 20.0);
+    let (feet, _) = crate::foot::feet(&design);
+    for f in &feet {
+        let pose = out.poses[&f.reference].unwrap();
+        for p in &f.pads {
+            assert!(!k.overlaps(&p.world_copper(&pose)), "{} pad {} in the keepout at {pose:?}", f.reference, p.number);
         }
     }
     assert_eq!(out.record.outline.as_ref().unwrap().sides["left"], "keepout K");
     assert_eq!(out.outline.unwrap().x0, 0);
-    let _ = k;
 }
 
 /// Fiducials: the profile's count, each centre on the grid at least the rule's edge distance plus half its mask

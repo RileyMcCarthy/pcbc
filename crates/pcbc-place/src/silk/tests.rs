@@ -331,6 +331,17 @@ fn the_judge_holds_the_reach_and_the_edge_and_a_turned_reference_is_turned() {
     let o = pcbc_model::layout::Rect::of_mm(-2.25, -5.0, 5.0, 5.0);
     let f = super::field::Field::new(&scene, &rules, Some(o));
     assert_eq!(f.judge(&dot(-1.8, -0.5), 0, "1", false, 0.15, &none), Err(super::field::Block::Edge));
+    // Across parts (G6): R1's pad 0.18 mm from the dot is not 0.2 mm farther than U1's body edge (its pad 1 is under
+    // the body, read at 0.05 mm), so the dot names no pad.
+    let r1 = feet.iter().find(|f| f.reference == "R1").unwrap().clone();
+    let u1 = scene.feet[0].clone();
+    let mut two = crate::scene::Scene::new(vec![u1, r1], Vec::new(), None, 0);
+    two.commit(0, pcbc_model::layout::Pose { at: (0, 0), turn: pcbc_model::layout::Turn::R0 });
+    two.commit(1, pcbc_model::layout::Pose { at: (-2_050_000, -1_250_000), turn: pcbc_model::layout::Turn::R0 });
+    let f = super::field::Field::new(&two, &rules, None);
+    let any_silk = |_: &super::field::Owner| true;
+    let got = f.judge(&dot(-1.8, -0.5), 0, "1", false, 0.15, &any_silk);
+    assert!(matches!(got, Err(super::field::Block::Names(_))), "{got:?}");
     let across = super::refs::text_box(&rules, "C_MCU_HF", (0, 0), 0);
     let up = super::refs::text_box(&rules, "C_MCU_HF", (0, 0), 90);
     assert!(across.width() > across.height() && up.height() == across.width() && up.width() == across.height(), "{across:?} {up:?}");
@@ -342,15 +353,16 @@ fn the_judge_holds_the_reach_and_the_edge_and_a_turned_reference_is_turned() {
 fn an_edge_parts_silk_stands_the_tolerance_inside_the_edge() {
     let conn = crate::tests::CONN_MOD.replacen(
         "  (pad \"1\"",
-        "  (fp_line (start -3 -3.7) (end 3 -3.7) (stroke (width 0.12) (type solid)) (layer \"F.SilkS\"))\n  (pad \"1\"",
+        "  (fp_line (start -3 -3.74) (end 3 -3.74) (stroke (width 0.12) (type solid)) (layer \"F.SilkS\"))\n  (pad \"1\"",
         1,
     );
     let (out, _) = run_with(&board("", RAIL), "Place(\"J1\", edge=\"top\")\nPlace(\"U1\", at=(10, 10))\n", &[("parts/conn/conn.kicad_mod", &conn)]);
     assert!(crate::ok(&out.facts), "{:#?}", out.facts);
     let o = out.outline.unwrap();
     let p = pose(&out, "J1");
-    // The silk line's ink: y = -3.7 - 0.06 in J1's frame, turned to face top (rotate 0: top stays top).
-    let ink_top = p.place_rect(&pcbc_model::layout::Rect::of_mm(-3.06, -3.76, 3.06, -3.64));
+    // The silk line's ink: y = -3.74 - 0.06 in J1's frame, turned to face top (rotate 0: top stays top). Its tolerance
+    // alone would put the edge on a grid line exactly 0.2 mm out; half the stroke more moves it a step.
+    let ink_top = p.place_rect(&pcbc_model::layout::Rect::of_mm(-3.06, -3.8, 3.06, -3.68));
     assert!(ink_top.y0 - o.y0 >= 225_000, "the silk stands {} mm inside the top edge", mm(ink_top.y0 - o.y0));
 }
 

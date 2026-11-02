@@ -399,15 +399,16 @@ fn a_length_no_route_can_meet_fails_at_place() {
 }
 
 /// A keepout naming pads keeps every drafted part's pads out of it (its courtyard may stand over it), and one that
-/// reaches past every courtyard fixes that side of the derived outline at its face. The keepout here lies against U1's
-/// VDD side, where its decap would stand; the test fails when the keepout's words are not read.
+/// reaches past every courtyard fixes that side of the derived outline at its face. The keepout here lies below U1,
+/// where its decap would stand (left of pin 1 is the room U1's mark keeps); the test fails when the keepout's words
+/// are not read.
 #[test]
 fn a_keepout_keeps_pads_out_and_fixes_its_side() {
-    let core = "Place(\"U1\", at=(10, 10))\nKeepout(\"K\", box=(0, 0, 8.6, 20), no=[\"pads\", \"tracks\"], layers=\"all\")\n";
+    let core = "Place(\"U1\", at=(10, 10))\nKeepout(\"K\", box=(0, 11.55, 30, 30), no=[\"pads\", \"tracks\"], layers=\"all\")\n";
     let (design, compiled, verdicts, lcore, _) = load(&board("", RAIL), core);
     let out = place(&Input { design: &design, compiled: compiled.as_ref(), verdicts: &verdicts, core: &lcore, title: "t", fiducial_land: Some(land()), net_names: None });
     assert!(crate::ok(&out.facts), "{:#?}", out.facts);
-    let k = Rect::of_mm(0.0, 0.0, 8.6, 20.0);
+    let k = Rect::of_mm(0.0, 11.55, 30.0, 30.0);
     let (feet, _) = crate::foot::feet(&design);
     for f in &feet {
         let pose = out.poses[&f.reference].unwrap();
@@ -415,8 +416,8 @@ fn a_keepout_keeps_pads_out_and_fixes_its_side() {
             assert!(!k.overlaps(&p.world_copper(&pose)), "{} pad {} in the keepout at {pose:?}", f.reference, p.number);
         }
     }
-    assert_eq!(out.record.outline.as_ref().unwrap().sides["left"], "keepout K");
-    assert_eq!(out.outline.unwrap().x0, 0);
+    assert_eq!(out.record.outline.as_ref().unwrap().sides["bottom"], "keepout K");
+    assert_eq!(out.outline.unwrap().y1, nm(30.0));
 }
 
 /// Fiducials: the profile's count, each centre on the grid at least the rule's edge distance plus half its mask

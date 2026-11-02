@@ -594,7 +594,6 @@ fn place_group(
     };
     // Shape: the edge part at the origin, each member beside its target, against the group alone and inside the edge
     // part's line.
-    let clearance = scene.clearance;
     let k = line_offset(&f, turn, side);
     let mut shaped: Vec<(usize, Pose)> = vec![(e, Pose { at: (0, 0), turn })];
     for &m in members {
@@ -677,28 +676,13 @@ fn place_group(
     let (start_across, dir, limit) = match scene.outline {
         Some(o) => (grid_toward(o.side(side) - k, -sg as i32), side.opposite(), o.width().max(o.height())),
         None => {
-            // The start: past what is earlier, and past every lock, which must stand inside the line too (a gen line
-            // pasted as a lock stood inside it, so the start moves no farther than where the group docked).
-            let ext = scene.earlier_extent();
-            let pads = scene.earlier_pads();
-            let locks = scene.lock_extent();
-            let mut l0: Option<Nm> = None;
-            let mut far = |v: Nm| l0 = Some(l0.map_or(v, |o| if sg > 0 { o.max(v) } else { o.min(v) }));
-            if let Some(x) = ext {
-                far(x.side(side));
-            }
-            if let Some(p) = pads {
-                far(p.side(side) + sg * clearance);
-            }
-            if let Some((keeps, lpads)) = locks {
-                far(keeps.side(side));
-                far(lpads.side(side) + sg * clearance);
-            }
-            if let Some(e) = scene.edge_extent() {
-                far(e.side(side));
-            }
+            // The start: past everything placed and every lock (each one's keep and edge box: its courtyard, its pads
+            // with the fab's edge clearance, its silk with the edge's tolerance) and the keepouts, and past a side an
+            // earlier edge part fixed. A lock pasted from gen stood inside the line, so the start never passes where the
+            // group docked.
+            let mut l0: Option<Nm> = scene.dock_extent().map(|x| x.side(side));
             if let Some((fixed, _)) = edge_lines.get(&side) {
-                far(*fixed);
+                l0 = Some(l0.map_or(*fixed, |o| if sg > 0 { o.max(*fixed) } else { o.min(*fixed) }));
             }
             let l0 = l0.unwrap_or(k);
             (grid_toward(l0 - k, sg as i32), side, Nm::MAX / 4)

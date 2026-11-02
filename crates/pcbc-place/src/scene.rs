@@ -123,51 +123,16 @@ impl Scene {
         }
     }
 
-    /// The box of every lock's keep and of every lock's pads, when there are locks not yet placed.
-    pub fn lock_extent(&self) -> Option<(Rect, Rect)> {
-        let mut keep: Option<Rect> = None;
-        let mut pads: Option<Rect> = None;
-        for (i, f) in self.feet.iter().enumerate() {
-            if !self.lock[i] || self.placed[i] {
-                continue;
-            }
-            let Some(pose) = &self.poses[i] else { continue };
-            let k = f.world_keep(pose);
-            keep = Some(keep.map_or(k, |o| o.union(&k)));
-            for p in &f.pads {
-                let r = p.world_copper(pose);
-                pads = Some(pads.map_or(r, |o| o.union(&r)));
-            }
-        }
-        Some((keep?, pads?))
-    }
-
-    /// The box of every placed part's edge box, and of every lock's not yet placed.
-    pub fn edge_extent(&self) -> Option<Rect> {
-        let mut out: Option<Rect> = None;
+    /// The box an edge part docks past: every placed part's and every lock's keep and edge box, and the keepouts.
+    pub fn dock_extent(&self) -> Option<Rect> {
+        let mut out: Option<Rect> = self.keepout_bins.extent();
         for (i, f) in self.feet.iter().enumerate() {
             if !(self.placed[i] || self.lock[i]) {
                 continue;
             }
             let Some(pose) = &self.poses[i] else { continue };
-            let r = f.world_edge_box(pose);
+            let r = f.world_keep(pose).union(&f.world_edge_box(pose));
             out = Some(out.map_or(r, |o| o.union(&r)));
-        }
-        out
-    }
-
-    /// The box of every placed pad's copper.
-    pub fn earlier_pads(&self) -> Option<Rect> {
-        let mut out: Option<Rect> = None;
-        for (i, f) in self.feet.iter().enumerate() {
-            if !self.placed[i] {
-                continue;
-            }
-            let Some(pose) = &self.poses[i] else { continue };
-            for p in &f.pads {
-                let r = p.world_copper(pose);
-                out = Some(out.map_or(r, |o| o.union(&r)));
-            }
         }
         out
     }

@@ -1149,6 +1149,20 @@ name = "pcbc-physics"
 version = "0.1.0"
 
 [[package]]
+name = "pcbc-place"
+version = "0.1.0"
+dependencies = [
+ "pcbc-check",
+ "pcbc-compile",
+ "pcbc-kicad",
+ "pcbc-lang",
+ "pcbc-model",
+ "pcbc-physics",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pcbc-sch"
 version = "0.1.0"
 dependencies = [
@@ -1158,7 +1172,6 @@ dependencies = [
  "pcbc-model",
  "serde",
  "serde_json",
- "sha2",
 ]
 
 [[package]]
@@ -1166,9 +1179,12 @@ name = "pcbc-stage"
 version = "0.1.0"
 dependencies = [
  "pcbc-check",
+ "pcbc-compile",
  "pcbc-ext",
+ "pcbc-kicad",
  "pcbc-lang",
  "pcbc-model",
+ "pcbc-place",
  "pcbc-sch",
  "serde",
  "serde_json",

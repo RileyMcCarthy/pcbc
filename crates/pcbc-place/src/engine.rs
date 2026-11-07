@@ -350,10 +350,10 @@ fn shifted(p: Pose, dir: Side, by: Nm) -> Pose {
     Pose { at: if horizontal(dir) { (p.at.0 + by, p.at.1) } else { (p.at.0, p.at.1 + by) }, turn: p.turn }
 }
 
-/// The edge part's line offset from its origin toward `side`: its edge box's face (its courtyard, its pads plus the
-/// fab's edge clearance, its silk plus the edge's tolerance, whichever reaches farthest out).
+/// The edge part's line offset from its origin toward `side`: its flush box's face (its courtyard, or its pads plus the
+/// fab's edge clearance where they reach farther out): its mating face stands at the edge.
 fn line_offset(f: &Foot, turn: Turn, side: Side) -> Nm {
-    f.edge_box.turned(turn).side(side)
+    f.flush_box.turned(turn).side(side)
 }
 
 /// Run the pass.
@@ -365,6 +365,7 @@ pub fn run(design: &Design, scene: &mut Scene, decisions: &[Decision], slots: &[
         if let (How::Lock, Some(p)) = (&d.how, d.pose) {
             scene.set_lock(i, p);
         }
+        scene.flush[i] = matches!(d.how, How::Edge { .. });
     }
     let world = |scene: &Scene, extra: &Rect| -> Rect {
         let w = scene.world().map_or(*extra, |w| w.union(extra));
@@ -673,8 +674,12 @@ fn place_group(
     // Across: declared, flush at the outline's side and inward until legal; derived, from the farther of what is
     // placed and every placed pad plus the clearance, outward until legal.
     let sg = sign(side);
-    let (start_across, dir, limit) = match scene.outline {
-        Some(o) => (grid_toward(o.side(side) - k, -sg as i32), side.opposite(), o.width().max(o.height())),
+    // A side fixed from the start (a declared outline's, or a `Keepout(edge=)`'s face) is docked at like a declared one.
+    let fixed_side = scene.outline.map(|o| (o.side(side), o.width().max(o.height()))).or_else(|| {
+        scene.keepout_line(side).map(|(l, _)| (l, scene.world().map_or(0, |w| w.width().max(w.height()))))
+    });
+    let (start_across, dir, limit) = match fixed_side {
+        Some((line, span)) => (grid_toward(line - k, -sg as i32), side.opposite(), span),
         None => {
             // The start: past everything placed and every lock (each one's keep and edge box: its courtyard, its pads
             // with the fab's edge clearance, its silk with the edge's tolerance) and the keepouts, and past a side an
@@ -704,7 +709,7 @@ fn place_group(
             }
             let ep = shifted(placed[0].1, dir, s);
             let line = if horizontal(side) { ep.at.0 + k } else { ep.at.1 + k };
-            if scene.outline.is_none() {
+            if fixed_side.is_none() {
                 let fixed = grid_toward(line, sg as i32);
                 let entry = edge_lines.entry(side).or_insert((fixed, f.reference.clone()));
                 if (sg > 0 && fixed > entry.0) || (sg < 0 && fixed < entry.0) {

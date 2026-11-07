@@ -23,6 +23,18 @@ pub struct Clearances {
     pub edge: Nm,
     /// Ink to a routed edge's line: the edge's dimension tolerance and half the outline's stroke.
     pub tolerance: Nm,
+    /// The fab's thinnest silk line, mm: a thinner library line prints widened to it (the silk pass).
+    pub line: f64,
+}
+
+impl Clearances {
+    /// How far a library drawing's ink reaches past its box as it prints: half of what widening adds to its line.
+    fn widened(&self, d: &Ink) -> Nm {
+        if d.filled || d.round.is_some() {
+            return 0;
+        }
+        nm(((self.line - d.stroke) / 2.0).max(0.0))
+    }
 }
 
 impl Clearances {
@@ -35,6 +47,7 @@ impl Clearances {
             silk_half: half(l.silk_clearance.value),
             edge: nm(l.edge_clearance.value) + OUTLINE_STROKE / 2,
             tolerance: nm(l.outline_tolerance.value) + OUTLINE_STROKE / 2,
+            line: l.silk_line.value,
         }
     }
 }
@@ -46,6 +59,8 @@ pub struct Ink {
     pub index: u32,
     pub kind: String,
     pub ink: Vec<Convex>,
+    /// Its stroke as the library draws it, mm.
+    pub stroke: f64,
     pub filled: bool,
     /// (centre x, centre y, outer diameter) when it reads as a dot.
     pub round: Option<(f64, f64, f64)>,
@@ -108,6 +123,10 @@ pub struct Foot {
     /// What must stand inside the outline: the courtyard, every pad's copper grown by the fab's edge clearance, every
     /// silk drawing grown by the edge's tolerance.
     pub edge_box: Rect,
+    /// What an edge part keeps inside the outline: its courtyard and every pad's copper grown by the fab's edge
+    /// clearance. Its library silk past the edge is cut there and its mark is generated inside (the silk pass), so its
+    /// mating face stands flush with the edge (§18.2; refutation round 4).
+    pub flush_box: Rect,
     /// The body (`F.Fab`'s box, else the courtyard: an EasyEDA courtyard is the body), where a mark is not seen after
     /// assembly (direction §4c G4).
     pub body: Rect,
@@ -155,6 +174,10 @@ impl Foot {
 
     pub fn world_edge_box(&self, pose: &Pose) -> Rect {
         pose.place_rect(&self.edge_box)
+    }
+
+    pub fn world_flush_box(&self, pose: &Pose) -> Rect {
+        pose.place_rect(&self.flush_box)
     }
 
     /// The numbered pads' copper box in the footprint's frame.
@@ -224,7 +247,7 @@ fn pads_of(part: &PartDef, pins: &std::collections::BTreeMap<String, String>, ma
 /// mask openings and silk.
 pub fn keep_of(courtyard: &Rect, pads: &[FootPad], ink: &[Ink], c: &Clearances) -> Rect {
     let k = pads.iter().fold(*courtyard, |k, p| k.union(&p.copper.grown(c.pad_half)).union(&p.mask_box.grown(c.silk_half)));
-    ink.iter().fold(k, |k, d| k.union(&d.bbox.grown(c.silk_half)))
+    ink.iter().fold(k, |k, d| k.union(&d.bbox.grown(c.silk_half + c.widened(d))))
 }
 
 /// A part that must take a mark keeps room for it (`silk::reserve`: its good library mark, else the one it would
@@ -248,7 +271,7 @@ fn reserve_mark(
 /// What must stand inside the outline (`Foot::edge_box`).
 pub fn edge_box_of(courtyard: &Rect, pads: &[FootPad], ink: &[Ink], c: &Clearances) -> Rect {
     let k = pads.iter().fold(*courtyard, |k, p| k.union(&p.copper.grown(c.edge)));
-    ink.iter().fold(k, |k, d| k.union(&d.bbox.grown(c.tolerance)))
+    ink.iter().fold(k, |k, d| k.union(&d.bbox.grown(c.tolerance + c.widened(d))))
 }
 
 /// A footprint's library silk and each pad's mask margin, read from its text.
@@ -262,6 +285,7 @@ fn silk_of(text: &str) -> (Vec<Ink>, Vec<f64>) {
                     kind: d.kind,
                     bbox: convex_box(&d.ink).unwrap_or(Rect::new(0, 0, 0, 0)),
                     ink: d.ink,
+                    stroke: d.stroke,
                     filled: d.filled,
                     round: d.round,
                 })
@@ -318,6 +342,7 @@ pub fn feet(design: &Design) -> (Vec<Foot>, Vec<Fact>) {
             value: inst.shown_value(part),
             keep: keep_of(&courtyard, &pads, &ink, &cl),
             edge_box: edge_box_of(&courtyard, &pads, &ink, &cl),
+            flush_box: edge_box_of(&courtyard, &pads, &[], &cl),
             body: geom.body.map(rect_mm).unwrap_or(courtyard),
             courtyard,
             courtyard_drawn: drawn,
@@ -365,6 +390,7 @@ pub fn fiducial(name: &str, file: &str, text: &str, cl: &Clearances) -> Option<F
         value: fp.name.clone(),
         keep: keep_of(&courtyard, &pads, &ink, cl),
         edge_box: edge_box_of(&courtyard, &pads, &ink, cl),
+        flush_box: edge_box_of(&courtyard, &pads, &[], cl),
         body: fp.body.map(rect_mm).unwrap_or(courtyard),
         courtyard,
         courtyard_drawn: true,

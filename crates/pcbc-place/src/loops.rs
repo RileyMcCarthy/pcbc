@@ -27,20 +27,18 @@ pub struct Model {
 }
 
 impl Model {
-    pub fn of(fab: &FabProfile) -> Model {
-        let t = fab
-            .stack
-            .iter()
-            .find_map(|s| match s {
-                StackItem::Copper { thickness, .. } => Some(thickness.value),
-                StackItem::Dielectric { .. } => None,
-            })
-            .unwrap_or(0.035);
-        Model {
+    /// None when the stack has no copper layer: nothing is modelled (the stage says so, `place.no_copper`; no
+    /// thickness is assumed).
+    pub fn of(fab: &FabProfile) -> Option<Model> {
+        let t = fab.stack.iter().find_map(|s| match s {
+            StackItem::Copper { thickness, .. } => Some(thickness.value),
+            StackItem::Dielectric { .. } => None,
+        })?;
+        Some(Model {
             t,
             width: fab.limits.track_min.value,
             via_r: fab.via.drill.value / 2.0 + fab.limits.via_plating.value / 2.0,
-        }
+        })
     }
 
     /// How the record states the model.

@@ -22,6 +22,10 @@ pub(super) fn library_marks(f: &mut Field<'_>, i: usize, facts: &mut Vec<Fact>) 
     let mut good: Option<Vec<Convex>> = None;
     let pads_centre = ft.pad_box().map(|b| pose.place_rect(&b)).map(|b| centre_of(&b));
     for d in &ft.ink {
+        // Left out where it prints too near a mask opening or past the edge (`Field::new`): no mark.
+        if f.omit.get(&i).is_some_and(|o| o.contains(&d.index)) {
+            continue;
+        }
         let directional = d.round.is_none() && d.filled && d.kind == "fp_poly";
         if d.round.is_none() && !directional {
             continue;

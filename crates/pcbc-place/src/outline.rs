@@ -1,7 +1,7 @@
 //! The outline (declared, or derived from the placement) and the fiducials (docs/rust-architecture.md §18.3, §18.5).
 //!
-//! A derived outline's side is fixed where an edge part docked (its line), or at a keepout's face where the keepouts
-//! reach at least as far out as every courtyard; any other side is free: the box of the courtyards, keepouts and pads
+//! A derived outline's side is fixed where a `Keepout(edge=)` names it (at the keepout's face: nothing was placed past
+//! it), else where an edge part docked (its line); any other side is free: the box of the courtyards, keepouts and pads
 //! plus the fab's edge clearance, rounded outward to the grid. Free sides are provisional: routing room is step 5's.
 //!
 //! Fiducials follow the fab profile's cited rule. Each centre stands at least the rule's edge distance plus half its
@@ -57,13 +57,13 @@ fn farther(s: Side, a: Nm, b: Nm) -> Nm {
 }
 
 /// The box of every placed part's edge box (its courtyard, its pads grown by the fab's edge clearance, its silk grown by
-/// the edge's tolerance) and the keepouts.
+/// the edge's tolerance; an edge part's flush box) and the keepouts.
 pub fn placed_box(scene: &Scene) -> Option<Rect> {
     let mut out: Option<Rect> = None;
     let mut add = |r: Rect| out = Some(out.map_or(r, |o| o.union(&r)));
-    for (i, f) in scene.feet.iter().enumerate() {
+    for i in 0..scene.feet.len() {
         let Some(p) = scene.poses[i].filter(|_| scene.placed[i]) else { continue };
-        add(f.world_edge_box(&p));
+        add(scene.edge_box(i, &p));
     }
     for k in &scene.keepouts {
         add(k.rect);
@@ -77,37 +77,23 @@ pub fn provisional(scene: &Scene, edge_lines: &BTreeMap<Side, (Nm, String)>) -> 
         return Some((o, SIDES.iter().map(|s| (*s, SideWhy::Declared)).collect()));
     }
     let b = placed_box(scene)?;
-    let mut court: Option<Rect> = None;
-    for (i, f) in scene.feet.iter().enumerate() {
-        if let Some(p) = scene.poses[i].filter(|_| scene.placed[i]) {
-            let r = f.world_courtyard(&p);
-            court = Some(court.map_or(r, |o| o.union(&r)));
-        }
-    }
     let mut why = BTreeMap::new();
     let mut v = BTreeMap::new();
     for s in SIDES {
         let fit = grid_toward(b.side(s), sign(s) as i32);
+        // A keepout's face first: placement kept every part inside it, an edge part on that side docked at it.
+        if let Some((line, names)) = scene.keepout_line(s) {
+            v.insert(s, grid_toward(line, sign(s) as i32));
+            why.insert(s, SideWhy::Keepout(names));
+            continue;
+        }
         if let Some((line, who)) = edge_lines.get(&s) {
             v.insert(s, farther(s, *line, fit));
             why.insert(s, SideWhy::Edge(who.clone()));
             continue;
         }
-        let reach: Vec<&pcbc_model::layout::Keepout> = scene.keepouts.iter().collect();
-        let k_side = reach.iter().map(|k| k.rect.side(s)).reduce(|a, c| farther(s, a, c));
-        let c_side = court.map(|c| c.side(s));
-        match (k_side, c_side) {
-            (Some(ks), Some(cs)) if farther(s, ks, cs) == ks => {
-                let names: Vec<String> =
-                    reach.iter().filter(|k| k.rect.side(s) == ks).map(|k| k.name.clone()).collect();
-                v.insert(s, grid_toward(farther(s, ks, b.side(s)), sign(s) as i32));
-                why.insert(s, SideWhy::Keepout(names));
-            }
-            _ => {
-                v.insert(s, fit);
-                why.insert(s, SideWhy::Fit);
-            }
-        }
+        v.insert(s, fit);
+        why.insert(s, SideWhy::Fit);
     }
     Some((Rect::new(v[&Side::Left], v[&Side::Top], v[&Side::Right], v[&Side::Bottom]), why))
 }
@@ -164,9 +150,15 @@ pub fn fiducials(
         feet.push(i);
     }
     let (o, why) = prov;
+    let ins = inset(rule);
+    // A centre stands the inset inside every fixed side (the rule's edge distance with its keep-out area, cited); a
+    // free side grows to keep it.
+    let inside = |c: (Nm, Nm)| -> bool {
+        SIDES.iter().all(|s| matches!(why.get(s), Some(SideWhy::Fit)) || sign(*s) * (o.side(*s) - (if matches!(s, Side::Left | Side::Right) { c.0 } else { c.1 })) >= ins)
+    };
+
     let free = |s: Side| matches!(why.get(&s), Some(SideWhy::Fit));
     let r = land.keep.x1.max(land.keep.y1).max(-land.keep.x0).max(-land.keep.y0);
-    let ins = inset(rule);
     let pb = pb_parts.unwrap_or(*o);
     let pinned_at: Vec<(Nm, Nm)> = pinned.iter().map(|d| d.at_nm).collect();
     let pinned_names: Vec<String> = pinned.iter().map(|d| d.name.clone()).collect();
@@ -209,6 +201,9 @@ pub fn fiducials(
         let dir = if free(toward) { toward } else { toward.opposite() };
         let world = o.union(&pb).grown(4 * ins);
         let hit = |q: &Pose| -> Hit {
+            if !inside(q.at) {
+                return Hit::Wall;
+            }
             let b = scene.blocked(i, q);
             if b.is_empty() {
                 Hit::Free
@@ -228,6 +223,9 @@ pub fn fiducials(
                 .collect()
         };
         let hit_unpinned = |q: &Pose| -> Hit {
+            if !inside(q.at) {
+                return Hit::Wall;
+            }
             let b = free_of_pinned(q);
             if b.is_empty() {
                 Hit::Free
@@ -237,12 +235,12 @@ pub fn fiducials(
                 Hit::Rects(Vec::new())
             }
         };
-        let unpinned = if free_of_pinned(&p).is_empty() { Some(p) } else { walk(&f, p, dir, &world, &hit_unpinned) };
+        let unpinned = if inside(p.at) && free_of_pinned(&p).is_empty() { Some(p) } else { walk(&f, p, dir, &world, &hit_unpinned) };
         if unpinned.is_some_and(|q| pinned_at.contains(&q.at)) {
             scene.pop_foot();
             continue;
         }
-        let got = if scene.blocked(i, &p).is_empty() { Some(p) } else { walk(&f, p, dir, &world, &hit) };
+        let got = if inside(p.at) && scene.blocked(i, &p).is_empty() { Some(p) } else { walk(&f, p, dir, &world, &hit) };
         match got {
             Some(q) => {
                 scene.commit(i, q);
@@ -291,4 +289,34 @@ pub fn grown(prov: &(Rect, BTreeMap<Side, SideWhy>), scene: &Scene, fids: &[usiz
         }
     }
     o
+}
+
+/// A fiducial whose centre stands nearer an edge than the fab's rule.
+pub fn edge_fact(name: &str, at: (Nm, Nm), rule: &FiducialRule, ins: Nm) -> Fact {
+    Fact::error(
+        "place.fiducial_edge",
+        format!(
+            "{name} at ({}, {}): its centre stands under {} mm from an edge of the outline ({} mm from the edge to its {} mm mask opening, {})",
+            mm_text(at.0),
+            mm_text(at.1),
+            mm_text(ins),
+            rule.edge_min_mm,
+            rule.mask_mm,
+            rule.cite
+        ),
+    )
+    .items([name.to_string()])
+}
+
+/// Each fiducial's least distance from its centre to the outline's edges (mm), and an error for each under the inset.
+pub fn check_fiducials(scene: &Scene, fids: &[usize], outline: &Rect, rule: &FiducialRule) -> Vec<Fact> {
+    let ins = inset(rule);
+    let need = nm(rule.edge_min_mm + rule.mask_mm / 2.0);
+    fids.iter()
+        .filter_map(|&i| {
+            let p = scene.poses[i]?;
+            let d = (p.at.0 - outline.x0).min(outline.x1 - p.at.0).min(p.at.1 - outline.y0).min(outline.y1 - p.at.1);
+            (d < need).then(|| edge_fact(&scene.feet[i].reference, p.at, rule, ins))
+        })
+        .collect()
 }

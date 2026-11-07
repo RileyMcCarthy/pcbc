@@ -176,7 +176,9 @@ pub(crate) fn poses_text(out: &Output) -> String {
     v.push(format!("outline {:?}", out.outline));
     for p in &out.prims {
         match p {
-            pcbc_model::layout::BoardPrim::Footprint(f) => v.push(format!("{} ref {:?} omit {:?}", f.reference, f.ref_text, f.omit)),
+            pcbc_model::layout::BoardPrim::Footprint(f) => {
+                v.push(format!("{} ref {:?} omit {:?} cut {:?}", f.reference, f.ref_text, f.omit, f.cut))
+            }
             pcbc_model::layout::BoardPrim::Circle(c) => v.push(format!("circle {:?} {}", c.center, c.radius)),
             pcbc_model::layout::BoardPrim::Poly(g) => v.push(format!("poly {:?}", g.pts)),
             _ => {}
@@ -366,12 +368,12 @@ fn a_decap_drafts_where_its_loop_is_smallest() {
 /// numbers; a generous one says nothing. Fails when the budget is not read from the compiled rail.
 #[test]
 fn a_rails_budget_judges_the_decap_loop() {
-    let tight = r#"Rail("3V3", nominal = 3.3, tol_pct = 3, ripple_mv = 1, step_a = 1, step_ns = 0.5, source = "x")"#;
+    let tight = r#"Rail("3V3", nominal = 3.3, tol_pct = 3, transient_mv = 1, step_a = 1, step_ns = 0.5, source = "x")"#;
     let (out, _) = run(&board("", tight), "Place(\"U1\", at=(10, 10))\n");
     let f = out.facts.iter().find(|f| f.code == "place.loop_over_budget").unwrap_or_else(|| panic!("{:#?}", out.record.loops));
     assert!(f.numbers.contains_key("limit") && f.numbers.contains_key("measured"));
     assert!((f.numbers["limit"].value - 0.0005).abs() < 1e-12);
-    let loose = r#"Rail("3V3", nominal = 3.3, tol_pct = 3, ripple_mv = 100, step_a = 0.1, step_ns = 100, source = "x")"#;
+    let loose = r#"Rail("3V3", nominal = 3.3, tol_pct = 3, transient_mv = 100, step_a = 0.1, step_ns = 100, source = "x")"#;
     let (out, _) = run(&board("", loose), "Place(\"U1\", at=(10, 10))\n");
     assert!(!out.facts.iter().any(|f| f.code == "place.loop_over_budget"));
     assert_eq!(out.record.loops.iter().find(|l| l.name == "decap C1").unwrap().limit_nh, Some(100.0));
@@ -398,13 +400,12 @@ fn a_length_no_route_can_meet_fails_at_place() {
     assert!(v.evidence.iter().any(|m| m.name.contains("octile")));
 }
 
-/// A keepout naming pads keeps every drafted part's pads out of it (its courtyard may stand over it), and one that
-/// reaches past every courtyard fixes that side of the derived outline at its face. The keepout here lies below U1,
-/// where its decap would stand (left of pin 1 is the room U1's mark keeps); the test fails when the keepout's words
-/// are not read.
+/// A keepout naming pads keeps every drafted part's pads out of it (its courtyard may stand over it); with edge= it
+/// fixes that side of the derived outline at its face. The keepout here lies below U1, where its decap would stand
+/// (left of pin 1 is the room U1's mark keeps); the test fails when the keepout's words are not read.
 #[test]
 fn a_keepout_keeps_pads_out_and_fixes_its_side() {
-    let core = "Place(\"U1\", at=(10, 10))\nKeepout(\"K\", box=(0, 11.55, 30, 30), no=[\"pads\", \"tracks\"], layers=\"all\")\n";
+    let core = "Place(\"U1\", at=(10, 10))\nKeepout(\"K\", box=(0, 11.55, 30, 30), no=[\"pads\", \"tracks\"], layers=\"all\", edge=\"bottom\")\n";
     let (design, compiled, verdicts, lcore, _) = load(&board("", RAIL), core);
     let out = place(&Input { design: &design, compiled: compiled.as_ref(), verdicts: &verdicts, core: &lcore, title: "t", fiducial_land: Some(land()), net_names: None });
     assert!(crate::ok(&out.facts), "{:#?}", out.facts);
@@ -418,6 +419,34 @@ fn a_keepout_keeps_pads_out_and_fixes_its_side() {
     }
     assert_eq!(out.record.outline.as_ref().unwrap().sides["bottom"], "keepout K");
     assert_eq!(out.outline.unwrap().y1, nm(30.0));
+}
+
+/// A Keepout(edge=) is the board's edge from the start: no draft stands past its face, so the side never turns free
+/// (refutation round 4: two decaps drafted past the antenna keep-out's face, and the outline then grew 7.5 mm past the
+/// antenna). Without edge= the keepout fixes no side. Fails when the face is not a line for placement, or the
+/// implicit rule comes back.
+#[test]
+fn a_keepout_at_the_edge_keeps_every_part_inside_its_face() {
+    // A tracks-only keep-out whose left face, x = 7.5, runs through where C1 drafts left of U1's VDD pin (9, 9.5)
+    // (its courtyard from x = 6.4 with the keep-out written without edge=).
+    let k = "Keepout(\"K\", box=(7.5, 0, 8.5, 30), no=[\"tracks\"], layers=\"all\"";
+    let (free, _) = run(&board("", RAIL), &format!("Place(\"U1\", at=(10, 10))\n{k})\n"));
+    assert_eq!(free.record.outline.as_ref().unwrap().sides["left"], "free (provisional)");
+    assert!(free.record.parts.iter().any(|p| p.courtyard.unwrap().0 < 7.5), "the case needs a draft past the face");
+    let (out, _) = run(&board("", RAIL), &format!("Place(\"U1\", at=(10, 10))\n{k}, edge=\"left\")\n"));
+    assert!(crate::ok(&out.facts), "{:#?}", out.facts);
+    assert_eq!(out.record.outline.as_ref().unwrap().sides["left"], "keepout K");
+    assert_eq!(out.outline.unwrap().x0, nm(7.5));
+    let (design, ..) = load(&board("", RAIL), "");
+    let (feet, _) = crate::foot::feet(&design);
+    for f in &feet {
+        let e = f.world_edge_box(&pose(&out, &f.reference));
+        assert!(e.x0 >= nm(7.5), "{} {e:?} past the keepout's face", f.reference);
+    }
+    // A declared outline that does not reach the face is refused at the keepout's line.
+    let (out, _) = run(&board("", RAIL), &format!("Outline(at=(5, 0), width=30, height=30)\nPlace(\"U1\", at=(15, 10))\n{k}, edge=\"left\")\n"));
+    let f = out.facts.iter().find(|f| f.code == "place.keepout_edge").unwrap_or_else(|| panic!("{:#?}", out.facts));
+    assert!(f.at.is_some() && f.message.contains("7.5"), "{f:?}");
 }
 
 /// Fiducials: the profile's count, each centre on the grid at least the rule's edge distance plus half its mask
@@ -485,3 +514,155 @@ fn a_later_lock_keeps_an_earlier_draft_off_it() {
     assert!(!c.overlaps(&r), "C1 {c:?} over the lock R1 {r:?}");
 }
 
+
+/// An IC symbol whose VDD is typed unspecified (as every fetched EasyEDA symbol types it), and a regulator whose output
+/// is power_out.
+const IC_UNTYPED_SYM: &str = r#"(kicad_symbol_lib (version 20251024)
+  (symbol "IC" (symbol "IC_1_1"
+    (pin unspecified line (at 0 0 0) (name "VDD") (number "1"))
+    (pin power_in line (at 0 0 0) (name "GND") (number "2"))
+    (pin input line (at 0 0 0) (name "IN") (number "3"))
+    (pin output line (at 0 0 0) (name "OUT") (number "4")))))"#;
+
+const REG_SYM: &str = r#"(kicad_symbol_lib (version 20251024)
+  (symbol "REG" (symbol "REG_1_1"
+    (pin power_in line (at 0 0 0) (name "VIN") (number "1"))
+    (pin power_in line (at 0 0 0) (name "GND") (number "2"))
+    (pin input line (at 0 0 0) (name "EN") (number "3"))
+    (pin power_out line (at 0 0 0) (name "VOUT") (number "4")))))"#;
+
+const REG_PART: &str = r#"part = Component(name = "REG4", prefix = "U", device = "ic", mpn = "REG4", manufacturer = "Acme", lcsc = "C1")"#;
+
+/// A load is a pin whose role is power_in: a regulator's power_out is a source, never a load, and an IC pin on a rail
+/// whose role nothing states is a fact (place.load_role), never a load (refutation round 4: decaps served EN and CSB
+/// tie-offs and the LDO's output, and the module's 3V3 pin got none). Fails when an unstated or a power_out pin is
+/// taken as a load.
+#[test]
+fn a_load_is_a_power_in_pin_and_an_unstated_role_is_a_fact() {
+    let reg = r#"REG = part("parts/reg")
+V5 = Power("VIN")
+REG("U2", VIN = V5, GND = GND, EN = V5, VOUT = V3)
+Rail("VIN", nominal = 5, tol_pct = 5, source = "x")"#;
+    let files = [("parts/reg/part.star", REG_PART), ("parts/reg/reg.kicad_sym", REG_SYM), ("parts/reg/reg.kicad_mod", IC_MOD)];
+    let (design, compiled, _, core, _) = load_with(&board(reg, RAIL), "Place(\"U1\", at=(10, 10))\n", &files);
+    let (feet, _) = crate::foot::feet(&design);
+    let scene = crate::scene::Scene::new(feet, core.keepouts.clone(), None, nm(0.2));
+    let rank: Vec<usize> = (0..scene.feet.len()).collect();
+    let obj = crate::objective::Physics::new(&design, compiled.as_ref(), &scene, &rank);
+    let name = |l: &(usize, usize)| format!("{}.{}", scene.feet[l.0].reference, scene.feet[l.0].pads[l.1].pin.clone().unwrap());
+    let loads: Vec<String> = obj.loads.get("3V3").unwrap().iter().map(name).collect();
+    assert_eq!(loads, ["U1.VDD"], "U2.VOUT is the rail's source");
+    let vin: Vec<String> = obj.loads.get("VIN").unwrap().iter().map(name).collect();
+    assert_eq!(vin, ["U2.VIN"], "EN is an input, not a load");
+    // The same board with U1's VDD untyped: a fact, and no load on 3V3, so C1's loop is measured to nothing.
+    let more = [("parts/ic/ic.kicad_sym", IC_UNTYPED_SYM)];
+    let (out, _) = run_with(&board("", RAIL), "Place(\"U1\", at=(10, 10))\n", &more);
+    let f = out.facts.iter().find(|f| f.code == "place.load_role").unwrap_or_else(|| panic!("{:#?}", out.facts));
+    assert!(f.message.starts_with("U1") && f.message.contains("VDD"), "{f:?}");
+    let c1 = out.record.loops.iter().find(|l| l.name == "decap C1").unwrap();
+    assert!(c1.nh.is_none() && out.record.loads.is_empty(), "{c1:?}");
+}
+
+/// Every load gets a decap of its own before any load gets a second: two ICs on 3V3 with a decap each end with one
+/// decap serving each, and the score ranks a candidate that serves an unserved load above any smaller loop. Fails when
+/// the unserved tier is dropped.
+#[test]
+fn every_load_gets_its_own_decap_first() {
+    let b = r#"load("@pcbc//fab/jlcpcb.star", "jlcpcb_4l_1oz")
+V3 = Power("3V3")
+GND = Ground("GND")
+B = Net("B")
+C = Net("C")
+D = Net("D")
+IC = part("parts/ic")
+IC("U1", VDD = V3, GND = GND, IN = D, OUT = B)
+IC("U3", VDD = V3, GND = GND, IN = C, OUT = D)
+Resistor("R1", "10k", package = "0402", mpn = "Y", lcsc = "C3", p1 = B, p2 = C)
+Capacitor("C1", "100nF", package = "0402", mpn = "X", lcsc = "C2", p1 = V3, p2 = GND)
+Capacitor("C2", "100nF", package = "0402", mpn = "X", lcsc = "C2", p1 = V3, p2 = GND)
+Board(fab = jlcpcb_4l_1oz)
+Plane("GND", "In1.Cu")
+Rail("3V3", nominal = 3.3, tol_pct = 3, source = "x")
+"#;
+    // U3's left side, where its VDD pin faces, is kept free of footprints: its decap stands farther than U1's second
+    // best spot would.
+    let core = "Place(\"U1\", at=(10, 10))\nPlace(\"U3\", at=(30, 10))\nPlace(\"R1\", at=(20, 20))\nKeepout(\"K\", box=(24, 5, 27.8, 15), no=[\"footprints\"], layers=\"all\")\n";
+    let (out, _) = run(b, core);
+    assert!(crate::ok(&out.facts), "{:#?}", out.facts);
+    let served: Vec<(String, usize)> = out.record.loads.iter().map(|l| (l.pin.clone(), l.decaps.len())).collect();
+    assert_eq!(served, [("U1.VDD".to_string(), 1), ("U3.VDD".to_string(), 1)], "{:#?}", out.record.loads);
+    use crate::objective::Score;
+    let opens = Score { unserved: 0, loop_nh: 9.0, ..Score::default() };
+    let crowds = Score { unserved: 1, loop_nh: 1.0, ..Score::default() };
+    assert_eq!(opens.order(&crowds), std::cmp::Ordering::Less);
+}
+
+/// A net's span (NetReq(span_mm=)) is measured at place: the farthest two pad centres, pass or fail at stage place with
+/// the measure, and a span the placement breaks is a fact with both numbers (refutation round 4: buck's SW node was
+/// placed 8.25 mm across against 6 and the verdict stayed not_checked). Fails when place leaves the span unmeasured.
+#[test]
+fn a_nets_span_is_judged_at_place() {
+    let core = "Place(\"U1\", at=(10, 10))\nPlace(\"J1\", at=(30, 20))\n";
+    let (out, _) = run(&board(r#"NetReq("SIG", span_mm = 1, source = "x")"#, RAIL), core);
+    let f = out.facts.iter().find(|f| f.code == "place.span").unwrap_or_else(|| panic!("{:#?}", out.facts));
+    assert!(f.numbers.contains_key("measured") && f.numbers.contains_key("limit"));
+    let v = out.verdicts.iter().find(|v| v.property == pcbc_model::Property::Span).unwrap();
+    assert_eq!((v.status, v.stage), (pcbc_model::Status::Fail, pcbc_model::Stage::Place));
+    // U1.IN at (11, 9.5), J1.P1 at (29, 20): 20.84 mm.
+    let m = v.evidence[0].measured.unwrap().value;
+    assert!((m - 18f64.hypot(10.5)).abs() < 1e-9, "{m}");
+    let (out, _) = run(&board(r#"NetReq("SIG", span_mm = 100, source = "x")"#, RAIL), core);
+    let v = out.verdicts.iter().find(|v| v.property == pcbc_model::Property::Span).unwrap();
+    assert_eq!((v.status, v.stage), (pcbc_model::Status::Pass, pcbc_model::Stage::Place));
+    assert!(!out.facts.iter().any(|f| f.code == "place.span"));
+}
+
+/// A connector whose pin P1 lands two pads, the first in file order the farther one.
+const DUAL_SYM: &str = r#"(kicad_symbol_lib (version 20251024)
+  (symbol "J" (symbol "J_1_1"
+    (pin passive line (at 0 0 0) (name "P1") (number "1"))
+    (pin passive line (at 0 0 0) (name "P2") (number "2")))))"#;
+
+const DUAL_MOD: &str = r#"(footprint "DUAL" (property "LCSC Part" "C9")
+  (fp_rect (start -6 -1) (end 6 3) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+  (pad "1" smd rect (at 5 0) (size 1 1) (layers "F.Cu" "F.Mask"))
+  (pad "1" smd rect (at -5 0) (size 1 1) (layers "F.Cu" "F.Mask"))
+  (pad "2" smd rect (at 0 2) (size 1 1) (layers "F.Cu" "F.Mask")))"#;
+
+const DUAL_PART: &str = r#"part = Component(name = "DUAL", prefix = "J", device = "connector", mpn = "DUAL", manufacturer = "Acme", lcsc = "C9")"#;
+
+fn dual_files() -> [(&'static str, &'static str); 3] {
+    [("parts/dual/part.star", DUAL_PART), ("parts/dual/dual.kicad_sym", DUAL_SYM), ("parts/dual/dual.kicad_mod", DUAL_MOD)]
+}
+
+/// A length's lower bound runs between the nearest pads of each station's pin (a route may land on any of them): J2.P1's
+/// first pad is 15 mm from U1.IN, its second 5 mm, so a 10 mm budget holds (refutation round 4: the first pad gave a
+/// false 'no route can meet it'). Fails when a station is its first pad.
+#[test]
+fn a_length_bound_runs_between_the_nearest_pads_of_each_station() {
+    let extra = r#"DUAL = part("parts/dual")
+DUAL("J2", P1 = SIG, P2 = GND)
+Path("SIG", "U1.IN", "J2.P1", length_mm = 10, source = "x")"#;
+    let core = "Place(\"U1\", at=(10, 10))\nPlace(\"J2\", at=(21, 9.5))\nPlace(\"J1\", at=(10, 30))\n";
+    let (out, _) = run_with(&board(extra, RAIL), core, &dual_files());
+    assert!(!out.facts.iter().any(|f| f.code == "place.length_bound"), "{:#?}", out.facts);
+    let b = out.record.lengths[0].bound_mm.unwrap();
+    assert!((b - 5.0).abs() < 1e-9, "{b}");
+}
+
+/// A Bus's (or a Pair's) length budget holds each member: a member of more than two pads by its one Path's stations,
+/// with a verdict of its own (refutation round 4: such members were dropped and a Pair's length had no verdict).
+/// Fails when a member of more than two pads is skipped.
+#[test]
+fn a_bus_members_length_is_bounded_through_its_path() {
+    let extra = r#"DUAL = part("parts/dual")
+DUAL("J2", P1 = SIG, P2 = GND)
+Path("SIG", "U1.IN", "J2.P1")
+Bus("SIG", "OUT", length_mm = 1, source = "x")"#;
+    let core = "Place(\"U1\", at=(10, 10))\nPlace(\"J2\", at=(21, 9.5))\nPlace(\"J1\", at=(10, 30))\n";
+    let (out, _) = run_with(&board(extra, RAIL), core, &dual_files());
+    let f = out.facts.iter().find(|f| f.code == "place.length_bound").unwrap_or_else(|| panic!("{:#?} {:#?}", out.facts, out.record.lengths));
+    assert!(f.message.starts_with("Bus("), "{f:?}");
+    let v = out.verdicts.iter().find(|v| v.property == pcbc_model::Property::Length && v.req.starts_with("Bus(")).expect("a Bus length verdict");
+    assert_eq!((v.status, v.stage), (pcbc_model::Status::Fail, pcbc_model::Stage::Place));
+}

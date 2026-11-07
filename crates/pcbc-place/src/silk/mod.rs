@@ -33,7 +33,7 @@
 //! silk keeps the fab's number), so a pasted mark changes no other mark's tier.
 
 use crate::scene::Scene;
-use pcbc_model::geom::{gap_between, Convex};
+use pcbc_model::geom::Convex;
 pub use pcbc_model::layout::SilkShape;
 use pcbc_model::layout::{mm, mm_text, nm, BoardCircle, BoardPoly, Nm, Rect, RefDecl, RefText, SilkDecl, GRID_NM};
 use pcbc_model::orient::{Need, Shape};
@@ -45,7 +45,7 @@ mod field;
 mod marks;
 mod refs;
 
-use field::{box_of, convex_mm, world, Block, Field, Owner, EPS};
+use field::{box_of, convex_mm, Block, Field, Owner, EPS};
 pub use marks::reserve;
 use marks::{generate, library_marks, yield_outline};
 use refs::{place_ref, text_box};
@@ -175,6 +175,8 @@ pub struct Silk {
     pub refs: BTreeMap<usize, RefText>,
     /// The library drawings left out, by foot.
     pub omit: BTreeMap<usize, Vec<u32>>,
+    /// The library line drawings printed cut or widened, by foot.
+    pub cuts: BTreeMap<usize, Vec<pcbc_model::layout::SilkCut>>,
     /// The marks generated (gen lines with their primitives) and the core drawings (their primitives).
     pub drawings: Vec<Drawing>,
     pub marks: Vec<MarkRecord>,
@@ -254,6 +256,7 @@ pub fn pass(
         facts: Vec::new(),
         refs: BTreeMap::new(),
         omit: BTreeMap::new(),
+        cuts: BTreeMap::new(),
         drawings: Vec::new(),
         marks: Vec::new(),
         ref_records: Vec::new(),
@@ -271,6 +274,7 @@ pub fn pass(
         ));
     }
     let mut f = Field::new(scene, &rules, outline);
+    out.facts.append(&mut f.trim_facts);
     let placed = |i: usize| scene.poses[i].filter(|_| scene.placed[i]);
     // 1. Library marks read; the ones that name the wrong pin, another part, or nothing are left out.
     let mut library_good: BTreeMap<usize, bool> = BTreeMap::new();
@@ -492,6 +496,20 @@ pub fn pass(
             });
             continue;
         }
+        let odd = crate::font::unknown(&ft.reference);
+        if !odd.is_empty() {
+            out.facts.push(
+                Fact::warning(
+                    "place.font",
+                    format!(
+                        "{}: KiCad's stroke font is measured here for every character but {:?}: its box is taken as the envelope of every measured glyph, at least as large as KiCad's",
+                        ft.reference,
+                        odd.iter().collect::<String>()
+                    ),
+                )
+                .items([ft.reference.clone()]),
+            );
+        }
         match place_ref(&f, i) {
             Some((c, angle)) => {
                 let bx = text_box(&rules, &ft.reference, c, angle);
@@ -525,39 +543,14 @@ pub fn pass(
             }
         }
     }
-    // The libraries' own drawings nearer their own pads than the fab's clearance: the fab clips them (stated, one
-    // fact per part; KiCad's rules leave them to this).
-    for (i, ft) in scene.feet.iter().enumerate() {
-        let Some(pose) = placed(i) else { continue };
-        let mut near: Vec<(u32, f64)> = Vec::new();
-        for d in &ft.ink {
-            if f.omit.get(&i).is_some_and(|s| s.contains(&d.index)) {
-                continue;
-            }
-            let ink: Vec<Convex> = d.ink.iter().map(|c| world(&pose, c)).collect();
-            let g =
-                f.pads.iter().filter(|w| w.foot == i).map(|w| gap_between(&ink, &w.mask)).fold(f64::INFINITY, f64::min);
-            if g < rules.mask - EPS {
-                near.push((d.index, g));
-            }
-        }
-        if let Some(least) = near.iter().map(|x| x.1).reduce(f64::min) {
-            out.facts.push(
-                Fact::note(
-                    "place.library_silk",
-                    format!(
-                        "{}: {} of its footprint's silk drawings (#{}) stand under the fab's {} mm from its own pads (the least {least:.3} mm): the library draws them so, and the fab clips silk that near a pad",
-                        ft.reference,
-                        near.len(),
-                        near.iter().map(|x| x.0.to_string()).collect::<Vec<_>>().join(", #"),
-                        rules.mask
-                    ),
-                )
-                .items([ft.reference.clone()]),
-            );
-        }
-    }
     out.omit = f.omit.iter().map(|(k, v)| (*k, v.iter().copied().collect())).collect();
+    // A drawing left out whole (a mark at the wrong pin, an outline yielding) is not also printed cut.
+    out.cuts = f
+        .cuts
+        .iter()
+        .map(|(k, v)| (*k, v.iter().filter(|c| !f.omit.get(k).is_some_and(|o| o.contains(&c.index))).cloned().collect::<Vec<_>>()))
+        .filter(|(_, v)| !v.is_empty())
+        .collect();
     out
 }
 

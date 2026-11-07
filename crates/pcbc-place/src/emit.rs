@@ -51,7 +51,7 @@ pub fn keepout_line(k: &Keepout) -> String {
         format!("[{}]", k.layers.iter().map(|l| q(l)).collect::<Vec<_>>().join(", "))
     };
     format!(
-        "Keepout({}, box=({}, {}, {}, {}), no=[{}], layers={})",
+        "Keepout({}, box=({}, {}, {}, {}), no=[{}], layers={}",
         q(&k.name),
         mm_text(k.rect.x0),
         mm_text(k.rect.y0),
@@ -59,7 +59,8 @@ pub fn keepout_line(k: &Keepout) -> String {
         mm_text(k.rect.y1),
         k.no.iter().map(|w| q(w.word())).collect::<Vec<_>>().join(", "),
         layers
-    )
+    ) + &k.edge.map(|s| format!(", edge={}", q(s.word()))).unwrap_or_default()
+        + ")"
 }
 
 /// An outline line.
@@ -158,6 +159,7 @@ pub fn prims(
                 hide: true,
             }),
             omit: silk.omit.get(&i).cloned().unwrap_or_default(),
+            cut: silk.cuts.get(&i).cloned().unwrap_or_default(),
         }));
     }
     for d in &silk.drawings {

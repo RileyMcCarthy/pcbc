@@ -13,7 +13,7 @@ use crate::sexp::{parse, Sexp};
 use crate::sheet::Unmapped;
 use pcbc_model::layout::{
     mm_text, nm, BoardCircle, BoardFootprint, BoardHeader, BoardPoly, BoardPrim, BoardRect, BoardRuleArea, KeepoutWord, Nm,
-    RefText, Turn,
+    RefText, Turn, SilkCut,
 };
 use std::collections::BTreeMap;
 
@@ -137,12 +137,17 @@ pub fn footprint_sexp(fp: &BoardFootprint, library: &str) -> Result<Sexp, Unmapp
     }
     let mut pad_i = 0usize;
     let mut silk_i = 0u32;
-    for c in lib.items().iter().skip(2) {
+    for (j, c) in lib.items().iter().skip(2).enumerate() {
+        let c = &own_uuid(c, &fp.uuid, j);
         let head = c.head().unwrap_or_default();
         if is_silk_drawing(c) {
             let k = silk_i;
             silk_i += 1;
             if fp.omit.contains(&k) {
+                continue;
+            }
+            if let Some(cut) = fp.cut.iter().find(|x| x.index == k) {
+                out.extend(cut_lines(cut, &fp.uuid));
                 continue;
             }
         }
@@ -196,6 +201,40 @@ pub fn footprint_sexp(fp: &BoardFootprint, library: &str) -> Result<Sexp, Unmapp
         }
     }
     Ok(list(out))
+}
+
+/// A library item with its own uuid made this footprint's: KiCad's KIIDs are one per board item, so a library uuid
+/// copied into two instances would be one id for two items (refutation round 4: node's SW_BOOT and SW_RST shared
+/// their Reference's). The new id is named from the footprint's uuid and the item's place in the library text.
+fn own_uuid(c: &Sexp, footprint_uuid: &str, j: usize) -> Sexp {
+    if !c.items().iter().any(|x| x.head() == Some("uuid")) {
+        return c.clone();
+    }
+    let head = c.head().unwrap_or_default();
+    let id = pcbc_model::uid(footprint_uuid, &format!("{head}:{j}"));
+    list(c.items().iter().map(|x| if x.head() == Some("uuid") { kv("uuid", string(&id)) } else { x.clone() }).collect())
+}
+
+/// A cut drawing's pieces, each an `fp_line` on F.SilkS with a uuid named from the footprint, the drawing and the piece.
+fn cut_lines(cut: &SilkCut, footprint_uuid: &str) -> Vec<Sexp> {
+    cut.pieces
+        .iter()
+        .enumerate()
+        .map(|(n, (a, b))| {
+            list(vec![
+                atom("fp_line"),
+                list(vec![atom("start"), atom(&self::n(a.0)), atom(&self::n(a.1))]),
+                list(vec![atom("end"), atom(&self::n(b.0)), atom(&self::n(b.1))]),
+                list(vec![atom("stroke"), kv("width", atom(&self::n(cut.width))), kv("type", atom("solid"))]),
+                kv("layer", string("F.SilkS")),
+                kv("uuid", string(&cut_uuid(footprint_uuid, cut.index, n))),
+            ])
+        })
+        .collect()
+}
+
+fn cut_uuid(footprint_uuid: &str, index: u32, piece: usize) -> String {
+    pcbc_model::uid(footprint_uuid, &format!("silk_cut:{index}:{piece}"))
 }
 
 /// A library `F.SilkS` drawing (the writer counts them for `omit`).
@@ -458,10 +497,28 @@ pub fn decompile(
                 };
                 let mut omit = Vec::new();
                 let mut k = 0u32;
-                for d in lib_tree.items().iter().skip(2) {
+                let fp_uuid = c.child("uuid").and_then(|u| u.arg(0)).unwrap_or_default().to_string();
+                let mut cut = Vec::new();
+                let uuid_of = |x: &Sexp| x.child("uuid").and_then(|u| u.arg(0)).map(str::to_string);
+                for (j, d) in lib_tree.items().iter().skip(2).enumerate() {
                     if is_silk_drawing(d) {
-                        if !c.items().iter().any(|x| x == d) {
-                            omit.push(k);
+                        let d = own_uuid(d, &fp_uuid, j);
+                        if !c.items().contains(&d) {
+                            // Printed as pieces (each named from the drawing and its place), else left out.
+                            let mut pieces = Vec::new();
+                            let mut width = 0;
+                            while let Some(x) = c.items().iter().find(|x| {
+                                x.head() == Some("fp_line") && uuid_of(x) == Some(cut_uuid(&fp_uuid, k, pieces.len()))
+                            }) {
+                                let (Some(a), Some(b)) = (x.child("start"), x.child("end")) else { break };
+                                width = nm(x.child("stroke").and_then(|s| s.child("width")).and_then(|w| w.items().get(1)).and_then(Sexp::number).unwrap_or(0.0));
+                                pieces.push((pt_nm(a)?, pt_nm(b)?));
+                            }
+                            if pieces.is_empty() {
+                                omit.push(k);
+                            } else {
+                                cut.push(SilkCut { index: k, width, pieces });
+                            }
                         }
                         k += 1;
                     }
@@ -479,6 +536,7 @@ pub fn decompile(
                     nets: fp_nets,
                     ref_text,
                     omit,
+                    cut,
                 };
                 let want = footprint_sexp(&fp, &lib)?;
                 if &want != c {
@@ -574,7 +632,7 @@ fn q(s: &str) -> String {
 pub fn prim_line(p: &BoardPrim) -> String {
     match p {
         BoardPrim::Footprint(f) => format!(
-            "Footprint({}, source={}, reference={}, value={}, at={}, angle={}, locked={}, uuid={}, path={}, nets=[{}], ref_at={}, ref_angle={}, ref_size={}, ref_thickness={}, ref_hide={}, omit=[{}])",
+            "Footprint({}, source={}, reference={}, value={}, at={}, angle={}, locked={}, uuid={}, path={}, nets=[{}], ref_at={}, ref_angle={}, ref_size={}, ref_thickness={}, ref_hide={}, omit=[{}], cut=[{}])",
             q(&f.lib_id),
             q(&f.source),
             q(&f.reference),
@@ -590,7 +648,17 @@ pub fn prim_line(p: &BoardPrim) -> String {
             n(f.ref_text.size),
             n(f.ref_text.thickness),
             if f.ref_text.hide { "True" } else { "False" },
-            f.omit.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")
+            f.omit.iter().map(u32::to_string).collect::<Vec<_>>().join(", "),
+            f.cut
+                .iter()
+                .map(|c| format!(
+                    "({}, {}, [{}])",
+                    c.index,
+                    n(c.width),
+                    c.pieces.iter().map(|(a, b)| format!("({}, {})", pt_text(*a), pt_text(*b))).collect::<Vec<_>>().join(", ")
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
         BoardPrim::RuleArea(a) => format!(
             "RuleArea({}, layers=[{}], no=[{}], pts=[{}], uuid={})",
@@ -691,6 +759,26 @@ pub fn parse_prim_line(line: &str) -> Result<BoardPrim, Unmapped> {
                     .into_iter()
                     .map(|x| as_num(x, "omit").map(|v| v as u32))
                     .collect::<Result<Vec<_>, _>>()?,
+                cut: seq(take(&mut a, "cut", None)?, "cut")?
+                    .into_iter()
+                    .map(|x| {
+                        let mut it = seq(x, "a cut")?.into_iter();
+                        let (Some(k), Some(w), Some(ps), None) = (it.next(), it.next(), it.next(), it.next()) else {
+                            return Err(Unmapped("a cut is (index, width, [(start, end), ...])".into()));
+                        };
+                        let pieces = seq(ps, "a cut's pieces")?
+                            .into_iter()
+                            .map(|p| {
+                                let mut e = seq(p, "a piece")?.into_iter();
+                                match (e.next(), e.next(), e.next()) {
+                                    (Some(a), Some(b), None) => Ok((pt_of(a, "a piece's start")?, pt_of(b, "a piece's end")?)),
+                                    _ => Err(Unmapped("a piece is (start, end)".into())),
+                                }
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        Ok(SilkCut { index: as_num(k, "a cut's index")? as u32, width: nm(as_num(w, "a cut's width")?), pieces })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
             })
         }
         "RuleArea" => BoardPrim::RuleArea(BoardRuleArea {
@@ -757,6 +845,7 @@ mod tests {
                 nets: vec![("1".into(), "VCC".into()), ("2".into(), "LED \"x\"".into())],
                 ref_text: RefText { at: (8_950_000, 11_000_000), angle: 0, size: 1_000_000, thickness: 166_667, hide: false },
                 omit: vec![1],
+                cut: vec![SilkCut { index: 0, width: 150_000, pieces: vec![((-153_641, -380_000), (-50_000, -380_000)), ((60_000, -380_000), (153_641, -380_000))] }],
             }),
             BoardPrim::RuleArea(BoardRuleArea {
                 name: "ANTENNA".into(),
@@ -806,6 +895,37 @@ mod tests {
         // The reference prints where the board puts it: (8.95, 11) is (-1.5, 0) from the origin turned back by 90.
         assert!(text.contains("\"R1\"\n\t\t\t(at 1.5 0)") || text.contains("(at 1.5 0)"), "{text}");
         assert!(text.contains("(gr_circle") && text.contains("(gr_poly") && text.contains("(fill yes)"));
+    }
+
+    /// Two instances of a library footprint whose items carry their own uuids get one uuid per board item (KiCad's
+    /// KIIDs are unique per board), and the board still decompiles, a left-out drawing included. Fails when the writer
+    /// copies the library's uuids.
+    #[test]
+    fn every_board_item_has_its_own_uuid() {
+        let with_ids = LIB
+            .replace("(effects (font (size 1 1) (thickness 0.15))))", "(effects (font (size 1 1) (thickness 0.15))) (uuid \"lib-prop\"))")
+            .replace("(layer \"F.SilkS\"))", "(layer \"F.SilkS\") (uuid \"lib-silk\"))")
+            .replace("(roundrect_rratio 0.25))", "(roundrect_rratio 0.25) (uuid \"lib-pad\"))");
+        assert!(with_ids.matches("lib-silk").count() == 2 && with_ids.contains("lib-pad"));
+        let mut prims = sample();
+        let BoardPrim::Footprint(mut second) = prims[0].clone() else { panic!() };
+        second.reference = "R2".into();
+        second.uuid = "u-r2".into();
+        second.path = "/s-r2".into();
+        prims.push(BoardPrim::Footprint(second));
+        let header = BoardHeader { version: "20260206".into(), title: "t".into(), copper: vec!["F.Cu".into(), "B.Cu".into()], thickness_mm: 1.6 };
+        let nets = vec!["LED \"x\"".to_string(), "VCC".to_string()];
+        let text = board_text(&header, &nets, &prims, &|_| Some(with_ids.clone())).unwrap();
+        let ids: Vec<&str> = text.match_indices("(uuid \"").map(|(i, _)| &text[i + 7..i + 7 + text[i + 7..].find('"').unwrap()]).collect();
+        let mut uniq = ids.clone();
+        uniq.sort();
+        uniq.dedup();
+        assert_eq!(ids.len(), uniq.len(), "{ids:?}");
+        assert!(!text.contains("lib-"), "{text}");
+        let lib2 = |id: &str| (id == "pcbc:R_0402").then(|| ("@pcbc//footprints/R_0402.kicad_mod".to_string(), with_ids.clone()));
+        let (_, _, back) = decompile(&text, &lib2).unwrap();
+        let want: Vec<BoardPrim> = sorted(&prims).into_iter().cloned().collect();
+        assert_eq!(back, want);
     }
 
     #[test]

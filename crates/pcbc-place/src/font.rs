@@ -112,9 +112,21 @@ const STROKE: f64 = 1.0 / 6.0;
 /// KiCad's centring offset per mm of stroke.
 const K: f64 = 0.65788;
 
+/// A glyph's advance and ink box; a character the table does not hold takes the envelope of every glyph it does (the
+/// widest advance, the farthest ink each way), so its box is never under KiCad's (the silk pass also says so,
+/// `place.font`).
 fn glyph(c: char) -> (f64, f64, f64, f64, f64) {
-    let g = GLYPHS.iter().find(|g| g.0 == c).or_else(|| GLYPHS.iter().find(|g| g.0 == 'W')).expect("the table holds W");
-    (g.1, g.2, g.3, g.4, g.5)
+    match GLYPHS.iter().find(|g| g.0 == c) {
+        Some(g) => (g.1, g.2, g.3, g.4, g.5),
+        None => GLYPHS.iter().fold((f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY), |a, g| {
+            (a.0.max(g.1), a.1.min(g.2), a.2.max(g.3), a.3.min(g.4), a.4.max(g.5))
+        }),
+    }
+}
+
+/// The characters of `text` the measured table does not hold.
+pub fn unknown(text: &str) -> Vec<char> {
+    text.chars().filter(|c| !GLYPHS.iter().any(|g| g.0 == *c)).collect()
 }
 
 /// The ink box of `text` centred at the origin, reading across: (x0, y0, x1, y1), mm, for text `size` mm high with a

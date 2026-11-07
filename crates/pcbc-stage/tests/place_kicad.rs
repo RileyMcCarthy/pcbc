@@ -1,4 +1,4 @@
-//! The placed board judged by KiCad (where kicad-cli is installed): blinky's and buck's boards have no DRC error and
+//! The placed board judged by KiCad (where kicad-cli is installed): the four examples' boards have no DRC error and
 //! no schematic parity finding against the sheet pcbc sch draws (the footprints' paths, values, library ids and the
 //! nets as KiCad's sheet netlist names them), and the stage run end to end writes its files whole and stamps whether
 //! KiCad judged.
@@ -43,7 +43,9 @@ fn placed(board: &std::path::Path) -> (pcbc_place::Output, pcbc_sch::Output) {
 #[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
 fn kicad_finds_no_drc_error_and_no_parity_finding_on_the_placed_examples() {
     let Some(cli) = cli() else { return };
-    for name in ["blinky", "buck"] {
+    // c3_usb's and node's USB-C land has non-plated pegs 0.26 mm from a GND pad: KiCad judges them by the fab's NPTH
+    // number (0.2 mm), not the PTH one (refutation round 4: six false hole_clearance errors).
+    for name in ["blinky", "buck", "c3_usb", "node"] {
         let (_s, board) = example(name);
         let (out, sheet) = placed(&board);
         let (facts, report, tools) = pcbc_stage::place::judge(&out, Some(&sheet), &cli);
@@ -53,8 +55,8 @@ fn kicad_finds_no_drc_error_and_no_parity_finding_on_the_placed_examples() {
         assert!(bad.is_empty(), "{name}: {bad:#?}");
         assert_eq!(report.parity, Some(0), "{name}: {:#?}", facts.iter().filter(|f| f.code == "place.parity").collect::<Vec<_>>());
         // KiCad finds nothing on the placed board, silk included (the references, the marks, every library drawing
-        // against the pads, the silk and the edge of other parts), but a footprint whose library silk the silk pass left
-        // out, which no longer matches its library.
+        // against every pad, its own included, the silk and the edge), but a footprint whose library silk the silk pass
+        // left out, cut or widened, which no longer matches its library.
         let mismatches = report.by_kind.get("warning:lib_footprint_mismatch").copied().unwrap_or(0);
         assert_eq!(mismatches, report.left_out, "{name}: {:#?}", facts);
         let other: Vec<&String> = report.by_kind.keys().filter(|k| *k != "warning:lib_footprint_mismatch").collect();

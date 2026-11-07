@@ -78,6 +78,27 @@ pub struct LoopRecord {
     pub notes: Vec<String>,
 }
 
+/// A load's decoupling: the decaps that serve it and its least loop.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct LoadRecord {
+    /// `REF.PIN`.
+    pub pin: String,
+    pub rail: String,
+    pub decaps: Vec<String>,
+    pub nh: Option<f64>,
+    pub limit_nh: Option<f64>,
+}
+
+/// A net's span as placed.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SpanRecord {
+    pub req: String,
+    pub net: String,
+    /// None when a pad's part is not placed.
+    pub span_mm: Option<f64>,
+    pub limit_mm: f64,
+}
+
 /// A length's octile lower bound.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct LengthRecord {
@@ -111,7 +132,11 @@ pub struct Record {
     pub airwire: String,
     pub objective: String,
     pub loops: Vec<LoopRecord>,
+    pub loads: Vec<LoadRecord>,
+    pub spans: Vec<SpanRecord>,
     pub lengths: Vec<LengthRecord>,
+    /// The objective's tiers, in the order they decide.
+    pub tiers: String,
     /// How many parts each way: lock, edge, relation, draft.
     pub counts: BTreeMap<String, usize>,
     /// Every part that takes an orientation mark, and how it is marked.
@@ -179,6 +204,14 @@ fn airwire(scene: &Scene) -> f64 {
     total
 }
 
+/// A placed part with a pad on `net`, and its pose (what `Physics::span` measures the placed net with).
+fn net_pads_placed(scene: &Scene, net: &str) -> Option<(usize, Pose)> {
+    let pads = scene.by_net.get(net)?;
+    let all = scene.feet.iter().enumerate().all(|(i, f)| !f.pads.iter().any(|p| p.net.as_deref() == Some(net)) || scene.placed[i]);
+    let (i, _) = pads.first()?;
+    all.then(|| (*i, scene.poses[*i].expect("placed")))
+}
+
 fn pin_name(scene: &Scene, (i, k): (usize, usize)) -> String {
     let f = &scene.feet[i];
     format!("{}.{}", f.reference, f.pads[k].pin.clone().unwrap_or_else(|| f.pads[k].number.clone()))
@@ -238,16 +271,6 @@ pub fn placement_rules(design: &Design) -> Vec<Rule> {
             "A.Type == 'Pad' || B.Type == 'Pad'",
             cite(&l.silk_clearance),
         ),
-        // A footprint's own drawing against its own pad is the library's, not placement's: the fab clips silk that
-        // near a pad, and the silk pass states each such drawing with its distance (place.library_silk). A reference
-        // field (a 'Text') and pcbc's own marks (board drawings, of no footprint) stay judged by silk_to_mask.
-        rule(
-            "library_own_silk",
-            "silk_clearance",
-            -1.0,
-            "A.Reference == B.Reference && A.Type != 'Text' && B.Type != 'Text' && (A.Type == 'Pad' || B.Type == 'Pad')",
-            "the library's own drawing against its own pad: stated by pcbc's silk pass (place.library_silk), not judged as placement's".into(),
-        ),
         rule(
             "courtyards",
             "courtyard_clearance",
@@ -256,6 +279,15 @@ pub fn placement_rules(design: &Design) -> Vec<Rule> {
             "courtyards may not overlap (KiCad's courtyard rule; docs/rust-architecture.md §18.10 question 1)".into(),
         ),
         rule("pth_hole_clearance", "hole_clearance", l.pth_hole_clearance.value, "", cite(&l.pth_hole_clearance)),
+        // A non-plated hole (a connector's peg, a mounting hole) keeps the fab's NPTH number, not the PTH one: the last
+        // matching rule wins (KiCad's custom rules), so this one follows the PTH rule.
+        rule(
+            "npth_hole_clearance",
+            "hole_clearance",
+            l.npth_hole_clearance.value,
+            "A.Pad_Type == 'NPTH, mechanical' || B.Pad_Type == 'NPTH, mechanical'",
+            cite(&l.npth_hole_clearance),
+        ),
         rule("pad_hole_to_hole", "hole_to_hole", l.pad_hole_to_hole.value, "", cite(&l.pad_hole_to_hole)),
         rule(
             "pads_of_two_parts",
@@ -318,7 +350,10 @@ pub fn place(input: &Input<'_>) -> Output {
             airwire: String::new(),
             objective: String::new(),
             loops: Vec::new(),
+            loads: Vec::new(),
+            spans: Vec::new(),
             lengths: Vec::new(),
+            tiers: String::new(),
             counts: BTreeMap::new(),
             marks: Vec::new(),
             refs: Vec::new(),
@@ -342,12 +377,47 @@ pub fn place(input: &Input<'_>) -> Output {
         return empty(facts);
     };
     let fab = &board.fab;
+    if loops::Model::of(fab).is_none() {
+        facts.push(Fact::error(
+            "place.no_copper",
+            format!("the fab profile {} states no copper layer: nothing is placed, and no copper thickness is assumed", fab.name),
+        ));
+        return empty(facts);
+    }
     let (feet, ffacts) = foot::feet(design);
     facts.extend(ffacts);
     let nparts = feet.len();
     let clearance = nm(fab.limits.edge_clearance.value);
     let mut scene =
         Scene::new(feet, input.core.keepouts.clone(), input.core.outline.as_ref().map(|o| o.rect), clearance);
+    // A declared outline must reach the face of every keepout that names its side (`Keepout(edge=)`).
+    if let Some(o) = input.core.outline.as_ref().map(|o| o.rect) {
+        for k in input.core.keepouts.iter().filter(|k| k.edge.is_some()) {
+            let s = k.edge.expect("filtered");
+            let (face, side) = (k.rect.side(s), o.side(s));
+            let reaches = if matches!(s, pcbc_model::layout::Side::Right | pcbc_model::layout::Side::Bottom) {
+                face >= side
+            } else {
+                face <= side
+            };
+            if !reaches {
+                facts.push(
+                    Fact::error(
+                        "place.keepout_edge",
+                        format!(
+                            "Keepout({:?}, edge={:?}): its face is at {} mm and the declared outline's {} side at {} mm, so the board runs past the keepout it says ends there",
+                            k.name,
+                            s.word(),
+                            mm_text(face),
+                            s.word(),
+                            mm_text(side)
+                        ),
+                    )
+                    .at(Some(k.at.clone())),
+                );
+            }
+        }
+    }
     let (decisions, bfacts) = engine::bind(input.core, &scene);
     facts.extend(bfacts);
     let (slots, rank) = engine::schedule(&scene, &decisions, nparts);
@@ -379,19 +449,31 @@ pub fn place(input: &Input<'_>) -> Output {
                     // A derived outline: each free side moves out by the fiducial's reach plus the inset, and the
                     // fiducials are then placed inside it exactly as a declared outline places them, so the derived
                     // outline pasted into the core, or a fiducial pinned, places them the same.
+                    // Grown from the farther of the side and every placed part's keep (a fiducial at the corner then
+                    // clears every part's keep, its reserved mark included, and stands the inset inside the edge).
                     let reach = lf.keep.x1.max(lf.keep.y1).max(-lf.keep.x0).max(-lf.keep.y0);
                     let g = pcbc_model::layout::grid_toward(reach + ins, 1);
+                    let kb = (0..scene.feet.len())
+                        .filter_map(|i| scene.poses[i].filter(|_| scene.placed[i]).map(|ps| scene.feet[i].world_keep(&ps)))
+                        .reduce(|a, b| a.union(&b))
+                        .unwrap_or(p.0);
                     let mut o = p.0;
                     for (s, why) in &p.1 {
                         if matches!(why, outline::SideWhy::Fit) {
                             match s {
-                                pcbc_model::layout::Side::Left => o.x0 -= g,
-                                pcbc_model::layout::Side::Right => o.x1 += g,
-                                pcbc_model::layout::Side::Top => o.y0 -= g,
-                                pcbc_model::layout::Side::Bottom => o.y1 += g,
+                                pcbc_model::layout::Side::Left => o.x0 = o.x0.min(kb.x0) - g,
+                                pcbc_model::layout::Side::Right => o.x1 = o.x1.max(kb.x1) + g,
+                                pcbc_model::layout::Side::Top => o.y0 = o.y0.min(kb.y0) - g,
+                                pcbc_model::layout::Side::Bottom => o.y1 = o.y1.max(kb.y1) + g,
                             }
                         }
                     }
+                    let o = Rect::new(
+                        pcbc_model::layout::grid_toward(o.x0, -1),
+                        pcbc_model::layout::grid_toward(o.y0, -1),
+                        pcbc_model::layout::grid_toward(o.x1, 1),
+                        pcbc_model::layout::grid_toward(o.y1, 1),
+                    );
                     let saved = scene.outline;
                     scene.outline = Some(o);
                     let fixed = (o, outline::SIDES.iter().map(|s| (*s, outline::SideWhy::Declared)).collect());
@@ -410,6 +492,13 @@ pub fn place(input: &Input<'_>) -> Output {
         _ => {}
     }
     let final_outline = derived_with_fiducials.or_else(|| prov.as_ref().map(|p| outline::grown(p, &scene, &fid_feet, ins)));
+    // Every fiducial, pinned or generated, measured against the outline it ends up in.
+    if let (Some(r), Some(o)) = (&rule, &final_outline) {
+        for f in outline::check_fiducials(&scene, &fid_feet, o, r) {
+            let line = input.core.fiducials.iter().find(|d| f.items.contains(&d.name)).map(|d| d.at.clone());
+            facts.push(f.at(line));
+        }
+    }
     // Records.
     let mut parts = Vec::new();
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
@@ -446,26 +535,27 @@ pub fn place(input: &Input<'_>) -> Output {
         parts.push(placed(&scene, i, w));
     }
     let fiducials: Vec<Placed> = fid_feet.iter().map(|&i| placed(&scene, i, "fiducial")).collect();
-    // Loops and lengths at the final poses.
+    // Loops, loads, spans and lengths at the final poses.
+    facts.extend(obj.facts.iter().cloned());
     let mut loops_rec = Vec::new();
     for (&c, d) in &obj.decaps {
         let Some(pose) = scene.poses[c].filter(|_| scene.placed[c]) else { continue };
         let objective::DecapLoop { best, refused } = obj.decap_loop(&scene, c, &pose);
         let f = &scene.feet[c];
-        let mut notes = Vec::new();
+        let mut notes = vec![format!(
+            "{}'s ESL is not counted: its part states none, so the estimate is the loop's copper alone",
+            f.reference
+        )];
         if d.plane_z.is_none() {
             notes.push(format!("{} has no declared Plane under F.Cu: the ground step is a surface path", d.ground));
         }
         notes.extend(refused);
         let (nh, stations) = match best {
             Some((nh, load)) => {
-                if obj.unstated.contains(&load) {
-                    notes.push(format!("{}'s pin role is not declared in its part.star: it is taken as a load", pin_name(&scene, load)));
-                }
                 (Some(nh), vec![pin_name(&scene, load), pin_name(&scene, (c, d.rail_pad)), pin_name(&scene, (c, d.ground_pad))])
             }
             None => {
-                notes.push(format!("no load on {} (an IC or transistor pin) is placed", d.rail));
+                notes.push(format!("no load on {} (a pin whose role is power_in) is placed", d.rail));
                 (None, vec![pin_name(&scene, (c, d.rail_pad)), pin_name(&scene, (c, d.ground_pad))])
             }
         };
@@ -477,26 +567,19 @@ pub fn place(input: &Input<'_>) -> Output {
                     format!("no budget: {}'s loop budget is not derived ({reason}; missing {})", d.rail, missing.join(", "))
                 }
                 Some(_) => format!("no budget: {}'s loop budget is not derived", d.rail),
-                None => format!("no budget: no Rail({:?}) is declared, so no ripple over a load step bounds this loop", d.rail),
+                None => format!("no budget: no Rail({:?}) is declared, so no transient over a load step bounds this loop", d.rail),
             });
-        }
-        if let (Some(v), Some((limit, req))) = (nh, &d.budget) {
-            if v > *limit {
-                facts.push(
-                    Fact::warning(
-                        "place.loop_over_budget",
-                        format!(
-                            "decap {}: its loop {} is {v:.3} nH on the placement model, over {}'s budget of {limit:.3} nH",
-                            f.reference,
-                            stations.join(" -> "),
-                            d.rail
-                        ),
-                    )
-                    .req(req)
-                    .number("measured", Quantity { value: v, unit: Unit::NH })
-                    .number("limit", Quantity { value: *limit, unit: Unit::NH }),
-                );
-            }
+        } else if nh.is_some() {
+            facts.push(
+                Fact::warning(
+                    "place.esl",
+                    format!(
+                        "decap {}: its loop is judged against {}'s budget without its ESL, which its part.star does not state: the estimate is the loop's copper alone",
+                        f.reference, d.rail
+                    ),
+                )
+                .items([f.reference.clone()]),
+            );
         }
         loops_rec.push(LoopRecord {
             name: format!("decap {}", f.reference),
@@ -508,9 +591,53 @@ pub fn place(input: &Input<'_>) -> Output {
             notes,
         });
     }
+    // Every load on a rail that has decaps: the decaps that serve it and its least loop; judged where the rail has a
+    // budget.
+    let mut loads_rec = Vec::new();
+    for (rail, loads) in &obj.loads {
+        let decaps: Vec<(&usize, &objective::Decap)> = obj.decaps.iter().filter(|(_, d)| &d.rail == rail).collect();
+        if decaps.is_empty() {
+            continue;
+        }
+        let budget = decaps[0].1.budget.clone();
+        let covered = obj.coverage(&scene, rail, None);
+        for &l in loads {
+            if !scene.placed[l.0] {
+                continue;
+            }
+            let got = covered.get(&l);
+            let name = pin_name(&scene, l);
+            match (got, &budget) {
+                (Some((nh, _)), Some((limit, req))) if nh > limit => facts.push(
+                    Fact::warning(
+                        "place.loop_over_budget",
+                        format!("{name}: its least decap loop is {nh:.3} nH on the placement model, over {rail}'s budget of {limit:.3} nH"),
+                    )
+                    .req(req)
+                    .number("measured", Quantity { value: *nh, unit: Unit::NH })
+                    .number("limit", Quantity { value: *limit, unit: Unit::NH }),
+                ),
+                (None, _) => facts.push(
+                    Fact::warning(
+                        "place.load_undecoupled",
+                        format!("{name}: no decap on {rail} serves it (each decap serves the load its loop is least to)"),
+                    )
+                    .items([name.clone()]),
+                ),
+                _ => {}
+            }
+            loads_rec.push(LoadRecord {
+                pin: name,
+                rail: rail.clone(),
+                decaps: got.map(|g| g.1.iter().map(|c| scene.feet[*c].reference.clone()).collect()).unwrap_or_default(),
+                nh: got.map(|g| g.0),
+                limit_nh: budget.as_ref().map(|b| b.0),
+            });
+        }
+    }
     let mut verdicts = input.verdicts.to_vec();
     for l in &obj.loops {
-        let last = l.stations.iter().map(|s| s.0).max_by_key(|i| rank[*i]).unwrap_or(0);
+        let last = l.stations.iter().flatten().map(|s| s.0).max_by_key(|i| rank[*i]).unwrap_or(0);
         let nh = scene.poses[last].and_then(|p| obj.stated_steps(&scene, l, last, &p)).map(|st| loops::estimate(&obj.model, &st, l.plane.as_ref().map(|p| p.1)));
         let (v, note) = match nh {
             Some(Ok(v)) => (Some(v), None),
@@ -538,7 +665,7 @@ pub fn place(input: &Input<'_>) -> Output {
         }
         loops_rec.push(LoopRecord {
             name: l.req.clone(),
-            stations: l.stations.iter().map(|s| pin_name(&scene, *s)).collect(),
+            stations: l.stations.iter().map(|s| pin_name(&scene, s[0])).collect(),
             nh: v,
             limit_nh: Some(l.limit),
             req: Some(l.req.clone()),
@@ -546,9 +673,49 @@ pub fn place(input: &Input<'_>) -> Output {
             notes: note.into_iter().collect(),
         });
     }
+    // Spans: the placement fixes every pad centre, so a span is measured, not bounded: pass or fail at place.
+    let mut spans_rec = Vec::new();
+    for sp in &obj.spans {
+        let (m, all) = match net_pads_placed(&scene, &sp.net) {
+            Some(p) => (obj.span(&scene, sp, p.0, &p.1).0, true),
+            None => (None, false),
+        };
+        let m = m.filter(|_| all);
+        if let Some(m) = m {
+            let over = m > sp.limit;
+            if over {
+                facts.push(
+                    Fact::error(
+                        "place.span",
+                        format!("{}: the farthest two pads of {} are {m:.3} mm apart, over its {:.3} mm span", sp.req, sp.net, sp.limit),
+                    )
+                    .req(&sp.req)
+                    .number("measured", Quantity { value: m, unit: Unit::Mm })
+                    .number("limit", Quantity { value: sp.limit, unit: Unit::Mm }),
+                );
+            }
+            for vd in verdicts.iter_mut().filter(|vd| vd.req == sp.req && vd.property == Property::Span) {
+                vd.evidence.push(Measure {
+                    name: "the farthest two pad centres of the node (placement)".into(),
+                    measured: Some(Quantity { value: m, unit: Unit::Mm }),
+                    limit: Some(Quantity { value: sp.limit, unit: Unit::Mm }),
+                    at: None,
+                });
+                vd.status = if over { Status::Fail } else { Status::Pass };
+                vd.stage = Stage::Place;
+                vd.checker = Some("pcbc placement: the farthest two pad centres of the node (straight line)".into());
+                vd.reason = format!("the farthest two pads of {} are {m:.3} mm apart against {:.3} mm", sp.net, sp.limit);
+            }
+        } else {
+            for vd in verdicts.iter_mut().filter(|vd| vd.req == sp.req && vd.property == Property::Span) {
+                vd.reason = format!("a pad of {} is on a part that is not placed", sp.net);
+            }
+        }
+        spans_rec.push(SpanRecord { req: sp.req.clone(), net: sp.net.clone(), span_mm: m, limit_mm: sp.limit });
+    }
     let mut lengths_rec = Vec::new();
     for l in &obj.lengths {
-        let last = l.stations.iter().map(|s| s.0).max_by_key(|i| rank[*i]).unwrap_or(0);
+        let last = l.stations.iter().flatten().map(|s| s.0).max_by_key(|i| rank[*i]).unwrap_or(0);
         let bound = scene.poses[last].and_then(|p| obj.length_bound(&scene, l, last, &p));
         if let Some(b) = bound {
             let over = b > l.limit;
@@ -557,7 +724,7 @@ pub fn place(input: &Input<'_>) -> Output {
                     Fact::error(
                         "place.length_bound",
                         format!(
-                            "{}: its stations are {b:.3} mm apart along the shortest 0/45/90 path, over its {:.3} mm budget: no route can meet it",
+                            "{}: its stations are {b:.3} mm apart along the shortest 0/45/90 path between their nearest pads, over its {:.3} mm budget: no route can meet it",
                             l.req, l.limit
                         ),
                     )
@@ -583,7 +750,7 @@ pub fn place(input: &Input<'_>) -> Output {
         }
         lengths_rec.push(LengthRecord {
             req: l.req.clone(),
-            stations: l.stations.iter().map(|s| pin_name(&scene, *s)).collect(),
+            stations: l.stations.iter().map(|s| s.iter().map(|p| pin_name(&scene, *p)).collect::<Vec<_>>().join("|")).collect(),
             bound_mm: bound,
             limit_mm: l.limit,
         });
@@ -701,7 +868,10 @@ pub fn place(input: &Input<'_>) -> Output {
             airwire: "the shortest octile tree joining each net's pads, summed: an engine objective (a tie-breaker), never an enforced number".into(),
             objective: obj.name().into(),
             loops: loops_rec,
+            loads: loads_rec,
+            spans: spans_rec,
             lengths: lengths_rec,
+            tiers: objective::TIERS.into(),
             counts,
             marks: silk.marks.clone(),
             refs: silk.ref_records.clone(),

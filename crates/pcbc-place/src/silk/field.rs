@@ -5,7 +5,8 @@ use super::Rules;
 use crate::index::Bins;
 use crate::scene::Scene;
 use pcbc_model::geom::{gap_between, Convex};
-use pcbc_model::layout::{mm, nm, Pose, Rect};
+use pcbc_model::layout::{mm, nm, Nm, Pose, Rect, SilkCut};
+use pcbc_model::Fact;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A gap measured within a nanometre of a limit holds it.
@@ -111,6 +112,10 @@ pub(super) struct Field<'a> {
     pub(super) takes_mark: Vec<bool>,
     /// The library drawings left out, by foot.
     pub(super) omit: BTreeMap<usize, BTreeSet<u32>>,
+    /// The library line drawings printed cut or widened (`trim`), by foot.
+    pub(super) cuts: BTreeMap<usize, Vec<SilkCut>>,
+    /// What the trim did, one note per part.
+    pub(super) trim_facts: Vec<Fact>,
 }
 
 impl<'a> Field<'a> {
@@ -127,6 +132,8 @@ impl<'a> Field<'a> {
             silk_bins: Bins::default(),
             takes_mark: scene.feet.iter().map(|ft| ft.orient.as_ref().is_some_and(|o| o.matters())).collect(),
             omit: BTreeMap::new(),
+            cuts: BTreeMap::new(),
+            trim_facts: Vec::new(),
         };
         for (i, ft) in scene.feet.iter().enumerate() {
             let Some(pose) = scene.poses[i].filter(|_| scene.placed[i]) else { continue };
@@ -141,12 +148,191 @@ impl<'a> Field<'a> {
                 f.pad_bins.insert(f.pads.len(), box_of(&mask));
                 f.pads.push(WPad { foot: i, pad: k, mask, under });
             }
+        }
+        // The library silk as it prints: every drawing clear of every mask opening by the fab's distance and inside the
+        // edge by its tolerance, every line at least the fab's thinnest (direction §4c, "silkscreen to mask, all of
+        // it"): a line drawing is cut (and widened), any other drawing that breaks a limit is left out.
+        for (i, ft) in scene.feet.iter().enumerate() {
+            let Some(pose) = scene.poses[i].filter(|_| scene.placed[i]) else { continue };
+            let mut said: Vec<String> = Vec::new();
             for d in &ft.ink {
-                let ink: Vec<Convex> = d.ink.iter().map(|c| world(&pose, c)).collect();
-                f.add_silk(Owner::Library { foot: i, index: d.index }, ink);
+                match f.trim(&pose, d) {
+                    Trimmed::Whole(ink) => f.add_silk(Owner::Library { foot: i, index: d.index }, ink),
+                    Trimmed::Cut { ink, cut, why } => {
+                        said.push(format!("#{} {why}", d.index));
+                        f.cuts.entry(i).or_default().push(cut);
+                        f.add_silk(Owner::Library { foot: i, index: d.index }, ink);
+                    }
+                    Trimmed::Out(why) => {
+                        said.push(format!("#{} ({}) left out: {why}", d.index, d.kind));
+                        f.omit.entry(i).or_default().insert(d.index);
+                    }
+                }
+            }
+            if !said.is_empty() {
+                f.trim_facts.push(
+                    Fact::note(
+                        "place.library_silk",
+                        format!("{}: its footprint's silk printed within the fab's limits: {}", ft.reference, said.join("; ")),
+                    )
+                    .items([ft.reference.clone()]),
+                );
             }
         }
         f
+    }
+
+    /// One library drawing of a part at `pose`, as it prints (`Field::new`).
+    fn trim(&self, pose: &Pose, d: &crate::foot::Ink) -> Trimmed {
+        let rules = self.rules;
+        let w = d.stroke.max(rules.line);
+        let widened = w > d.stroke + EPS;
+        let segs: Vec<((f64, f64), (f64, f64))> =
+            d.ink.iter().filter(|c| c.pts.len() == 2).map(|c| (c.pts[0], c.pts[1])).collect();
+        let cuttable = !d.filled
+            && d.round.is_none()
+            && matches!(d.kind.as_str(), "fp_line" | "fp_rect" | "fp_poly")
+            && segs.len() == d.ink.len();
+        let place = |p: (f64, f64)| {
+            let (x, y) = pose.turn.apply_mm(p);
+            (x + mm(pose.at.0), y + mm(pose.at.1))
+        };
+        if !cuttable {
+            let ink: Vec<Convex> = d.ink.iter().map(|c| world(pose, c)).collect();
+            if !d.filled && widened {
+                return Trimmed::Out(format!("its {:.3} mm line is under the fab's {} mm", d.stroke, rules.line));
+            }
+            return match self.breaks(&ink) {
+                Some(why) => Trimmed::Out(why),
+                None => Trimmed::Whole(ink),
+            };
+        }
+        // Each segment in the frame, cut to the parameter intervals its widened stroke may print on.
+        let mut pieces: Vec<((f64, f64), (f64, f64))> = Vec::new();
+        let mut cut_any = false;
+        for (a, b) in segs {
+            let (a, b) = (place(a), place(b));
+            let ivs = self.printable(a, b, w);
+            if ivs != [(0.0, 1.0)] {
+                cut_any = true;
+            }
+            for (lo, hi) in ivs {
+                let at = |t: f64| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+                pieces.push((at(lo), at(hi)));
+            }
+        }
+        if !cut_any && !widened {
+            return Trimmed::Whole(d.ink.iter().map(|c| world(pose, c)).collect());
+        }
+        // Back to the footprint's frame on whole nm; a piece that rounds to no length is none.
+        let inv = pose.turn.inverse();
+        let local = |p: (f64, f64)| -> (Nm, Nm) { inv.apply((nm(p.0) - pose.at.0, nm(p.1) - pose.at.1)) };
+        let pieces: Vec<((Nm, Nm), (Nm, Nm))> =
+            pieces.into_iter().map(|(a, b)| (local(a), local(b))).filter(|(a, b)| a != b).collect();
+        if pieces.is_empty() {
+            return Trimmed::Out("no part of it clears the mask openings and the edge".into());
+        }
+        let ink: Vec<Convex> = pieces
+            .iter()
+            .map(|(a, b)| {
+                let q = |p: (Nm, Nm)| pose.place(p);
+                let (wa, wb) = (q(*a), q(*b));
+                Convex::new(vec![(mm(wa.0), mm(wa.1)), (mm(wb.0), mm(wb.1))], w / 2.0)
+            })
+            .collect();
+        let why = match (cut_any, widened) {
+            (true, true) => format!("cut clear of the mask openings and the edge, and widened from {:.3} to {} mm", d.stroke, rules.line),
+            (true, false) => "cut clear of the mask openings and the edge".to_string(),
+            _ => format!("widened from {:.3} to the fab's {} mm line", d.stroke, rules.line),
+        };
+        Trimmed::Cut { ink, cut: SilkCut { index: d.index, width: nm(w), pieces }, why }
+    }
+
+    /// The limit whole ink breaks: a mask opening nearer than the fab's distance, or the edge's tolerance.
+    fn breaks(&self, ink: &[Convex]) -> Option<String> {
+        let bx = box_of(ink);
+        if let Some(inner) = &self.inner {
+            if !inner.contains(&bx) {
+                return Some("past the board edge's tolerance".into());
+            }
+        }
+        for (k, _) in self.pad_bins.overlapping(&bx.grown(nm(self.rules.mask) + 1)) {
+            let w = &self.pads[k];
+            let g = gap_between(ink, &w.mask);
+            if g < self.rules.mask - EPS {
+                return Some(format!("{g:.3} mm from {}'s mask opening, under the fab's {} mm", self.pad_name(w), self.rules.mask));
+            }
+        }
+        None
+    }
+
+    /// The parameter intervals of the segment a-b (frame mm) whose stroke `w` keeps the fab's distance from every mask
+    /// opening and stays inside the edge by its tolerance. The distance from a point moving on a line to a convex set is
+    /// convex in the parameter, so each opening forbids one interval, found by bisection to the side that holds; one
+    /// nanometre (KiCad's unit) is kept past the limit so the rounded ends still hold it.
+    fn printable(&self, a: (f64, f64), b: (f64, f64), w: f64) -> Vec<(f64, f64)> {
+        let at = |t: f64| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+        let mut ivs: Vec<(f64, f64)> = vec![(0.0, 1.0)];
+        if let Some(inner) = &self.inner {
+            let r = inner.grown(-nm(w / 2.0) - 1);
+            match clip(a, b, (mm(r.x0), mm(r.y0), mm(r.x1), mm(r.y1))) {
+                Some(iv) => ivs = vec![iv],
+                None => return Vec::new(),
+            }
+        }
+        let need = self.rules.mask + w / 2.0 + 1e-6;
+        let seg = Rect::of_mm(a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)).grown(nm(need) + 1);
+        for (k, _) in self.pad_bins.overlapping(&seg) {
+            let m = &self.pads[k].mask;
+            let f = |t: f64| gap_between(&[Convex::new(vec![at(t)], 0.0)], m);
+            // The least distance along the segment (convex: ternary search).
+            let (mut lo, mut hi) = (0.0f64, 1.0f64);
+            for _ in 0..80 {
+                let (m1, m2) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
+                if f(m1) <= f(m2) {
+                    hi = m2;
+                } else {
+                    lo = m1;
+                }
+            }
+            let tm = (lo + hi) / 2.0;
+            if f(tm) >= need {
+                continue;
+            }
+            // The forbidden interval's ends: the last t before tm, and the first after it, that hold.
+            let edge = |from: f64, to: f64| -> f64 {
+                if f(from) < need {
+                    return from;
+                }
+                let (mut ok, mut bad) = (from, to);
+                for _ in 0..60 {
+                    let mid = (ok + bad) / 2.0;
+                    if f(mid) >= need {
+                        ok = mid;
+                    } else {
+                        bad = mid;
+                    }
+                }
+                ok
+            };
+            let (t1, t2) = (edge(0.0, tm), edge(1.0, tm));
+            let mut next = Vec::new();
+            for (l, h) in ivs {
+                if t2 <= l || t1 >= h {
+                    next.push((l, h));
+                    continue;
+                }
+                // t1 == 0 (or t2 == 1) with the end itself too near: nothing of that side holds.
+                if t1 > l && !(t1 == 0.0 && f(0.0) < need) {
+                    next.push((l, t1));
+                }
+                if t2 < h && !(t2 == 1.0 && f(1.0) < need) {
+                    next.push((t2, h));
+                }
+            }
+            ivs = next;
+        }
+        ivs
     }
 
     pub(super) fn add_silk(&mut self, owner: Owner, ink: Vec<Convex>) {
@@ -329,4 +515,35 @@ impl<'a> Field<'a> {
             None => Err(Block::Names("nothing".into())),
         }
     }
+}
+
+/// A library drawing as it prints.
+pub(super) enum Trimmed {
+    /// As the library draws it.
+    Whole(Vec<Convex>),
+    /// Cut or widened: its ink and the pieces the board writes.
+    Cut { ink: Vec<Convex>, cut: SilkCut, why: String },
+    /// Left out, and why.
+    Out(String),
+}
+
+/// The parameter interval of the segment a-b inside the box (x0, y0, x1, y1) (Liang-Barsky), or None.
+fn clip(a: (f64, f64), b: (f64, f64), r: (f64, f64, f64, f64)) -> Option<(f64, f64)> {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let (mut t0, mut t1) = (0.0f64, 1.0f64);
+    for (p, q) in [(-dx, a.0 - r.0), (dx, r.2 - a.0), (-dy, a.1 - r.1), (dy, r.3 - a.1)] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return None;
+            }
+            continue;
+        }
+        let t = q / p;
+        if p < 0.0 {
+            t0 = t0.max(t);
+        } else {
+            t1 = t1.min(t);
+        }
+    }
+    (t0 < t1).then_some((t0, t1))
 }

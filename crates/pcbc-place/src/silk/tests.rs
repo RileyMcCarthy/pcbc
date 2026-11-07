@@ -103,6 +103,9 @@ fn every_part_that_takes_a_mark_gets_one_that_names_its_pin() {
         // The mark nearest this part's pad.
         let m = ms.iter().min_by(|a, b| gap(a, &own).total_cmp(&gap(b, &own))).unwrap();
         let d = gap(m, &own);
+        // G6 reads a pad under its part's body at the body's edge (direction §4c "Across parts").
+        let body = pl.bodies.iter().find(|(r, _)| r == who).unwrap().1;
+        let read = if body.contains(&own) { gap(m, &body) } else { d };
         assert!(d <= 1.0 + 1e-9, "{who}: its mark is {d} mm from its pad");
         assert!(d >= 0.15 - 1e-9, "{who}: its mark is {d} mm from its pad, under the fab's 0.15");
         for (r, n, p) in &pl.pads {
@@ -111,7 +114,9 @@ fn every_part_that_takes_a_mark_gets_one_that_names_its_pin() {
             }
             let g = gap(m, p);
             assert!(g >= 0.15 - 1e-9, "{who}'s mark is {g} mm from {r}.{n}");
-            assert!(g >= d + 0.2 - 1e-6, "{who}'s mark names its pad: {r}.{n} at {g} mm is not 0.2 farther than {d}");
+            if r != who {
+                assert!(g >= read + 0.2 - 1e-6, "{who}'s mark names its part: {r}.{n} at {g} mm is not 0.2 farther than {read}");
+            }
         }
         for (r, b) in &pl.bodies {
             assert!(!m.overlaps(b), "{who}'s mark over the body of {r}");
@@ -187,8 +192,13 @@ fn a_core_mark_is_judged_by_what_it_names() {
         run_with(&board("", RAIL), "Place(\"U1\", at=(10, 10))\nSilkCircle(at=(12.05, 10.5), diameter=0.5)\n", &[]);
     let f = out.facts.iter().find(|f| f.code == "place.mark_core").expect("refused");
     assert!(f.is_error() && f.at.as_ref().map(|s| s.line) == Some(2), "{f:?}");
-    let (out, _) =
-        run_with(&board("", RAIL), "Place(\"U1\", at=(10, 10))\nSilkCircle(at=(7.95, 9.5), diameter=0.5)\n", &[]);
+    // C1 locked away: placement keeps no room for a core drawing (docs/rust-architecture.md §21, open), so a draft must
+    // not stand by it for this test of the judge.
+    let (out, _) = run_with(
+        &board("", RAIL),
+        "Place(\"U1\", at=(10, 10))\nPlace(\"C1\", at=(20, 20))\nSilkCircle(at=(7.95, 9.5), diameter=0.5)\n",
+        &[],
+    );
     assert!(!out.facts.iter().any(|f| f.code == "place.mark_core"), "{:#?}", out.facts);
     let u1 = out.record.marks.iter().find(|m| m.reference == "U1").unwrap();
     assert_eq!(u1.by, "core");
@@ -233,19 +243,32 @@ fn a_reference_prints_by_its_own_part_and_clear_of_the_pads() {
     // other (silk to silk).
     let (design, ..) = crate::tests::load_with(&led_board(), core, &led_files());
     let (feet, _) = crate::foot::feet(&design);
-    let omitted: std::collections::BTreeMap<String, Vec<u32>> = out
+    let fps: std::collections::BTreeMap<String, pcbc_model::layout::BoardFootprint> = out
         .prims
         .iter()
         .filter_map(|p| match p {
-            BoardPrim::Footprint(f) => Some((f.reference.clone(), f.omit.clone())),
+            BoardPrim::Footprint(f) => Some((f.reference.clone(), f.clone())),
             _ => None,
         })
         .collect();
+    // What the board prints of each library drawing: as drawn, its cut pieces at their width, or nothing.
     let mut printed: Vec<(String, Vec<pcbc_model::geom::Convex>)> = Vec::new();
     for f in &feet {
         let p = pose(&out, &f.reference);
-        for d in f.ink.iter().filter(|d| !omitted[&f.reference].contains(&d.index)) {
-            printed.push((format!("{} #{}", f.reference, d.index), d.ink.iter().map(|c| super::field::world(&p, c)).collect()));
+        let bf = &fps[&f.reference];
+        for d in f.ink.iter().filter(|d| !bf.omit.contains(&d.index)) {
+            let ink = match bf.cut.iter().find(|c| c.index == d.index) {
+                Some(c) => c
+                    .pieces
+                    .iter()
+                    .map(|(a, b)| {
+                        let (wa, wb) = (p.place(*a), p.place(*b));
+                        pcbc_model::geom::Convex::new(vec![(mm(wa.0), mm(wa.1)), (mm(wb.0), mm(wb.1))], mm(c.width) / 2.0)
+                    })
+                    .collect(),
+                None => d.ink.iter().map(|c| super::field::world(&p, c)).collect(),
+            };
+            printed.push((format!("{} #{}", f.reference, d.index), ink));
         }
     }
     let mut ours: Vec<(String, Vec<pcbc_model::geom::Convex>)> = Vec::new();
@@ -284,14 +307,18 @@ fn a_part_reserves_room_for_its_mark() {
     let (out, _) = run_with(&board("", RAIL), "Place(\"U1\", at=(10, 10))\n", &[]);
     let p = pose(&out, "U1");
     let keep = p.place_rect(&out.keeps["U1"]);
-    let at = Rect::new(p.at.0, p.at.1, p.at.0, p.at.1);
-    let m = marks(&out).into_iter().min_by(|a, b| gap(a, &at).total_cmp(&gap(b, &at))).expect("U1's mark");
+    // U1's mark, by gen's line for it.
+    let line = out.gen.lines().find(|l| l.ends_with("the mark of U1 pad 1")).unwrap_or_else(|| panic!("{}", out.gen));
+    let (x, y) = line["SilkCircle(at=(".len()..].split(')').next().unwrap().split_once(", ").unwrap();
+    let c = (pcbc_model::layout::nm(x.parse().unwrap()), pcbc_model::layout::nm(y.parse().unwrap()));
+    let m = marks(&out).into_iter().find(|r| (r.x0 + r.x1) / 2 == c.0 && (r.y0 + r.y1) / 2 == c.1).expect("U1's mark");
     assert!(keep.contains(&m), "U1's keep {keep:?} holds its mark {m:?}");
 }
 
 /// The rules the silk pass is judged by: silk over unprinted layers is no finding, silk to silk and to a pad keep the
-/// fab's distance, silk to the edge its routing tolerance, and a footprint's own drawing against its own pad is the
-/// library's (stated, not judged), last so it wins.
+/// fab's distance (a footprint's own drawing against its own pad included: the silk pass prints the library's silk
+/// within it, so KiCad judges all of it), silk to the edge its routing tolerance; a non-plated hole keeps the fab's NPTH
+/// distance, after the PTH rule so it wins. Fails when the library's own silk is exempted again, or the NPTH rule goes.
 #[test]
 fn the_silk_rules_judge_what_is_printed() {
     let (design, ..) = crate::tests::load(&board("", RAIL), "");
@@ -301,12 +328,48 @@ fn the_silk_rules_judge_what_is_printed() {
     assert_eq!(rules[get("silk_to_edge")].min_mm, 0.2);
     assert_eq!(rules[get("silk_to_mask")].min_mm, 0.15);
     assert_eq!(rules[get("silk_to_silk")].min_mm, 0.15);
-    let own = get("library_own_silk");
-    assert!(
-        own > get("silk_to_mask")
-            && rules[own].condition.contains("A.Reference == B.Reference")
-            && rules[own].condition.contains("'Text'")
-    );
+    assert!(!rules.iter().any(|r| r.min_mm < 0.0 && r.condition.contains("Pad")), "{rules:#?}");
+    let npth = get("npth_hole_clearance");
+    assert!(npth > get("pth_hole_clearance") && rules[npth].condition.contains("NPTH, mechanical"));
+    assert_eq!(rules[npth].min_mm, 0.2);
+    assert!(rules[npth].source.contains("NPTH to Track"));
+}
+
+/// A library line nearer a pad than the fab's 0.15 mm is printed cut clear of it, and a line thinner than the fab's
+/// 0.15 mm is printed widened: every printed piece keeps 0.15 mm (with half its new width) from every mask opening.
+/// A circle that breaks the distance is left out whole. Fails when the trim or the widening is dropped.
+#[test]
+fn the_library_silk_prints_within_the_fabs_limits() {
+    // A 0.1 mm line across U1's top, 0.15 mm above pads 1 and 3 (their copper to y = -0.7), and a circle whose ink comes
+    // 0.05 mm from pad 2.
+    let line = "(fp_line (start -1.4 -0.85) (end 1.4 -0.85) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\"))";
+    let circle = "(fp_circle (center -1.55 0.5) (end -1.4 0.5) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.SilkS\"))";
+    let ic = IC_MOD.replacen("  (pad \"1\"", &format!("  {line}\n  {circle}\n  (pad \"1\""), 1);
+    let (out, _) = run_with(&board("", RAIL), "Place(\"U1\", at=(10, 10))\n", &[("parts/ic/ic.kicad_mod", &ic)]);
+    let u1 = out
+        .prims
+        .iter()
+        .find_map(|p| match p {
+            BoardPrim::Footprint(f) if f.reference == "U1" => Some(f.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let cut = u1.cut.iter().find(|c| c.index == 0).unwrap_or_else(|| panic!("{u1:#?}"));
+    assert_eq!(cut.width, 150_000, "widened to the fab's line");
+    let long: f64 = cut.pieces.iter().map(|(a, b)| mm(b.0 - a.0).hypot(mm(b.1 - a.1))).sum();
+    assert!(!cut.pieces.is_empty() && long < 2.8 - 0.5, "cut round the pads: {cut:?}");
+    assert!(u1.omit.contains(&1), "the circle 0.1 mm from pad 2 is left out: {u1:?}");
+    // Every piece, in U1's frame, keeps 0.15 mm plus half its 0.15 mm stroke from every pad's copper (no mask margin).
+    let pads = [(-1.0, -0.5), (-1.0, 0.5), (1.0, -0.5), (1.0, 0.5)];
+    for (a, b) in &cut.pieces {
+        let seg = pcbc_model::geom::Convex::new(vec![(mm(a.0), mm(a.1)), (mm(b.0), mm(b.1))], 0.075);
+        for (x, y) in pads {
+            let pad = pcbc_model::geom::Convex::new(vec![(x - 0.3, y - 0.2), (x + 0.3, y - 0.2), (x + 0.3, y + 0.2), (x - 0.3, y + 0.2)], 0.0);
+            let g = pcbc_model::geom::gap_between(std::slice::from_ref(&seg), &[pad]);
+            assert!(g >= 0.15 - 1e-6, "piece {a:?}-{b:?} {g} mm from the pad at ({x}, {y})");
+        }
+    }
+    assert!(out.facts.iter().any(|f| f.code == "place.library_silk" && f.message.starts_with("U1")), "{:#?}", out.facts);
 }
 
 /// The judge alone, on one placed IC: a dot past the reach (G5) is refused, and so is one inside the edge's tolerance;
@@ -347,10 +410,11 @@ fn the_judge_holds_the_reach_and_the_edge_and_a_turned_reference_is_turned() {
     assert!(across.width() > across.height() && up.height() == across.width() && up.width() == across.height(), "{across:?} {up:?}");
 }
 
-/// A connector whose silk reaches past its courtyard toward its mating side docks with that silk the edge's tolerance
-/// (and half the outline's stroke) inside the edge. Fails when the edge box leaves the silk out.
+/// A connector docks flush: its courtyard's mating face on the outline's side (to the grid), whatever its silk does; a
+/// silk line past the edge's tolerance is cut there (here wholly, so it is left out). Fails when the edge part docks by
+/// its silk again, or the silk past the edge is printed.
 #[test]
-fn an_edge_parts_silk_stands_the_tolerance_inside_the_edge() {
+fn an_edge_part_docks_flush_and_its_silk_past_the_edge_is_cut() {
     let conn = crate::tests::CONN_MOD.replacen(
         "  (pad \"1\"",
         "  (fp_line (start -3 -3.74) (end 3 -3.74) (stroke (width 0.12) (type solid)) (layer \"F.SilkS\"))\n  (pad \"1\"",
@@ -359,11 +423,13 @@ fn an_edge_parts_silk_stands_the_tolerance_inside_the_edge() {
     let (out, _) = run_with(&board("", RAIL), "Place(\"J1\", edge=\"top\")\nPlace(\"U1\", at=(10, 10))\n", &[("parts/conn/conn.kicad_mod", &conn)]);
     assert!(crate::ok(&out.facts), "{:#?}", out.facts);
     let o = out.outline.unwrap();
-    let p = pose(&out, "J1");
-    // The silk line's ink: y = -3.74 - 0.06 in J1's frame, turned to face top (rotate 0: top stays top). Its tolerance
-    // alone would put the edge on a grid line exactly 0.2 mm out; half the stroke more moves it a step.
-    let ink_top = p.place_rect(&pcbc_model::layout::Rect::of_mm(-3.06, -3.8, 3.06, -3.68));
-    assert!(ink_top.y0 - o.y0 >= 225_000, "the silk stands {} mm inside the top edge", mm(ink_top.y0 - o.y0));
+    let c = pose(&out, "J1").place_rect(&Rect::of_mm(-4.0, -3.5, 4.0, 1.0));
+    assert!(c.y0 - o.y0 >= 0 && c.y0 - o.y0 < pcbc_model::layout::GRID_NM, "J1's face {} mm inside the top edge", mm(c.y0 - o.y0));
+    let j1 = out.prims.iter().find_map(|p| match p {
+        BoardPrim::Footprint(f) if f.reference == "J1" => Some(f.clone()),
+        _ => None,
+    });
+    assert!(j1.unwrap().omit.contains(&0), "the line past the edge is printed");
 }
 
 /// An LED land with its silk outline round the cathode end. A pad that stands out of its body is read by its opening

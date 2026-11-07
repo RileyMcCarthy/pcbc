@@ -31,6 +31,24 @@ impl Blocker {
     }
 }
 
+/// Each side a `Keepout(edge=)` names: the farthest face out on that side among them, and their names.
+pub fn keepout_faces(keepouts: &[Keepout]) -> BTreeMap<Side, (Nm, Vec<String>)> {
+    let mut out: BTreeMap<Side, (Nm, Vec<String>)> = BTreeMap::new();
+    for k in keepouts {
+        let Some(s) = k.edge else { continue };
+        let face = k.rect.side(s);
+        let farther = |a: Nm, b: Nm| if matches!(s, Side::Right | Side::Bottom) { a.max(b) } else { a.min(b) };
+        let e = out.entry(s).or_insert((face, Vec::new()));
+        if farther(e.0, face) != e.0 {
+            *e = (face, Vec::new());
+        }
+        if e.0 == face {
+            e.1.push(k.name.clone());
+        }
+    }
+    out
+}
+
 #[derive(Clone)]
 pub struct Scene {
     pub feet: Vec<Foot>,
@@ -39,6 +57,8 @@ pub struct Scene {
     pub placed: Vec<bool>,
     /// Whose pose is a lock known from the start.
     pub lock: Vec<bool>,
+    /// The edge parts (`Place(edge=)`): they keep their flush box inside the outline, not their edge box.
+    pub flush: Vec<bool>,
     locks: Bins,
     earlier: Bins,
     pub keepouts: Vec<Keepout>,
@@ -60,20 +80,34 @@ impl Scene {
         for (i, k) in keepouts.iter().enumerate() {
             keepout_bins.insert(i, k.rect);
         }
+        // A derived outline's side a `Keepout(edge=)` names stands at the keepout's face from the start: nothing is
+        // placed past it (an antenna's keep-out stays at the board's edge whatever the draft does).
+        let mut lines = BTreeMap::new();
+        if outline.is_none() {
+            for (s, face) in keepout_faces(&keepouts) {
+                lines.insert(s, face.0);
+            }
+        }
         Scene {
             feet,
             poses: vec![None; n],
             placed: vec![false; n],
             lock: vec![false; n],
+            flush: vec![false; n],
             locks: Bins::default(),
             earlier: Bins::default(),
             keepouts,
             keepout_bins,
             outline,
-            lines: BTreeMap::new(),
+            lines,
             clearance,
             by_net: BTreeMap::new(),
         }
+    }
+
+    /// The side a `Keepout(edge=)` fixes, its line and the keepouts that set it (`keepout_faces`).
+    pub fn keepout_line(&self, side: Side) -> Option<(Nm, Vec<String>)> {
+        keepout_faces(&self.keepouts).remove(&side)
     }
 
     /// A foot added after the scene was made (a generated fiducial); its index.
@@ -82,6 +116,7 @@ impl Scene {
         self.poses.push(None);
         self.placed.push(false);
         self.lock.push(false);
+        self.flush.push(false);
         self.feet.len() - 1
     }
 
@@ -92,6 +127,7 @@ impl Scene {
             self.poses.pop();
             self.placed.pop();
             self.lock.pop();
+            self.flush.pop();
         }
     }
 
@@ -131,7 +167,7 @@ impl Scene {
                 continue;
             }
             let Some(pose) = &self.poses[i] else { continue };
-            let r = f.world_keep(pose).union(&f.world_edge_box(pose));
+            let r = f.world_keep(pose).union(&self.edge_box(i, pose));
             out = Some(out.map_or(r, |o| o.union(&r)));
         }
         out
@@ -169,7 +205,7 @@ impl Scene {
     /// The edges a pose crosses: its edge box (its courtyard, its pads grown by the fab's edge clearance, its silk grown
     /// by the edge's tolerance) past a side.
     pub fn edge_hits(&self, i: usize, pose: &Pose) -> Vec<Blocker> {
-        let e = self.feet[i].world_edge_box(pose);
+        let e = self.edge_box(i, pose);
         let mut out = Vec::new();
         let mut side = |s: Side, line: Nm| {
             let past = match s {
@@ -193,6 +229,15 @@ impl Scene {
         out.sort();
         out.dedup();
         out
+    }
+
+    /// What part `i` keeps inside the outline at `pose`: its flush box when it is an edge part, else its edge box.
+    pub fn edge_box(&self, i: usize, pose: &Pose) -> Rect {
+        if self.flush[i] {
+            self.feet[i].world_flush_box(pose)
+        } else {
+            self.feet[i].world_edge_box(pose)
+        }
     }
 
     /// What blocks the part at `pose` among every fixed item: the earlier ones, every lock, the keepouts, the outline

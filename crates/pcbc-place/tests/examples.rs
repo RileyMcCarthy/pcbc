@@ -51,7 +51,9 @@ fn poses(out: &pcbc_place::Output) -> String {
     v.push(format!("outline {:?}", out.outline));
     for p in &out.prims {
         match p {
-            pcbc_model::layout::BoardPrim::Footprint(f) => v.push(format!("{} ref {:?} omit {:?}", f.reference, f.ref_text, f.omit)),
+            pcbc_model::layout::BoardPrim::Footprint(f) => {
+                v.push(format!("{} ref {:?} omit {:?} cut {:?}", f.reference, f.ref_text, f.omit, f.cut))
+            }
             pcbc_model::layout::BoardPrim::Circle(c) => v.push(format!("circle {:?} {}", c.center, c.radius)),
             pcbc_model::layout::BoardPrim::Poly(g) => v.push(format!("poly {:?}", g.pts)),
             _ => {}
@@ -148,6 +150,56 @@ fn every_example_places_clean_and_its_gen_lines_are_a_fixed_point() {
                 .cloned()
                 .collect();
             check(&subset, &format!("subset {k}"));
+        }
+    }
+}
+
+/// The examples as cut to intent, against what refutation round 4 found on them: every fiducial centre stands the
+/// cited inset (JLC's 3.35 mm plus half the 2 mm mask opening) inside the outline it ends up in (blinky's FID3 stood
+/// 1.85 mm from the edge); the antenna's keep-out is the board's west edge and no part stands past it (c3_usb's decaps
+/// had pushed it 7.5 mm out); every edge part's mating face is on the outline's side to the grid (they stood 0.35 to
+/// 1.45 mm in); every decap serves a power_in pin and every load on a rail with decaps is served (decaps served EN, CSB
+/// and the LDO's output, the module's 3V3 none); buck's SW span is judged at place.
+#[test]
+fn the_examples_hold_what_refutation_round_4_found() {
+    for name in ["blinky", "buck", "c3_usb", "node"] {
+        let l = load(name);
+        let core = std::fs::read_to_string(l.dir.join("layout.core.star")).unwrap();
+        let out = place(&l, &core);
+        let o = out.outline.unwrap();
+        let ins = pcbc_model::layout::nm(3.35 + 1.0);
+        assert!(out.record.fiducials.len() >= 3, "{name}: {:#?}", out.facts);
+        for f in &out.record.fiducials {
+            let (x, y) = f.at.unwrap();
+            let (x, y) = (pcbc_model::layout::nm(x), pcbc_model::layout::nm(y));
+            assert!(x - o.x0 >= ins && o.x1 - x >= ins && y - o.y0 >= ins && o.y1 - y >= ins, "{name}: {f:?} in {o:?}");
+        }
+        for p in out.record.parts.iter().filter(|p| p.how == "edge") {
+            let c = p.courtyard.unwrap();
+            let gaps = [c.0 - pcbc_model::layout::mm(o.x0), c.1 - pcbc_model::layout::mm(o.y0), pcbc_model::layout::mm(o.x1) - c.2, pcbc_model::layout::mm(o.y1) - c.3];
+            let least = gaps.iter().copied().fold(f64::INFINITY, f64::min);
+            assert!((-1e-9..0.05).contains(&least), "{name}: {} stands {least} mm in", p.reference);
+        }
+        if ["c3_usb", "node"].contains(&name) {
+            assert_eq!(out.record.outline.as_ref().unwrap().sides["left"], "keepout ANTENNA", "{name}");
+            assert_eq!(o.x0, 0, "{name}");
+            for p in &out.record.parts {
+                assert!(p.courtyard.unwrap().0 >= 0.0, "{name}: {} past the antenna's edge", p.reference);
+            }
+            let pins: Vec<&str> = out.record.loads.iter().map(|l| l.pin.as_str()).collect();
+            assert!(pins.contains(&"U1.3V3") && pins.contains(&"U2.VIN"), "{name}: {pins:?}");
+            assert!(!pins.iter().any(|p| ["U2.EN", "U2.VOUT", "U4.CSB"].contains(p)), "{name}: {pins:?}");
+            for ld in &out.record.loads {
+                assert!(!ld.decaps.is_empty(), "{name}: {} has no decap", ld.pin);
+            }
+            for lp in out.record.loops.iter().filter(|lp| lp.name.starts_with("decap ")) {
+                assert!(pins.contains(&lp.stations[0].as_str()), "{name}: {} serves {}", lp.name, lp.stations[0]);
+            }
+        }
+        if name == "buck" {
+            let v = out.verdicts.iter().find(|v| v.property == pcbc_model::Property::Span).unwrap();
+            assert_eq!(v.stage, pcbc_model::Stage::Place, "{v:?}");
+            assert_eq!(v.status, pcbc_model::Status::Pass, "{v:?}");
         }
     }
 }

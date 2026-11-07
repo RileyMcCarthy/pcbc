@@ -1,29 +1,48 @@
-//! What a candidate pose is worth (docs/rust-architecture.md §18.4). The `Objective` trait is where step 5's router
-//! plugs in; `Physics` is the objective now: the AI's relation first, then the budgets the spec states (a rail's
-//! decoupling-loop budget, a `Loop(max_nh=)`, a length), then the loops no budget bounds, then the length bounds, and
-//! airwire last, a tie-breaker: **an engine objective, never an enforced number**. Compared tier by tier, so no weight
-//! between kinds is invented. A score counts only what is earlier in the schedule (Rule F, §18.3).
+//! What a candidate pose is worth (docs/rust-architecture.md §18.4, §21). The `Objective` trait is where step 5's
+//! router plugs in; `Physics` is the objective now: the AI's relation first, then decoupling (every load a decap of
+//! its own), then the budgets the spec states, each kind in its own tiers (a decap's loop and `Loop(max_nh=)`, a
+//! net's span, a length), then the measured quantities no budget bounds, and airwire last, a tie-breaker: **an engine
+//! objective, never an enforced number**. Kinds are never summed into one number: the order of the tiers is the only
+//! priority, and it is stated here and in the record. A score counts only what is earlier in the schedule (Rule F,
+//! §18.3).
+//!
+//! **Loads.** A decap serves a load: a pin on its rail whose role (`part.star`'s `pin_roles=`, else its symbol's
+//! electrical type) is `power_in`. A regulator's output (`power_out`) is a source, never a load. An IC's or a
+//! transistor's pin on a rail whose role neither states is a missing input (`place.load_role`), never taken as a
+//! load. Each decap serves the load its loop is least to; a candidate that leaves fewer loads with no decap of their
+//! own is better, so the decaps spread over the loads before any load gets a second one.
 
 use crate::loops::{estimate, height_over, octile, Model, Step};
 use crate::scene::Scene;
 use pcbc_model::compiled::Compiled;
 use pcbc_model::layout::Pose;
-use pcbc_model::{Design, Device, NetKind, PinRole, ReqBody, Subject};
+use pcbc_model::{Design, Device, Fact, NetKind, PinRole, ReqBody, Subject};
+use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
-/// A candidate's worth, compared tier by tier (lower is better).
+/// A candidate's worth, compared tier by tier (lower is better), in the field order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Score {
     /// A `to=` part: octile mm between its pad on the net and the pin it names.
     pub relation_mm: f64,
-    /// How many stated budgets the candidate breaks.
-    pub fails: u32,
-    /// The sum of measured/limit - 1 over the broken budgets.
-    pub excess: f64,
-    /// The nH of decap loops no budget bounds.
+    /// Loads on a decap's rail no decap serves, with this candidate placed.
+    pub unserved: u32,
+    /// Loop budgets broken (a decap's rail budget, a `Loop(max_nh=)`) and the sum of measured/limit - 1 over them.
+    pub loop_fails: u32,
+    pub loop_excess: f64,
+    /// Span budgets broken (`NetReq(span_mm=)`) and their excess.
+    pub span_fails: u32,
+    pub span_excess: f64,
+    /// Length budgets broken (`Path`/`Pair`/`Bus(length_mm=)`, by their octile lower bound) and their excess.
+    pub length_fails: u32,
+    pub length_excess: f64,
+    /// The nH of the loops measured (a decap's to the load it serves, a stated loop's), budget or none: a loop under
+    /// its budget on the model is still pulled in, since the model leaves out the parts' own inductance.
     pub loop_nh: f64,
-    /// The length bounds of budgeted paths, mm.
+    /// The spans of the nets with a span budget, mm.
+    pub span_mm: f64,
+    /// The length bounds of budgeted lengths, mm.
     pub length_mm: f64,
     /// Airwire, mm: a tie-breaker, never an enforced number.
     pub airwire_mm: f64,
@@ -34,13 +53,22 @@ impl Score {
     pub fn order(&self, o: &Score) -> Ordering {
         self.relation_mm
             .total_cmp(&o.relation_mm)
-            .then(self.fails.cmp(&o.fails))
-            .then(self.excess.total_cmp(&o.excess))
+            .then(self.unserved.cmp(&o.unserved))
+            .then(self.loop_fails.cmp(&o.loop_fails))
+            .then(self.loop_excess.total_cmp(&o.loop_excess))
+            .then(self.span_fails.cmp(&o.span_fails))
+            .then(self.span_excess.total_cmp(&o.span_excess))
+            .then(self.length_fails.cmp(&o.length_fails))
+            .then(self.length_excess.total_cmp(&o.length_excess))
             .then(self.loop_nh.total_cmp(&o.loop_nh))
+            .then(self.span_mm.total_cmp(&o.span_mm))
             .then(self.length_mm.total_cmp(&o.length_mm))
             .then(self.airwire_mm.total_cmp(&o.airwire_mm))
     }
 }
+
+/// The tiers in order, as the record states them.
+pub const TIERS: &str = "relation (to=), loads left with no decap, loop budgets broken then their excess, span budgets broken then their excess, length budgets broken then their excess, loop nH, span mm, length bound mm, airwire mm (a tie-breaker)";
 
 /// The relation a `to=` part keeps: its own pads on the target's net, and the target pin's pads (foot, pad).
 #[derive(Clone, Debug, PartialEq)]
@@ -68,20 +96,32 @@ pub struct Decap {
     pub plane_z: Option<f64>,
 }
 
-/// A loop the spec states, or a length budget, as stations (foot, pad).
+/// A pad: (foot, pad).
+pub type PadId = (usize, usize);
+
+/// A decap at a pose and a load: what its loop is cached by.
+type LoopKey = (usize, Pose, PadId);
+
+/// A loop the spec states, or a length budget, as stations: each station every pad of its pin (a route may land on
+/// any of them).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stated {
     pub req: String,
-    pub stations: Vec<(usize, usize)>,
+    pub stations: Vec<Vec<PadId>>,
     pub limit: f64,
     /// Loop only: the plane the loop's net steps on its ground return to, and which net.
     pub plane: Option<(String, f64)>,
 }
 
-/// A pad: (foot, pad).
-pub type PadId = (usize, usize);
+/// A net's span budget (`NetReq(span_mm=)`): the farthest two pad centres of the node.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpanReq {
+    pub req: String,
+    pub net: String,
+    pub limit: f64,
+}
 
-/// A decap's least loop over the placed loads: (nH, the load), and what the closed form refused.
+/// A decap's least loop over the placed loads: (nH, the load it serves), and what the closed form refused.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DecapLoop {
     pub best: Option<(f64, PadId)>,
@@ -92,29 +132,56 @@ pub struct DecapLoop {
 pub struct Physics {
     pub model: Model,
     pub decaps: BTreeMap<usize, Decap>,
-    /// Rail net → its load pads (foot, pad): pads of an IC or transistor on the rail whose pin's role is power in or
-    /// out, or not stated.
-    pub loads: BTreeMap<String, Vec<(usize, usize)>>,
-    /// Loads whose pin role was not stated (the record says so).
-    pub unstated: Vec<(usize, usize)>,
+    /// Rail net → its loads (foot, pad): pins on the rail whose role is `power_in`.
+    pub loads: BTreeMap<String, Vec<PadId>>,
     pub loops: Vec<Stated>,
     pub lengths: Vec<Stated>,
+    pub spans: Vec<SpanReq>,
+    /// What the objective could not measure, said once: a load pin's role not stated, a member length with no route.
+    pub facts: Vec<Fact>,
     /// For each foot, the stated loops and lengths it is the last part of in the schedule.
     last_of: BTreeMap<usize, (Vec<usize>, Vec<usize>)>,
+    /// For each foot, the span budgets of the nets it has a pad on.
+    span_of: BTreeMap<usize, Vec<usize>>,
+    /// A placed decap's loop to a load at the decap's pose: what the closed form gave (or refused).
+    cache: RefCell<HashMap<LoopKey, Result<f64, String>>>,
 }
 
-/// The pad of foot `i` that a `REF.PIN` names.
-pub fn pad_of(scene: &Scene, reference: &str, pin: &str) -> Option<(usize, usize)> {
-    let i = scene.feet.iter().position(|f| f.reference == reference)?;
+/// The pads of foot `i` that a `REF.PIN` names: every pad of the pin, else the pad numbered so.
+pub fn pads_of(scene: &Scene, reference: &str, pin: &str) -> Vec<PadId> {
+    let Some(i) = scene.feet.iter().position(|f| f.reference == reference) else { return Vec::new() };
     let f = &scene.feet[i];
-    let k = f.pads.iter().position(|p| p.pin.as_deref() == Some(pin)).or_else(|| f.pads.iter().position(|p| p.number == pin))?;
-    Some((i, k))
+    let by_pin: Vec<PadId> = (0..f.pads.len()).filter(|k| f.pads[*k].pin.as_deref() == Some(pin)).map(|k| (i, k)).collect();
+    if !by_pin.is_empty() {
+        return by_pin;
+    }
+    (0..f.pads.len()).filter(|k| f.pads[*k].number == pin).map(|k| (i, k)).collect()
+}
+
+/// The first pad a `REF.PIN` names.
+pub fn pad_of(scene: &Scene, reference: &str, pin: &str) -> Option<PadId> {
+    pads_of(scene, reference, pin).first().copied()
+}
+
+/// Every pad on `net`.
+fn net_pads(scene: &Scene, net: &str) -> Vec<PadId> {
+    let mut st = Vec::new();
+    for (i, f) in scene.feet.iter().enumerate() {
+        for (k, p) in f.pads.iter().enumerate() {
+            if p.net.as_deref() == Some(net) {
+                st.push((i, k));
+            }
+        }
+    }
+    st
 }
 
 impl Physics {
     pub fn new(design: &Design, compiled: Option<&Compiled>, scene: &Scene, rank: &[usize]) -> Physics {
         let fab = &design.board.as_ref().expect("a board").fab;
-        let model = Model::of(fab);
+        // `place` refuses a fab profile with no copper before it builds the objective (`place.no_copper`).
+        let model = Model::of(fab).expect("a fab profile with copper");
+        let mut facts = Vec::new();
         let kind = |n: &str| design.nets.iter().find(|x| x.name == n).map(|x| x.kind);
         let plane_z = |net: &str| -> Option<f64> {
             design.planes.iter().filter(|p| p.net == net).find_map(|p| height_over(fab, &p.layer))
@@ -124,8 +191,7 @@ impl Physics {
             Some((r.loop_max_nh.derived()?.value, r.req.clone()))
         };
         let mut decaps = BTreeMap::new();
-        let mut loads: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
-        let mut unstated = Vec::new();
+        let mut loads: BTreeMap<String, Vec<PadId>> = BTreeMap::new();
         let rails: Vec<&str> = design
             .spec
             .iter()
@@ -144,48 +210,82 @@ impl Physics {
                     if kind(&rn) == Some(NetKind::Power) && kind(&gn) == Some(NetKind::Ground) && rails.contains(&rn.as_str()) {
                         decaps.insert(
                             i,
-                            Decap {
-                                budget: budget(&rn),
-                                plane_z: plane_z(&gn),
-                                rail: rn,
-                                ground: gn,
-                                rail_pad: r,
-                                ground_pad: g,
-                            },
+                            Decap { budget: budget(&rn), plane_z: plane_z(&gn), rail: rn, ground: gn, rail_pad: r, ground_pad: g },
                         );
                         break;
                     }
                 }
+                continue;
             }
-            if matches!(f.device, Some(Device::Ic) | Some(Device::Transistor)) {
-                let part = design.library.iter().find(|p| p.key == f.part);
-                for (k, pad) in f.pads.iter().enumerate() {
-                    let Some(n) = &pad.net else { continue };
-                    if !rails.contains(&n.as_str()) {
-                        continue;
-                    }
-                    let role = part.and_then(|p| pad.pin.as_deref().and_then(|pin| p.pin(pin))).and_then(|p| p.effective_role());
-                    match role {
-                        Some(PinRole::PowerIn) | Some(PinRole::PowerOut) => loads.entry(n.clone()).or_default().push((i, k)),
-                        None => {
-                            loads.entry(n.clone()).or_default().push((i, k));
-                            unstated.push((i, k));
+            let part = design.library.iter().find(|p| p.key == f.part);
+            let mut unstated: Vec<(String, String)> = Vec::new();
+            for (k, pad) in f.pads.iter().enumerate() {
+                let Some(n) = &pad.net else { continue };
+                if !rails.contains(&n.as_str()) {
+                    continue;
+                }
+                let pin = part.and_then(|p| pad.pin.as_deref().and_then(|pin| p.pin(pin)));
+                match pin.and_then(|p| p.effective_role()) {
+                    Some(PinRole::PowerIn) => loads.entry(n.clone()).or_default().push((i, k)),
+                    None if matches!(f.device, Some(Device::Ic | Device::Transistor)) => {
+                        let name = pad.pin.clone().unwrap_or_else(|| pad.number.clone());
+                        if !unstated.iter().any(|(p, _)| *p == name) {
+                            unstated.push((name, n.clone()));
                         }
-                        _ => {}
                     }
+                    _ => {}
                 }
             }
+            if !unstated.is_empty() {
+                facts.push(
+                    Fact::warning(
+                        "place.load_role",
+                        format!(
+                            "{}: pin(s) {} on rail(s) {} state no role (part.star's pin_roles=, and the symbol's electrical type states none): whether each is a load is not stated, so no decap's loop is measured to it",
+                            f.reference,
+                            unstated.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>().join(", "),
+                            {
+                                let mut r: Vec<&str> = unstated.iter().map(|(_, n)| n.as_str()).collect();
+                                r.dedup();
+                                r.join(", ")
+                            }
+                        ),
+                    )
+                    .items(std::iter::once(f.reference.clone()).chain(unstated.iter().map(|(p, _)| p.clone()))),
+                );
+            }
         }
-        let stations = |pads: &[pcbc_model::PadRef]| -> Option<Vec<(usize, usize)>> {
-            pads.iter().map(|p| pad_of(scene, &p.part, &p.pin)).collect()
+        let stations = |pads: &[pcbc_model::PadRef]| -> Option<Vec<Vec<PadId>>> {
+            pads.iter().map(|p| Some(pads_of(scene, &p.part, &p.pin)).filter(|v| !v.is_empty())).collect()
+        };
+        let merged = pcbc_model::merged(&design.spec);
+        // A Pair's or a Bus's member: a net of two pads is its two pads; a net of more is its one Path's stations
+        // (check holds that there is exactly one: timing.member_path).
+        let member = |net: &str| -> Option<Vec<Vec<PadId>>> {
+            let pads = net_pads(scene, net);
+            if pads.len() == 2 {
+                return Some(pads.into_iter().map(|p| vec![p]).collect());
+            }
+            let paths: Vec<&Vec<pcbc_model::PadRef>> = merged
+                .iter()
+                .filter_map(|r| match &r.subject {
+                    Subject::Path { net: n, stations } if n == net => Some(stations),
+                    _ => None,
+                })
+                .collect();
+            match paths.as_slice() {
+                [one] => stations(one),
+                _ => None,
+            }
         };
         let mut loops = Vec::new();
         let mut lengths = Vec::new();
-        for r in pcbc_model::merged(&design.spec) {
+        let mut spans = Vec::new();
+        for r in &merged {
             match (&r.body, &r.subject) {
                 (ReqBody::Loop { max_nh: Some(m) }, Subject::Loop { pads }) => {
                     if let Some(st) = stations(pads) {
-                        let plane = st.iter().filter_map(|(i, k)| scene.feet[*i].pads[*k].net.clone()).find_map(|n| {
+                        let plane = st.iter().filter_map(|s| scene.feet[s[0].0].pads[s[0].1].net.clone()).find_map(|n| {
                             (kind(&n) == Some(NetKind::Ground)).then(|| plane_z(&n).map(|z| (n.clone(), z))).flatten()
                         });
                         loops.push(Stated { req: r.id.clone(), stations: st, limit: m.value, plane });
@@ -198,23 +298,28 @@ impl Physics {
                 }
                 (ReqBody::Pair { length_mm: Some(l), .. }, Subject::Pair { p, n }) => {
                     for net in [p, n] {
-                        if let Some(st) = two_pads(scene, net) {
-                            lengths.push(Stated { req: r.id.clone(), stations: st, limit: l.value, plane: None });
+                        match member(net) {
+                            Some(st) => lengths.push(Stated { req: r.id.clone(), stations: st, limit: l.value, plane: None }),
+                            None => facts.push(member_fact(&r.id, net)),
                         }
                     }
                 }
                 (ReqBody::Bus { length_mm: Some(l), .. }, Subject::Bus { nets }) => {
                     for net in nets {
-                        if let Some(st) = two_pads(scene, net) {
-                            lengths.push(Stated { req: r.id.clone(), stations: st, limit: l.value, plane: None });
+                        match member(net) {
+                            Some(st) => lengths.push(Stated { req: r.id.clone(), stations: st, limit: l.value, plane: None }),
+                            None => facts.push(member_fact(&r.id, net)),
                         }
                     }
+                }
+                (ReqBody::NetReq { span_mm: Some(m), .. }, Subject::Net { net }) => {
+                    spans.push(SpanReq { req: r.id.clone(), net: net.clone(), limit: m.value });
                 }
                 _ => {}
             }
         }
         let mut last_of: BTreeMap<usize, (Vec<usize>, Vec<usize>)> = BTreeMap::new();
-        let last = |st: &[(usize, usize)]| st.iter().map(|(i, _)| *i).max_by_key(|i| rank[*i]);
+        let last = |st: &[Vec<PadId>]| st.iter().flatten().map(|(i, _)| *i).max_by_key(|i| rank[*i]);
         for (k, l) in loops.iter().enumerate() {
             if let Some(i) = last(&l.stations) {
                 last_of.entry(i).or_default().0.push(k);
@@ -225,12 +330,21 @@ impl Physics {
                 last_of.entry(i).or_default().1.push(k);
             }
         }
-        Physics { model, decaps, loads, unstated, loops, lengths, last_of }
+        let mut span_of: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (k, s) in spans.iter().enumerate() {
+            for (i, _) in net_pads(scene, &s.net) {
+                let v = span_of.entry(i).or_default();
+                if !v.contains(&k) {
+                    v.push(k);
+                }
+            }
+        }
+        Physics { model, decaps, loads, loops, lengths, spans, facts, last_of, span_of, cache: RefCell::new(HashMap::new()) }
     }
 
     /// A decap's loop on the model with the part at `pose` and the load (foot, pad): the load pad, the cap's rail pad,
     /// its ground pad, the load part's ground pad nearest it.
-    pub fn decap_steps(&self, scene: &Scene, cap: usize, pose: &Pose, load: (usize, usize), d: &Decap) -> Option<Vec<Step>> {
+    pub fn decap_steps(&self, scene: &Scene, cap: usize, pose: &Pose, load: PadId, d: &Decap) -> Option<Vec<Step>> {
         let f = &scene.feet[cap];
         let lf = &scene.feet[load.0];
         let lpose = scene.poses[load.0]?;
@@ -251,39 +365,93 @@ impl Physics {
         ])
     }
 
-    /// The least loop over the earlier loads on the decap's rail: (nH, the load), or None when no load is placed or
-    /// the closed form refused every one (the refusals).
+    fn loop_at(&self, scene: &Scene, cap: usize, pose: &Pose, load: PadId, d: &Decap) -> Option<Result<f64, String>> {
+        let steps = self.decap_steps(scene, cap, pose, load, d)?;
+        Some(estimate(&self.model, &steps, d.plane_z).map_err(|e| e.0))
+    }
+
+    /// The placed loads on a rail.
+    fn placed_loads<'a>(&'a self, scene: &'a Scene, rail: &str) -> impl Iterator<Item = PadId> + 'a {
+        self.loads.get(rail).map(Vec::as_slice).unwrap_or(&[]).iter().copied().filter(|l| scene.placed[l.0])
+    }
+
+    /// The decap at `pose`: the load it serves (its least loop over the placed loads on its rail), or None when no load
+    /// is placed or the closed form refused every one (the refusals).
     pub fn decap_loop(&self, scene: &Scene, cap: usize, pose: &Pose) -> DecapLoop {
         let Some(d) = self.decaps.get(&cap) else { return DecapLoop { best: None, refused: Vec::new() } };
-        let mut best: Option<(f64, (usize, usize))> = None;
+        let mut best: Option<(f64, PadId)> = None;
         let mut refused = Vec::new();
-        for &load in self.loads.get(&d.rail).map(Vec::as_slice).unwrap_or(&[]) {
-            if load.0 == cap || !scene.placed[load.0] {
+        for load in self.placed_loads(scene, &d.rail) {
+            if load.0 == cap {
                 continue;
             }
-            let Some(steps) = self.decap_steps(scene, cap, pose, load, d) else { continue };
-            match estimate(&self.model, &steps, d.plane_z) {
-                Ok(nh) => {
+            match self.loop_at(scene, cap, pose, load, d) {
+                Some(Ok(nh)) => {
                     if best.is_none_or(|(b, l)| nh < b || (nh == b && load < l)) {
                         best = Some((nh, load));
                     }
                 }
-                Err(e) => refused.push(e.0),
+                Some(Err(e)) => refused.push(e),
+                None => {}
             }
         }
         DecapLoop { best, refused }
     }
 
-    /// A stated loop's steps with its parts at their poses (`pose` for `part`).
+    /// The placed decap `cap` at its pose: the load it serves, from the cache.
+    fn served(&self, scene: &Scene, cap: usize) -> Option<(f64, PadId)> {
+        let d = self.decaps.get(&cap)?;
+        let pose = scene.poses[cap].filter(|_| scene.placed[cap])?;
+        let mut best: Option<(f64, PadId)> = None;
+        for load in self.placed_loads(scene, &d.rail) {
+            let key = (cap, pose, load);
+            let got = self.cache.borrow().get(&key).cloned();
+            let got = match got {
+                Some(g) => Some(g),
+                None => {
+                    let g = self.loop_at(scene, cap, &pose, load, d);
+                    if let Some(g) = &g {
+                        self.cache.borrow_mut().insert(key, g.clone());
+                    }
+                    g
+                }
+            };
+            if let Some(Ok(nh)) = got {
+                if best.is_none_or(|(b, l)| nh < b || (nh == b && load < l)) {
+                    best = Some((nh, load));
+                }
+            }
+        }
+        best
+    }
+
+    /// Every placed load on `rail` and the decaps that serve it (the placed decaps but `except`): load → (least nH,
+    /// the decaps).
+    pub fn coverage(&self, scene: &Scene, rail: &str, except: Option<usize>) -> BTreeMap<PadId, (f64, Vec<usize>)> {
+        let mut out: BTreeMap<PadId, (f64, Vec<usize>)> = BTreeMap::new();
+        for (&c, d) in &self.decaps {
+            if d.rail != rail || Some(c) == except || !scene.placed[c] {
+                continue;
+            }
+            if let Some((nh, load)) = self.served(scene, c) {
+                let e = out.entry(load).or_insert((f64::INFINITY, Vec::new()));
+                e.0 = e.0.min(nh);
+                e.1.push(c);
+            }
+        }
+        out
+    }
+
+    /// A stated loop's steps with its parts at their poses (`pose` for `part`), through each station's first pad.
     pub fn stated_steps(&self, scene: &Scene, l: &Stated, part: usize, pose: &Pose) -> Option<Vec<Step>> {
-        let at = |(i, k): (usize, usize)| -> Option<((i64, i64), pcbc_model::layout::Rect)> {
+        let at = |(i, k): PadId| -> Option<((i64, i64), pcbc_model::layout::Rect)> {
             let ps = if i == part { *pose } else { scene.poses[i]? };
             Some((scene.feet[i].pads[k].world(&ps), scene.feet[i].pads[k].world_copper(&ps)))
         };
         let n = l.stations.len();
         let mut steps = Vec::new();
         for s in 0..n {
-            let (a, b) = (l.stations[s], l.stations[(s + 1) % n]);
+            let (a, b) = (l.stations[s][0], l.stations[(s + 1) % n][0]);
             let ((pa, ca), (pb, cb)) = (at(a)?, at(b)?);
             if a.0 == b.0 {
                 steps.push(Step::Part { a: pa, b: pb, width: across(&ca, &cb, pa, pb), label: scene.feet[a.0].reference.clone() });
@@ -296,18 +464,59 @@ impl Physics {
         Some(steps)
     }
 
-    /// A stated length's octile lower bound with `part` at `pose` (mm).
+    /// A stated length's octile lower bound with `part` at `pose` (mm): each hop between consecutive stations at its
+    /// nearest pair of pads (a route may land on any pad of a station's pin, so the least is a lower bound).
     pub fn length_bound(&self, scene: &Scene, l: &Stated, part: usize, pose: &Pose) -> Option<f64> {
-        let at = |(i, k): (usize, usize)| -> Option<(i64, i64)> {
+        let at = |(i, k): PadId| -> Option<(i64, i64)> {
             let ps = if i == part { *pose } else { scene.poses[i]? };
             Some(scene.feet[i].pads[k].world(&ps))
         };
         let mut total = 0.0;
         for w in l.stations.windows(2) {
-            total += octile(at(w[0])?, at(w[1])?);
+            let mut least = f64::INFINITY;
+            for &a in &w[0] {
+                for &b in &w[1] {
+                    least = least.min(octile(at(a)?, at(b)?));
+                }
+            }
+            total += least;
         }
         Some(total)
     }
+
+    /// A span's measure with `part` at `pose`: the farthest two centres among the placed pads on the net (mm, straight
+    /// line), and whether every pad of the net is placed.
+    pub fn span(&self, scene: &Scene, s: &SpanReq, part: usize, pose: &Pose) -> (Option<f64>, bool) {
+        let mut pts = Vec::new();
+        let mut all = true;
+        for (i, k) in net_pads(scene, &s.net) {
+            let ps = if i == part { Some(*pose) } else { scene.poses[i].filter(|_| scene.placed[i]) };
+            match ps {
+                Some(p) => pts.push(scene.feet[i].pads[k].world(&p)),
+                None => all = false,
+            }
+        }
+        if pts.len() < 2 {
+            return (None, all);
+        }
+        let mut m = 0.0f64;
+        for (x, a) in pts.iter().enumerate() {
+            for b in &pts[x + 1..] {
+                let (dx, dy) = (pcbc_model::layout::mm(b.0 - a.0), pcbc_model::layout::mm(b.1 - a.1));
+                m = m.max((dx * dx + dy * dy).sqrt());
+            }
+        }
+        (Some(m), all)
+    }
+}
+
+fn member_fact(req: &str, net: &str) -> Fact {
+    Fact::warning(
+        "place.length_member",
+        format!("{req}: member {net} has more than two pads and no one Path naming its stations, so its length is not bounded at place"),
+    )
+    .req(req)
+    .items([net.to_string()])
 }
 
 /// The narrower of two pads' copper across the line from a to b (mm): the width a part step is modelled at.
@@ -317,22 +526,17 @@ fn across(ca: &pcbc_model::layout::Rect, cb: &pcbc_model::layout::Rect, a: (i64,
     pcbc_model::layout::mm(w(ca).min(w(cb))).max(1e-3)
 }
 
-/// A net of exactly two pads, as two stations.
-fn two_pads(scene: &Scene, net: &str) -> Option<Vec<(usize, usize)>> {
-    let mut st = Vec::new();
-    for (i, f) in scene.feet.iter().enumerate() {
-        for (k, p) in f.pads.iter().enumerate() {
-            if p.net.as_deref() == Some(net) {
-                st.push((i, k));
-            }
-        }
+/// Measured against its limit: one more broken budget and its relative excess, in the kind's own tiers.
+fn judge(measured: f64, limit: f64, fails: &mut u32, excess: &mut f64) {
+    if measured > limit {
+        *fails += 1;
+        *excess += measured / limit - 1.0;
     }
-    (st.len() == 2).then_some(st)
 }
 
 impl Objective for Physics {
     fn name(&self) -> &'static str {
-        "pcbc physics objective (decoupling-loop and stated budgets, closed-form inductance on the placement model, octile length bounds; airwire a tie-breaker)"
+        "pcbc physics objective (every load its own decap, the decoupling-loop and stated budgets by closed-form inductance on the placement model, net spans, octile length bounds; airwire a tie-breaker)"
     }
 
     fn score(&self, scene: &Scene, part: usize, pose: &Pose, relation: Option<&Relation>) -> Score {
@@ -351,21 +555,19 @@ impl Objective for Physics {
                 s.relation_mm = 0.0;
             }
         }
-        let judge = |measured: f64, limit: f64, s: &mut Score| {
-            if measured > limit {
-                s.fails += 1;
-                s.excess += measured / limit - 1.0;
-            }
-        };
         if let Some(d) = self.decaps.get(&part) {
+            let any_load = self.placed_loads(scene, &d.rail).next().is_some();
             match self.decap_loop(scene, part, pose).best {
-                Some((nh, _)) => match &d.budget {
-                    Some((limit, _)) => judge(nh, *limit, &mut s),
-                    None => s.loop_nh += nh,
-                },
-                None if self.loads.get(&d.rail).is_some_and(|l| l.iter().any(|(i, _)| scene.placed[*i])) => {
-                    s.loop_nh = f64::INFINITY;
+                Some((nh, load)) => {
+                    let covered = self.coverage(scene, &d.rail, Some(part));
+                    let open = self.placed_loads(scene, &d.rail).filter(|l| !covered.contains_key(l)).count() as u32;
+                    s.unserved = open - u32::from(!covered.contains_key(&load));
+                    if let Some((limit, _)) = &d.budget {
+                        judge(nh, *limit, &mut s.loop_fails, &mut s.loop_excess);
+                    }
+                    s.loop_nh += nh;
                 }
+                None if any_load => s.loop_nh = f64::INFINITY,
                 None => {}
             }
         }
@@ -373,16 +575,26 @@ impl Objective for Physics {
             for &k in ls {
                 let l = &self.loops[k];
                 match self.stated_steps(scene, l, part, pose).map(|st| estimate(&self.model, &st, l.plane.as_ref().map(|p| p.1))) {
-                    Some(Ok(nh)) => judge(nh, l.limit, &mut s),
+                    Some(Ok(nh)) => {
+                        judge(nh, l.limit, &mut s.loop_fails, &mut s.loop_excess);
+                        s.loop_nh += nh;
+                    }
                     _ => s.loop_nh = f64::INFINITY,
                 }
             }
             for &k in lens {
                 let l = &self.lengths[k];
                 if let Some(b) = self.length_bound(scene, l, part, pose) {
-                    judge(b, l.limit, &mut s);
+                    judge(b, l.limit, &mut s.length_fails, &mut s.length_excess);
                     s.length_mm += b;
                 }
+            }
+        }
+        for &k in self.span_of.get(&part).map(Vec::as_slice).unwrap_or(&[]) {
+            let sp = &self.spans[k];
+            if let (Some(m), _) = self.span(scene, sp, part, pose) {
+                judge(m, sp.limit, &mut s.span_fails, &mut s.span_excess);
+                s.span_mm += m;
             }
         }
         for p in &f.pads {

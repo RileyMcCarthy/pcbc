@@ -49,7 +49,8 @@ pub struct BoardReport {
     pub unconnected: usize,
     /// Schematic parity findings, and whether parity was run.
     pub parity: Option<usize>,
-    /// Of the `lib_footprint_mismatch` findings, those on a footprint whose library silk the silk pass left out.
+    /// Of the `lib_footprint_mismatch` findings, those on a footprint whose library silk the silk pass left out, cut or
+    /// widened.
     pub left_out: usize,
 }
 
@@ -100,12 +101,23 @@ pub fn judge(out: &pcbc_place::Output, sheet: Option<&pcbc_sch::Output>, j: &dyn
         files: owned.iter().map(|(n, b)| Input { name: n.as_str(), bytes: b.as_slice() }).collect(),
     };
     let mut report = BoardReport { checked: true, ..Default::default() };
-    // The footprints whose library silk the silk pass left out: KiCad reads each as not matching its library.
-    let omitted: BTreeMap<String, Vec<u32>> = out
+    // The footprints whose library silk the silk pass left out, cut or widened: KiCad reads each as not matching its
+    // library.
+    let changed: BTreeMap<String, String> = out
         .prims
         .iter()
         .filter_map(|p| match p {
-            pcbc_model::layout::BoardPrim::Footprint(f) if !f.omit.is_empty() => Some((f.reference.clone(), f.omit.clone())),
+            pcbc_model::layout::BoardPrim::Footprint(f) if !f.omit.is_empty() || !f.cut.is_empty() => {
+                let list = |v: Vec<u32>| v.iter().map(u32::to_string).collect::<Vec<_>>().join(", #");
+                let mut parts = Vec::new();
+                if !f.omit.is_empty() {
+                    parts.push(format!("#{} left out", list(f.omit.clone())));
+                }
+                if !f.cut.is_empty() {
+                    parts.push(format!("#{} printed cut or widened", list(f.cut.iter().map(|c| c.index).collect())));
+                }
+                Some((f.reference.clone(), parts.join("; ")))
+            }
             _ => None,
         })
         .collect();
@@ -116,11 +128,10 @@ pub fn judge(out: &pcbc_place::Output, sheet: Option<&pcbc_sch::Output>, j: &dyn
                 *report.by_kind.entry(format!("{}:{}", v.severity, v.kind)).or_default() += 1;
                 let mut m = format!("KiCad DRC {}: {} ({})", v.kind, v.description, v.items.join("; "));
                 if v.kind == "lib_footprint_mismatch" {
-                    let left = omitted.iter().find(|(r, _)| v.items.iter().any(|i| i == &format!("Footprint {r}")));
-                    if let Some((r, k)) = left {
+                    let left = changed.iter().find(|(r, _)| v.items.iter().any(|i| i == &format!("Footprint {r}")));
+                    if let Some((r, what)) = left {
                         m.push_str(&format!(
-                            ": {r}'s library silk drawing(s) #{} are left out (place.mark_left_out, place.outline_yield)",
-                            k.iter().map(u32::to_string).collect::<Vec<_>>().join(", #")
+                            ": {r}'s library silk drawing(s) {what} by the silk pass (place.library_silk, place.mark_left_out, place.outline_yield)"
                         ));
                         report.left_out += 1;
                     }

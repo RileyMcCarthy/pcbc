@@ -26,4 +26,6 @@ part = Component(
         "RXD0",
         "TXD0",
     ),
+    pin_roles={"3V3": "power_in", "GND": "power_in", "EN": "input"},
+    pin_roles_source="Espressif ESP32-C3-MINI-1 & MINI-1U Datasheet v2.2, Table 3-1 Pin Definitions: GND P 'Ground', 3V3 P 'Power supply', EN I ('High: on, enables the chip'); P: power supply, I: input",
 )

@@ -5,4 +5,7 @@
 Place("J1", edge="bottom")  # USB-C at the south edge
 Place("J_LOAD", edge="right")  # load connector at the east edge
 Place("U1", left=1, top=1, rotate=90)  # ESP32-C3-MINI, antenna at the west
-Keepout("ANTENNA", box=(0, 0, 4, 15), no=["tracks", "pads", "copperpour", "vias"], layers="all")  # the antenna's keep-out
+# The antenna's keep-out at the west edge: the module's antenna area is the 5.4 mm of its 16.6 mm body past its 11.2 mm
+# land (Espressif ESP32-C3-MINI-1 datasheet v2.2, Figure 11-1; the footprint's silk line at y = -5.6), so with the
+# module at left=1 it runs to x = 6.4. edge="left": the board ends at the keep-out's face, whatever the draft does.
+Keepout("ANTENNA", box=(0, 0, 6.4, 15), no=["tracks", "pads", "copperpour", "vias"], layers="all", edge="left")

@@ -12,4 +12,6 @@ part = Component(
     body_mm=(2.90, 1.60),
     volts_max=6.5,
     ratings_source="Diodes AP2112 datasheet (2017-06), Absolute Maximum Ratings: Power Supply Voltage 6.5 V",
+    pin_roles={"VIN": "power_in", "GND": "power_in", "EN": "input", "VOUT": "power_out"},
+    pin_roles_source="Diodes AP2112 datasheet DS39724 Rev. 2-2, Pin Descriptions (SOT25): 1 VIN 'Input Voltage', 2 GND, 3 EN 'Chip Enable', 5 VOUT 'Output Voltage'",
 )

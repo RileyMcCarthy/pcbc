@@ -112,16 +112,19 @@ const STROKE: f64 = 1.0 / 6.0;
 /// KiCad's centring offset per mm of stroke.
 const K: f64 = 0.65788;
 
-/// A glyph's advance and ink box; a character the table does not hold takes the envelope of every glyph it does (the
-/// widest advance, the farthest ink each way), so its box is never under KiCad's (the silk pass also says so,
-/// `place.font`).
+/// A glyph's advance and ink box; a character the table does not hold takes the envelope of every glyph it does, so the
+/// text's box is never under KiCad's (the silk pass also says so, `place.font`): the widest advance, and each glyph's
+/// ink shifted by half of what that advance adds to its own (the text is centred on its advance, so a wider slot moves
+/// the characters before it left and after it right by that half).
 fn glyph(c: char) -> (f64, f64, f64, f64, f64) {
-    match GLYPHS.iter().find(|g| g.0 == c) {
-        Some(g) => (g.1, g.2, g.3, g.4, g.5),
-        None => GLYPHS.iter().fold((f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY), |a, g| {
-            (a.0.max(g.1), a.1.min(g.2), a.2.max(g.3), a.3.min(g.4), a.4.max(g.5))
-        }),
+    if let Some(g) = GLYPHS.iter().find(|g| g.0 == c) {
+        return (g.1, g.2, g.3, g.4, g.5);
     }
+    let adv = GLYPHS.iter().map(|g| g.1).fold(f64::NEG_INFINITY, f64::max);
+    GLYPHS.iter().fold((adv, f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY), |a, g| {
+        let d = (adv - g.1) / 2.0;
+        (adv, a.1.min(g.2 + d), a.2.max(g.3 + d), a.3.min(g.4), a.4.max(g.5))
+    })
 }
 
 /// The characters of `text` the measured table does not hold.
@@ -162,5 +165,23 @@ mod tests {
                 assert!((g - w).abs() < 1e-4, "{t}: {b:?} against {want:?}");
             }
         }
+    }
+
+    /// A character the table does not hold is never measured smaller than any glyph it does (refutation round 4: it took
+    /// W's box, and 'm', '@' and '&' are wider). Fails when the fallback is one glyph's.
+    #[test]
+    fn an_unmeasured_character_is_at_least_every_glyph() {
+        for (pre, post) in [("", ""), ("C", "1"), ("U_", "")] {
+            let odd = text_box(&format!("{pre}\u{263a}{post}"), 1.0, 1.0 / 6.0);
+            for g in GLYPHS {
+                let b = text_box(&format!("{pre}{}{post}", g.0), 1.0, 1.0 / 6.0);
+                assert!(
+                    odd.0 <= b.0 + 1e-12 && odd.1 <= b.1 + 1e-12 && odd.2 >= b.2 - 1e-12 && odd.3 >= b.3 - 1e-12,
+                    "{pre}{:?}{post}: {b:?} {odd:?}",
+                    g.0
+                );
+            }
+        }
+        assert_eq!(unknown("U\u{263a}1"), vec!['\u{263a}']);
     }
 }

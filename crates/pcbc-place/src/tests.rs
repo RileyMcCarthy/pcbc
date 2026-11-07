@@ -373,6 +373,8 @@ fn a_rails_budget_judges_the_decap_loop() {
     let f = out.facts.iter().find(|f| f.code == "place.loop_over_budget").unwrap_or_else(|| panic!("{:#?}", out.record.loops));
     assert!(f.numbers.contains_key("limit") && f.numbers.contains_key("measured"));
     assert!((f.numbers["limit"].value - 0.0005).abs() < 1e-12);
+    // Judged without the capacitor's ESL, which its part does not state: a fact, never a silent zero.
+    assert!(out.facts.iter().any(|f| f.code == "place.esl" && f.message.contains("C1")), "{:#?}", out.facts);
     let loose = r#"Rail("3V3", nominal = 3.3, tol_pct = 3, transient_mv = 100, step_a = 0.1, step_ns = 100, source = "x")"#;
     let (out, _) = run(&board("", loose), "Place(\"U1\", at=(10, 10))\n");
     assert!(!out.facts.iter().any(|f| f.code == "place.loop_over_budget"));

@@ -196,6 +196,63 @@ fn the_examples_hold_what_refutation_round_4_found() {
                 assert!(pins.contains(&lp.stations[0].as_str()), "{name}: {} serves {}", lp.name, lp.stations[0]);
             }
         }
+        // Every library drawing as the board prints it (whole, cut or left out) keeps the fab's 0.15 mm from every mask
+        // opening, its own part's included, and from the library drawings of every other part (§4c "silkscreen to mask,
+        // all of it"; refutation round 4: KiCad's passives print 0.10 mm from their own pads).
+        let (feet, _) = pcbc_place::foot::feet(&l.design);
+        let fps: std::collections::BTreeMap<String, pcbc_model::layout::BoardFootprint> = out
+            .prims
+            .iter()
+            .filter_map(|p| match p {
+                pcbc_model::layout::BoardPrim::Footprint(f) => Some((f.reference.clone(), f.clone())),
+                _ => None,
+            })
+            .collect();
+        let world = |p: &pcbc_model::layout::Pose, c: &pcbc_model::geom::Convex| {
+            pcbc_model::geom::Convex::new(
+                c.pts.iter().map(|q| {
+                    let (x, y) = p.turn.apply_mm(*q);
+                    (x + pcbc_model::layout::mm(p.at.0), y + pcbc_model::layout::mm(p.at.1))
+                }).collect(),
+                c.r,
+            )
+        };
+        let mut ink: Vec<(String, Vec<pcbc_model::geom::Convex>)> = Vec::new();
+        let mut masks: Vec<Vec<pcbc_model::geom::Convex>> = Vec::new();
+        for f in &feet {
+            let p = out.poses[&f.reference].unwrap();
+            let bf = &fps[&f.reference];
+            for pad in &f.pads {
+                masks.push(pad.mask.iter().map(|c| world(&p, c)).collect());
+            }
+            for d in f.ink.iter().filter(|d| !bf.omit.contains(&d.index)) {
+                let printed: Vec<pcbc_model::geom::Convex> = match bf.cut.iter().find(|c| c.index == d.index) {
+                    Some(c) => c
+                        .pieces
+                        .iter()
+                        .map(|(a, b)| {
+                            let (wa, wb) = (p.place(*a), p.place(*b));
+                            let m = pcbc_model::layout::mm;
+                            pcbc_model::geom::Convex::new(vec![(m(wa.0), m(wa.1)), (m(wb.0), m(wb.1))], m(c.width) / 2.0)
+                        })
+                        .collect(),
+                    None => d.ink.iter().map(|c| world(&p, c)).collect(),
+                };
+                ink.push((f.reference.clone(), printed));
+            }
+        }
+        for (i, (r, a)) in ink.iter().enumerate() {
+            for m in &masks {
+                let g = pcbc_model::geom::gap_between(a, m);
+                assert!(g >= 0.15 - 1e-6, "{name}: {r}'s silk {g} mm from a mask opening");
+            }
+            for (r2, b) in &ink[i + 1..] {
+                if r2 != r {
+                    let g = pcbc_model::geom::gap_between(a, b);
+                    assert!(g >= 0.15 - 1e-6, "{name}: {r}'s silk {g} mm from {r2}'s");
+                }
+            }
+        }
         if name == "buck" {
             let v = out.verdicts.iter().find(|v| v.property == pcbc_model::Property::Span).unwrap();
             assert_eq!(v.stage, pcbc_model::Stage::Place, "{v:?}");

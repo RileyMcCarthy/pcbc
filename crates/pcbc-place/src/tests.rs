@@ -378,7 +378,12 @@ fn a_rails_budget_judges_the_decap_loop() {
     let loose = r#"Rail("3V3", nominal = 3.3, tol_pct = 3, transient_mv = 100, step_a = 0.1, step_ns = 100, source = "x")"#;
     let (out, _) = run(&board("", loose), "Place(\"U1\", at=(10, 10))\n");
     assert!(!out.facts.iter().any(|f| f.code == "place.loop_over_budget"));
-    assert_eq!(out.record.loops.iter().find(|l| l.name == "decap C1").unwrap().limit_nh, Some(100.0));
+    let c1 = out.record.loops.iter().find(|l| l.name == "decap C1").unwrap();
+    assert_eq!(c1.limit_nh, Some(100.0));
+    // A loop under its budget on the model is still pulled in (the model leaves the ESL out): the draft is the one with
+    // no budget at all.
+    let (none, _) = run(&board("", RAIL), "Place(\"U1\", at=(10, 10))\n");
+    assert_eq!(c1.nh, none.record.loops.iter().find(|l| l.name == "decap C1").unwrap().nh);
 }
 
 /// A length budget no route can meet (the stations are farther apart along the shortest 0/45/90 path) fails at place,

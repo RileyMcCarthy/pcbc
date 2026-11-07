@@ -1126,7 +1126,7 @@ refused line is a fact at its line and placement runs without it.
 | `Place(KEY, left= or right=, top= or bottom=, rotate=)` | the courtyard's edge on each axis, one term per axis; resolved onto the grid away from the written side (§5d): a lock | `place.anchors` (two terms on one axis, a missing axis, two forms on one line) |
 | `Place(KEY, edge=SIDE, left=/right= or top=/bottom= along it, rotate=)` | flush with that side of the outline (declared) or docked as that side (derived), its pads at least the fab's `edge_clearance` inside; along it at the term, else centred on the span of what was placed before it; turned to face out unless `rotate=` | `place.edge_face` (the courtyard reaches equally far past the pads on two sides and no `rotate=`) |
 | `Place(KEY, to="REF.PIN", side=, rotate=)` | a relation: the part's pad on that pin's net as near the pin as is legal; `side=` the side of the target it stands on (the sheet's word) | `place.pin_ref`; `place.relation` (no pad on that net, itself), `place.cycle` |
-| `Keepout(NAME, box=(x0, y0, x1, y1), no=[…], layers=[…] or "all")` | a KiCad rule area; `no=` from KiCad's five words (`footprints`, `tracks`, `vias`, `pads`, `copperpour`), required, no silent set | `place.keepout` |
+| `Keepout(NAME, box=(x0, y0, x1, y1), no=[…], layers=[…] or "all", edge=SIDE)` | a KiCad rule area; `no=` from KiCad's five words (`footprints`, `tracks`, `vias`, `pads`, `copperpour`), required, no silent set; `edge=` (§21): the board ends at the keep-out's face on that side | `place.keepout`, `place.keepout_edge` |
 | `Outline(at=(x, y), width=, height=)` | a declared rectangle, its top-left corner at `at`; with none the outline is derived | `place.outline_twice` |
 | `Fiducial(NAME, at=(x, y))` | pins one fiducial (gen writes one per fiducial) | `place.grid` |
 
@@ -1625,3 +1625,124 @@ room left of pin 1), so the test moved its keepout there and catches the pads ru
 - The decap objective's cost (node 2.1 s CPU cut): `parallel_bars` and its double-double fallback dominate; a memo or a
   cheaper bound for far candidates is step 5's or verify's concern.
 - The sheet's slow fixed-point tests take 254 s unoptimised; `pcbc-sch` is not in the optimised dev set.
+
+## 21. Refutation round 4 (step 4), as fixed
+
+Three refuters judged step 4 at `4fa354a`: correctness against KiCad, physics and numbers, marks and fab. This section
+was asked for as "§20"; §20 is builder B's record, so the fixes are §21. Each finding, its fix and the test that holds
+it; each test was checked by a mutation that reverts the fix (`fix4mut.py`, `mutations.log` in the session's
+`verify/rust4/fix4/`). Logs and measurements: the same directory.
+
+### 21.1 Fixed
+
+| # | Finding (severity, refuter) | Fix | Test (mutation caught) |
+|---|---|---|---|
+| 1 | blinky's FID3 1.85 mm from the edge against JLC's cited 3.35 mm, no fact (major; KiCad, physics) | A fiducial's walk meets a wall where its centre would come nearer a fixed side than the inset; every fiducial, pinned or generated, is measured against the final outline (`place.fiducial_edge`); a derived outline's free sides grow from the farther of the side and every part's keep, so the corner spots clear every part's reserved mark | `a_blocked_fiducial_never_walks_past_the_far_inset`; `the_examples_hold_what_refutation_round_4_found` (every fiducial of the four examples 4.35 mm in); `fiducials_stand_the_cited_inset_from_the_edge` |
+| 2 | The antenna keep-out stopped being the board's edge when two drafted decaps poked past its face; the outline grew 7.5 mm west of the antenna, silently; the keep-out was 4 mm against the module's 5.4 mm antenna area (major; KiCad, marks) | `Keepout(…, edge=SIDE)`: the side stands at the keep-out's face from the start (`Scene::lines`), so no draft stands past it; an edge part on that side docks at it; a declared outline must reach the face (`place.keepout_edge`). The implicit rule (a keep-out reaching as far as every courtyard fixes its side) is gone: one way to say it, and nothing a draft does can flip it. c3_usb's and node's cores: `Keepout("ANTENNA", box=(0, 0, 6.4, 15), …, edge="left")`, the 6.4 from the module's 16.6 mm body less its 11.2 mm land (Espressif ESP32-C3-MINI-1 datasheet v2.2, Figure 11-1; the footprint's silk line at y = -5.6) | `a_keepout_at_the_edge_keeps_every_part_inside_its_face` (edge line, declared mismatch); `a_keepout_keeps_pads_out_and_fixes_its_side`; the examples test (left side `keepout ANTENNA`, x0 = 0, no courtyard west of it) |
+| 3 | Edge parts docked 0.35-1.45 mm inside the outline, set by their silk and reserved mark, not their mating face (minor; KiCad) | An edge part keeps its flush box inside the outline: its courtyard and its pads plus the fab's edge clearance (`Foot::flush_box`, `Scene::edge_box`); its library silk past the edge's tolerance is cut there by the silk pass, its mark generated inside. Every edge part's face is now on the outline's side to the grid (blinky none; buck, c3_usb, node, DS2, waist: 0.00-0.03 mm) | `an_edge_part_docks_flush_and_its_silk_past_the_edge_is_cut`; the examples test |
+| 4 | Library uuids copied into every instance (node 20, waist 11 duplicated) (minor; KiCad) | Every library item that carries a uuid gets one named from the footprint's uuid and its place in the library text (`board::own_uuid`); decompile reads them back | `every_board_item_has_its_own_uuid` |
+| 5 | A decap's load was any rail pin with no stated role, and power_out counted: decaps served EN, CSB and the LDO's output; node's module 3V3 pin had none within 9.6 mm; no check that each load had a decap (major; physics, marks) | A load is a pin whose role is `power_in` (part.star's `pin_roles=`, else its symbol's type). A regulator's `power_out` is a source. An IC's or transistor's rail pin with no role is `place.load_role` (a missing input), never a load. Each decap serves the load its loop is least to; the objective's first physics tier is the loads left with no decap, so decaps spread over the loads before any load gets a second. The record lists every load with its decaps and least loop (`placement.loads`); with a budget, a load over it is `place.loop_over_budget` and a load with no decap `place.load_undecoupled`. The examples' parts declare their datasheet roles (ESP32-C3-MINI-1 Table 3-1, AP2112 DS39724 Pin Descriptions, BME280 Table 35, LMV321 SLOS263Y Table 5-2) | `a_load_is_a_power_in_pin_and_an_unstated_role_is_a_fact` (power_out, unstated); `every_load_gets_its_own_decap_first` (tier and outcome); the examples test (no decap serves EN/CSB/VOUT; every load served) |
+| 6 | `NetReq(span_mm=)` assigned to place and never measured: buck's SW 8.25 mm against 6 (major; physics) | The span is measured at place (the farthest two pad centres, as the Python tree's `airwire_span_mm`): the placement fixes every pad, so the verdict is pass or fail at stage place with the measure; a broken span is `place.span` with both numbers; the objective carries span tiers, so the draft pulls the node in (buck's SW now 5.49 mm, pass) | `a_nets_span_is_judged_at_place`; the examples test (buck's span verdict pass at place) |
+| 7 | The length bound used a pin's first pad: a false "no route can meet it" (major; physics) | Each station is every pad of its pin; each hop is the octile distance between the nearest pair, a lower bound whatever pad the route lands on | `a_length_bound_runs_between_the_nearest_pads_of_each_station` |
+| 8 | Pair/Bus `length_mm` silently dropped on members of more than two pads; a Pair's length had no verdict (major; physics) | A member of two pads is its two pads; of more, its one Path's stations (check holds there is exactly one, `timing.member_path`); otherwise `place.length_member`. Pair and Bus gain a Length verdict in check's plan | `a_bus_members_length_is_bounded_through_its_path` (bound, fact, Bus verdict fail at place) |
+| 9 | The loop budget came from the steady peak-to-peak ripple, not the step's transient (major; physics) | `Rail(transient_mv=)`: the rail's one-sided excursion while `step_a` arrives in `step_ns`; compile derives `transient_mv · step_ns / (1000 · step_a)` nH; `ripple_mv` stays the PDN sweep's input. The Transient verdict is carried by `transient_mv` with the step; `rail.partial` names it when missing | `a_rails_loop_budget_is_its_transient_over_its_step` (VIN's 50 mV transient against its 100 mV ripple) |
+| 10 | The loop model leaves the ESL out and a decap under its budget stopped being pulled in (minor; physics) | A measured loop always counts in the loop tier, budget or none; a loop judged against a budget without the capacitor's ESL is `place.esl` (a missing input stated), and every decap record says the ESL is not counted | `a_rails_budget_judges_the_decap_loop` (the budgeted draft equals the unbudgeted one; `place.esl`) |
+| 11 | The score summed relative excess across nH and mm budgets: a weight between kinds (minor; physics) | Each kind has its own tiers (loop, span, length: fails then excess), in an order the record states (`placement.tiers`, `objective::TIERS`) | by construction; `Score::order` |
+| 12 | Silent defaults: 1 oz copper when the stack has none; an unknown glyph took W's box (minor; physics) | A profile with no copper is refused (`place.no_copper`), no thickness assumed. An unmeasured character takes the envelope of every glyph (the widest advance, every glyph's ink shifted by half the advance it adds), never smaller than KiCad's, and is said (`place.font`). `placement_rules` and `Clearances::of` with no `Board()` are unreachable from `place` (it refuses such a design first) and are left | `an_unmeasured_character_is_at_least_every_glyph` |
+| 13 | The hole rule applied the PTH limit to NPTH holes: the six USB-C "land errors" were false (major; marks) | The profile's `npth_hole_clearance_mm`, JLC's "NPTH to Track 0.2mm" (capabilities page, read 2026-11-06), and a `.kicad_dru` rule for `A.Pad_Type == 'NPTH, mechanical' || B.Pad_Type == …` after the PTH rule (the last matching rule wins). KiCad now finds no error on c3_usb and node | `the_silk_rules_judge_what_is_printed`; slow tier `kicad_finds_no_drc_error_and_no_parity_finding_on_the_placed_examples` now covers all four examples |
+| 14 | Library silk nearer its own pads than JLC's 0.15 mm was exempted from KiCad, against §4c's "fail on any"; the silk line minimum was listed as enforced but never checked (major and minor; marks) | The silk pass prints the library's silk within the fab's limits, as §4c and the Python tree (`silk._trim`, `_widen`) did: a line drawing (`fp_line`, an unfilled `fp_rect` or `fp_poly`) is widened to the fab's thinnest line and cut clear of every mask opening (by the fab's distance plus half its width, one nanometre kept for KiCad's rounding) and inside the edge by its tolerance; any other drawing that breaks a limit, or an unfilled one thinner than the line, is left out; each part's changes are one `place.library_silk` note. The board writes the pieces (`BoardFootprint::cut`, one `fp_line` each, uuid named from the drawing and the piece) and decompiles them. Keeps hold the widened lines. The `.kicad_dru`'s exemption is gone: KiCad judges every silk drawing against every pad | `the_library_silk_prints_within_the_fabs_limits`; the examples test (every printed library drawing 0.15 mm from every mask opening and every other part's silk); `the_silk_rules_judge_what_is_printed` |
+| 15 | `outline.rs`'s `grown(4 * ins)` search bound, an unsourced engine number (minor; physics) | The walk's world is the outline and the parts' box; the inset wall ends every walk inside it | `a_blocked_fiducial_never_walks_past_the_far_inset`; the examples test |
+
+### 21.2 Measured after the fixes
+
+2026-11-06, KiCad 10.0.6, release build, `fix4measure.sh` (`measure/`, `table.md`); the machine shared with other work
+(load average 60-118), so CPU seconds (user + sys) stand for time. The examples as committed; the DS2 copy and the waist
+copy converted again from their read-only sources with `tools/migrate_board.py` (the round-4 scratch copies were lost to
+the /tmp cleaner), with what the converter refuses filled in by hand for the run (devices, prefixes, each header's
+`rotate=`, `tol_pct=3` on the rails it turns into Rails: an assumed number for this measurement only); the 252-part
+synthetic board as `place_big.rs` writes it. Library silk counts are drawings (one part's `place.library_silk` note
+lists each).
+
+| Board (parts) | place errors | KiCad DRC errors | KiCad warnings | parity | fiducials, least inset mm | edge parts, most recess mm | loads served / loads, least-loop max nH | decap-free load facts | spans | airwire mm | outline mm (mm²) | library silk cut / left out | CPU s alone / with KiCad |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| blinky (2) | 0 | 0 | {'lib_footprint_mismatch': 2} | 0 | 3, 4.35 | — | 0/0, 0.00 | 0 | — | 1.3 | 18.15 x 14.2 (258) | 5 / 2 | 0.04 / 1.52 |
+| buck (13) | 0 | 0 | {'lib_footprint_mismatch': 9} | 0 | 3, 4.35 | 2, 0.00 | 1/1, 4.00 | 0 | SW 5.49/6 | 80.0 | 23.85 x 27.65 (659) | 36 / 6 | 0.33 / 1.61 |
+| c3_usb (19) | 0 | 0 | {'lib_footprint_mismatch': 14} | 0 | 3, 4.35 | 1, 0.01 | 2/2, 5.20 | 0 | — | 236.6 | 34.35 x 30.6 (1051) | 61 / 7 | 0.26 / 1.54 |
+| node (31) | 0 | 0 | {'lib_footprint_mismatch': 26} | 0 | 3, 4.35 | 2, 0.01 | 5/5, 5.59 | 0 | — | 339.3 | 30.05 x 30.6 (920) | 112 / 14 | 1.07 / 2.53 |
+| ds2 (28) | 0 | 0 | {'lib_footprint_mismatch': 6} | 0 | 3, 4.35 | 5, 0.03 | 0/0, 0.00 | 0 | AIN0 19.93/30; AIN1 21.35/30 … | 413.2 | 47 x 25.4 (1194) | 57 / 14 | 0.19 / 1.67 |
+| waist (228) | {'place.grid': 5} | 0 | {'lib_footprint_mismatch': 46} | 7 | 3, 4.35 | 1, 0.00 | 12/13, 6.80 | 1 | — | 6945.8 | 103.05 x 181.75 (18729) | 539 / 58 | 5.75 / 7.57 |
+| synthetic (252) | 0 | 0 | {'lib_footprint_mismatch': 199} | 0 | 3, 4.35 | — | 0/0, 0.00 | 0 | — | 5801.2 | 205.85 x 36.6 (7534) | 984 / 72 | 3.67 / 5.21 |
+
+- **KiCad finds no error on any board**, c3_usb and node included (their six hole_clearance errors were the PTH number
+  on NPTH pegs). The only warnings are `lib_footprint_mismatch`, each a footprint whose library silk the silk pass cut,
+  widened or left out (the stage's fact says which); KiCad's report stops at 199 per kind on the synthetic board.
+  Nothing else: KiCad now judges every library drawing against every pad, its own included.
+- **Every fiducial** of every board stands 4.35 mm in (JLC's 3.35 mm plus half the 2 mm mask opening). Blinky keeps
+  three, on an outline of 18.15 x 14.2 mm (258 mm², against 231 at step 4: its free sides now grow from the parts' keeps,
+  their reserved marks included).
+- **Every edge part's face** is on the outline's side to the grid (at most 0.03 mm, DS2's off-grid header courtyards):
+  the USB-C's front, buck's and node's JST housings, DS2's five headers, the waist's J_CELL (1.45 mm in at step 4).
+- **The antenna's keep-out is the west edge** of c3_usb and node (x0 = 0, no courtyard west of it), and 6.4 mm deep.
+- **Decaps serve loads.** c3_usb: U1.3V3 (four decaps, least loop 3.46 nH) and U2.VIN (two, 5.20 nH); node: U1.3V3
+  (C_MCU, 5.59 nH), U4.VDD (C_3V3, 1.78), U4.VDDIO (C_BME, 2.89), U5.V+ (three, 1.59), U2.VIN (two, 1.76). No decap serves
+  EN, CSB or the LDO's output. The module's 3V3 pin is still about 9 mm from its nearest decap on both boards (node
+  C_MCU 8.83 mm, c3_usb C_3V3 8.95 mm, centre to centre): pin 3 is on the module's south side, where the USB-C docks
+  directly below it and the keep-out takes the west; the loop numbers state the cost (§21.3). The waist's U_PEAK.VCC is
+  served by none of V3V3's decaps (`place.load_undecoupled`); eleven of its ICs state no role for some rail pins
+  (`place.load_role`).
+- **Spans** are judged at place: buck's SW 5.49 mm against 6 (pass; 8.25 mm at step 4); DS2's six 30 mm spans pass
+  (15.2-22.5 mm).
+- The waist's five `place.grid` errors are its own off-grid lines (§19.4 question 10). Its seven parity warnings
+  (LGU against AGND on C_11, J_TAIL and R_45) come from this conversion's sheet, not from placement: the board's pads
+  carry the sheet netlist's names, and the sheet joins the two nets there.
+
+**Tests.** Fast tier `cargo test`: 291 passed, 11 ignored (`fast2.log`; 280 before). Slow tier
+`cargo test --release -- --ignored`: 11 passed in 199 s wall (`slow.log`), the examples' fixed point (68.7 s, every gen
+line, cuts included) and KiCad's judgement of all four examples among them. Clippy `-D warnings` clean.
+
+**Mutations** (`fix4mut.py`, `fix4mut2.py`, `mutations.log`): 22 mutations, each reverting one fix; 20 caught on the
+first run. The two missed (the fiducial walk's wall: the examples no longer reach it once the free sides grow from the
+keeps; a budgeted decap's loop dropped from the score: the draft coincided with airwire's) each got a test that catches
+them (`a_blocked_fiducial_never_walks_past_the_far_inset`, the score check in `a_rails_budget_judges_the_decap_loop`).
+The final fiducial measure (`outline::check_fiducials`) is a guard no board can trip while the walls hold.
+
+### 21.3 Not fixed, with the reason
+
+- **References judged nearer their part by bodies only** (minor, KiCad): the two near-ties the refuter found are 0.017
+  and 0.02 mm, inside the uncertainty of its own body boxes (stroke included). Kept.
+- **The ESP32's generated dot reads in line with zero margin** and **node's draft stands parts apart from what they
+  hang on** (minor, marks): the dot keeps G6 as §4c states it; the draft's quality is the objective's (airwire for
+  parts with no physics budget), which step 5's router objective replaces (§18.4).
+- **The module's 3V3 pin draws its decaps from 9 mm** (above): the draft places the USB-C (second by pad count) docked
+  against the module's south side before any decap. The AI's way is a `Place(to="U1.3V3")` for the decap it wants
+  there, or a lock; the objective now measures and states the loop to the right pin.
+- **Placement keeps no room for a core silk drawing** (found while fixing): a `SilkCircle` in the core near a part is
+  judged by the silk pass after placement, so a draft may stand where it then names the draft's pad (`place.mark_core`).
+  A pasted gen mark is unaffected (it was generated clear of every draft). A room for core drawings needs their owner
+  before placement; left for the owner (question 26).
+- **USBLC6's VBUS role**: its datasheet (ST, UMW) did not load (timeouts), so the examples' ESD array states no role and
+  carries `place.load_role`; nothing is assumed.
+- `placement_rules` and `foot::Clearances::of` still return empty with no `Board()`; `place` refuses such a design
+  before either runs, so no default reaches a board.
+
+### 21.4 Questions for the owner (in addition to §18.10, §19.4, §20.7)
+
+20. **The loop budget's voltage.** Built: `Rail(transient_mv=)`, the one-sided excursion during the load step;
+    `ripple_mv` stays the PDN sweep's steady peak-to-peak number. Question 17's datasheet numbers for the examples now
+    need `transient_mv=`, `step_a=` and `step_ns=`.
+21. **NPTH to a pad.** JLC's page has "NPTH to Track 0.2mm" and no NPTH-to-pad row; built: the 0.2 mm for any copper,
+    pads included (the USB-C's GND pad stands 0.26 mm from its peg). Confirm, or a number for pads?
+22. **Library silk printed within the fab's limits** answers question 12 by §4c ("fail on any") and the Python tree's
+    trim: every KiCad passive's silk lines are cut or left out (they stand 0.10 mm from their pads at 0.12 mm width), so
+    KiCad's `lib_footprint_mismatch` warns on most footprints (node 26 of 31). Question 14 (cut, not leave out, where a
+    mark makes the outline yield) can now use the same cut; built as before (left out whole).
+23. **Which decap serves which load.** Built: each decap serves the load its loop is least to, and decaps spread over
+    unserved loads first; a decap's value (bulk against high-frequency) and its intended load are not modelled. Should
+    the board file say it (a per-load requirement), or is `Place(to=)` the AI's way?
+24. **The antenna's keep-out beyond the antenna area.** Built: the examples' keep-out covers the module's 5.4 mm antenna
+    area (datasheet Figure 11-1) from the board edge; Espressif's base-board keep-out zone is in its Hardware Design
+    Guidelines, not read here, and the module stands 1 mm in from the edge (`left=1`). Read the guide and size it?
+25. **The fiducial page's "recommended" and "should"** are built as limits (1 mm copper, three markers) and its
+    undefined keep-out as the mask opening (question 8); on a two-part board they grow the outline to 18.15 x 14.2 mm.
+    Rails (question 4), or keep?
+26. **Room for core silk drawings at placement** (§21.3).

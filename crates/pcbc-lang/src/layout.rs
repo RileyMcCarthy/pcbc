@@ -197,7 +197,9 @@ pub(crate) fn statement(ctx: &Ctx, b: &Bound, at: Span) -> Built {
             };
             let Some(Lit::List(bx)) = b.lit("box") else { return Err(err("lang.missing_argument", format!("{what}: box="))) };
             let v: Vec<f64> = bx.iter().map(|x| x.as_f64().unwrap_or(0.0)).collect();
-            core.keepouts.push(Keepout { name, rect: Rect::of_mm(v[0], v[1], v[2], v[3]), no, layers, at });
+            // The table holds the word to the four sides.
+            let edge = b.str("edge").and_then(|w| Side::parse(w.trim()));
+            core.keepouts.push(Keepout { name, rect: Rect::of_mm(v[0], v[1], v[2], v[3]), no, layers, edge, at });
         }
         "Outline" => {
             if let Some(o) = &core.outline {

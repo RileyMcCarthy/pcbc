@@ -27,7 +27,7 @@ pub(crate) fn plan(body: &ReqBody) -> &'static [Plan] {
             (Property::Clearance, Some("nominal"), Stage::Verify, DRC, &[]),
             (Property::Tolerance, Some("tol_pct"), Stage::Verify, "ngspice (IR drop)", &[]),
             (Property::Ripple, Some("ripple_mv"), Stage::Verify, "ngspice (PDN AC sweep)", &[]),
-            (Property::Transient, Some("step_a"), Stage::Verify, "ngspice (PDN AC sweep)", &[]),
+            (Property::Transient, Some("transient_mv"), Stage::Verify, "ngspice (PDN transient)", &[]),
         ],
         ReqBody::Path { .. } => &[
             (Property::Topology, None, Stage::Verify, "pcbc judge (station order, junction rules)", &[]),
@@ -52,8 +52,12 @@ pub(crate) fn plan(body: &ReqBody) -> &'static [Plan] {
             ),
             (Property::Skew, None, Stage::Verify, DRC, &["pair.no_skew", "timing.member_path"]),
             (Property::Uncoupled, None, Stage::Verify, DRC, &["pair.no_uncoupled"]),
+            (Property::Length, Some("length_mm"), Stage::Verify, DRC, &["timing.member_path"]),
         ],
-        ReqBody::Bus { .. } => &[(Property::Skew, None, Stage::Verify, DRC, &["bus.no_skew", "timing.member_path"])],
+        ReqBody::Bus { .. } => &[
+            (Property::Skew, None, Stage::Verify, DRC, &["bus.no_skew", "timing.member_path"]),
+            (Property::Length, Some("length_mm"), Stage::Verify, DRC, &["timing.member_path"]),
+        ],
         ReqBody::Loop { .. } => &[(
             Property::Inductance,
             None,
@@ -129,8 +133,11 @@ pub(crate) const UNRESOLVED: &[&str] = &[
 fn given(req: &Requirement, field: &str) -> bool {
     match (&req.body, field) {
         (ReqBody::Path { vias_max, vias, .. }, "vias") => vias_max.is_some() || vias.is_some(),
-        // A load step is judged with its edge; without both, rail.partial says which is missing.
-        (ReqBody::Rail { step_a, step_ns, .. }, "step_a") => step_a.is_some() && step_ns.is_some(),
+        // A transient is judged with its load step and the step's edge; without all three, rail.partial says which is
+        // missing.
+        (ReqBody::Rail { transient_mv, step_a, step_ns, .. }, "transient_mv") => {
+            transient_mv.is_some() && step_a.is_some() && step_ns.is_some()
+        }
         (body, f) => body.number(f).is_some(),
     }
 }

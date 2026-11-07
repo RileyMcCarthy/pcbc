@@ -26,8 +26,8 @@ LDO = part("parts/ldo")
 LDO("U1", VIN = VIN, GND = GND, VOUT = V3)
 Capacitor("C1", "1uF", package = "0402", mpn = "X", lcsc = "C2", p1 = V3, p2 = GND)
 Board(fab = jlcpcb_2l_1oz)
-Rail("VIN", nominal = 5, tol_pct = 5, ripple_mv = 100, step_a = 0.1, step_ns = 100, source = "USB 2.0")
-Rail("3V3", nominal = 3.3, tol_pct = 3, ripple_mv = 30, step_a = 0.1, step_ns = 100, source = "LDO datasheet")
+Rail("VIN", nominal = 5, tol_pct = 5, ripple_mv = 100, transient_mv = 100, step_a = 0.1, step_ns = 100, source = "USB 2.0")
+Rail("3V3", nominal = 3.3, tol_pct = 3, ripple_mv = 30, transient_mv = 30, step_a = 0.1, step_ns = 100, source = "LDO datasheet")
 "#;
 
 fn load(files: &[(&str, &str)]) -> Design {
@@ -566,7 +566,7 @@ F = Fab(name = "acme_2l", manufacturer = "ACME", source = "acme caps", stack = [
     via_drill_min_mm = 0.15, via_diameter_min_mm = 0.25, via_annular_min_mm = 0.05, pth_annular_min_mm = 0.18,
     via_hole_clearance_mm = 0.2, pth_hole_clearance_mm = 0.28, via_hole_to_hole_mm = 0.2, pad_hole_to_hole_mm = 0.45,
     edge_clearance_mm = 0.2, mask_bridge_min_mm = 0.1, pour_min_mm = 0.1, silk_text_mm = 1, silk_line_mm = 0.15,
-    silk_clearance_mm = 0.15, silk_stroke_ratio = 0.16, outline_tolerance_mm = 0.2, via_plating_mm = 0.018, via_drill_mm = 0.3, via_diameter_mm = 0.5, width_standard = "max",
+    silk_clearance_mm = 0.15, silk_stroke_ratio = 0.16, outline_tolerance_mm = 0.2, via_plating_mm = 0.018, npth_hole_clearance_mm = 0.2, via_drill_mm = 0.3, via_diameter_mm = 0.5, width_standard = "max",
     EXTRA)
 "#;
 
@@ -884,7 +884,7 @@ fn an_empty_requirement_still_ends_in_a_verdict() {
     let d = board("S = Net(\"S\")\nCapacitor(\"C8\", \"1nF\", package = \"0402\", mpn = \"X\", lcsc = \"C2\", p1 = S, p2 = GND)\nNetReq(\"S\")\nV9 = Power(\"V9\")\nRail(\"V9\", nominal = 5, tol_pct = 5)\nCapacitor(\"C9\", \"1nF\", package = \"0402\", mpn = \"X\", lcsc = \"C2\", p1 = V9, p2 = GND)\n");
     let r = check(&d);
     assert!(has(&d, "spec.empty"));
-    assert!(r.facts.iter().any(|f| f.code == "rail.partial" && f.items.len() == 3), "{:#?}", r.facts);
+    assert!(r.facts.iter().any(|f| f.code == "rail.partial" && f.items.len() == 4), "{:#?}", r.facts);
     for req in &d.spec {
         assert!(r.verdicts.iter().any(|v| v.req == req.id), "{} has no verdict", req.id);
     }
@@ -932,7 +932,7 @@ fn every_code_a_rule_names_is_explained() {
     }
     for body in [
         ReqBody::NetReq { volts: None, rise_ps: None, pf_max: None, span_mm: None, noise_mv: None },
-        ReqBody::Rail { nominal: None, tol_pct: None, peak: None, ripple_mv: None, step_a: None, step_ns: None },
+        ReqBody::Rail { nominal: None, tol_pct: None, peak: None, ripple_mv: None, transient_mv: None, step_a: None, step_ns: None },
         ReqBody::Pair {
             z_diff_ohm: None,
             z_tol_pct: None,

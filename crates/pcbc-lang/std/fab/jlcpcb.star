@@ -72,6 +72,7 @@ _COMMON = dict(
     silk_stroke_ratio = 1 / 6,
     outline_tolerance_mm = 0.2,
     via_plating_mm = 0.018,
+    npth_hole_clearance_mm = 0.2,
     width_standard = "max",
 )
 
@@ -89,6 +90,9 @@ _COMMON_CITES = {
     "silk_stroke_ratio": _CAPS + " (read 2026-11-01): 'Character width-to-height ratio: The preferred ratio of width to height is 1:6'",
     "outline_tolerance_mm": _CAPS + " (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision); ±0.1 mm (high precision)'",
     "via_plating_mm": _CAPS + ": 'Average Hole Plating Thickness 18um'",
+    # The page has no NPTH-to-pad row: its 'NPTH to Track' is the one number for copper beside a non-plated hole, and a
+    # pad is copper beside it (docs/rust-architecture.md §21, an owner question).
+    "npth_hole_clearance_mm": _CAPS + " (read 2026-11-06): 'NPTH to Track 0.2mm'",
     "width_standard": _WIDTH,
 }
 

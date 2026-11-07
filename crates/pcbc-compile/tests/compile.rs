@@ -31,8 +31,8 @@ LDO("U1", VIN = VIN, GND = GND, VOUT = V3)
 Capacitor("C1", "1uF", package = "0402", mpn = "X", lcsc = "C2", p1 = V3, p2 = GND)
 Capacitor("C2", "1uF", package = "0402", mpn = "X", lcsc = "C2", p1 = V3, p2 = GND)
 Board(fab = {fab})
-Rail("VIN", nominal = 5, tol_pct = 5, ripple_mv = 100, step_a = 0.1, step_ns = 100, source = "USB 2.0")
-Rail("3V3", nominal = 3.3, tol_pct = 3, ripple_mv = 30, step_a = 0.1, step_ns = 100, source = "LDO datasheet")
+Rail("VIN", nominal = 5, tol_pct = 5, ripple_mv = 100, transient_mv = 50, step_a = 0.1, step_ns = 100, source = "USB 2.0")
+Rail("3V3", nominal = 3.3, tol_pct = 3, ripple_mv = 30, transient_mv = 30, step_a = 0.1, step_ns = 100, source = "LDO datasheet")
 "#
     )
 }
@@ -926,18 +926,22 @@ fn pins_too_close_on_superset_copper_stop_the_build() {
     assert!(f.message.contains("the build stops"), "{}", f.message);
 }
 
-/// A rail's decoupling-loop budget is V = L di/dt solved for L: 3V3's 30 mV over a 0.1 A step in 100 ns is
-/// 30 · 100 / (1000 · 0.1) = 30 nH; a rail that leaves out its step is not derived and names what is missing.
+/// A rail's decoupling-loop budget is V = L di/dt solved for L: 3V3's 30 mV transient over a 0.1 A step in 100 ns is
+/// 30 · 100 / (1000 · 0.1) = 30 nH; VIN's comes from its 50 mV transient, never its 100 mV ripple (a steady
+/// peak-to-peak quantity, refutation round 4); a rail that gives only its ripple is not derived and names what is
+/// missing.
 #[test]
-fn a_rails_loop_budget_is_its_ripple_over_its_step() {
+fn a_rails_loop_budget_is_its_transient_over_its_step() {
     let out = compile("jlcpcb_2l_1oz", "VX = Power(\"VX\")\nRail(\"VX\", nominal = 1.8, tol_pct = 3, ripple_mv = 20, source = \"x\")\n");
     let rail = |net: &str| out.compiled.rails.iter().find(|r| r.net == net).unwrap();
     let d = rail("3V3").loop_max_nh.derived().expect("derived");
     assert!((d.value - 30.0).abs() < 1e-12, "{d:?}");
     assert_eq!(d.inputs.len(), 3);
-    assert!((value(&rail("VIN").loop_max_nh) - 100.0).abs() < 1e-12);
+    assert!((value(&rail("VIN").loop_max_nh) - 50.0).abs() < 1e-12);
     match &rail("VX").loop_max_nh {
-        Outcome::NotDerived { missing, .. } => assert_eq!(missing, &["Rail(step_a=)", "Rail(step_ns=)"]),
+        Outcome::NotDerived { missing, .. } => {
+            assert_eq!(missing, &["Rail(transient_mv=)", "Rail(step_a=)", "Rail(step_ns=)"])
+        }
         o => panic!("{o:?}"),
     }
 }

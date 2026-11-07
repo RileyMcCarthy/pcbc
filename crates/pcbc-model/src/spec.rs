@@ -167,7 +167,11 @@ pub enum ReqBody {
         tol_pct: Option<Num>,
         /// A peak the rail reaches above its nominal plus tolerance (an AC line, a rail that rings); its magnitude.
         peak: Option<Num>,
+        /// Allowed ripple, peak to peak: a steady-state quantity (the PDN's AC sweep judges it).
         ripple_mv: Option<Num>,
+        /// The rail's allowed one-sided excursion while `step_a` arrives in `step_ns` (the transient V = L di/dt spends):
+        /// the decoupling-loop budget derives from it.
+        transient_mv: Option<Num>,
         step_a: Option<Num>,
         step_ns: Option<Num>,
     },
@@ -252,7 +256,7 @@ impl ReqBody {
     pub fn number_fields(&self) -> &'static [&'static str] {
         match self {
             ReqBody::NetReq { .. } => &["volts", "rise_ps", "pf_max", "span_mm", "noise_mv"],
-            ReqBody::Rail { .. } => &["nominal", "tol_pct", "peak", "ripple_mv", "step_a", "step_ns"],
+            ReqBody::Rail { .. } => &["nominal", "tol_pct", "peak", "ripple_mv", "transient_mv", "step_a", "step_ns"],
             ReqBody::Path { .. } => &["amps", "temp_rise_c", "z_se_ohm", "z_tol_pct", "length_mm", "vias_max"],
             ReqBody::Pair { .. } => {
                 &["z_diff_ohm", "z_tol_pct", "skew_ps", "uncoupled_mm", "gap_mm", "length_mm", "vias_max"]
@@ -282,6 +286,7 @@ impl ReqBody {
             (ReqBody::Rail { tol_pct, .. }, "tol_pct") => tol_pct.as_ref(),
             (ReqBody::Rail { peak, .. }, "peak") => peak.as_ref(),
             (ReqBody::Rail { ripple_mv, .. }, "ripple_mv") => ripple_mv.as_ref(),
+            (ReqBody::Rail { transient_mv, .. }, "transient_mv") => transient_mv.as_ref(),
             (ReqBody::Rail { step_a, .. }, "step_a") => step_a.as_ref(),
             (ReqBody::Rail { step_ns, .. }, "step_ns") => step_ns.as_ref(),
             (ReqBody::Path { amps, .. }, "amps") => amps.as_ref(),
@@ -356,13 +361,14 @@ impl ReqBody {
                 noise_mv: or(noise_mv, n2),
             },
             (
-                ReqBody::Rail { nominal, tol_pct, peak, ripple_mv, step_a, step_ns },
-                ReqBody::Rail { nominal: a, tol_pct: b, peak: c, ripple_mv: d, step_a: e, step_ns: f },
+                ReqBody::Rail { nominal, tol_pct, peak, ripple_mv, transient_mv, step_a, step_ns },
+                ReqBody::Rail { nominal: a, tol_pct: b, peak: c, ripple_mv: d, transient_mv: g, step_a: e, step_ns: f },
             ) => ReqBody::Rail {
                 nominal: or(nominal, a),
                 tol_pct: or(tol_pct, b),
                 peak: or(peak, c),
                 ripple_mv: or(ripple_mv, d),
+                transient_mv: or(transient_mv, g),
                 step_a: or(step_a, e),
                 step_ns: or(step_ns, f),
             },

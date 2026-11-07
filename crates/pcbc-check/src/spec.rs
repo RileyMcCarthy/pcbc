@@ -334,7 +334,7 @@ fn complete(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
             "spec.empty",
             format!("{st}: states no number; nothing about {} is judged", req.subject.key()),
         )),
-        ReqBody::Rail { nominal, tol_pct, peak, ripple_mv, step_a, step_ns } => {
+        ReqBody::Rail { nominal, tol_pct, peak, ripple_mv, transient_mv, step_a, step_ns } => {
             let mut missing = Vec::new();
             if let (Some(n), Some(t), Some(p)) = (nominal, tol_pct, peak) {
                 let top = n.value.abs() * (1.0 + t.value / 100.0);
@@ -356,6 +356,9 @@ fn complete(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
             }
             if ripple_mv.is_none() {
                 missing.push("ripple_mv");
+            }
+            if transient_mv.is_none() {
+                missing.push("transient_mv");
             }
             match (step_a, step_ns) {
                 (None, None) => missing.extend(["step_a", "step_ns"]),

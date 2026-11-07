@@ -305,6 +305,9 @@ pub struct Keepout {
     pub no: Vec<KeepoutWord>,
     /// The copper layers it holds on; empty is every copper layer (`layers="all"`).
     pub layers: Vec<String>,
+    /// `edge=`: the side of the board this keepout's face is (an antenna's keep-out at the board's edge): a derived
+    /// outline's side stands at that face, and a declared outline's side must reach it.
+    pub edge: Option<Side>,
     pub at: Span,
 }
 
@@ -401,6 +404,18 @@ pub struct BoardFootprint {
     /// The library's `F.SilkS` drawings left out, by their index among the footprint's silk drawings in file order (a
     /// library mark that names another pin, another part or no pin: direction §4c G6).
     pub omit: Vec<u32>,
+    /// The library's line drawings printed otherwise than the library draws them: cut clear of the mask openings and
+    /// the edge, or widened to the fab's thinnest line (direction §4c, "silkscreen to mask, all of it").
+    pub cut: Vec<SilkCut>,
+}
+
+/// A library line drawing as the board prints it: its index among the footprint's silk drawings, its stroke, and the
+/// pieces (start, end) in the footprint's frame, each one written as an `fp_line`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SilkCut {
+    pub index: u32,
+    pub width: Nm,
+    pub pieces: Vec<((Nm, Nm), (Nm, Nm))>,
 }
 
 /// A footprint's Reference field on the board: its centre in the frame, its angle on the board (0 reads across, 90

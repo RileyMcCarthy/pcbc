@@ -93,21 +93,23 @@ pub fn compile(design: &Design, verdicts: &[Verdict], unresolved: &[String]) -> 
     Some(Output { compiled, facts, verdicts })
 }
 
-/// Each rail's decoupling-loop budget, L <= dV dt / dI: `ripple_mv · step_ns / (1000 · step_a)` nH (mV · ns / A is
-/// 1e-12 H = 1e-3 nH). A field the rail does not give leaves it not derived, naming it (`rail.partial` warned at check).
+/// Each rail's decoupling-loop budget, L <= dV dt / dI: `transient_mv · step_ns / (1000 · step_a)` nH (mV · ns / A is
+/// 1e-12 H = 1e-3 nH). The voltage is the transient's one-sided excursion during the load step, never the steady
+/// ripple (refutation round 4: V = L di/dt is the step's droop). A field the rail does not give leaves it not derived,
+/// naming it (`rail.partial` warned at check).
 pub fn rail_budgets(merged: &[Requirement]) -> Vec<pcbc_model::compiled::CompiledRail> {
     use pcbc_model::compiled::{CompiledRail, Derived, Input};
     let mut out = Vec::new();
     for r in merged {
-        let (ReqBody::Rail { ripple_mv, step_a, step_ns, .. }, Subject::Rail { net }) = (&r.body, &r.subject) else {
+        let (ReqBody::Rail { transient_mv, step_a, step_ns, .. }, Subject::Rail { net }) = (&r.body, &r.subject) else {
             continue;
         };
-        let missing: Vec<&str> = [("Rail(ripple_mv=)", ripple_mv), ("Rail(step_a=)", step_a), ("Rail(step_ns=)", step_ns)]
+        let missing: Vec<&str> = [("Rail(transient_mv=)", transient_mv), ("Rail(step_a=)", step_a), ("Rail(step_ns=)", step_ns)]
             .into_iter()
             .filter(|(_, v)| v.is_none())
             .map(|(k, _)| k)
             .collect();
-        let loop_max_nh = match (ripple_mv, step_a, step_ns) {
+        let loop_max_nh = match (transient_mv, step_a, step_ns) {
             (Some(v), Some(i), Some(t)) => {
                 let from = |n: &pcbc_model::Num| match &n.source {
                     pcbc_model::Source::Written { cite } => format!("{}: {}", r.id, cite.clone().unwrap_or_default()),
@@ -116,15 +118,15 @@ pub fn rail_budgets(merged: &[Requirement]) -> Vec<pcbc_model::compiled::Compile
                 Outcome::Derived(Derived::new(
                     v.value * t.value / (1000.0 * i.value),
                     pcbc_model::Unit::NH,
-                    "L <= dV dt / dI (V = L di/dt): ripple_mv · step_ns / (1000 · step_a)",
+                    "L <= dV dt / dI (V = L di/dt): transient_mv · step_ns / (1000 · step_a)",
                     vec![
-                        Input::new("ripple_mv", v.value, pcbc_model::Unit::MV, from(v)),
+                        Input::new("transient_mv", v.value, pcbc_model::Unit::MV, from(v)),
                         Input::new("step_ns", t.value, pcbc_model::Unit::Ns, from(t)),
                         Input::new("step_a", i.value, pcbc_model::Unit::A, from(i)),
                     ],
                 ).note("the whole step is held to each loop: a load pin's share of it is not declared"))
             }
-            _ => Outcome::missing(&missing, "the decoupling-loop budget needs the rail's ripple and its load step"),
+            _ => Outcome::missing(&missing, "the decoupling-loop budget needs the rail's transient excursion and its load step"),
         };
         out.push(CompiledRail { req: r.id.clone(), net: net.clone(), loop_max_nh });
     }

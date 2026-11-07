@@ -56,11 +56,13 @@ pub struct FabLimits {
     pub outline_tolerance: Num,
     /// Average plating in a hole: the barrel a via's current and heat run in.
     pub via_plating: Num,
+    /// Copper of another net to a non-plated hole's edge (a mechanical hole, a connector's peg).
+    pub npth_hole_clearance: Num,
 }
 
 impl FabLimits {
     /// The keyword names `Fab()` takes for the limits, in the struct's order.
-    pub const FIELDS: [&'static str; 21] = [
+    pub const FIELDS: [&'static str; 22] = [
         "track_min_mm",
         "clearance_min_mm",
         "pad_track_clearance_mm",
@@ -82,10 +84,11 @@ impl FabLimits {
         "silk_stroke_ratio",
         "outline_tolerance_mm",
         "via_plating_mm",
+        "npth_hole_clearance_mm",
     ];
 
     /// Every limit by its keyword name, in `FIELDS` order.
-    pub fn all(&self) -> [(&'static str, &Num); 21] {
+    pub fn all(&self) -> [(&'static str, &Num); 22] {
         let f = Self::FIELDS;
         [
             (f[0], &self.track_min),
@@ -109,6 +112,7 @@ impl FabLimits {
             (f[18], &self.silk_stroke_ratio),
             (f[19], &self.outline_tolerance),
             (f[20], &self.via_plating),
+            (f[21], &self.npth_hole_clearance),
         ]
     }
 }

@@ -381,9 +381,20 @@ fn a_rails_budget_judges_the_decap_loop() {
     let c1 = out.record.loops.iter().find(|l| l.name == "decap C1").unwrap();
     assert_eq!(c1.limit_nh, Some(100.0));
     // A loop under its budget on the model is still pulled in (the model leaves the ESL out): the draft is the one with
-    // no budget at all.
+    // no budget at all, and the score of a candidate under its budget carries its loop.
     let (none, _) = run(&board("", RAIL), "Place(\"U1\", at=(10, 10))\n");
     assert_eq!(c1.nh, none.record.loops.iter().find(|l| l.name == "decap C1").unwrap().nh);
+    let (design, compiled, _, core, _) = load(&board("", loose), "Place(\"U1\", at=(10, 10))\n");
+    let (feet, _) = crate::foot::feet(&design);
+    let mut scene = crate::scene::Scene::new(feet, core.keepouts.clone(), None, nm(0.2));
+    let u = scene.feet.iter().position(|f| f.reference == "U1").unwrap();
+    scene.commit(u, pose(&out, "U1"));
+    let rank: Vec<usize> = (0..scene.feet.len()).collect();
+    let obj = crate::objective::Physics::new(&design, compiled.as_ref(), &scene, &rank);
+    let c = scene.feet.iter().position(|f| f.reference == "C1").unwrap();
+    use crate::objective::Objective;
+    let sc = obj.score(&scene, c, &pose(&out, "C1"), None);
+    assert!(sc.loop_fails == 0 && (sc.loop_nh - c1.nh.unwrap()).abs() < 1e-9, "{sc:?} {c1:?}");
 }
 
 /// A length budget no route can meet (the stations are farther apart along the shortest 0/45/90 path) fails at place,
@@ -672,4 +683,21 @@ Bus("SIG", "OUT", length_mm = 1, source = "x")"#;
     assert!(f.message.starts_with("Bus("), "{f:?}");
     let v = out.verdicts.iter().find(|v| v.property == pcbc_model::Property::Length && v.req.starts_with("Bus(")).expect("a Bus length verdict");
     assert_eq!((v.status, v.stage), (pcbc_model::Status::Fail, pcbc_model::Stage::Place));
+}
+
+/// A fiducial whose corner spot is blocked walks inward only as far as the inset from the far side: a keep-out across
+/// the whole top row would let the top-right spot walk past the left inset (refutation round 4: blinky's FID3 walked to
+/// 1.85 mm from the far edge). Every fiducial stands the inset in and none is under it. Fails when the walk has no
+/// inset wall.
+#[test]
+fn a_blocked_fiducial_never_walks_past_the_far_inset() {
+    let core = "Outline(at=(0, 0), width=20, height=20)\nPlace(\"U1\", at=(10, 13))\nKeepout(\"K\", box=(3, 0, 20, 6), no=[\"footprints\"], layers=\"all\")\n";
+    let (out, _) = run(&board("", RAIL), core);
+    assert!(!out.facts.iter().any(|f| f.code == "place.fiducial_edge"), "{:#?}", out.facts);
+    let ins = nm(3.35 + 1.0);
+    for f in &out.record.fiducials {
+        let (x, y) = f.at.unwrap();
+        let (x, y) = (nm(x), nm(y));
+        assert!(x >= ins && nm(20.0) - x >= ins && y >= ins && nm(20.0) - y >= ins, "{f:?}");
+    }
 }

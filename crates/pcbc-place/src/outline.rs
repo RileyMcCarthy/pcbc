@@ -199,7 +199,8 @@ pub fn fiducials(
         let p = Pose { at, turn: Turn::R0 };
         // Blocked: walk on outward along a free side, inward from a fixed one.
         let dir = if free(toward) { toward } else { toward.opposite() };
-        let world = o.union(&pb).grown(4 * ins);
+        // The walk ends at the inset's wall inside the outline, or past the parts' box: no search bound of its own.
+        let world = o.union(&pb);
         let hit = |q: &Pose| -> Hit {
             if !inside(q.at) {
                 return Hit::Wall;

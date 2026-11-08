@@ -1181,12 +1181,14 @@ holes and slots (no board has one; a mounting hole is a part with a KiCad `Mount
 ### 18.4 The objective and the physics
 
 ```rust
-pub trait Objective {                                   // step 5's router implements it
-    fn name(&self) -> &'static str;
-    fn score(&self, scene: &Scene, part: PartId, pose: Pose) -> Score;   // counts only what is earlier in σ
-    fn bound(&self, scene: &Scene, part: PartId, radius_nm: i64) -> Score; // a lower bound at that ring radius
+pub trait Objective {                                   // step 5's router implements it (as built, §22.3)
+    fn name(&self) -> String;
+    fn tiers(&self) -> Vec<String>;                     // the tiers' names, in order (the record states them)
+    fn score(&self, scene: &Scene, part: usize, pose: &Pose, relation: Option<&Relation>) -> Score; // earlier in σ only
+    fn bound(&self, scene: &Scene, part: usize, pose: &Pose, relation: Option<&Relation>) -> Option<Score>; // a lower bound
 }
-pub struct Score { relation_mm, budget_fails, budget_excess, loop_nh, length_mm, airwire_mm }  // lexicographic
+pub struct Score(pub Vec<f64>);                         // lexicographic over the objective's own tiers
+pub trait MakeObjective { fn make<'p>(&self, cx: &Context<'p, '_>) -> Box<dyn Objective + 'p>; } // Input::objective
 ```
 
 Compared tier by tier, so no weight is invented: the `to=` relation's pad-to-pin distance (the AI's decision first);
@@ -1626,6 +1628,135 @@ room left of pin 1), so the test moved its keepout there and catches the pads ru
   cheaper bound for far candidates is step 5's or verify's concern.
 - The sheet's slow fixed-point tests take 254 s unoptimised; `pcbc-sch` is not in the optimised dev set.
 
+### 20.9 Final measurements (after refutation round 5, §22)
+
+2026-11-07 at `7282b46`, KiCad 10.0.6, release build, `fix5measure.sh` and `fix5table.py` (the session's
+`verify/rust4/fix5/measure-new/`): each board placed alone (`--no-kicad`) and with KiCad (its DRC with the generated
+`.kicad_dru`, schematic parity against the sheet `pcbc sch` draws), and `pcbc sch` for ERC and the netlist. The examples
+as committed; the DS2 and waist copies as round 5's refuter converted them (`r5-refute-regress/boards`); the 252-part
+synthetic board as `place_big.rs` writes it. CPU is user + sys on a machine shared with other work (load average 90 to
+220), so it is the only time stated. The decap column is each load's least loop on the placement model against its
+rail's budget (none of these boards states `transient_mv`/`step_a`/`step_ns`, so none is judged: question 17).
+
+| Board | parts | place errors | KiCad DRC errors | KiCad DRC warnings | parity | ERC errors/warnings | netlist | grid | marks req, opt | refs printed | decap loop L vs budget (nH) | airwire mm | outline mm (mm²) | CPU s alone / with KiCad |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| blinky | 2 | 0 | 0 | {'lib_footprint_mismatch': 2} | 0 | 0/2 | equal | 0 | 1/1, 0/0 | 2/2 | - | 1.3 | 18.15 x 14.2 (258) | 0.04 / 1.49 |
+| buck | 13 | 0 | 0 | {'lib_footprint_mismatch': 9} | 0 | 0/12 | equal | 0 | 3/3, 0/0 | 10/13 | U1.VIN 4.00 (no budget) | 126.8 | 23.6 x 29.8 (703) | 0.23 / 1.69 |
+| c3_usb | 19 | 0 | 0 | {'lib_footprint_mismatch': 14} | 0 | 0/56 | equal | 0 | 2/2, 2/2 | 16/19 | U1.3V3 3.50 (no budget); U2.VIN 3.90 (no budget) | 264.4 | 31.4 x 32.6 (1024) | 0.48 / 1.92 |
+| node | 31 | 0 | 0 | {'lib_footprint_mismatch': 26} | 0 | 0/74 | equal | 0 | 4/4, 4/4 | 23/31 | U1.3V3 4.64 (no budget); U4.VDDIO 1.27 (no budget); U4.VDD 3.17 (no budget); U5.V+ 1.59 (no budget); U2.VIN 1.94 (no budget) | 430.2 | 32.95 x 35.15 (1158) | 1.82 / 3.26 |
+| ds2 | 28 | 0 | 0 | {'lib_footprint_mismatch': 6} | 0 | 0/30 | equal | 0 | 1/1, 0/0 | 25/28 | - | 413.2 | 47.0 x 25.4 (1194) | 0.16 / 1.61 |
+| waist | 228 | {'place.grid': 5} | 0 | {'lib_footprint_mismatch': 46} | 7 | 4/180 | differs | 5 | 22/22, 2/2 | 190/228 | - | 6952.5 | 103.05 x 181.75 (18729) | 3.26 / 5.19 |
+| synthetic | 252 | 0 | 0 | {'lib_footprint_mismatch': 199} | 0 | 0/168 | equal | 0 | 36/36, 9/12 | 161/252 | - | 5225.2 | 96.15 x 128.2 (12326) | 11.52 / 13.38 |
+
+- **Every board but the waist places with no error**, KiCad finds no DRC error on any (its only warnings are
+  `lib_footprint_mismatch`, each a footprint whose library silk the silk pass cut, widened or left out), parity is 0
+  and the sheet's netlist equals the board's on all six of the others. The waist's five `place.grid` errors are its
+  own off-grid lines (question 10); its ERC errors, its netlist and its 7 parity warnings are the reconverted sheet's.
+- **Every fiducial** stands 4.35 mm in on all seven boards; buck's SW span is 5.47 mm against 6 (pass); DS2's six 30 mm
+  spans 19.9-24.1 mm (pass).
+- **References printed against round 4's** (§21.2, the refuter's logs): blinky 2/2 (2/2), buck 10/13 (7/13), c3_usb
+  16/19 (13/19), node 23/31 (8/31), DS2 25/28 (25/28), the waist 190/228 (190/228), synthetic 161/252 (115/252). The
+  room costs board and airwire where the drafts were packed keep to keep: buck 703 mm² and 126.8 mm (659, 80.0), node
+  1158 mm² and 430.2 mm (920, 339.3); c3_usb's board is smaller (1024 against 1051 mm²), its airwire 264.4 (236.6). The
+  synthetic board's unanchored drafts now stand round the placement on all four sides by the objective, so its outline
+  is 96.15 x 128.2 mm (205.85 x 36.6) and its airwire 5225 mm (5801).
+- **CPU** against round 4 (§21.2, a different load): node 1.82 s (1.07), the waist 3.26 (5.75), synthetic 11.5 (3.67;
+  round 4's binary on this machine the same day: 4.82): on a dense board the references' room is found for every
+  candidate that ties on physics until one has room. Placement stays one pass with no all-pairs loop.
+- **The waist states no load** now: every regulator's and IC's power pin is an easyeda2kicad `power_in` or untyped, so
+  16 `place.load_role` facts name them and no decap's loop is measured (§22.1 #5, question 29).
+
+**Against the Python placements** (§19.2's method, `fix5py.sh`: Python's poses as `at=` locks snapped to the grid, its
+outline declared; then the same stage with KiCad; `measure-py/`):
+
+| Board | place errors | KiCad DRC | marks | references printed | decap loops nH | airwire mm | outline mm (mm²) |
+|---|---|---|---|---|---|---|---|
+| blinky | place.fiducial_edge 3 | 0 errors; mismatch 2 | 1/1 | 2/2 | — | 1.3 | 11.0 x 14.55 (160) |
+| buck | place.fiducial_edge 3, place.overlap 2, place.outside 2, place.span 1 | 0 errors; mismatch 9 | 3/3 | 12/13 | U1.VIN 4.13 | 106.1 | 40.0 x 25.0 (1000) |
+| c3_usb | place.overlap 4, place.fiducial_edge 3, place.outside 1 | 0 errors; mismatch 14 | 4/4 | 14/19 | U1.3V3 3.88, U2.VIN 3.84 | 244.6 | 36.45 x 28.2 (1028) |
+| node | place.overlap 13, place.drc 6, place.fiducial_edge 3, place.outside 3 | clearance 2, silk_overlap 4 (an error at place, §22.1 #13); mismatch 26 | 8/8 | 27/31 | U1.3V3 1.24, U4.VDDIO 0.83, U4.VDD none (its loop under the antenna's no-pour keep-out), U5.V+ 1.80, U2.VIN 1.64 | 500.5 | 56.7 x 45.95 (2605) |
+
+Python's poses break the fab's fiducial inset on every board (its `FID_INSET` puts each centre 4.0 mm in, against
+JLC's 3.35 mm plus half the 2 mm opening, 4.35) and overlap keeps; buck's SW span fails at 6 mm. Its node draft holds the module's 3V3 decap at 1.24 nH, against pcbc's
+4.64 (§22.2, question 31); pcbc's board is 1158 mm² against 2605 and its airwire 430 against 500 mm.
+
+**Test tiers** (§20.4): the fast tier `cargo test --workspace`: 314 passed, 11 ignored, 101 s wall under the machine
+lock (`fast-final.log`; 291 at round 4); the slow tier `cargo test --release --workspace -- --ignored`: 11 passed, 343 s
+wall with the release build (`slow-final.log`), the examples' fixed point 210 s of it. Clippy `-D warnings` clean on
+every target.
+
+### 20.10 Questions for the owner, all of step 4, each with its facts and the default the build proceeds on
+
+Placement and the outline:
+
+1. **Courtyard gap.** Built: courtyards may not overlap, nothing more (KiCad's rule; IPC-7351 courtyards hold the
+   assembly excess). Python held 0.2 mm, uncited. Default: keep; an assembly gap goes in the fab profile if wanted.
+2. **Edge face.** Built: an edge part faces the side its courtyard reaches farthest past its pads; a tie is
+   `place.edge_face` unless `rotate=` is written. Default: keep; `part.star` could declare the mating side instead.
+6. **The along-edge default.** Built: centred on the span of what was placed before it, written into gen. Default: keep.
+10. **The waist core's five `from_box` lines** off the grid by up to 0.025 mm: refused, the parts drafted (§22.1 #7).
+    Default: rewrite them on the grid.
+11. **A footprint with no courtyard** (the waist's NetTie) stands on its pads' box, `place.no_courtyard`. Default: keep.
+30. **Unanchored drafts by the objective** (§22.1 #1): a part sharing no signal or supply net with what is placed now
+    stands round the placement on any side (and in a declared outline's free room), by the objective, where it stood
+    right of the placement before. The synthetic board's outline went from 205.85 x 36.6 to 96.15 x 128.2 mm. Default:
+    keep (no side is preferred without a reason).
+31. **Decaps drafted after the parts that crowd their load** (§22.2): node's ESP32 3V3 loop 4.64 nH against Python's
+    1.24; the USB-C docks under the module first. Default: the AI pins the decap it wants with `Place(to="U1.3V3")`;
+    the alternative is scheduling each decap straight after its load (a schedule rule, so an owner decision).
+
+Physics on the placement model:
+
+3. **Verdicts from the placement model.** Built: `fail` only for a length whose octile lower bound exceeds its budget
+   and for a span (measured at place); loop estimates are evidence and `place.loop_over_budget` a warning. Default: keep.
+7. **Load pins with no role**: answered by round 4 (a pin with no stated role is `place.load_role`, never a load).
+16. **Thermal separation as a requirement** (node's BME280 away from the regulator). Default: the AI's pin until a
+    board needs a `Thermal()`-style distance.
+17. **Decap loop budgets for the examples**: each rail's `transient_mv`, `step_a`, `step_ns` from the ESP32-C3, TPS54202
+    and LDO datasheets would judge the drafts' loops (every row of §20.9 says "no budget"). Default: add them when the
+    datasheets are read.
+20. **The loop budget's voltage** (`Rail(transient_mv=)`, the one-sided excursion). Default: keep.
+23. **Which decap serves which load.** Built: the load its loop is least to, spread over unserved loads first; value
+    (bulk against high-frequency) not modelled. Default: `Place(to=)` is the AI's way.
+28. **The loop model's validity screen** (§22.1 #2, docs/inductance.md): a number is withheld past `DISPLACED_MAX` 5 %
+    of the ideal return current over no plane copper, sampled `LORENTZ_REACH` 5 heights either side; an antipad counts
+    as copper out to the land plus the zone's clearance (the caller states it; Python fixed 0.3 mm). Neither is a board
+    number; both decide whether the closed form is trusted. Default: keep, as the Python tree's docs state them.
+29. **easyeda2kicad power pins** (§22.1 #5): every fetched IC's `power_in` is now unstated until `pin_roles=` says it;
+    the waist states no load at all (16 `place.load_role`). Default: keep, and give each fetched part its datasheet
+    roles (a `pcbc fetch` step could ask for them).
+
+Fiducials and the fab:
+
+4. **Fiducials on the board or on the rails.** Built: on the board, from the profile's cited numbers. Default: keep.
+8. **The fiducial edge distance**: JLC's 3.35 mm "including the fiducial keep-out area", built as the mask opening's
+   edge 3.35 mm in (centre 4.35). Default: keep.
+9. **The USB-C land's holes**: answered by round 4's NPTH rule (question 21).
+21. **NPTH to a pad.** JLC states "NPTH to Track 0.2mm" and no pad row; built: 0.2 mm for any copper (the USB-C's GND
+    pad is 0.26 mm from its peg). Default: keep.
+24. **The antenna's keep-out beyond the antenna area** (Espressif's base-board guide not read). Default: read the guide
+    and size it; 6.4 mm from the edge until then.
+25. **The fiducial page's "recommended" and "should"** built as limits (1 mm copper, three markers). Default: keep.
+
+Silk:
+
+5. **§4c's 0.20 mm mark clearance** over the fab's 0.15 mm. Default: keep (owner preference in direction §4c).
+12. **Library silk within 0.15 mm of its own pads**: answered by question 22 (printed within the fab's limits).
+13. **The measuring tolerances** (`FIT_TOL` 0.03 mm, `BODY_TOL` 0.05 mm, `ROUND_TOL` 10 %, and the edge-face tie of
+    1 µm, §22.1 #8): measuring choices, neither fab limits nor written preferences. Default: write them in direction §4c.
+14. **Left out whole, not cut** (a wrong-pin library mark, an outline a generated mark needs). Default: cut, now that the
+    silk pass cuts lines (question 22).
+15. **A `+` mark's size**: no board has one. Default: ask when one does.
+18. **Room for references**: built as an objective tier after every physics tier (§22.1 #4): node prints 23 of 31, at
+    25 % more board and airwire than packed keep to keep. Default: keep; reserving the text in the keep (every
+    reference printed, a bigger board) or smaller text (below JLC's legible 1.0 mm) are the alternatives.
+19. **Silk to silk**: the fab's 0.15 mm (JLC publishes none). Default: keep.
+22. **Library silk printed within the fab's limits** (cut, widened or left out; KiCad's `lib_footprint_mismatch` on most
+    footprints). Default: keep.
+26. **Room for core silk drawings at placement.** Default: none until a board pins a silk drawing.
+32. **KiCad's silk findings are errors at place** (§22.1 #13): any `silk_*` or text-size item fails the stage, as §4c's
+    "fail on any". Default: keep.
+
 ## 21. Refutation round 4 (step 4), as fixed
 
 Three refuters judged step 4 at `4fa354a`: correctness against KiCad, physics and numbers, marks and fab. This section
@@ -1746,3 +1877,46 @@ The final fiducial measure (`outline::check_fiducials`) is a guard no board can 
     undefined keep-out as the mask opening (question 8); on a two-part board they grow the outline to 18.15 x 14.2 mm.
     Rails (question 4), or keep?
 26. **Room for core silk drawings at placement** (§21.3).
+
+## 22. Refutation round 5 (step 4), as fixed
+
+Two refuters judged step 4 at `0815b69`: a regression check of round 4's fixes, and a completeness critic of the brief,
+direction §0/§0.7/§4c/§5d/§6 and the owner-approved queue. Fixed in `71f6b48`..`7282b46` on `rust`. Each fix has a test
+that a mutation reverting it fails: 44 mutations, every one caught (`fix5mut.py`, `mutations-final.log` and
+`mutations-final2.log` in the session's `verify/rust4/fix5/`). Of those a run missed on the way, `no_spot` without
+counts got a 2 mm outline in its test, the room's nearer-own rule is now mutated in both places it lives (the goldens
+catch it: node prints 23 references with it, 20 without), and walking unanchored drafts against later locks is caught
+by the slow tier's fixed point (it failed there before the fix, §22.1 #14). The silk pass trying the reserved spot
+first was removed instead: it changed no measured reference. The measurements are
+§20.9, the owner questions §20.10.
+
+### 22.1 Fixed
+
+| # | Finding (severity) | Fix | Test (mutations caught) |
+|---|---|---|---|
+| 1 | A declared `Outline()` with drafts placed nothing: the first unanchored draft stood centred on the outline's corner and every later one walked only right of or below what was placed, so blinky in a 30 mm outline placed 0 of 2 and buck in 60 mm 2 of 13; `place.no_spot` named no blocker (blocker) | `engine::place_unanchored`: candidates round everything placed on its four sides (`attach::around`, replacing `beside`), walked against what is earlier and filtered by every fixed item as a relation's are, the best by the objective; a declared outline's free room (candidates round its centre) only when none is legal, so a derived outline pasted into the core moves no draft; a draft whose signal nets have no earlier pad is anchored by its supplies (buck's converter); every `place.no_spot` counts its blockers (the edge path names what stood where the group started docking) | `a_declared_outline_drafts_its_unanchored_parts_inside_it`, `a_part_with_no_spot_names_what_blocks_it` (5 mm and 2 mm outlines), `a_draft_with_no_earlier_signal_is_anchored_by_its_supply` (4) |
+| 2 | `loop_measure.py` and its known-answer tests not ported, unstated; placement assumed image return over any declared plane (major) | `pcbc-physics::loop_measure`: the routed board (`Board`: stack, copper, pads, zones), each net step the shortest route through its copper on the loop's side of its plane, the plane's and a plate pair's coverage screens, `measure`/`measure_all`; `close` is the judgement placement and verify share. Placement's loops close through it with `loops::PlaneCover`: the plane holds copper inside the outline (declared while drafting, the final one in the record, `Physics::set_outline`) and outside every keepout that bars a pour on its layer. Ten of the Python tree's eleven tests ported with their known answers; the eleventh measures routed examples and waits for step 5. The Python guess of which loops (a capacitor named `C…`, an IC by pad count) is not ported: place states each decap's load | the ten ported tests and `close_screens_against_the_cover_it_is_given`; `a_keepout_that_bars_the_pour_under_a_loop_withholds_its_number`, `the_record_reads_the_plane_against_the_final_outline` (17) |
+| 3 | The `Objective` trait was not pluggable: `place` built `Physics` itself, `Score` was physics' closed struct, the record called `Physics`' own methods, §18.4's `bound` was gone (major) | `Score(Vec<f64>)` over the objective's own `tiers()`; `bound()` a lower bound; `MakeObjective` with a `Context` (design, compiled record, the `Physics` measure, scene, schedule) and `Input::objective`; the record and the verdicts are measured by `Physics` whatever drafted; `engine::best_of` scores candidates in the order of their bounds and stops at the first that cannot win (ties keep the earlier) | `another_objective_drafts_the_board_and_physics_still_measures_it` (an `East` objective drafts the decap east of its IC, the record names it and its tier, physics still measures the loop, its bound skips scores and changes nothing) (5) |
+| 4 | References hidden got worse in round 4: node 8 printed of 31, not reported (major) | `room`: placement keeps a spot for each placed part's reference (KiCad's stroke font, outside every body, the silk clearance from every mask opening, drawing and other reserved spot, nearer its own body than any other, inside the outline), and the objective's tier `references left with no room` (its own, and each earlier spot it covers) after every physics tier and before airwire: it trades no nH or budget for a reference. Physics' bound is every other tier, so the room is found only for candidates that can still win; its ring search skips centres an obstacle certainly rules out | `drafts_leave_their_references_room`, the goldens (5) |
+| 5 | The waist's LCSC symbols type TPS63001 and TPS61222 VOUT `power_in`: nine of V3V3's decaps served U_3V3.VOUT, U_PEAK.VCC got none, no fact (major) | easyeda2kicad writes EasyEDA's one `power` pin type as `power_in` (easyeda2kicad 1.0.1, `kicad/export_kicad_symbol.py`, `ee_pin_type_to_ki_pin_type`; https://github.com/uPesy/easyeda2kicad.py, read 2026-11-07): a symbol that records an `LCSC Part` (easyeda2kicad writes it) marks those pins `power_undirected`, and their role is unstated until `pin_roles=` says it. `place.load_role` says why. The waist now has no load stated and 16 `place.load_role` facts: its parts need datasheet roles (§20.10 question 29) | `an_easyeda_power_pin_is_no_load_until_its_role_is_stated` (2) |
+| 6 | Round 4's new facts could each be removed with every test passing; §21.2 called the final fiducial guard unreachable, and a pinned fiducial reaches it (minor) | tests | `each_new_fact_is_raised_where_it_applies`: a pinned `Fiducial("FID1", at=(2, 2))`, a load no decap serves, a Pair member with no Path, a profile with no copper, a reference the font table lacks (5) |
+| 7 | The waist's refused off-grid `Place()` lines are drafted elsewhere and turned, against `place.grid`'s wording (minor) | `place.grid` now says the line is refused and the part drafted as if it were not written, `layout.gen.star` saying where | wording; the refusal's test stands |
+| 8 | Unsourced search bounds remained (50 mm walk world, 4000 rings, 100000 dock steps, the reference rings' 50 mm) (minor) | walks and docks run until free, at a wall or past what the scene holds (each step moves a grid step or more); the walk world is what the scene holds, no margin; the move engine's rings stop once a ring is past every obstacle; the reference rings stop at the board. The edge-face tie (1 µm) is a measuring tolerance, added to question 13 | `a_move_reports_every_knock_on` (the ring bound) (1) |
+| 9 | Move engine: an accepted lock with no room got `move.needs_accept`; knock-on tests thin (minor) | `move.no_room` for an accepted lock with no clear pose | `a_move_reports_every_knock_on`: the derived outline grows, the fiducials are reported as knock-ons, an accepted lock moves (1) |
+| 10 | A declared `Loop(max_nh=)` untested, judged without ESL and no `place.esl` (minor) | `place.esl` for a declared loop too | `a_declared_loop_is_measured_and_its_missing_esl_stated` (2) |
+| 11 | `Region()` gave a generic `load.eval`; the census of dropped statements left out the drawings and `Thermal(across_planes=, fill=)` (minor) | `table::DROPPED`: `Region`, `Omit` and the twelve board drawings (`Line`, `Rect`, `Circle`, `DrawArc`, `Poly`, `Curve`, `Text`, `TextBox`, `Group`, `Image`, `Table`, `Dimension`) are `lang.dropped` naming why and what says it instead, listed by `pcbc lang`. Census: no example, fixture, DS2 or waist file calls a drawing; `Thermal(across_planes=True)` is node's only use of either keyword, its consent to vias through the planes, which is copper (step 5's router), not a requirement's | `the_layout_core_checks_each_line_alone` (`Region`, `Text`) |
+| 12 | The Python comparison and DS2's loops were not measured again (minor) | measured (§20.9) | — |
+| 13 | KiCad's silk findings are warnings that cannot fail the stage (minor) | a silk item (`silk_overlap`, `silk_over_copper`, `silk_edge_clearance`, `text_height`, `text_thickness`) is a `place.drc` error whatever KiCad's severity: each is a fab limit the generated rules hold, and §4c fails on any | `a_silk_fab_limit_fails_the_stage_whatever_kicads_severity` (a stand-in judge) |
+| 14 | Found while fixing #1: an unanchored draft walked against later locks too, so one gen line pasted (node's `C_MCU_HF`) moved other drafts; the examples' slow fixed point failed | walked against what is earlier, as above | the slow tier's `every_example_places_clean_and_its_gen_lines_are_a_fixed_point` (1) |
+
+Also found and fixed: the loop screen sampled a conductor lying on the plane at h/2 = 0 steps and never ended (a
+mutation exposed it); the reference text box was measured again per candidate (the silk pass's cost on 252 parts).
+
+### 22.2 Not fixed, with the reason
+
+- **The ESP32's 3V3 pin draws its decap from about 9 mm** (§21.3): node's U1.3V3 loop is 4.64 nH; Python's poses give
+  1.24 nH (§20.9). The USB-C docks below the module before any decap is drafted, and decaps spread over the loads first.
+  The AI's way is `Place("C_MCU_HF", to="U1.3V3")`; question 31.
+- **The waist's sheet** (`pcbc sch` rc 1, KiCad ERC 4 `pin_not_connected`, the netlist differs) and its 7 parity
+  warnings come from the reconverted copy's sheet, not from placement.
+- **Placement keeps no room for core silk drawings** (question 26) and the USBLC6's VBUS role (no datasheet loaded).

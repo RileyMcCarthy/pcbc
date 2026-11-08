@@ -13,7 +13,7 @@ use pcbc_geom::exact::{dist, Core};
 use pcbc_geom::Shape;
 use pcbc_model::layout::{mm, mm_text, Nm};
 use pcbc_model::num::Quantity;
-use pcbc_model::{Fact, Unit};
+use pcbc_model::{Fact, Property, Unit};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -69,6 +69,14 @@ pub struct NetResult {
     pub facts: Vec<Fact>,
     pub open: Vec<Open>,
     pub links: BTreeMap<usize, LinkState>,
+    /// What each finding breaks: (the Path's requirement, the property, the finding's message).
+    pub breaks: Vec<(String, Property, String)>,
+}
+
+impl NetResult {
+    fn broke(&mut self, req: &str, p: Property, f: &Fact) {
+        self.breaks.push((req.to_string(), p, f.message.clone()));
+    }
 }
 
 struct Uf(Vec<usize>);
@@ -457,6 +465,13 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
         f
     };
     let tee_regions = tees(j, &net, &mut r.facts);
+    for f in r.facts.clone() {
+        for t in n.tees.iter().filter(|t| t.net == net_name && f.items.first() == Some(&t.station)) {
+            for l in t.leads.iter().chain(t.trunks.iter()) {
+                r.broke(&n.paths[n.links[*l].path].req.clone(), Property::Topology, &f);
+            }
+        }
+    }
     // The junction rules, over every touch of two pieces of the net.
     for &(x, y) in &net.touch {
         let (ix, iy) = (j.scene.item(x).expect("live"), j.scene.item(y).expect("live"));
@@ -494,6 +509,11 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
                 if wheres.is_empty() { "any place both may meet".to_string() } else { wheres.join(", ") }
             ),
         );
+        for it in [ix, iy] {
+            if let Some(l) = it.link {
+                r.broke(&n.paths[n.links[l].path].req.clone(), Property::Topology, &f);
+            }
+        }
         r.facts.push(on(f, &[x, y]));
     }
     // A tee station's pads are its leads' alone.
@@ -508,7 +528,7 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
                 }
                 let own_lead = o.link.is_some_and(|l| n.links[l].role == Role::Lead && n.links[l].from.contains(&pname));
                 if !own_lead {
-                    r.facts.push(on(
+                    let f = on(
                         Fact::error(
                             "judge.tee",
                             format!(
@@ -518,7 +538,11 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
                             ),
                         ),
                         &[other, p],
-                    ));
+                    );
+                    for l in t.leads.iter().chain(t.trunks.iter()) {
+                        r.broke(&n.paths[n.links[*l].path].req.clone(), Property::Topology, &f);
+                    }
+                    r.facts.push(f);
                 }
             }
         }
@@ -561,8 +585,7 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
                 pieces: 0,
                 nearest: near,
             };
-            r.facts.push(
-                Fact::error(
+            let f = Fact::error(
                     "judge.open",
                     format!(
                         "{} ({}, {} of {}) is open: its copper does not join {}",
@@ -578,13 +601,24 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
                     ),
                 )
                 .req(&path.req)
-                .items([spec.key.to_string()]),
-            );
+                .items([spec.key.to_string()]);
+            r.broke(&path.req.clone(), Property::Topology, &f);
+            r.facts.push(f);
             r.open.push(o);
         }
         if path.pour.is_none() {
+            let before = r.facts.len();
             widths(j, &net, l, spec, &mut r.facts);
             via_changes(j, &net, l, spec, &mut r.facts);
+            let impedance = spec.widths.values().any(|w| w.max.is_some());
+            for f in r.facts[before..].to_vec() {
+                let p = match f.code.as_str() {
+                    "judge.width" | "judge.layer" if impedance => Property::Impedance,
+                    "judge.width" | "judge.layer" | "judge.via" => Property::Current,
+                    _ => continue,
+                };
+                r.broke(&path.req.clone(), p, &f);
+            }
         }
     }
     // Off-path copper at the fab's floor (direction §5b: a branch no path names is the class floor).
@@ -616,6 +650,7 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
                 .number("measured", Quantity { value: f64::from(count), unit: Unit::Count })
                 .number("required", Quantity { value: f64::from(max), unit: Unit::Count });
             f = on(f, &ids);
+            r.broke(&path.req.clone(), Property::Vias, &f);
             r.facts.push(f);
         }
     }

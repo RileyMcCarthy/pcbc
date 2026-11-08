@@ -10,6 +10,7 @@ pcbc-lang.workspace = true
 pcbc-check.workspace = true
 pcbc-sch.workspace = true
 pcbc-place.workspace = true
+pcbc-judge.workspace = true
 pcbc-compile.workspace = true
 pcbc-kicad.workspace = true
 pcbc-ext.workspace = true

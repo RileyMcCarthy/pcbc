@@ -21,6 +21,10 @@ const PART_SCHEMA: &str = "pcbc.part/1";
 const SCH_SCHEMA: &str = "pcbc.sch/1";
 /// The version of `pcbc place --json`'s shape.
 const PLACE_SCHEMA: &str = "pcbc.place/1";
+/// The version of `pcbc judge --json`'s shape.
+const JUDGE_SCHEMA: &str = "pcbc.judge/1";
+/// The version of `pcbc route --json`'s shape.
+const ROUTE_SCHEMA: &str = "pcbc.route/1";
 
 #[derive(Parser)]
 #[command(name = "pcbc", version, about = "PCBs from a physics spec, checked by validated tools")]
@@ -81,11 +85,26 @@ enum Command {
         #[arg(long)]
         no_kicad: bool,
     },
-    /// Route the copper (migration step 5).
+    /// Judge the board's copper (layout.core.star's Track and Via lines): every finding with its numbers, and what is
+    /// open. The placement is reused while nothing it reads has changed.
+    Judge {
+        board: PathBuf,
+        #[arg(long)]
+        json: bool,
+        /// Only this net's findings and open items.
+        #[arg(long)]
+        net: Option<String>,
+    },
+    /// The route stage: place, judge the copper, write layout/<board>/routed/ (the board with its copper, planes and
+    /// groups, the generated rules), and have KiCad fill and judge it: DRC with the rules, unconnected items, parity.
+    /// No router search in step 5: the copper is layout.core.star's.
     Route {
         board: PathBuf,
         #[arg(long)]
         json: bool,
+        /// Skip KiCad (the DRC, the fill and the parity are then not checked, and the output says so).
+        #[arg(long)]
+        no_kicad: bool,
     },
     /// Run the external checkers and write the verdicts (migration step 6).
     Verify {
@@ -162,7 +181,8 @@ fn main() -> ExitCode {
         Command::Part { action: PartCommand::Pins { part, json } } => part_pins(&part, json),
         Command::Sch { board, json, no_kicad } => sch(&board, json, no_kicad),
         Command::Place { board, json, no_kicad } => place(&board, json, no_kicad),
-        Command::Route { .. } => not_yet("route", "5"),
+        Command::Judge { board, json, net } => judge(&board, json, net.as_deref()),
+        Command::Route { board, json, no_kicad } => route(&board, json, no_kicad),
         Command::Verify { .. } => not_yet("verify", "6"),
         Command::Fab { .. } => not_yet("fab", "7"),
         Command::Build { .. } => not_yet("build", "2-7"),
@@ -690,6 +710,104 @@ fn place(board: &Path, json: bool, no_kicad: bool) -> ExitCode {
         );
     }
     if errors == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+fn summary(facts: &[Fact]) -> serde_json::Value {
+    let count = |s: pcbc_model::Severity| facts.iter().filter(|f| f.severity == s).count();
+    serde_json::json!({
+        "errors": count(pcbc_model::Severity::Error),
+        "warnings": count(pcbc_model::Severity::Warning),
+        "notes": count(pcbc_model::Severity::Note),
+    })
+}
+
+fn tail(ok: bool, facts: &[Fact], stamp: Option<&Stamp>) {
+    let count = |s: pcbc_model::Severity| facts.iter().filter(|f| f.severity == s).count();
+    println!(
+        "{}: {} error(s), {} warning(s), {} note(s){}",
+        if ok { "ok" } else { "failed" },
+        count(pcbc_model::Severity::Error),
+        count(pcbc_model::Severity::Warning),
+        count(pcbc_model::Severity::Note),
+        stamp.map(|s| format!("; stamp {}", &s.sha[..12])).unwrap_or_default()
+    );
+}
+
+/// `pcbc judge`: everything the copper judge says, and what is open.
+fn judge(board: &Path, json: bool, net: Option<&str>) -> ExitCode {
+    let run = pcbc_stage::copper::judge(board, BUILD);
+    let names = |f: &Fact| net.is_none_or(|n| f.message.contains(n) || f.items.iter().any(|i| i.contains(n)));
+    let facts: Vec<Fact> = run.facts.iter().filter(|f| names(f)).cloned().collect();
+    let open: Vec<&pcbc_judge::Open> = run.open.iter().filter(|o| net.is_none_or(|n| o.net == n)).collect();
+    let ok = !facts.iter().any(Fact::is_error);
+    if json {
+        print_json(&serde_json::json!({
+            "schema": JUDGE_SCHEMA,
+            "ok": ok,
+            "board": board.display().to_string(),
+            "summary": summary(&facts),
+            "facts": facts,
+            "open": open,
+            "placement": run.placement,
+            "ms": run.ms,
+        }));
+    } else {
+        print_facts(&facts);
+        for o in &open {
+            match &o.link {
+                Some(l) => println!(
+                    "open: {} {l} ({}){}",
+                    o.net,
+                    o.role.clone().unwrap_or_default(),
+                    o.nearest.as_ref().map(|n| format!(": {} to {}, {:.3} mm", n.0, n.1, n.2)).unwrap_or_default()
+                ),
+                None => println!("open: {} in {} pieces", o.net, o.pieces),
+            }
+        }
+        if let Some(p) = &run.placement {
+            println!("placement {} ({:.0} ms); {:?} ms", p.source, p.ms, run.ms);
+        }
+        tail(ok, &facts, None);
+    }
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+/// `pcbc route`: the route stage (`pcbc_stage::copper::run`).
+fn route(board: &Path, json: bool, no_kicad: bool) -> ExitCode {
+    let run = pcbc_stage::copper::run(board, &pcbc_stage::copper::Options { kicad: !no_kicad }, VERSION, BUILD);
+    let ok = run.ok();
+    if json {
+        print_json(&serde_json::json!({
+            "schema": ROUTE_SCHEMA,
+            "ok": ok,
+            "board": board.display().to_string(),
+            "summary": summary(&run.facts),
+            "facts": run.facts,
+            "verdicts": run.verdicts,
+            "open": run.open,
+            "copper": run.copper,
+            "kicad": run.kicad,
+            "files": run.files,
+            "stamp": run.stamp,
+        }));
+    } else {
+        print_facts(&run.facts);
+        println!("copper: {:?}; open: {}", run.copper, run.open.len());
+        println!("kicad: {}", serde_json::to_value(&run.kicad).unwrap_or_default());
+        for f in &run.files {
+            println!("wrote {f}");
+        }
+        tail(ok, &run.facts, Some(&run.stamp));
+    }
+    if ok {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)

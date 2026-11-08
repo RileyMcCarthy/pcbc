@@ -6,14 +6,33 @@
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rule {
     pub name: String,
-    /// KiCad's constraint keyword (`edge_clearance`, `silk_clearance`, `courtyard_clearance`, `hole_clearance`,
-    /// `hole_to_hole`, `clearance`).
+    /// KiCad's constraint as written inside `(constraint …)`: the keyword and its arguments (`clearance (min 0.2mm)`,
+    /// `track_width (min 0.4mm) (max 0.5mm)`, `assertion "A.Layer == 'F.Cu'"`, `via_count (max 2)`, `via_dangling`).
     pub constraint: String,
-    pub min_mm: f64,
+    /// `outer`, `inner`, or a layer's name: the rule's `(layer …)`; None for every layer.
+    pub layer: Option<String>,
     /// A KiCad rule condition, or empty for every item.
     pub condition: String,
     /// Where the number comes from.
     pub source: String,
+}
+
+impl Rule {
+    /// A rule with a minimum, mm (`(constraint KEYWORD (min Xmm))`).
+    pub fn min(name: &str, keyword: &str, mm: f64, condition: &str, source: impl Into<String>) -> Rule {
+        Rule {
+            name: name.into(),
+            constraint: format!("{keyword} (min {}mm)", crate::sheet::num(mm)),
+            layer: None,
+            condition: condition.into(),
+            source: source.into(),
+        }
+    }
+}
+
+/// A length as a rule writes it: mm, at most six decimals.
+pub fn mm(v: f64) -> String {
+    format!("{}mm", crate::sheet::num(v))
 }
 
 /// The file's text.
@@ -27,7 +46,11 @@ pub fn dru_text(header: &str, rules: &[Rule]) -> String {
         for l in r.source.lines() {
             out.push_str(&format!("# {l}\n"));
         }
-        out.push_str(&format!("(rule \"{}\"\n\t(constraint {} (min {}mm))", r.name, r.constraint, crate::sheet::num(r.min_mm)));
+        out.push_str(&format!("(rule \"{}\"\n\t(constraint {})", r.name, r.constraint));
+        if let Some(l) = &r.layer {
+            let l = if l == "outer" || l == "inner" { l.clone() } else { format!("\"{l}\"") };
+            out.push_str(&format!("\n\t(layer {l})"));
+        }
         if !r.condition.is_empty() {
             out.push_str(&format!("\n\t(condition \"{}\")", r.condition.replace('"', "\\\"")));
         }
@@ -44,13 +67,7 @@ mod tests {
     fn a_rule_is_written_with_its_source_above_it() {
         let t = dru_text(
             "pcbc place",
-            &[Rule {
-                name: "edge".into(),
-                constraint: "edge_clearance".into(),
-                min_mm: 0.2,
-                condition: String::new(),
-                source: "JLC".into(),
-            }],
+            &[Rule::min("edge", "edge_clearance", 0.2, "", "JLC")],
         );
         assert_eq!(t, "(version 1)\n# pcbc place\n\n# JLC\n(rule \"edge\"\n\t(constraint edge_clearance (min 0.2mm)))\n");
     }

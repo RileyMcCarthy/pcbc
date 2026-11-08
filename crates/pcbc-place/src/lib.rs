@@ -234,13 +234,7 @@ pub fn placement_rules(design: &Design) -> Vec<Rule> {
         pcbc_model::Source::Owner { cite } => format!("owner: {cite}"),
         pcbc_model::Source::Written { cite } => cite.clone().unwrap_or_default(),
     };
-    let rule = |name: &str, constraint: &str, n: f64, condition: &str, source: String| Rule {
-        name: name.into(),
-        constraint: constraint.into(),
-        min_mm: n,
-        condition: condition.into(),
-        source,
-    };
+    let rule = |name: &str, constraint: &str, n: f64, condition: &str, source: String| Rule::min(name, constraint, n, condition, source);
     vec![
         rule("edge_clearance", "edge_clearance", l.edge_clearance.value, "", cite(&l.edge_clearance)),
         // KiCad reads silk against every layer (its manual: "the clearance between objects on silkscreen layers and

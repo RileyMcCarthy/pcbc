@@ -183,6 +183,15 @@ impl Judge {
         out
     }
 
+    /// The two nets of every clearance finding.
+    pub fn clearance_items(&self) -> Vec<(Option<String>, Option<String>)> {
+        self.pair
+            .keys()
+            .filter(|(code, ..)| *code == "judge.clearance")
+            .map(|(_, a, b)| (self.scene.item(*a).and_then(|i| i.net.clone()), self.scene.item(*b).and_then(|i| i.net.clone())))
+            .collect()
+    }
+
     /// What is left for the AI: every open link and every net in pieces.
     pub fn open(&self) -> Vec<topology::Open> {
         self.nets.values().flat_map(|r| r.open.iter().cloned()).collect()

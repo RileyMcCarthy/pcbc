@@ -22,18 +22,48 @@ impl Options {
     }
 }
 
-/// What judges a placed board: KiCad, or a stand-in in a test.
+/// What judges a board: KiCad, or a stand-in in a test. `refill`: fill the zones first (a board with copper).
 pub trait BoardJudge {
     fn tool(&self) -> Result<ToolVersion, Box<Fact>>;
-    fn drc(&self, files: &BoardFiles<'_>, parity: bool) -> Result<DrcReport, Box<Fact>>;
+    fn drc(&self, files: &BoardFiles<'_>, parity: bool, refill: bool) -> Result<DrcReport, Box<Fact>>;
 }
 
 impl BoardJudge for KicadCli {
     fn tool(&self) -> Result<ToolVersion, Box<Fact>> {
         self.version()
     }
-    fn drc(&self, files: &BoardFiles<'_>, parity: bool) -> Result<DrcReport, Box<Fact>> {
-        self.pcb_drc(files, parity)
+    fn drc(&self, files: &BoardFiles<'_>, parity: bool, refill: bool) -> Result<DrcReport, Box<Fact>> {
+        if refill {
+            self.pcb_drc_filled(files, parity)
+        } else {
+            self.pcb_drc(files, parity)
+        }
+    }
+}
+
+/// Which stage KiCad judges for: its facts' codes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Judged {
+    Place,
+    Route,
+}
+
+/// A DRC finding as a fact of its stage.
+fn drc_fact(stage: Judged, error: bool, m: String) -> Fact {
+    match (stage, error) {
+        (Judged::Place, true) => Fact::error("place.drc", m),
+        (Judged::Place, false) => Fact::warning("place.drc", m),
+        (Judged::Route, true) => Fact::error("route.drc", m),
+        (Judged::Route, false) => Fact::warning("route.drc", m),
+    }
+}
+
+fn parity_fact(stage: Judged, error: bool, m: String) -> Fact {
+    match (stage, error) {
+        (Judged::Place, true) => Fact::error("place.parity", m),
+        (Judged::Place, false) => Fact::warning("place.parity", m),
+        (Judged::Route, true) => Fact::error("route.parity", m),
+        (Judged::Route, false) => Fact::warning("route.parity", m),
     }
 }
 
@@ -91,6 +121,19 @@ const SILK_LIMITS: &[&str] = &["silk_overlap", "silk_over_copper", "silk_edge_cl
 /// KiCad's judgement of a placed board: each DRC violation a fact (`place.drc`, KiCad's severity), each parity finding
 /// a fact (`place.parity`), unconnected items counted.
 pub fn judge(out: &pcbc_place::Output, sheet: Option<&pcbc_sch::Output>, j: &dyn BoardJudge) -> (Vec<Fact>, BoardReport, BTreeMap<String, String>) {
+    judge_files(&board_files(out, sheet), &out.prims, sheet.is_some(), j, Judged::Place)
+}
+
+/// KiCad's judgement of a board's files: each DRC violation a fact of `stage` (KiCad's severity; a silk limit an
+/// error), each parity finding one, and for a routed board each unconnected item an error (`route.unconnected`: no
+/// board ships open); a placed board counts them (no copper yet).
+pub fn judge_files(
+    owned: &[(String, Vec<u8>)],
+    prims: &[pcbc_model::layout::BoardPrim],
+    with_sheet: bool,
+    j: &dyn BoardJudge,
+    stage: Judged,
+) -> (Vec<Fact>, BoardReport, BTreeMap<String, String>) {
     let mut facts = Vec::new();
     let mut tools = BTreeMap::new();
     match j.tool() {
@@ -99,16 +142,14 @@ pub fn judge(out: &pcbc_place::Output, sheet: Option<&pcbc_sch::Output>, j: &dyn
         }
         Err(f) => facts.push(*f),
     }
-    let owned = board_files(out, sheet);
     let files = BoardFiles {
         board: "layout.kicad_pcb",
         files: owned.iter().map(|(n, b)| Input { name: n.as_str(), bytes: b.as_slice() }).collect(),
     };
-    let mut report = BoardReport { checked: true, ..Default::default() };
+    let mut report = BoardReport::default();
     // The footprints whose library silk the silk pass left out, cut or widened: KiCad reads each as not matching its
     // library.
-    let changed: BTreeMap<String, String> = out
-        .prims
+    let changed: BTreeMap<String, String> = prims
         .iter()
         .filter_map(|p| match p {
             pcbc_model::layout::BoardPrim::Footprint(f) if !f.omit.is_empty() || !f.cut.is_empty() => {
@@ -125,8 +166,9 @@ pub fn judge(out: &pcbc_place::Output, sheet: Option<&pcbc_sch::Output>, j: &dyn
             _ => None,
         })
         .collect();
-    match j.drc(&files, sheet.is_some()) {
+    match j.drc(&files, with_sheet, stage == Judged::Route) {
         Ok(r) => {
+            report.checked = true;
             report.unconnected = r.unconnected;
             for v in &r.violations {
                 *report.by_kind.entry(format!("{}:{}", v.severity, v.kind)).or_default() += 1;
@@ -146,21 +188,26 @@ pub fn judge(out: &pcbc_place::Output, sheet: Option<&pcbc_sch::Output>, j: &dyn
                 if fab_limit && v.severity != "error" {
                     m.push_str(" (a fab limit: an error whatever KiCad's severity)");
                 }
-                let f = if v.severity == "error" || fab_limit {
+                let error = v.severity == "error" || fab_limit;
+                if error {
                     report.errors += 1;
-                    Fact::error("place.drc", m)
                 } else {
                     report.warnings += 1;
-                    Fact::warning("place.drc", m)
-                };
-                facts.push(f.items(v.items.clone()));
+                }
+                facts.push(drc_fact(stage, error, m).items(v.items.clone()));
             }
-            if sheet.is_some() {
+            if with_sheet {
                 report.parity = Some(r.parity.len());
                 for v in &r.parity {
                     let m = format!("KiCad schematic parity {}: {} ({})", v.kind, v.description, v.items.join("; "));
-                    let f = if v.severity == "error" { Fact::error("place.parity", m) } else { Fact::warning("place.parity", m) };
-                    facts.push(f.items(v.items.clone()));
+                    facts.push(parity_fact(stage, v.severity == "error", m).items(v.items.clone()));
+                }
+            }
+            if stage == Judged::Route {
+                for v in &r.unconnected_items {
+                    facts.push(
+                        Fact::error("route.unconnected", format!("KiCad: {} ({})", v.description, v.items.join("; "))).items(v.items.clone()),
+                    );
                 }
             }
         }
@@ -310,8 +357,8 @@ mod tests {
         fn tool(&self) -> Result<ToolVersion, Box<Fact>> {
             Ok(ToolVersion { tool: "kicad-cli".into(), version: "x".into(), path: String::new() })
         }
-        fn drc(&self, _: &BoardFiles<'_>, _: bool) -> Result<DrcReport, Box<Fact>> {
-            Ok(DrcReport { violations: self.0.clone(), unconnected: 0, parity: Vec::new() })
+        fn drc(&self, _: &BoardFiles<'_>, _: bool, _: bool) -> Result<DrcReport, Box<Fact>> {
+            Ok(DrcReport { violations: self.0.clone(), ..Default::default() })
         }
     }
 

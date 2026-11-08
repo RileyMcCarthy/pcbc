@@ -270,6 +270,29 @@ impl Numbers {
         best
     }
 
+    /// Every class pair compile derived: its two classes' nets and its inner and outer clearance.
+    #[allow(clippy::type_complexity)]
+    pub fn class_pairs(&self) -> Vec<(Vec<String>, Vec<String>, Option<Clear>, Option<Clear>)> {
+        let nets_of = |c: usize| -> Vec<String> {
+            let mut v: Vec<String> = self.class.iter().filter(|(_, k)| **k == c).map(|(n, _)| n.clone()).collect();
+            v.sort();
+            v
+        };
+        let mut keys: Vec<&(usize, usize)> = self.pair.keys().collect();
+        keys.sort();
+        keys.into_iter().map(|k| {
+            let (i, o) = &self.pair[k];
+            (nets_of(k.0), nets_of(k.1), i.clone(), o.clone())
+        }).collect()
+    }
+
+    /// Every KeepAway: its two nets, its clearance and its requirement.
+    pub fn keep_aways(&self) -> Vec<(String, String, Nm, String)> {
+        let mut v: Vec<(String, String, Nm, String)> = self.keep_away.iter().map(|((a, b), (mm, req))| (a.clone(), b.clone(), *mm, req.clone())).collect();
+        v.sort();
+        v
+    }
+
     /// The link a written key names on `net`: one only.
     pub fn link(&self, net: &str, key: &LinkKey) -> Result<usize, usize> {
         let hits: Vec<usize> = (0..self.links.len()).filter(|&i| self.links[i].net == net && self.links[i].key == *key).collect();

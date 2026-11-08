@@ -324,14 +324,14 @@ fn the_silk_rules_judge_what_is_printed() {
     let (design, ..) = crate::tests::load(&board("", RAIL), "");
     let rules = crate::placement_rules(&design);
     let get = |n: &str| rules.iter().position(|r| r.name == n).unwrap_or_else(|| panic!("{n}"));
-    assert_eq!(rules[get("silk_unprinted")].min_mm, -1.0);
-    assert_eq!(rules[get("silk_to_edge")].min_mm, 0.2);
-    assert_eq!(rules[get("silk_to_mask")].min_mm, 0.15);
-    assert_eq!(rules[get("silk_to_silk")].min_mm, 0.15);
-    assert!(!rules.iter().any(|r| r.min_mm < 0.0 && r.condition.contains("Pad")), "{rules:#?}");
+    assert_eq!(rules[get("silk_unprinted")].constraint, "silk_clearance (min -1mm)");
+    assert_eq!(rules[get("silk_to_edge")].constraint, "silk_clearance (min 0.2mm)");
+    assert_eq!(rules[get("silk_to_mask")].constraint, "silk_clearance (min 0.15mm)");
+    assert_eq!(rules[get("silk_to_silk")].constraint, "silk_clearance (min 0.15mm)");
+    assert!(!rules.iter().any(|r| r.constraint.contains("(min -") && r.condition.contains("Pad")), "{rules:#?}");
     let npth = get("npth_hole_clearance");
     assert!(npth > get("pth_hole_clearance") && rules[npth].condition.contains("NPTH, mechanical"));
-    assert_eq!(rules[npth].min_mm, 0.2);
+    assert_eq!(rules[npth].constraint, "hole_clearance (min 0.2mm)");
     assert!(rules[npth].source.contains("NPTH to Track"));
 }
 

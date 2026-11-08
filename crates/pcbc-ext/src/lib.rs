@@ -279,14 +279,30 @@ pub struct DrcReport {
     pub violations: Vec<DrcItem>,
     pub unconnected: usize,
     pub parity: Vec<DrcItem>,
+    /// Each unconnected item, as KiCad reports it.
+    #[serde(default)]
+    pub unconnected_items: Vec<DrcItem>,
 }
 
 impl KicadCli {
     /// KiCad's DRC of the board, every severity, in mm, with schematic parity when `parity`.
     pub fn pcb_drc(&self, board: &BoardFiles<'_>, parity: bool) -> Result<DrcReport, Box<Fact>> {
+        self.drc(board, parity, false)
+    }
+
+    /// KiCad's DRC of a board with copper: its zones filled first (`--refill-zones`: pcbc writes no fill), so the
+    /// planes' connectivity and clearance are KiCad's own.
+    pub fn pcb_drc_filled(&self, board: &BoardFiles<'_>, parity: bool) -> Result<DrcReport, Box<Fact>> {
+        self.drc(board, parity, true)
+    }
+
+    fn drc(&self, board: &BoardFiles<'_>, parity: bool, refill: bool) -> Result<DrcReport, Box<Fact>> {
         let mut args = vec!["pcb", "drc", "--format", "json", "--severity-all", "--units", "mm", "-o", "drc.json"];
         if parity {
             args.push("--schematic-parity");
+        }
+        if refill {
+            args.push("--refill-zones");
         }
         args.push(board.board);
         let out = run(self.id(), &self.path, &args, &board.files, &["drc.json"], self.timeout)?;
@@ -332,6 +348,7 @@ pub fn parse_drc(bytes: &[u8]) -> Result<DrcReport, String> {
         violations: items_of("violations"),
         unconnected: doc.get("unconnected_items").and_then(|v| v.as_array()).map_or(0, Vec::len),
         parity: items_of("schematic_parity"),
+        unconnected_items: items_of("unconnected_items"),
     })
 }
 

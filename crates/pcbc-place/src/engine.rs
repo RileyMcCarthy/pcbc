@@ -503,9 +503,11 @@ pub(crate) fn anchors(scene: &Scene, i: usize, kind: &dyn Fn(&str) -> Option<Net
     (own, targets)
 }
 
-/// A part no earlier part shares a net with: candidates beside everything placed (`attach::around`), and with a
-/// declared outline also round its centre (the free room inside it), walked against every fixed item; the best by the
-/// objective. On an empty board with no outline it stands at the origin.
+/// A part no earlier part shares a net with: candidates round everything placed (`attach::around`; round the origin on
+/// an empty board), walked against what is earlier and filtered by every fixed item, the best by the objective. Only when none of them is legal does a
+/// declared outline's free room add its own: candidates round the outline's centre. So a derived outline pasted into
+/// the core keeps every draft where it stood (its pose was legal inside it, and the candidates it came from are the
+/// same), and a declared outline whose corner is the origin still takes its parts.
 fn place_unanchored(
     scene: &mut Scene,
     i: usize,
@@ -515,29 +517,34 @@ fn place_unanchored(
     facts: &mut Vec<Fact>,
     world: impl Fn(&Scene, &Rect) -> Rect,
 ) {
+    let hit_earlier = |p: &Pose| scene.hit(i, p, false);
     let hit_all = |p: &Pose| scene.hit(i, p, true);
-    let mut regions: Vec<Rect> = Vec::new();
-    if let Some(e) = scene.earlier_extent() {
-        regions.push(e);
-    }
+    let first = scene.earlier_extent().unwrap_or(Rect::new(0, 0, 0, 0));
+    let mut regions = vec![first];
     if let Some(o) = scene.outline {
         let (cx, cy) = o.centre();
         regions.push(Rect::new(cx, cy, cx, cy));
     }
-    if regions.is_empty() {
-        regions.push(Rect::new(0, 0, 0, 0));
-    }
     let mut tried: Vec<Pose> = Vec::new();
+    let mut found = None;
     for r in &regions {
+        // Walked against what is earlier, filtered by every fixed item (as `place_by_candidates`: a later lock only
+        // removes candidates); against everything only when that leaves none.
         let w = world(scene, r);
-        for p in around(f, turns, r, &w, &hit_all) {
-            if !tried.contains(&p) {
-                tried.push(p);
-            }
+        let mut cands = around(f, turns, r, &w, &hit_earlier);
+        let mut legal: Vec<Pose> = cands.iter().copied().filter(|p| scene.blocked(i, p).is_empty()).collect();
+        if legal.is_empty() {
+            tried.append(&mut cands);
+            cands = around(f, turns, r, &w, &hit_all);
+            legal = cands.iter().copied().filter(|p| scene.blocked(i, p).is_empty()).collect();
+        }
+        tried.extend(cands);
+        found = best_of(scene, i, &legal, None, obj);
+        if found.is_some() {
+            break;
         }
     }
-    let legal: Vec<Pose> = tried.iter().copied().filter(|p| scene.blocked(i, p).is_empty()).collect();
-    match best_of(scene, i, &legal, None, obj) {
+    match found {
         Some((_, p)) => {
             facts.push(
                 Fact::note(

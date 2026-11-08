@@ -84,6 +84,10 @@ pub fn board_files(out: &pcbc_place::Output, sheet: Option<&pcbc_sch::Output>) -
     files
 }
 
+/// KiCad's silk items, each a fab limit the generated `.kicad_dru` states (`pcbc_place::placement_rules`) or KiCad's
+/// text minimums from the profile (`project_text`): KiCad rates them warnings by default.
+const SILK_LIMITS: &[&str] = &["silk_overlap", "silk_over_copper", "silk_edge_clearance", "text_height", "text_thickness"];
+
 /// KiCad's judgement of a placed board: each DRC violation a fact (`place.drc`, KiCad's severity), each parity finding
 /// a fact (`place.parity`), unconnected items counted.
 pub fn judge(out: &pcbc_place::Output, sheet: Option<&pcbc_sch::Output>, j: &dyn BoardJudge) -> (Vec<Fact>, BoardReport, BTreeMap<String, String>) {
@@ -136,7 +140,13 @@ pub fn judge(out: &pcbc_place::Output, sheet: Option<&pcbc_sch::Output>, j: &dyn
                         report.left_out += 1;
                     }
                 }
-                let f = if v.severity == "error" {
+                // A silk item KiCad rates a warning breaks a fab limit the generated rules hold: direction §4c fails
+                // on any (round 5: they could not fail the stage).
+                let fab_limit = SILK_LIMITS.contains(&v.kind.as_str());
+                if fab_limit && v.severity != "error" {
+                    m.push_str(" (a fab limit: an error whatever KiCad's severity)");
+                }
+                let f = if v.severity == "error" || fab_limit {
                     report.errors += 1;
                     Fact::error("place.drc", m)
                 } else {
@@ -287,4 +297,47 @@ pub fn run(board: &Path, opts: &Options, version: &str, build: &str) -> PlaceRun
     pcbc_check::sort_facts(&mut facts);
     let stamp = Stamp::new("place", version, build, &reads, BTreeMap::new(), opts.stamp()).with_tools(tools);
     PlaceRun { facts, verdicts, record, kicad, files, stamp }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pcbc_ext::DrcItem;
+
+    struct Fake(Vec<DrcItem>);
+
+    impl BoardJudge for Fake {
+        fn tool(&self) -> Result<ToolVersion, Box<Fact>> {
+            Ok(ToolVersion { tool: "kicad-cli".into(), version: "x".into(), path: String::new() })
+        }
+        fn drc(&self, _: &BoardFiles<'_>, _: bool) -> Result<DrcReport, Box<Fact>> {
+            Ok(DrcReport { violations: self.0.clone(), unconnected: 0, parity: Vec::new() })
+        }
+    }
+
+    fn item(kind: &str, severity: &str) -> DrcItem {
+        DrcItem { severity: severity.into(), kind: kind.into(), description: "d".into(), items: vec!["Footprint R1".into()], at: Vec::new() }
+    }
+
+    /// A silk item KiCad rates a warning is an error at place (a fab limit, direction §4c "fail on any"); a library
+    /// mismatch stays a warning. Fails when KiCad's severity decides alone.
+    #[test]
+    fn a_silk_fab_limit_fails_the_stage_whatever_kicads_severity() {
+        let out = pcbc_place::place(&pcbc_place::Input {
+            design: &pcbc_model::Design::default(),
+            compiled: None,
+            verdicts: &[],
+            core: &pcbc_model::layout::LayoutCore::default(),
+            title: "t",
+            fiducial_land: None,
+            net_names: None,
+            objective: None,
+        });
+        let (facts, report, _) = judge(&out, None, &Fake(vec![item("silk_overlap", "warning"), item("lib_footprint_mismatch", "warning")]));
+        let drc: Vec<&Fact> = facts.iter().filter(|f| f.code == "place.drc").collect();
+        assert_eq!(drc.len(), 2);
+        assert!(drc.iter().any(|f| f.is_error() && f.message.contains("silk_overlap")), "{drc:#?}");
+        assert!(drc.iter().any(|f| !f.is_error() && f.message.contains("lib_footprint_mismatch")), "{drc:#?}");
+        assert_eq!((report.errors, report.warnings), (1, 1));
+    }
 }

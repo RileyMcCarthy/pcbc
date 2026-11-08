@@ -2026,3 +2026,250 @@ point (it failed without it, above).
   15 mm south of the antenna keeps its board material (nothing stands in it). An outline with a notch, or the antenna
   past the edge (a part overhanging the outline), would need a vocabulary the place stage does not have.
 - **USBLC6's VBUS role** (no datasheet loaded) and the waist's parts' roles (§20.10 question 29) as before.
+
+## 24. Step 5: copper, as designed
+
+Written 2026-11-07 from three independent designs (AI-first, rules-first, structure-first) for the copper stage:
+the AI's copper vocabulary, the legality judge, `draw`, and the copper's emit and KiCad judgement. Where they disagreed
+this records the choice and why, by direction §0 (the physics spec is the main input; known, proven tools validate it;
+pcbc builds only what is missing; every enforced number is a physics requirement with its source, a cited fab limit or
+an owner preference written in direction.md; a missing input is a fact; errors are facts, never suggestions), §0.4b
+("draw is the AI's router; snapping is a guide, never an error"), §0.7 (track angles, pairs' names) and §5d. Builder A
+builds the vocabulary, the model, the judge, the emit and KiCad's judgement and the copper verdicts (§24.1-§24.8);
+builder B builds `draw`/`rip`, the pairs' KiCad names and the measurements on the seams §24.9 names. The router search
+and pattern copper (taps, thermal arrays, stitching) are not step 5: `docs/router-decision.md`'s trial decides, on the
+commands this step ships.
+
+### 24.1 The loop, and where each piece lives
+
+The AI routes a board with three commands, each a fresh process: `pcbc judge board.star --json` (everything the
+judge can say: what is open, what is wrong, each with its numbers), `pcbc draw` (lays copper as `layout.core.star`
+lines, reporting every snap as a fact) and `pcbc rip` (removes lines by id). `pcbc route board.star` is the stage:
+it places (§18), judges the copper, writes the routed board, has KiCad fill and judge it, and writes the verdicts. In
+step 5 it has no search; generated copper is empty.
+
+```
+pcbc-geom    (new) exact integer geometry on nm (Shape, the predicates), the uniform-bins index (moved from pcbc-place)
+pcbc-model   + copper.rs (Track, Via, Angles: decisions), placed.rs (PlacedBoard: the placed pads, holes, keepouts,
+               outline, as place leaves them), BoardPrim::{Segment, Via, Zone, Group}; Pad gains its angle, layers, drill
+pcbc-lang    Track(), Via(), Angles() in layout.core.star, in the one table (`pcbc lang`), each checked alone
+pcbc-place   writes `Output::placed: PlacedBoard` (one scene for both stages: place builds it, the judge reads it)
+pcbc-judge   (new, pure) the scene, every rule, connectivity, incremental judging, the copper .kicad_dru, copper verdicts
+pcbc-kicad   the board writer's segments, vias, zones and groups (and their decompile and gen lines); dru rules gain
+               max, layer and assertion forms
+pcbc-ext     `pcb_drc` with `--refill-zones`; unconnected items read as items, not a count
+pcbc-stage   copper.rs: the placement reused or recomputed, `judge`, the route stage
+pcbc-cli     `pcbc judge`, `pcbc route`
+```
+
+**Decided against.** Design 3's crate move of `Rect`/`Turn`/`Pose` into a new geometry crate: they are serialised model
+types and every stage names them; `pcbc-geom` depends on the model for them instead, and takes what is new (exact
+predicates) plus what was place's alone (`Bins`). Design 1's per-command stamp of the placement statements: the stage
+keeps one placement cache (§24.7) keyed by what placement reads, which copper edits never touch.
+
+### 24.2 Vocabulary (`layout.core.star`; decisions only, one line each, every line a lock)
+
+| Statement | One line is | KiCad image |
+|---|---|---|
+| `Track(NET, id=, layer=, pts=[(x, y), …], width=, link=)` | one polyline on one copper layer | one `segment` per leg; the link's group |
+| `Via(NET, id=, at=(x, y), drill=, diameter=, link=)` | one through via | one `via`; the link's group |
+| `Angles(extra=[(a, b), …], source=)` | §0.7's opt-in extra exact directions, declared once | an `assertion` rule's extra terms |
+
+- **Points are coordinates**, mm with at most six decimals (KiCad's nanometre); a value whose six-decimal text does
+  not round-trip, or a repeated point (a leg of no length), is refused (`copper.point`). A pad named as a point (design
+  1's `"J_IN.1"` in `pts=`) is `draw`'s grammar, resolved to the pad's centre when draw writes the line: the core holds
+  the geometry the board will carry, so the board is what was reviewed (direction §4).
+- **One layer per Track** (designs 2 and 3; design 1 put layer changes inside one line). Three rules are defined per
+  track (the bend between its consecutive legs, pad entry, the neck), and a polyline on one layer is exactly a KiCad
+  group's segments chained end to end. A layer change is two Tracks sharing an end point and the Via line(s) at it;
+  `draw` writes all of them with one id prefix, so `rip` takes the whole drawn route back.
+- **`id=` is required and unique in the file** (`copper.duplicate`): it is the AI's handle (rip, facts, groups) and
+  never a line number (Python's handles by gen line number broke on every edit). Draw assigns `NET-k`.
+- **`width=` omitted** is the link's governing compiled width on that layer (§12.1), or for copper of no link the
+  fab's narrowest track (direction §5b: a branch no path names is the class floor). So a changed `amps=` re-widens
+  drawn copper and the judge says what that breaks. A link whose width compile does not derive (no `temp_rise_c=`) has
+  no width to lay: its Track must write one (`copper.width_unknown`, an error at the line; the copper is not laid).
+  A written width under the compiled one is laid as written and judged (`judge.width`): never silently widened.
+- **`drill=`/`diameter=` omitted** is the profile's via (its base-price via, §12.3); compile's larger drill for a link
+  whose current needs it is `draw`'s choice to write. Under the fab's minimums is refused at the line (`copper.via`).
+- **`link=` is the compiled link's key** as `CompiledLink` spells it (`"J_IN.1->C_IN2.1"`, `"J1.A4B9->tee(J1.VBUS)"`),
+  optional: copper with none is the net's off-path copper. Design 2 measured attribution instead of writing it; design 1
+  and 3 wrote it. Written, because the tee and junction rules need to know which copper is which link, and a measured
+  attribution of a tee's copper is exactly the ambiguity those rules judge; draw infers it from the ends (the AI rarely
+  writes it) and the judge verifies it (a link's copper must join its two stations, `judge.open`). An unknown or
+  ambiguous key is `copper.link` at the line, and the copper is judged as off-path.
+- **`Plane(net, layer)` stays in `board.star`** (§3.3) and is emitted as a zone over the outline on its layer.
+- **Gen** (`routed/layout.gen.star`) holds the placement's decision lines, generated copper decisions (none in step 5),
+  then one primitive per line: `Segment`, `Via`, `Zone`, `Group` beside place's. The paste fixed point holds as in
+  steps 3-4: gen's decision lines pasted into the core route the board the same (pinned by a test; with no engine the
+  copper half is the identity, and the engine seam keeps the proof shape).
+- **Dropped from Python:** `Seg()`/`Via()` with `locked=True` (every core line is a lock), `Omit`, `reserve`, `Pour`
+  in the core (a plane is physics in the board file), handles by gen line number, arcs (no vocabulary until a board
+  needs an arc corner: §0.7 makes them opt-in and none has opted in).
+
+### 24.3 Geometry (`pcbc-geom`): exact on integer nanometres
+
+- A **Shape** is a convex core (a point, a segment, or a convex polygon) swept by a radius, every coordinate an `i64`
+  in nm. A track leg is its centre-line segment swept by half its width; a via is a point swept by its land's radius;
+  a hole a point (or an oval's segment) swept by half its drill; a pad is the union of its convex pieces (§3.1's
+  `Convex`, read by `pcbc-kicad`). An odd-nm width's half is rounded up (1 nm larger copper, never smaller).
+- **Every predicate is exact**: "is the gap at least `c`" compares squared distances in `i128` (point to segment as
+  `cross² >= R²·len²` inside the projection, `|AP|² >= R²` outside; segments by exact orientation tests; polygons by
+  their edges and a containment test). Coordinates of a board up to 1 m are under 10⁹ nm, so every product stays
+  under 10³⁷, inside `i128`. Python's `EPS_MM`, `ENTRY_EPS_MM`, `AXIS_TOL_NM` and `_TOL` have no counterpart.
+- **The one rounding:** a pad turned off a quarter turn inside its footprint has irrational corners; each is rounded
+  to the nearest nm and the piece's radius grown by 1 nm, so the shape is a superset, and the item records
+  `exact: false` (its gaps are lower bounds, and the fact says so). A gap printed in a fact is the exact squared
+  distance's square root in `f64`: a report, never a verdict.
+- **Angles**: a leg (dx, dy) is legal when dx = 0, dy = 0 or |dx| = |dy|, or it is parallel to a declared extra
+  direction (a, b): dx·b = dy·a. The bend between consecutive legs is the angle between them, exact for every pair of
+  octile legs (multiples of 45°) and for 90° minimums on any pair (the dot product's sign).
+- **`Bins`** (moved from `pcbc-place::index`, which re-exports it): one uniform grid per copper layer and one for
+  holes. The cell is an engine parameter that cannot change an answer: a test judges every example at three cell
+  sizes and requires the same findings.
+
+### 24.4 The judge (`pcbc-judge`, pure, milliseconds per question)
+
+**Scene.** `PlacedBoard` (every placed pad in world nm with its net, pin, copper per layer, hole, plated or not, and its
+two axes; the NPTHs; the keepouts; the outline) plus the copper (`Track` legs, `Via`s) and the planes. Each item
+carries its net (`[no net]` printed as such, never invented), layers, link, id and the core line it came from.
+
+**Numbers** (`Rules::of(design, compiled)`): compile's clearance per class pair (internal and external), raised by a
+`KeepAway(mm=)` on that net pair; floored per item kind at the fab's cited numbers (track to track `clearance_min`, pad
+to anything `pad_track_clearance`, hole to copper by hole kind, hole to hole, edge); a class pair compile did not derive
+is judged at the fab floor and its verdict stays `not_checked` with compile's fact. Widths, layers, vias per change, the
+larger drill, the via budget, the impedance band, all from `CompiledLink`/`CompiledLine`. **The search radius** is the
+largest of every number above plus the largest item radius, computed at scene build: no cap (Python's `_MAX_NEED`
+3 mm hid any larger clearance; a test with a 10 mm `KeepAway` holds it).
+
+**Rules.** Each is a module stating its reason; each finding is a `Fact` with its code, the ids, the measured and
+required numbers, the core lines.
+
+| Code | Rule | Kind / source |
+|---|---|---|
+| `judge.clearance` | copper to another net's copper at least the pair's clearance, by layer (inner/outer) and item kind | P: IPC-2221C Table 6-1 via compile; `KeepAway`; F floors |
+| `judge.hole` | a hole to another net's copper (via, PTH, NPTH numbers); hole to hole (via or pad), any net | F (JLC, §12.3) |
+| `judge.edge` | copper and holes inside the outline by the edge clearance (from the stroke's edge, as KiCad measures) | F |
+| `judge.keepout` | a track or via inside a rule area whose words forbid it, on its layers | the AI's `Keepout` |
+| `judge.via_in_pad` | a via hole over pad copper, unless the profile's `via_fill` is IPC-4761 VII | F (§3.3: the only fill a pad may sit on) |
+| `judge.angle` | every leg H, V or 45° on integer nm, or a declared extra direction | O: direction §0.7 |
+| `judge.bend` | the angle between consecutive legs of one Track at least `Fab(min_bend_deg=)`; never between Tracks (branches of a junction), never across a via | O: §0.7, a profile setting, default 90° (owner preference) |
+| `judge.entry` | a leg whose centre line runs inside a pad of its net runs along one of the pad's axes through its centre | O: §5d |
+| `judge.width` | a link's copper at least its governing width on that layer, within the impedance band when it has one; off-path copper at least `track_min` | P (compile) / F |
+| `judge.layer` | a link's copper only on the layers its Path allows | P (`layers=`, impedance layers) |
+| `judge.neck` | narrower copper only as a neck: ends inside a station pad of its link, at most the pad's width across its leg, at most 1 mm past the pad, ending in the link's full-width copper or a via of the net | width P; 1 mm O: direction §5b ("about 1 mm", decision 1) |
+| `judge.via` | each layer change of a link has at least `vias_per_change` of the profile's barrels, or one of `one_via_drill`; a Path's vias within `vias_max`; none where `vias=False` | P (IPC-2221B via compile; the Path) |
+| `judge.junction` | (a) links of one path meet only at their shared station's pads; (b) a link of an `amps=` path meets the rest of its net only at its own station pads; (c) a sense path meets the rest of its net only at its first station's pads; (d) a link touches no pad of its net but its stations' | T: one current per link; Kelvin sense (§5b); station order follows (KAT 1: KiCad cannot express it) |
+| `judge.tee` | a tee's leads and trunk meet only inside the tee disc; the tee point within the station's span of every pad; the trunk touches no station pad; nothing else of the net ends on the station | T: owner 2026-10-18 (§5b); the disc's radius derived (below) |
+| `judge.sliver` | two pieces of one net closer than `clearance_min` without touching | F: the etch can bridge them (KAT 7: KiCad cannot) |
+| `judge.open` | a link whose copper does not join its two stations; a net in more than one piece | correctness: no board ships open (direction §5) |
+
+- **Meeting** (one definition for (a)-(d) and the tee): two pieces of one net meet where their copper touches (exact).
+  A meeting the rule keeps apart is legal at an allowed region (a pad's exact copper; the tee disc) when each piece
+  has an end inside that region and they leave it in different directions; any other touch is a meeting outside it.
+  This replaces Python's two dilations ("inside a pad" grown by the clearance for the router and by the process floor
+  for the check, ai-tools §9.3/§9.7) and its witness-and-deep-parts clip: one exact predicate, and the entry rule
+  (§5d) already makes every leg inside a pad run through its centre, so two links at one pad either share its centre
+  and leave apart, or run together (the defect).
+- **The tee disc** has radius r = (c + w) / (2 sin 22.5°) − c, c the net's clearance and w the widest of the tee's
+  links: two legs leaving a point in different octile directions (at least 45° apart, §0.7) are within c of each other
+  until their centres are (c + w)/(2 sin 22.5°) from it. Derived, as Python's `tee_radius` was (its 45° was the old
+  135° rule's; it is now the least angle between two octile directions).
+- **Dropped from the judge, with the reason:** the ground bridge (check owns it from the netlist, audit G5; in copper it
+  is a clearance); tap stubs and pour joints (pattern copper, left on the engine seam; padne judges pour joints at
+  step 6); Python's minimum leg 0.2 mm (`MICRO_MM`, from KiCad's `track_segment_length` warning: no physics, fab or
+  owner source; question 3) and with it the sub-grid jog exception (§5d's one jog existed only because of the minimum
+  leg: a jog outside a pad is any 45° leg, and the entry rule judges only legs inside pads); the separate
+  `chain_order` (station order is (a) plus each link's connectivity); the index cell size as a number.
+
+**Connectivity.** Union-find per net over touching items (exact), pads included. A via, or a through-hole pad, of a
+plane's net on that plane's layer joins the plane: an assumption until KiCad fills, stated on every connectivity
+verdict and checked by KiCad's unconnected items at the stage. **`open`** lists what is left for the AI: per Path link,
+its key and role (link, lead, trunk), its stations' pads with centres and layers, its width per layer, the via spec and
+count per change, the vias left in its Path's budget, and the nearest pad pair between its unjoined ends; per net no
+Path names, its pieces and the nearest pad pair between them.
+
+**Incremental.** `Judge` holds the findings keyed by (rule, ids) and the per-net results. A `Change` (items added,
+items removed) drops the findings naming a removed item, judges each added item against its index neighbours within the
+radius and against each other, and re-runs the net-level rules (width and neck, vias, junction, tee, open) for the
+nets the change touches only. A property test applies random add/remove sequences on every example and requires the
+incremental judgement to equal a full re-judge after every step.
+
+### 24.5 Emit and KiCad
+
+- **The board.** The routed board is place's primitives plus one `segment` per leg, one `via` per Via, one `zone`
+  per `Plane` (the outline on its layer, net by KiCad's name for it, `min_thickness` the profile's cited pour minimum,
+  `connect_pads` solid with the fab's `clearance_min` as the zone's own clearance, the class rules raising it; question
+  2) and one `group` per link (`pcbc:link:<net>:<from>><to>`) holding its segments and vias. Every core item is
+  `locked`. One writer (`pcbc-kicad::board`), decompiled back to the same primitives (`route.generator` if not).
+- **The rules** (`pcbc-judge::dru`), appended to placement's in one `.kicad_dru`, each with its citation above it and
+  no severity clause (an error, KAT 10). Only rules with a known-answer test are written; each new one gets its KAT
+  (`pcbc-stage/tests/kat.rs`, slow tier, its boards written by a small builder in the test, never by pcbc's emitter, so
+  each verdict is KiCad's alone):
+
+| Rule | Text | KAT |
+|---|---|---|
+| clearance per class pair and layer side | `clearance (min)` on `(A.NetName == 'a' \|\| …) && (B.NetName == …)`, `(layer outer)` / `(layer inner)` | new: class pair, outer and inner |
+| width per link per layer | `track_width (min)` on `A.memberOfGroup('pcbc:link:…') && A.Layer == 'L'` | 2b (memberOfGroup), new with the layer term |
+| impedance band | `track_width (min) (max)` on the same | new (max) |
+| layers per link | `assertion "A.Layer == …"` on the group's tracks | 3a |
+| 0/45/90 (+ declared directions) | `assertion` on `A.Start_X`… on `A.Type == 'Track'` | 3c, new with an extra direction |
+| vias per Path | `via_count (max N)` on the Path's link groups | 8 (per net, fromTo); new by group |
+| length per Path | `length (max)` on the Path's link groups | 1b |
+| dangling vias | `via_dangling` on `A.Type == 'Via'` | 4 |
+| hole to copper (vias) | `hole_clearance (min)` on `A.Type == 'Via'` | new |
+| bend | `track_angle` only if KiCad 10 has it and a KAT shows it skips a junction's branches; otherwise pcbc alone, for that reason | new (probe) |
+
+  Not moved to KiCad (no KAT can make it so): station order and the junctions (KAT 1, 2), entry (no "inside a pad"
+  property), slivers (KAT 7), vias per change (no rule counts per change), the neck. Pair gap and uncoupled length
+  (KAT 5a, needs KiCad's pair names) are builder B's with the names.
+- **KiCad's judgement:** `kicad-cli pcb drc --refill-zones --schematic-parity --severity-all` on the routed board, its
+  project, the rules and the sheet. Each violation is a fact (`route.drc`, KiCad's severity, the silk limits errors as
+  at place), each parity item `route.parity`, each unconnected item `route.unconnected` (an error: no board ships open).
+
+### 24.6 Copper verdicts (pass or fail only from a measurement, at stage `route`)
+
+| Requirement property | Measured by | Pass / fail |
+|---|---|---|
+| Path topology | the judge's open, junction and tee findings for the Path | fail on any; pass when every link is joined and none breaks (connectivity through a plane stated as assumed until KiCad's unconnected items agree) |
+| Path vias | the judge's count against `vias_max=` / `vias=False` | pass/fail when every link is joined |
+| Path length | the Path's copper length, link by link | pass/fail when every link is joined |
+| Path current | width per link per layer, vias per change | fail on a short width or change; otherwise `not_checked` at verify with the widths as evidence (the solved current is ngspice's, §5c) |
+| Path/Pair impedance | width in band on allowed layers, the reference plane under it | fail on a measured breach; otherwise `not_checked` (closed form and openEMS at verify) with the evidence |
+| Net clearance, KeepAway separation | the judge's and KiCad's clearance items naming the net | fail on any; pass when KiCad's DRC ran on the copper with the generated rules and found none |
+
+### 24.7 Stage and CLI
+
+- `pcbc judge board.star [--json] [--net N]`: loads, checks and compiles the board, takes the placement from
+  `layout/<board>/.pcbc/placement.json` when its key matches (the sha-256 of the build, every file placement read, and
+  the core's placement statements with their line numbers stripped: copper lines never change it), else places in
+  process and refreshes it; says which (`placement: {source: reused | recomputed, ms}`). Prints `pcbc.judge/1`:
+  `facts`, `open`, `nets`, `summary`, `timing`.
+- `pcbc route board.star [--json] [--no-kicad]`: the stage (§24.5, §24.6); writes `layout/<board>/routed/`
+  (`layout.gen.star`, `layout.kicad_pcb`, `.kicad_dru`, `.kicad_pro`), replaced whole and stamped like place.
+
+### 24.8 Owner questions, each with the default the build proceeds on
+
+1. **Ids.** Every core copper line names an `id=`; draw assigns them. Default: required.
+2. **Plane pad connection.** Solid (`connect_pads yes`): no number. Thermal reliefs need a gap and a spoke width no
+   source gives pcbc; a cited pair (or an owner preference) would make them the default.
+3. **A minimum leg.** None. KiCad's `track_segment_length` and Python's 0.2 mm `MICRO_MM` have no physics, fab or owner
+   source. An owner number would add `judge.leg` and the KiCad rule.
+4. **An open link is an error** (`judge.open`, `route.unconnected`): a board with unrouted copper fails its route
+   stage, so every intermediate state of the AI's routing fails with its to-do list.
+5. **Meeting at a pad:** two pieces each ending inside the allowed pad and leaving it in different directions meet at
+   the pad, even where a wide track's copper merges just past a small pad's edge.
+6. **Arc corners:** not in step 5's vocabulary; `Angles(extra=)` is the one opt-in.
+7. **The bend's minimum** is a fab-profile setting `Fab(min_bend_deg=)`; absent, 90° (owner, §0.7).
+
+### 24.9 Seams for builder B
+
+- **`draw`/`rip`:** `pcbc_judge::Judge::{new, apply(Change), findings, open}` and `pcbc_stage::copper::{placed,
+  load}` give draw the judge in milliseconds; `pcbc_judge::lines::{track_line, via_line}` write core lines that the
+  language reads back; `pcbc_model::copper` is the vocabulary; a drawn line's findings are the judge's (draw refuses
+  only what the snapped copper breaks). The core file is edited as text, line by line (one primitive per line).
+- **Pair names:** the emitted net names come from `Input::net_names` (place) and the route stage's map; B renames a
+  Pair's two nets to KiCad's suffixes there and maps back in every report; the pair rules (`diff_pair_gap (min)(max)`,
+  `diff_pair_uncoupled`, skew by `inDiffPair`, KAT 5a) go beside `pcbc-judge::dru`'s.
+- **Measurements:** `pcbc route --json` and `pcbc judge --json` carry every number a table needs; the slow tier's
+  KiCad tests are the pattern.

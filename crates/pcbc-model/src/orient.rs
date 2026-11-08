@@ -239,6 +239,7 @@ mod tests {
                     unit: 1,
                     optional: false,
                     role: None,
+                    power_undirected: false,
                 })
                 .collect(),
             pads: pads.iter().map(|(n, x, y, w, h)| Pad::rect(n, "smd", (*x, *y), (*w, *h))).collect(),

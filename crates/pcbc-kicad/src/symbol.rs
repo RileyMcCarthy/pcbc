@@ -42,6 +42,12 @@ pub fn read_symbol_pins(text: &str) -> Result<SymbolPins, SymbolError> {
     if pins.is_empty() {
         return Err(SymbolError(format!("symbol {name:?} has no pins")));
     }
+    // easyeda2kicad records the part's `LCSC Part` and writes EasyEDA's one power type as `power_in` (`Pin::
+    // power_undirected`).
+    let easyeda = main.children("property").any(|p| p.arg(0) == Some("LCSC Part"));
+    for p in pins.iter_mut() {
+        p.power_undirected = easyeda && p.etype == "power_in";
+    }
     split_names.sort();
     split_names.dedup();
     Ok(SymbolPins { pins, split_names })
@@ -84,7 +90,7 @@ fn add_pin(pin: &Sexp, unit: u32, pins: &mut Vec<Pin>, split: &mut Vec<String>) 
         return;
     }
     let optional = OPTIONAL_NAMES.contains(&name.to_uppercase().as_str()) || etype == "no_connect";
-    pins.push(Pin { name, pads: vec![number.to_string()], etype, unit, optional, role: None });
+    pins.push(Pin { name, pads: vec![number.to_string()], etype, unit, optional, role: None, power_undirected: false });
 }
 
 /// The first symbol of a library file as the sheet draws it: every unit's pins (shared unit-0 pins on each), the box

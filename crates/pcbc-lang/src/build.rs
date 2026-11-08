@@ -1085,6 +1085,7 @@ fn passive(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
             unit: 0,
             optional: false,
             role: None,
+            power_undirected: false,
         };
         let def = PartDef {
             key: key.clone(),

@@ -194,12 +194,19 @@ pub struct Pin {
     pub optional: bool,
     /// Its role from the datasheet (`pin_roles=`), when `part.star` declares one.
     pub role: Option<PinRole>,
+    /// The symbol is easyeda2kicad's (it records an `LCSC Part`), which writes EasyEDA's one `power` pin type as
+    /// `power_in` (easyeda2kicad 1.0.1, `kicad/export_kicad_symbol.py`, `ee_pin_type_to_ki_pin_type`;
+    /// https://github.com/uPesy/easyeda2kicad.py): such a `power_in` says the pin is a power pin, not which way its
+    /// current flows. A converter's output reads `power_in` so (the TPS63001's VOUT).
+    #[serde(default)]
+    pub power_undirected: bool,
 }
 
 impl Pin {
-    /// What the pin does: its declared role, else the one its symbol's electrical type states; None when neither says.
+    /// What the pin does: its declared role, else the one its symbol's electrical type states; None when neither says
+    /// (an easyeda2kicad `power_in` states no direction: `power_undirected`).
     pub fn effective_role(&self) -> Option<PinRole> {
-        self.role.or_else(|| PinRole::of_etype(&self.etype))
+        self.role.or_else(|| if self.power_undirected && self.etype == "power_in" { None } else { PinRole::of_etype(&self.etype) })
     }
 }
 

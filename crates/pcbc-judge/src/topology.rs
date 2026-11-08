@@ -197,12 +197,12 @@ impl<'a> Net<'a> {
 }
 
 fn pad_info(j: &Judge, name: &str) -> Option<PadInfo> {
-    let p = j.scene.board.pads.iter().find(|p| p.name() == name)?;
+    let p = j.scene.pad(name)?;
     Some(PadInfo { pad: name.to_string(), at: (mm(p.at.0), mm(p.at.1)), layers: p.layers.clone() })
 }
 
 fn nearest(j: &Judge, a: &[String], b: &[String]) -> Option<(String, String, f64)> {
-    let c = |n: &str| j.scene.board.pads.iter().find(|p| p.name() == n).map(|p| p.at);
+    let c = |n: &str| j.scene.pad(n).map(|p| p.at);
     let mut best: Option<(String, String, f64)> = None;
     for x in a {
         for y in b {
@@ -421,7 +421,7 @@ fn tees(j: &Judge, net: &Net<'_>, facts: &mut Vec<Fact>) -> BTreeMap<usize, Regi
         let Some(p) = hit.first().copied() else { continue };
         // The tee point within the station's span of every pad's centre (owner, 2026-10-18).
         for pad in &t.pads {
-            if let Some(c) = j.scene.board.pads.iter().find(|x| x.name() == *pad).map(|x| x.at) {
+            if let Some(c) = j.scene.pad(pad).map(|x| x.at) {
                 let (dx, dy) = (i128::from(p.0 - c.0), i128::from(p.1 - c.1));
                 if dx * dx + dy * dy > i128::from(t.span) * i128::from(t.span) {
                     let d = ((dx * dx + dy * dy) as f64).sqrt();

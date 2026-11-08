@@ -194,14 +194,14 @@ impl Scene {
             max_r: 0,
         };
         for (k, p) in board.pads.iter().enumerate() {
-            let item = s.pad(k, p, n);
+            let item = s.pad_item_of(k, p, n);
             let id = s.insert(item);
             s.pad_item.entry(p.name()).or_default().push(id);
         }
         s
     }
 
-    fn pad(&self, k: usize, p: &PlacedPad, n: &Numbers) -> Item {
+    fn pad_item_of(&self, k: usize, p: &PlacedPad, n: &Numbers) -> Item {
         let mut exact = p.exact;
         let copper: Vec<Shape> = p
             .copper
@@ -349,6 +349,14 @@ impl Scene {
             self.remove(*i);
         }
         ids
+    }
+
+    /// A placed pad by `REF.PAD` (an index lookup, never a scan).
+    pub fn pad(&self, name: &str) -> Option<&PlacedPad> {
+        self.pad_item.get(name)?.iter().find_map(|i| match self.item(*i).map(|x| &x.what) {
+            Some(What::Pad(k)) => self.board.pads.get(*k),
+            _ => None,
+        })
     }
 
     /// The live pads on a net.

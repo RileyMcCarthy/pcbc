@@ -2273,3 +2273,107 @@ incremental judgement to equal a full re-judge after every step.
   `diff_pair_uncoupled`, skew by `inDiffPair`, KAT 5a) go beside `pcbc-judge::dru`'s.
 - **Measurements:** `pcbc route --json` and `pcbc judge --json` carry every number a table needs; the slow tier's
   KiCad tests are the pattern.
+
+### 24.10 Step 5 as built (builder A)
+
+Built 2026-11-07/08 on §24. Logs: the session's `verify/rust5/builder-a/` (`fast2.log`, `slow2.log`, `clippy.log`,
+`mutations.log`, `mutations2.log`, `mut.py`, `judge_scale.log`, `m5.sh`, `table5.py`, `measure/`).
+
+**What exists.** `pcbc-geom` (exact predicates, `Bins` moved from place); `pcbc-model::{copper, placed}`, the board's
+`Segment`/`Via`/`Zone`/`Group` primitives and its `stackup`, a pad's angle, layers and drill, `Fab(min_bend_deg=)`;
+`Track()`, `Via()`, `Angles()` in `pcbc lang` and `pcbc explain`; `pcbc-place` writes `Output::placed`; `pcbc-judge`
+(`numbers`, `scene`, `judge`, `topology`, `dru`, `verdicts`, `lines`); `pcbc-ext`'s DRC with `--refill-zones` and
+unconnected items one by one; `pcbc-stage::copper` (the placement cache, `judge`, the route stage) with KiCad's board
+judgement shared with place (`place::judge_files`); `pcbc judge` (`pcbc.judge/1`) and `pcbc route` (`pcbc.route/1`).
+
+**What differs from §24, and why.**
+- **KiCad drops a rules file it cannot parse, whole and silently** (KiCad 10.0.6, measured): an unknown constraint
+  (`track_angle`) removed every rule of the file, the canary included. Every `.kicad_dru` pcbc writes (place's too) now
+  starts with a canary (`pcbc_canary`: an assertion that fails on one footprint, at warning); a report without it is
+  `place.rules_dropped`/`route.rules_dropped` and KiCad's judgement counts as not run. **KiCad 10.0.6 has no
+  `track_angle`** (`kat_track_angle_is_no_kicad_10_constraint`), so the bend is pcbc's alone; it has
+  `track_segment_length`, which pcbc writes only if the owner gives a minimum leg (question 3).
+- **`via_dangling` needs `(severity error)`**: without the clause KiCad keeps its built-in warning (measured; KAT 4's
+  rule carried the clause). The rule writes it.
+- **KiCad's length counts each via's barrel**, top of the upper copper to the bottom of the lower (30 mm of track and two
+  vias read 33.16 mm on KiCad's default 1.6 mm stack; 21.07 mm with a 1.07 mm stack written). Every board now carries
+  the fab profile's stack as its `(stackup …)` (copper and dielectrics with their material and permittivity), and the
+  judge's Path length counts the same barrels from the same stack, so the two agree by construction.
+- **Clearance rules by item kind.** A class pair's rule is two: copper to copper (no pad) at the class number, and copper
+  to a pad at the class number where it is over the fab's pad-to-track floor; two pads are never judged by a copper rule
+  (pads of two parts are placement's rule, a part's own pins compile's). A floor rule `copper_to_pad` holds the fab's
+  pad-to-track clearance. (KiCad's last matching rule wins, so a class rule matching two pads would have overridden
+  placement's pad rules.)
+- **KiCad reports a short as `shorting_items`**, not `clearance`: the route stage reads both as clearance findings of
+  their nets, which is what the judge's clearance of 0 is (`kicad_reads_the_rules_and_agrees_with_the_judge`).
+- **Meeting at a pad.** As designed (§24.4): each piece has an end in the region and they leave it in different
+  directions. Two links leaving a shared station pad along one axis meet outside it (the test that pins it was added
+  when a mutation showed the rule unguarded).
+- **A net's clearance verdict passes only on a finished net** (no open item on it) with KiCad's DRC run on the copper;
+  any clearance finding on it fails it at once.
+- **Widths.** An omitted `width=` lays the link's compiled governing width (the exact impedance width where it has one,
+  judged against the band); a link that asks no width (no current, no impedance) is at the fab's narrowest track
+  (direction §5b, the class floor); a link whose width compile does not derive must write one (`copper.width_unknown`).
+  A legal pad neck is a note (`judge.neck`, every neck listed) and goes in the link's neck group, kept out of its width
+  rule.
+- **Segments meet** where they cross properly or a point of one lies on the other (a mutation showed the collinear test
+  inside the segment predicate was redundant with that; it is gone).
+
+**KATs** (`pcbc-stage/tests/kat.rs`, slow tier, boards written by hand; each rule's text from `pcbc_judge::dru`'s own
+function): class-pair clearance with `(layer outer)`/`(layer inner)` and a class with itself; the copper and pad
+variants and the pad floor (two pads untouched); width by group and layer, and a band's max; layers by group; 0/45/90
+with a declared direction (26.565° passes only with `(2, 1)`); `via_count` and `length` by group (the group's own vias
+and copper, not the net's; the barrels counted); `via_dangling` at error; the via's hole numbers after a larger general
+rule (the last matching rule wins); `track_angle` absent. All eight pass on kicad-cli 10.0.6.
+
+**Measurements** (2026-11-08, KiCad 10.0.6, release build, machine shared; `m5.sh`, `table5.py`). The boards as placed,
+no copper drawn (every link open: the AI's to-do list); the route stage with KiCad.
+
+| Board | `pcbc judge` wall s, placed / reused | load, placement, judge ms (reused) | open links / nets | route: KiCad DRC (besides silk) | unconnected | rules read | route wall s |
+|---|---|---|---|---|---|---|---|
+| blinky | 0.21 / 0.00 | 5, 0.1, 0.1 | 0 / 1 | `isolated_copper` 1 (the GND plane joins nothing yet) | 1 | yes | 1.26 |
+| buck | 0.10 / 0.01 | 6, 0.1, 0.2 | 7 / 7 | none | 22 | yes | 1.09 |
+| c3_usb | 0.22 / 0.01 | 12, 0.3, 0.6 | 8 / 11 | none | 76 | yes | 1.31 |
+| node | 0.90 / 0.02 | 18, 0.4, 0.9 | 9 / 17 | none | 107 | yes | 2.72 |
+| DS2 copy | 0.13 / 0.01 | 10, 0.3, 0.3 | 2 / 24 | none | 50 | yes | 1.14 |
+| waist copy | 1.97 / 0.09 | 87, 1.5, 3.2 | 11 / 149 | none | 499 (KiCad's cap) | yes | 3.55 |
+| synthetic (252 parts) | 7.79 / 0.04 | 29, 0.8, 5.8 | 0 / 110 | none | 499 (cap) | yes | 9.73 |
+
+(The only DRC findings besides these are the library-silk `lib_footprint_mismatch` warnings §20 explains.) The judge
+with copper (`judge_scale`, the synthetic board with every net's pads joined by an octile track each: 502 tracks, 937
+legs, 14,930 findings): a full judgement 57.5 ms; an edit (a track removed and put back, re-judged incrementally) at most
+5.7 ms, and the judgement after the edits equals the full one. A first measurement found the net rules finding pads by
+scanning the board (718 ms on the unrouted synthetic board); they look them up by name now (5.8 ms).
+
+**Test tiers.** Fast `cargo test --workspace`: 357 passed, 22 ignored, 61 s wall under the lock (`fast2.log`). Slow
+`cargo test --release --workspace -- --ignored`: 22 passed, 157 s (`slow2.log`; the KATs, the route stage with KiCad,
+the route gen's fixed point, `judge_scale`). Clippy `--workspace --all-targets -D warnings` clean.
+
+**Mutations** (`mut.py` on a `git archive` copy, the repo untouched; `mutations.log`, `mutations2.log`): 34 mutants over
+the geometry, every judge rule, incremental judging, the verdicts, the rules' texts (by the KATs), the stage's canary
+and short reading, and the language's refusals. The first run caught 31; the three it missed were a redundant predicate
+(removed), a via's hole judged only alongside its land (a test now puts a track where the land clears and the hole does
+not), and two links running together out of a pad (a test now isolates it). The rerun caught all three: 34 of 34.
+
+**Open.**
+- Pairs: KiCad names, the pair rules (`diff_pair_gap (min)(max)`, `diff_pair_uncoupled`, skew by `inDiffPair`, KAT 5a),
+  a Pair's `vias_max`, its skew verdict: builder B's (§24.9).
+- A Bus's skew is time per layer velocity: verify's. The impedance verdict states the widths as evidence and fails on a
+  breach; the reference plane under the track is not judged here (KiCad fills it; openEMS at verify).
+- Pour joints (a station's joint to its plane sized for its draw) and thermal arrays: pattern copper and padne, not step
+  5.
+- A plane with nothing joined to it is KiCad's `isolated_copper` warning (blinky); left as KiCad's fact.
+
+**Questions for the owner** (in addition to §24.8, each with the default the build proceeds on).
+8. **The meeting rule's one approximation** (§24.4): pieces that each end in the allowed pad and leave it in different
+   directions meet at the pad, even where wide copper merges just past a small pad's edge. Default: as built.
+9. **A clearance verdict on a net still open** stays `not_checked`, however clean its copper so far. Default: as built.
+10. **A minimum leg**: KiCad 10 has `track_segment_length`; pcbc writes it only with an owner number (question 3).
+
+**For builder B.** `pcbc_stage::copper::{judge, placed, placement_key}` give draw the board and the judge in
+milliseconds (the placement reused while its key holds); `pcbc_judge::resolve` turns parsed lines into `RTrack`/`RVia`,
+`Judge::apply(Change { remove: ids, tracks, vias })` re-judges, `Judge::facts()`/`open()` say what it found;
+`pcbc_judge::lines::{track_line, via_line}` write core lines that read back (`a_copper_line_reads_back`); a link's
+stations' pads are `Numbers::links[k].{from, to}` with their centres in `PlacedBoard::pads`; the route stage's
+`names` map (KiCad's net names) is where a Pair's two nets get KiCad's suffixes, and `pcbc_judge::dru` is where its rules
+go, each with a KAT beside `kat.rs`'s.

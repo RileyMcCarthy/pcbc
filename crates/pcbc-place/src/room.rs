@@ -293,6 +293,14 @@ impl Scene {
         f64::from(u8::from(self.ref_spot(i, pose).is_none())) + covered.len() as f64
     }
 
+    /// The box a derived outline's free sides must hold for every reserved spot to print: each spot with its ink to a
+    /// routed edge (`ref_spot` holds a spot that far inside the sides it knows). A free side is not known while the
+    /// draft is made, so the outline grows to the spots, and the outline pasted into the core finds the same ones.
+    pub fn ref_reach(&self) -> Option<Rect> {
+        let room = self.refs.as_ref()?;
+        room.reserved.extent().map(|r| r.grown(room.edge - room.half))
+    }
+
     /// Reserve part `i`'s spot at its committed pose.
     pub(crate) fn reserve_ref(&mut self, i: usize) {
         let Some(pose) = self.poses[i] else { return };

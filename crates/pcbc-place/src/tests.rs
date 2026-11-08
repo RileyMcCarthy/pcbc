@@ -333,8 +333,9 @@ fn a_decap_drafts_where_its_loop_is_smallest() {
     let (feet, _) = crate::foot::feet(&design);
     let mut scene = crate::scene::Scene::new(feet, Vec::new(), None, nm(0.2));
     let (dec, _) = crate::engine::bind(&core, &scene);
-    let (slots, rank) = crate::engine::schedule(&scene, &dec, scene.feet.len());
-    let obj = crate::objective::Physics::new(&design, compiled.as_ref(), &scene, &rank);
+    let decoupling = crate::decoupling::Decoupling::of(&design, compiled.as_ref(), &scene);
+    let (slots, rank) = crate::engine::schedule(&scene, &dec, scene.feet.len(), &decoupling);
+    let obj = crate::objective::Physics::new(&design, &scene, &rank, decoupling);
     let c = scene.feet.iter().position(|f| f.reference == "C1").unwrap();
     for s in &slots {
         let crate::engine::Slot::One(i) = s else { continue };
@@ -390,7 +391,7 @@ fn a_rails_budget_judges_the_decap_loop() {
     let u = scene.feet.iter().position(|f| f.reference == "U1").unwrap();
     scene.commit(u, pose(&out, "U1"));
     let rank: Vec<usize> = (0..scene.feet.len()).collect();
-    let obj = crate::objective::Physics::new(&design, compiled.as_ref(), &scene, &rank);
+    let obj = crate::objective::Physics::new(&design, &scene, &rank, crate::decoupling::Decoupling::of(&design, compiled.as_ref(), &scene));
     let c = scene.feet.iter().position(|f| f.reference == "C1").unwrap();
     let sc = obj.measure(&scene, c, &pose(&out, "C1"), None);
     assert!(sc.loop_fails == 0 && (sc.loop_nh - c1.nh.unwrap()).abs() < 1e-9, "{sc:?} {c1:?}");
@@ -565,7 +566,7 @@ Rail("VIN", nominal = 5, tol_pct = 5, source = "x")"#;
     let (feet, _) = crate::foot::feet(&design);
     let scene = crate::scene::Scene::new(feet, core.keepouts.clone(), None, nm(0.2));
     let rank: Vec<usize> = (0..scene.feet.len()).collect();
-    let obj = crate::objective::Physics::new(&design, compiled.as_ref(), &scene, &rank);
+    let obj = crate::objective::Physics::new(&design, &scene, &rank, crate::decoupling::Decoupling::of(&design, compiled.as_ref(), &scene));
     let name = |l: &(usize, usize)| format!("{}.{}", scene.feet[l.0].reference, scene.feet[l.0].pads[l.1].pin.clone().unwrap());
     let loads: Vec<String> = obj.loads.get("3V3").unwrap().iter().map(name).collect();
     assert_eq!(loads, ["U1.VDD"], "U2.VOUT is the rail's source");
@@ -924,11 +925,45 @@ fn the_record_reads_the_plane_against_the_final_outline() {
         scene.commit(i, pose(&out, r));
     }
     let rank: Vec<usize> = (0..scene.feet.len()).collect();
-    let mut obj = crate::objective::Physics::new(&design, compiled.as_ref(), &scene, &rank);
+    let mut obj = crate::objective::Physics::new(&design, &scene, &rank, crate::decoupling::Decoupling::of(&design, compiled.as_ref(), &scene));
     let c = scene.feet.iter().position(|f| f.reference == "C1").unwrap();
     let p = pose(&out, "C1");
     assert!(obj.decap_loop(&scene, c, &p).best.is_some());
     obj.set_outline(Some(pcbc_model::layout::Rect::new(nm(40.0), nm(40.0), nm(50.0), nm(50.0))));
     let got = obj.decap_loop(&scene, c, &p);
     assert!(got.best.is_none() && got.refused.iter().any(|r| r.contains("has no copper")), "{got:?}");
+}
+
+/// Each decap is drafted straight after a load of its rail (owner, 2026-11-07, docs/rust-architecture.md §23 #31): the
+/// decaps are dealt to the loads in base order, each to the load with the fewest so far (a relation decap counting for
+/// the load its line names), ties to the load scheduled first; a relation decap keeps its relation's place. Fails when
+/// the decaps keep their base places (after U2, which then crowds U1's pin first) or are dealt otherwise.
+#[test]
+fn each_decap_is_drafted_straight_after_a_load_of_its_rail() {
+    let extra = r#"OUT2 = Net("OUT2")
+IC("U2", VDD = V3, GND = GND, IN = SIG, OUT = OUT2)
+Capacitor("C2", "100nF", package = "0402", mpn = "X", lcsc = "C2", p1 = V3, p2 = GND)
+Capacitor("C3", "100nF", package = "0402", mpn = "X", lcsc = "C2", p1 = V3, p2 = GND)
+Capacitor("C4", "100nF", package = "0402", mpn = "X", lcsc = "C2", p1 = V3, p2 = GND)"#;
+    let core = "Place(\"C4\", to=\"U2.VDD\")\n";
+    let (design, compiled, _, core, _) = load(&board(extra, RAIL), core);
+    let (feet, _) = crate::foot::feet(&design);
+    let scene = crate::scene::Scene::new(feet, Vec::new(), None, nm(0.2));
+    let (dec, _) = crate::engine::bind(&core, &scene);
+    let decoupling = crate::decoupling::Decoupling::of(&design, compiled.as_ref(), &scene);
+    let (slots, _) = crate::engine::schedule(&scene, &dec, scene.feet.len(), &decoupling);
+    let order: Vec<&str> = slots
+        .iter()
+        .map(|s| match s {
+            crate::engine::Slot::One(i) => scene.feet[*i].reference.as_str(),
+            crate::engine::Slot::Group(..) => panic!("no edge part here"),
+        })
+        .collect();
+    assert_eq!(order, ["U1", "C1", "C2", "U2", "C3", "C4", "J1", "R1"]);
+    // The draft serves what the deal meant: each load its own decaps, C4 at U2.
+    let (out, _) = run(&board(extra, RAIL), "Place(\"U1\", at=(10, 10))\nPlace(\"C4\", to=\"U2.VDD\")\n");
+    let served: std::collections::BTreeMap<&str, &Vec<String>> =
+        out.record.loads.iter().map(|l| (l.pin.as_str(), &l.decaps)).collect();
+    assert_eq!(served["U1.VDD"], &vec!["C1".to_string(), "C2".to_string()], "{served:?}");
+    assert_eq!(served["U2.VDD"], &vec!["C3".to_string(), "C4".to_string()], "{served:?}");
 }

@@ -292,6 +292,26 @@ pub fn grown(prov: &(Rect, BTreeMap<Side, SideWhy>), scene: &Scene, fids: &[usiz
     o
 }
 
+/// A derived outline's free sides hold every reference's reserved spot with its ink to the edge (`Scene::ref_reach`),
+/// rounded outward to the grid: a free side is not known while the draft is made, so the room searched past it, and
+/// the outline pasted into the core (declared) finds the same spots. Fixed and declared sides stay.
+pub fn hold_refs(mut o: Rect, why: &BTreeMap<Side, SideWhy>, reach: Option<Rect>) -> Rect {
+    let Some(r) = reach else { return o };
+    for s in SIDES {
+        if !matches!(why.get(&s), Some(SideWhy::Fit)) {
+            continue;
+        }
+        let line = grid_toward(r.side(s), sign(s) as i32);
+        match s {
+            Side::Left => o.x0 = o.x0.min(line),
+            Side::Right => o.x1 = o.x1.max(line),
+            Side::Top => o.y0 = o.y0.min(line),
+            Side::Bottom => o.y1 = o.y1.max(line),
+        }
+    }
+    o
+}
+
 /// A fiducial whose centre stands nearer an edge than the fab's rule.
 pub fn edge_fact(name: &str, at: (Nm, Nm), rule: &FiducialRule, ins: Nm) -> Fact {
     Fact::error(

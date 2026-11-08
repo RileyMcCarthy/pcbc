@@ -186,13 +186,11 @@ impl Scene {
     fn keepout_hits(&self, i: usize, pose: &Pose, court: &Rect, out: &mut Vec<Blocker>) {
         for (k, _) in self.keepout_bins.overlapping(&court.grown(1)) {
             let ko = &self.keepouts[k];
-            let hit = if ko.blocks_footprints() {
-                ko.rect.overlaps(court)
-            } else if ko.no.contains(&KeepoutWord::Pads) {
-                self.feet[i].pads.iter().any(|p| ko.rect.overlaps(&p.world_copper(pose)))
-            } else {
-                false
-            };
+            // A keepout that bars footprints holds the courtyard out, as KiCad's rule area does; one that bars pads
+            // holds every pad's copper out.
+            let f = &self.feet[i];
+            let hit = (ko.blocks_footprints() && ko.rect.overlaps(&pose.place_rect(&f.courtyard)))
+                || (ko.no.contains(&KeepoutWord::Pads) && f.pads.iter().any(|p| ko.rect.overlaps(&p.world_copper(pose))));
             if hit {
                 out.push(Blocker::Keepout(ko.name.clone()));
             }

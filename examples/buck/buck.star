@@ -48,8 +48,34 @@ Plane("GND", "B.Cu")
 # Every rail declares its voltage (direction §0.7). VIN is a Mean Well GST25A12 adapter (12 V, 2.08 A; the input
 # draws 0.926 A at 2 A out). The 5 V tolerance is the TPS54202's feedback reference alone (its divider resistors'
 # tolerance would add to it).
-Rail("VIN", nominal=12, tol_pct=3, source="Mean Well GST25A12-P1J, GST25A-SPEC (2026-04-03): DC voltage 12 V, voltage tolerance +-3.0 % (Note 4), rated current 2.08 A")
-Rail("5V", nominal=5, tol_pct=2.5, source="TI TPS54202 SLVSD26C (rev. 2026-02) section 5.5: VFB 0.581 / 0.596 / 0.611 V")
+# The rails' transient and ripple inputs (owner, 2026-11-07, docs/rust-architecture.md §23 #17), each from the TPS54202
+# datasheet's 5 V, 2 A reference design (Figure 7-1), which this board is (its EN divider and inductor are that design's).
+# VIN's load is the converter's high-side switch, whose current step and its edge time the datasheet does not state:
+# VIN's step_a=, step_ns= and transient_mv= are not written (rail.partial), nothing is invented.
+Rail(
+    "VIN",
+    nominal=12, tol_pct=3,
+    ripple_mv=400,
+    source=(
+        "nominal, tol_pct: Mean Well GST25A12-P1J, GST25A-SPEC (2026-04-03): DC voltage 12 V, voltage tolerance +-3.0 % (Note 4), rated current 2.08 A"
+        + "; ripple_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: input ripple voltage 400 mV"
+    ),
+)
+Rail(
+    "5V",
+    nominal=5, tol_pct=2.5,
+    ripple_mv=30,
+    transient_mv=250,
+    step_a=1.5,
+    step_ns=6000,
+    source=(
+        "nominal, tol_pct: TI TPS54202 SLVSD26C (rev. 2026-02) section 5.5: VFB 0.581 / 0.596 / 0.611 V"
+        + "; ripple_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: output voltage ripple 30 mVpp"
+        + "; transient_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: transient response, 1.5 A load step, dVOUT = +-5 % (7.2.3.5.2: 0.05 x 5 V = 0.25 V)"
+        + "; step_a: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: transient response, 1.5 A load step"
+        + "; step_ns: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Figures 7-10 and 7-11 Transient Response: load steps at a slew rate of 250 mA/us, so Table 7-1's 1.5 A step takes 1.5 A / 0.25 A/us = 6 us"
+    ),
+)
 NetReq("SW", span_mm=6)
 # A switch node and a bootstrap node are not derived from the parts that drive them (an inductor on a switched pin; a
 # capacitor riding on SW): their peaks are written, as direction §0.7 says a switch node's is.

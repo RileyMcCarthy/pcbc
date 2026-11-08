@@ -30,6 +30,11 @@ fn land() -> pcbc_place::FiducialLand {
     pcbc_place::FiducialLand { text: pcbc_lang::stdlib_footprint(&file).unwrap().to_string(), file }
 }
 
+fn load_core(l: &Loaded) -> pcbc_model::layout::LayoutCore {
+    let text = std::fs::read_to_string(l.dir.join("layout.core.star")).unwrap();
+    pcbc_lang::layout_from_text(&l.dir, &text).core
+}
+
 fn place(l: &Loaded, core_text: &str) -> pcbc_place::Output {
     let load = pcbc_lang::layout_from_text(&l.dir, core_text);
     assert!(load.facts.is_empty(), "{:?}", load.facts);
@@ -182,10 +187,25 @@ fn the_examples_hold_what_refutation_round_4_found() {
             assert!((-1e-9..0.05).contains(&least), "{name}: {} stands {least} mm in", p.reference);
         }
         if ["c3_usb", "node"].contains(&name) {
-            assert_eq!(out.record.outline.as_ref().unwrap().sides["left"], "keepout ANTENNA", "{name}");
-            assert_eq!(o.x0, 0, "{name}");
+            // The antenna's keep-out as Espressif sizes it (§23 #24): the module's antenna area at the north-west
+            // corner, its tip on the west edge and its north side on the north edge (no board past either), and the
+            // guide's 15 mm clearance along the west edge south of it, where no courtyard stands.
+            let sides = &out.record.outline.as_ref().unwrap().sides;
+            assert_eq!((sides["left"].as_str(), sides["top"].as_str()), ("keepout ANTENNA_CLEAR", "keepout ANTENNA"), "{name}");
+            assert_eq!((o.x0, o.y0), (0, 0), "{name}");
+            let u1 = out.record.parts.iter().find(|p| p.reference == "U1").unwrap().courtyard.unwrap();
+            assert_eq!((u1.0, u1.1), (0.0, 0.0), "{name}: the module's antenna tip and north side on the edges");
+            let ant = load_core(&l).keepouts.into_iter().map(|k| (k.name.clone(), k)).collect::<std::collections::BTreeMap<_, _>>();
+            let (a, c) = (ant["ANTENNA"].rect, ant["ANTENNA_CLEAR"].rect);
+            assert!(ant["ANTENNA_CLEAR"].no.contains(&pcbc_model::layout::KeepoutWord::Footprints), "{name}");
+            let m = pcbc_model::layout::nm;
+            assert_eq!((a.x1 - a.x0, c.x1 - c.x0), (m(5.4), m(5.4)), "{name}: the antenna area's depth (datasheet Figure 11-1)");
+            assert_eq!((a.y1, c.y0, c.y1 - c.y0), (m(u1.3), m(u1.3), m(15.0)), "{name}: the 15 mm clearance past the antenna's side");
             for p in &out.record.parts {
-                assert!(p.courtyard.unwrap().0 >= 0.0, "{name}: {} past the antenna's edge", p.reference);
+                let pc = p.courtyard.unwrap();
+                assert!(pc.0 >= 0.0 && pc.1 >= 0.0, "{name}: {} past the antenna's edge", p.reference);
+                let pr = pcbc_model::layout::Rect::of_mm(pc.0, pc.1, pc.2, pc.3);
+                assert!(!pr.overlaps(&c), "{name}: {} stands in the antenna's clearance", p.reference);
             }
             let pins: Vec<&str> = out.record.loads.iter().map(|l| l.pin.as_str()).collect();
             assert!(pins.contains(&"U1.3V3") && pins.contains(&"U2.VIN"), "{name}: {pins:?}");
@@ -259,5 +279,45 @@ fn the_examples_hold_what_refutation_round_4_found() {
             assert_eq!(v.stage, pcbc_model::Stage::Place, "{v:?}");
             assert_eq!(v.status, pcbc_model::Status::Pass, "{v:?}");
         }
+    }
+}
+
+/// The examples' rails carry the transient inputs their parts' datasheets give (owner, 2026-11-07, §23 #17), each cited
+/// with its URL and table, and nothing the datasheets do not give: buck's 5 V budget is derived from the TPS54202's
+/// reference design (250 mV over a 1.5 A step in 6 us: 1000 nH); every rail with a load misses only what no datasheet
+/// states (the load step's edge time on the ESP32's rails; VIN's step and transient), so its decaps stay not_checked
+/// and each load's record states no budget. Fails when a number is dropped, invented, or loses its citation.
+#[test]
+fn the_examples_rails_carry_their_datasheets_transient_inputs() {
+    use pcbc_model::compiled::Outcome;
+    let missing = |l: &Loaded, net: &str| -> Vec<String> {
+        match &l.compiled.as_ref().unwrap().rails.iter().find(|r| r.net == net).unwrap().loop_max_nh {
+            Outcome::NotDerived { missing, .. } => missing.clone(),
+            o => vec![format!("{o:?}")],
+        }
+    };
+    let buck = load("buck");
+    let five = buck.compiled.as_ref().unwrap().rails.iter().find(|r| r.net == "5V").unwrap();
+    let d = five.loop_max_nh.derived().expect("5V's budget");
+    assert!((d.value - 1000.0).abs() < 1e-9, "{d:?}");
+    assert!(d.inputs.iter().all(|i| i.from.contains("https://www.ti.com/lit/ds/symlink/tps54202.pdf")), "{d:?}");
+    assert_eq!(missing(&buck, "VIN"), ["Rail(transient_mv=)", "Rail(step_a=)", "Rail(step_ns=)"]);
+    for name in ["c3_usb", "node"] {
+        let l = load(name);
+        for net in ["3V3", "VBUS"] {
+            assert_eq!(missing(&l, net), ["Rail(step_ns=)"], "{name} {net}");
+        }
+        let src = l
+            .design
+            .spec
+            .iter()
+            .find(|r| matches!(&r.subject, pcbc_model::Subject::Rail { net } if net == "3V3"))
+            .and_then(|r| r.cite.clone())
+            .unwrap_or_default();
+        for cite in ["Table 6-4", "Table 6-2", "esp32-c3-mini-1_datasheet_en.pdf", "AP2112.pdf"] {
+            assert!(src.contains(cite), "{name}: 3V3's source lacks {cite}: {src}");
+        }
+        let out = place(&l, &std::fs::read_to_string(l.dir.join("layout.core.star")).unwrap());
+        assert!(out.record.loads.iter().all(|ld| ld.limit_nh.is_none()), "{name}");
     }
 }

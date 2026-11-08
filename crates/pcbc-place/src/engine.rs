@@ -5,11 +5,12 @@
 //! so gen's lines pasted into the core are a fixed point.
 
 use crate::attach::{around, candidates, dock, Hit, Target};
+use crate::decoupling::Decoupling;
 use crate::foot::Foot;
 use crate::objective::{Objective, Relation};
 use crate::scene::{Blocker, Scene};
 use pcbc_model::layout::{
-    grid_nearest, grid_toward, mm_text, Anchor, BoxTerm, LayoutCore, Nm, Pose, Rect, Side, Turn, GRID_NM,
+    grid_nearest, grid_toward, mm_text, Anchor, BoxTerm, LayoutCore, Nm, Pose, Rect, Side, Turn,
 };
 use pcbc_model::{Design, Fact, NetKind, Span};
 use std::collections::{BTreeMap, BTreeSet};
@@ -193,12 +194,100 @@ pub enum Slot {
 }
 
 /// The schedule, from the circuit and the core's relations only (never from whether a line is a lock): parts by
-/// numbered pad count descending, then reference; each `to=` part after its target; an edge part's `to=` tree with it.
-/// Returns the slots and each foot's rank (its position in the pass).
-pub fn schedule(scene: &Scene, decisions: &[Decision], parts: usize) -> (Vec<Slot>, Vec<usize>) {
+/// numbered pad count descending, then reference; each `to=` part after its target; an edge part's `to=` tree with it;
+/// and each decap straight after a load of its rail (`deal`), so the parts that crowd a load's pin cannot take the
+/// decap's spot first (owner, 2026-11-07, §23 #31). Returns the slots and each foot's rank (its position in the pass).
+pub fn schedule(scene: &Scene, decisions: &[Decision], parts: usize, decoupling: &Decoupling) -> (Vec<Slot>, Vec<usize>) {
     let numbered = |i: usize| scene.feet[i].pads.iter().filter(|p| !p.number.is_empty()).count();
     let mut base: Vec<usize> = (0..parts).collect();
     base.sort_by(|a, b| numbered(*b).cmp(&numbered(*a)).then(scene.feet[*a].reference.cmp(&scene.feet[*b].reference)));
+    let dealt = dealt_decaps(&base, decisions, decoupling);
+    base.retain(|i| !dealt.contains(i));
+    let slots = order(&base, decisions, parts);
+    let after = deal(&slots, &dealt, decisions, decoupling);
+    let mut out = Vec::with_capacity(slots.len() + dealt.len());
+    for s in slots {
+        let feet: Vec<usize> = match &s {
+            Slot::One(i) => vec![*i],
+            Slot::Group(e, ms) => std::iter::once(*e).chain(ms.iter().copied()).collect(),
+        };
+        out.push(s);
+        for f in feet {
+            out.extend(after.get(&f).into_iter().flatten().map(|d| Slot::One(*d)));
+        }
+    }
+    let mut rank = vec![usize::MAX; scene.feet.len()];
+    let mut k = 0;
+    for s in &out {
+        match s {
+            Slot::One(i) => {
+                rank[*i] = k;
+                k += 1;
+            }
+            Slot::Group(e, ms) => {
+                rank[*e] = k;
+                k += 1;
+                for m in ms {
+                    rank[*m] = k;
+                    k += 1;
+                }
+            }
+        }
+    }
+    (out, rank)
+}
+
+/// The decaps the schedule deals to a load, in base order: every decap whose rail has a load, but one that is a
+/// relation's own part or target, or an edge part (the core's line orders those).
+fn dealt_decaps(base: &[usize], decisions: &[Decision], decoupling: &Decoupling) -> Vec<usize> {
+    let targeted: BTreeSet<usize> =
+        decisions.iter().filter_map(|d| d.relation.as_ref()).flat_map(|r| r.target.iter().map(|t| t.0)).collect();
+    base.iter()
+        .copied()
+        .filter(|i| {
+            decoupling.decaps.get(i).is_some_and(|d| decoupling.loads.get(&d.rail).is_some_and(|l| !l.is_empty()))
+                && decisions[*i].relation.is_none()
+                && !matches!(decisions[*i].how, How::Edge { .. })
+                && !targeted.contains(i)
+        })
+        .collect()
+}
+
+/// Each dealt decap to a load of its rail: the load with the fewest decaps so far (a relation decap whose target pin
+/// is the load counts for it), ties to the load scheduled first; the decaps in base order. The objective's first
+/// physics tier spreads decaps over the loads the same way, so a decap drafted after its load finds that load the
+/// placed one with fewest decaps. Returns foot → the decaps drafted straight after it.
+fn deal(slots: &[Slot], dealt: &[usize], decisions: &[Decision], decoupling: &Decoupling) -> BTreeMap<usize, Vec<usize>> {
+    let order: Vec<usize> = slots
+        .iter()
+        .flat_map(|s| match s {
+            Slot::One(i) => vec![*i],
+            Slot::Group(e, ms) => std::iter::once(*e).chain(ms.iter().copied()).collect(),
+        })
+        .collect();
+    let at: BTreeMap<usize, usize> = order.iter().enumerate().map(|(k, f)| (*f, k)).collect();
+    let mut count: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+    for (i, d) in decisions.iter().enumerate() {
+        let (Some(r), Some(c)) = (&d.relation, decoupling.decaps.get(&i)) else { continue };
+        let loads = decoupling.loads.get(&c.rail).map(Vec::as_slice).unwrap_or(&[]);
+        if let Some(l) = r.target.iter().find(|t| loads.contains(t)) {
+            *count.entry(*l).or_default() += 1;
+        }
+    }
+    let mut after: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for &c in dealt {
+        let rail = &decoupling.decaps[&c].rail;
+        let mut loads: Vec<(usize, usize)> = decoupling.loads[rail].iter().copied().filter(|l| at.contains_key(&l.0)).collect();
+        loads.sort_by_key(|l| (at[&l.0], l.1));
+        let Some(l) = loads.into_iter().min_by_key(|l| (count.get(l).copied().unwrap_or(0), at[&l.0], l.1)) else { continue };
+        *count.entry(l).or_default() += 1;
+        after.entry(l.0).or_default().push(c);
+    }
+    after
+}
+
+/// Slots for `base` (parts in base order): each `to=` part after its target, an edge part's `to=` tree with it.
+fn order(base: &[usize], decisions: &[Decision], parts: usize) -> Vec<Slot> {
     let target = |i: usize| decisions[i].relation.as_ref().map(|r| r.target[0].0);
     let root = |i: usize| {
         let mut j = i;
@@ -214,7 +303,7 @@ pub fn schedule(scene: &Scene, decisions: &[Decision], parts: usize) -> (Vec<Slo
     };
     let edge = |i: usize| matches!(decisions[i].how, How::Edge { .. });
     let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-    for &i in &base {
+    for &i in base {
         let r = root(i);
         if r != i && edge(r) {
             groups.entry(r).or_default().push(i);
@@ -272,38 +361,24 @@ pub fn schedule(scene: &Scene, decisions: &[Decision], parts: usize) -> (Vec<Slo
             None => slots.push(Slot::One(i)),
         }
     }
-    for &i in &base {
+    for &i in base {
         emit(i, &mut done, &mut slots, &target, &in_group, &groups, 0);
     }
-    let mut rank = vec![usize::MAX; scene.feet.len()];
-    let mut k = 0;
-    for s in &slots {
-        match s {
-            Slot::One(i) => {
-                rank[*i] = k;
-                k += 1;
-            }
-            Slot::Group(e, ms) => {
-                rank[*e] = k;
-                k += 1;
-                for m in ms {
-                    rank[*m] = k;
-                    k += 1;
-                }
-            }
-        }
-    }
-    (slots, rank)
+    slots
 }
 
+/// Two courtyard reaches within this (nm) are alike: the edge-face tie, a measuring tolerance (owner preference,
+/// direction §4c "Measuring tolerances", 2026-11-07).
+pub const EDGE_FACE_TIE_NM: Nm = 1_000;
+
 /// The side an edge part faces in its own frame: the side its courtyard reaches farthest past its numbered pads'
-/// copper; two sides alike is a tie (None).
+/// copper; two sides alike (within `EDGE_FACE_TIE_NM`) is a tie (None).
 pub fn face(f: &Foot) -> Option<Side> {
     let p = f.pad_box()?;
     let c = &f.courtyard;
     let mut d = [(Side::Left, p.x0 - c.x0), (Side::Right, c.x1 - p.x1), (Side::Top, p.y0 - c.y0), (Side::Bottom, c.y1 - p.y1)];
     d.sort_by_key(|x| std::cmp::Reverse(x.1));
-    if (d[0].1 - d[1].1).abs() <= 1_000 {
+    if (d[0].1 - d[1].1).abs() <= EDGE_FACE_TIE_NM {
         return None;
     }
     Some(d[0].0)
@@ -789,13 +864,10 @@ fn place_group(
     let ids: Vec<usize> = placed.iter().map(|(x, _)| *x).collect();
     let hit = |m: usize, p: &Pose| scene.hit(ids[m], p, true);
     let shift = dock(&refs, dir, limit, &hit);
-    let _ = GRID_NM;
     match shift {
         Some(s) => {
-            for (x, p) in &placed {
-                let q = shifted(*p, dir, s);
-                scene.commit(*x, q);
-            }
+            // The side is fixed before the group commits, so each member's reference room is found inside it, as it
+            // is when the outline is declared (gen's Outline pasted into the core places the same board).
             let ep = shifted(placed[0].1, dir, s);
             let line = if horizontal(side) { ep.at.0 + k } else { ep.at.1 + k };
             if fixed_side.is_none() {
@@ -806,6 +878,10 @@ fn place_group(
                 }
                 let v = entry.0;
                 scene.lines.insert(side, v);
+            }
+            for (x, p) in &placed {
+                let q = shifted(*p, dir, s);
+                scene.commit(*x, q);
             }
         }
         None => {

@@ -5,6 +5,7 @@
 //! and writes.
 
 pub mod attach;
+pub mod decoupling;
 pub mod engine;
 pub mod emit;
 pub mod font;
@@ -424,9 +425,10 @@ pub fn place(input: &Input<'_>) -> Output {
     }
     let (decisions, bfacts) = engine::bind(input.core, &scene);
     facts.extend(bfacts);
-    let (slots, rank) = engine::schedule(&scene, &decisions, nparts);
+    let decoupling = decoupling::Decoupling::of(design, input.compiled, &scene);
+    let (slots, rank) = engine::schedule(&scene, &decisions, nparts, &decoupling);
     scene.refs = room::RefRoom::of(design, &scene.feet);
-    let mut obj = Physics::new(design, input.compiled, &scene, &rank);
+    let mut obj = Physics::new(design, &scene, &rank, decoupling);
     let drafter: Box<dyn Objective + '_> = match input.objective {
         Some(m) => m.make(&Context { design, compiled: input.compiled, physics: &obj, scene: &scene, rank: &rank }),
         None => Box::new(&obj),
@@ -485,6 +487,7 @@ pub fn place(input: &Input<'_>) -> Output {
                         pcbc_model::layout::grid_toward(o.x1, 1),
                         pcbc_model::layout::grid_toward(o.y1, 1),
                     );
+                    let o = outline::hold_refs(o, &p.1, scene.ref_reach());
                     let saved = scene.outline;
                     scene.outline = Some(o);
                     let fixed = (o, outline::SIDES.iter().map(|s| (*s, outline::SideWhy::Declared)).collect());
@@ -502,7 +505,8 @@ pub fn place(input: &Input<'_>) -> Output {
         }
         _ => {}
     }
-    let final_outline = derived_with_fiducials.or_else(|| prov.as_ref().map(|p| outline::grown(p, &scene, &fid_feet, ins)));
+    let final_outline = derived_with_fiducials
+        .or_else(|| prov.as_ref().map(|p| outline::hold_refs(outline::grown(p, &scene, &fid_feet, ins), &p.1, scene.ref_reach())));
     // Every fiducial, pinned or generated, measured against the outline it ends up in.
     if let (Some(r), Some(o)) = (&rule, &final_outline) {
         for f in outline::check_fiducials(&scene, &fid_feet, o, r) {

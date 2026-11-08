@@ -550,6 +550,7 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
             }
         }
     }
+    slivers(j, &net, &mut r.facts);
     // Each link: joined, its widths and necks, its layers, its vias per change.
     let path_links: Vec<usize> = n.paths_on(net_name).flat_map(|(_, p)| p.links.clone()).collect();
     for &l in &path_links {
@@ -964,5 +965,76 @@ fn via_changes(j: &Judge, net: &Net<'_>, l: usize, spec: &LinkSpec, facts: &mut 
             f = f.at(Some(at));
         }
         facts.push(f);
+    }
+}
+
+/// Slivers (KAT 7: KiCad cannot judge them): two pieces of the net on one layer nearer than the fab's clearance, not
+/// touching, with bare laminate between them, where the etch can bridge them or leave a sliver. A gap that ends at a
+/// joint of the net's own copper (a corner of one track by the pad it turns into, the legs of one jog) is a notch at
+/// that joint, not a sliver: the middle of the gap at one of the two pieces' nearest point pairs lies in a third piece
+/// of the net (Python's census, `route_verify.same_net_slots`, asked the same of its closest-approach line; with two
+/// parallel edges both ends of the run are probed). Two pads are their footprint's.
+/// Judged per net: a piece added anywhere on the net can close a gap, so an edit re-runs it with the net's rules.
+fn slivers(j: &Judge, net: &Net<'_>, facts: &mut Vec<Fact>) {
+    let c = j.numbers.fab.clearance_min;
+    let touching: BTreeSet<(ItemId, ItemId)> = net.touch.iter().copied().collect();
+    for &x in &net.items {
+        let ix = j.scene.item(x).expect("live");
+        if ix.copper.is_empty() {
+            continue;
+        }
+        for l in (0..j.numbers.copper.len()).filter(|l| ix.on(*l)) {
+            for y in j.scene.near(l, &ix.bbox.grown(c)) {
+                if y <= x || !net.at.contains_key(&y) || touching.contains(&(x, y)) {
+                    continue;
+                }
+                let iy = j.scene.item(y).expect("live");
+                if !ix.is_copper_decision() && !iy.is_copper_decision() {
+                    continue;
+                }
+                // Each layer once: the lowest both are on.
+                if (0..l).any(|k| ix.on(k) && iy.on(k)) || !iy.on(l) {
+                    continue;
+                }
+                let pair = ix.copper.iter().flat_map(|a| iy.copper.iter().map(move |b| (a, b))).filter(|(a, b)| a.gap_cmp(b, c) == std::cmp::Ordering::Less);
+                let Some((a, b)) = pair.min_by(|p, q| p.0.gap(p.1).total_cmp(&q.0.gap(q.1))) else { continue };
+                if a.touches(b) {
+                    continue;
+                }
+                let bridged = a.gap_middles(b).into_iter().any(|mid| {
+                    j.scene.near(l, &pcbc_model::layout::Rect::new(mid.0, mid.1, mid.0, mid.1)).into_iter().any(|z| {
+                        z != x && z != y && net.at.contains_key(&z) && j.scene.item(z).is_some_and(|iz| iz.copper.iter().any(|s| s.contains(mid)))
+                    })
+                });
+                if bridged {
+                    continue;
+                }
+                let g = a.gap(b);
+                let (x, y) = if j.scene.name(x) <= j.scene.name(y) { (x, y) } else { (y, x) };
+                let mut f = Fact::error(
+                    "judge.sliver",
+                    format!(
+                        "{} and {} of {} are {} mm apart on {} without touching, bare laminate between them, under the fab's {} mm: the etch can bridge them",
+                        j.scene.name(x),
+                        j.scene.name(y),
+                        net.name,
+                        mm_text(g.floor() as Nm),
+                        j.numbers.copper[l],
+                        mm_text(c)
+                    ),
+                )
+                .number("measured", q_mm(g / 1e6))
+                .number("required", q_mm(mm(c)))
+                .items([j.scene.name(x), j.scene.name(y)]);
+                let lines: Vec<pcbc_model::Span> = [x, y].iter().filter_map(|i| j.scene.line(*i).map(|l| l.1)).collect();
+                if let Some(first) = lines.first() {
+                    f = f.at(Some(first.clone()));
+                }
+                for s in lines.iter().skip(1) {
+                    f = f.related(s.clone());
+                }
+                facts.push(f);
+            }
+        }
     }
 }

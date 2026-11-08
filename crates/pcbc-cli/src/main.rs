@@ -256,6 +256,7 @@ fn lang(json: bool) -> ExitCode {
             "statements": statements,
             "dropped": pcbc_lang::table::dropped(),
             "part_call": pcbc_lang::table::part_call(),
+            "draw_call": pcbc_lang::table::draw_call(),
             "values": [{ "name": "NC", "doc": "a pin left unconnected on purpose: U1(\"U1\", IO18=NC)" }],
             "stdlib": pcbc_lang::stdlib_exports(),
         }));
@@ -305,6 +306,10 @@ fn lang(json: bool) -> ExitCode {
     }
     println!("\nplacing a part:");
     for (k, v) in pcbc_lang::table::part_call().as_object().into_iter().flatten() {
+        println!("  {k}: {}", v.as_str().unwrap_or(""));
+    }
+    println!("\ndrawing copper (docs/ai-routing.md):");
+    for (k, v) in pcbc_lang::table::draw_call().as_object().into_iter().flatten() {
         println!("  {k}: {}", v.as_str().unwrap_or(""));
     }
     println!("\nstandard library (`pcbc std <path>` prints a file):");

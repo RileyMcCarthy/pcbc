@@ -357,6 +357,17 @@ impl Ctx<'_> {
     }
 }
 
+/// A coordinate onto the grid line nearest it, or onto the nearest of `lines` (centres of the polyline) where that is
+/// at least as near: the value, and the line's name when it is one.
+fn snap_axis(v: Nm, lines: &[(Nm, String)]) -> (Nm, Option<String>) {
+    let g = grid_nearest(v);
+    let best = lines.iter().filter(|(c, _)| (c - v).abs() <= (g - v).abs()).min_by_key(|(c, _)| ((c - v).abs(), *c));
+    match best {
+        Some((c, name)) if *c != g => (*c, Some(name.clone())),
+        _ => (g, None),
+    }
+}
+
 /// The corner that makes a→b two 0/45/90 legs, the gentlest against the leg arriving at a (`before`) and the one
 /// leaving b (`after`); None when a→b is 0/45/90 already.
 fn corner(a: P, b: P, before: Option<usize>, after: Option<usize>, min_bend: f64) -> Option<P> {
@@ -555,11 +566,8 @@ pub fn draw(j: &Judge, req: &Request, prefix: &str, first_line: u32) -> Result<D
                         }
                         (c, Kind::Via)
                     } else {
-                        let g = (grid_nearest(xy.0), grid_nearest(xy.1));
-                        if g != *xy {
-                            cx.moved(k + 1, *xy, g, format!("onto the {} mm grid (direction §5d)", mm_text(GRID_NM)));
-                        }
-                        (g, Kind::Grid)
+                        // Snapped below, once every centre of the polyline is known.
+                        (*xy, Kind::Grid)
                     }
                 }
             };
@@ -568,6 +576,44 @@ pub fn draw(j: &Judge, req: &Request, prefix: &str, first_line: u32) -> Result<D
         }
         if !errors.is_empty() {
             continue;
+        }
+        // Every other point onto the 0.05 mm grid, or onto the line through a centre of the polyline where that is as
+        // near: a pad off the grid (its part's origin is on it, §5d, its pads need not be) is reached straight, not by
+        // a jog of a fraction of a step.
+        let lines = |axis: usize| -> Vec<(Nm, String)> {
+            v.iter()
+                .filter(|x| x.fixed())
+                .map(|x| {
+                    let c = if axis == 0 { x.at.0 } else { x.at.1 };
+                    let name = match &x.kind {
+                        Kind::Pad(p) => format!("{p}'s centre"),
+                        _ => "a via's centre".to_string(),
+                    };
+                    (c, name)
+                })
+                .collect()
+        };
+        let (xs, ys) = (lines(0), lines(1));
+        for (k, x) in v.iter_mut().enumerate() {
+            if x.kind != Kind::Grid {
+                continue;
+            }
+            let given = x.at;
+            let (sx, ax) = snap_axis(given.0, &xs);
+            let (sy, ay) = snap_axis(given.1, &ys);
+            x.at = (sx, sy);
+            if x.at != given {
+                let grid = format!("the {} mm grid", mm_text(GRID_NM));
+                let onto = match (ax, ay) {
+                    (None, None) => format!("onto {grid} (direction §5d)"),
+                    (a, b) => format!(
+                        "onto {} in x and {} in y (direction §5d's grid, held in line with the centres it runs to)",
+                        a.map_or(grid.clone(), |n| format!("the line of {n}")),
+                        b.map_or(grid.clone(), |n| format!("the line of {n}"))
+                    ),
+                };
+                cx.moved(k + 1, given, x.at, onto);
+            }
         }
         // The link: written, else the one whose two stations are the polyline's end pads.
         let link = explicit_link.or_else(|| infer_link(&mut cx, &v, n.links.as_slice(), &req.net));

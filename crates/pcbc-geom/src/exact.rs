@@ -9,6 +9,9 @@ use std::cmp::Ordering;
 
 pub type Pt = (Nm, Nm);
 
+/// A point in floating-point nm (a probe or a report, never a verdict).
+pub type PtF = (f64, f64);
+
 /// A convex core: a point, a segment, or a convex polygon (its vertices in order, either way round).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Core {
@@ -189,6 +192,54 @@ pub fn dist_cmp(a: &Core, b: &Core, r: Nm) -> Ordering {
         }
     }
     best
+}
+
+/// The nearest point of the closed segment a-b to p, in floating point.
+fn nearest_on(p: Pt, a: Pt, b: Pt) -> PtF {
+    let (ax, ay, bx, by, px, py) = (a.0 as f64, a.1 as f64, b.0 as f64, b.1 as f64, p.0 as f64, p.1 as f64);
+    let (dx, dy) = (bx - ax, by - ay);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 == 0.0 { 0.0 } else { (((px - ax) * dx + (py - ay) * dy) / l2).clamp(0.0, 1.0) };
+    (ax + t * dx, ay + t * dy)
+}
+
+/// The nearest point pairs of two cores that do not meet, one point on each: every vertex-to-edge pair within a
+/// nanometre of the least distance (two parallel edges have a run of equally near points; each end of it is one), in
+/// floating point: a probe, never a verdict.
+pub fn closest(a: &Core, b: &Core) -> Vec<(PtF, PtF)> {
+    let mut all: Vec<(f64, PtF, PtF)> = Vec::new();
+    for p in a.points() {
+        for (r, s) in b.edges() {
+            let q = nearest_on(p, r, s);
+            all.push(((p.0 as f64 - q.0).hypot(p.1 as f64 - q.1), (p.0 as f64, p.1 as f64), q));
+        }
+    }
+    for p in b.points() {
+        for (r, s) in a.edges() {
+            let q = nearest_on(p, r, s);
+            all.push(((p.0 as f64 - q.0).hypot(p.1 as f64 - q.1), q, (p.0 as f64, p.1 as f64)));
+        }
+    }
+    let least = all.iter().map(|x| x.0).fold(f64::INFINITY, f64::min);
+    all.into_iter().filter(|x| x.0 <= least + 1.0).map(|x| (x.1, x.2)).collect()
+}
+
+impl Shape {
+    /// The middles of the gap between two shapes that do not touch: halfway between each pair of their nearest points,
+    /// each moved out to its shape's edge (floating point, rounded to the nanometre: probes for what lies in the gap).
+    pub fn gap_middles(&self, o: &Shape) -> Vec<Pt> {
+        closest(&self.core, &o.core)
+            .into_iter()
+            .map(|(p, q)| {
+                let d = (q.0 - p.0).hypot(q.1 - p.1).max(1e-9);
+                let (ux, uy) = ((q.0 - p.0) / d, (q.1 - p.1) / d);
+                let (a, b) = ((p.0 + ux * self.r as f64, p.1 + uy * self.r as f64), (q.0 - ux * o.r as f64, q.1 - uy * o.r as f64));
+                (((a.0 + b.0) / 2.0).round() as Nm, ((a.1 + b.1) / 2.0).round() as Nm)
+            })
+            .collect::<std::collections::BTreeSet<Pt>>()
+            .into_iter()
+            .collect()
+    }
 }
 
 /// The distance between two cores, nm, as a report (never a verdict).
@@ -424,6 +475,18 @@ mod tests {
         assert!(pad.contains((0, 0)) && pad.contains((MM, MM / 2)) && !pad.contains((MM + 1, 0)));
         let o = Shape::point((0, 0), 5);
         assert!(o.contains((3, 4)) && !o.contains((3, 5)));
+    }
+
+    /// The middles of the gap between two shapes: between their edges, on the lines of their nearest points.
+    #[test]
+    fn the_gap_middle_is_between_the_edges() {
+        let a = Shape::seg((0, 0), (10 * MM, 0), MM / 10);
+        let b = Shape::seg((0, MM), (10 * MM, MM), MM / 10);
+        // Parallel: each end of the run of nearest points.
+        let m = a.gap_middles(&b);
+        assert!(m.contains(&(0, MM / 2)) && m.contains(&(10 * MM, MM / 2)), "{m:?}");
+        let c = Shape::point((20 * MM, 0), MM);
+        assert_eq!(a.gap_middles(&c), vec![(14_550_000, 0)]);
     }
 
     /// The interior excludes the boundary, for a bare polygon (either way round) and a swept core.

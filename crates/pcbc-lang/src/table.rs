@@ -1075,7 +1075,7 @@ pub const STATEMENTS: &[Stmt] = &[
         positional: &[req("net", Ty::Text, "the net the copper is on")],
         variadic: None,
         named: &[
-            req("id", Ty::Text, "the line's handle, unique in the file (draw assigns NET-k)"),
+            req("id", Ty::Text, "the line's handle, unique in the file (draw assigns NET-k.1, NET-k.2, …, one route id NET-k per call)"),
             req("layer", Ty::Text, "a copper layer of the fab profile"),
             req("pts", Ty::Polyline, "the centre line's points in frame mm (at most six decimals), no two consecutive equal"),
             opt("width", Ty::Num(Unit::Mm), "mm (absent: the link's compiled width on this layer, or the fab's narrowest track off any link)"),
@@ -1136,6 +1136,24 @@ pub fn part_call() -> serde_json::Value {
         "no_connect": "NC leaves a pin unconnected on purpose on this one instance: IO18=NC",
         "unbound": "every other pin must be bound, unless its symbol names it NC/DNC, types it no_connect, or part.star lists it in optional_pins",
         "pad_ref": "\"REF.PIN\" splits at the first dot: the reference, then a pin name or a pad number; a token that is one pin's name and another pin's pad number is refused as ambiguous",
+    })
+}
+
+/// How the AI lays and removes copper from the command line (`pcbc draw`, `pcbc rip`; docs/ai-routing.md): the point
+/// grammar and what draw does with each point, as `pcbc lang` states it beside the statements.
+pub fn draw_call() -> serde_json::Value {
+    serde_json::json!({
+        "call": "pcbc draw BOARD NET --pts \"[LAYER:]POINT;POINT;...\" [--pts ...] [--layer L] [--width MM] [--link FROM->TO] [--via-drill MM] [--via-diameter MM] [--dry] [--json]",
+        "point": "x,y in frame mm, or a pad as REF.PAD or REF.PIN (its centre); POINT@LAYER changes the copper's layer there; | separates polylines",
+        "snap": "a point inside a pad of the net goes to its centre, inside a via of the net to the via's centre, any other to the nearest point of the 0.05 mm grid: every move is a draw.moved fact, never an error",
+        "legs": "every leg made exactly 0/45/90 by one corner, the gentlest against the legs around it (draw.corner); a leg out of or into a pad of the net runs along a pad axis through its centre, a stub to the pad's edge put in where it would not (draw.stub)",
+        "vias": "a via at each layer change: the profile's, compile's larger drill for the link's current, or a line of the profile's vias where the current needs several; none where a through-hole pad or a via of the net is the change; moved out of a pad on one layer along its axis (draw.via)",
+        "link": "--link names the compiled link; without it, the link whose two stations are the polyline's end pads (draw.link), else the net's copper of no link",
+        "width": "no --width writes none: the link's compiled width on its layer (a link whose width is not derived needs --width: copper.width_unknown)",
+        "refusal": "judged on the board in milliseconds; refused (exit 1, nothing written) only for what the snapped copper breaks that the board did not break before: draw.refused and the judge's facts; an open link is never a refusal",
+        "ids": "one route id per call, NET-k; its lines NET-k.1, NET-k.2, … appended to layout.core.star",
+        "rip": "pcbc rip BOARD TARGET... [--dry] [--json]: a TARGET is a line's id, a route id (every NET-k.j), a link FROM->TO (every line with that link=) or a net (every copper line on it); every other byte of the file kept",
+        "judge": "pcbc judge BOARD [--json] [--net N]: every finding and every open item (each link's stations, widths, vias left, the nearest pad pair), in milliseconds",
     })
 }
 

@@ -433,6 +433,18 @@ Track("SIG", id="b", layer="F.Cu", pts=[(6.25, 14), (6.25, 18)], width=0.2)
     assert!(!has(&b.judge(&apart).facts(), "judge.sliver"));
 }
 
+/// A gap the net's own copper crosses is no sliver: an L whose first leg runs 0.07 mm above the pad its second leg turns
+/// down into (the judge flagged it, refusing every such pad entry, until the bridge test). Cut the second leg short of
+/// the pad and the same gap is bare laminate: a sliver. Fails when the bridge test is dropped or reads any copper.
+#[test]
+fn a_gap_its_own_copper_crosses_is_no_sliver() {
+    let b = load("");
+    let el = r#"Track("SIG", id="a", layer="F.Cu", pts=[(8, 9.58), (6, 9.58), (6, 10)], width=0.1)"#;
+    assert!(!has(&b.judge(el).facts(), "judge.sliver"), "{:#?}", b.judge(el).facts());
+    let cut = r#"Track("SIG", id="a", layer="F.Cu", pts=[(8, 9.58), (6, 9.58), (6, 9.6)], width=0.1)"#;
+    assert!(has(&b.judge(cut).facts(), "judge.sliver"));
+}
+
 /// A GND pad on F.Cu reaches the B.Cu plane through a via: the net is one piece (the plane assumed whole).
 #[test]
 fn a_via_joins_the_plane() {

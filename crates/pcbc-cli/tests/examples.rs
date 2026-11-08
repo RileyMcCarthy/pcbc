@@ -149,6 +149,7 @@ fn lang_names_the_standard_library_and_the_part_call() {
     assert!(doc["part_call"]["no_connect"].as_str().unwrap().contains("NC"));
     assert!(out.contains("jlcpcb_2l_1oz") && out.contains("usb2_hs"));
     assert!(doc["part_call"]["pin_names"].as_str().unwrap().contains("pcbc part pins"));
+    assert!(doc["draw_call"]["point"].as_str().unwrap().contains("@LAYER"), "the draw grammar");
     let (code, out) = run(&["std", "@pcbc//fab/jlcpcb.star"]);
     assert_eq!(code, 0);
     assert!(out.contains("jlcpcb_2l_1oz = _jlc2("));

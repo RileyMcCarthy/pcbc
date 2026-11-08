@@ -62,10 +62,6 @@ fn closer(a: &[Shape], b: &[Shape], c: Nm) -> bool {
     a.iter().any(|x| b.iter().any(|y| x.gap_cmp(y, c) == Ordering::Less))
 }
 
-fn touching(a: &[Shape], b: &[Shape]) -> bool {
-    a.iter().any(|x| b.iter().any(|y| x.touches(y)))
-}
-
 /// A leg's direction as an octant index 0..8, when it is one (dx, dy on integer nm).
 pub fn octant(d: (Nm, Nm)) -> Option<usize> {
     let (dx, dy) = d;
@@ -463,25 +459,6 @@ impl Judge {
             }
         }
         if same {
-            // A sliver: two pieces of one net nearer than the fab's clearance without touching (the etch can bridge
-            // them; KiCad cannot say so, KAT 7).
-            if common != 0 && !x.copper.is_empty() && !y.copper.is_empty() && !touching(&x.copper, &y.copper) && closer(&x.copper, &y.copper, n.fab.clearance_min) {
-                let g = least_gap(&x.copper, &y.copper);
-                let f = Fact::error(
-                    "judge.sliver",
-                    format!(
-                        "{} and {} of {} are {} mm apart without touching, under the fab's {} mm: the etch can bridge them",
-                        self.scene.name(a),
-                        self.scene.name(b),
-                        x.net.as_deref().unwrap_or_default(),
-                        mm_text(g.floor() as Nm),
-                        mm_text(n.fab.clearance_min)
-                    ),
-                )
-                .number("measured", q_mm(g))
-                .number("required", q_mm(n.fab.clearance_min as f64));
-                out.push(("judge.sliver", self.on(f, &[a, b])));
-            }
             // A via in a pad of its net: only where the fab fills and caps its vias (IPC-4761 VII).
             for (v, vid, p, pid) in [(x, a, y, b), (y, b, x, a)] {
                 if let (What::Via(_), What::Pad(_), Some(h)) = (&v.what, &p.what, &v.hole) {

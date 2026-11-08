@@ -320,3 +320,38 @@ fn kat_track_angle_is_no_kicad_10_constraint() {
     let r = cli.pcb_drc(&BoardFiles { board: "kat.kicad_pcb", files: files.iter().map(|(n, b)| Input { name: n, bytes: b }).collect() }, false).unwrap();
     assert!(!r.violations.iter().any(|v| v.description.contains("pcbc_canary")), "the file was read: {:#?}", r.violations);
 }
+
+/// KiCad reads a net as a differential pair member as `pcbc_model::pairs::dp_member` does: a rule on
+/// `A.inDiffPair('*')` fires on the tracks of the names pcbc keeps or gives (`/USB_DP`, `/DP`, `/X_P`, their partners),
+/// not on `/DPLUS`/`/DMINUS`, and not on a member whose partner is not on the board (`/Q_P`).
+#[test]
+#[ignore = "slow tier (kicad-cli)"]
+fn kat_pair_names_as_kicad_reads_them() {
+    let names = ["/USB_DP", "/USB_DN", "/DP", "/DN", "/X_P", "/X_N", "/DPLUS", "/DMINUS", "/Q_P"];
+    let mut b = Board::new(false);
+    for (k, n) in names.iter().enumerate() {
+        let y = 3.0 + 3.0 * k as f64;
+        b.track((5.0, y), (25.0, y), 0.2, "F.Cu", n);
+    }
+    let rule = Rule {
+        name: "in_pair".into(),
+        constraint: "track_width (min 5mm)".into(),
+        layer: None,
+        condition: "A.inDiffPair('*')".into(),
+        source: "kat".into(),
+        severity: None,
+    };
+    let r = drc(&b, &[rule]);
+    let fired: std::collections::BTreeSet<String> = r
+        .iter()
+        .filter(|v| v.description.contains("rule 'in_pair'"))
+        .flat_map(|v| v.items.iter().filter_map(|i| Some(i[i.find('[')? + 1..i.find(']')?].to_string())).collect::<Vec<_>>())
+        .collect();
+    let expect: std::collections::BTreeSet<String> = names
+        .iter()
+        .filter(|n| pcbc_model::pairs::dp_member(n).is_some_and(|(_, partner)| names.contains(&partner.as_str())))
+        .map(|n| n.to_string())
+        .collect();
+    assert_eq!(expect.len(), 6, "{expect:?}");
+    assert_eq!(fired, expect, "{r:#?}");
+}

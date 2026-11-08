@@ -7,7 +7,7 @@
 use crate::place::{fiducial_land, judge_files, load, BoardJudge, BoardReport, Judged, Loaded};
 use pcbc_ext::KicadCli;
 use pcbc_judge::{Judge, Open};
-use pcbc_model::layout::{BoardGroup, BoardPrim, BoardSegment, BoardVia, BoardZone, LayoutCore, BOARD_VERSION};
+use pcbc_model::layout::{BoardGroup, BoardPrim, BoardSegment, BoardVia, BoardZone, LayoutCore};
 use pcbc_model::placed::PlacedBoard;
 use pcbc_model::{Fact, Stamp, Verdict};
 use serde::{Deserialize, Serialize};
@@ -310,7 +310,15 @@ pub fn run_with(board: &Path, opts: &Options, version: &str, build: &str, judge_
         let gen = gen_text(&l.title, &out.gen, (l.layout.core.tracks.len(), l.layout.core.vias.len()), &prims);
         let board_text = write_board(&l, &out, &gen, &mut facts);
         let fab_name = l.design.board.as_ref().map(|b| b.fab.name.clone()).unwrap_or_default();
-        let mut rules = pcbc_place::placement_rules(&l.design);
+        let mut rules: Vec<pcbc_kicad::dru::Rule> = prims
+            .iter()
+            .find_map(|p| match p {
+                BoardPrim::Footprint(f) => Some(pcbc_kicad::dru::Rule::canary(&f.reference)),
+                _ => None,
+            })
+            .into_iter()
+            .collect();
+        rules.extend(pcbc_place::placement_rules(&l.design));
         rules.extend(pcbc_judge::dru::rules(&j.numbers, &kicad_net));
         let dru = pcbc_kicad::dru::dru_text(
             &format!(
@@ -391,20 +399,7 @@ pub fn run_with(board: &Path, opts: &Options, version: &str, build: &str, judge_
 fn write_board(l: &Loaded, out: &pcbc_place::Output, gen: &str, facts: &mut Vec<Fact>) -> String {
     let Some(b) = &l.design.board else { return String::new() };
     let fab = &b.fab;
-    let copper: Vec<String> = fab.copper_layers().into_iter().map(str::to_string).collect();
-    let thickness: f64 = fab
-        .stack
-        .iter()
-        .map(|s| match s {
-            pcbc_model::StackItem::Copper { thickness, .. } | pcbc_model::StackItem::Dielectric { thickness, .. } => thickness.value,
-        })
-        .sum();
-    let header = pcbc_model::layout::BoardHeader {
-        version: BOARD_VERSION.into(),
-        title: l.title.clone(),
-        copper,
-        thickness_mm: pcbc_model::num::round_to(thickness, 4),
-    };
+    let header = pcbc_model::layout::BoardHeader::of(&l.title, fab);
     // Every net on the board by KiCad's name, from the placed board's footprints and the copper.
     let back = pcbc_place::emit::gen_prims(gen);
     let back = match back {

@@ -78,10 +78,10 @@ fn the_stamp_names_every_file_read() {
 
 #[test]
 fn a_command_not_yet_ported_says_which_step_brings_it() {
-    let out = Command::new(env!("CARGO_BIN_EXE_pcbc")).args(["route", "x.star"]).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_pcbc")).args(["verify", "x.star"]).output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert!(doc["facts"][0]["message"].as_str().unwrap().contains("step 5"));
+    assert!(doc["facts"][0]["message"].as_str().unwrap().contains("step 6"));
 }
 
 #[test]

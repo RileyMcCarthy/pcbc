@@ -455,12 +455,26 @@ pub fn board_text(
         layers.push(list(l));
     }
     items.push(list(layers));
-    items.push(list(vec![
-        atom("setup"),
+    let mut setup = vec![atom("setup")];
+    if !header.stackup.is_empty() {
+        let mut st = vec![atom("stackup")];
+        for l in &header.stackup {
+            let mut x = vec![atom("layer"), string(&l.name), kv("type", string(&l.kind)), kv("thickness", atom(&crate::sheet::num(l.thickness_mm)))];
+            if let Some(m) = &l.material {
+                x.push(kv("material", string(m)));
+            }
+            if let Some(e) = l.epsilon_r {
+                x.push(kv("epsilon_r", atom(&crate::sheet::num(e))));
+            }
+            st.push(list(x));
+        }
+        setup.push(list(st));
+    }
+    items.push(list(setup.into_iter().chain([
         kv("pad_to_mask_clearance", atom("0")),
         kv("allow_soldermask_bridges_in_footprints", atom("no")),
         list(vec![atom("tenting"), kv("front", atom("yes")), kv("back", atom("yes"))]),
-    ]));
+    ]).collect()));
     items.push(list(vec![atom("net"), atom("0"), string("")]));
     for (k, name) in nets.iter().enumerate() {
         items.push(list(vec![atom("net"), atom(&(k + 1).to_string()), string(name)]));
@@ -504,13 +518,25 @@ pub fn decompile(
     if b.head() != Some("kicad_pcb") {
         return Err(Unmapped("not a kicad_pcb".into()));
     }
-    let mut header = BoardHeader { version: String::new(), title: String::new(), copper: Vec::new(), thickness_mm: 0.0 };
+    let mut header = BoardHeader { version: String::new(), title: String::new(), copper: Vec::new(), thickness_mm: 0.0, stackup: Vec::new() };
     let mut nets = Vec::new();
     let mut prims = Vec::new();
     for c in b.items().iter().skip(1) {
         match c.head().unwrap_or_default() {
             "version" => header.version = c.arg(0).unwrap_or_default().to_string(),
-            "generator" | "generator_version" | "paper" | "setup" => {}
+            "generator" | "generator_version" | "paper" => {}
+            "setup" => {
+                for l in c.child("stackup").map(|x| x.children("layer").collect::<Vec<_>>()).unwrap_or_default() {
+                    let num = |h: &str| l.child(h).and_then(|x| x.items().get(1)).and_then(Sexp::number);
+                    header.stackup.push(pcbc_model::layout::StackLayer {
+                        name: l.arg(0).unwrap_or_default().to_string(),
+                        kind: l.child("type").and_then(|x| x.arg(0)).unwrap_or_default().to_string(),
+                        thickness_mm: num("thickness").unwrap_or(0.0),
+                        material: l.child("material").and_then(|x| x.arg(0)).map(str::to_string),
+                        epsilon_r: num("epsilon_r"),
+                    });
+                }
+            }
             "general" => {
                 header.thickness_mm = c.child("thickness").and_then(|t| t.items().get(1)).and_then(Sexp::number).unwrap_or(0.0)
             }
@@ -1112,7 +1138,17 @@ mod tests {
 
     #[test]
     fn a_board_decompiles_to_the_primitives_it_was_written_from() {
-        let header = BoardHeader { version: "20260206".into(), title: "t".into(), copper: vec!["F.Cu".into(), "B.Cu".into()], thickness_mm: 1.6 };
+        let header = BoardHeader {
+            version: "20260206".into(),
+            title: "t".into(),
+            copper: vec!["F.Cu".into(), "B.Cu".into()],
+            thickness_mm: 1.6,
+            stackup: vec![
+                pcbc_model::layout::StackLayer { name: "F.Cu".into(), kind: "copper".into(), thickness_mm: 0.035, material: None, epsilon_r: None },
+                pcbc_model::layout::StackLayer { name: "dielectric 1".into(), kind: "core".into(), thickness_mm: 1.53, material: Some("FR4 core".into()), epsilon_r: Some(4.5) },
+                pcbc_model::layout::StackLayer { name: "B.Cu".into(), kind: "copper".into(), thickness_mm: 0.035, material: None, epsilon_r: None },
+            ],
+        };
         let prims = sample();
         let nets = vec!["LED \"x\"".to_string(), "VCC".to_string()];
         let text = board_text(&header, &nets, &prims, &|_| Some(LIB.to_string())).unwrap();
@@ -1149,7 +1185,17 @@ mod tests {
         second.uuid = "u-r2".into();
         second.path = "/s-r2".into();
         prims.push(BoardPrim::Footprint(second));
-        let header = BoardHeader { version: "20260206".into(), title: "t".into(), copper: vec!["F.Cu".into(), "B.Cu".into()], thickness_mm: 1.6 };
+        let header = BoardHeader {
+            version: "20260206".into(),
+            title: "t".into(),
+            copper: vec!["F.Cu".into(), "B.Cu".into()],
+            thickness_mm: 1.6,
+            stackup: vec![
+                pcbc_model::layout::StackLayer { name: "F.Cu".into(), kind: "copper".into(), thickness_mm: 0.035, material: None, epsilon_r: None },
+                pcbc_model::layout::StackLayer { name: "dielectric 1".into(), kind: "core".into(), thickness_mm: 1.53, material: Some("FR4 core".into()), epsilon_r: Some(4.5) },
+                pcbc_model::layout::StackLayer { name: "B.Cu".into(), kind: "copper".into(), thickness_mm: 0.035, material: None, epsilon_r: None },
+            ],
+        };
         let nets = vec!["LED \"x\"".to_string(), "VCC".to_string()];
         let text = board_text(&header, &nets, &prims, &|_| Some(with_ids.clone())).unwrap();
         let ids: Vec<&str> = text.match_indices("(uuid \"").map(|(i, _)| &text[i + 7..i + 7 + text[i + 7..].find('"').unwrap()]).collect();
@@ -1174,7 +1220,17 @@ mod tests {
 
     #[test]
     fn a_footprint_whose_body_is_not_its_librarys_is_refused() {
-        let header = BoardHeader { version: "20260206".into(), title: "t".into(), copper: vec!["F.Cu".into(), "B.Cu".into()], thickness_mm: 1.6 };
+        let header = BoardHeader {
+            version: "20260206".into(),
+            title: "t".into(),
+            copper: vec!["F.Cu".into(), "B.Cu".into()],
+            thickness_mm: 1.6,
+            stackup: vec![
+                pcbc_model::layout::StackLayer { name: "F.Cu".into(), kind: "copper".into(), thickness_mm: 0.035, material: None, epsilon_r: None },
+                pcbc_model::layout::StackLayer { name: "dielectric 1".into(), kind: "core".into(), thickness_mm: 1.53, material: Some("FR4 core".into()), epsilon_r: Some(4.5) },
+                pcbc_model::layout::StackLayer { name: "B.Cu".into(), kind: "copper".into(), thickness_mm: 0.035, material: None, epsilon_r: None },
+            ],
+        };
         let text = board_text(&header, &["VCC".into()], &sample()[..1], &|_| Some(LIB.to_string())).unwrap();
         let edited = text.replace("(size 0.54 0.64)", "(size 0.6 0.64)");
         assert!(decompile(&edited, &lib).unwrap_err().0.contains("not its library footprint"));

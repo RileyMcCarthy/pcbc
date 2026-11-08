@@ -102,6 +102,8 @@ pub const CODES: &[Code] = &[
     Code::new("route.drc", EW, "A finding of KiCad's DRC on the routed board, its zones filled (the generated .kicad_dru: placement's rules and the copper's), at KiCad's severity; a silk limit an error."),
     Code::new("route.parity", EW, "A finding of KiCad's schematic parity between the routed board and the sheet, at KiCad's severity."),
     Code::new("route.unconnected", E, "An item KiCad finds unconnected on the routed board, its zones filled: no board ships open."),
+    Code::new("route.rules_dropped", E, "KiCad's DRC report lacks the canary rule: KiCad did not read the routed board's .kicad_dru (it drops a file it cannot parse, silently), so none of its rules was judged."),
+    Code::new("place.rules_dropped", E, "KiCad's DRC report lacks the canary rule: KiCad did not read the placed board's .kicad_dru (it drops a file it cannot parse, silently), so none of its rules was judged."),
     Code::new("route.generator", E, "The routed board does not read back from gen's primitive lines, or does not decompile to them: a bug in pcbc."),
     Code::new("route.not_routed", E, "The circuit does not load clean: no copper is judged or routed."),
     Code::new("copper.point", E, "A Track or Via point finer than a nanometre (six decimals of a mm), or a Track repeating a point (a leg of no length): the line is refused."),

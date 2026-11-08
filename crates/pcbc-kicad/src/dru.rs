@@ -15,6 +15,8 @@ pub struct Rule {
     pub condition: String,
     /// Where the number comes from.
     pub source: String,
+    /// `(severity …)`; None: KiCad's default for a rule, an error (docs/kicad-kat.md 10).
+    pub severity: Option<String>,
 }
 
 impl Rule {
@@ -26,9 +28,28 @@ impl Rule {
             layer: None,
             condition: condition.into(),
             source: source.into(),
+            severity: None,
+        }
+    }
+
+    /// The canary: one assertion that always fails on one footprint, at warning, so a run whose report lacks it knows
+    /// KiCad dropped the file (KiCad 10.0.6 drops a whole `.kicad_dru` it cannot parse, silently: measured 2026-11-07
+    /// with an unknown constraint, `track_angle`; audit R5).
+    pub fn canary(reference: &str) -> Rule {
+        let r = reference.replace('\'', "");
+        Rule {
+            name: CANARY.into(),
+            constraint: format!("assertion \"A.Reference != '{r}'\""),
+            layer: None,
+            condition: format!("A.Type == 'Footprint' && A.Reference == '{r}'"),
+            source: "the canary: KiCad reports it on every run that read this file".into(),
+            severity: Some("warning".into()),
         }
     }
 }
+
+/// The canary rule's name.
+pub const CANARY: &str = "pcbc_canary";
 
 /// A length as a rule writes it: mm, at most six decimals.
 pub fn mm(v: f64) -> String {
@@ -46,7 +67,11 @@ pub fn dru_text(header: &str, rules: &[Rule]) -> String {
         for l in r.source.lines() {
             out.push_str(&format!("# {l}\n"));
         }
-        out.push_str(&format!("(rule \"{}\"\n\t(constraint {})", r.name, r.constraint));
+        out.push_str(&format!("(rule \"{}\"", r.name));
+        if let Some(sev) = &r.severity {
+            out.push_str(&format!("\n\t(severity {sev})"));
+        }
+        out.push_str(&format!("\n\t(constraint {})", r.constraint));
         if let Some(l) = &r.layer {
             let l = if l == "outer" || l == "inner" { l.clone() } else { format!("\"{l}\"") };
             out.push_str(&format!("\n\t(layer {l})"));

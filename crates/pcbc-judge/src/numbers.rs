@@ -149,6 +149,9 @@ pub struct Numbers {
     pub tees: Vec<TeeSpec>,
     /// (net, layer): the declared pours.
     pub planes: Vec<(String, String)>,
+    /// Each copper layer's top and bottom in the stack, mm from the board's top: a via's barrel between two layers runs
+    /// from the upper's top to the lower's bottom (KiCad's via length, measured: the copper Path length counts it).
+    pub z: Vec<(f64, f64)>,
     /// The extra exact directions (`Angles(extra=)`), reduced.
     pub directions: Vec<(i64, i64)>,
     /// The largest clearance any rule asks, nm: the search radius's numbers part.
@@ -200,6 +203,16 @@ impl Numbers {
             min_bend_source,
         };
         n.copper = fab.copper_layers().into_iter().map(str::to_string).collect();
+        let mut depth = 0.0;
+        for item in &fab.stack {
+            match item {
+                pcbc_model::StackItem::Copper { thickness, .. } => {
+                    n.z.push((depth, depth + thickness.value));
+                    depth += thickness.value;
+                }
+                pcbc_model::StackItem::Dielectric { thickness, .. } => depth += thickness.value,
+            }
+        }
         n.planes = design.planes.iter().map(|p| (p.net.clone(), p.layer.clone())).collect();
         let merged = pcbc_model::merged(&design.spec);
         for r in &merged {
@@ -235,6 +248,15 @@ impl Numbers {
         }
         n.reach = reach;
         n
+    }
+
+    /// A via barrel's length between two copper layers, mm.
+    pub fn barrel(&self, a: usize, b: usize) -> f64 {
+        let (lo, hi) = (a.min(b), a.max(b));
+        match (self.z.get(lo), self.z.get(hi)) {
+            (Some(t), Some(bt)) if lo != hi => bt.1 - t.0,
+            _ => 0.0,
+        }
     }
 
     pub fn layer(&self, name: &str) -> Option<usize> {

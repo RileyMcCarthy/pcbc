@@ -170,7 +170,17 @@ pub fn judge_files(
         Ok(r) => {
             report.checked = true;
             report.unconnected = r.unconnected;
-            for v in &r.violations {
+            // The canary: present when KiCad read the rules file (it drops a file it cannot parse, silently).
+            let canary = format!("rule '{}'", pcbc_kicad::dru::CANARY);
+            let wrote = owned.iter().any(|(n, b)| n == "layout.kicad_dru" && String::from_utf8_lossy(b).contains(pcbc_kicad::dru::CANARY));
+            if wrote && !r.violations.iter().any(|v| v.description.contains(&canary)) {
+                report.checked = false;
+                facts.push(match stage {
+                    Judged::Place => Fact::error("place.rules_dropped", "KiCad's report lacks the canary rule: it did not read layout.kicad_dru, so none of its rules was judged"),
+                    Judged::Route => Fact::error("route.rules_dropped", "KiCad's report lacks the canary rule: it did not read layout.kicad_dru, so none of its rules was judged"),
+                });
+            }
+            for v in r.violations.iter().filter(|v| !v.description.contains(&canary)) {
                 *report.by_kind.entry(format!("{}:{}", v.severity, v.kind)).or_default() += 1;
                 let mut m = format!("KiCad DRC {}: {} ({})", v.kind, v.description, v.items.join("; "));
                 if v.kind == "lib_footprint_mismatch" {

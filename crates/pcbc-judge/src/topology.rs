@@ -554,11 +554,31 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
         let path = &n.paths[spec.path];
         let mine = net.link_items(l);
         let joined = joined(j, &net, l, spec);
-        let length: f64 = mine
+        // The copper's length: its legs, and each via's barrel between the layers the link's copper leaves it on
+        // (KiCad's via length, docs/rust-architecture.md §24.5).
+        let tracks: f64 = mine
             .iter()
             .filter_map(|i| leg(j, *i))
-            .map(|(_, a, b)| mm(((((b.0 - a.0) as f64).powi(2) + ((b.1 - a.1) as f64).powi(2)).sqrt()) as Nm))
+            .map(|(_, a, b)| (((b.0 - a.0) as f64).powi(2) + ((b.1 - a.1) as f64).powi(2)).sqrt() / 1e6)
             .sum();
+        let barrels: f64 = mine
+            .iter()
+            .filter(|i| matches!(j.scene.item(**i).map(|x| &x.what), Some(What::Via(_))))
+            .map(|v| {
+                let layers: Vec<usize> = net
+                    .touch
+                    .iter()
+                    .filter_map(|&(a, b)| if a == *v { Some(b) } else if b == *v { Some(a) } else { None })
+                    .filter(|o| j.scene.item(*o).is_some_and(|x| x.link == Some(l)))
+                    .filter_map(|o| leg(j, o).map(|(t, _, _)| j.scene.copper.tracks[t].layer))
+                    .collect();
+                match (layers.iter().min(), layers.iter().max()) {
+                    (Some(a), Some(b)) => n.barrel(*a, *b),
+                    _ => 0.0,
+                }
+            })
+            .sum();
+        let length = tracks + barrels;
         let vias = mine.iter().filter(|i| matches!(j.scene.item(**i).map(|x| &x.what), Some(What::Via(_)))).count() as u32;
         r.links.insert(l, LinkState { joined, length_mm: pcbc_model::num::round_to(length, 6), vias });
         if !joined {

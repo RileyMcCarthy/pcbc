@@ -25,7 +25,7 @@ use crate::objective::{Context, MakeObjective, Objective, Physics};
 use crate::scene::Scene;
 use pcbc_kicad::dru::Rule;
 use pcbc_model::compiled::Compiled;
-use pcbc_model::layout::{mm, mm_text, nm, BoardHeader, BoardPrim, LayoutCore, Pose, Rect, BOARD_VERSION};
+use pcbc_model::layout::{mm, mm_text, nm, BoardHeader, BoardPrim, LayoutCore, Pose, Rect};
 use pcbc_model::num::Quantity;
 use pcbc_model::verdict::Measure;
 use pcbc_model::{Design, Fact, Property, Stage, Status, Unit, Verdict};
@@ -828,19 +828,7 @@ pub fn place(input: &Input<'_>) -> Output {
         .collect();
     let mut nets: Vec<String> = design.nets.iter().map(|n| kicad_net(&n.name)).collect();
     nets.sort();
-    let thickness: f64 = fab
-        .stack
-        .iter()
-        .map(|s| match s {
-            pcbc_model::StackItem::Copper { thickness, .. } | pcbc_model::StackItem::Dielectric { thickness, .. } => thickness.value,
-        })
-        .sum();
-    let header = BoardHeader {
-        version: BOARD_VERSION.into(),
-        title: input.title.into(),
-        copper: copper.clone(),
-        thickness_mm: pcbc_model::num::round_to(thickness, 4),
-    };
+    let header = BoardHeader::of(input.title, fab);
     let mut board_text = String::new();
     match emit::gen_prims(&gen) {
         Err(e) => facts.push(Fact::error("place.generator", format!("layout.gen.star's primitive lines do not read back: {e}"))),
@@ -869,12 +857,21 @@ pub fn place(input: &Input<'_>) -> Output {
             }
         },
     }
+    let mut rules: Vec<Rule> = prims
+        .iter()
+        .find_map(|p| match p {
+            BoardPrim::Footprint(f) => Some(Rule::canary(&f.reference)),
+            _ => None,
+        })
+        .into_iter()
+        .collect();
+    rules.extend(placement_rules(design));
     let dru = pcbc_kicad::dru::dru_text(
         &format!(
             "Written by `pcbc place` for {} from the fab profile {}: the rules placement owns. BUILD OUTPUT.",
             input.title, fab.name
         ),
-        &placement_rules(design),
+        &rules,
     );
     let poses: BTreeMap<String, Option<Pose>> = scene
         .feet

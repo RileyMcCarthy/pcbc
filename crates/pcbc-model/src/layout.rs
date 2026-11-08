@@ -578,6 +578,54 @@ pub struct BoardHeader {
     pub copper: Vec<String>,
     /// The board's thickness, mm (the stack's sum).
     pub thickness_mm: f64,
+    /// The fab profile's stack, top to bottom, as the board's `(stackup …)`: KiCad measures a via's length through
+    /// it (docs/rust-architecture.md §24.5, measured), and its tools read the dielectrics.
+    #[serde(default)]
+    pub stackup: Vec<StackLayer>,
+}
+
+/// One layer of the board's stackup: copper, or a dielectric (`core` or `prepreg`) with its material and permittivity.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StackLayer {
+    pub name: String,
+    /// `copper`, `core` or `prepreg`.
+    pub kind: String,
+    pub thickness_mm: f64,
+    pub material: Option<String>,
+    pub epsilon_r: Option<f64>,
+}
+
+impl BoardHeader {
+    /// A board's header from its fab profile: its copper, its thickness and its stack.
+    pub fn of(title: &str, fab: &crate::FabProfile) -> BoardHeader {
+        let mut d = 0;
+        let stackup: Vec<StackLayer> = fab
+            .stack
+            .iter()
+            .map(|s| match s {
+                crate::StackItem::Copper { layer, thickness } => {
+                    StackLayer { name: layer.clone(), kind: "copper".into(), thickness_mm: thickness.value, material: None, epsilon_r: None }
+                }
+                crate::StackItem::Dielectric { material, thickness, dk } => {
+                    d += 1;
+                    StackLayer {
+                        name: format!("dielectric {d}"),
+                        kind: if material.to_lowercase().contains("core") { "core" } else { "prepreg" }.into(),
+                        thickness_mm: thickness.value,
+                        material: Some(material.clone()),
+                        epsilon_r: Some(dk.value),
+                    }
+                }
+            })
+            .collect();
+        BoardHeader {
+            version: BOARD_VERSION.into(),
+            title: title.into(),
+            copper: fab.copper_layers().into_iter().map(str::to_string).collect(),
+            thickness_mm: crate::num::round_to(stackup.iter().map(|l| l.thickness_mm).sum(), 4),
+            stackup,
+        }
+    }
 }
 
 /// A footprint's library id on the board and in the sheet's Footprint field (one name, so KiCad's schematic parity

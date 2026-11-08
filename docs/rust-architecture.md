@@ -1152,7 +1152,8 @@ holes and slots (no board has one; a mounting hole is a part with a KiCad `Mount
 2. **Bind** each core line to the circuit; resolve every lock (`at=`, box terms) and every keepout up front: they are
    fixed for everyone's legality.
 3. **Schedule σ**, from the circuit and the core's relations only, never from whether a line is a lock (D1/D3's Rule
-   F): parts by pad count descending then reference, each `to=` part after its target, fiducials last.
+   F): parts by pad count descending then reference, each `to=` part after its target, each decap straight after a
+   load of its rail (§23 #31), fiducials last.
 4. **In σ**, each part takes its pose. Legality is judged against every fixed item (every lock, every keepout, every
    part placed earlier, the outline's fixed sides, every pad at least `edge_clearance` inside them); the objective
    counts only what is earlier in σ. So a gen line pasted into the core only removes candidates the run had already
@@ -1685,7 +1686,7 @@ lock (`fast-final.log`; 291 at round 4); the slow tier `cargo test --release --w
 wall with the release build (`slow-final.log`), the examples' fixed point 210 s of it. Clippy `-D warnings` clean on
 every target.
 
-### 20.10 Questions for the owner, all of step 4, each with its facts and the default the build proceeds on
+### 20.10 Questions for the owner, all of step 4, each with its facts and the default the build proceeds on (answered 2026-11-07: §23)
 
 Placement and the outline:
 
@@ -1920,3 +1921,108 @@ mutation exposed it); the reference text box was measured again per candidate (t
 - **The waist's sheet** (`pcbc sch` rc 1, KiCad ERC 4 `pin_not_connected`, the netlist differs) and its 7 parity
   warnings come from the reconverted copy's sheet, not from placement.
 - **Placement keeps no room for core silk drawings** (question 26) and the USBLC6's VBUS role (no datasheet loaded).
+
+## 23. The owner's answers (2026-11-07), as built
+
+The owner answered step 4's questions (§20.10) with "go" and five instructions. Each is recorded here: the answer,
+what it became, and the test that holds it. Every §20.10 question not named takes the default §20.10 states: 1
+(courtyards may not overlap, nothing more), 2 (an edge part faces the side its courtyard reaches farthest; a tie is
+`place.edge_face`), 3 (`fail` at place only for a length bound and a span; loops are evidence), 4 (fiducials on the
+board), 5 (§4c's 0.20 mm mark clearance), 6 (the along-edge default centred on what is earlier), 8 (JLC's 3.35 mm as
+the mask opening's edge), 11 (`place.no_courtyard` stands on the pads' box), 14 (cut, not left out), 15 (a `+` mark's
+size asked when a board has one), 16 (thermal separation by the AI's pin), 18 (the references' room as a tier after
+physics), 19 (the fab's 0.15 mm silk to silk), 20 (`Rail(transient_mv=)` the one-sided excursion), 21 (0.2 mm NPTH to
+any copper), 22 (library silk printed within the fab's limits), 23 (`Place(to=)` says which decap serves which load),
+25 (the fiducial page's "recommended" and "should" as limits), 26 (no room for core silk drawings until a board pins
+one), 28 (the loop screen's `DISPLACED_MAX` and `LORENTZ_REACH` as the Python tree's docs state them), 29 (an
+easyeda2kicad `power_in` is unstated until `pin_roles=` says it), 30 (unanchored drafts on any side by the objective),
+32 (KiCad's silk findings are errors at place). 7, 9 and 12 were answered by round 4.
+
+### 23.1 The answers
+
+| # | The owner's answer | What it became | Test |
+|---|---|---|---|
+| 31 | Schedule each decap straight after its load, so the parts that crowd the load's pin cannot take its spot first; measure node's ESP32 3V3 loop and every example's; keep the paste fixed point; update the goldens | `pcbc-place::decoupling` reads the decaps and loads once from the circuit (`Decoupling::of`: what `Physics::new` read inside itself before; the objective now takes it), and `engine::schedule` deals each decap to a load of its rail: in base order, each to the load with the fewest decaps so far (a `to=` decap counts for the load its line names), ties to the load scheduled first, and drafts it straight after that load's slot. A decap that is a relation's own part or target, an edge part, or on a rail with no load keeps its place. The deal is the objective's own first physics tier (every load a decap before any gets a second) moved into the schedule; it reads the circuit and the core's relations only, never whether a line is a lock, so gen pasted into the core deals the same | `each_decap_is_drafted_straight_after_a_load_of_its_rail` (the order U1, C1, C2, U2, C3, C4, J1, R1 with C4's `to=` counting for U2; each load served by its dealt decaps); the goldens; the slow tier's fixed point on every example |
+| 17 | Fill each example rail's transient inputs from its parts' datasheets, each cited with the URL and the table; a number no datasheet gives stays missing; report each decap's loop against its budget | Written on each rail's own line (one `source=` per statement: the language holds one, so each field's citation is a clause of it, `transient_mv: …; step_a: …`). **buck 5V**: `transient_mv=250`, `step_a=1.5` (TPS54202 SLVSD26C Table 7-1: 1.5 A load step, ±5 %), `step_ns=6000` (Figures 7-10/7-11: 250 mA/µs, so 1.5 A in 6 µs), `ripple_mv=30` (Table 7-1); its budget is derived: 1000 nH. **buck VIN**: `ripple_mv=400` (Table 7-1); its load is the converter's high-side switch, whose step and edge the datasheet does not state, so `transient_mv`, `step_a`, `step_ns` stay missing. **c3_usb and node 3V3**: `step_a` 0.35 A (ESP32-C3-MINI-1 datasheet v2.2 Table 6-4, TX 802.11b peak 350 mA; node adds the BME280's 0.714 mA IDDP, BST-BME280-DS001-24 Table 1: 0.350714 A), `transient_mv` 238.95 (node 238.926) mV: AP2112-3.3's low 3.2505 V (DS39724 Rev. 2-2, VOUT min ×98.5 %) less its load regulation at the step (1 %/A max) down to the module's VDD33 min 3.0 V (Table 6-2); node's 3V3 `ripple_mv=50` (BME280 Table 1, "ripple max. 50 mVpp"). **c3_usb and node VBUS**: `step_a` the same step through the LDO, `transient_mv=1000.5` (4.75 V down to the AP2112-3.3's 3.3495 V top plus its 400 mV max dropout). No datasheet gives the ESP32's TX current edge (the module datasheet and Espressif's hardware design guidelines state the peak, never its rise), so `step_ns` stays missing on both and no budget is derived (`rail.partial`, naming only `step_ns=`). blinky's VCC has no load pin and no decap: nothing to fill | `the_examples_rails_carry_their_datasheets_transient_inputs` (buck 5V's 1000 nH from three inputs citing the TI URL; VIN missing all three; each ESP32 rail missing only `step_ns`; 3V3's source cites Tables 6-4 and 6-2 and both URLs; every load's record states no budget) |
+| 24 | Size the ESP32 antenna keep-out from Espressif's own documents, cited; apply it in the c3_usb and node cores | Read: the module datasheet v2.2 points its keep-out to the ESP32-C3 Hardware Design Guidelines, "General Principles of PCB Layout for Modules" (https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32c3/pcb-layout-design.html, read 2026-11-07): the antenna is best outside the base board or at its edge with the feed point close to it; otherwise the board is cut away round it, the clearance area reaching at least 15 mm past each side of the antenna and past its tip (figure "Keepout Zone for ESP32-C3 Module's Antenna": Min15 three ways, the board notched to the antenna area's depth). The MINI-1's antenna area is 5.4 mm deep (datasheet Figure 11-1). The cores now stand the module as an edge part at the north-west corner (`Place("U1", edge="left", top=0, rotate=90)`: its tip on the west edge, its north side on the north edge, so the clearance past the tip and north of it is off the board) with two keep-outs: `ANTENNA` (0, 0, 5.4, 13.2), the antenna area, no copper, `edge="top"`; `ANTENNA_CLEAR` (0, 13.2, 5.4, 28.2), the 15 mm south of it along the west edge, no copper and no footprints, `edge="left"`. A keep-out that bars footprints now holds out the courtyard (KiCad's rule area judges the footprint; before, the whole keep with its silk and reserved mark, which barred the module's own silk line touching the clearance); KiCad finds no error on either board | `the_examples_hold_what_refutation_round_4_found` (left side `keepout ANTENNA_CLEAR`, top `keepout ANTENNA`, the module's courtyard at (0, 0), both keep-outs 5.4 mm deep, the clearance 15 mm from the antenna's side and barring footprints, no courtyard in it); KiCad's DRC on both (slow tier) |
+| 13 | Write the measuring tolerances into direction §4c as owner preferences and make the code cite them | direction §4c "Measuring tolerances (owner preference, 2026-11-07)": `FIT_TOL` 0.03 mm, `BODY_TOL` 0.05 mm, `ROUND_TOL` 10 %, the edge-face tie 1 µm. `orient::FIT_TOL`/`BODY_TOL`, `silk::ROUND_TOL` and `engine::EDGE_FACE_TIE_NM` (was a bare `1_000`) cite it; the silk pass's number record states the three as "owner preference", direction §4c. The `place.silk_number` warning (a measuring tolerance with no written source) can no longer fire and is removed with its code | the record's numbers (`placement.silk_numbers`); no run states `place.silk_number` |
+| 10 | Rewrite the waist copy's five off-grid lines onto the grid and re-measure it | In the converted copy (`scratchpad/r23/waist`, from `r5-refute-regress/boards/waist`; the original untouched), each `at=` moved to the grid point the refusal named: C_83 (42.25, 25.75), C_84 (44, 28), L_3V3 (50.2, 27.25), R_98 (41, 21.5), R_106 (63.2, 26.95), each line's comment giving the old value. The waist now places with no error | measured (§23.3) |
+
+### 23.2 Found while applying them, fixed
+
+- **buck's SW span broke** (7.35 mm against 6) once its input decaps were drafted straight after U1: they took the
+  room next to SW before the inductor and the boot capacitor. The buck core now pins the switch node as TI's layout
+  guideline says ("keep the SW trace as physically short and wide as practical", SLVSD26C 7.4.1): `Place("L1",
+  to="U1.SW")` and `Place("C_BOOT", to="L1.1")`. SW is 3.66 mm across (pass at place).
+- **The references' room broke the paste fixed point on buck** (the slow tier: buck's derived `Outline` pasted moved
+  R_FB_TOP). A derived outline's free side is not known while the draft is made, so R_FB_BOT's reserved spot stood
+  past where the top side then ended; pasted as a declared outline, the room was searched inside it and R_FB_TOP
+  drafted elsewhere. Now a derived outline's free sides hold every reserved spot with its ink to the edge
+  (`outline::hold_refs`, `Scene::ref_reach`), and an edge group's side is fixed before its members commit, so their
+  spots are found inside it. The slow tier's fixed point holds on every example (it failed before the fix).
+- `engine.rs` carried a dead `let _ = GRID_NM;`: removed.
+
+### 23.3 Measurements (2026-11-07, KiCad 10.0.6, release build; `m23.sh`, `m23table.py`, `table.md`, `decaps.txt` in the session's `verify/rust5/owner23/`)
+
+The examples as committed; the DS2 copy as round 5's refuter converted it; the waist copy of #10; the 252-part synthetic
+board. CPU is user + sys on a machine shared with other work (load average 120 to 160).
+
+| Board | parts | place errors | KiCad DRC errors | KiCad DRC warnings | parity | ERC errors/warnings | netlist | grid | marks req, opt | refs printed | decap loop L vs budget (nH) | airwire mm | outline mm (mm²) | CPU s alone / with KiCad |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| blinky | 2 | 0 | 0 | {'lib_footprint_mismatch': 2} | 0 | 0/2 | equal | 0 | 1/1, 0/0 | 2/2 | - | 1.3 | 18.15 x 14.2 (258) | 0.03 / 1.76 |
+| buck | 13 | 0 | 0 | {'lib_footprint_mismatch': 9} | 0 | 0/12 | equal | 0 | 3/3, 0/0 | 10/13 | U1.VIN 3.37 not_checked | 106.4 | 30.3 x 23.4 (709) | 0.23 / 2.05 |
+| c3_usb | 19 | 0 | 0 | {'lib_footprint_mismatch': 14} | 0 | 0/56 | equal | 0 | 2/2, 1/2 | 17/19 | U1.3V3 3.13 not_checked; U2.VIN 3.89 not_checked | 260.7 | 29.05 x 36.55 (1062) | 0.41 / 2.22 |
+| node | 31 | 0 | 0 | {'lib_footprint_mismatch': 26} | 0 | 0/74 | equal | 0 | 4/4, 3/4 | 25/31 | U1.3V3 1.55 not_checked; U4.VDDIO 0.99 not_checked; U4.VDD 0.95 not_checked; U5.V+ 1.79 not_checked; U2.VIN 1.94 not_checked | 382.1 | 32.3 x 36.55 (1181) | 1.49 / 3.32 |
+| ds2 | 28 | 0 | 0 | {'lib_footprint_mismatch': 6} | 0 | 0/30 | equal | 0 | 1/1, 0/0 | 25/28 | - | 413.2 | 47.0 x 25.4 (1194) | 0.22 / 2.04 |
+| waist | 228 | 0 | 0 | {'lib_footprint_mismatch': 46} | 7 | 4/180 | differs | 0 | 22/22, 2/2 | 191/228 | - | 6962.6 | 103.05 x 181.75 (18729) | 3.97 / 6.52 |
+| synthetic | 252 | 0 | 0 | {'lib_footprint_mismatch': 199} | 0 | 0/168 | equal | 0 | 36/36, 9/12 | 163/252 | - | 5225.2 | 98.15 x 128.2 (12583) | 14.04 / 16.65 |
+
+**Each decap's loop against its budget** (nH, the load it serves; the verdict at place):
+
+| Board | decap → load, loop nH, verdict |
+|---|---|
+| blinky | - |
+| buck | C_IN1→U1.VIN 3.37 not_checked; C_IN2→U1.VIN 4.06 not_checked; C_OUT1 none not_checked; C_OUT2 none not_checked |
+| c3_usb | C_VBUS→U2.VIN 3.89 not_checked; C_VBUS_HF→U2.VIN 4.05 not_checked; C_3V3→U1.3V3 3.46 not_checked; C_3V3_HF→U1.3V3 3.13 not_checked; C_MCU→U1.3V3 4.08 not_checked; C_MCU_HF→U1.3V3 4.45 not_checked |
+| node | C_VBUS→U2.VIN 1.94 not_checked; C_VBUS_HF→U2.VIN 2.13 not_checked; C_3V3→U1.3V3 1.63 not_checked; C_3V3_HF→U4.VDDIO 0.99 not_checked; C_MCU→U5.V+ 1.79 not_checked; C_MCU_HF→U4.VDD 0.95 not_checked; C_BME→U4.VDD 1.23 not_checked; C_OPA→U1.3V3 1.55 not_checked |
+| ds2 | C4 none not_checked; C5 none not_checked; C6 none not_checked |
+| waist | 35 decaps (C_1 … C_89), each serving no stated load (none), not_checked |
+| synthetic | - |
+
+- **node's ESP32 3V3 loop is 1.55 nH** (C_OPA, drafted straight after the module; C_3V3 1.63), against 4.64 at §20.9
+  and Python's placement's 1.24. Its other loads: U4.VDDIO 0.99 (1.27), U4.VDD 0.95 (3.17), U5.V+ 1.79 (1.59), U2.VIN
+  1.94 (1.94). c3_usb's U1.3V3 is 3.13 (3.50; Python 3.88; a 2-layer board, its plane 1.6 mm down), U2.VIN 3.89 (3.90);
+  buck's U1.VIN 3.37 (4.00).
+- **No decap is judged on any board**: every rail with a load lacks the step's edge time (above), and buck's 5V, the
+  one rail with a derived budget (1000 nH), has no load pin on the board (its load is off the board through J_OUT), so
+  C_OUT1/C_OUT2 serve none. DS2's three decaps and the waist's 35 serve no stated load (round 5's `place.load_role`).
+- **The antenna's clearance** costs board: c3_usb 29.05 x 36.55 mm (1062 mm², 1024 at §20.9), node 32.3 x 36.55
+  (1181, 1158).
+- **References printed** against §20.9: buck 10/13 (10/13), c3_usb 17/19 (16/19), node 25/31 (23/31), the waist
+  191/228 (190/228), synthetic 163/252 (161/252). Optional pin-1 dots: c3_usb 1 of 2 and node 3 of 4 (2/2 and 4/4):
+  an optional dot with no legal spot is a note, never an error (§4c).
+- **The waist places with no error** (five `place.grid` at §20.9); its ERC, netlist and 7 parity warnings are the
+  reconverted sheet's, as before.
+
+**Test tiers.** Fast `cargo test --workspace`: 316 passed, 11 ignored, 109 s wall under the machine lock (314 at
+§20.9, and the two new tests above; `fast.log`). Slow `cargo test --release --workspace --no-fail-fast -- --ignored`:
+11 passed, 186 s wall, the examples' fixed point 114 s of it (`slow2.log`). A first run (`slow.log`) failed
+`pcbc-sch`'s timing test `scaling` (0.18 s to 0.64 s, over its 3x, at load average 160; the sheet is untouched here)
+and, failing fast, ran nothing after it; the rerun at a lower load passed it. Clippy `--workspace --all-targets -D
+warnings` clean (`clippy.log`).
+
+**Mutations** (`mut23.py`, `mutations.log`): the deal turned off and a relation decap's count dropped each fail
+`each_decap_is_drafted_straight_after_a_load_of_its_rail`; a footprint keep-out judged by the keep again fails
+`the_examples_hold_what_refutation_round_4_found`; the free sides' hold of the reserved spots is the slow tier's fixed
+point (it failed without it, above).
+
+### 23.4 Open
+
+- **No ESP32 rail is judged**: the TX current's edge time (`step_ns`) is in no Espressif document read; a bench
+  measurement, or an owner number with its source in direction.md, would derive both rails' budgets.
+- **buck's VIN**: the TPS54202's high-side switch current step and edge are not in its datasheet; VIN's transient
+  inputs stay missing.
+- **The antenna's notch**: Espressif cuts the base board away in the clearance; a rectangular `Outline` cannot, so the
+  15 mm south of the antenna keeps its board material (nothing stands in it). An outline with a notch, or the antenna
+  past the edge (a part overhanging the outline), would need a vocabulary the place stage does not have.
+- **USBLC6's VBUS role** (no datasheet loaded) and the waist's parts' roles (§20.10 question 29) as before.

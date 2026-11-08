@@ -728,11 +728,14 @@ fn a_declared_outline_drafts_its_unanchored_parts_inside_it() {
 /// no counts.
 #[test]
 fn a_part_with_no_spot_names_what_blocks_it() {
-    let (out, _) = run(&board("", RAIL), "Outline(at=(0, 0), width=5, height=5)\n");
-    let spots: Vec<&pcbc_model::Fact> = out.facts.iter().filter(|f| f.code == "place.no_spot").collect();
-    assert!(!spots.is_empty(), "{:#?}", out.facts);
-    for f in spots {
-        assert!(f.message.contains("of the candidates tried, ") && f.message.contains(" by "), "{f:?}");
+    // 5 mm: the first parts stand and the later find no room beside them; 2 mm: nothing fits, not even the first.
+    for side in [5, 2] {
+        let (out, _) = run(&board("", RAIL), &format!("Outline(at=(0, 0), width={side}, height={side})\n"));
+        let spots: Vec<&pcbc_model::Fact> = out.facts.iter().filter(|f| f.code == "place.no_spot").collect();
+        assert!(!spots.is_empty(), "{:#?}", out.facts);
+        for f in spots {
+            assert!(f.message.contains("of the candidates tried, ") && f.message.contains(" by "), "{side} mm: {f:?}");
+        }
     }
 }
 
@@ -890,4 +893,42 @@ fn a_move_reports_every_knock_on() {
     let onto = pcbc_model::layout::Pose { at: (nm(30.0), nm(10.0)), turn: pcbc_model::layout::Turn::R0 };
     let m = crate::moves::move_part(&input, "U1", onto, &["J1".to_string()]).expect("accepted");
     assert_eq!(kind_of(&m, "J1").as_deref(), Some("accepted"));
+}
+
+/// A draft whose signal nets have no earlier pad is anchored by its supplies, not left unanchored (round 5: buck's
+/// converter stood beside the placement because its signal nets were placed after it). Fails when a part with
+/// signal nets is anchored by them alone.
+#[test]
+fn a_draft_with_no_earlier_signal_is_anchored_by_its_supply() {
+    let extra = r#"X = Net("X")
+Y = Net("Y")
+IC("U0", VDD = V3, GND = GND, IN = X, OUT = Y)"#;
+    let (out, _) = run(&board(extra, RAIL), "Place(\"U0\", at=(10, 10))\n");
+    assert!(crate::ok(&out.facts), "{:#?}", out.facts);
+    assert!(!out.facts.iter().any(|f| f.code == "place.unanchored" && f.items.contains(&"U1".to_string())), "{:#?}", out.facts);
+    let (u0, u1) = (out.poses["U0"].unwrap(), out.poses["U1"].unwrap());
+    assert!(crate::loops::octile(u0.at, u1.at) < 6.0, "U1 by U0's supply pin: {u0:?} {u1:?}");
+}
+
+/// The record reads each plane against the final outline: `Physics::set_outline` re-measures every loop (and empties
+/// the cache), so an outline that leaves the decap's loop with no plane copper under it withholds the number. Fails
+/// when the outline is not read again.
+#[test]
+fn the_record_reads_the_plane_against_the_final_outline() {
+    let (out, _) = run(&board("", RAIL), "Place(\"U1\", at=(10, 10))\n");
+    let (design, compiled, _, core, _) = load(&board("", RAIL), "Place(\"U1\", at=(10, 10))\n");
+    let (feet, _) = crate::foot::feet(&design);
+    let mut scene = crate::scene::Scene::new(feet, core.keepouts.clone(), None, nm(0.2));
+    for r in ["U1", "C1"] {
+        let i = scene.feet.iter().position(|f| f.reference == r).unwrap();
+        scene.commit(i, pose(&out, r));
+    }
+    let rank: Vec<usize> = (0..scene.feet.len()).collect();
+    let mut obj = crate::objective::Physics::new(&design, compiled.as_ref(), &scene, &rank);
+    let c = scene.feet.iter().position(|f| f.reference == "C1").unwrap();
+    let p = pose(&out, "C1");
+    assert!(obj.decap_loop(&scene, c, &p).best.is_some());
+    obj.set_outline(Some(pcbc_model::layout::Rect::new(nm(40.0), nm(40.0), nm(50.0), nm(50.0))));
+    let got = obj.decap_loop(&scene, c, &p);
+    assert!(got.best.is_none() && got.refused.iter().any(|r| r.contains("has no copper")), "{got:?}");
 }

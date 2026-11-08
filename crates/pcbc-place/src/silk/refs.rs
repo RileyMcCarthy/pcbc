@@ -42,7 +42,7 @@ type RefRank = (Nm, Nm, (Nm, Nm));
 
 /// Part `i`'s reference text centred at `c` reading `angle`: None when it stands nearer another part's body than its
 /// own, or past the edge's tolerance; else whether it clears every mask opening and silk drawing.
-pub(super) fn ref_fits(f: &Field<'_>, i: usize, c: (Nm, Nm), angle: u32) -> Option<bool> {
+fn ref_fits(f: &Field<'_>, i: usize, c: (Nm, Nm), angle: u32) -> Option<bool> {
     let ft = &f.scene.feet[i];
     let pose = f.scene.poses[i]?;
     let bx = text_box(f.rules, &ft.reference, c, angle);
@@ -71,7 +71,8 @@ pub(super) fn place_ref(f: &Field<'_>, i: usize) -> Option<((Nm, Nm), u32)> {
     let ft = &f.scene.feet[i];
     let pose = f.scene.poses[i]?;
     let body = ft.world_body(&pose);
-    let limit = f.inner.map(|o| o.width().max(o.height())).unwrap_or(nm(50.0));
+    // The rings stop at the board: the outline, else everything the scene holds.
+    let limit = f.inner.or_else(|| f.scene.world()).map(|o| o.width().max(o.height())).unwrap_or(0);
     let probes =
         [(0u32, text_box(rules, &ft.reference, (0, 0), 0)), (90u32, text_box(rules, &ft.reference, (0, 0), 90))];
     let mut r: Nm = 0;

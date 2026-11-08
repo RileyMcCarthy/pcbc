@@ -44,7 +44,7 @@ fn grid_point(b: &Bound, name: &str, what: &str) -> Result<Option<(i64, i64)>, B
     Err(err(
         "place.grid",
         format!(
-            "{what}: {name}=({x}, {y}) is off the {GRID_MM} mm placement grid; the nearest point on it is ({}, {}), {:+} mm in x and {:+} mm in y from there. Every origin sits on the grid (direction §5d), and one a line writes is never moved onto it",
+            "{what}: {name}=({x}, {y}) is off the {GRID_MM} mm placement grid; the nearest point on it is ({}, {}), {:+} mm in x and {:+} mm in y from there. Every origin sits on the grid (direction §5d) and pcbc never moves a written one onto it: this line is refused, and the part is drafted as if it were not written (layout.gen.star says where it stands)",
             mm_text(gx),
             mm_text(gy),
             (gx - xn) as f64 / 1e6,

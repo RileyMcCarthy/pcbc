@@ -48,7 +48,7 @@ mod refs;
 use field::{box_of, convex_mm, Block, Field, Owner, EPS};
 pub use marks::reserve;
 use marks::{generate, library_marks, yield_outline};
-use refs::{place_ref, ref_fits};
+use refs::place_ref;
 pub(crate) use refs::text_box as text_box_at;
 
 /// Every number the silk pass enforces, with its kind and source (direction §0.3).
@@ -511,9 +511,7 @@ pub fn pass(
                 .items([ft.reference.clone()]),
             );
         }
-        // The spot placement kept for it (`room`), when it still prints; else the nearest that does.
-        let kept = scene.refs.as_ref().and_then(|r| r.spot.get(i).copied().flatten());
-        match kept.filter(|(c, a)| ref_fits(&f, i, *c, *a) == Some(true)).or_else(|| place_ref(&f, i)) {
+        match place_ref(&f, i) {
             Some((c, angle)) => {
                 let bx = text_box_at(&rules, &ft.reference, c, angle);
                 f.add_silk(Owner::Ref(i), vec![convex_mm(&bx)]);

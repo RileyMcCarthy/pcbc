@@ -328,6 +328,8 @@ fn the_layout_core_checks_each_line_alone() {
         ("SilkCircle(at = (1, 1), diameter = 0.5)\nSilkCircle(at = (1, 1), diameter = 0.5)\n", "place.duplicate"),
         ("SilkPoly(pts = [(0, 0), (1, 0)])\n", "lang.type"),
         ("SilkCircle(at = (1, 1))\n", "lang.missing_argument"),
+        ("Region(\"R\", position = \"absolute\")\n", "lang.dropped"),
+        ("Text(\"x\", (1, 1))\n", "lang.dropped"),
     ] {
         assert!(codes(text).contains(&code.to_string()), "{text}: {:?}", codes(text));
     }

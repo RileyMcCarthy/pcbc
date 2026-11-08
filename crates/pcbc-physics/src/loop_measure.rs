@@ -323,6 +323,10 @@ pub fn displaced(bars: &[Conductor], cover: &dyn Cover) -> (f64, Option<(f64, f6
             continue;
         }
         let h = b.a[2];
+        if h <= 0.0 {
+            // A horizontal conductor on the plane carries no image current to sample: all of it lies under the bar.
+            continue;
+        }
         let l = b.length();
         let n_along = ((l / (h / 2.0)).ceil() as usize).max(2);
         let u = b.unit();
@@ -782,16 +786,25 @@ impl Board {
     }
 }
 
-/// The board's zones as the cover the closing screen reads, on one side.
+/// The board's zones as the cover the closing screen reads, on one side: the reference plane's islands and antipads,
+/// read once.
 struct BoardCover<'a> {
     board: &'a Board,
     side: &'a Side,
+    plane: Option<(Rc<PolyIndex>, Rc<Discs>)>,
+}
+
+impl<'a> BoardCover<'a> {
+    fn new(board: &'a Board, side: &'a Side) -> BoardCover<'a> {
+        let plane = side.plane.as_ref().map(|(n, l)| (board.poly(n, l), board.antipads(n, l)));
+        BoardCover { board, side, plane }
+    }
 }
 
 impl Cover for BoardCover<'_> {
     fn plane(&self, x: f64, y: f64) -> bool {
-        let Some((net, layer)) = &self.side.plane else { return true };
-        self.board.poly(net, layer).inside(x, y) || self.board.antipads(net, layer).inside(x, y)
+        let Some((poly, holes)) = &self.plane else { return true };
+        poly.inside(x, y) || holes.inside(x, y)
     }
 
     fn beyond(&self, net: &str, x: f64, y: f64) -> bool {
@@ -1357,7 +1370,7 @@ pub fn measure(board: &Board, name: &str, stations: &[String], steps: &[StepKind
         }
     }
     let shaped = LoopMeasure { conductors: ch.bars.len(), vias: ch.vias, copper_mm: ch.copper_mm(), parallel, ..base };
-    match close(&ch, &side, &BoardCover { board, side: &side }) {
+    match close(&ch, &side, &BoardCover::new(board, &side)) {
         Ok(c) => LoopMeasure { nh: Some(c.nh), displaced: c.displaced, by_step: c.by_step, reference: c.reference, ..shaped },
         Err(w) => fail(&shaped, w),
     }

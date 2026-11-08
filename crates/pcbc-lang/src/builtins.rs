@@ -3,7 +3,7 @@
 //! lists is one the board can call.
 
 use crate::ctx::Ctx;
-use crate::table::{Role, STATEMENTS};
+use crate::table::{Role, DROPPED, STATEMENTS};
 use crate::values::NoConnectValue;
 use allocative::Allocative;
 use starlark::any::ProvidesStaticType;
@@ -44,11 +44,50 @@ impl<'v> StarlarkValue<'v> for Statement {
     }
 }
 
+/// A statement the language drops (`table::DROPPED`): calling it is a fact naming why, at its line.
+#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]
+pub(crate) struct Dropped {
+    #[allocative(skip)]
+    name: &'static str,
+    #[allocative(skip)]
+    why: &'static str,
+}
+starlark_simple_value!(Dropped);
+
+impl fmt::Display for Dropped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.name)
+    }
+}
+
+#[starlark_value(type = "dropped_statement")]
+impl<'v> StarlarkValue<'v> for Dropped {
+    fn invoke(
+        &self,
+        _me: Value<'v>,
+        _args: &Arguments<'v, '_>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<Value<'v>> {
+        let (at, trace) = crate::ctx::site(eval);
+        let f = pcbc_model::Fact::error(
+            "lang.dropped",
+            format!("{}() is not in pcbc's language: {} (pcbc lang lists what is)", self.name, self.why),
+        )
+        .at(Some(at))
+        .trace(trace);
+        Ctx::of(eval)?.shared.fact(f);
+        Ok(Value::new_none())
+    }
+}
+
 /// The board file's (and its helpers') globals: every statement. `Component()` is among them only so that calling it
 /// from a board is a fact naming where it belongs.
 pub(crate) fn board_builtins(builder: &mut GlobalsBuilder) {
     for s in STATEMENTS {
         builder.set(s.name, Statement { name: s.name });
+    }
+    for (name, why) in DROPPED {
+        builder.set(name, Dropped { name, why });
     }
 }
 

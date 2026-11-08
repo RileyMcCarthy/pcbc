@@ -45,6 +45,7 @@ pub const CODES: &[Code] = &[
     Code::new("load.read", E, "The board file could not be read."),
     Code::new("load.syntax", E, "The file is not valid Starlark; the fact names the line."),
     Code::new("load.eval", E, "Evaluation stopped: a Starlark error, a part directory that does not load, or a load() that fails."),
+    Code::new("lang.dropped", E, "A statement the Python tree had and pcbc's language drops (no board used it, or it is another stage's); the fact names why and what says it instead."),
     Code::new("lang.type", E, "An argument has the wrong type or range for its field (`pcbc lang` lists every field's type and unit)."),
     Code::new("lang.arguments", E, "Too many positional arguments, or a keyword given twice."),
     Code::new("lang.unknown_keyword", E, "The statement takes no such keyword."),

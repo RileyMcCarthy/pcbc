@@ -30,8 +30,6 @@ pub struct RefRoom {
     text: Vec<Option<Text>>,
     /// Reserved spots, grown by half the silk clearance, by foot.
     reserved: Bins,
-    /// Each part's reserved spot: the text's centre and its angle (the silk pass tries it first).
-    pub spot: Vec<Option<((Nm, Nm), u32)>>,
     /// Half the fab's silk clearance (silk to a mask opening, silk to silk).
     half: Nm,
     /// Ink to a routed edge's line: the edge's dimension tolerance and half the outline's stroke.
@@ -62,7 +60,6 @@ impl RefRoom {
         Some(RefRoom {
             text,
             reserved: Bins::default(),
-            spot: vec![None; feet.len()],
             half: cl.silk_half,
             edge: nm(rules.edge) + OUTLINE_STROKE / 2,
         })
@@ -71,13 +68,11 @@ impl RefRoom {
     /// A foot added after the scene was made (a fiducial): it has no reference to keep room for.
     pub fn add_foot(&mut self) {
         self.text.push(None);
-        self.spot.push(None);
     }
 
     /// Take back the foot added last.
     pub fn pop_foot(&mut self) {
         self.text.pop();
-        self.spot.pop();
     }
 }
 
@@ -210,9 +205,8 @@ impl Scene {
     pub(crate) fn reserve_ref(&mut self, i: usize) {
         let Some(pose) = self.poses[i] else { return };
         let spot = self.ref_spot(i, &pose);
-        if let (Some(room), Some((bx, c, angle))) = (self.refs.as_mut(), spot) {
+        if let (Some(room), Some((bx, _, _))) = (self.refs.as_mut(), spot) {
             room.reserved.insert(i, bx.grown(room.half));
-            room.spot[i] = Some((c, angle));
         }
     }
 }

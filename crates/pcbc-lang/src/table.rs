@@ -337,6 +337,26 @@ const RATINGS: [Field; 5] = [
     ),
 ];
 
+/// What the Python tree's layout vocabulary had and pcbc's language drops, each with why and what says it instead
+/// (the census: the four examples, the four declared fixtures, the DS2 copy, the waist copy; docs/rust-architecture.md
+/// §18.2, §22). Calling one is `lang.dropped`, naming this, never an unknown name.
+pub const DROPPED: &[(&str, &str)] = &[
+    ("Region", "no board used it; a part's place is Place(), a keep-out Keepout(), the outline Outline()"),
+    ("Omit", "copper is the router's (step 5), never a placement statement"),
+    ("Line", "a board drawing, and no board drew one; the silk a mark needs is SilkCircle() or SilkPoly(), a reference's place Ref()"),
+    ("Rect", "a board drawing, and no board drew one; a keep-out is Keepout(), the outline Outline()"),
+    ("Circle", "a board drawing, and no board drew one; a silk dot is SilkCircle()"),
+    ("DrawArc", "a board drawing, and no board drew one"),
+    ("Poly", "a board drawing, and no board drew one; a silk polygon is SilkPoly()"),
+    ("Curve", "a board drawing, and no board drew one"),
+    ("Text", "a board drawing, and no board drew one; a reference's place is Ref()"),
+    ("TextBox", "a board drawing, and no board drew one"),
+    ("Group", "a board drawing, and no board drew one"),
+    ("Image", "a board drawing, and no board drew one"),
+    ("Table", "a board drawing, and no board drew one"),
+    ("Dimension", "a board drawing, and no board drew one"),
+];
+
 pub const STATEMENTS: &[Stmt] = &[
     Stmt {
         name: "Net",
@@ -1059,6 +1079,11 @@ pub fn part_call() -> serde_json::Value {
 }
 
 /// `pcbc lang --json`'s statements: the language as data.
+/// The dropped statements as `pcbc lang --json` lists them.
+pub fn dropped() -> serde_json::Value {
+    serde_json::Value::Array(DROPPED.iter().map(|(n, why)| serde_json::json!({"statement": n, "why": why})).collect())
+}
+
 pub fn describe() -> serde_json::Value {
     let field = Field::schema;
     serde_json::Value::Array(

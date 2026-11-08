@@ -179,6 +179,7 @@ fn lang(json: bool) -> ExitCode {
             "schema": pcbc_lang::table::SCHEMA,
             "pcbc_version": VERSION,
             "statements": statements,
+            "dropped": pcbc_lang::table::dropped(),
             "part_call": pcbc_lang::table::part_call(),
             "values": [{ "name": "NC", "doc": "a pin left unconnected on purpose: U1(\"U1\", IO18=NC)" }],
             "stdlib": pcbc_lang::stdlib_exports(),
@@ -222,6 +223,10 @@ fn lang(json: bool) -> ExitCode {
         for f in s["named"].as_array().into_iter().flatten() {
             line(f, "");
         }
+    }
+    println!("\ndropped (calling one is lang.dropped):");
+    for (n, why) in pcbc_lang::table::DROPPED {
+        println!("  {n}(): {why}");
     }
     println!("\nplacing a part:");
     for (k, v) in pcbc_lang::table::part_call().as_object().into_iter().flatten() {

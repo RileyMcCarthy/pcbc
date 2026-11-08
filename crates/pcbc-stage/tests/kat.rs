@@ -7,8 +7,6 @@ use pcbc_ext::{BoardFiles, DrcItem, Input, KicadCli};
 use pcbc_judge::dru;
 use pcbc_kicad::dru::{dru_text, Rule};
 
-const MM: i64 = 1_000_000;
-
 fn uuid(k: &str) -> String {
     pcbc_model::uid("kat", k)
 }
@@ -65,9 +63,8 @@ impl Board {
     fn via(&mut self, at: (f64, f64), size: f64, drill: f64, net: &str) -> String {
         self.net(net);
         let id = self.id();
-        let last = if self.four { "B.Cu" } else { "B.Cu" };
         self.items.push(format!(
-            "(via (at {} {}) (size {size}) (drill {drill}) (layers \"F.Cu\" \"{last}\") (net \"{net}\") (uuid \"{id}\"))",
+            "(via (at {} {}) (size {size}) (drill {drill}) (layers \"F.Cu\" \"B.Cu\") (net \"{net}\") (uuid \"{id}\"))",
             at.0, at.1
         ));
         id
@@ -115,7 +112,6 @@ const PROJECT: &str = r#"{
 
 fn drc(board: &Board, rules: &[Rule]) -> Vec<DrcItem> {
     let cli = KicadCli::find().expect("kicad-cli");
-    let text = board.text();
     let dru = dru_text("kat", &{
         let mut v = vec![Rule::canary("CANARY")];
         v.extend(rules.iter().cloned());
@@ -132,7 +128,6 @@ fn drc(board: &Board, rules: &[Rule]) -> Vec<DrcItem> {
         ),
         1,
     );
-    let _ = text;
     let files = [("kat.kicad_pcb", b.into_bytes()), ("kat.kicad_pro", PROJECT.as_bytes().to_vec()), ("kat.kicad_dru", dru.into_bytes())];
     let report = cli
         .pcb_drc(&BoardFiles { board: "kat.kicad_pcb", files: files.iter().map(|(n, b)| Input { name: n, bytes: b }).collect() }, false)
@@ -249,7 +244,6 @@ fn kat_angles_with_an_extra_direction() {
     assert_eq!(fired(&r, "track_angles"), 1, "{r:#?}");
     let r = drc(&b, &[dru::angles(&[(2, 1)])]);
     assert_eq!(fired(&r, "track_angles"), 0, "{r:#?}");
-    let _ = MM;
 }
 
 /// A Path's vias and its length through its links' groups.

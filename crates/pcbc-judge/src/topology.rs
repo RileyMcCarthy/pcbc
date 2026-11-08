@@ -217,8 +217,11 @@ fn nearest(j: &Judge, a: &[String], b: &[String]) -> Option<(String, String, f64
     best
 }
 
+/// A point in nm.
+type P = (Nm, Nm);
+
 /// A leg's end points and the track it is in.
-fn leg(j: &Judge, id: ItemId) -> Option<(usize, (Nm, Nm), (Nm, Nm))> {
+fn leg(j: &Judge, id: ItemId) -> Option<(usize, P, P)> {
     match j.scene.item(id).map(|i| &i.what) {
         Some(What::Leg { track, leg }) => {
             let t = &j.scene.copper.tracks[*track];
@@ -631,7 +634,8 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
             widths(j, &net, l, spec, &mut r.facts);
             via_changes(j, &net, l, spec, &mut r.facts);
             let impedance = spec.widths.values().any(|w| w.max.is_some());
-            for f in r.facts[before..].to_vec() {
+            let added: Vec<Fact> = r.facts[before..].to_vec();
+            for f in added {
                 let p = match f.code.as_str() {
                     "judge.width" | "judge.layer" if impedance => Property::Impedance,
                     "judge.width" | "judge.layer" | "judge.via" => Property::Current,
@@ -684,7 +688,9 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
         }
     }
     let covered = |p: &String| path_links.iter().any(|l| n.links[*l].station_pads().contains(p) || n.tees.iter().any(|t| t.pads.contains(p) && t.leads.contains(l)));
-    if roots.len() > 1 && !(roots.values().flatten().all(covered) && !path_links.is_empty()) {
+    // A net whose every pad is a station of its Paths is reported by its links; any other net in pieces by itself.
+    let by_links = !path_links.is_empty() && roots.values().flatten().all(covered);
+    if roots.len() > 1 && !by_links {
         let groups: Vec<Vec<String>> = roots.into_values().collect();
         let mut best: Option<(String, String, f64)> = None;
         for a in 0..groups.len() {

@@ -129,7 +129,8 @@ pub fn refine(verdicts: &mut [Verdict], design: &Design, j: &Judge, kicad: &Kica
         for v in verdicts.iter_mut().filter(|v| v.req == req.id && v.property == property && v.status == Status::NotChecked && v.stage == Stage::Verify) {
             let by_judge = nets.iter().any(|x| found.contains(x));
             let by_kicad = nets.iter().any(|x| kicad.clearance_nets.contains(x));
-            if !(by_judge || by_kicad) && !unrouted.is_empty() {
+            let found_any = by_judge || by_kicad;
+            if !found_any && !unrouted.is_empty() {
                 // Nothing found on copper that is not all there yet: no pass.
                 v.reason = format!("{} is not routed whole yet: a clearance passes only on the finished net", unrouted.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
                 continue;

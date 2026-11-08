@@ -242,13 +242,9 @@ fn gen_text(title: &str, place_gen: &str, copper_lines: (usize, usize), prims: &
         "# Copper: {} Track and {} Via line(s) of layout.core.star; generated copper: none (no router or pattern engine in step 5).\n",
         copper_lines.0, copper_lines.1
     ));
-    for line in place_gen.lines().take_while(|l| !l.starts_with("# The board")) {
-        if !line.starts_with('#') || line.starts_with("# Ref(") || line.starts_with("# not placed") {
-            if !line.starts_with('#') {
-                out.push_str(line);
-                out.push('\n');
-            }
-        }
+    for line in place_gen.lines().take_while(|l| !l.starts_with("# The board")).filter(|l| !l.starts_with('#')) {
+        out.push_str(line);
+        out.push('\n');
     }
     out.push_str("# The board, primitive by primitive (what layout.kicad_pcb is written from):\n");
     for p in pcbc_kicad::board::sorted(prims) {

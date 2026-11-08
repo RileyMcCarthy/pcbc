@@ -70,6 +70,7 @@ Place("J1", at=(20, 20))
 struct Board {
     design: Design,
     compiled: Option<pcbc_model::compiled::Compiled>,
+    verdicts: Vec<pcbc_model::Verdict>,
     placed: PlacedBoard,
     dir: PathBuf,
 }
@@ -110,7 +111,7 @@ fn load(extra: &str) -> Board {
         objective: None,
     });
     assert!(pcbc_place::ok(&out.facts), "{:#?}", out.facts.iter().filter(|f| f.is_error()).collect::<Vec<_>>());
-    Board { design, compiled, placed: out.placed, dir }
+    Board { design, compiled, verdicts: out.verdicts, placed: out.placed, dir }
 }
 
 impl Board {
@@ -245,10 +246,9 @@ fn a_link_runs_at_its_width_or_as_a_neck() {
     assert!(w > 600_000, "2 A at 10 °C is wider than the pad: {w}");
     let wmm = pcbc_model::layout::mm_text(w);
     // Full width: west of U1.1 around to U2.1.
-    let full = format!(
-        r#"Track("VIN", id="v", layer="F.Cu", pts=[(4, 10), (4, 7), (14, 7), (14, 10)], link="U1.A->U2.A")
+    let full = r#"Track("VIN", id="v", layer="F.Cu", pts=[(4, 10), (4, 7), (14, 7), (14, 10)], link="U1.A->U2.A")
 "#
-    );
+    .to_string();
     let j = b.judge(&full);
     let f = j.facts();
     assert!(!has(&f, "judge.width"), "{f:#?}");
@@ -534,4 +534,55 @@ Via("SIG", id="v", at=(1.5, 2.25), drill=0.3, diameter=0.6, link="U1.B->U4.A")
     let again = b.core(&text);
     let strip = |c: &LayoutCore| (c.tracks.iter().map(|t| (t.id.clone(), t.pts.clone(), t.width, t.link.clone())).collect::<Vec<_>>(), c.vias.iter().map(|v| (v.id.clone(), v.at_nm, v.drill, v.diameter)).collect::<Vec<_>>());
     assert_eq!(strip(&core), strip(&again));
+}
+
+/// A Path's length is its legs and each via's barrel (top of the upper copper to the bottom of the lower, as KiCad
+/// measures, `pcbc-stage/tests/kat.rs`), and its verdicts pass or fail on it once every link is joined. Fails when the
+/// barrel is left out, or a verdict passes an open Path.
+#[test]
+fn a_paths_length_and_vias_are_measured_with_their_barrels() {
+    let b = load(r#"Path("SIG", "U1.B", "U4.A", length_mm = 16.5, vias_max = 1, source = "t")"#);
+    let routed = r#"Track("SIG", id="a", layer="F.Cu", pts=[(6, 10), (8, 10), (8, 12)], link="U1.B->U4.A")
+Via("SIG", id="v", at=(8, 12), link="U1.B->U4.A")
+Track("SIG", id="b", layer="B.Cu", pts=[(8, 12), (8, 18)], link="U1.B->U4.A")
+Via("SIG", id="w", at=(8, 18), link="U1.B->U4.A")
+Track("SIG", id="c", layer="F.Cu", pts=[(8, 18), (8, 20), (4, 20)], link="U1.B->U4.A")
+"#;
+    let j = b.judge(routed);
+    let barrel = j.numbers.barrel(0, 1);
+    assert!((barrel - 1.6).abs() < 0.1, "the 2-layer stack top to bottom: {barrel}");
+    let s = &j.nets["SIG"].links[&0];
+    assert!(s.joined, "{:#?}", j.open());
+    assert!((s.length_mm - (16.0 + 2.0 * barrel)).abs() < 1e-6, "{} against {}", s.length_mm, 16.0 + 2.0 * barrel);
+    let mut v = b.verdicts.clone();
+    crate::verdicts::refine(&mut v, &b.design, &j, &crate::verdicts::Kicad::default());
+    let of = |p: pcbc_model::Property| v.iter().find(|x| x.req == "Path(SIG:U1.B>U4.A)" && x.property == p).unwrap().clone();
+    assert_eq!(of(pcbc_model::Property::Length).status, pcbc_model::Status::Fail, "{:?}", of(pcbc_model::Property::Length));
+    assert_eq!(of(pcbc_model::Property::Vias).status, pcbc_model::Status::Fail);
+    assert_eq!(of(pcbc_model::Property::Topology).status, pcbc_model::Status::Pass, "{:?}", of(pcbc_model::Property::Topology));
+    // Open: no pass, and the length is not judged yet.
+    let mut v = b.verdicts.clone();
+    crate::verdicts::refine(&mut v, &b.design, &b.judge(""), &crate::verdicts::Kicad::default());
+    let of = |p: pcbc_model::Property| v.iter().find(|x| x.req == "Path(SIG:U1.B>U4.A)" && x.property == p).unwrap().clone();
+    assert_eq!(of(pcbc_model::Property::Topology).status, pcbc_model::Status::Fail);
+    assert_eq!(of(pcbc_model::Property::Length).status, pcbc_model::Status::NotChecked);
+}
+
+/// A net's clearance passes only on the finished net with KiCad's DRC run; a finding fails it.
+#[test]
+fn a_clearance_verdict_passes_only_on_a_finished_net() {
+    let b = load(r#"NetReq("SIG", volts = 3.3, source = "t")
+NetReq("OTHER", volts = 3.3, source = "t")"#);
+    let routed = r#"Track("SIG", id="a", layer="F.Cu", pts=[(6, 10), (6, 18), (4, 18), (4, 20)])"#;
+    let ran = crate::verdicts::Kicad { ran: true, ..Default::default() };
+    let status = |copper: &str, k: &crate::verdicts::Kicad| {
+        let mut v = b.verdicts.clone();
+        crate::verdicts::refine(&mut v, &b.design, &b.judge(copper), k);
+        v.iter().find(|x| x.req == "NetReq(SIG)" && x.property == pcbc_model::Property::Clearance).unwrap().status
+    };
+    assert_eq!(status(routed, &ran), pcbc_model::Status::Pass);
+    assert_eq!(status("", &ran), pcbc_model::Status::NotChecked, "the net is open");
+    assert_eq!(status(routed, &crate::verdicts::Kicad::default()), pcbc_model::Status::NotChecked, "KiCad did not run");
+    let near = format!("{routed}\nTrack(\"OTHER\", id=\"o\", layer=\"F.Cu\", pts=[(16, 10), (16, 15), (6.2, 15)], width=0.2)\n");
+    assert_eq!(status(&near, &ran), pcbc_model::Status::Fail);
 }

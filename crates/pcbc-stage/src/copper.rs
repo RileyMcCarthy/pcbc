@@ -353,7 +353,7 @@ pub fn run_with(board: &Path, opts: &Options, version: &str, build: &str, judge_
                 kicad.ran = report.checked;
                 kicad.unconnected = report.unconnected;
                 let back: BTreeMap<String, String> = names.iter().map(|(k, v)| (v.clone(), k.clone())).collect();
-                for f in kf.iter().filter(|f| f.code == "route.drc" && f.message.contains("KiCad DRC clearance")) {
+                for f in kf.iter().filter(|f| f.code == "route.drc" && (f.message.contains("KiCad DRC clearance") || f.message.contains("KiCad DRC shorting_items"))) {
                     for item in &f.items {
                         if let (Some(a), Some(b)) = (item.find('['), item.find(']')) {
                             let n = &item[a + 1..b];

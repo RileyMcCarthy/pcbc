@@ -400,9 +400,15 @@ Track("VIN", id="c", layer="F.Cu", pts=[(14, 6), (14, 10)], width={w}, link="U1.
 #[test]
 fn holes_edges_and_rule_areas() {
     let b = load("");
-    let hole = r#"Via("GND", id="g", at=(16, 10.5))"#;
+    // The profile's via (0.3 mm drill in a 0.45 mm land) 0.33 mm from another net's track's edge: its land keeps the
+    // 0.1 mm clearance (0.105 mm), its hole not the fab's 0.2 mm from copper (0.18 mm).
+    let j = b.judge("");
+    assert_eq!((j.numbers.fab.via_drill, j.numbers.fab.via_diameter, j.numbers.fab.via_hole), (300_000, 450_000, 200_000));
+    let hole = r#"Via("GND", id="g", at=(10, 15))
+Track("SIG", id="s", layer="F.Cu", pts=[(9, 15.43), (11, 15.43)], width=0.2)
+"#;
     let f = b.judge(hole).facts();
-    assert!(has(&f, "judge.hole") || has(&f, "judge.clearance"), "{f:#?}");
+    assert!(has(&f, "judge.hole") && !has(&f, "judge.clearance"), "{f:#?}");
     let edge = r#"Track("SIG", id="s", layer="F.Cu", pts=[(6, 10), (6, 0.1)], width=0.2)"#;
     assert!(has(&b.judge(edge).facts(), "judge.edge"));
     let l = pcbc_lang::layout_from_text(
@@ -593,8 +599,15 @@ NetReq("OTHER", volts = 3.3, source = "t")"#);
 fn two_links_leaving_a_pad_together_meet_outside_it() {
     let b = load(r#"Path("VIN", "U1.A", "U2.A", "U3.A", amps = 0.1, temp_rise_c = 10, source = "t")"#);
     let first = r#"Track("VIN", id="a", layer="F.Cu", pts=[(4, 10), (4, 7), (14, 7), (14, 10)], link="U1.A->U2.A")"#;
-    let together = format!("{first}\nTrack(\"VIN\", id=\"b\", layer=\"F.Cu\", pts=[(14, 10), (14, 8), (24, 8), (24, 10)], link=\"U2.A->U3.A\")\n");
-    assert!(has(&b.judge(&together).facts(), "judge.junction"), "{:#?}", b.judge(&together).facts());
+    // The second link leaves U2.1 north along the first for its first leg (to the pad's edge), then turns away: the only
+    // meeting outside a pad is that run together.
+    let together = format!(
+        "{first}\nTrack(\"VIN\", id=\"b\", layer=\"F.Cu\", pts=[(14, 10), (14, 9.7), (15.7, 8), (24, 8), (24, 10)], link=\"U2.A->U3.A\")\n"
+    );
+    let f = b.judge(&together).facts();
+    let j: Vec<&Fact> = errors_of(&f, "judge.junction");
+    assert_eq!(j.len(), 1, "{f:#?}");
+    assert!(j[0].items == ["a leg 3", "b leg 1"], "{:?}", j[0].items);
     let apart = format!("{first}\nTrack(\"VIN\", id=\"b\", layer=\"F.Cu\", pts=[(14, 10), (14, 12), (24, 12), (24, 10)], link=\"U2.A->U3.A\")\n");
     let f = b.judge(&apart).facts();
     assert!(!has(&f, "judge.junction"), "{f:#?}");

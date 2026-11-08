@@ -50,14 +50,12 @@ fn on_seg(p: Pt, a: Pt, b: Pt) -> bool {
     orient(a, b, p) == 0 && within(p.0, a.0, b.0) && within(p.1, a.1, b.1)
 }
 
-/// Two closed segments share a point (a segment of no length is a point).
-pub fn segs_meet(a: Pt, b: Pt, c: Pt, d: Pt) -> bool {
+/// Two segments cross properly: each one's ends strictly on either side of the other. A touch (an end on the other
+/// segment, a collinear overlap) is not a crossing: `cores_meet` finds it by an end lying on the other core.
+fn segs_cross(a: Pt, b: Pt, c: Pt, d: Pt) -> bool {
     let (d1, d2) = (orient(c, d, a).signum(), orient(c, d, b).signum());
     let (d3, d4) = (orient(a, b, c).signum(), orient(a, b, d).signum());
-    if d1 * d2 < 0 && d3 * d4 < 0 {
-        return true;
-    }
-    on_seg(a, c, d) || on_seg(b, c, d) || on_seg(c, a, b) || on_seg(d, a, b)
+    d1 * d2 < 0 && d3 * d4 < 0
 }
 
 /// Twice a polygon's signed area.
@@ -147,11 +145,12 @@ impl Core {
     }
 }
 
-/// The two cores share a point.
+/// The two cores share a point: two edges cross, or a point of one lies on the other (a touch, a collinear overlap,
+/// one inside the other).
 pub fn cores_meet(a: &Core, b: &Core) -> bool {
     for (p, q) in a.edges() {
         for (r, s) in b.edges() {
-            if segs_meet(p, q, r, s) {
+            if segs_cross(p, q, r, s) {
                 return true;
             }
         }
@@ -339,8 +338,11 @@ mod tests {
         assert!(a.overlaps(&Shape::point((MM / 2, MM / 2), 1)));
         assert!(a.touches(&rect(MM / 4, MM / 4, MM / 2, MM / 2)));
         assert!(a.touches(&rect(MM, 0, 2 * MM, MM)) && !a.overlaps(&rect(MM, 0, 2 * MM, MM)));
-        // Two crossing tracks meet.
+        // Two crossing tracks meet; so do a T (an end on the other's middle) and a collinear overlap.
         assert!(Shape::seg((0, 0), (MM, MM), 0).touches(&Shape::seg((0, MM), (MM, 0), 0)));
+        assert!(Shape::seg((0, 0), (2 * MM, 0), 0).touches(&Shape::seg((MM, 0), (MM, MM), 0)));
+        assert!(Shape::seg((0, 0), (2 * MM, 0), 0).touches(&Shape::seg((MM, 0), (3 * MM, 0), 0)));
+        assert!(!Shape::seg((0, 0), (2 * MM, 0), 0).touches(&Shape::seg((MM, 1), (MM, MM), 0)));
         // A point on a segment's line past its end is not on it.
         assert!(!Shape::seg((0, 0), (MM, 0), 0).touches(&Shape::point((2 * MM, 0), 0)));
     }

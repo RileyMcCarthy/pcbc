@@ -605,8 +605,9 @@ fn place_by_candidates(
     }
 }
 
-/// The least candidate by the objective, the first on a tie; a candidate whose lower bound is no better than the best
-/// so far is not scored (it cannot win: on a tie the earlier stands).
+/// The least candidate by the objective, the first on a tie. With a lower bound for every candidate, they are scored
+/// in the order of their bounds (then their order) and the search stops at the first whose bound cannot beat the best
+/// so far; with none, every candidate is scored in order, skipping one whose bound is no better than the best.
 pub(crate) fn best_of(
     scene: &Scene,
     i: usize,
@@ -614,19 +615,30 @@ pub(crate) fn best_of(
     relation: Option<&Relation>,
     obj: &dyn Objective,
 ) -> Option<(crate::objective::Score, Pose)> {
-    let mut best: Option<(crate::objective::Score, Pose)> = None;
-    for p in legal {
-        if let (Some((b, _)), Some(lb)) = (&best, obj.bound(scene, i, p, relation)) {
-            if lb.order(b) != std::cmp::Ordering::Less {
+    use std::cmp::Ordering;
+    let bounds: Vec<Option<crate::objective::Score>> = legal.iter().map(|p| obj.bound(scene, i, p, relation)).collect();
+    let sorted = !bounds.is_empty() && bounds.iter().all(Option::is_some);
+    let mut order: Vec<usize> = (0..legal.len()).collect();
+    if sorted {
+        order.sort_by(|a, b| bounds[*a].as_ref().expect("all").order(bounds[*b].as_ref().expect("all")).then(a.cmp(b)));
+    }
+    let mut best: Option<(crate::objective::Score, usize)> = None;
+    for k in order {
+        if let (Some((b, bk)), Some(lb)) = (&best, &bounds[k]) {
+            // A bound above the best, or equal to it on a later candidate, cannot win.
+            if lb.order(b).then(k.cmp(bk)) != Ordering::Less {
+                if sorted {
+                    break;
+                }
                 continue;
             }
         }
-        let s = obj.score(scene, i, p, relation);
-        if best.as_ref().is_none_or(|(b, _)| s.order(b) == std::cmp::Ordering::Less) {
-            best = Some((s, *p));
+        let s = obj.score(scene, i, &legal[k], relation);
+        if best.as_ref().is_none_or(|(b, bk)| s.order(b).then(k.cmp(bk)) == Ordering::Less) {
+            best = Some((s, k));
         }
     }
-    best
+    best.map(|(s, k)| (s, legal[k]))
 }
 
 /// An edge part and its `to=` tree: shaped alone in the edge part's frame, then docked as one rigid body.

@@ -40,12 +40,11 @@ pub(super) fn ring(b: &Rect, hw: Nm, hh: Nm, r: Nm) -> Vec<(Nm, Nm)> {
 /// A reference candidate's rank: its gap from its body, its distance from the body's centre, its centre.
 type RefRank = (Nm, Nm, (Nm, Nm));
 
-/// Part `i`'s reference text centred at `c` reading `angle`: None when it stands nearer another part's body than its
+/// Part `i`'s reference text in the box `bx`: None when it stands nearer another part's body than its
 /// own, or past the edge's tolerance; else whether it clears every mask opening and silk drawing.
-fn ref_fits(f: &Field<'_>, i: usize, c: (Nm, Nm), angle: u32) -> Option<bool> {
+fn ref_fits(f: &Field<'_>, i: usize, bx: Rect) -> Option<bool> {
     let ft = &f.scene.feet[i];
     let pose = f.scene.poses[i]?;
-    let bx = text_box(f.rules, &ft.reference, c, angle);
     if f.inner.is_some_and(|o| !o.contains(&bx)) {
         return None;
     }
@@ -97,7 +96,7 @@ pub(super) fn place_ref(f: &Field<'_>, i: usize) -> Option<((Nm, Nm), u32)> {
                 .collect();
             cands.sort_unstable();
             for (_, c) in cands {
-                match ref_fits(f, i, c, angle) {
+                match ref_fits(f, i, probe.moved(c)) {
                     None => continue,
                     Some(ok) => {
                         any_nearest = true;

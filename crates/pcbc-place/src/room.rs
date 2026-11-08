@@ -76,9 +76,10 @@ impl RefRoom {
     }
 }
 
-/// The grid centres on the ring at Chebyshev distance `r` round `b` for a box of half-size (hw, hh) (the silk pass's
-/// ring), nearest the middle of each side first: the four middles, then one step either way along each side, and on.
-fn ring(b: &Rect, hw: Nm, hh: Nm, r: Nm) -> Vec<(Nm, Nm)> {
+/// The centres on the ring at Chebyshev distance `r` round `b` for a box of half-size (hw, hh) (the silk pass's ring),
+/// `step` apart along each side, nearest the middle of each side first: the four middles, then one step either way
+/// along each side, and on.
+fn ring(b: &Rect, hw: Nm, hh: Nm, r: Nm, step: Nm) -> Vec<(Nm, Nm)> {
     let x0 = grid_toward(b.x0 - r - hw, -1);
     let x1 = grid_toward(b.x1 + r + hw, 1);
     let y0 = grid_toward(b.y0 - r - hh, -1);
@@ -89,13 +90,13 @@ fn ring(b: &Rect, hw: Nm, hh: Nm, r: Nm) -> Vec<(Nm, Nm)> {
     loop {
         let mut any = false;
         for d in if k == 0 { vec![0] } else { vec![k, -k] } {
-            let x = xm + d * GRID_NM;
+            let x = xm + d * step;
             if (x0..=x1).contains(&x) {
                 any = true;
                 out.push((x, y0));
                 out.push((x, y1));
             }
-            let y = ym + d * GRID_NM;
+            let y = ym + d * step;
             if y0 < y && y < y1 {
                 any = true;
                 out.push((x0, y));
@@ -106,6 +107,95 @@ fn ring(b: &Rect, hw: Nm, hh: Nm, r: Nm) -> Vec<(Nm, Nm)> {
             return out;
         }
         k += 1;
+    }
+}
+
+/// The four lines of centres one ring holds (its top and bottom rows, its left and right columns, on the grid), and
+/// which centres on each a text box certainly cannot take: inside a placed body, its clearance short of a placed mask
+/// opening, drawing or reserved spot, or no nearer its own body than another (by the least gap to its own along that
+/// line). A centre not ruled out is tried in full; this only skips, in time linear in the obstacles and the centres.
+struct Lines {
+    x0: Nm,
+    y0: Nm,
+    x1: Nm,
+    y1: Nm,
+    /// Top, bottom (by x from x0), left, right (by y from y0).
+    blocked: [Vec<bool>; 4],
+}
+
+impl Lines {
+    #[allow(clippy::too_many_arguments)]
+    fn new(body: &Rect, probe: &Rect, hw: Nm, hh: Nm, r: Nm, bodies: &[Rect], prints: &[Rect], half: Nm) -> Lines {
+        let x0 = grid_toward(body.x0 - r - hw, -1);
+        let x1 = grid_toward(body.x1 + r + hw, 1);
+        let y0 = grid_toward(body.y0 - r - hh, -1);
+        let y1 = grid_toward(body.y1 + r + hh, 1);
+        let nx = ((x1 - x0) / GRID_NM + 1) as usize;
+        let ny = ((y1 - y0) / GRID_NM + 1) as usize;
+        // One line: horizontal (centres (t, fixed)) or vertical ((fixed, t)), from lo over n centres; the least gap
+        // from any of its boxes to the own body.
+        let line = |horizontal: bool, fixed: Nm, lo: Nm, n: usize, own: Nm| -> Vec<bool> {
+            let mut diff = vec![0i32; n + 1];
+            let (p_lo, p_hi, q_lo, q_hi) =
+                if horizontal { (probe.x0, probe.x1, probe.y0, probe.y1) } else { (probe.y0, probe.y1, probe.x0, probe.x1) };
+            let span = |o: &Rect| if horizontal { (o.x0, o.x1, o.y0, o.y1) } else { (o.y0, o.y1, o.x0, o.x1) };
+            let mut mark = |a: Nm, b: Nm, closed: bool| {
+                let (first, last) = if closed {
+                    ((a - lo + GRID_NM - 1).div_euclid(GRID_NM), (b - lo).div_euclid(GRID_NM))
+                } else {
+                    ((a - lo).div_euclid(GRID_NM) + 1, (b - lo - 1).div_euclid(GRID_NM))
+                };
+                let (first, last) = (first.max(0), last.min(n as Nm - 1));
+                if first <= last {
+                    diff[first as usize] += 1;
+                    diff[last as usize + 1] -= 1;
+                }
+            };
+            let mut obstacle = |o: &Rect, grow: Nm, closed: bool| {
+                let (o_lo, o_hi, oq_lo, oq_hi) = span(o);
+                let (b_lo, b_hi) = (fixed + q_lo - grow, fixed + q_hi + grow);
+                let across = if closed { b_lo <= oq_hi && oq_lo <= b_hi } else { b_lo < oq_hi && oq_lo < b_hi };
+                if across {
+                    mark(o_lo - p_hi - grow, o_hi - p_lo + grow, closed);
+                }
+            };
+            for b in bodies {
+                obstacle(b, 0, false);
+                obstacle(b, own, true);
+            }
+            for p in prints {
+                obstacle(p, half, false);
+            }
+            let mut on = 0;
+            diff[..n]
+                .iter()
+                .map(|d| {
+                    on += d;
+                    on > 0
+                })
+                .collect()
+        };
+        let top = line(true, y0, x0, nx, (body.y0 - (y0 + probe.y1)).max(0));
+        let bottom = line(true, y1, x0, nx, ((y1 + probe.y0) - body.y1).max(0));
+        let left = line(false, x0, y0, ny, (body.x0 - (x0 + probe.x1)).max(0));
+        let right = line(false, x1, y0, ny, ((x1 + probe.x0) - body.x1).max(0));
+        Lines { x0, y0, x1, y1, blocked: [top, bottom, left, right] }
+    }
+
+    /// The centre `c` of the ring is ruled out.
+    fn blocked(&self, c: (Nm, Nm)) -> bool {
+        let at = |v: &Vec<bool>, k: Nm| usize::try_from(k / GRID_NM).ok().and_then(|k| v.get(k).copied()).unwrap_or(false);
+        if c.1 == self.y0 {
+            at(&self.blocked[0], c.0 - self.x0)
+        } else if c.1 == self.y1 {
+            at(&self.blocked[1], c.0 - self.x0)
+        } else if c.0 == self.x0 {
+            at(&self.blocked[2], c.1 - self.y0)
+        } else if c.0 == self.x1 {
+            at(&self.blocked[3], c.1 - self.y0)
+        } else {
+            false
+        }
     }
 }
 
@@ -163,15 +253,17 @@ impl Scene {
                 && !bodies.iter().any(|b| b.overlaps(bx) || b.gap(bx) <= own)
                 && !prints.iter().any(|r| r.overlaps(&g))
         };
+        let step = GRID_NM;
         let mut r: Nm = 0;
         loop {
             let mut within = false;
             for (probe, angle) in t.probes.iter().zip([0u32, 90]) {
                 let (hw, hh) = (probe.width() / 2, probe.height() / 2);
-                for c in ring(&body, hw, hh, r) {
+                let lines = Lines::new(&body, probe, hw, hh, r, &bodies, &prints, room.half);
+                for c in ring(&body, hw, hh, r, step) {
                     let bx = probe.moved(c);
                     within |= bx.overlaps(&keep);
-                    if fits(&bx) {
+                    if !lines.blocked(c) && fits(&bx) {
                         return Some((bx, c, angle));
                     }
                 }
@@ -179,7 +271,7 @@ impl Scene {
             if !within {
                 return None;
             }
-            r += GRID_NM;
+            r += step;
         }
     }
 

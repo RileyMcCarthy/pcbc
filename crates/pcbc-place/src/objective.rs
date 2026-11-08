@@ -213,6 +213,8 @@ pub struct Physics {
     cache: RefCell<HashMap<LoopKey, Result<f64, String>>>,
     /// The core's keepouts: a plane holds no copper where one bars a pour on its layer.
     keepouts: Vec<pcbc_model::layout::Keepout>,
+    /// The part being scored and its candidates' tiers but the room (the bound, read again by the score).
+    memo: RefCell<(Option<usize>, HashMap<Pose, PhysicsScore>)>,
 }
 
 /// The pads of foot `i` that a `REF.PIN` names: every pad of the pin, else the pad numbered so.
@@ -440,6 +442,7 @@ impl Physics {
             span_of,
             cache: RefCell::new(HashMap::new()),
             keepouts: scene.keepouts.clone(),
+            memo: RefCell::new((None, HashMap::new())),
         }
     }
 
@@ -451,6 +454,7 @@ impl Physics {
         self.decaps.values_mut().filter_map(|d| d.plane.as_mut()).for_each(cover);
         self.loops.iter_mut().filter_map(|l| l.plane.as_mut()).for_each(|p| p.cover = PlaneCover::of(&p.layer, outline, ks));
         self.cache.borrow_mut().clear();
+        *self.memo.borrow_mut() = (None, HashMap::new());
     }
 
     /// A decap's loop on the model with the part at `pose` and the load (foot, pad): the load pad, the cap's rail pad,
@@ -684,6 +688,27 @@ impl Physics {
 
     /// The candidate measured, tier by tier.
     pub fn measure(&self, scene: &Scene, part: usize, pose: &Pose, relation: Option<&Relation>) -> PhysicsScore {
+        let mut s = self.measure_physics(scene, part, pose, relation);
+        s.ref_room = scene.ref_cost(part, pose);
+        s
+    }
+
+    /// Every tier but the references' room (left at its least, 0), from the memo when this candidate was measured.
+    fn measure_physics(&self, scene: &Scene, part: usize, pose: &Pose, relation: Option<&Relation>) -> PhysicsScore {
+        let mut memo = self.memo.borrow_mut();
+        if memo.0 != Some(part) {
+            *memo = (Some(part), HashMap::new());
+        }
+        if let Some(s) = memo.1.get(pose) {
+            return *s;
+        }
+        drop(memo);
+        let s = self.physics_tiers(scene, part, pose, relation);
+        self.memo.borrow_mut().1.insert(*pose, s);
+        s
+    }
+
+    fn physics_tiers(&self, scene: &Scene, part: usize, pose: &Pose, relation: Option<&Relation>) -> PhysicsScore {
         let f = &scene.feet[part];
         let mut s = PhysicsScore { relation_mm: Physics::relation_mm(scene, part, pose, relation), ..PhysicsScore::default() };
         if let Some(d) = self.decaps.get(&part) {
@@ -741,7 +766,6 @@ impl Physics {
                 s.airwire_mm += d;
             }
         }
-        s.ref_room = scene.ref_cost(part, pose);
         s
     }
 }
@@ -759,10 +783,9 @@ impl Objective for Physics {
         self.measure(scene, part, pose, relation).tiers()
     }
 
-    /// The relation tier exactly and every later tier at its least (none is negative): it skips the full measure of a
-    /// `to=` candidate farther from its pin than the best so far.
+    /// Every tier exactly but the references' room, at its least (0): the engine finds the room only for candidates
+    /// that can still win, in the order of this bound.
     fn bound(&self, scene: &Scene, part: usize, pose: &Pose, relation: Option<&Relation>) -> Option<Score> {
-        relation?;
-        Some(PhysicsScore { relation_mm: Physics::relation_mm(scene, part, pose, relation), ..PhysicsScore::default() }.tiers())
+        Some(self.measure_physics(scene, part, pose, relation).tiers())
     }
 }

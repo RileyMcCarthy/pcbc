@@ -10,6 +10,8 @@ rust-version = "1.85"
 
 [workspace.dependencies]
 pcbc-model = { path = "crates/pcbc-model" }
+pcbc-geom = { path = "crates/pcbc-geom" }
+pcbc-judge = { path = "crates/pcbc-judge" }
 pcbc-kicad = { path = "crates/pcbc-kicad" }
 pcbc-lang = { path = "crates/pcbc-lang" }
 pcbc-check = { path = "crates/pcbc-check" }

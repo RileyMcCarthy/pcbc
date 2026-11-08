@@ -44,7 +44,7 @@ pub(crate) fn statement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Bui
         "Copper" | "Dielectric" => Ok(Ret::Stack(stack_layer(b))),
         "Component" => component(ctx, b, at),
         name if name.starts_with("Sch") => crate::sch::statement(ctx, b, at),
-        "Place" | "Keepout" | "Outline" | "Fiducial" | "Ref" | "SilkCircle" | "SilkPoly" => {
+        "Place" | "Keepout" | "Outline" | "Fiducial" | "Ref" | "SilkCircle" | "SilkPoly" | "Track" | "Via" | "Angles" => {
             crate::layout::statement(ctx, b, at)
         }
         _ => requirement(ctx, b, at, trace),
@@ -412,7 +412,12 @@ fn fab(b: &Bound, at: Span) -> Result<FabProfile, BuildError> {
     check_via(&name, &via, b)?;
     let width_standard =
         b.str("width_standard").and_then(WidthStandard::parse).expect("the binder holds the width standard's word");
+    let min_bend = match b.num("min_bend_deg") {
+        Some(v) => Num::new(v, Unit::Deg, source("min_bend_deg")),
+        None => FabProfile::owner_min_bend(),
+    };
     Ok(FabProfile {
+        min_bend,
         name: name.clone(),
         manufacturer: text(b, "manufacturer"),
         code: b.str("code").map(str::to_string),

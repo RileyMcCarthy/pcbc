@@ -225,6 +225,23 @@ pub struct Pad {
     /// `copper` is the pad's copper exactly. False when it is a superset (a chamfered corner, a trapezoid, a custom
     /// primitive pcbc draws as its hull): a gap measured on it is then a lower bound.
     pub exact: bool,
+    /// The pad's own turn in the footprint, degrees counter-clockwise (KiCad's `(at x y angle)`): its axes.
+    #[serde(default)]
+    pub angle: f64,
+    /// The layers the footprint puts it on, as written (`F.Cu`, `*.Cu`, `F.Mask`, ...).
+    #[serde(default)]
+    pub layers: Vec<String>,
+    /// Its hole, for a through-hole pad (plated or not).
+    #[serde(default)]
+    pub drill: Option<Drill>,
+}
+
+/// A pad's hole: its size across (width, height in the pad's frame; equal for a round hole) and its centre's offset
+/// from the pad's centre in the pad's frame, mm.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Drill {
+    pub size: (f64, f64),
+    pub offset: (f64, f64),
 }
 
 impl Pad {
@@ -237,6 +254,9 @@ impl Pad {
             size,
             copper: vec![Convex::rect(size.0, size.1, 0.0).placed(0.0, at)],
             exact: true,
+            angle: 0.0,
+            layers: if kind == "smd" { vec!["F.Cu".into()] } else { vec!["*.Cu".into()] },
+            drill: None,
         }
     }
 

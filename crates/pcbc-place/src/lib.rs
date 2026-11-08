@@ -15,6 +15,7 @@ pub mod loops;
 pub mod moves;
 pub mod objective;
 pub mod outline;
+pub mod placed;
 pub mod room;
 pub mod scene;
 pub mod silk;
@@ -173,6 +174,8 @@ pub struct Output {
     pub keeps: BTreeMap<String, Rect>,
     /// Every footprint's library text by its source (what the board's bodies are copied from).
     pub library: BTreeMap<String, String>,
+    /// The placed board as the copper judge reads it (docs/rust-architecture.md §24.1).
+    pub placed: pcbc_model::placed::PlacedBoard,
 }
 
 /// No error among the facts.
@@ -376,6 +379,7 @@ pub fn place(input: &Input<'_>) -> Output {
         outline: None,
         keeps: BTreeMap::new(),
         library: BTreeMap::new(),
+        placed: pcbc_model::placed::PlacedBoard::default(),
     };
     let Some(board) = &design.board else {
         facts.push(Fact::error("place.not_placed", "the board has no Board(): nothing is placed without a fab profile"));
@@ -884,7 +888,6 @@ pub fn place(input: &Input<'_>) -> Output {
         .enumerate()
         .map(|(i, f)| (f.reference.clone(), scene.poses[i].filter(|_| scene.placed[i])))
         .collect();
-    let _ = mm_text(0);
     Output {
         record: Record {
             parts,
@@ -915,6 +918,7 @@ pub fn place(input: &Input<'_>) -> Output {
         outline: final_outline,
         keeps: scene.feet.iter().map(|f| (f.reference.clone(), f.keep)).collect(),
         library: libs,
+        placed: placed::board(design, &scene, final_outline, &input.net_names.clone().unwrap_or_default()),
     }
 }
 

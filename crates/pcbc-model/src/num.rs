@@ -50,6 +50,9 @@ pub enum Unit {
     MmPerPs,
     #[serde(rename = "ps/mm")]
     PsPerMm,
+    /// An angle, degrees.
+    #[serde(rename = "deg")]
+    Deg,
     /// IPC-2221B eq. 6-2's k: amps per (°C^0.44 · mil²^0.725).
     #[serde(rename = "A/(C^0.44 mil2^0.725)")]
     Ipc2221K,
@@ -79,6 +82,7 @@ impl Unit {
             Unit::F => "F",
             Unit::MmPerPs => "mm/ps",
             Unit::PsPerMm => "ps/mm",
+            Unit::Deg => "deg",
             Unit::Ipc2221K => "A/(C^0.44 mil2^0.725)",
         }
     }

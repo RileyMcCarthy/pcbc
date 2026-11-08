@@ -242,6 +242,20 @@ fn check_as(call: &str, f: &Field, v: &Lit) -> Result<(), BindError> {
             }
             _ => false,
         },
+        Ty::Polyline => match v {
+            Lit::List(items) => {
+                items.len() >= 2
+                    && items.iter().all(|p| matches!(p, Lit::List(xy) if xy.len() == 2 && xy.iter().all(|i| i.as_f64().is_some_and(f64::is_finite))))
+            }
+            _ => false,
+        },
+        Ty::Directions => match v {
+            Lit::List(items) => {
+                !items.is_empty()
+                    && items.iter().all(|p| matches!(p, Lit::List(ab) if ab.len() == 2 && ab.iter().all(|i| matches!(i, Lit::Int(_))) && !ab.iter().all(|i| matches!(i, Lit::Int(0)))))
+            }
+            _ => false,
+        },
         Ty::Layers => match v {
             Lit::Str(s) => s == "all",
             Lit::List(items) => !items.is_empty() && items.iter().all(|i| matches!(i, Lit::Str(s) if !s.trim().is_empty())),

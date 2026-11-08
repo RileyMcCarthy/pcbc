@@ -5,6 +5,7 @@
 
 pub mod codes;
 pub mod compiled;
+pub mod copper;
 pub mod design;
 pub mod fab;
 pub mod fact;
@@ -12,6 +13,7 @@ pub mod geom;
 pub mod layout;
 pub mod num;
 pub mod orient;
+pub mod placed;
 pub mod part;
 pub mod prim;
 pub mod sch;
@@ -26,7 +28,7 @@ pub use fab::{Assembly, FabLimits, FiducialRule, FabProfile, ImpedanceRow, Stack
 pub use fact::{Fact, Severity};
 pub use num::{Num, Source, Unit};
 pub use part::{
-    Device, FootprintGeom, JlcLand, Model3d, Pad, PartDef, PartKind, Pin, PinRole, Ratings, Registration, RegistrationStatus,
+    Device, Drill, FootprintGeom, JlcLand, Model3d, Pad, PartDef, PartKind, Pin, PinRole, Ratings, Registration, RegistrationStatus,
 };
 pub use spec::{merged, PadRef, ReqBody, Requirement, Subject};
 pub use stamp::{sha256, uid, ReadLog, Stamp};

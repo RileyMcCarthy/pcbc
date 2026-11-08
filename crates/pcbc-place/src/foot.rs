@@ -6,11 +6,8 @@ use pcbc_model::layout::{nm, Nm, Pose, Rect};
 use pcbc_model::orient::Orientation;
 use pcbc_model::{Design, Device, Fact, NetKind, PartDef};
 
-/// The outline's stroke on Edge.Cuts (KiCad's default line width there, a drawing's choice, not a fab number). KiCad
-/// measures every edge clearance from the stroke's edge, not its centre line (measured 2026-11-01: DS2's J1 silk
-/// 0.205 mm from the line read 0.18 mm; with a zero width KiCad draws its own default and read 0.175 mm), so every
-/// distance to the edge adds half of it.
-pub const OUTLINE_STROKE: Nm = 50_000;
+/// The outline's stroke on Edge.Cuts: the model's (one number for both stages).
+pub use pcbc_model::layout::OUTLINE_STROKE;
 
 /// The clearances a part's keep and edge box are grown by, from the fab profile (each cited there), nm.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

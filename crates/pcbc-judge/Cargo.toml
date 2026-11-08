@@ -1,0 +1,21 @@
+[package]
+name = "pcbc-judge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pcbc-model.workspace = true
+pcbc-geom.workspace = true
+pcbc-kicad.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pcbc-lang.workspace = true
+pcbc-check.workspace = true
+pcbc-compile.workspace = true
+pcbc-place.workspace = true
+
+[lints]
+workspace = true

@@ -67,6 +67,10 @@ pub enum Ty {
     Layers,
     /// A list of three or more points `(x, y)` in millimetres.
     Points,
+    /// A list of two or more points `(x, y)` in millimetres: a polyline.
+    Polyline,
+    /// A list of pairs of whole numbers `(a, b)`, neither pair (0, 0): directions.
+    Directions,
 }
 
 impl Ty {
@@ -102,6 +106,8 @@ impl Ty {
             Ty::Box4 => "(x0, y0, x1, y1) in mm, x0 < x1 and y0 < y1".into(),
             Ty::Layers => "\"all\", or a list of copper layer names".into(),
             Ty::Points => "list of three or more (x, y) in mm".into(),
+            Ty::Polyline => "list of two or more (x, y) in mm".into(),
+            Ty::Directions => "list of (a, b) whole-number directions, not (0, 0)".into(),
         }
     }
 
@@ -145,6 +151,8 @@ impl Ty {
             Ty::Box4 => json!({ "kind": "tuple", "len": 4, "of": { "kind": "number", "unit": "mm" } }),
             Ty::Layers => json!({ "kind": "layers", "one_of": ["\"all\"", { "kind": "list", "of": { "kind": "string" } }] }),
             Ty::Points => json!({ "kind": "list", "min_len": 3, "of": { "kind": "tuple", "len": 2, "of": { "kind": "number", "unit": "mm" } } }),
+            Ty::Polyline => json!({ "kind": "list", "min_len": 2, "of": { "kind": "tuple", "len": 2, "of": { "kind": "number", "unit": "mm" } } }),
+            Ty::Directions => json!({ "kind": "list", "min_len": 1, "of": { "kind": "tuple", "len": 2, "of": { "kind": "integer" } } }),
         }
     }
 }
@@ -282,6 +290,7 @@ const ROW_KEYS: &[Field] = &[
 
 /// The `Fab()` numbers and words a `cite=` entry may name.
 pub const FAB_CITABLE: &[&str] = &[
+    "min_bend_deg",
     "track_min_mm",
     "clearance_min_mm",
     "pad_track_clearance_mm",
@@ -342,7 +351,9 @@ const RATINGS: [Field; 5] = [
 /// §18.2, §22). Calling one is `lang.dropped`, naming this, never an unknown name.
 pub const DROPPED: &[(&str, &str)] = &[
     ("Region", "no board used it; a part's place is Place(), a keep-out Keepout(), the outline Outline()"),
-    ("Omit", "copper is the router's (step 5), never a placement statement"),
+    ("Omit", "nothing is omitted: copper is Track() and Via() lines, and `pcbc rip` removes one by its id"),
+    ("Seg", "a track is Track(NET, id=, layer=, pts=[...]): one polyline on one layer, every line a lock"),
+    ("Pour", "a pour is physics: Plane(net, layer) in the board file, emitted as a zone"),
     ("Line", "a board drawing, and no board drew one; the silk a mark needs is SilkCircle() or SilkPoly(), a reference's place Ref()"),
     ("Rect", "a board drawing, and no board drew one; a keep-out is Keepout(), the outline Outline()"),
     ("Circle", "a board drawing, and no board drew one; a silk dot is SilkCircle()"),
@@ -767,6 +778,7 @@ pub const STATEMENTS: &[Stmt] = &[
             opt("rows", Ty::Records(ROW_KEYS), "calibrated impedance rows"),
             opt("via_fill", Ty::Word(VIA_FILL), "what the fab offers inside a via barrel, as an IPC-4761 type (VII: filled and capped)"),
             opt("assembly", Ty::Record(ASSEMBLY_KEYS), "the assembly service's rules"),
+            opt("min_bend_deg", Ty::Num(Unit::Deg), "the least angle between consecutive legs of one track (absent: the owner's 90 degrees, direction §0.7)"),
             opt("cite", Ty::Cites(FAB_CITABLE), "{field: citation} for numbers whose source differs from source="),
         ],
         elsewhere: &[
@@ -1054,6 +1066,55 @@ pub const STATEMENTS: &[Stmt] = &[
         variadic: None,
         named: &[req("pts", Ty::Points, "its corners in frame mm, in order")],
         elsewhere: &[],
+    },
+    Stmt {
+        name: "Track",
+        role: Role::Layout,
+        subject: "copper",
+        doc: "One polyline of copper on one copper layer (docs/rust-architecture.md §24.2), a lock: its legs one KiCad segment each, judged by the copper judge (clearance, every leg 0/45/90 degrees on integer nm, the bend between consecutive legs, straight pad entry, width, layers, the junction and tee rules). width= omitted is the link's compiled width on this layer, or the fab's narrowest track for copper of no link; a link whose width compile does not derive must write one. link= names the compiled link the copper is (as `pcbc compile` spells it, \"J_IN.1->C_IN2.1\"); with none it is the net's off-path copper. A layer change is two Tracks sharing an end and a Via there. `pcbc draw` writes these lines; `pcbc rip` removes them by id.",
+        positional: &[req("net", Ty::Text, "the net the copper is on")],
+        variadic: None,
+        named: &[
+            req("id", Ty::Text, "the line's handle, unique in the file (draw assigns NET-k)"),
+            req("layer", Ty::Text, "a copper layer of the fab profile"),
+            req("pts", Ty::Polyline, "the centre line's points in frame mm (at most six decimals), no two consecutive equal"),
+            opt("width", Ty::Num(Unit::Mm), "mm (absent: the link's compiled width on this layer, or the fab's narrowest track off any link)"),
+            opt("link", Ty::Text, "the compiled link this copper is: FROM->TO"),
+        ],
+        elsewhere: &[
+            ("locked", "every core copper line is a lock; the board writer locks it in KiCad"),
+            ("amps", "the board file: Path(amps=); the width follows from it"),
+            ("start", "pts=[(x, y), ...]: one polyline per line"),
+        ],
+    },
+    Stmt {
+        name: "Via",
+        role: Role::Layout,
+        subject: "copper",
+        doc: "One through via (docs/rust-architecture.md §24.2), a lock. drill= and diameter= omitted are the fab profile's via; a larger drill a link's current needs (`pcbc compile`'s one_via_drill) is written. link= as Track's.",
+        positional: &[req("net", Ty::Text, "the net the via is on")],
+        variadic: None,
+        named: &[
+            req("id", Ty::Text, "the line's handle, unique in the file"),
+            req("at", Ty::Point, "its centre in frame mm (at most six decimals)"),
+            opt("drill", Ty::Num(Unit::Mm), "the hole, mm (absent: the profile's via)"),
+            opt("diameter", Ty::Num(Unit::Mm), "the land, mm (absent: the profile's via)"),
+            opt("link", Ty::Text, "the compiled link this via is: FROM->TO"),
+        ],
+        elsewhere: &[("size", "diameter= (the land), drill= (the hole)")],
+    },
+    Stmt {
+        name: "Angles",
+        role: Role::Layout,
+        subject: "copper",
+        doc: "The directions a leg may take besides 0, 45 and 90 degrees, declared once for the board (direction §0.7's opt-in exception, e.g. for a part placed at an angle): each (a, b) allows every leg parallel to it, exactly (dx·b = dy·a on integer nm).",
+        positional: &[],
+        variadic: None,
+        named: &[
+            req("extra", Ty::Directions, "the directions, as whole-number (a, b) pairs"),
+            fact("source", Ty::Text, "copper.no_source", "warning", "always", "why the board takes these directions"),
+        ],
+        elsewhere: &[("arcs", "no arc corners in step 5's vocabulary (docs/rust-architecture.md §24.8 question 6)")],
     },
 ];
 

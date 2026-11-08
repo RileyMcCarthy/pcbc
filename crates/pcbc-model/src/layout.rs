@@ -13,6 +13,12 @@ pub use crate::sch::Side;
 /// A length in integer nanometres.
 pub type Nm = i64;
 
+/// The outline's stroke on Edge.Cuts (KiCad's default line width there, a drawing's choice, not a fab number). KiCad
+/// measures every edge clearance from the stroke's edge, not its centre line (measured 2026-11-01: DS2's J1 silk
+/// 0.205 mm from the line read 0.18 mm; with a zero width KiCad draws its own default and read 0.175 mm), so every
+/// distance to the edge adds half of it.
+pub const OUTLINE_STROKE: Nm = 50_000;
+
 /// The placement grid (direction §5d, owner, 2026-10-17): every part's origin on multiples of it.
 pub const GRID_NM: Nm = 50_000;
 pub const GRID_MM: f64 = 0.05;
@@ -370,6 +376,13 @@ pub struct LayoutCore {
     pub refs: Vec<RefDecl>,
     #[serde(default)]
     pub silk: Vec<SilkDecl>,
+    /// The AI's copper (§24.2).
+    #[serde(default)]
+    pub tracks: Vec<crate::copper::Track>,
+    #[serde(default)]
+    pub vias: Vec<crate::copper::ViaDecl>,
+    #[serde(default)]
+    pub angles: Option<crate::copper::Angles>,
 }
 
 impl LayoutCore {
@@ -468,6 +481,53 @@ pub struct BoardRuleArea {
     pub uuid: String,
 }
 
+/// `(segment (start) (end) (width) [(locked yes)] (layer) (net "NAME") (uuid))`: one leg of a track.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BoardSegment {
+    pub start: (Nm, Nm),
+    pub end: (Nm, Nm),
+    pub width: Nm,
+    pub layer: String,
+    pub locked: bool,
+    pub net: String,
+    pub uuid: String,
+}
+
+/// `(via (at) (size) (drill) (layers "F.Cu" "B.Cu") [(locked yes)] (net "NAME") (uuid))`: a through via.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BoardVia {
+    pub at: (Nm, Nm),
+    pub size: Nm,
+    pub drill: Nm,
+    /// Its two outer layers (a through via spans every layer between).
+    pub layers: (String, String),
+    pub locked: bool,
+    pub net: String,
+    pub uuid: String,
+}
+
+/// A pour: `(zone (net "NAME") (layer) (uuid) (name) (hatch edge 0.5) (connect_pads yes (clearance)) (min_thickness)
+/// (fill (island_removal_mode 0)) (polygon (pts …)))`, filled by KiCad.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BoardZone {
+    pub net: String,
+    pub layer: String,
+    pub name: String,
+    /// The zone's own clearance (the custom rules raise it per class pair).
+    pub clearance: Nm,
+    pub min_thickness: Nm,
+    pub pts: Vec<(Nm, Nm)>,
+    pub uuid: String,
+}
+
+/// `(group "name" (uuid) (members "uuid" …))`: the copper of one link, so a rule can name it (`memberOfGroup`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BoardGroup {
+    pub name: String,
+    pub uuid: String,
+    pub members: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BoardPrim {
@@ -476,6 +536,10 @@ pub enum BoardPrim {
     RuleArea(BoardRuleArea),
     Circle(BoardCircle),
     Poly(BoardPoly),
+    Segment(BoardSegment),
+    Via(BoardVia),
+    Zone(BoardZone),
+    Group(BoardGroup),
 }
 
 impl BoardPrim {
@@ -486,15 +550,21 @@ impl BoardPrim {
             BoardPrim::RuleArea(p) => &p.uuid,
             BoardPrim::Circle(p) => &p.uuid,
             BoardPrim::Poly(p) => &p.uuid,
+            BoardPrim::Segment(p) => &p.uuid,
+            BoardPrim::Via(p) => &p.uuid,
+            BoardPrim::Zone(p) => &p.uuid,
+            BoardPrim::Group(p) => &p.uuid,
         }
     }
 
-    /// The order the board writer puts kinds in (KiCad's: footprints, then zones, then graphics), each by uuid.
+    /// The order the board writer puts kinds in (footprints, zones, graphics, tracks and vias, groups), each by uuid.
     pub fn kind_rank(&self) -> usize {
         match self {
             BoardPrim::Footprint(_) => 0,
-            BoardPrim::RuleArea(_) => 1,
+            BoardPrim::RuleArea(_) | BoardPrim::Zone(_) => 1,
             BoardPrim::Rect(_) | BoardPrim::Circle(_) | BoardPrim::Poly(_) => 2,
+            BoardPrim::Segment(_) | BoardPrim::Via(_) => 3,
+            BoardPrim::Group(_) => 4,
         }
     }
 }

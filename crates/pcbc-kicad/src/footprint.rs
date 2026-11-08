@@ -217,6 +217,20 @@ fn arc_outside(a: (f64, f64), m: (f64, f64), b: (f64, f64)) -> Vec<(f64, f64)> {
     pts
 }
 
+/// A pad's `(drill d)`, `(drill oval w h)`, with an optional `(offset x y)`; None for a drill of no size.
+fn drill(d: &Sexp) -> Option<pcbc_model::Drill> {
+    let items = d.items();
+    let nums: Vec<f64> = items.iter().skip(1).filter_map(Sexp::number).collect();
+    let oval = items.get(1).and_then(Sexp::text) == Some("oval");
+    let size = match (oval, nums.as_slice()) {
+        (true, [w, h, ..]) => (*w, *h),
+        (_, [w, ..]) => (*w, *w),
+        _ => return None,
+    };
+    let offset = d.child("offset").and_then(pair).unwrap_or((0.0, 0.0));
+    (size.0 > 0.0 && size.1 > 0.0).then_some(pcbc_model::Drill { size, offset })
+}
+
 /// A footprint: its pads, its `LCSC Part`, its 3D models.
 pub fn read_footprint(text: &str) -> Result<Footprint, FootprintError> {
     let fp = parse(text).map_err(|e| FootprintError(format!("not an S-expression: {e}")))?;
@@ -248,6 +262,8 @@ pub fn read_footprint(text: &str) -> Result<Footprint, FootprintError> {
             hx = hx.max((x0 - at.0).abs()).max((x1 - at.0).abs());
             hy = hy.max((y0 - at.1).abs()).max((y1 - at.1).abs());
         }
+        let layers: Vec<String> =
+            p.child("layers").map(|l| l.items().iter().skip(1).filter_map(Sexp::text).map(str::to_string).collect()).unwrap_or_default();
         pads.push(Pad {
             number,
             kind: p.arg(1).unwrap_or_default().to_string(),
@@ -255,6 +271,9 @@ pub fn read_footprint(text: &str) -> Result<Footprint, FootprintError> {
             size: (round(2.0 * hx), round(2.0 * hy)),
             copper,
             exact,
+            angle: turn,
+            layers,
+            drill: p.child("drill").and_then(drill),
         });
     }
     if pads.is_empty() {
@@ -328,6 +347,20 @@ pub fn layer_box(fp: &Sexp, layer: &str) -> Option<(f64, f64, f64, f64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pad_carries_its_angle_layers_and_hole() {
+        let t = r#"(footprint "X" (pad "1" thru_hole oval (at 1 2 90) (size 1.2 2) (drill oval 0.6 1.1 (offset 0.1 0)) (layers "*.Cu" "*.Mask"))
+            (pad "2" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Paste" "F.Mask"))
+            (pad "" np_thru_hole circle (at 3 0) (size 1 1) (drill 1) (layers "*.Cu" "*.Mask")))"#;
+        let p = read_footprint_pads(t).unwrap();
+        assert_eq!(p[0].angle, 90.0);
+        assert_eq!(p[0].layers, vec!["*.Cu".to_string(), "*.Mask".to_string()]);
+        assert_eq!(p[0].drill, Some(pcbc_model::Drill { size: (0.6, 1.1), offset: (0.1, 0.0) }));
+        assert_eq!(p[1].drill, None);
+        assert_eq!(p[1].layers[0], "F.Cu");
+        assert_eq!(p[2].drill, Some(pcbc_model::Drill { size: (1.0, 1.0), offset: (0.0, 0.0) }));
+    }
 
     #[test]
     fn reads_pads() {

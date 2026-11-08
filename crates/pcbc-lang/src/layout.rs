@@ -10,6 +10,7 @@ use pcbc_model::layout::{
     grid_nearest, mm_text, nm, on_grid, Anchor, BoxTerm, FiducialDecl, Keepout, KeepoutWord, LayoutCore, OutlineDecl,
     Place, Rect, RefDecl, Side, SilkDecl, SilkShape, Turn, GRID_MM,
 };
+use pcbc_model::copper::{Angles, LinkKey, Track, ViaDecl};
 use pcbc_model::{Fact, ReadLog, Span};
 use std::path::Path;
 use std::rc::Rc;
@@ -156,6 +157,106 @@ fn place(core: &LayoutCore, b: &Bound, at: Span) -> Result<Place, BuildError> {
     Ok(Place { key, anchor, rotate, at })
 }
 
+
+/// A frame coordinate written in mm, as integer nanometres: at most six decimals (KiCad's nanometre), else
+/// `copper.point` (the board would carry a value the line does not say).
+fn nm_exact(v: f64, what: &str) -> Result<i64, BuildError> {
+    let n = nm(v);
+    if ((n as f64) / 1e6 - v).abs() > 1e-9 * v.abs().max(1.0) {
+        return Err(err(
+            "copper.point",
+            format!("{what}: {v} mm is finer than a nanometre (six decimals of a mm); KiCad's board holds {}", mm_text(n)),
+        ));
+    }
+    Ok(n)
+}
+
+fn xy(lit: &Lit, what: &str) -> Result<(i64, i64), BuildError> {
+    let Lit::List(xy) = lit else { return Err(err("copper.point", format!("{what}: not (x, y)"))) };
+    Ok((nm_exact(xy[0].as_f64().unwrap_or(0.0), what)?, nm_exact(xy[1].as_f64().unwrap_or(0.0), what)?))
+}
+
+/// A copper line's id: unique among the file's Track and Via lines.
+fn copper_id(core: &LayoutCore, id: &str, what: &str) -> Result<(), BuildError> {
+    let line = core.tracks.iter().find(|t| t.id == id).map(|t| t.at.line).or_else(|| core.vias.iter().find(|v| v.id == id).map(|v| v.at.line));
+    match line {
+        Some(l) => Err(err(
+            "copper.duplicate",
+            format!("{what}: id={id:?} is already written at {CORE_FILE}:{l}; one copper line per id"),
+        )),
+        None => Ok(()),
+    }
+}
+
+fn link_of(b: &Bound, what: &str) -> Result<Option<LinkKey>, BuildError> {
+    match b.str("link") {
+        None => Ok(None),
+        Some(t) => LinkKey::parse(t).map(Some).ok_or_else(|| {
+            err("copper.link", format!("{what}: link={t:?} is not FROM->TO, a compiled link's key (`pcbc compile` lists them)"))
+        }),
+    }
+}
+
+fn mm_opt(b: &Bound, name: &str, what: &str) -> Result<Option<i64>, BuildError> {
+    b.num(name).map(|v| nm_exact(v, &format!("{what} {name}="))).transpose()
+}
+
+fn copper(core: &mut LayoutCore, b: &Bound, at: Span) -> Result<(), BuildError> {
+    let net = b.str("net").map(|s| s.trim().to_string()).unwrap_or_default();
+    let id = b.str("id").map(|s| s.trim().to_string()).unwrap_or_default();
+    match b.stmt.name {
+        "Track" => {
+            let what = format!("Track({net:?}, id={id:?})");
+            copper_id(core, &id, &what)?;
+            let Some(Lit::List(items)) = b.lit("pts") else { return Err(err("lang.missing_argument", format!("{what}: pts="))) };
+            let pts = items.iter().map(|p| xy(p, &what)).collect::<Result<Vec<_>, _>>()?;
+            if let Some(k) = (1..pts.len()).find(|&k| pts[k] == pts[k - 1]) {
+                return Err(err(
+                    "copper.point",
+                    format!("{what}: point {} repeats point {} ({}, {}): a leg of no length has no direction", k + 1, k, mm_text(pts[k].0), mm_text(pts[k].1)),
+                ));
+            }
+            let width = mm_opt(b, "width", &what)?;
+            let link = link_of(b, &what)?;
+            let layer = b.str("layer").map(|s| s.trim().to_string()).unwrap_or_default();
+            core.tracks.push(Track { net, id, layer, pts, width, link, at });
+        }
+        "Via" => {
+            let what = format!("Via({net:?}, id={id:?})");
+            copper_id(core, &id, &what)?;
+            let at_nm = xy(b.lit("at").unwrap_or(&Lit::None), &what)?;
+            let (drill, diameter) = (mm_opt(b, "drill", &what)?, mm_opt(b, "diameter", &what)?);
+            if let (Some(d), Some(p)) = (drill, diameter) {
+                if d >= p {
+                    return Err(err(
+                        "copper.via",
+                        format!("{what}: drill={} mm is not inside diameter={} mm: a via's land rings its hole", mm_text(d), mm_text(p)),
+                    ));
+                }
+            }
+            let link = link_of(b, &what)?;
+            core.vias.push(ViaDecl { net, id, at_nm, drill, diameter, link, at });
+        }
+        _ => {
+            if let Some(a) = &core.angles {
+                return Err(err("copper.duplicate", format!("Angles() is already written at {CORE_FILE}:{}; declared once", a.at.line)));
+            }
+            let extra = match b.lit("extra") {
+                Some(Lit::List(items)) => items
+                    .iter()
+                    .filter_map(|p| match p {
+                        Lit::List(ab) => Some((ab[0].as_f64().unwrap_or(0.0) as i64, ab[1].as_f64().unwrap_or(0.0) as i64)),
+                        _ => None,
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
+            core.angles = Some(Angles { extra, source: b.str("source").map(str::to_string), at });
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn statement(ctx: &Ctx, b: &Bound, at: Span) -> Built {
     if ctx.mode != Mode::LayoutCore {
         return Err(err("lang.layout_in_board", format!("{}() belongs in {CORE_FILE}", b.stmt.name)));
@@ -255,6 +356,16 @@ pub(crate) fn statement(ctx: &Ctx, b: &Bound, at: Span) -> Built {
                 return Err(twice(&format!("{}()", b.stmt.name), o.at.line));
             }
             core.silk.push(SilkDecl { shape, at });
+        }
+        "Track" | "Via" | "Angles" => {
+            let no_source = b.stmt.name == "Angles" && b.str("source").is_none();
+            copper(&mut core, b, at.clone())?;
+            if no_source {
+                drop(core);
+                ctx.shared.design.borrow_mut().load_facts.push(
+                    Fact::warning("copper.no_source", "Angles(): the extra directions state no source= (why the board takes them)").at(Some(at)),
+                );
+            }
         }
         other => return Err(err("lang.type", format!("{other}() is no layout statement"))),
     }

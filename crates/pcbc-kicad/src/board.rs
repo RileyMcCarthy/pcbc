@@ -12,8 +12,8 @@ use crate::call::{args, as_bool, as_num, as_pt, as_str, as_words, Args, P, V};
 use crate::sexp::{parse, Sexp};
 use crate::sheet::Unmapped;
 use pcbc_model::layout::{
-    mm_text, nm, BoardCircle, BoardFootprint, BoardHeader, BoardPoly, BoardPrim, BoardRect, BoardRuleArea, KeepoutWord, Nm,
-    RefText, Turn, SilkCut,
+    mm_text, nm, BoardCircle, BoardFootprint, BoardGroup, BoardHeader, BoardPoly, BoardPrim, BoardRect, BoardRuleArea,
+    BoardSegment, BoardVia, BoardZone, KeepoutWord, Nm, RefText, SilkCut, Turn,
 };
 use std::collections::BTreeMap;
 
@@ -350,6 +350,74 @@ fn edge_rect(r: &BoardRect) -> Sexp {
     ])
 }
 
+fn xy(head: &str, p: (Nm, Nm)) -> Sexp {
+    list(vec![atom(head), atom(&n(p.0)), atom(&n(p.1))])
+}
+
+fn locked(out: &mut Vec<Sexp>, on: bool) {
+    if on {
+        out.push(kv("locked", atom("yes")));
+    }
+}
+
+/// `(segment (start) (end) (width) (layer) [(locked yes)] (net "NAME") (uuid))`.
+fn segment(t: &BoardSegment) -> Sexp {
+    // KiCad's own order (`kicad-cli pcb upgrade`, 10.0.6): the lock before the layer.
+    let mut out = vec![atom("segment"), xy("start", t.start), xy("end", t.end), kv("width", atom(&n(t.width)))];
+    locked(&mut out, t.locked);
+    out.push(kv("layer", string(&t.layer)));
+    out.push(kv("net", string(&t.net)));
+    out.push(kv("uuid", string(&t.uuid)));
+    list(out)
+}
+
+/// `(via (at) (size) (drill) (layers a b) [(locked yes)] (net "NAME") (uuid))`.
+fn via(v: &BoardVia) -> Sexp {
+    let mut out = vec![
+        atom("via"),
+        xy("at", v.at),
+        kv("size", atom(&n(v.size))),
+        kv("drill", atom(&n(v.drill))),
+        list(vec![atom("layers"), string(&v.layers.0), string(&v.layers.1)]),
+    ];
+    locked(&mut out, v.locked);
+    out.push(kv("net", string(&v.net)));
+    out.push(kv("uuid", string(&v.uuid)));
+    list(out)
+}
+
+/// A pour, solid to its net's pads (docs/rust-architecture.md §24.8 question 2), filled by KiCad (`--refill-zones`), in
+/// KiCad's own field order (`kicad-cli pcb upgrade`, 10.0.6).
+fn zone(z: &BoardZone) -> Sexp {
+    list(vec![
+        atom("zone"),
+        kv("net", string(&z.net)),
+        kv("layer", string(&z.layer)),
+        kv("uuid", string(&z.uuid)),
+        kv("name", string(&z.name)),
+        list(vec![atom("hatch"), atom("edge"), atom("0.5")]),
+        list(vec![atom("connect_pads"), atom("yes"), kv("clearance", atom(&n(z.clearance)))]),
+        kv("min_thickness", atom(&n(z.min_thickness))),
+        // Islands no pad joins are removed (KiCad's mode 0): copper that carries nothing is not left floating. The
+        // thermal-relief numbers are left to KiCad: a solid connection uses none.
+        list(vec![atom("fill"), kv("island_removal_mode", atom("0"))]),
+        list(vec![
+            atom("polygon"),
+            list(std::iter::once(atom("pts")).chain(z.pts.iter().map(|p| xy("xy", *p))).collect()),
+        ]),
+    ])
+}
+
+/// `(group "name" (uuid) (members "uuid" …))`.
+fn group(g: &BoardGroup) -> Sexp {
+    list(vec![
+        atom("group"),
+        string(&g.name),
+        kv("uuid", string(&g.uuid)),
+        list(std::iter::once(atom("members")).chain(g.members.iter().map(|m| string(m))).collect()),
+    ])
+}
+
 /// The board's primitives in the writer's order: footprints, rule areas, graphics, each kind by uuid.
 pub fn sorted(prims: &[BoardPrim]) -> Vec<&BoardPrim> {
     let mut v: Vec<&BoardPrim> = prims.iter().collect();
@@ -407,6 +475,10 @@ pub fn board_text(
             BoardPrim::Rect(r) => edge_rect(r),
             BoardPrim::Circle(c) => gr_circle(c),
             BoardPrim::Poly(p) => gr_poly(p),
+            BoardPrim::Segment(t) => segment(t),
+            BoardPrim::Via(v) => via(v),
+            BoardPrim::Zone(z) => zone(z),
+            BoardPrim::Group(g) => group(g),
         });
     }
     Ok(list(items).pretty(0) + "\n")
@@ -546,6 +618,69 @@ pub fn decompile(
                     )));
                 }
                 prims.push(BoardPrim::Footprint(fp));
+            }
+            "zone" if c.child("keepout").is_none() => {
+                let get = |h: &str| c.child(h).ok_or_else(|| Unmapped(format!("zone: no ({h})")));
+                let num = |h: &str| -> Result<Nm, Unmapped> {
+                    Ok(nm(get(h)?.items().get(1).and_then(Sexp::number).ok_or_else(|| Unmapped(format!("zone: ({h}) is no number")))?))
+                };
+                let z = BoardZone {
+                    net: get("net")?.arg(0).unwrap_or_default().to_string(),
+                    layer: get("layer")?.arg(0).unwrap_or_default().to_string(),
+                    name: get("name")?.arg(0).unwrap_or_default().to_string(),
+                    clearance: nm(get("connect_pads")?.child("clearance").and_then(|x| x.items().get(1)).and_then(Sexp::number).unwrap_or(0.0)),
+                    min_thickness: num("min_thickness")?,
+                    pts: get("polygon")?.child("pts").map(|p| p.children("xy").map(pt_nm).collect::<Result<Vec<_>, _>>()).transpose()?.unwrap_or_default(),
+                    uuid: get("uuid")?.arg(0).unwrap_or_default().to_string(),
+                };
+                if zone(&z) != *c {
+                    return Err(Unmapped(format!("zone {}: a field pcbc does not carry", z.name)));
+                }
+                prims.push(BoardPrim::Zone(z));
+            }
+            "segment" => {
+                let get = |h: &str| c.child(h).ok_or_else(|| Unmapped(format!("segment: no ({h})")));
+                let t = BoardSegment {
+                    start: pt_nm(get("start")?)?,
+                    end: pt_nm(get("end")?)?,
+                    width: nm(get("width")?.items().get(1).and_then(Sexp::number).unwrap_or(0.0)),
+                    layer: get("layer")?.arg(0).unwrap_or_default().to_string(),
+                    locked: c.child("locked").and_then(|l| l.arg(0)) == Some("yes"),
+                    net: get("net")?.arg(0).unwrap_or_default().to_string(),
+                    uuid: get("uuid")?.arg(0).unwrap_or_default().to_string(),
+                };
+                if segment(&t) != *c {
+                    return Err(Unmapped("segment: a field pcbc does not carry".into()));
+                }
+                prims.push(BoardPrim::Segment(t));
+            }
+            "via" => {
+                let get = |h: &str| c.child(h).ok_or_else(|| Unmapped(format!("via: no ({h})")));
+                let layers = get("layers")?;
+                let v = BoardVia {
+                    at: pt_nm(get("at")?)?,
+                    size: nm(get("size")?.items().get(1).and_then(Sexp::number).unwrap_or(0.0)),
+                    drill: nm(get("drill")?.items().get(1).and_then(Sexp::number).unwrap_or(0.0)),
+                    layers: (layers.arg(0).unwrap_or_default().to_string(), layers.arg(1).unwrap_or_default().to_string()),
+                    locked: c.child("locked").and_then(|l| l.arg(0)) == Some("yes"),
+                    net: get("net")?.arg(0).unwrap_or_default().to_string(),
+                    uuid: get("uuid")?.arg(0).unwrap_or_default().to_string(),
+                };
+                if via(&v) != *c {
+                    return Err(Unmapped("via: a field pcbc does not carry".into()));
+                }
+                prims.push(BoardPrim::Via(v));
+            }
+            "group" => {
+                let g = BoardGroup {
+                    name: c.arg(0).unwrap_or_default().to_string(),
+                    uuid: c.child("uuid").and_then(|u| u.arg(0)).unwrap_or_default().to_string(),
+                    members: c.child("members").map(|m| m.items().iter().skip(1).filter_map(Sexp::text).map(str::to_string).collect()).unwrap_or_default(),
+                };
+                if group(&g) != *c {
+                    return Err(Unmapped(format!("group {}: a field pcbc does not carry", g.name)));
+                }
+                prims.push(BoardPrim::Group(g));
             }
             "zone" => {
                 let ko = c.child("keepout").ok_or_else(|| Unmapped("a zone that is no rule area".into()))?;
@@ -689,11 +824,48 @@ pub fn prim_line(p: &BoardPrim) -> String {
             q(&r.layer),
             q(&r.uuid)
         ),
+        BoardPrim::Segment(t) => format!(
+            "Segment(start={}, end={}, width={}, layer={}, locked={}, net={}, uuid={})",
+            pt_text(t.start),
+            pt_text(t.end),
+            n(t.width),
+            q(&t.layer),
+            if t.locked { "True" } else { "False" },
+            q(&t.net),
+            q(&t.uuid)
+        ),
+        BoardPrim::Via(v) => format!(
+            "Via(at={}, size={}, drill={}, layers=[{}, {}], locked={}, net={}, uuid={})",
+            pt_text(v.at),
+            n(v.size),
+            n(v.drill),
+            q(&v.layers.0),
+            q(&v.layers.1),
+            if v.locked { "True" } else { "False" },
+            q(&v.net),
+            q(&v.uuid)
+        ),
+        BoardPrim::Zone(z) => format!(
+            "Zone({}, layer={}, name={}, clearance={}, min_thickness={}, pts=[{}], uuid={})",
+            q(&z.net),
+            q(&z.layer),
+            q(&z.name),
+            n(z.clearance),
+            n(z.min_thickness),
+            z.pts.iter().map(|p| pt_text(*p)).collect::<Vec<_>>().join(", "),
+            q(&z.uuid)
+        ),
+        BoardPrim::Group(g) => format!(
+            "Group({}, members=[{}], uuid={})",
+            q(&g.name),
+            g.members.iter().map(|m| q(m)).collect::<Vec<_>>().join(", "),
+            q(&g.uuid)
+        ),
     }
 }
 
 /// The names a board primitive line may start with.
-pub const PRIM_NAMES: &[&str] = &["Footprint", "RuleArea", "EdgeRect", "GrCircle", "GrPoly"];
+pub const PRIM_NAMES: &[&str] = &["Footprint", "RuleArea", "EdgeRect", "GrCircle", "GrPoly", "Segment", "Via", "Zone", "Group"];
 
 fn pt_of(v: V, what: &str) -> Result<(Nm, Nm), Unmapped> {
     let (x, y) = as_pt(v, what)?;
@@ -809,6 +981,42 @@ pub fn parse_prim_line(line: &str) -> Result<BoardPrim, Unmapped> {
             layer: as_str(take(&mut a, "layer", None)?, "layer")?,
             uuid: as_str(take(&mut a, "uuid", None)?, "uuid")?,
         }),
+        "Segment" => BoardPrim::Segment(BoardSegment {
+            start: pt_of(take(&mut a, "start", None)?, "start")?,
+            end: pt_of(take(&mut a, "end", None)?, "end")?,
+            width: nm(as_num(take(&mut a, "width", None)?, "width")?),
+            layer: as_str(take(&mut a, "layer", None)?, "layer")?,
+            locked: as_bool(take(&mut a, "locked", None)?, "locked")?,
+            net: as_str(take(&mut a, "net", None)?, "net")?,
+            uuid: as_str(take(&mut a, "uuid", None)?, "uuid")?,
+        }),
+        "Via" => {
+            let layers = as_words(take(&mut a, "layers", None)?, "layers")?;
+            let [l0, l1] = <[String; 2]>::try_from(layers).map_err(|_| Unmapped("a via's layers are two".into()))?;
+            BoardPrim::Via(BoardVia {
+                at: pt_of(take(&mut a, "at", None)?, "at")?,
+                size: nm(as_num(take(&mut a, "size", None)?, "size")?),
+                drill: nm(as_num(take(&mut a, "drill", None)?, "drill")?),
+                layers: (l0, l1),
+                locked: as_bool(take(&mut a, "locked", None)?, "locked")?,
+                net: as_str(take(&mut a, "net", None)?, "net")?,
+                uuid: as_str(take(&mut a, "uuid", None)?, "uuid")?,
+            })
+        }
+        "Zone" => BoardPrim::Zone(BoardZone {
+            net: as_str(take(&mut a, "net", Some(0))?, "net")?,
+            layer: as_str(take(&mut a, "layer", None)?, "layer")?,
+            name: as_str(take(&mut a, "name", None)?, "name")?,
+            clearance: nm(as_num(take(&mut a, "clearance", None)?, "clearance")?),
+            min_thickness: nm(as_num(take(&mut a, "min_thickness", None)?, "min_thickness")?),
+            pts: seq(take(&mut a, "pts", None)?, "pts")?.into_iter().map(|x| pt_of(x, "pts")).collect::<Result<Vec<_>, _>>()?,
+            uuid: as_str(take(&mut a, "uuid", None)?, "uuid")?,
+        }),
+        "Group" => BoardPrim::Group(BoardGroup {
+            name: as_str(take(&mut a, "name", Some(0))?, "name")?,
+            members: as_words(take(&mut a, "members", None)?, "members")?,
+            uuid: as_str(take(&mut a, "uuid", None)?, "uuid")?,
+        }),
         other => return Err(Unmapped(format!("{other}() is no board primitive"))),
     };
     a.done()?;
@@ -867,6 +1075,34 @@ mod tests {
                 layer: "Edge.Cuts".into(),
                 uuid: "u-e".into(),
             }),
+            BoardPrim::Segment(BoardSegment {
+                start: (1_000_000, 1_000_000),
+                end: (3_000_000, 3_000_000),
+                width: 250_000,
+                layer: "F.Cu".into(),
+                locked: true,
+                net: "VCC".into(),
+                uuid: "u-s".into(),
+            }),
+            BoardPrim::Via(BoardVia {
+                at: (3_000_000, 3_000_000),
+                size: 600_000,
+                drill: 300_000,
+                layers: ("F.Cu".into(), "B.Cu".into()),
+                locked: true,
+                net: "VCC".into(),
+                uuid: "u-v".into(),
+            }),
+            BoardPrim::Zone(BoardZone {
+                net: "VCC".into(),
+                layer: "B.Cu".into(),
+                name: "VCC".into(),
+                clearance: 100_000,
+                min_thickness: 100_000,
+                pts: vec![(0, 0), (20_000_000, 0), (20_000_000, 10_000_000), (0, 10_000_000)],
+                uuid: "u-z".into(),
+            }),
+            BoardPrim::Group(BoardGroup { name: "pcbc:link:VCC:R1.1>R1.2".into(), uuid: "u-g".into(), members: vec!["u-s".into(), "u-v".into()] }),
         ]
     }
 

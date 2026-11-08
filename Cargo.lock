@@ -1114,6 +1114,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "pcbc-geom"
+version = "0.1.0"
+dependencies = [
+ "pcbc-model",
+]
+
+[[package]]
+name = "pcbc-judge"
+version = "0.1.0"
+dependencies = [
+ "pcbc-check",
+ "pcbc-compile",
+ "pcbc-geom",
+ "pcbc-kicad",
+ "pcbc-lang",
+ "pcbc-model",
+ "pcbc-place",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pcbc-kicad"
 version = "0.1.0"
 dependencies = [
@@ -1154,6 +1176,7 @@ version = "0.1.0"
 dependencies = [
  "pcbc-check",
  "pcbc-compile",
+ "pcbc-geom",
  "pcbc-kicad",
  "pcbc-lang",
  "pcbc-model",

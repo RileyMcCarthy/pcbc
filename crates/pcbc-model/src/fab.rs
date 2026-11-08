@@ -236,10 +236,25 @@ pub struct FabProfile {
     pub rows: Vec<ImpedanceRow>,
     pub via_fill: Option<ViaFill>,
     pub assembly: Option<Assembly>,
+    /// The least angle between two consecutive legs of one track (direction §0.7: a fab-profile setting; absent from a
+    /// profile, the owner's 90°, written there).
+    #[serde(default = "FabProfile::owner_min_bend")]
+    pub min_bend: Num,
     pub defined_at: Span,
 }
 
 impl FabProfile {
+    /// The owner's minimum bend (direction §0.7, 2026-10-27): 90°, used where a profile states none.
+    pub fn owner_min_bend() -> Num {
+        Num::new(
+            90.0,
+            crate::num::Unit::Deg,
+            Source::Owner {
+                cite: "docs/direction.md §0.7, 2026-10-27: the minimum bend between consecutive segments of one track is a fab-profile setting, default 90°".into(),
+            },
+        )
+    }
+
     pub fn copper_layers(&self) -> Vec<&str> {
         self.stack
             .iter()

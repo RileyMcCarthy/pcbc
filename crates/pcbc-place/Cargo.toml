@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 pcbc-model.workspace = true
+pcbc-geom.workspace = true
 pcbc-physics.workspace = true
 pcbc-kicad.workspace = true
 serde.workspace = true

@@ -586,3 +586,47 @@ NetReq("OTHER", volts = 3.3, source = "t")"#);
     let near = format!("{routed}\nTrack(\"OTHER\", id=\"o\", layer=\"F.Cu\", pts=[(16, 10), (16, 15), (6.2, 15)], width=0.2)\n");
     assert_eq!(status(&near, &ran), pcbc_model::Status::Fail);
 }
+
+/// Two links of one amps= path meet at their shared station's pad only when they leave it apart: run together out
+/// of the pad, they meet outside it (one trunk, two currents). Fails when same-direction legs count as meeting at the pad.
+#[test]
+fn two_links_leaving_a_pad_together_meet_outside_it() {
+    let b = load(r#"Path("VIN", "U1.A", "U2.A", "U3.A", amps = 0.1, temp_rise_c = 10, source = "t")"#);
+    let first = r#"Track("VIN", id="a", layer="F.Cu", pts=[(4, 10), (4, 7), (14, 7), (14, 10)], link="U1.A->U2.A")"#;
+    let together = format!("{first}\nTrack(\"VIN\", id=\"b\", layer=\"F.Cu\", pts=[(14, 10), (14, 8), (24, 8), (24, 10)], link=\"U2.A->U3.A\")\n");
+    assert!(has(&b.judge(&together).facts(), "judge.junction"), "{:#?}", b.judge(&together).facts());
+    let apart = format!("{first}\nTrack(\"VIN\", id=\"b\", layer=\"F.Cu\", pts=[(14, 10), (14, 12), (24, 12), (24, 10)], link=\"U2.A->U3.A\")\n");
+    let f = b.judge(&apart).facts();
+    assert!(!has(&f, "judge.junction"), "{f:#?}");
+}
+
+/// The tee disc lets the trunk start a little off the leads' meeting point (within (c + w) / (2 sin 22.5°) - c), never
+/// farther. Fails when the disc has no radius.
+#[test]
+fn the_trunk_may_start_inside_the_tee_disc() {
+    let b = load(r#"Path("VIN", "J1.V", "U2.A", amps = 0.2, temp_rise_c = 10, source = "t")"#);
+    let j = b.judge("");
+    let r = j.numbers.tees[0].radius;
+    assert!(r > 50_000 && r < 1_000_000, "{r}");
+    let leads = r#"Track("VIN", id="a", layer="F.Cu", pts=[(18, 20), (18, 18), (20, 18)], width=0.3, link="J1.1->tee(J1.V)")
+Track("VIN", id="b", layer="F.Cu", pts=[(22, 20), (22, 18), (20, 18)], width=0.3, link="J1.3->tee(J1.V)")
+"#;
+    let off = pcbc_model::layout::mm_text(20_000_000 + r - 1);
+    let inside = format!("{leads}Track(\"VIN\", id=\"t\", layer=\"F.Cu\", pts=[({off}, 18), ({off}, 16), (14, 16), (14, 10)], width=0.3, link=\"J1.V->U2.A\")\n");
+    let f = b.judge(&inside).facts();
+    assert!(!has(&f, "judge.junction") && !has(&f, "judge.tee"), "{f:#?}");
+}
+
+/// A copper line that cannot be the decision it says is refused at its line: a repeated point, a point finer than a
+/// nanometre, a second line with one id.
+#[test]
+fn the_language_refuses_a_copper_line_it_cannot_lay() {
+    let b = load("");
+    let facts = |text: &str| pcbc_lang::layout_from_text(&b.dir, text).facts.into_iter().map(|f| f.code).collect::<Vec<_>>();
+    assert_eq!(facts(r#"Track("SIG", id="a", layer="F.Cu", pts=[(1, 1), (1, 1), (2, 1)])"#), ["copper.point"]);
+    assert_eq!(facts(r#"Track("SIG", id="a", layer="F.Cu", pts=[(1.0000001, 1), (2, 1)])"#), ["copper.point"]);
+    assert_eq!(facts("Track(\"SIG\", id=\"a\", layer=\"F.Cu\", pts=[(1, 1), (2, 1)])\nVia(\"SIG\", id=\"a\", at=(2, 1))\n"), ["copper.duplicate"]);
+    assert_eq!(facts(r#"Via("SIG", id="v", at=(2, 1), drill=0.6, diameter=0.5)"#), ["copper.via"]);
+    assert_eq!(facts(r#"Track("SIG", id="a", layer="F.Cu", pts=[(1, 1), (2, 1)], link="U1.B")"#), ["copper.link"]);
+    assert!(facts(r#"Track("SIG", id="a", layer="F.Cu", pts=[(1, 1), (2, 1)], width=0.2, link="U1.B->U4.A")"#).is_empty());
+}

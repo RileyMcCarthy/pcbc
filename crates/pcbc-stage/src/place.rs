@@ -376,6 +376,25 @@ mod tests {
         DrcItem { severity: severity.into(), kind: kind.into(), description: "d".into(), items: vec!["Footprint R1".into()], at: Vec::new() }
     }
 
+    /// A report without the canary means KiCad dropped the rules file: a fact, and nothing passes on its rules; the
+    /// canary itself is never a finding. Fails when the canary is not looked for.
+    #[test]
+    fn a_report_without_the_canary_is_rules_dropped() {
+        let dru = pcbc_kicad::dru::dru_text("t", &[pcbc_kicad::dru::Rule::canary("R1")]).into_bytes();
+        let files = vec![("layout.kicad_dru".to_string(), dru)];
+        let (facts, report, _) = judge_files(&files, &[], false, &Fake(vec![item("silk_overlap", "warning")]), Judged::Route);
+        assert!(facts.iter().any(|f| f.code == "route.rules_dropped") && !report.checked, "{facts:#?}");
+        let canary = DrcItem {
+            severity: "warning".into(),
+            kind: "assertion_failure".into(),
+            description: "Assertion failure (rule 'pcbc_canary')".into(),
+            items: vec!["Footprint R1".into()],
+            at: Vec::new(),
+        };
+        let (facts, report, _) = judge_files(&files, &[], false, &Fake(vec![canary]), Judged::Route);
+        assert!(facts.iter().all(|f| f.code != "route.rules_dropped" && f.code != "route.drc") && report.checked, "{facts:#?}");
+    }
+
     /// A silk item KiCad rates a warning is an error at place (a fab limit, direction §4c "fail on any"); a library
     /// mismatch stays a warning. Fails when KiCad's severity decides alone.
     #[test]

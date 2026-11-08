@@ -7,7 +7,7 @@ use pcbc_model::layout::{grid_toward, nm, Nm, Rect, GRID_NM};
 
 /// The text box of a reference centred at `c` (nm), reading across (0) or up (90): KiCad's stroke font, measured
 /// (`font`).
-pub(super) fn text_box(rules: &Rules, text: &str, c: (Nm, Nm), angle: u32) -> Rect {
+pub(crate) fn text_box(rules: &Rules, text: &str, c: (Nm, Nm), angle: u32) -> Rect {
     let (x0, y0, x1, y1) = crate::font::text_box(text, rules.text, rules.stroke);
     let r = Rect::of_mm(x0, y0, x1, y1);
     let r = if angle == 90 { r.turned(pcbc_model::layout::Turn::R90) } else { r };
@@ -40,14 +40,37 @@ pub(super) fn ring(b: &Rect, hw: Nm, hh: Nm, r: Nm) -> Vec<(Nm, Nm)> {
 /// A reference candidate's rank: its gap from its body, its distance from the body's centre, its centre.
 type RefRank = (Nm, Nm, (Nm, Nm));
 
+/// Part `i`'s reference text centred at `c` reading `angle`: None when it stands nearer another part's body than its
+/// own, or past the edge's tolerance; else whether it clears every mask opening and silk drawing.
+pub(super) fn ref_fits(f: &Field<'_>, i: usize, c: (Nm, Nm), angle: u32) -> Option<bool> {
+    let ft = &f.scene.feet[i];
+    let pose = f.scene.poses[i]?;
+    let bx = text_box(f.rules, &ft.reference, c, angle);
+    if f.inner.is_some_and(|o| !o.contains(&bx)) {
+        return None;
+    }
+    let ink = [convex_mm(&bx)];
+    // Nearer its own part than any other: its body against every other body.
+    let own_body = convex_mm(&ft.world_body(&pose));
+    let d_own = gap_between(&ink, std::slice::from_ref(&own_body));
+    let near = f
+        .body_bins
+        .overlapping(&bx.grown(nm(d_own) + 1))
+        .into_iter()
+        .any(|(k, _)| f.bodies[k].0 != i && gap_between(&ink, &[convex_mm(&f.bodies[k].1)]) <= d_own);
+    if near {
+        return None;
+    }
+    let me = |o: &Owner| *o == Owner::Ref(i);
+    Some(f.clear(&ink, f.rules.mask, &me, true).is_ok())
+}
+
 /// A reference's spot: the nearest ring round its body, across before up, first legal by the walk's order.
 pub(super) fn place_ref(f: &Field<'_>, i: usize) -> Option<((Nm, Nm), u32)> {
     let rules = f.rules;
     let ft = &f.scene.feet[i];
     let pose = f.scene.poses[i]?;
     let body = ft.world_body(&pose);
-    let own_body = convex_mm(&body);
-    let me = |o: &Owner| *o == Owner::Ref(i);
     let limit = f.inner.map(|o| o.width().max(o.height())).unwrap_or(nm(50.0));
     let probes =
         [(0u32, text_box(rules, &ft.reference, (0, 0), 0)), (90u32, text_box(rules, &ft.reference, (0, 0), 90))];
@@ -73,24 +96,14 @@ pub(super) fn place_ref(f: &Field<'_>, i: usize) -> Option<((Nm, Nm), u32)> {
                 .collect();
             cands.sort_unstable();
             for (_, c) in cands {
-                let bx = probe.moved(c);
-                if f.inner.is_some_and(|o| !o.contains(&bx)) {
-                    continue;
-                }
-                let ink = [convex_mm(&bx)];
-                // Nearer its own part than any other: its body against every other body.
-                let d_own = gap_between(&ink, std::slice::from_ref(&own_body));
-                let near = f
-                    .body_bins
-                    .overlapping(&bx.grown(nm(d_own) + 1))
-                    .into_iter()
-                    .any(|(k, _)| f.bodies[k].0 != i && gap_between(&ink, &[convex_mm(&f.bodies[k].1)]) <= d_own);
-                if near {
-                    continue;
-                }
-                any_nearest = true;
-                if f.clear(&ink, rules.mask, &me, true).is_ok() {
-                    return Some((c, angle));
+                match ref_fits(f, i, c, angle) {
+                    None => continue,
+                    Some(ok) => {
+                        any_nearest = true;
+                        if ok {
+                            return Some((c, angle));
+                        }
+                    }
                 }
             }
         }

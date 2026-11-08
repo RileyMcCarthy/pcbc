@@ -4,7 +4,7 @@
 //! against what is earlier in the schedule and filtered by every fixed item, and a score counts only what is earlier,
 //! so gen's lines pasted into the core are a fixed point.
 
-use crate::attach::{beside, candidates, dock, Hit, Target};
+use crate::attach::{around, candidates, dock, Hit, Target};
 use crate::foot::Foot;
 use crate::objective::{Objective, Relation};
 use crate::scene::{Blocker, Scene};
@@ -367,10 +367,9 @@ pub fn run(design: &Design, scene: &mut Scene, decisions: &[Decision], slots: &[
         }
         scene.flush[i] = matches!(d.how, How::Edge { .. });
     }
-    let world = |scene: &Scene, extra: &Rect| -> Rect {
-        let w = scene.world().map_or(*extra, |w| w.union(extra));
-        w.grown(50_000_000)
-    };
+    // What a walk may cross: everything the scene holds and the targets. Past it nothing blocks, so a walk that reaches
+    // it is free there: the box ends walks that a wall turned back, and needs no margin of its own.
+    let world = |scene: &Scene, extra: &Rect| -> Rect { scene.world().map_or(*extra, |w| w.union(extra)) };
     for slot in slots {
         match slot {
             Slot::One(i) => {
@@ -440,25 +439,7 @@ pub fn run(design: &Design, scene: &mut Scene, decisions: &[Decision], slots: &[
                         let (own, targets) = anchors(scene, i, &kind);
                         let turns: Vec<Turn> = Turn::ALL.to_vec();
                         if targets.is_empty() {
-                            let w = scene.earlier_extent();
-                            let hit_all = |p: &Pose| scene.hit(i, p, true);
-                            match beside(&f, Turn::R0, w, &hit_all) {
-                                Some(p) if scene.blocked(i, &p).is_empty() => {
-                                    facts.push(
-                                        Fact::note(
-                                            "place.unanchored",
-                                            format!(
-                                                "{}: no part placed before it shares a net it is anchored by, so its draft stands beside what is placed, at {}",
-                                                f.reference,
-                                                p.text()
-                                            ),
-                                        )
-                                        .items([f.reference.clone()]),
-                                    );
-                                    scene.commit(i, p);
-                                }
-                                _ => facts.push(no_spot(&f.reference, "beside the placement", "")),
-                            }
+                            place_unanchored(scene, i, &f, &turns, obj, &mut facts, world);
                         } else {
                             place_by_candidates(scene, i, &f, &own, &targets, None, &turns, None, obj, &mut facts, None, world);
                         }
@@ -475,13 +456,18 @@ pub fn run(design: &Design, scene: &mut Scene, decisions: &[Decision], slots: &[
 }
 
 fn no_spot(reference: &str, near: &str, counts: &str) -> Fact {
-    let tail = if counts.is_empty() { String::new() } else { format!(": of the candidates tried, {counts}") };
+    let tail = if counts.is_empty() {
+        ": no candidate pose was found to try".to_string()
+    } else {
+        format!(": of the candidates tried, {counts}")
+    };
     Fact::error("place.no_spot", format!("{reference}: no legal pose {near}{tail}; it is not placed"))
         .items([reference.to_string()])
 }
 
-/// The draft's anchors: the earlier pads on its nets (a decoupling capacitor's rail; else its signal nets; else its
-/// supplies; never a ground, which every part shares), and its own pads on those nets.
+/// The draft's anchors: the earlier pads on its nets (a decoupling capacitor's rail; else its signal nets, when one of
+/// them has an earlier pad; else its supplies; never a ground, which every part shares), and its own pads on those
+/// nets.
 pub(crate) fn anchors(scene: &Scene, i: usize, kind: &dyn Fn(&str) -> Option<NetKind>) -> (Vec<usize>, Vec<Target>) {
     let f = &scene.feet[i];
     let nets = f.nets();
@@ -490,7 +476,9 @@ pub(crate) fn anchors(scene: &Scene, i: usize, kind: &dyn Fn(&str) -> Option<Net
     let is_decap = f.device == Some(pcbc_model::Device::Capacitor)
         && power.len() == 1
         && nets.iter().any(|n| kind(n) == Some(NetKind::Ground));
-    let chosen: Vec<&str> = if is_decap || signal.is_empty() { power } else { signal };
+    let placed_on = |n: &&str| scene.by_net.get(*n).is_some_and(|v| v.iter().any(|(t, _)| *t != i && scene.poses[*t].is_some()));
+    // A decap by its rail; any other part by its signal nets, else (none of them placed yet) by its supplies.
+    let chosen: Vec<&str> = if is_decap || !signal.iter().any(placed_on) { power } else { signal };
     let mut own: Vec<usize> = Vec::new();
     let mut targets: Vec<Target> = Vec::new();
     for n in chosen {
@@ -513,6 +501,67 @@ pub(crate) fn anchors(scene: &Scene, i: usize, kind: &dyn Fn(&str) -> Option<Net
         }
     }
     (own, targets)
+}
+
+/// A part no earlier part shares a net with: candidates beside everything placed (`attach::around`), and with a
+/// declared outline also round its centre (the free room inside it), walked against every fixed item; the best by the
+/// objective. On an empty board with no outline it stands at the origin.
+fn place_unanchored(
+    scene: &mut Scene,
+    i: usize,
+    f: &Foot,
+    turns: &[Turn],
+    obj: &dyn Objective,
+    facts: &mut Vec<Fact>,
+    world: impl Fn(&Scene, &Rect) -> Rect,
+) {
+    let hit_all = |p: &Pose| scene.hit(i, p, true);
+    let mut regions: Vec<Rect> = Vec::new();
+    if let Some(e) = scene.earlier_extent() {
+        regions.push(e);
+    }
+    if let Some(o) = scene.outline {
+        let (cx, cy) = o.centre();
+        regions.push(Rect::new(cx, cy, cx, cy));
+    }
+    if regions.is_empty() {
+        regions.push(Rect::new(0, 0, 0, 0));
+    }
+    let mut tried: Vec<Pose> = Vec::new();
+    for r in &regions {
+        let w = world(scene, r);
+        for p in around(f, turns, r, &w, &hit_all) {
+            if !tried.contains(&p) {
+                tried.push(p);
+            }
+        }
+    }
+    let legal: Vec<Pose> = tried.iter().copied().filter(|p| scene.blocked(i, p).is_empty()).collect();
+    match best_of(scene, i, &legal, None, obj) {
+        Some((_, p)) => {
+            facts.push(
+                Fact::note(
+                    "place.unanchored",
+                    format!(
+                        "{}: no part placed before it shares a signal or supply net with it, so its draft stands beside what is placed, at {}",
+                        f.reference,
+                        p.text()
+                    ),
+                )
+                .items([f.reference.clone()]),
+            );
+            scene.commit(i, p);
+        }
+        None => {
+            // The walks start beside what is placed: name what blocks the poses they started from.
+            let mut starts: Vec<Pose> = regions
+                .iter()
+                .flat_map(|r| around(f, turns, r, &world(scene, r), &|_| Hit::Free))
+                .collect();
+            starts.extend(tried);
+            facts.push(no_spot(&f.reference, "beside the placement or inside the outline", &count(scene, i, &starts)));
+        }
+    }
 }
 
 /// Candidates beside the targets, generated against the earlier items, filtered by every fixed item, scored; the best
@@ -543,10 +592,7 @@ fn place_by_candidates(
         legal = more.iter().copied().filter(|p| scene.blocked(i, p).is_empty()).collect();
         tried.extend(more);
     }
-    let best = legal
-        .iter()
-        .map(|p| (obj.score(scene, i, p, relation), *p))
-        .reduce(|a, b| if b.0.order(&a.0) == std::cmp::Ordering::Less { b } else { a });
+    let best = best_of(scene, i, &legal, relation, obj);
     match best {
         Some((_, p)) => scene.commit(i, p),
         None => {
@@ -557,6 +603,30 @@ fn place_by_candidates(
             facts.push(no_spot(&f.reference, &near, &count(scene, i, &tried)).at(line));
         }
     }
+}
+
+/// The least candidate by the objective, the first on a tie; a candidate whose lower bound is no better than the best
+/// so far is not scored (it cannot win: on a tie the earlier stands).
+pub(crate) fn best_of(
+    scene: &Scene,
+    i: usize,
+    legal: &[Pose],
+    relation: Option<&Relation>,
+    obj: &dyn Objective,
+) -> Option<(crate::objective::Score, Pose)> {
+    let mut best: Option<(crate::objective::Score, Pose)> = None;
+    for p in legal {
+        if let (Some((b, _)), Some(lb)) = (&best, obj.bound(scene, i, p, relation)) {
+            if lb.order(b) != std::cmp::Ordering::Less {
+                continue;
+            }
+        }
+        let s = obj.score(scene, i, p, relation);
+        if best.as_ref().is_none_or(|(b, _)| s.order(b) == std::cmp::Ordering::Less) {
+            best = Some((s, *p));
+        }
+    }
+    best
 }
 
 /// An edge part and its `to=` tree: shaped alone in the edge part's frame, then docked as one rigid body.
@@ -629,7 +699,7 @@ fn place_group(
                 Hit::Rects(rs)
             }
         };
-        let w = shaped.iter().map(|(x, sp)| feet[*x].world_keep(sp)).reduce(|a, b| a.union(&b)).unwrap_or(Rect::new(0, 0, 0, 0)).grown(50_000_000);
+        let w = shaped.iter().map(|(x, sp)| feet[*x].world_keep(sp)).reduce(|a, b| a.union(&b)).unwrap_or(Rect::new(0, 0, 0, 0));
         let turns: Vec<Turn> = md.rotate.map(|t| vec![t]).unwrap_or(Turn::ALL.to_vec());
         let side_rel = match &md.how {
             How::Relation { side, .. } => *side,
@@ -719,6 +789,16 @@ fn place_group(
                 scene.lines.insert(side, v);
             }
         }
-        None => facts.push(no_spot(&f.reference, &format!("on the {} edge", side.word()), "").at(d.line.clone())),
+        None => {
+            // Name what stands in the group's way where it started docking.
+            let mut by: Vec<String> = Vec::new();
+            for (x, p) in &placed {
+                let c = count(scene, *x, std::slice::from_ref(p));
+                if !c.is_empty() {
+                    by.push(if *x == e { c } else { format!("{} at the start: {c}", scene.feet[*x].reference) });
+                }
+            }
+            facts.push(no_spot(&f.reference, &format!("on the {} edge", side.word()), &by.join("; ")).at(d.line.clone()))
+        }
     }
 }

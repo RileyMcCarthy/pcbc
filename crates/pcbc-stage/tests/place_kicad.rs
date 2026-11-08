@@ -35,6 +35,7 @@ fn placed(board: &std::path::Path) -> (pcbc_place::Output, pcbc_sch::Output) {
         title: &l.title,
         fiducial_land: pcbc_stage::place::fiducial_land(&l.design),
         net_names: Some(pcbc_sch::kicad_net_names(&sheet.prims)),
+        objective: None,
     });
     (out, sheet)
 }
@@ -82,6 +83,7 @@ fn parity_finds_a_board_that_names_nets_otherwise() {
         title: &l.title,
         fiducial_land: pcbc_stage::place::fiducial_land(&l.design),
         net_names: None,
+        objective: None,
     });
     let (facts, report, _) = pcbc_stage::place::judge(&out, Some(&sheet), &cli);
     assert!(report.parity.unwrap_or(0) > 0, "{facts:#?}");

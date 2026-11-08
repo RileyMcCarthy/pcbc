@@ -48,7 +48,8 @@ mod refs;
 use field::{box_of, convex_mm, Block, Field, Owner, EPS};
 pub use marks::reserve;
 use marks::{generate, library_marks, yield_outline};
-use refs::{place_ref, text_box};
+use refs::{place_ref, ref_fits};
+pub(crate) use refs::text_box as text_box_at;
 
 /// Every number the silk pass enforces, with its kind and source (direction §0.3).
 #[derive(Clone, Debug, PartialEq)]
@@ -353,7 +354,7 @@ pub fn pass(
     for r in refs {
         match scene.feet.iter().position(|ft| ft.reference == r.key) {
             Some(i) => {
-                let bx = text_box(&rules, &r.key, r.at_nm, r.rotate);
+                let bx = text_box_at(&rules, &r.key, r.at_nm, r.rotate);
                 f.add_silk(Owner::Ref(i), vec![convex_mm(&bx)]);
                 core_ref.insert(i, r);
             }
@@ -475,7 +476,7 @@ pub fn pass(
             continue;
         }
         if let Some(r) = core_ref.get(&i) {
-            let bx = text_box(&rules, &ft.reference, r.at_nm, r.rotate);
+            let bx = text_box_at(&rules, &ft.reference, r.at_nm, r.rotate);
             let ink = [convex_mm(&bx)];
             let me = |o: &Owner| *o == Owner::Ref(i);
             if let Err(b) = f.clear(&ink, rules.mask, &me, true) {
@@ -510,9 +511,11 @@ pub fn pass(
                 .items([ft.reference.clone()]),
             );
         }
-        match place_ref(&f, i) {
+        // The spot placement kept for it (`room`), when it still prints; else the nearest that does.
+        let kept = scene.refs.as_ref().and_then(|r| r.spot.get(i).copied().flatten());
+        match kept.filter(|(c, a)| ref_fits(&f, i, *c, *a) == Some(true)).or_else(|| place_ref(&f, i)) {
             Some((c, angle)) => {
-                let bx = text_box(&rules, &ft.reference, c, angle);
+                let bx = text_box_at(&rules, &ft.reference, c, angle);
                 f.add_silk(Owner::Ref(i), vec![convex_mm(&bx)]);
                 out.refs.insert(i, RefText { at: c, angle, size, thickness, hide: false });
                 out.ref_records.push(RefRecord {

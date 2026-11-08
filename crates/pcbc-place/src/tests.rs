@@ -128,6 +128,7 @@ pub(crate) fn run_with(board_text: &str, core: &str, more: &[(&str, &str)]) -> (
         title: "t",
         fiducial_land: Some(land()),
         net_names: None,
+        objective: None,
     });
     (out, lfacts)
 }
@@ -323,7 +324,7 @@ fn a_relation_stands_beside_its_pin_on_its_side() {
 #[test]
 fn a_decap_drafts_where_its_loop_is_smallest() {
     let (design, compiled, verdicts, core, _) = load(&board("", RAIL), "Place(\"U1\", at=(10, 10))\n");
-    let out = place(&Input { design: &design, compiled: compiled.as_ref(), verdicts: &verdicts, core: &core, title: "t", fiducial_land: None, net_names: None });
+    let out = place(&Input { design: &design, compiled: compiled.as_ref(), verdicts: &verdicts, core: &core, title: "t", fiducial_land: None, net_names: None, objective: None });
     let rec = out.record.loops.iter().find(|l| l.name == "decap C1").expect("C1's loop");
     let nh = rec.nh.expect("estimated");
     assert_eq!(rec.stations[0], "U1.VDD");
@@ -352,15 +353,14 @@ fn a_decap_drafts_where_its_loop_is_smallest() {
     let loop_at = |p: &pcbc_model::layout::Pose| obj.decap_loop(&scene, c, p).best.unwrap().0;
     let best = legal.iter().map(loop_at).fold(f64::INFINITY, f64::min);
     assert!((nh - best).abs() < 1e-9, "the draft's {nh} nH against the least candidate {best} nH");
-    use crate::objective::Objective;
     // Every candidate's score carries its loop (no budget here: the unbudgeted tier), and the tiers rank a smaller loop
     // above any airwire.
-    use crate::objective::Score;
+    use crate::objective::PhysicsScore;
     for p in &legal {
-        assert!((obj.score(&scene, c, p, None).loop_nh - loop_at(p)).abs() < 1e-12, "{p:?}");
+        assert!((obj.measure(&scene, c, p, None).loop_nh - loop_at(p)).abs() < 1e-12, "{p:?}");
     }
-    let near = Score { loop_nh: 1.0, airwire_mm: 100.0, ..Score::default() };
-    let far = Score { loop_nh: 2.0, airwire_mm: 0.0, ..Score::default() };
+    let near = PhysicsScore { loop_nh: 1.0, airwire_mm: 100.0, ..PhysicsScore::default() };
+    let far = PhysicsScore { loop_nh: 2.0, airwire_mm: 0.0, ..PhysicsScore::default() };
     assert_eq!(near.order(&far), std::cmp::Ordering::Less);
 }
 
@@ -392,8 +392,7 @@ fn a_rails_budget_judges_the_decap_loop() {
     let rank: Vec<usize> = (0..scene.feet.len()).collect();
     let obj = crate::objective::Physics::new(&design, compiled.as_ref(), &scene, &rank);
     let c = scene.feet.iter().position(|f| f.reference == "C1").unwrap();
-    use crate::objective::Objective;
-    let sc = obj.score(&scene, c, &pose(&out, "C1"), None);
+    let sc = obj.measure(&scene, c, &pose(&out, "C1"), None);
     assert!(sc.loop_fails == 0 && (sc.loop_nh - c1.nh.unwrap()).abs() < 1e-9, "{sc:?} {c1:?}");
 }
 
@@ -425,7 +424,7 @@ fn a_length_no_route_can_meet_fails_at_place() {
 fn a_keepout_keeps_pads_out_and_fixes_its_side() {
     let core = "Place(\"U1\", at=(10, 10))\nKeepout(\"K\", box=(0, 11.55, 30, 30), no=[\"pads\", \"tracks\"], layers=\"all\", edge=\"bottom\")\n";
     let (design, compiled, verdicts, lcore, _) = load(&board("", RAIL), core);
-    let out = place(&Input { design: &design, compiled: compiled.as_ref(), verdicts: &verdicts, core: &lcore, title: "t", fiducial_land: Some(land()), net_names: None });
+    let out = place(&Input { design: &design, compiled: compiled.as_ref(), verdicts: &verdicts, core: &lcore, title: "t", fiducial_land: Some(land()), net_names: None, objective: None });
     assert!(crate::ok(&out.facts), "{:#?}", out.facts);
     let k = Rect::of_mm(0.0, 11.55, 30.0, 30.0);
     let (feet, _) = crate::foot::feet(&design);
@@ -488,7 +487,7 @@ fn fiducials_stand_the_cited_inset_from_the_edge() {
 #[test]
 fn the_move_engine_moves_hung_parts_and_asks_before_moving_a_lock() {
     let (design, compiled, verdicts, core, _) = load(&board("", RAIL), "Place(\"U1\", at=(10, 10))\nPlace(\"R1\", to=\"U1.OUT\")\nPlace(\"J1\", at=(30, 10))\n");
-    let input = Input { design: &design, compiled: compiled.as_ref(), verdicts: &verdicts, core: &core, title: "t", fiducial_land: Some(land()), net_names: None };
+    let input = Input { design: &design, compiled: compiled.as_ref(), verdicts: &verdicts, core: &core, title: "t", fiducial_land: Some(land()), net_names: None, objective: None };
     let to = pcbc_model::layout::Pose { at: (nm(15.0), nm(10.0)), turn: pcbc_model::layout::Turn::R0 };
     let m = crate::moves::move_part(&input, "U1", to, &[]).expect("a free move");
     let kind = |r: &str| m.changes.iter().find(|c| c.reference == r).map(|c| c.kind.clone());
@@ -609,9 +608,9 @@ Rail("3V3", nominal = 3.3, tol_pct = 3, source = "x")
     assert!(crate::ok(&out.facts), "{:#?}", out.facts);
     let served: Vec<(String, usize)> = out.record.loads.iter().map(|l| (l.pin.clone(), l.decaps.len())).collect();
     assert_eq!(served, [("U1.VDD".to_string(), 1), ("U3.VDD".to_string(), 1)], "{:#?}", out.record.loads);
-    use crate::objective::Score;
-    let opens = Score { unserved: 0, loop_nh: 9.0, ..Score::default() };
-    let crowds = Score { unserved: 1, loop_nh: 1.0, ..Score::default() };
+    use crate::objective::PhysicsScore;
+    let opens = PhysicsScore { unserved: 0, loop_nh: 9.0, ..PhysicsScore::default() };
+    let crowds = PhysicsScore { unserved: 1, loop_nh: 1.0, ..PhysicsScore::default() };
     assert_eq!(opens.order(&crowds), std::cmp::Ordering::Less);
 }
 
@@ -700,4 +699,195 @@ fn a_blocked_fiducial_never_walks_past_the_far_inset() {
         let (x, y) = (nm(x), nm(y));
         assert!(x >= ins && nm(20.0) - x >= ins && y >= ins && nm(20.0) - y >= ins, "{f:?}");
     }
+}
+
+// ------------------------------------------------------------------------------------------- Refutation round 5
+
+/// A declared outline with no lock: every draft stands inside it (round 5's blocker: the first unanchored draft stood
+/// centred on the outline's corner, every later one walked only right of or below what was placed, and every part got
+/// `place.no_spot`). With an edge part docked first, the drafts still find the free room inside. Fails when an
+/// unanchored draft is placed beside the placement alone.
+#[test]
+fn a_declared_outline_drafts_its_unanchored_parts_inside_it() {
+    for core in [
+        "Outline(at=(0, 0), width=30, height=30)\n",
+        "Outline(at=(0, 0), width=40, height=40)\nPlace(\"J1\", edge=\"left\")\n",
+    ] {
+        let (out, _) = run(&board("", RAIL), core);
+        assert!(crate::ok(&out.facts), "{core}: {:#?}", out.facts);
+        let o = out.outline.unwrap();
+        for (r, p) in &out.poses {
+            let p = p.unwrap_or_else(|| panic!("{core}: {r} not placed"));
+            assert!(o.contains(&p.place_rect(&out.keeps[r])), "{core}: {r} at {p:?} outside {o:?}");
+        }
+    }
+}
+
+/// A part that finds no spot names what blocked the candidates it tried, by how many (§7b, §18.3): an outline too
+/// small for the board leaves parts out, and each `place.no_spot` counts its blockers. Fails when a fact is written with
+/// no counts.
+#[test]
+fn a_part_with_no_spot_names_what_blocks_it() {
+    let (out, _) = run(&board("", RAIL), "Outline(at=(0, 0), width=5, height=5)\n");
+    let spots: Vec<&pcbc_model::Fact> = out.facts.iter().filter(|f| f.code == "place.no_spot").collect();
+    assert!(!spots.is_empty(), "{:#?}", out.facts);
+    for f in spots {
+        assert!(f.message.contains("of the candidates tried, ") && f.message.contains(" by "), "{f:?}");
+    }
+}
+
+/// An objective that drafts every part as far east as it can stand, counting its full scores; with `bound`, its lower
+/// bound is its score.
+struct East(std::rc::Rc<std::cell::Cell<usize>>, bool);
+
+impl crate::objective::Objective for East {
+    fn name(&self) -> String {
+        "east".into()
+    }
+    fn tiers(&self) -> Vec<String> {
+        vec!["-x mm".into()]
+    }
+    fn score(&self, _: &crate::scene::Scene, _: usize, pose: &pcbc_model::layout::Pose, _: Option<&crate::objective::Relation>) -> crate::objective::Score {
+        self.0.set(self.0.get() + 1);
+        crate::objective::Score(vec![-pcbc_model::layout::mm(pose.at.0)])
+    }
+    fn bound(&self, _: &crate::scene::Scene, _: usize, pose: &pcbc_model::layout::Pose, _: Option<&crate::objective::Relation>) -> Option<crate::objective::Score> {
+        self.1.then(|| crate::objective::Score(vec![-pcbc_model::layout::mm(pose.at.0)]))
+    }
+}
+
+impl crate::objective::MakeObjective for East {
+    fn make<'p>(&self, _cx: &crate::objective::Context<'p, '_>) -> Box<dyn crate::objective::Objective + 'p> {
+        Box::new(East(self.0.clone(), self.1))
+    }
+}
+
+/// The objective is the seam step 5's router plugs into (§18.4): a placement given another objective drafts by it (the
+/// decap stands east of its IC instead of by its supply pin), names it and its tiers in the record, and still measures
+/// the decap's loop by physics; a lower bound no better than the best so far skips the full score and changes nothing.
+/// Fails when `place` ignores `Input::objective`, or the engine ignores `bound`.
+#[test]
+fn another_objective_drafts_the_board_and_physics_still_measures_it() {
+    let (design, compiled, verdicts, core, _) = load(&board("", RAIL), "Place(\"U1\", at=(10, 10))\n");
+    let run_by = |o: Option<&dyn crate::objective::MakeObjective>| {
+        place(&Input { design: &design, compiled: compiled.as_ref(), verdicts: &verdicts, core: &core, title: "t", fiducial_land: None, net_names: None, objective: o })
+    };
+    let physics = run_by(None);
+    let (plain, bounded) = (East(Default::default(), false), East(Default::default(), true));
+    let east = run_by(Some(&plain));
+    let east_b = run_by(Some(&bounded));
+    let x = |o: &Output, r: &str| o.poses[r].unwrap().at.0;
+    assert!(x(&physics, "C1") < x(&physics, "U1"), "physics: the decap by U1's VDD pin, on its west side");
+    assert!(x(&east, "C1") > x(&east, "U1"), "east: the decap east of U1");
+    assert_eq!(east.record.objective, "east");
+    assert_eq!(east.record.tiers, "-x mm");
+    let c1 = east.record.loops.iter().find(|l| l.name == "decap C1").unwrap();
+    assert!(c1.nh.is_some() && c1.checker.contains("Hoer-Love"), "{c1:?}");
+    assert_eq!(east.poses, east_b.poses, "a bound changes nothing");
+    assert!(bounded.0.get() < plain.0.get(), "the bound skipped full scores: {} against {}", bounded.0.get(), plain.0.get());
+}
+
+/// A board of six resistors hung on one IC pin: the drafts leave each reference a spot (the references' room, after
+/// every physics tier), where packing keep against keep left most hidden (round 5: node printed 8 of 31). Fails when
+/// the room is left out of the score.
+#[test]
+fn drafts_leave_their_references_room() {
+    let mut b = board("", RAIL);
+    for k in 2..8 {
+        b.push_str(&format!("Resistor(\"R{k}\", \"10k\", package = \"0402\", mpn = \"Y\", lcsc = \"C3\", p1 = OUT, p2 = GND)\n"));
+    }
+    let (out, _) = run(&b, "Place(\"U1\", at=(10, 10))\n");
+    assert!(crate::ok(&out.facts), "{:#?}", out.facts);
+    let hidden: Vec<&str> = out.record.refs.iter().filter(|r| r.at.is_none()).map(|r| r.reference.as_str()).collect();
+    assert!(hidden.is_empty(), "hidden: {hidden:?}\n{:#?}", out.record.refs);
+    use crate::objective::PhysicsScore;
+    let roomy = PhysicsScore { ref_room: 0.0, airwire_mm: 100.0, ..PhysicsScore::default() };
+    let tight = PhysicsScore { ref_room: 1.0, airwire_mm: 0.0, ..PhysicsScore::default() };
+    let near = PhysicsScore { loop_nh: 1.0, ref_room: 1.0, ..PhysicsScore::default() };
+    assert_eq!(roomy.order(&tight), std::cmp::Ordering::Less);
+    assert_eq!(near.order(&PhysicsScore { loop_nh: 2.0, ..PhysicsScore::default() }), std::cmp::Ordering::Less, "physics first");
+}
+
+/// An easyeda2kicad symbol (it records an `LCSC Part`) types every EasyEDA power pin `power_in`, a converter's output
+/// too: such a pin states no direction, so it is no load and the fact says why (round 5: the waist board's TPS63001
+/// VOUT took nine decaps silently). Fails when the symbol's `power_in` is read as a load.
+#[test]
+fn an_easyeda_power_pin_is_no_load_until_its_role_is_stated() {
+    let sym = IC_SYM.replace("(symbol \"IC\" ", "(symbol \"IC\" (property \"LCSC Part\" \"C1\") ");
+    let (out, _) = run_with(&board("", RAIL), "Place(\"U1\", at=(10, 10))\n", &[("parts/ic/ic.kicad_sym", &sym)]);
+    let f = out.facts.iter().find(|f| f.code == "place.load_role").unwrap_or_else(|| panic!("{:#?}", out.facts));
+    assert!(f.message.contains("easyeda2kicad") && f.message.contains("VDD"), "{f:?}");
+    assert!(out.record.loads.is_empty(), "{:#?}", out.record.loads);
+    // The datasheet's role in part.star settles it.
+    let part = format!("{IC_PART}\n").replace(", lcsc = \"C1\")", ", lcsc = \"C1\", pin_roles = {\"VDD\": \"power_in\"}, pin_roles_source = \"x\")");
+    let (out, _) = run_with(&board("", RAIL), "Place(\"U1\", at=(10, 10))\n", &[("parts/ic/ic.kicad_sym", &sym), ("parts/ic/part.star", &part)]);
+    assert_eq!(out.record.loads.iter().map(|l| l.pin.as_str()).collect::<Vec<_>>(), ["U1.VDD"], "{:#?}", out.facts);
+}
+
+/// The facts the round-4 fixes added, each raised where it applies (round 5 found each could be removed with every test
+/// passing): a pinned fiducial nearer the edge than the fab's inset; a load no decap serves; a Pair member of more
+/// than two pads with no Path; a fab profile with no copper; a reference the font table does not hold.
+#[test]
+fn each_new_fact_is_raised_where_it_applies() {
+    let core = "Outline(at=(0, 0), width=30, height=30)\nPlace(\"U1\", at=(15, 15))\nFiducial(\"FID1\", at=(2, 2))\n";
+    let (out, _) = run(&board("", RAIL), core);
+    let f = out.facts.iter().find(|f| f.code == "place.fiducial_edge").unwrap_or_else(|| panic!("{:#?}", out.facts));
+    assert!(f.message.starts_with("FID1 at (2, 2)") && f.is_error(), "{f:?}");
+    let two = r#"IC("U3", VDD = V3, GND = GND, IN = OUT, OUT = SIG)"#;
+    let (out, _) = run(&board(two, RAIL), "Place(\"U1\", at=(10, 10))\nPlace(\"U3\", at=(30, 10))\n");
+    assert!(out.facts.iter().any(|f| f.code == "place.load_undecoupled"), "{:#?}", out.record.loads);
+    let pair = r#"DUAL = part("parts/dual")
+DUAL("J2", P1 = SIG, P2 = GND)
+Pair("SIG", "OUT", length_mm = 50, source = "x")"#;
+    let (out, _) = run_with(&board(pair, RAIL), "Place(\"U1\", at=(10, 10))\n", &dual_files());
+    assert!(out.facts.iter().any(|f| f.code == "place.length_member" && f.message.contains("SIG")), "{:#?}", out.facts);
+    let (mut design, compiled, verdicts, core, _) = load(&board("", RAIL), "");
+    design.board.as_mut().unwrap().fab.stack.retain(|s| !matches!(s, pcbc_model::StackItem::Copper { .. }));
+    let out = place(&Input { design: &design, compiled: compiled.as_ref(), verdicts: &verdicts, core: &core, title: "t", fiducial_land: None, net_names: None, objective: None });
+    assert!(out.facts.iter().any(|f| f.code == "place.no_copper") && out.poses.is_empty(), "{:#?}", out.facts);
+    let odd = board("", RAIL).replace("Resistor(\"R1\"", "Resistor(\"R\u{e9}1\"");
+    let (out, _) = run(&odd, "Place(\"U1\", at=(10, 10))\n");
+    assert!(out.facts.iter().any(|f| f.code == "place.font" && f.message.contains('\u{e9}')), "{:#?}", out.facts);
+}
+
+/// A declared `Loop(max_nh=)` is measured at place on its own stations and judged without its parts' ESL, which is
+/// stated (`place.esl`); an estimate over the budget is `place.loop_over_budget`. Fails when the stated loop is not
+/// measured, or the ESL is not stated.
+#[test]
+fn a_declared_loop_is_measured_and_its_missing_esl_stated() {
+    let lp = r#"Loop("C1.1", "U1.VDD", "U1.GND", "C1.2", max_nh = 0.01, source = "x")"#;
+    let (out, _) = run(&board(lp, RAIL), "Place(\"U1\", at=(10, 10))\n");
+    let rec = out.record.loops.iter().find(|l| l.name.starts_with("Loop(")).unwrap_or_else(|| panic!("{:#?}", out.record.loops));
+    assert!(rec.nh.is_some_and(|v| v > 0.01) && rec.limit_nh == Some(0.01), "{rec:?}");
+    assert!(out.facts.iter().any(|f| f.code == "place.loop_over_budget" && f.message.starts_with("Loop(")), "{:#?}", out.facts);
+    assert!(out.facts.iter().any(|f| f.code == "place.esl" && f.message.starts_with("Loop(")), "{:#?}", out.facts);
+}
+
+/// The plane's copper bounds the loop model as it bounds a routed board's (`loop_measure::close`): a keepout that bars
+/// the pour under the decap's loop withholds its number with the fact (round 5: placement assumed image return over
+/// any declared plane). Fails when the placement's loop skips the plane's screen.
+#[test]
+fn a_keepout_that_bars_the_pour_under_a_loop_withholds_its_number() {
+    let core = "Place(\"U1\", at=(10, 10))\nPlace(\"C1\", at=(7, 9.5), rotate=90)\nKeepout(\"NOPOUR\", box=(0, 0, 30, 30), no=[\"copperpour\"], layers=\"all\")\n";
+    let (out, _) = run(&board("", RAIL), core);
+    let c1 = out.record.loops.iter().find(|l| l.name == "decap C1").unwrap();
+    assert!(c1.nh.is_none() && c1.notes.iter().any(|n| n.contains("has no copper")), "{c1:?}");
+    let (out, _) = run(&board("", RAIL), "Place(\"U1\", at=(10, 10))\nPlace(\"C1\", at=(7, 9.5), rotate=90)\n");
+    assert!(out.record.loops.iter().find(|l| l.name == "decap C1").unwrap().nh.is_some());
+}
+
+/// The move engine reports what a move shifts: the parts hung on the moved one, and the generated items (the derived
+/// outline, the fiducials) as knock-ons; an accepted lock with room moves, and the search for its room has no bound of
+/// its own. Fails when a knock-on goes unreported.
+#[test]
+fn a_move_reports_every_knock_on() {
+    let (design, compiled, verdicts, core, _) = load(&board("", RAIL), "Place(\"U1\", at=(10, 10))\nPlace(\"J1\", at=(30, 10))\n");
+    let input = Input { design: &design, compiled: compiled.as_ref(), verdicts: &verdicts, core: &core, title: "t", fiducial_land: Some(land()), net_names: None, objective: None };
+    let to = pcbc_model::layout::Pose { at: (nm(60.0), nm(40.0)), turn: pcbc_model::layout::Turn::R0 };
+    let m = crate::moves::move_part(&input, "U1", to, &[]).expect("a free move");
+    assert!(m.outline.is_some(), "the derived outline grew");
+    assert!(m.changes.iter().any(|c| c.reference.starts_with("FID") && c.kind == "knock_on"), "{:#?}", m.changes);
+    let onto = pcbc_model::layout::Pose { at: (nm(30.0), nm(10.0)), turn: pcbc_model::layout::Turn::R0 };
+    let m = crate::moves::move_part(&input, "U1", onto, &["J1".to_string()]).expect("accepted");
+    assert_eq!(kind_of(&m, "J1").as_deref(), Some("accepted"));
 }

@@ -44,7 +44,8 @@ pub fn facing(r: &Rect, p: (Nm, Nm)) -> Side {
 pub fn walk(foot: &Foot, start: Pose, dir: Side, world: &Rect, hit: &dyn Fn(&Pose) -> Hit) -> Option<Pose> {
     let cb = foot.keep.turned(start.turn);
     let mut pose = start;
-    for _ in 0..100_000 {
+    // Every step moves the part a grid step or more toward `dir`, so the walk ends: free, at a wall, or past `world`.
+    loop {
         match hit(&pose) {
             Hit::Free => return Some(pose),
             Hit::Wall => return None,
@@ -82,7 +83,6 @@ pub fn walk(foot: &Foot, start: Pose, dir: Side, world: &Rect, hit: &dyn Fn(&Pos
             }
         }
     }
-    None
 }
 
 /// Where a walk starts: the part turned `turn` with its pad `own` on the line out of target pad `tw` toward `dir`, its
@@ -147,24 +147,52 @@ pub fn candidates(
     out
 }
 
-/// The part beside everything placed: right of `world`, top-aligned, walking down to the first free pose (an
-/// unanchored part, `place.unanchored`).
-pub fn beside(foot: &Foot, turn: Turn, world: Option<Rect>, hit: &dyn Fn(&Pose) -> Hit) -> Option<Pose> {
-    let cb = foot.keep.turned(turn);
-    let Some(w) = world else {
-        let p = Pose { at: (0, 0), turn };
-        return walk(foot, p, Side::Right, &Rect::new(0, 0, 0, 0), hit).or(Some(p));
+/// Every candidate pose of a part no earlier part shares a net with (`place.unanchored`): beside `region` on each of
+/// its four sides, the part's keep just clear of it and centred along it on the grid, walking on out and either way
+/// along to the first pose `hit` calls free; and, when `region` is a point (an empty board), the part centred on it
+/// first. Each once, in a fixed order. `world` bounds the walks.
+pub fn around(foot: &Foot, turns: &[Turn], region: &Rect, world: &Rect, hit: &dyn Fn(&Pose) -> Hit) -> Vec<Pose> {
+    let mut out: Vec<Pose> = Vec::new();
+    let mut push = |p: Option<Pose>| {
+        if let Some(p) = p {
+            if !out.contains(&p) {
+                out.push(p);
+            }
+        }
     };
-    let start = Pose { at: (grid_toward(w.x1 - cb.x0, 1), grid_toward(w.y0 - cb.y0, 1)), turn };
-    let far = Rect::new(w.x0, w.y0, w.x1 + 2 * cb.width() + GRID_NM, w.y1 + 2 * cb.height() + GRID_NM);
-    walk(foot, start, Side::Bottom, &far, hit).or_else(|| walk(foot, start, Side::Right, &far, hit))
+    let (cx, cy) = region.centre();
+    for &turn in turns {
+        let cb = foot.keep.turned(turn);
+        let (kx, ky) = ((cb.x0 + cb.x1) / 2, (cb.y0 + cb.y1) / 2);
+        if region.width() == 0 && region.height() == 0 {
+            let p = Pose { at: (grid_nearest(cx - kx), grid_nearest(cy - ky)), turn };
+            if hit(&p) == Hit::Free {
+                push(Some(p));
+            }
+        }
+        for dir in [Side::Right, Side::Bottom, Side::Left, Side::Top] {
+            let at = match dir {
+                Side::Right => (grid_toward(region.x1 - cb.x0, 1), grid_nearest(cy - ky)),
+                Side::Left => (grid_toward(region.x0 - cb.x1, -1), grid_nearest(cy - ky)),
+                Side::Bottom => (grid_nearest(cx - kx), grid_toward(region.y1 - cb.y0, 1)),
+                Side::Top => (grid_nearest(cx - kx), grid_toward(region.y0 - cb.y1, -1)),
+            };
+            let s = Pose { at, turn };
+            let across = dir.across();
+            for d in [dir, across[0], across[1]] {
+                push(walk(foot, s, d, world, hit));
+            }
+        }
+    }
+    out
 }
 
 /// A group's translation by whole grid steps toward `dir` until `hit` frees every member; the steps (nm).
 pub fn dock(members: &[(&Foot, Pose)], dir: Side, limit: Nm, hit: &dyn Fn(usize, &Pose) -> Hit) -> Option<Nm> {
     let s = sign(dir);
     let mut shift: Nm = 0;
-    for _ in 0..100_000 {
+    // Every step moves the group a grid step or more, so the dock ends: free, at a wall, or past `limit`.
+    loop {
         if shift.abs() > limit {
             return None;
         }
@@ -199,7 +227,6 @@ pub fn dock(members: &[(&Foot, Pose)], dir: Side, limit: Nm, hit: &dyn Fn(usize,
         let step = grid_toward(need.max(1), 1);
         shift += s * step;
     }
-    None
 }
 
 #[cfg(test)]

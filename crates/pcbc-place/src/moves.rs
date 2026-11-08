@@ -107,11 +107,16 @@ pub fn move_part(input: &Input<'_>, key: &str, to: Pose, accept: &[String]) -> R
             refused.push(r.clone());
             continue;
         }
-        // The nearest legal grid pose: rings of grid steps around it, clear of the moved part and the other locks.
+        // The nearest legal grid pose: rings of grid steps around it, clear of the moved part and the other locks. The
+        // rings stop once a ring stands wholly past every obstacle (a pose there is always clear), so the search has
+        // no bound of its own.
         let others: Vec<Rect> =
             locks.iter().filter(|(o, _)| o != r).filter_map(|(o, p)| court_at(o, *p)).chain(std::iter::once(moved)).collect();
+        let span = others.iter().fold(c, |a, b| a.union(b));
+        let far = [span.x1 - c.x0, c.x1 - span.x0, span.y1 - c.y0, c.y1 - span.y0].into_iter().max().unwrap_or(0);
+        let rings = far / GRID_NM + 2;
         let mut found = None;
-        'rings: for k in 1..4000i64 {
+        'rings: for k in 1..=rings {
             for dx in -k..=k {
                 for dy in [-k, k] {
                     for (ax, ay) in [(dx, dy), (dy, dx)] {
@@ -135,7 +140,13 @@ pub fn move_part(input: &Input<'_>, key: &str, to: Pose, accept: &[String]) -> R
                 }
                 accepted.push(r.clone());
             }
-            None => refused.push(r.clone()),
+            None => {
+                return Err(vec![Fact::error(
+                    "move.no_room",
+                    format!("moving {key} to {}: {r} is accepted, and no grid pose clear of the other locks was found for it", to.text()),
+                )
+                .items([r.clone()])])
+            }
         }
     }
     if !refused.is_empty() {
@@ -157,6 +168,7 @@ pub fn move_part(input: &Input<'_>, key: &str, to: Pose, accept: &[String]) -> R
         title: input.title,
         fiducial_land: input.fiducial_land.clone(),
         net_names: input.net_names.clone(),
+        objective: input.objective,
     };
     let after = place(&after_input);
     let hung = hung_on(&core, key);

@@ -248,6 +248,7 @@ pub fn run(board: &Path, opts: &Options, version: &str, build: &str) -> PlaceRun
             title: &l.title,
             fiducial_land: fiducial_land(&l.design),
             net_names: sheet.as_ref().map(|s| pcbc_sch::kicad_net_names(&s.prims)),
+            objective: None,
         });
         facts.extend(out.facts.iter().cloned());
         verdicts = out.verdicts.clone();

@@ -12,7 +12,7 @@
 //! load. Each decap serves the load its loop is least to; a candidate that leaves fewer loads with no decap of their
 //! own is better, so the decaps spread over the loads before any load gets a second one.
 
-use crate::loops::{estimate, height_over, octile, Model, Step};
+use crate::loops::{estimate, height_over, octile, Model, Plane, PlaneCover, Step};
 use crate::scene::Scene;
 use pcbc_model::compiled::Compiled;
 use pcbc_model::layout::Pose;
@@ -21,9 +21,27 @@ use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 
-/// A candidate's worth, compared tier by tier (lower is better), in the field order.
+/// A candidate's worth: its objective's tiers in order, compared tier by tier (lower is better; the first tier that
+/// differs decides). No weight joins two tiers: the order is the only priority, and the objective states it (`tiers`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Score(pub Vec<f64>);
+
+impl Score {
+    /// Tier by tier: the first tier that differs decides; a score that runs out first is the lesser.
+    pub fn order(&self, o: &Score) -> Ordering {
+        for (a, b) in self.0.iter().zip(&o.0) {
+            match a.total_cmp(b) {
+                Ordering::Equal => continue,
+                x => return x,
+            }
+        }
+        self.0.len().cmp(&o.0.len())
+    }
+}
+
+/// The physics objective's measure of a candidate, tier by tier in the field order (`Physics::TIERS`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Score {
+pub struct PhysicsScore {
     /// A `to=` part: octile mm between its pad on the net and the pin it names.
     pub relation_mm: f64,
     /// Loads on a decap's rail no decap serves, with this candidate placed.
@@ -44,31 +62,38 @@ pub struct Score {
     pub span_mm: f64,
     /// The length bounds of budgeted lengths, mm.
     pub length_mm: f64,
+    /// References left with no room (`room`): the candidate's own, and every earlier reserved spot it covers. An
+    /// engine objective serving the printed references, after every physics tier.
+    pub ref_room: f64,
     /// Airwire, mm: a tie-breaker, never an enforced number.
     pub airwire_mm: f64,
 }
 
-impl Score {
-    /// Tier by tier: the first tier that differs decides.
-    pub fn order(&self, o: &Score) -> Ordering {
-        self.relation_mm
-            .total_cmp(&o.relation_mm)
-            .then(self.unserved.cmp(&o.unserved))
-            .then(self.loop_fails.cmp(&o.loop_fails))
-            .then(self.loop_excess.total_cmp(&o.loop_excess))
-            .then(self.span_fails.cmp(&o.span_fails))
-            .then(self.span_excess.total_cmp(&o.span_excess))
-            .then(self.length_fails.cmp(&o.length_fails))
-            .then(self.length_excess.total_cmp(&o.length_excess))
-            .then(self.loop_nh.total_cmp(&o.loop_nh))
-            .then(self.span_mm.total_cmp(&o.span_mm))
-            .then(self.length_mm.total_cmp(&o.length_mm))
-            .then(self.airwire_mm.total_cmp(&o.airwire_mm))
+impl PhysicsScore {
+    /// The tiers, in `Physics::TIERS`' order.
+    pub fn tiers(&self) -> Score {
+        Score(vec![
+            self.relation_mm,
+            f64::from(self.unserved),
+            f64::from(self.loop_fails),
+            self.loop_excess,
+            f64::from(self.span_fails),
+            self.span_excess,
+            f64::from(self.length_fails),
+            self.length_excess,
+            self.loop_nh,
+            self.span_mm,
+            self.length_mm,
+            self.ref_room,
+            self.airwire_mm,
+        ])
+    }
+
+    /// Tier by tier.
+    pub fn order(&self, o: &PhysicsScore) -> Ordering {
+        self.tiers().order(&o.tiers())
     }
 }
-
-/// The tiers in order, as the record states them.
-pub const TIERS: &str = "relation (to=), loads left with no decap, loop budgets broken then their excess, span budgets broken then their excess, length budgets broken then their excess, loop nH, span mm, length bound mm, airwire mm (a tie-breaker)";
 
 /// The relation a `to=` part keeps: its own pads on the target's net, and the target pin's pads (foot, pad).
 #[derive(Clone, Debug, PartialEq)]
@@ -77,10 +102,51 @@ pub struct Relation {
     pub target: Vec<(usize, usize)>,
 }
 
-/// What scores a candidate. Step 5's router implements it and replaces `Physics` behind it.
+/// What scores a candidate: the seam step 5's router plugs into (§18.4, §22.3). The engine asks only this trait: the
+/// candidates it generates are scored by `score` and the least by `Score::order` is committed; `bound` lets it skip a
+/// candidate whose lower bound is no better than the best so far. What the record and the verdicts state is measured
+/// by `Physics` whatever objective drafted the board, so a router objective changes the draft, never the judge.
 pub trait Objective {
-    fn name(&self) -> &'static str;
+    fn name(&self) -> String;
+    /// The tiers' names, in the order `score` gives them.
+    fn tiers(&self) -> Vec<String>;
+    /// Part `part` at `pose`, with what is earlier in the schedule placed (Rule F, §18.3: a score counts only that).
     fn score(&self, scene: &Scene, part: usize, pose: &Pose, relation: Option<&Relation>) -> Score;
+    /// A lower bound on `score` at `pose`, cheaper to find; None knows none.
+    fn bound(&self, _scene: &Scene, _part: usize, _pose: &Pose, _relation: Option<&Relation>) -> Option<Score> {
+        None
+    }
+}
+
+impl<T: Objective + ?Sized> Objective for &T {
+    fn name(&self) -> String {
+        (**self).name()
+    }
+    fn tiers(&self) -> Vec<String> {
+        (**self).tiers()
+    }
+    fn score(&self, scene: &Scene, part: usize, pose: &Pose, relation: Option<&Relation>) -> Score {
+        (**self).score(scene, part, pose, relation)
+    }
+    fn bound(&self, scene: &Scene, part: usize, pose: &Pose, relation: Option<&Relation>) -> Option<Score> {
+        (**self).bound(scene, part, pose, relation)
+    }
+}
+
+/// What an objective is made from, once the board is bound: the design, the compiled record, the physics measure
+/// (which a router objective may rank ahead of or after its own tiers), and the scene and schedule as they stand
+/// before the pass (the scene is not held: the pass moves it).
+pub struct Context<'p, 's> {
+    pub design: &'p Design,
+    pub compiled: Option<&'p Compiled>,
+    pub physics: &'p Physics,
+    pub scene: &'s Scene,
+    pub rank: &'s [usize],
+}
+
+/// Makes the objective a placement drafts by (`Input::objective`); with none, `Physics` drafts.
+pub trait MakeObjective {
+    fn make<'p>(&self, cx: &Context<'p, '_>) -> Box<dyn Objective + 'p>;
 }
 
 /// A decoupling capacitor: its pads on a rail and on a ground.
@@ -92,8 +158,8 @@ pub struct Decap {
     pub ground_pad: usize,
     /// The rail's derived budget (nH) and its requirement.
     pub budget: Option<(f64, String)>,
-    /// The F.Cu track centre's height over the ground net's plane, when the ground is poured under F.Cu.
-    pub plane_z: Option<f64>,
+    /// The ground net's plane under F.Cu (its height under the track centre and its copper), when one is declared.
+    pub plane: Option<Plane>,
 }
 
 /// A pad: (foot, pad).
@@ -109,8 +175,8 @@ pub struct Stated {
     pub req: String,
     pub stations: Vec<Vec<PadId>>,
     pub limit: f64,
-    /// Loop only: the plane the loop's net steps on its ground return to, and which net.
-    pub plane: Option<(String, f64)>,
+    /// Loop only: the ground plane the loop's return steps onto.
+    pub plane: Option<Plane>,
 }
 
 /// A net's span budget (`NetReq(span_mm=)`): the farthest two pad centres of the node.
@@ -145,6 +211,8 @@ pub struct Physics {
     span_of: BTreeMap<usize, Vec<usize>>,
     /// A placed decap's loop to a load at the decap's pose: what the closed form gave (or refused).
     cache: RefCell<HashMap<LoopKey, Result<f64, String>>>,
+    /// The core's keepouts: a plane holds no copper where one bars a pour on its layer.
+    keepouts: Vec<pcbc_model::layout::Keepout>,
 }
 
 /// The pads of foot `i` that a `REF.PIN` names: every pad of the pin, else the pad numbered so.
@@ -183,8 +251,15 @@ impl Physics {
         let model = Model::of(fab).expect("a fab profile with copper");
         let mut facts = Vec::new();
         let kind = |n: &str| design.nets.iter().find(|x| x.name == n).map(|x| x.kind);
-        let plane_z = |net: &str| -> Option<f64> {
-            design.planes.iter().filter(|p| p.net == net).find_map(|p| height_over(fab, &p.layer))
+        let plane = |net: &str| -> Option<Plane> {
+            design.planes.iter().filter(|p| p.net == net).find_map(|p| {
+                Some(Plane {
+                    net: net.to_string(),
+                    layer: p.layer.clone(),
+                    z: height_over(fab, &p.layer)?,
+                    cover: PlaneCover::of(&p.layer, scene.outline, &scene.keepouts),
+                })
+            })
         };
         let budget = |net: &str| -> Option<(f64, String)> {
             let r = compiled?.rails.iter().find(|r| r.net == net)?;
@@ -210,7 +285,7 @@ impl Physics {
                     if kind(&rn) == Some(NetKind::Power) && kind(&gn) == Some(NetKind::Ground) && rails.contains(&rn.as_str()) {
                         decaps.insert(
                             i,
-                            Decap { budget: budget(&rn), plane_z: plane_z(&gn), rail: rn, ground: gn, rail_pad: r, ground_pad: g },
+                            Decap { budget: budget(&rn), plane: plane(&gn), rail: rn, ground: gn, rail_pad: r, ground_pad: g },
                         );
                         break;
                     }
@@ -219,6 +294,7 @@ impl Physics {
             }
             let part = design.library.iter().find(|p| p.key == f.part);
             let mut unstated: Vec<(String, String)> = Vec::new();
+            let mut undirected: Vec<String> = Vec::new();
             for (k, pad) in f.pads.iter().enumerate() {
                 let Some(n) = &pad.net else { continue };
                 if !rails.contains(&n.as_str()) {
@@ -230,6 +306,9 @@ impl Physics {
                     None if matches!(f.device, Some(Device::Ic | Device::Transistor)) => {
                         let name = pad.pin.clone().unwrap_or_else(|| pad.number.clone());
                         if !unstated.iter().any(|(p, _)| *p == name) {
+                            if pin.is_some_and(|p| p.power_undirected && p.etype == "power_in") {
+                                undirected.push(name.clone());
+                            }
                             unstated.push((name, n.clone()));
                         }
                     }
@@ -237,15 +316,24 @@ impl Physics {
                 }
             }
             if !unstated.is_empty() {
+                let why = if undirected.is_empty() {
+                    "part.star's pin_roles=, and the symbol's electrical type states none".to_string()
+                } else {
+                    format!(
+                        "part.star has no pin_roles=; its symbol is easyeda2kicad's, which types {} power_in for EasyEDA's one power type: a power pin, not which way its current flows",
+                        undirected.join(", ")
+                    )
+                };
                 facts.push(
                     Fact::warning(
                         "place.load_role",
                         format!(
-                            "{}: pin(s) {} on rail(s) {} state no role (part.star's pin_roles=, and the symbol's electrical type states none): whether each is a load is not stated, so no decap's loop is measured to it",
+                            "{}: pin(s) {} on rail(s) {} state no role ({why}): whether each is a load is not stated, so no decap's loop is measured to it",
                             f.reference,
                             unstated.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>().join(", "),
                             {
                                 let mut r: Vec<&str> = unstated.iter().map(|(_, n)| n.as_str()).collect();
+                                r.sort_unstable();
                                 r.dedup();
                                 r.join(", ")
                             }
@@ -285,10 +373,11 @@ impl Physics {
             match (&r.body, &r.subject) {
                 (ReqBody::Loop { max_nh: Some(m) }, Subject::Loop { pads }) => {
                     if let Some(st) = stations(pads) {
-                        let plane = st.iter().filter_map(|s| scene.feet[s[0].0].pads[s[0].1].net.clone()).find_map(|n| {
-                            (kind(&n) == Some(NetKind::Ground)).then(|| plane_z(&n).map(|z| (n.clone(), z))).flatten()
-                        });
-                        loops.push(Stated { req: r.id.clone(), stations: st, limit: m.value, plane });
+                        let pl = st
+                            .iter()
+                            .filter_map(|s| scene.feet[s[0].0].pads[s[0].1].net.clone())
+                            .find_map(|n| (kind(&n) == Some(NetKind::Ground)).then(|| plane(&n)).flatten());
+                        loops.push(Stated { req: r.id.clone(), stations: st, limit: m.value, plane: pl });
                     }
                 }
                 (ReqBody::Path { length_mm: Some(l), .. }, Subject::Path { stations: s, .. }) => {
@@ -339,7 +428,29 @@ impl Physics {
                 }
             }
         }
-        Physics { model, decaps, loads, loops, lengths, spans, facts, last_of, span_of, cache: RefCell::new(HashMap::new()) }
+        Physics {
+            model,
+            decaps,
+            loads,
+            loops,
+            lengths,
+            spans,
+            facts,
+            last_of,
+            span_of,
+            cache: RefCell::new(HashMap::new()),
+            keepouts: scene.keepouts.clone(),
+        }
+    }
+
+    /// Every plane's copper read against `outline` from now on (the final outline, for the record): the cache is
+    /// emptied, so every loop is measured again.
+    pub fn set_outline(&mut self, outline: Option<pcbc_model::layout::Rect>) {
+        let ks = &self.keepouts;
+        let cover = |p: &mut Plane| p.cover = PlaneCover::of(&p.layer, outline, ks);
+        self.decaps.values_mut().filter_map(|d| d.plane.as_mut()).for_each(cover);
+        self.loops.iter_mut().filter_map(|l| l.plane.as_mut()).for_each(|p| p.cover = PlaneCover::of(&p.layer, outline, ks));
+        self.cache.borrow_mut().clear();
     }
 
     /// A decap's loop on the model with the part at `pose` and the load (foot, pad): the load pad, the cap's rail pad,
@@ -367,7 +478,7 @@ impl Physics {
 
     fn loop_at(&self, scene: &Scene, cap: usize, pose: &Pose, load: PadId, d: &Decap) -> Option<Result<f64, String>> {
         let steps = self.decap_steps(scene, cap, pose, load, d)?;
-        Some(estimate(&self.model, &steps, d.plane_z).map_err(|e| e.0))
+        Some(estimate(&self.model, &steps, d.plane.as_ref()))
     }
 
     /// The placed loads on a rail.
@@ -457,7 +568,7 @@ impl Physics {
                 steps.push(Step::Part { a: pa, b: pb, width: across(&ca, &cb, pa, pb), label: scene.feet[a.0].reference.clone() });
             } else {
                 let net = scene.feet[a.0].pads[a.1].net.clone().unwrap_or_default();
-                let plane = l.plane.as_ref().is_some_and(|(pn, _)| *pn == net);
+                let plane = l.plane.as_ref().is_some_and(|p| p.net == net);
                 steps.push(Step::Net { a: pa, b: pb, plane, label: net });
             }
         }
@@ -534,27 +645,47 @@ fn judge(measured: f64, limit: f64, fails: &mut u32, excess: &mut f64) {
     }
 }
 
-impl Objective for Physics {
-    fn name(&self) -> &'static str {
-        "pcbc physics objective (every load its own decap, the decoupling-loop and stated budgets by closed-form inductance on the placement model, net spans, octile length bounds; airwire a tie-breaker)"
+impl Physics {
+    /// The tiers' names, in `PhysicsScore::tiers`' order.
+    pub const TIERS: [&'static str; 13] = [
+        "relation mm (to=)",
+        "loads left with no decap",
+        "loop budgets broken",
+        "their excess",
+        "span budgets broken",
+        "their excess",
+        "length budgets broken",
+        "their excess",
+        "loop nH",
+        "span mm",
+        "length bound mm",
+        "references left with no room",
+        "airwire mm (a tie-breaker)",
+    ];
+
+    /// The relation tier alone: octile mm from the part's own pads on the net to the pin it names.
+    fn relation_mm(scene: &Scene, part: usize, pose: &Pose, relation: Option<&Relation>) -> f64 {
+        let Some(r) = relation else { return 0.0 };
+        let f = &scene.feet[part];
+        let d = r
+            .own
+            .iter()
+            .flat_map(|&k| {
+                let a = f.pads[k].world(pose);
+                r.target.iter().filter_map(move |&(i, t)| Some(octile(a, scene.feet[i].pads[t].world(&scene.poses[i]?))))
+            })
+            .fold(f64::INFINITY, f64::min);
+        if d.is_finite() {
+            d
+        } else {
+            0.0
+        }
     }
 
-    fn score(&self, scene: &Scene, part: usize, pose: &Pose, relation: Option<&Relation>) -> Score {
+    /// The candidate measured, tier by tier.
+    pub fn measure(&self, scene: &Scene, part: usize, pose: &Pose, relation: Option<&Relation>) -> PhysicsScore {
         let f = &scene.feet[part];
-        let mut s = Score::default();
-        if let Some(r) = relation {
-            s.relation_mm = r
-                .own
-                .iter()
-                .flat_map(|&k| {
-                    let a = f.pads[k].world(pose);
-                    r.target.iter().filter_map(move |&(i, t)| Some(octile(a, scene.feet[i].pads[t].world(&scene.poses[i]?))))
-                })
-                .fold(f64::INFINITY, f64::min);
-            if !s.relation_mm.is_finite() {
-                s.relation_mm = 0.0;
-            }
-        }
+        let mut s = PhysicsScore { relation_mm: Physics::relation_mm(scene, part, pose, relation), ..PhysicsScore::default() };
         if let Some(d) = self.decaps.get(&part) {
             let any_load = self.placed_loads(scene, &d.rail).next().is_some();
             match self.decap_loop(scene, part, pose).best {
@@ -574,7 +705,7 @@ impl Objective for Physics {
         if let Some((ls, lens)) = self.last_of.get(&part) {
             for &k in ls {
                 let l = &self.loops[k];
-                match self.stated_steps(scene, l, part, pose).map(|st| estimate(&self.model, &st, l.plane.as_ref().map(|p| p.1))) {
+                match self.stated_steps(scene, l, part, pose).map(|st| estimate(&self.model, &st, l.plane.as_ref())) {
                     Some(Ok(nh)) => {
                         judge(nh, l.limit, &mut s.loop_fails, &mut s.loop_excess);
                         s.loop_nh += nh;
@@ -610,6 +741,28 @@ impl Objective for Physics {
                 s.airwire_mm += d;
             }
         }
+        s.ref_room = scene.ref_cost(part, pose);
         s
+    }
+}
+
+impl Objective for Physics {
+    fn name(&self) -> String {
+        "pcbc physics objective (every load its own decap, the decoupling-loop and stated budgets by closed-form inductance on the placement model, net spans, octile length bounds; then room for the references; airwire a tie-breaker)".into()
+    }
+
+    fn tiers(&self) -> Vec<String> {
+        Physics::TIERS.iter().map(|t| t.to_string()).collect()
+    }
+
+    fn score(&self, scene: &Scene, part: usize, pose: &Pose, relation: Option<&Relation>) -> Score {
+        self.measure(scene, part, pose, relation).tiers()
+    }
+
+    /// The relation tier exactly and every later tier at its least (none is negative): it skips the full measure of a
+    /// `to=` candidate farther from its pin than the best so far.
+    fn bound(&self, scene: &Scene, part: usize, pose: &Pose, relation: Option<&Relation>) -> Option<Score> {
+        relation?;
+        Some(PhysicsScore { relation_mm: Physics::relation_mm(scene, part, pose, relation), ..PhysicsScore::default() }.tiers())
     }
 }

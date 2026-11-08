@@ -14,11 +14,12 @@ pub mod loops;
 pub mod moves;
 pub mod objective;
 pub mod outline;
+pub mod room;
 pub mod scene;
 pub mod silk;
 
 use crate::engine::{How, Slot};
-use crate::objective::{Objective, Physics};
+use crate::objective::{Context, MakeObjective, Objective, Physics};
 use crate::scene::Scene;
 use pcbc_kicad::dru::Rule;
 use pcbc_model::compiled::Compiled;
@@ -50,6 +51,9 @@ pub struct Input<'a> {
     /// The name KiCad's netlist of the sheet gives each net (`/LED`, `GND`): the board's pads carry these, so KiCad's
     /// schematic parity reads the sheet and the board as one project. A net it does not name keeps its own.
     pub net_names: Option<BTreeMap<String, String>>,
+    /// The objective the draft is made by (step 5's router plugs in here); None: `Physics`. The record and the
+    /// verdicts are measured by `Physics` either way.
+    pub objective: Option<&'a dyn MakeObjective>,
 }
 
 /// One part's place, as the record states it.
@@ -421,8 +425,15 @@ pub fn place(input: &Input<'_>) -> Output {
     let (decisions, bfacts) = engine::bind(input.core, &scene);
     facts.extend(bfacts);
     let (slots, rank) = engine::schedule(&scene, &decisions, nparts);
-    let obj = Physics::new(design, input.compiled, &scene, &rank);
-    let pass = engine::run(design, &mut scene, &decisions, &slots, &obj);
+    scene.refs = room::RefRoom::of(design, &scene.feet);
+    let mut obj = Physics::new(design, input.compiled, &scene, &rank);
+    let drafter: Box<dyn Objective + '_> = match input.objective {
+        Some(m) => m.make(&Context { design, compiled: input.compiled, physics: &obj, scene: &scene, rank: &rank }),
+        None => Box::new(&obj),
+    };
+    let pass = engine::run(design, &mut scene, &decisions, &slots, drafter.as_ref());
+    let (drafter_name, drafter_tiers) = (drafter.name(), drafter.tiers().join(", "));
+    drop(drafter);
     facts.extend(pass.facts);
     // Fiducials, then the outline.
     let prov = outline::provisional(&scene, &pass.edge_lines);
@@ -535,7 +546,8 @@ pub fn place(input: &Input<'_>) -> Output {
         parts.push(placed(&scene, i, w));
     }
     let fiducials: Vec<Placed> = fid_feet.iter().map(|&i| placed(&scene, i, "fiducial")).collect();
-    // Loops, loads, spans and lengths at the final poses.
+    // Loops, loads, spans and lengths at the final poses, each plane's copper read against the final outline.
+    obj.set_outline(final_outline);
     facts.extend(obj.facts.iter().cloned());
     let mut loops_rec = Vec::new();
     for (&c, d) in &obj.decaps {
@@ -546,7 +558,7 @@ pub fn place(input: &Input<'_>) -> Output {
             "{}'s ESL is not counted: its part states none, so the estimate is the loop's copper alone",
             f.reference
         )];
-        if d.plane_z.is_none() {
+        if d.plane.is_none() {
             notes.push(format!("{} has no declared Plane under F.Cu: the ground step is a surface path", d.ground));
         }
         notes.extend(refused);
@@ -638,10 +650,10 @@ pub fn place(input: &Input<'_>) -> Output {
     let mut verdicts = input.verdicts.to_vec();
     for l in &obj.loops {
         let last = l.stations.iter().flatten().map(|s| s.0).max_by_key(|i| rank[*i]).unwrap_or(0);
-        let nh = scene.poses[last].and_then(|p| obj.stated_steps(&scene, l, last, &p)).map(|st| loops::estimate(&obj.model, &st, l.plane.as_ref().map(|p| p.1)));
+        let nh = scene.poses[last].and_then(|p| obj.stated_steps(&scene, l, last, &p)).map(|st| loops::estimate(&obj.model, &st, l.plane.as_ref()));
         let (v, note) = match nh {
             Some(Ok(v)) => (Some(v), None),
-            Some(Err(e)) => (None, Some(e.0)),
+            Some(Err(e)) => (None, Some(e)),
             None => (None, Some("a station's part is not placed".to_string())),
         };
         if let Some(v) = v {
@@ -654,6 +666,16 @@ pub fn place(input: &Input<'_>) -> Output {
                     .req(&l.req),
                 );
             }
+            facts.push(
+                Fact::warning(
+                    "place.esl",
+                    format!(
+                        "{}: its loop is judged against {:.3} nH without its parts' own inductance (a capacitor's ESL, a package's), which no part.star states: the estimate is the loop's copper alone",
+                        l.req, l.limit
+                    ),
+                )
+                .req(&l.req),
+            );
             for vd in verdicts.iter_mut().filter(|vd| vd.req == l.req && vd.property == Property::Inductance) {
                 vd.evidence.push(Measure {
                     name: "placement model estimate (verify judges copper)".into(),
@@ -790,7 +812,7 @@ pub fn place(input: &Input<'_>) -> Output {
     let head = emit::Head {
         title: input.title,
         airwire_mm: wire,
-        objective: obj.name(),
+        objective: &drafter_name,
         outline_why: prov.as_ref().map(|p| &p.1),
         derived,
     };
@@ -866,12 +888,12 @@ pub fn place(input: &Input<'_>) -> Output {
             fiducials,
             airwire_mm: pcbc_model::num::round_to(wire, 3),
             airwire: "the shortest octile tree joining each net's pads, summed: an engine objective (a tie-breaker), never an enforced number".into(),
-            objective: obj.name().into(),
+            objective: drafter_name.clone(),
             loops: loops_rec,
             loads: loads_rec,
             spans: spans_rec,
             lengths: lengths_rec,
-            tiers: objective::TIERS.into(),
+            tiers: drafter_tiers,
             counts,
             marks: silk.marks.clone(),
             refs: silk.ref_records.clone(),

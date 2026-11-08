@@ -1,5 +1,6 @@
-//! Current loops as conductors on the placement model, measured by `pcbc_physics::inductance::loop_inductance` (the
-//! one function verify will use on copper), and the octile length bound (docs/rust-architecture.md §18.4).
+//! Current loops as conductors on the placement model, closed by `pcbc_physics::loop_measure::close` (the one function
+//! verify closes a routed board's loops with: the plane's coverage screened, then `loop_inductance`), and the octile
+//! length bound (docs/rust-architecture.md §18.4, §22.2).
 //!
 //! The model, stated in every record:
 //! - a net step is an octile path between the two pad centres (a diagonal, then a straight run: 0/45/90 copper, §5d)
@@ -9,11 +10,17 @@
 //!   part's own inductance (a capacitor's ESL, an IC's package) is its datasheet's and is not counted;
 //! - on the net a declared `Plane` reference carries (a ground under F.Cu), each end of the net step is a via of the
 //!   fab profile's down to the plane, and the plane carries the return (image theory: the chain breaks on the plane);
-//!   with no such plane the step is a surface path and the loop closes in free space.
+//!   with no such plane the step is a surface path and the loop closes in free space;
+//! - the plane holds copper inside the outline (the declared one while drafting, the final one in the record) and
+//!   outside every keepout that bars a pour on its layer: where more than `loop_measure::DISPLACED_MAX` of the ideal
+//!   return current falls past that, the number is withheld with the fact (`PlaneCover`).
 
 use pcbc_model::fab::{FabProfile, StackItem};
 use pcbc_model::layout::{mm, Nm};
-use pcbc_physics::inductance::{loop_inductance, Conductor, OutOfRange};
+use pcbc_model::layout::{Keepout, KeepoutWord, Rect};
+use pcbc_physics::inductance::{Conductor, OutOfRange};
+use pcbc_physics::loop_measure::{close, Chain, Cover, Side};
+use std::collections::BTreeMap;
 
 /// The placement model's fixed inputs, from the fab profile.
 #[derive(Clone, Debug, PartialEq)]
@@ -115,29 +122,30 @@ pub fn octile(a: (Nm, Nm), b: (Nm, Nm)) -> f64 {
     dx.max(dy) + (std::f64::consts::SQRT_2 - 1.0) * dx.min(dy)
 }
 
-/// The loop's conductors, in order, and whether it breaks on a plane (`plane_z`: the F.Cu track centre's height above
-/// it).
-pub fn conductors(model: &Model, steps: &[Step], plane_z: Option<f64>) -> Result<Vec<Conductor>, OutOfRange> {
+/// The loop's conductors in order, each with the step it comes from (`net LABEL`, `part LABEL`); `plane_z`: the F.Cu
+/// track centre's height above the plane the loop breaks on.
+pub fn conductors(model: &Model, steps: &[Step], plane_z: Option<f64>) -> Result<Vec<(Conductor, String)>, OutOfRange> {
     let z = plane_z.unwrap_or(model.t / 2.0);
     let mut out = Vec::new();
     for s in steps {
         match s {
             Step::Net { a, b, plane, label } => {
+                let step = format!("net {label}");
                 if *plane && plane_z.is_some() {
                     let (a, b) = (p(*a), p(*b));
-                    out.push(Conductor::tube([a.0, a.1, z], [a.0, a.1, 0.0], model.via_r, &format!("{label} via down"))?);
-                    out.push(Conductor::tube([b.0, b.1, 0.0], [b.0, b.1, z], model.via_r, &format!("{label} via up"))?);
+                    out.push((Conductor::tube([a.0, a.1, z], [a.0, a.1, 0.0], model.via_r, &format!("{label} via down"))?, step.clone()));
+                    out.push((Conductor::tube([b.0, b.1, 0.0], [b.0, b.1, z], model.via_r, &format!("{label} via up"))?, step));
                 } else {
                     let pts = octile_points(p(*a), p(*b));
                     for w in pts.windows(2) {
-                        out.push(Conductor::bar([w[0].0, w[0].1, z], [w[1].0, w[1].1, z], model.width, model.t, label)?);
+                        out.push((Conductor::bar([w[0].0, w[0].1, z], [w[1].0, w[1].1, z], model.width, model.t, label)?, step.clone()));
                     }
                 }
             }
             Step::Part { a, b, width, label } => {
                 let (a, b) = (p(*a), p(*b));
                 if (a.0 - b.0).abs() > 1e-9 || (a.1 - b.1).abs() > 1e-9 {
-                    out.push(Conductor::bar([a.0, a.1, z], [b.0, b.1, z], *width, model.t, label)?);
+                    out.push((Conductor::bar([a.0, a.1, z], [b.0, b.1, z], *width, model.t, label)?, format!("part {label}")));
                 }
             }
         }
@@ -145,10 +153,73 @@ pub fn conductors(model: &Model, steps: &[Step], plane_z: Option<f64>) -> Result
     Ok(out)
 }
 
-/// The loop's inductance (nH) on the model.
-pub fn estimate(model: &Model, steps: &[Step], plane_z: Option<f64>) -> Result<f64, OutOfRange> {
-    let cs = conductors(model, steps, plane_z)?;
-    Ok(loop_inductance(&cs, plane_z.is_some())?.nh)
+/// Where a declared plane has copper while placing: inside the outline (when one is known) and outside every keepout
+/// that bars a pour on its layer (mm boxes).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlaneCover {
+    pub outline: Option<(f64, f64, f64, f64)>,
+    pub holes: Vec<(f64, f64, f64, f64)>,
+}
+
+impl PlaneCover {
+    /// The plane on `layer` with the outline `outline` and the core's keepouts.
+    pub fn of(layer: &str, outline: Option<Rect>, keepouts: &[Keepout]) -> PlaneCover {
+        let b = |r: &Rect| (mm(r.x0), mm(r.y0), mm(r.x1), mm(r.y1));
+        PlaneCover {
+            outline: outline.as_ref().map(b),
+            holes: keepouts
+                .iter()
+                .filter(|k| k.no.contains(&KeepoutWord::Copperpour) && (k.layers.is_empty() || k.layers.iter().any(|l| l == layer)))
+                .map(|k| b(&k.rect))
+                .collect(),
+        }
+    }
+}
+
+impl Cover for PlaneCover {
+    fn plane(&self, x: f64, y: f64) -> bool {
+        let inside = |r: &(f64, f64, f64, f64)| r.0 <= x && x <= r.2 && r.1 <= y && y <= r.3;
+        self.outline.as_ref().is_none_or(inside) && !self.holes.iter().any(|h| h.0 < x && x < h.2 && h.1 < y && y < h.3)
+    }
+
+    /// The placement model crosses no plate pair.
+    fn beyond(&self, _net: &str, _x: f64, _y: f64) -> bool {
+        false
+    }
+}
+
+/// The plane a loop's return steps onto: its net, its layer, the F.Cu track centre's height over it, its copper.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plane {
+    pub net: String,
+    pub layer: String,
+    pub z: f64,
+    pub cover: PlaneCover,
+}
+
+/// The loop's inductance (nH) on the model, or why it has none (a closed form out of its range, the plane's copper not
+/// under the loop).
+pub fn estimate(model: &Model, steps: &[Step], plane: Option<&Plane>) -> Result<f64, String> {
+    let mut chain = Chain::default();
+    for (c, step) in conductors(model, steps, plane.map(|p| p.z)).map_err(|e| e.0)? {
+        chain.add(c, &step);
+    }
+    let side = match plane {
+        Some(pl) => Side {
+            plane: Some((pl.net.clone(), pl.layer.clone())),
+            height: BTreeMap::from([("F.Cu".to_string(), pl.z)]),
+            words: format!("{} plane on {}, {:.4} mm under F.Cu's centre", pl.net, pl.layer, pl.z),
+            cavity: BTreeMap::new(),
+        },
+        None => Side {
+            plane: None,
+            height: BTreeMap::from([("F.Cu".to_string(), model.t / 2.0)]),
+            words: "no plane: free space".into(),
+            cavity: BTreeMap::new(),
+        },
+    };
+    let cover = plane.map(|p| p.cover.clone()).unwrap_or_default();
+    close(&chain, &side, &cover).map(|c| c.nh).map_err(|w| w.fact)
 }
 
 #[cfg(test)]
@@ -159,6 +230,11 @@ mod tests {
 
     fn model() -> Model {
         Model { t: 0.035, width: 0.1, via_r: 0.159 }
+    }
+
+    /// A GND plane `z` under F.Cu's centre with copper everywhere.
+    fn plane(z: f64) -> Plane {
+        Plane { net: "GND".into(), layer: "In1.Cu".into(), z, cover: PlaneCover::default() }
     }
 
     #[test]
@@ -181,7 +257,7 @@ mod tests {
         ];
         let cs = conductors(&m, &steps, Some(h)).unwrap();
         assert_eq!(cs.len(), 3);
-        let nh = estimate(&m, &steps, Some(h)).unwrap();
+        let nh = estimate(&m, &steps, Some(&plane(h))).unwrap();
         let vias = tube_self(2.0 * h, m.via_r).unwrap();
         assert!(nh > segment_over_plane(10.0, 0.1, 0.035, h).unwrap() + 0.9 * vias, "{nh}");
         let free = estimate(
@@ -209,7 +285,7 @@ mod tests {
                 Step::Net { a: (nm(d), nm(1.0)), b: (0, nm(1.0)), plane: true, label: "gnd".into() },
                 Step::Part { a: (0, nm(1.0)), b: (0, 0), width: 0.3, label: "ic".into() },
             ];
-            estimate(&m, &steps, Some(0.2)).unwrap()
+            estimate(&m, &steps, Some(&plane(0.2))).unwrap()
         };
         assert!(at(1.0) < at(2.0) && at(2.0) < at(4.0));
     }

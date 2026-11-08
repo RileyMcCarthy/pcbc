@@ -60,7 +60,7 @@ pub struct Scene {
     /// The edge parts (`Place(edge=)`): they keep their flush box inside the outline, not their edge box.
     pub flush: Vec<bool>,
     locks: Bins,
-    earlier: Bins,
+    pub(crate) earlier: Bins,
     pub keepouts: Vec<Keepout>,
     keepout_bins: Bins,
     /// The declared outline.
@@ -71,6 +71,8 @@ pub struct Scene {
     pub clearance: Nm,
     /// Every placed pad by net: (foot, pad).
     pub by_net: BTreeMap<String, Vec<(usize, usize)>>,
+    /// Room for the references (`room`): None leaves them out of the score.
+    pub refs: Option<crate::room::RefRoom>,
 }
 
 impl Scene {
@@ -102,6 +104,7 @@ impl Scene {
             lines,
             clearance,
             by_net: BTreeMap::new(),
+            refs: None,
         }
     }
 
@@ -117,6 +120,9 @@ impl Scene {
         self.placed.push(false);
         self.lock.push(false);
         self.flush.push(false);
+        if let Some(r) = self.refs.as_mut() {
+            r.add_foot();
+        }
         self.feet.len() - 1
     }
 
@@ -128,6 +134,9 @@ impl Scene {
             self.placed.pop();
             self.lock.pop();
             self.flush.pop();
+            if let Some(r) = self.refs.as_mut() {
+                r.pop_foot();
+            }
         }
     }
 
@@ -148,6 +157,7 @@ impl Scene {
                 self.by_net.entry(n.clone()).or_default().push((i, k));
             }
         }
+        self.reserve_ref(i);
     }
 
     /// The box of everything placed so far and the keepouts (what a derived outline grows from, an edge docks against).

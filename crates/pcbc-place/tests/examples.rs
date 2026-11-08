@@ -41,6 +41,7 @@ fn place(l: &Loaded, core_text: &str) -> pcbc_place::Output {
         title: "t",
         fiducial_land: Some(land()),
         net_names: None,
+        objective: None,
     })
 }
 

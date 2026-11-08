@@ -135,9 +135,9 @@ impl Rules {
             r("a board drawing is a part's mark within (mm)", self.own, "owner preference", c4("\"Whose mark it is\"")),
             r("search grid (mm)", mm(GRID_NM), "owner preference", "direction §5d and §4c (the search is a 0.05 mm grid)".into()),
             r("reference text box", self.text, "measured", "KiCad 10.0.6's stroke font, per glyph (crates/pcbc-place/src/font.rs); KiCad's DRC judges the printed text".into()),
-            r("pads coincide (mm)", pcbc_model::orient::FIT_TOL, "measuring tolerance", "the Python tree's orient.FIT_TOL: library coordinates written to 0.01 mm (an owner question)".into()),
-            r("a body lands on itself (mm)", pcbc_model::orient::BODY_TOL, "measuring tolerance", "one step of the 0.05 mm grid (an owner question)".into()),
-            r("a polygon is round within (share of its radius)", pcbc_kicad::silk::ROUND_TOL, "measuring tolerance", "the Python tree's orient.ROUND_TOL (an owner question)".into()),
+            r("pads coincide (mm)", pcbc_model::orient::FIT_TOL, "owner preference", c4("\"Measuring tolerances\" (2026-11-07): library coordinates written to 0.01 mm")),
+            r("a body lands on itself (mm)", pcbc_model::orient::BODY_TOL, "owner preference", c4("\"Measuring tolerances\" (2026-11-07): one step of the 0.05 mm grid")),
+            r("a polygon is round within (share of its radius)", pcbc_kicad::silk::ROUND_TOL, "owner preference", c4("\"Measuring tolerances\" (2026-11-07)")),
         ]
     }
 }
@@ -265,15 +265,6 @@ pub fn pass(
     };
     let Some(rules) = Rules::of(design) else { return out };
     out.numbers = rules.numbers(design);
-    for n in out.numbers.iter().filter(|n| n.kind == "measuring tolerance") {
-        out.facts.push(Fact::warning(
-            "place.silk_number",
-            format!(
-                "the silk pass reads with {} = {}: a measuring tolerance that is neither a fab limit nor an owner preference written in direction.md ({})",
-                n.name, n.value, n.source
-            ),
-        ));
-    }
     let mut f = Field::new(scene, &rules, outline);
     out.facts.append(&mut f.trim_facts);
     let placed = |i: usize| scene.poses[i].filter(|_| scene.placed[i]);

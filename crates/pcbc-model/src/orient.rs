@@ -13,11 +13,13 @@ use crate::part::{Pad, PartDef};
 use serde::{Deserialize, Serialize};
 
 /// Two pad centres coincide, and two pad sizes match, within this (mm): a measuring tolerance for library coordinates
-/// written to 0.01 mm (the Python tree's `orient.FIT_TOL`). Not an enforced number.
+/// written to 0.01 mm, an owner preference (direction §4c "Measuring tolerances", 2026-11-07; the Python tree's
+/// `orient.FIT_TOL`). Not an enforced number.
 pub const FIT_TOL: f64 = 0.03;
 /// A body box turned about the pads' centre lands on itself within this (mm): one step of the 0.05 mm placement grid
 /// (direction §5d, an owner preference), below which a turned body cannot be told from itself on the board. A
-/// measuring tolerance, not an enforced number (the Python tree's `orient.BODY_TOL`).
+/// measuring tolerance, not an enforced number, an owner preference (direction §4c "Measuring tolerances",
+/// 2026-11-07; the Python tree's `orient.BODY_TOL`).
 pub const BODY_TOL: f64 = 0.05;
 /// Pin names that are a cathode (upper-cased).
 pub const CATHODE: &[&str] = &["K", "KA", "CATHODE"];

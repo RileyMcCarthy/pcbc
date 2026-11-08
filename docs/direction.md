@@ -473,6 +473,15 @@ mapped onto itself). A part that declares nothing is judged by its pin names as
 - **3D.** Each KiCad-library footprint names KiCad's own model by its library path (`${KICAD10_3DMODEL_DIR}/…`,
   as the KiCad library does): the review's 3D view shows the package, pin-1 bevel and all. A model the installed
   KiCad does not ship (the ESP32-C6-MINI-1's) is shown as no body.
+- **Measuring tolerances (owner preference, 2026-11-07, answering docs/rust-architecture.md §20.10 question 13).**
+  How near two measured things must be to count as the same, never a limit a board is held to: **pads coincide
+  within 0.03 mm** (`FIT_TOL`: two pad centres, and two pad sizes, after a turn; library coordinates are written to
+  0.01 mm); **a turned body lands on itself within 0.05 mm** (`BODY_TOL`: one step of the §5d grid, below which a
+  turned body cannot be told from itself on the board); **a polygon is round within 10 % of its mean radius**
+  (`ROUND_TOL`, with eight or more corners: a dot drawn as a polygon); **an edge part's two farthest courtyard reaches
+  past its pads tie within 1 µm** (the edge-face tie: a tie is `place.edge_face` unless `rotate=` is written). Each
+  came from the Python tree (`orient.FIT_TOL`, `orient.BODY_TOL`, `orient.ROUND_TOL`) or the place stage's length
+  arithmetic in nanometres; the owner wrote them here so that none is an unsourced number.
 - **Out, for now:** back-side parts (pcbc prints no back silkscreen; noted, not judged; their CPL is a fact); arms
   of a cathode `⊔` (the library bracket supplies them; the bar alone is one-ended).
 

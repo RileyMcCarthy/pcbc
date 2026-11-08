@@ -97,7 +97,6 @@ pub const CODES: &[Code] = &[
     Code::new("place.ref", E, "A Ref() line puts its text within the fab's clearance of a mask opening or silk, over a body, or past the edge's tolerance."),
     Code::new("place.ref_hidden", N, "No spot for a part's reference designator (outside every body, the fab's clearances, inside the edge, nearer its own part than any other): it is not printed."),
     Code::new("place.outline_yield", N, "A part's own library outline yields to its mark: the drawings the mark comes within the fab's clearance of are left out."),
-    Code::new("place.silk_number", W, "The silk pass reads with a measuring tolerance that is neither a fab limit nor an owner preference written in direction.md (an owner question)."),
     Code::new("place.library_silk", N, "A footprint's silk is printed within the fab's limits: a line drawing cut clear of every mask opening and the edge's tolerance, or widened to the fab's thinnest line; any other drawing that breaks a limit left out. The fact names each drawing and why."),
     Code::new("place.parity", EW, "A finding of KiCad's schematic parity between the placed board and the sheet pcbc sch draws, at KiCad's severity."),
     Code::new("move.unknown", E, "A move names no placed part, a pose off the 0.05 mm grid, or a part with no courtyard."),

@@ -14,8 +14,9 @@ use pcbc_model::geom::{hull, Convex};
 pub const DRAWINGS: &[&str] = &["fp_line", "fp_rect", "fp_circle", "fp_arc", "fp_poly"];
 
 /// A polygon reads as round when every corner lies within this share of the mean radius of one circle and it has at
-/// least `ROUND_CORNERS` corners (direction §4c: "a polygon of eight or more corners on one circle"; the share is the
-/// Python tree's `orient.ROUND_TOL`, a measuring tolerance, not an enforced number).
+/// least `ROUND_CORNERS` corners (direction §4c: "a polygon of eight or more corners on one circle"; the share is a
+/// measuring tolerance, not an enforced number, an owner preference: direction §4c "Measuring tolerances", 2026-11-07,
+/// the Python tree's `orient.ROUND_TOL`).
 pub const ROUND_TOL: f64 = 0.10;
 pub const ROUND_CORNERS: usize = 8;
 

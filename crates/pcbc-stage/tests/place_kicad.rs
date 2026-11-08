@@ -34,7 +34,7 @@ fn placed(board: &std::path::Path) -> (pcbc_place::Output, pcbc_sch::Output) {
         core: &l.layout.core,
         title: &l.title,
         fiducial_land: pcbc_stage::place::fiducial_land(&l.design),
-        net_names: Some(pcbc_sch::kicad_net_names(&sheet.prims)),
+        net_names: Some(pcbc_sch::kicad_net_names(&sheet.prims, &l.design)),
         objective: None,
     });
     (out, sheet)

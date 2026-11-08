@@ -128,7 +128,7 @@ fn kicad_reads_the_rules_and_agrees_with_the_judge() {
     assert!(!r.facts.iter().any(|f| f.code == "route.rules_dropped"), "KiCad read the rules");
     assert!(r.kicad.checked);
     let unconnected: Vec<&pcbc_model::Fact> = r.facts.iter().filter(|f| f.code == "route.unconnected").collect();
-    assert!(!unconnected.iter().any(|f| f.message.contains("[/SW] of U1") && f.message.contains("[/SW] of L1")), "{unconnected:#?}");
+    assert!(!unconnected.iter().any(|f| f.message.contains("[SW] of U1") && f.message.contains("[SW] of L1")), "{unconnected:#?}");
     let kicad_nets: std::collections::BTreeSet<String> = r
         .facts
         .iter()

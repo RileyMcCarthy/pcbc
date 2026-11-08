@@ -75,12 +75,16 @@ pub const LIBRARY_FILE: &str = "pcbc.kicad_sym";
 /// The name KiCad's netlist gives each net the sheet draws: a power symbol names its net globally (`GND`), a local
 /// label on the root sheet as `/NAME`, and a power symbol wins where a net carries both. The board names its pads' nets
 /// the same, so KiCad's schematic parity reads one project.
-pub fn kicad_net_names(prims: &[pcbc_model::prim::Prim]) -> BTreeMap<String, String> {
+pub fn kicad_net_names(prims: &[pcbc_model::prim::Prim], design: &Design) -> BTreeMap<String, String> {
     use pcbc_model::prim::Prim;
+    // A label prints a Pair member's KiCad pair name (`pcbc_model::pairs`): read back to the design's net.
+    let (labels, _) = pcbc_model::pairs::pair_labels(design);
+    let net_of: BTreeMap<&str, &str> = labels.iter().map(|(n, l)| (l.as_str(), n.as_str())).collect();
     let mut out = BTreeMap::new();
     for p in prims {
         if let Prim::Label(l) = p {
-            out.entry(l.text.clone()).or_insert_with(|| format!("/{}", l.text));
+            let net = net_of.get(l.text.as_str()).map_or_else(|| l.text.clone(), |n| n.to_string());
+            out.entry(net).or_insert_with(|| format!("/{}", l.text));
         }
     }
     for p in prims {
@@ -235,10 +239,12 @@ pub fn readability_facts(r: &Readability, board: &net::Board, facts: &mut Vec<Fa
     }
 }
 
-/// Compare KiCad's netlist of the sheet with the board's: each difference a fact.
+/// Compare KiCad's netlist of the sheet with the board's: each difference a fact. `printed` is the name the sheet
+/// prints for a net whose label is not its design name (a Pair member's KiCad pair name).
 pub fn compare_netlists(
     expected: &BTreeMap<String, BTreeSet<(String, String)>>,
     actual: &BTreeMap<String, BTreeSet<(String, String)>>,
+    printed: &BTreeMap<String, String>,
 ) -> Vec<Fact> {
     let mut facts = Vec::new();
     let fmt = |s: &BTreeSet<(String, String)>| s.iter().map(|(r, p)| format!("{r}.{p}")).collect::<Vec<_>>().join(", ");
@@ -282,8 +288,9 @@ pub fn compare_netlists(
                 ),
             ));
         }
-        if got_name != name {
-            facts.push(Fact::error("sch.netlist", format!("{name}: the sheet names it {got_name:?}")));
+        let want_name = printed.get(name).map_or(name.as_str(), String::as_str);
+        if got_name != want_name {
+            facts.push(Fact::error("sch.netlist", format!("{name}: the sheet names it {got_name:?}, not {want_name:?}")));
         }
     }
     let bound: BTreeSet<&(String, String)> = expected.values().flatten().collect();

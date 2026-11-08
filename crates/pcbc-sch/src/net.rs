@@ -21,7 +21,11 @@ impl Kind {
 
 #[derive(Clone, Debug)]
 pub struct NetInfo {
+    /// The design's name: what decisions and facts name.
     pub name: String,
+    /// The name the sheet prints (its labels): the design's, or a Pair member's KiCad pair name
+    /// (`pcbc_model::pairs::pair_labels`).
+    pub label: String,
     pub kind: Kind,
     /// The longest wire drawn between two pins of it, mm (`SchNet`, else `SchSheet(wire_mm=)`, else the sheet's own).
     pub wire_mm: f64,
@@ -188,6 +192,8 @@ pub fn board(design: &Design, core: &SchCore, power: [&SymbolDef; 3], sheet_wire
     let mut libs = Vec::new();
     let mut nets = Vec::new();
     let mut net_index = BTreeMap::new();
+    let (labels, label_facts) = pcbc_model::pairs::pair_labels(design);
+    facts.extend(label_facts);
     for n in &design.nets {
         let kind = match n.kind {
             NetKind::Power => Kind::Power,
@@ -196,7 +202,8 @@ pub fn board(design: &Design, core: &SchCore, power: [&SymbolDef; 3], sheet_wire
         };
         let wire_mm = core.nets.iter().find(|s| s.net == n.name).map_or(sheet_wire_mm, |s| s.wire_mm);
         net_index.insert(n.name.clone(), nets.len() as u32);
-        nets.push(NetInfo { name: n.name.clone(), kind, wire_mm });
+        let label = labels.get(&n.name).cloned().unwrap_or_else(|| n.name.clone());
+        nets.push(NetInfo { name: n.name.clone(), label, kind, wire_mm });
     }
     let mut syms = Vec::new();
     let libs_fp = design.footprint_libs();

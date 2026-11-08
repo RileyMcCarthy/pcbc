@@ -372,7 +372,7 @@ pub fn emit(
             let at = tr(l.at);
             let (angle, justify) = label_angle(l.runs);
             prims.push(Prim::Label(SheetLabel {
-                text: board.net(l.net).name.clone(),
+                text: board.net(l.net).label.clone(),
                 at,
                 angle,
                 size: crate::font::SIZE,
@@ -382,7 +382,7 @@ pub fn emit(
         }
         for pw in &d.powers {
             let at = tr(pw.at);
-            let name = if pw.flag { "PWR_FLAG".to_string() } else { board.net(pw.net).name.clone() };
+            let name = if pw.flag { "PWR_FLAG".to_string() } else { board.net(pw.net).label.clone() };
             let (_, _, centre) = power_boxes(at, pw.points, &name, pw.ground, pw.flag);
             let rot = pw.rotate();
             let fangle = if matches!(rot, 90 | 270) { 90.0 } else { 0.0 };

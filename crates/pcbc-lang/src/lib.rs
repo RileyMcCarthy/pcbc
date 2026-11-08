@@ -6,6 +6,7 @@
 mod build;
 mod builtins;
 mod ctx;
+pub mod edit;
 mod layout;
 pub mod lit;
 mod sch;

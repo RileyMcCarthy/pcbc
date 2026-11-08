@@ -552,6 +552,11 @@ impl<'a> Layout<'a> {
         &self.board.net(n).name
     }
 
+    /// The name the sheet prints for a net (a Pair member's KiCad name): what its label's text box is measured on.
+    fn net_label(&self, n: u32) -> &'a str {
+        &self.board.net(n).label
+    }
+
     /// The symbol's body and pin lines, if clean (nothing within a grid step of its graphics).
     fn body_clear(&self, s: usize, at: Pt, o: Orient) -> bool {
         let sym = self.sym(s);
@@ -1047,7 +1052,7 @@ impl<'a> Layout<'a> {
                 let net = self.sym(root).pins[p].net.unwrap_or(0);
                 // Room for its label's text, or its power symbol on one side.
                 let len = match self.board.net(net).kind {
-                    NetKind::Signal => font::width(self.net_name(net)) + 0.6,
+                    NetKind::Signal => font::width(self.net_label(net)) + 0.6,
                     _ => 2.0 * PITCH,
                 };
                 let w = Seg::new(step(pg.end, pg.out, 0.3), step(pg.end, pg.out, len));
@@ -1673,7 +1678,7 @@ impl<'a> Layout<'a> {
     }
 
     fn auto_label(&mut self, mine: &[(usize, usize)], net: u32) -> bool {
-        let name = self.net_name(net).to_string();
+        let name = self.net_label(net).to_string();
         // On a wire of the group, reading along it, nearest its first pin.
         let wires: Vec<Seg> = self.group_wires(mine, net);
         let anchor_pin = mine.first().copied();
@@ -1995,7 +2000,7 @@ impl<'a> Layout<'a> {
 
     fn try_power(&mut self, net: u32, at: Pt, points: Side, flag: bool, pin: (usize, usize), stub: Stub) -> bool {
         let ground = self.board.net(net).kind == NetKind::Ground;
-        let name = if flag { "PWR_FLAG".to_string() } else { self.net_name(net).to_string() };
+        let name = if flag { "PWR_FLAG".to_string() } else { self.net_label(net).to_string() };
         let (graphic, text, _) = power_boxes(at, points, &name, ground && !flag, flag);
         if !self.d.occ.rect_clear(&graphic, Kind::Power, NONE, Some(net))
             || !self.d.occ.rect_clear(&text, Kind::PowerText, NONE, Some(net))
@@ -2229,7 +2234,7 @@ impl<'a> Layout<'a> {
             let made = if is_label { self.d.labels.remove(i).made } else { self.d.powers.remove(i).made };
             self.take_back(&made, net);
         }
-        let name = self.net_name(net).to_string();
+        let name = self.net_label(net).to_string();
         let ok = match line {
             NameLine::Label(l) => match l.on_wire {
                 Some(off) => {
@@ -2348,7 +2353,7 @@ impl<'a> Layout<'a> {
                 let saved = self.save();
                 // Far enough apart that the two names do not meet.
                 let gap =
-                    crate::geom::snap((font::width(self.net_name(net)) + font::width("PWR_FLAG")) / 2.0 + 1.5, PITCH);
+                    crate::geom::snap((font::width(self.net_label(net)) + font::width("PWR_FLAG")) / 2.0 + 1.5, PITCH);
                 if self.try_power(net, p, natural, false, pin, Stub::straight(p, Side::Right, 0.0)) {
                     let q2 = q(step(p, Side::Right, gap));
                     if self.try_power(net, q2, Side::Top, true, pin, Stub::straight(p, Side::Right, gap)) {

@@ -258,7 +258,7 @@ fn scene(board: &Board, prims: &[Prim], members: &BTreeMap<String, Vec<String>>)
                 let mut pins = Vec::new();
                 for i in 0..sym.pins.len() {
                     let pg = crate::layout::pin_geo(sym, i, s.at, o);
-                    let net = sym.pins[i].net.map(|n| board.net(n).name.clone());
+                    let net = sym.pins[i].net.map(|n| board.net(n).label.clone());
                     if let Some(n) = &net {
                         points.push((pg.end, n.clone()));
                     }

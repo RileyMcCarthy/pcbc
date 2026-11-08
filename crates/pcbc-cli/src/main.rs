@@ -25,6 +25,10 @@ const PLACE_SCHEMA: &str = "pcbc.place/1";
 const JUDGE_SCHEMA: &str = "pcbc.judge/1";
 /// The version of `pcbc route --json`'s shape.
 const ROUTE_SCHEMA: &str = "pcbc.route/1";
+/// The version of `pcbc draw --json`'s shape.
+const DRAW_SCHEMA: &str = "pcbc.draw/1";
+/// The version of `pcbc rip --json`'s shape.
+const RIP_SCHEMA: &str = "pcbc.rip/1";
 
 #[derive(Parser)]
 #[command(name = "pcbc", version, about = "PCBs from a physics spec, checked by validated tools")]
@@ -94,6 +98,53 @@ enum Command {
         /// Only this net's findings and open items.
         #[arg(long)]
         net: Option<String>,
+    },
+    /// Draw copper (the AI's router): each polyline's points snapped as a guide (pads to their centres, the rest to the
+    /// 0.05 mm grid, every leg made 0/45/90 with straight pad entries, a via at each layer change), every move a fact;
+    /// judged, refused only for what the snapped copper breaks; written into layout.core.star as Track and Via lines
+    /// under one route id (`NET-k`). `pcbc lang` gives the point grammar.
+    Draw {
+        board: PathBuf,
+        /// The net the copper is on.
+        net: String,
+        /// A polyline: `[LAYER:]POINT;POINT;...`, a point `x,y` (mm) or `REF.PAD`, `@LAYER` after a point to change layer
+        /// there, `|` between polylines. Repeatable.
+        #[arg(long, required = true)]
+        pts: Vec<String>,
+        /// The layer each polyline starts on that names none (default: its first pad's, one its link may use).
+        #[arg(long)]
+        layer: Option<String>,
+        /// A written width, mm (default: none written: the link's compiled width, or the fab's narrowest track off a
+        /// link).
+        #[arg(long)]
+        width: Option<f64>,
+        /// The compiled link the copper is (`FROM->TO` as `pcbc judge` lists it); default: the link whose two stations
+        /// are the polyline's end pads.
+        #[arg(long)]
+        link: Option<String>,
+        /// A written via drill, mm (default: the profile's via, or compile's larger drill for the link's current).
+        #[arg(long)]
+        via_drill: Option<f64>,
+        /// A written via land, mm.
+        #[arg(long)]
+        via_diameter: Option<f64>,
+        /// Judge and report; write nothing.
+        #[arg(long)]
+        dry: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove copper lines from layout.core.star: each target a line's id, a route id (`LED-1` takes every `LED-1.k`),
+    /// a link (`R1.2->D1.1`: every line with that link=) or a net (every copper line on it).
+    Rip {
+        board: PathBuf,
+        #[arg(required = true)]
+        targets: Vec<String>,
+        /// Report; write nothing.
+        #[arg(long)]
+        dry: bool,
+        #[arg(long)]
+        json: bool,
     },
     /// The route stage: place, judge the copper, write layout/<board>/routed/ (the board with its copper, planes and
     /// groups, the generated rules), and have KiCad fill and judge it: DRC with the rules, unconnected items, parity.
@@ -183,6 +234,10 @@ fn main() -> ExitCode {
         Command::Place { board, json, no_kicad } => place(&board, json, no_kicad),
         Command::Judge { board, json, net } => judge(&board, json, net.as_deref()),
         Command::Route { board, json, no_kicad } => route(&board, json, no_kicad),
+        Command::Draw { board, net, pts, layer, width, link, via_drill, via_diameter, dry, json } => {
+            draw(&board, DrawCall { net, pts, layer, width, link, via_drill, via_diameter, dry }, json)
+        }
+        Command::Rip { board, targets, dry, json } => rip(&board, &targets, dry, json),
         Command::Verify { .. } => not_yet("verify", "6"),
         Command::Fab { .. } => not_yet("fab", "7"),
         Command::Build { .. } => not_yet("build", "2-7"),
@@ -812,4 +867,114 @@ fn route(board: &Path, json: bool, no_kicad: bool) -> ExitCode {
     } else {
         ExitCode::from(1)
     }
+}
+
+/// `pcbc draw`'s arguments.
+struct DrawCall {
+    net: String,
+    pts: Vec<String>,
+    layer: Option<String>,
+    width: Option<f64>,
+    link: Option<String>,
+    via_drill: Option<f64>,
+    via_diameter: Option<f64>,
+    dry: bool,
+}
+
+fn exit(ok: bool) -> ExitCode {
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+/// A usage error as one fact, in the command's shape.
+fn usage_fact(schema: &str, fact: Fact, json: bool) -> ExitCode {
+    if json {
+        print_json(&serde_json::json!({ "schema": schema, "ok": false, "facts": [fact] }));
+    } else {
+        print_facts(std::slice::from_ref(&fact));
+    }
+    ExitCode::from(2)
+}
+
+/// `pcbc draw`: the AI's router (`pcbc_stage::draw::draw`).
+fn draw(board: &Path, call: DrawCall, json: bool) -> ExitCode {
+    let nm = |v: f64| pcbc_model::layout::nm(v);
+    let mut polylines = Vec::new();
+    for p in &call.pts {
+        match pcbc_judge::draw::parse_pts(p) {
+            Ok(mut v) => polylines.append(&mut v),
+            Err(e) => return usage_fact(DRAW_SCHEMA, Fact::error("draw.input", format!("--pts {p:?}: {e}")), json),
+        }
+    }
+    let link = match call.link.as_deref().map(|k| pcbc_model::copper::LinkKey::parse(k).ok_or(k)) {
+        None => None,
+        Some(Ok(k)) => Some(k),
+        Some(Err(k)) => return usage_fact(DRAW_SCHEMA, Fact::error("draw.input", format!("--link {k:?} is not FROM->TO, a compiled link's key")), json),
+    };
+    let args = pcbc_stage::draw::DrawArgs {
+        request: pcbc_judge::draw::Request {
+            net: call.net.clone(),
+            polylines,
+            layer: call.layer,
+            width: call.width.map(nm),
+            link,
+            via_drill: call.via_drill.map(nm),
+            via_diameter: call.via_diameter.map(nm),
+        },
+        dry: call.dry,
+    };
+    let run = pcbc_stage::draw::draw(board, BUILD, &args);
+    let ok = run.ok();
+    if json {
+        let mut doc = serde_json::to_value(&run).unwrap_or_default();
+        doc["schema"] = serde_json::json!(DRAW_SCHEMA);
+        doc["ok"] = serde_json::json!(ok);
+        doc["board"] = serde_json::json!(board.display().to_string());
+        doc["net"] = serde_json::json!(call.net);
+        doc["dry"] = serde_json::json!(call.dry);
+        doc["summary"] = summary(&run.facts);
+        print_json(&doc);
+    } else {
+        print_facts(&run.facts);
+        for l in &run.lines {
+            println!("{} {l}", if run.written { "wrote" } else { "would write" });
+        }
+        let links = |v: &[pcbc_judge::Open]| v.iter().filter(|o| o.link.is_some()).count();
+        println!(
+            "{}: open on {} {} -> {} ({} link(s) -> {}){}",
+            run.route.as_deref().unwrap_or("draw"),
+            call.net,
+            run.open_before.len(),
+            run.open_after.len(),
+            links(&run.open_before),
+            links(&run.open_after),
+            if run.closed.is_empty() { String::new() } else { format!("; closed {}", run.closed.join(", ")) }
+        );
+        println!("ms {:?}", run.ms);
+        tail(ok, &run.facts, None);
+    }
+    exit(ok)
+}
+
+/// `pcbc rip`: copper lines out of layout.core.star (`pcbc_stage::draw::rip`).
+fn rip(board: &Path, targets: &[String], dry: bool, json: bool) -> ExitCode {
+    let run = pcbc_stage::draw::rip(board, BUILD, targets, dry);
+    let ok = run.ok();
+    if json {
+        let mut doc = serde_json::to_value(&run).unwrap_or_default();
+        doc["schema"] = serde_json::json!(RIP_SCHEMA);
+        doc["ok"] = serde_json::json!(ok);
+        doc["board"] = serde_json::json!(board.display().to_string());
+        doc["dry"] = serde_json::json!(dry);
+        doc["summary"] = summary(&run.facts);
+        print_json(&doc);
+    } else {
+        print_facts(&run.facts);
+        println!("open on the nets touched: {} -> {}", run.open_before.len(), run.open_after.len());
+        tail(ok, &run.facts, None);
+    }
+    exit(ok)
 }

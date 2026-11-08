@@ -284,7 +284,7 @@ pub fn run_with(board: &Path, opts: &Options, version: &str, build: &str, judge_
         let sheet = l.sch.power.as_ref().map(|p| {
             pcbc_sch::draw(&pcbc_sch::Inputs { design: &l.design, core: &l.sch.core, power: [&p.ground, &p.supply, &p.flag], title: &l.title })
         });
-        let names = sheet.as_ref().map(|s| pcbc_sch::kicad_net_names(&s.prims));
+        let names = sheet.as_ref().map(|s| pcbc_sch::kicad_net_names(&s.prims, &l.design));
         let out = pcbc_place::place(&place_input(&l, names.clone()));
         facts.extend(out.facts.iter().cloned());
         write_cache(&cache_path(board, &l.title), &placement_key(&l, build), &{
@@ -345,7 +345,8 @@ pub fn run_with(board: &Path, opts: &Options, version: &str, build: &str, judge_
                         *bytes = dru.clone().into_bytes();
                     }
                 }
-                let (kf, report, t) = judge_files(&files, &prims, sheet.is_some(), jj, Judged::Route);
+                let (mut kf, report, t) = judge_files(&files, &prims, sheet.is_some(), jj, Judged::Route);
+                crate::place::design_names(&mut kf, &names);
                 kicad.ran = report.checked;
                 kicad.unconnected = report.unconnected;
                 let back: BTreeMap<String, String> = names.iter().map(|(k, v)| (v.clone(), k.clone())).collect();

@@ -124,6 +124,26 @@ pub fn judge(out: &pcbc_place::Output, sheet: Option<&pcbc_sch::Output>, j: &dyn
     judge_files(&board_files(out, sheet), &out.prims, sheet.is_some(), j, Judged::Place)
 }
 
+/// KiCad's net names in KiCad's findings read back as the design's (`names`: the design's name → KiCad's, a label's
+/// `/NAME`, a Pair member's KiCad pair name), so every report names the design's nets (direction §0.7).
+pub fn design_names(facts: &mut [Fact], names: &BTreeMap<String, String>) {
+    let back: Vec<(String, String)> = names.iter().filter(|(d, k)| d != k).map(|(d, k)| (k.clone(), d.clone())).collect();
+    let map = |s: &mut String| {
+        for (k, d) in &back {
+            for (o, c) in [('[', ']'), ('(', ')')] {
+                let from = format!("{o}{k}{c}");
+                if s.contains(&from) {
+                    *s = s.replace(&from, &format!("{o}{d}{c}"));
+                }
+            }
+        }
+    };
+    for f in facts {
+        map(&mut f.message);
+        f.items.iter_mut().for_each(map);
+    }
+}
+
 /// KiCad's judgement of a board's files: each DRC violation a fact of `stage` (KiCad's severity; a silk limit an
 /// error), each parity finding one, and for a routed board each unconnected item an error (`route.unconnected`: no
 /// board ships open); a placed board counts them (no copper yet).
@@ -314,7 +334,7 @@ pub fn run(board: &Path, opts: &Options, version: &str, build: &str) -> PlaceRun
             core: &l.layout.core,
             title: &l.title,
             fiducial_land: fiducial_land(&l.design),
-            net_names: sheet.as_ref().map(|s| pcbc_sch::kicad_net_names(&s.prims)),
+            net_names: sheet.as_ref().map(|s| pcbc_sch::kicad_net_names(&s.prims, &l.design)),
             objective: None,
         });
         facts.extend(out.facts.iter().cloned());
@@ -323,7 +343,8 @@ pub fn run(board: &Path, opts: &Options, version: &str, build: &str) -> PlaceRun
             match KicadCli::find() {
                 Err(f) => facts.push(*f),
                 Ok(cli) => {
-                    let (jf, report, t) = judge(&out, sheet.as_ref(), &cli);
+                    let (mut jf, report, t) = judge(&out, sheet.as_ref(), &cli);
+                    design_names(&mut jf, &out.placed.net_names);
                     facts.extend(jf);
                     kicad = report;
                     tools = t;

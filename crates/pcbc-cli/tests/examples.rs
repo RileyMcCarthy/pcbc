@@ -387,3 +387,43 @@ fn part_pins_lists_a_parts_pins() {
     let text = String::from_utf8_lossy(&text.stdout);
     assert!(text.contains("VIN: pads") && text.contains("role power_in"), "{text}");
 }
+
+/// `pcbc draw` and `pcbc rip` speak JSON in their shapes and exit 0 on success, 1 on a refusal or a target naming
+/// nothing, 2 on a request draw cannot read (docs/rust-architecture.md §25).
+#[test]
+fn draw_and_rip_speak_json_and_exit_by_their_result() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/blinky");
+    let dir = std::env::temp_dir().join(format!("pcbc-cli-draw-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("components/KENTO")).unwrap();
+    for f in ["blinky.star", "layout.core.star"] {
+        std::fs::copy(root.join(f), dir.join(f)).unwrap();
+    }
+    let part = root.join("components/KENTO/KT-0603R");
+    std::fs::create_dir_all(dir.join("components/KENTO/KT-0603R")).unwrap();
+    for e in std::fs::read_dir(&part).unwrap() {
+        let e = e.unwrap();
+        std::fs::copy(e.path(), dir.join("components/KENTO/KT-0603R").join(e.file_name())).unwrap();
+    }
+    let board = dir.join("blinky.star");
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_pcbc")).args(args).output().expect("run pcbc");
+        (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let b = board.to_str().unwrap();
+    let (code, out) = run(&["draw", b, "LED", "--pts", "R1.2;D1.1", "--json"]);
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((code, &doc["schema"], &doc["ok"], &doc["route"]), (0, &serde_json::json!("pcbc.draw/1"), &serde_json::json!(true), &serde_json::json!("LED-1")), "{doc:#}");
+    assert!(doc["lines"][0].as_str().unwrap().starts_with("Track(\"LED\", id=\"LED-1.1\""));
+    let (code, out) = run(&["draw", b, "LED", "--pts", "R1.2;0.05,0", "--json"]);
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((code, &doc["refused"]), (1, &serde_json::json!(true)), "{doc:#}");
+    let (code, out) = run(&["draw", b, "LED", "--pts", "R1.2;nowhere", "--json"]);
+    assert_eq!(code, 2, "{out}");
+    let (code, out) = run(&["rip", b, "LED-1", "--json"]);
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((code, &doc["schema"], doc["removed"].as_array().unwrap().len()), (0, &serde_json::json!("pcbc.rip/1"), 1), "{doc:#}");
+    let (code, _) = run(&["rip", b, "LED-1"]);
+    assert_eq!(code, 1, "nothing left to rip");
+    let _ = std::fs::remove_dir_all(&dir);
+}

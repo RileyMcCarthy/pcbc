@@ -5,6 +5,7 @@
 //! budget, the junction and tee rules, slivers, and what is open. Incremental: an edit re-judges only what it touches,
 //! and equals a full judgement. It also writes the copper's KiCad rules (`dru`) and the copper verdicts (`verdicts`).
 
+pub mod draw;
 pub mod dru;
 pub mod judge;
 pub mod lines;
@@ -19,3 +20,5 @@ pub use topology::{LinkState, Open};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod draw_tests;

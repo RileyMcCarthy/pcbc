@@ -106,7 +106,8 @@ pub fn judge(out: &pcbc_sch::Output, j: &dyn SheetJudge) -> Judged {
     let mut report = KicadReport { checked: true, ..Default::default() };
     match j.netlist(&files) {
         Ok(actual) => {
-            let diffs = pcbc_sch::compare_netlists(&out.expected, &actual);
+            let printed: BTreeMap<String, String> = out.board.nets.iter().filter(|n| n.label != n.name).map(|n| (n.name.clone(), n.label.clone())).collect();
+            let diffs = pcbc_sch::compare_netlists(&out.expected, &actual, &printed);
             report.netlist = Some(if diffs.is_empty() { "equal" } else { "differs" }.into());
             facts.extend(diffs);
         }
@@ -139,6 +140,9 @@ pub fn judge(out: &pcbc_sch::Output, j: &dyn SheetJudge) -> Judged {
         }
         Err(f) => facts.push(*f),
     }
+    // KiCad's names (a label's `/NAME`, a Pair member's KiCad pair name) read back as the design's.
+    let names: BTreeMap<String, String> = out.board.nets.iter().filter(|n| n.kind == pcbc_sch::net::Kind::Signal).map(|n| (n.name.clone(), format!("/{}", n.label))).collect();
+    crate::place::design_names(&mut facts, &names);
     Judged { facts, readability, report, tools }
 }
 

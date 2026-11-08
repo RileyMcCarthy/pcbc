@@ -687,6 +687,12 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
             roots.entry(uf.find(*k)).or_default().push(j.scene.name(*p));
         }
     }
+    // The plane is a piece of its net: a pour nothing of the net reaches is copper KiCad finds unconnected (blinky's GND
+    // on B.Cu with its one pad on F.Cu, measured: no pad pair is apart, and KiCad reports the zone unconnected).
+    if net.plane && !pads.is_empty() {
+        let plane = format!("the {net_name} plane on {}", n.plane(net_name).join(", "));
+        roots.entry(uf.find(idx.len())).or_default().push(plane);
+    }
     let covered = |p: &String| path_links.iter().any(|l| n.links[*l].station_pads().contains(p) || n.tees.iter().any(|t| t.pads.contains(p) && t.leads.contains(l)));
     // A net whose every pad is a station of its Paths is reported by its links; any other net in pieces by itself.
     let by_links = !path_links.is_empty() && roots.values().flatten().all(covered);

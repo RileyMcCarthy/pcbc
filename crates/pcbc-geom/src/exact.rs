@@ -247,6 +247,18 @@ impl Shape {
     pub fn contains(&self, p: Pt) -> bool {
         dist_cmp(&self.core, &Core::Point(p), self.r) != Ordering::Greater
     }
+
+    /// `p` lies in the shape's interior, not on its boundary: nearer the core than the radius, or, with no radius,
+    /// strictly inside every edge of a polygon of some area. A leg leaving a point on the boundary outward does not run
+    /// inside (`runs_inside`), so `pcbc draw` ends a pad's axis stub at the first point this is false.
+    pub fn holds_strictly(&self, p: Pt) -> bool {
+        if self.r > 0 {
+            return dist_cmp(&self.core, &Core::Point(p), self.r) == Ordering::Less;
+        }
+        let Core::Poly(v) = &self.core else { return false };
+        let sign = area2(v).signum();
+        sign != 0 && v.len() >= 3 && (0..v.len()).all(|i| sign * orient(v[i], v[(i + 1) % v.len()], p) > 0)
+    }
 }
 
 /// A fraction n/d with d > 0.
@@ -412,5 +424,19 @@ mod tests {
         assert!(pad.contains((0, 0)) && pad.contains((MM, MM / 2)) && !pad.contains((MM + 1, 0)));
         let o = Shape::point((0, 0), 5);
         assert!(o.contains((3, 4)) && !o.contains((3, 5)));
+    }
+
+    /// The interior excludes the boundary, for a bare polygon (either way round) and a swept core.
+    #[test]
+    fn holds_strictly_is_open() {
+        let pad = rect(0, 0, MM, MM);
+        let back = Shape::poly(vec![(0, MM), (MM, MM), (MM, 0), (0, 0)], 0);
+        for p in [&pad, &back] {
+            assert!(p.holds_strictly((1, 1)) && !p.holds_strictly((0, MM / 2)) && !p.holds_strictly((MM, MM)) && !p.holds_strictly((MM + 1, 0)));
+        }
+        let o = Shape::point((0, 0), 5);
+        assert!(o.holds_strictly((3, 3)) && !o.holds_strictly((3, 4)));
+        let rr = Shape::poly(vec![(0, 0), (MM, 0), (MM, MM), (0, MM)], 10);
+        assert!(rr.holds_strictly((MM + 9, 0)) && !rr.holds_strictly((MM + 10, MM / 2)));
     }
 }

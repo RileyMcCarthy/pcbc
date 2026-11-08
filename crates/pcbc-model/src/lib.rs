@@ -13,6 +13,7 @@ pub mod geom;
 pub mod layout;
 pub mod num;
 pub mod orient;
+pub mod pairs;
 pub mod placed;
 pub mod part;
 pub mod prim;

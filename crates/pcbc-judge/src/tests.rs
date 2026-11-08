@@ -67,15 +67,15 @@ Place("U4", at=(5, 20))
 Place("J1", at=(20, 20))
 "#;
 
-struct Board {
-    design: Design,
-    compiled: Option<pcbc_model::compiled::Compiled>,
+pub(crate) struct Board {
+    pub(crate) design: Design,
+    pub(crate) compiled: Option<pcbc_model::compiled::Compiled>,
     verdicts: Vec<pcbc_model::Verdict>,
     placed: PlacedBoard,
     dir: PathBuf,
 }
 
-fn load(extra: &str) -> Board {
+pub(crate) fn load(extra: &str) -> Board {
     let dir = std::env::temp_dir().join(format!("pcbc-judge-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
     let _ = std::fs::remove_dir_all(&dir);
     for (name, text) in [
@@ -115,13 +115,13 @@ fn load(extra: &str) -> Board {
 }
 
 impl Board {
-    fn core(&self, copper: &str) -> LayoutCore {
+    pub(crate) fn core(&self, copper: &str) -> LayoutCore {
         let l = pcbc_lang::layout_from_text(&self.dir, &format!("{PLACES}{copper}"));
         assert!(l.facts.iter().all(|f| !f.is_error()), "{:?}", l.facts);
         l.core
     }
 
-    fn judge(&self, copper: &str) -> Judge {
+    pub(crate) fn judge(&self, copper: &str) -> Judge {
         Judge::new(&self.design, self.compiled.as_ref(), &self.placed, &self.core(copper))
     }
 
@@ -139,11 +139,11 @@ fn has(facts: &[Fact], code: &str) -> bool {
 }
 
 /// The links left open.
-fn open_links(j: &Judge) -> Vec<String> {
+pub(crate) fn open_links(j: &Judge) -> Vec<String> {
     j.open().into_iter().filter_map(|o| o.link).collect()
 }
 
-fn errors_of<'a>(facts: &'a [Fact], code: &str) -> Vec<&'a Fact> {
+pub(crate) fn errors_of<'a>(facts: &'a [Fact], code: &str) -> Vec<&'a Fact> {
     facts.iter().filter(|f| f.code == code && f.is_error()).collect()
 }
 

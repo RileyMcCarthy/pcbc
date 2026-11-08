@@ -6,6 +6,7 @@
 //! Step 3 brings the sheet (`sch`), step 4 the placement (`place`).
 
 pub mod copper;
+pub mod draw;
 pub mod files;
 pub mod place;
 pub mod sch;

@@ -1,6 +1,6 @@
 //! KiCad text ⇄ values: the S-expression reader (with each list's bytes) and a value writer, exact decimals and
-//! angles, the readers for symbols (pins, and the drawing the sheet needs) and footprints (pads), byte-range edits
-//! (`patch`), and the schematic sheet's writer and decompiler (step 3).
+//! angles, the readers for symbols (pins, and the drawing the sheet needs) and footprints (pads), the project file
+//! (`project`), byte-range edits (`patch`), and the schematic sheet's writer and decompiler (step 3).
 
 pub mod board;
 mod call;
@@ -8,6 +8,7 @@ pub mod dec;
 pub mod dru;
 pub mod footprint;
 pub mod patch;
+pub mod project;
 pub mod sexp;
 pub mod sheet;
 pub mod silk;

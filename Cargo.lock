@@ -1141,6 +1141,7 @@ name = "pcbc-kicad"
 version = "0.1.0"
 dependencies = [
  "pcbc-model",
+ "serde_json",
 ]
 
 [[package]]

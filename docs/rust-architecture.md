@@ -2574,9 +2574,13 @@ centre and angle and every drawing point equals KiCad's own.
 
 **The project file** (`pcbc_kicad::project`). `Project::parse` reads `.kicad_pro` JSON; typed views give the net
 classes, patterns and assignments, `design_settings.rules`, the DRC and ERC severities and exclusions; `replace` puts
-a whole key at a JSON pointer; `text` writes sorted keys with two-space indentation, which is KiCad's own form (a
-KiCad-saved project reads back to its own bytes). A length is a JSON number of millimetres, held exactly as nm when it
-has at most six decimals and refused otherwise.
+a whole key at a JSON pointer; `text` writes sorted keys with two-space indentation and a final newline, KiCad's own
+form. The two corpus projects KiCad saved (buck kicad-r1 and limits-r2) read back to their own bytes; the other ten,
+written by other hands (unsorted keys, or no final newline), are rewritten in that form with every value unchanged.
+A length is a JSON number of millimetres, read from its written text (serde_json's `arbitrary_precision`, set by
+pcbc-kicad itself so every build agrees): held exactly as nm when it has at most six decimals, refused otherwise, never
+rounded. A view refuses an entry of the wrong shape (a class with no name, a severity that is no string)
+rather than leave it out.
 
 **Edits** (`pcbc_kicad::patch`). `apply(text, edits)` replaces byte ranges of the original text: edits in order of
 their start, insertions at one point in the order given, an overlap refused.

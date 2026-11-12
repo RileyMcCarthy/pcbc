@@ -2434,8 +2434,9 @@ project dir ── project::read ──► the files, each with its sha-256 ─�
 
 `decompile` reads back only footprints whose body equals pcbc's own library footprint, so it cannot read a model's
 board. It parks with the pipeline (§25.12). The new reader accepts any KiCad 9 or 10 board as placed:
-`pcb::read(text, file) -> Result<KicadBoard, Box<Fact>>`. Only text that is not a `(kicad_pcb …)` S-expression is the
-`Err` (one `kicad.malformed`); everything else reads, with its facts on the board.
+`pcb::read(text, file) -> Result<KicadBoard, Box<Fact>>`. Only text KiCad could not have written as a board is the `Err`
+(one `kicad.malformed`): not one `(kicad_pcb …)` S-expression, no whole-number `(version …)`, or a board-level field
+KiCad writes once (`setup`, `layers`, `general`, …) written twice. Everything else reads, with its facts on the board.
 
 **Parsing and numbers.**
 - `sexp::parse` builds the tree. It is iterative and safe on untrusted text.
@@ -2443,13 +2444,18 @@ board. It parks with the pipeline (§25.12). The new reader accepts any KiCad 9 
   `Sexp::indexed_children` gives a list's children with their indices into it, and `sexp::Lines` turns a byte into its
   line. Every object then carries its `Loc` (line and bytes), its uuid, and `patch` can edit it. The `Sexp` type is
   unchanged.
-- `pcbc_kicad::dec`: `Dec` is an exact decimal (i64 units, a scale, no trailing zero, so equal values are equal);
-  `Sexp::nm` reads KiCad's decimal text straight to i64 nm, never through f64. A coordinate with more than six decimals
-  is `kicad.unmapped` and its object is not read; text that is no decimal (an exponent, a word) is `kicad.malformed`.
-  Ratios and dielectric constants stay `Dec`: KiCad 9 writes `roundrect_rratio 0.2173913043`.
-- `Angle` is an exact decimal of degrees, normalised mod 360 (the corpus writes both −90 and 270), with `+`, `−` and
-  negation. `Angle::turn` turns a point as KiCad does (y down, counter-clockwise on screen): exact on a quarter turn,
-  otherwise rounded to the nanometre KiCad itself stores.
+- `pcbc_kicad::dec`: `Dec` is an exact decimal (i64 units, at most 18 places, no trailing zero, so equal values are
+  equal); `Sexp::nm` reads KiCad's decimal text straight to i64 nm, never through f64. A coordinate with more than six
+  decimals is `kicad.unmapped` and its object is not read; text that is no number (a word, a lone point) is
+  `kicad.malformed`. Ratios and dielectric constants stay `Dec`: KiCad 9 writes `roundrect_rratio 0.2173913043`.
+- KiCad writes an angle as C's `%.10g`, so a small one carries an exponent: pcbnew 10.0.6 writes `5e-05`,
+  `1.234567891e-08`, and `360` for −1e-12 (`tests/fixtures/kicad_numbers`, `pcb::kicad_writes_its_numbers_so`). The
+  exponent form is read exactly, for every number. A value with more than 18 places is finer than the reader holds:
+  `kicad.unmapped`, its object not read.
+- `Angle` is an exact decimal of degrees (i128 units, the places of the `Dec` it came from), normalised mod 360 (the
+  corpus writes both −90 and 270), with `+`, `−` and negation. An i128 holds 360 · 10^18 and any sum of two such, so
+  angle arithmetic cannot overflow. `Angle::turn` turns a point as KiCad does (y down, counter-clockwise on screen):
+  exact on a quarter turn, otherwise rounded to the nanometre KiCad itself stores.
 - A pad's angle on the board is absolute. Its local angle is the board angle minus the footprint's angle; its
   position is already local. `KFootprint::to_board` moves a point of the written frame onto the board.
 
@@ -2478,12 +2484,27 @@ table, or a written name that disagrees with it, is `kicad.malformed`.
 **Closed field lists** (`pcb::kinds`).
 - Every object kind lists the bare words it may carry, the fields it maps, and the fields it ignores with the reason
   no verdict reads them (`pcbplotparams`, `embedded_fonts`, `pinfunction`/`pintype`, fill parameters, via protection,
-  `hatch`, …). Nested kinds (a pad's drill, options and primitives; a zone's fill, keepout and polygons; the stackup's
-  layers) are checked to their leaves.
+  `hatch`, …). The kinds listed as nested (a pad's drill, options and primitives; a zone's fill, keepout and polygons;
+  the stackup and its layers; a KiCad 9 net-table entry) are checked to their leaves. A field read whole (a property,
+  a model path, `tenting`, a layer list) is checked for what it names, not field by field.
+- Each kind also lists the fields KiCad writes more than once (a footprint's pads and properties, a zone's polygons).
+  Any other field written twice is `kicad.malformed` and its object is not read: KiCad writes it once, and reads the
+  last of several (pcbnew 10.0.6 reads a segment with two widths by the second), so the reader does not choose.
 - An unknown field on a copper object (pad, track, via, copper zone, a drawing on a copper layer) is `kicad.unmapped`,
-  an error, at the field's own line. The verdicts that read that object are not checked.
-- Text on a copper layer (`gr_text`, `fp_text`, their boxes) is copper the reader does not map: the same error. A zone
-  inside a footprint is not mapped either: an error when it is copper, a warning when it is a rule area.
+  an error, at the field's own line. The verdicts that read that object are not checked. An unknown object on the
+  board or in a footprint is an error when it lies on a layer the reader maps (a copper layer or Edge.Cuts).
+- Objects the reader knows and does not map (text and its boxes, dimensions, targets, tables, barcodes, images,
+  points, Bézier curves) are the same error on a layer it maps: kicad-cli 10.0.6 plots a dimension, a target, board
+  text and a visible footprint Reference on F.Cu. Footprint text and properties marked hidden are not plotted (the
+  same run plots no hidden Reference), so they are no fact. Off those layers these objects are not read. A zone inside
+  a footprint is not mapped either: an error when it is copper, a warning when it is a rule area.
+- A footprint that cannot be read takes its pads with it: that is an error when it holds a pad or copper, whatever its
+  fault.
+- Copper KiCad would not write is `kicad.malformed` and not read: a track or via on a layer that is not one of the
+  board's copper layers, a zone on an undeclared copper layer, a negative width or size, `(drill W H)` without `oval`
+  (pcbnew reads it as a round hole of two sizes), an oval drill without two sizes, a chamfer word that names no corner.
+- A custom pad written without `options` has KiCad's defaults: a circular anchor and an outline clearance (pcbnew
+  10.0.6 saves such a pad with `(anchor circle)`).
 - An unknown field anywhere else is the same code as a warning.
 - The twelve boards read with no fact at all. The 228-part waist board's `embedded_files` (on 203 footprints and the
   board) is a file embedded for 3D display, listed as ignored with that reason, so the waist board reads with no
@@ -2536,12 +2557,14 @@ own.
   (`board_pads_are_their_library_pads_exactly`).
 
 **Speed and connectivity.**
-- The reader (parse, spans, the board, its outline) takes 1.1–3.2 ms per corpus board (release build, median of 21).
-  Copper normalisation (splits and chains) and the contact graph are the scene's (§25.5–§25.6); the prototype measured
-  read, normalisation and the contact graph together at 9–15 ms.
+- The reader (parse, spans, the board, its outline) takes 1.2–3.8 ms per corpus board (release build, median of 21).
+  Copper normalisation (splits and chains) and the contact graph are the scene's (§25.5–§25.6), built in step 2 of
+  §25.17; the prototype measured read, normalisation and the contact graph together at 9–15 ms. The 15 ms budget is
+  therefore met in two parts: the reader's share is measured here, and the whole is accepted when the scene exists.
 - Real boards: the KiCad 9 MaD_Edge board (3.2 MB; 280 footprints, 764 pads, 1,675 tracks, 355 vias, 36 fills of
-  30,632 vertices) reads in 48 ms; the KiCad 10 MaD_Edge_v2 board (306 footprints, 1,047 pads, unrouted) in 20 ms; the
-  waist board (228 footprints, 732 pads, unrouted) in 16 ms. A prototype measured 0.15 s for the whole process on the
+  30,632 vertices) reads in 57 ms; the KiCad 10 MaD_Edge_v2 board (306 footprints, 1,047 pads, unrouted) in 22 ms; the
+  waist board (228 footprints, 732 pads, unrouted) in 18 ms. Each reads with no fact but the waist board's
+  `kicad.outline_open` (it draws no Edge.Cuts). A prototype measured 0.15 s for the whole process on the
   first.
 - Every net on all twelve boards is one piece, which agrees with KiCad's zero unconnected items.
 
@@ -3425,7 +3448,8 @@ Phase 1 is all of verify v1: DECISION items 1–4, and every verdict the six see
 **Builder A acceptance:**
 - All twelve corpus boards read with zero `kicad.unmapped`. The waist board reads with none either (`embedded_files`
   is listed as ignored, with its reason). `decimals_are_exact` and the KiCad 9 fixture pass.
-- Read, normalisation and the contact graph take ≤ 15 ms per corpus board. The whole fast path takes ≤ 0.5 s on the
+- Read, normalisation and the contact graph take ≤ 15 ms per corpus board, accepted in two parts: after step 1 the
+  reader alone (measured 1.2–3.8 ms, §25.3), after step 2 the whole. The whole fast path takes ≤ 0.5 s on the
   244-part board.
 - Every net on all twelve boards is one piece.
 - Station order equals the re-measure on all six buck boards (§25.6).

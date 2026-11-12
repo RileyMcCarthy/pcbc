@@ -253,12 +253,20 @@ pub struct PadGeom {
 /// KiCad's order of a pad's corners, the order it writes `(chamfer …)` in.
 const CORNERS: [&str; 4] = ["top_left", "top_right", "bottom_left", "bottom_right"];
 
-/// Chamfered corners as a set, in KiCad's order.
+/// Chamfered corners (each one of `CORNERS`) as a set, in KiCad's order.
 fn corner_set(words: Vec<String>) -> Vec<String> {
     let mut w = words;
-    w.sort_by_key(|c| CORNERS.iter().position(|k| k == c).unwrap_or(CORNERS.len()));
+    w.sort_by_key(|c| CORNERS.iter().position(|k| k == c));
     w.dedup();
     w
+}
+
+/// A size or width is not negative: KiCad draws none.
+fn positive(v: Nm, field: &str) -> R<Nm> {
+    if v < 0 {
+        return Err(Bad::new(field, format!("{} mm is negative", Dec::from_nm(v))));
+    }
+    Ok(v)
 }
 
 /// One field in which two pads differ, with both values as KiCad writes them.
@@ -630,7 +638,7 @@ impl Bad {
     }
 
     fn dec(field: &str, e: DecError) -> Bad {
-        Bad { field: field.to_string(), why: e.to_string(), finer: e == DecError::FinerThanNm }
+        Bad { field: field.to_string(), why: e.to_string(), finer: e.is_finer() }
     }
 }
 
@@ -794,12 +802,41 @@ struct Reader<'a> {
     /// KiCad 9's net table: number → name.
     net_table: HashMap<String, String>,
     nets: Vec<String>,
+    /// The board's copper layers, in stack order.
+    copper: Vec<String>,
 }
 
-/// One field a kind does not list, and the line it is on.
+/// One field a kind does not list, the line it is on, and whether it is copper.
 struct Unmapped {
     path: String,
     line: u32,
+    copper: bool,
+}
+
+/// What an audit found: the fields no list names, and the single fields written more than once (with the count).
+#[derive(Default)]
+struct Audit {
+    unmapped: Vec<Unmapped>,
+    twice: Vec<(String, usize)>,
+}
+
+/// The layer that text, a drawing or an unknown object lies on, when it is one the reader maps: a copper layer of the
+/// board (`*.Cu` and `F&B.Cu` name them all and the outer two) or Edge.Cuts.
+fn mapped_layer(node: &Sexp, copper: &[String]) -> Option<String> {
+    let mut named = words(node, "layers");
+    if let Some(l) = opt_text(node, "layer") {
+        named.insert(0, l);
+    }
+    named.into_iter().find(|l| l == "Edge.Cuts" || l == "*.Cu" || l == "F&B.Cu" || copper.contains(l))
+}
+
+/// Footprint text or a property marked hidden: `(hide yes)`, a bare `hide`, or either inside its `effects`.
+fn hidden(node: &Sexp) -> bool {
+    let says = |n: &Sexp| {
+        n.child("hide").is_some_and(|h| h.arg(0) != Some("no"))
+            || n.items().iter().any(|i| matches!(i, Sexp::Atom(a) if a == "hide"))
+    };
+    says(node) || node.child("effects").is_some_and(says)
 }
 
 impl<'a> Reader<'a> {
@@ -812,8 +849,10 @@ impl<'a> Reader<'a> {
         Some(Span::new(self.file, line, 1))
     }
 
-    /// Every field of `node` (index `idx`) and of its nested kinds that `kind` does not list.
-    fn audit(&self, node: &Sexp, idx: usize, kind: &Kind, path: &str, out: &mut Vec<Unmapped>) {
+    /// Every field of `node` (index `idx`) and of its nested kinds that `kind` does not list, and every single field
+    /// written more than once. An unknown object is copper when the object holding it is, or when it lies on a layer
+    /// the reader maps.
+    fn audit(&self, node: &Sexp, idx: usize, kind: &Kind, path: &str, copper: bool, out: &mut Audit) {
         let line = self.lines.line(self.spans[idx].start);
         let mut atoms = 0;
         for item in node.items().iter().skip(1) {
@@ -823,23 +862,34 @@ impl<'a> Reader<'a> {
             atoms += 1;
             let word = item.text().unwrap_or_default();
             if atoms > kind.positional && !kind.flags.contains(&word) {
-                out.push(Unmapped { path: format!("{path} {word:?}"), line });
+                out.unmapped.push(Unmapped { path: format!("{path} {word:?}"), line, copper });
             }
         }
+        let mut count: Vec<(&str, usize)> = Vec::new();
         for (ci, child) in node.indexed_children(idx) {
             let head = child.head().unwrap_or("()");
             match kind.field(head) {
-                Some(Use::Read) | Some(Use::Ignored(_)) => {}
-                Some(Use::Nested(k)) => self.audit(child, ci, k, &format!("{path}/{head}"), out),
-                None => {
-                    out.push(Unmapped { path: format!("{path}/{head}"), line: self.lines.line(self.spans[ci].start) })
+                Some(Use::Read) | Some(Use::Ignored(_)) | Some(Use::OffMapped(_)) => {}
+                Some(Use::Nested(k)) => self.audit(child, ci, k, &format!("{path}/{head}"), copper, out),
+                None => out.unmapped.push(Unmapped {
+                    path: format!("{path}/{head}"),
+                    line: self.lines.line(self.spans[ci].start),
+                    copper: copper || mapped_layer(child, &self.copper).is_some(),
+                }),
+            }
+            if kind.field(head).is_some() && !kind.repeats.contains(&head) {
+                match count.iter_mut().find(|(h, _)| *h == head) {
+                    Some((_, n)) => *n += 1,
+                    None => count.push((head, 1)),
                 }
             }
         }
+        out.twice.extend(count.into_iter().filter(|(_, n)| *n > 1).map(|(h, n)| (format!("{path}/{h}"), n)));
     }
 
-    /// Audit an object and turn what it does not map into facts: errors on copper, warnings elsewhere. Returns the
-    /// unmapped fields' paths.
+    /// Audit an object and turn what it does not map into facts: errors on copper, warnings elsewhere. Gives the
+    /// unmapped fields' paths, or the first single field written more than once: KiCad writes each once and reads the
+    /// last of several, so such an object is malformed and is not read.
     fn check(
         &mut self,
         node: &Sexp,
@@ -848,20 +898,55 @@ impl<'a> Reader<'a> {
         copper: bool,
         what: &str,
         uuid: Option<&str>,
-    ) -> Vec<String> {
-        let mut found = Vec::new();
-        self.audit(node, idx, kind, kind.name, &mut found);
-        for u in &found {
+    ) -> R<Vec<String>> {
+        let mut found = Audit::default();
+        self.audit(node, idx, kind, kind.name, copper, &mut found);
+        for u in &found.unmapped {
             let message = format!("{what} has {} that the reader does not map", u.path);
             let items = [what.to_string(), u.path.clone(), uuid.unwrap_or_default().to_string()];
-            let fact = if copper {
+            let fact = if u.copper {
                 Fact::error("kicad.unmapped", format!("{message}; the verdicts that read it are not checked"))
             } else {
                 Fact::warning("kicad.unmapped", message)
             };
             self.facts.push(fact.at(self.span(u.line)).items(items));
         }
-        found.into_iter().map(|u| u.path).collect()
+        if let Some((path, n)) = found.twice.first() {
+            return Err(Bad::new(path, format!("is written {n} times; KiCad writes it once")));
+        }
+        Ok(found.unmapped.into_iter().map(|u| u.path).collect())
+    }
+
+    /// An object the reader knows and does not map (text, an annotation, a curve): on a layer it maps, KiCad plots it
+    /// there, so it is `kicad.unmapped`, an error. Hidden footprint text is not plotted (kicad-cli 10.0.6 plots a
+    /// visible Reference on F.Cu and not a hidden one), so `hidden_is_undrawn` passes it.
+    fn off_mapped(&mut self, node: &Sexp, idx: usize, what: &str, hidden_is_undrawn: bool) {
+        if hidden_is_undrawn && hidden(node) {
+            return;
+        }
+        let Some(layer) = mapped_layer(node, &self.copper) else { return };
+        let line = self.loc(idx).line;
+        let head = node.head().unwrap_or_default().to_string();
+        self.facts.push(
+            Fact::error(
+                "kicad.unmapped",
+                format!(
+                    "{what} ({head} …) is on {layer}, a layer the reader maps, and the reader does not read it; the \
+                     verdicts that read {layer} are not checked"
+                ),
+            )
+            .at(self.span(line))
+            .items([what.to_string(), head, opt_text(node, "uuid").unwrap_or_default()]),
+        );
+    }
+
+    /// A layer a track or via names must be one of the board's copper layers.
+    fn copper_layer(&self, layer: &str) -> R<()> {
+        if self.copper.iter().any(|c| c == layer) {
+            Ok(())
+        } else {
+            Err(Bad::new("layer", format!("{layer:?} is not a copper layer of this board ({})", self.copper.join(" "))))
+        }
     }
 
     /// A value the reader cannot take: finer than a nanometre is `kicad.unmapped`, anything else `kicad.malformed`;
@@ -911,17 +996,26 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Read a board file. `file` names it in facts. Text that is not a KiCad board is one `kicad.malformed` fact; anything
-/// else reads, with its facts on the board.
+/// Read a board file. `file` names it in facts. Text KiCad could not have written as a board is one `kicad.malformed`
+/// fact: not one `(kicad_pcb …)` S-expression, no whole-number `(version …)`, or a board-level field that KiCad writes
+/// once written more than once. Anything else reads, with its facts on the board.
 pub fn read(text: &str, file: &str) -> Result<KicadBoard, Box<Fact>> {
-    let malformed = |line: u32, m: String| Box::new(Fact::error("kicad.malformed", m).at(Some(Span::new(file, line, 1))));
+    let malformed =
+        |line: u32, m: String| Box::new(Fact::error("kicad.malformed", m).at(Some(Span::new(file, line, 1))));
     let root = sexp::parse(text).map_err(|e| malformed(e.line, format!("not an S-expression: {}", e.message)))?;
     let spans = sexp::spans(text).map_err(|e| malformed(e.line, format!("not an S-expression: {}", e.message)))?;
     if root.head() != Some("kicad_pcb") {
         return Err(malformed(1, "not a KiCad board: the file's list is not (kicad_pcb …)".into()));
     }
-    let mut r =
-        Reader { file, spans, lines: Lines::new(text), facts: Vec::new(), net_table: HashMap::new(), nets: Vec::new() };
+    let mut r = Reader {
+        file,
+        spans,
+        lines: Lines::new(text),
+        facts: Vec::new(),
+        net_table: HashMap::new(),
+        nets: Vec::new(),
+        copper: Vec::new(),
+    };
     let top = root.indexed_children(0);
 
     let version_text = root.child("version").and_then(|v| v.arg(0)).unwrap_or_default().to_string();
@@ -983,35 +1077,40 @@ pub fn read(text: &str, file: &str) -> Result<KicadBoard, Box<Fact>> {
         }
     }
     board.copper = copper_stack(&board.layers);
+    r.copper = board.copper.clone();
 
-    r.check(&root, 0, &kinds::TOP, false, "the board", None);
+    r.check(&root, 0, &kinds::TOP, false, "the board", None)
+        .map_err(|b| malformed(1, format!("the board's ({} …) {}", b.field, b.why)))?;
     let mut outline_parts: Vec<(Graphic, Option<String>, u32)> = Vec::new();
     for (idx, node) in top {
         let head = node.head().unwrap_or("()");
         let line = r.loc(idx).line;
-        if !matches!(kinds::TOP.field(head), Some(Use::Read)) {
-            continue;
+        match kinds::TOP.field(head) {
+            Some(Use::Read) => {}
+            Some(Use::OffMapped(_)) => {
+                r.off_mapped(node, idx, &format!("the board's {head} at line {line}"), false);
+                continue;
+            }
+            _ => continue,
         }
         match head {
             "general" => {
-                r.check(node, idx, &kinds::GENERAL, false, "general", None);
-                match opt_nm(node, "thickness") {
+                let read =
+                    r.check(node, idx, &kinds::GENERAL, false, "general", None).and_then(|_| opt_nm(node, "thickness"));
+                match read {
                     Ok(t) => board.thickness = t.unwrap_or(0),
                     Err(b) => r.bad(b, "general", line, false),
                 }
             }
-            "setup" => {
-                r.check(node, idx, &kinds::SETUP, false, "setup", None);
-                match setup(node) {
-                    Ok((s, st)) => {
-                        board.setup = s;
-                        board.stackup = st;
-                    }
-                    Err(b) => r.bad(b, "setup", line, false),
+            "setup" => match r.check(node, idx, &kinds::SETUP, false, "setup", None).and_then(|_| setup(node)) {
+                Ok((s, st)) => {
+                    board.setup = s;
+                    board.stackup = st;
                 }
-            }
+                Err(b) => r.bad(b, "setup", line, false),
+            },
             "footprint" => {
-                if let Some(fp) = footprint(&mut r, node, idx, &board.copper) {
+                if let Some(fp) = footprint(&mut r, node, idx) {
                     for g in &fp.graphics {
                         if g.layer == "Edge.Cuts" {
                             outline_parts.push((g.graphic.map(|p| fp.to_board(p)), g.uuid.clone(), g.loc.line));
@@ -1036,17 +1135,15 @@ pub fn read(text: &str, file: &str) -> Result<KicadBoard, Box<Fact>> {
                 }
             }
             "gr_line" | "gr_rect" | "gr_circle" | "gr_arc" | "gr_poly" => {
-                if let Some(d) = drawing(&mut r, node, idx, &kinds::GR, &board.copper, "board drawing") {
+                if let Some(d) = drawing(&mut r, node, idx, &kinds::GR, "board drawing") {
                     if d.layer == "Edge.Cuts" {
                         outline_parts.push((d.graphic.clone(), d.uuid.clone(), d.loc.line));
                     }
                     board.drawings.push(d);
                 }
             }
-            "gr_text" | "gr_text_box" => text_on_copper(&mut r, node, idx, &board.copper, "board text"),
             "group" => {
-                r.check(node, idx, &kinds::GROUP, false, "group", None);
-                match flag(node, "locked") {
+                match r.check(node, idx, &kinds::GROUP, false, "group", None).and_then(|_| flag(node, "locked")) {
                     Ok(locked) => board.groups.push(KGroup {
                         name: node.arg(0).unwrap_or_default().to_string(),
                         uuid: opt_text(node, "uuid"),
@@ -1057,7 +1154,7 @@ pub fn read(text: &str, file: &str) -> Result<KicadBoard, Box<Fact>> {
                     Err(b) => r.bad(b, "group", line, false),
                 }
             }
-            // Read before this pass, or nothing to take (`version`, `generator`, `layers`, `net`).
+            // Read before this pass (`version`, `generator`, `generator_version`, `layers`).
             _ => {}
         }
     }
@@ -1136,22 +1233,19 @@ fn setup(node: &Sexp) -> R<(Setup, Option<Stackup>)> {
     Ok((s, stackup))
 }
 
-fn is_copper_layer(layer: &str, copper: &[String]) -> bool {
-    copper.iter().any(|c| c == layer)
-}
-
 /// A `gr_*` or `fp_*` drawing; copper when it is on a copper layer.
-fn drawing(r: &mut Reader, node: &Sexp, idx: usize, kind: &Kind, copper: &[String], what: &str) -> Option<KDrawing> {
+fn drawing(r: &mut Reader, node: &Sexp, idx: usize, kind: &Kind, what: &str) -> Option<KDrawing> {
     let loc = r.loc(idx);
     let layer = opt_text(node, "layer").unwrap_or_default();
-    let on_copper = is_copper_layer(&layer, copper);
+    let on_copper = r.copper.contains(&layer);
     let uuid = opt_text(node, "uuid");
     let what = format!("{what} at line {}", loc.line);
-    let unmapped = r.check(node, idx, kind, on_copper, &what, uuid.as_deref());
-    let read = (|| -> R<(Option<Graphic>, Option<String>)> { Ok((graphic(node)?, r.net(node)?)) })();
+    let read = r
+        .check(node, idx, kind, on_copper, &what, uuid.as_deref())
+        .and_then(|unmapped| Ok((unmapped, graphic(node)?, r.net(node)?)));
     match read {
-        Ok((Some(graphic), net)) => Some(KDrawing { graphic, layer, net, uuid, loc, unmapped }),
-        Ok((None, _)) => None,
+        Ok((unmapped, Some(graphic), net)) => Some(KDrawing { graphic, layer, net, uuid, loc, unmapped }),
+        Ok((_, None, _)) => None,
         Err(b) => {
             r.bad(b, &what, loc.line, on_copper);
             None
@@ -1159,21 +1253,7 @@ fn drawing(r: &mut Reader, node: &Sexp, idx: usize, kind: &Kind, copper: &[Strin
     }
 }
 
-/// Text is read only to say that text on copper is copper the reader does not map.
-fn text_on_copper(r: &mut Reader, node: &Sexp, idx: usize, copper: &[String], what: &str) {
-    let layer = opt_text(node, "layer").unwrap_or_default();
-    if is_copper_layer(&layer, copper) {
-        let line = r.loc(idx).line;
-        let head = node.head().unwrap_or_default().to_string();
-        r.facts.push(
-            Fact::error("kicad.unmapped", format!("{what} ({head} …) on {layer} is copper the reader does not map; the verdicts that read {layer} are not checked"))
-                .at(r.span(line))
-                .items([what.to_string(), head, opt_text(node, "uuid").unwrap_or_default()]),
-        );
-    }
-}
-
-fn footprint(r: &mut Reader, node: &Sexp, idx: usize, copper: &[String]) -> Option<KFootprint> {
+fn footprint(r: &mut Reader, node: &Sexp, idx: usize) -> Option<KFootprint> {
     let loc = r.loc(idx);
     let properties: BTreeMap<String, String> = node
         .children("property")
@@ -1182,7 +1262,15 @@ fn footprint(r: &mut Reader, node: &Sexp, idx: usize, copper: &[String]) -> Opti
     let reference = properties.get("Reference").cloned().unwrap_or_default();
     let uuid = opt_text(node, "uuid");
     let what = format!("footprint {reference}");
-    let unmapped = r.check(node, idx, &kinds::FOOTPRINT, false, &what, uuid.as_deref());
+    // A footprint that is not read loses its pads and copper drawings: an error then, whatever its fault.
+    let holds_copper = node.items().iter().any(|c| c.head() == Some("pad") || mapped_layer(c, &r.copper).is_some());
+    let unmapped = match r.check(node, idx, &kinds::FOOTPRINT, false, &what, uuid.as_deref()) {
+        Ok(u) => u,
+        Err(b) => {
+            r.bad(b, &what, loc.line, holds_copper);
+            return None;
+        }
+    };
     let head = (|| -> R<(Side, Pt, Angle, FootprintAttrs, Overrides, [bool; 3])> {
         let side = match text(node, "layer")?.as_str() {
             "F.Cu" => Side::Front,
@@ -1219,7 +1307,7 @@ fn footprint(r: &mut Reader, node: &Sexp, idx: usize, copper: &[String]) -> Opti
     let (side, at, angle, attrs, overrides, [locked, placed, duplicate_pad_numbers_are_jumpers]) = match head {
         Ok(h) => h,
         Err(b) => {
-            r.bad(b, &what, loc.line, false);
+            r.bad(b, &what, loc.line, holds_copper);
             return None;
         }
     };
@@ -1282,11 +1370,18 @@ fn footprint(r: &mut Reader, node: &Sexp, idx: usize, copper: &[String]) -> Opti
                 }
             }
             Some("fp_line" | "fp_rect" | "fp_circle" | "fp_arc" | "fp_poly") => {
-                if let Some(d) = drawing(r, child, ci, &kinds::FP_GRAPHIC, copper, &format!("{what} drawing")) {
+                if let Some(d) = drawing(r, child, ci, &kinds::FP_GRAPHIC, &format!("{what} drawing")) {
                     fp.graphics.push(d);
                 }
             }
-            Some("fp_text" | "fp_text_box") => text_on_copper(r, child, ci, copper, &format!("{what} text")),
+            Some("property") => {
+                let name = child.arg(0).unwrap_or_default();
+                r.off_mapped(child, ci, &format!("{what} property {name:?}"), true);
+            }
+            Some(h) if matches!(kinds::FOOTPRINT.field(h), Some(Use::OffMapped(_))) => {
+                let line = r.loc(ci).line;
+                r.off_mapped(child, ci, &format!("{what} {h} at line {line}"), true);
+            }
             Some("zone") => {
                 // KiCad lets a footprint carry a zone or rule area; the reader does not map one.
                 let line = r.loc(ci).line;
@@ -1346,16 +1441,21 @@ fn read_pad_geom(p: &Sexp, frame: Angle) -> R<PadGeom> {
     let drill = match p.child("drill") {
         None => None,
         Some(d) => {
-            let nums: Vec<&Sexp> =
-                d.items().iter().skip(1).filter(|x| matches!(x, Sexp::Atom(a) if a != "oval")).collect();
+            // KiCad writes `(drill D)` for a round hole and `(drill oval W H)` for a slot.
             let oval = d.arg(0) == Some("oval");
-            let n = |i: usize| -> R<Nm> {
-                nums.get(i)
-                    .ok_or_else(|| Bad::new("drill", "a size is missing"))?
-                    .nm()
-                    .map_err(|e| Bad::dec("drill", e))
+            let nums: Vec<Nm> = d
+                .items()
+                .iter()
+                .skip(if oval { 2 } else { 1 })
+                .filter(|x| !matches!(x, Sexp::List(_)))
+                .map(|x| x.nm().map_err(|e| Bad::dec("drill", e)).and_then(|v| positive(v, "drill")))
+                .collect::<R<_>>()?;
+            let size = match (oval, nums.as_slice()) {
+                (true, [w, h]) => (*w, *h),
+                (false, [d]) => (*d, *d),
+                (true, _) => return Err(Bad::new("drill", format!("an oval hole gives 2 sizes, not {}", nums.len()))),
+                (false, _) => return Err(Bad::new("drill", format!("a round hole gives 1 size, not {}", nums.len()))),
             };
-            let size = if oval { (n(0)?, n(1)?) } else { (n(0)?, n(0)?) };
             Some(KDrill { oval, size, offset: opt_pt(d, "offset")?.unwrap_or((0, 0)) })
         }
     };
@@ -1363,8 +1463,10 @@ fn read_pad_geom(p: &Sexp, frame: Angle) -> R<PadGeom> {
         PadShape::Custom => {
             let opts = p.child("options");
             let prims = p.child("primitives");
+            // KiCad's defaults where `options` leaves them out (pcbnew 10.0.6 on a custom pad written without
+            // options: anchor PAD_SHAPE_CIRCLE, clearance CUSTOM_SHAPE_ZONE_MODE_OUTLINE).
             Some(CustomPad {
-                anchor: opts.and_then(|o| opt_text(o, "anchor")).unwrap_or_else(|| "rect".into()),
+                anchor: opts.and_then(|o| opt_text(o, "anchor")).unwrap_or_else(|| "circle".into()),
                 clearance: opts.and_then(|o| opt_text(o, "clearance")).unwrap_or_else(|| "outline".into()),
                 primitives: prims
                     .map(|ps| ps.items().iter().skip(1).filter_map(|g| graphic(g).transpose()).collect::<R<Vec<_>>>())
@@ -1374,16 +1476,22 @@ fn read_pad_geom(p: &Sexp, frame: Angle) -> R<PadGeom> {
         }
         _ => None,
     };
+    let size = pt(p, "size")?;
+    positive(size.0.min(size.1), "size")?;
+    let chamfer = words(p, "chamfer");
+    if let Some(w) = chamfer.iter().find(|w| !CORNERS.contains(&w.as_str())) {
+        return Err(Bad::new("chamfer", format!("{w:?} is not a corner ({})", CORNERS.join(" "))));
+    }
     Ok(PadGeom {
         number: p.arg(0).unwrap_or_default().to_string(),
         kind,
         shape,
         at: pt_of(at, "at")?,
         angle: angle_item(at, 3, "at")? - frame,
-        size: pt(p, "size")?,
+        size,
         roundrect_rratio: opt_dec(p, "roundrect_rratio")?,
         chamfer_ratio: opt_dec(p, "chamfer_ratio")?,
-        chamfer: corner_set(words(p, "chamfer")),
+        chamfer: corner_set(chamfer),
         rect_delta: opt_pt(p, "rect_delta")?,
         drill,
         layers: words(p, "layers"),
@@ -1399,8 +1507,8 @@ fn pad(r: &mut Reader, p: &Sexp, idx: usize, fp: &KFootprint) -> Option<KPad> {
     let loc = r.loc(idx);
     let uuid = opt_text(p, "uuid");
     let what = format!("pad {} of {}", p.arg(0).unwrap_or_default(), fp.reference);
-    let unmapped = r.check(p, idx, &kinds::PAD, true, &what, uuid.as_deref());
     let read = (|| -> R<KPad> {
+        let unmapped = r.check(p, idx, &kinds::PAD, true, &what, uuid.as_deref())?;
         let geom = read_pad_geom(p, fp.angle)?;
         let copper = read_pad(p, fp.angle).map_err(|e| Bad::new("pad", e.0))?;
         Ok(KPad {
@@ -1415,7 +1523,7 @@ fn pad(r: &mut Reader, p: &Sexp, idx: usize, fp: &KFootprint) -> Option<KPad> {
             locked: flag(p, "locked")? || p.items().iter().any(|i| matches!(i, Sexp::Atom(a) if a == "locked")),
             copper,
             loc: loc.clone(),
-            unmapped: unmapped.clone(),
+            unmapped,
             geom,
         })
     })();
@@ -1433,19 +1541,22 @@ fn track(r: &mut Reader, node: &Sexp, idx: usize) -> Option<KTrack> {
     let uuid = opt_text(node, "uuid");
     let arc = node.head() == Some("arc");
     let what = format!("{} at line {}", if arc { "arc track" } else { "segment" }, loc.line);
-    let unmapped = r.check(node, idx, if arc { &kinds::ARC } else { &kinds::SEGMENT }, true, &what, uuid.as_deref());
     let read = (|| -> R<KTrack> {
+        let unmapped =
+            r.check(node, idx, if arc { &kinds::ARC } else { &kinds::SEGMENT }, true, &what, uuid.as_deref())?;
+        let layer = text(node, "layer")?;
+        r.copper_layer(&layer)?;
         Ok(KTrack {
             start: pt(node, "start")?,
             mid: if arc { Some(pt(node, "mid")?) } else { None },
             end: pt(node, "end")?,
-            width: nm(node, "width")?,
-            layer: text(node, "layer")?,
+            width: positive(nm(node, "width")?, "width")?,
+            layer,
             net: r.net(node)?,
             uuid: uuid.clone(),
             locked: flag(node, "locked")? || node.items().iter().any(|i| matches!(i, Sexp::Atom(a) if a == "locked")),
             loc: loc.clone(),
-            unmapped: unmapped.clone(),
+            unmapped,
         })
     })();
     match read {
@@ -1461,11 +1572,13 @@ fn via(r: &mut Reader, node: &Sexp, idx: usize) -> Option<KVia> {
     let loc = r.loc(idx);
     let uuid = opt_text(node, "uuid");
     let what = format!("via at line {}", loc.line);
-    let unmapped = r.check(node, idx, &kinds::VIA, true, &what, uuid.as_deref());
     let read = (|| -> R<KVia> {
+        let unmapped = r.check(node, idx, &kinds::VIA, true, &what, uuid.as_deref())?;
         let atom = |w: &str| node.items().iter().any(|i| matches!(i, Sexp::Atom(a) if a == w));
         let ls = words(node, "layers");
         let [a, b] = ls.as_slice() else { return Err(Bad::new("layers", "a via names its two end layers")) };
+        r.copper_layer(a)?;
+        r.copper_layer(b)?;
         Ok(KVia {
             kind: if atom("blind") {
                 ViaKind::Blind
@@ -1475,8 +1588,8 @@ fn via(r: &mut Reader, node: &Sexp, idx: usize) -> Option<KVia> {
                 ViaKind::Through
             },
             at: pt(node, "at")?,
-            size: nm(node, "size")?,
-            drill: nm(node, "drill")?,
+            size: positive(nm(node, "size")?, "size")?,
+            drill: positive(nm(node, "drill")?, "drill")?,
             layers: (a.clone(), b.clone()),
             net: r.net(node)?,
             uuid: uuid.clone(),
@@ -1487,7 +1600,7 @@ fn via(r: &mut Reader, node: &Sexp, idx: usize) -> Option<KVia> {
             zone_layer_connections: node.child("zone_layer_connections").map(|_| words(node, "zone_layer_connections")),
             tenting: tenting(node)?,
             loc: loc.clone(),
-            unmapped: unmapped.clone(),
+            unmapped,
         })
     })();
     match read {
@@ -1509,8 +1622,11 @@ fn zone(r: &mut Reader, node: &Sexp, idx: usize, board: &KicadBoard) -> Option<K
     let rule_area = node.child("keepout").is_some();
     let copper = !rule_area && !board.copper_of(&layers).is_empty();
     let what = format!("{} at line {}", if rule_area { "rule area" } else { "zone" }, loc.line);
-    let unmapped = r.check(node, idx, &kinds::ZONE, copper, &what, uuid.as_deref());
     let read = (|| -> R<KZone> {
+        let unmapped = r.check(node, idx, &kinds::ZONE, copper, &what, uuid.as_deref())?;
+        for l in layers.iter().filter(|l| l.ends_with(".Cu") && *l != "*.Cu" && *l != "F&B.Cu") {
+            r.copper_layer(l)?;
+        }
         let cp = node.child("connect_pads");
         let connect = match cp.and_then(|c| c.items().get(1)).and_then(|x| match x {
             Sexp::Atom(a) => Some(a.as_str()),
@@ -1572,7 +1688,7 @@ fn zone(r: &mut Reader, node: &Sexp, idx: usize, board: &KicadBoard) -> Option<K
                 .map(|f| Ok(Island { layer: text(f, "layer")?, pts: pts_of(f)?, island: f.child("island").is_some() }))
                 .collect::<R<Vec<_>>>()?,
             loc: loc.clone(),
-            unmapped: unmapped.clone(),
+            unmapped,
         })
     })();
     match read {

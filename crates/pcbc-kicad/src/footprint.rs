@@ -113,11 +113,10 @@ fn pad_copper(p: &Sexp, (w, h): (f64, f64)) -> (Vec<Convex>, bool) {
             (vec![Convex::rect(w + dx.abs(), h + dy.abs(), 0.0)], dx == 0.0 && dy == 0.0)
         }
         "custom" => {
-            let anchor_circle = p
-                .child("options")
-                .and_then(|o| o.child("anchor"))
-                .and_then(|a| a.arg(0))
-                .is_some_and(|a| a == "circle");
+            // KiCad's anchor is a circle unless `(options (anchor rect))` says otherwise (pcbnew 10.0.6 reads a custom
+            // pad written without options as PAD_SHAPE_CIRCLE).
+            let anchor_circle =
+                p.child("options").and_then(|o| o.child("anchor")).and_then(|a| a.arg(0)).is_none_or(|a| a == "circle");
             let mut out =
                 vec![if anchor_circle { Convex::new(vec![(0.0, 0.0)], w / 2.0) } else { Convex::rect(w, h, 0.0) }];
             let mut exact = true;

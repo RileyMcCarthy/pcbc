@@ -8,18 +8,23 @@ pub enum Use {
     Read,
     /// Not read, for the stated reason.
     Ignored(&'static str),
+    /// An object the reader knows and does not map (text, an annotation, a curve). On a layer the reader maps (copper,
+    /// Edge.Cuts) it is `kicad.unmapped`, an error: KiCad plots it there. Elsewhere it is not read, for the reason.
+    OffMapped(&'static str),
     /// Mapped, and its own fields are checked against their list.
     Nested(&'static Kind),
 }
 
 /// One object kind: how many bare values follow its head (a pad's number, type and shape), the bare words it may
-/// carry after them (KiCad's flags), and its fields.
+/// carry after them (KiCad's flags), its fields, and the fields KiCad may write more than once. Any other field
+/// written twice is `kicad.malformed`: KiCad writes it once, and reads the last of several.
 #[derive(Debug)]
 pub struct Kind {
     pub name: &'static str,
     pub positional: usize,
     pub flags: &'static [&'static str],
     pub fields: &'static [(&'static str, Use)],
+    pub repeats: &'static [&'static str],
 }
 
 impl Kind {
@@ -30,7 +35,9 @@ impl Kind {
 
 const SHEET: &str = "the drawing sheet and its title block, printed on plots";
 const FONTS: &str = "fonts and files embedded for display and 3D; no verdict reads them";
-const ANNOTATION: &str = "an annotation drawn for people (dimension, image, target, table, barcode, point); no copper";
+const ANNOTATION: &str = "an annotation drawn for people (dimension, image, target, table, barcode, point)";
+const TEXT: &str = "text, drawn for people";
+const CURVE: &str = "a Bézier curve, drawn for people";
 const LIBRARY: &str = "library search text";
 const RENDER: &str = "how the editor draws it";
 
@@ -48,7 +55,7 @@ pub static TOP: Kind = Kind {
         ("layers", Use::Read),
         ("setup", Use::Read),
         ("property", Use::Ignored("the board's text variables, substituted into text")),
-        ("net", Use::Read),
+        ("net", Use::Nested(&NET_ENTRY)),
         ("footprint", Use::Read),
         ("segment", Use::Read),
         ("arc", Use::Read),
@@ -60,19 +67,48 @@ pub static TOP: Kind = Kind {
         ("gr_circle", Use::Read),
         ("gr_arc", Use::Read),
         ("gr_poly", Use::Read),
-        ("gr_text", Use::Read),
-        ("gr_text_box", Use::Read),
-        ("dimension", Use::Ignored(ANNOTATION)),
-        ("image", Use::Ignored(ANNOTATION)),
-        ("target", Use::Ignored(ANNOTATION)),
-        ("table", Use::Ignored(ANNOTATION)),
-        ("barcode", Use::Ignored(ANNOTATION)),
-        ("point", Use::Ignored(ANNOTATION)),
+        ("gr_curve", Use::OffMapped(CURVE)),
+        ("gr_text", Use::OffMapped(TEXT)),
+        ("gr_text_box", Use::OffMapped(TEXT)),
+        ("dimension", Use::OffMapped(ANNOTATION)),
+        ("image", Use::OffMapped(ANNOTATION)),
+        ("target", Use::OffMapped(ANNOTATION)),
+        ("table", Use::OffMapped(ANNOTATION)),
+        ("barcode", Use::OffMapped(ANNOTATION)),
+        ("point", Use::OffMapped(ANNOTATION)),
         ("generated", Use::Ignored("a length-tuning pattern's parameters; the tracks it made are read as tracks")),
         ("embedded_fonts", Use::Ignored(FONTS)),
         ("embedded_files", Use::Ignored(FONTS)),
     ],
+    repeats: &[
+        "property",
+        "net",
+        "footprint",
+        "segment",
+        "arc",
+        "via",
+        "zone",
+        "group",
+        "gr_line",
+        "gr_rect",
+        "gr_circle",
+        "gr_arc",
+        "gr_poly",
+        "gr_curve",
+        "gr_text",
+        "gr_text_box",
+        "dimension",
+        "image",
+        "target",
+        "table",
+        "barcode",
+        "point",
+        "generated",
+    ],
 };
+
+/// A KiCad 9 net table entry: `(net 3 "GND")`.
+pub static NET_ENTRY: Kind = Kind { name: "net", positional: 2, flags: &[], fields: &[], repeats: &[] };
 
 pub static GENERAL: Kind = Kind {
     name: "general",
@@ -82,6 +118,7 @@ pub static GENERAL: Kind = Kind {
         ("thickness", Use::Read),
         ("legacy_teardrops", Use::Ignored("a flag KiCad sets when it converted a board's older teardrops")),
     ],
+    repeats: &[],
 };
 
 const VIA_PROTECTION: &str = "IPC-4761 via protection written to fab outputs; no v1 verdict reads it";
@@ -106,6 +143,7 @@ pub static SETUP: Kind = Kind {
         ("grid_origin", Use::Ignored(RENDER)),
         ("pcbplotparams", Use::Ignored("plot settings for fab output; pcbc writes its own")),
     ],
+    repeats: &[],
 };
 
 pub static STACKUP: Kind = Kind {
@@ -120,7 +158,12 @@ pub static STACKUP: Kind = Kind {
         ("castellated_pads", Use::Read),
         ("edge_plating", Use::Read),
     ],
+    repeats: &["layer"],
 };
+
+/// A stackup layer of several dielectric sublayers writes `addsublayer` and then each sublayer's own fields; the
+/// reader maps the first and leaves `addsublayer` unmapped, so such a stackup is a warning.
+const STACK_SUBLAYER_FIELDS: &[&str] = &["thickness", "material", "epsilon_r", "loss_tangent", "color"];
 
 pub static STACK_LAYER: Kind = Kind {
     name: "layer",
@@ -134,6 +177,7 @@ pub static STACK_LAYER: Kind = Kind {
         ("loss_tangent", Use::Read),
         ("color", Use::Ignored(RENDER)),
     ],
+    repeats: STACK_SUBLAYER_FIELDS,
 };
 
 pub static FOOTPRINT: Kind = Kind {
@@ -168,8 +212,9 @@ pub static FOOTPRINT: Kind = Kind {
         ("fp_circle", Use::Read),
         ("fp_arc", Use::Read),
         ("fp_poly", Use::Read),
-        ("fp_text", Use::Read),
-        ("fp_text_box", Use::Read),
+        ("fp_curve", Use::OffMapped(CURVE)),
+        ("fp_text", Use::OffMapped(TEXT)),
+        ("fp_text_box", Use::OffMapped(TEXT)),
         ("zone", Use::Read),
         ("model", Use::Read),
         ("descr", Use::Ignored(LIBRARY)),
@@ -181,10 +226,33 @@ pub static FOOTPRINT: Kind = Kind {
         ("units", Use::Ignored("names for a multi-unit part's units, for the sheet")),
         ("component_classes", Use::Ignored("component classes for rule conditions; pcbc compiles its own rules")),
         ("group", Use::Ignored("a grouping of the footprint's own drawings in its editor")),
-        ("dimension", Use::Ignored(ANNOTATION)),
-        ("point", Use::Ignored(ANNOTATION)),
+        ("dimension", Use::OffMapped(ANNOTATION)),
+        ("image", Use::OffMapped(ANNOTATION)),
+        ("table", Use::OffMapped(ANNOTATION)),
+        ("barcode", Use::OffMapped(ANNOTATION)),
+        ("point", Use::OffMapped(ANNOTATION)),
         ("embedded_fonts", Use::Ignored(FONTS)),
         ("embedded_files", Use::Ignored(FONTS)),
+    ],
+    repeats: &[
+        "property",
+        "pad",
+        "fp_line",
+        "fp_rect",
+        "fp_circle",
+        "fp_arc",
+        "fp_poly",
+        "fp_curve",
+        "fp_text",
+        "fp_text_box",
+        "zone",
+        "model",
+        "group",
+        "dimension",
+        "image",
+        "table",
+        "barcode",
+        "point",
     ],
 };
 
@@ -235,12 +303,19 @@ pub static PAD: Kind = Kind {
         ("pintype", Use::Ignored("the sheet's pin type, copied onto the pad; parity reads the sheet")),
         ("teardrops", Use::Ignored("teardrop generation settings; the teardrops KiCad drew are zones, read as zones")),
     ],
+    repeats: &[],
 };
 
-pub static DRILL: Kind = Kind { name: "drill", positional: 3, flags: &[], fields: &[("offset", Use::Read)] };
+pub static DRILL: Kind =
+    Kind { name: "drill", positional: 3, flags: &[], fields: &[("offset", Use::Read)], repeats: &[] };
 
-pub static PAD_OPTIONS: Kind =
-    Kind { name: "options", positional: 0, flags: &[], fields: &[("clearance", Use::Read), ("anchor", Use::Read)] };
+pub static PAD_OPTIONS: Kind = Kind {
+    name: "options",
+    positional: 0,
+    flags: &[],
+    fields: &[("clearance", Use::Read), ("anchor", Use::Read)],
+    repeats: &[],
+};
 
 pub static PRIMITIVES: Kind = Kind {
     name: "primitives",
@@ -253,6 +328,7 @@ pub static PRIMITIVES: Kind = Kind {
         ("gr_arc", Use::Nested(&PRIMITIVE)),
         ("gr_poly", Use::Nested(&PRIMITIVE)),
     ],
+    repeats: &["gr_line", "gr_rect", "gr_circle", "gr_arc", "gr_poly"],
 };
 
 pub static PRIMITIVE: Kind = Kind {
@@ -269,15 +345,17 @@ pub static PRIMITIVE: Kind = Kind {
         ("stroke", Use::Nested(&STROKE)),
         ("fill", Use::Read),
     ],
+    repeats: &[],
 };
 
-pub static PTS: Kind = Kind { name: "pts", positional: 0, flags: &[], fields: &[("xy", Use::Read)] };
+pub static PTS: Kind = Kind { name: "pts", positional: 0, flags: &[], fields: &[("xy", Use::Read)], repeats: &["xy"] };
 
 pub static STROKE: Kind = Kind {
     name: "stroke",
     positional: 0,
     flags: &[],
     fields: &[("width", Use::Read), ("type", Use::Ignored(RENDER)), ("color", Use::Ignored(RENDER))],
+    repeats: &[],
 };
 
 /// A drawing, on the board (`gr_*`) or in a footprint (`fp_*`).
@@ -297,9 +375,10 @@ const GRAPHIC_FIELDS: &[(&str, Use)] = &[
     ("solder_mask_margin", Use::Ignored("a mask opening on a drawing; no v1 verdict reads drawn mask")),
 ];
 
-pub static GR: Kind = Kind { name: "gr", positional: 0, flags: &["locked"], fields: GRAPHIC_FIELDS };
+pub static GR: Kind = Kind { name: "gr", positional: 0, flags: &["locked"], fields: GRAPHIC_FIELDS, repeats: &[] };
 
-pub static FP_GRAPHIC: Kind = Kind { name: "fp", positional: 0, flags: &["locked"], fields: GRAPHIC_FIELDS };
+pub static FP_GRAPHIC: Kind =
+    Kind { name: "fp", positional: 0, flags: &["locked"], fields: GRAPHIC_FIELDS, repeats: &[] };
 
 pub static GROUP: Kind = Kind {
     name: "group",
@@ -311,6 +390,7 @@ pub static GROUP: Kind = Kind {
         ("locked", Use::Read),
         ("lib_id", Use::Ignored("the design block it came from")),
     ],
+    repeats: &[],
 };
 
 const TRACK_FIELDS: &[(&str, Use)] = &[
@@ -323,7 +403,8 @@ const TRACK_FIELDS: &[(&str, Use)] = &[
     ("locked", Use::Read),
 ];
 
-pub static SEGMENT: Kind = Kind { name: "segment", positional: 0, flags: &["locked"], fields: TRACK_FIELDS };
+pub static SEGMENT: Kind =
+    Kind { name: "segment", positional: 0, flags: &["locked"], fields: TRACK_FIELDS, repeats: &[] };
 
 pub static ARC: Kind = Kind {
     name: "arc",
@@ -339,6 +420,7 @@ pub static ARC: Kind = Kind {
         ("uuid", Use::Read),
         ("locked", Use::Read),
     ],
+    repeats: &[],
 };
 
 pub static VIA: Kind = Kind {
@@ -364,6 +446,7 @@ pub static VIA: Kind = Kind {
         ("filling", Use::Ignored(VIA_PROTECTION)),
         ("teardrops", Use::Ignored("teardrop generation settings; the teardrops KiCad drew are zones, read as zones")),
     ],
+    repeats: &[],
 };
 
 const FILL_PARAMETER: &str = "a fill parameter: fast judges the saved fill, full the fill KiCad computes from it";
@@ -392,6 +475,7 @@ pub static ZONE: Kind = Kind {
         ("filled_areas_thickness", Use::Ignored("a KiCad 5 fill setting; KiCad 6 and later write it no")),
         ("placement", Use::Ignored("a rule area's multi-channel placement source; no verdict reads it")),
     ],
+    repeats: &["polygon", "filled_polygon"],
 };
 
 pub static CONNECT_PADS: Kind = Kind {
@@ -399,6 +483,7 @@ pub static CONNECT_PADS: Kind = Kind {
     positional: 0,
     flags: &["yes", "no", "thru_hole_only"],
     fields: &[("clearance", Use::Read)],
+    repeats: &[],
 };
 
 pub static ZONE_FILL: Kind = Kind {
@@ -421,6 +506,7 @@ pub static ZONE_FILL: Kind = Kind {
         ("hatch_border_algorithm", Use::Ignored(FILL_PARAMETER)),
         ("hatch_min_hole_area", Use::Ignored(FILL_PARAMETER)),
     ],
+    repeats: &[],
 };
 
 pub static KEEPOUT: Kind = Kind {
@@ -434,57 +520,65 @@ pub static KEEPOUT: Kind = Kind {
         ("copperpour", Use::Read),
         ("footprints", Use::Read),
     ],
+    repeats: &[],
 };
 
-pub static POLYGON: Kind = Kind { name: "polygon", positional: 0, flags: &[], fields: &[("pts", Use::Nested(&PTS))] };
+pub static POLYGON: Kind =
+    Kind { name: "polygon", positional: 0, flags: &[], fields: &[("pts", Use::Nested(&PTS))], repeats: &[] };
 
 pub static FILLED_POLYGON: Kind = Kind {
     name: "filled_polygon",
     positional: 0,
     flags: &[],
     fields: &[("layer", Use::Read), ("pts", Use::Nested(&PTS)), ("island", Use::Read)],
+    repeats: &[],
 };
 
 pub static ZONE_ATTR: Kind =
-    Kind { name: "attr", positional: 0, flags: &[], fields: &[("teardrop", Use::Nested(&TEARDROP))] };
+    Kind { name: "attr", positional: 0, flags: &[], fields: &[("teardrop", Use::Nested(&TEARDROP))], repeats: &[] };
 
-pub static TEARDROP: Kind = Kind { name: "teardrop", positional: 0, flags: &[], fields: &[("type", Use::Read)] };
+pub static TEARDROP: Kind =
+    Kind { name: "teardrop", positional: 0, flags: &[], fields: &[("type", Use::Read)], repeats: &[] };
 
-/// Every ignored field on every kind with its reason, for `pcbc explain` and the tests.
+/// Every kind the reader checks, the board first.
+pub const ALL: &[&Kind] = &[
+    &TOP,
+    &NET_ENTRY,
+    &GENERAL,
+    &SETUP,
+    &STACKUP,
+    &STACK_LAYER,
+    &FOOTPRINT,
+    &PAD,
+    &DRILL,
+    &PAD_OPTIONS,
+    &PRIMITIVES,
+    &PRIMITIVE,
+    &PTS,
+    &STROKE,
+    &GR,
+    &FP_GRAPHIC,
+    &GROUP,
+    &SEGMENT,
+    &ARC,
+    &VIA,
+    &ZONE,
+    &CONNECT_PADS,
+    &ZONE_FILL,
+    &KEEPOUT,
+    &POLYGON,
+    &FILLED_POLYGON,
+    &ZONE_ATTR,
+    &TEARDROP,
+];
+
+/// Every field on every kind that the reader does not map, with the reason (an object off the layers it maps
+/// included), for `pcbc explain` and the tests.
 pub fn ignored() -> Vec<(&'static str, &'static str, &'static str)> {
-    let kinds: &[&Kind] = &[
-        &TOP,
-        &GENERAL,
-        &SETUP,
-        &STACKUP,
-        &STACK_LAYER,
-        &FOOTPRINT,
-        &PAD,
-        &DRILL,
-        &PAD_OPTIONS,
-        &PRIMITIVES,
-        &PRIMITIVE,
-        &PTS,
-        &STROKE,
-        &GR,
-        &FP_GRAPHIC,
-        &GROUP,
-        &SEGMENT,
-        &ARC,
-        &VIA,
-        &ZONE,
-        &CONNECT_PADS,
-        &ZONE_FILL,
-        &KEEPOUT,
-        &POLYGON,
-        &FILLED_POLYGON,
-        &ZONE_ATTR,
-        &TEARDROP,
-    ];
     let mut out = Vec::new();
-    for k in kinds {
+    for k in ALL {
         for (f, u) in k.fields {
-            if let Use::Ignored(why) = u {
+            if let Use::Ignored(why) | Use::OffMapped(why) = u {
                 out.push((k.name, *f, *why));
             }
         }

@@ -1,0 +1,19 @@
+(footprint "C"
+	(version 20241229)
+	(generator "pcbc")
+	(layer "F.Cu")
+	(attr smd)
+	(pad "1" smd custom
+		(at 0 0)
+		(size 0.5 0.5)
+		(layers "F.Cu" "F.Mask")
+		(primitives
+			(gr_poly (pts (xy -0.2 -0.3) (xy 0.6 -0.25) (xy 0.4 0.5)) (width 0) (fill yes))
+		)
+	)
+	(pad "2" smd rect
+		(at 1 0)
+		(size 0.5 0.5)
+		(layers "F.Cu" "F.Mask")
+	)
+)

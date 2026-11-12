@@ -284,3 +284,20 @@ fn full_without_kicad_is_a_fact_and_fast_runs_no_kicad() {
     assert!(fast.arbiter.is_none() && fast.doc["mode"] == "fast");
     assert!(fast.facts.iter().all(|f| !f.code.starts_with("verify.")));
 }
+
+/// A project whose board cannot be read (a dangling symlink) is a fact in both modes, and the run is not ok: verify
+/// never judges an unread board as a clean one.
+#[test]
+fn a_board_that_cannot_be_read_fails_the_run() {
+    let ws = project_copy("buck", "kicad-r2");
+    std::fs::remove_file(ws.path().join("buck.kicad_pcb")).unwrap();
+    std::os::unix::fs::symlink(ws.path().join("gone.kicad_pcb"), ws.path().join("buck.kicad_pcb")).unwrap();
+    for judged in [pcbc_verify::Judged::Fast, pcbc_verify::Judged::Full(&recorded("buck", "kicad-r2"))] {
+        let v = pcbc_verify::verify(&spec("buck"), ws.path(), judged, &opts());
+        let missing: Vec<&pcbc_model::Fact> = v.facts.iter().filter(|f| f.code == "project.missing").collect();
+        assert_eq!(missing.len(), 1, "{:#?}", v.facts);
+        assert!(missing[0].is_error() && missing[0].items == ["buck.kicad_pcb"]);
+        assert!(!v.ok && v.doc["ok"] == false);
+        assert!(v.arbiter.is_none());
+    }
+}

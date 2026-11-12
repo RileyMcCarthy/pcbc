@@ -87,39 +87,36 @@ fn locate(at: &Path) -> Result<(PathBuf, String), Box<Fact>> {
     }
 }
 
-/// Read `name` (relative to `dir`, whose canonical path is `root`) when it is a file inside the project.
-fn read_inside(dir: &Path, root: &Path, name: &str, facts: &mut Vec<Fact>) -> Option<ProjectFile> {
-    let path = dir.join(name);
-    let real = match path.canonicalize() {
-        Ok(r) => r,
-        Err(_) => return None,
-    };
+/// Read `name` (relative to `dir`, whose canonical path is `root`) when it is a file inside the project; else the fact
+/// that it is not read: a name that resolves to nothing (a dangling symlink) or cannot be read is `project.missing`, a
+/// name that resolves outside the project is `project.outside`.
+fn read_inside(dir: &Path, root: &Path, name: &str) -> Result<ProjectFile, Fact> {
+    let real = dir
+        .join(name)
+        .canonicalize()
+        .map_err(|e| missing(format!("{name} does not resolve to a file ({e}): it is not read")).items([name.to_string()]))?;
     if !real.starts_with(root) {
-        facts.push(
-            Fact::error(
-                "project.outside",
-                format!("{name} resolves to {}, outside the project's directory {}: it is not read", real.display(), root.display()),
-            )
-            .items([name.to_string()]),
-        );
-        return None;
+        return Err(Fact::error(
+            "project.outside",
+            format!("{name} resolves to {}, outside the project's directory {}: it is not read", real.display(), root.display()),
+        )
+        .items([name.to_string()]));
     }
-    match std::fs::read(&real) {
-        Ok(bytes) => Some(ProjectFile { name: name.to_string(), sha: sha256(&bytes), bytes }),
-        Err(e) => {
-            facts.push(missing(format!("{name}: {e}")));
-            None
-        }
-    }
+    let bytes = std::fs::read(&real).map_err(|e| missing(format!("{name}: {e}")).items([name.to_string()]))?;
+    Ok(ProjectFile { name: name.to_string(), sha: sha256(&bytes), bytes })
 }
 
-/// The sheet files a sheet names (`(sheet … (property "Sheetfile" "x.kicad_sch"))`), in file order.
-fn sheet_files(text: &str) -> Vec<String> {
-    let Ok(tree) = pcbc_kicad::parse(text) else { return Vec::new() };
-    tree.children("sheet")
+/// The sheet files a sheet names (`(sheet … (property "Sheetfile" "x.kicad_sch"))`), in file order; a sheet that does
+/// not parse is `kicad.malformed`, and the sheets it names are not reached.
+fn sheet_files(sheet: &ProjectFile) -> Result<Vec<String>, Fact> {
+    let tree = pcbc_kicad::parse(&String::from_utf8_lossy(&sheet.bytes)).map_err(|e| {
+        Fact::error("kicad.malformed", format!("{} does not parse ({e}): the sheets it names are not read", sheet.name)).items([sheet.name.clone()])
+    })?;
+    Ok(tree
+        .children("sheet")
         .filter_map(|s| s.children("property").find(|p| p.arg(0) == Some("Sheetfile")).and_then(|p| p.arg(1)))
         .map(str::to_string)
-        .collect()
+        .collect())
 }
 
 /// A path written in a sheet, relative to the project's directory, normalised (`.` and `..` resolved lexically); None
@@ -144,43 +141,58 @@ fn under_project(from: &str, written: &str) -> Option<String> {
 }
 
 /// The project at `at` (a directory, or its `.kicad_pro`): its files and the facts about them. `Err` holds the facts
-/// when the project, its board or its root sheet cannot be read at all.
+/// (at least one) when the project, its board or its root sheet cannot be read.
 pub fn read(at: &Path) -> Result<(KicadProject, Vec<Fact>), Vec<Fact>> {
     let (dir, stem) = locate(at).map_err(|f| vec![*f])?;
     let root = dir.canonicalize().map_err(|e| vec![missing(format!("{}: {e}", dir.display()))])?;
-    let mut facts = Vec::new();
     let names: BTreeSet<String> =
         std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-    let need = |ext: &str, facts: &mut Vec<Fact>| -> Option<ProjectFile> {
+    let need = |ext: &str| -> Result<ProjectFile, Fact> {
         let name = format!("{stem}.{ext}");
-        if !names.contains(&name) {
-            let others: Vec<&String> = names.iter().filter(|n| n.ends_with(&format!(".{ext}"))).collect();
-            facts.push(if others.is_empty() {
-                missing(format!("the project {stem}.kicad_pro has no {name}"))
-            } else {
-                Fact::error(
-                    "project.stem",
-                    format!(
-                        "the project is {stem}.kicad_pro but its directory holds {}: KiCad pairs a project's files by stem, so it reads none of them",
-                        others.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
-                    ),
-                )
-                .items(others.iter().map(|s| s.to_string()))
-            });
-            return None;
+        if names.contains(&name) {
+            return read_inside(&dir, &root, &name);
         }
-        read_inside(&dir, &root, &name, facts)
+        let others: Vec<&String> = names.iter().filter(|n| n.ends_with(&format!(".{ext}"))).collect();
+        Err(if others.is_empty() {
+            missing(format!("the project {stem}.kicad_pro has no {name}"))
+        } else {
+            Fact::error(
+                "project.stem",
+                format!(
+                    "the project is {stem}.kicad_pro but its directory holds {}: KiCad pairs a project's files by stem, so it reads none of them",
+                    others.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+                ),
+            )
+            .items(others.iter().map(|s| s.to_string()))
+        })
     };
-    let pro = need("kicad_pro", &mut facts);
-    let pcb = need("kicad_pcb", &mut facts);
-    let sch = need("kicad_sch", &mut facts);
-    let dru = if names.contains(&format!("{stem}.kicad_dru")) { need("kicad_dru", &mut facts) } else { None };
-    let (Some(pro), Some(pcb), Some(sch)) = (pro, pcb, sch) else { return Err(facts) };
+    let (pro, pcb, sch) = (need("kicad_pro"), need("kicad_pcb"), need("kicad_sch"));
+    let dru = names.contains(&format!("{stem}.kicad_dru")).then(|| need("kicad_dru"));
+    let mut facts: Vec<Fact> = Vec::new();
+    let dru = match dru {
+        Some(Err(f)) => {
+            facts.push(f);
+            None
+        }
+        Some(Ok(d)) => Some(d),
+        None => None,
+    };
+    let (pro, pcb, sch) = match (pro, pcb, sch) {
+        (Ok(pro), Ok(pcb), Ok(sch)) => (pro, pcb, sch),
+        (pro, pcb, sch) => {
+            facts.extend([pro.err(), pcb.err(), sch.err()].into_iter().flatten());
+            return Err(facts);
+        }
+    };
     // The sub-sheets, to closure.
     let mut sheets: Vec<ProjectFile> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::from([sch.name.clone()]);
-    let mut queue: std::collections::VecDeque<(String, String)> =
-        sheet_files(&String::from_utf8_lossy(&sch.bytes)).into_iter().map(|w| (sch.name.clone(), w)).collect();
+    let mut queue: std::collections::VecDeque<(String, String)> = std::collections::VecDeque::new();
+    let reach = |sheet: &ProjectFile, queue: &mut std::collections::VecDeque<(String, String)>, facts: &mut Vec<Fact>| match sheet_files(sheet) {
+        Ok(named) => queue.extend(named.into_iter().map(|w| (sheet.name.clone(), w))),
+        Err(f) => facts.push(f),
+    };
+    reach(&sch, &mut queue, &mut facts);
     while let Some((from, written)) = queue.pop_front() {
         let Some(name) = under_project(&from, &written) else {
             facts.push(
@@ -198,9 +210,12 @@ pub fn read(at: &Path) -> Result<(KicadProject, Vec<Fact>), Vec<Fact>> {
             );
             continue;
         }
-        if let Some(f) = read_inside(&dir, &root, &name, &mut facts) {
-            queue.extend(sheet_files(&String::from_utf8_lossy(&f.bytes)).into_iter().map(|w| (name.clone(), w)));
-            sheets.push(f);
+        match read_inside(&dir, &root, &name) {
+            Ok(f) => {
+                reach(&f, &mut queue, &mut facts);
+                sheets.push(f);
+            }
+            Err(f) => facts.push(f),
         }
     }
     Ok((KicadProject { dir, stem, pro, pcb, sch, sheets, dru }, facts))
@@ -294,6 +309,44 @@ mod tests {
         std::os::unix::fs::symlink(outer.path().join("elsewhere/real.kicad_sch"), outer.path().join("in/p.kicad_pcb")).unwrap();
         let facts = read(&outer.path().join("in")).err().unwrap();
         assert!(facts.iter().any(|f| f.code == "project.outside"), "{facts:#?}");
+    }
+
+    /// A board or root sheet that is a dangling symlink cannot be read, and that is a fact: the project is not read,
+    /// never read as empty. A dangling sub-sheet is a missing sheet.
+    #[test]
+    fn a_dangling_symlink_is_a_fact_never_an_empty_project() {
+        for name in ["p.kicad_pcb", "p.kicad_sch", "p.kicad_pro"] {
+            let ws = Workspace::new("proj-dangling").unwrap();
+            project(&ws, SHEET);
+            std::fs::remove_file(ws.path().join(name)).unwrap();
+            std::os::unix::fs::symlink(ws.path().join("gone"), ws.path().join(name)).unwrap();
+            let facts = read(ws.path()).err().unwrap_or_else(|| panic!("{name}: read"));
+            assert_eq!(facts.iter().map(|f| (f.code.as_str(), f.items.clone())).collect::<Vec<_>>(), [("project.missing", vec![name.to_string()])], "{name}");
+        }
+        let ws = Workspace::new("proj-dangling-sheet").unwrap();
+        project(&ws, &sheet_naming(&["a.kicad_sch"]));
+        std::os::unix::fs::symlink(ws.path().join("gone"), ws.path().join("a.kicad_sch")).unwrap();
+        let (_, facts) = read(ws.path()).unwrap();
+        assert_eq!(facts.iter().map(|f| f.code.as_str()).collect::<Vec<_>>(), ["project.sheet_missing"]);
+        // A rules file that is a dangling symlink: the project reads, and the rules file is a fact.
+        let ws = Workspace::new("proj-dangling-dru").unwrap();
+        project(&ws, SHEET);
+        std::os::unix::fs::symlink(ws.path().join("gone"), ws.path().join("p.kicad_dru")).unwrap();
+        let (p, facts) = read(ws.path()).unwrap();
+        assert!(p.dru.is_none());
+        assert_eq!(facts.iter().map(|f| f.code.as_str()).collect::<Vec<_>>(), ["project.missing"]);
+    }
+
+    /// A sheet that does not parse is a fact, and the sheets it would name are not reached.
+    #[test]
+    fn a_sheet_that_does_not_parse_is_a_fact() {
+        let ws = Workspace::new("proj-bad-sheet").unwrap();
+        project(&ws, &sheet_naming(&["a.kicad_sch"]));
+        ws.write("a.kicad_sch", b"(kicad_sch (sheet (property \"Sheetfile\" \"b.kicad_sch\")").unwrap();
+        ws.write("b.kicad_sch", SHEET.as_bytes()).unwrap();
+        let (p, facts) = read(ws.path()).unwrap();
+        assert_eq!(p.sheets.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["a.kicad_sch"]);
+        assert_eq!(facts.iter().map(|f| (f.code.as_str(), f.items.clone())).collect::<Vec<_>>(), [("kicad.malformed", vec!["a.kicad_sch".to_string()])]);
     }
 
     #[test]

@@ -2976,8 +2976,12 @@ beside board.star. A missing project is `project.missing` (E).
 - `<stem>.kicad_pro`, `.kicad_pcb` and `.kicad_sch`. KiCad pairs them by stem, so a mismatched stem is `project.stem`
   (E).
 - Every sub-sheet reached through `(property "Sheetfile" …)`, followed to closure.
-  - A missing sheet is `project.sheet_missing` (E).
+  - A missing sheet is `project.sheet_missing` (E). A sheet that does not parse is `kicad.malformed` (E), and the
+    sheets it names are not reached.
   - A path leaving the project directory, or a symlink whose target is outside it, is `project.outside` (E).
+  - A file that does not resolve (a dangling symlink) or cannot be read is `project.missing` (E). Every file the run
+    needs that is not read is a fact: a project whose `.kicad_pro`, board or root sheet is not read is not judged, and
+    its run is not ok (`a_board_that_cannot_be_read_fails_the_run`).
 - `<stem>.kicad_dru`, if present, only to report drift.
 
 **Never read or copied:** `.kicad_prl`, `fp-lib-table`, `sym-lib-table`, `*.pretty`, `*.kicad_sym`, 3D models, `fab/`,
@@ -3389,6 +3393,8 @@ Each tolerance is the stated quantisation of the method being compared:
   - `a_symlink_out_of_the_project_is_refused`
   - `libraries_and_local_settings_are_not_read`
   - `a_mismatched_stem_is_a_fact`
+  - `a_dangling_symlink_is_a_fact_never_an_empty_project`
+  - `a_sheet_that_does_not_parse_is_a_fact`
 - **Parity:**
   - `h2h_footprints_equal_their_proven_parts`
   - `h2h_netlists_equal_the_spec`

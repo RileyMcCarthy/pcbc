@@ -3781,3 +3781,151 @@ Phase 1 is all of verify v1: DECISION items 1–4, and every verdict the six see
     - Default: C_pcbc's paired catches must be strictly more than every model checker's, with zero false passes.
       Controls are repaired where no corpus board passes the target.
     - Why: DECISION question 1, made measurable.
+
+## 26. pcbc verify, builder A as built
+
+Built 2026-11-12 on §25 (builder A's three stages: the reader, the scene and link inference, then the arbiter and the
+full path). This section records stage 3; §25.3–§25.6 were rewritten as built by stages 1 and 2. Builder B's parity,
+verdicts V1–V10, `decide`, baseline and the final `pcbc.verify/1` shape are not here: the full path carries the
+verdicts compile and the judge give today (`pcbc_judge::verdicts::refine`), and builder B's dispatch replaces them.
+
+### 26.1 What exists
+
+- **`pcbc-ext`.** `Workspace` (one run directory, removed on drop, `keep` for `--keep-run`); `run_in` (the cleared
+  environment, its streams drained while the program runs); the arbiter's three calls `netlist_in`, `erc_in`, `drc_in`
+  (`--schematic-parity --refill-zones --save-board`); `DrcItem.uuids`; `project::read` (§25.9.1); `record`
+  (`replace_whole` and `keep_ok` under an exclusive `flock` on `.pcbc/<stage>/lock`, names in subdirectories allowed:
+  `pcbc-stage`'s `files.rs` moved here now, and the place, sch and route stages call it); `git::Git` (`archive`,
+  `commit`).
+- **`pcbc-verify`** (new). `severities` (the 62 DRC checks, each with its severity and reason; the three ERC library
+  checks); `project` (`OWNED`, the compiled values, `merge`, setting and exclusion drift); `rules` (`RulesFor::Project`
+  and `RulesFor::Run`, the canary first, drift as (constraint, layer, condition, severity) tuples); `copy` (pcbc's
+  inferred groups, the board copy by `patch`, the run file records); `kicad` (reports to facts, the canary, stable
+  output hashes, the refilled fills and `arbiter.fill_stale`); `arbiter` (the `Arbiter` trait; `Kicad`; `Recorded`,
+  which replays a recording only for the run copy it was made from; `Recording`); `full` (`load`, `verify` in fast and
+  full mode, the record, `write_record`).
+- **`pcbc-judge`.** `dru::rules` split into `net_rules` (no group) and `group_rules` (the groups a run holds).
+- **`pcbc-kicad`.** `Project::remove`; `board::group` public.
+- **`pcbc-cli`.** `pcbc verify <board.star> [--project] [--fast] [--keep-run] [--kicad-timeout] [--json]` (the record
+  to `<project>/.pcbc/verify/{fast,full}.json`, replaced whole under the lock; exit 0 when ok, else 1);
+  `pcbc compile <board.star> --write-rules [<project>]` (the Project-variant `.kicad_dru` and the owned `.kicad_pro`
+  keys, the replaced files kept in `.pcbc/compile/prev/`).
+- **Codes.** `project.missing`, `project.stem`, `project.sheet_missing`, `project.outside`, `baseline.unavailable`,
+  `arbiter.no_kicad`, `arbiter.tool_older`, `arbiter.rules_differ`, `arbiter.setting_differs`, `arbiter.exclusion`,
+  `arbiter.groups_replaced`, `arbiter.fill_stale`, `arbiter.setup`, `rules.no_profile`, `verify.rules_dropped`,
+  `verify.drc`, `verify.sch_pcb`, `verify.unconnected`, `verify.erc`.
+- **Fixture and recordings.** `tests/fixtures/kicad10-default.kicad_pro` with `kicad10-default.make.py`;
+  `crates/pcbc-verify/tests/recorded/<board>/<arm>/` (run.json with every run file's sha-256 and the tool,
+  `drc.json`, `erc.json`, `netlist.net`, `refilled.fills`): 1.9 MB.
+
+### 26.2 What differs from §25, and why (each §25 text fixed in the same commit)
+
+- **The default project.** KiCad 10.0.6's CLI writes no `.kicad_pro` (neither `pcb drc --save-board` nor `sch
+  upgrade`/`sch erc` creates or rewrites one, measured). pcbnew's `NewBoard` + `SaveBoard` under KiCad's bundled Python
+  does: the fixture is KiCad's own output. It has no `erc` section: pcbnew does not write the schematic editor's. So
+  the copy states ERC by absence: `erc.rule_severities` holds only the three library checks (ignored), and
+  `erc.pin_map` is removed, so KiCad reads its own default for both. The fixture's 62 DRC keys equal buck kicad-r1's.
+- **Owned `rules.min_*`** are the eleven minimums the fab profile has; the other `rules` keys are the project's.
+- **Net classes.** `Default` is KiCad 10.0.6's own class object (pinned to the fixture) with the profile's clearance,
+  track and via; each `pcbc:<net>` class is that object with the net's widest compiled least width and priority by
+  name order.
+- **Stale fills are against the compiled rules.** Full mode judges KiCad's refill of the arbiter's copy, whose
+  clearances are compiled; every corpus fill is stale under them (21 of 21 (net, layer) pairs; the compiled floor
+  on `jlcpcb_2l_1oz` is 0.10 mm against the projects' 0.15–0.2 mm classes). §25.9.6's table was measured on the
+  projects' own rules by a prototype whose pattern match dropped points: its corrected numbers are now in §25.9.6.
+- **`arbiter.setup`** fires on a written `solder_mask_min_width` other than the profile's mask dam (buck kicad-r1 0.1
+  and c3_usb kicad-r2 0.099 against 0.13); an unwritten setting is KiCad's default and no fact.
+- **Determinism needs two normalisations.** KiCad's DRC runs on several threads and writes its findings in an order
+  that changes from run to run (measured: c3_usb kicad-r1's `track_angles` assertions swapped places between two
+  runs). Findings are read in the order of their JSON text, and the output hashes are of a stable form (§25.9.7). The
+  netlist carries the run directory and a date, the reports a date.
+- **KiCad re-nets a track that overlaps another net's copper.** A seeded FB segment overlapping 5V legs on buck kicad-r2
+  was reported by KiCad as `Track [5V]`, with no clearance or short at all. The judge reports the overlap; KiCad's DRC
+  cannot. A model that overlaps nets is caught by pcbc's judge only. The seeded violation of the tamper suite therefore
+  stands clear of all copper but its target.
+- **A pad's local clearance binds under pcbc's rules** (`kat_local_pad_clearance_against_a_rules_file`): a 0.5 mm pad
+  override against a track 0.3 mm away is reported ("pad clearance 0.5000 mm") although the rules file says 0.1 mm;
+  without the override nothing is. So an override can only make KiCad stricter than the compiled rules.
+- **Exclusions.** KiCad 10.0.6 keys an exclusion as `type|x_nm|y_nm|uuidA|uuidB` and reports an excluded finding with
+  its severity unchanged and `"excluded": true` (measured; `kat_an_exclusion_does_not_hide_a_violation` offers the
+  candidate marker points and KiCad marks the seeded finding excluded in the project's own run).
+- **`track_angle`** (§25.19 item 1, settled): read without a unit; reported once from each track of a corner; at a
+  junction every pair is judged, so the KAT is `kat_track_angle_judges_a_junctions_branches`, not "skips".
+  `pcbc-stage`'s `kat_track_angle_is_no_kicad_10_constraint` stays true of the `deg` suffix only.
+- **`Git::archive`** pipes `git archive` into the system's `tar` (separate processes): the `tar` crate is not in the
+  offline registry.
+- **The lock** is `flock(2)` through `libc` (MIT/Apache, already in the lock file): `std::fs::File::lock` is newer than
+  the workspace's `rust-version` 1.85.
+- **`pcbc compile --write-rules`** writes no `limits.md` (builder B's writer) and no banner into the `.kicad_pro`
+  (JSON has no comments); the `.kicad_dru` carries the "BUILD OUTPUT" banner. Its exit code is compile's (1 on an
+  error fact of the spec); the files are written either way.
+- **The canary's footprint** is the least reference on the board; a board with no footprint has no canary to fire, so
+  its DRC reads as `verify.rules_dropped`.
+- **`arbiter.groups_replaced`** is a note in full mode only (it is about the copy).
+- **A recording is keyed by the run copy.** Any change to what pcbc compiles (a rule's text, a source citation, an
+  owned value, the inference's groups) changes the run copy's shas, and the fast tier then says "record it again"
+  (`ext.failed`) until the slow tier runs under `PCBC_RECORD=1`. Builder B's A7 rule will need one re-record.
+
+### 26.3 Measurements (kicad-cli 10.0.6, debug build, under the machine lock)
+
+| Criterion (§25.17, builder A) | Result |
+|---|---|
+| copy byte for byte but its groups | 12/12 (`copy_is_the_project_byte_for_byte_but_its_groups`); a `pcbc:link:` group on every board; no item in two groups |
+| 7 tampers × 12 boards, verdicts unchanged and the fact present | 84/84 (`tampers_change_no_verdict_and_are_reported_full`, 485 s with the next) |
+| each tamper with a seeded 0.05 mm violation it would hide | 84/84 caught (`tampers_hide_no_seeded_violation_full`) |
+| canary in every run | 12/12 corpus runs, and every tamper run |
+| stale fills to ±0.001 mm² | 21/21 (net, layer) pairs against the independent computation (`a_stale_fill_is_reported_with_both_areas`); the project-rules refill KAT on c3_usb limits-r1 (548.922 → 563.060, 398.391 → 414.090) |
+| c3_usb pcbc-r1 KiCad parity | 25 `net_conflict`, 19 `footprint_symbol_mismatch`, 2 `extra_footprint` |
+| full verify ≤ 10 s per board | 1.8–4.1 s, and 8.3 s for the first run of a session (KiCad's cold start) |
+| byte-identical reruns but `timing_ms` | 12/12 on KiCad, and the recording's replay equals KiCad's live answers on 12/12 |
+| every §25.15.3 arbiter test | 8 KATs pass; `kat_track_angle_reads_without_a_unit` settles §25.19 item 1 |
+
+On the corpus (examples' specs on `jlcpcb_2l_1oz`), KiCad's answers as recorded:
+- ERC: pin-type warnings only, 12 on buck kicad and limits, 10 on buck pcbc, 56 on every c3_usb board.
+- DRC under the compiled rules: silk and text findings on every board, `footprint_type_mismatch` on J1 of every
+  c3_usb board, no clearance, short or unconnected item on any. The 0/45/90 assertion fires 1, 2, 0, 0, 0, 0 times on
+  buck (kicad-r1 … pcbc-r2) and 9, 3, 14, 8, 0, 0 on c3_usb: KiCad's count equals §25.8.1's angle rows, near-misses
+  included, an independent second method agreeing.
+- Schematic parity: c3_usb pcbc-r1 25/19/2 as required; c3_usb pcbc-r2 25/19/1; buck pcbc-r1 10 `net_conflict`, 12
+  `footprint_symbol_mismatch`, 3 `extra_footprint`; buck pcbc-r2 10/12/2; none on the kicad and limits boards.
+
+### 26.4 Tests
+
+- Fast tier (`cargo test --workspace`): 482 passed, 0 failed, 36 ignored (with the untracked `draw_scale.rs`).
+  New: pcbc-ext's `a_workspace_holds_its_files_refuses_to_leave_and_is_removed`, the five project tests of §25.15.1,
+  `two_writers_never_interleave`, `an_archive_is_the_revisions_tree`; pcbc-verify's
+  `every_kicad_check_has_a_severity_and_a_reason`, `the_default_class_is_kicads`,
+  `a_missing_canary_means_kicad_did_not_judge`, `a_stable_output_drops_the_runs_time_and_directory`, and on the
+  recordings `copy_is_the_project_byte_for_byte_but_its_groups`, `owned_keys_are_replaced_and_nothing_else`,
+  `the_canary_heads_every_compiled_rules_file`, `an_exclusion_is_dropped_and_reported`,
+  `a_lowered_severity_is_restored_and_reported`, `a_loosened_project_rule_is_replaced_and_reported`,
+  `a_shrunk_net_class_is_replaced_and_reported`, `a_lying_link_group_is_reported_not_trusted`,
+  `recorded_kicad_answers_become_facts`, `a_stale_fill_is_reported_with_both_areas`, `verify_is_deterministic`,
+  `the_stamp_names_every_input_and_changes_with_each`, `full_without_kicad_is_a_fact_and_fast_runs_no_kicad`; the CLI's
+  `write_rules_leaves_no_drift` (after `--write-rules`, a fast verify finds no rules or setting drift) and
+  `verify_without_a_project_is_a_fact`.
+- Slow tier (`crates/pcbc-verify/tests/slow.rs`, `--ignored --test-threads=1`, through `heavy.py`):
+  `full_verify_on_the_corpus_matches_its_recording` (records under `PCBC_RECORD=1`), the two 84-run tamper suites,
+  `kat_the_run_reads_the_compiled_rules_not_the_projects`, `kat_an_exclusion_does_not_hide_a_violation`,
+  `kat_a_severity_ignore_does_not_hide_a_violation`, `kat_local_pad_clearance_against_a_rules_file`,
+  `kat_refill_replaces_a_stale_fill`, `kat_save_board_changes_only_fills` (12 boards: footprints, pads, tracks, vias
+  and zone outlines equal by uuid after `--save-board`), `kat_track_angle_reads_without_a_unit`,
+  `kat_track_angle_judges_a_junctions_branches`. All 11 pass.
+- The independent computation for fills: every `filled_polygon` of a board parsed as an S-expression and its shoelace
+  taken on exact decimals (Python `Fraction`), summed per (net, layer); it shares no code with pcbc.
+
+### 26.5 Open
+
+- `kat_root_sheet_label_names` and sheet parity against the spec (`parity.sheet`): the netlist is read and hashed,
+  not yet compared (builder B's parity).
+- `kat_inferred_links_follow_the_remeasured_paths`, `verify_scale` and `coupled_cpwg_against_openems` are not built.
+- The record's `open`, ranking and text output are a first form (error facts and failing verdicts, ranked by code
+  family); builder B owns `pcbc.verify/1`, `places`, `board.lines`, `unchecked` and `--baseline` (which will call
+  `Git::archive`).
+- Verdicts in full mode are compile's refined by the judge on KiCad's refill; fast and full differences are not yet
+  listed.
+- The examples' specs stand in for the gate specs (builder B writes `buck.gate.star`, `c3_usb.gate.star` and the
+  frozen profile); every number in §26.3 is on `jlcpcb_2l_1oz`, so the fills and DRC counts will move with the frozen
+  profile, and the recordings with them.
+- Owner question 8 (the gate's J1 land, default KiCad's `USB_C_Receptacle_HRO_TYPE-C-31-M-12`) is builder B's gate
+  spec; nothing in the arbiter depends on it.

@@ -1,0 +1,367 @@
+//! KiCad's answers read back as facts (§25.9.6): the DRC report (the canary first, then each violation at the compiled
+//! severity, KiCad's schematic parity, unconnected items), the ERC report, the netlist, and the refilled board's fills,
+//! compared with the saved ones.
+
+use crate::severities::never_counted;
+use pcbc_kicad::pcb::Island;
+use pcbc_kicad::KicadBoard;
+use pcbc_model::num::Quantity;
+use pcbc_model::{Fact, Unit};
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// One item a finding names: KiCad's description of it, its position (mm) and its uuid.
+pub type FindingItem = (String, Option<(f64, f64)>, Option<String>);
+
+/// A board's fills by zone uuid.
+pub type Fills = BTreeMap<String, Vec<Island>>;
+
+/// One finding as KiCad reports it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Finding {
+    pub kind: String,
+    pub severity: String,
+    pub description: String,
+    pub items: Vec<FindingItem>,
+}
+
+impl Finding {
+    fn of(v: &Value) -> Finding {
+        let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        let items = v
+            .get("items")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|i| {
+                let pos = i.get("pos").and_then(|p| Some((p.get("x")?.as_f64()?, p.get("y")?.as_f64()?)));
+                (
+                    i.get("description").and_then(Value::as_str).unwrap_or_default().to_string(),
+                    pos,
+                    i.get("uuid").and_then(Value::as_str).map(str::to_string),
+                )
+            })
+            .collect();
+        Finding { kind: s("type"), severity: s("severity"), description: s("description"), items }
+    }
+
+    fn words(&self) -> String {
+        let items: Vec<String> = self
+            .items
+            .iter()
+            .map(|(d, p, _)| match p {
+                Some((x, y)) => format!("{d} at ({x}, {y})"),
+                None => d.clone(),
+            })
+            .collect();
+        format!("{} {}: {} [{}]", self.severity, self.kind, self.description, items.join("; "))
+    }
+
+    fn uuids(&self) -> Vec<String> {
+        self.items.iter().filter_map(|(_, _, u)| u.clone()).collect()
+    }
+}
+
+/// What KiCad said, counted (the record's `arbiter.kicad`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Counts {
+    /// `severity:type` → count, the canary left out.
+    pub drc: BTreeMap<String, usize>,
+    pub erc: BTreeMap<String, usize>,
+    pub sch_pcb: BTreeMap<String, usize>,
+    pub unconnected: usize,
+    /// KiCad read the compiled rules file.
+    pub canary: bool,
+}
+
+/// The DRC report read back: the canary, the violations at the compiled severity, parity, unconnected items.
+pub struct Drc {
+    pub facts: Vec<Fact>,
+    pub counts: Counts,
+    /// The nets (KiCad's names) a clearance or short names: what the clearance verdicts read.
+    pub clearance_nets: BTreeSet<String>,
+    /// KiCad's DRC judged under the compiled rules (the canary is there).
+    pub judged: bool,
+}
+
+/// A report's findings under `key`, in one order (KiCad's DRC runs its checks on several threads, so the order it
+/// writes them in changes from run to run): by their JSON text.
+fn array<'a>(doc: &'a Value, key: &str) -> Vec<&'a Value> {
+    let mut v: Vec<&Value> = doc.get(key).and_then(Value::as_array).into_iter().flatten().collect();
+    v.sort_by_cached_key(|x| x.to_string());
+    v
+}
+
+/// The report with its findings in that one order and its `date` removed.
+fn ordered(mut doc: Value) -> Value {
+    if let Value::Object(m) = &mut doc {
+        m.remove("date");
+        for key in ["violations", "unconnected_items", "schematic_parity"] {
+            if let Some(Value::Array(a)) = m.get_mut(key) {
+                a.sort_by_cached_key(|x| x.to_string());
+            }
+        }
+        if let Some(Value::Array(sheets)) = m.get_mut("sheets") {
+            for s in sheets {
+                if let Some(Value::Array(a)) = s.get_mut("violations") {
+                    a.sort_by_cached_key(|x| x.to_string());
+                }
+            }
+        }
+    }
+    doc
+}
+
+/// `[net]` in a KiCad description, as `[SW]` or `(net SW)`: the nets a clearance finding names.
+fn nets_named(f: &Finding) -> Vec<String> {
+    let mut out = Vec::new();
+    for (d, _, _) in &f.items {
+        if let (Some(a), Some(b)) = (d.find('['), d.rfind(']')) {
+            if a < b {
+                out.push(d[a + 1..b].to_string());
+            }
+        }
+    }
+    out
+}
+
+/// The DRC report of the arbiter's copy as facts.
+pub fn drc(bytes: &[u8], file: &str) -> Result<Drc, Box<Fact>> {
+    let doc: Value =
+        serde_json::from_slice(bytes).map_err(|e| Box::new(Fact::error("ext.failed", format!("kicad-cli's DRC report is not JSON: {e}"))))?;
+    let canary_word = format!("rule '{}'", pcbc_kicad::dru::CANARY);
+    let mut facts = Vec::new();
+    let mut counts = Counts::default();
+    let mut clearance_nets = BTreeSet::new();
+    let violations: Vec<Finding> = array(&doc, "violations").into_iter().map(Finding::of).collect();
+    counts.canary = violations.iter().any(|v| v.description.contains(&canary_word));
+    if !counts.canary {
+        facts.push(Fact::error(
+            "verify.rules_dropped",
+            format!("KiCad's DRC report lacks the canary rule: it did not read {file}'s compiled .kicad_dru, so its DRC counts as not run"),
+        ));
+    }
+    for v in violations.iter().filter(|v| !v.description.contains(&canary_word)) {
+        *counts.drc.entry(format!("{}:{}", v.severity, v.kind)).or_default() += 1;
+        if matches!(v.kind.as_str(), "clearance" | "shorting_items") {
+            clearance_nets.extend(nets_named(v));
+        }
+        let m = format!("KiCad DRC {}", v.words());
+        let f = if v.severity == "error" && !never_counted(&v.kind) {
+            Fact::error("verify.drc", m)
+        } else {
+            Fact::warning("verify.drc", m)
+        };
+        facts.push(f.items(v.uuids()));
+    }
+    for p in array(&doc, "schematic_parity").into_iter().map(Finding::of) {
+        *counts.sch_pcb.entry(p.kind.clone()).or_default() += 1;
+        facts.push(Fact::error("verify.sch_pcb", format!("KiCad schematic parity {}", p.words())).items(p.uuids()));
+    }
+    for u in array(&doc, "unconnected_items").into_iter().map(Finding::of) {
+        counts.unconnected += 1;
+        facts.push(Fact::error("verify.unconnected", format!("KiCad {}", u.words())).items(u.uuids()));
+    }
+    Ok(Drc { facts, counts: counts.clone(), clearance_nets, judged: counts.canary })
+}
+
+/// The ERC report as facts, at KiCad's severity.
+pub fn erc(bytes: &[u8], counts: &mut Counts) -> Result<Vec<Fact>, Box<Fact>> {
+    let doc: Value =
+        serde_json::from_slice(bytes).map_err(|e| Box::new(Fact::error("ext.failed", format!("kicad-cli's ERC report is not JSON: {e}"))))?;
+    let mut facts = Vec::new();
+    for sheet in array(&doc, "sheets") {
+        for v in array(sheet, "violations").into_iter().map(Finding::of) {
+            *counts.erc.entry(format!("{}:{}", v.severity, v.kind)).or_default() += 1;
+            let m = format!("KiCad ERC {}", v.words());
+            facts.push(if v.severity == "error" { Fact::error("verify.erc", m) } else { Fact::warning("verify.erc", m) }.items(v.uuids()));
+        }
+    }
+    Ok(facts)
+}
+
+/// An output's bytes as the record hashes them: a report without its `date` and its findings in one order, a netlist without its `(source …)` (the
+/// run directory) and `(date …)`, and the refilled board as `fills_only` (what verify reads of it). Two runs give one
+/// record, and a recording gives the record KiCad's live answers give.
+pub fn stable(name: &str, bytes: &[u8]) -> Vec<u8> {
+    if name.ends_with(".kicad_pcb") {
+        return fills_only(&String::from_utf8_lossy(bytes)).into_bytes();
+    }
+    if name.ends_with(".json") {
+        if let Ok(doc) = serde_json::from_slice::<Value>(bytes) {
+            return serde_json::to_vec(&ordered(doc)).unwrap_or_default();
+        }
+    }
+    if name.ends_with(".net") {
+        let text = String::from_utf8_lossy(bytes);
+        if let (Ok(tree), Ok(spans)) = (pcbc_kicad::parse(&text), pcbc_kicad::sexp::spans(&text)) {
+            let mut edits = Vec::new();
+            for (i, c) in tree.indexed_children(0) {
+                if c.head() == Some("design") {
+                    for (j, d) in c.indexed_children(i) {
+                        if matches!(d.head(), Some("source") | Some("date")) {
+                            edits.push(pcbc_kicad::patch::Edit::delete(spans[j].clone()));
+                        }
+                    }
+                }
+            }
+            if let Ok(t) = pcbc_kicad::patch::apply(&text, &edits) {
+                return t.into_bytes();
+            }
+        }
+    }
+    bytes.to_vec()
+}
+
+/// A board's text reduced to what the refilled fills need (its header, layers, setup, nets and zones): what a
+/// recording keeps of the board KiCad saved.
+pub fn fills_only(text: &str) -> String {
+    const KEEP: &[&str] = &["version", "generator", "generator_version", "general", "paper", "layers", "setup", "net", "zone"];
+    let (Ok(tree), Ok(spans)) = (pcbc_kicad::parse(text), pcbc_kicad::sexp::spans(text)) else { return text.to_string() };
+    let edits: Vec<pcbc_kicad::patch::Edit> = tree
+        .indexed_children(0)
+        .into_iter()
+        .filter(|(_, c)| !c.head().is_some_and(|h| KEEP.contains(&h)))
+        .map(|(i, _)| {
+            let r = &spans[i];
+            let start = text[..r.start].rfind('\n').filter(|s| text[*s..r.start].trim().is_empty()).unwrap_or(r.start);
+            pcbc_kicad::patch::Edit::delete(start..r.end)
+        })
+        .collect();
+    pcbc_kicad::patch::apply(text, &edits).unwrap_or_else(|_| text.to_string())
+}
+
+/// The refilled board's fills, by zone uuid: only its `filled_polygon` nodes are read (everything else comes from the
+/// project's own file, since KiCad's save also changes formatting and order).
+pub fn refilled(text: &str, file: &str) -> Result<Fills, Box<Fact>> {
+    let k = pcbc_kicad::pcb::read(text, file)?;
+    Ok(k.zones.into_iter().filter(|z| z.rule_area.is_none()).filter_map(|z| Some((z.uuid?, z.fills))).collect())
+}
+
+/// The board with its zones' fills replaced by the refilled ones (a zone KiCad's board does not name keeps nothing:
+/// KiCad's refill is the copper).
+pub fn with_fills(k: &KicadBoard, fills: &Fills) -> KicadBoard {
+    let mut out = k.clone();
+    for z in out.zones.iter_mut().filter(|z| z.rule_area.is_none()) {
+        z.fills = z.uuid.as_ref().and_then(|u| fills.get(u)).cloned().unwrap_or_default();
+        z.filled = true;
+    }
+    out
+}
+
+/// The area of an island, mm² (the shoelace on nm, in i128).
+pub fn area_mm2(pts: &[(i64, i64)]) -> f64 {
+    let mut a: i128 = 0;
+    for i in 0..pts.len() {
+        let (p, q) = (pts[i], pts[(i + 1) % pts.len()]);
+        a += p.0 as i128 * q.1 as i128 - q.0 as i128 * p.1 as i128;
+    }
+    (a.abs() as f64) / 2.0 / 1e12
+}
+
+/// One (net, layer)'s fill, saved and refilled.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct FillRecord {
+    pub net: String,
+    pub layer: String,
+    pub saved_mm2: f64,
+    pub refilled_mm2: f64,
+    pub stale: bool,
+}
+
+fn round3(v: f64) -> f64 {
+    (v * 1000.0).round() / 1000.0
+}
+
+/// Per (net, layer): the saved fill against KiCad's refill, compared exactly as multisets of nm point lists; a
+/// difference is `arbiter.fill_stale`, with both areas.
+pub fn fills(k: &KicadBoard, refilled: &Fills) -> (Vec<FillRecord>, Vec<Fact>) {
+    type Key = (String, String);
+    let mut saved: BTreeMap<Key, Vec<Vec<(i64, i64)>>> = BTreeMap::new();
+    let mut fresh: BTreeMap<Key, Vec<Vec<(i64, i64)>>> = BTreeMap::new();
+    for z in k.zones.iter().filter(|z| z.rule_area.is_none()) {
+        let net = z.net.clone().unwrap_or_default();
+        for f in &z.fills {
+            saved.entry((net.clone(), f.layer.clone())).or_default().push(f.pts.clone());
+        }
+        for f in z.uuid.as_ref().and_then(|u| refilled.get(u)).into_iter().flatten() {
+            fresh.entry((net.clone(), f.layer.clone())).or_default().push(f.pts.clone());
+        }
+    }
+    let keys: BTreeSet<Key> = saved.keys().chain(fresh.keys()).cloned().collect();
+    let (mut records, mut facts) = (Vec::new(), Vec::new());
+    for key in keys {
+        let mut a = saved.get(&key).cloned().unwrap_or_default();
+        let mut b = fresh.get(&key).cloned().unwrap_or_default();
+        a.sort();
+        b.sort();
+        let area = |v: &[Vec<(i64, i64)>]| v.iter().map(|p| area_mm2(p)).sum::<f64>();
+        let (sa, ra) = (area(&a), area(&b));
+        let stale = a != b;
+        if stale {
+            facts.push(
+                Fact::warning(
+                    "arbiter.fill_stale",
+                    format!(
+                        "the saved fill of {} on {} ({:.3} mm² in {} island(s)) is not KiCad's refill of the board under the compiled rules ({:.3} mm² in {})",
+                        key.0,
+                        key.1,
+                        sa,
+                        a.len(),
+                        ra,
+                        b.len()
+                    ),
+                )
+                .items([key.0.clone(), key.1.clone()])
+                .number("saved", Quantity { value: round3(sa), unit: Unit::Mm2 })
+                .number("refilled", Quantity { value: round3(ra), unit: Unit::Mm2 }),
+            );
+        }
+        records.push(FillRecord { net: key.0, layer: key.1, saved_mm2: round3(sa), refilled_mm2: round3(ra), stale });
+    }
+    (records, facts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A report whose canary is absent means KiCad dropped the rules file; with it, every other violation is a fact at
+    /// KiCad's (the compiled) severity, the canary none.
+    #[test]
+    fn a_missing_canary_means_kicad_did_not_judge() {
+        let without = br#"{"violations":[{"type":"clearance","severity":"error","description":"Clearance violation (rule 'x'; 0.1 mm)","items":[{"description":"Track [SW] on F.Cu","pos":{"x":1,"y":2},"uuid":"u1"},{"description":"Pad 1 [GND] of C1","pos":{"x":1.1,"y":2},"uuid":"u2"}]}],"unconnected_items":[],"schematic_parity":[]}"#;
+        let d = drc(without, "b.kicad_pcb").unwrap();
+        assert!(!d.judged && !d.counts.canary);
+        assert_eq!(d.facts.iter().map(|f| f.code.as_str()).collect::<Vec<_>>(), ["verify.rules_dropped", "verify.drc"]);
+        let with = br#"{"violations":[{"type":"assertion_failure","severity":"warning","description":"Assertion failure (rule 'pcbc_canary')","items":[{"description":"Footprint C1","uuid":"c"}]},{"type":"clearance","severity":"error","description":"Clearance violation","items":[{"description":"Track [SW] on F.Cu","uuid":"u1"},{"description":"Pad 1 [GND] of C1","uuid":"u2"}]},{"type":"track_dangling","severity":"warning","description":"Track has unconnected end","items":[{"description":"Track [SW]","uuid":"u3"}]}],"unconnected_items":[{"type":"unconnected_items","severity":"error","description":"Missing connection","items":[{"description":"Pad 1 [SW]","uuid":"u4"}]}],"schematic_parity":[{"type":"net_conflict","severity":"error","description":"Pad net (SW) doesn't match net given by schematic (SWX)","items":[{"description":"Pad 1 [SW] of L1","uuid":"u5"}]}]}"#;
+        let d = drc(with, "b.kicad_pcb").unwrap();
+        assert!(d.judged);
+        let got: Vec<(&str, bool)> = d.facts.iter().map(|f| (f.code.as_str(), f.is_error())).collect();
+        assert_eq!(
+            got,
+            [("verify.drc", true), ("verify.drc", false), ("verify.sch_pcb", true), ("verify.unconnected", true)]
+        );
+        assert_eq!(d.facts[0].items, ["u1", "u2"]);
+        assert_eq!(d.clearance_nets, BTreeSet::from(["GND".to_string(), "SW".to_string()]));
+        assert_eq!(d.counts.drc, BTreeMap::from([("error:clearance".to_string(), 1), ("warning:track_dangling".to_string(), 1)]));
+        assert_eq!(d.counts.sch_pcb["net_conflict"], 1);
+    }
+
+    #[test]
+    fn a_stable_output_drops_the_runs_time_and_directory() {
+        let a = br#"{"date":"2026-11-12T01:00:00","violations":[]}"#;
+        let b = br#"{"date":"2026-11-12T02:00:00","violations":[]}"#;
+        assert_eq!(stable("drc.json", a), stable("drc.json", b));
+        let n1 = "(export (version \"E\")\n\t(design\n\t\t(source \"/tmp/a/x.kicad_sch\")\n\t\t(date \"1\")\n\t\t(tool \"Eeschema 10.0.6\"))\n\t(nets))\n";
+        let n2 = n1.replace("/tmp/a/", "/tmp/b/").replace("\"1\"", "\"2\"");
+        assert_eq!(stable("netlist.net", n1.as_bytes()), stable("netlist.net", n2.as_bytes()));
+        assert!(String::from_utf8(stable("netlist.net", n1.as_bytes())).unwrap().contains("Eeschema 10.0.6"));
+    }
+
+    #[test]
+    fn an_area_is_the_shoelace_on_nm() {
+        assert_eq!(area_mm2(&[(0, 0), (2_000_000, 0), (2_000_000, 1_500_000), (0, 1_500_000)]), 3.0);
+    }
+}

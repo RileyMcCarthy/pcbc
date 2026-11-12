@@ -105,6 +105,13 @@ impl Project {
         Ok(obj.insert(last.to_string(), value))
     }
 
+    /// Remove the key at a JSON pointer, so KiCad reads its own default for it; gives back the value it held.
+    pub fn remove(&mut self, pointer: &str) -> Option<Value> {
+        let (above, last) = pointer.rsplit_once('/')?;
+        let parent = if above.is_empty() { Some(&mut self.json) } else { self.json.pointer_mut(above) }?;
+        parent.as_object_mut()?.remove(last)
+    }
+
     /// The file's text as KiCad writes it: keys sorted, two-space indentation, a final newline.
     pub fn text(&self) -> String {
         let mut out = serde_json::to_string_pretty(&self.json).expect("a JSON value always serialises");

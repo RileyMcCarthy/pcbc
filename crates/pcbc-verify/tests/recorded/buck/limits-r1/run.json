@@ -1,0 +1,13 @@
+{
+  "files": {
+    "buck.kicad_dru": "9238e8fe954a977282beae216f6fcae89ecc8766509da9877644181af7bc52a1",
+    "buck.kicad_pcb": "7a0b641473a05ae7cf28c611084e1ef61971b0b771c63fb695b5caa20382aece",
+    "buck.kicad_pro": "aa583839221a12ee93208b06ce6a02978de0ba71cec280f79f138da80241edb1",
+    "buck.kicad_sch": "3e1e26016801915fbe2b729be07248f3894e704d37d90a208e251c2dcba118f5"
+  },
+  "tool": {
+    "path": "/opt/homebrew/bin/kicad-cli",
+    "tool": "kicad-cli",
+    "version": "10.0.6"
+  }
+}

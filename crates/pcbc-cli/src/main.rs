@@ -67,6 +67,11 @@ enum Command {
         board: PathBuf,
         #[arg(long)]
         json: bool,
+        /// Also write the compiled rules into a KiCad project (a directory or its .kicad_pro; default: the
+        /// <stem>.kicad_pro beside the board): the Project-variant .kicad_dru whole, and the .kicad_pro keys pcbc
+        /// owns, the files they replace kept under .pcbc/compile/prev/.
+        #[arg(long, value_name = "PROJECT", num_args = 0..=1, default_missing_value = "")]
+        write_rules: Option<PathBuf>,
     },
     /// Lay out the schematic around schematic.core.star's decisions, write it under layout/<board>/, and check it
     /// with KiCad: its netlist must be the board's, its ERC clean, its readability numbers hard 0.
@@ -157,9 +162,23 @@ enum Command {
         #[arg(long)]
         no_kicad: bool,
     },
-    /// Run the external checkers and write the verdicts (migration step 6).
+    /// Verify the KiCad project a model edited against board.star (docs/rust-architecture.md §25): the board read and
+    /// judged with its links inferred; in full mode (the default) KiCad's DRC, ERC and parity on a copy under the
+    /// compiled rules, and the board judged again on KiCad's refill. The record goes to <project>/.pcbc/verify/.
     Verify {
         board: PathBuf,
+        /// The project: a directory or its .kicad_pro (default: the <stem>.kicad_pro beside the board).
+        #[arg(long)]
+        project: Option<PathBuf>,
+        /// Never start KiCad: the board on its saved fills, and drift.
+        #[arg(long)]
+        fast: bool,
+        /// Copy the arbiter's run directory here before it is removed.
+        #[arg(long)]
+        keep_run: Option<PathBuf>,
+        /// Seconds each KiCad call may take (headroom, not physics: a short limit can only lose verdicts).
+        #[arg(long, default_value_t = 120)]
+        kicad_timeout: u64,
         #[arg(long)]
         json: bool,
     },
@@ -228,7 +247,10 @@ fn main() -> ExitCode {
         Command::Lang { json } => lang(json),
         Command::Std { path, json } => std_file(path.as_deref(), json),
         Command::Explain { code, json } => explain(code.as_deref(), json),
-        Command::Compile { board, json } => compile(&board, json),
+        Command::Compile { board, json, write_rules } => match write_rules {
+            Some(project) => write_rules_into(&board, &project, json),
+            None => compile(&board, json),
+        },
         Command::Part { action: PartCommand::Pins { part, json } } => part_pins(&part, json),
         Command::Sch { board, json, no_kicad } => sch(&board, json, no_kicad),
         Command::Place { board, json, no_kicad } => place(&board, json, no_kicad),
@@ -238,7 +260,9 @@ fn main() -> ExitCode {
             draw(&board, DrawCall { net, pts, layer, width, link, via_drill, via_diameter, dry }, json)
         }
         Command::Rip { board, targets, dry, json } => rip(&board, &targets, dry, json),
-        Command::Verify { .. } => not_yet("verify", "6"),
+        Command::Verify { board, project, fast, keep_run, kicad_timeout, json } => {
+            verify(&board, project.as_deref(), fast, keep_run, kicad_timeout, json)
+        }
         Command::Fab { .. } => not_yet("fab", "7"),
         Command::Build { .. } => not_yet("build", "2-7"),
         Command::Tool { .. } => not_yet("tool", "8"),
@@ -982,4 +1006,126 @@ fn rip(board: &Path, targets: &[String], dry: bool, json: bool) -> ExitCode {
         tail(ok, &run.facts, None);
     }
     exit(ok)
+}
+
+/// The project a command reads: the one named, else the `<stem>.kicad_pro` beside board.star.
+fn project_of(board: &Path, named: Option<&Path>) -> PathBuf {
+    match named {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => board.with_extension("kicad_pro"),
+    }
+}
+
+fn verify(board: &Path, project: Option<&Path>, fast: bool, keep_run: Option<PathBuf>, timeout: u64, json: bool) -> ExitCode {
+    let project = project_of(board, project);
+    let kicad = (!fast).then(|| pcbc_verify::Kicad::find(std::time::Duration::from_secs(timeout)));
+    let judged = match &kicad {
+        None => pcbc_verify::Judged::Fast,
+        Some(Ok(k)) => pcbc_verify::Judged::Full(k),
+        Some(Err(f)) => pcbc_verify::Judged::NoKicad(f.clone()),
+    };
+    let opts = pcbc_verify::Options { keep_run, version: VERSION.into(), build: BUILD.into() };
+    let v = pcbc_verify::verify(board, &project, judged, &opts);
+    let dir = if project.is_dir() { project.clone() } else { project.parent().map(Path::to_path_buf).unwrap_or_default() };
+    let mut write_fact = None;
+    if dir.join(".").is_dir() && v.doc["project"].as_str().is_some_and(|p| !p.is_empty()) {
+        if let Err(f) = pcbc_verify::full::write_record(&dir, v.mode, &v.doc) {
+            write_fact = Some(*f);
+        }
+    }
+    if json {
+        print!("{}", pcbc_verify::full::record_text(&v.doc));
+    } else {
+        for item in v.doc["open"].as_array().into_iter().flatten() {
+            let what = match item["kind"].as_str() {
+                Some("verdict") => format!("fail {} {}", item["req"].as_str().unwrap_or(""), item["property"].as_str().unwrap_or("")),
+                _ => format!("error {}", item["code"].as_str().unwrap_or("")),
+            };
+            println!("{what}: {}", item["fact"].as_str().unwrap_or(""));
+        }
+        let s = &v.doc["summary"];
+        println!(
+            "{} ({}): {} pass, {} fail, {} not checked; {} error(s), {} warning(s), {} note(s); stamp {}",
+            if v.ok { "ok" } else { "failed" },
+            v.mode.word(),
+            s["pass"],
+            s["fail"],
+            s["not_checked"],
+            s["errors"],
+            s["warnings"],
+            s["notes"],
+            &v.stamp.sha[..12]
+        );
+    }
+    if let Some(f) = write_fact {
+        eprintln!("{f}");
+        return ExitCode::from(1);
+    }
+    if v.ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+/// `pcbc compile --write-rules`: the Project-variant rules and the owned project keys, written into the project.
+fn write_rules_into(board: &Path, project: &Path, json: bool) -> ExitCode {
+    let project = project_of(board, Some(project));
+    let spec = pcbc_verify::load(board);
+    let mut facts = spec.facts.clone();
+    let mut written: Vec<String> = Vec::new();
+    'write: {
+        if spec.design.stopped || spec.design.board.is_none() {
+            facts.push(Fact::error("rules.no_profile", "the board does not load clean with a Board() and its fab profile, so no rules are compiled for it"));
+            break 'write;
+        }
+        let (p, pfacts) = match pcbc_ext::project::read(&project) {
+            Ok(x) => x,
+            Err(f) => {
+                facts.extend(f);
+                break 'write;
+            }
+        };
+        facts.extend(pfacts);
+        let k = match pcbc_kicad::pcb::read(&p.board_text(), &p.pcb.name) {
+            Ok(k) => k,
+            Err(f) => {
+                facts.push(*f);
+                break 'write;
+            }
+        };
+        let namer = pcbc_verify::full::kicad_namer(&k);
+        let canary = pcbc_verify::full::canary_reference(&k);
+        let rules = pcbc_verify::rules::compiled(&spec.design, &spec.numbers, &canary, &namer, pcbc_verify::rules::RulesFor::Project);
+        let dru = pcbc_verify::rules::text(&rules);
+        let owned = pcbc_verify::project::compiled(&spec.design, &spec.numbers, &namer);
+        let pro = match pcbc_verify::project::merge(&String::from_utf8_lossy(&p.pro.bytes), &owned) {
+            Ok((text, _)) => text,
+            Err(e) => {
+                facts.push(Fact::error("kicad.malformed", format!("{}: {e}", p.pro.name)));
+                break 'write;
+            }
+        };
+        let dru_name = format!("{}.kicad_dru", p.stem);
+        let files: [(&str, &[u8]); 2] = [(dru_name.as_str(), dru.as_bytes()), (p.pro.name.as_str(), pro.as_bytes())];
+        match pcbc_ext::record::replace_whole(&p.dir, "compile", &files) {
+            Ok(paths) => written = paths.iter().map(|p| p.display().to_string()).collect(),
+            Err(f) => facts.push(*f),
+        }
+    }
+    pcbc_check::sort_facts(&mut facts);
+    let errors = facts.iter().filter(|f| f.is_error()).count();
+    if json {
+        print_json(&serde_json::json!({ "ok": errors == 0, "written": written, "facts": facts }));
+    } else {
+        print_facts(&facts);
+        for w in &written {
+            println!("wrote {w}");
+        }
+    }
+    if errors == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
 }

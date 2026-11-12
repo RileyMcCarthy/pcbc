@@ -1,0 +1,22 @@
+//! `pcbc verify` (docs/rust-architecture.md §25): spec-and-verify over a KiCad project a model edits. The spec is
+//! board.star; the project is judged, never trusted.
+//!
+//! - `full`: the two speeds. Fast reads the board as the model left it and judges it with its links inferred, on the
+//!   saved fills; full adds the arbiter.
+//! - The arbiter (§25.9): `project` (the `.kicad_pro` keys pcbc owns and their merge), `severities` (KiCad's DRC and
+//!   ERC policy as pcbc compiles it), `rules` (the compiled `.kicad_dru`, Project and Run variants, the canary first),
+//!   `copy` (the run copy, pcbc's inferred groups in place of the project's), `arbiter` (KiCad, or its recorded
+//!   answers), `kicad` (KiCad's answers read back as facts, the refilled fills).
+//! - Drift (every difference between the project's own rules and settings and the compiled ones) is a fact and never
+//!   changes a verdict: the arbiter's copy replaces what drifted.
+
+pub mod arbiter;
+pub mod copy;
+pub mod full;
+pub mod kicad;
+pub mod project;
+pub mod rules;
+pub mod severities;
+
+pub use arbiter::{Arbiter, Kicad, Recorded, Recording, Run};
+pub use full::{load, verify, Judged, Mode, Options, Spec, Verified};

@@ -1,0 +1,280 @@
+{
+    "$schema": "https://schemas.kicad.org/erc.v1.json",
+    "coordinate_units": "mm",
+    "date": "2026-11-12T06:12:13",
+    "ignored_checks": [
+        {
+            "description": "Global label only appears once in the schematic",
+            "key": "single_global_label"
+        },
+        {
+            "description": "Four connection points are joined together",
+            "key": "four_way_junction"
+        },
+        {
+            "description": "SPICE model issue",
+            "key": "simulation_model_issue"
+        },
+        {
+            "description": "Library symbol issue",
+            "key": "lib_symbol_issues"
+        },
+        {
+            "description": "Symbol doesn't match copy in library",
+            "key": "lib_symbol_mismatch"
+        },
+        {
+            "description": "Footprint link issue",
+            "key": "footprint_link_issues"
+        },
+        {
+            "description": "Assigned footprint doesn't match footprint filters",
+            "key": "footprint_filter"
+        }
+    ],
+    "included_severities": [
+        "error",
+        "warning",
+        "exclusion"
+    ],
+    "kicad_version": "10.0.6",
+    "sheets": [
+        {
+            "path": "/",
+            "uuid_path": "/678dfb34-41a9-525d-952c-ea0a20161918",
+            "violations": [
+                {
+                    "description": "Pins of type Unspecified and Passive are connected",
+                    "items": [
+                        {
+                            "description": "Symbol J_OUT Pin 1 [1, Unspecified, Line]",
+                            "pos": {
+                                "x": 0.3175,
+                                "y": 0.3683
+                            },
+                            "uuid": "15cd40a5-9973-576a-a0c0-057bad305af9"
+                        },
+                        {
+                            "description": "Symbol C_OUT2 Pin 1 [1, Passive, Line]",
+                            "pos": {
+                                "x": 0.4445,
+                                "y": 0.3683
+                            },
+                            "uuid": "45268d5e-0189-5287-9ca4-5913c97561f7"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Power input are connected",
+                    "items": [
+                        {
+                            "description": "Symbol J_OUT Pin 2 [2, Unspecified, Line]",
+                            "pos": {
+                                "x": 0.3175,
+                                "y": 0.3937
+                            },
+                            "uuid": "c675efa4-ad5c-56ea-a0d0-274adbecf0c2"
+                        },
+                        {
+                            "description": "Symbol #PWR003 Hidden pin 1 [GND, Power input, Line]",
+                            "pos": {
+                                "x": 0.3429,
+                                "y": 0.3937
+                            },
+                            "uuid": "b75aef64-b6a2-5633-98f2-2a69ed15cda1"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Power input are connected",
+                    "items": [
+                        {
+                            "description": "Symbol J_IN Pin 1 [1, Unspecified, Line]",
+                            "pos": {
+                                "x": 0.6096,
+                                "y": 0.5334
+                            },
+                            "uuid": "a159a576-9459-591c-b3e7-ac1c66ba4f5f"
+                        },
+                        {
+                            "description": "Symbol #PWR010 Hidden pin 1 [VCC, Power input, Line]",
+                            "pos": {
+                                "x": 0.6604,
+                                "y": 0.5334
+                            },
+                            "uuid": "e8e3ec4e-b03e-5fa3-beaf-5c8e9771cfa7"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Power input are connected",
+                    "items": [
+                        {
+                            "description": "Symbol J_IN Pin 2 [2, Unspecified, Line]",
+                            "pos": {
+                                "x": 0.6096,
+                                "y": 0.5588
+                            },
+                            "uuid": "e1033460-eb74-5b5f-a126-f39b94bbbfdd"
+                        },
+                        {
+                            "description": "Symbol #PWR002 Hidden pin 1 [GND, Power input, Line]",
+                            "pos": {
+                                "x": 0.635,
+                                "y": 0.5588
+                            },
+                            "uuid": "26471765-0a96-54a9-93eb-7076d7abd87d"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Power input are connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 1 [GND, Unspecified, Line]",
+                            "pos": {
+                                "x": 0.8001,
+                                "y": 0.3429
+                            },
+                            "uuid": "80e26e72-0492-599a-9716-8a07c9766bfc"
+                        },
+                        {
+                            "description": "Symbol #PWR001 Hidden pin 1 [GND, Power input, Line]",
+                            "pos": {
+                                "x": 0.7747,
+                                "y": 0.3429
+                            },
+                            "uuid": "a513913c-d45b-5c0e-b830-3530e5251ad3"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Passive are connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 2 [SW, Unspecified, Line]",
+                            "pos": {
+                                "x": 0.8001,
+                                "y": 0.3683
+                            },
+                            "uuid": "c1b0fa6c-02e1-5125-94a3-5dcdf6e5bfbc"
+                        },
+                        {
+                            "description": "Symbol L1 Pin 1 [1, Passive, Line]",
+                            "pos": {
+                                "x": 0.6985,
+                                "y": 0.3683
+                            },
+                            "uuid": "a173f361-3974-5122-9446-aa720896e1c0"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Power output are connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 3 [VIN, Unspecified, Line]",
+                            "pos": {
+                                "x": 0.8001,
+                                "y": 0.3937
+                            },
+                            "uuid": "64802764-6f25-5e3c-923e-77786320d543"
+                        },
+                        {
+                            "description": "Symbol #FLG002 Pin 1 [pwr, Power output, Line]",
+                            "pos": {
+                                "x": 0.7239,
+                                "y": 0.3937
+                            },
+                            "uuid": "5661bc61-42ea-58a2-8688-7fdf7b3ee416"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Passive are connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 6 [BOOT, Unspecified, Line]",
+                            "pos": {
+                                "x": 1.0541,
+                                "y": 0.3429
+                            },
+                            "uuid": "0b5c4117-26ac-5ef9-99eb-67ec239778db"
+                        },
+                        {
+                            "description": "Symbol C_BOOT Pin 1 [1, Passive, Line]",
+                            "pos": {
+                                "x": 1.1557,
+                                "y": 0.3429
+                            },
+                            "uuid": "fdb2c9d6-20fd-570b-84c6-cfc633d367c9"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Passive are connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 5 [EN, Unspecified, Line]",
+                            "pos": {
+                                "x": 1.0541,
+                                "y": 0.3683
+                            },
+                            "uuid": "693055ce-06a7-5dfa-8c59-c32a81b5f38a"
+                        },
+                        {
+                            "description": "Symbol R_EN Pin 2 [2, Passive, Line]",
+                            "pos": {
+                                "x": 1.2319,
+                                "y": 0.3683
+                            },
+                            "uuid": "fef5e9e1-13db-5adc-abf8-7cbb2a6eec9b"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Passive are connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 4 [FB, Unspecified, Line]",
+                            "pos": {
+                                "x": 1.0541,
+                                "y": 0.3937
+                            },
+                            "uuid": "f47df377-8ffa-5ffc-99eb-fdb22455d68a"
+                        },
+                        {
+                            "description": "Symbol R_FB_TOP Pin 2 [2, Passive, Line]",
+                            "pos": {
+                                "x": 1.2827,
+                                "y": 0.3937
+                            },
+                            "uuid": "cf356f73-6db8-5510-8a0f-e2b9c0d535be"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                }
+            ]
+        }
+    ],
+    "source": "buck.kicad_sch"
+}

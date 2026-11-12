@@ -3025,10 +3025,11 @@ existing `BoardGroup` writer. `copy_is_the_project_byte_for_byte_but_its_groups`
 
 | `.kicad_pro` key | Compiled value |
 |---|---|
-| `board.design_settings.rules.min_*` | the fab profile's numbers (today's `pcbc_place::project_text` fields, moved here) |
+| `board.design_settings.rules.min_*` | the fab profile's eleven minimums (clearance, copper to edge, hole clearance, hole to hole, silk clearance, text height and thickness, through-hole diameter, track width, via annular width, via diameter); the other `rules` keys (`max_error`, `min_connection`, …) are kept |
 | `board.design_settings.rule_severities` | every KiCad 10 DRC check key, error unless listed below |
 | `board.design_settings.drc_exclusions` | `[]`; each project exclusion becomes `arbiter.exclusion` |
-| `erc.rule_severities`, `erc.pin_map` | KiCad 10.0.6's own defaults, except the library checks below, which are ignored. ERC is KiCad's electrical policy: pcbc compiles none, so the project may not relax it. |
+| `erc.rule_severities` | the library checks below, ignored; no other key, so every other ERC check is at KiCad 10.0.6's own default. ERC is KiCad's electrical policy: pcbc compiles none, so the project may not relax it. |
+| `erc.pin_map` | removed: KiCad reads its own default matrix. pcbnew writes no `erc` section in a project it creates, so a key's absence is how KiCad states its own ERC default, and pcbc does not restate it. |
 | `erc.erc_exclusions` | `[]` |
 | `net_settings.classes` | `Default` (the fab floor: `clearance_min`, `track_min`, the profile's via), plus `pcbc:<net>` for each net with a compiled width or impedance |
 | `net_settings.netclass_patterns` | one exact pattern per `pcbc:<net>`, spelled as the board's own net name (`/SW` or `SW`) |
@@ -3047,7 +3048,9 @@ existing `BoardGroup` writer. `copy_is_the_project_byte_for_byte_but_its_groups`
   - `footprint_type_mismatch` (the CPL takes the SMD or through-hole type from it);
   - `extra_footprint` and `footprint_symbol_mismatch` (§25.20 question 15).
 
-The table is pinned against a project file that KiCad 10.0.6 created itself, `tests/fixtures/kicad10-default.kicad_pro`.
+The table is pinned against a project file that KiCad 10.0.6 created itself, `tests/fixtures/kicad10-default.kicad_pro`
+(made by `kicad10-default.make.py`: pcbnew's `NewBoard` and `SaveBoard` under KiCad's bundled Python, with an empty
+configuration home).
 `every_kicad_check_has_a_severity_and_a_reason` reads its 62 keys. A KiCad-saved corpus project, buck kicad-r1, has the
 same 62.
 
@@ -3073,8 +3076,8 @@ the Project variant only.
 | `arbiter.setting_differs` | W | One per owned `.kicad_pro` key whose value differs, with both values. |
 | `arbiter.exclusion` | W | One per DRC or ERC exclusion in the project. The violation it hid comes back as its own fact. |
 | `arbiter.groups_replaced` | note | The names of the project's groups that were removed. |
-| `arbiter.fill_stale` | W | Per (net, layer), when the saved fill differs from KiCad's refill, compared exactly on nm polygons, with both areas. |
-| `arbiter.setup` | E | A board setting with a fab-profile number that disagrees with it, e.g. `solder_mask_min_width` against the profile's mask dam. |
+| `arbiter.fill_stale` | W | Per (net, layer), when the saved fill differs from KiCad's refill of the arbiter's copy (under the compiled rules), compared exactly as multisets of nm point lists, with both areas. |
+| `arbiter.setup` | E | A board setting with a fab-profile number that disagrees with it: a written `solder_mask_min_width` other than the profile's mask dam. A setting the board does not write is KiCad's default and no fact. |
 
 What drift tells the model is that KiCad's editor is showing it rules other than the ones that judge the board.
 
@@ -3091,7 +3094,9 @@ and `TMPDIR` inside the run directory, stdin null, no `--define-var`.
 
 **Finding kicad-cli.** `PCBC_KICAD_CLI`, else `PATH`.
 - Missing in full mode is `arbiter.no_kicad` (E), and every verdict the run would have produced is not checked.
-- A file newer than the kicad-cli in use can read is `arbiter.tool_older` (E).
+- A file newer than the kicad-cli in use can read is `arbiter.tool_older` (E): the newest board version each kicad-cli
+  major version reads is the one its own saves write (9: 20241229; 10: 20260206), and KiCad is not run on a newer
+  file.
 - Fast mode never looks for kicad-cli.
 
 **Timeout.** 120 s per call (today's `KicadCli` value), changeable with `--kicad-timeout`.
@@ -3118,15 +3123,22 @@ the first, cold call); DRC with refill and parity 0.83–1.00 s. About 1.6–1.9
   board.
   - `kat_save_board_changes_only_fills` compares the parsed items by uuid. It is evidence; the design does not depend on
     it.
-- **Measured stale fills:**
+- **Stale fills.** Two refills differ: KiCad's refill of the project's own files (what the model's editor shows) and
+  its refill of the arbiter's copy under the compiled rules (what full mode judges). The first, measured by
+  `kat_refill_replaces_a_stale_fill` and by an independent computation (the shoelace on exact decimals over every
+  saved `filled_polygon`, §26), mm²:
 
-  | Board | Layer | Saved mm² | Refilled mm² |
+  | Board | Layer | Saved | Refilled (project's rules) |
   |---|---|---|---|
-  | c3_usb limits-r1 | F.Cu | 398.184 | 413.879 |
-  | c3_usb limits-r1 | B.Cu | 548.722 | 562.856 |
-  | buck kicad-r2 | F.Cu | 196.821 | 198.570 |
+  | c3_usb limits-r1 | F.Cu | 398.391 | 414.090 |
+  | c3_usb limits-r1 | B.Cu | 548.922 | 563.060 |
+  | buck kicad-r2 | F.Cu | 196.858 | 198.607 |
   | buck kicad-r2 | B.Cu | 322.496 | 323.749 |
-  | c3_usb pcbc-r1 | B.Cu | 594.459 | unchanged |
+  | c3_usb pcbc-r1 | B.Cu | 594.626 | unchanged |
+
+  The design's first table (398.184, 548.722, 196.821, 594.459) came from a prototype whose pattern match dropped
+  points of some polygons. Under the compiled rules every corpus fill is stale (§26), since the compiled clearances
+  are below the projects' own classes.
 
 #### 25.9.7 The stamp and the record
 
@@ -3135,7 +3147,10 @@ The stamp is `Stamp::new("verify", version, build, &reads, {}, options).with_too
   the run directory. That last entry proves exactly what KiCad was given.
 - `options` holds `mode` and `baseline`.
 - `arbiter.outputs` holds the sha-256 of `drc.json`, `erc.json`, `netlist.net` and the refilled board. These are
-  outputs: recorded, not hashed into the stamp.
+  outputs: recorded, not hashed into the stamp. Each is hashed in a stable form (`kicad::stable`): a report without its
+  `date` and with its findings in one order (KiCad's DRC runs on several threads and writes them in an order that
+  changes from run to run), the netlist without its `(source …)` (the run directory) and `(date …)`, and the refilled
+  board reduced to its header, layers, setup, nets and zones (what verify reads of it).
 
 Records go to `<project>/.pcbc/verify/{fast,full}.json`, plus `board.lines` (the review lens: one `prim_line` per item,
 sorted, never read back). They are written with `replace_whole` under an `flock` on `.pcbc/verify/lock`. `.pcbc/`
@@ -3159,7 +3174,8 @@ writes `full.json`. Verdicts may differ from fast only on fill-based checks, and
 difference.
 
 **`--baseline <rev|file>`** is the commit gate.
-- **`<rev>`:** `Git::archive` (`git archive` into a `Workspace`; the `tar` crate is MIT/Apache) gives the tree at the
+- **`<rev>`:** `Git::archive` (`git archive | tar -x` into a `Workspace`, both separate processes: the `tar` crate is not
+  in the offline registry, and the system's tar needs none) gives the tree at the
   revision. Verify runs there in the same mode with the same binary, so a difference is the design's, never the tool's.
   The recommended hook is `pcbc verify board.star --baseline HEAD`.
 - **`<file>`:** a prior `fast.json` or `full.json`. Another build or KiCad version is `baseline.other_build` (W).
@@ -3460,7 +3476,7 @@ These are small KiCad boards written by hand and read as a model's board is, on 
 - `kat_refill_replaces_a_stale_fill` (c3_usb limits-r1 F.Cu 398.184 → 413.879 mm²)
 - `kat_save_board_changes_only_fills`
 - `kat_track_angle_reads_without_a_unit`
-- `kat_track_angle_skips_a_junctions_branches`
+- `kat_track_angle_judges_a_junctions_branches`
 - `kat_root_sheet_label_names`
 - `kat_inferred_links_follow_the_remeasured_paths`
 - `full_verify_on_the_corpus_matches_its_expected_verdicts`
@@ -3580,7 +3596,7 @@ Phase 1 is all of verify v1: DECISION items 1–4, and every verdict the six see
 - 7 tamper kinds × 12 boards = 84 runs: zero verdict differences from the untampered board, and the drift or parity
   fact in 84 of 84. Each tamper combined with a seeded violation: 84 of 84 caught.
 - The canary is present in every run.
-- Stale fills match §25.9.6 to ±0.001 mm².
+- Stale fills match §25.9.6 to ±0.001 mm² (both areas against the independent computation, §26).
 - c3_usb pcbc-r1 shows exactly 25/19/2 KiCad parity findings.
 - Full verify takes ≤ 10 s wall per corpus board, under the lock.
 - Two consecutive runs are byte-identical apart from `timing_ms`.
@@ -3655,7 +3671,7 @@ Phase 1 is all of verify v1: DECISION items 1–4, and every verdict the six see
 
 | # | Claim | Finding |
 |---|---|---|
-| 1 | §24.10: "KiCad 10.0.6 has no `track_angle`" | **Wrong as stated.** `kat_track_angle_is_no_kicad_10_constraint` (`crates/pcbc-stage/tests/kat.rs:307`) writes `(min 100deg)`, so it shows only that the `deg` suffix is not parsed. The arbiter design's recorded run (`drc_full.json`, kicad_version 10.0.6) on c3_usb limits-r1 read `(constraint track_angle (min 135))` and reported 12 findings of rule `pcbc_geometry_angles`, "min angle 135.000°; actual 90.000°". A new KAT replaces the old one (§25.15.3). |
+| 1 | §24.10: "KiCad 10.0.6 has no `track_angle`" | **Wrong as stated; settled by `kat_track_angle_reads_without_a_unit`.** KiCad 10.0.6 reads `(constraint track_angle (min 135))` and reports a 90° corner as "min angle 135.000°; actual 90.000°", once from each of the two tracks; with `135deg` it reads no such rule. `kat_track_angle_judges_a_junctions_branches`: where three tracks meet it judges every pair, so a 90° tee branch is a finding and KiCad's rule cannot be the bend rule's second method at a tee. `kat_track_angle_is_no_kicad_10_constraint` (which wrote `100deg`) stays true of the `deg` suffix only. |
 | 2 | DECISION: `decompile` "board.rs:509-517" accepts only pcbc's footprints | Confirmed in substance. The function is at `board.rs:513`; the body comparison is the `footprint_sexp` check at about line 639. |
 | 3 | The meeting rule (`topology.rs:248-279`) misses the three real bypasses and reports three false ones | **Not confirmed on the judge itself**, which cannot read these boards: measured on the reader design's port of `end_in`/`meets_at`. The code's behaviour behind it is confirmed: the first end found inside the region sets the direction. |
 | 4 | `pads_of_one_part` clearance 0 (`pcbc-place/src/lib.rs` about 301) | Confirmed (lib.rs:301-306), with its reason text. |

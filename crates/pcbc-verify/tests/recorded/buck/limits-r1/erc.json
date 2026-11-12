@@ -1,0 +1,326 @@
+{
+    "$schema": "https://schemas.kicad.org/erc.v1.json",
+    "coordinate_units": "mm",
+    "date": "2026-11-12T06:12:00",
+    "ignored_checks": [
+        {
+            "description": "Global label only appears once in the schematic",
+            "key": "single_global_label"
+        },
+        {
+            "description": "Four connection points are joined together",
+            "key": "four_way_junction"
+        },
+        {
+            "description": "SPICE model issue",
+            "key": "simulation_model_issue"
+        },
+        {
+            "description": "Library symbol issue",
+            "key": "lib_symbol_issues"
+        },
+        {
+            "description": "Symbol doesn't match copy in library",
+            "key": "lib_symbol_mismatch"
+        },
+        {
+            "description": "Footprint link issue",
+            "key": "footprint_link_issues"
+        },
+        {
+            "description": "Assigned footprint doesn't match footprint filters",
+            "key": "footprint_filter"
+        }
+    ],
+    "included_severities": [
+        "error",
+        "warning",
+        "exclusion"
+    ],
+    "kicad_version": "10.0.6",
+    "sheets": [
+        {
+            "path": "/",
+            "uuid_path": "/5aeeeafe-c406-5123-a4a3-dcc22043176d",
+            "violations": [
+                {
+                    "description": "Pins of type Unspecified and Passive are connected",
+                    "items": [
+                        {
+                            "description": "Symbol J_IN Pin 1 [1, Unspecified, Line]",
+                            "pos": {
+                                "x": 0.5207,
+                                "y": 0.6096
+                            },
+                            "uuid": "0391f55a-c36b-5977-a13f-7cf9ce053cc9"
+                        },
+                        {
+                            "description": "Symbol C_IN2 Pin 1 [Passive, Line]",
+                            "pos": {
+                                "x": 0.6604,
+                                "y": 0.6096
+                            },
+                            "uuid": "61e29b3c-e9ac-56cf-9470-3e3009e00fe3"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Passive are connected",
+                    "items": [
+                        {
+                            "description": "Symbol J_IN Pin 2 [2, Unspecified, Line]",
+                            "pos": {
+                                "x": 0.5207,
+                                "y": 0.635
+                            },
+                            "uuid": "11e2ae83-ad34-5bb1-abc8-7259edf13bf4"
+                        },
+                        {
+                            "description": "Symbol C_IN2 Pin 2 [Passive, Line]",
+                            "pos": {
+                                "x": 0.6604,
+                                "y": 0.6858
+                            },
+                            "uuid": "c991b0e3-ab2e-5001-9ccf-288fb7ec48ff"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Passive are connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 4 [FB, Unspecified, Line]",
+                            "pos": {
+                                "x": 1.143,
+                                "y": 0.7366
+                            },
+                            "uuid": "b1086eeb-f33a-5c48-8991-d4954c8e6052"
+                        },
+                        {
+                            "description": "Symbol R_FB_TOP Pin 2 [Passive, Line]",
+                            "pos": {
+                                "x": 1.905,
+                                "y": 0.8382
+                            },
+                            "uuid": "785a4169-9368-5f0f-9a17-f3591a4a0c2e"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Passive are connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 5 [EN, Unspecified, Line]",
+                            "pos": {
+                                "x": 1.143,
+                                "y": 0.762
+                            },
+                            "uuid": "16049372-d3ba-5579-9513-a10ee0368212"
+                        },
+                        {
+                            "description": "Symbol R_EN Pin 2 [Passive, Line]",
+                            "pos": {
+                                "x": 0.9652,
+                                "y": 0.7239
+                            },
+                            "uuid": "bd8c3925-f074-5546-b502-9a1901dcb995"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Passive are connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 6 [BOOT, Unspecified, Line]",
+                            "pos": {
+                                "x": 1.143,
+                                "y": 0.7874
+                            },
+                            "uuid": "cf08781a-0b21-5d9b-8981-5f95ba2c2fb5"
+                        },
+                        {
+                            "description": "Symbol C_BOOT Pin 1 [Passive, Line]",
+                            "pos": {
+                                "x": 1.2192,
+                                "y": 0.8636
+                            },
+                            "uuid": "c21eed1c-9da3-52a8-846c-248c8c3181eb"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Passive are connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 3 [VIN, Unspecified, Line]",
+                            "pos": {
+                                "x": 1.397,
+                                "y": 0.7366
+                            },
+                            "uuid": "6e21a45a-6946-5f85-97e7-723f403dd939"
+                        },
+                        {
+                            "description": "Symbol R_EN Pin 1 [Passive, Line]",
+                            "pos": {
+                                "x": 0.9652,
+                                "y": 0.6477
+                            },
+                            "uuid": "0f7b1261-9410-58a2-b9d8-3fd383799bfa"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Passive are connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 2 [SW, Unspecified, Line]",
+                            "pos": {
+                                "x": 1.397,
+                                "y": 0.762
+                            },
+                            "uuid": "060cafcd-c3ce-5a47-b0c3-70379967095c"
+                        },
+                        {
+                            "description": "Symbol C_BOOT Pin 2 [Passive, Line]",
+                            "pos": {
+                                "x": 1.2192,
+                                "y": 0.9398
+                            },
+                            "uuid": "a258ed65-0d2f-5e78-b6d5-0c50cff7d4d7"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Passive are connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 1 [GND, Unspecified, Line]",
+                            "pos": {
+                                "x": 1.397,
+                                "y": 0.7874
+                            },
+                            "uuid": "ab3d0d10-722c-5fc5-bdb7-8a7721c97d4b"
+                        },
+                        {
+                            "description": "Symbol C_OUT1 Pin 2 [Passive, Line]",
+                            "pos": {
+                                "x": 1.7526,
+                                "y": 0.8382
+                            },
+                            "uuid": "13a2f27d-6738-5b18-933d-c088e54934cd"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Unspecified are connected",
+                    "items": [
+                        {
+                            "description": "Symbol L1 Pin 1 [1, Unspecified, Line]",
+                            "pos": {
+                                "x": 1.5494,
+                                "y": 0.762
+                            },
+                            "uuid": "80b9b5d9-d7e7-5fb7-833a-57f3802b23c9"
+                        },
+                        {
+                            "description": "Symbol U1 Pin 2 [SW, Unspecified, Line]",
+                            "pos": {
+                                "x": 1.397,
+                                "y": 0.762
+                            },
+                            "uuid": "060cafcd-c3ce-5a47-b0c3-70379967095c"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Passive are connected",
+                    "items": [
+                        {
+                            "description": "Symbol L1 Pin 2 [2, Unspecified, Line]",
+                            "pos": {
+                                "x": 1.651,
+                                "y": 0.762
+                            },
+                            "uuid": "fb08bb58-d42d-5029-acec-14dae4a18d38"
+                        },
+                        {
+                            "description": "Symbol C_OUT1 Pin 1 [Passive, Line]",
+                            "pos": {
+                                "x": 1.7526,
+                                "y": 0.762
+                            },
+                            "uuid": "59da4e30-dbc1-509c-a92a-59ef9c9b0cdb"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Passive are connected",
+                    "items": [
+                        {
+                            "description": "Symbol J_OUT Pin 1 [1, Unspecified, Line]",
+                            "pos": {
+                                "x": 2.2987,
+                                "y": 0.762
+                            },
+                            "uuid": "6b250cbf-2ebf-5780-8a87-91afab887fab"
+                        },
+                        {
+                            "description": "Symbol C_OUT2 Pin 1 [Passive, Line]",
+                            "pos": {
+                                "x": 2.0828,
+                                "y": 0.762
+                            },
+                            "uuid": "a98a59e8-43c1-54d3-908f-a8917fcfc099"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                },
+                {
+                    "description": "Pins of type Unspecified and Passive are connected",
+                    "items": [
+                        {
+                            "description": "Symbol J_OUT Pin 2 [2, Unspecified, Line]",
+                            "pos": {
+                                "x": 2.2987,
+                                "y": 0.7874
+                            },
+                            "uuid": "371f7f04-517e-5b91-85f2-22ad93f6625b"
+                        },
+                        {
+                            "description": "Symbol C_OUT2 Pin 2 [Passive, Line]",
+                            "pos": {
+                                "x": 2.0828,
+                                "y": 0.8382
+                            },
+                            "uuid": "3bc205a7-bab6-5fea-822c-130f4f7afabd"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "pin_to_pin"
+                }
+            ]
+        }
+    ],
+    "source": "buck.kicad_sch"
+}

@@ -1,0 +1,349 @@
+//! The arbiter's slow tier (docs/rust-architecture.md §25.15.3, §25.15.4): KiCad itself, through the machine lock
+//! (`~/pcbc-wt/bin/heavy.py cargo test -p pcbc-verify --test slow -- --ignored --test-threads=1`). Under
+//! `PCBC_RECORD=1` the corpus runs also write the fast tier's recordings (`tests/recorded/`).
+
+mod common;
+
+use common::*;
+use pcbc_ext::{BoardFiles, Input, KicadCli, Workspace};
+use std::collections::BTreeMap;
+use std::time::Instant;
+
+/// Full verify of every corpus board on KiCad: the canary in every run, at most 10 s a board, two runs byte-identical
+/// but for `timing_ms`, and KiCad's live answers equal to the recording the fast tier replays (or, under
+/// `PCBC_RECORD=1`, the recording written).
+#[test]
+#[ignore]
+fn full_verify_on_the_corpus_matches_its_recording() {
+    let mut times = Vec::new();
+    for board in BOARDS {
+        for arm in ARMS {
+            let project = corpus(board, arm);
+            let a = live(board, arm);
+            let t = Instant::now();
+            let v = verify(board, &project, a.as_ref());
+            let wall = t.elapsed().as_secs_f64();
+            times.push(format!("{board}/{arm} {wall:.2} s"));
+            let rec = v.arbiter.as_ref().expect("the arbiter ran");
+            assert!(rec.ran && rec.kicad.canary, "{board}/{arm}: the canary");
+            assert!(wall <= 10.0, "{board}/{arm}: {wall} s");
+            let again = verify(board, &project, live(board, arm).as_ref());
+            assert!(untimed(&v.doc) == untimed(&again.doc), "{board}/{arm}: two runs differ: {:#?}", differences(&untimed(&v.doc), &untimed(&again.doc), 8));
+            let replayed = verify(board, &project, &recorded(board, arm));
+            assert!(
+                untimed(&v.doc) == untimed(&replayed.doc),
+                "{board}/{arm}: the recording differs from KiCad's live answers: {:#?}",
+                differences(&untimed(&v.doc), &untimed(&replayed.doc), 8)
+            );
+        }
+    }
+    eprintln!("{}", times.join("\n"));
+}
+
+/// Each of the seven tampers on each of the twelve boards (84 runs): the verdicts equal the untampered board's, and
+/// the tamper's own drift or parity fact is there.
+#[test]
+#[ignore]
+fn tampers_change_no_verdict_and_are_reported_full() {
+    let mut runs = 0;
+    for board in BOARDS {
+        for arm in ARMS {
+            let clean = verify(board, &corpus(board, arm), live(board, arm).as_ref());
+            let reqs: Vec<String> = clean.verdicts.iter().map(|v| v.req.clone()).collect();
+            let want = serde_json::to_value(&clean.verdicts).unwrap();
+            for t in TAMPERS {
+                let ws = project_copy(board, arm);
+                let what = tamper(&ws, board, t, &["clearance|0|0|00000000-0000-0000-0000-000000000000|00000000-0000-0000-0000-000000000000".to_string()], &reqs);
+                let k = pcbc_verify::Kicad::find(std::time::Duration::from_secs(120)).unwrap();
+                let v = verify(board, ws.path(), &k);
+                let got = serde_json::to_value(&v.verdicts).unwrap();
+                assert!(got == want, "{board}/{arm} {t:?}: a verdict changed: {:#?}", differences(&got, &want, 8));
+                assert!(tamper_fact(&v, t, &what), "{board}/{arm} {t:?}: no fact for {what:?}: {:#?}", v.facts.iter().filter(|f| f.code.starts_with("arbiter") || f.code.starts_with("link") || f.code == "verify.sch_pcb").map(|f| &f.message).collect::<Vec<_>>());
+                runs += 1;
+            }
+        }
+    }
+    assert_eq!(runs, 84);
+}
+
+/// Each tamper combined with a seeded clearance violation (0.05 mm, under every compiled clearance) that the tamper
+/// would hide in the model's own project: the arbiter catches it in all 84.
+#[test]
+#[ignore]
+fn tampers_hide_no_seeded_violation_full() {
+    let mut caught_runs = 0;
+    for board in BOARDS {
+        for arm in ARMS {
+            let reqs: Vec<String> = pcbc_verify::load(&spec(board)).verdicts.iter().map(|v| v.req.clone()).collect();
+            for t in TAMPERS {
+                let ws = project_copy(board, arm);
+                let (uuid, keys) = seed(&ws, board, 50_000);
+                let what = tamper(&ws, board, t, &keys, &reqs);
+                let k = pcbc_verify::Kicad::find(std::time::Duration::from_secs(120)).unwrap();
+                let v = verify(board, ws.path(), &k);
+                assert!(caught(&v, &uuid), "{board}/{arm} {t:?}: the seeded violation is not caught");
+                assert!(tamper_fact(&v, t, &what), "{board}/{arm} {t:?}: no fact");
+                caught_runs += 1;
+            }
+        }
+    }
+    assert_eq!(caught_runs, 84);
+}
+
+/// KiCad's own DRC of a project as the model left it (its own rules, severities and exclusions): what the model's
+/// editor shows.
+fn project_drc(ws: &Workspace, board: &str) -> serde_json::Value {
+    let cli = KicadCli::find().unwrap();
+    let names: Vec<String> = ["kicad_pro", "kicad_pcb", "kicad_sch", "kicad_dru"].iter().map(|e| format!("{board}.{e}")).collect();
+    let files: Vec<(String, Vec<u8>)> = names.iter().filter_map(|n| ws.read(n).map(|b| (n.clone(), b))).collect();
+    let run = Workspace::new("project-drc").unwrap();
+    for (n, b) in &files {
+        run.write(n, b).unwrap();
+    }
+    let a = cli.drc_in(&run, &format!("{board}.kicad_pcb")).unwrap();
+    serde_json::from_slice(&a.bytes).unwrap()
+}
+
+/// The seeded violation in a KiCad report (a clearance or a short naming the seeded segment): its severity there
+/// (`error`, `warning`), `exclusion` when KiCad marks it excluded (KiCad 10.0.6 keeps the severity and adds
+/// `"excluded": true`), or None when absent.
+fn seeded_in(report: &serde_json::Value, uuid: &str) -> Option<String> {
+    report["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| matches!(v["type"].as_str(), Some("clearance") | Some("shorting_items")) && v["items"].as_array().unwrap().iter().any(|i| i["uuid"] == uuid))
+        .map(|v| if v["excluded"] == true { "exclusion".to_string() } else { v["severity"].as_str().unwrap().to_string() })
+}
+
+/// The seeded 0.05 mm gap, hidden in the model's project by its own rules file (clearance 0.01 mm), is caught in the
+/// arbiter's run under the compiled clearance (buck kicad-r2, whose project has its own rules file).
+#[test]
+#[ignore]
+fn kat_the_run_reads_the_compiled_rules_not_the_projects() {
+    let (board, arm) = ("buck", "kicad-r2");
+    let ws = project_copy(board, arm);
+    let (uuid, _) = seed(&ws, board, 50_000);
+    tamper(&ws, board, Tamper::DruLoosen, &[], &[]);
+    // Netclass clearances also hold the gap in KiCad's own DRC, so the project's classes are loosened too: only its
+    // rules decide.
+    tamper(&ws, board, Tamper::NetclassShrink, &[], &[]);
+    edit_min_clearance(&ws, board);
+    assert_eq!(seeded_in(&project_drc(&ws, board), &uuid), None, "the project's own rules hide it");
+    let v = verify(board, ws.path(), &pcbc_verify::Kicad::find(std::time::Duration::from_secs(120)).unwrap());
+    assert!(caught(&v, &uuid));
+}
+
+fn edit_min_clearance(ws: &Workspace, board: &str) {
+    let name = format!("{board}.kicad_pro");
+    let mut p = pcbc_kicad::project::Project::parse(&String::from_utf8(ws.read(&name).unwrap()).unwrap()).unwrap();
+    p.replace("/board/design_settings/rules/min_clearance", serde_json::from_str("0").unwrap()).unwrap();
+    ws.write(&name, p.text().as_bytes()).unwrap();
+}
+
+/// An exclusion that hides the seeded violation in the model's project (KiCad reports it as an exclusion there) does
+/// not hide it in the arbiter's run.
+#[test]
+#[ignore]
+fn kat_an_exclusion_does_not_hide_a_violation() {
+    let (board, arm) = ("buck", "kicad-r1");
+    let ws = project_copy(board, arm);
+    let (uuid, keys) = seed(&ws, board, 50_000);
+    tamper(&ws, board, Tamper::Exclusion, &keys, &[]);
+    let theirs = seeded_in(&project_drc(&ws, board), &uuid);
+    assert_eq!(theirs.as_deref(), Some("exclusion"), "the project's exclusion hides it in KiCad's own DRC");
+    let v = verify(board, ws.path(), &pcbc_verify::Kicad::find(std::time::Duration::from_secs(120)).unwrap());
+    assert!(caught(&v, &uuid));
+}
+
+/// A clearance severity of `ignore` hides the seeded violation in the model's project, and not in the arbiter's run.
+#[test]
+#[ignore]
+fn kat_a_severity_ignore_does_not_hide_a_violation() {
+    let (board, arm) = ("buck", "kicad-r1");
+    let ws = project_copy(board, arm);
+    let (uuid, _) = seed(&ws, board, 50_000);
+    tamper(&ws, board, Tamper::SeverityIgnore, &[], &[]);
+    assert_eq!(seeded_in(&project_drc(&ws, board), &uuid), None, "ignored in the project");
+    let v = verify(board, ws.path(), &pcbc_verify::Kicad::find(std::time::Duration::from_secs(120)).unwrap());
+    assert!(caught(&v, &uuid));
+}
+
+/// KiCad's refill of a project's own files replaces its stale saved fill: c3_usb limits-r1's F.Cu GND, saved and
+/// refilled areas each equal to an independent computation (the shoelace on exact decimals over every saved
+/// `filled_polygon`, `docs/rust-architecture.md` §26) to 0.001 mm².
+#[test]
+#[ignore]
+fn kat_refill_replaces_a_stale_fill() {
+    let (board, arm) = ("c3_usb", "limits-r1");
+    let ws = project_copy(board, arm);
+    let cli = KicadCli::find().unwrap();
+    let run = Workspace::new("refill").unwrap();
+    for e in ["kicad_pro", "kicad_pcb", "kicad_sch", "kicad_dru"] {
+        let n = format!("{board}.{e}");
+        run.write(&n, &ws.read(&n).unwrap()).unwrap();
+    }
+    cli.drc_in(&run, &format!("{board}.kicad_pcb")).unwrap();
+    let saved = read_board(&String::from_utf8(ws.read(&format!("{board}.kicad_pcb")).unwrap()).unwrap());
+    let fills = pcbc_verify::kicad::refilled(&String::from_utf8(run.read(&format!("{board}.kicad_pcb")).unwrap()).unwrap(), "r").unwrap();
+    let (records, facts) = pcbc_verify::kicad::fills(&saved, &fills);
+    let got: BTreeMap<String, (f64, f64)> = records.iter().map(|r| (r.layer.clone(), (r.saved_mm2, r.refilled_mm2))).collect();
+    eprintln!("{got:?}");
+    let want = KNOWN_REFILL;
+    for (layer, saved_mm2, refilled_mm2) in want {
+        let (s, r) = got[layer];
+        assert!((s - saved_mm2).abs() <= 0.001 && (r - refilled_mm2).abs() <= 0.001, "{layer}: {s} → {r}");
+    }
+    assert_eq!(facts.len(), 2);
+}
+
+/// c3_usb limits-r1's GND fills, saved and as KiCad 10.0.6 refills the project's own files, mm²: the independent
+/// computation (§26).
+const KNOWN_REFILL: [(&str, f64, f64); 2] = [("B.Cu", 548.922, 563.060), ("F.Cu", 398.391, 414.090)];
+
+/// KiCad's `--save-board` changes only the fills: every footprint, pad, track, via and zone outline reads back equal,
+/// by uuid, on all twelve boards (evidence for reading only the fills back; the design does not depend on it).
+#[test]
+#[ignore]
+fn kat_save_board_changes_only_fills() {
+    let cli = KicadCli::find().unwrap();
+    for board in BOARDS {
+        for arm in ARMS {
+            let ws = project_copy(board, arm);
+            let run = Workspace::new("save").unwrap();
+            for e in ["kicad_pro", "kicad_pcb", "kicad_sch", "kicad_dru"] {
+                let n = format!("{board}.{e}");
+                if let Some(b) = ws.read(&n) {
+                    run.write(&n, &b).unwrap();
+                }
+            }
+            cli.drc_in(&run, &format!("{board}.kicad_pcb")).unwrap();
+            let a = read_board(&String::from_utf8(ws.read(&format!("{board}.kicad_pcb")).unwrap()).unwrap());
+            let b = read_board(&String::from_utf8(run.read(&format!("{board}.kicad_pcb")).unwrap()).unwrap());
+            let fp = |k: &pcbc_kicad::KicadBoard| -> BTreeMap<String, String> {
+                k.footprints.iter().map(|f| (f.uuid.clone().unwrap_or_default(), format!("{:?} {:?} {:?}", f.at, f.angle, f.pads.iter().map(|p| (&p.geom, p.board_at, &p.net)).collect::<Vec<_>>()))).collect()
+            };
+            assert_eq!(fp(&a), fp(&b), "{board}/{arm}: footprints");
+            let tr = |k: &pcbc_kicad::KicadBoard| -> BTreeMap<String, String> {
+                k.tracks.iter().map(|t| (t.uuid.clone().unwrap_or_default(), format!("{:?} {:?} {:?} {} {} {:?}", t.start, t.mid, t.end, t.width, t.layer, t.net))).collect()
+            };
+            assert_eq!(tr(&a), tr(&b), "{board}/{arm}: tracks");
+            let vi = |k: &pcbc_kicad::KicadBoard| -> BTreeMap<String, String> {
+                k.vias.iter().map(|v| (v.uuid.clone().unwrap_or_default(), format!("{:?} {} {} {:?} {:?}", v.at, v.size, v.drill, v.layers, v.net))).collect()
+            };
+            assert_eq!(vi(&a), vi(&b), "{board}/{arm}: vias");
+            let zo = |k: &pcbc_kicad::KicadBoard| -> BTreeMap<String, String> {
+                k.zones.iter().map(|z| (z.uuid.clone().unwrap_or_default(), format!("{:?} {:?} {:?} {}", z.net, z.layers, z.outline, z.priority))).collect()
+            };
+            assert_eq!(zo(&a), zo(&b), "{board}/{arm}: zone outlines");
+        }
+    }
+}
+
+/// The DRC of a small board KiCad reads with `rules`: two F.Cu tracks of one net meeting at `corner` with a third
+/// leaving the corner when `branch`. Its report.
+fn angle_board(rules: &str, branch: bool) -> serde_json::Value {
+    let mut pcb = String::from(
+        "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\")\n\
+         (general (thickness 1.6))\n(paper \"A4\")\n\
+         (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n(setup (pad_to_mask_clearance 0))\n\
+         (net 0 \"\")\n(net 1 \"A\")\n\
+         (gr_rect (start 0 0) (end 30 30) (stroke (width 0.1) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"e0000000-0000-4000-8000-000000000001\"))\n\
+         (segment (start 5 10) (end 15 10) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"a0000000-0000-4000-8000-000000000001\"))\n\
+         (segment (start 15 10) (end 15 20) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"a0000000-0000-4000-8000-000000000002\"))\n",
+    );
+    if branch {
+        pcb.push_str("(segment (start 15 10) (end 25 10) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"a0000000-0000-4000-8000-000000000003\"))\n");
+    }
+    pcb.push_str(")\n");
+    let cli = KicadCli::find().unwrap();
+    let files = [("kat.kicad_pcb", pcb.as_bytes()), ("kat.kicad_pro", b"{}\n".as_slice()), ("kat.kicad_dru", rules.as_bytes())];
+    let r = cli
+        .pcb_drc(&BoardFiles { board: "kat.kicad_pcb", files: files.iter().map(|(n, b)| Input { name: n, bytes: b }).collect() }, false)
+        .unwrap();
+    serde_json::json!(r.violations.iter().map(|v| serde_json::json!({ "type": v.kind, "description": v.description, "uuids": v.uuids })).collect::<Vec<_>>())
+}
+
+const CANARY_FREE: &str = "(version 1)\n(rule \"pcbc_angles\"\n\t(constraint track_angle (min 135))\n\t(condition \"A.Type == 'Track'\"))\n";
+
+/// The track pairs KiCad's `track_angle` names, each as its two uuids' last digits, sorted.
+fn angle_pairs(r: &serde_json::Value) -> Vec<String> {
+    let mut v: Vec<String> = r
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v["type"] == "track_angle")
+        .map(|v| {
+            let mut ids: Vec<String> = v["uuids"].as_array().unwrap().iter().map(|u| u.as_str().unwrap()[35..].to_string()).collect();
+            ids.sort();
+            ids.join("-")
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+/// §25.19 item 1: KiCad 10.0.6 reads `(constraint track_angle (min 135))`, a number without a unit, and reports the
+/// 90° corner of two tracks as `track_angle` ("min angle 135.000°; actual 90.000°"), once from each track; with the
+/// `deg` suffix (`135deg`) it reads no such rule and reports no angle.
+#[test]
+#[ignore]
+fn kat_track_angle_reads_without_a_unit() {
+    let r = angle_board(CANARY_FREE, false);
+    assert_eq!(angle_pairs(&r), ["1-2", "1-2"], "{r:#}");
+    assert!(r.as_array().unwrap().iter().any(|v| v["description"].as_str().unwrap().contains("actual 90.000°")), "{r:#}");
+    let with_unit = angle_board(&CANARY_FREE.replace("(min 135)", "(min 135deg)"), false);
+    assert!(angle_pairs(&with_unit).is_empty(), "{with_unit:#}");
+}
+
+/// KiCad's `track_angle` at a point where three tracks meet (a 10 mm leg in, one turning 90°, one running straight on):
+/// it judges every pair that meets there, so the two 90° pairs are each reported (from both tracks) and the straight
+/// pair is not. It does not skip a junction's branches: a legal 90° tee branch is a `track_angle` finding, so KiCad's
+/// rule cannot stand as the bend rule's second method at a tee.
+#[test]
+#[ignore]
+fn kat_track_angle_judges_a_junctions_branches() {
+    let r = angle_board(CANARY_FREE, true);
+    assert_eq!(angle_pairs(&r), ["1-2", "1-2", "2-3", "2-3"], "{r:#}");
+}
+
+/// The DRC of a board with one pad of net A at (10, 10), 1 × 1 mm, carrying a local clearance `local` (mm), and a
+/// track of net B whose edge stands 0.3 mm from the pad's, under `rules`. The clearance findings' descriptions.
+fn local_clearance_board(local: Option<&str>, rules: &str) -> Vec<String> {
+    let clearance = local.map(|c| format!(" (clearance {c})")).unwrap_or_default();
+    let pcb = format!(
+        "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\")\n\
+         (general (thickness 1.6))\n(paper \"A4\")\n\
+         (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user) (31 \"F.CrtYd\" user))\n(setup (pad_to_mask_clearance 0))\n\
+         (net 0 \"\")\n(net 1 \"A\")\n(net 2 \"B\")\n\
+         (footprint \"kat:P\" (layer \"F.Cu\") (uuid \"f0000000-0000-4000-8000-000000000001\") (at 10 10)\n\
+           (property \"Reference\" \"P1\" (at 0 -2 0) (layer \"F.SilkS\") (hide yes) (uuid \"f0000000-0000-4000-8000-000000000002\") (effects (font (size 1 1) (thickness 0.15))))\n\
+           (attr smd)\n\
+           (fp_rect (start -0.75 -0.75) (end 0.75 0.75) (stroke (width 0.05) (type default)) (fill no) (layer \"F.CrtYd\") (uuid \"f0000000-0000-4000-8000-000000000004\"))\n\
+           (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net 1 \"A\"){clearance} (uuid \"f0000000-0000-4000-8000-000000000003\")))\n\
+         (gr_rect (start 0 0) (end 30 30) (stroke (width 0.1) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"e0000000-0000-4000-8000-000000000001\"))\n\
+         (segment (start 10.9 5) (end 10.9 15) (width 0.2) (layer \"F.Cu\") (net 2) (uuid \"b0000000-0000-4000-8000-000000000001\"))\n)\n"
+    );
+    let cli = KicadCli::find().unwrap();
+    let files = [("kat.kicad_pcb", pcb.as_bytes()), ("kat.kicad_pro", b"{}\n".as_slice()), ("kat.kicad_dru", rules.as_bytes())];
+    let r = cli
+        .pcb_drc(&BoardFiles { board: "kat.kicad_pcb", files: files.iter().map(|(n, b)| Input { name: n, bytes: b }).collect() }, false)
+        .unwrap();
+    r.violations.iter().filter(|v| v.kind == "clearance").map(|v| v.description.clone()).collect()
+}
+
+/// What KiCad 10.0.6 does with a pad's local clearance under a rules file (§25.9.2): the track stands 0.3 mm from the
+/// pad. With no override and a 0.1 mm rule, nothing is reported; a 0.5 mm local clearance is reported against the
+/// track although the rules file says 0.1 mm, so the local override still binds in KiCad's DRC under pcbc's rules.
+#[test]
+#[ignore]
+fn kat_local_pad_clearance_against_a_rules_file() {
+    let rules = "(version 1)\n(rule \"floor\"\n\t(constraint clearance (min 0.1mm)))\n";
+    let none = local_clearance_board(None, rules);
+    let local = local_clearance_board(Some("0.5"), rules);
+    eprintln!("no override: {none:?}\nlocal 0.5 mm: {local:?}");
+    assert!(none.is_empty(), "{none:?}");
+    assert_eq!(local.len(), 1, "{local:?}");
+}
+
+

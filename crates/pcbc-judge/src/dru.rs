@@ -145,9 +145,18 @@ pub fn via_hole_to_hole(v: Nm, source: &str) -> Rule {
     rule("via_hole_to_hole".into(), format!("hole_to_hole (min {})", mmn(v)), None, "A.Type == 'Via' && B.Type == 'Via'".into(), source.into())
 }
 
-/// The copper rules of a board, in the order KiCad reads them (the last matching rule wins). `kicad` gives KiCad's
-/// name for a net.
+/// The copper rules of a board, in the order KiCad reads them (the last matching rule wins): the net rules, then the
+/// rules on every link's group. `kicad` gives KiCad's name for a net.
 pub fn rules(n: &Numbers, kicad: &dyn Fn(&str) -> String) -> Vec<Rule> {
+    let mut out = net_rules(n, kicad);
+    out.extend(group_rules(n, &|_| true));
+    out
+}
+
+/// The rules that name nets and item kinds only (no group): the fab's pad clearance, clearance per class pair and
+/// side, keep-aways, the leg angles, dangling vias and the via's hole numbers. They hold on any board, with or without
+/// pcbc's groups.
+pub fn net_rules(n: &Numbers, kicad: &dyn Fn(&str) -> String) -> Vec<Rule> {
     let mut out = Vec::new();
     let f = &n.fab;
     let k = |v: &[String]| v.iter().map(|x| kicad(x)).collect::<Vec<_>>();
@@ -174,23 +183,39 @@ pub fn rules(n: &Numbers, kicad: &dyn Fn(&str) -> String) -> Vec<Rule> {
         }
     }
     out.push(angles(&n.directions));
+    out.push(via_dangling());
+    out.push(via_hole(f.via_hole, "the fab profile's via hole to copper"));
+    out.push(via_hole_to_hole(f.via_hole_to_hole, "the fab profile's via hole to hole"));
+    out
+}
+
+/// The rules on the links' groups (`memberOfGroup`): each link's width per layer and its layers, each Path's vias and
+/// length, for the groups `present` says the board holds.
+pub fn group_rules(n: &Numbers, present: &dyn Fn(&str) -> bool) -> Vec<Rule> {
+    let mut out = Vec::new();
     for l in &n.links {
         let g = group(&l.net, &l.key);
-        for (layer, w) in &l.widths {
-            if let Some(min) = w.min {
-                out.push(width(&g, layer, min, w.max, &w.why));
+        if present(&g) {
+            for (layer, w) in &l.widths {
+                if let Some(min) = w.min {
+                    out.push(width(&g, layer, min, w.max, &w.why));
+                }
             }
         }
         if l.widths.len() < n.copper.len() && !l.widths.is_empty() {
             let allowed: Vec<String> = l.widths.keys().cloned().collect();
-            for grp in [g.clone(), neck_group(&l.net, &l.key)] {
+            for grp in [g.clone(), neck_group(&l.net, &l.key)].into_iter().filter(|x| present(x)) {
                 out.push(layers(&grp, &allowed, &format!("the layers {} allows", n.paths[l.path].req)));
             }
         }
     }
     for p in &n.paths {
-        let groups: Vec<String> =
-            p.links.iter().flat_map(|k| [group(&n.links[*k].net, &n.links[*k].key), neck_group(&n.links[*k].net, &n.links[*k].key)]).collect();
+        let groups: Vec<String> = p
+            .links
+            .iter()
+            .flat_map(|k| [group(&n.links[*k].net, &n.links[*k].key), neck_group(&n.links[*k].net, &n.links[*k].key)])
+            .filter(|g| present(g))
+            .collect();
         if groups.is_empty() {
             continue;
         }
@@ -202,8 +227,5 @@ pub fn rules(n: &Numbers, kicad: &dyn Fn(&str) -> String) -> Vec<Rule> {
             out.push(length(&p.req, &groups, len, &format!("{}: length_mm=", p.req)));
         }
     }
-    out.push(via_dangling());
-    out.push(via_hole(f.via_hole, "the fab profile's via hole to copper"));
-    out.push(via_hole_to_hole(f.via_hole_to_hole, "the fab profile's via hole to hole"));
     out
 }

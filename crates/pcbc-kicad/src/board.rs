@@ -409,7 +409,7 @@ fn zone(z: &BoardZone) -> Sexp {
 }
 
 /// `(group "name" (uuid) (members "uuid" …))`.
-fn group(g: &BoardGroup) -> Sexp {
+pub fn group(g: &BoardGroup) -> Sexp {
     list(vec![
         atom("group"),
         string(&g.name),

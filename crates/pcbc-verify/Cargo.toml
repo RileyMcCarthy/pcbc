@@ -1,0 +1,20 @@
+[package]
+name = "pcbc-verify"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pcbc-model.workspace = true
+pcbc-kicad.workspace = true
+pcbc-judge.workspace = true
+pcbc-ext.workspace = true
+pcbc-lang.workspace = true
+pcbc-check.workspace = true
+pcbc-compile.workspace = true
+pcbc-place.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1084,10 +1084,12 @@ dependencies = [
  "pcbc-compile",
  "pcbc-ext",
  "pcbc-judge",
+ "pcbc-kicad",
  "pcbc-lang",
  "pcbc-model",
  "pcbc-sch",
  "pcbc-stage",
+ "pcbc-verify",
  "serde",
  "serde_json",
  "sha2",
@@ -1213,6 +1215,22 @@ dependencies = [
  "pcbc-model",
  "pcbc-place",
  "pcbc-sch",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pcbc-verify"
+version = "0.1.0"
+dependencies = [
+ "pcbc-check",
+ "pcbc-compile",
+ "pcbc-ext",
+ "pcbc-judge",
+ "pcbc-kicad",
+ "pcbc-lang",
+ "pcbc-model",
+ "pcbc-place",
  "serde",
  "serde_json",
 ]

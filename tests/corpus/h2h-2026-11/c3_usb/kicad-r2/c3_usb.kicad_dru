@@ -1,0 +1,7 @@
+(version 1)
+# The supplied TYPE-C-31-M-12 footprint has 0.100 mm between its GND (A1B12/B1A12) and VBUS (A4B9/B4A9) pads.
+# The profile limit is 0.127 mm; JLCPCB's published minimum is 0.10 mm. The part and its footprint are as given,
+# so the pad-to-pad gap inside J1 is checked against the fab's floor; everything else stays at 0.127 mm (net classes).
+(rule "J1_pads_as_supplied"
+  (condition "A.Type == 'Pad' && B.Type == 'Pad' && A.memberOfFootprint('J1') && B.memberOfFootprint('J1')")
+  (constraint clearance (min 0.1mm)))

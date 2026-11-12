@@ -552,10 +552,17 @@ pub fn judge(j: &Judge, net_name: &str, g: &Graph, inferred: Option<&Attribution
     };
     // The junction rules, over every touch of two pieces of the net. A piece carrying two links is the inference's
     // one finding (`judge.junction`, one piece carries two links' current), and so are the pieces branching where it
-    // does; a piece of one link is judged here.
+    // does: at a point it ends at, or through a via that carries two links itself. A piece of one link is judged here.
     let shared = |i: ItemId| j.scene.item(i).is_some_and(|x| x.links.len() > 1);
     let branch = |t: &Touch| t.joint.clone().filter(|k| matches!(k, Joint::Point(_) | Joint::Via(_)));
-    let shared_at: Vec<Joint> = g.touches.iter().filter(|t| shared(t.a) || shared(t.b)).filter_map(branch).collect();
+    let shared_vias = g.items.iter().filter(|i| shared(**i) && matches!(j.scene.item(**i).map(|x| &x.what), Some(What::Via(_))));
+    let shared_at: Vec<Joint> = g
+        .touches
+        .iter()
+        .filter(|t| shared(t.a) || shared(t.b))
+        .filter_map(branch)
+        .chain(shared_vias.map(|v| Joint::Via(*v)))
+        .collect();
     for t in &g.touches {
         let (x, y) = (t.a, t.b);
         let (ix, iy) = (j.scene.item(x).expect("live"), j.scene.item(y).expect("live"));

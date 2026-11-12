@@ -188,8 +188,8 @@ fn every_h2h_net_is_one_piece() {
 }
 
 /// What the inference says of a board, by names that do not depend on the file's order: each piece's links, each
-/// tee's point, every fact.
-type Snapshot = (BTreeMap<String, BTreeSet<String>>, Vec<String>, Vec<(String, String)>);
+/// tee's point, every fact with the items it names.
+type Snapshot = (BTreeMap<String, BTreeSet<String>>, Vec<String>, Vec<(String, String, Vec<String>)>);
 
 fn snapshot(j: &Judge) -> Snapshot {
     let links = j
@@ -200,7 +200,7 @@ fn snapshot(j: &Judge) -> Snapshot {
         .filter_map(|(i, it)| it.as_ref().map(|x| (j.scene.name(i), x.links.iter().map(|l| j.numbers.links[*l].key.to_string()).collect())))
         .collect();
     let tees = j.nets.values().flat_map(|r| r.tees.values().map(|t| format!("{t:?}"))).collect();
-    let mut facts: Vec<(String, String)> = j.facts().into_iter().map(|f| (f.code, f.message)).collect();
+    let mut facts: Vec<(String, String, Vec<String>)> = j.facts().into_iter().map(|f| (f.code, f.message, f.items)).collect();
     facts.sort();
     (links, tees, facts)
 }
@@ -237,9 +237,15 @@ fn attribution_is_independent_of_item_order() {
 }
 
 /// τ (0.005 mm, §25.20 question 1) lies in a gap of the corpus: of every contact between two pieces of copper at a
-/// station pad both touch, on the nets the Paths name, one reaches 0.00125 mm outside its pad (buck kicad-r1's 1 mm
-/// VIN track into C_IN2.1's 1 mm pad, a tangency: a false bypass only at τ = 0) and the next 0.02 mm, so any τ between
-/// gives the same answers.
+/// station pad both touch, on the nets the Paths name, the shallowest two reach outside their pads by
+/// - 0.00124689 mm: buck kicad-r1's VIN at C_IN2.1 (1.45 × 1 mm, corners rounded 0.25 mm, centre (112.55, 109.3)),
+///   where a 1 mm track arriving along y and one leaving along +y overlap in a 0.5 mm square whose corner
+///   (112.05, 109.8) lies √(0.025² + 0.25²) − 0.25 mm outside the rounded corner about (112.075, 109.55); a false
+///   bypass only at τ = 0;
+/// - 0.02 mm: c3_usb kicad-r1's 3V3 at C_3V3_HF.1 (0.62 × 0.56 mm about (104.6, 104.95)), where two collinear 0.6 mm
+///   tracks end at its centre and their common 0.3 mm end disc passes its 0.28 mm half-height by 0.02 mm;
+///
+/// so any τ between gives the same answers.
 #[test]
 fn tau_lies_in_a_gap_of_the_corpus() {
     let mut depths: Vec<(String, f64)> = Vec::new();
@@ -259,6 +265,41 @@ fn tau_lies_in_a_gap_of_the_corpus() {
     }
     depths.sort_by(|a, b| a.1.total_cmp(&b.1));
     assert_eq!(depths[0].0, "buck/kicad-r1 VIN C_IN2.1");
-    assert!((depths[0].1 - 1_250.0).abs() < 10.0, "{}", depths[0].1);
-    assert_eq!(depths[1].1, 20_000.0, "{:?}", depths[1]);
+    let corner = 25_000f64.hypot(250_000.0) - 250_000.0;
+    assert!((depths[0].1 - corner).abs() < 0.5, "{} against {corner}", depths[0].1);
+    assert_eq!(depths[1], ("c3_usb/kicad-r1 3V3 C_3V3_HF.1".to_string(), 300_000.0 - 280_000.0));
+}
+
+/// The pads of their net that the links pass (rule (d), or a lead's or the trunk's foreign pad), board by board, as
+/// §25.8.1's matrices state them: on buck the 5V link passes C_OUT2.1 on the kicad and limits boards and a VIN link
+/// R_EN.1 on limits-r2; on c3_usb the VBUS and 3V3 links pass decoupling capacitors (and R_EN.1 on the limits boards,
+/// U2.3 and U3.5 on kicad-r1). The USB paths pass U3.4, U3.6 and J1.B6/B7 without a finding (§25.6), and neither
+/// pcbc arm passes a pad.
+#[test]
+fn h2h_pads_passed() {
+    let want: [(&str, &str, &[&str]); 12] = [
+        ("buck", "kicad-r1", &["C_OUT2.1"]),
+        ("buck", "kicad-r2", &["C_OUT2.1"]),
+        ("buck", "limits-r1", &["C_OUT2.1"]),
+        ("buck", "limits-r2", &["C_OUT2.1", "R_EN.1"]),
+        ("buck", "pcbc-r1", &[]),
+        ("buck", "pcbc-r2", &[]),
+        ("c3_usb", "kicad-r1", &["C_3V3.1", "C_3V3_HF.1", "C_MCU.1", "C_MCU_HF.1", "C_VBUS.1", "C_VBUS_HF.1", "U2.3", "U3.5"]),
+        ("c3_usb", "kicad-r2", &["C_3V3.1", "C_3V3_HF.1", "C_MCU.1", "C_MCU_HF.1", "C_VBUS.1", "C_VBUS_HF.1"]),
+        ("c3_usb", "limits-r1", &["C_3V3.1", "C_3V3_HF.1", "C_MCU.1", "C_MCU_HF.1", "C_VBUS.1", "R_EN.1"]),
+        ("c3_usb", "limits-r2", &["C_MCU.1", "C_MCU_HF.1", "C_VBUS_HF.1", "R_EN.1"]),
+        ("c3_usb", "pcbc-r1", &[]),
+        ("c3_usb", "pcbc-r2", &[]),
+    ];
+    for (board, arm, pads) in want {
+        let (j, _) = judged(board, arm);
+        let got: BTreeSet<String> = j
+            .facts()
+            .into_iter()
+            .filter(|f| f.code == "judge.junction" && f.items.len() == 2)
+            .flat_map(|f| f.items)
+            .filter(|i| j.scene.pad_item.contains_key(i))
+            .collect();
+        assert_eq!(got, pads.iter().map(|p| p.to_string()).collect::<BTreeSet<_>>(), "{board}/{arm}");
+    }
 }

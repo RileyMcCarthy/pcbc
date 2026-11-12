@@ -57,7 +57,7 @@ fn a_fill_holds_what_lies_inside_it_and_not_what_lies_in_its_hole() {
 /// The edge rule measures to the outline's own edges: a rounded corner (a 5 mm arc about (5, 5), stroke 0.05 mm) and a
 /// via at (1.8, 1.8): its land's far side is 4.525483 + 0.4 mm from the arc's centre and the stroke's inner edge 4.975
 /// mm, a gap of 0.049517 mm, under the fab's edge clearance, and stated as a lower bound (the arc is read along chords
-/// that hold it, within 2 nm). The same via at (3, 3) clears it (0.746 mm), though its box is in the corner's box.
+/// that hold it, within 2 nm). The same via at (3, 3) clears it: 4.975 − (2.828427 + 0.4) = 1.746573 mm.
 #[test]
 fn the_edge_is_measured_to_an_arc_outline() {
     let s = 5.0 - 5.0 * std::f64::consts::FRAC_1_SQRT_2;

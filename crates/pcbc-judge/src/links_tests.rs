@@ -161,6 +161,18 @@ pub(crate) fn of<'a>(facts: &'a [Fact], code: &str) -> Vec<&'a Fact> {
     facts.iter().filter(|f| f.code == code).collect()
 }
 
+/// The touch of two items, by their names in order.
+fn touch<'a>(j: &Judge, g: &'a crate::links::Graph, names: [&str; 2]) -> &'a crate::links::Touch {
+    g.touches
+        .iter()
+        .find(|t| {
+            let mut n = [j.scene.name(t.a), j.scene.name(t.b)];
+            n.sort();
+            n == names
+        })
+        .unwrap_or_else(|| panic!("{names:?} touch"))
+}
+
 /// The links found open.
 fn open(facts: &[Fact]) -> Vec<&str> {
     facts.iter().filter(|f| f.code == "judge.open" && f.req.is_some()).flat_map(|f| f.items.iter().map(String::as_str)).collect()
@@ -221,8 +233,7 @@ fn offset_track_beside_pad_is_shared_with_depth() {
 }
 
 /// The same track centred on C2.1 and as wide as it (1 mm): the contact is the 0.5 mm disc about the pad's centre,
-/// inside the pad to its edges (depth 0, within `TAU`). Each leg carries its own link. Fails at a contact resolution
-/// of zero when the 64-gon's rounding reaches out a nanometre, and with the old end-and-direction rule never.
+/// inside the pad to its edges (depth 0). The two legs are joined through the pad, each carrying its own link.
 #[test]
 fn track_as_wide_as_pad_is_through_it() {
     let (j, _) = judged(r#"Path("N", "C1.A", "C2.A", "C3.A")"#, &[row((1.0, 1.0)), seg("y1", (5.0, 10.0), (15.0, 10.0), 1.0, "F.Cu"), seg("y2", (15.0, 10.0), (25.0, 10.0), 1.0, "F.Cu")].join("\n"));
@@ -247,8 +258,8 @@ fn cap_overlap_inside_pad_is_through_it() {
 /// buck limits-r1's VIN: C2.1 is 1 × 1.45 mm; the first link's 1 mm track comes down (14.4, 9) → (15, 9.6) → (15, 10),
 /// its last leg wholly inside the pad, and the second leaves the centre straight on, (15, 10) → (15, 12) → (25, 12) →
 /// C3.1. The legs' contacts are the 0.5 mm disc about the centre and the lens of two such discs 0.4 mm apart (half
-/// width √(0.25 − 0.04) = 0.458 mm): inside the pad. No junction. The old end-and-direction rule read the inside leg
-/// as leaving the way the second link does (one junction).
+/// width √(0.25 − 0.04) = 0.458 mm): inside the pad. No junction, though the inside leg has both its ends in the pad
+/// and so no direction it leaves by.
 #[test]
 fn leg_wholly_inside_a_pad_is_through_it() {
     let (j, _) = judged(
@@ -397,4 +408,154 @@ fn hint_disagreement_is_reported_never_used() {
             ("link.hint_form", pcbc_model::Severity::Note, &[][..]),
         ]
     );
+}
+
+/// The stub of `stub_cap_is_shared` taken through the other layer: the main track's halves end on via va at (15, 13),
+/// the stub runs on B.Cu to via vb at (15, 11) and on F.Cu into C2.1. The halves meet at va's centre, so they join
+/// through its barrel and not to each other: a simple path from C1.1 runs a1 → va → stub, never on into b1. The stub,
+/// its vias and its B.Cu leg carry both links, and that is the one finding: the halves branching at va are not another.
+/// `swap` lists vb before va in the file.
+fn stub_through_vias(swap: bool) -> String {
+    let mut vias = [via("va", (15.0, 13.0)), via("vb", (15.0, 11.0))];
+    if swap {
+        vias.reverse();
+    }
+    [
+        row((1.0, 1.0)),
+        poly("a", &[(5.0, 10.0), (5.0, 13.0), (15.0, 13.0)], 0.5),
+        poly("b", &[(15.0, 13.0), (25.0, 13.0), (25.0, 10.0)], 0.5),
+        seg("sb", (15.0, 13.0), (15.0, 11.0), 0.5, "B.Cu"),
+        seg("sf", (15.0, 11.0), (15.0, 10.0), 0.5, "F.Cu"),
+    ]
+    .into_iter()
+    .chain(vias)
+    .collect::<Vec<_>>()
+    .join("\n")
+}
+
+/// The shared stub through two vias: the same links and the same one finding, by the same names in the same order,
+/// whichever via the file lists first.
+#[test]
+fn shared_stub_through_vias_is_one_finding_in_any_order() {
+    let mut seen = Vec::new();
+    for swap in [false, true] {
+        let (j, _) = judged(r#"Path("N", "C1.A", "C2.A", "C3.A")"#, &stub_through_vias(swap));
+        let c = carried(&j);
+        assert!(["a1 leg 1", "a1 leg 2"].iter().all(|k| c[*k] == keys(&[L12])), "{c:#?}");
+        assert!(["b1 leg 1", "b1 leg 2"].iter().all(|k| c[*k] == keys(&[L23])), "{c:#?}");
+        assert!(["sb leg 1", "sf leg 1", "va", "vb"].iter().all(|k| c[*k] == keys(&[L12, L23])), "{c:#?}");
+        let f = j.facts();
+        let junction: Vec<(String, Vec<String>)> = of(&f, "judge.junction").iter().map(|x| (x.message.clone(), x.items.clone())).collect();
+        assert_eq!(junction.len(), 1, "{junction:#?}");
+        assert_eq!(junction[0].1, ["sb leg 1", "sf leg 1", "va", "vb", L12, L23]);
+        seen.push(junction);
+    }
+    assert_eq!(seen[0], seen[1]);
+}
+
+/// C2.1 overlaps C1.1 (1 mm pads 0.9 mm apart): the first link's stations touch directly, with no copper between
+/// them. It is joined, carried by nothing, and passes no station out of order.
+#[test]
+fn overlapping_station_pads_are_joined() {
+    let (j, _) = judged(
+        r#"Path("N", "C1.A", "C2.A", "C3.A")"#,
+        &[cap("C1", (5.0, 10.0), (1.0, 1.0)), cap("C2", (5.9, 10.0), (1.0, 1.0)), cap("C3", (25.0, 10.0), (1.0, 1.0)), seg("t", (5.9, 10.0), (25.0, 10.0), 0.5, "F.Cu")].join("\n"),
+    );
+    assert_eq!(carried(&j)["t leg 1"], keys(&[L23]));
+    let f = j.facts();
+    assert!(of(&f, "judge.order").is_empty() && open(&f).is_empty(), "{f:#?}");
+    let l = j.numbers.links.iter().position(|l| l.key.to_string() == L12).unwrap();
+    assert!(j.nets["N"].links[&l].joined);
+}
+
+/// J1's V pads each run their own track to C1.1, the two meeting only inside C1.1, the far station: no leg end of
+/// either is a point where both leads and the trunk join, so there is no tee point, and the fact says just that.
+#[test]
+fn leads_that_meet_only_at_the_far_station_have_no_tee_point() {
+    let (j, _) = judged(
+        TEE,
+        &[
+            cap("C1", (5.0, 10.0), (1.0, 1.0)),
+            connector((20.0, 25.0)),
+            poly("a", &[(18.0, 25.0), (18.0, 15.0), (5.0, 15.0), (5.0, 10.0)], 0.5),
+            poly("b", &[(22.0, 25.0), (22.0, 12.0), (8.0, 12.0), (8.0, 10.0), (5.0, 10.0)], 0.5),
+        ]
+        .join("\n"),
+    );
+    assert_eq!(j.nets["N"].tees[&0], None);
+    let f = j.facts();
+    let tee = of(&f, "judge.tee");
+    assert_eq!(tee.len(), 1, "{f:#?}");
+    assert_eq!(tee[0].message, "no tee point of J1.V: at no leg end, arc end or via centre of its copper do its leads and its trunk each join");
+}
+
+/// C1.1 is a 1 mm circle at (10, 10). Y, a 0.5 mm track whose centre line runs 0.253 mm from the circle's centre
+/// across the direction (0.6, 0.8), reaches 0.503 mm out that way; X, a 0.2 mm track from C2.1 coming in along it, ends
+/// with its cap's tip 0.502 mm out. So X overlaps Y by 1 µm, within `TAU` of the circle, while X stops 2 µm short of
+/// C1.1: X does not touch the pad, so the two are not joined through it but to each other, and the link runs
+/// C1.1 → Y → X → C2.1.
+#[test]
+fn a_piece_short_of_the_pad_is_not_joined_through_it() {
+    let c1 = "(footprint \"C\" (layer \"F.Cu\") (uuid \"fp-C1\") (at 10 10) (property \"Reference\" \"C1\")
+  (pad \"1\" smd circle (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"N\") (uuid \"C1-1\"))
+  (pad \"2\" smd rect (at 0 -2) (size 1 1) (layers \"F.Cu\") (net \"GND\") (uuid \"C1-2\")))";
+    let (j, _) = judged(
+        r#"Path("N", "C1.A", "C2.A")"#,
+        &[c1.to_string(), cap("C2", (13.3612, 14.4816), (1.0, 1.0)), seg("y", (9.7518, 10.5024), (10.5518, 9.9024), 0.5, "F.Cu"), seg("x", (10.3612, 10.4816), (13.3612, 14.4816), 0.2, "F.Cu")].join("\n"),
+    );
+    let g = crate::links::Graph::of(&j, "N");
+    let t = touch(&j, &g, ["x leg 1", "y leg 1"]);
+    let (pad, depth) = t.at_pad.clone().expect("the contact is near C1.1");
+    assert!(pad == "C1.1" && depth <= crate::links::TAU as f64, "{pad} {depth}");
+    assert_eq!(t.joint, None);
+    let c = carried(&j);
+    assert_eq!((&c["x leg 1"], &c["y leg 1"]), (&keys(&[L12]), &keys(&[L12])));
+    let l = j.numbers.links.iter().position(|l| l.key.to_string() == L12).unwrap();
+    assert!(j.nets["N"].links[&l].joined);
+}
+
+/// The second link leaves C2.1 as an arc of radius 1 about (15, 11), from (15, 10) by (14, 11) to (15, 12), over the
+/// first link's 0.5 mm track along y = 10. The two overlap where the arc's 0.5 mm band crosses the track's: out to
+/// x = 15 − √(1.25² − 0.75²) = 14 on y = 10.25, 0.5 mm past the pad's edge at 14.5, though their first contacts lie
+/// inside the pad. A touch is through a pad only when every contact is: both carry both links, 0.5 mm deep.
+#[test]
+fn arc_alongside_a_track_past_the_pad_is_shared() {
+    let arc = "(arc (start 15 10) (mid 14 11) (end 15 12) (width 0.5) (layer \"F.Cu\") (net \"N\") (uuid \"r\"))";
+    let (j, _) = judged(
+        r#"Path("N", "C1.A", "C2.A", "C3.A")"#,
+        &[row((1.0, 1.0)), seg("x", (5.0, 10.0), (15.0, 10.0), 0.5, "F.Cu"), arc.to_string(), poly("v", &[(15.0, 12.0), (25.0, 12.0), (25.0, 10.0)], 0.5)].join("\n"),
+    );
+    let c = carried(&j);
+    assert_eq!((&c["x leg 1"], &c["r"]), (&keys(&[L12, L23]), &keys(&[L12, L23])), "{c:#?}");
+    let f = j.facts();
+    let shared = of(&f, "judge.junction");
+    assert_eq!(shared.len(), 1, "{f:#?}");
+    assert_eq!(shared[0].items, ["r", "x leg 1", L12, L23, "C2.1"]);
+    let d = shared[0].numbers["depth"].value;
+    assert!((d - 0.5).abs() < 0.001, "{d}");
+}
+
+/// buck kicad-r1's VIN at C_IN2.1: a 1 mm track into the centre of a 1.45 × 1 mm pad whose corners are rounded 0.25 mm,
+/// and a 1 mm track leaving it at a right angle. Their contact's corner (14.5, 10.5) lies outside the rounded corner
+/// about (14.525, 10.25) by √(0.025² + 0.25²) − 0.25 = 0.00124689 mm: inside the pad to within `TAU`, so the two are
+/// joined through it, each its own link. At a contact resolution of zero they would share copper.
+#[test]
+fn contact_at_a_rounded_corner_is_inside_the_pad() {
+    let c2 = "(footprint \"C\" (layer \"F.Cu\") (uuid \"fp-C2\") (at 15 10) (property \"Reference\" \"C2\")
+  (pad \"1\" smd roundrect (at 0 0) (size 1.45 1) (roundrect_rratio 0.25) (layers \"F.Cu\") (net \"N\") (uuid \"C2-1\"))
+  (pad \"2\" smd rect (at 0 -2) (size 1 1) (layers \"F.Cu\") (net \"GND\") (uuid \"C2-2\")))";
+    let (j, _) = judged(
+        r#"Path("N", "C1.A", "C2.A", "C3.A")"#,
+        &[cap("C1", (5.0, 10.0), (1.0, 1.0)), c2.to_string(), cap("C3", (25.0, 10.0), (1.0, 1.0)), seg("y", (5.0, 10.0), (15.0, 10.0), 1.0, "F.Cu"), poly("w", &[(15.0, 10.0), (15.0, 12.0), (25.0, 12.0), (25.0, 10.0)], 1.0)].join("\n"),
+    );
+    let g = crate::links::Graph::of(&j, "N");
+    let t = touch(&j, &g, ["w1 leg 1", "y leg 1"]);
+    let (pad, depth) = t.at_pad.clone().expect("at C2.1");
+    let want = (25_000f64.hypot(250_000.0) - 250_000.0, "C2.1");
+    assert!(pad == want.1 && (depth - want.0).abs() < 0.5, "{pad} {depth} against {}", want.0);
+    assert_eq!(t.joint, Some(crate::links::Joint::Pad("C2.1".into())));
+    let c = carried(&j);
+    assert_eq!(c["y leg 1"], keys(&[L12]));
+    assert!((1..=3).all(|k| c[&format!("w1 leg {k}")] == keys(&[L23])), "{c:#?}");
+    assert!(of(&j.facts(), "judge.junction").is_empty());
 }

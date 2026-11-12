@@ -23,13 +23,13 @@
 //! all: `judge.open`.
 //!
 //! **A tee** (a station of several pads, its leads and trunk as compile builds them): its point is the model's choice
-//! and not visible in the copper, so a point is searched for. The candidates are the leg ends and via centres of the
-//! copper between the station's pads and the far station, within the station's span of every pad (owner, 2026-10-18),
-//! nearest the pads' centroid first. At a candidate, contacts inside the tee disc join through one node D; each lead
-//! is the copper from its pad to D and the trunk the copper from D to the far station. The first candidate whose leads
-//! and trunk each join, share no item, and together hold all of that copper but what touches only inside the disc (the
-//! tee's own, as copper inside a pad is the pad's) is the tee point. None: `judge.tee`, naming the candidate that
-//! shares least.
+//! and not visible in the copper, so a point is searched for. The candidates are the leg ends, arc ends and via
+//! centres of the copper between the station's pads and the far station, nearest the pads' centroid first. At a
+//! candidate, contacts inside the tee disc join through one node D; each lead is the copper from its pad to D and the
+//! trunk the copper from D to the far station. The first candidate whose leads and trunk each join, share no item, and
+//! together hold all of that copper but what touches only inside the disc (the tee's own, as copper inside a pad is
+//! the pad's) is the tee point; the station's span is judged on it (`crate::topology`), as on pcbc's own copper. None:
+//! `judge.tee`, naming the candidate that shares least.
 //!
 //! **Shared and off-path copper.** An item in two links' copper carries both: `judge.junction`, with the station pad
 //! it bypasses and how far its contact reaches outside it. An item in no link's copper is the net's off-path copper.
@@ -46,7 +46,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The contact resolution at a pad: a contact reaching no further than this outside a pad lies inside it (an owner
 /// preference, docs/rust-architecture.md §25.20 question 1: KiCad's default arc approximation error, 0.005 mm, so the
-/// arbiter cannot resolve anything finer; any value from 0.0012 to 0.02 mm gives the same answers on the h2h corpus).
+/// arbiter cannot resolve anything finer; any value from 0.00125 to 0.02 mm gives the same answers on the h2h corpus,
+/// `tau_lies_in_a_gap_of_the_corpus`).
 pub const TAU: Nm = 5_000;
 
 type P = (Nm, Nm);
@@ -405,7 +406,12 @@ pub fn infer(j: &Judge, net: &str, g: &Graph) -> Attribution {
             carries.entry(*k).or_default().insert(l);
         }
     };
-    let names = |set: &BTreeSet<usize>| -> Vec<String> { set.iter().map(|k| j.scene.name(g.items[*k])).collect() };
+    // Items by name, in the names' order: the file's order of its objects decides no fact.
+    let names = |set: &BTreeSet<usize>| -> Vec<String> {
+        let mut v: Vec<String> = set.iter().map(|k| j.scene.name(g.items[*k])).collect();
+        v.sort();
+        v
+    };
     // Plain links.
     for &p in &paths {
         for &l in &n.paths[p].links {
@@ -416,7 +422,7 @@ pub fn infer(j: &Judge, net: &str, g: &Graph) -> Attribution {
             let (from, to) = (pads_of(&spec.from), pads_of(&spec.to));
             let own: BTreeSet<usize> = from.iter().chain(to.iter()).copied().collect();
             let removed: BTreeSet<usize> = all_stations.difference(&own).copied().collect();
-            match between(nodes, &base, &from, &to, &removed).map(copper).filter(|s| !s.is_empty()) {
+            match between(nodes, &base, &from, &to, &removed).map(copper) {
                 Some(set) => {
                     give(&set, l, &mut carries);
                     out.state.insert(l, State::Joined);
@@ -481,7 +487,10 @@ pub fn infer(j: &Judge, net: &str, g: &Graph) -> Attribution {
                             ),
                             names(shared),
                         ),
-                        None => (format!("no tee point of {}: none of its copper's leg ends or via centres lies within the station's span of every pad", t.station), Vec::new()),
+                        None => (
+                            format!("no tee point of {}: at no leg end, arc end or via centre of its copper do its leads and its trunk each join", t.station),
+                            Vec::new(),
+                        ),
                     };
                     let f = Fact::error("judge.tee", msg)
                         .req(&n.paths[n.links[tee_links[0]].path].req)
@@ -546,9 +555,10 @@ pub fn infer(j: &Judge, net: &str, g: &Graph) -> Attribution {
         if let Some(l) = ls.first() {
             f = f.req(&n.paths[n.links[*l].path].req);
         }
-        let lines: Vec<pcbc_model::Span> = ks.iter().filter_map(|k| j.scene.line(g.items[*k]).map(|x| x.1)).collect();
-        if let Some(first) = lines.first() {
-            f = f.at(Some(first.clone()));
+        // Placed at the line of the first item by name.
+        let first = ks.iter().min_by_key(|k| j.scene.name(g.items[**k])).and_then(|k| j.scene.line(g.items[*k]));
+        if let Some((_, at)) = first {
+            f = f.at(Some(at));
         }
         out.facts.push((ls.clone(), f));
         out.shared.push(Shared { items: items.into_iter().collect(), links: ls.clone(), bypass: bypass.cloned() });

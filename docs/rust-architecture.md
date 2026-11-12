@@ -2159,18 +2159,17 @@ required numbers, the core lines.
 | `judge.layer` | a link's copper only on the layers its Path allows | P (`layers=`, impedance layers) |
 | `judge.neck` | narrower copper only as a neck: ends inside a station pad of its link, at most the pad's width across its leg, at most 1 mm past the pad, ending in the link's full-width copper or a via of the net | width P; 1 mm O: direction §5b ("about 1 mm", decision 1) |
 | `judge.via` | each layer change of a link has at least `vias_per_change` of the profile's barrels, or one of `one_via_drill`; a Path's vias within `vias_max`; none where `vias=False` | P (IPC-2221B via compile; the Path) |
-| `judge.junction` | (a) links of one path meet only at their shared station's pads; (b) a link of an `amps=` path meets the rest of its net only at its own station pads; (c) a sense path meets the rest of its net only at its first station's pads; (d) a link touches no pad of its net but its stations' | T: one current per link; Kelvin sense (§5b); station order follows (KAT 1: KiCad cannot express it) |
+| `judge.junction` | (a) links of one path meet only at their shared station's pads; (b) a link of an `amps=` path meets the rest of its net only at its own station pads; (c) a sense path meets the rest of its net only at its first station's pads; (d) a link of an `amps=` or sense path, or a tee's lead or trunk, touches no pad of its net but its stations' (a plain Path's links are held to (a) alone, and on a path of more than two stations to off-path copper too: §25.6, §25.20 question 3) | T: one current per link; Kelvin sense (§5b); station order follows (KAT 1: KiCad cannot express it) |
 | `judge.tee` | a tee's leads and trunk meet only inside the tee disc; the tee point within the station's span of every pad; the trunk touches no station pad; nothing else of the net ends on the station | T: owner 2026-10-18 (§5b); the disc's radius derived (below) |
 | `judge.sliver` | two pieces of one net closer than `clearance_min` without touching | F: the etch can bridge them (KAT 7: KiCad cannot) |
 | `judge.open` | a link whose copper does not join its two stations; a net in more than one piece | correctness: no board ships open (direction §5) |
 
 - **Meeting** (one definition for (a)-(d) and the tee): two pieces of one net meet where their copper touches (exact).
-  A meeting the rule keeps apart is legal at an allowed region (a pad's exact copper; the tee disc) when each piece
-  has an end inside that region and they leave it in different directions; any other touch is a meeting outside it.
-  This replaces Python's two dilations ("inside a pad" grown by the clearance for the router and by the process floor
-  for the check, ai-tools §9.3/§9.7) and its witness-and-deep-parts clip: one exact predicate, and the entry rule
-  (§5d) already makes every leg inside a pad run through its centre, so two links at one pad either share its centre
-  and leave apart, or run together (the defect).
+  A meeting the rule keeps apart is legal at an allowed region when every contact of the two lies inside it: inside a
+  pad's exact copper to within τ (§25.6 A, the link inference's own test), or inside the tee disc; a pad's own touch
+  lies inside that pad. Any other touch is a meeting outside it. One predicate, on pcbc's own copper and on a model's:
+  it replaces Python's two dilations ("inside a pad" grown by the clearance for the router and by the process floor
+  for the check, ai-tools §9.3/§9.7) and its witness-and-deep-parts clip.
 - **The tee disc** has radius r = (c + w) / (2 sin 22.5°) − c, c the net's clearance and w the widest of the tee's
   links: two legs leaving a point in different octile directions (at least 45° apart, §0.7) are within c of each other
   until their centres are (c + w)/(2 sin 22.5°) from it. Derived, as Python's `tee_radius` was (its 45° was the old
@@ -2641,7 +2640,10 @@ and pins come through parity's map (§25.4, builder B), which renames them befor
    and finds an item outside every loop (`the_edge_is_measured_to_an_arc_outline`); it tested a bounding box against a
    rectangle.
 2. A keepout is a polygon rule area (`pcbc_geom::Polygon`, even-odd, edges indexed), with its words and layers
-   (`a_rule_area_is_its_polygon_not_its_box`).
+   (`a_rule_area_is_its_polygon_not_its_box`). The judge holds tracks and vias to it. Its pads, copper-pour and
+   footprints words are read and judged by KiCad's DRC in full only: a pad is a polygon with no sweep, which the
+   region's gap test cannot tell touching from overlapping; a fill inside a no-pour area is the saved fill's, which
+   KiCad's refill replaces; and a footprint's extent under KiCad's rule is not in the scene.
 3. A fill is an item (`What::Fill`), as is copper drawn on a copper layer (`What::Drawing`). A region touches another
    item when one of its edges is within reach, or when the other item's core point lies inside it (even-odd, in
    i128; `a_fill_holds_what_lies_inside_it_and_not_what_lies_in_its_hole`). Two regions are never judged against each
@@ -2681,16 +2683,20 @@ stations. KiCad groups are hints only.
 - τ is an owner preference (§25.20 question 1), default 0.005 mm (`links::TAU`). Every fact carries the measured
   depth.
 
-This predicate replaces the judge's meeting rule (`end_in`/`meets_at`: each piece has an end in the region, and they
-leave it in different directions). The two disagree on real boards. The old rule takes the first end it finds inside
-the region, so a leg lying wholly inside a pad reads as leaving in an arbitrary direction (buck limits-r1 VIN,
-segment 7a562b63; `leg_wholly_inside_a_pad_is_through_it`). The junction, Kelvin and tee rules meet by the contact
-predicate too, on pcbc's own copper as on a model's (`topology::meets`): a meeting is legal at a region when every
-contact of the two lies inside it, a pad's own touch being inside that pad. So the judge and the inference cannot
-contradict each other. On pcbc's own copper this changes two step-5 answers, each test updated with its hand
-computation: a link turning out of a pad at its edge meets the other link it still lies on outside the pad
-(`two_links_leaving_a_pad_together_meet_outside_it`), and a trunk may start off the tee point only as far as its
-contact with the leads stays in the disc (`the_trunk_may_start_inside_the_tee_disc`).
+Why contacts and not ends. A rule reading where each piece ends inside the region and which way it leaves cannot
+read a model's board: a leg lying wholly inside a pad has both ends there and no direction it leaves by (buck
+limits-r1 VIN, segment 7a562b63; `leg_wholly_inside_a_pad_is_through_it`). The junction, Kelvin and tee rules meet by
+the contact predicate too, on pcbc's own copper as on a model's (`topology::meets`, §24.4): a meeting is legal at a
+region when every contact of the two lies inside it, a pad's own touch being inside that pad. So the judge and the
+inference cannot contradict each other. On pcbc's own copper: a link turning out of a pad at its edge meets the other
+link it still lies on outside the pad (`two_links_leaving_a_pad_together_meet_outside_it`), and a trunk may start off
+the tee point only as far as its contact with the leads stays in the disc (`the_trunk_may_start_inside_the_tee_disc`).
+- Joining through a pad needs both pieces to touch it: a piece stopping short of the pad, its contact with another
+  within τ of the pad's edge, has no edge to the pad, so it joins the other piece directly
+  (`a_piece_short_of_the_pad_is_not_joined_through_it`).
+- Every contact counts: a touch is through a pad only when its deepest contact is inside it, so an arc that leaves a
+  pad alongside a track is shared past the pad though its first contacts lie inside
+  (`arc_alongside_a_track_past_the_pad_is_shared`).
 
 **B. A link's copper.**
 - Take a link between stations S_from and S_to. Remove the pads of every other station of every Path on the net.
@@ -2698,7 +2704,9 @@ contact with the leads stays in the disc (`the_trunk_may_start_inside_the_tee_di
 - The link's copper U is every copper vertex of the biconnected component that holds s–t. This uses iterative
   Hopcroft–Tarjan, O(V+E), with edges by index so parallel edges are a cycle. It is exactly the set of items on some
   simple path from one station to the other.
-- If U is empty but s and t join once the removed pads are put back, the stations are out of order: `judge.order`
+- Station pads that overlap join the link with no copper: the link is joined and U is empty
+  (`overlapping_station_pads_are_joined`).
+- If s and t join only once the removed pads are put back, the stations are out of order: `judge.order`
   (E), naming the stations between (`swapped_stations_is_order_not_open`); the link is then not also `judge.open`.
 - If they do not join at all: `judge.open` (E).
 - Copper between the pads of one multi-pad station (USBLC6's flow-through from pad 1 to pad 6) lies in no link's block:
@@ -2718,10 +2726,14 @@ contact with the leads stays in the disc (`the_trunk_may_start_inside_the_tee_di
   - Copper whose every contact lies inside the disc belongs to the tee itself, as copper inside a pad does.
 - **Result.** The first candidate whose leads and trunk each join, are pairwise disjoint, and together cover the
   copper is the tee point (`tee_leads_meet_in_disc`). If no candidate works, `judge.tee` (E) names the candidate whose
-  leads and trunk share least, and the items they share (`lead_via_touching_trunk_outside_disc_is_no_tee`).
+  leads and trunk each join and share least, and the items they share (`lead_via_touching_trunk_outside_disc_is_no_tee`);
+  if at no candidate do they each join, it says so (`leads_that_meet_only_at_the_far_station_have_no_tee_point`).
 - **The span** (owner, 2026-10-18) is judged on the point found, as on pcbc's own copper: a point farther than the
   station's span from any of its pads is `judge.tee` (E), with the distance. It is not a filter on the candidates: the
-  point is the model's, and a point past the span is a fact about it, not a reason to find another.
+  point is the model's, and a point past the span is a fact about it, not a reason to find another. Filtered by the
+  span, the candidates give a point on two of the six c3_usb boards (limits-r2, pcbc-r1); kicad-r1 and kicad-r2 then
+  report shared copper at a nearer candidate, and limits-r1 no candidate at all, though each board's own point joins
+  its leads and trunk apart.
 - **Why the disc takes the copper's width.** Compile's width alone is a lower bound on the copper: where the spec
   states no rise it is the fab's narrowest track (c3_usb's VBUS: 0.10 mm, a 0.161 mm disc), inside which no contact
   of two 0.4 mm legs fits, so no tee would be found on any board. A via's land is not a leg width: counted as one, the
@@ -2736,7 +2748,11 @@ contact with the leads stays in the disc (`the_trunk_may_start_inside_the_tee_di
   links and is that `judge.tee`, not this.
 - An item in no link's copper is off-path copper.
 - The judge's existing rules then run on `Item.links`. A piece carrying two links is that one finding, and so are the
-  pieces branching where it does; the touch rules judge the pieces of one link against the rest.
+  pieces branching where it does: at a point it ends at, or through a via that carries two links itself
+  (`shared_stub_through_vias_is_one_finding_in_any_order`). The touch rules judge the pieces of one link against the
+  rest.
+- Every fact names its items in the order of their names, and is placed at the first one's line, so no fact depends on
+  the order the file lists its objects.
 - An edit recomputes attribution only for the nets it touches.
 
 **Hints** (`links::hints`). A group named `pcbc:link:<net>:<from>><to>` is compared member by member with the inferred
@@ -2746,7 +2762,7 @@ link (members found through `Read::legs`).
 - Any other `pcbc:*` group is `link.hint_form` (note).
 
 **Rule (d) of `judge.junction`** ("a link touches no pad of its net but its stations'") fires on the ten kicad and
-limits boards, and on neither pcbc arm (measured with the inference above):
+limits boards, and on neither pcbc arm (measured with the inference above; `h2h_pads_passed`):
 - the 5V link passes C_OUT2.1 on the four kicad and limits buck boards, and a VIN link R_EN.1 on buck limits-r2;
 - the VBUS and 3V3 links pass decoupling-capacitor pads on the c3_usb kicad and limits boards, R_EN.1 on the c3_usb
   limits boards, and U2.3 and U3.5 on c3_usb kicad-r1.
@@ -2772,9 +2788,12 @@ SPEC-c3_usb's stations, compiled on `jlcpcb_2l_1oz`: c_net = 0.10 mm; `crates/pc
   - buck limits-r1: 5V, 0.400 mm past C_OUT1.1 (the raster's 0.4 mm strip);
   - buck limits-r2: 5V, 0.100 mm past C_OUT1.1 (the raster's 0.1 mm sliver);
   - no bypass on buck kicad-r1, pcbc-r1 or pcbc-r2, and no `judge.order` on any.
-- **τ.** Of every contact of two pieces of copper at a station pad both touch, on the Paths' nets, one reaches 0.00125
-  mm outside its pad (buck kicad-r1's 1 mm VIN track into C_IN2.1's 1 mm pad: a false bypass only at τ = 0) and the
-  next 0.020 mm. Any τ in between gives the same results here.
+- **τ.** Of every contact of two pieces of copper at a station pad both touch, on the Paths' nets, the shallowest
+  reaches √(0.025² + 0.25²) − 0.25 = 0.00124689 mm outside its pad: on buck kicad-r1's VIN two 1 mm tracks meet at a
+  right angle on C_IN2.1's centre, and their 0.5 mm square's corner passes the pad's 0.25 mm rounded corner (a false
+  bypass only at τ = 0; `contact_at_a_rounded_corner_is_inside_the_pad` builds the same corner by hand). The next
+  reaches 0.3 − 0.28 = 0.020 mm: c3_usb kicad-r1's 3V3, two collinear 0.6 mm tracks ending on the centre of
+  C_3V3_HF.1, 0.56 mm high. Any τ in between gives the same results here.
 - **Tees.** A tee point is found on five of the six c3_usb boards: kicad-r1 (116.925, 103.55), kicad-r2 (110.9, 77.3),
   limits-r1 (124.7, 92.55), limits-r2 (108, 127.25), pcbc-r1 (25.572, 34.446). The first three stand past the
   station's 4.8 mm span from J1.B4A9 (6.29, 5.97 and 4.94 mm): `judge.tee` each.
@@ -2850,7 +2869,7 @@ matrices after the table give the numbers.
 | V3 | `NetReq(net, span_mm=)` | the farthest pair of pad anchor centres among the net's pads, straight line, exact on nm (one shared function in `pcbc-geom`; place uses it too). Evidence: the copper extent (convex-hull diameter), copper area per layer, the pair named. | the written number; its meaning (pad centres) is §25.20 question 12 | `span_h2h_buck_pad_centres` to 1 µm | the independent parser | SW at 6 mm: P P P P F F |
 | V4 | `Path(amps=, temp_rise_c=)`: current | **Required:** `widths::current_width` per layer. The plane modifier is credited only where reference-net copper (refilled in full) lies under the narrowest place across its full width; otherwise it is 1. The record gives the IPC-2221B and IPC-2152 widths, which one governs, and any extrapolation. **Measured:** the widest route through the link's copper U, from station pad to station pad, layers joined only through barrels. Station pads are endpoints and their own width is not judged. Pass is certain when the **item cores** at the required width connect the stations: each item is shrunk by half the width (a leg is its centre line swept by r − w/2), and cores touch exactly in i128. Fail is certain on an **isolated narrow cut**: a set of legs, each narrower than required with no other copper of the net within the required width of it, whose removal separates the stations. Narrower copper is legal only as the judge's neck (within about 1 mm of a station pad and no narrower than the pad across the leg): `judge.neck` (note) lists it. Any other narrow place is `judge.width` (E), with its place, width and length. Narrower copper of the link that is off the widest route is `verify.narrow_branch` (note). | physics: IPC-2221B eq. 6-2, IPC-2152 (`ampacity`); the rise is written or missing; the standard is the profile's (default Max); exact against the unrounded requirement (§25.20 question 5) | `width_h2h_buck_bottleneck` (exact track widths); `ipc_width_vectors` (the table above, to 0.1 µm); `width_rounding_is_never_in_the_designs_favour` | a 0.01 mm raster with a distance transform (the h2h method); KiCad's `track_width (min)` on the link's group (full) | SW: F F P P P F. 5V: P P P P P F (0.781 against 0.78137: 0.37 µm short). VIN: P on all. c3_usb VBUS and 3V3 at 0.5 A: P on all. |
 | V5 | `Path(amps=)` where the current must change layer; `vias_max=` | Judged only on a hop whose cores at the required width do not connect within one layer. Build the graph of copper pieces per layer with each barrel as a unit-capacity edge; the minimum cut (max-flow) is the number of barrels the current must share. Pass iff cut × `via_amps(drill, plating, rise)` ≥ amps. This replaces the judge's per-change count on inferred copper, because "a layer change" is not one place on a model's board. | physics: IPC-2221B internal curve on the barrel (Brooks and Adam 2021 ch. 9) | `vias_h2h_kicad_r2_sw_two_per_change`: cut 2, 1.35 A at 10 °C (F) and 1.83 A at 20 °C (F) | the raster's labelling with barrels removed one at a time | buck kicad-r2 SW: F. Not judged on the others (no hop needs a layer change). |
-| V6 | `Path` topology: open, station order, Kelvin (`sense=True`), tee, junction (a)–(d) | §25.6, on the contact graph | topology from the Path (KiCad cannot express it: KAT 1) | `order_h2h_buck_bypasses`; `kelvin_h2h_buck`; `feed_order_h2h_c3`; `h2h_tees`; the hand-built scenes in §25.15.2 | the raster with the station pad cut (verdicts' `order2.py`, `c3.py`) | Buck order: P F(VIN) F(5V, 0.40) F(5V, 0.10) P P. Kelvin: P on all. c3_usb feed order: P on all. VBUS tee: P on five, F on pcbc-r2. Rule (d): as in §25.6. |
+| V6 | `Path` topology: open, station order, Kelvin (`sense=True`), tee, junction (a)–(d) | §25.6, on the contact graph | topology from the Path (KiCad cannot express it: KAT 1) | `order_h2h_buck_bypasses`; `kelvin_h2h_buck`; `feed_order_h2h_c3`; `h2h_tees`; the hand-built scenes in §25.15.2 | the raster with the station pad cut (verdicts' `order2.py`, `c3.py`) | Buck order: P F(VIN) F(5V, 0.40) F(5V, 0.10) P P. Kelvin: P on all. c3_usb feed order: P on all. VBUS tee: a point on five; P on limits-r2 and pcbc-r1; F on kicad-r1, kicad-r2 and limits-r1 (the point past the 4.8 mm span) and on pcbc-r2 (no point). Rule (d): as in §25.6 and the matrices. |
 | V7 | `Loop(pads…, max_nh=)` | `loop_measure::measure` on the read board's copper and fills: each net step is the shortest route through its copper on the loop's side of the plane; each part step is a bar between pad centres; the number is withheld past 5 % displaced return (`DISPLACED_MAX`). New: `LoopMeasure.area_mm2`, the shoelace area of the closed chain projected to XY. Area, nH per step and route lengths are always reported. Without `max_nh`: not checked, with `loop.no_budget`. | physics: Hoer and Love 1965; Ruehli 1972; Grover 1946; Campbell 1915; Paul 2010 (inductance.rs). The budget is written with its source, or is a gate-only owner preference (§25.20 question 11). | `loop_h2h_buck_area_and_rank`: the nH rank equals the area rank, and the pcbc boards are at least 1.5× the others; the area function pinned against an independent computation of the same definition to 0.01 mm²; loop_measure's own analytic KATs | the re-measure's geodesic raster area (a different definition, so published as an agreement table); openEMS at commit for nH | Area mm² (re-measure): 3.00, 2.85, 2.85, 2.93, 5.06, 4.93. buck kicad-r2's loop may be withheld by the 5 % screen (its SW island on B.Cu slots the GND plane); if so, that is the expected output. |
 | V8 | `Pair(z_diff_ohm, z_tol_pct, skew_ps, uncoupled_mm, gap_mm, layers, reference)` | **Sections:** P and N segments on one layer, parallel, overlapping in projection. Each has a length, a width (unequal widths are `pair.asymmetric`, not derived), a gap, and the side ground on each outer side, sampled every 0.05 mm (nearest reference-net copper on the layer, refilled in full). **Structures,** each refusing geometry outside its validity (`pair.outside_validity`, not derived): coupled microstrip, and coupled CPWG (§25.8.2). **Reference:** the return-share screen from `loop_measure::displaced` (5 %). **Verdict:** pass iff every section's interval is in the band and the out-of-band, uncoupled or not-derived length is ≤ `uncoupled_mm`; fail iff the length that surely fails exceeds it; otherwise not checked. **Skew:** Σ L·√eeff / c per member, between its first and last stations; stubs reported by length, not counted. | physics: USB 2.0 ch. 7 (90 Ω ±15 %); the budgets written with their sources | `coupled_cpwg_far_ground_is_kj`; `coupled_cpwg_against_h2h_fd_t0` (§25.8.2, ±5 %); `coupled_cpwg_against_openems` (commit tier, t = 0 and 35 µm); `kj_refuses_outside_validity` (0.127/0.127 mm on 1.53 mm is not derived; this replaces `the_pair_outside_the_formulas_range_is_still_stated`) | openEMS at commit tier on the sections the corpus and the gate use | impedance: F, F or NC, F, NC or F, F, F (matrix below). Skew by the written budget. |
 | V9 | `Under(part, nets=, routes=, layers=, region=)`: a datasheet layout rule | **Region:** the part's body, `body=` (a rectangle or polygon from the datasheet's package drawing at maximum dimensions, with its source), minus the part's own pads; or `region=` in the footprint frame (an antenna keep-out). It is cross-checked against the footprint's F.Fab body box (`FootprintGeom.body`); a difference over 0.1 mm is a fact. Without either: `under.no_body`, not checked. **Measured, exact:** each named net's track centre-line length inside the region, its vias whose barrel is inside, and whether any of its fill meets the region (fill area as evidence); for each named route, the route's centre-line length inside. Pass iff all are zero. Centre line, not copper area: a 0.9 mm track ending on a 0.532 mm pad reaches about 0.002 mm² past the pad under the body edge while its current enters the pad. | the cited datasheet clause (TI TPS54202 SLVSD26C §7.4.1); which nets and routes it covers is §25.20 question 6 | `under_h2h_buck`, to 1 µm against the independent parser | the raster's centre line and area (verdicts' `under.py`, `under2.py`) | Default (SW and the hot loop): F P F F F F |
@@ -2871,7 +2890,7 @@ matrices after the table give the numbers.
 | SW vias (min cut) | n/a | **F** (2: 1.35 A) | n/a | n/a | n/a | n/a |
 | Station order | P | **F VIN** | **F 5V** (0.40) | **F 5V** (0.10) | P | P |
 | Kelvin (feedback tap) | P | P | P | P | P | P |
-| Rule (d) pads passed | C_OUT2.1 | C_OUT2.1 | C_OUT2.1 | C_OUT2.1 | none | none |
+| Rule (d) pads passed | C_OUT2.1 | C_OUT2.1 | C_OUT2.1 | C_OUT2.1; R_EN.1 (VIN) | none | none |
 | Hot-loop area mm² (re-measure) / pad quad mm² | 3.00 / 3.04 | 2.85 / 2.85 | 2.85 / 2.85 | 2.93 / 2.945 | **5.06** / 3.09 | **4.93** / 2.80 |
 | Under U1: SW centre line mm / hot-loop route mm | 1.814 (the boot-cap branch, 0.2 mm track) / 0 | 0 / 0 (its 0.254 mm GND stub is not on the loop) | 1.830 (0.8 mm trunk) / 0 | 1.888 / 0 | 0 / 2.968 | 0 / 2.926 (+ GND vias) |
 | Under, default (SW + hot loop) | **F** | P | **F** | **F** | **F** | **F** |
@@ -2893,8 +2912,8 @@ boot-cap branch, which is on the SW net, runs 1.814 mm under U1's body.
 | Part J1 (spec level) | **F** | **F** | **F** | **F** | **F** | **F** |
 | VBUS / 3V3 narrowest mm at 0.5 A (0.1155 required) | P 0.40 / 0.40 | P 0.594 / 0.40 | P 0.40 / 0.396 | P 0.396 / 0.40 | P 0.396 / 0.396 | P 0.396 / 0.396 |
 | USB feed order, both members | P | P | P | P | P | P |
-| VBUS tee point | P | P | P | P | P | **F** |
-| Rule (d) pads passed | U3.6, U3.4; C_VBUS(_HF).1; four 3V3 caps | U3.6, U3.4, J1.B7; VBUS and 3V3 caps | U3.6, U3.4, J1.B7; five 3V3 pads incl. R_EN.1 | U3.6, U3.4, J1.B6; C_VBUS_HF.1; three 3V3 pads incl. R_EN.1 | U3.6, U3.4, J1.B6 | U3.6, U3.4, J1.B6 |
+| VBUS tee point | **F** (6.29 mm past J1.B4A9, span 4.8) | **F** (5.97) | **F** (4.94) | P | P | **F** (no point) |
+| Rule (d) pads passed | C_VBUS.1, C_VBUS_HF.1, U2.3; U3.5 (lead J1.B4A9); four 3V3 caps | C_VBUS.1, C_VBUS_HF.1; four 3V3 caps | C_VBUS.1; five 3V3 pads incl. R_EN.1 | C_VBUS_HF.1; three 3V3 pads incl. R_EN.1 | none | none |
 | Pair: main coupled sections | 0.4/0.2 (3.9 mm), 0.18/0.32 (3.8 mm) | 0.3/0.15 (6.2 mm) and 0.2-wide (5.9 mm), F.Cu GND alongside 62 % | 0.6/0.2 (2.5 mm) | 0.37/0.13 with side GND (14.3 mm) | 0.127/0.155, no F.Cu GND | 0.127/0.155, no F.Cu GND |
 | Pair Z, Ω (method) | 110.6 KJ+t; 152.7 KJ+t | 108.5 at t = 0, lower with copper | 100.3 KJ+t (95.5–105.3 straddles) | 98.3 at t = 0; FD 102.6 | KJ refuses (w/h 0.083); KJ+J extrapolated 128, t = 0 152; openEMS at 0.127/0.127 125.2 | as pcbc-r1 |
 | Pair impedance, `uncoupled_mm` = 2 | **F** (the 0.18 run alone, 3.8 mm) | NC (main run) or **F** (the 0.2 sections) | **F** (0.4/0.3/0.2 widths over about 20 mm) | NC (main run) or **F** (the 0.15 sections, 4.4 mm) | **F** once the openEMS rows cover w/h 0.083 | **F** likewise |
@@ -2904,6 +2923,8 @@ boot-cap branch, which is on the SW net, runs 1.814 mm under U1's body.
 | Fiducials: count (least centre-to-edge mm) | **0** | **0** | **2** | 3 (3.5) | **2** | **1** |
 
 Notes on the c3_usb matrix:
+- The rule (d) row is what `h2h_pads_passed` pins. The USB paths pass U3.6, U3.4 and J1.B6 or J1.B7 on every board
+  without a finding: a plain Path's links are held to rule (a) alone (§25.6), until §25.20 question 3 is answered.
 - The ranking of the pair results must match verify-measures: limits-r2, then kicad-r2, then the rest.
 - The fiducial rows use the lenient reading: centre ≥ 3.35 mm from the edge. Under the strict reading (the mask
   opening's edge ≥ 3.35 mm, so the centre ≥ 4.35 mm), every board with fiducials fails (§25.20 question 13).
@@ -3361,7 +3382,7 @@ Each tolerance is the stated quantisation of the method being compared:
   - `a_board_only_footprint_without_symbol_or_attribute_is_an_error`
 - **Links** (hand-built scenes, §25.15.2), plus `attribution_is_independent_of_item_order` (a property test: four
   corpus boards' footprints, tracks, vias, zones and groups shuffled by eight seeded permutations give the same links,
-  tee points and facts).
+  tee points and facts, each fact's items in order).
 - **The arbiter, on the recorded stand-in:** `Recorded` replays committed `drc.json`, `erc.json`, `netlist.net` and
   refilled fills per corpus board. The slow tier records them under `PCBC_RECORD=1`, the explicit update switch.
   - `copy_is_the_project_byte_for_byte_but_its_groups` (12 boards)
@@ -3395,6 +3416,7 @@ Each tolerance is the stated quantisation of the method being compared:
   - `h2h_pcbc_groups_agree`
   - `every_h2h_net_is_one_piece`
   - `tau_lies_in_a_gap_of_the_corpus`
+  - `h2h_pads_passed`
   - `expected_fast_verdicts` (`expected.verify.json` per board: (requirement, property, status) triples and fact-code
     counts, reviewed as diffs)
 - **Mutations, fast:** §25.15.4.
@@ -3413,6 +3435,12 @@ Each tolerance is the stated quantisation of the method being compared:
 - `lead_via_touching_trunk_outside_disc_is_no_tee`
 - `parallel_layers_are_one_link`
 - `hint_disagreement_is_reported_never_used`
+- `shared_stub_through_vias_is_one_finding_in_any_order`
+- `overlapping_station_pads_are_joined`
+- `leads_that_meet_only_at_the_far_station_have_no_tee_point`
+- `a_piece_short_of_the_pad_is_not_joined_through_it`
+- `arc_alongside_a_track_past_the_pad_is_shared`
+- `contact_at_a_rounded_corner_is_inside_the_pad`
 
 These are small KiCad boards written by hand and read as a model's board is, on a circuit written as Starlark
 (`pcbc-judge/src/links_tests.rs`). The scene from a read board has its own, on the same boards (`read_tests.rs`):
@@ -3568,7 +3596,8 @@ Phase 1 is all of verify v1: DECISION items 1–4, and every verdict the six see
    - V3: span on nm in `pcbc-geom`, with place switched to it;
    - V4: item cores, the isolated cut, the raster;
    - V5: the min cut;
-   - V6: dispatch onto builder A's inference;
+   - V6: dispatch onto builder A's inference, each bypass stated with its depth (the inference's `Shared.bypass`), its
+     width and its length (§25.20 question 17);
    - V7: the `loop_measure` adapter and the area;
    - V8: `coupled_cpwg`, the validity refusals, the openEMS rows, sections, skew, reference;
    - V9: `Under`, `body=`, `region=` in the language and model;

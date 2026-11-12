@@ -73,6 +73,13 @@ pub(crate) fn plan(body: &ReqBody) -> &'static [Plan] {
             &["thermal.no_rise", "thermal.no_ambient", "thermal.two_limits", "thermal.tj_under_ambient"],
         )],
         ReqBody::KeepAway { .. } => &[(Property::Separation, None, Stage::Verify, DRC, &[])],
+        ReqBody::Under { .. } => &[(
+            Property::Under,
+            None,
+            Stage::Verify,
+            "pcbc verify: centre lines, vias and fills inside the region, exact on integer nm",
+            &["under.no_body"],
+        )],
         ReqBody::Isolation { .. } => &[
             (Property::Clearance, Some("volts"), Stage::Compile, ISOLATION_NOT_DERIVED, &["isolation.no_environment"]),
             (
@@ -115,6 +122,9 @@ pub(crate) const UNRESOLVED: &[&str] = &[
     "pair.same_net",
     "thermal.pin_of_many_pads",
     "keepaway.same_net",
+    "spec.unknown_part",
+    "under.two_regions",
+    "under.route",
     "isolation.overlap",
     "rail.not_power",
     "net.ground_volts",

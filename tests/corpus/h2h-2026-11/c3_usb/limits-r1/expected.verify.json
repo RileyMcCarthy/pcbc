@@ -80,6 +80,11 @@
         "Thermal(U1.49)",
         "thermal",
         "not_checked"
+      ],
+      [
+        "Under(U1)",
+        "under",
+        "fail"
       ]
     ]
   },
@@ -163,6 +168,11 @@
         "Thermal(U1.49)",
         "thermal",
         "not_checked"
+      ],
+      [
+        "Under(U1)",
+        "under",
+        "fail"
       ]
     ]
   },

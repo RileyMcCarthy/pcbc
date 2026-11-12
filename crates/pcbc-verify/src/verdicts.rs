@@ -74,6 +74,7 @@ pub fn judge(design: &Design, verdicts: &[Verdict], j: &Judge, k: &KicadBoard, k
                 Some(current(v, design, &Stated { amps: a.value, rise: rise.value, reference: reference.as_deref() }, j, fill, &mut facts))
             }
             (Property::Topology, _, ReqBody::Path { .. }) if v.status == Status::NotChecked && v.stage == Stage::Verify => Some(topology(v, j)),
+            (Property::Under, Subject::Part { reference }, body @ ReqBody::Under { .. }) if open => Some(under(v, design, j, k, reference, body, fill, &mut facts)),
             (Property::Inductance, Subject::Loop { pads }, ReqBody::Loop { max_nh }) if open || blocker(v) == Some("loop.no_budget") => {
                 Some(inductance(v, design, j, k, pads, max_nh.as_ref().map(|n| n.value), fill, &mut facts))
             }
@@ -190,6 +191,50 @@ fn inductance(v: &Verdict, design: &Design, j: &Judge, k: &KicadBoard, pads: &[p
     let (status, fact) = decide::decide(&[Said::new(LOOP, decide::call(lo, nh, decide::Limit::AtMost(budget)))], &v.req, "inductance", "openEMS");
     facts.extend(fact);
     let reason = format!("at most {nh:.3} nH (at least {lo:.3}) against {budget} nH; area {:.3} mm²", m.area_mm2.unwrap_or(0.0));
+    judged(v, status, &checker, evidence, reason)
+}
+
+const UNDER: &str = "pcbc_geom::clip: centre lines, vias and fills inside the region, exact on integer nm";
+
+/// V9: what runs under a part.
+#[allow(clippy::too_many_arguments)]
+fn under(v: &Verdict, design: &Design, j: &Judge, k: &KicadBoard, reference: &str, body: &ReqBody, fill: &Fill, facts: &mut Vec<Fact>) -> Verdict {
+    let namer = crate::full::kicad_namer(k);
+    if let ReqBody::Under { body: Some(b), .. } = body {
+        if let Some(words) = crate::under::body_check(design, reference, b) {
+            facts.push(Fact::warning("under.body_check", format!("{}: {words}", v.req)).req(&v.req));
+        }
+    }
+    let m = crate::under::measure(design, j, k, reference, body, &namer);
+    let checker = format!("{UNDER}; fills {}", fill.words());
+    if !m.missing.is_empty() {
+        return judged(v, Status::NotChecked, &checker, vec![], m.missing.join("; "));
+    }
+    let mut evidence = Vec::new();
+    let mut found = Vec::new();
+    for (net, layer, len) in &m.tracks {
+        evidence.push(Measure::new(format!("{net}'s track centre line under {reference} on {layer}"), Some(q_mm(len / 1e6)), Some(q_mm(0.0))).within(len / 1e6, len / 1e6));
+        found.push(format!("{net} {:.3} mm on {layer}", len / 1e6));
+    }
+    for (key, len) in &m.routes {
+        evidence.push(Measure::new(format!("the route {key}'s centre line under {reference}"), Some(q_mm(len / 1e6)), Some(q_mm(0.0))).within(len / 1e6, len / 1e6));
+        if *len > 0.0 {
+            found.push(format!("the route {key} {:.3} mm", len / 1e6));
+        }
+    }
+    if !m.vias.is_empty() {
+        evidence.push(Measure::new(format!("vias under {reference}: {}", m.vias.join(", ")), Some(q(m.vias.len() as f64, Unit::Count)), Some(q(0.0, Unit::Count))));
+        found.push(format!("{} via(s)", m.vias.len()));
+    }
+    for (net, layer, area) in &m.fills {
+        evidence.push(Measure::new(format!("{net}'s fill under {reference} on {layer} (0.01 mm raster)"), Some(q(*area, Unit::Mm2)), None));
+        found.push(format!("{net}'s fill on {layer}"));
+    }
+    let (status, reason) = if m.clear() {
+        (Status::Pass, format!("nothing the rule names runs under {reference}"))
+    } else {
+        (Status::Fail, format!("under {reference}: {}", found.join("; ")))
+    };
     judged(v, status, &checker, evidence, reason)
 }
 

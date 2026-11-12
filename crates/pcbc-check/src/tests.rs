@@ -372,6 +372,25 @@ fn a_loop_closes_through_two_parts_and_two_nets() {
     assert!(codes(&twice).contains(&"loop.twice".to_string()));
 }
 
+/// An Under names its region once (body= or region=), its routes are declared Loops, and its nets and part exist; one
+/// with no region is not checked (`under.no_body`), and two on one part are two rules.
+#[test]
+fn an_under_names_one_region_and_declared_routes() {
+    let body = "body = [(-1, -1), (1, -1), (1, 1), (-1, 1)]";
+    let ok = board(&format!("Loop(\"C1.1\", \"U1.VOUT\", \"U1.2\", \"C1.2\", max_nh = 2, source = \"x\")\nUnder(\"U1\", nets = [\"3V3\"], routes = [\"C1.1>U1.VOUT>U1.2>C1.2\"], {body}, source = \"x\")\nUnder(\"U1\", region = [(0, 0), (1, 0), (1, 1)], source = \"x\")\n"));
+    assert!(check(&ok).ok, "{:#?}", check(&ok).facts);
+    let unders: Vec<_> = check(&ok).verdicts.into_iter().filter(|v| v.property == pcbc_model::Property::Under).collect();
+    assert_eq!(unders.iter().map(|v| v.req.as_str()).collect::<Vec<_>>(), ["Under(U1)", "Under(U1)#2"]);
+    let two = board(&format!("Under(\"U1\", {body}, region = [(0, 0), (1, 0), (1, 1)], source = \"x\")\n"));
+    assert!(codes(&two).contains(&"under.two_regions".to_string()), "{:?}", codes(&two));
+    let route = board(&format!("Under(\"U1\", routes = [\"C1.1>U1.VOUT>U1.2>C1.2\"], {body}, source = \"x\")\n"));
+    assert!(codes(&route).contains(&"under.route".to_string()), "{:?}", codes(&route));
+    let none = board("Under(\"U1\", nets = [\"3V3\"], source = \"x\")\n");
+    assert!(codes(&none).contains(&"under.no_body".to_string()), "{:?}", codes(&none));
+    let part = board(&format!("Under(\"U9\", {body}, source = \"x\")\n"));
+    assert!(codes(&part).contains(&"spec.unknown_part".to_string()), "{:?}", codes(&part));
+}
+
 /// A Thermal is a requirement only (owner, 2026-10-31): the watts and one limit, a rise or a junction temperature.
 /// How the heat leaves is layout's, so a land with no plane of its net, a passive's pad and a profile that fills no via
 /// are not refused here; the verdict waits for verify.

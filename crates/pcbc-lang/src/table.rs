@@ -715,6 +715,23 @@ pub const STATEMENTS: &[Stmt] = &[
         elsewhere: &[],
     },
     Stmt {
+        name: "Under",
+        role: Role::Requirement,
+        subject: "part",
+        doc: "A datasheet layout rule on one part: the copper that may not run under it. The region is the part's body (body=, the package outline from its datasheet) less the part's own pads, or a region of its own (region=, an antenna's keep-out), in the part's footprint frame; the statement's source= cites the clause and the drawing. Judged exactly at verify: each named net's track centre line, its vias and its fills inside the region, and each named route's centre line, must be none.",
+        positional: &[req("part", Ty::Text, "the part's reference")],
+        variadic: None,
+        named: &[
+            opt("nets", Ty::Strs, "the nets whose copper may not run there (absent: every net)"),
+            opt("routes", Ty::Strs, "declared Loops whose routes may not run there, each by its pads in order joined by > (the Loop's key: \"C_IN1.1>U1.VIN>U1.GND>C_IN1.2\")"),
+            opt("layers", Ty::Layers, "\"all\", or the copper layers it holds on (absent: every copper layer)"),
+            fact("body", Ty::Points, "under.no_body", "warning", "region= is not given", "the part's package outline at the datasheet's maximum dimensions, its corners in the footprint frame mm, in order"),
+            opt("region", Ty::Points, "a region of the part's own (an antenna's keep-out), its corners in the footprint frame mm, in order"),
+            SOURCE,
+        ],
+        elsewhere: &[("box", "body= or region=, corners in the footprint frame mm"), ("courtyard", "the body is the datasheet's package outline, body=: a courtyard holds a placement margin")],
+    },
+    Stmt {
         name: "Isolation",
         role: Role::Requirement,
         subject: "domains",

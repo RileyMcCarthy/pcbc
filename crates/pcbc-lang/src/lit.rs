@@ -124,6 +124,20 @@ impl Bound {
         }
     }
 
+    /// A list of points `(x, y)` the binder already checked (`Ty::Points`).
+    pub fn points(&self, name: &str) -> Option<Vec<(f64, f64)>> {
+        match self.lit(name)? {
+            Lit::List(items) => items
+                .iter()
+                .map(|p| match p {
+                    Lit::List(xy) if xy.len() == 2 => Some((xy[0].as_f64()?, xy[1].as_f64()?)),
+                    _ => None,
+                })
+                .collect(),
+            _ => None,
+        }
+    }
+
     pub fn rest_strs(&self) -> Vec<String> {
         self.rest.iter().filter_map(|l| l.as_str().map(str::to_string)).collect()
     }

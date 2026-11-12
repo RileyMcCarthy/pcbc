@@ -228,6 +228,19 @@ pub enum ReqBody {
     KeepAway {
         mm: Option<Num>,
     },
+    /// A datasheet layout rule on one part: what may not run under it (docs/rust-architecture.md §25.8 V9). The region is
+    /// the part's body (`body`, the datasheet's package outline) less its own pads, or a region of its own (`region`, an
+    /// antenna's keep-out); both are polygons in the part's footprint frame, mm, cited by the statement's `source=`.
+    Under {
+        /// The nets whose copper may not run there; None: every net.
+        nets: Option<Vec<String>>,
+        /// Declared Loops (by their pads in order, the Loop's key) whose routes may not run there.
+        routes: Vec<Vec<PadRef>>,
+        /// The copper layers the rule holds on; None: every copper layer.
+        layers: Option<Vec<String>>,
+        body: Option<Vec<(f64, f64)>>,
+        region: Option<Vec<(f64, f64)>>,
+    },
     Isolation {
         /// Peak working voltage across the barrier: what clearance is sized from (IEC 60664-1).
         volts: Option<Num>,
@@ -248,6 +261,7 @@ impl ReqBody {
             ReqBody::Loop { .. } => "Loop",
             ReqBody::Thermal { .. } => "Thermal",
             ReqBody::KeepAway { .. } => "KeepAway",
+            ReqBody::Under { .. } => "Under",
             ReqBody::Isolation { .. } => "Isolation",
         }
     }
@@ -265,6 +279,7 @@ impl ReqBody {
             ReqBody::Loop { .. } => &["max_nh"],
             ReqBody::Thermal { .. } => &["watts", "rise_c", "tj_max_c"],
             ReqBody::KeepAway { .. } => &["mm"],
+            ReqBody::Under { .. } => &[],
             ReqBody::Isolation { .. } => &["volts", "volts_rms"],
         }
     }
@@ -422,7 +437,8 @@ impl ReqBody {
                 ReqBody::Isolation { volts: a, volts_rms: b, insulation: c },
             ) => ReqBody::Isolation { volts: or(volts, a), volts_rms: or(volts_rms, b), insulation: or(insulation, c) },
             // A Path names its stations: two Paths on one subject are two copper runs the paths rules judge
-            // (`path.link_twice`), never merged; and statements of two kinds never share a key.
+            // (`path.link_twice`), never merged; two Unders on one part are two rules, each its own region; and
+            // statements of two kinds never share a key.
             _ => self.clone(),
         }
     }
@@ -430,14 +446,14 @@ impl ReqBody {
 
 /// The spec with every group of statements of one kind on one subject merged into its first (one home per property:
 /// `Pair(p, n, **usb2_hs)` and `Pair(p, n, skew_ps=…)` state one pair). Paths are never merged: two Paths on one
-/// subject are two copper runs.
+/// subject are two copper runs; nor are Unders: two on one part are two regions.
 pub fn merged(spec: &[Requirement]) -> Vec<Requirement> {
     let mut out: Vec<Requirement> = Vec::new();
     let mut at: std::collections::BTreeMap<(String, &'static str), usize> = std::collections::BTreeMap::new();
     for r in spec {
         let key = (r.subject.key(), r.body.statement());
         match at.get(&key) {
-            Some(&i) if !matches!(r.body, ReqBody::Path { .. }) => {
+            Some(&i) if !matches!(r.body, ReqBody::Path { .. } | ReqBody::Under { .. }) => {
                 let first = &mut out[i];
                 first.body = first.body.merged(&r.body);
                 first.merges.push((r.id.clone(), r.at.clone()));

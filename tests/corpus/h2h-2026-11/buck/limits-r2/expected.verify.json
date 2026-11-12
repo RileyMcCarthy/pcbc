@@ -15,6 +15,7 @@
       "part.rating_volts": 1,
       "part.registration": 4,
       "switch.no_input": 1,
+      "under.body_check": 1,
       "verify.narrow_branch": 2
     },
     "verdicts": [
@@ -72,6 +73,11 @@
         "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
         "inductance",
         "pass"
+      ],
+      [
+        "Under(U1)",
+        "under",
+        "fail"
       ]
     ]
   },

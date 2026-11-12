@@ -530,3 +530,35 @@ fn loop_h2h_buck_area_and_rank() {
         }
     }
 }
+
+/// `tests/independent/under.py` on each buck board (U1, half extents 1.45 x 0.8 mm, nets SW and GND): the SW centre line
+/// under the body less U1's pads, and the GND centre line under it, which on the pcbc boards is the hot loop's return
+/// (its route), mm. buck kicad-r2's 0.254 mm GND stub under the body is not on the loop.
+const KNOWN_UNDER: [(&str, f64, f64); 6] = [
+    ("kicad-r1", 1.814000, 0.0),
+    ("kicad-r2", 0.0, 0.0),
+    ("limits-r1", 1.829685, 0.0),
+    ("limits-r2", 1.888264, 0.0),
+    ("pcbc-r1", 0.0, 2.967553),
+    ("pcbc-r2", 0.0, 2.926132),
+];
+
+/// V9 (`under_h2h_buck`): TI's rule under the TPS54202 on the six buck boards, against the independent parser to 1 µm.
+/// The SW centre line under U1's body less its pads, and the input hot loop's route under it; the rule fails where
+/// either is more than none: F P F F F F (§25.8.1).
+#[test]
+fn under_h2h_buck() {
+    let s = spec("buck.gate.star");
+    let req = s.design.spec.iter().find(|r| r.id.starts_with("Under")).unwrap();
+    for (arm, sw, route) in KNOWN_UNDER {
+        let k = board("buck", arm);
+        let (j, _) = full::judged(&s.numbers, &k);
+        let m = pcbc_verify::under::measure(&s.design, &j, &k, "U1", &req.body, &full::kicad_namer(&k));
+        let got_sw: f64 = m.tracks.iter().filter(|t| t.0 == "SW").map(|t| t.2 / 1e6).sum();
+        assert!((got_sw - sw).abs() <= 1e-6, "{arm} SW: {got_sw}");
+        assert_eq!(m.routes.len(), 1, "{arm}");
+        assert!((m.routes[0].1 / 1e6 - route).abs() <= 1e-6, "{arm} route: {}", m.routes[0].1);
+        assert!(m.vias.is_empty() && m.fills.is_empty() && m.missing.is_empty(), "{arm}: {m:?}");
+        assert_eq!(m.clear(), arm == "kicad-r2", "{arm}");
+    }
+}

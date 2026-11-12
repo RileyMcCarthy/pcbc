@@ -244,6 +244,22 @@ fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
             Subject::NetToNet { victim: one("victim"), aggressor: one("aggressor") },
             ReqBody::KeepAway { mm: n.get("mm") },
         )),
+        "Under" => {
+            let routes = b
+                .strs("routes")
+                .unwrap_or_default()
+                .iter()
+                .map(|r| r.split('>').map(|s| pad(s.trim())).collect())
+                .collect();
+            let layers = match b.lit("layers") {
+                Some(Lit::Str(s)) if s == "all" => None,
+                _ => b.strs("layers"),
+            };
+            out.push((
+                Subject::Part { reference: one("part") },
+                ReqBody::Under { nets: b.strs("nets"), routes, layers, body: b.points("body"), region: b.points("region") },
+            ));
+        }
         "Isolation" => out.push((
             Subject::Domains { a: b.strs("a").unwrap_or_default(), b: b.strs("b").unwrap_or_default() },
             ReqBody::Isolation {

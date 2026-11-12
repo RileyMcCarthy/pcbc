@@ -1,0 +1,175 @@
+//! V9 (docs/rust-architecture.md §25.8): a datasheet layout rule on one part, `Under(part, nets=, routes=, layers=,
+//! body= | region=)`. The region is the part's body less its own pads (`body=`, the package outline), or a region of
+//! the part's own (`region=`, an antenna's keep-out), both in the footprint frame, moved onto the board as the footprint
+//! stands. Measured exactly on integer nm (`pcbc_geom::clip`): each named net's track centre line inside the region, its
+//! vias whose barrel meets it, its fills that share area with it, and each named route's centre line inside it. The
+//! rule holds when all are none. Centre line, not copper: a wide track ending on a pad at the body's edge reaches past
+//! the pad under the body while its current enters the pad.
+
+use pcbc_geom::clip::{length_inside, regions_meet};
+use pcbc_geom::{Polygon, Shape};
+use pcbc_judge::scene::What;
+use pcbc_judge::Judge;
+use pcbc_kicad::{pcb::Side, KicadBoard};
+use pcbc_model::layout::{mm, nm, Nm};
+use pcbc_model::{Design, PadRef, ReqBody, Subject};
+
+/// §25.8 V9's tolerance for the F.Fab cross-check: a body= and the footprint's F.Fab box may differ by this much on a
+/// side before it is a fact (owner preference: the F.Fab box is drawn at nominal dimensions, body= at maximum).
+pub const BODY_CHECK_MM: f64 = 0.1;
+
+/// What runs under the part.
+#[derive(Clone, Debug, Default)]
+pub struct Measured {
+    /// The region on the board.
+    pub region: Option<Polygon>,
+    /// (net, layer, centre line inside, nm), each with some length.
+    pub tracks: Vec<(String, String, f64)>,
+    /// The vias (by name) whose barrel meets the region.
+    pub vias: Vec<String>,
+    /// (net, layer, area inside on the 0.01 mm raster, mm²) of each fill island that shares area with it.
+    pub fills: Vec<(String, String, f64)>,
+    /// (route key, centre line inside, nm).
+    pub routes: Vec<(String, f64)>,
+    /// What stops it being measured (the part not on the board, a route that does not close).
+    pub missing: Vec<String>,
+}
+
+impl Measured {
+    pub fn clear(&self) -> bool {
+        self.missing.is_empty() && self.tracks.is_empty() && self.vias.is_empty() && self.fills.is_empty() && self.routes.iter().all(|r| r.1 == 0.0)
+    }
+}
+
+/// The outline (footprint frame, mm) on the board, as the footprint stands: a back-side footprint's children are written
+/// mirrored in y within its frame (§25.3).
+fn on_board(k: &KicadBoard, reference: &str, pts: &[(f64, f64)]) -> Option<Polygon> {
+    let f = k.footprints.iter().find(|f| f.reference == reference)?;
+    let ring = pts
+        .iter()
+        .map(|&(x, y)| {
+            let y = if f.side == Side::Back { -y } else { y };
+            f.to_board((nm(x), nm(y)))
+        })
+        .collect();
+    Some(Polygon::new(vec![ring]))
+}
+
+/// The track centre lines of a route a Loop closes through (its net steps' conductors), nm.
+fn route_lines(design: &Design, j: &Judge, k: &KicadBoard, route: &[PadRef]) -> Option<Vec<((Nm, Nm), (Nm, Nm))>> {
+    let req = design.spec.iter().find(|r| matches!(&r.subject, Subject::Loop { pads } if pads == route))?;
+    let m = crate::loops::measure(design, j, k, &req.id, route)?;
+    if m.chain.bars.is_empty() {
+        return None;
+    }
+    Some(
+        m.chain
+            .bars
+            .iter()
+            .zip(&m.chain.steps)
+            .filter(|(c, step)| step.starts_with("net ") && (c.a[0], c.a[1]) != (c.b[0], c.b[1]))
+            .map(|(c, _)| ((nm(c.a[0]), nm(c.a[1])), (nm(c.b[0]), nm(c.b[1]))))
+            .collect(),
+    )
+}
+
+/// Measure one Under on the board. `namer` gives the board's spelling of a spec net.
+pub fn measure(design: &Design, j: &Judge, k: &KicadBoard, reference: &str, body: &ReqBody, namer: &dyn Fn(&str) -> String) -> Measured {
+    let ReqBody::Under { nets, routes, layers, body: outline, region: own } = body else { return Measured::default() };
+    let mut out = Measured::default();
+    let Some(pts) = outline.as_ref().or(own.as_ref()) else { return out };
+    let Some(region) = on_board(k, reference, pts) else {
+        out.missing.push(format!("{reference} is not on {}", k.file));
+        return out;
+    };
+    // The body is the part less its own pads; a region of its own is the region whole.
+    let holes: Vec<Shape> = if outline.is_some() {
+        j.scene
+            .items
+            .iter()
+            .flatten()
+            .filter(|it| matches!(it.what, What::Pad(p) if j.scene.board.pads[p].reference == reference))
+            .flat_map(|it| it.copper.iter().cloned())
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let on_layer = |l: &str| layers.as_ref().is_none_or(|ls| ls.iter().any(|x| x == l));
+    let nets: Option<Vec<String>> = nets.as_ref().map(|ns| ns.iter().map(|n| namer(n)).collect());
+    let named = |n: &Option<String>| match (n.as_deref().filter(|s| !s.is_empty()), &nets) {
+        (None, _) => false,
+        (Some(_), None) => true,
+        (Some(x), Some(ns)) => ns.iter().any(|y| y == x),
+    };
+    let mut by: std::collections::BTreeMap<(String, String), f64> = std::collections::BTreeMap::new();
+    for t in k.tracks.iter().filter(|t| named(&t.net) && on_layer(&t.layer)) {
+        let pts = match t.mid {
+            Some(m) => pcbc_geom::arc::chords(t.start, m, t.end).pts,
+            None => vec![t.start, t.end],
+        };
+        let len: f64 = pts.windows(2).map(|w| length_inside(w[0], w[1], &region, &holes)).sum();
+        if len > 0.0 {
+            *by.entry((t.net.clone().unwrap_or_default(), t.layer.clone())).or_default() += len;
+        }
+    }
+    out.tracks = by.into_iter().map(|((n, l), v)| (n, l, v)).collect();
+    for v in k.vias.iter().filter(|v| named(&v.net)) {
+        let barrel = Shape::point(v.at, (v.drill + 1) / 2);
+        if region.touches(&barrel) && !holes.iter().any(|h| h.contains(v.at)) {
+            out.vias.push(format!("via at ({}, {}) on {}", mm(v.at.0), mm(v.at.1), v.net.as_deref().unwrap_or("")));
+        }
+    }
+    for z in k.zones.iter().filter(|z| z.rule_area.is_none() && named(&z.net)) {
+        for i in z.fills.iter().filter(|i| on_layer(&i.layer)) {
+            let island = Polygon::new(vec![i.pts.clone()]);
+            if regions_meet(&island, &region, &holes) {
+                out.fills.push((z.net.clone().unwrap_or_default(), i.layer.clone(), area_inside(&region, &island, &holes)));
+            }
+        }
+    }
+    for route in routes {
+        let key = route.iter().map(ToString::to_string).collect::<Vec<_>>().join(">");
+        match route_lines(design, j, k, route) {
+            Some(lines) => out.routes.push((key, lines.iter().map(|(a, b)| length_inside(*a, *b, &region, &holes)).sum())),
+            None => out.missing.push(format!("the route {key} does not close on {}", k.file)),
+        }
+    }
+    out
+}
+
+/// The area of the island inside the region and outside the holes, on the 0.01 mm raster (evidence only).
+fn area_inside(region: &Polygon, island: &Polygon, holes: &[Shape]) -> f64 {
+    let b = region.bbox();
+    let cell = crate::width::CELL;
+    let mut n = 0u64;
+    let mut y = b.y0 + cell / 2;
+    while y < b.y1 {
+        let mut x = b.x0 + cell / 2;
+        while x < b.x1 {
+            let p = (x, y);
+            if region.contains(p) && island.contains(p) && !holes.iter().any(|h| h.contains(p)) {
+                n += 1;
+            }
+            x += cell;
+        }
+        y += cell;
+    }
+    n as f64 * (mm(cell) * mm(cell))
+}
+
+/// The F.Fab cross-check: the body= box against the footprint's F.Fab body box (footprint frame), each side within
+/// `BODY_CHECK_MM`. None when they agree; the words of the difference otherwise.
+pub fn body_check(design: &Design, reference: &str, body: &[(f64, f64)]) -> Option<String> {
+    let part = design.instances.iter().find(|i| i.reference == reference).and_then(|i| design.library.iter().find(|p| p.key == i.part))?;
+    let (x0, y0, x1, y1) = body.iter().fold((f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY), |b, p| (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1)));
+    let name = part.footprint.as_ref().map_or_else(|| "its footprint".to_string(), |f| f.name.clone());
+    match part.footprint.as_ref().and_then(|f| f.body) {
+        None => Some(format!("{reference}'s footprint {name} draws no F.Fab body to check body= ({x0}, {y0}, {x1}, {y1}) against")),
+        Some(f) => {
+            let worst = [(x0 - f.0).abs(), (y0 - f.1).abs(), (x1 - f.2).abs(), (y1 - f.3).abs()].into_iter().fold(0.0, f64::max);
+            (worst > BODY_CHECK_MM + 1e-9).then(|| {
+                format!("{reference}'s body= box ({x0}, {y0}, {x1}, {y1}) and its footprint {name}'s F.Fab box ({}, {}, {}, {}) differ by {worst:.3} mm on a side, over {BODY_CHECK_MM} mm", f.0, f.1, f.2, f.3)
+            })
+        }
+    }
+}

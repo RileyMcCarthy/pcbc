@@ -79,6 +79,8 @@ pub enum Property {
     Thermal,
     Separation,
     Creepage,
+    /// What runs under a part: a datasheet layout rule (`Under`).
+    Under,
     /// A requirement that states nothing a stage judges: its one verdict says why.
     Statement,
 }
@@ -103,6 +105,7 @@ words!(Property {
     Thermal => "thermal",
     Separation => "separation",
     Creepage => "creepage",
+    Under => "under",
     Statement => "statement",
 });
 

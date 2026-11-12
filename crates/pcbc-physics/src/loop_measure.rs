@@ -1293,6 +1293,8 @@ pub struct LoopMeasure {
     pub by_step: Vec<(String, f64)>,
     /// The area the closed chain encloses, projected onto the board (`chain_area`), mm²; None when no chain was built.
     pub area_mm2: Option<f64>,
+    /// The conductors the loop closed through, each with its step (empty when no chain was built).
+    pub chain: Chain,
 }
 
 impl LoopMeasure {
@@ -1371,7 +1373,8 @@ pub fn measure(board: &Board, name: &str, stations: &[String], steps: &[StepKind
             return fail(&base, w);
         }
     }
-    let shaped = LoopMeasure { conductors: ch.bars.len(), vias: ch.vias, copper_mm: ch.copper_mm(), parallel, area_mm2: Some(chain_area(&ch.bars)), ..base };
+    let shaped =
+        LoopMeasure { conductors: ch.bars.len(), vias: ch.vias, copper_mm: ch.copper_mm(), parallel, area_mm2: Some(chain_area(&ch.bars)), chain: ch.clone(), ..base };
     match close(&ch, &side, &BoardCover::new(board, &side)) {
         Ok(c) => LoopMeasure { nh: Some(c.nh), displaced: c.displaced, by_step: c.by_step, reference: c.reference, ..shaped },
         Err(w) => fail(&shaped, w),

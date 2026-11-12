@@ -1,12 +1,23 @@
 # What the gate states on c3_usb beyond SPEC-c3_usb (docs/rust-architecture.md §25.14.1, §25.16): the rise, the pair's
-# tolerance and budgets, the ESD stations by pin (GATE), and the J1 land of §25.20 question 8 (gate_j1).
+# tolerance and budgets, the ESD stations by pin (GATE), the J1 land of §25.20 question 8 (gate_j1), and the module's
+# antenna keep-out (antenna).
 #
-#   load("c3_usb_gate.star", "GATE", "gate_j1")
+#   load("c3_usb_gate.star", "GATE", "gate_j1", "antenna")
 
 def gate_j1(VBUS, GND, CC1, CC2, USB_DP, USB_DN):
     """J1 on KiCad's own HRO TYPE-C-31-M-12 land (components/HRO/TYPE-C-31-M-12-KiCad)."""
     USBC = part("components/HRO/TYPE-C-31-M-12-KiCad")
     USBC("J1", **{"VBUS": VBUS, "GND": GND, "SHIELD": GND, "CC1": CC1, "CC2": CC2, "D+": USB_DP, "D-": USB_DN})
+
+def antenna():
+    """The module's antenna keep-out (docs/rust-architecture.md §25.12: a datasheet layout rule, so a requirement)."""
+    # The antenna area is the 5.4 mm of the module's 16.6 mm body past its 11.2 mm land: in the footprint's frame the
+    # body runs y = -11 to 5.6 and the antenna area y = -11 to -5.6 (the footprint's silk line), x = -6.6 to 6.6.
+    Under(
+        "U1",
+        region = [(-6.6, -11), (6.6, -11), (6.6, -5.6), (-6.6, -5.6)],
+        source = "Espressif ESP32-C3-MINI-1 & MINI-1U Datasheet v2.2: Figure 11-1 'Antenna Area' (the 5.4 mm of the 16.6 mm body past the 11.2 mm land) and Figure 3-1 Note A (the antenna area is the module's own keepout zone): no copper of any net under it on any layer",
+    )
 
 GATE = dict(
     rise = (10, "owner preference for the gate (docs/rust-architecture.md §25.20 question 4): a 10 °C rise over ambient"),

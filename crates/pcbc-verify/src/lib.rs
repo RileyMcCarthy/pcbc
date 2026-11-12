@@ -21,6 +21,7 @@ pub mod project;
 pub mod raster;
 pub mod rules;
 pub mod severities;
+pub mod under;
 pub mod verdicts;
 pub mod width;
 

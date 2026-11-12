@@ -303,6 +303,28 @@ fn subjects(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
                 ));
             }
         }
+        (Subject::Part { reference }, ReqBody::Under { nets, routes, layers: given, body, region }) => {
+            if idx.instance(reference).is_none() {
+                facts.push(on(req, Fact::error("spec.unknown_part", format!("{}: no part is placed as {reference}", req.id))));
+            }
+            for net in nets.iter().flatten() {
+                net_known(idx, req, net, "net", facts);
+            }
+            check_layers(given, facts);
+            if body.is_some() && region.is_some() {
+                facts.push(on(
+                    req,
+                    Fact::error("under.two_regions", format!("{}: body= and region= are two regions; one Under() states one", req.id)),
+                ));
+            }
+            for route in routes {
+                let key = route.iter().map(ToString::to_string).collect::<Vec<_>>().join(">");
+                let declared = idx.design.spec.iter().any(|r| matches!(&r.subject, Subject::Loop { pads } if pads == route));
+                if !declared {
+                    facts.push(on(req, Fact::error("under.route", format!("{}: routes= names {key}, and no Loop() closes through those pads in that order", req.id))));
+                }
+            }
+        }
         (Subject::Domains { a, b }, _) => {
             for net in a.iter().chain(b) {
                 net_known(idx, req, net, "domain member", facts);
@@ -507,6 +529,10 @@ fn complete(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
         ReqBody::Loop { max_nh: None } => {
             facts.push(warning("loop.no_budget", format!("{st}: no max_nh=; the loop's inductance is not checked")))
         }
+        ReqBody::Under { body: None, region: None, .. } => facts.push(warning(
+            "under.no_body",
+            format!("{st}: neither body= (the part's package outline) nor region=; what runs under the part is not checked"),
+        )),
         ReqBody::Isolation { .. } => {
             let env = design.board.as_ref().map(|b| &b.environment);
             if env.is_none_or(|e| e.pollution_degree.is_none() || e.overvoltage_category.is_none()) {

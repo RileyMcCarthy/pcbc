@@ -313,6 +313,7 @@ fn refine(merged: &[Requirement], verdicts: &[Verdict], c: &Compiled) -> Vec<Ver
                 | Property::Inductance
                 | Property::Thermal
                 | Property::Separation
+                | Property::Under
                 | Property::Statement => return v,
             };
             let had = !refined.evidence.is_empty();

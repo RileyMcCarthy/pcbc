@@ -187,15 +187,16 @@ pub fn local_clearances(n: &Numbers, k: &KicadBoard) -> Vec<Fact> {
             };
             let kicad = local.max(n.fab.clearance_min);
             let net = p.net.as_deref().filter(|s| !s.is_empty());
+            // The largest clearance the compiled rules give the pad: its net's to any other net on its layers, at
+            // least the fab's pad floor (a pad on no net has the floor alone).
             let mut compiled = (n.fab.pad_track, "the fab's floor for a pad".to_string(), String::new());
-            for l in k.copper_of(&p.geom.layers).iter().filter_map(|c| n.layer(c)) {
-                for other in k.nets.iter().filter(|m| !m.is_empty() && Some(m.as_str()) != net) {
-                    let (c, why, _) = match net {
-                        Some(net) => n.clearance(net, other, l, n.fab.pad_track),
-                        None => continue,
-                    };
-                    if c > compiled.0 {
-                        compiled = (c, why, other.clone());
+            if let Some(net) = net {
+                for l in k.copper_of(&p.geom.layers).iter().filter_map(|c| n.layer(c)) {
+                    for other in k.nets.iter().filter(|m| !m.is_empty() && m.as_str() != net) {
+                        let (c, why, _) = n.clearance(net, other, l, n.fab.pad_track);
+                        if c > compiled.0 {
+                            compiled = (c, why, other.clone());
+                        }
                     }
                 }
             }

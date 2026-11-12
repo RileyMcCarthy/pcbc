@@ -477,9 +477,10 @@ fn every_ignored_field_has_a_reason() {
     }
 }
 
-/// A footprint flipped once through pcbnew (`tests/fixtures/flipped`, made by `make.py` with KiCad 10.0.6): its pads,
-/// read back through the flip rule, are its library footprint's pads; and every pad's centre and angle on the board,
-/// and every drawing's ends, are where KiCad itself put them.
+/// A footprint flipped once through pcbnew (`tests/fixtures/flipped`, made by `make.py` with KiCad 10.0.6): its pads
+/// (roundrect, chamfered, trapezoid, an oval slot, and custom pads with polygon, arc, rectangle, circle and line
+/// primitives), read back through the flip rule, are its library footprint's pads; and every pad's centre and angle on the board, and every drawing's
+/// points (line, rectangle, arc, circle, polygon), are where KiCad itself put them.
 #[test]
 fn flipped_footprint_matches_library() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/flipped");
@@ -509,17 +510,30 @@ fn flipped_footprint_matches_library() {
             let angle = Angle::new(Dec::parse(&format!("{}", kicad["angle"].as_f64().unwrap())).unwrap());
             assert_eq!(p.board_angle, angle, "{} pad {}", fp.reference, lib.number);
         }
-        // The silk line and the courtyard rectangle, moved onto the board by the footprint's turn.
-        let drawn: Vec<(Pt, Pt)> = fp
+        // Every drawing (a line, a rectangle, an arc, a circle, a polygon), moved onto the board by the footprint's
+        // turn, is where KiCad put it, point for point.
+        let drawn: Vec<(String, Vec<Pt>)> = fp
             .graphics
             .iter()
-            .filter_map(|g| match g.graphic.geom {
-                Geom::Line(a, c) | Geom::Rect(a, c) => Some((fp.to_board(a), fp.to_board(c))),
-                _ => None,
+            .map(|g| {
+                let (kind, pts) = match &g.graphic.geom {
+                    Geom::Line(a, c) => ("Line", vec![*a, *c]),
+                    Geom::Rect(a, c) => ("Rect", vec![*a, *c]),
+                    Geom::Arc { start, mid, end } => ("Arc", vec![*start, *mid, *end]),
+                    Geom::Circle { center, end } => ("Circle", vec![*center, *end]),
+                    Geom::Poly(p) => ("Polygon", p.clone()),
+                };
+                (kind.to_string(), pts.into_iter().map(|p| fp.to_board(p)).collect())
             })
             .collect();
-        let kicad: Vec<(Pt, Pt)> =
-            want["drawings"].as_array().unwrap().iter().map(|d| (nm(&d["start_nm"]), nm(&d["end_nm"]))).collect();
+        let kicad: Vec<(String, Vec<Pt>)> = want["drawings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| {
+                (d["shape"].as_str().unwrap().to_string(), d["pts_nm"].as_array().unwrap().iter().map(nm).collect())
+            })
+            .collect();
         assert_eq!(drawn, kicad, "{}", fp.reference);
     }
     // The flip rule is what makes them equal: read as written, a back pad is mirrored.
@@ -806,6 +820,30 @@ fn a_net_table_entry_is_checked() {
         ["kicad_pcb/net \"bogus\"", "kicad_pcb/net/x"]
     );
     assert_eq!(b.footprints[0].pads[0].net.as_deref(), Some("GND"));
+}
+
+/// A flipped arc's middle point is KiCad's recomputation, within `ARC_MID_SLACK_NM` (3·√2/2 nm) of the true circle.
+/// Hand-computed: the arc from (−1, 0) through (0, −1) to (1, 0) mm is on the unit circle about the origin; a middle
+/// point 2 nm further out is within the bound, 3 nm is not.
+#[test]
+fn a_flipped_arc_is_its_circle_within_kicads_rounding() {
+    let pad = |mid: &str| {
+        library_pads(&format!(
+            "(footprint \"A\" (pad \"1\" smd custom (at 0 0) (size 0.5 0.5) (layers \"F.Cu\") (options (clearance outline) (anchor circle))
+               (primitives (gr_arc (start -1 0) (mid 0 {mid}) (end 1 0) (width 0.1)))))"
+        ))
+        .unwrap()
+        .remove(0)
+    };
+    let exact = pad("-1");
+    assert_eq!(exact.differences(&pad("-1.000002")), []);
+    assert_eq!(pad("-1.000002").differences(&exact), []);
+    assert_eq!(
+        exact.differences(&pad("-1.000003")).iter().map(|d| d.field.as_str()).collect::<Vec<_>>(),
+        ["primitives/0"]
+    );
+    // The other side of the chord is another arc however near.
+    assert_eq!(exact.differences(&pad("1")).len(), 1);
 }
 
 /// Edge.Cuts edges where three ends meet branch: an error at the point, and none of them is in a loop.

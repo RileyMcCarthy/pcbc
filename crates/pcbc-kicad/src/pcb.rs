@@ -312,8 +312,8 @@ impl PadGeom {
 
     /// Every geometry field in which this pad differs from `other`, compared exactly in KiCad's own units. An arc
     /// primitive is the one exception: KiCad recomputes an arc's middle point from its centre when it flips a
-    /// footprint, rounding it to its 1 nm storage step, so two arcs are one when their ends are equal and each one's
-    /// middle point lies within 1 nm of the circle through the other's three points, on the same side of the chord.
+    /// footprint, so two arcs are one when their ends are equal and each one's middle point lies within
+    /// `ARC_MID_SLACK_NM` of the circle through the other's three points, on the same side of the chord.
     pub fn differences(&self, other: &PadGeom) -> Vec<FieldDiff> {
         let mut out = Vec::new();
         let mut field = |name: &str, a: String, b: String| {
@@ -381,7 +381,15 @@ fn same_primitive(a: &Graphic, b: &Graphic) -> bool {
     }
 }
 
-/// `p` lies within 1 nm of the circle through `s`, `m`, `e`, on the same side of the chord `s`–`e` as `m`.
+/// How far KiCad's recomputed middle point of a flipped arc can lie from the arc's true circle. KiCad holds an arc's
+/// centre as integer nanometres: the centre it computes from the three written points is rounded, by at most √2/2 nm.
+/// The middle point it writes back is the start turned about that rounded centre, so it lies on a circle whose centre
+/// is off by that much and whose radius (the start's distance from it) is off by as much again; the point itself is
+/// then rounded, by √2/2 nm more. So 3·√2/2 ≈ 2.12 nm bounds the distance; the fixture measured 0.29 nm.
+pub const ARC_MID_SLACK_NM: f64 = 1.5 * std::f64::consts::SQRT_2;
+
+/// `p` lies within `ARC_MID_SLACK_NM` of the circle through `s`, `m`, `e`, on the same side of the chord `s`–`e` as
+/// `m`.
 fn mid_on_arc(s: Pt, m: Pt, e: Pt, p: Pt) -> bool {
     let f = |q: Pt| (q.0 as f64, q.1 as f64);
     let (s, m, e, p) = (f(s), f(m), f(e), f(p));
@@ -394,7 +402,7 @@ fn mid_on_arc(s: Pt, m: Pt, e: Pt, p: Pt) -> bool {
     let cy = (sq(s) * (e.0 - m.0) + sq(m) * (s.0 - e.0) + sq(e) * (m.0 - s.0)) / d;
     let r = (s.0 - cx).hypot(s.1 - cy);
     let side = |q: (f64, f64)| ((e.0 - s.0) * (q.1 - s.1) - (e.1 - s.1) * (q.0 - s.0)).signum();
-    ((p.0 - cx).hypot(p.1 - cy) - r).abs() <= 1.0 && side(p) == side(m)
+    ((p.0 - cx).hypot(p.1 - cy) - r).abs() <= ARC_MID_SLACK_NM && side(p) == side(m)
 }
 
 /// A layer's counterpart on the other side: F.x ↔ B.x, and InK.Cu ↔ the inner layer as far from the back.

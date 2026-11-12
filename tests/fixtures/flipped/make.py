@@ -7,7 +7,8 @@ r"""The fixture of pcb::flipped_footprint_matches_library, made by KiCad's own c
 
 Place the library footprint Flip three times on a fresh board through pcbnew (KiCad's own code): F1 on the front at
 90 degrees, F2 flipped left-right, F3 flipped top-bottom, both after a quarter turn; save the board, and dump KiCad's
-own absolute pad centres and angles and drawing points as the known answers."""
+own absolute pad centres and angles and every drawing's points (a line's or rectangle's ends, an arc's start, middle
+and end, a circle's centre and rim point, a polygon's corners) as the known answers."""
 import json, sys
 import pcbnew
 lib, out_board, out_json = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -27,10 +28,20 @@ for ref, x, flip in [("F1", 20, None), ("F2", 40, pcbnew.FLIP_DIRECTION_LEFT_RIG
         pos = p.GetPosition()
         pads[p.GetNumber()] = {"at_nm": [pos.x, pos.y], "angle": p.GetOrientation().AsDegrees(), "layers": [board.GetLayerName(l) for l in p.GetLayerSet().Seq()]}
     lines = []
+    xy = lambda v: [v.x, v.y]
     for g in fp.GraphicalItems():
         if g.GetClass() == "PCB_SHAPE":
-            s, e = g.GetStart(), g.GetEnd()
-            lines.append({"layer": board.GetLayerName(g.GetLayer()), "start_nm": [s.x, s.y], "end_nm": [e.x, e.y]})
+            kind = g.GetShapeStr()
+            if g.GetShape() == pcbnew.SHAPE_T_ARC:
+                pts = [xy(g.GetStart()), xy(g.GetArcMid()), xy(g.GetEnd())]
+            elif g.GetShape() == pcbnew.SHAPE_T_CIRCLE:
+                pts = [xy(g.GetCenter()), xy(g.GetEnd())]
+            elif g.GetShape() == pcbnew.SHAPE_T_POLY:
+                o = g.GetPolyShape().Outline(0)
+                pts = [xy(o.CPoint(i)) for i in range(o.PointCount())]
+            else:
+                pts = [xy(g.GetStart()), xy(g.GetEnd())]
+            lines.append({"layer": board.GetLayerName(g.GetLayer()), "shape": kind, "pts_nm": pts})
     p = fp.GetPosition()
     answers["footprints"][ref] = {"at_nm": [p.x, p.y], "angle": fp.GetOrientation().AsDegrees(), "back": fp.IsFlipped(), "pads": pads, "drawings": lines}
 pcbnew.SaveBoard(out_board, board)

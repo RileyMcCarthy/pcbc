@@ -2536,12 +2536,16 @@ no outline at all is the same fact.
 frame: positions and offsets (`y → −y`), angles negated, chamfered corners top ↔ bottom, layers swapped for their
 counterparts, and an arc's ends traded. `PadGeom::flipped` undoes this, giving the pad as its library footprint draws
 it, and `PadGeom::differences` names each field in which two pads differ. One exception to exact equality: when KiCad
-flips an arc it recomputes the arc's middle point from its centre, rounded to its 1 nm storage step, so two arcs are
-equal when their ends are equal and each middle lies within 1 nm of the circle through the other's three points, on
-the same side of the chord (measured 0.29 nm on the fixture). A footprint placed three times through pcbnew
-(`tests/fixtures/flipped`, made by `make.py` under KiCad 10.0.6: front, flipped left-right, flipped top-bottom) proves
-it: `pcb::flipped_footprint_matches_library`, with every pad centre and angle and every drawing end equal to KiCad's
-own.
+flips an arc it recomputes the arc's middle point from its centre, so two arcs are equal when their ends are equal and
+each middle lies within `ARC_MID_SLACK_NM` of the circle through the other's three points, on the same side of the
+chord. The bound is worked, not fitted: KiCad holds the centre as integer nm (rounded by ≤ √2/2 nm), the middle it
+writes is the start turned about that centre (so off the true circle by ≤ 2 · √2/2), and the middle is rounded again
+(≤ √2/2): 3 · √2/2 ≈ 2.12 nm (measured 0.29 nm on the fixture; `a_flipped_arc_is_its_circle_within_kicads_rounding`).
+A footprint placed three times through pcbnew (`tests/fixtures/flipped`, made by `make.py` under KiCad 10.0.6: front,
+flipped left-right, flipped top-bottom) proves it: `pcb::flipped_footprint_matches_library`. Its pads are a turned
+roundrect, a chamfered one, a trapezoid, an oval through-hole with an offset slot, and custom pads with polygon, arc,
+rectangle, circle and line primitives; its drawings are a line, a rectangle, an arc, a circle and a polygon. Every pad
+centre and angle and every drawing point equals KiCad's own.
 
 **The corpus, as read** (`reads_every_h2h_board_with_no_unmapped_field`, against a text census of the files).
 - 212 footprints, all on F.Cu, every angle a quarter turn.

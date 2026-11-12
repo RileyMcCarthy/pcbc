@@ -39,7 +39,8 @@ fn the_corpus_is_its_manifest() {
     for (path, sha) in &manifest {
         assert_eq!(&pcbc_model::sha256(&std::fs::read(root.join(path)).unwrap()), sha, "{path}");
     }
-    // Only KiCad project files and local libraries: no fab output, no 3D model, no script.
+    // KiCad project files and local libraries (no fab output, no 3D model, no script); beside them the specs they
+    // are judged against, with their proven parts, and the answers (§25.14.1).
     for f in &found {
         let name = f.rsplit('/').next().unwrap();
         let kicad = [".kicad_pcb", ".kicad_sch", ".kicad_pro", ".kicad_prl", ".kicad_dru", ".kicad_sym", ".kicad_mod"]
@@ -47,7 +48,9 @@ fn the_corpus_is_its_manifest() {
             .any(|ext| name.ends_with(ext))
             || name == "fp-lib-table"
             || name == "sym-lib-table";
-        assert!(kicad, "{f}");
+        let spec = name.ends_with(".star") || name == "known.json" || name == "expected.verify.json";
+        assert!(kicad || spec, "{f}");
     }
-    assert_eq!(manifest.len(), 117);
+    let projects = found.iter().filter(|f| f.starts_with("buck/") || f.starts_with("c3_usb/")).filter(|f| !f.ends_with("expected.verify.json")).count();
+    assert_eq!(projects, 117);
 }

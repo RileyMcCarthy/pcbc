@@ -683,6 +683,14 @@ fn a_complete_pair_is_judged_at_verify_whatever_its_names() {
     assert_eq!(stage(Property::Uncoupled), Stage::Verify);
 }
 
+/// A pin's pads in the middle of a Path are one station, joined inside the part: the Path is accepted. A pair
+/// member's Path starting on a pin of two pads is not (its length runs between two points).
+#[test]
+fn a_pin_of_several_pads_is_a_middle_station() {
+    let mid = board(&format!("{C2}Path(\"GND\", \"C1.2\", \"U1.GND\", \"C2.2\")\n"));
+    assert!(!codes(&mid).iter().any(|c| c.starts_with("path.")), "{:?}", codes(&mid));
+}
+
 #[test]
 fn a_path_on_a_pair_or_bus_member_names_stations_only() {
     let extra = "P = Net(\"DP\")\nN = Net(\"DN\")\nResistor(\"R1\", \"1\", package = \"0402\", mpn = \"X\", lcsc = \"C9\", p1 = P, p2 = N)\n\
@@ -716,7 +724,6 @@ fn the_python_path_refusals_hold() {
         "path.return_path",
     );
     t("Plane(\"3V3\", \"F.Cu\")\nPath(\"3V3\", \"U1.VOUT\", \"C1.1\", amps = 1, temp_rise_c = 10, layers = [\"F.Cu\"], source = \"x\")\n", "path.pour_field");
-    t("Path(\"GND\", \"C1.2\", \"U1.GND\", \"C2.2\")\n", "path.mid_station_pads");
     t(
         "Path(\"3V3\", \"U1.VOUT\", \"C1.1\", amps = {\"U1.VOUT\": 1}, temp_rise_c = 10, source = \"x\")\n",
         "path.draw_first",

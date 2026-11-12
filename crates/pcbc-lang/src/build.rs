@@ -864,7 +864,7 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
             _ => {}
         }
     }
-    for f in land_faults(&spec.name, &pads) {
+    for f in land_faults(&spec.name, &pads, &pins) {
         add(f);
     }
     let mut owner: BTreeMap<&str, &str> = BTreeMap::new();
@@ -929,9 +929,11 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
     Ret::Part(PartValue { key, name: spec.name })
 }
 
-/// What a land itself gets wrong: a pad with no size, and pads of different numbers that overlap (one copper island,
-/// so the two nets the netlist puts on them short on the land).
-fn land_faults(name: &str, pads: &[Pad]) -> Vec<Fact> {
+/// What a land itself gets wrong: a pad with no size, and pads of different pins that overlap (one copper island, so
+/// the two nets the netlist puts on them short on the land). Two pads of one pin may overlap: the pin is one net (KiCad's
+/// USB-C lands draw a GND contact pair, A1 and B12, as two overlapping pads).
+fn land_faults(name: &str, pads: &[Pad], pins: &[Pin]) -> Vec<Fact> {
+    let pin_of = |n: &str| pins.iter().position(|p| p.pads.iter().any(|x| x == n));
     let mut out = Vec::new();
     let copper: Vec<&Pad> = pads.iter().filter(|p| p.kind != "np_thru_hole").collect();
     let empty: Vec<&str> =
@@ -945,6 +947,9 @@ fn land_faults(name: &str, pads: &[Pad]) -> Vec<Fact> {
             if a.number.is_empty() || b.number.is_empty() || a.number == b.number {
                 continue;
             }
+            if pin_of(&a.number).is_some() && pin_of(&a.number) == pin_of(&b.number) {
+                continue;
+            }
             // Measured on the copper itself; a superset's overlap (a pad pcbc draws as its hull) proves nothing.
             if a.gap(b) == (0.0, true) {
                 touching.push(format!("{}/{}", a.number, b.number));
@@ -954,7 +959,7 @@ fn land_faults(name: &str, pads: &[Pad]) -> Vec<Fact> {
     if !touching.is_empty() {
         out.push(Fact::error(
             "part.pads_touch",
-            format!("{name}: pads of different numbers overlap on the land: {}", touching.join(", ")),
+            format!("{name}: pads of different pins overlap on the land: {}", touching.join(", ")),
         ));
     }
     out

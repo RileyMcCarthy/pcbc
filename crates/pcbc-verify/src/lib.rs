@@ -15,9 +15,13 @@ pub mod copy;
 pub mod decide;
 pub mod full;
 pub mod kicad;
+pub mod parity;
 pub mod project;
+pub mod raster;
 pub mod rules;
 pub mod severities;
+pub mod verdicts;
+pub mod width;
 
 pub use arbiter::{Arbiter, Kicad, Recorded, Recording, Run};
 pub use full::{load, verify, Judged, Mode, Options, Spec, Verified};

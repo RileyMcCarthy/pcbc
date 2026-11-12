@@ -154,31 +154,21 @@ fn refusal(idx: &Index, p: &P, net: &str, pair: Option<&Requirement>, bus: Optio
         return None;
     };
     let n = p.st.len();
-    // A multi-pad station: on a pair net one pad per station; in the middle of a path, split.
-    if let Some(i) = (0..n).find(|&i| p.st[i].len() > 1) {
+    // A pair member's Path starts and ends on one pad each, so its length runs between two points. A station of
+    // several pads in the middle of a Path is one pin's pads, joined inside the part (a flow-through ESD array's pads
+    // 1 and 6): the current enters the station at any of them and leaves from any (docs/rust-architecture.md §25.6).
+    if let Some(i) = [0, n - 1].into_iter().find(|&i| p.st[i].len() > 1) {
         if let Some(pr) = pair {
             return err(
                 "path.pair_station_pads",
                 format!(
-                    "{who}: {} is pads {}; a pair's Path names one pad per station ({})",
+                    "{who}: {} is pads {}; a pair's Path starts and ends on one pad each ({})",
                     p.written[i],
                     and(&pad_numbers(&p.st[i])),
                     pr.id
                 ),
             );
         }
-    }
-    if let Some(i) = (1..n.saturating_sub(1)).find(|&i| p.st[i].len() > 1) {
-        let r = &p.written[i].part;
-        return err(
-            "path.mid_station_pads",
-            format!(
-                "{who}: {} is pads {} of {r}, and it is not an end of this Path; the pads of a multi-pad station are joined only where a Path ends there, so in the middle of a Path nothing would carry its current between {}",
-                p.written[i],
-                and(&pad_numbers(&p.st[i])),
-                and(&p.st[i])
-            ),
-        );
     }
     let fields: Vec<&str> = [
         ("amps", amps.is_some()),

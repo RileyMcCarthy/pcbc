@@ -1,0 +1,159 @@
+{
+  "buck.gate.star": {
+    "facts": {
+      "analog.no_noise": 1,
+      "arbiter.rules_differ": 1,
+      "arbiter.setting_differs": 5,
+      "judge.angle": 2,
+      "judge.edge": 2,
+      "judge.entry": 19,
+      "judge.junction": 6,
+      "judge.sliver": 1,
+      "loop.no_budget": 1,
+      "net.volts_not_derived": 1,
+      "parity.pad_override": 1,
+      "part.no_3d": 3,
+      "part.rating_not_checked": 1,
+      "part.rating_volts": 1,
+      "part.registration": 4,
+      "switch.no_input": 1,
+      "verify.narrow_branch": 1,
+      "verify.via_current": 1
+    },
+    "verdicts": [
+      [
+        "NetReq(VIN)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "NetReq(5V)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "NetReq(SW)",
+        "span",
+        "pass"
+      ],
+      [
+        "Path(SW:U1.SW>L1.1)",
+        "topology",
+        "pass"
+      ],
+      [
+        "Path(SW:U1.SW>L1.1)",
+        "current",
+        "fail"
+      ],
+      [
+        "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+        "topology",
+        "fail"
+      ],
+      [
+        "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+        "current",
+        "pass"
+      ],
+      [
+        "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+        "topology",
+        "pass"
+      ],
+      [
+        "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+        "topology",
+        "fail"
+      ],
+      [
+        "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+        "current",
+        "pass"
+      ],
+      [
+        "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+        "inductance",
+        "not_checked"
+      ]
+    ]
+  },
+  "buck.star": {
+    "facts": {
+      "analog.no_noise": 1,
+      "arbiter.rules_differ": 1,
+      "arbiter.setting_differs": 5,
+      "judge.angle": 2,
+      "judge.edge": 2,
+      "judge.entry": 19,
+      "judge.junction": 6,
+      "judge.sliver": 1,
+      "loop.no_budget": 1,
+      "net.volts_not_derived": 1,
+      "parity.pad_override": 1,
+      "part.no_3d": 3,
+      "part.rating_not_checked": 1,
+      "part.rating_volts": 1,
+      "part.registration": 4,
+      "path.no_temp_rise": 3,
+      "switch.no_input": 1
+    },
+    "verdicts": [
+      [
+        "NetReq(VIN)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "NetReq(5V)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "NetReq(SW)",
+        "span",
+        "pass"
+      ],
+      [
+        "Path(SW:U1.SW>L1.1)",
+        "topology",
+        "pass"
+      ],
+      [
+        "Path(SW:U1.SW>L1.1)",
+        "current",
+        "not_checked"
+      ],
+      [
+        "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+        "topology",
+        "fail"
+      ],
+      [
+        "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+        "current",
+        "not_checked"
+      ],
+      [
+        "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+        "topology",
+        "pass"
+      ],
+      [
+        "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+        "topology",
+        "fail"
+      ],
+      [
+        "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+        "current",
+        "not_checked"
+      ],
+      [
+        "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+        "inductance",
+        "not_checked"
+      ]
+    ]
+  }
+}

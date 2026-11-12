@@ -232,10 +232,10 @@ fn major(version: &str) -> Option<u32> {
     version.split('.').next()?.trim().parse().ok()
 }
 
-/// The verdicts refined by the judge (and KiCad's DRC, when it judged).
-fn refined(spec: &Spec, j: &Judge, kicad: &pcbc_judge::verdicts::Kicad) -> Vec<Verdict> {
-    let mut v = spec.verdicts.clone();
-    pcbc_judge::verdicts::refine(&mut v, &spec.design, j, kicad);
+/// The verdicts judged on the board (§25.8), with the facts that judging them finds.
+fn refined(spec: &Spec, j: &Judge, k: &KicadBoard, kicad: &pcbc_judge::verdicts::Kicad, facts: &mut Vec<Fact>) -> Vec<Verdict> {
+    let (v, f) = crate::verdicts::judge(&spec.design, &spec.verdicts, j, k, kicad);
+    facts.extend(f);
     v
 }
 
@@ -282,6 +282,8 @@ pub fn verify(board: &Path, project: &Path, judged_by: Judged<'_>, opts: &Option
         };
         timing.insert("read".into(), ms(t));
         let t = Instant::now();
+        let sheets: Vec<String> = std::iter::once(&p.sch).chain(p.sheets.iter()).map(|s| String::from_utf8_lossy(&s.bytes).into_owned()).collect();
+        facts.extend(crate::parity::parity(&spec.design, &k, &crate::parity::sheet_references(sheets.iter().map(String::as_str))));
         let (j, r) = judged(&spec.numbers, &k);
         let fast_facts = board_facts(&k, &j, &r);
         let namer = kicad_namer(&k);
@@ -301,13 +303,13 @@ pub fn verify(board: &Path, project: &Path, judged_by: Judged<'_>, opts: &Option
         let arbiter = match judged_by {
             Judged::Fast => {
                 facts.extend(fast_facts);
-                verdicts = refined(&spec, &j, &pcbc_judge::verdicts::Kicad::default());
+                verdicts = refined(&spec, &j, &k, &pcbc_judge::verdicts::Kicad::default(), &mut facts);
                 break 'run;
             }
             Judged::NoKicad(f) => {
                 facts.push(*f);
                 facts.extend(fast_facts);
-                verdicts = refined(&spec, &j, &pcbc_judge::verdicts::Kicad::default());
+                verdicts = refined(&spec, &j, &k, &pcbc_judge::verdicts::Kicad::default(), &mut facts);
                 break 'run;
             }
             Judged::Full(a) => a,
@@ -363,11 +365,11 @@ pub fn verify(board: &Path, project: &Path, judged_by: Judged<'_>, opts: &Option
                 let k2 = kicad::with_fills(&k, &fills);
                 let (j2, r2) = judged(&spec.numbers, &k2);
                 facts.extend(board_facts(&k2, &j2, &r2));
-                verdicts = refined(&spec, &j2, &kicad_info);
+                verdicts = refined(&spec, &j2, &k2, &kicad_info, &mut facts);
             }
             None => {
                 facts.extend(fast_facts);
-                verdicts = refined(&spec, &j, &kicad_info);
+                verdicts = refined(&spec, &j, &k, &kicad_info, &mut facts);
             }
         }
         timing.insert("full".into(), ms(t));

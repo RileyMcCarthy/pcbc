@@ -1,0 +1,271 @@
+//! The verdicts of v1 on a model's board (docs/rust-architecture.md §25.8), each decided by `decide` (§25.7):
+//!
+//! - V3 span: the farthest two pad centres of the net, exact on nm (`pcbc_geom::span`, the function place holds a
+//!   placement to), with the copper's extent and its area per layer as evidence;
+//! - V4 current and V5 vias: `width`, hop by hop, on the copper the inference gives each link;
+//! - V6 topology: the inference's links (open, station order, tees, the junction rules), each bypass stated with how
+//!   far it reaches past its station pad, its width and its length.
+//!
+//! The properties no v1 verdict here judges (a net's clearance, a KeepAway's separation, a Path's length and via
+//! count) are the judge's and KiCad's (`pcbc_judge::verdicts::refine`).
+
+use crate::decide::{self, call, Call, Limit, Said};
+use crate::raster::Raster;
+use crate::width::{self, Inputs};
+use pcbc_judge::scene::What;
+use pcbc_judge::Judge;
+use pcbc_kicad::KicadBoard;
+use pcbc_model::layout::{mm, Nm};
+use pcbc_model::num::{round_to, Quantity};
+use pcbc_model::verdict::Measure;
+use pcbc_model::{Design, Fact, NetKind, Property, ReqBody, Stage, Status, Subject, Unit, Verdict};
+use std::collections::BTreeSet;
+
+const SPAN: &str = "pcbc_geom::span: the farthest two pad centres, exact on integer nm";
+const EXACT: &str = "exact item cores and the isolated narrow cut, on integer nm";
+const RASTER: &str = "0.01 mm raster with a distance transform";
+const BARRELS: &str = "the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9)";
+
+fn q(value: f64, unit: Unit) -> Quantity {
+    Quantity { value: round_to(value, 6), unit }
+}
+
+fn q_mm(v: f64) -> Quantity {
+    q(v, Unit::Mm)
+}
+
+/// Every verdict of the spec, judged on the board: V3, V4/V5 and V6 here, the rest by the judge's refinement.
+pub fn judge(design: &Design, verdicts: &[Verdict], j: &Judge, k: &KicadBoard, kicad: &pcbc_judge::verdicts::Kicad) -> (Vec<Verdict>, Vec<Fact>) {
+    let mut refined = verdicts.to_vec();
+    pcbc_judge::verdicts::refine(&mut refined, design, j, kicad);
+    let mut facts = Vec::new();
+    let mut out = Vec::new();
+    for (v, r) in verdicts.iter().zip(refined) {
+        let open = v.status == Status::NotChecked && v.stage != Stage::Spec && v.stage != Stage::Compile;
+        let Some(req) = design.spec.iter().find(|x| x.id == v.req) else {
+            out.push(r);
+            continue;
+        };
+        let mine = match (v.property, &req.subject, &req.body) {
+            (Property::Span, Subject::Net { net }, ReqBody::NetReq { span_mm: Some(limit), .. }) if open => {
+                Some(span(v, net, limit.value, j, k))
+            }
+            (Property::Current, _, ReqBody::Path { amps: Some(a), temp_rise_c: Some(rise), reference, .. }) if open => {
+                Some(current(v, design, a.value, rise.value, reference.as_deref(), j, &mut facts))
+            }
+            (Property::Topology, _, ReqBody::Path { .. }) if v.status == Status::NotChecked && v.stage == Stage::Verify => Some(topology(v, j)),
+            _ => None,
+        };
+        out.push(mine.unwrap_or(r));
+    }
+    (out, facts)
+}
+
+fn judged(v: &Verdict, status: Status, checker: &str, evidence: Vec<Measure>, reason: String) -> Verdict {
+    Verdict { status, stage: Stage::Verify, checker: Some(checker.into()), evidence, reason, ..v.clone() }
+}
+
+/// The board's name of a spec net: itself, or KiCad's root-sheet `/NAME`.
+fn board_net(k: &KicadBoard, net: &str) -> String {
+    crate::full::kicad_namer(k)(net)
+}
+
+/// V3: the farthest two pad centres of the net.
+fn span(v: &Verdict, net: &str, limit: f64, j: &Judge, k: &KicadBoard) -> Verdict {
+    let name = board_net(k, net);
+    let pads: Vec<(String, (Nm, Nm))> = k
+        .footprints
+        .iter()
+        .flat_map(|f| f.pads.iter().filter(|p| p.net.as_deref() == Some(name.as_str())).map(move |p| (format!("{}.{}", f.reference, p.geom.number), p.board_at)))
+        .collect();
+    let pts: Vec<(Nm, Nm)> = pads.iter().map(|p| p.1).collect();
+    let Some(f) = pcbc_geom::span::farthest(&pts) else {
+        return judged(v, Status::NotChecked, SPAN, vec![], format!("{net} has fewer than two pads on {}", k.file));
+    };
+    let d = f.mm();
+    let (a, b) = (&pads[f.a].0, &pads[f.b].0);
+    let mut evidence = vec![Measure::new(format!("the farthest two pad centres of {net}: {a} and {b}"), Some(q_mm(d)), Some(q_mm(limit))).within(d - 1e-6, d + 1e-6)];
+    evidence.extend(extent(j, &name));
+    let c = call(d - 1e-6, d + 1e-6, Limit::AtMost(limit));
+    let (status, _) = decide::decide(&[Said::new(SPAN, c)], &v.req, "span", SPAN);
+    let reason = format!("{net}'s pads {a} and {b} are {d:.3} mm apart, centre to centre; {net}'s span is {limit} mm");
+    judged(v, status, SPAN, evidence, reason)
+}
+
+/// The net's copper: its extent (the farthest two points of it) and its area per layer on the raster.
+fn extent(j: &Judge, net: &str) -> Vec<Measure> {
+    let items: Vec<&pcbc_judge::scene::Item> = j.scene.by_net.get(net).into_iter().flatten().filter_map(|i| j.scene.item(*i)).collect();
+    let mut pts: Vec<((f64, f64), f64)> = Vec::new();
+    for it in &items {
+        for s in &it.copper {
+            pts.extend(s.core.points().into_iter().map(|p| ((p.0 as f64, p.1 as f64), s.r as f64)));
+        }
+        if let Some(r) = &it.area {
+            pts.extend(r.rings().iter().flatten().map(|p| ((p.0 as f64, p.1 as f64), 0.0)));
+        }
+    }
+    let mut far = 0.0f64;
+    for (x, (p, r)) in pts.iter().enumerate() {
+        for (q, s) in &pts[x + 1..] {
+            far = far.max(((p.0 - q.0).powi(2) + (p.1 - q.1).powi(2)).sqrt() + r + s);
+        }
+    }
+    let mut out = vec![Measure::new(format!("{net}'s copper extent (its farthest two points)"), Some(q_mm(far / 1e6)), None)];
+    let Some(bbox) = items.iter().map(|i| i.bbox).reduce(|a, b| a.union(&b)) else { return out };
+    let layers = j.numbers.copper.len();
+    let mut r = Raster::new(&bbox, width::CELL, layers);
+    for it in &items {
+        for l in (0..layers).filter(|l| it.on(*l)) {
+            for s in &it.copper {
+                r.paint(l, s);
+            }
+            if let Some(a) = &it.area {
+                r.paint_region(l, a);
+            }
+        }
+    }
+    for (l, name) in j.numbers.copper.iter().enumerate() {
+        out.push(Measure::new(format!("{net}'s copper area on {name} (0.01 mm raster)"), Some(q(r.area_mm2(l), Unit::Mm2)), None));
+    }
+    out
+}
+
+/// V4 and V5: every hop of the Path.
+fn current(v: &Verdict, design: &Design, amps: f64, rise: f64, reference: Option<&str>, j: &Judge, facts: &mut Vec<Fact>) -> Verdict {
+    let Some(b) = &design.board else {
+        return v.clone();
+    };
+    let Some(p) = j.numbers.paths.iter().position(|p| p.req == v.req) else {
+        return v.clone();
+    };
+    let (layers, board_mm) = width::layers(&b.fab);
+    let reference: BTreeSet<String> = match reference {
+        Some(r) => [r.to_string()].into(),
+        None => design.nets.iter().filter(|n| n.kind == NetKind::Ground).map(|n| n.name.clone()).collect(),
+    };
+    let inp = Inputs { j, layers: &layers, board_mm, standard: b.fab.width_standard, amps, rise, plating_mm: b.fab.limits.via_plating.value, reference };
+    let net = j.numbers.paths[p].net.clone();
+    let mut evidence = Vec::new();
+    let mut statuses = Vec::new();
+    let mut reasons = Vec::new();
+    for hop in width::hops(&j.numbers, p) {
+        let h = width::hop_width(&inp, &net, &hop);
+        if !h.missing.is_empty() {
+            reasons.push(format!("{}: not judged, the board has no pad {} (parity)", h.hop, h.missing.join(", ")));
+            statuses.push(Status::NotChecked);
+            continue;
+        }
+        let mut said = vec![Said::new(EXACT, h.exact)];
+        let (lo_req, hi_req) = h.required;
+        let measured = h.narrowest.map(|w| q_mm(mm(w)));
+        let mut m = Measure::new(format!("hop {}: the narrowest track of the widest route (exact)", h.hop), measured, Some(q_mm(hi_req)));
+        if let Some(w) = h.narrowest {
+            m = m.within(mm(w), mm(w));
+        }
+        evidence.push(m);
+        if lo_req < hi_req {
+            evidence.push(Measure::new(format!("hop {}: the width its current needs over a plane", h.hop), None, Some(q_mm(lo_req))));
+        }
+        if let Some((c, w)) = h.raster {
+            said.push(Said::new(RASTER, c));
+            let cell = width::CELL as f64 / 1e6;
+            let mut m = Measure::new(format!("hop {}: the widest route's narrowest width (0.01 mm raster)", h.hop), w.map(|x| q_mm(x / 1e6)), Some(q_mm(hi_req)));
+            if let Some(x) = w {
+                m = m.within(x / 1e6 - cell, x / 1e6 + cell);
+            }
+            evidence.push(m);
+        }
+        if let Some(cut) = &h.vias {
+            said.push(Said::new(BARRELS, cut.call));
+            evidence.push(Measure::new(
+                format!("hop {}: the barrels its current must share ({} of {} mm drill, {:.3} A each at {rise} °C)", h.hop, cut.cut, mm(cut.drill), cut.amps_each),
+                Some(q(cut.cut as f64 * cut.amps_each, Unit::A)),
+                Some(q(amps, Unit::A)),
+            ));
+            if cut.call == Call::Fail {
+                facts.push(
+                    Fact::error(
+                        "verify.via_current",
+                        format!(
+                            "hop {} of {} changes layer through {} barrel(s) of {} mm drill at its tightest: {:.3} A at {rise} °C against {amps} A",
+                            h.hop,
+                            v.req,
+                            cut.cut,
+                            mm(cut.drill),
+                            cut.cut as f64 * cut.amps_each
+                        ),
+                    )
+                    .req(&v.req)
+                    .items([h.hop.clone()]),
+                );
+            }
+        }
+        let (status, fact) = decide::decide(&said, &v.req, "current", RASTER);
+        facts.extend(fact);
+        facts.extend(h.facts.iter().cloned().map(|f| f.req(&v.req)));
+        reasons.push(format!(
+            "{} {}: {}",
+            h.hop,
+            status,
+            h.narrowest.map_or("no route of copper".to_string(), |w| format!("{} mm narrowest against {:.6} mm", mm(w), hi_req))
+        ));
+        statuses.push(status);
+    }
+    let status = if statuses.contains(&Status::Fail) {
+        Status::Fail
+    } else if !statuses.is_empty() && statuses.iter().all(|s| *s == Status::Pass) {
+        Status::Pass
+    } else {
+        Status::NotChecked
+    };
+    let checker = format!("{EXACT}; {RASTER} where it cannot decide; {BARRELS}; widths by {:?} at {amps} A, {rise} °C", b.fab.width_standard);
+    judged(v, status, &checker, evidence, reasons.join("; "))
+}
+
+/// V6: the inference's links on the Path's net, and what they break.
+fn topology(v: &Verdict, j: &Judge) -> Verdict {
+    let Some(path) = j.numbers.paths.iter().find(|p| p.req == v.req) else { return v.clone() };
+    let Some(r) = j.nets.get(&path.net) else {
+        return judged(v, Status::Fail, "pcbc inference (§25.6)", vec![], format!("{} has no copper", path.net));
+    };
+    let joined = path.links.iter().filter(|l| r.links.get(l).is_some_and(|s| s.joined)).count();
+    let mut evidence = vec![Measure::new("links joined by their own copper", Some(q(joined as f64, Unit::Count)), Some(q(path.links.len() as f64, Unit::Count)))];
+    for s in r.shared.iter().filter(|s| s.links.iter().any(|l| path.links.contains(l))) {
+        let Some((pad, depth)) = &s.bypass else { continue };
+        let legs: Vec<(Nm, f64)> = s
+            .items
+            .iter()
+            .filter_map(|i| j.scene.item(*i))
+            .filter_map(|it| match (&it.what, it.copper.first().map(|c| &c.core)) {
+                (What::Leg { track, .. }, Some(pcbc_geom::Core::Seg(a, b))) => {
+                    Some((j.scene.copper.tracks[*track].width, (((b.0 - a.0) as f64).powi(2) + ((b.1 - a.1) as f64).powi(2)).sqrt()))
+                }
+                _ => None,
+            })
+            .collect();
+        let width = legs.iter().map(|l| l.0).min();
+        let length: f64 = legs.iter().map(|l| l.1).sum();
+        let names: Vec<String> = s.items.iter().map(|i| j.scene.name(*i)).collect();
+        evidence.push(
+            Measure::new(
+                format!(
+                    "a bypass past {pad}: {} (width {}, length {:.3} mm)",
+                    names.join(", "),
+                    width.map_or("not one width".into(), |w| format!("{} mm", mm(w))),
+                    length / 1e6
+                ),
+                Some(q_mm(depth / 1e6)),
+                Some(q_mm(pcbc_judge::links::TAU as f64 / 1e6)),
+            )
+            .within(depth / 1e6 - 1e-6, depth / 1e6 + 1e-6),
+        );
+    }
+    let breaks: Vec<&str> = r.breaks.iter().filter(|(q, p, _)| *q == path.req && *p == Property::Topology).map(|(_, _, m)| m.as_str()).collect();
+    let all = joined == path.links.len() && !path.links.is_empty();
+    let (status, reason) = if breaks.is_empty() && all {
+        (Status::Pass, "every link joins its stations, and no order, tee or junction rule breaks".to_string())
+    } else {
+        (Status::Fail, breaks.first().map(|m| m.to_string()).unwrap_or_else(|| format!("{joined} of {} links joined", path.links.len())))
+    };
+    judged(v, status, "pcbc link inference on the contact graph (§25.6)", evidence, reason)
+}

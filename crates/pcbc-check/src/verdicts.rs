@@ -105,7 +105,6 @@ pub(crate) const UNRESOLVED: &[&str] = &[
     "path.sense_backwards",
     "path.sense_amps",
     "path.rise_no_amps",
-    "path.mid_station_pads",
     "path.pair_station_pads",
     "path.pair_member_field",
     "path.bus_member_length",

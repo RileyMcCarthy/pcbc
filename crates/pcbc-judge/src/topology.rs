@@ -952,6 +952,11 @@ fn widths(j: &Judge, net: &Net<'_>, l: usize, spec: &LinkSpec, facts: &mut Vec<F
                 .number("required", q_mm(mm(max))),
             );
         }
+        // On a model's copper a current's width is the widest route's (pcbc verify, §25.8 V4): a narrow piece the
+        // current can avoid is no breach, so no piece is judged alone.
+        if j.inferred {
+            continue;
+        }
         let Some(min) = w.min else { continue };
         if tr.width >= min {
             continue;
@@ -1049,6 +1054,11 @@ fn neck(j: &Judge, net: &Net<'_>, l: usize, spec: &LinkSpec, t: usize, min: Nm) 
 /// Each layer change of a link: its barrels (vias joined by the link's copper on two layers, or touching) against the
 /// vias its current needs, or one of the larger drill.
 fn via_changes(j: &Judge, net: &Net<'_>, l: usize, spec: &LinkSpec, facts: &mut Vec<Fact>) {
+    // On a model's copper "a layer change" is not one place: the barrels a current shares are its minimum cut
+    // (pcbc verify, §25.8 V5).
+    if j.inferred {
+        return;
+    }
     let (Some(need), drill) = (spec.vias_per_change, spec.one_via_drill) else { return };
     let vias: Vec<ItemId> = net.link_items(l).into_iter().filter(|i| matches!(j.scene.item(*i).map(|x| &x.what), Some(What::Via(_)))).collect();
     if vias.is_empty() {

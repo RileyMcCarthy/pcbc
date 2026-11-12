@@ -1,0 +1,202 @@
+//! A region as KiCad saves one: rings of points on integer nanometres, read even-odd (docs/rust-architecture.md §25.5).
+//! A saved zone fill is one ring, its holes joined to the outside by zero-width cuts; a rule area or an outline with a
+//! cutout is several rings. Every edge is indexed (`Bins`), so a question about a shape reads the few edges near it,
+//! not the thousands a fill has. Every predicate is exact in `i128`, as in `exact`.
+
+use crate::exact::{Pt, Shape};
+use crate::Bins;
+use pcbc_model::layout::{Nm, Rect};
+use std::cmp::Ordering;
+
+/// A region: rings of points (each closed back to its first point), inside where a ray crosses its edges an odd
+/// number of times, or on an edge.
+#[derive(Clone, Debug)]
+pub struct Polygon {
+    rings: Vec<Vec<Pt>>,
+    /// Every edge (ring, index of its first point), by its box.
+    edges: Bins,
+    refs: Vec<(usize, usize)>,
+    bbox: Rect,
+}
+
+/// The index's bin for a region's edges: 1 mm, near a track's width (an engine parameter: a query returns exactly
+/// the edges whose boxes meet it, whatever the bin).
+const EDGE_CELL: Nm = 1_000_000;
+
+impl Polygon {
+    /// The region of `rings`; a ring of fewer than three points bounds nothing and is dropped.
+    pub fn new(rings: Vec<Vec<Pt>>) -> Polygon {
+        let rings: Vec<Vec<Pt>> = rings.into_iter().filter(|r| r.len() >= 3).collect();
+        let mut edges = Bins::with_cell(EDGE_CELL);
+        let mut refs = Vec::new();
+        let mut bbox: Option<Rect> = None;
+        for (k, ring) in rings.iter().enumerate() {
+            for i in 0..ring.len() {
+                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+                let r = Rect::new(a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1));
+                edges.insert(refs.len(), r);
+                refs.push((k, i));
+                bbox = Some(bbox.map_or(r, |x| x.union(&r)));
+            }
+        }
+        Polygon { rings, edges, refs, bbox: bbox.unwrap_or(Rect::new(0, 0, 0, 0)) }
+    }
+
+    pub fn rings(&self) -> &[Vec<Pt>] {
+        &self.rings
+    }
+
+    pub fn bbox(&self) -> Rect {
+        self.bbox
+    }
+
+    fn edge(&self, k: usize) -> (Pt, Pt) {
+        let (r, i) = self.refs[k];
+        let ring = &self.rings[r];
+        (ring[i], ring[(i + 1) % ring.len()])
+    }
+
+    /// The edges whose boxes meet `r`, as segments.
+    fn edges_near(&self, r: &Rect) -> impl Iterator<Item = (Pt, Pt)> + '_ {
+        self.edges.touching(r).into_iter().map(|(k, _)| self.edge(k))
+    }
+
+    /// `p` lies inside the region or on one of its edges.
+    pub fn contains(&self, p: Pt) -> bool {
+        let at = Rect::new(p.0, p.1, p.0, p.1);
+        if self.edges_near(&at).any(|(a, b)| Shape::seg(a, b, 0).contains(p)) {
+            return true;
+        }
+        if !self.bbox.contains(&at) {
+            return false;
+        }
+        // A ray from p towards +x: an edge counts when it spans p's y half-open (a < y <= b, either way round) and
+        // crosses to the right of p, decided exactly.
+        let mut inside = false;
+        for ring in &self.rings {
+            for i in 0..ring.len() {
+                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+                if (a.1 > p.1) == (b.1 > p.1) {
+                    continue;
+                }
+                // The crossing's x exceeds p.x: (b.x − a.x)(p.y − a.y) / (b.y − a.y) > p.x − a.x.
+                let lhs = i128::from(b.0 - a.0) * i128::from(p.1 - a.1);
+                let rhs = i128::from(p.0 - a.0) * i128::from(b.1 - a.1);
+                if (b.1 > a.1 && lhs > rhs) || (b.1 < a.1 && lhs < rhs) {
+                    inside = !inside;
+                }
+            }
+        }
+        inside
+    }
+
+    /// The gap between the region and a shape against `c`: `Less` when the shape reaches within `c` of the region
+    /// (a point of its core inside counts, at any `c`), `Equal` when its nearest edge is exactly `c` away.
+    pub fn gap_cmp(&self, s: &Shape, c: Nm) -> Ordering {
+        if s.core.points().first().is_some_and(|p| self.contains(*p)) {
+            return Ordering::Less;
+        }
+        let mut best = Ordering::Greater;
+        for (a, b) in self.edges_near(&s.bbox().grown(c)) {
+            match Shape::seg(a, b, 0).gap_cmp(s, c) {
+                Ordering::Less => return Ordering::Less,
+                Ordering::Equal => best = Ordering::Equal,
+                Ordering::Greater => {}
+            }
+        }
+        best
+    }
+
+    /// The shape's copper and the region share a point: an edge touches it, or its core lies inside.
+    pub fn touches(&self, s: &Shape) -> bool {
+        self.gap_cmp(s, 0) != Ordering::Greater
+    }
+
+    /// The gap between the region and a shape, nm, as a report (0 when they share a point).
+    pub fn gap(&self, s: &Shape) -> f64 {
+        if self.touches(s) {
+            return 0.0;
+        }
+        (0..self.refs.len()).map(|k| self.edge(k)).map(|(a, b)| Shape::seg(a, b, 0).gap(s)).fold(f64::INFINITY, f64::min)
+    }
+
+    /// Two regions share a point: two edges meet, or a point of one lies in the other.
+    pub fn touches_region(&self, o: &Polygon) -> bool {
+        if self.bbox.intersection(&o.bbox).is_none() {
+            return false;
+        }
+        let first = |p: &Polygon| p.rings.first().and_then(|r| r.first()).copied();
+        if first(self).is_some_and(|p| o.contains(p)) || first(o).is_some_and(|p| self.contains(p)) {
+            return true;
+        }
+        (0..self.refs.len()).map(|k| self.edge(k)).any(|(a, b)| o.touches(&Shape::seg(a, b, 0)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 10 × 10 square with a 4 × 4 hole in its middle, written as KiCad fractures it: one ring, the hole reached by
+    /// a zero-width cut from the outer edge.
+    fn fractured() -> Polygon {
+        Polygon::new(vec![vec![
+            (0, 0),
+            (10, 0),
+            (10, 10),
+            (5, 10),
+            (5, 7),
+            (7, 7),
+            (7, 3),
+            (3, 3),
+            (3, 7),
+            (5, 7),
+            (5, 10),
+            (0, 10),
+        ]])
+    }
+
+    #[test]
+    fn even_odd_reads_a_fractured_ring_with_its_hole() {
+        let p = fractured();
+        assert!(p.contains((1, 1)));
+        assert!(!p.contains((5, 5)), "the hole is no copper");
+        assert!(p.contains((5, 9)), "the cut lies in copper");
+        assert!(p.contains((3, 5)), "an edge is the region's");
+        assert!(!p.contains((11, 5)));
+        assert!(!p.contains((-1, 0)));
+    }
+
+    #[test]
+    fn rings_read_even_odd_together() {
+        let p = Polygon::new(vec![vec![(0, 0), (10, 0), (10, 10), (0, 10)], vec![(3, 3), (7, 3), (7, 7), (3, 7)]]);
+        assert!(p.contains((1, 1)) && !p.contains((5, 5)));
+    }
+
+    #[test]
+    fn a_shape_in_the_hole_has_its_exact_gap() {
+        let p = fractured();
+        // A point swept by 1 at the hole's centre: 2 from each hole edge less its radius, so its gap is 1.
+        let s = Shape::point((5, 5), 1);
+        assert_eq!(p.gap_cmp(&s, 1), Ordering::Equal);
+        assert_eq!(p.gap_cmp(&s, 2), Ordering::Less);
+        assert_eq!(p.gap_cmp(&s, 0), Ordering::Greater);
+        assert!(!p.touches(&s));
+        assert_eq!(p.gap(&s), 1.0);
+        // Grown to 2 it touches the hole's edges.
+        assert!(p.touches(&Shape::point((5, 5), 2)));
+        // Wholly inside the copper, far from every edge: it touches (its core is inside).
+        assert!(p.touches(&Shape::point((1, 1), 0)));
+    }
+
+    #[test]
+    fn regions_touch_by_edge_or_by_containment() {
+        let a = Polygon::new(vec![vec![(0, 0), (10, 0), (10, 10), (0, 10)]]);
+        let inner = Polygon::new(vec![vec![(2, 2), (4, 2), (4, 4)]]);
+        let beside = Polygon::new(vec![vec![(10, 0), (20, 0), (20, 10)]]);
+        let apart = Polygon::new(vec![vec![(11, 0), (20, 0), (20, 10)]]);
+        assert!(a.touches_region(&inner) && inner.touches_region(&a));
+        assert!(a.touches_region(&beside));
+        assert!(!a.touches_region(&apart));
+    }
+}

@@ -204,6 +204,28 @@ pub struct CompiledLine {
     /// A layer pcbc has no closed form for, opted into with `em_layers=`: its width is layout's, and validation must
     /// run openEMS on it (owner, 2026-10-31).
     pub em_check: bool,
+    /// A Pair's ways to its impedance on this layer, one per structure that holds one (docs/rust-architecture.md
+    /// §25.8.2): what layout may draw for verify to call the pair in its band.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub candidates: Vec<PairCandidate>,
+}
+
+/// One structure's way to a Pair's impedance: its geometry at the least gaps the fab and the nets' voltages allow,
+/// inside the structure's validity, at or above the fab's narrowest track, and its interval inside the band.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PairCandidate {
+    pub structure: String,
+    pub w_mm: f64,
+    pub gap_mm: f64,
+    /// The coplanar ground's gap beside each member, when the structure has one.
+    pub side_mm: Option<f64>,
+    pub z_ohm: f64,
+    /// The impedance's interval at that geometry, by the structure's known answers.
+    pub interval: (f64, f64),
+    /// The widths at the band's two ends (the narrower at the high impedance), when both are inside the validity.
+    pub band: Option<(f64, f64)>,
+    /// The structure's validity and the source of its interval.
+    pub validity: String,
 }
 
 /// A skew budget as a length: time × the slowest propagation velocity a line on the allowed layers can have. The length

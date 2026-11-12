@@ -369,7 +369,8 @@ pub const CODES: &[Code] = &[
     Code::new("grounds.untied", N, "Two grounds with no tie and no Bridge()."),
     Code::new("path.current_over_impedance", E, "A Path's current needs a wider track on a layer than its impedance allows there: the impedance width cannot carry it."),
     Code::new("path.impedance_unbuildable", E, "A Path's single-ended impedance needs a track under the fab's narrowest on every layer it may run on."),
-    Code::new("pair.impedance_unbuildable", E, "A Pair's impedance at its gap needs members under the fab's narrowest track on every layer it may run on."),
+    Code::new("pair.impedance_unbuildable", E, "No way to a Pair's impedance is buildable: at its written gap the width is under the fab's narrowest track on every layer it may run on, or, with no gap written, every structure is refused on every layer (outside its validity, under the narrowest track, or its interval leaving the band at the least gaps its nets allow)."),
+    Code::new("pair.candidates_not_derived", W, "A Pair's candidate geometries need the least gap between its members and to the ground beside them, and the clearance between those nets is not derived."),
     Code::new("pair.gap_under_clearance", E, "A Pair's gap_mm= is under the clearance its two nets need on a layer it may run on (the fab's minimum, or IPC-2221C Table 6-1 at the voltage between them in the board's own column: B1 inner, B5 coated, B2/B3 by altitude)."),
     Code::new("pair.gap_not_judged", W, "A Pair's gap_mm= is judged against the fab's minimum only: the clearance between its nets is not derived (a voltage not known, grounds not tied, or Board(altitude_m=) above 30 V); the fact names the missing input."),
 ];

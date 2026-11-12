@@ -146,6 +146,7 @@ pub(crate) fn derive(
                     gap_mm: None,
                     band: got.band,
                     em_check: false,
+                    candidates: Vec::new(),
                 });
                 z_width.insert(layer.clone(), w);
             }

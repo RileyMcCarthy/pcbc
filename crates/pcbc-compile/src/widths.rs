@@ -203,9 +203,11 @@ pub(crate) fn impedance_width(
         let band = tol_pct.and_then(|p| {
             Some((solve(z_target.value * (1.0 + p / 100.0))?, solve(z_target.value * (1.0 - p / 100.0))?))
         });
-        let out = match solve(z_target.value) {
+        // A width Hammerstad-Jensen does not vouch for is no width (`Form::check`).
+        let out = match solve(z_target.value).map(|w| (w, z::Form::Microstrip { w, h: r.h, er: r.dk }.check())) {
             None => Outcome::missing(&[], format!("no width reaches {} ohm over {} mm", z_target.value, r4(r.h))),
-            Some(w) => {
+            Some((_, Err(e))) => Outcome::missing(&[], format!("{} ohm over {} mm: {e}", z_target.value, r4(r.h))),
+            Some((w, Ok(()))) => {
                 let mut d = Derived::new(
                     w,
                     Unit::Mm,

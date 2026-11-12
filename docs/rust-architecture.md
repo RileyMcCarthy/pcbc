@@ -2980,11 +2980,26 @@ Notes on the c3_usb matrix:
   by none above (the formula falls as a side ground comes nearer); a section with no reference copper within 20 h is
   the family with none, below and above. Outside the covered range the structure refuses.
 
-**Compile's pair guidance.** Compile emits a candidate table per structure the stack supports.
-- Every candidate is inside its structure's validity, at or above the fab's `track_min`, with a gap at least the
-  DP/DN voltage spacing.
-- Each row gives w, s, the side gap, Z, the widths at the band's two ends, the validity, and the interval.
-- If no candidate exists, `pair.impedance_unbuildable` is an error, and nothing is written at the fab floor.
+**Compile's pair guidance** (`pcbc_compile::lines::candidates`, `CompiledLine.candidates`, the `limits.md` table "Pair
+candidates"). On every outer layer the pair may run on over a plane, compile states one candidate per structure:
+coupled microstrip (Kirschning–Jansen with Jansen's thickness, ±5 %), coupled CPWG with side ground on both sides and
+coupled CPWG with none (each its openEMS rows' box and interval).
+- Each takes the least gaps its structure's validity and the nets allow: between the members the larger of the fab's
+  `clearance_min` and their voltage spacing (the same column as a written gap), beside them the same between each
+  member and the reference net; then solves w for `z_diff_ohm`.
+- A candidate stands only inside its structure's validity, at or above the fab's `track_min`, with its interval
+  inside the band; each refused structure says why.
+- Each row gives the structure, w, s, the side gap, Z, the interval, the widths at the band's two ends (when both are
+  inside the validity), and the validity with its source.
+- With no gap written, every structure refused on every layer the pair may run on is `pair.impedance_unbuildable`, an
+  error, and nothing is written at the fab floor; a least gap that is not derived (the nets' voltage unknown) is
+  `pair.candidates_not_derived` (W). `pair.no_gap` stays an error at check: the gap is still the spec's to write, and
+  the candidates are what it may write.
+- A written gap's width is refused (not derived, the record naming the ratio) where Kirschning–Jansen does not hold,
+  and a single-ended microstrip's where Hammerstad–Jensen does not: no width is published with an "extrapolated" note
+  (`a_width_outside_its_forms_validity_is_not_derived`). Known answers: `pair_candidates_against_the_prototypes_guide`
+  (verify-design's `guide.py`: 0.741 mm at s 0.16, band 0.406–1.362; coupled CPWG at t = 0 0.506 mm at s and side 0.15),
+  `a_pair_with_no_candidate_says_why_each_structure_is_refused`.
 - For h = 1.53 mm, t = 0.035 mm, Dk 4.6:
   - Coupled microstrip (valid): s 0.16 mm needs w 0.741 mm for 90 Ω (band 0.406–1.362); s 0.20 needs w 0.912 (band
     0.528–1.583); s 0.25 needs w 1.094 (band 0.665–1.809). At Dk 4.5: 0.767, 0.941 and 1.127.
@@ -4147,7 +4162,9 @@ Built 2026-11-12 on §25 (builder B's second stage: V7–V10, the openEMS rows, 
 - **V10** (`pcbc_verify::hygiene`): `hygiene.grid`, `hygiene.fiducial` (strict reading), in both modes.
 - **Compile:** `Pad.mask_margin` (the pad's, else the footprint's); `part.mask_bridge` (E) and `part.pad_gap_fab` (W),
   stating lower bounds where pcbc holds the copper by a superset; `PinSpacing.net_pairs` and the run's
-  `pads_of_one_part:<a>:<b>` rules at the A7 number; `limits.md` written by `pcbc compile --write-rules`.
+  `pads_of_one_part:<a>:<b>` rules at the A7 number; `limits.md` written by `pcbc compile --write-rules`. After the
+  independent check: the pair's candidate tables and `pair.impedance_unbuildable` (§25.8.2), and every closed form's
+  refusal outside its validity where compile publishes a width.
 - **KiCad's reports** are read with each finding's items in one order (KiCad swaps them between runs); the recordings
   were made again under `PCBC_RECORD=1`.
 
@@ -4198,8 +4215,6 @@ Built 2026-11-12 on §25 (builder B's second stage: V7–V10, the openEMS rows, 
 
 ### 28.4 Open
 
-- Compile's corrected pair guidance (§25.8.2's candidate tables, `pair.impedance_unbuildable` replacing
-  `pair.no_gap`) is not built: compile still asks for `gap_mm=` (`pair.no_gap`), and only stops its own sizing on it.
 - Rows for narrow strips beside side ground (w 0.127 mm) need a faster FDTD setup; until then that geometry is refused.
 - TI's DDC package drawing at maximum dimensions is the owner's to transcribe: `body=` is the 2.9 × 1.6 mm nominal.
 - The mutation suite, baseline, `pcbc.verify/1`'s final shape and the gate

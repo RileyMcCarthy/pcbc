@@ -993,3 +993,26 @@ fn pad_gap_j1_hro_type_c_31_m_12() {
         assert!(on_j1(&gate, code).is_none(), "the gate's J1: {:?}", on_j1(&gate, code));
     }
 }
+
+/// A closed form gives no width outside what its source validates (§25.8.2, `Form::check`): a pair at gap 0.1 mm
+/// over 1.53 mm is s/h 0.065, under Kirschning-Jansen's 0.1, so its width is not derived and the record names the
+/// ratio; a 1 ohm microstrip over the same needs w/h past Hammerstad-Jensen's 100, likewise. Before, the pair's width
+/// was published with a note that the form was extrapolated.
+#[test]
+fn a_width_outside_its_forms_validity_is_not_derived() {
+    let out = compile(
+        "jlcpcb_2l_1oz",
+        "Plane(\"GND\", \"B.Cu\")\nP = Net(\"D_P\")\nM = Net(\"D_N\")\nS = Net(\"S\")\nResistor(\"R1\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = P, p2 = M)\nResistor(\"R2\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = S, p2 = GND)\nResistor(\"R3\", \"1k\", package = \"0402\", mpn = \"R\", lcsc = \"C3\", p1 = S, p2 = GND)\nPair(\"D_P\", \"D_N\", z_diff_ohm = 90, z_tol_pct = 15, gap_mm = 0.1, skew_ps = 10, uncoupled_mm = 1, layers = [\"F.Cu\"], source = \"x\")\nPath(\"S\", \"R2.1\", \"R3.1\", z_se_ohm = 1, z_tol_pct = 10, layers = [\"F.Cu\"], source = \"x\")\n",
+    );
+    let not_derived = |req: &str| {
+        let line = out.compiled.lines.iter().find(|l| l.req.starts_with(req) && l.layer == "F.Cu").unwrap_or_else(|| panic!("{req}: {:#?}", out.compiled.lines));
+        match &line.width {
+            Outcome::NotDerived { reason, .. } => reason.clone(),
+            Outcome::Derived(d) => panic!("{req} derived: {d:?}"),
+        }
+    };
+    let pair = not_derived("Pair");
+    assert!(pair.contains("Kirschning-Jansen") && pair.contains("s/h 0.0654"), "{pair}");
+    let path = not_derived("Path");
+    assert!(path.contains("Hammerstad-Jensen") && path.contains("w/h"), "{path}");
+}

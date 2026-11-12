@@ -317,7 +317,8 @@ fn compile_derives_clearances_from_voltages() {
 /// closed form's 0.2303 mm at that gap beside it (docs/impedance.md). Inner layers have no coupled form, so with no
 /// layers= the pair runs on the outer ones only (owner, 2026-10-31; a note names In1.Cu and In2.Cu) and its verdict
 /// goes on to verify. c3_usb writes no gap on a profile that publishes no row, so compile cannot size its pair
-/// (pair.no_gap, an error): its verdict stops at compile saying so, and verify judges the copper laid all the same.
+/// (pair.no_gap, an error): its verdict stops at compile saying so, and verify judges the copper laid all the same;
+/// compile states the candidate geometries it could take.
 #[test]
 fn compile_solves_the_pair_and_names_what_it_cannot() {
     let (_, doc) = compile("node/node.star");
@@ -353,6 +354,12 @@ fn compile_solves_the_pair_and_names_what_it_cannot() {
     assert_eq!(v["stage"], "compile", "{v}");
     assert!(v["reason"].as_str().unwrap().contains("gap_mm="), "{v}");
     assert!(c3["facts"].as_array().unwrap().iter().any(|f| f["code"] == "pair.no_gap"));
+    // What it may write instead: compile's candidates on F.Cu over its B.Cu GND (§25.8.2), each inside its
+    // structure's validity: coupled microstrip at Kirschning-Jansen's least gap, 0.1 h.
+    let f = c3["compiled"]["lines"].as_array().unwrap().iter().find(|l| l["layer"] == "F.Cu").unwrap();
+    let kj = f["candidates"].as_array().unwrap().iter().find(|c| c["structure"].as_str().unwrap().starts_with("coupled microstrip")).unwrap();
+    assert_eq!(kj["gap_mm"].as_f64(), Some(0.153), "{kj}");
+    assert!(kj["w_mm"].as_f64().unwrap() >= 0.127, "{kj}");
 }
 
 /// A multi-pad end station gets a tee: one lead per pad at an even share, an assumption it states.

@@ -4136,8 +4136,9 @@ the eight V4 and two V5 known answers named in §25.8. In the crates: `decide`'s
   the antenna keep-out yet; the hot-loop budget waits for V7's nH (§25.14.1).
 - The gate's `skew_ps` conversion is the owner's choice (§25.14.1, §25.20 question 10).
 - `parity.sheet` (full mode: KiCad's netlist against the spec) is not built.
-- `known.json`'s J1 gap answers are quoted from verify-measures, which took them from the judge's own geometry; V2 (part
-  proving, a later stage) needs them measured by an independent method before they stand as known answers.
+- `known.json`'s J1 gap answers are quoted from verify-measures, which took them from the judge's own geometry. Closed
+  in stage 2: an independent parser (`crates/pcbc-compile/tests/independent/padgap.py`, its own S-expression reader)
+  measures the same 0.100179 and 0.099976 mm, and each entry names it (`independent`).
 - The arbiter's recordings and their tests still judge the corpus by the examples' specs on `jlcpcb_2l_1oz`.
 - Fact places are set by parity only; the verdicts' facts carry their items, and `pcbc.verify/1`'s `places` and `open`
   merge are stage 6's.
@@ -4204,14 +4205,17 @@ Built 2026-11-12 on §25 (builder B's second stage: V7–V10, the openEMS rows, 
 - openEMS rows: 14, 81–912 s each (`tools/openems_coupled_cpwg.py`); the driver's thickness probe reads the 0.127/0.127
   mm pair 123.98 Ω against the 2026-10-26 study's 125.17 Ω; the side-ground row 0.3/0.15/0.2 reads 108.37 at −50 dB and
   108.34 at −40 dB.
-- `--fast` wall (release, best of seven, the CLI process whole, under the machine lock at load average 5): 17–127 ms
-  per corpus board, c3_usb pcbc-r2 the slowest; `timing_ms.verdicts` 1–113 ms. The ≤ 200 ms acceptance holds. It did
+- `--fast` wall (release, best of seven, the CLI process whole, under the machine lock at load average 7–9): 24–119
+  ms per corpus board, buck kicad-r1 the slowest; `timing_ms.verdicts` 1–46 ms (a Pair measured once for its three
+  verdicts). The ≤ 200 ms acceptance holds. It did
   not at first (137–566 ms): the raster painted each shape by testing every cell of its box exactly (an inductor pad is
   250 000 cells), and its route searches looked ends up in ordered sets cell by cell. A shape is convex, so the raster
   now takes each row's run of cells between ends found in floating point and decides only the cells within 2 nm of
   an end exactly (`a_shapes_cells_are_the_centres_it_holds` against the cell-by-cell predicate); the searches use
   masks.
-- Fast tier: 543 passed, 0 failed, 37 ignored (with the untracked `draw_scale.rs`); clippy clean.
+- Fast tier: 551 passed, 0 failed, 37 ignored (with the untracked `draw_scale.rs`), after the fixes of the independent
+  check; clippy clean. The commit-tier `coupled_cpwg_against_openems` (about 1.5 h of FDTD) has not been run as a
+  test: its 14 rows came from the driver run row by row, so the test as written is unproven against them.
 
 ### 28.4 Open
 

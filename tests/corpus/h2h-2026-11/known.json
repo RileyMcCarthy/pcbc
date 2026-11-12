@@ -785,6 +785,7 @@
    "tolerance": 1e-06,
    "source": "/c3_usb-common-mode",
    "quote": "The judge's own geometry gives 0.100179 and 0.099976 mm.",
+   "independent": "crates/pcbc-compile/tests/independent/padgap.py (its own S-expression reader, no pcbc code) gives the same to 1e-6 mm",
    "pads": "A1B12-A4B9"
   },
   {
@@ -796,6 +797,7 @@
    "tolerance": 1e-06,
    "source": "/c3_usb-common-mode",
    "quote": "The judge's own geometry gives 0.100179 and 0.099976 mm.",
+   "independent": "crates/pcbc-compile/tests/independent/padgap.py (its own S-expression reader, no pcbc code) gives the same to 1e-6 mm",
    "pads": "B1A12-B4A9"
   },
   {

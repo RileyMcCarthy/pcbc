@@ -112,12 +112,26 @@ impl Polygon {
         self.gap_cmp(s, 0) != Ordering::Greater
     }
 
-    /// The gap between the region and a shape, nm, as a report (0 when they share a point).
+    /// The gap between the region and a shape, nm, as a report (0 when they share a point; infinite for a region of no
+    /// edge). An edge at gap g has a point within g of the shape's box, so its own box meets that box grown by g: the
+    /// search grows the shape's box from one bin until it meets an edge, then reads every edge within that edge's gap.
     pub fn gap(&self, s: &Shape) -> f64 {
+        if self.refs.is_empty() {
+            return f64::INFINITY;
+        }
         if self.touches(s) {
             return 0.0;
         }
-        (0..self.refs.len()).map(|k| self.edge(k)).map(|(a, b)| Shape::seg(a, b, 0).gap(s)).fold(f64::INFINITY, f64::min)
+        let around = s.bbox();
+        let least = |by: Nm| self.edges_near(&around.grown(by)).map(|(a, b)| Shape::seg(a, b, 0).gap(s)).fold(f64::INFINITY, f64::min);
+        let mut by = EDGE_CELL;
+        let mut bound = least(by);
+        while bound.is_infinite() {
+            by = by.saturating_mul(2);
+            bound = least(by);
+        }
+        // One nanometre past the bound's ceiling holds the float's rounding of an exact distance.
+        least(bound.ceil() as Nm + 1)
     }
 
     /// Two regions share a point: two edges meet, or a point of one lies in the other.
@@ -187,6 +201,38 @@ mod tests {
         assert!(p.touches(&Shape::point((5, 5), 2)));
         // Wholly inside the copper, far from every edge: it touches (its core is inside).
         assert!(p.touches(&Shape::point((1, 1), 0)));
+    }
+
+    /// The gap reads only the edges near the shape and equals the least gap over every edge: a 4000-edge ring (a fill's
+    /// size) probed by points and segments inside it, beside it and far from it.
+    #[test]
+    fn a_gap_is_the_least_over_every_edge() {
+        let n = 4000;
+        let ring: Vec<Pt> = (0..n)
+            .map(|i| {
+                let t = std::f64::consts::TAU * i as f64 / n as f64;
+                let r = 20_000_000.0 + 3_000_000.0 * (5.0 * t).sin();
+                ((r * t.cos()).round() as Nm, (r * t.sin()).round() as Nm)
+            })
+            .collect();
+        let p = Polygon::new(vec![ring]);
+        let every = |s: &Shape| (0..p.refs.len()).map(|k| p.edge(k)).map(|(a, b)| Shape::seg(a, b, 0).gap(s)).fold(f64::INFINITY, f64::min);
+        let probes = [
+            Shape::point((0, 0), 100_000),
+            Shape::point((16_500_000, 0), 50_000),
+            Shape::point((24_000_000, 1_000_000), 0),
+            Shape::point((90_000_000, -70_000_000), 10_000),
+            Shape::seg((-40_000_000, 30_000_000), (40_000_000, 30_000_000), 200_000),
+            Shape::seg((-1_000_000, -1_000_000), (1_000_000, 2_000_000), 0),
+        ];
+        let mut apart = 0;
+        for s in &probes {
+            let want = if p.touches(s) { 0.0 } else { every(s) };
+            apart += usize::from(want > 0.0);
+            assert_eq!(p.gap(s), want, "{s:?}");
+        }
+        assert_eq!(apart, 3, "three probes stand apart from the region");
+        assert_eq!(Polygon::new(vec![]).gap(&probes[0]), f64::INFINITY);
     }
 
     #[test]

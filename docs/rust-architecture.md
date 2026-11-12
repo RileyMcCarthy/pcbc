@@ -3897,9 +3897,17 @@ verdicts compile and the judge give today (`pcbc_judge::verdicts::refine`), and 
 | canary in every run | 12/12 corpus runs, and every tamper run |
 | stale fills to ±0.001 mm² | 21/21 (net, layer) pairs against the independent computation (`a_stale_fill_is_reported_with_both_areas`); the project-rules refill KAT on c3_usb limits-r1 (548.922 → 563.060, 398.391 → 414.090) |
 | c3_usb pcbc-r1 KiCad parity | 25 `net_conflict`, 19 `footprint_symbol_mismatch`, 2 `extra_footprint` |
-| full verify ≤ 10 s per board | 1.8–4.1 s, and 8.3 s for the first run of a session (KiCad's cold start) |
+| full verify ≤ 10 s per board | 1.8–2.3 s on every board (CLI, two runs each) |
 | byte-identical reruns but `timing_ms` | 12/12 on KiCad, and the recording's replay equals KiCad's live answers on 12/12 |
 | every §25.15.3 arbiter test | 8 KATs pass; `kat_track_angle_reads_without_a_unit` settles §25.19 item 1 |
+
+Where a full verify's time goes (buck kicad-r1, the slowest board, `timing_ms`): KiCad's three calls 1.5–1.8 s
+(netlist 0.32–0.39, ERC 0.33–0.36, DRC 0.87–1.05), pcbc's re-judge of the refilled board 0.32 s, everything else under
+0.1 s. The re-judge's time is the edge check: KiCad's refill under the compiled rules runs each fill close along the
+board's arc corners, so many outline chords stand within the fab's edge clearance of an island of about 700 edges.
+`pcbc_geom::Polygon::gap` therefore grows a box from the shape until it meets an edge and reads only the edges within
+that edge's gap, which is exact (`a_gap_is_the_least_over_every_edge`). Reading every edge of the island instead
+measured 6.0 s on kicad-r1 and 2.0 s on kicad-r2, with every record otherwise identical.
 
 On the corpus (examples' specs on `jlcpcb_2l_1oz`), KiCad's answers as recorded:
 - ERC: pin-type warnings only, 12 on buck kicad and limits, 10 on buck pcbc, 56 on every c3_usb board.

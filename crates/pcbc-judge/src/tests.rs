@@ -605,8 +605,10 @@ NetReq("OTHER", volts = 3.3, source = "t")"#);
     assert_eq!(status(&near, &ran), pcbc_model::Status::Fail);
 }
 
-/// Two links of one amps= path meet at their shared station's pad only when they leave it apart: run together out
-/// of the pad, they meet outside it (one trunk, two currents). Fails when same-direction legs count as meeting at the pad.
+/// Two links of one amps= path meet at their shared station's pad only where all their copper's contact lies inside
+/// it (§25.6): run together out of the pad, they meet outside it (one trunk, two currents), and so does the turn
+/// that leaves at the pad's edge, its copper still on the first link's. Fails when same-direction legs count as
+/// meeting at the pad.
 #[test]
 fn two_links_leaving_a_pad_together_meet_outside_it() {
     let b = load(r#"Path("VIN", "U1.A", "U2.A", "U3.A", amps = 0.1, temp_rise_c = 10, source = "t")"#);
@@ -617,29 +619,35 @@ fn two_links_leaving_a_pad_together_meet_outside_it() {
         "{first}\nTrack(\"VIN\", id=\"b\", layer=\"F.Cu\", pts=[(14, 10), (14, 9.7), (15.7, 8), (24, 8), (24, 10)], link=\"U2.A->U3.A\")\n"
     );
     let f = b.judge(&together).facts();
-    let j: Vec<&Fact> = errors_of(&f, "judge.junction");
-    assert_eq!(j.len(), 1, "{f:#?}");
-    assert!(j[0].items == ["a leg 3", "b leg 1"], "{:?}", j[0].items);
+    let j: Vec<&Vec<String>> = errors_of(&f, "judge.junction").into_iter().map(|f| &f.items).collect();
+    assert_eq!(j, [&["a leg 3", "b leg 1"], &["a leg 3", "b leg 2"]], "{f:#?}");
     let apart = format!("{first}\nTrack(\"VIN\", id=\"b\", layer=\"F.Cu\", pts=[(14, 10), (14, 12), (24, 12), (24, 10)], link=\"U2.A->U3.A\")\n");
     let f = b.judge(&apart).facts();
     assert!(!has(&f, "judge.junction"), "{f:#?}");
 }
 
-/// The tee disc lets the trunk start a little off the leads' meeting point (within (c + w) / (2 sin 22.5°) - c), never
-/// farther. Fails when the disc has no radius.
+/// The tee disc lets the trunk start a little off the leads' meeting point while its copper's contact with the leads
+/// stays inside the disc, never farther (§25.6). The disc is (c + w) / (2 sin 22.5°) − c for the copper at the point:
+/// here c = 0.1 mm and the leads 0.3 mm wide, so r = 0.4 / 0.765367 − 0.1 = 0.422626 mm. The leads meet head on at
+/// (20, 18) along y = 18, the trunk leaves north from (20 + δ, 18); its contact with the east lead reaches
+/// (20 + δ + 0.15, 18 − 0.15), inside the disc while (δ + 0.15)² + 0.15² ≤ r², δ ≤ 0.245111 mm. Fails when the disc
+/// has no radius, or when it is the compiled width's alone.
 #[test]
 fn the_trunk_may_start_inside_the_tee_disc() {
     let b = load(r#"Path("VIN", "J1.V", "U2.A", amps = 0.2, temp_rise_c = 10, source = "t")"#);
-    let j = b.judge("");
-    let r = j.numbers.tees[0].radius;
-    assert!(r > 50_000 && r < 1_000_000, "{r}");
+    let t = &b.judge("").numbers.tees[0];
+    assert_eq!((t.clearance, t.radius_for(300_000)), (100_000, 422_626));
     let leads = r#"Track("VIN", id="a", layer="F.Cu", pts=[(18, 20), (18, 18), (20, 18)], width=0.3, link="J1.1->tee(J1.V)")
 Track("VIN", id="b", layer="F.Cu", pts=[(22, 20), (22, 18), (20, 18)], width=0.3, link="J1.3->tee(J1.V)")
 "#;
-    let off = pcbc_model::layout::mm_text(20_000_000 + r - 1);
-    let inside = format!("{leads}Track(\"VIN\", id=\"t\", layer=\"F.Cu\", pts=[({off}, 18), ({off}, 16), (14, 16), (14, 10)], width=0.3, link=\"J1.V->U2.A\")\n");
-    let f = b.judge(&inside).facts();
+    let trunk = |x: &str| {
+        format!("{leads}Track(\"VIN\", id=\"t\", layer=\"F.Cu\", pts=[({x}, 18), ({x}, 16), (14, 16), (14, 10)], width=0.3, link=\"J1.V->U2.A\")\n")
+    };
+    let f = b.judge(&trunk("20.24")).facts();
     assert!(!has(&f, "judge.junction") && !has(&f, "judge.tee"), "{f:#?}");
+    let f = b.judge(&trunk("20.25")).facts();
+    let j: Vec<&Vec<String>> = errors_of(&f, "judge.junction").into_iter().map(|f| &f.items).collect();
+    assert_eq!(j, [&["b leg 2", "t leg 1"]], "{f:#?}");
 }
 
 /// A copper line that cannot be the decision it says is refused at its line: a repeated point, a point finer than a

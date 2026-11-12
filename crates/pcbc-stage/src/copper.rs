@@ -211,7 +211,8 @@ pub fn copper_prims(j: &Judge, title: &str, design: &pcbc_model::Design, kicad: 
             uuid,
         }));
     }
-    if let (Some(o), Some(b)) = (j.scene.board.outline, &design.board) {
+    let ring = j.scene.board.outline.as_ref().and_then(|o| o.region.rings().first().cloned());
+    if let (Some(ring), Some(b)) = (ring, &design.board) {
         for p in &design.planes {
             out.push(BoardPrim::Zone(BoardZone {
                 net: kicad(&p.net),
@@ -219,7 +220,7 @@ pub fn copper_prims(j: &Judge, title: &str, design: &pcbc_model::Design, kicad: 
                 name: p.net.clone(),
                 clearance: pcbc_model::layout::nm(b.fab.limits.clearance_min.value),
                 min_thickness: pcbc_model::layout::nm(b.fab.limits.pour_min.value),
-                pts: vec![(o.x0, o.y0), (o.x1, o.y0), (o.x1, o.y1), (o.x0, o.y1)],
+                pts: ring.clone(),
                 uuid: pcbc_model::uid(title, &format!("zone:{}:{}", p.net, p.layer)),
             }));
         }

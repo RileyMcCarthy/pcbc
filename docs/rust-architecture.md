@@ -2409,7 +2409,7 @@ Nothing flows from KiCad back into board.star.
 board.star ── load, check, compile ──► Design + Compiled (widths, bands, clearances, rules)
 project dir ── project::read ──► the files, each with its sha-256 ── pcb::read ──► KicadBoard + kicad.* facts
   parity: spec ↔ pads, footprint ↔ proven part, stackup ↔ profile          → parity.* facts
-  scene: PlacedBoard (spec names) + Copper (normalised) + fills
+  scene: Board (pads as placed, spec names through parity; outline loops, rule areas, fills) + Copper (normalised)
   links::infer: one contact graph per net → each link's copper, the tees, shared copper
   fast:  judge rules + physics verdicts on the fills saved in the file    → fast.json
   full:  run copy (compiled rules, inferred groups) → kicad-cli netlist, ERC, DRC with refill and parity
@@ -2423,8 +2423,8 @@ project dir ── project::read ──► the files, each with its sha-256 ─�
 |---|---|
 | `pcbc-kicad` | `sexp::spans` (the byte range of every list, parallel to the tree); `Sexp::nm` (exact decimal text to i64 nm); `dec` (the exact decimal and angle types); a public `footprint::read_pad`; `pcb::read` → `KicadBoard`, with its closed field lists (`pcb::kinds`) and the flip rule (`PadGeom::flipped`, `PadGeom::differences`); `project` (the `.kicad_pro` JSON); `patch` (byte-range edits) |
 | `pcbc-ext` | `project::read` (finds the project's files, follows sub-sheets to closure, refuses paths outside the project); `Workspace` (one run directory for all of a verify's calls); the three kicad-cli calls; `record::replace_whole` under a lock; `Git::archive` |
-| `pcbc-geom` | span on nm; item cores (§25.8 V4); segment-in-rectangle clipping; even-odd point-in-polygon in i128; polygon touch tests; a pad's exact shape and hole (moved out of the judge's scene) |
-| `pcbc-judge` | a scene built from a read board (outline loops, polygon rule areas, fill items, a link set per item); the contact predicate, shared by the topology rules; `links` (inference, tees, hints) |
+| `pcbc-geom` | span on nm; item cores (§25.8 V4); segment-in-rectangle clipping; `Polygon` (rings read even-odd in i128, edges indexed: contains, gap, touch); `Contact` (where two shapes touch, as a superset, and its depth outside a pad or within a disc); `arc` (an arc as chords and how far their sweep differs) |
+| `pcbc-judge` | `Board`, the judge's one input, from pcbc's placed board or from a read KiCad board (`read`: pads as placed, outline loops, polygon rule areas, fills and copper drawings as items, the copper normalised, arc tracks); a link set per item; the contact predicate, shared by the topology rules; `links` (the contact graph, inference, order, tees, shared copper, hints); `Judge::inferred`. A pad's exact shape and hole stay the scene's: both boards give it the same placed pad. |
 | `pcbc-physics` | `coupled_cpwg`; a refusal outside every closed form's validity; loop area |
 | `pcbc-model` | `ReqBody::Under`, `PartDef.body`; `Measure.lo` and `Measure.hi`; `Fact.places`; the new codes |
 | `pcbc-verify` (new) | parity; the scene build; the verdict dispatch; `decide`; the arbiter (owned keys, severities, rules, the copy, drift, reading reports back); fast and full; baseline; `pcbc.verify/1` |
@@ -2562,9 +2562,8 @@ centre and angle and every drawing point equals KiCad's own.
 
 **Speed and connectivity.**
 - The reader (parse, spans, the board, its outline) takes 1.2–3.8 ms per corpus board (release build, median of 21).
-  Copper normalisation (splits and chains) and the contact graph are the scene's (§25.5–§25.6), built in step 2 of
-  §25.17; the prototype measured read, normalisation and the contact graph together at 9–15 ms. The 15 ms budget is
-  therefore met in two parts: the reader's share is measured here, and the whole is accepted when the scene exists.
+  Copper normalisation (splits and chains) and the contact graph are the scene's (§25.5–§25.6): read, normalisation
+  and every net's contact graph together take 3.1–9.7 ms per corpus board (§25.6, Cost), within the 15 ms budget.
 - Real boards: the KiCad 9 MaD_Edge board (3.2 MB; 280 footprints, 764 pads, 1,675 tracks, 355 vias, 36 fills of
   30,632 vertices) reads in 57 ms; the KiCad 10 MaD_Edge_v2 board (306 footprints, 1,047 pads, unrouted) in 22 ms; the
   waist board (228 footprints, 732 pads, unrouted) in 18 ms. Each reads with no fact but the waist board's
@@ -2611,86 +2610,150 @@ It cannot replace this check, because the model writes both sides.
 
 ### 25.5 The scene
 
-`pcbc-verify` turns a `KicadBoard` into what the judge reads.
+The judge reads one input, `pcbc_judge::Board`: the pads as placed, the outline's loops, the rule areas, the saved fills
+and any copper drawn on a copper layer. It is built from either board pcbc meets: its own placed board
+(`Board::placed`: a rectangle outline, rectangle keepouts) or a KiCad board as a model left it (`pcbc_judge::read`, on
+`pcbc_kicad::pcb::read`'s `KicadBoard`). `Judge::inferred` judges the second: its copper writes no links, so each
+net's are inferred (§25.6) before its rules run, and again whenever an edit touches the net.
 
-**`PlacedBoard`** carries the spec's net names and pins (through the parity map), and each pad's exact copper from
-`read_pad`.
+**Pads.** Each `KPad` becomes a placed pad: its footprint-frame copper (`read_pad`) turned by the footprint's angle and
+moved to its position, its hole likewise. A quarter turn is exact; any other leaves fractional nanometres, which the
+scene rounds outward (§24.3), so the pad is held as a superset. The pads keep the board's net names: the spec's names
+and pins come through parity's map (§25.4, builder B), which renames them before the judge runs.
 
-**Copper**, normalised:
-- Each segment is split at every point of its own net that lies exactly on its centre line: another segment's end, a
-  via centre, a pad centre. A 244-part board had 21 such splits.
-- Segments are then chained into one `RTrack` through every vertex of degree two whose two segments have the same
-  width and layer. The bend rule therefore still sees consecutive legs.
-- An `RTrack`'s id is its first segment's uuid; its place is that segment's line.
+**Copper**, normalised (`pcbc_judge::read`):
+- Each segment is split at every point of its own net that lies exactly on its centre line, strictly between its
+  ends: another segment's end, a via centre, a pad centre. A 244-part board had 21 such splits.
+- The pieces are then chained into one `RTrack` through every point where exactly two pieces of one net and layer
+  end, of one width, and no via or pad centre of the net stands: a via or a pad is where copper branches or changes
+  layer, and the bend rule never reads across one. The bend rule therefore still sees consecutive legs.
+- An `RTrack`'s id is its first piece's segment uuid, with `~k` for the k-th piece of a segment split in several; its
+  place is that segment's line. The first piece is the one with the least (uuid, piece) at an end of the chain, so the
+  copper does not depend on the order the file lists it (`attribution_is_independent_of_item_order`).
+- `Read::legs` maps each segment's uuid to the legs it became, which is how a KiCad group's members are found.
+- Copper on a layer the fab profile does not have is `copper.layer` at its line, and not laid.
+- An arc track is kept as stated (`RArc`): the scene sweeps its chords (`pcbc_geom::arc`, each within 1 nm of the
+  circle) wider than its copper by their sagitta and rounding for clearance, and narrower by as much for joining.
 
 **Four changes to the judge's scene.** Each replaces something pcbc's own pipeline could assume:
-1. The outline is a set of loops of lines and arcs, each with its stroke width. The edge rule measures each item's
-   exact distance to them; today it tests a bounding box against a rectangle.
-2. A keepout is a polygon rule area, with its words and layers.
-3. A fill is an item (`What::Fill`). It touches another item when one of its edges is within reach, or when the other
-   item's core point lies inside it (even-odd test, in i128).
-4. An item belongs to a set of links (`Item.links`), filled by the inference below.
+1. The outline is a set of loops of lines and arcs, each with its stroke width (`board::Outline`: an arc as chords
+   grown by their sagitta, so its stroke is held). The edge rule measures each item's exact distance to the strokes,
+   and finds an item outside every loop (`the_edge_is_measured_to_an_arc_outline`); it tested a bounding box against a
+   rectangle.
+2. A keepout is a polygon rule area (`pcbc_geom::Polygon`, even-odd, edges indexed), with its words and layers
+   (`a_rule_area_is_its_polygon_not_its_box`).
+3. A fill is an item (`What::Fill`), as is copper drawn on a copper layer (`What::Drawing`). A region touches another
+   item when one of its edges is within reach, or when the other item's core point lies inside it (even-odd, in
+   i128; `a_fill_holds_what_lies_inside_it_and_not_what_lies_in_its_hole`). Two regions are never judged against each
+   other by distance: KiCad fills each keeping its clearance from the other's copper.
+4. An item carries a set of links (`Item.links`): one written or inferred, several where one piece carries two links'
+   current, none for the net's off-path copper.
+
+A plane the spec declares joins what lies on its layer only on pcbc's own copper (KiCad fills it after the judge); a
+board read from KiCad carries its fills, so no plane is assumed there.
 
 ### 25.6 Link inference (`pcbc_judge::links`)
 
 A model's board has no `link=` keys. Which copper carries which link is inferred from the copper and the Path's
 stations. KiCad groups are hints only.
 
-**A. The contact graph, one per net.**
-- The vertices are the net's items: legs, vias, pads and fill islands.
-- For each pair that touches on a shared layer (exact `touches`):
-  - if neither item is a pad or a fill, and every contact between them lies inside one pad P of the net to within τ,
-    the two are joined through P and no edge is added;
+**A. The contact graph, one per net** (`links::Graph`).
+- The vertices are the net's items (legs, vias, arcs, pads, fill islands, copper drawings) and the points its copper
+  branches at.
+- For each pair that touches on a shared layer (exact `touches`; an arc by its narrower sweep):
+  - if neither item is a pad or a region, both touch one pad P of the net, and every contact between them lies inside
+    P to within τ, the two are joined through P and no edge is added (`Joint::Pad`);
+  - otherwise, if both end at one point (a leg's or an arc's end) and every contact lies within that point's joint
+    radius, w / (2 sin 22.5°) for w the wider of the two (`numbers::tee_radius` with no clearance: two legs leaving a
+    point at least 45° apart, §0.7, are apart that far out), they are joined through a via of the net centred there
+    when one is (`Joint::Via`; each keeps its own edge to it), else each to a vertex for the point (`Joint::Point`);
   - otherwise the edge is added.
 - "Inside P" is measured as the largest depth outside P of any vertex of the intersection of the two shapes'
-  circumscribed 64-gons. That intersection is a superset of the real contact (overshoot under 0.13 % of a radius), so
-  the measurement errs towards "outside" and cannot hide a bypass deeper than τ.
-- τ is an owner preference (§25.20 question 1), default 0.005 mm. Every fact carries the measured depth.
+  circumscribed 64-gons, least over P's convex pieces (`pcbc_geom::Contact`). That intersection is a superset of the
+  real contact (overshoot under 0.13 % of a radius), so the measurement errs towards "outside" and cannot hide a
+  bypass deeper than τ.
+- Why the branch points: in a contact graph without them three pieces branching at a point are a triangle, so the
+  piece one link leaves by lies on a simple path of the other link through the branch. On a stub to a station
+  capacitor that made both halves of the main track carry both links (`stub_cap_is_shared` names the stub alone); on a
+  Kelvin tap it put the power track's far half on the sense path (`sense_tap_from_trunk_is_kelvin_broken`). A via at
+  the point is that branch, so a layer change still runs through its barrel (`parallel_layers_are_one_link`). The
+  station-order and tee results below are the same with and without them.
+- τ is an owner preference (§25.20 question 1), default 0.005 mm (`links::TAU`). Every fact carries the measured
+  depth.
 
-This predicate replaces the judge's meeting rule (`topology.rs:248-279`, `end_in`/`meets_at`: each piece has an end in
-the region, and they leave it in different directions). The two disagree on real boards. The current rule takes the
-first end it finds inside the region, so a leg lying wholly inside a pad reads as leaving in an arbitrary direction
-(buck limits-r1 VIN, segment 7a562b63). The junction, Kelvin and tee rules use the contact predicate too, so the judge
-and the inference cannot contradict each other.
+This predicate replaces the judge's meeting rule (`end_in`/`meets_at`: each piece has an end in the region, and they
+leave it in different directions). The two disagree on real boards. The old rule takes the first end it finds inside
+the region, so a leg lying wholly inside a pad reads as leaving in an arbitrary direction (buck limits-r1 VIN,
+segment 7a562b63; `leg_wholly_inside_a_pad_is_through_it`). The junction, Kelvin and tee rules meet by the contact
+predicate too, on pcbc's own copper as on a model's (`topology::meets`): a meeting is legal at a region when every
+contact of the two lies inside it, a pad's own touch being inside that pad. So the judge and the inference cannot
+contradict each other. On pcbc's own copper this changes two step-5 answers, each test updated with its hand
+computation: a link turning out of a pad at its edge meets the other link it still lies on outside the pad
+(`two_links_leaving_a_pad_together_meet_outside_it`), and a trunk may start off the tee point only as far as its
+contact with the leads stays in the disc (`the_trunk_may_start_inside_the_tee_disc`).
 
 **B. A link's copper.**
 - Take a link between stations S_from and S_to. Remove the pads of every other station of every Path on the net.
 - Join a virtual node s to S_from's pads and a virtual node t to S_to's pads, and add an edge s–t.
 - The link's copper U is every copper vertex of the biconnected component that holds s–t. This uses iterative
-  Hopcroft–Tarjan, O(V+E). It is exactly the set of items on some simple path from one station to the other.
+  Hopcroft–Tarjan, O(V+E), with edges by index so parallel edges are a cycle. It is exactly the set of items on some
+  simple path from one station to the other.
 - If U is empty but s and t join once the removed pads are put back, the stations are out of order: `judge.order`
-  (E), naming the stations between.
+  (E), naming the stations between (`swapped_stations_is_order_not_open`); the link is then not also `judge.open`.
 - If they do not join at all: `judge.open` (E).
+- Copper between the pads of one multi-pad station (USBLC6's flow-through from pad 1 to pad 6) lies in no link's block:
+  it is off-path copper meeting the links at their station's pads.
 
 **C. Tees** (a multi-pad end station T, with its leads and trunk, as compile builds them; F is the far station).
-- **Candidates.** The candidate tee points are the leg ends and via centres on the copper between T's pads and F,
-  within the station's span of every pad (owner, 2026-10-18), taken nearest the centroid of T's pads first.
+- **Candidates.** The candidate tee points are the leg ends, arc ends and via centres of the copper between T's pads
+  and F, taken nearest the centroid of T's pads first (by exact squared distance, then by place).
 - **Testing a candidate c.**
-  - Contacts inside the disc of radius `numbers::tee_radius` around c join through a virtual node D. The radius comes
-    from compile's clearance and width.
+  - Contacts of two pieces of copper inside the disc of radius r(c) around c join through a virtual node D. r(c) is
+    `numbers::tee_radius(c_net, w)`: c_net compile's clearance of the net (floored at the fab's), w the widest of the
+    tee's compiled widths and the legs and arcs of that copper standing on c; and at least the land of a via standing
+    on c (`links::disc_at`, `TeeSpec::radius_for`). The disc holds every contact of two legs of that width leaving c
+    at least 45° apart.
   - Each lead is U(pad → D), with T's other pads, the removed pads and F taken out.
   - The trunk is U(D → F).
   - Copper whose every contact lies inside the disc belongs to the tee itself, as copper inside a pad does.
 - **Result.** The first candidate whose leads and trunk each join, are pairwise disjoint, and together cover the
-  copper is the tee point. If no candidate works, `judge.tee` (E) names the best candidate and the items it shares.
+  copper is the tee point (`tee_leads_meet_in_disc`). If no candidate works, `judge.tee` (E) names the candidate whose
+  leads and trunk share least, and the items they share (`lead_via_touching_trunk_outside_disc_is_no_tee`).
+- **The span** (owner, 2026-10-18) is judged on the point found, as on pcbc's own copper: a point farther than the
+  station's span from any of its pads is `judge.tee` (E), with the distance. It is not a filter on the candidates: the
+  point is the model's, and a point past the span is a fact about it, not a reason to find another.
+- **Why the disc takes the copper's width.** Compile's width alone is a lower bound on the copper: where the spec
+  states no rise it is the fab's narrowest track (c3_usb's VBUS: 0.10 mm, a 0.161 mm disc), inside which no contact
+  of two 0.4 mm legs fits, so no tee would be found on any board. A via's land is not a leg width: counted as one, the
+  0.8 mm via of c3_usb pcbc-r2 made a 1.08 mm disc that swallowed the contact the tee must not have.
 - **Why tees and links use different semantics.** A tee point is the model's choice and is not visible in the copper,
   so tees use "some valid point exists". Station order is a property of the copper itself, so links use the union.
 
 **D. Shared and off-path copper.**
-- An item in two links' copper is `judge.junction` (E: "one piece carries A and B"), with the pad and the depth.
+- The items carried by one set of two links or more are one `judge.junction` (E: "one piece carries A and B"), with the
+  station pad of theirs that a contact of theirs passes and how far it reaches outside it (`depth`), or "away from
+  every station pad they share" (`links::Shared`, `NetResult::shared`). Copper of a tee with no point carries all its
+  links and is that `judge.tee`, not this.
 - An item in no link's copper is off-path copper.
-- The judge's existing rules then run on `Item.links`.
+- The judge's existing rules then run on `Item.links`. A piece carrying two links is that one finding, and so are the
+  pieces branching where it does; the touch rules judge the pieces of one link against the rest.
 - An edit recomputes attribution only for the nets it touches.
 
-**Hints.** A group named `pcbc:link:<net>:<from>><to>` is compared member by member with the inferred link.
-- A difference is `link.hint_differs` (W). A group is never an input.
+**Hints** (`links::hints`). A group named `pcbc:link:<net>:<from>><to>` is compared member by member with the inferred
+link (members found through `Read::legs`).
+- A difference is `link.hint_differs` (W), naming the members only in the group and the items only inferred; so is a
+  group naming no compiled link. A group is never an input (`hint_disagreement_is_reported_never_used`).
 - Any other `pcbc:*` group is `link.hint_form` (note).
 
-**Rule (d) of `judge.junction`** ("a link touches no pad of its net but its stations'") fires on all twelve boards:
-- the 5V link passes C_OUT2.1 on the four kicad and limits buck boards;
-- the VBUS and 3V3 links pass decoupling-capacitor pads on the c3_usb kicad and limits boards, and R_EN.1 on the c3_usb
-  limits boards;
-- the USB links pass U3.6 and U3.4 on all six c3_usb boards, and J1.B6 or J1.B7 on five of them.
+**Rule (d) of `judge.junction`** ("a link touches no pad of its net but its stations'") fires on the ten kicad and
+limits boards, and on neither pcbc arm (measured with the inference above):
+- the 5V link passes C_OUT2.1 on the four kicad and limits buck boards, and a VIN link R_EN.1 on buck limits-r2;
+- the VBUS and 3V3 links pass decoupling-capacitor pads on the c3_usb kicad and limits boards, R_EN.1 on the c3_usb
+  limits boards, and U2.3 and U3.5 on c3_usb kicad-r1.
+- The USB paths (three stations, no current) do not fire it as built: step 5's rule keeps the links of a path through
+  a station apart from each other and from off-path copper, and counts no pad as foreign to them (§24.4's (a)), so a
+  USB link passing U3.4, U3.6, J1.B6 or J1.B7 is no finding; a B-row contact on a stub off the link is off-path copper
+  meeting it, which is.
 
 Each case can be met by the board or by the spec:
 - The USBLC6's pads 1 and 6 are one pin (I/O1), meant for flow-through. Naming the station by its pin (`U3.I/O1`)
@@ -2700,28 +2763,39 @@ Each case can be met by the board or by the spec:
 
 §25.20 question 3 asks whether (d) stays an error.
 
-**Corpus results** (τ = 0.005 mm).
+**Corpus results** (τ = 0.005 mm; the Paths of `examples/buck` and `examples/c3_usb`, which state SPEC-buck's and
+SPEC-c3_usb's stations, compiled on `jlcpcb_2l_1oz`: c_net = 0.10 mm; `crates/pcbc-judge/tests/h2h.rs`).
 - **Station order** matches the independent raster in `verify-measures.json` (buck-raw-remeasure) on all six buck
-  boards:
-  - buck kicad-r2: VIN, through shared copper;
-  - buck limits-r1: 5V, depth 0.40 mm (the raster's 0.4 mm strip);
-  - buck limits-r2: 5V, depth 0.10 mm (the raster's 0.1 mm sliver);
-  - no bypass on buck kicad-r1, pcbc-r1 or pcbc-r2.
-- **τ.** At τ = 0, seven tangencies would be false bypasses (a 1 mm track into a 1 mm pad, depth ≤ 0.0012 mm). No
-  contact depth on the twelve boards lies between 0.0012 and 0.02 mm, so any τ in that range gives the same results
-  here.
-- **Tees.** A tee point is found on five of the six c3_usb boards.
-  - On c3_usb pcbc-r1 the decomposition equals the Python pipeline's own groups: trunk 7/7, lead B 5/5, lead A 4/5.
-    The fifth item is a 0.254 mm stub inside the disc.
-  - On c3_usb pcbc-r2 there is none. At the Python tee point (12.238, 26.970), lead J1.A4B9's 0.8 mm via 96d5fe38
-    touches trunk segment 474bee8d about 0.62 mm from the point, outside the disc. The prototype used a 0.584 mm
-    radius from an assumed 0.2 mm clearance; the build uses compile's clearance.
+  boards, net for net and pad for pad, each depth within the raster's ±0.02 mm of its strip:
+  - buck kicad-r2: VIN, through shared copper: 0.500 mm past C_IN2.1 (the raster's 0.5 mm strip) and 0.092 mm past
+    C_IN1.1 (its 0.1 mm sliver);
+  - buck limits-r1: 5V, 0.400 mm past C_OUT1.1 (the raster's 0.4 mm strip);
+  - buck limits-r2: 5V, 0.100 mm past C_OUT1.1 (the raster's 0.1 mm sliver);
+  - no bypass on buck kicad-r1, pcbc-r1 or pcbc-r2, and no `judge.order` on any.
+- **τ.** Of every contact of two pieces of copper at a station pad both touch, on the Paths' nets, one reaches 0.00125
+  mm outside its pad (buck kicad-r1's 1 mm VIN track into C_IN2.1's 1 mm pad: a false bypass only at τ = 0) and the
+  next 0.020 mm. Any τ in between gives the same results here.
+- **Tees.** A tee point is found on five of the six c3_usb boards: kicad-r1 (116.925, 103.55), kicad-r2 (110.9, 77.3),
+  limits-r1 (124.7, 92.55), limits-r2 (108, 127.25), pcbc-r1 (25.572, 34.446). The first three stand past the
+  station's 4.8 mm span from J1.B4A9 (6.29, 5.97 and 4.94 mm): `judge.tee` each.
+  - On c3_usb pcbc-r1 the point is the Python pipeline's own, and the decomposition equals its groups: trunk 7/7, lead
+    B 5/5, lead A 4/5. The fifth item, 4e39b731, is a 0.254 mm stub ending on the point, inside the disc: the tee's
+    own copper.
+  - On c3_usb pcbc-r2 there is none: `judge.tee`, its best candidate the Python tee point (12.238, 26.970) with a
+    0.553 mm disc, where lead J1.A4B9's 0.8 mm via 96d5fe38 touches the trunk about 0.62 mm from the point, outside
+    it.
+- **Groups.** Every member of the pcbc arm's link groups carries the inferred link (buck pcbc-r2's U1.2~L1.1 3/3, c3_usb
+  pcbc-r2's U2.5~U1.3 8/8, and pcbc-r1's above).
+- Every net on all twelve boards is one piece.
 
-**Cost.**
-- The contact graph is O(items × neighbours), through `Bins`.
+**Cost** (release, median of 21, machine shared; `cargo run --release -p pcbc-judge --example scene_timing`).
+- Read, normalisation and every net's contact graph: 3.1–5.2 ms on the buck boards, 7.7–9.7 ms on the c3_usb boards,
+  within §25.17's 15 ms. Judging the whole board with its links inferred (the scene, every rule, the inference): 1.9–
+  9.1 ms.
+- The contact graph is O(items × neighbours), through `Bins`; most of its time is the contacts' 64-gon clipping.
 - The links are O(L·(V+E)) per net.
-- The tees are O(candidates × local re-routing). The prototype, rebuilding the whole net graph per candidate, took at
-  most 52 ms. Re-routing only the edges whose contact box meets the disc brings that well under 1 ms.
+- The tees re-run the blocks per candidate on the net's graph, with the disc's touches rerouted to D: at most a few
+  milliseconds on the corpus.
 
 ### 25.7 The decision rule (`pcbc_verify::decide`)
 
@@ -3285,7 +3359,9 @@ Each tolerance is the stated quantisation of the method being compared:
   - `stackups_match_or_are_absent`
   - `buck_example_is_not_the_h2h_circuit`
   - `a_board_only_footprint_without_symbol_or_attribute_is_an_error`
-- **Links** (hand-built scenes, §25.15.2), plus `attribution_is_independent_of_item_order` (a property test).
+- **Links** (hand-built scenes, §25.15.2), plus `attribution_is_independent_of_item_order` (a property test: four
+  corpus boards' footprints, tracks, vias, zones and groups shuffled by eight seeded permutations give the same links,
+  tee points and facts).
 - **The arbiter, on the recorded stand-in:** `Recorded` replays committed `drc.json`, `erc.json`, `netlist.net` and
   refilled fills per corpus board. The slow tier records them under `PCBC_RECORD=1`, the explicit update switch.
   - `copy_is_the_project_byte_for_byte_but_its_groups` (12 boards)
@@ -3318,6 +3394,7 @@ Each tolerance is the stated quantisation of the method being compared:
   - `h2h_tees`
   - `h2h_pcbc_groups_agree`
   - `every_h2h_net_is_one_piece`
+  - `tau_lies_in_a_gap_of_the_corpus`
   - `expected_fast_verdicts` (`expected.verify.json` per board: (requirement, property, status) triples and fact-code
     counts, reviewed as diffs)
 - **Mutations, fast:** §25.15.4.
@@ -3336,6 +3413,14 @@ Each tolerance is the stated quantisation of the method being compared:
 - `lead_via_touching_trunk_outside_disc_is_no_tee`
 - `parallel_layers_are_one_link`
 - `hint_disagreement_is_reported_never_used`
+
+These are small KiCad boards written by hand and read as a model's board is, on a circuit written as Starlark
+(`pcbc-judge/src/links_tests.rs`). The scene from a read board has its own, on the same boards (`read_tests.rs`):
+- `segments_split_at_their_nets_points_and_chain_through_plain_bends`
+- `a_fill_holds_what_lies_inside_it_and_not_what_lies_in_its_hole`
+- `the_edge_is_measured_to_an_arc_outline`
+- `a_rule_area_is_its_polygon_not_its_box`
+- `an_arc_track_is_held_wider_for_clearance_and_narrower_for_joining`
 
 #### 25.15.3 Slow tier (`--ignored`; kicad-cli; run through the machine lock)
 
@@ -3568,7 +3653,7 @@ Phase 1 is all of verify v1: DECISION items 1–4, and every verdict the six see
 1. **τ, the contact resolution at a station pad.**
    - Default: 0.005 mm, as an owner preference. Facts always carry the measured depth.
    - Why: KiCad's default arc approximation error is the same 0.005 mm, so the arbiter cannot resolve anything finer.
-     On the corpus, any value from 0.0012 to 0.02 mm gives the same results.
+     On the corpus, any value from 0.00125 to 0.02 mm gives the same results (`tau_lies_in_a_gap_of_the_corpus`).
 2. **The meeting rule** (replaces §24.10 question 8).
    - Default: the contact-region predicate of §25.6 for every topology rule.
    - Why: the current rule depends on legs inside pads running through the pad's centre, which pcbc's own drawing

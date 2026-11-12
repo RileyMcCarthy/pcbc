@@ -1,12 +1,14 @@
-//! A net's rules (docs/rust-architecture.md §24.4): what touches what, the net's pieces and each link's, the widths and
-//! necks, the vias per layer change and the Path's budget, the junction and tee rules, and what is open. They read the
-//! whole net, so an edit re-runs them for the nets it touches only.
+//! A net's rules (docs/rust-architecture.md §24.4, §25.6): what touches what, the net's pieces and each link's, the
+//! widths and necks, the vias per layer change and the Path's budget, the junction and tee rules, and what is open.
+//! They read the whole net, so an edit re-runs them for the nets it touches only.
 //!
 //! **Meeting.** Two pieces of one net meet where their copper touches (exact). A meeting a rule keeps apart is legal
-//! at an allowed region (a pad's copper, or the tee disc) when each piece has an end inside that region and they leave
-//! it in different directions; any other touch is a meeting outside it.
+//! at an allowed region when every contact between the two lies inside it: inside a pad to within `links::TAU` (the
+//! contact graph's own test, so the judge and the link inference cannot disagree), or inside the tee disc. A pad's own
+//! touch is inside that pad. Any other touch is a meeting outside every allowed region.
 
 use crate::judge::Judge;
+use crate::links::{Attribution, Graph, Joint, State, Touch, TAU};
 use crate::numbers::{LinkSpec, Role};
 use crate::scene::{ItemId, What};
 use pcbc_geom::exact::{dist, Core};
@@ -71,6 +73,11 @@ pub struct NetResult {
     pub links: BTreeMap<usize, LinkState>,
     /// What each finding breaks: (the Path's requirement, the property, the finding's message).
     pub breaks: Vec<(String, Property, String)>,
+    /// Each tee of the net (its index in `Numbers::tees`): the point its leads and trunk meet at, or None (inferred
+    /// links only).
+    pub tees: BTreeMap<usize, Option<crate::links::TeePoint>>,
+    /// The copper carrying two links or more (inferred links only).
+    pub shared: Vec<crate::links::Shared>,
 }
 
 impl NetResult {
@@ -130,38 +137,23 @@ struct Net<'a> {
 }
 
 impl<'a> Net<'a> {
-    fn new(j: &'a Judge, net: &str) -> Net<'a> {
-        let items: Vec<ItemId> = j.scene.by_net.get(net).into_iter().flatten().copied().filter(|i| j.scene.item(*i).is_some()).collect();
-        let at: BTreeMap<ItemId, usize> = items.iter().enumerate().map(|(k, i)| (*i, k)).collect();
-        let mut touch = Vec::new();
-        for &x in &items {
-            let it = j.scene.item(x).expect("live");
-            if it.copper.is_empty() {
-                continue;
-            }
-            let mut near: BTreeSet<ItemId> = BTreeSet::new();
-            for l in 0..j.numbers.copper.len() {
-                if it.on(l) {
-                    near.extend(j.scene.near(l, &it.bbox));
-                }
-            }
-            for y in near {
-                if y <= x || !at.contains_key(&y) {
-                    continue;
-                }
-                let other = j.scene.item(y).expect("live");
-                if it.layers & other.layers != 0 && it.copper.iter().any(|a| other.copper.iter().any(|b| a.touches(b))) {
-                    touch.push((x, y));
-                }
-            }
-        }
-        let planes: Vec<usize> = j.numbers.plane(net).iter().filter_map(|l| j.numbers.layer(l)).collect();
+    /// The net as its contact graph has it. A declared plane joins what is on its layer while its copper is not on the
+    /// board (pcbc's own copper: KiCad fills it after the judge); a board read from KiCad carries its fills.
+    fn new(j: &'a Judge, net: &str, g: &Graph) -> Net<'a> {
+        let items = g.items.clone();
+        let at = g.index.clone();
+        let touch: Vec<(ItemId, ItemId)> = g.touches.iter().map(|t| (t.a, t.b)).collect();
+        let planes: Vec<usize> = if j.inferred {
+            Vec::new()
+        } else {
+            j.numbers.plane(net).iter().filter_map(|l| j.numbers.layer(l)).collect()
+        };
         let on_plane: Vec<ItemId> = items
             .iter()
             .copied()
             .filter(|i| {
                 let it = j.scene.item(*i).expect("live");
-                !it.copper.is_empty() && planes.iter().any(|l| it.on(*l))
+                it.has_copper() && planes.iter().any(|l| it.on(*l))
             })
             .collect();
         Net { j, name: net.to_string(), items, at, touch, plane: !planes.is_empty(), on_plane }
@@ -192,7 +184,7 @@ impl<'a> Net<'a> {
     }
 
     fn link_items(&self, l: usize) -> Vec<ItemId> {
-        self.items.iter().copied().filter(|i| self.j.scene.item(*i).is_some_and(|x| x.link == Some(l))).collect()
+        self.items.iter().copied().filter(|i| self.j.scene.item(*i).is_some_and(|x| x.links.contains(&l))).collect()
     }
 }
 
@@ -231,6 +223,55 @@ fn leg(j: &Judge, id: ItemId) -> Option<(usize, P, P)> {
     }
 }
 
+/// An arc track an item is.
+fn arc_of(j: &Judge, id: ItemId) -> Option<&crate::scene::RArc> {
+    match j.scene.item(id).map(|i| &i.what) {
+        Some(What::Arc(a)) => j.scene.copper.arcs.get(*a),
+        _ => None,
+    }
+}
+
+/// An arc track's length along its chords, mm.
+fn arc_length_mm(a: &crate::scene::RArc) -> f64 {
+    let c = pcbc_geom::arc::chords(a.start, a.mid, a.end);
+    c.pts.windows(2).map(|w| ((w[1].0 - w[0].0) as f64).hypot((w[1].1 - w[0].1) as f64)).sum::<f64>() / 1e6
+}
+
+/// The copper layer of a track's leg or an arc.
+fn line_layer(j: &Judge, id: ItemId) -> Option<usize> {
+    leg(j, id).map(|(t, _, _)| j.scene.copper.tracks[t].layer).or_else(|| arc_of(j, id).map(|a| a.layer))
+}
+
+/// A track or an arc as the width rules read it.
+struct Line {
+    id: String,
+    width: Nm,
+    layer: usize,
+    at: pcbc_model::Span,
+    /// The track, for a track (an arc is none).
+    track: Option<usize>,
+}
+
+/// The tracks and arcs some items are, each once.
+fn lines_of(j: &Judge, items: &[ItemId]) -> Vec<Line> {
+    let tracks: BTreeSet<usize> = items.iter().filter_map(|i| leg(j, *i).map(|x| x.0)).collect();
+    let mut out: Vec<Line> = tracks
+        .into_iter()
+        .map(|t| {
+            let tr = &j.scene.copper.tracks[t];
+            Line { id: tr.id.clone(), width: tr.width, layer: tr.layer, at: tr.at.clone(), track: Some(t) }
+        })
+        .collect();
+    out.extend(items.iter().filter_map(|i| arc_of(j, *i)).map(|a| Line {
+        id: a.id.clone(),
+        width: a.width,
+        layer: a.layer,
+        at: a.at.clone(),
+        track: None,
+    }));
+    out
+}
+
 /// Whether a point lies in a region, on a layer set.
 fn in_region(j: &Judge, p: (Nm, Nm), layers: u64, r: &Region) -> bool {
     match r {
@@ -244,36 +285,28 @@ fn in_region(j: &Judge, p: (Nm, Nm), layers: u64, r: &Region) -> bool {
     }
 }
 
-/// An item's end inside a region, and the direction it leaves in (None: a via or a pad, which has none).
-fn end_in(j: &Judge, id: ItemId, r: &Region) -> Option<Option<(Nm, Nm)>> {
-    let it = j.scene.item(id)?;
-    match &it.what {
-        What::Pad(k) => (*r == Region::Pad(j.scene.board.pads[*k].name())).then_some(None),
-        What::Via(v) => in_region(j, j.scene.copper.vias[*v].at_nm, it.layers, r).then_some(None),
-        What::Leg { .. } => {
-            let (_, a, b) = leg(j, id)?;
-            if in_region(j, a, it.layers, r) {
-                Some(Some((b.0 - a.0, b.1 - a.1)))
-            } else if in_region(j, b, it.layers, r) {
-                Some(Some((a.0 - b.0, a.1 - b.1)))
-            } else {
-                None
+/// Every contact of the touch lies inside the region: a pad's own touch is inside it; two pieces of copper meet
+/// inside a pad when their contacts reach no further than `TAU` outside its copper, and inside the tee disc when they
+/// lie within it. A fill, a filled drawing or another pad meets nothing inside a region.
+fn meets(j: &Judge, t: &Touch, r: &Region) -> bool {
+    match r {
+        Region::Pad(name) => {
+            let own = j.scene.pad_item.get(name).into_iter().flatten().any(|i| *i == t.a || *i == t.b);
+            if own || t.joint == Some(crate::links::Joint::Pad(name.clone())) {
+                return true;
             }
+            let pieces: Vec<Shape> = j
+                .scene
+                .pad_item
+                .get(name)
+                .into_iter()
+                .flatten()
+                .filter_map(|i| j.scene.item(*i))
+                .flat_map(|x| x.copper.clone())
+                .collect();
+            !t.contacts.is_empty() && t.contacts.iter().all(|c| c.depth_outside(&pieces) <= TAU as f64)
         }
-    }
-}
-
-fn same_direction(u: (Nm, Nm), v: (Nm, Nm)) -> bool {
-    let (ux, uy, vx, vy) = (i128::from(u.0), i128::from(u.1), i128::from(v.0), i128::from(v.1));
-    ux * vy - uy * vx == 0 && ux * vx + uy * vy > 0
-}
-
-/// The two pieces meet at the region: each has an end in it, and they leave in different directions.
-fn meets_at(j: &Judge, x: ItemId, y: ItemId, r: &Region) -> bool {
-    match (end_in(j, x, r), end_in(j, y, r)) {
-        (Some(Some(u)), Some(Some(v))) => !same_direction(u, v),
-        (Some(_), Some(_)) => true,
-        _ => false,
+        Region::Disc(c, rad) => !t.contacts.is_empty() && t.contacts.iter().all(|x| x.within(*c, *rad)),
     }
 }
 
@@ -283,7 +316,7 @@ fn allowed(j: &Judge, tees: &BTreeMap<usize, Region>, me: ItemId, other: ItemId)
     if !x.is_copper_decision() {
         return None;
     }
-    let l = x.link?;
+    let l = x.link()?;
     let spec = &j.numbers.links[l];
     let path = &j.numbers.paths[spec.path];
     if path.pour.is_some() {
@@ -292,7 +325,7 @@ fn allowed(j: &Judge, tees: &BTreeMap<usize, Region>, me: ItemId, other: ItemId)
     let y = j.scene.item(other)?;
     let (o_link, o_pad) = match &y.what {
         What::Pad(k) => (None, Some(j.scene.board.pads[*k].name())),
-        _ => (y.link, None),
+        _ => (y.link(), None),
     };
     let pads = |names: &[String]| names.iter().map(|n| Region::Pad(n.clone())).collect::<Vec<_>>();
     let tee = spec.tee.as_ref().and_then(|_| tees.get(&l).cloned());
@@ -398,7 +431,7 @@ fn tees(j: &Judge, net: &Net<'_>, facts: &mut Vec<Fact>) -> BTreeMap<usize, Regi
             let mut s = BTreeSet::new();
             for i in &net.items {
                 if let (Some(it), Some((track, _, _))) = (j.scene.item(*i), leg(j, *i)) {
-                    if it.link.is_some_and(|l| links.contains(&l)) {
+                    if it.links.iter().any(|l| links.contains(l)) {
                         let tr = &j.scene.copper.tracks[track];
                         s.insert(tr.pts[0]);
                         s.insert(*tr.pts.last().expect("two points"));
@@ -419,13 +452,26 @@ fn tees(j: &Judge, net: &Net<'_>, facts: &mut Vec<Fact>) -> BTreeMap<usize, Regi
         }
         hit.sort();
         let Some(p) = hit.first().copied() else { continue };
-        // The tee point within the station's span of every pad's centre (owner, 2026-10-18).
-        for pad in &t.pads {
-            if let Some(c) = j.scene.pad(pad).map(|x| x.at) {
-                let (dx, dy) = (i128::from(p.0 - c.0), i128::from(p.1 - c.1));
-                if dx * dx + dy * dy > i128::from(t.span) * i128::from(t.span) {
-                    let d = ((dx * dx + dy * dy) as f64).sqrt();
-                    facts.push(
+        span(j, t, p, facts);
+        let copper = net.items.iter().copied().filter(|i| {
+            j.scene.item(*i).is_some_and(|x| x.links.iter().any(|l| t.leads.contains(l) || t.trunks.contains(l)))
+        });
+        let radius = crate::links::disc_at(j, t, p, copper);
+        for l in t.leads.iter().chain(t.trunks.iter()) {
+            out.insert(*l, Region::Disc(p, radius));
+        }
+    }
+    out
+}
+
+/// The tee point stands within the station's span of every pad's centre (owner, 2026-10-18).
+fn span(j: &Judge, t: &crate::numbers::TeeSpec, p: (Nm, Nm), facts: &mut Vec<Fact>) {
+    for pad in &t.pads {
+        if let Some(c) = j.scene.pad(pad).map(|x| x.at) {
+            let (dx, dy) = (i128::from(p.0 - c.0), i128::from(p.1 - c.1));
+            if dx * dx + dy * dy > i128::from(t.span) * i128::from(t.span) {
+                let d = ((dx * dx + dy * dy) as f64).sqrt();
+                facts.push(
                         Fact::error(
                             "judge.tee",
                             format!(
@@ -441,19 +487,15 @@ fn tees(j: &Judge, net: &Net<'_>, facts: &mut Vec<Fact>) -> BTreeMap<usize, Regi
                         .number("required", q_mm(mm(t.span)))
                         .items([t.station.clone(), pad.clone()]),
                     );
-                }
             }
         }
-        for l in t.leads.iter().chain(t.trunks.iter()) {
-            out.insert(*l, Region::Disc(p, t.radius));
-        }
     }
-    out
 }
 
-/// Judge one net.
-pub fn judge(j: &Judge, net_name: &str) -> NetResult {
-    let net = Net::new(j, net_name);
+/// Judge one net on its contact graph; `inferred` is the attribution of a board whose links were inferred
+/// (`crate::links`), None for pcbc's own copper, whose lines write their links.
+pub fn judge(j: &Judge, net_name: &str, g: &Graph, inferred: Option<&Attribution>) -> NetResult {
+    let net = Net::new(j, net_name, g);
     let mut r = NetResult::default();
     let n = &j.numbers;
     let on = |f: Fact, ids: &[ItemId]| -> Fact {
@@ -467,18 +509,60 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
         }
         f
     };
-    let tee_regions = tees(j, &net, &mut r.facts);
-    for f in r.facts.clone() {
-        for t in n.tees.iter().filter(|t| t.net == net_name && f.items.first() == Some(&t.station)) {
-            for l in t.leads.iter().chain(t.trunks.iter()) {
-                r.broke(&n.paths[n.links[*l].path].req.clone(), Property::Topology, &f);
+    let tee_regions = match inferred {
+        None => {
+            let regions = tees(j, &net, &mut r.facts);
+            for f in r.facts.clone() {
+                for t in n.tees.iter().filter(|t| t.net == net_name && f.items.first() == Some(&t.station)) {
+                    for l in t.leads.iter().chain(t.trunks.iter()) {
+                        r.broke(&n.paths[n.links[*l].path].req.clone(), Property::Topology, &f);
+                    }
+                }
             }
+            regions
         }
-    }
-    // The junction rules, over every touch of two pieces of the net.
-    for &(x, y) in &net.touch {
+        Some(a) => {
+            for (ls, f) in &a.facts {
+                for l in ls {
+                    r.broke(&n.paths[n.links[*l].path].req.clone(), Property::Topology, f);
+                }
+                r.facts.push(f.clone());
+            }
+            let mut regions = BTreeMap::new();
+            for (ti, point) in &a.tees {
+                if let Some(p) = point {
+                    let t = &n.tees[*ti];
+                    let before = r.facts.len();
+                    span(j, t, p.at, &mut r.facts);
+                    let added: Vec<Fact> = r.facts[before..].to_vec();
+                    for f in added {
+                        for l in t.leads.iter().chain(t.trunks.iter()) {
+                            r.broke(&n.paths[n.links[*l].path].req.clone(), Property::Topology, &f);
+                        }
+                    }
+                    for l in t.leads.iter().chain(t.trunks.iter()) {
+                        regions.insert(*l, Region::Disc(p.at, p.radius));
+                    }
+                }
+            }
+            r.tees = a.tees.clone();
+            r.shared = a.shared.clone();
+            regions
+        }
+    };
+    // The junction rules, over every touch of two pieces of the net. A piece carrying two links is the inference's
+    // one finding (`judge.junction`, one piece carries two links' current), and so are the pieces branching where it
+    // does; a piece of one link is judged here.
+    let shared = |i: ItemId| j.scene.item(i).is_some_and(|x| x.links.len() > 1);
+    let branch = |t: &Touch| t.joint.clone().filter(|k| matches!(k, Joint::Point(_) | Joint::Via(_)));
+    let shared_at: Vec<Joint> = g.touches.iter().filter(|t| shared(t.a) || shared(t.b)).filter_map(branch).collect();
+    for t in &g.touches {
+        let (x, y) = (t.a, t.b);
         let (ix, iy) = (j.scene.item(x).expect("live"), j.scene.item(y).expect("live"));
         if !ix.is_copper_decision() && !iy.is_copper_decision() {
+            continue;
+        }
+        if shared(x) || shared(y) || !ix.links.is_disjoint(&iy.links) || branch(t).is_some_and(|k| shared_at.contains(&k)) {
             continue;
         }
         let (ax, ay) = (allowed(j, &tee_regions, x, y), allowed(j, &tee_regions, y, x));
@@ -487,18 +571,22 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
             (Some(a), None) | (None, Some(a)) => a.clone(),
             (Some(a), Some(b)) => a.iter().filter(|r| b.contains(r)).cloned().collect(),
         };
-        if regions.iter().any(|reg| meets_at(j, x, y, reg)) {
+        if regions.iter().any(|reg| meets(j, t, reg)) {
             continue;
         }
         // Named in a fixed order (by name), so the finding does not depend on which piece was laid first.
         let (x, y) = if j.scene.name(x) <= j.scene.name(y) { (x, y) } else { (y, x) };
         let (ix, iy) = (j.scene.item(x).expect("live"), j.scene.item(y).expect("live"));
-        let who = |i: &crate::scene::Item| i.link.map(|l| n.links[l].key.to_string()).unwrap_or_else(|| "copper of no link".into());
+        let who = |i: &crate::scene::Item| {
+            i.link().map(|l| n.links[l].key.to_string()).unwrap_or_else(|| "copper of no link".into())
+        };
         let wheres: Vec<String> = regions
             .iter()
             .map(|g| match g {
                 Region::Pad(p) => p.clone(),
-                Region::Disc(c, rad) => format!("the tee disc at ({}, {}) r {} mm", mm_text(c.0), mm_text(c.1), mm_text(*rad)),
+                Region::Disc(c, rad) => {
+                    format!("the tee disc at ({}, {}) r {} mm", mm_text(c.0), mm_text(c.1), mm_text(*rad))
+                }
             })
             .collect();
         let f = Fact::error(
@@ -513,7 +601,7 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
             ),
         );
         for it in [ix, iy] {
-            if let Some(l) = it.link {
+            if let Some(l) = it.link() {
                 r.broke(&n.paths[n.links[l].path].req.clone(), Property::Topology, &f);
             }
         }
@@ -524,12 +612,19 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
         for p in net.pad_items(&t.pads) {
             let pname = j.scene.name(p);
             for &(a, b) in &net.touch {
-                let other = if a == p { b } else if b == p { a } else { continue };
+                let other = if a == p {
+                    b
+                } else if b == p {
+                    a
+                } else {
+                    continue;
+                };
                 let Some(o) = j.scene.item(other) else { continue };
-                if !o.is_copper_decision() {
+                if !o.is_copper_decision() || o.links.len() > 1 {
                     continue;
                 }
-                let own_lead = o.link.is_some_and(|l| n.links[l].role == Role::Lead && n.links[l].from.contains(&pname));
+                let own_lead =
+                    o.link().is_some_and(|l| n.links[l].role == Role::Lead && n.links[l].from.contains(&pname));
                 if !own_lead {
                     let f = on(
                         Fact::error(
@@ -557,14 +652,20 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
         let spec = &n.links[l];
         let path = &n.paths[spec.path];
         let mine = net.link_items(l);
-        let joined = joined(j, &net, l, spec);
+        let state = match inferred {
+            Some(a) => a.state.get(&l).cloned().unwrap_or(State::Open),
+            None if joined(j, &net, l, spec) => State::Joined,
+            None => State::Open,
+        };
+        let joined = state == State::Joined;
         // The copper's length: its legs, and each via's barrel between the layers the link's copper leaves it on
         // (KiCad's via length, docs/rust-architecture.md §24.5).
         let tracks: f64 = mine
             .iter()
             .filter_map(|i| leg(j, *i))
             .map(|(_, a, b)| (((b.0 - a.0) as f64).powi(2) + ((b.1 - a.1) as f64).powi(2)).sqrt() / 1e6)
-            .sum();
+            .sum::<f64>()
+            + mine.iter().filter_map(|i| arc_of(j, *i)).map(arc_length_mm).sum::<f64>();
         let barrels: f64 = mine
             .iter()
             .filter(|i| matches!(j.scene.item(**i).map(|x| &x.what), Some(What::Via(_))))
@@ -572,9 +673,17 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
                 let layers: Vec<usize> = net
                     .touch
                     .iter()
-                    .filter_map(|&(a, b)| if a == *v { Some(b) } else if b == *v { Some(a) } else { None })
-                    .filter(|o| j.scene.item(*o).is_some_and(|x| x.link == Some(l)))
-                    .filter_map(|o| leg(j, o).map(|(t, _, _)| j.scene.copper.tracks[t].layer))
+                    .filter_map(|&(a, b)| {
+                        if a == *v {
+                            Some(b)
+                        } else if b == *v {
+                            Some(a)
+                        } else {
+                            None
+                        }
+                    })
+                    .filter(|o| j.scene.item(*o).is_some_and(|x| x.links.contains(&l)))
+                    .filter_map(|o| line_layer(j, o))
                     .collect();
                 match (layers.iter().min(), layers.iter().max()) {
                     (Some(a), Some(b)) => n.barrel(*a, *b),
@@ -605,27 +714,36 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
                 vias_per_change: spec.vias_per_change,
                 one_via_drill_mm: spec.one_via_drill.map(mm),
                 via_mm: (mm(n.fab.via_drill), mm(n.fab.via_diameter)),
-                vias_left: if !path.vias_allowed { Some(0) } else { path.vias_max.map(|m| i64::from(m) - i64::from(used)) },
+                vias_left: if !path.vias_allowed {
+                    Some(0)
+                } else {
+                    path.vias_max.map(|m| i64::from(m) - i64::from(used))
+                },
                 pieces: 0,
                 nearest: near,
             };
+            if matches!(state, State::Order(_)) {
+                // The inference said it: its copper passes the stations out of order (`judge.order`).
+                r.open.push(o);
+                continue;
+            }
             let f = Fact::error(
-                    "judge.open",
-                    format!(
-                        "{} ({}, {} of {}) is open: its copper does not join {}",
-                        spec.key,
-                        net_name,
-                        spec.role.word(),
-                        path.req,
-                        match spec.role {
-                            Role::Lead => format!("its pad to the tee of {}", spec.tee.clone().unwrap_or_default()),
-                            Role::Trunk => format!("the tee of {} to its station", spec.tee.clone().unwrap_or_default()),
-                            Role::Link => "its two stations".to_string(),
-                        }
-                    ),
-                )
-                .req(&path.req)
-                .items([spec.key.to_string()]);
+                "judge.open",
+                format!(
+                    "{} ({}, {} of {}) is open: its copper does not join {}",
+                    spec.key,
+                    net_name,
+                    spec.role.word(),
+                    path.req,
+                    match spec.role {
+                        Role::Lead => format!("its pad to the tee of {}", spec.tee.clone().unwrap_or_default()),
+                        Role::Trunk => format!("the tee of {} to its station", spec.tee.clone().unwrap_or_default()),
+                        Role::Link => "its two stations".to_string(),
+                    }
+                ),
+            )
+            .req(&path.req)
+            .items([spec.key.to_string()]);
             r.broke(&path.req.clone(), Property::Topology, &f);
             r.facts.push(f);
             r.open.push(o);
@@ -647,15 +765,19 @@ pub fn judge(j: &Judge, net_name: &str) -> NetResult {
         }
     }
     // Off-path copper at the fab's floor (direction §5b: a branch no path names is the class floor).
-    let off: BTreeSet<usize> =
-        net.items.iter().filter(|i| j.scene.item(**i).is_some_and(|x| x.link.is_none())).filter_map(|i| leg(j, *i).map(|x| x.0)).collect();
-    for t in off {
-        let tr = &j.scene.copper.tracks[t];
+    let off: Vec<ItemId> =
+        net.items.iter().copied().filter(|i| j.scene.item(*i).is_some_and(|x| x.links.is_empty())).collect();
+    for tr in lines_of(j, &off) {
         if tr.width < n.fab.track_min {
             r.facts.push(
                 Fact::error(
                     "judge.width",
-                    format!("{} is {} mm wide, under the fab's narrowest track {} mm", tr.id, mm_text(tr.width), mm_text(n.fab.track_min)),
+                    format!(
+                        "{} is {} mm wide, under the fab's narrowest track {} mm",
+                        tr.id,
+                        mm_text(tr.width),
+                        mm_text(n.fab.track_min)
+                    ),
                 )
                 .at(Some(tr.at.clone()))
                 .items([tr.id.clone()])
@@ -793,9 +915,7 @@ fn joined(j: &Judge, net: &Net<'_>, l: usize, spec: &LinkSpec) -> bool {
 /// Each track of the link at its width on its layer (within the impedance band), or a legal neck; only on its layers.
 fn widths(j: &Judge, net: &Net<'_>, l: usize, spec: &LinkSpec, facts: &mut Vec<Fact>) {
     let n = &j.numbers;
-    let tracks: BTreeSet<usize> = net.link_items(l).iter().filter_map(|i| leg(j, *i).map(|x| x.0)).collect();
-    for t in tracks {
-        let tr = &j.scene.copper.tracks[t];
+    for tr in lines_of(j, &net.link_items(l)) {
         let layer = &n.copper[tr.layer];
         let Some(w) = spec.widths.get(layer) else {
             facts.push(
@@ -829,7 +949,11 @@ fn widths(j: &Judge, net: &Net<'_>, l: usize, spec: &LinkSpec, facts: &mut Vec<F
         if tr.width >= min {
             continue;
         }
-        match neck(j, net, l, spec, t, min) {
+        let as_neck = match tr.track {
+            Some(t) => neck(j, net, l, spec, t, min),
+            None => Err("an arc track is no pad neck".to_string()),
+        };
+        match as_neck {
             Ok(why) => facts.push(
                 Fact::note("judge.neck", format!("{} is a pad neck of link {}: {why}", tr.id, spec.key)).at(Some(tr.at.clone())).items([tr.id.clone()]),
             ),
@@ -856,7 +980,7 @@ fn widths(j: &Judge, net: &Net<'_>, l: usize, spec: &LinkSpec, facts: &mut Vec<F
 
 /// A narrower track of a link is a neck (owner decision 1, direction §5b): one end inside a station pad of the link, at
 /// most the pad's width across its leg, at most 1 mm past the pad, its other end in the link's full-width copper, a
-/// via of the net, or the net's plane.
+/// via of the net, or the net's plane (a saved fill of the net on its layer, or on pcbc's own copper a declared one).
 fn neck(j: &Judge, net: &Net<'_>, l: usize, spec: &LinkSpec, t: usize, min: Nm) -> Result<String, String> {
     let tr = &j.scene.copper.tracks[t];
     let layers = 1u64 << tr.layer;
@@ -880,16 +1004,27 @@ fn neck(j: &Judge, net: &Net<'_>, l: usize, spec: &LinkSpec, t: usize, min: Nm) 
             // Its far end in the link's full-width copper, a via of the net, or the net's plane.
             let full = net.items.iter().any(|i| {
                 let Some(it) = j.scene.item(*i) else { return false };
-                let ok = match &it.what {
-                    What::Via(_) => true,
+                match &it.what {
+                    What::Via(_) => it.copper.iter().any(|s| s.contains(far)),
                     What::Leg { track, .. } => {
-                        *track != t && it.link == Some(l) && j.scene.copper.tracks[*track].width >= min && it.layers & layers != 0
+                        *track != t
+                            && it.links.contains(&l)
+                            && j.scene.copper.tracks[*track].width >= min
+                            && it.layers & layers != 0
+                            && it.copper.iter().any(|s| s.contains(far))
                     }
-                    What::Pad(_) => false,
-                };
-                ok && it.copper.iter().any(|s| s.contains(far))
+                    What::Arc(a) => {
+                        it.links.contains(&l)
+                            && j.scene.copper.arcs[*a].width >= min
+                            && it.layers & layers != 0
+                            && it.join.iter().flatten().any(|s| s.contains(far))
+                    }
+                    // The net's pour as KiCad saved it.
+                    What::Fill(_) => it.layers & layers != 0 && it.area.as_ref().is_some_and(|r| r.contains(far)),
+                    What::Pad(_) | What::Drawing(_) => false,
+                }
             });
-            let pour = j.numbers.plane(&spec.net).iter().any(|p| j.numbers.layer(p) == Some(tr.layer));
+            let pour = !j.inferred && j.numbers.plane(&spec.net).iter().any(|p| j.numbers.layer(p) == Some(tr.layer));
             if full || pour {
                 return Ok(format!("{} mm past {pad}, at most its {} mm across", pcbc_model::num::round_to(past, 3), mm_text(wide as Nm)));
             }
@@ -918,7 +1053,7 @@ fn via_changes(j: &Judge, net: &Net<'_>, l: usize, spec: &LinkSpec, facts: &mut 
             .filter_map(|&(a, b)| if a == v { Some(b) } else if b == v { Some(a) } else { None })
             .filter_map(|o| {
                 let it = j.scene.item(o)?;
-                (it.link == Some(l)).then_some(())?;
+                it.links.contains(&l).then_some(())?;
                 leg(j, o).map(|(t, _, _)| (j.scene.copper.tracks[t].layer, t))
             })
             .collect()

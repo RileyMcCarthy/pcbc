@@ -1,15 +1,21 @@
-//! The judge (docs/rust-architecture.md §24.4): every rule over the scene, findings kept by what they name, so an edit
-//! re-judges only what it touches. A full judgement is the incremental one from an empty board: pads first, then each
-//! copper item against what is already there, then every net's rules; an edit removes the findings that name a removed
-//! item, judges each added item against its neighbours, and re-runs the net rules of the nets it touches only.
+//! The judge (docs/rust-architecture.md §24.4, §25.5): every rule over the scene, findings kept by what they name, so
+//! an edit re-judges only what it touches. A full judgement is the incremental one from an empty board: pads, fills
+//! and drawings first, then each copper item against what is already there, then every net's rules; an edit removes
+//! the findings that name a removed item, judges each added item against its neighbours, and re-runs the net rules of
+//! the nets it touches only.
+//!
+//! Two boards are judged. pcbc's own (`Judge::new`): its copper lines write their links. A board a model edited in
+//! KiCad (`Judge::inferred`): no line writes a link, so each net's links are inferred from its copper (`crate::links`)
+//! before its rules run, and again whenever an edit touches it.
 
+use crate::board::Board;
+use crate::links::{self, Graph};
 use crate::numbers::{finish_tees, Numbers};
-use crate::scene::{resolve, Copper, HoleKind, Item, ItemId, RTrack, RVia, Scene, What};
+use crate::scene::{resolve, Copper, HoleKind, Item, ItemId, Links, RArc, RTrack, RVia, Scene, What};
 use crate::topology::{self, NetResult};
 use pcbc_geom::exact::runs_inside;
-use pcbc_geom::Shape;
 use pcbc_model::compiled::Compiled;
-use pcbc_model::layout::{mm_text, LayoutCore, Nm, KeepoutWord, OUTLINE_STROKE};
+use pcbc_model::layout::{mm_text, KeepoutWord, LayoutCore, Nm};
 use pcbc_model::num::Quantity;
 use pcbc_model::placed::PlacedBoard;
 use pcbc_model::{Design, Fact, Unit};
@@ -25,6 +31,7 @@ pub struct Change {
     pub remove: Vec<String>,
     pub tracks: Vec<RTrack>,
     pub vias: Vec<RVia>,
+    pub arcs: Vec<RArc>,
 }
 
 /// The judge over one board.
@@ -40,6 +47,8 @@ pub struct Judge {
     pub nets: BTreeMap<String, NetResult>,
     /// What resolving the core's lines found.
     pub resolve: Vec<Fact>,
+    /// The links are inferred from the copper (a board a model edited), not written.
+    pub inferred: bool,
     /// How far a rule reaches past an item's box: the largest number any rule asks.
     radius: Nm,
 }
@@ -50,16 +59,6 @@ fn q_mm(v: f64) -> Quantity {
 
 fn deg(v: f64) -> Quantity {
     Quantity { value: pcbc_model::num::round_to(v, 6), unit: Unit::Deg }
-}
-
-/// The least gap over two items' shapes, nm (a report).
-fn least_gap(a: &[Shape], b: &[Shape]) -> f64 {
-    a.iter().flat_map(|x| b.iter().map(move |y| x.gap(y))).fold(f64::INFINITY, f64::min)
-}
-
-/// Some shape of `a` is nearer some shape of `b` than `c` (exact).
-fn closer(a: &[Shape], b: &[Shape], c: Nm) -> bool {
-    a.iter().any(|x| b.iter().any(|y| x.gap_cmp(y, c) == Ordering::Less))
 }
 
 /// A leg's direction as an octant index 0..8, when it is one (dx, dy on integer nm).
@@ -99,21 +98,49 @@ impl Judge {
     /// As `new`, with the index's bin `cell` (an engine parameter).
     pub fn with_cell(design: &Design, compiled: Option<&Compiled>, placed: &PlacedBoard, core: &LayoutCore, cell: Nm) -> Judge {
         let directions = core.angles.as_ref().map(|a| a.reduced()).unwrap_or_default();
-        let mut numbers = Numbers::of(design, compiled, &directions);
-        let centres: BTreeMap<String, (Nm, Nm)> = placed.pads.iter().map(|p| (p.name(), p.at)).collect();
-        finish_tees(&mut numbers, &|p| centres.get(p).copied());
+        let numbers = Numbers::of(design, compiled, &directions);
         let nets: BTreeSet<String> = design.nets.iter().map(|n| n.name.clone()).collect();
         let (copper, facts) = resolve(&core.tracks, &core.vias, &nets, &numbers);
-        Judge::build(numbers, placed, copper, facts, cell)
+        Judge::build(numbers, &Board::placed(placed), copper, facts, cell, false)
     }
 
-    /// Judge resolved copper on a placed board.
-    pub fn build(numbers: Numbers, placed: &PlacedBoard, copper: Copper, resolve: Vec<Fact>, cell: Nm) -> Judge {
-        let scene = Scene::new(placed, &numbers, cell);
+    /// Judge a board a model edited (`crate::read`): its copper writes no links, so they are inferred.
+    pub fn inferred(numbers: Numbers, board: &Board, copper: Copper, cell: Nm) -> Judge {
+        Judge::build(numbers, board, copper, Vec::new(), cell, true)
+    }
+
+    /// Judge resolved copper on a board; `inferred`: infer the links rather than read them from the copper.
+    pub fn build(
+        mut numbers: Numbers,
+        board: &Board,
+        copper: Copper,
+        resolve: Vec<Fact>,
+        cell: Nm,
+        inferred: bool,
+    ) -> Judge {
+        let centres: BTreeMap<String, (Nm, Nm)> = board.pads.iter().map(|p| (p.name(), p.at)).collect();
+        finish_tees(&mut numbers, &|p| centres.get(p).copied());
+        let scene = Scene::new(board, &numbers, cell);
         let radius = numbers.reach;
-        let mut j = Judge { numbers, scene, pair: BTreeMap::new(), item: BTreeMap::new(), nets: BTreeMap::new(), resolve, radius };
-        let change = Change { remove: Vec::new(), tracks: copper.tracks, vias: copper.vias };
-        j.add(change.tracks, change.vias);
+        let mut j = Judge {
+            numbers,
+            scene,
+            pair: BTreeMap::new(),
+            item: BTreeMap::new(),
+            nets: BTreeMap::new(),
+            resolve,
+            inferred,
+            radius,
+        };
+        // The board's own copper (fills, drawings) against everything near it.
+        let fixed: Vec<ItemId> = (0..j.scene.items.len())
+            .filter(|i| matches!(j.scene.item(*i).map(|x| &x.what), Some(What::Fill(_) | What::Drawing(_))))
+            .collect();
+        for id in fixed {
+            j.judge_item(id);
+            j.judge_pairs(id);
+        }
+        j.add(copper.tracks, copper.vias, copper.arcs);
         let all: Vec<String> = j.scene.by_net.keys().cloned().collect();
         for net in all {
             j.judge_net(&net);
@@ -136,14 +163,15 @@ impl Judge {
         }
         touched.extend(change.tracks.iter().map(|t| t.net.clone()));
         touched.extend(change.vias.iter().map(|v| v.net.clone()));
-        self.add(change.tracks, change.vias);
+        touched.extend(change.arcs.iter().map(|a| a.net.clone()));
+        touched.remove("");
+        self.add(change.tracks, change.vias, change.arcs);
         for net in touched {
             self.judge_net(&net);
         }
     }
 
-    fn add(&mut self, tracks: Vec<RTrack>, vias: Vec<RVia>) {
-        let layers = self.numbers.copper.len();
+    fn add(&mut self, tracks: Vec<RTrack>, vias: Vec<RVia>, arcs: Vec<RArc>) {
         for t in tracks {
             let ids = self.scene.add_track(t);
             for (k, id) in ids.iter().enumerate() {
@@ -155,14 +183,30 @@ impl Judge {
             }
         }
         for v in vias {
-            let id = self.scene.add_via(v, layers);
+            let id = self.scene.add_via(v);
+            self.judge_item(id);
+            self.judge_pairs(id);
+        }
+        for a in arcs {
+            let id = self.scene.add_arc(a);
             self.judge_item(id);
             self.judge_pairs(id);
         }
     }
 
     fn judge_net(&mut self, net: &str) {
-        let r = topology::judge(self, net);
+        let g = Graph::of(self, net);
+        let attribution = self.inferred.then(|| links::infer(self, net, &g));
+        if let Some(a) = &attribution {
+            for &i in &g.items {
+                if self.scene.item(i).is_some_and(Item::is_copper_decision)
+                    || matches!(self.scene.item(i).map(|x| &x.what), Some(What::Fill(_) | What::Drawing(_)))
+                {
+                    self.scene.set_links(i, a.links.get(&i).cloned().unwrap_or_else(Links::new));
+                }
+            }
+        }
+        let r = topology::judge(self, net, &g, attribution.as_ref());
         self.nets.insert(net.to_string(), r);
     }
 
@@ -211,46 +255,78 @@ impl Judge {
     fn judge_item(&mut self, id: ItemId) {
         let Some(it) = self.scene.item(id).cloned() else { return };
         let mut found: Vec<(&'static str, Fact)> = Vec::new();
-        // The edge: copper and holes the fab's edge clearance inside the outline, from the stroke's edge.
-        if let Some(o) = self.scene.board.outline {
-            let d = self.numbers.fab.edge + OUTLINE_STROKE / 2;
-            let inner = o.grown(-d);
-            if !inner.contains(&it.bbox) {
-                let gap = [it.bbox.x0 - o.x0, o.x1 - it.bbox.x1, it.bbox.y0 - o.y0, o.y1 - it.bbox.y1].into_iter().min().unwrap_or(0) - OUTLINE_STROKE / 2;
-                found.push((
-                    "judge.edge",
-                    self.on(
-                        Fact::error(
-                            "judge.edge",
-                            format!(
-                                "{} reaches {} mm from the board edge (its stroke's edge, as KiCad measures); the fab keeps copper {} mm inside",
-                                self.scene.name(id),
-                                mm_text(gap),
-                                mm_text(self.numbers.fab.edge)
-                            ),
-                        )
-                        .number("measured", q_mm(gap as f64))
-                        .number("required", q_mm(self.numbers.fab.edge as f64)),
-                        &[id],
-                    ),
-                ));
+        // The edge: copper and holes inside the outline, the fab's edge clearance from every edge's stroke (as KiCad
+        // measures).
+        if let Some(o) = &self.scene.board.outline {
+            let c = self.numbers.fab.edge;
+            let probe = it
+                .copper
+                .first()
+                .map(|s| s.core.points()[0])
+                .or_else(|| it.area.as_ref().and_then(|r| r.rings().first().map(|x| x[0])))
+                .or_else(|| it.hole.as_ref().map(|h| h.shape.core.points()[0]));
+            let inside = probe.is_none_or(|p| o.region.contains(p));
+            let near = o.near(&it.bbox.grown(c));
+            let hole = it.hole.as_ref().map(|h| &h.shape);
+            let close: Vec<(usize, f64)> = near
+                .iter()
+                .filter(|(_, s)| it.closer_than(s, c) || hole.is_some_and(|h| h.gap_cmp(s, c) == Ordering::Less))
+                .map(|(e, s)| (*e, it.gap_to(s).min(hole.map_or(f64::INFINITY, |h| h.gap(s)))))
+                .collect();
+            if !inside || !close.is_empty() {
+                let gap = close.iter().map(|x| x.1).fold(f64::INFINITY, f64::min);
+                let exact = close.iter().all(|(e, _)| o.edges[*e].exact) && it.exact;
+                let f = if inside {
+                    Fact::error(
+                        "judge.edge",
+                        format!(
+                            "{} reaches {} mm from the board edge (its stroke's edge, as KiCad measures){}; the fab keeps copper {} mm inside",
+                            self.scene.name(id),
+                            mm_text(gap.floor() as Nm),
+                            if exact { "" } else { " (a lower bound: an arc edge is read along chords that hold it)" },
+                            mm_text(c)
+                        ),
+                    )
+                    .number("measured", q_mm(gap))
+                    .number("required", q_mm(c as f64))
+                } else {
+                    Fact::error(
+                        "judge.edge",
+                        format!(
+                            "{} lies outside the board outline; the fab keeps copper {} mm inside",
+                            self.scene.name(id),
+                            mm_text(c)
+                        ),
+                    )
+                    .number("required", q_mm(c as f64))
+                };
+                found.push(("judge.edge", self.on(f, &[id])));
             }
         }
         // Rule areas: a track or via where the area's words forbid it, on its layers.
-        let word = if matches!(it.what, What::Via(_)) { KeepoutWord::Vias } else { KeepoutWord::Tracks };
-        for k in &self.scene.board.keepouts {
-            if !k.no.contains(&word) {
+        let word = match it.what {
+            What::Via(_) => Some(KeepoutWord::Vias),
+            What::Leg { .. } | What::Arc(_) => Some(KeepoutWord::Tracks),
+            _ => None,
+        };
+        for k in &self.scene.board.rule_areas {
+            if !word.is_some_and(|w| k.no.contains(&w)) {
                 continue;
             }
-            let on = (0..self.numbers.copper.len()).any(|l| it.on(l) && (k.layers.is_empty() || k.layers.iter().any(|x| *x == self.numbers.copper[l])));
-            let area = Shape::poly(vec![(k.rect.x0, k.rect.y0), (k.rect.x1, k.rect.y0), (k.rect.x1, k.rect.y1), (k.rect.x0, k.rect.y1)], 0);
-            if on && it.copper.iter().any(|s| s.overlaps(&area)) {
+            let on = (0..self.numbers.copper.len())
+                .any(|l| it.on(l) && (k.layers.is_empty() || k.layers.iter().any(|x| *x == self.numbers.copper[l])));
+            if on && it.copper.iter().any(|s| k.region.gap_cmp(s, 0) == Ordering::Less) {
                 found.push((
                     "judge.keepout",
                     self.on(
                         Fact::error(
                             "judge.keepout",
-                            format!("{} is inside the rule area {:?}, which allows no {} there", self.scene.name(id), k.name, word.word()),
+                            format!(
+                                "{} is inside the rule area {:?}, which allows no {} there",
+                                self.scene.name(id),
+                                k.name,
+                                word.map(KeepoutWord::word).unwrap_or_default()
+                            ),
                         )
                         .related(k.at.clone()),
                         &[id],
@@ -308,7 +384,29 @@ impl Judge {
                     found.push(("judge.via", self.on(Fact::error("judge.via", format!("{}: {}", v.id, short.join("; "))), &[id])));
                 }
             }
-            What::Pad(_) => {}
+            What::Arc(a) => {
+                let a = &self.scene.copper.arcs[*a];
+                found.push((
+                    "judge.angle",
+                    self.on(
+                        Fact::error(
+                            "judge.angle",
+                            format!(
+                                "{} is an arc track from ({}, {}) through ({}, {}) to ({}, {}): every leg is exactly horizontal, vertical or 45 degrees (direction §0.7), and an arc is none",
+                                a.id,
+                                mm_text(a.start.0),
+                                mm_text(a.start.1),
+                                mm_text(a.mid.0),
+                                mm_text(a.mid.1),
+                                mm_text(a.end.0),
+                                mm_text(a.end.1)
+                            ),
+                        ),
+                        &[id],
+                    ),
+                ));
+            }
+            What::Pad(_) | What::Fill(_) | What::Drawing(_) => {}
         }
         for (code, f) in found {
             self.item.insert((code, id), f);
@@ -371,7 +469,7 @@ impl Judge {
         let same = x.net.is_some() && x.net == y.net;
         let pad = matches!(x.what, What::Pad(_)) || matches!(y.what, What::Pad(_));
         let lower = if x.exact && y.exact { "" } else { " (a lower bound: a pad's copper is drawn as a superset)" };
-        if !same && !x.copper.is_empty() && !y.copper.is_empty() && common != 0 {
+        if !same && x.has_copper() && y.has_copper() && common != 0 {
             // Copper to another net's copper, on each layer both are on.
             let floor = if pad { n.fab.pad_track } else { n.fab.clearance_min };
             let mut worst: Option<(f64, Nm, String, usize)> = None;
@@ -383,8 +481,8 @@ impl Judge {
                     (Some(p), Some(q)) => n.clearance(p, q, l, floor),
                     _ => (floor, "the fab's floor for these items (a pad on no net)".to_string(), false),
                 };
-                if closer(&x.copper, &y.copper, c) {
-                    let g = least_gap(&x.copper, &y.copper);
+                if x.closer(y, c) {
+                    let g = x.gap(y);
                     if worst.as_ref().is_none_or(|w| g - (c as f64) < w.0 - (w.1 as f64)) {
                         worst = Some((g, c, why, l));
                     }
@@ -413,7 +511,12 @@ impl Judge {
         for (h, hid, cu, cid) in [(&x.hole, a, y, b), (&y.hole, b, x, a)] {
             let Some(h) = h else { continue };
             let other_net = h.kind == HoleKind::Npth || !(x.net.is_some() && x.net == y.net);
-            if !other_net || cu.copper.is_empty() || (pad && matches!(cu.what, What::Pad(_)) && matches!(self.scene.item(hid).map(|i| &i.what), Some(What::Pad(_)))) {
+            if !other_net
+                || !cu.has_copper()
+                || (pad
+                    && matches!(cu.what, What::Pad(_))
+                    && matches!(self.scene.item(hid).map(|i| &i.what), Some(What::Pad(_))))
+            {
                 continue;
             }
             let c = match h.kind {
@@ -421,8 +524,8 @@ impl Judge {
                 HoleKind::Pth => n.fab.pth_hole,
                 HoleKind::Npth => n.fab.npth_hole,
             };
-            if closer(std::slice::from_ref(&h.shape), &cu.copper, c) {
-                let g = least_gap(std::slice::from_ref(&h.shape), &cu.copper);
+            if cu.closer_than(&h.shape, c) {
+                let g = cu.gap_to(&h.shape);
                 let f = Fact::error(
                     "judge.hole",
                     format!(

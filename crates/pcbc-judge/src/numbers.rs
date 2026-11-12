@@ -120,7 +120,12 @@ pub struct TeeSpec {
     pub trunks: Vec<usize>,
     /// The largest distance between two of its pad centres, nm (owner, 2026-10-18: the tee point within it of each).
     pub span: Nm,
-    /// The disc around the tee point where leads and trunk may meet, nm (derived, §24.4).
+    /// The net's clearance, nm (compile's, floored at the fab's).
+    pub clearance: Nm,
+    /// The widest compiled width of its links, nm (the fab's narrowest track where compile derives none).
+    pub width: Nm,
+    /// The disc around the tee point where leads and trunk may meet at the compiled width, nm (derived, §24.4); copper
+    /// wider at the point widens it (`TeeSpec::radius_for`).
     pub radius: Nm,
     /// The current is written on a link that ends here (`amps=`): the station's pads are its leads' alone.
     pub amps: bool,
@@ -356,7 +361,9 @@ fn class_id(class: &mut HashMap<String, usize>, nets: &[String]) -> usize {
 
 /// The tee disc's radius: two legs of width `w` leaving a point in octile directions (at least 45° apart, direction
 /// §0.7) stay within the clearance `c` of each other until their centres are (c + w) / (2 sin 22.5°) from it; the
-/// disc, grown by `c` as every meeting region is, reaches that less `c`. Rounded up to the nanometre.
+/// disc reaches that less `c`. It holds every contact of two such legs (their copper touches no farther than
+/// w / (2 sin 22.5°) from the point, which the disc exceeds by c (1 / (2 sin 22.5°) − 1)). Rounded up to the
+/// nanometre.
 pub fn tee_radius(c: Nm, w: Nm) -> Nm {
     let r = (c + w) as f64 / (2.0 * (22.5f64).to_radians().sin()) - c as f64;
     r.ceil() as Nm
@@ -457,6 +464,8 @@ fn paths(n: &mut Numbers, design: &Design, c: &Compiled, merged: &[Requirement])
                         leads: Vec::new(),
                         trunks: Vec::new(),
                         span: 0,
+                        clearance: 0,
+                        width: 0,
                         radius: 0,
                         amps: false,
                     });
@@ -493,7 +502,17 @@ pub fn finish_tees(n: &mut Numbers, centre: &dyn Fn(&str) -> Option<(Nm, Nm)>) {
             .unwrap_or(n.fab.track_min);
         let net = n.tees[t].net.clone();
         let (c, _, _) = n.clearance(&net, &net, 0, n.fab.clearance_min);
+        n.tees[t].clearance = c;
+        n.tees[t].width = w;
         n.tees[t].radius = tee_radius(c, w);
+    }
+}
+
+impl TeeSpec {
+    /// The disc's radius for copper `w` wide at the point: the legs of the widest of it and the compiled width touch
+    /// until that far from the point (`tee_radius`).
+    pub fn radius_for(&self, w: Nm) -> Nm {
+        tee_radius(self.clearance, self.width.max(w))
     }
 }
 

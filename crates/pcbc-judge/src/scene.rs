@@ -1,17 +1,25 @@
-//! The board as the judge sees it (docs/rust-architecture.md §24.4): every placed pad and every piece of the AI's
-//! copper as an item with its net, layers, exact shapes in nm, hole and link, in one bins index per copper layer and
-//! one for holes. Items are never moved: an edit removes items and adds others, and an item's id stays its own.
+//! The board as the judge sees it (docs/rust-architecture.md §24.4, §25.5): every pad, every piece of copper (a track's
+//! legs, a via, an arc track, a saved fill's island, a copper drawing) as an item with its net, layers, exact shapes
+//! in nm (or a region read even-odd), hole and links, in one bins index per copper layer and one for holes. Items are
+//! never moved: an edit removes items and adds others, and an item's id stays its own.
 
+use crate::board::{half, Board};
 use crate::numbers::Numbers;
-use pcbc_geom::{Bins, Shape};
+use pcbc_geom::{arc, Bins, Polygon, Shape};
 use pcbc_model::copper::{Track, ViaDecl};
 use pcbc_model::geom::Convex;
 use pcbc_model::layout::{mm_text, Nm, Rect};
-use pcbc_model::placed::{PlacedBoard, PlacedPad};
+use pcbc_model::placed::PlacedPad;
 use pcbc_model::{Fact, Span};
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 pub type ItemId = usize;
+
+/// The links (indices into `Numbers::links`) a piece of copper carries: one when written or inferred alone, several
+/// when one piece carries two links' current (`judge.junction`), none for the net's off-path copper.
+pub type Links = BTreeSet<usize>;
 
 /// What a hole is, which sets the fab number it keeps from copper.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,12 +38,18 @@ pub struct Hole {
 /// What an item is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum What {
-    /// A placed pad (an index into the placed board's pads).
+    /// A placed pad (an index into the board's pads).
     Pad(usize),
     /// One leg of a resolved track.
     Leg { track: usize, leg: usize },
     /// A resolved via.
     Via(usize),
+    /// An arc track.
+    Arc(usize),
+    /// One island of a saved zone fill (an index into the board's fills).
+    Fill(usize),
+    /// Copper drawn on a copper layer (an index into the board's drawings).
+    Drawing(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -44,11 +58,17 @@ pub struct Item {
     pub net: Option<String>,
     /// Copper layer indices, as a bit set.
     pub layers: u64,
-    /// The copper, as exact shapes (several for a pad of several pieces; none for a bare hole).
+    /// The copper, as exact shapes (several for a pad of several pieces; none for a bare hole or a fill).
     pub copper: Vec<Shape>,
+    /// The copper as a region (a fill's island, a filled drawing).
+    pub area: Option<Arc<Polygon>>,
+    /// Shapes held by the copper, when `copper` is a superset of it (an arc's chords): what touches is joined by
+    /// these, so a join is never false.
+    pub join: Option<Vec<Shape>>,
     pub hole: Option<Hole>,
-    /// The compiled link the copper is (`Numbers::links`), when written and known.
-    pub link: Option<usize>,
+    /// The compiled links the copper carries (`Numbers::links`): written on pcbc's own copper, inferred on a board
+    /// a model edited (`crate::links`).
+    pub links: Links,
     /// The shapes are the copper exactly (else a superset: its gaps are lower bounds).
     pub exact: bool,
     pub bbox: Rect,
@@ -59,8 +79,66 @@ impl Item {
         self.layers & (1 << layer) != 0
     }
 
+    /// A decision of the copper's author: a track's leg, an arc or a via (a pad is the part's, a fill KiCad's).
     pub fn is_copper_decision(&self) -> bool {
-        !matches!(self.what, What::Pad(_))
+        matches!(self.what, What::Leg { .. } | What::Via(_) | What::Arc(_))
+    }
+
+    pub fn has_copper(&self) -> bool {
+        !self.copper.is_empty() || self.area.is_some()
+    }
+
+    /// The one link it carries, when it carries exactly one.
+    pub fn link(&self) -> Option<usize> {
+        match self.links.len() {
+            1 => self.links.first().copied(),
+            _ => None,
+        }
+    }
+
+    fn joining(&self) -> &[Shape] {
+        self.join.as_deref().unwrap_or(&self.copper)
+    }
+
+    /// The two items' copper shares a point (on any layer: the caller asks for a shared one), read by the shapes that
+    /// join.
+    pub fn touches(&self, o: &Item) -> bool {
+        let (a, b) = (self.joining(), o.joining());
+        a.iter().any(|x| b.iter().any(|y| x.touches(y)))
+            || self
+                .area
+                .as_ref()
+                .is_some_and(|r| b.iter().any(|y| r.touches(y)) || o.area.as_ref().is_some_and(|q| r.touches_region(q)))
+            || o.area.as_ref().is_some_and(|r| a.iter().any(|x| r.touches(x)))
+    }
+
+    /// Some of the copper is nearer `s` than `c` (exact).
+    pub fn closer_than(&self, s: &Shape, c: Nm) -> bool {
+        self.copper.iter().any(|x| x.gap_cmp(s, c) == Ordering::Less)
+            || self.area.as_ref().is_some_and(|r| r.gap_cmp(s, c) == Ordering::Less)
+    }
+
+    /// The least gap from the copper to `s`, nm (a report).
+    pub fn gap_to(&self, s: &Shape) -> f64 {
+        let shapes = self.copper.iter().map(|x| x.gap(s)).fold(f64::INFINITY, f64::min);
+        self.area.as_ref().map_or(shapes, |r| shapes.min(r.gap(s)))
+    }
+
+    /// Some of the two items' copper is nearer than `c` (exact). Two regions are never judged against each other by
+    /// distance: KiCad fills each one keeping its clearance from the other's copper, which the shapes stand for.
+    pub fn closer(&self, o: &Item, c: Nm) -> bool {
+        self.copper.iter().any(|s| o.closer_than(s, c))
+            || o.copper.iter().any(|s| self.area.as_ref().is_some_and(|r| r.gap_cmp(s, c) == Ordering::Less))
+    }
+
+    /// The least gap between the two items' copper, nm (a report).
+    pub fn gap(&self, o: &Item) -> f64 {
+        let a = self.copper.iter().map(|s| o.gap_to(s)).fold(f64::INFINITY, f64::min);
+        let b = self
+            .area
+            .as_ref()
+            .map_or(f64::INFINITY, |r| o.copper.iter().map(|s| r.gap(s)).fold(f64::INFINITY, f64::min));
+        a.min(b)
     }
 }
 
@@ -68,6 +146,7 @@ impl Item {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RTrack {
     pub id: String,
+    /// Its net (the empty name is no net, as KiCad names it).
     pub net: String,
     pub layer: usize,
     pub width: Nm,
@@ -86,6 +165,22 @@ pub struct RVia {
     pub at_nm: (Nm, Nm),
     pub drill: Nm,
     pub diameter: Nm,
+    /// Its first and last copper layer (indices, top first).
+    pub layers: (usize, usize),
+    pub link: Option<usize>,
+    pub at: Span,
+}
+
+/// An arc track, as KiCad states it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RArc {
+    pub id: String,
+    pub net: String,
+    pub layer: usize,
+    pub width: Nm,
+    pub start: (Nm, Nm),
+    pub mid: (Nm, Nm),
+    pub end: (Nm, Nm),
     pub link: Option<usize>,
     pub at: Span,
 }
@@ -95,10 +190,7 @@ pub struct RVia {
 pub struct Copper {
     pub tracks: Vec<RTrack>,
     pub vias: Vec<RVia>,
-}
-
-fn half(w: Nm) -> Nm {
-    (w + 1) / 2
+    pub arcs: Vec<RArc>,
 }
 
 /// A frame coordinate in mm to nm, and whether it was a whole nanometre.
@@ -152,19 +244,24 @@ fn hole_of(h: &pcbc_model::placed::PlacedHole) -> (Shape, bool) {
     shape_of(&Convex::new(vec![(cx - ux * d, cy - uy * d), (cx + ux * d, cy + uy * d)], r))
 }
 
-fn bbox_of(copper: &[Shape], hole: &Option<Hole>) -> Rect {
+fn bbox_of(copper: &[Shape], area: &Option<Arc<Polygon>>, hole: &Option<Hole>) -> Rect {
     copper
         .iter()
         .map(Shape::bbox)
+        .chain(area.iter().map(|r| r.bbox()))
         .chain(hole.iter().map(|h| h.shape.bbox()))
         .reduce(|a, b| a.union(&b))
         .unwrap_or(Rect::new(0, 0, 0, 0))
 }
 
+fn layer_bits(layers: impl IntoIterator<Item = usize>) -> u64 {
+    layers.into_iter().fold(0u64, |m, i| m | (1 << i))
+}
+
 /// The items of the scene, the index, and each net's items.
 #[derive(Clone, Debug)]
 pub struct Scene {
-    pub board: PlacedBoard,
+    pub board: Board,
     pub copper: Copper,
     /// Every item ever added; a removed one is None, so ids stay stable.
     pub items: Vec<Option<Item>>,
@@ -180,8 +277,9 @@ pub struct Scene {
 }
 
 impl Scene {
-    /// The placed pads as items; no copper yet. `cell` is the index's bin (an engine parameter).
-    pub fn new(board: &PlacedBoard, n: &Numbers, cell: Nm) -> Scene {
+    /// The board's pads, fills and drawings as items; no tracks or vias yet. `cell` is the index's bin (an engine
+    /// parameter).
+    pub fn new(board: &Board, n: &Numbers, cell: Nm) -> Scene {
         let mut s = Scene {
             board: board.clone(),
             copper: Copper::default(),
@@ -197,6 +295,37 @@ impl Scene {
             let item = s.pad_item_of(k, p, n);
             let id = s.insert(item);
             s.pad_item.entry(p.name()).or_default().push(id);
+        }
+        for (k, f) in board.fills.iter().enumerate() {
+            let area = Some(f.region.clone());
+            let item = Item {
+                what: What::Fill(k),
+                net: f.net.clone(),
+                layers: layer_bits(n.layer(&f.layer)),
+                bbox: bbox_of(&[], &area, &None),
+                copper: Vec::new(),
+                area,
+                join: None,
+                hole: None,
+                links: Links::new(),
+                exact: true,
+            };
+            s.insert(item);
+        }
+        for (k, d) in board.drawings.iter().enumerate() {
+            let item = Item {
+                what: What::Drawing(k),
+                net: d.net.clone(),
+                layers: layer_bits(n.layer(&d.layer)),
+                bbox: bbox_of(&d.shapes, &d.region, &None),
+                copper: d.shapes.clone(),
+                area: d.region.clone(),
+                join: None,
+                hole: None,
+                links: Links::new(),
+                exact: d.exact,
+            };
+            s.insert(item);
         }
         s
     }
@@ -217,15 +346,26 @@ impl Scene {
             exact &= e;
             Hole { shape, kind: if h.plated { HoleKind::Pth } else { HoleKind::Npth } }
         });
-        let layers = p.layers.iter().filter_map(|l| n.layer(l)).fold(0u64, |m, i| m | (1 << i));
-        Item { what: What::Pad(k), net: p.net.clone(), layers, bbox: bbox_of(&copper, &hole), copper, hole, link: None, exact }
+        let layers = layer_bits(p.layers.iter().filter_map(|l| n.layer(l)));
+        Item {
+            what: What::Pad(k),
+            net: p.net.clone(),
+            layers,
+            bbox: bbox_of(&copper, &None, &hole),
+            copper,
+            area: None,
+            join: None,
+            hole,
+            links: Links::new(),
+            exact,
+        }
     }
 
     /// Index an item; its id.
     pub fn insert(&mut self, item: Item) -> ItemId {
         let id = self.items.len();
         for (l, bins) in self.layers.iter_mut().enumerate() {
-            if item.on(l) && !item.copper.is_empty() {
+            if item.on(l) && item.has_copper() {
                 bins.insert(id, item.bbox);
             }
         }
@@ -260,6 +400,13 @@ impl Scene {
         self.items.get(id).and_then(Option::as_ref)
     }
 
+    /// Set the links an item carries.
+    pub fn set_links(&mut self, id: ItemId, links: Links) {
+        if let Some(Some(item)) = self.items.get_mut(id) {
+            item.links = links;
+        }
+    }
+
     /// Items with copper on `layer` whose box shares a point with `r`, live, in id order.
     pub fn near(&self, layer: usize, r: &Rect) -> Vec<ItemId> {
         let mut ids: Vec<ItemId> = self.layers[layer].touching(r).into_iter().map(|(i, _)| i).filter(|i| self.item(*i).is_some()).collect();
@@ -276,21 +423,35 @@ impl Scene {
         ids
     }
 
-    /// An item's name in a fact: `REF.PAD`, `TRACK-ID leg k`, `VIA-ID`.
+    /// An item's name in a fact: `REF.PAD`, `TRACK-ID leg k`, `VIA-ID`, `ARC-ID`, `fill of ZONE on LAYER`, a
+    /// drawing's name.
     pub fn name(&self, id: ItemId) -> String {
         match self.item(id).map(|i| &i.what) {
             Some(What::Pad(k)) => self.board.pads[*k].name(),
             Some(What::Leg { track, leg }) => format!("{} leg {}", self.copper.tracks[*track].id, leg + 1),
             Some(What::Via(v)) => self.copper.vias[*v].id.clone(),
+            Some(What::Arc(a)) => self.copper.arcs[*a].id.clone(),
+            Some(What::Fill(f)) => {
+                // Its place among its zone's islands on its layer, as the file lists them.
+                let fill = &self.board.fills[*f];
+                let same = |x: &&crate::board::Fill| x.zone == fill.zone && x.layer == fill.layer;
+                let k = self.board.fills[..*f].iter().filter(same).count();
+                let n = self.board.fills.iter().filter(same).count();
+                format!("fill of zone {} on {}{}", fill.zone, fill.layer, if n > 1 { format!(" (island {})", k + 1) } else { String::new() })
+            }
+            Some(What::Drawing(d)) => self.board.drawings[*d].name.clone(),
             None => format!("#{id}"),
         }
     }
 
-    /// The copper line an item came from: its id and its core line.
+    /// The line an item came from: its id and its place.
     pub fn line(&self, id: ItemId) -> Option<(String, Span)> {
         match self.item(id).map(|i| &i.what) {
             Some(What::Leg { track, .. }) => Some((self.copper.tracks[*track].id.clone(), self.copper.tracks[*track].at.clone())),
             Some(What::Via(v)) => Some((self.copper.vias[*v].id.clone(), self.copper.vias[*v].at.clone())),
+            Some(What::Arc(a)) => Some((self.copper.arcs[*a].id.clone(), self.copper.arcs[*a].at.clone())),
+            Some(What::Fill(f)) => Some((self.board.fills[*f].zone.clone(), self.board.fills[*f].at.clone())),
+            Some(What::Drawing(d)) => Some((self.board.drawings[*d].name.clone(), self.board.drawings[*d].at.clone())),
             _ => None,
         }
     }
@@ -300,18 +461,20 @@ impl Scene {
         let k = self.copper.tracks.len();
         let layers = 1u64 << t.layer;
         let r = half(t.width);
+        let net = (!t.net.is_empty()).then(|| t.net.clone());
         let mut ids = Vec::new();
         for leg in 0..t.pts.len().saturating_sub(1) {
-            let shape = Shape::seg(t.pts[leg], t.pts[leg + 1], r);
-            let copper = vec![shape];
+            let copper = vec![Shape::seg(t.pts[leg], t.pts[leg + 1], r)];
             let item = Item {
                 what: What::Leg { track: k, leg },
-                net: Some(t.net.clone()),
+                net: net.clone(),
                 layers,
-                bbox: bbox_of(&copper, &None),
+                bbox: bbox_of(&copper, &None, &None),
                 copper,
+                area: None,
+                join: None,
                 hole: None,
-                link: t.link,
+                links: t.link.into_iter().collect(),
                 exact: t.width % 2 == 0,
             };
             ids.push(self.insert(item));
@@ -321,24 +484,51 @@ impl Scene {
         ids
     }
 
-    /// Add a resolved via: one item on every copper layer, with its hole.
-    pub fn add_via(&mut self, v: RVia, layers: usize) -> ItemId {
+    /// Add a resolved via: one item on every copper layer it spans, with its hole.
+    pub fn add_via(&mut self, v: RVia) -> ItemId {
         let k = self.copper.vias.len();
         let copper = vec![Shape::point(v.at_nm, half(v.diameter))];
         let hole = Some(Hole { shape: Shape::point(v.at_nm, half(v.drill)), kind: HoleKind::Via });
         let item = Item {
             what: What::Via(k),
-            net: Some(v.net.clone()),
-            layers: (0..layers).fold(0u64, |m, i| m | (1 << i)),
-            bbox: bbox_of(&copper, &hole),
+            net: (!v.net.is_empty()).then(|| v.net.clone()),
+            layers: layer_bits(v.layers.0..=v.layers.1),
+            bbox: bbox_of(&copper, &None, &hole),
             copper,
+            area: None,
+            join: None,
             hole,
-            link: v.link,
+            links: v.link.into_iter().collect(),
             exact: v.diameter % 2 == 0 && v.drill % 2 == 0,
         };
         let id = self.insert(item);
         self.by_id.entry(v.id.clone()).or_default().push(id);
         self.copper.vias.push(v);
+        id
+    }
+
+    /// Add an arc track: its chords swept a little wider than its copper for clearance, and a little narrower for
+    /// joining (`pcbc_geom::arc`).
+    pub fn add_arc(&mut self, a: RArc) -> ItemId {
+        let k = self.copper.arcs.len();
+        let c = arc::chords(a.start, a.mid, a.end);
+        let sweep = |r: Nm| -> Vec<Shape> { c.pts.windows(2).map(|w| Shape::seg(w[0], w[1], r)).collect() };
+        let copper = sweep(half(a.width) + c.grow);
+        let item = Item {
+            what: What::Arc(k),
+            net: (!a.net.is_empty()).then(|| a.net.clone()),
+            layers: 1u64 << a.layer,
+            bbox: bbox_of(&copper, &None, &None),
+            join: Some(sweep((a.width / 2 - c.grow).max(0))),
+            copper,
+            area: None,
+            hole: None,
+            links: a.link.into_iter().collect(),
+            exact: false,
+        };
+        let id = self.insert(item);
+        self.by_id.entry(a.id.clone()).or_default().push(id);
+        self.copper.arcs.push(a);
         id
     }
 
@@ -446,13 +636,26 @@ pub fn resolve(tracks: &[Track], vias: &[ViaDecl], nets: &BTreeSet<String>, n: &
             facts.push(
                 Fact::error(
                     "copper.via",
-                    format!("{what}: its drill {} mm is not inside its land {} mm; the via is not laid", mm_text(drill), mm_text(diameter)),
+                    format!(
+                        "{what}: its drill {} mm is not inside its land {} mm; the via is not laid",
+                        mm_text(drill),
+                        mm_text(diameter)
+                    ),
                 )
                 .at(Some(v.at.clone())),
             );
             continue;
         }
-        out.vias.push(RVia { id: v.id.clone(), net: v.net.clone(), at_nm: v.at_nm, drill, diameter, link, at: v.at.clone() });
+        out.vias.push(RVia {
+            id: v.id.clone(),
+            net: v.net.clone(),
+            at_nm: v.at_nm,
+            drill,
+            diameter,
+            layers: (0, n.copper.len().saturating_sub(1)),
+            link,
+            at: v.at.clone(),
+        });
     }
     (out, facts)
 }

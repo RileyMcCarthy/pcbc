@@ -1091,7 +1091,7 @@ pub fn lay(j: &mut Judge, drawn: &Drawn) -> Laid {
     let nets: BTreeSet<String> =
         j.scene.by_net.keys().cloned().chain(j.numbers.links.iter().map(|l| l.net.clone())).collect();
     let (copper, resolved) = crate::resolve(&drawn.tracks, &drawn.vias, &nets, &j.numbers);
-    j.apply(crate::Change { remove: Vec::new(), tracks: copper.tracks, vias: copper.vias });
+    j.apply(crate::Change { remove: Vec::new(), tracks: copper.tracks, vias: copper.vias, arcs: copper.arcs });
     let mut out = Laid { broke: resolved.into_iter().filter(Fact::is_error).collect(), notes: Vec::new() };
     for f in j.facts() {
         if before.contains(&(f.code.clone(), f.message.clone())) {

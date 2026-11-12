@@ -1,11 +1,15 @@
 //! V8 (docs/rust-architecture.md §25.8, §25.8.2): a Pair on a model's board.
 //!
-//! - **Sections.** Legs of the two members on one layer, parallel, overlapping in projection: each stretch of a P leg
-//!   is paired with the nearest N leg beside it. A section has a length, the members' widths (unequal is
-//!   `pair.asymmetric`, not derived), the gap between their copper, and the side ground on each outer side, sampled
-//!   every `SAMPLE` along it: the first reference-net copper (fills, tracks, pads, vias) a ray from the strip's outer
-//!   edge meets within coupled CPWG's widest row; past it the structure is bounded by that row below and by none
-//!   above.
+//! - **Sections.** Legs of the two members on one layer, parallel, overlapping in projection, and not surely apart:
+//!   each stretch of a P leg is paired with the nearest N leg beside it. Strips of one width are surely apart past the
+//!   gap at which their coupling surely falls under the Pair's tolerance (`impedance::coupled_gaps`); such legs are no
+//!   section, their copper uncoupled. A section is surely coupled when nothing stands beside it (the coupled
+//!   microstrip's own structure, whose coupling `coupled_gaps` states) and its gap is at most the surely-coupled gap;
+//!   otherwise its coupling is not known (side ground takes coupling from the strips; a strip outside
+//!   Kirschning-Jansen). A section has a length, the members' widths (unequal is `pair.asymmetric`, not derived), the
+//!   gap between their copper, and the side ground on each outer side, sampled every `SAMPLE` along it: the first
+//!   reference-net copper (fills, tracks, pads, vias) a ray from the strip's outer edge meets within coupled CPWG's
+//!   widest row; past it the structure is bounded by that row below and by none above.
 //! - **Structures**, each refusing a geometry outside its validity (`pair.outside_validity`): coupled CPWG
 //!   (`impedance::coupled_cpwg_bounds`, its openEMS rows' interval), and coupled microstrip where no reference copper
 //!   stands within `REACH_H` heights of either strip at any sample (Kirschning-Jansen with Jansen's thickness, its own
@@ -13,9 +17,10 @@
 //! - **Reference.** The return-share screen of `loop_measure::displaced` over the plane under the section's layer: past
 //!   `DISPLACED_MAX` the section is not derived (`pair.no_reference`).
 //! - **Lengths.** Each member's copper is the legs carrying its Path's links (all its legs when no Path names it); the
-//!   legs in no link are stubs, reported by length. The uncoupled length is the longer member's copper outside its
-//!   sections.
-//! - **Skew** is Σ L·√eeff / c per member: the structure's odd-mode eeff on its sections, the microstrip's elsewhere.
+//!   legs in no link are stubs, reported by length. The uncoupled length of the longer member lies between its copper
+//!   outside every section and its copper outside the surely coupled ones.
+//! - **Skew** is Σ L·√eeff / c per member: the structure's odd-mode eeff on its sections, the microstrip's elsewhere;
+//!   not derived when a layer the members run on has no stack.
 
 use crate::decide::{self, Call, Limit, Said};
 use pcbc_geom::clip::first_hit;
@@ -24,7 +29,7 @@ use pcbc_judge::scene::What;
 use pcbc_judge::Judge;
 use pcbc_model::layout::{mm, Nm};
 use pcbc_model::{Design, NetKind, StackItem};
-use pcbc_physics::impedance::{self as z, Form};
+use pcbc_physics::impedance::{self as z, Form, KJ_INTERVAL};
 use pcbc_physics::inductance::Conductor;
 use pcbc_physics::loop_measure::{displaced, Cover, DISPLACED_MAX};
 
@@ -33,9 +38,6 @@ pub const SAMPLE: Nm = 50_000;
 /// How far a side ground is looked for, in heights over the plane: the lateral extent of the openEMS rows' model (20 h
 /// past the copper, `tools/openems_coupled_cpwg.py`). Nothing within it is the rows' "none".
 pub const REACH_H: f64 = 20.0;
-/// Kirschning-Jansen with Jansen's thickness against its openEMS rows (`the_coupled_pair_with_copper_is_within_5_
-/// percent_of_openems`): ±5 %.
-pub const KJ_INTERVAL: f64 = 0.05;
 
 /// One stretch of the pair run side by side.
 #[derive(Clone, Debug)]
@@ -55,13 +57,25 @@ pub struct Section {
     pub open_side: [bool; 2],
     /// The interval of Zdiff by each structure that holds, with its name; empty when none does.
     pub z: Vec<(String, f64, f64)>,
-    /// The odd mode's eeff (coupled CPWG's formula, else the microstrip's), for the skew.
-    pub eeff: f64,
+    /// The odd mode's eeff (coupled CPWG's formula), for the skew; None for unequal strips or a layer with no stack.
+    pub eeff: Option<f64>,
+    /// Whether the members are surely coupled along it.
+    pub coupling: Coupling,
     /// Why it is not derived, when it is not, and which refusal that is.
     pub not_derived: Option<String>,
     pub refused: Refused,
     /// The share of its return over no plane copper.
     pub displaced: Option<f64>,
+}
+
+/// A section's coupling (`impedance::coupled_gaps`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Coupling {
+    /// Nothing beside it, and its gap at most the one at which its strips are surely coupled by the tolerance.
+    Coupled,
+    /// Side ground beside it, a strip outside Kirschning-Jansen, unequal strips, no tolerance, or a gap between the
+    /// surely-coupled and the surely-apart one.
+    NotKnown,
 }
 
 /// Why a section is not derived.
@@ -77,17 +91,23 @@ pub enum Refused {
 }
 
 /// The pair measured.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Measured {
     pub sections: Vec<Section>,
     /// Each member's copper length (its Path's links), mm, P then N.
     pub member_mm: [f64; 2],
     /// Each member's stubs (legs in no link), mm.
     pub stub_mm: [f64; 2],
-    /// The longer member's copper outside its sections, mm.
-    pub uncoupled_mm: f64,
-    /// Each member's flight time, ps.
-    pub time_ps: [f64; 2],
+    /// The longer member's uncoupled copper, mm: at least its copper outside every section, at most its copper outside
+    /// the surely coupled ones.
+    pub uncoupled_mm: (f64, f64),
+    /// Each member's flight time, ps; or why it is not derived.
+    pub time_ps: Result<[f64; 2], String>,
+}
+
+/// A sum of lengths: zero when there is none (an empty f64 sum is -0.0).
+fn total(it: impl Iterator<Item = f64>) -> f64 {
+    it.fold(0.0, |a, b| a + b)
 }
 
 /// The stack under a copper layer: (h to the nearest other copper layer, its Dk, the layer's copper thickness), mm.
@@ -170,13 +190,15 @@ impl Cover for Plane<'_> {
     }
 }
 
-/// Measure the pair `p`/`n` (the board's names) on the board; `reference` the board's reference nets.
-pub fn measure(design: &Design, j: &Judge, p: &str, n: &str, reference: &[String]) -> Measured {
+/// Measure the pair `p`/`n` (the board's names) on the board; `reference` the board's reference nets, `tol` the
+/// Pair's impedance tolerance as a fraction (what coupled means, `impedance::coupled_gaps`).
+pub fn measure(design: &Design, j: &Judge, p: &str, n: &str, reference: &[String], tol: Option<f64>) -> Measured {
     let (lp, ln) = (legs(j, p), legs(j, n));
-    let mut out = Measured::default();
+    let mut member_mm = [0.0; 2];
+    let mut stub_mm = [0.0; 2];
     for (k, ls) in [&lp, &ln].into_iter().enumerate() {
-        out.member_mm[k] = ls.iter().filter(|l| l.on_path).map(len).sum::<f64>() / 1e6;
-        out.stub_mm[k] = ls.iter().filter(|l| !l.on_path).map(len).sum::<f64>() / 1e6;
+        member_mm[k] = total(ls.iter().filter(|l| l.on_path).map(len)) / 1e6;
+        stub_mm[k] = total(ls.iter().filter(|l| !l.on_path).map(len)) / 1e6;
     }
     // The reference copper per layer: fill regions, and the shapes of every other item of a reference net.
     let layers = j.numbers.copper.clone();
@@ -192,7 +214,11 @@ pub fn measure(design: &Design, j: &Judge, p: &str, n: &str, reference: &[String
             }
         }
     }
-    let mut coupled = [0.0f64; 2];
+    // Where strips of a width on a layer stop being coupled by the tolerance (None: not stated, KJ refusing the strip).
+    let gaps = |w: Nm, layer: usize| -> Option<(Option<f64>, Option<f64>)> {
+        let (h, er, t) = stack_of(design, &layers[layer])?;
+        z::coupled_gaps(mm(w), h, t, er, tol?).ok()
+    };
     let mut sections = Vec::new();
     for a in lp.iter().filter(|l| l.on_path) {
         let d = ((a.b.0 - a.a.0) as f64, (a.b.1 - a.a.1) as f64);
@@ -201,7 +227,8 @@ pub fn measure(design: &Design, j: &Judge, p: &str, n: &str, reference: &[String
             continue;
         }
         let u = (d.0 / la, d.1 / la);
-        // Every N leg beside it: (its stretch along a, in nm from a.a, and the gap between the centre lines).
+        // Every N leg beside it and not surely apart: (its stretch along a, in nm from a.a, and the gap between the
+        // centre lines).
         let mut beside: Vec<(f64, f64, f64, &Leg)> = Vec::new();
         for b in ln.iter().filter(|b| b.on_path && b.layer == a.layer) {
             let e = ((b.b.0 - b.a.0) as i128, (b.b.1 - b.a.1) as i128);
@@ -211,7 +238,9 @@ pub fn measure(design: &Design, j: &Judge, p: &str, n: &str, reference: &[String
             let proj = |q: (Nm, Nm)| ((q.0 - a.a.0) as f64) * u.0 + ((q.1 - a.a.1) as f64) * u.1;
             let (t0, t1) = (proj(b.a).min(proj(b.b)).max(0.0), proj(b.a).max(proj(b.b)).min(la));
             let centre = (((b.a.0 - a.a.0) as f64) * u.1 - ((b.a.1 - a.a.1) as f64) * u.0).abs();
-            if t1 > t0 && centre * 2.0 > (a.w + b.w) as f64 {
+            let gap_mm = (centre - (a.w + b.w) as f64 / 2.0) / 1e6;
+            let apart = a.w == b.w && matches!(gaps(a.w, a.layer), Some((_, Some(x))) if gap_mm > x);
+            if t1 > t0 && centre * 2.0 > (a.w + b.w) as f64 && !apart {
                 beside.push((t0, t1, centre, b));
             }
         }
@@ -225,31 +254,37 @@ pub fn measure(design: &Design, j: &Judge, p: &str, n: &str, reference: &[String
             if at(w[0]) == at(w[1]) {
                 continue;
             }
-            let s = section(design, &layers, a, b, at(w[0]), at(w[1]), centre, u, &regions, &shapes);
-            coupled[0] += s.length_mm;
-            coupled[1] += s.length_mm;
-            sections.push(s);
+            let coupled_to = if a.w == b.w { gaps(a.w, a.layer).and_then(|g| g.0) } else { None };
+            sections.push(section(design, &layers, a, b, (at(w[0]), at(w[1])), centre, u, &regions, &shapes, coupled_to));
         }
     }
-    out.uncoupled_mm = (out.member_mm[0] - coupled[0]).max(out.member_mm[1] - coupled[1]).max(0.0);
+    let all = total(sections.iter().map(|s| s.length_mm));
+    let coupled = total(sections.iter().filter(|s| s.coupling == Coupling::Coupled).map(|s| s.length_mm));
+    let longer = member_mm[0].max(member_mm[1]);
+    let uncoupled_mm = ((longer - all).max(0.0), (longer - coupled).max(0.0));
     // Flight time: the sections at their eeff, the rest of each member at the microstrip's.
-    for (k, ls) in [&lp, &ln].into_iter().enumerate() {
-        let on_sections: f64 = sections.iter().map(|s| s.length_mm * s.eeff.sqrt()).sum();
-        let rest: f64 = ls
-            .iter()
-            .filter(|l| l.on_path)
-            .map(|l| {
-                let e = stack_of(design, &layers[l.layer]).map_or(1.0, |(h, dk, t)| z::microstrip(mm(l.w), h, t, dk).1);
-                len(l) / 1e6 * e.sqrt()
-            })
-            .sum::<f64>();
-        let rest_len: f64 = ls.iter().filter(|l| l.on_path).map(len).sum::<f64>() / 1e6;
+    let time_ps = flight(design, &layers, [&lp, &ln], &sections, member_mm);
+    Measured { sections, member_mm, stub_mm, uncoupled_mm, time_ps }
+}
+
+/// Each member's flight time, ps: its sections of equal strips at their odd mode's eeff, the rest of its copper at the
+/// microstrip's eeff of its legs (their mean, by length). Not derived where a layer has no stack.
+fn flight(design: &Design, layers: &[String], members: [&Vec<Leg>; 2], sections: &[Section], member_mm: [f64; 2]) -> Result<[f64; 2], String> {
+    let no_stack = |l: &str| format!("{l} has no dielectric to a plane in the fab profile's stack");
+    let on_sections = total(sections.iter().filter_map(|s| Some(s.length_mm * s.eeff?.sqrt())));
+    let coupled = total(sections.iter().filter(|s| s.eeff.is_some()).map(|s| s.length_mm));
+    let mut out = [0.0; 2];
+    for (k, ls) in members.into_iter().enumerate() {
+        let (mut rest, mut rest_len) = (0.0, 0.0);
+        for l in ls.iter().filter(|l| l.on_path) {
+            let (h, dk, t) = stack_of(design, &layers[l.layer]).ok_or_else(|| no_stack(&layers[l.layer]))?;
+            rest += len(l) / 1e6 * z::microstrip(mm(l.w), h, t, dk).1.sqrt();
+            rest_len += len(l) / 1e6;
+        }
         let mean_rest = if rest_len > 0.0 { rest / rest_len } else { 0.0 };
-        let off = (out.member_mm[k] - coupled[k]).max(0.0);
-        out.time_ps[k] = (on_sections + off * mean_rest) / z::C_MM_PER_PS;
+        out[k] = (on_sections + (member_mm[k] - coupled).max(0.0) * mean_rest) / z::C_MM_PER_PS;
     }
-    out.sections = sections;
-    out
+    Ok(out)
 }
 
 /// One section: its side ground, its structures, its reference.
@@ -259,18 +294,18 @@ fn section(
     layers: &[String],
     a: &Leg,
     b: &Leg,
-    from: (Nm, Nm),
-    to: (Nm, Nm),
+    (from, to): ((Nm, Nm), (Nm, Nm)),
     centre: f64,
     u: (f64, f64),
     regions: &[Vec<&Polygon>],
     shapes: &[Vec<Shape>],
+    coupled_to: Option<f64>,
 ) -> Section {
     let layer = layers[a.layer].clone();
     let length = (((to.0 - from.0) as f64).powi(2) + ((to.1 - from.1) as f64).powi(2)).sqrt();
     let (w_p, w_n) = (mm(a.w), mm(b.w));
     let gap = (centre - (a.w + b.w) as f64 / 2.0) / 1e6;
-    let mut s = Section { layer: layer.clone(), from, to, length_mm: length / 1e6, w_p, w_n, gap_mm: gap, side: [None, None], open_side: [false; 2], z: Vec::new(), eeff: 1.0, not_derived: None, refused: Refused::Outside, displaced: None };
+    let mut s = Section { layer: layer.clone(), from, to, length_mm: length / 1e6, w_p, w_n, gap_mm: gap, side: [None, None], open_side: [false; 2], z: Vec::new(), eeff: None, coupling: Coupling::NotKnown, not_derived: None, refused: Refused::Outside, displaced: None };
     let Some((h, er, t)) = stack_of(design, &layer) else {
         s.not_derived = Some(format!("{layer} has no dielectric to a plane in the fab profile's stack"));
         return s;
@@ -314,22 +349,26 @@ fn section(
             let (p0, p1) = ray(k, i, reach);
             first_hit(p0, p1, &regions[a.layer], &shapes[a.layer]).is_none()
         }));
+    if bare && coupled_to.is_some_and(|c| gap <= c) {
+        s.coupling = Coupling::Coupled;
+    }
     if w_p != w_n {
         s.not_derived = Some(format!("its members are {w_p} and {w_n} mm wide: no structure is of unequal strips"));
         s.refused = Refused::Asymmetric;
         return s;
     }
     let w = w_p;
-    // Coupled CPWG: the nearest side ground bounds it below, the farthest (or none) above.
+    // Coupled CPWG: the nearest side ground bounds it below, the farthest (or none) above; with nothing beside it
+    // anywhere near, the family with none, below and above.
     let widest_mm = widest / 1e6;
-    let near = [0, 1].map(|k| Some(s.side[k].map_or(widest_mm, |x| x.0)));
+    let near = if bare { [None, None] } else { [0, 1].map(|k| Some(s.side[k].map_or(widest_mm, |x| x.0))) };
     let far = [0, 1].map(|k| s.side[k].filter(|_| !s.open_side[k]).map(|x| x.1));
     let mut refused = Vec::new();
-    match (z::coupled_cpwg_bounds(w, gap, near, h, er, t), z::coupled_cpwg_bounds(w, gap, far, h, er, t)) {
-        (Ok((lo, _)), Ok((_, hi))) => s.z.push(("coupled CPWG (conformal map, its openEMS rows' interval)".into(), lo, hi)),
-        (Err(e), _) | (_, Err(e)) => refused.push(e.to_string()),
+    match z::coupled_cpwg_bounds(w, gap, near, far, h, er, t) {
+        Ok((lo, hi)) => s.z.push(("coupled CPWG (conformal map, its openEMS rows' interval)".into(), lo, hi)),
+        Err(e) => refused.push(e.to_string()),
     }
-    s.eeff = z::coupled_cpwg(w, gap, near, h, er, t).1;
+    s.eeff = Some(z::coupled_cpwg(w, gap, near, h, er, t).1);
     if bare {
         match (Form::CoupledMicrostrip { w, s: gap, h, er }).check() {
             Ok(()) => {
@@ -366,8 +405,10 @@ fn section(
     s
 }
 
-/// A section's call against the band [lo, hi], by each structure; decided by §25.7.
-pub fn call(s: &Section, band: (f64, f64), req: &str) -> (pcbc_model::Status, Vec<Said>) {
+/// A section's call against the band [lo, hi], by each structure, decided by §25.7: its status, the fact a section
+/// not decided carries (`verify.methods_disagree` when two structures call it opposite ways, an error), and what each
+/// structure said. `place` names the section.
+pub fn call(s: &Section, band: (f64, f64), req: &str, place: &str) -> (pcbc_model::Status, Option<pcbc_model::Fact>, Vec<Said>) {
     let said: Vec<Said> = s
         .z
         .iter()
@@ -380,7 +421,8 @@ pub fn call(s: &Section, band: (f64, f64), req: &str) -> (pcbc_model::Status, Ve
             Said::new(m.clone(), c)
         })
         .collect();
-    (decide::decide(&said, req, "impedance", "openEMS on the section").0, said)
+    let (status, fact) = decide::decide(&said, req, &format!("impedance of the section {place}"), "openEMS on the section");
+    (status, fact, said)
 }
 
 /// The board's reference nets of a Pair: its `reference=`, else the spec's grounds, in the board's spelling.
@@ -388,5 +430,46 @@ pub fn reference_nets(design: &Design, reference: Option<&str>, namer: &dyn Fn(&
     match reference {
         Some(r) => vec![namer(r)],
         None => design.nets.iter().filter(|n| n.kind == NetKind::Ground).map(|n| namer(&n.name)).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn section(z: Vec<(&str, f64, f64)>) -> Section {
+        Section {
+            layer: "F.Cu".into(),
+            from: (0, 0),
+            to: (1_000_000, 0),
+            length_mm: 1.0,
+            w_p: 0.3,
+            w_n: 0.3,
+            gap_mm: 0.15,
+            side: [None, None],
+            open_side: [false; 2],
+            z: z.into_iter().map(|(m, lo, hi)| (m.to_string(), lo, hi)).collect(),
+            eeff: Some(2.6),
+            coupling: Coupling::Coupled,
+            not_derived: None,
+            refused: Refused::Outside,
+            displaced: None,
+        }
+    }
+
+    /// A section's call keeps decide's fact (§25.7): against the band 76.5-103.5 ohm, one structure surely in it and
+    /// another surely out is not checked with `verify.methods_disagree`, an error naming both and the section; one
+    /// straddling is not checked with `verify.within_uncertainty`; both in is a pass with no fact.
+    #[test]
+    fn a_sections_call_keeps_its_fact() {
+        let band = (76.5, 103.5);
+        let (st, fact, _) = call(&section(vec![("CPWG", 90.0, 99.0), ("KJ", 105.0, 115.0)]), band, "Pair(DP/DN)", "F.Cu 1 mm");
+        let f = fact.unwrap();
+        assert_eq!((st, f.code.as_str(), f.severity), (pcbc_model::Status::NotChecked, "verify.methods_disagree", pcbc_model::Severity::Error));
+        assert!(f.message.contains("F.Cu 1 mm") && f.message.contains("CPWG") && f.message.contains("KJ"), "{}", f.message);
+        let (st, fact, _) = call(&section(vec![("CPWG", 98.0, 110.0)]), band, "Pair(DP/DN)", "F.Cu 1 mm");
+        assert_eq!((st, fact.unwrap().code.as_str()), (pcbc_model::Status::NotChecked, "verify.within_uncertainty"));
+        let (st, fact, _) = call(&section(vec![("CPWG", 90.0, 99.0), ("KJ", 88.0, 97.0)]), band, "Pair(DP/DN)", "F.Cu 1 mm");
+        assert_eq!((st, fact), (pcbc_model::Status::Pass, None));
     }
 }

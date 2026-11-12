@@ -2,9 +2,10 @@
 //! body= | region=)`. The region is the part's body less its own pads (`body=`, the package outline), or a region of
 //! the part's own (`region=`, an antenna's keep-out), both in the footprint frame, moved onto the board as the footprint
 //! stands. Measured exactly on integer nm (`pcbc_geom::clip`): each named net's track centre line inside the region, its
-//! vias whose barrel meets it, its fills that share area with it, and each named route's centre line inside it. The
-//! rule holds when all are none. Centre line, not copper: a wide track ending on a pad at the body's edge reaches past
-//! the pad under the body while its current enters the pad.
+//! vias whose barrel meets it, its fills that share area with it, the pads of other parts and the copper drawings that
+//! share area with it, and each named route's centre line inside it. With no `nets=` every net is named, and copper on
+//! no net with them. The rule holds when all are none. Centre line, not copper: a wide track ending on a pad at the
+//! body's edge reaches past the pad under the body while its current enters the pad.
 
 use pcbc_geom::clip::{length_inside, regions_meet};
 use pcbc_geom::{Polygon, Shape};
@@ -29,6 +30,8 @@ pub struct Measured {
     pub vias: Vec<String>,
     /// (net, layer, area inside on the 0.05 mm raster, mm²) of each fill island that shares area with it.
     pub fills: Vec<(String, String, f64)>,
+    /// (name, net, layer) of each pad of another part, and each copper drawing, that shares area with it.
+    pub copper: Vec<(String, String, String)>,
     /// (route key, centre line inside, nm).
     pub routes: Vec<(String, f64)>,
     /// What stops it being measured (the part not on the board, a route that does not close).
@@ -37,7 +40,7 @@ pub struct Measured {
 
 impl Measured {
     pub fn clear(&self) -> bool {
-        self.missing.is_empty() && self.tracks.is_empty() && self.vias.is_empty() && self.fills.is_empty() && self.routes.iter().all(|r| r.1 == 0.0)
+        self.missing.is_empty() && self.tracks.is_empty() && self.vias.is_empty() && self.fills.is_empty() && self.copper.is_empty() && self.routes.iter().all(|r| r.1 == 0.0)
     }
 }
 
@@ -99,11 +102,13 @@ pub fn measure(design: &Design, j: &Judge, k: &KicadBoard, loops: &crate::loops:
     };
     let on_layer = |l: &str| layers.as_ref().is_none_or(|ls| ls.iter().any(|x| x == l));
     let nets: Option<Vec<String>> = nets.as_ref().map(|ns| ns.iter().map(|n| namer(n)).collect());
+    // No nets= is every net, and copper on none with them.
     let named = |n: &Option<String>| match (n.as_deref().filter(|s| !s.is_empty()), &nets) {
-        (None, _) => false,
-        (Some(_), None) => true,
+        (_, None) => true,
+        (None, Some(_)) => false,
         (Some(x), Some(ns)) => ns.iter().any(|y| y == x),
     };
+    let net_name = |n: &Option<String>| n.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| NO_NET.to_string());
     let mut by: std::collections::BTreeMap<(String, String), f64> = std::collections::BTreeMap::new();
     for t in k.tracks.iter().filter(|t| named(&t.net) && on_layer(&t.layer)) {
         let pts = match t.mid {
@@ -112,22 +117,42 @@ pub fn measure(design: &Design, j: &Judge, k: &KicadBoard, loops: &crate::loops:
         };
         let len: f64 = pts.windows(2).map(|w| length_inside(w[0], w[1], &region, &holes)).sum();
         if len > 0.0 {
-            *by.entry((t.net.clone().unwrap_or_default(), t.layer.clone())).or_default() += len;
+            *by.entry((net_name(&t.net), t.layer.clone())).or_default() += len;
         }
     }
     out.tracks = by.into_iter().map(|((n, l), v)| (n, l, v)).collect();
     for v in k.vias.iter().filter(|v| named(&v.net)) {
         let barrel = Shape::point(v.at, (v.drill + 1) / 2);
         if region.touches(&barrel) && !holes.iter().any(|h| h.contains(v.at)) {
-            out.vias.push(format!("via at ({}, {}) on {}", mm(v.at.0), mm(v.at.1), v.net.as_deref().unwrap_or("")));
+            out.vias.push(format!("via at ({}, {}) on {}", mm(v.at.0), mm(v.at.1), net_name(&v.net)));
         }
     }
     for z in k.zones.iter().filter(|z| z.rule_area.is_none() && named(&z.net)) {
         for i in z.fills.iter().filter(|i| on_layer(&i.layer)) {
             let island = Polygon::new(vec![i.pts.clone()]);
             if regions_meet(&island, &region, &holes) {
-                out.fills.push((z.net.clone().unwrap_or_default(), i.layer.clone(), area_inside(&region, &island, &holes)));
+                out.fills.push((net_name(&z.net), i.layer.clone(), area_inside(&region, &island, &holes)));
             }
+        }
+    }
+    // The pads of other parts and the copper drawings: their copper sharing area with the region on a named layer.
+    for (id, it) in j.scene.items.iter().enumerate().filter_map(|(i, x)| Some((i, x.as_ref()?))) {
+        let other = match it.what {
+            What::Pad(p) => j.scene.board.pads[p].reference != reference,
+            What::Drawing(_) => true,
+            _ => false,
+        };
+        if !other || !named(&it.net) {
+            continue;
+        }
+        // Another part's copper cannot lie in this part's own pads (that would be a short), so the holes do not bear on
+        // a pad; a drawing's area is met outside them.
+        let meets = it.copper.iter().any(|c| region.gap_cmp(c, 0) == std::cmp::Ordering::Less) || it.area.as_ref().is_some_and(|a| regions_meet(a, &region, &holes));
+        if !meets {
+            continue;
+        }
+        for layer in j.numbers.copper.iter().enumerate().filter(|(l, name)| it.on(*l) && on_layer(name)).map(|(_, name)| name) {
+            out.copper.push((j.scene.name(id), net_name(&it.net), layer.clone()));
         }
     }
     for route in routes {
@@ -139,6 +164,9 @@ pub fn measure(design: &Design, j: &Judge, k: &KicadBoard, loops: &crate::loops:
     }
     out
 }
+
+/// How the evidence names copper on no net.
+const NO_NET: &str = "no net";
 
 /// The cell of the fill-area evidence, nm: evidence only (whether a fill meets the region is exact), so a cell five
 /// times the width raster's keeps an antenna-sized region to a few ten thousand cells.

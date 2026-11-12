@@ -61,6 +61,8 @@ pub fn judge(design: &Design, verdicts: &[Verdict], j: &Judge, k: &KicadBoard, k
     let mut facts = Vec::new();
     let mut out = Vec::new();
     let loops = crate::loops::Loops::new(design, j, k);
+    // A Pair's copper, measured once for its three verdicts.
+    let mut pairs: std::collections::BTreeMap<String, crate::pair::Measured> = std::collections::BTreeMap::new();
     for (v, r) in verdicts.iter().zip(refined) {
         let open = v.status == Status::NotChecked && v.stage != Stage::Spec && v.stage != Stage::Compile;
         let Some(req) = design.spec.iter().find(|x| x.id == v.req) else {
@@ -86,7 +88,12 @@ pub fn judge(design: &Design, verdicts: &[Verdict], j: &Judge, k: &KicadBoard, k
                     skew: skew_ps.as_ref().map(|x| x.value),
                     reference: reference.as_deref(),
                 };
-                Some(pair(v, design, j, k, (p, n), &stated, fill, &mut facts))
+                let m = pairs.entry(v.req.clone()).or_insert_with(|| {
+                    let namer = crate::full::kicad_namer(k);
+                    let reference = crate::pair::reference_nets(design, stated.reference, &namer);
+                    crate::pair::measure(design, j, &namer(p), &namer(n), &reference, stated.tol.map(|t| t / 100.0))
+                });
+                Some(pair(v, m, (p, n), &stated, fill, &mut facts))
             }
             (Property::Under, Subject::Part { reference }, body @ ReqBody::Under { .. }) if open => Some(under(v, design, j, k, &loops, reference, body, fill, &mut facts)),
             (Property::Inductance, Subject::Loop { pads }, ReqBody::Loop { max_nh }) if open || blocker(v) == Some("loop.no_budget") => {
@@ -240,6 +247,10 @@ fn under(v: &Verdict, design: &Design, j: &Judge, k: &KicadBoard, loops: &crate:
         evidence.push(Measure::new(format!("vias under {reference}: {}", m.vias.join(", ")), Some(q(m.vias.len() as f64, Unit::Count)), Some(q(0.0, Unit::Count))));
         found.push(format!("{} via(s)", m.vias.len()));
     }
+    for (name, net, layer) in &m.copper {
+        evidence.push(Measure::new(format!("{name} ({net}) shares area with the region under {reference} on {layer}"), None, None));
+        found.push(format!("{name} ({net}) on {layer}"));
+    }
     for (net, layer, area) in &m.fills {
         evidence.push(Measure::new(format!("{net}'s fill under {reference} on {layer} (0.05 mm raster)"), Some(q(*area, Unit::Mm2)), None));
         found.push(format!("{net}'s fill on {layer}"));
@@ -262,40 +273,49 @@ struct PairStated<'a> {
 }
 
 /// V8: a Pair's impedance (its sections in the band, the rest within uncoupled_mm), its uncoupled length, its skew.
-#[allow(clippy::too_many_arguments)]
-fn pair(v: &Verdict, design: &Design, j: &Judge, k: &KicadBoard, (p, n): (&str, &str), st: &PairStated<'_>, fill: &Fill, facts: &mut Vec<Fact>) -> Verdict {
-    let namer = crate::full::kicad_namer(k);
-    let reference = crate::pair::reference_nets(design, st.reference, &namer);
-    let m = crate::pair::measure(design, j, &namer(p), &namer(n), &reference);
+fn pair(v: &Verdict, m: &crate::pair::Measured, (p, n): (&str, &str), st: &PairStated<'_>, fill: &Fill, facts: &mut Vec<Fact>) -> Verdict {
     let checker = format!("pcbc pair sections on the board's copper; side ground and reference {}", fill.words());
     let mut evidence = vec![
         Measure::new(format!("{p}'s copper (its Path's links)"), Some(q_mm(m.member_mm[0])), None),
         Measure::new(format!("{n}'s copper (its Path's links)"), Some(q_mm(m.member_mm[1])), None),
         Measure::new(format!("stubs off {p} / {n}: {:.3} / {:.3} mm", m.stub_mm[0], m.stub_mm[1]), None, None),
     ];
+    let (unc_lo, unc_hi) = m.uncoupled_mm;
     match v.property {
         Property::Uncoupled => {
             let Some(budget) = st.uncoupled else { return v.clone() };
-            evidence.insert(0, Measure::new("the longer member's copper outside its coupled sections", Some(q_mm(m.uncoupled_mm)), Some(q_mm(budget))).within(m.uncoupled_mm, m.uncoupled_mm));
-            let status = if m.uncoupled_mm <= budget { Status::Pass } else { Status::Fail };
-            judged(v, status, &checker, evidence, format!("{:.3} mm uncoupled against {budget} mm", m.uncoupled_mm))
+            evidence.insert(0, Measure::new("the longer member's copper outside its sections, and outside its surely coupled ones", Some(q_mm(unc_hi)), Some(q_mm(budget))).within(unc_lo, unc_hi));
+            let (status, fact) = decide::decide(&[Said::new(PAIR_LENGTHS, decide::call(unc_lo, unc_hi, decide::Limit::AtMost(budget)))], &v.req, "uncoupled length", "a field solver's coupling on the sections pcbc cannot call coupled");
+            facts.extend(fact);
+            judged(v, status, &checker, evidence, format!("{unc_lo:.3}-{unc_hi:.3} mm uncoupled against {budget} mm"))
         }
         Property::Skew => {
             let Some(budget) = st.skew else { return v.clone() };
-            let skew = (m.time_ps[0] - m.time_ps[1]).abs();
+            let times = match &m.time_ps {
+                Ok(t) => *t,
+                Err(why) => {
+                    facts.push(Fact::warning("pair.skew_not_derived", format!("{}: {why}", v.req)).req(&v.req));
+                    return judged(v, Status::NotChecked, &checker, evidence, format!("no flight time: {why}"));
+                }
+            };
+            let skew = (times[0] - times[1]).abs();
             let (e1, e2) = (pcbc_physics::impedance::coupled_cpwg_interval(true).1, pcbc_physics::impedance::coupled_cpwg_interval(false).1);
             let (elo, ehi) = (e1.0.min(e2.0), e1.1.max(e2.1));
-            let (lo, hi) = if elo.is_finite() { (skew * elo.min(1.0).sqrt(), skew * ehi.max(1.0).sqrt()) } else { (skew, skew) };
-            evidence.insert(0, Measure::new(format!("the members' flight times differ ({:.3} and {:.3} ps)", m.time_ps[0], m.time_ps[1]), Some(q(skew, Unit::Ps)), Some(q(budget, Unit::Ps))).within(lo, hi));
+            let (lo, hi) = (skew * elo.min(1.0).sqrt(), skew * ehi.max(1.0).sqrt());
+            evidence.insert(0, Measure::new(format!("the members' flight times differ ({:.3} and {:.3} ps)", times[0], times[1]), Some(q(skew, Unit::Ps)), Some(q(budget, Unit::Ps))).within(lo, hi));
             let (status, fact) = decide::decide(&[Said::new("Σ L·√eeff / c per member", decide::call(lo, hi, decide::Limit::AtMost(budget)))], &v.req, "skew", "a field solver's eeff");
             facts.extend(fact);
             judged(v, status, &checker, evidence, format!("{skew:.3} ps between the members against {budget} ps; length difference {:.3} mm", (m.member_mm[0] - m.member_mm[1]).abs()))
         }
         _ => {
             let (Some(zd), Some(tol)) = (st.z, st.tol) else { return v.clone() };
-            let budget = st.uncoupled.unwrap_or(0.0);
+            // The length not surely in the band is held to the uncoupled budget: without one the verdict is not checked
+            // (the missing input is check's `pair.no_uncoupled`), never judged against nothing.
+            let Some(budget) = st.uncoupled else {
+                return judged(v, Status::NotChecked, &checker, evidence, "not judged: [pair.no_uncoupled] no uncoupled_mm= to hold the length not surely in the band to".into());
+            };
             let band = (zd * (1.0 - tol / 100.0), zd * (1.0 + tol / 100.0));
-            let (mut sure, mut maybe) = (m.uncoupled_mm, m.uncoupled_mm);
+            let (mut sure, mut maybe) = (unc_lo, unc_lo);
             for s in &m.sections {
                 let place = format!("{} {:.3} mm at ({}, {}): {}/{} mm at {:.3} mm", s.layer, s.length_mm, mm(s.from.0), mm(s.from.1), s.w_p, s.w_n, s.gap_mm);
                 if let Some(why) = &s.not_derived {
@@ -310,7 +330,8 @@ fn pair(v: &Verdict, design: &Design, j: &Judge, k: &KicadBoard, (p, n): (&str, 
                     maybe += s.length_mm;
                     continue;
                 }
-                let (status, said) = crate::pair::call(s, band, &v.req);
+                let (status, fact, said) = crate::pair::call(s, band, &v.req, &place);
+                facts.extend(fact);
                 let (lo, hi) = s.z.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, x| (a.0.min(x.1), a.1.max(x.2)));
                 evidence.push(
                     Measure::new(format!("section {place}, side ground {:?}: Zdiff by {}", s.side, said.iter().map(|x| x.method.as_str()).collect::<Vec<_>>().join(" and ")), Some(q(0.5 * (lo + hi), Unit::Ohm)), Some(q(zd, Unit::Ohm)))
@@ -326,26 +347,21 @@ fn pair(v: &Verdict, design: &Design, j: &Judge, k: &KicadBoard, (p, n): (&str, 
                 }
             }
             evidence.insert(0, Measure::new("the pair's length out of the band, uncoupled or not derived", Some(q_mm(maybe)), Some(q_mm(budget))).within(sure, maybe));
-            let status = if maybe <= budget {
-                Status::Pass
-            } else if sure > budget {
-                Status::Fail
-            } else {
-                Status::NotChecked
-            };
+            let (status, fact) = decide::decide(&[Said::new(PAIR_LENGTHS, decide::call(sure, maybe, decide::Limit::AtMost(budget)))], &v.req, "impedance", "openEMS on the sections not derived or not decided");
+            facts.extend(fact);
             let reason = format!(
-                "{} section(s), {:.3} mm uncoupled; {:.3} mm surely out of the band {:.1}-{:.1} ohm or uncoupled, {:.3} mm not surely in it, against {budget} mm",
+                "{} section(s), {unc_lo:.3} mm outside them; {sure:.3} mm surely out of the band {:.1}-{:.1} ohm or uncoupled, {maybe:.3} mm not surely in it, against {budget} mm",
                 m.sections.len(),
-                m.uncoupled_mm,
-                sure,
                 band.0,
                 band.1,
-                maybe
             );
             judged(v, status, &checker, evidence, reason)
         }
     }
 }
+
+/// The method of a Pair's length verdicts: its sections and their structures on the board's copper, exact lengths.
+const PAIR_LENGTHS: &str = "pcbc pair sections: exact lengths of the members' copper, each section called by its structures";
 
 /// What a Path states of its current: the amps, the rise, and the reference net it names.
 #[derive(Clone, Copy)]

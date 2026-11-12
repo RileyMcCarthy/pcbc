@@ -314,6 +314,7 @@ pub const CODES: &[Code] = &[
     Code::new("pair.asymmetric", W, "A coupled section of a Pair whose two members differ in width: no structure pcbc has is of unequal strips, so its impedance is not derived and its length counts against uncoupled_mm as not derived."),
     Code::new("pair.outside_validity", W, "A coupled section of a Pair whose geometry lies outside every structure's validity (Kirschning-Jansen's stated range; coupled CPWG's openEMS rows): its impedance is not derived and its length counts against uncoupled_mm as not derived. The fact names each structure and what lies outside it."),
     Code::new("pair.no_reference", W, "A coupled section of a Pair over less reference plane than the closed forms assume: more than 5 % of its return falls where the plane has no copper (loop_measure::DISPLACED_MAX); not derived."),
+    Code::new("pair.skew_not_derived", W, "A Pair's flight time needs every layer its members run on to have a dielectric to a plane in the fab profile's stack: its skew is not checked."),
     Code::new("pair.kicad_name", E, "No name KiCad reads as a differential pair (a last letter P/N or +/-, digits and _ after it) is free for a Pair's two nets: each candidate is another net's name, so KiCad's pair rules cannot apply."),
     Code::new("pair.same_net", E, "Both members of a Pair are one net."),
     Code::new("bus.members", E, "A Bus needs two or more nets."),

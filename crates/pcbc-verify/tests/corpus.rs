@@ -564,6 +564,55 @@ fn under_h2h_buck() {
     }
 }
 
+/// V9 on the antenna area with no `nets=`: copper of any net, or of none, under it fails the rule. c3_usb kicad-r1 is
+/// clear (§25.8.1: P). Move R_EN onto (112.5, 82.7), inside the area (U1 stands at (112.5, 91) unturned, the area
+/// y = 80 to 85.4 and x = 105.9 to 119.1 on the board), and both its pads lie under it; a track on no net across the
+/// area, (108, 83.5) to (110, 83.5) on B.Cu, runs 2 mm under it. Mutations: a part's pads not measured; copper on no
+/// net skipped.
+#[test]
+fn under_sees_every_copper_in_the_antenna_area() {
+    let s = spec("c3_usb.gate-h2h-land.star");
+    let req = s.design.spec.iter().find(|r| r.id.starts_with("Under")).unwrap();
+    let measure = |k: &KicadBoard| {
+        let (j, _) = full::judged(&s.numbers, k);
+        let loops = pcbc_verify::loops::Loops::new(&s.design, &j, k);
+        pcbc_verify::under::measure(&s.design, &j, k, &loops, "U1", &req.body, &full::kicad_namer(k))
+    };
+    assert!(measure(&board("c3_usb", "kicad-r1")).clear());
+    let path = "c3_usb/kicad-r1/c3_usb.kicad_pcb";
+    let text = std::fs::read_to_string(root().join(path)).unwrap();
+    assert_eq!(text.matches("(at 104.9 92.6)").count(), 1, "R_EN's placement, once");
+    let mut k = pcbc_kicad::pcb::read(&text.replace("(at 104.9 92.6)", "(at 112.5 82.7)"), path).unwrap();
+    let mut t = k.tracks[0].clone();
+    (t.start, t.end, t.mid, t.layer, t.net) = ((108_000_000, 83_500_000), (110_000_000, 83_500_000), None, "B.Cu".into(), None);
+    k.tracks.push(t);
+    let m = measure(&k);
+    let pads: Vec<&str> = m.copper.iter().map(|c| c.0.as_str()).collect();
+    assert_eq!(pads, ["R_EN.1", "R_EN.2"], "{m:?}");
+    assert_eq!(m.tracks.len(), 1, "{m:?}");
+    assert_eq!((m.tracks[0].0.as_str(), m.tracks[0].1.as_str()), ("no net", "B.Cu"));
+    assert!((m.tracks[0].2 - 2e6).abs() < 1.0, "{m:?}");
+    assert!(!m.clear());
+}
+
+/// V8's impedance without `uncoupled_mm=`: the length not surely in the band has no budget, so the verdict is not
+/// checked on check's `pair.no_uncoupled`, never failed against 0 mm (c3_usb kicad-r1 under the gate, its budget
+/// taken away).
+#[test]
+fn a_pairs_impedance_without_an_uncoupled_budget_is_not_checked() {
+    let s = spec("c3_usb.gate-h2h-land.star");
+    let mut design = s.design.clone();
+    let pair = design.spec.iter_mut().find(|r| r.id == "Pair(USB_DP/USB_DN)").unwrap();
+    let pcbc_model::ReqBody::Pair { uncoupled_mm, .. } = &mut pair.body else { unreachable!("a Pair") };
+    *uncoupled_mm = None;
+    let k = board("c3_usb", "kicad-r1");
+    let (j, _) = full::judged(&s.numbers, &k);
+    let (v, _) = pcbc_verify::verdicts::judge(&design, &s.verdicts, &j, &k, &Default::default(), &pcbc_verify::verdicts::Fill::Saved);
+    let x = v.iter().find(|x| x.req == "Pair(USB_DP/USB_DN)" && x.property == Property::Impedance).unwrap();
+    assert_eq!(x.status, Status::NotChecked, "{}", x.reason);
+    assert!(x.reason.starts_with("not judged: [pair.no_uncoupled]"), "{}", x.reason);
+}
+
 /// V10 (`hygiene_h2h`): the corpus's hygiene against §25.8.1's rows (the prototype's independent parser, `hyg.py`):
 /// footprints off the 0.05 mm grid; fiducials, their count and the least centre-to-edge distance (to 0.005 mm, printed
 /// to two decimals). Under the strict reading of §25.20 question 13 every board fails the fiducial rule: none has three
@@ -602,8 +651,14 @@ fn hygiene_h2h() {
 }
 
 /// V8 (`pair_h2h`): the USB pair on the six c3_usb boards under the gate on the h2h land.
-/// - Every board runs more than its 2 mm uncoupled (its breakouts at J1, U3 and U1 and its turns): 3.552, 5.187,
-///   4.728, 5.241, 6.263 and 6.166 mm, so the impedance and uncoupled verdicts fail on all six.
+/// - Every board runs more than its 2 mm outside any section (its breakouts at J1, U3 and U1 and its turns), so the
+///   impedance and uncoupled verdicts fail on all six. The lengths outside every section are this code's own, pinned
+///   as a regression (no independent measure of the same definition exists): 3.552, 5.187, 4.728, 5.341, 6.263 and
+///   6.166 mm.
+/// - Legs surely apart are no section. kicad-r2's three runs at 0.3/0.3 mm 1.6 mm apart with nothing beside them are
+///   sections whose coupling is not known: by hand from the formulas (verify-design's zz.py, t = 0) Zo/Z0 is about
+///   0.85 there, so × 1.05 it is not surely within 15 % and × 0.95 not surely past it. limits-r1's legs 12.01 mm apart
+///   are of unequal widths (0.4/0.2), whose coupling no formula here states: not known either, never coupled.
 /// - limits-r2's longest derived run (4.1 mm at 0.37/0.13 mm with side ground at 0.2 mm; its 6.9 mm run has 16.7 %
 ///   of its return off the plane and is not derived) is in the band by coupled CPWG ([87.6, 99.5]
 ///   ohm against 76.5-103.5); kicad-r2's 4.06 mm run at 0.3/0.15 mm, its side ground between 0.2 and 0.35 mm,
@@ -612,14 +667,16 @@ fn hygiene_h2h() {
 #[test]
 fn pair_h2h() {
     let s = spec("c3_usb.gate-h2h-land.star");
-    let uncoupled = [3.552, 5.187, 4.728, 5.241, 6.263, 6.166];
-    for (arm, want) in ARMS.into_iter().zip(uncoupled) {
+    let outside = [3.552, 5.187, 4.728, 5.341, 6.263, 6.166];
+    for (arm, want) in ARMS.into_iter().zip(outside) {
         let k = board("c3_usb", arm);
         let (j, _) = full::judged(&s.numbers, &k);
         let namer = full::kicad_namer(&k);
         let refs = pcbc_verify::pair::reference_nets(&s.design, None, &namer);
-        let m = pcbc_verify::pair::measure(&s.design, &j, &namer("USB_DP"), &namer("USB_DN"), &refs);
-        assert!((m.uncoupled_mm - want).abs() <= 1e-3, "{arm}: {}", m.uncoupled_mm);
+        let m = pcbc_verify::pair::measure(&s.design, &j, &namer("USB_DP"), &namer("USB_DN"), &refs, Some(0.15));
+        let (lo, hi) = m.uncoupled_mm;
+        assert!((lo - want).abs() <= 1e-3 && hi >= lo, "{arm}: {lo} {hi}");
+        let coupled = |x: &pcbc_verify::pair::Section| x.coupling == pcbc_verify::pair::Coupling::Coupled;
         let main = m.sections.iter().filter(|x| !x.z.is_empty()).max_by(|a, b| a.length_mm.total_cmp(&b.length_mm));
         match arm {
             "limits-r2" | "kicad-r2" => {
@@ -630,6 +687,14 @@ fn pair_h2h() {
             }
             "pcbc-r1" | "pcbc-r2" => assert!(m.sections.iter().filter(|x| x.w_p == 0.127 && (x.gap_mm - 0.155).abs() < 1e-6).all(|x| x.z.is_empty()), "{arm}"),
             _ => {}
+        }
+        if arm == "kicad-r2" {
+            let wide: Vec<_> = m.sections.iter().filter(|x| (x.gap_mm - 1.6).abs() < 1e-6).collect();
+            assert_eq!(wide.len(), 3, "{arm}");
+            assert!(wide.iter().all(|x| !coupled(x)), "{arm}");
+        }
+        if arm == "limits-r1" {
+            assert!(m.sections.iter().filter(|x| x.gap_mm > 12.0).all(|x| x.w_p != x.w_n && !coupled(x)), "{arm}");
         }
         let (_, _, v, _) = verdicts("c3_usb.gate-h2h-land.star", "c3_usb", arm);
         for p in [Property::Impedance, Property::Uncoupled] {

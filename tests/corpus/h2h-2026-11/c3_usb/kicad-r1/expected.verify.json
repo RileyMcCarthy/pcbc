@@ -24,7 +24,8 @@
       "part.pin_spacing": 1,
       "part.pin_spacing_bound": 1,
       "part.registration": 8,
-      "thermal.no_rise": 1
+      "thermal.no_rise": 1,
+      "verify.within_uncertainty": 1
     },
     "verdicts": [
       [
@@ -116,7 +117,8 @@
       "part.no_3d": 6,
       "part.pin_roles": 3,
       "part.registration": 9,
-      "thermal.no_rise": 1
+      "thermal.no_rise": 1,
+      "verify.within_uncertainty": 1
     },
     "verdicts": [
       [

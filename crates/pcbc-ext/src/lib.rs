@@ -1,17 +1,26 @@
 //! The one place pcbc runs another program (docs/rust-architecture.md §7). Each tool is a `Runner`; every run is in a
-//! fresh directory under the system's temporary directory, with a cleared environment (the tool's own configuration
-//! home is that directory too, so a user's KiCad libraries or settings never change a result), a timeout, and its
-//! inputs copied in. A tool found on no path is a fact, never a silent skip. The version of every tool a stage ran is
-//! recorded in its stamp (`ToolVersion`).
+//! `Workspace` (a fresh directory under the system's temporary directory), with a cleared environment (the tool's own
+//! configuration home is that directory too, so a user's KiCad libraries or settings never change a result), a timeout,
+//! and its inputs written in. A tool found on no path is a fact, never a silent skip. The version of every tool a stage
+//! ran is recorded in its stamp (`ToolVersion`).
 //!
-//! Step 3 brings `kicad-cli` for the schematic: the netlist KiCad reads from a sheet, its ERC, and its SVG drawing.
+//! `kicad-cli` reads a sheet (its netlist, ERC and drawing) and judges a board. Verify's arbiter (§25.9) runs its three
+//! calls in one `Workspace`: the netlist, the ERC, and the DRC with the zones refilled, schematic parity and the
+//! refilled board saved. `project::read` finds a KiCad project's files, `record` replaces a command's records whole,
+//! and `git::Git::archive` gives a revision's tree.
+
+pub mod git;
+pub mod project;
+pub mod record;
+mod workspace;
+
+pub use workspace::Workspace;
 
 use pcbc_model::Fact;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// A tool and the version it reported, as a stamp records it.
@@ -45,66 +54,50 @@ pub struct Outcome {
     pub files: BTreeMap<String, Vec<u8>>,
 }
 
-static RUNS: AtomicU64 = AtomicU64::new(0);
-
-/// A fresh directory for one run; removed when dropped.
-struct RunDir(PathBuf);
-
-impl RunDir {
-    fn new(tool: &str) -> std::io::Result<RunDir> {
-        let n = RUNS.fetch_add(1, Ordering::SeqCst);
-        let nanos =
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!("pcbc-{tool}-{}-{n}-{nanos}", std::process::id()));
-        std::fs::create_dir_all(&dir)?;
-        Ok(RunDir(dir))
-    }
-}
-
-impl Drop for RunDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 fn failed(tool: &str, what: String) -> Box<Fact> {
     Box::new(Fact::error("ext.failed", format!("{tool}: {what}")))
 }
 
-/// Run `program args` in a fresh directory holding `inputs`, with a cleared environment and `timeout`; collect the
-/// files named in `outputs` (relative to the run directory; a directory name collects its files).
-fn run(
-    tool: &str,
-    program: &Path,
-    args: &[&str],
-    inputs: &[Input<'_>],
-    outputs: &[&str],
-    timeout: Duration,
-) -> Result<Outcome, Box<Fact>> {
-    let dir = RunDir::new(tool).map_err(|e| failed(tool, format!("no run directory: {e}")))?;
-    for i in inputs {
-        let p = dir.0.join(i.name);
-        if let Some(parent) = p.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| failed(tool, format!("{}: {e}", i.name)))?;
-        }
-        std::fs::write(&p, i.bytes).map_err(|e| failed(tool, format!("{}: {e}", i.name)))?;
-    }
-    let home = dir.0.join(".home");
+/// What one call left in its workspace: its exit status and its output streams.
+pub struct Call {
+    pub status: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+    /// Wall time, ms.
+    pub ms: f64,
+}
+
+/// Run `program args` in `ws`, with a cleared environment (`PATH=/usr/bin:/bin`; `HOME`, `KICAD_CONFIG_HOME` and
+/// `TMPDIR` inside the workspace), stdin null, and `timeout`.
+pub fn run_in(ws: &Workspace, tool: &str, program: &Path, args: &[&str], timeout: Duration) -> Result<Call, Box<Fact>> {
+    let home = ws.path().join(".home");
     std::fs::create_dir_all(&home).map_err(|e| failed(tool, format!("home: {e}")))?;
+    let start = Instant::now();
     let mut child = Command::new(program)
         .args(args)
-        .current_dir(&dir.0)
+        .current_dir(ws.path())
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", &home)
         .env("KICAD_CONFIG_HOME", home.join("kicad"))
-        .env("TMPDIR", &dir.0)
+        .env("TMPDIR", ws.path())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| failed(tool, format!("{} did not start: {e}", program.display())))?;
-    let start = Instant::now();
+    // The streams are drained while the program runs, so a chatty one never blocks on a full pipe.
+    let drain = |s: Option<Box<dyn std::io::Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut s) = s {
+                let _ = s.read_to_end(&mut buf);
+            }
+            buf
+        })
+    };
+    let out = drain(child.stdout.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>));
+    let err = drain(child.stderr.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>));
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break s,
@@ -116,14 +109,32 @@ fn run(
                     format!("{tool} {} ran past its {} s limit and was stopped", args.join(" "), timeout.as_secs()),
                 )));
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+            Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(e) => return Err(failed(tool, format!("waiting: {e}"))),
         }
     };
-    let out = child.wait_with_output().map_err(|e| failed(tool, format!("output: {e}")))?;
+    let text = |h: std::thread::JoinHandle<Vec<u8>>| String::from_utf8_lossy(&h.join().unwrap_or_default()).into_owned();
+    Ok(Call { status: status.code(), stdout: text(out), stderr: text(err), ms: start.elapsed().as_secs_f64() * 1e3 })
+}
+
+/// Run `program args` in a fresh workspace holding `inputs`; collect the files named in `outputs` (relative to the
+/// workspace; a directory name collects its files).
+fn run(
+    tool: &str,
+    program: &Path,
+    args: &[&str],
+    inputs: &[Input<'_>],
+    outputs: &[&str],
+    timeout: Duration,
+) -> Result<Outcome, Box<Fact>> {
+    let ws = Workspace::new(tool).map_err(|e| failed(tool, format!("no run directory: {e}")))?;
+    for i in inputs {
+        ws.write(i.name, i.bytes).map_err(|e| failed(tool, format!("{}: {e}", i.name)))?;
+    }
+    let call = run_in(&ws, tool, program, args, timeout)?;
     let mut files = BTreeMap::new();
     for name in outputs {
-        let p = dir.0.join(name);
+        let p = ws.path().join(name);
         if p.is_dir() {
             let mut entries: Vec<PathBuf> =
                 std::fs::read_dir(&p).into_iter().flatten().flatten().map(|e| e.path()).collect();
@@ -137,16 +148,11 @@ fn run(
                     files.insert(n, bytes);
                 }
             }
-        } else if let Ok(bytes) = std::fs::read(&p) {
+        } else if let Some(bytes) = ws.read(name) {
             files.insert((*name).to_string(), bytes);
         }
     }
-    Ok(Outcome {
-        status: status.code(),
-        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-        files,
-    })
+    Ok(Outcome { status: call.status, stdout: call.stdout, stderr: call.stderr, files })
 }
 
 /// A program on `PATH` (the caller's), by name.
@@ -270,6 +276,9 @@ pub struct DrcItem {
     pub items: Vec<String>,
     /// Each item's position on the board, mm.
     pub at: Vec<(f64, f64)>,
+    /// Each item's uuid, as KiCad names it.
+    #[serde(default)]
+    pub uuids: Vec<String>,
 }
 
 /// KiCad's DRC of a board: its violations, its unconnected items (counted), and, with parity, the schematic parity
@@ -340,6 +349,7 @@ pub fn parse_drc(bytes: &[u8]) -> Result<DrcReport, String> {
                             Some((p.get("x")?.as_f64()?, p.get("y")?.as_f64()?))
                         })
                         .collect(),
+                    uuids: items.iter().filter_map(|i| i.get("uuid").and_then(|u| u.as_str()).map(str::to_string)).collect(),
                 }
             })
             .collect()
@@ -350,6 +360,56 @@ pub fn parse_drc(bytes: &[u8]) -> Result<DrcReport, String> {
         parity: items_of("schematic_parity"),
         unconnected_items: items_of("unconnected_items"),
     })
+}
+
+/// One of the arbiter's calls (§25.9.5): the file it wrote in the workspace, and how long it took.
+pub struct Answer {
+    pub bytes: Vec<u8>,
+    pub ms: f64,
+}
+
+impl KicadCli {
+    fn call_in(&self, ws: &Workspace, args: &[&str], output: &str) -> Result<Answer, Box<Fact>> {
+        let call = run_in(ws, self.id(), &self.path, args, self.timeout)?;
+        let bytes = ws.read(output).ok_or_else(|| {
+            failed(self.id(), format!("{} wrote no {output} (exit {:?}): {}", args[..2].join(" "), call.status, call.stderr.trim()))
+        })?;
+        Ok(Answer { bytes, ms: call.ms })
+    }
+
+    /// The sheet's netlist (`kicad-cli sch export netlist --format kicadsexpr`), written to `netlist.net` in `ws`.
+    pub fn netlist_in(&self, ws: &Workspace, sheet: &str) -> Result<Answer, Box<Fact>> {
+        self.call_in(ws, &["sch", "export", "netlist", "--format", "kicadsexpr", "-o", "netlist.net", sheet], "netlist.net")
+    }
+
+    /// The sheet's ERC, every severity, in mm, written to `erc.json` in `ws`.
+    pub fn erc_in(&self, ws: &Workspace, sheet: &str) -> Result<Answer, Box<Fact>> {
+        self.call_in(ws, &["sch", "erc", "--format", "json", "--severity-all", "--units", "mm", "-o", "erc.json", sheet], "erc.json")
+    }
+
+    /// The board's DRC, every severity, in mm, with schematic parity, the zones refilled first and the refilled board
+    /// saved over `board` in `ws`; the report is `drc.json`.
+    pub fn drc_in(&self, ws: &Workspace, board: &str) -> Result<Answer, Box<Fact>> {
+        self.call_in(
+            ws,
+            &[
+                "pcb",
+                "drc",
+                "--format",
+                "json",
+                "--severity-all",
+                "--units",
+                "mm",
+                "--schematic-parity",
+                "--refill-zones",
+                "--save-board",
+                "-o",
+                "drc.json",
+                board,
+            ],
+            "drc.json",
+        )
+    }
 }
 
 impl Runner for KicadCli {

@@ -7,6 +7,5 @@
 
 pub mod copper;
 pub mod draw;
-pub mod files;
 pub mod place;
 pub mod sch;

@@ -360,12 +360,12 @@ pub fn run(board: &Path, opts: &Options, version: &str, build: &str) -> PlaceRun
         if let Err(e) = std::fs::create_dir_all(&out_dir) {
             facts.push(Fact::error("stage.write", format!("creating {}: {e}", out_dir.display())));
         } else {
-            match crate::files::replace_whole(&out_dir, "place", &written) {
+            match pcbc_ext::record::replace_whole(&out_dir, "place", &written) {
                 Ok(paths) => files = paths.iter().map(|p| p.display().to_string()).collect(),
                 Err(f) => facts.push(*f),
             }
             if pcbc_place::ok(&facts) {
-                if let Err(f) = crate::files::keep_ok(&out_dir, "place", &written) {
+                if let Err(f) = pcbc_ext::record::keep_ok(&out_dir, "place", &written) {
                     facts.push(*f);
                 }
             }
@@ -394,7 +394,7 @@ mod tests {
     }
 
     fn item(kind: &str, severity: &str) -> DrcItem {
-        DrcItem { severity: severity.into(), kind: kind.into(), description: "d".into(), items: vec!["Footprint R1".into()], at: Vec::new() }
+        DrcItem { severity: severity.into(), kind: kind.into(), description: "d".into(), items: vec!["Footprint R1".into()], at: Vec::new(), uuids: Vec::new() }
     }
 
     /// A report without the canary means KiCad dropped the rules file: a fact, and nothing passes on its rules; the
@@ -411,6 +411,7 @@ mod tests {
             description: "Assertion failure (rule 'pcbc_canary')".into(),
             items: vec!["Footprint R1".into()],
             at: Vec::new(),
+            uuids: Vec::new(),
         };
         let (facts, report, _) = judge_files(&files, &[], false, &Fake(vec![canary]), Judged::Route);
         assert!(facts.iter().all(|f| f.code != "route.rules_dropped" && f.code != "route.drc") && report.checked, "{facts:#?}");

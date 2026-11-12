@@ -376,12 +376,12 @@ pub fn run_with(board: &Path, opts: &Options, version: &str, build: &str, judge_
         if let Err(e) = std::fs::create_dir_all(&out_dir) {
             facts.push(Fact::error("stage.write", format!("creating {}: {e}", out_dir.display())));
         } else {
-            match crate::files::replace_whole(&out_dir, "route", &written) {
+            match pcbc_ext::record::replace_whole(&out_dir, "route", &written) {
                 Ok(paths) => run.files = paths.iter().map(|p| p.display().to_string()).collect(),
                 Err(f) => facts.push(*f),
             }
             if !facts.iter().any(Fact::is_error) {
-                if let Err(f) = crate::files::keep_ok(&out_dir, "route", &written) {
+                if let Err(f) = pcbc_ext::record::keep_ok(&out_dir, "route", &written) {
                     facts.push(*f);
                 }
             }

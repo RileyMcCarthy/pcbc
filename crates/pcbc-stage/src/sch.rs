@@ -230,12 +230,12 @@ pub fn run(board: &Path, opts: &Options, version: &str, build: &str) -> SchRun {
         if let Err(e) = std::fs::create_dir_all(&out_dir) {
             facts.push(Fact::error("stage.write", format!("creating {}: {e}", out_dir.display())));
         } else {
-            match crate::files::replace_whole(&out_dir, "sch", &written) {
+            match pcbc_ext::record::replace_whole(&out_dir, "sch", &written) {
                 Ok(paths) => files = paths.iter().map(|p| p.display().to_string()).collect(),
                 Err(f) => facts.push(*f),
             }
             if pcbc_sch::ok(&facts) {
-                if let Err(f) = crate::files::keep_ok(&out_dir, "sch", &written) {
+                if let Err(f) = pcbc_ext::record::keep_ok(&out_dir, "sch", &written) {
                     facts.push(*f);
                 }
             }

@@ -1,15 +1,16 @@
-//! The verdicts of v1 on a model's board (docs/rust-architecture.md §25.8), each decided by `decide` (§25.7):
+//! The verdicts of v1 on a model's board (docs/rust-architecture.md §25.8):
 //!
-//! - V3 span: the farthest two pad centres of the net, exact on nm (`pcbc_geom::span`, the function place holds a
-//!   placement to), with the copper's extent and its area per layer as evidence;
-//! - V4 current and V5 vias: `width`, hop by hop, on the copper the inference gives each link;
+//! - V3 span: the farthest two pad centres of the net against the limit, exact on nm (`pcbc_geom::span`, the function
+//!   place holds a placement to), with the copper's extent and its area per layer as evidence;
+//! - V4 current and V5 vias: `width`, hop by hop, on the copper the inference gives each link. Each is decided by
+//!   `decide` over its two methods (§25.7); a hop passes when both hold and fails when either fails;
 //! - V6 topology: the inference's links (open, station order, tees, the junction rules), each bypass stated with how
 //!   far it reaches past its station pad, its width and its length.
 //!
 //! The properties no v1 verdict here judges (a net's clearance, a KeepAway's separation, a Path's length and via
 //! count) are the judge's and KiCad's (`pcbc_judge::verdicts::refine`).
 
-use crate::decide::{self, call, Call, Limit, Said};
+use crate::decide::{self, Call, Said};
 use crate::raster::Raster;
 use crate::width::{self, Inputs};
 use pcbc_judge::scene::What;
@@ -25,6 +26,7 @@ const SPAN: &str = "pcbc_geom::span: the farthest two pad centres, exact on inte
 const EXACT: &str = "exact item cores and the isolated narrow cut, on integer nm";
 const RASTER: &str = "0.01 mm raster with a distance transform";
 const BARRELS: &str = "the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9)";
+const BARRELS_RASTER: &str = "the minimum cut of the barrels on the 0.01 mm raster's pieces";
 
 fn q(value: f64, unit: Unit) -> Quantity {
     Quantity { value: round_to(value, 6), unit }
@@ -34,8 +36,26 @@ fn q_mm(v: f64) -> Quantity {
     q(v, Unit::Mm)
 }
 
+/// The fills a fill-dependent verdict was judged on, as its checker names them (§25.7 Records).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fill {
+    /// The fills the project saved.
+    Saved,
+    /// KiCad's refill in the arbiter's run, by KiCad's version.
+    Refilled(String),
+}
+
+impl Fill {
+    pub fn words(&self) -> String {
+        match self {
+            Fill::Saved => "on the saved fill".into(),
+            Fill::Refilled(v) => format!("on KiCad {v}'s refill"),
+        }
+    }
+}
+
 /// Every verdict of the spec, judged on the board: V3, V4/V5 and V6 here, the rest by the judge's refinement.
-pub fn judge(design: &Design, verdicts: &[Verdict], j: &Judge, k: &KicadBoard, kicad: &pcbc_judge::verdicts::Kicad) -> (Vec<Verdict>, Vec<Fact>) {
+pub fn judge(design: &Design, verdicts: &[Verdict], j: &Judge, k: &KicadBoard, kicad: &pcbc_judge::verdicts::Kicad, fill: &Fill) -> (Vec<Verdict>, Vec<Fact>) {
     let mut refined = verdicts.to_vec();
     pcbc_judge::verdicts::refine(&mut refined, design, j, kicad);
     let mut facts = Vec::new();
@@ -51,7 +71,7 @@ pub fn judge(design: &Design, verdicts: &[Verdict], j: &Judge, k: &KicadBoard, k
                 Some(span(v, net, limit.value, j, k))
             }
             (Property::Current, _, ReqBody::Path { amps: Some(a), temp_rise_c: Some(rise), reference, .. }) if open => {
-                Some(current(v, design, a.value, rise.value, reference.as_deref(), j, &mut facts))
+                Some(current(v, design, &Stated { amps: a.value, rise: rise.value, reference: reference.as_deref() }, j, fill, &mut facts))
             }
             (Property::Topology, _, ReqBody::Path { .. }) if v.status == Status::NotChecked && v.stage == Stage::Verify => Some(topology(v, j)),
             _ => None,
@@ -84,10 +104,10 @@ fn span(v: &Verdict, net: &str, limit: f64, j: &Judge, k: &KicadBoard) -> Verdic
     };
     let d = f.mm();
     let (a, b) = (&pads[f.a].0, &pads[f.b].0);
-    let mut evidence = vec![Measure::new(format!("the farthest two pad centres of {net}: {a} and {b}"), Some(q_mm(d)), Some(q_mm(limit))).within(d - 1e-6, d + 1e-6)];
+    // The pad centres are whole nanometres and the limit is one, so the comparison is exact and never undecided.
+    let mut evidence = vec![Measure::new(format!("the farthest two pad centres of {net}: {a} and {b}"), Some(q_mm(d)), Some(q_mm(limit))).within(d, d)];
     evidence.extend(extent(j, &name));
-    let c = call(d - 1e-6, d + 1e-6, Limit::AtMost(limit));
-    let (status, _) = decide::decide(&[Said::new(SPAN, c)], &v.req, "span", SPAN);
+    let status = if f.within((limit * 1e6).round() as Nm) { Status::Pass } else { Status::Fail };
     let reason = format!("{net}'s pads {a} and {b} are {d:.3} mm apart, centre to centre; {net}'s span is {limit} mm");
     judged(v, status, SPAN, evidence, reason)
 }
@@ -130,8 +150,17 @@ fn extent(j: &Judge, net: &str) -> Vec<Measure> {
     out
 }
 
+/// What a Path states of its current: the amps, the rise, and the reference net it names.
+#[derive(Clone, Copy)]
+struct Stated<'a> {
+    amps: f64,
+    rise: f64,
+    reference: Option<&'a str>,
+}
+
 /// V4 and V5: every hop of the Path.
-fn current(v: &Verdict, design: &Design, amps: f64, rise: f64, reference: Option<&str>, j: &Judge, facts: &mut Vec<Fact>) -> Verdict {
+fn current(v: &Verdict, design: &Design, stated: &Stated<'_>, j: &Judge, fill: &Fill, facts: &mut Vec<Fact>) -> Verdict {
+    let Stated { amps, rise, reference } = *stated;
     let Some(b) = &design.board else {
         return v.clone();
     };
@@ -156,15 +185,21 @@ fn current(v: &Verdict, design: &Design, amps: f64, rise: f64, reference: Option
             continue;
         }
         let mut said = vec![Said::new(EXACT, h.exact)];
-        let (lo_req, hi_req) = h.required;
+        let hi_req = h.required.1;
         let measured = h.narrowest.map(|w| q_mm(mm(w)));
         let mut m = Measure::new(format!("hop {}: the narrowest track of the widest route (exact)", h.hop), measured, Some(q_mm(hi_req)));
         if let Some(w) = h.narrowest {
             m = m.within(mm(w), mm(w));
         }
         evidence.push(m);
-        if lo_req < hi_req {
-            evidence.push(Measure::new(format!("hop {}: the width its current needs over a plane", h.hop), None, Some(q_mm(lo_req))));
+        for n in &h.needs {
+            let governs = if n.need.mm == n.need.ipc2221 { "IPC-2221B governs" } else { "IPC-2152 governs" };
+            let under = n.plane_mm.map_or("no plane under it".to_string(), |p| format!("a plane {p} mm under it"));
+            evidence.push(Measure::new(
+                format!("hop {}: the width its current needs on {}, {under}: IPC-2221B {:.6} mm, IPC-2152 {:.6} mm; {governs}", h.hop, n.layer, n.need.ipc2221, n.need.ipc2152),
+                None,
+                Some(q_mm(n.need.mm)),
+            ));
         }
         if let Some((c, w)) = h.raster {
             said.push(Said::new(RASTER, c));
@@ -175,39 +210,64 @@ fn current(v: &Verdict, design: &Design, amps: f64, rise: f64, reference: Option
             }
             evidence.push(m);
         }
-        if let Some(cut) = &h.vias {
-            said.push(Said::new(BARRELS, cut.call));
-            evidence.push(Measure::new(
-                format!("hop {}: the barrels its current must share ({} of {} mm drill, {:.3} A each at {rise} °C)", h.hop, cut.cut, mm(cut.drill), cut.amps_each),
-                Some(q(cut.cut as f64 * cut.amps_each, Unit::A)),
-                Some(q(amps, Unit::A)),
-            ));
-            if cut.call == Call::Fail {
-                facts.push(
-                    Fact::error(
-                        "verify.via_current",
-                        format!(
-                            "hop {} of {} changes layer through {} barrel(s) of {} mm drill at its tightest: {:.3} A at {rise} °C against {amps} A",
-                            h.hop,
-                            v.req,
-                            cut.cut,
-                            mm(cut.drill),
-                            cut.cut as f64 * cut.amps_each
-                        ),
-                    )
-                    .req(&v.req)
-                    .items([h.hop.clone()]),
-                );
-            }
-        }
-        let (status, fact) = decide::decide(&said, &v.req, "current", RASTER);
+        let (width_status, fact) = decide::decide(&said, &v.req, "current", RASTER);
         facts.extend(fact);
         facts.extend(h.facts.iter().cloned().map(|f| f.req(&v.req)));
+        // V5 is a second condition on the same current, not a method of the width: the hop passes when both hold.
+        let via_status = match &h.vias {
+            None => Status::Pass,
+            Some(cut) => {
+                let total = cut.cut as f64 * cut.amps_each;
+                evidence.push(
+                    Measure::new(
+                        format!("hop {}: the barrels its current must share, by the exact pieces ({}: {} of {} mm drill, {:.3} A each at {rise} °C)", h.hop, cut.barrels.join(", "), cut.cut, mm(cut.drill), cut.amps_each),
+                        Some(q(total, Unit::A)),
+                        Some(q(amps, Unit::A)),
+                    )
+                    .within(total, total),
+                );
+                if cut.call == Call::Fail {
+                    facts.push(
+                        Fact::error(
+                            "verify.via_current",
+                            format!(
+                                "hop {} of {} changes layer through {} barrel(s) of {} mm drill at its tightest ({}): {total:.3} A at {rise} °C against {amps} A",
+                                h.hop,
+                                v.req,
+                                cut.cut,
+                                mm(cut.drill),
+                                cut.barrels.join(", ")
+                            ),
+                        )
+                        .req(&v.req)
+                        .items(cut.barrels.iter().cloned()),
+                    );
+                }
+                let mut said = vec![Said::new(BARRELS, cut.call)];
+                if let Some(rc) = cut.raster_cut {
+                    let total = rc as f64 * cut.amps_each;
+                    evidence.push(
+                        Measure::new(format!("hop {}: the barrels its current must share by the raster's labelling ({rc})", h.hop), Some(q(total, Unit::A)), Some(q(amps, Unit::A)))
+                            .within(total, total),
+                    );
+                    said.push(Said::new(BARRELS_RASTER, decide::call(total, total, decide::Limit::AtLeast(amps))));
+                }
+                let (status, fact) = decide::decide(&said, &v.req, "via current", BARRELS);
+                facts.extend(fact);
+                status
+            }
+        };
+        let status = match (width_status, via_status) {
+            (Status::Fail, _) | (_, Status::Fail) => Status::Fail,
+            (Status::Pass, Status::Pass) => Status::Pass,
+            _ => Status::NotChecked,
+        };
         reasons.push(format!(
-            "{} {}: {}",
+            "{} {}: {}{}",
             h.hop,
             status,
-            h.narrowest.map_or("no route of copper".to_string(), |w| format!("{} mm narrowest against {:.6} mm", mm(w), hi_req))
+            h.narrowest.map_or("no route of copper".to_string(), |w| format!("{} mm narrowest against {:.6} mm", mm(w), hi_req)),
+            h.vias.as_ref().map_or(String::new(), |c| format!("; {} barrel(s) carry {:.3} A against {amps} A", c.cut, c.cut as f64 * c.amps_each))
         ));
         statuses.push(status);
     }
@@ -218,7 +278,7 @@ fn current(v: &Verdict, design: &Design, amps: f64, rise: f64, reference: Option
     } else {
         Status::NotChecked
     };
-    let checker = format!("{EXACT}; {RASTER} where it cannot decide; {BARRELS}; widths by {:?} at {amps} A, {rise} °C", b.fab.width_standard);
+    let checker = format!("{EXACT}; {RASTER} where it cannot decide; {BARRELS}, and {BARRELS_RASTER}; widths by {:?} at {amps} A, {rise} °C; the plane {}", b.fab.width_standard, fill.words());
     judged(v, status, &checker, evidence, reasons.join("; "))
 }
 

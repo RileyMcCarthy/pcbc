@@ -187,7 +187,7 @@ fn verdicts(spec_name: &str, b: &str, arm: &str) -> (Judge, KicadBoard, Vec<Verd
     let s = spec(spec_name);
     let k = board(b, arm);
     let (j, _) = full::judged(&s.numbers, &k);
-    let (v, f) = pcbc_verify::verdicts::judge(&s.design, &s.verdicts, &j, &k, &Default::default());
+    let (v, f) = pcbc_verify::verdicts::judge(&s.design, &s.verdicts, &j, &k, &Default::default(), &pcbc_verify::verdicts::Fill::Saved);
     (j, k, v, f)
 }
 
@@ -340,7 +340,7 @@ fn vias_h2h_kicad_r2_sw_two_per_change() {
                 let got = width::hop_width(&inputs(s, &j, amps, rise, &layers, board_mm), net, &h).vias;
                 if arm == "kicad-r2" && net == "SW" {
                     let c = got.unwrap_or_else(|| panic!("{arm} {hop}"));
-                    assert_eq!((c.cut, c.drill, c.call), (2, 300_000, pcbc_verify::decide::Call::Fail));
+                    assert_eq!((c.cut, c.raster_cut, c.drill, c.call), (2, Some(2), 300_000, pcbc_verify::decide::Call::Fail));
                     let total = c.cut as f64 * c.amps_each;
                     let want = if rise == 10.0 { 1.353 } else { 1.835 };
                     assert!((total - want).abs() < 1e-3, "{total}");

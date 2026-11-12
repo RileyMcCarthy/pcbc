@@ -8,6 +8,7 @@
       "judge.edge": 2,
       "judge.entry": 19,
       "judge.junction": 6,
+      "judge.neck": 1,
       "judge.sliver": 1,
       "loop.no_budget": 1,
       "net.volts_not_derived": 1,

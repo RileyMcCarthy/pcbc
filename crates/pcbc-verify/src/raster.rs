@@ -227,6 +227,31 @@ impl Raster {
             .flatten()
     }
 
+    /// The copper cells of `layer` in pieces, each cell's piece (None: no copper), cells joined through their four
+    /// neighbours.
+    pub fn pieces(&self, layer: usize) -> Vec<Option<usize>> {
+        let n = self.w * self.h;
+        let mut out = vec![None; n];
+        let mut next = 0;
+        for start in 0..n {
+            if !self.copper[layer][start] || out[start].is_some() {
+                continue;
+            }
+            out[start] = Some(next);
+            let mut stack = vec![start];
+            while let Some(i) = stack.pop() {
+                for m in self.neighbours(i) {
+                    if self.copper[layer][m] && out[m].is_none() {
+                        out[m] = Some(next);
+                        stack.push(m);
+                    }
+                }
+            }
+            next += 1;
+        }
+        out
+    }
+
     /// The widest route's narrowest width, nm: the largest w such that copper of local width at least w joins the
     /// ends (the end cells pass at any width). None when no copper joins them.
     pub fn widest(&self, widths: &[Vec<f64>], e: &Ends) -> Option<f64> {
@@ -333,6 +358,21 @@ mod tests {
             let got = w[i.unwrap()];
             assert!((got - 500_000.0).abs() <= 10_000.0, "{got}");
         }
+    }
+
+    /// Two 0.2 mm tracks 0.5 mm apart are two pieces, and a third crossing both makes them one.
+    #[test]
+    fn pieces_are_the_copper_joined_through_neighbours() {
+        let a = Shape::seg((0, 0), (2_000_000, 0), 100_000);
+        let b = Shape::seg((0, 500_000), (2_000_000, 500_000), 100_000);
+        let mut r = Raster::new(&a.bbox().union(&b.bbox()), 10_000, 1);
+        r.paint(0, &a);
+        r.paint(0, &b);
+        let count = |r: &Raster| r.pieces(0).into_iter().flatten().collect::<std::collections::BTreeSet<_>>().len();
+        assert_eq!(count(&r), 2);
+        r.paint(0, &Shape::seg((1_000_000, 0), (1_000_000, 500_000), 100_000));
+        assert_eq!(count(&r), 1);
+        assert_eq!(r.pieces(0).iter().filter(|p| p.is_some()).count(), r.copper[0].iter().filter(|c| **c).count());
     }
 
     /// Two tracks side by side, 0.3 mm and 0.8 mm, joining two end pads: the widest route is the wider, to a cell;

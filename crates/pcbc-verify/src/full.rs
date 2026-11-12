@@ -8,6 +8,7 @@ use crate::copy::{self, RunFile};
 use crate::kicad::{self, Counts, FillRecord};
 use crate::project as owned;
 use crate::rules::{self, RulesFor};
+use crate::verdicts::Fill;
 use pcbc_ext::project::KicadProject;
 use pcbc_judge::judge::CELL;
 use pcbc_judge::numbers::Numbers;
@@ -233,8 +234,8 @@ fn major(version: &str) -> Option<u32> {
 }
 
 /// The verdicts judged on the board (§25.8), with the facts that judging them finds.
-fn refined(spec: &Spec, j: &Judge, k: &KicadBoard, kicad: &pcbc_judge::verdicts::Kicad, facts: &mut Vec<Fact>) -> Vec<Verdict> {
-    let (v, f) = crate::verdicts::judge(&spec.design, &spec.verdicts, j, k, kicad);
+fn refined(spec: &Spec, j: &Judge, k: &KicadBoard, kicad: &pcbc_judge::verdicts::Kicad, fill: &Fill, facts: &mut Vec<Fact>) -> Vec<Verdict> {
+    let (v, f) = crate::verdicts::judge(&spec.design, &spec.verdicts, j, k, kicad, fill);
     facts.extend(f);
     v
 }
@@ -303,13 +304,13 @@ pub fn verify(board: &Path, project: &Path, judged_by: Judged<'_>, opts: &Option
         let arbiter = match judged_by {
             Judged::Fast => {
                 facts.extend(fast_facts);
-                verdicts = refined(&spec, &j, &k, &pcbc_judge::verdicts::Kicad::default(), &mut facts);
+                verdicts = refined(&spec, &j, &k, &pcbc_judge::verdicts::Kicad::default(), &Fill::Saved, &mut facts);
                 break 'run;
             }
             Judged::NoKicad(f) => {
                 facts.push(*f);
                 facts.extend(fast_facts);
-                verdicts = refined(&spec, &j, &k, &pcbc_judge::verdicts::Kicad::default(), &mut facts);
+                verdicts = refined(&spec, &j, &k, &pcbc_judge::verdicts::Kicad::default(), &Fill::Saved, &mut facts);
                 break 'run;
             }
             Judged::Full(a) => a,
@@ -365,11 +366,11 @@ pub fn verify(board: &Path, project: &Path, judged_by: Judged<'_>, opts: &Option
                 let k2 = kicad::with_fills(&k, &fills);
                 let (j2, r2) = judged(&spec.numbers, &k2);
                 facts.extend(board_facts(&k2, &j2, &r2));
-                verdicts = refined(&spec, &j2, &k2, &kicad_info, &mut facts);
+                verdicts = refined(&spec, &j2, &k2, &kicad_info, &Fill::Refilled(tool.version.clone()), &mut facts);
             }
             None => {
                 facts.extend(fast_facts);
-                verdicts = refined(&spec, &j, &k, &kicad_info, &mut facts);
+                verdicts = refined(&spec, &j, &k, &kicad_info, &Fill::Saved, &mut facts);
             }
         }
         timing.insert("full".into(), ms(t));

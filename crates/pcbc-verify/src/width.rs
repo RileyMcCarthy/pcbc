@@ -20,9 +20,10 @@
 //!   narrowest leg is widest, pads, vias and fills passing at any width.
 //!
 //! **Vias (V5).** Judged only on a hop whose cores at the required width do not join within one layer. The copper of
-//! each layer is cut into its pieces; each barrel of the hop is a unit-capacity edge between the pieces it joins; the
-//! minimum cut from one station to the other (max flow) is the number of barrels the current must share. Pass when
-//! that many barrels of the smallest drill carry the amps at the rise (IPC-2221B's internal curve on the barrel).
+//! each layer is cut into its pieces; each via of the hop is a unit-capacity edge between the pieces it joins; the minimum cut from one station to the other (max flow) is the
+//! number of barrels the current must share. Pass when that many barrels of the cut's smallest drill carry the amps at
+//! the rise (IPC-2221B's internal curve on the barrel). Two methods find the pieces: the exact touches of the items,
+//! and the raster's labelling of the painted copper.
 
 use crate::decide::{call, Call, Limit};
 use crate::raster::{Ends, Raster};
@@ -103,6 +104,14 @@ pub fn need(standard: WidthStandard, amps: f64, rise: f64, l: &Layer, board: f64
     Need { mm, ipc2221: w2221, ipc2152: w2152 }
 }
 
+/// A requirement a hop's copper is held to: its layer, the plane under it (None: no plane), and the widths.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NeedAt {
+    pub layer: String,
+    pub plane_mm: Option<f64>,
+    pub need: Need,
+}
+
 /// One hop of a Path: its stations' pads and the links that carry it.
 #[derive(Clone, Debug)]
 pub struct Hop {
@@ -165,6 +174,8 @@ pub struct HopWidth {
     pub missing: Vec<String>,
     /// The least and the largest requirement any of the hop's copper has, mm.
     pub required: (f64, f64),
+    /// The requirements its copper is held to, least first.
+    pub needs: Vec<NeedAt>,
     pub vias: Option<ViaCut>,
     pub facts: Vec<Fact>,
 }
@@ -172,9 +183,15 @@ pub struct HopWidth {
 /// V5's answer on a hop that must change layer.
 #[derive(Clone, Debug)]
 pub struct ViaCut {
-    /// The barrels the current must share at its tightest change (None: no barrel joins the stations at all).
+    /// How many barrels the current must share at its tightest change.
     pub cut: usize,
+    /// The barrels of that minimum cut, by name.
+    pub barrels: Vec<String>,
+    /// The smallest drill among them.
     pub drill: Nm,
+    /// The cut the raster's labelling finds (the second method; None where it finds the stations joined without a
+    /// barrel, or not at all).
+    pub raster_cut: Option<usize>,
     pub amps_each: f64,
     pub call: Call,
 }
@@ -298,24 +315,31 @@ fn layer_of(it: &Item) -> Option<usize> {
     (it.layers.count_ones() == 1).then(|| it.layers.trailing_zeros() as usize)
 }
 
-/// The item lies wholly over reference copper on a neighbouring layer: the plane's distance, mm (the nearest).
-fn plane_under(inp: &Inputs<'_>, it: &Item, fills: &[(usize, Arc<Polygon>)], stations: &[Shape]) -> Option<f64> {
+/// The plane under an item: the nearest neighbouring layer whose reference copper holds it, mm. A station pad with
+/// copper on that layer (a through-hole pad) stands in a void of the pour there, so a leg is judged away from such a
+/// pad by the neck's reach: the copper where the current enters the pad is the neck's (§25.8 V4). Copper with nothing
+/// left to judge earns no credit: a plane is under it only where reference copper is seen under it.
+fn plane_under(inp: &Inputs<'_>, it: &Item, fills: &[(usize, Arc<Polygon>)], stations: &[(u64, Shape)]) -> Option<f64> {
     let l = layer_of(it)?;
-    // A leg is judged away from the hop's station pads: where it enters one, the pour keeps its clearance from the
-    // pad, and the pad's own copper is the entry (the neck's reach, §25.8 V4).
-    let shapes: Vec<Shape> = match centre_line(it) {
-        Some((a, b)) => {
-            let r = it.copper[0].r;
-            let at = |t: f64| ((a.0 as f64 + t * (b.0 - a.0) as f64).round() as Nm, (a.1 as f64 + t * (b.1 - a.1) as f64).round() as Nm);
-            free(&blocked(a, b, stations.iter().map(|s| (&s.core, s.r + NECK_MAX)))).into_iter().map(|(x, y)| Shape::seg(at(x), at(y), r)).collect()
+    let judged = |nb: usize| -> Vec<Shape> {
+        match centre_line(it) {
+            Some((a, b)) => {
+                let r = it.copper[0].r;
+                let at = |t: f64| ((a.0 as f64 + t * (b.0 - a.0) as f64).round() as Nm, (a.1 as f64 + t * (b.1 - a.1) as f64).round() as Nm);
+                let pads = stations.iter().filter(|(on, _)| on & (1 << nb) != 0).map(|(_, s)| (&s.core, s.r + NECK_MAX));
+                free(&blocked(a, b, pads)).into_iter().map(|(x, y)| Shape::seg(at(x), at(y), r)).collect()
+            }
+            None => it.copper.clone(),
         }
-        None => it.copper.clone(),
     };
     inp.layers
         .get(l)?
         .neighbours
         .iter()
-        .filter(|(nb, _)| fills.iter().any(|(fl, r)| fl == nb && shapes.iter().all(|s| r.holds(s))))
+        .filter(|(nb, _)| {
+            let shapes = judged(*nb);
+            !shapes.is_empty() && shapes.iter().all(|s| fills.iter().any(|(fl, r)| fl == nb && r.holds(s)))
+        })
         .map(|(_, h)| *h)
         .min_by(f64::total_cmp)
 }
@@ -462,7 +486,7 @@ pub fn hop_width(inp: &Inputs<'_>, net: &str, hop: &Hop) -> HopWidth {
     let (s_ids, t_ids) = (pad_ids(&hop.from), pad_ids(&hop.to));
     let missing: Vec<String> = hop.from.iter().chain(&hop.to).filter(|p| !j.scene.pad_item.contains_key(*p)).cloned().collect();
     if !missing.is_empty() {
-        return HopWidth { hop: hop.name(), exact: Call::Undecided, raster: None, narrowest: None, missing, required: (0.0, 0.0), vias: None, facts };
+        return HopWidth { hop: hop.name(), exact: Call::Undecided, raster: None, narrowest: None, missing, required: (0.0, 0.0), needs: Vec::new(), vias: None, facts };
     }
     let station: BTreeSet<ItemId> = s_ids.iter().chain(&t_ids).copied().collect();
     let u: Vec<ItemId> = items
@@ -479,22 +503,32 @@ pub fn hop_width(inp: &Inputs<'_>, net: &str, hop: &Hop) -> HopWidth {
         .filter_map(|x| Some((layer_of(x)?, x.area.clone()?)))
         .collect();
     let bare: Vec<Need> = inp.layers.iter().map(|l| need(inp.standard, inp.amps, inp.rise, l, inp.board_mm, None)).collect();
-    let station_shapes: Vec<Shape> = station.iter().filter_map(|i| j.scene.item(*i)).flat_map(|x| x.copper.clone()).collect();
-    // Each item's requirement, nm, and whether a plane earns it.
-    let req: BTreeMap<ItemId, (f64, Option<f64>)> = u
-        .iter()
-        .filter_map(|&i| {
-            let it = j.scene.item(i)?;
-            let worst = (0..inp.layers.len()).filter(|l| it.on(*l)).map(|l| bare[l].mm).fold(0.0, f64::max);
-            match (layer_of(it), plane_under(inp, it, &fills, &station_shapes)) {
-                (Some(l), Some(h)) => Some((i, (need(inp.standard, inp.amps, inp.rise, &inp.layers[l], inp.board_mm, Some(h)).mm * 1e6, Some(h)))),
-                _ => Some((i, (worst * 1e6, None))),
+    let station_shapes: Vec<(u64, Shape)> = station.iter().filter_map(|i| j.scene.item(*i)).flat_map(|x| x.copper.iter().map(move |s| (x.layers, s.clone()))).collect();
+    // Each item's requirement: on its layer with the plane under it, or on its most demanding layer with none.
+    let need_of = |it: &Item| -> NeedAt {
+        match (layer_of(it), plane_under(inp, it, &fills, &station_shapes)) {
+            (Some(l), Some(h)) => NeedAt { layer: inp.layers[l].name.clone(), plane_mm: Some(h), need: need(inp.standard, inp.amps, inp.rise, &inp.layers[l], inp.board_mm, Some(h)) },
+            _ => {
+                let l = (0..inp.layers.len()).filter(|l| it.on(*l)).max_by(|a, b| bare[*a].mm.total_cmp(&bare[*b].mm)).unwrap_or(0);
+                NeedAt { layer: inp.layers[l].name.clone(), plane_mm: None, need: bare[l] }
             }
-        })
-        .collect();
-    let least = req.values().map(|r| r.0).fold(f64::INFINITY, f64::min);
-    let most = req.values().map(|r| r.0).fold(0.0, f64::max);
-    let required = if req.is_empty() { (bare.iter().map(|n| n.mm).fold(f64::INFINITY, f64::min), bare.iter().map(|n| n.mm).fold(0.0, f64::max)) } else { (least / 1e6, most / 1e6) };
+        }
+    };
+    let mut needs: Vec<NeedAt> = Vec::new();
+    let mut req: BTreeMap<ItemId, (f64, Option<f64>)> = BTreeMap::new();
+    for &i in &u {
+        let Some(it) = j.scene.item(i) else { continue };
+        let n = need_of(it);
+        req.insert(i, (n.need.mm * 1e6, n.plane_mm));
+        if !needs.contains(&n) {
+            needs.push(n);
+        }
+    }
+    needs.sort_by(|a, b| a.need.mm.total_cmp(&b.need.mm));
+    let required = match (needs.first(), needs.last()) {
+        (Some(a), Some(b)) => (a.need.mm, b.need.mm),
+        _ => (bare.iter().map(|n| n.mm).fold(f64::INFINITY, f64::min), bare.iter().map(|n| n.mm).fold(0.0, f64::max)),
+    };
     // Narrow legs, and which are necks.
     let mut narrow: Vec<ItemId> = Vec::new();
     let mut necks: BTreeMap<ItemId, String> = BTreeMap::new();
@@ -662,7 +696,7 @@ pub fn hop_width(inp: &Inputs<'_>, net: &str, hop: &Hop) -> HopWidth {
         joins(&n, &f, &t)
     });
     let vias = (!one_layer).then(|| via_cut(inp, &u, &s_ids, &t_ids)).flatten();
-    HopWidth { hop: hop.name(), exact, raster, narrowest, missing: Vec::new(), required, vias, facts }
+    HopWidth { hop: hop.name(), exact, raster, narrowest, missing: Vec::new(), required, needs, vias, facts }
 }
 
 /// Whether the graph joins `from` to `to` when the last `2 × cuts` nodes are the cut legs' halves, each pair meeting
@@ -739,7 +773,7 @@ pub fn paint(inp: &Inputs<'_>, u: &[ItemId], s_ids: &[ItemId], t_ids: &[ItemId])
                 r.paint_region(l, a);
             }
         }
-        if let (What::Via(_), Some(hole)) = (&it.what, &it.hole) {
+        if let (Some(_), Some(hole)) = (barrel(it), &it.hole) {
             let on: Vec<usize> = (0..inp.layers.len()).filter(|l| it.on(*l)).collect();
             for c in r.cells_of(&hole.shape) {
                 for w in on.windows(2) {
@@ -771,14 +805,16 @@ pub fn paint(inp: &Inputs<'_>, u: &[ItemId], s_ids: &[ItemId], t_ids: &[ItemId])
     (r, ends)
 }
 
-/// V5: the barrels the hop's current must share. The copper of each layer in pieces (the items that touch on it),
-/// each via a unit-capacity edge between the pieces it touches, the stations' pads the ends; the max flow from one to
-/// the other. None when the stations join on one layer without a barrel.
+/// V5: the barrels the hop's current must share. The hop's copper and its stations' pads in pieces, one per layer
+/// (the items that touch on that layer: a via's land is copper of each of its layers, so a via standing in a station
+/// pad joins that pad's piece); each via a unit-capacity edge between its land's pieces on consecutive layers; the
+/// stations' pieces the ends; the max flow from one to the other, and the vias of a minimum cut. None when the stations
+/// join on one layer without a barrel, or not at all (the topology verdict's open).
 fn via_cut(inp: &Inputs<'_>, u: &[ItemId], s_ids: &[ItemId], t_ids: &[ItemId]) -> Option<ViaCut> {
     let j = inp.j;
-    let vias: Vec<ItemId> = u.iter().copied().filter(|i| matches!(j.scene.item(*i).map(|x| &x.what), Some(What::Via(_)))).collect();
-    let copper: Vec<ItemId> = u.iter().copied().filter(|i| !vias.contains(i)).collect();
-    // Node ids: 0 source, 1 sink, then (layer, piece) pairs.
+    let item = |i: ItemId| j.scene.item(i).expect("live");
+    let ids: Vec<ItemId> = u.iter().chain(s_ids).chain(t_ids).copied().collect();
+    let vias: Vec<ItemId> = u.iter().copied().filter(|i| barrel(item(*i)).is_some()).collect();
     let mut piece: BTreeMap<(usize, ItemId), usize> = BTreeMap::new();
     let mut parent: Vec<usize> = Vec::new();
     fn find(p: &mut [usize], mut i: usize) -> usize {
@@ -789,109 +825,103 @@ fn via_cut(inp: &Inputs<'_>, u: &[ItemId], s_ids: &[ItemId], t_ids: &[ItemId]) -
         i
     }
     for l in 0..inp.layers.len() {
-        let on: Vec<ItemId> = copper.iter().copied().filter(|i| j.scene.item(*i).is_some_and(|x| x.on(l))).collect();
+        let on: Vec<ItemId> = ids.iter().copied().filter(|i| item(*i).on(l)).collect();
         for &i in &on {
             piece.insert((l, i), parent.len());
             parent.push(parent.len());
         }
         for (x, &a) in on.iter().enumerate() {
             for &b in &on[x + 1..] {
-                let (ia, ib) = (j.scene.item(a).expect("live"), j.scene.item(b).expect("live"));
-                if ia.touches(ib) {
+                if item(a).touches(item(b)) {
                     let (pa, pb) = (find(&mut parent, piece[&(l, a)]), find(&mut parent, piece[&(l, b)]));
                     parent[pa] = pb;
                 }
             }
         }
     }
+    // Node ids: 0 the source, 1 the sink, then one per piece.
     let roots: BTreeSet<usize> = (0..parent.len()).map(|k| find(&mut parent, k)).collect();
     let index: BTreeMap<usize, usize> = roots.iter().enumerate().map(|(k, r)| (*r, k + 2)).collect();
-    let node_of = |l: usize, i: ItemId, parent: &mut Vec<usize>| -> usize { index[&find(parent, piece[&(l, i)])] };
-    let n = index.len() + 2 + 2 * vias.len();
-    let mut cap: BTreeMap<(usize, usize), i64> = BTreeMap::new();
-    let inf = i64::MAX / 4;
-    let edge = |a: usize, b: usize, c: i64, cap: &mut BTreeMap<(usize, usize), i64>| {
-        *cap.entry((a, b)).or_default() += c;
-        cap.entry((b, a)).or_default();
+    let mut node_of = |l: usize, i: ItemId| -> usize { index[&find(&mut parent, piece[&(l, i)])] };
+    let ends = |ids: &[ItemId], node_of: &mut dyn FnMut(usize, ItemId) -> usize| -> BTreeSet<usize> {
+        ids.iter().flat_map(|&i| (0..inp.layers.len()).filter(move |l| item(i).on(*l)).map(move |l| (l, i))).map(|(l, i)| node_of(l, i)).collect()
     };
-    // The ends: a station pad joins the pieces it touches on its layers.
-    for (end, ids) in [(0usize, s_ids), (1usize, t_ids)] {
-        for pad in ids.iter().filter_map(|i| j.scene.item(*i)) {
-            for &i in &copper {
-                let it = j.scene.item(i).expect("live");
-                for l in (0..inp.layers.len()).filter(|l| it.on(*l) && pad.on(*l)) {
-                    if pad.touches(it) {
-                        let k = node_of(l, i, &mut parent);
-                        if end == 0 {
-                            edge(0, k, inf, &mut cap);
-                        } else {
-                            edge(k, 1, inf, &mut cap);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    // The stations join on one layer without a barrel: no via is needed.
-    let reach = |cap: &BTreeMap<(usize, usize), i64>| -> bool {
-        let mut seen = vec![false; n];
-        let mut q = VecDeque::from([0usize]);
-        seen[0] = true;
-        while let Some(a) = q.pop_front() {
-            for (&(x, y), &c) in cap.range((a, 0)..(a + 1, 0)) {
-                if x == a && c > 0 && !seen[y] {
-                    seen[y] = true;
-                    q.push_back(y);
-                }
-            }
-        }
-        seen[1]
-    };
-    if reach(&cap) {
+    let (from, to) = (ends(s_ids, &mut node_of), ends(t_ids, &mut node_of));
+    if !from.is_disjoint(&to) {
         return None;
     }
-    let base = index.len() + 2;
-    let mut drill = Nm::MAX;
-    for (k, &v) in vias.iter().enumerate() {
-        let it = j.scene.item(v).expect("live");
-        if let What::Via(x) = it.what {
-            drill = drill.min(j.scene.copper.vias[x].drill);
-        }
-        let (vin, vout) = (base + 2 * k, base + 2 * k + 1);
-        edge(vin, vout, 1, &mut cap);
-        for &i in &copper {
-            let c = j.scene.item(i).expect("live");
-            for l in (0..inp.layers.len()).filter(|l| it.on(*l) && c.on(*l)) {
-                if it.touches(c) {
-                    let p = node_of(l, i, &mut parent);
-                    edge(p, vin, inf, &mut cap);
-                    edge(vout, p, inf, &mut cap);
-                }
-            }
+    let n = index.len() + 2;
+    let mut cap: Capacities = BTreeMap::new();
+    let mut edge = |a: usize, b: usize, ab: i64, ba: i64| {
+        *cap.entry((a, b)).or_default() += ab;
+        *cap.entry((b, a)).or_default() += ba;
+    };
+    for &k in &from {
+        edge(0, k, INF, 0);
+    }
+    for &k in &to {
+        edge(k, 1, INF, 0);
+    }
+    let mut barrel_edges: Vec<(ItemId, usize, usize)> = Vec::new();
+    for &v in &vias {
+        let on: Vec<usize> = (0..inp.layers.len()).filter(|l| item(v).on(*l)).collect();
+        for w in on.windows(2) {
+            let (a, b) = (node_of(w[0], v), node_of(w[1], v));
+            edge(a, b, 1, 1);
+            barrel_edges.push((v, a, b));
         }
     }
-    // Max flow by shortest augmenting paths.
-    let mut flow = 0i64;
-    loop {
+    let (flow, side) = max_flow(n, cap);
+    if flow == 0 {
+        return None;
+    }
+    let cut_vias: BTreeSet<ItemId> = barrel_edges.iter().filter(|(_, a, b)| side[*a] != side[*b]).map(|(v, _, _)| *v).collect();
+    let drill = cut_vias.iter().filter_map(|v| barrel(item(*v))).min().expect("a cut of barrels has a barrel");
+    let cut = flow as usize;
+    let each = amp::via_amps(mm(drill), inp.plating_mm, inp.rise);
+    let total = cut as f64 * each;
+    Some(ViaCut { cut, barrels: cut_vias.iter().map(|v| j.scene.name(*v)).collect(), drill, raster_cut: raster_via_cut(inp, u, s_ids, t_ids), amps_each: each, call: call(total, total, Limit::AtLeast(inp.amps)) })
+}
+
+/// A via of the hop's copper, by its drill. A pad is never a link's copper (the inference gives links to legs, arcs
+/// and vias), so a via is the only barrel a hop has.
+fn barrel(it: &Item) -> Option<Nm> {
+    match (&it.what, &it.hole) {
+        (What::Via(_), Some(h)) => Some(2 * h.shape.r),
+        _ => None,
+    }
+}
+
+/// Edge capacities of a flow graph, by (from, to).
+type Capacities = BTreeMap<(usize, usize), i64>;
+
+/// No limit: the joins of a piece to an end.
+const INF: i64 = i64::MAX / 4;
+
+/// The max flow from node 0 to node 1 by shortest augmenting paths, and which nodes lie on the source's side of the
+/// residual graph at the end (a minimum cut).
+fn max_flow(n: usize, mut cap: Capacities) -> (i64, Vec<bool>) {
+    let reach = |cap: &Capacities| -> Vec<usize> {
         let mut prev = vec![usize::MAX; n];
         prev[0] = 0;
         let mut q = VecDeque::from([0usize]);
         while let Some(a) = q.pop_front() {
-            if a == 1 {
-                break;
-            }
-            let next: Vec<(usize, i64)> = cap.range((a, 0)..(a + 1, 0)).map(|(&(_, y), &c)| (y, c)).collect();
-            for (y, c) in next {
+            for (&(_, y), &c) in cap.range((a, 0)..(a + 1, 0)) {
                 if c > 0 && prev[y] == usize::MAX {
                     prev[y] = a;
                     q.push_back(y);
                 }
             }
         }
+        prev
+    };
+    let mut flow = 0i64;
+    loop {
+        let prev = reach(&cap);
         if prev[1] == usize::MAX {
-            break;
+            return (flow, prev.iter().map(|p| *p != usize::MAX).collect());
         }
-        let mut b = inf;
+        let mut b = INF;
         let mut y = 1;
         while y != 0 {
             b = b.min(cap[&(prev[y], y)]);
@@ -904,18 +934,51 @@ fn via_cut(inp: &Inputs<'_>, u: &[ItemId], s_ids: &[ItemId], t_ids: &[ItemId]) -
             y = prev[y];
         }
         flow += b;
-        if flow >= inf {
-            return None;
-        }
     }
-    if flow == 0 {
-        // No barrel joins the stations: the hop is open, which the topology verdict reports.
-        return None;
-    }
-    let cut = flow as usize;
-    let drill = if vias.is_empty() { 0 } else { drill };
-    let each = if cut == 0 { 0.0 } else { amp::via_amps(mm(drill), inp.plating_mm, inp.rise) };
-    let total = cut as f64 * each;
-    Some(ViaCut { cut, drill, amps_each: each, call: call(total, total, Limit::AtLeast(inp.amps)) })
 }
 
+/// V5's second method, the raster's labelling: the hop's copper and its stations' pads painted, each layer's copper
+/// cells in pieces, each via a unit edge between the pieces its hole's cells lie in on consecutive layers, the
+/// stations' cells the ends; the max flow. None as for `via_cut`.
+fn raster_via_cut(inp: &Inputs<'_>, u: &[ItemId], s_ids: &[ItemId], t_ids: &[ItemId]) -> Option<usize> {
+    let j = inp.j;
+    let (r, ends) = paint(inp, u, s_ids, t_ids);
+    let pieces: Vec<Vec<Option<usize>>> = (0..inp.layers.len()).map(|l| r.pieces(l)).collect();
+    let mut index: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+    let mut node = |l: usize, i: usize| -> Option<usize> {
+        let p = pieces[l][i]?;
+        let k = index.len() + 2;
+        Some(*index.entry((l, p)).or_insert(k))
+    };
+    let from: BTreeSet<usize> = ends.from.iter().filter_map(|&(l, i)| node(l, i)).collect();
+    let to: BTreeSet<usize> = ends.to.iter().filter_map(|&(l, i)| node(l, i)).collect();
+    if !from.is_disjoint(&to) {
+        return None;
+    }
+    let mut cap: Capacities = BTreeMap::new();
+    let mut edge = |a: usize, b: usize, ab: i64, ba: i64| {
+        *cap.entry((a, b)).or_default() += ab;
+        *cap.entry((b, a)).or_default() += ba;
+    };
+    for &k in &from {
+        edge(0, k, INF, 0);
+    }
+    for &k in &to {
+        edge(k, 1, INF, 0);
+    }
+    for it in u.iter().filter_map(|i| j.scene.item(*i)) {
+        let (Some(_), Some(hole)) = (barrel(it), &it.hole) else { continue };
+        let on: Vec<usize> = (0..inp.layers.len()).filter(|l| it.on(*l)).collect();
+        let cells = r.cells_of(&hole.shape);
+        for w in on.windows(2) {
+            let side = |l: usize, node: &mut dyn FnMut(usize, usize) -> Option<usize>| -> BTreeSet<usize> { cells.iter().filter_map(|&i| node(l, i)).collect() };
+            let (a, b) = (side(w[0], &mut node), side(w[1], &mut node));
+            if let (Some(&a), Some(&b)) = (a.first(), b.first()) {
+                edge(a, b, 1, 1);
+            }
+        }
+    }
+    let n = index.len() + 2;
+    let (flow, _) = max_flow(n, cap);
+    (flow > 0).then_some(flow as usize)
+}

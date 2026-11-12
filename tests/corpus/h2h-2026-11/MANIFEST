@@ -19,7 +19,7 @@ f14aee795a4b0b58614b2a3028ef3b824ce546a3e2ba1819b1281a5c7e7a8db5  buck/kicad-r2/
 968d207b8b08e7788506454d69e457dbf65aeb10e6e715612df09bd3eaa7a829  buck/kicad-r2/buck.pretty/CONN-TH_B2B-XH-A-LF-SN.kicad_mod
 046c5f281833460642ba1294c149c8e432d4f5d6c150ba42390c7c70466b8dd9  buck/kicad-r2/buck.pretty/IND-SMD_L7.0-W6.6_FXL0630.kicad_mod
 e50a58720076003d958a1beb411ea9278e77f4166e4b3d240719293e4481d7eb  buck/kicad-r2/buck.pretty/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod
-b3cc074dd8ace101741b54b97af9d4d064f53762a471d8d87c4ae9875571be84  buck/kicad-r2/expected.verify.json
+b3bbc63ae6eb7f1b3a4374835a74cc6c3419ee2869787369e3a5665ecd030a55  buck/kicad-r2/expected.verify.json
 6cba0cb5d7633d8b3bd08eb28f60aaf1e5cd80aabe89d4c66687b27d5f32215c  buck/kicad-r2/fp-lib-table
 8804ac5b2b1fdc3b4b21f862522839916d32616fea3f2c579bb2cf8ce385a553  buck/kicad-r2/sym-lib-table
 eb073638c3e0b7ee786523f5b712d676f42df4f485fe6134bfddc6ea3948ab34  buck/limits-r1/buck.kicad_dru

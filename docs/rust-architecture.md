@@ -2869,7 +2869,7 @@ matrices after the table give the numbers.
 
 | # | Requirement | Measured | Source of the number | KAT | Second method | Expected on the corpus |
 |---|---|---|---|---|---|---|
-| V1 | Parity: the spec's parts, nets, open pins and stackup | §25.4 | board.star by construction; the fab profile; no tolerance | `parity_h2h_all_twelve`; `parity_rust_buck_example_is_another_circuit` (with examples/buck, all six report R_EN1 and R_EN2 missing and R_EN extra); `h2h_footprints_equal_their_proven_parts` (186, 0 nm); `zone_connect_overrides_are_reported` (42 pads, 3 footprints); `stackups_match_or_are_absent` (9 and 3) | KiCad's sheet-to-board parity (full); the independent parser | netlists and footprints equal on all twelve; `parity.board_only_attr` on four boards and `parity.no_stackup` on three (§25.4) |
+| V1 | Parity: the spec's parts, nets, open pins and stackup | §25.4 | board.star by construction; the fab profile; no tolerance | `h2h_netlists_equal_the_spec` (all twelve); `buck_example_is_not_the_h2h_circuit` (with examples/buck, all six report R_EN1 and R_EN2 missing and R_EN extra); `c3_usb_example_is_the_h2h_circuit`; `a_board_only_footprint_without_symbol_or_attribute_is_an_error` (the four pcbc boards); `h2h_footprints_equal_their_proven_parts` (186, 0 nm); `zone_connect_overrides_are_reported` (42 pads, 3 footprints); `stackups_match_or_are_absent` (9 and 3) | KiCad's sheet-to-board parity (full); the independent parser | netlists and footprints equal on all twelve; `parity.board_only_attr` on four boards and `parity.no_stackup` on three (§25.4) |
 | V2 | Part proving: gaps between the pads of one footprint | the exact polygon gap between every two copper pads of one footprint on different nets, custom primitives with their stroke. Three tests: (1) voltage spacing; (2) mask dam = gap − (mask margin a + b); (3) the fab's SMD pad-to-pad | (1) physics: IPC-2221C Table 6-1 component-lead column, A7 uncoated (A6 coated), at the larger voltage of the two nets: 0.13 mm up to 15 V (`part.pin_spacing`, E, exists); (2) fab: `mask_bridge_min_mm` (`part.mask_bridge`, E); (3) fab: JLC "SMD pad to pad clearance (different nets) 0.15mm" (`part.pad_gap_fab`, W). The facts state the gaps and the rules only. | `pad_gap_j1_hro_type_c_31_m_12`: A1B12–A4B9 0.100179 mm and B1A12–B4A9 0.099976 mm (GND–VBUS: fail A7, fail the mask dam on the Rust profile's 0.13, warn JLC); B4A9–B5 0.149848 mm (VBUS–CC2: pass A7, warn JLC); A6–A7 0.200 mm (pass) | the compiled `.kicad_dru` replaces `pads_of_one_part = 0` with the A7 number per net pair, so KiCad DRC flags the same pads; KiCad's solder-mask-bridge test | c3_usb: J1 fails, a spec-level fact, the same on all six. `part.no_3d` warnings for U3, U2, U1, D1. Buck: pass. |
 | V3 | `NetReq(net, span_mm=)` | the farthest pair of pad anchor centres among the net's pads, straight line, exact on nm (`pcbc_geom::span::farthest`, squared nm in i128; place holds a placement to the same function, its limit as whole nm). The verdict is `Farthest::within` the limit as whole nm: pad centres and the limit are whole nanometres, so the comparison is exact and never within uncertainty. Evidence: the copper extent (the farthest two points of the net's copper), copper area per layer on the 0.01 mm raster, the pair named. | the written number; its meaning (pad centres) is §25.20 question 12 | `span_h2h_buck_pad_centres` to 1 µm | the independent parser | SW at 6 mm: P P P P F F |
 | V4 | `Path(amps=, temp_rise_c=)`: current | Judged hop by hop between consecutive stations, on the copper U of the hop's links (a tee's leads and trunk are the hop to their far station), at the Path's full amps. **Required:** per layer, unrounded, by the profile's standard (`pcbc_verify::width::need`: IPC-2221B eq. 6-2, IPC-2152 with the board modifier). The plane modifier is credited to a piece of copper only where reference-net copper (the Path's `reference=`, else the spec's ground nets; refilled in full) on a neighbouring layer lies wholly under it (`Polygon::holds`, a fill's fracture cuts being copper), judged away from the station pads of the hop that have copper on that neighbouring layer (through-hole pads, which the pour leaves a void around) by the neck's reach, so the copper where the current enters such a pad is the neck's; copper with nothing left to judge earns no credit (a plane is under copper only where reference copper is seen under it); otherwise the modifier is 1. The record gives, for each requirement the hop's copper is held to, its layer, the plane under it or none, the IPC-2221B and IPC-2152 widths and which governs; the checker names the fill (§25.7). **Measured:** the widest route through U, from station pad to station pad, layers joined only through barrels (a via passes at any width: its current is V5's). Station pads are endpoints and their own width is not judged. Pass is certain when the **item cores** at each piece's required width connect the stations: each item is shrunk by half the width (a leg is its centre line swept by r − w/2, a pad's convex pieces shrunk and rounded inward), and cores touch exactly in i128. Fail is certain on an **isolated narrow cut**: legs, each narrower than required and not a neck, each with a point of its centre line no other copper of the net comes within the required width of (found by interval search, confirmed exactly), such that cutting each there separates the stations. Otherwise the exact method cannot decide and the raster does (a hop the exact method decides runs no raster). Narrower copper is legal as a neck (within about 1 mm of a station pad of the hop and no narrower than that pad across the leg): `judge.neck` (note) lists it, and it passes as its centre line. A narrow leg on the cut is `judge.width` (E), with its width, length and the clear point. Narrower copper of the link that the full-width route avoids is `verify.narrow_branch` (note). The number reported is the narrowest track of the widest route (legs added widest first until the stations join; the re-measure's "trk"). On a model's copper the judge's own per-piece width rule and per-change via count do not run: they are this verdict's. | physics: IPC-2221B eq. 6-2, IPC-2152 (`ampacity`); the rise is written or missing; the standard is the profile's (default Max); exact against the unrounded requirement (§25.20 question 5) | `width_h2h_buck_bottleneck` (exact track widths against "trk"; the raster against the re-measure's raster to ±0.03 mm, its own ±0.02 and our cell); `ipc_width_vectors` (the table above, to 0.1 µm); `width_rounding_is_never_in_the_designs_favour`; on hand-built boards (`tests/width.rs`, 2 A at 10 °C, answers by hand): `a_track_wide_enough_without_a_plane_passes_by_its_cores`, `an_isolated_narrow_leg_fails_by_the_cut`, `a_plane_under_the_whole_leg_earns_its_credit`, `a_plane_elsewhere_earns_no_credit`, `copper_with_nothing_judged_earns_no_plane_credit`, `a_neck_passes_as_its_centre_line`, `a_narrow_branch_off_the_full_width_route_is_noted`, `the_raster_decides_what_the_cores_cannot` | a 0.01 mm raster with a distance transform (the h2h method), run on every hop the exact method cannot decide, each cell's requirement with the plane credited where reference copper lies under the cell; KiCad's `track_width (min)` on the link's group (full) | SW: F F P P P F. 5V: P P P P P F (0.781 against 0.781437: 0.437 µm short). VIN: P on all. c3_usb VBUS and 3V3 at 0.5 A: P on all. |
@@ -2928,8 +2928,13 @@ boot-cap branch, which is on the SW net, runs 1.814 mm under U1's body.
 | Fiducials: count (least centre-to-edge mm) | **0** | **0** | **2** | 3 (3.5) | **2** | **1** |
 
 Notes on the c3_usb matrix:
-- The rule (d) row is what `h2h_pads_passed` pins. The USB paths pass U3.6, U3.4 and J1.B6 or J1.B7 on every board
-  without a finding: a plain Path's links are held to rule (a) alone (§25.6), until §25.20 question 3 is answered.
+- The rule (d) row is what `h2h_pads_passed` pins. A USB link passing U3.6, U3.4, J1.B6 or J1.B7 in line is no
+  finding: a plain Path's links are held to rule (a) alone (§25.6), until §25.20 question 3 is answered.
+- The feed order row is station order (`feed_order_h2h_c3`). The topology verdict is one property and also holds rule
+  (a): a stub to the B-row contact leaving the J1.A6 or J1.A7 link outside its station pad is off-path copper meeting
+  the link (§25.6 D; SPEC item 3 calls the third pad a stub). Under the base spec USB_DP's topology is therefore
+  F F F P P P and USB_DN's F P P F F F; VBUS's is F F F F P F (limits-r2's tee holds and C_VBUS_HF.1 is met off its
+  pads, the rule (d) row); 3V3's F F F F P P (`topology_h2h_c3`, §27.2).
 - The ranking of the pair results must match verify-measures: limits-r2, then kicad-r2, then the rest.
 - The fiducial rows use the lenient reading: centre ≥ 3.35 mm from the edge. Under the strict reading (the mask
   opening's edge ≥ 3.35 mm, so the centre ≥ 4.35 mm), every board with fiducials fails (§25.20 question 13).
@@ -3386,14 +3391,19 @@ no corpus board has the gate's J1 pads, so it is the spec §25.8.1's c3_usb matr
 - the pair tolerance from USB 2.0 ch. 7 (±15 %), `uncoupled_mm` and `skew_ps` with their sources (`uncoupled_mm` = 2,
   and `skew_ps` = 3.577: the Python preset's 0.5 mm length match, both citing TI's USB layout notes for the owner to
   confirm, as a time on this stack: no line on it is slower than its Dk 4.6, so 0.5 mm takes at most
-  0.5 · √4.6 / c = 3.577 ps);
+  0.5 · √4.6 / c = 3.577 ps). That conversion admits up to 0.5 · √(4.6 / eeff) mm on a line of effective permittivity
+  eeff (0.59 mm at 3.3), in the design's favour; a time that never admits more than 0.5 mm on any line V8 judges is
+  0.5 · √eeff_min / c, with eeff_min the least odd-mode permittivity of its structures (1.773 for coupled microstrip at
+  0.127/0.13 mm on this stack: 2.221 ps), which fails c3_usb kicad-r2's 0.406 mm. A length budget cannot be one time
+  without favouring one side; the owner chooses (§25.20 question 10);
 - `Under("U1", nets=["SW"], routes=[the input hot loop], source="TI SLVSD26C §7.4.1")`, with U1's `body=` from the
   package drawing;
 - the gate-only hot-loop budget (1.2 × the best clean board's nH, so it is written once V7 measures nH; not yet);
 - on c3_usb: the ESD stations by pin (`U3.I/O1`, `U3.I/O2`), the module's antenna keep-out as `Under(region=)`, and the
   J1 land the owner chooses (§25.20 question 8; default KiCad's `USB_C_Receptacle_HRO_TYPE-C-31-M-12`, its GND and VBUS
-  contacts 0.20 mm apart). Check accepts a pin of several pads as a middle station (its pads are joined inside the
-  part), and a land whose overlapping pads are one pin's (KiCad's land draws A1 and B12 as two overlapping pads).
+  contacts 0.20 mm apart). Check accepts a pin of several pads as a middle station of a Path with no current (its
+  pads are joined inside the part; with `amps=` it is `path.mid_station_pads`, since nothing rates the current
+  inside the part), and a land whose overlapping pads are one pin's (KiCad's land draws A1 and B12 as two overlapping pads).
 - `Under` and `body=` are V9's language (§25.17 step 4) and are not written yet; nor is the hot-loop budget.
 
 **Profile.** `h2h_2026_11.star` in the corpus directory is the SPEC's fab table, frozen.
@@ -3412,7 +3422,8 @@ no corpus board has the gate's J1 pads, so it is the spec §25.8.1's c3_usb matr
 **Known answers.** `known.json` transcribes `verify-measures.json`, each entry with a JSON pointer to its source string
 and the text it quotes (`known_answers_quote_their_source` checks each quote is in its string). Each tolerance is the
 stated quantisation of the method being compared:
-- span to 1 µm; the copper extent to 2 µm (the re-measure's polygons approximate arcs within 1 µm);
+- span to 1 µm; the copper extent to 2 µm (the re-measure's polygons approximate arcs within 1 µm), and to 5 µm where
+  the re-measure prints two decimals (buck kicad-r1's 7.93);
 - raster widths ±0.03 mm (the re-measure's stated ±0.02 and pcbc's 0.01 mm cell; at buck pcbc-r1's pad entry the
   known answer is the re-measure's analytic 0.648 mm, its own raster reading 0.68), and exact track widths against the
   re-measure's "trk" column (buck pcbc-r2's note B, "narrowest track touching" U1.3, is another quantity: its 0.8 mm
@@ -3775,7 +3786,7 @@ Phase 1 is all of verify v1: DECISION items 1–4, and every verdict the six see
    - Why: DECISION question 2, and the h2h's one physics edge came from an unstated rise.
 5. **Rounding.**
    - Default: judge exactly against the unrounded requirement; compile publishes widths rounded up to 1 µm.
-   - Why: a rounding must never favour the design. buck pcbc-r2 then fails by 0.37 µm.
+   - Why: a rounding must never favour the design. buck pcbc-r2 then fails by 0.437 µm (0.781 against 0.781437).
 6. **What "switching current must not flow under the device" covers** (TPS54202).
    - Default: the SW net, plus the input hot loop's route, inside the datasheet body.
    - Why: both carry current switched at fsw. The narrower reading (the 2 A path only) hides kicad-r1's boot branch and
@@ -3795,6 +3806,9 @@ Phase 1 is all of verify v1: DECISION items 1–4, and every verdict the six see
 10. **The pair budgets.**
     - Default: `uncoupled_mm` = 2 and `skew_ps` in the gate spec, each with its source.
     - Why: the Python preset cited TI's USB layout notes for 2 mm. The owner confirms that citation.
+    - The skew source is a length (0.5 mm) and `Pair` takes a time. 3.577 ps (at Dk 4.6) admits more than 0.5 mm on a
+      faster line; 2.221 ps (at the least odd-mode eeff V8's structures give) never does, and fails a 0.406 mm board.
+      The owner picks the conversion, or `Pair` gains a length budget (§25.14.1).
 11. **A hot-loop budget for the gate.**
     - Default: a gate-only owner preference, 1.2 × the best clean board's nH. Outside the gate, the loop is evidence
       plus the baseline difference.
@@ -4018,40 +4032,50 @@ On the corpus (examples' specs on `jlcpcb_2l_1oz`), KiCad's answers as recorded:
 
 ## 27. pcbc verify, builder B stage 1 as built
 
-Built 2026-11-12 on §25 (builder B's first stage: the corpus specs, parity, `decide`, V3–V6). §25.4, §25.7, §25.8 V3–V6
-and §25.14.1 were fixed as built in the same commits.
+Built 2026-11-12 on §25 (builder B's first stage: the corpus specs, parity, `decide`, V3–V6). §25.4, §25.7, §25.8 V3–V6,
+§25.14.1 and §25.20 questions 5 and 10 were fixed as built in the same commits.
 
 ### 27.1 What exists
 
 - **The corpus** (`tests/corpus/h2h-2026-11/`): the frozen profile `h2h_2026_11.star`; `buck_spec.star`, `c3_usb_spec.star`
   and `c3_usb_gate.star`; the specs `buck.star`, `buck.gate.star`, `c3_usb.star`, `c3_usb.gate.star`,
   `c3_usb.gate-h2h-land.star`; `components/`; `known.json` (69 answers); one `expected.verify.json` per board; MANIFEST.
-- **`pcbc-model`.** `Measure.lo/hi` (`Measure::new`, `within`); `Fact.places` (`Place`); 18 codes.
-- **`pcbc-geom`.** `span::farthest` (exact on nm; place's span verdict and objective use it); `Polygon::holds`.
+- **`pcbc-model`.** `Measure.lo/hi` (`Measure::new`, `within`); `Fact.places` (`Place`); the `parity.*` codes and
+  `verify.via_current`, `verify.narrow_branch`, `verify.within_uncertainty`, `verify.methods_disagree`.
+- **`pcbc-geom`.** `span::farthest` (exact on nm; place's span verdict and objective and verify's V3 use it);
+  `Polygon::holds`.
 - **`pcbc-verify`.** `decide`; `parity` (with `sheet_references`); `raster` (the grid, Felzenszwalb–Huttenlocher's distance
-  transform, the widest route, threshold joins); `width` (V4/V5); `verdicts` (the dispatch: V3, V4/V5, V6 here, the
-  rest by `pcbc_judge::verdicts::refine`), wired into both modes of `full::verify`.
-- **Elsewhere.** Check accepts a pin of several pads as a middle station (`path.mid_station_pads` is gone;
-  `path.pair_station_pads` holds a pair member's ends only); a land's overlapping pads are refused only across pins;
-  compile publishes current widths rounded up to the micrometre; on a model's copper the judge's per-piece width rule
-  and per-change via count do not run.
+  transform, the widest route, threshold joins, pieces); `width` (V4, and V5 by two methods: the exact pieces and the
+  raster's); `verdicts` (the dispatch: V3, V4/V5, V6 here, the rest by `pcbc_judge::verdicts::refine`; `Fill` names the
+  fills a verdict was judged on), wired into both modes of `full::verify`.
+- **Elsewhere.** Check accepts a pin of several pads as a middle station of a Path with no current
+  (`path.mid_station_pads` holds one with `amps=`; `path.pair_station_pads` a pair member's ends); a land's overlapping
+  pads are refused only across pins; compile publishes current widths rounded up to the micrometre; on a model's copper
+  the judge's per-piece width rule and per-change via count do not run.
 
 ### 27.2 The matrices of §25.8.1, reproduced and not
 
 Under `buck.gate.star` the buck rows reproduce: span P P P P F F (5.647, 4.075, 5.521, 5.033, 7.296, 7.502); SW current
-F F P P P F; 5V P P P P P F (0.781 against 0.781437); VIN P on all; SW vias on kicad-r2 F (cut 2: 1.353 A at 10 °C,
-1.835 A at 20 °C); the bypasses on kicad-r2 VIN (0.500 past C_IN2.1, 0.092 past C_IN1.1), limits-r1 5V (0.400), limits-r2
-5V (0.100) and none elsewhere; Kelvin P on all. Differences, each explained:
-- **The topology verdict is one property.** The matrix's "station order" and "rule (d)" rows are facts on it: 5V fails on
-  the four kicad and limits boards (C_OUT2.1 passed), VIN on kicad-r1 (an off-path stub meeting the J_IN.1 link), kicad-r2
-  (the bypass) and limits-r2 (R_EN.1 passed). Buck topology: SW P on all; 5V F F F F P P; VIN F F P F P P.
+F F P P P F; 5V P P P P P F (0.781 against 0.781437); VIN P on all; SW vias on kicad-r2 F (cut 2 by both methods: 1.353 A
+at 10 °C, 1.835 A at 20 °C); the bypasses on kicad-r2 VIN (0.500 past C_IN2.1, 0.092 past C_IN1.1), limits-r1 5V (0.400),
+limits-r2 5V (0.100) and none elsewhere; Kelvin P on all. The current passes on limits and pcbc-r1 hold with the plane
+credit seen under the deciding legs (no leg earns it unseen). Differences, each explained:
+- **The topology verdict is one property.** The matrix's "station order", "tee" and "rule (d)" rows are facts on it.
+  - buck: 5V fails on the four kicad and limits boards (C_OUT2.1 passed), VIN on kicad-r1 (an off-path stub meeting the
+    J_IN.1 link), kicad-r2 (the bypass) and limits-r2 (R_EN.1 passed). Buck topology: SW P on all; 5V F F F F P P; VIN
+    F F P F P P.
+  - c3_usb under the base spec (`topology_h2h_c3`): USB_DP F F F P P P and USB_DN F P P F F F, each failure a stub to
+    the B-row contact (J1.B6, J1.B7) leaving the J1.A6 or J1.A7 link outside its station pad: rule (a)'s off-path
+    copper (§25.6 D), on the third pad SPEC item 3 calls a stub. Station order holds on all six (`feed_order_h2h_c3`),
+    which is the matrix's feed order row. VBUS F F F F P F: the tee past the 4.8 mm span on kicad-r1, kicad-r2 and
+    limits-r1, none on pcbc-r2, and on limits-r2, whose tee holds, C_VBUS_HF.1 met off its pads (its rule (d) row).
+    3V3 F F F F P P: a decoupling capacitor's pad met off the link's pads (the rule (d) row).
 - **c3_usb on the gate's own land.** No corpus board has J1's gate pads: `parity.footprint` (11 facts per board), VBUS
   current not checked (its stations are not on the board), VBUS topology open. The matrix's c3_usb rows are therefore
   measured under `c3_usb.gate-h2h-land.star`: VBUS and 3V3 current P on all (0.4 mm and wider against 0.115469 mm).
 - **The ESD stations by pin fail every USB path.** Every corpus board routes each USB member through U3 on one leg that
   overlaps both pads of the pin (pads 6 and 1, or 4 and 3); the leg is in both links' blocks, so the inference reports it
-  as shared copper "away from every station pad they share" on all six boards. With the stations by pad (the base
-  spec) the feed order holds on all six (`feed_order_h2h_c3`). See §27.4.
+  as shared copper "away from every station pad they share" on all six boards. See §27.4.
 
 ### 27.3 Tests
 
@@ -4061,16 +4085,21 @@ F F P P P F; 5V P P P P P F (0.781 against 0.781437); VIN P on all; SW vias on k
 `a_board_only_footprint_without_symbol_or_attribute_is_an_error`, `known_answers_quote_their_source`,
 `span_h2h_buck_pad_centres`, `width_h2h_buck_bottleneck`, `ipc_width_vectors`, `width_rounding_is_never_in_the_designs_favour`,
 `vias_h2h_kicad_r2_sw_two_per_change`, `order_h2h_buck_bypasses`, `kelvin_h2h_buck`, `feed_order_h2h_c3`,
-`expected_fast_verdicts`. In the crates: `decide`'s two, the raster's three, `span`'s two, `Polygon::holds`, and check's
-`a_pin_of_several_pads_is_a_middle_station`.
+`topology_h2h_c3`, `expected_fast_verdicts`. `crates/pcbc-verify/tests/width.rs` (hand-built boards, answers by hand):
+the eight V4 and two V5 known answers named in §25.8. In the crates: `decide`'s two, the raster's four, `span`'s two,
+`Polygon::holds`, and check's `a_pin_of_several_pads_is_a_middle_station`.
 
 ### 27.4 Open
 
 - **The inference and a flow-through station.** A leg that overlaps both pads of one station is in both links' blocks.
   The inference should cut a leg where it passes a station's pads (the copper between them is the station's, §25.6 B);
   until it does, the gate's ESD-by-pin stations fail every corpus board, and would fail an arm's flow-through routing.
-- `Under`, `body=`, `region=` (V9) and the hot-loop budget (V7) are not in the gate specs yet.
+- `Under`, `body=`, `region=` (V9, §25.17 step 4) are not in the language, so the gate specs do not state U1's Under or
+  the antenna keep-out yet; the hot-loop budget waits for V7's nH (§25.14.1).
+- The gate's `skew_ps` conversion is the owner's choice (§25.14.1, §25.20 question 10).
 - `parity.sheet` (full mode: KiCad's netlist against the spec) is not built.
+- `known.json`'s J1 gap answers are quoted from verify-measures, which took them from the judge's own geometry; V2 (part
+  proving, a later stage) needs them measured by an independent method before they stand as known answers.
 - The arbiter's recordings and their tests still judge the corpus by the examples' specs on `jlcpcb_2l_1oz`.
 - Fact places are set by parity only; the verdicts' facts carry their items, and `pcbc.verify/1`'s `places` and `open`
   merge are stage 6's.

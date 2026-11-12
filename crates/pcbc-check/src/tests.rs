@@ -683,12 +683,15 @@ fn a_complete_pair_is_judged_at_verify_whatever_its_names() {
     assert_eq!(stage(Property::Uncoupled), Stage::Verify);
 }
 
-/// A pin's pads in the middle of a Path are one station, joined inside the part: the Path is accepted. A pair
-/// member's Path starting on a pin of two pads is not (its length runs between two points).
+/// A pin's pads in the middle of a Path are one station, joined inside the part: a Path with no current is accepted
+/// (a flow-through ESD array's pads 1 and 6); one with amps= is not, since its current would pass inside the part.
 #[test]
 fn a_pin_of_several_pads_is_a_middle_station() {
     let mid = board(&format!("{C2}Path(\"GND\", \"C1.2\", \"U1.GND\", \"C2.2\")\n"));
     assert!(!codes(&mid).iter().any(|c| c.starts_with("path.")), "{:?}", codes(&mid));
+    // With a current the Path would pass it between the pin's pads inside the part, which nothing rates.
+    let amps = board(&format!("{C2}Path(\"GND\", \"C1.2\", \"U1.GND\", \"C2.2\", amps = 1, temp_rise_c = 10, source = \"x\")\n"));
+    assert!(has(&amps, "path.mid_station_pads"), "{:?}", codes(&amps));
 }
 
 #[test]

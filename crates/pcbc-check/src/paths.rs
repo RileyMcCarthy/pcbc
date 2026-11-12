@@ -170,6 +170,20 @@ fn refusal(idx: &Index, p: &P, net: &str, pair: Option<&Requirement>, bus: Optio
             );
         }
     }
+    // Inside the part nothing is known to carry a current between a pin's pads: a Path with a current enters and
+    // leaves each middle station by one pad.
+    if let (Some(_), Some(i)) = (amps, (1..n.saturating_sub(1)).find(|&i| p.st[i].len() > 1)) {
+        return err(
+            "path.mid_station_pads",
+            format!(
+                "{who}: {} is pads {} of {}, in the middle of a Path with amps=; its current would pass between {} inside the part, which nothing rates: name the pad it passes",
+                p.written[i],
+                and(&pad_numbers(&p.st[i])),
+                p.written[i].part,
+                and(&p.st[i])
+            ),
+        );
+    }
     let fields: Vec<&str> = [
         ("amps", amps.is_some()),
         ("temp_rise_c", temp_rise_c.is_some()),

@@ -283,6 +283,7 @@ pub const CODES: &[Code] = &[
     Code::new("path.draw_first", E, "amps={station: A} names the Path's first station, where its current enters."),
     Code::new("path.no_tolerance", W, "A Path with z_se_ohm= has no z_tol_pct=; the impedance has no band to be judged against."),
     Code::new("path.vias_conflict", E, "vias= and vias_max= disagree (vias=False with a budget, or vias=True with none)."),
+    Code::new("path.mid_station_pads", E, "A station of several pads in the middle of a Path with amps=: its current would pass between the pads inside the part."),
     Code::new("path.pair_station_pads", E, "A Path on a pair net starts or ends on a station of several pads; a pair's Path starts and ends on one pad each."),
     Code::new("path.pair_member_field", E, "A Path on a Pair member gives a field; the pair's numbers are the Pair's, and its Path names stations only."),
     Code::new("path.bus_member_length", E, "A Path on a Bus member gives length_mm=; a Bus holds each member's length budget."),

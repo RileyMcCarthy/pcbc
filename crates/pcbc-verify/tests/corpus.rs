@@ -49,7 +49,7 @@ fn codes(facts: &[Fact]) -> BTreeMap<String, usize> {
 /// The base specs load with no load fact: every statement the SPEC writes is one pcbc reads.
 #[test]
 fn the_corpus_specs_load() {
-    for s in ["buck.star", "c3_usb.star", "buck.gate.star", "c3_usb.gate.star"] {
+    for s in ["buck.star", "c3_usb.star", "buck.gate.star", "c3_usb.gate.star", "c3_usb.gate-h2h-land.star"] {
         let d = design(s);
         assert!(!d.stopped && d.load_facts.iter().all(|f| !f.is_error()), "{s}: {:#?}", d.load_facts);
     }
@@ -214,9 +214,7 @@ fn known_answers_quote_their_source() {
 }
 
 fn hop_of(j: &Judge, net: &str, name: &str) -> width::Hop {
-    let p = j.numbers.paths.iter().position(|p| p.net == net && p.links.iter().any(|l| !j.numbers.links[*l].from.is_empty())).unwrap();
     let hops: Vec<width::Hop> = j.numbers.paths.iter().enumerate().filter(|(_, p)| p.net == net).flat_map(|(i, _)| width::hops(&j.numbers, i)).collect();
-    let _ = p;
     hops.into_iter().find(|h| h.name() == name).unwrap_or_else(|| panic!("no hop {name} on {net}"))
 }
 
@@ -354,6 +352,9 @@ fn vias_h2h_kicad_r2_sw_two_per_change() {
 
 /// V6 (`order_h2h_buck_bypasses`): each bypass the raster's order check found, on the same net and past the same
 /// pad, stated on the Path's topology verdict with how far it reaches past the pad (to ±0.02 mm), and none elsewhere.
+/// The raster cuts the station pad out and reads the width of the strip of copper still joining the stations; that
+/// strip is the copper lying beyond the pad's edge, so its width across the edge is how far the copper reaches past
+/// the pad, which is the inference's depth.
 #[test]
 fn order_h2h_buck_bypasses() {
     let bypasses = entries("V6 ");
@@ -398,6 +399,67 @@ fn feed_order_h2h_c3() {
             let r = &j.nets[net];
             assert!(r.shared.iter().all(|s| s.bypass.is_none()), "{arm} {net}: {:?}", r.shared);
             assert!(r.facts.iter().all(|f| f.code != "judge.order" && f.code != "judge.open"), "{arm} {net}");
+        }
+    }
+}
+
+/// V6 on c3_usb under the base spec: the topology verdict is one property, so it fails on any rule its links break,
+/// not on station order alone (order holds on all six, `feed_order_h2h_c3`):
+/// - USB_DP fails on kicad-r1, kicad-r2 and limits-r1, and USB_DN on kicad-r1, limits-r2, pcbc-r1 and pcbc-r2, each by
+///   a stub to the B-row contact (J1.B6, J1.B7) leaving the J1.A6 or J1.A7 link outside its station pad: the SPEC
+///   names J1.A6 and J1.A7 only, so the B-row pad is the "third pad" its own comment calls a stub, off-path copper
+///   meeting the link (§25.6 D);
+/// - VBUS fails by its tee where §25.6 measures one past the 4.8 mm span (kicad-r1 6.293 mm, kicad-r2 5.973 mm,
+///   limits-r1 4.943 mm) or none (pcbc-r2), and on limits-r2, whose tee point holds, by C_VBUS_HF.1 met off its pads
+///   (the rule (d) row of §25.8.1); it passes on pcbc-r1;
+/// - 3V3 fails on the four kicad and limits boards by a decoupling capacitor's pad met off the link's pads (the rule
+///   (d) row), and passes on the pcbc boards.
+#[test]
+fn topology_h2h_c3() {
+    use pcbc_judge::scene::What;
+    let want: [(&str, [bool; 6], &[&str]); 4] = [
+        ("Path(USB_DP:J1.A6>U3.1>U1.27)", [false, false, false, true, true, true], &[]),
+        ("Path(USB_DN:J1.A7>U3.3>U1.26)", [false, true, true, false, false, false], &[]),
+        ("Path(VBUS:J1.VBUS>U2.VIN)", [false, false, false, false, true, false], &["6.293361 mm from J1.B4A9", "5.973181 mm from J1.B4A9", "4.942914 mm from J1.B4A9", "meets C_VBUS_HF.1 (copper of no link)", "", "no tee point of J1.VBUS"]),
+        ("Path(3V3:U2.VOUT>U1.3V3)", [false, false, false, false, true, true], &["meets C_3V3_HF.1 (copper of no link)", "meets C_MCU.1 (copper of no link)", "meets C_3V3_HF.1 (copper of no link)", "C_MCU_HF.1 (copper of no link) meets"]),
+    ];
+    for (k, arm) in ARMS.iter().enumerate() {
+        let (j, _, v, _) = verdicts("c3_usb.star", "c3_usb", arm);
+        for (req, pass, reason) in &want {
+            let t = v.iter().find(|x| x.req == *req && x.property == Property::Topology).unwrap();
+            assert_eq!(t.status, if pass[k] { Status::Pass } else { Status::Fail }, "{arm} {req}: {}", t.reason);
+            if pass[k] {
+                continue;
+            }
+            if let Some(r) = reason.get(k) {
+                assert!(t.reason.contains(r), "{arm} {req}: {}", t.reason);
+                continue;
+            }
+            // A USB member: the copper of no link the reason names is a stub reaching the member's B-row contact.
+            let (net, b_row) = if req.contains("USB_DP") { ("USB_DP", "J1.B6") } else { ("USB_DN", "J1.B7") };
+            let ids = &j.scene.by_net[net];
+            let named = t.reason.split(" (copper of no link)").next().unwrap().rsplit(" meets ").next().unwrap();
+            let start = *ids.iter().find(|i| j.scene.name(**i) == named).unwrap_or_else(|| panic!("{arm} {req}: {named}"));
+            let free = |i: usize| j.scene.item(i).is_some_and(|x| x.links.is_empty() && x.is_copper_decision());
+            let mut stub = vec![start];
+            let mut reaches = false;
+            let mut k2 = 0;
+            while k2 < stub.len() {
+                let a = j.scene.item(stub[k2]).unwrap();
+                k2 += 1;
+                for &o in ids {
+                    let b = j.scene.item(o).unwrap();
+                    if a.layers & b.layers == 0 || !a.touches(b) {
+                        continue;
+                    }
+                    if matches!(b.what, What::Pad(_)) && j.scene.name(o) == b_row {
+                        reaches = true;
+                    } else if free(o) && !stub.contains(&o) {
+                        stub.push(o);
+                    }
+                }
+            }
+            assert!(reaches, "{arm} {req}: {named} reaches no {b_row}");
         }
     }
 }

@@ -58,7 +58,11 @@ impl Finding {
                     i.get("uuid").and_then(Value::as_str).map(str::to_string),
                 )
             })
-            .collect();
+            .collect::<Vec<_>>();
+        // KiCad names a finding's items in an order that changes from run to run (measured: a clearance's two items
+        // swapped between two runs of c3_usb kicad-r2): they are held in one order.
+        let mut items = items;
+        items.sort_by(|a, b| (&a.0, &a.2).cmp(&(&b.0, &b.2)).then(a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)));
         Ok(Finding { kind, severity, description, items })
     }
 
@@ -109,19 +113,29 @@ fn array<'a>(doc: &'a Value, key: &str) -> Vec<&'a Value> {
     v
 }
 
-/// The report with its findings in that one order and its `date` removed.
+/// Findings, and each finding's items, in one order: by their JSON text.
+fn sort_findings(a: &mut [Value]) {
+    for f in a.iter_mut() {
+        if let Some(Value::Array(items)) = f.get_mut("items") {
+            items.sort_by_cached_key(|x| x.to_string());
+        }
+    }
+    a.sort_by_cached_key(|x| x.to_string());
+}
+
+/// The report with its findings, and each finding's items, in that one order and its `date` removed.
 fn ordered(mut doc: Value) -> Value {
     if let Value::Object(m) = &mut doc {
         m.remove("date");
         for key in ["violations", "unconnected_items", "schematic_parity"] {
             if let Some(Value::Array(a)) = m.get_mut(key) {
-                a.sort_by_cached_key(|x| x.to_string());
+                sort_findings(a);
             }
         }
         if let Some(Value::Array(sheets)) = m.get_mut("sheets") {
             for s in sheets {
                 if let Some(Value::Array(a)) = s.get_mut("violations") {
-                    a.sort_by_cached_key(|x| x.to_string());
+                    sort_findings(a);
                 }
             }
         }
@@ -146,6 +160,7 @@ fn nets_named(f: &Finding) -> Vec<String> {
 pub fn drc(bytes: &[u8], file: &str) -> Result<Drc, Box<Fact>> {
     let doc: Value =
         serde_json::from_slice(bytes).map_err(|e| Box::new(Fact::error("ext.failed", format!("kicad-cli's DRC report is not JSON: {e}"))))?;
+    let doc = ordered(doc);
     let canary_word = format!("rule '{}'", pcbc_kicad::dru::CANARY);
     let mut facts = Vec::new();
     let mut counts = Counts::default();
@@ -187,6 +202,7 @@ pub fn drc(bytes: &[u8], file: &str) -> Result<Drc, Box<Fact>> {
 pub fn erc(bytes: &[u8], counts: &mut Counts) -> Result<Vec<Fact>, Box<Fact>> {
     let doc: Value =
         serde_json::from_slice(bytes).map_err(|e| Box::new(Fact::error("ext.failed", format!("kicad-cli's ERC report is not JSON: {e}"))))?;
+    let doc = ordered(doc);
     let mut facts = Vec::new();
     for sheet in array(&doc, "sheets") {
         for v in array(sheet, "violations").into_iter().map(|v| Finding::of(v, "ERC")).collect::<Result<Vec<_>, _>>()? {
@@ -359,7 +375,8 @@ mod tests {
             got,
             [("verify.drc", true), ("verify.drc", false), ("verify.sch_pcb", true), ("verify.unconnected", true)]
         );
-        assert_eq!(d.facts[0].items, ["u1", "u2"]);
+        // A finding's items in one order, by their description: KiCad's own order changes from run to run.
+        assert_eq!(d.facts[0].items, ["u2", "u1"]);
         assert_eq!(d.clearance_nets, BTreeSet::from(["GND".to_string(), "SW".to_string()]));
         assert_eq!(d.counts.drc, BTreeMap::from([("error:clearance".to_string(), 1), ("warning:track_dangling".to_string(), 1)]));
         assert_eq!(d.counts.sch_pcb["net_conflict"], 1);

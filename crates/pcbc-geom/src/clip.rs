@@ -128,6 +128,46 @@ fn inside_len(a: Pt, b: Pt, region: &Polygon, holes: &[Shape], strict: bool) -> 
     inside
 }
 
+/// How far along the segment a→b (its parameter in [0, 1]) it first enters any of `regions` or `shapes`; None when it
+/// never does. A start already inside is 0.
+pub fn first_hit(a: Pt, b: Pt, regions: &[&Polygon], shapes: &[Shape]) -> Option<f64> {
+    let near: Vec<&Shape> = {
+        let ray = pcbc_model::layout::Rect::new(a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1));
+        shapes.iter().filter(|s| s.bbox().overlaps(&ray)).collect()
+    };
+    let hit = |p: Pt| regions.iter().any(|r| r.contains(p)) || near.iter().any(|s| s.contains(p));
+    if hit(a) {
+        return Some(0.0);
+    }
+    if a == b {
+        return None;
+    }
+    let mut ts = vec![0.0, 1.0];
+    let ray = pcbc_model::layout::Rect::new(a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1));
+    for r in regions {
+        for (p, q) in r.edges_in(&ray) {
+            crossings(a, b, p, q, &mut ts);
+        }
+    }
+    let shapes: Vec<&Shape> = shapes.iter().filter(|s| s.bbox().overlaps(&ray)).collect();
+    for s in &shapes {
+        shape_cuts(a, b, s, &mut ts);
+    }
+    ts.retain(|t| (0.0..=1.0).contains(t));
+    ts.sort_by(f64::total_cmp);
+    ts.dedup();
+    let at = |t: f64| ((a.0 as f64 + t * (b.0 - a.0) as f64).round() as i64, (a.1 as f64 + t * (b.1 - a.1) as f64).round() as i64);
+    for w in ts.windows(2) {
+        if hit(at(w[0])) {
+            return Some(w[0]);
+        }
+        if hit(at(0.5 * (w[0] + w[1]))) {
+            return Some(w[0]);
+        }
+    }
+    hit(b).then_some(1.0)
+}
+
 /// Two regions share some area outside `holes`: an edge of one runs through the other's interior, or one lies wholly
 /// inside the other (a corner of it inside, and its corners' mean inside both). Regions that only share a boundary do
 /// not meet.
@@ -183,6 +223,19 @@ mod tests {
         assert!((length_inside((-3 * MM, MM), (MM, MM), &body, &[]) - 1e6).abs() < 1.0);
         let swept = Shape::seg((2 * MM, 0), (2 * MM, 2 * MM), MM / 4);
         assert!((length_inside(across.0, across.1, &body, &[swept]) - 3.5e6).abs() < 1.0);
+    }
+
+    /// A ray from (−1, 1) mm along +x first enters the 4 × 2 mm body at x = 0 (a quarter of the way), a disc at its middle
+    /// first at x = 1.5 mm when the body is not listed, and nothing on a ray that passes both by.
+    #[test]
+    fn a_ray_first_meets_the_nearest_copper() {
+        let body = square(0, 0, 4 * MM, 2 * MM);
+        let disc = Shape::point((2 * MM, MM), MM / 2);
+        assert_eq!(first_hit((-MM, MM), (3 * MM, MM), &[&body], &[]), Some(0.25));
+        let t = first_hit((-MM, MM), (3 * MM, MM), &[], std::slice::from_ref(&disc)).unwrap();
+        assert!((t * 4.0 - 2.5).abs() < 1e-9, "{t}");
+        assert_eq!(first_hit((-MM, 5 * MM), (3 * MM, 5 * MM), &[&body], &[disc]), None);
+        assert_eq!(first_hit((MM, MM), (3 * MM, MM), &[&body], &[]), Some(0.0));
     }
 
     /// Two regions meet when they share area outside the holes: overlapping squares; one inside the other; squares

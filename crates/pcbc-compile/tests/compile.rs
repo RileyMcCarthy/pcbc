@@ -945,3 +945,51 @@ fn a_rails_loop_budget_is_its_transient_over_its_step() {
         o => panic!("{o:?}"),
     }
 }
+
+/// The facts compile gives a corpus spec (`tests/corpus/h2h-2026-11`), the spec loaded and checked as verify loads it.
+fn corpus_facts(spec: &str) -> Vec<Fact> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").join(spec);
+    let design = pcbc_lang::load_board(&path);
+    let report = pcbc_check::check(&design);
+    let mut facts = report.facts.clone();
+    facts.extend(pcbc_compile::compile(&design, &report.verdicts, &report.unresolved).map(|o| o.facts).unwrap_or_default());
+    facts
+}
+
+fn on_j1<'a>(facts: &'a [Fact], code: &str) -> Option<&'a Fact> {
+    facts.iter().find(|f| f.code == code && f.message.starts_with("J1 "))
+}
+
+/// `pad_gap_j1_hro_type_c_31_m_12`, the gaps of SPEC-c3_usb's J1 land measured by an independent parser
+/// (`tests/independent/padgap.py`: A1B12–A4B9 0.100179, B1A12–B4A9 0.099976, B4A9–B5 0.149848, A6–A7 0.200000 mm):
+/// - GND to VBUS at 0.100179 and 0.099976 mm fails IPC-2221C's A7 (`part.pin_spacing`; the first on a pad pcbc holds by a
+///   superset, `part.pin_spacing_bound`);
+/// - on the h2h profile's 0.10 mm mask dam only B1A12–B4A9 is under it (`part.mask_bridge`), on the Rust profile's
+///   0.13 mm both are;
+/// - all three are under JLC's 0.15 mm SMD pad-to-pad (`part.pad_gap_fab`, a warning), A6–A7 is not;
+/// - KiCad's own HRO land (the gate's J1, 0.20 mm gaps) gives none of the three.
+#[test]
+fn pad_gap_j1_hro_type_c_31_m_12() {
+    let h2h = corpus_facts("tests/corpus/h2h-2026-11/c3_usb.gate-h2h-land.star");
+    let a7 = on_j1(&h2h, "part.pin_spacing").expect("A7");
+    assert!(a7.message.contains("0.099976"), "{}", a7.message);
+    // A1B12's polygon has a notch, so pcbc holds it by its hull: the gap it measures is a lower bound, and here the
+    // bound is the independent parser's exact gap.
+    let bound = on_j1(&h2h, "part.pin_spacing_bound").expect("A7 on a bound");
+    assert!(bound.message.contains("0.100179"), "{}", bound.message);
+    let dam = on_j1(&h2h, "part.mask_bridge").expect("the dam");
+    assert!(dam.message.contains("dam 0.099976") && !dam.message.contains("0.100179"), "{}", dam.message);
+    let fab = on_j1(&h2h, "part.pad_gap_fab").expect("JLC's pad-to-pad");
+    assert!(fab.severity == pcbc_model::Severity::Warning);
+    for g in ["0.100179", "0.099976", "0.149848"] {
+        assert!(fab.message.contains(g), "{g}: {}", fab.message);
+    }
+    assert!(!fab.message.contains("pad A6) /"), "{}", fab.message);
+    let rust = corpus_facts("examples/c3_usb/c3_usb.star");
+    let dam = on_j1(&rust, "part.mask_bridge").expect("the Rust profile's dam");
+    assert!(dam.message.contains("dam 0.099976") && dam.message.contains("dam 0.100179"), "{}", dam.message);
+    let gate = corpus_facts("tests/corpus/h2h-2026-11/c3_usb.gate.star");
+    for code in ["part.pin_spacing", "part.mask_bridge", "part.pad_gap_fab"] {
+        assert!(on_j1(&gate, code).is_none(), "the gate's J1: {:?}", on_j1(&gate, code));
+    }
+}

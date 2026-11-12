@@ -3,16 +3,24 @@
     "facts": {
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 5,
+      "hygiene.fiducial": 3,
+      "hygiene.grid": 4,
+      "impedance.no_layer": 1,
       "judge.angle": 8,
       "judge.edge": 2,
       "judge.entry": 19,
       "judge.junction": 17,
       "judge.sliver": 27,
       "net.volts_not_derived": 1,
+      "pair.asymmetric": 1,
       "pair.no_gap": 1,
+      "pair.no_reference": 5,
+      "pair.outside_validity": 6,
       "parity.board_only": 3,
       "parity.pad_override": 11,
+      "part.mask_bridge": 1,
       "part.no_3d": 6,
+      "part.pad_gap_fab": 1,
       "part.pin_roles": 3,
       "part.pin_spacing": 1,
       "part.pin_spacing_bound": 1,
@@ -23,17 +31,17 @@
       [
         "Pair(USB_DP/USB_DN)",
         "impedance",
-        "not_checked"
+        "fail"
       ],
       [
         "Pair(USB_DP/USB_DN)",
         "skew",
-        "not_checked"
+        "fail"
       ],
       [
         "Pair(USB_DP/USB_DN)",
         "uncoupled",
-        "not_checked"
+        "fail"
       ],
       [
         "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
@@ -91,6 +99,9 @@
     "facts": {
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 5,
+      "hygiene.fiducial": 3,
+      "hygiene.grid": 4,
+      "impedance.no_layer": 1,
       "judge.angle": 8,
       "judge.edge": 2,
       "judge.entry": 19,
@@ -98,7 +109,10 @@
       "judge.open": 5,
       "judge.sliver": 27,
       "net.volts_not_derived": 1,
+      "pair.asymmetric": 1,
       "pair.no_gap": 1,
+      "pair.no_reference": 5,
+      "pair.outside_validity": 6,
       "parity.board_only": 3,
       "parity.footprint": 11,
       "parity.pad_override": 11,
@@ -111,17 +125,17 @@
       [
         "Pair(USB_DP/USB_DN)",
         "impedance",
-        "not_checked"
+        "fail"
       ],
       [
         "Pair(USB_DP/USB_DN)",
         "skew",
-        "not_checked"
+        "fail"
       ],
       [
         "Pair(USB_DP/USB_DN)",
         "uncoupled",
-        "not_checked"
+        "fail"
       ],
       [
         "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
@@ -179,6 +193,8 @@
     "facts": {
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 5,
+      "hygiene.fiducial": 3,
+      "hygiene.grid": 4,
       "judge.angle": 8,
       "judge.edge": 2,
       "judge.entry": 19,
@@ -191,7 +207,9 @@
       "pair.no_uncoupled": 1,
       "parity.board_only": 3,
       "parity.pad_override": 11,
+      "part.mask_bridge": 1,
       "part.no_3d": 6,
+      "part.pad_gap_fab": 1,
       "part.pin_roles": 3,
       "part.pin_spacing": 1,
       "part.pin_spacing_bound": 1,

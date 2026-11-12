@@ -1,0 +1,95 @@
+//! V10 (docs/rust-architecture.md §25.8): the board's hygiene that no requirement names.
+//!
+//! - **Grid** (owner preference, direction §5d): every footprint's origin on the 0.05 mm grid and its rotation a quarter
+//!   turn (`hygiene.grid`).
+//! - **Fiducials** (the fab's assembly service, when the profile names one with a fiducial rule): at least its count,
+//!   each its copper dot and mask opening across, each at least its edge distance from the board edge, read strictly
+//!   (§25.20 question 13): the distance is the mask opening's edge's, so the centre stands the opening's radius further
+//!   in (`hygiene.fiducial`).
+//! - Track angles, the bend and pad entry are the judge's (`judge.angle`, `judge.bend`, `judge.entry`); silk is KiCad's
+//!   DRC in full mode (its silk and text checks are errors, §25.9.3).
+
+use pcbc_geom::Shape;
+use pcbc_judge::Judge;
+use pcbc_kicad::pcb::{KFootprint, PadShape};
+use pcbc_kicad::KicadBoard;
+use pcbc_model::layout::{mm, Nm};
+use pcbc_model::{Design, Fact};
+
+/// The placement grid, nm (owner preference, direction §5d).
+pub const GRID: Nm = 50_000;
+
+/// A footprint that is a fiducial: its library or reference says so, or its one pad carries KiCad's fiducial property.
+pub fn is_fiducial(f: &KFootprint) -> bool {
+    f.lib_id.to_lowercase().contains("fiducial")
+        || f.reference.starts_with("FID")
+        || f.pads.iter().any(|p| p.fab_property.as_deref().is_some_and(|x| x.contains("fiducial")))
+}
+
+/// The distance from a point to the board's edge (the outline's centre lines), mm; None with no outline.
+pub fn edge_distance(j: &Judge, c: (Nm, Nm)) -> Option<f64> {
+    let o = j.scene.board.outline.as_ref()?;
+    let p = Shape::point(c, 0);
+    o.edges.iter().flat_map(|e| e.shapes.iter()).map(|s| (p.gap(s) + s.r as f64) / 1e6).reduce(f64::min)
+}
+
+/// The hygiene facts of a board.
+pub fn facts(design: &Design, j: &Judge, k: &KicadBoard) -> Vec<Fact> {
+    let mut out = Vec::new();
+    for f in &k.footprints {
+        let off = f.at.0 % GRID != 0 || f.at.1 % GRID != 0;
+        let turned = f.angle.quarter().is_none();
+        if off || turned {
+            out.push(
+                Fact::error(
+                    "hygiene.grid",
+                    format!(
+                        "{} stands at ({}, {}) turned {}°: {}",
+                        f.reference,
+                        mm(f.at.0),
+                        mm(f.at.1),
+                        f.angle,
+                        [off.then_some("off the 0.05 mm grid"), turned.then_some("not a quarter turn")].into_iter().flatten().collect::<Vec<_>>().join(" and ")
+                    ),
+                )
+                .items([f.reference.clone()]),
+            );
+        }
+    }
+    let Some(rule) = design.board.as_ref().and_then(|b| b.fab.assembly.as_ref()).and_then(|a| a.fiducials.as_ref()) else { return out };
+    let fids: Vec<&KFootprint> = k.footprints.iter().filter(|f| is_fiducial(f)).collect();
+    let cite = &rule.cite;
+    if (fids.len() as u32) < rule.count_min {
+        out.push(Fact::error(
+            "hygiene.fiducial",
+            format!("{} has {} fiducial(s); the assembly service places by at least {} ({cite})", k.file, fids.len(), rule.count_min),
+        ));
+    }
+    for f in fids {
+        let Some(p) = f.pads.first() else { continue };
+        let copper = mm(p.geom.size.0.min(p.geom.size.1));
+        let round = p.geom.shape == PadShape::Circle;
+        let margin = p.overrides.solder_mask_margin.or(f.overrides.solder_mask_margin).or(k.setup.pad_to_mask_clearance).unwrap_or(0);
+        let mask = copper + 2.0 * mm(margin);
+        let mut wrong = Vec::new();
+        if !round || (copper - rule.copper_mm).abs() > 1e-9 {
+            wrong.push(format!("its copper is {copper} mm {} against a {} mm dot", if round { "across" } else { "(not round)" }, rule.copper_mm));
+        }
+        if (mask - rule.mask_mm).abs() > 1e-9 {
+            wrong.push(format!("its mask opening is {mask:.3} mm against {} mm", rule.mask_mm));
+        }
+        match edge_distance(j, p.board_at) {
+            Some(d) if d - rule.mask_mm / 2.0 < rule.edge_min_mm - 1e-9 => wrong.push(format!(
+                "its centre is {d:.3} mm from the board edge, so its mask opening's edge {:.3} mm, under {} mm (read from the opening's edge: §25.20 question 13)",
+                d - rule.mask_mm / 2.0,
+                rule.edge_min_mm
+            )),
+            None => wrong.push("the board has no outline to measure it from".into()),
+            Some(_) => {}
+        }
+        if !wrong.is_empty() {
+            out.push(Fact::error("hygiene.fiducial", format!("{}: {} ({cite})", f.reference, wrong.join("; "))).items([f.reference.clone()]));
+        }
+    }
+    out
+}

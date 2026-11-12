@@ -99,8 +99,8 @@ fn project_copy(board: &str, arm: &str) -> std::path::PathBuf {
     dir
 }
 
-/// `pcbc compile --write-rules <project>` writes the Project-variant rules (the canary first) and the owned project
-/// keys, keeping the files it replaced; a fast verify of the project then finds no drift, and writes its record into
+/// `pcbc compile --write-rules <project>` writes the Project-variant rules (the canary first), the owned project
+/// keys and `limits.md` (its banner, every requirement with its numbers), keeping the files it replaced; a fast verify of the project then finds no drift, and writes its record into
 /// the project under the lock.
 #[test]
 fn write_rules_leaves_no_drift() {
@@ -115,7 +115,9 @@ fn write_rules_leaves_no_drift() {
     // The example's spec has error facts of its own (an unstated rise), so the exit code is 1; the rules are written.
     let (_, out) = run(&["compile", spec.to_str().unwrap(), "--write-rules", dir.to_str().unwrap(), "--json"]);
     let out: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(out["written"].as_array().unwrap().len(), 2, "{out:#}");
+    assert_eq!(out["written"].as_array().unwrap().len(), 3, "{out:#}");
+    let limits = std::fs::read_to_string(dir.join("limits.md")).unwrap();
+    assert!(limits.starts_with("<!-- BUILD OUTPUT") && limits.contains("| NetReq(SW) |") && limits.contains("span_mm = 6 mm"), "{limits}");
     let dru = std::fs::read_to_string(dir.join("buck.kicad_dru")).unwrap();
     assert!(dru[dru.find("(rule ").unwrap()..].starts_with("(rule \"pcbc_canary\""));
     assert!(dir.join(".pcbc/compile/prev/buck.kicad_dru").exists() && dir.join(".pcbc/compile/prev/buck.kicad_pro").exists());
@@ -314,8 +316,8 @@ fn compile_derives_clearances_from_voltages() {
 /// node's 90 ohm pair writes no gap, so it takes JLC04161H-7628's published 90 ohm row: 0.2332 mm at 0.15 mm, with the
 /// closed form's 0.2303 mm at that gap beside it (docs/impedance.md). Inner layers have no coupled form, so with no
 /// layers= the pair runs on the outer ones only (owner, 2026-10-31; a note names In1.Cu and In2.Cu) and its verdict
-/// goes on to verify. c3_usb writes no gap on a profile that publishes no row, so its pair is pair.no_gap, an error
-/// its verdict names.
+/// goes on to verify. c3_usb writes no gap on a profile that publishes no row, so compile cannot size its pair
+/// (pair.no_gap, an error): its verdict stops at compile saying so, and verify judges the copper laid all the same.
 #[test]
 fn compile_solves_the_pair_and_names_what_it_cannot() {
     let (_, doc) = compile("node/node.star");
@@ -348,8 +350,9 @@ fn compile_solves_the_pair_and_names_what_it_cannot() {
         .iter()
         .find(|v| v["req"] == "Pair(USB_DP/USB_DN)" && v["property"] == "impedance")
         .unwrap();
-    assert_eq!(v["stage"], "spec");
-    assert!(v["reason"].as_str().unwrap().contains("pair.no_gap"), "{v}");
+    assert_eq!(v["stage"], "compile", "{v}");
+    assert!(v["reason"].as_str().unwrap().contains("gap_mm="), "{v}");
+    assert!(c3["facts"].as_array().unwrap().iter().any(|f| f["code"] == "pair.no_gap"));
 }
 
 /// A multi-pad end station gets a tee: one lead per pad at an even share, an assumption it states.

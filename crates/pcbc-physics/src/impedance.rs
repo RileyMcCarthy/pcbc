@@ -10,8 +10,94 @@
 //!   `stripline_asym` the parallel combination of §4.2.2.
 //! - `cpwg`: Ghione and Naldi 1987 conductor-backed CPW, with Gupta, Garg, Bahl and Bhartia, *Microstrip Lines and
 //!   Slotlines*, 2nd ed. 1996, ch. 7 edge widening on the air half.
+//! - `coupled_cpwg`: an edge-coupled pair over a backing plane with coplanar side ground, odd mode by conformal mapping
+//!   (Wen 1969's CPW map; Ghione and Naldi 1987's conductor-backed tanh map; Simons, *Coplanar Waveguide Circuits,
+//!   Components, and Systems*, 2001, ch. 6, coupled CPW), with the same edge widening on the air half.
+//!
+//! Each form states the geometry its source validates (`Form::validity`); `check` refuses a geometry outside it
+//! (`Outside`), so a caller never reads a number the form does not vouch for. coupled CPWG's range and its interval are
+//! its openEMS rows' (`COUPLED_CPWG_ROWS`).
 
 use std::f64::consts::{E, PI};
+
+/// A closed form asked outside the geometry its source validates: the form, and what lies outside.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outside {
+    pub form: &'static str,
+    pub why: String,
+}
+
+impl std::fmt::Display for Outside {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} does not hold here: {}", self.form, self.why)
+    }
+}
+
+/// The closed forms, each with the geometry its source validates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Form {
+    /// Hammerstad and Jensen 1980: 0.01 <= w/h <= 100, 1 <= er <= 128 (0.2 %).
+    Microstrip { w: f64, h: f64, er: f64 },
+    /// Kirschning and Jansen 1984: 0.1 <= w/h <= 10, 0.1 <= s/h <= 10, 1 <= er <= 18 (1 %).
+    CoupledMicrostrip { w: f64, s: f64, h: f64, er: f64 },
+    /// Wadell 1991 §4.2.1: a strip inside its planes, 0 <= t < b.
+    Stripline { b: f64, t: f64 },
+    /// Ghione and Naldi 1987 conductor-backed CPW: s/h <= 1 (past it both tanh saturate: a microstrip).
+    Cpwg { s: f64, h: f64 },
+    /// coupled CPWG: inside the box its openEMS rows of the same family cover (`coupled_cpwg_box`: with side ground on
+    /// either side, or with none), side gaps at least the rows' least (a gap past their widest is bounded by the widest
+    /// and by none: `coupled_cpwg_bounds`).
+    CoupledCpwg { w: f64, s: f64, g: [Option<f64>; 2], h: f64, er: f64, t: f64 },
+}
+
+fn within(name: &str, v: f64, lo: f64, hi: f64) -> Result<(), String> {
+    if (lo..=hi).contains(&v) {
+        Ok(())
+    } else {
+        Err(format!("{name} {} is outside {lo} to {hi}", (v * 1e4).round() / 1e4))
+    }
+}
+
+impl Form {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Form::Microstrip { .. } => "Hammerstad-Jensen 1980 microstrip",
+            Form::CoupledMicrostrip { .. } => "Kirschning-Jansen 1984 coupled microstrip",
+            Form::Stripline { .. } => "Wadell 1991 stripline",
+            Form::Cpwg { .. } => "Ghione-Naldi 1987 grounded CPW",
+            Form::CoupledCpwg { .. } => "coupled CPWG (conformal map, its openEMS rows)",
+        }
+    }
+
+    /// Ok when the geometry is inside what the form's source validates.
+    pub fn check(&self) -> Result<(), Outside> {
+        let r = match *self {
+            Form::Microstrip { w, h, er } => within("w/h", w / h, 0.01, 100.0).and(within("er", er, 1.0, 128.0)),
+            Form::CoupledMicrostrip { w, s, h, er } => {
+                within("w/h", w / h, 0.1, 10.0).and(within("s/h", s / h, 0.1, 10.0)).and(within("er", er, 1.0, 18.0))
+            }
+            Form::Stripline { b, t } => {
+                if t >= 0.0 && t < b {
+                    Ok(())
+                } else {
+                    Err(format!("t {t} is not under b {b}"))
+                }
+            }
+            Form::Cpwg { s, h } => within("s/h", s / h, 0.0, 1.0),
+            Form::CoupledCpwg { w, s, g, h, er, t } => {
+                let b = coupled_cpwg_box(g.iter().any(Option::is_some));
+                let side = |gap: Option<f64>| gap.map_or(Ok(()), |x| if x / h >= b.g_h.0 - 1e-12 { Ok(()) } else { within("g/h", x / h, b.g_h.0, b.g_h.1) });
+                within("w/h", w / h, b.w_h.0 - 1e-12, b.w_h.1 + 1e-12)
+                    .and(within("s/h", s / h, b.s_h.0 - 1e-12, b.s_h.1 + 1e-12))
+                    .and(within("t/h", t / h, b.t_h.0 - 1e-12, b.t_h.1 + 1e-12))
+                    .and(within("er", er, b.er.0 - 1e-12, b.er.1 + 1e-12))
+                    .and(side(g[0]))
+                    .and(side(g[1]))
+            }
+        };
+        r.map_err(|why| Outside { form: self.name(), why })
+    }
+}
 
 /// Impedance of free space, ohm.
 pub const ETA0: f64 = 376.730313668;
@@ -201,6 +287,128 @@ pub fn cpwg(w: f64, s: f64, h: f64, er: f64, t: f64) -> (f64, f64) {
     ((ETA0 / 2.0) / ((q1 + q3) * eeff.sqrt()), eeff)
 }
 
+/// The cross-ratio modulus of four points on a line, the electrode [x2, x3] against (-inf, x1] and [x4, inf): the
+/// half-space between them holds eps K(k)/K(k') of capacitance per length (Wen 1969). `x4` infinite has its limit.
+fn cross_ratio(x1: f64, x2: f64, x3: f64, x4: f64) -> f64 {
+    if x4.is_infinite() {
+        ((x3 - x2) / (x3 - x1)).sqrt()
+    } else {
+        ((x3 - x2) * (x4 - x1) / ((x4 - x2) * (x3 - x1))).sqrt()
+    }
+}
+
+/// One half of an odd-mode coupled CPWG: (Z, eeff). The electric wall at the symmetry plane makes the half a strip
+/// from s/2 to s/2 + w beside a wall at 0, its side ground from s/2 + w + g (None: none). Above, the quarter plane maps
+/// by z^2 to a half plane; below, the slab over its backing plane maps by tanh(pi z / 2h) to a quarter plane and then
+/// by its square (Ghione and Naldi). The strip's edges and the side ground's grow by Gupta's D/2 on the air half (as
+/// `cpwg`), each slot kept at least `CPWG_SLOT_FLOOR` of its drawn width.
+fn coupled_cpwg_half(w: f64, s: f64, g: Option<f64>, h: f64, er: f64, t: f64) -> (f64, f64) {
+    let d = gupta_cpw_delta(w, t).min((1.0 - CPWG_SLOT_FLOOR) * g.map_or(s, |g| s.min(g)));
+    let x = [0.0, s / 2.0, s / 2.0 + w, g.map_or(f64::INFINITY, |g| s / 2.0 + w + g)];
+    let xa = [0.0, s / 2.0 - d / 2.0, s / 2.0 + w + d / 2.0, x[3] - d / 2.0];
+    let sq = |v: f64| v * v;
+    let k1 = cross_ratio(0.0, sq(xa[1]), sq(xa[2]), sq(xa[3]));
+    let tanh2 = |v: f64| if v.is_infinite() { 1.0 } else { sq((PI * v / (2.0 * h)).tanh()) };
+    let k3 = cross_ratio(0.0, tanh2(x[1]), tanh2(x[2]), tanh2(x[3]));
+    let (q1, q3) = (k_ratio(k1), k_ratio(k3));
+    let eeff = (q1 + er * q3) / (q1 + q3);
+    (ETA0 / ((q1 + er * q3) * (q1 + q3)).sqrt(), eeff)
+}
+
+/// (Zdiff, eeff odd) of an edge-coupled pair of strips `w` at gap `s`, each with its side ground at `g[0]`, `g[1]`
+/// (None: none), over dielectric `h` of Dk `er` and a backing plane, copper `t`: the two halves in series. With the
+/// two side gaps equal this is the quasi-static odd mode exactly (at t = 0); unequal, each half is its own odd-mode
+/// half (an approximation). The formula alone: `Form::CoupledCpwg` is its range.
+pub fn coupled_cpwg(w: f64, s: f64, g: [Option<f64>; 2], h: f64, er: f64, t: f64) -> (f64, f64) {
+    let (za, ea) = coupled_cpwg_half(w, s, g[0], h, er, t);
+    let (zb, eb) = coupled_cpwg_half(w, s, g[1], h, er, t);
+    (za + zb, 0.5 * (ea + eb))
+}
+
+/// One openEMS row of coupled CPWG (`tools/openems_coupled_cpwg.py`, openEMS 0.37.0, odd mode, the MSL ports'
+/// telegrapher extraction at 1 GHz): w, s, side gap (None: none), h, er, t, mm; Zdiff and the odd mode's eeff.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Row {
+    pub w: f64,
+    pub s: f64,
+    pub g: Option<f64>,
+    pub h: f64,
+    pub er: f64,
+    pub t: f64,
+    pub zdiff: f64,
+    pub eeff: f64,
+}
+
+/// The box a family of rows covers, in ratios to h: (least, most) of each.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CpwgBox {
+    pub w_h: (f64, f64),
+    pub s_h: (f64, f64),
+    pub g_h: (f64, f64),
+    pub t_h: (f64, f64),
+    pub er: (f64, f64),
+}
+
+fn span(v: impl Iterator<Item = f64>) -> (f64, f64) {
+    v.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| (lo.min(x), hi.max(x)))
+}
+
+/// The box the openEMS rows of one family cover: with side ground (`side`), or with none.
+pub fn coupled_cpwg_box(side: bool) -> CpwgBox {
+    let r: Vec<&Row> = COUPLED_CPWG_ROWS.iter().filter(|x| x.g.is_some() == side).collect();
+    CpwgBox {
+        w_h: span(r.iter().map(|x| x.w / x.h)),
+        s_h: span(r.iter().map(|x| x.s / x.h)),
+        g_h: span(r.iter().filter_map(|x| x.g.map(|g| g / x.h))),
+        t_h: span(r.iter().map(|x| x.t / x.h)),
+        er: span(r.iter().map(|x| x.er)),
+    }
+}
+
+/// The interval the rows of one family show: (least, most) of openEMS over the formula, for Zdiff and for eeff.
+pub fn coupled_cpwg_interval(side: bool) -> ((f64, f64), (f64, f64)) {
+    let r: Vec<&Row> = COUPLED_CPWG_ROWS.iter().filter(|x| x.g.is_some() == side).collect();
+    let f = |x: &Row| coupled_cpwg(x.w, x.s, [x.g, x.g], x.h, x.er, x.t);
+    (span(r.iter().map(|x| x.zdiff / f(x).0)), span(r.iter().map(|x| x.eeff / f(x).1)))
+}
+
+/// The interval Zdiff lies in for a geometry inside the box: the formula times the rows' ratios. A side gap past the
+/// rows' widest is bounded by the rows' widest (nearer ground, lower Z) and by none (higher Z): the formula falls as a
+/// side ground comes nearer, so the true value lies between.
+pub fn coupled_cpwg_bounds(w: f64, s: f64, g: [Option<f64>; 2], h: f64, er: f64, t: f64) -> Result<(f64, f64), Outside> {
+    let widest = coupled_cpwg_box(true).g_h.1 * h;
+    let near = g.map(|x| x.map(|v| v.min(widest)));
+    let far = g.map(|x| x.filter(|v| *v <= widest));
+    Form::CoupledCpwg { w, s, g: near, h, er, t }.check()?;
+    Form::CoupledCpwg { w, s, g: far, h, er, t }.check()?;
+    let side = |x: [Option<f64>; 2]| x.iter().any(Option::is_some);
+    let ((lo, _), _) = coupled_cpwg_interval(side(near));
+    let ((_, hi), _) = coupled_cpwg_interval(side(far));
+    Ok((coupled_cpwg(w, s, near, h, er, t).0 * lo, coupled_cpwg(w, s, far, h, er, t).0 * hi))
+}
+
+/// coupled CPWG's openEMS rows (`coupled_cpwg_against_openems` reruns them at the commit tier): the corners of the range
+/// the h2h corpus and the gate use (w 0.127-0.6 mm, s 0.13-0.32 mm, side gap 0.1-0.2 mm or none, t 0 and 0.035 mm, on
+/// 1.53 mm of Dk 4.6) and its own sections (0.3/0.15/0.2, 0.37/0.13/0.2, 0.127/0.155, 0.4/0.2). Narrow strips beside
+/// side ground (w 0.127 with g 0.1) ran past 40 minutes without settling and are not rows, so the side-ground family's
+/// box starts at w 0.3 mm. Run 2026-11-12, openEMS 0.37.0, CSXCAD 0.7.0.
+pub const COUPLED_CPWG_ROWS: &[Row] = &[
+    Row { w: 0.3, s: 0.15, g: Some(0.2), h: 1.53, er: 4.6, t: 0.0, zdiff: 108.34, eeff: 2.7864 },
+    Row { w: 0.6, s: 0.32, g: Some(0.2), h: 1.53, er: 4.6, t: 0.0, zdiff: 102.947, eeff: 2.7892 },
+    Row { w: 0.127, s: 0.13, g: None, h: 1.53, er: 4.6, t: 0.0, zdiff: 144.375, eeff: 2.8004 },
+    Row { w: 0.6, s: 0.32, g: None, h: 1.53, er: 4.6, t: 0.0, zdiff: 117.677, eeff: 2.8236 },
+    Row { w: 0.3, s: 0.15, g: Some(0.2), h: 1.53, er: 4.6, t: 0.035, zdiff: 97.802, eeff: 2.5434 },
+    Row { w: 0.37, s: 0.13, g: Some(0.2), h: 1.53, er: 4.6, t: 0.035, zdiff: 89.146, eeff: 2.552 },
+    Row { w: 0.6, s: 0.13, g: Some(0.1), h: 1.53, er: 4.6, t: 0.035, zdiff: 72.703, eeff: 2.5515 },
+    Row { w: 0.6, s: 0.32, g: Some(0.2), h: 1.53, er: 4.6, t: 0.035, zdiff: 96.939, eeff: 2.6365 },
+    Row { w: 0.127, s: 0.13, g: None, h: 1.53, er: 4.6, t: 0.035, zdiff: 124.927, eeff: 2.4742 },
+    Row { w: 0.127, s: 0.155, g: None, h: 1.53, er: 4.6, t: 0.035, zdiff: 132.671, eeff: 2.497 },
+    Row { w: 0.127, s: 0.32, g: None, h: 1.53, er: 4.6, t: 0.035, zdiff: 168.03, eeff: 2.5665 },
+    Row { w: 0.4, s: 0.2, g: None, h: 1.53, er: 4.6, t: 0.035, zdiff: 109.225, eeff: 2.6381 },
+    Row { w: 0.6, s: 0.13, g: None, h: 1.53, er: 4.6, t: 0.035, zdiff: 87.573, eeff: 2.6355 },
+    Row { w: 0.6, s: 0.32, g: None, h: 1.53, er: 4.6, t: 0.035, zdiff: 112.171, eeff: 2.7037 },
+];
+
 /// The width at which the falling function `z_of_w` meets `target`, by bisection over a bracket that starts at
 /// `[lo, hi]` and widens `hi` (doubling, to 1000 mm) until it holds the answer; None when no width in that range
 /// reaches `target`. Deterministic: 200 halvings, rounded to 0.1 µm.
@@ -251,10 +459,81 @@ mod tests {
         }
     }
 
+    /// Kirschning and Jansen state 0.1 <= w/h, s/h <= 10: the pcbc limits guide's 0.127/0.127 mm on 1.53 mm (u = g =
+    /// 0.083, where the formula reads 119.25 ohm against openEMS's 125.17) is refused, naming both ratios; 0.3/0.2 mm is
+    /// inside. Every form refuses outside its range: a microstrip at w/h 200, a stripline as thick as its planes, a
+    /// grounded CPW with its slot past h.
     #[test]
-    fn the_pair_outside_the_formulas_range_is_still_stated() {
-        let z = zdiff(0.127, 0.127, 1.53, 0.035, 4.6);
-        assert!((z - 119.250).abs() <= 0.01 && (z / 125.169 - 1.0).abs() <= 0.05, "{z}");
+    fn kj_refuses_outside_validity() {
+        let out = Form::CoupledMicrostrip { w: 0.127, s: 0.127, h: 1.53, er: 4.6 }.check().unwrap_err();
+        assert!(out.why.contains("w/h 0.083") && out.form.contains("Kirschning"), "{out}");
+        assert!(Form::CoupledMicrostrip { w: 0.127, s: 0.3, h: 1.53, er: 4.6 }.check().unwrap_err().why.contains("w/h 0.083"));
+        assert!(Form::CoupledMicrostrip { w: 0.3, s: 0.2, h: 1.53, er: 4.6 }.check().is_ok());
+        assert!(Form::Microstrip { w: 200.0, h: 1.0, er: 4.6 }.check().is_err());
+        assert!(Form::Microstrip { w: 0.3, h: 1.53, er: 4.6 }.check().is_ok());
+        assert!(Form::Stripline { b: 1.0, t: 1.0 }.check().is_err());
+        assert!(Form::Cpwg { s: 2.0, h: 1.53 }.check().is_err() && Form::Cpwg { s: 0.2, h: 1.53 }.check().is_ok());
+    }
+
+    /// With its side ground pulled away coupled CPWG is the zero-thickness coupled microstrip: Kirschning-Jansen at t =
+    /// 0 within KJ's own stated 1 % across the corpus's widths and gaps (0.3/0.15 mm: 117.5 ohm; the h2h field solve 117.5). The
+    /// two halves of a symmetric pair are equal, so Zdiff is twice the half; the formula falls as the side ground comes
+    /// nearer (the bound `coupled_cpwg_bounds` takes).
+    #[test]
+    fn coupled_cpwg_far_ground_is_kj() {
+        for (w, s) in [(0.3, 0.15), (0.6, 0.2), (0.4, 0.2), (0.18, 0.32), (1.0, 0.2)] {
+            let (z, _) = coupled_cpwg(w, s, [None, None], 1.53, 4.6, 0.0);
+            let kj = zdiff(w, s, 1.53, 0.0, 4.6);
+            assert!((z / kj - 1.0).abs() <= 0.01, "{w}/{s}: {z} against KJ {kj}");
+        }
+        let (z, _) = coupled_cpwg(0.3, 0.15, [None, None], 1.53, 4.6, 0.0);
+        assert!((z - 117.5).abs() <= 0.6, "{z}");
+        let mut last = f64::INFINITY;
+        for g in [1.0, 0.5, 0.3, 0.2, 0.15, 0.1] {
+            let (z, _) = coupled_cpwg(0.3, 0.15, [Some(g), Some(g)], 1.53, 4.6, 0.0);
+            assert!(z < last, "{g}: {z} not below {last}");
+            last = z;
+        }
+        let half = coupled_cpwg_half(0.3, 0.15, Some(0.2), 1.53, 4.6, 0.0).0;
+        assert!((coupled_cpwg(0.3, 0.15, [Some(0.2), Some(0.2)], 1.53, 4.6, 0.0).0 - 2.0 * half).abs() < 1e-12);
+    }
+
+    /// The rows set coupled CPWG's range and interval. With side ground: w/h 0.196-0.392, s/h 0.085-0.209, g/h
+    /// 0.065-0.131, Zdiff openEMS / formula 0.998-1.062 (its worst the 0.6/0.13 mm pair 0.1 mm from its ground, where
+    /// the copper's thickness matters most); with none: w/h 0.083-0.392, Zdiff 0.960-1.032. At zero thickness every
+    /// row is within 0.3 %, the map's own accuracy; the spread is the thickness correction's. A narrow strip beside side
+    /// ground is refused: no row holds it.
+    #[test]
+    fn coupled_cpwg_rows_set_its_box_and_interval() {
+        let r4 = |v: f64| (v * 1e3).round() / 1e3;
+        let side = coupled_cpwg_box(true);
+        assert_eq!((r4(side.w_h.0), r4(side.w_h.1), r4(side.s_h.0), r4(side.s_h.1), r4(side.g_h.0), r4(side.g_h.1)), (0.196, 0.392, 0.085, 0.209, 0.065, 0.131));
+        assert_eq!(r4(coupled_cpwg_box(false).w_h.0), 0.083);
+        let ((a, b), _) = coupled_cpwg_interval(true);
+        let ((c, d), _) = coupled_cpwg_interval(false);
+        assert_eq!((r4(a), r4(b), r4(c), r4(d)), (0.998, 1.062, 0.960, 1.032));
+        for x in COUPLED_CPWG_ROWS.iter().filter(|x| x.t == 0.0) {
+            let z = coupled_cpwg(x.w, x.s, [x.g, x.g], x.h, x.er, x.t).0;
+            assert!((x.zdiff / z - 1.0).abs() <= 0.003, "{x:?}: {z}");
+        }
+        assert!(Form::CoupledCpwg { w: 0.127, s: 0.155, g: [Some(0.15), Some(0.15)], h: 1.53, er: 4.6, t: 0.035 }.check().is_err());
+        assert!(Form::CoupledCpwg { w: 0.127, s: 0.155, g: [None, None], h: 1.53, er: 4.6, t: 0.035 }.check().is_ok());
+        assert!(Form::CoupledCpwg { w: 0.3, s: 0.15, g: [Some(0.05), Some(0.2)], h: 1.53, er: 4.6, t: 0.035 }.check().is_err());
+        // A side gap past the widest row is bounded by the widest below and by none above.
+        let (lo, hi) = coupled_cpwg_bounds(0.3, 0.15, [Some(0.5), Some(0.5)], 1.53, 4.6, 0.035).unwrap();
+        let near = coupled_cpwg(0.3, 0.15, [Some(0.2), Some(0.2)], 1.53, 4.6, 0.035).0 * a;
+        let far = coupled_cpwg(0.3, 0.15, [None, None], 1.53, 4.6, 0.035).0 * d;
+        assert!((lo - near).abs() < 1e-9 && (hi - far).abs() < 1e-9 && lo < 98.0 && hi > 110.0, "{lo} {hi}");
+    }
+
+    /// The zero-thickness map reproduces the h2h field solve (c3_usb-common-mode, t = 0): 0.3/0.15 with side ground at
+    /// 0.2 mm 108.7 ohm, 0.37/0.13 at 0.2 mm 102.6 ohm, each within 5 %.
+    #[test]
+    fn coupled_cpwg_against_h2h_fd_t0() {
+        for (w, s, g, fd) in [(0.3, 0.15, 0.2, 108.7), (0.37, 0.13, 0.2, 102.6)] {
+            let (z, _) = coupled_cpwg(w, s, [Some(g), Some(g)], 1.53, 4.6, 0.0);
+            assert!((z / fd - 1.0).abs() <= 0.05, "{w}/{s}/{g}: {z} against {fd}");
+        }
     }
 
     #[test]

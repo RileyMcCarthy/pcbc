@@ -234,6 +234,10 @@ pub struct Pad {
     /// Its hole, for a through-hole pad (plated or not).
     #[serde(default)]
     pub drill: Option<Drill>,
+    /// How far its solder-mask opening stands past its copper (`solder_mask_margin`, the pad's own, else its
+    /// footprint's), mm; 0 when the footprint writes none.
+    #[serde(default)]
+    pub mask_margin: f64,
 }
 
 /// A pad's hole: its size across (width, height in the pad's frame; equal for a round hole) and its centre's offset
@@ -257,6 +261,7 @@ impl Pad {
             angle: 0.0,
             layers: if kind == "smd" { vec!["F.Cu".into()] } else { vec!["*.Cu".into()] },
             drill: None,
+            mask_margin: 0.0,
         }
     }
 

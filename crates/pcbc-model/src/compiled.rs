@@ -259,6 +259,9 @@ pub struct PinSpacing {
     pub short: Vec<PinGap>,
     /// Pairs whose spacing is not derived, with why (a net's voltage, an altitude: their own facts stop the build).
     pub not_judged: Vec<String>,
+    /// Each pair of nets two of its pads are on, with the spacing derived for it (the largest of its pad pairs).
+    #[serde(default)]
+    pub net_pairs: Vec<(String, String, Derived)>,
 }
 
 /// A rail's decoupling-loop budget: the inductance a loop between the rail and its return may have so a load step of

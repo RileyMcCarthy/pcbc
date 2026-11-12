@@ -93,7 +93,7 @@ fn the_canary_heads_every_compiled_rules_file() {
             assert!(k.footprints.iter().any(|f| f.reference == canary));
             let groups = BTreeSet::from(["pcbc:link:x".to_string()]);
             for which in [RulesFor::Project, RulesFor::Run(&groups)] {
-                let r = rules::compiled(&spec.design, &spec.numbers, &canary, &pcbc_verify::full::kicad_namer(&k), which);
+                let r = rules::compiled(&spec, &canary, &pcbc_verify::full::kicad_namer(&k), which);
                 assert_eq!(r[0].name, pcbc_kicad::dru::CANARY);
                 let text = rules::text(&r);
                 let first = text.find("(rule ").unwrap();

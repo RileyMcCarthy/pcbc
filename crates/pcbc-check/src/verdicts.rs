@@ -48,7 +48,8 @@ pub(crate) fn plan(body: &ReqBody) -> &'static [Plan] {
                 None,
                 Stage::Verify,
                 IMPEDANCE,
-                &["pair.no_impedance", "pair.no_tolerance", "pair.no_gap"],
+                // A missing gap stops compile's sizing (pair.no_gap), not the judgement of the copper laid.
+                &["pair.no_impedance", "pair.no_tolerance"],
             ),
             (Property::Skew, None, Stage::Verify, DRC, &["pair.no_skew", "timing.member_path"]),
             (Property::Uncoupled, None, Stage::Verify, DRC, &["pair.no_uncoupled"]),

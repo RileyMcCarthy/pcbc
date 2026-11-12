@@ -57,6 +57,11 @@ impl Polygon {
     }
 
     /// The edges whose boxes meet `r`, as segments.
+    pub fn edges_in(&self, r: &Rect) -> Vec<(Pt, Pt)> {
+        self.edges_near(r).collect()
+    }
+
+    /// The edges whose boxes meet `r`, as segments.
     fn edges_near(&self, r: &Rect) -> impl Iterator<Item = (Pt, Pt)> + '_ {
         self.edges.touching(r).into_iter().map(|(k, _)| self.edge(k))
     }

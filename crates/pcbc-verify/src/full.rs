@@ -286,6 +286,7 @@ pub fn verify(board: &Path, project: &Path, judged_by: Judged<'_>, opts: &Option
         let sheets: Vec<String> = std::iter::once(&p.sch).chain(p.sheets.iter()).map(|s| String::from_utf8_lossy(&s.bytes).into_owned()).collect();
         facts.extend(crate::parity::parity(&spec.design, &k, &crate::parity::sheet_references(sheets.iter().map(String::as_str))));
         let (j, r) = judged(&spec.numbers, &k);
+        facts.extend(crate::hygiene::facts(&spec.design, &j, &k));
         let fast_facts = board_facts(&k, &j, &r);
         let namer = kicad_namer(&k);
         let canary = canary_reference(&k);
@@ -295,7 +296,7 @@ pub fn verify(board: &Path, project: &Path, judged_by: Judged<'_>, opts: &Option
             Ok(pro) => facts.extend(owned::drift(&pro, &owned_keys, &p.pro.name)),
             Err(e) => facts.push(Fact::error("kicad.malformed", format!("{}: {e}", p.pro.name)).items([p.pro.name.clone()])),
         }
-        let project_rules = rules::text(&rules::compiled(&spec.design, &spec.numbers, &canary, &namer, RulesFor::Project));
+        let project_rules = rules::text(&rules::compiled(&spec, &canary, &namer, RulesFor::Project));
         let dru_name = format!("{}.kicad_dru", p.stem);
         facts.extend(rules::drift(p.dru.as_ref().map(|d| String::from_utf8_lossy(&d.bytes).into_owned()).as_deref(), &project_rules, &dru_name));
         facts.extend(setup(&spec.design, &k, &p.pcb.name));
@@ -448,7 +449,7 @@ fn run_copy(
         files.push((s.name.clone(), s.bytes.clone()));
     }
     let names: BTreeSet<String> = rec.groups.iter().cloned().collect();
-    let dru = rules::text(&rules::compiled(&spec.design, &spec.numbers, canary, namer, RulesFor::Run(&names)));
+    let dru = rules::text(&rules::compiled(spec, canary, namer, RulesFor::Run(&names)));
     let dru_name = format!("{}.kicad_dru", p.stem);
     rec.files.push(copy::record(&dru_name, p.dru.as_ref().map(|d| d.bytes.as_slice()), dru.as_bytes(), vec!["replaced whole".into()]));
     files.push((dru_name, dru.into_bytes()));

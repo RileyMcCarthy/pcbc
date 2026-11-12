@@ -1068,7 +1068,8 @@ fn verify(board: &Path, project: Option<&Path>, fast: bool, keep_run: Option<Pat
     }
 }
 
-/// `pcbc compile --write-rules`: the Project-variant rules and the owned project keys, written into the project.
+/// `pcbc compile --write-rules`: the Project-variant rules, the owned project keys and `limits.md`, written into the
+/// project.
 fn write_rules_into(board: &Path, project: &Path, json: bool) -> ExitCode {
     let project = project_of(board, Some(project));
     let spec = pcbc_verify::load(board);
@@ -1096,7 +1097,7 @@ fn write_rules_into(board: &Path, project: &Path, json: bool) -> ExitCode {
         };
         let namer = pcbc_verify::full::kicad_namer(&k);
         let canary = pcbc_verify::full::canary_reference(&k);
-        let rules = pcbc_verify::rules::compiled(&spec.design, &spec.numbers, &canary, &namer, pcbc_verify::rules::RulesFor::Project);
+        let rules = pcbc_verify::rules::compiled(&spec, &canary, &namer, pcbc_verify::rules::RulesFor::Project);
         let dru = pcbc_verify::rules::text(&rules);
         let owned = pcbc_verify::project::compiled(&spec.design, &spec.numbers, &namer);
         let pro = match pcbc_verify::project::merge(&String::from_utf8_lossy(&p.pro.bytes), &owned) {
@@ -1107,7 +1108,9 @@ fn write_rules_into(board: &Path, project: &Path, json: bool) -> ExitCode {
             }
         };
         let dru_name = format!("{}.kicad_dru", p.stem);
-        let files: [(&str, &[u8]); 2] = [(dru_name.as_str(), dru.as_bytes()), (p.pro.name.as_str(), pro.as_bytes())];
+        let limits = pcbc_verify::limits::markdown(&spec);
+        let files: [(&str, &[u8]); 3] =
+            [(dru_name.as_str(), dru.as_bytes()), (p.pro.name.as_str(), pro.as_bytes()), ("limits.md", limits.as_bytes())];
         match pcbc_ext::record::replace_whole(&p.dir, "compile", &files) {
             Ok(paths) => written = paths.iter().map(|p| p.display().to_string()).collect(),
             Err(f) => facts.push(*f),

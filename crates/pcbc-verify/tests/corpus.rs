@@ -553,12 +553,88 @@ fn under_h2h_buck() {
     for (arm, sw, route) in KNOWN_UNDER {
         let k = board("buck", arm);
         let (j, _) = full::judged(&s.numbers, &k);
-        let m = pcbc_verify::under::measure(&s.design, &j, &k, "U1", &req.body, &full::kicad_namer(&k));
+        let loops = pcbc_verify::loops::Loops::new(&s.design, &j, &k);
+        let m = pcbc_verify::under::measure(&s.design, &j, &k, &loops, "U1", &req.body, &full::kicad_namer(&k));
         let got_sw: f64 = m.tracks.iter().filter(|t| t.0 == "SW").map(|t| t.2 / 1e6).sum();
         assert!((got_sw - sw).abs() <= 1e-6, "{arm} SW: {got_sw}");
         assert_eq!(m.routes.len(), 1, "{arm}");
         assert!((m.routes[0].1 / 1e6 - route).abs() <= 1e-6, "{arm} route: {}", m.routes[0].1);
         assert!(m.vias.is_empty() && m.fills.is_empty() && m.missing.is_empty(), "{arm}: {m:?}");
         assert_eq!(m.clear(), arm == "kicad-r2", "{arm}");
+    }
+}
+
+/// V10 (`hygiene_h2h`): the corpus's hygiene against §25.8.1's rows (the prototype's independent parser, `hyg.py`):
+/// footprints off the 0.05 mm grid; fiducials, their count and the least centre-to-edge distance (to 0.005 mm, printed
+/// to two decimals). Under the strict reading of §25.20 question 13 every board fails the fiducial rule: none has three
+/// whose mask opening's edge stands 3.35 mm in.
+#[test]
+fn hygiene_h2h() {
+    type Row = (&'static str, &'static str, usize, usize, Option<f64>);
+    let rows: [Row; 12] = [
+        ("buck", "kicad-r1", 3, 3, Some(3.5)),
+        ("buck", "kicad-r2", 4, 0, None),
+        ("buck", "limits-r1", 2, 3, Some(3.35)),
+        ("buck", "limits-r2", 5, 3, Some(3.4)),
+        ("buck", "pcbc-r1", 0, 3, Some(4.0)),
+        ("buck", "pcbc-r2", 0, 2, None),
+        ("c3_usb", "kicad-r1", 11, 0, None),
+        ("c3_usb", "kicad-r2", 8, 0, None),
+        ("c3_usb", "limits-r1", 6, 2, None),
+        ("c3_usb", "limits-r2", 4, 3, Some(3.5)),
+        ("c3_usb", "pcbc-r1", 0, 2, None),
+        ("c3_usb", "pcbc-r2", 0, 1, None),
+    ];
+    for (b, arm, grid, fids, least) in rows {
+        let s = spec(if b == "buck" { "buck.gate.star" } else { "c3_usb.gate-h2h-land.star" });
+        let k = board(b, arm);
+        let (j, _) = full::judged(&s.numbers, &k);
+        let facts = pcbc_verify::hygiene::facts(&s.design, &j, &k);
+        assert_eq!(facts.iter().filter(|f| f.code == "hygiene.grid").count(), grid, "{b} {arm}: {facts:#?}");
+        let found: Vec<_> = k.footprints.iter().filter(|f| pcbc_verify::hygiene::is_fiducial(f)).collect();
+        assert_eq!(found.len(), fids, "{b} {arm}");
+        if let Some(l) = least {
+            let d = found.iter().filter_map(|f| pcbc_verify::hygiene::edge_distance(&j, f.pads[0].board_at)).fold(f64::INFINITY, f64::min);
+            assert!((d - l).abs() <= 0.005, "{b} {arm}: {d}");
+        }
+        assert!(facts.iter().any(|f| f.code == "hygiene.fiducial"), "{b} {arm}");
+    }
+}
+
+/// V8 (`pair_h2h`): the USB pair on the six c3_usb boards under the gate on the h2h land.
+/// - Every board runs more than its 2 mm uncoupled (its breakouts at J1, U3 and U1 and its turns): 3.552, 5.187,
+///   4.728, 5.241, 6.263 and 6.166 mm, so the impedance and uncoupled verdicts fail on all six.
+/// - limits-r2's longest derived run (4.1 mm at 0.37/0.13 mm with side ground at 0.2 mm; its 6.9 mm run has 16.7 %
+///   of its return off the plane and is not derived) is in the band by coupled CPWG ([87.6, 99.5]
+///   ohm against 76.5-103.5); kicad-r2's 4.06 mm run at 0.3/0.15 mm, its side ground between 0.2 and 0.35 mm,
+///   straddles it ([97.8, 110.9]); the pcbc boards' 0.127/0.155 mm runs, ground beside them past the rows' widest, are
+///   refused (no row holds a 0.127 mm strip beside side ground).
+#[test]
+fn pair_h2h() {
+    let s = spec("c3_usb.gate-h2h-land.star");
+    let uncoupled = [3.552, 5.187, 4.728, 5.241, 6.263, 6.166];
+    for (arm, want) in ARMS.into_iter().zip(uncoupled) {
+        let k = board("c3_usb", arm);
+        let (j, _) = full::judged(&s.numbers, &k);
+        let namer = full::kicad_namer(&k);
+        let refs = pcbc_verify::pair::reference_nets(&s.design, None, &namer);
+        let m = pcbc_verify::pair::measure(&s.design, &j, &namer("USB_DP"), &namer("USB_DN"), &refs);
+        assert!((m.uncoupled_mm - want).abs() <= 1e-3, "{arm}: {}", m.uncoupled_mm);
+        let main = m.sections.iter().filter(|x| !x.z.is_empty()).max_by(|a, b| a.length_mm.total_cmp(&b.length_mm));
+        match arm {
+            "limits-r2" | "kicad-r2" => {
+                let z = &main.unwrap().z[0];
+                let (lo, hi) = (z.1, z.2);
+                let inside = 76.5 <= lo && hi <= 103.5;
+                assert_eq!(inside, arm == "limits-r2", "{arm}: {lo}-{hi}");
+            }
+            "pcbc-r1" | "pcbc-r2" => assert!(m.sections.iter().filter(|x| x.w_p == 0.127 && (x.gap_mm - 0.155).abs() < 1e-6).all(|x| x.z.is_empty()), "{arm}"),
+            _ => {}
+        }
+        let (_, _, v, _) = verdicts("c3_usb.gate-h2h-land.star", "c3_usb", arm);
+        for p in [Property::Impedance, Property::Uncoupled] {
+            let x = v.iter().find(|x| x.req == "Pair(USB_DP/USB_DN)" && x.property == p).unwrap();
+            assert_eq!(x.status, Status::Fail, "{arm} {p:?}: {}", x.reason);
+        }
     }
 }

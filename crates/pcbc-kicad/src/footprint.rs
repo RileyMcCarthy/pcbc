@@ -272,6 +272,7 @@ pub fn read_pad(p: &Sexp, frame: Angle) -> Result<Pad, FootprintError> {
         angle: turn,
         layers,
         drill: p.child("drill").and_then(drill),
+        mask_margin: p.child("solder_mask_margin").and_then(|m| m.arg(0)).and_then(|v| v.parse().ok()).unwrap_or(0.0),
     })
 }
 
@@ -285,7 +286,15 @@ pub fn read_footprint(text: &str) -> Result<Footprint, FootprintError> {
         }
         _ => return Err(FootprintError("not a footprint".into())),
     }
-    let pads = fp.children("pad").map(|p| read_pad(p, Angle::ZERO)).collect::<Result<Vec<_>, _>>()?;
+    let mut pads = fp.children("pad").map(|p| read_pad(p, Angle::ZERO)).collect::<Result<Vec<_>, _>>()?;
+    // A footprint's own margin holds for every pad that writes none.
+    if let Some(m) = fp.child("solder_mask_margin").and_then(|m| m.arg(0)).and_then(|v| v.parse::<f64>().ok()) {
+        for (pad, node) in pads.iter_mut().zip(fp.children("pad")) {
+            if node.child("solder_mask_margin").is_none() {
+                pad.mask_margin = m;
+            }
+        }
+    }
     if pads.is_empty() {
         return Err(FootprintError("no pads".into()));
     }

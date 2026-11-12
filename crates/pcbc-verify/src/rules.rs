@@ -7,10 +7,9 @@
 //! project; `RulesFor::Run` adds the group rules for the groups the run copy holds. Drift compares a project's file with
 //! the Project variant, rule by rule as (constraint, layer, condition, severity), so names and comments do not matter.
 
-use pcbc_judge::numbers::Numbers;
 use pcbc_kicad::dru::{dru_text, Rule};
 use pcbc_kicad::{Dec, Sexp};
-use pcbc_model::{Design, Fact};
+use pcbc_model::Fact;
 use std::collections::BTreeSet;
 
 /// Which rules file.
@@ -28,14 +27,50 @@ editor shows, never what judges the board (pcbc verify replaces this file whole 
 
 /// The compiled rules. `canary` is a reference on the board (the canary's footprint); `kicad` gives the board's own
 /// spelling of a net.
-pub fn compiled(design: &Design, n: &Numbers, canary: &str, kicad: &dyn Fn(&str) -> String, which: RulesFor<'_>) -> Vec<Rule> {
+pub fn compiled(spec: &crate::full::Spec, canary: &str, kicad: &dyn Fn(&str) -> String, which: RulesFor<'_>) -> Vec<Rule> {
     let mut out = vec![Rule::canary(canary)];
-    out.extend(pcbc_place::placement_rules(design));
-    out.extend(pcbc_judge::dru::net_rules(n, kicad));
+    out.extend(pcbc_place::placement_rules(&spec.design));
+    out.extend(pads_of_one_part(spec, kicad));
+    out.extend(pcbc_judge::dru::net_rules(&spec.numbers, kicad));
     if let RulesFor::Run(groups) = which {
-        out.extend(pcbc_judge::dru::group_rules(n, &|g| groups.contains(g)));
+        out.extend(pcbc_judge::dru::group_rules(&spec.numbers, &|g| groups.contains(g)));
     }
     out
+}
+
+/// Pads of one part on two nets at IPC-2221C Table 6-1's component-lead spacing for the voltage between those nets
+/// (compile's `part.pin_spacing` numbers, §25.8 V2), one rule per net pair. They follow placement's rule for a part's
+/// own pads (no fab number, 0 mm), and KiCad's last matching rule wins, so a net pair with a derived spacing is held to
+/// it and KiCad's DRC flags the pads compile does.
+pub fn pads_of_one_part(spec: &crate::full::Spec, kicad: &dyn Fn(&str) -> String) -> Vec<Rule> {
+    let Some(c) = &spec.compiled else { return Vec::new() };
+    let mut pairs: std::collections::BTreeMap<(String, String), &pcbc_model::compiled::Derived> = std::collections::BTreeMap::new();
+    for p in &c.pin_spacing {
+        for (a, b, d) in &p.net_pairs {
+            let key = if a <= b { (a.clone(), b.clone()) } else { (b.clone(), a.clone()) };
+            let e = pairs.entry(key).or_insert(d);
+            if d.value > e.value {
+                *e = d;
+            }
+        }
+    }
+    pairs
+        .into_iter()
+        .filter(|(_, d)| d.value > 0.0)
+        .map(|((a, b), d)| {
+            let (ka, kb) = (kicad(&a), kicad(&b));
+            Rule {
+                name: format!("pads_of_one_part:{a}:{b}"),
+                constraint: format!("clearance (min {}mm)", d.value),
+                layer: None,
+                condition: format!(
+                    "A.Type == 'Pad' && B.Type == 'Pad' && A.Reference == B.Reference && ((A.NetName == '{ka}' && B.NetName == '{kb}') || (A.NetName == '{kb}' && B.NetName == '{ka}'))"
+                ),
+                source: d.formula.clone(),
+                severity: None,
+            }
+        })
+        .collect()
 }
 
 /// The file's text, with its banner.

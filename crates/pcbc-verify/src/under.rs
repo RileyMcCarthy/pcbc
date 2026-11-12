@@ -27,7 +27,7 @@ pub struct Measured {
     pub tracks: Vec<(String, String, f64)>,
     /// The vias (by name) whose barrel meets the region.
     pub vias: Vec<String>,
-    /// (net, layer, area inside on the 0.01 mm raster, mm²) of each fill island that shares area with it.
+    /// (net, layer, area inside on the 0.05 mm raster, mm²) of each fill island that shares area with it.
     pub fills: Vec<(String, String, f64)>,
     /// (route key, centre line inside, nm).
     pub routes: Vec<(String, f64)>,
@@ -56,9 +56,12 @@ fn on_board(k: &KicadBoard, reference: &str, pts: &[(f64, f64)]) -> Option<Polyg
 }
 
 /// The track centre lines of a route a Loop closes through (its net steps' conductors), nm.
-fn route_lines(design: &Design, j: &Judge, k: &KicadBoard, route: &[PadRef]) -> Option<Vec<((Nm, Nm), (Nm, Nm))>> {
+/// A centre line's two ends, nm.
+type Line = ((Nm, Nm), (Nm, Nm));
+
+fn route_lines(design: &Design, loops: &crate::loops::Loops<'_>, route: &[PadRef]) -> Option<Vec<Line>> {
     let req = design.spec.iter().find(|r| matches!(&r.subject, Subject::Loop { pads } if pads == route))?;
-    let m = crate::loops::measure(design, j, k, &req.id, route)?;
+    let m = loops.measure(&req.id, route)?;
     if m.chain.bars.is_empty() {
         return None;
     }
@@ -74,7 +77,7 @@ fn route_lines(design: &Design, j: &Judge, k: &KicadBoard, route: &[PadRef]) -> 
 }
 
 /// Measure one Under on the board. `namer` gives the board's spelling of a spec net.
-pub fn measure(design: &Design, j: &Judge, k: &KicadBoard, reference: &str, body: &ReqBody, namer: &dyn Fn(&str) -> String) -> Measured {
+pub fn measure(design: &Design, j: &Judge, k: &KicadBoard, loops: &crate::loops::Loops<'_>, reference: &str, body: &ReqBody, namer: &dyn Fn(&str) -> String) -> Measured {
     let ReqBody::Under { nets, routes, layers, body: outline, region: own } = body else { return Measured::default() };
     let mut out = Measured::default();
     let Some(pts) = outline.as_ref().or(own.as_ref()) else { return out };
@@ -129,7 +132,7 @@ pub fn measure(design: &Design, j: &Judge, k: &KicadBoard, reference: &str, body
     }
     for route in routes {
         let key = route.iter().map(ToString::to_string).collect::<Vec<_>>().join(">");
-        match route_lines(design, j, k, route) {
+        match route_lines(design, loops, route) {
             Some(lines) => out.routes.push((key, lines.iter().map(|(a, b)| length_inside(*a, *b, &region, &holes)).sum())),
             None => out.missing.push(format!("the route {key} does not close on {}", k.file)),
         }
@@ -137,10 +140,14 @@ pub fn measure(design: &Design, j: &Judge, k: &KicadBoard, reference: &str, body
     out
 }
 
-/// The area of the island inside the region and outside the holes, on the 0.01 mm raster (evidence only).
+/// The cell of the fill-area evidence, nm: evidence only (whether a fill meets the region is exact), so a cell five
+/// times the width raster's keeps an antenna-sized region to a few ten thousand cells.
+const AREA_CELL: Nm = 50_000;
+
+/// The area of the island inside the region and outside the holes, on the 0.05 mm raster (evidence only).
 fn area_inside(region: &Polygon, island: &Polygon, holes: &[Shape]) -> f64 {
     let b = region.bbox();
-    let cell = crate::width::CELL;
+    let cell = AREA_CELL;
     let mut n = 0u64;
     let mut y = b.y0 + cell / 2;
     while y < b.y1 {

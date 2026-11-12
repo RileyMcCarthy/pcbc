@@ -2424,7 +2424,7 @@ project dir ── project::read ──► the files, each with its sha-256 ─�
 | `pcbc-ext` | `project::read` (finds the project's files, follows sub-sheets to closure, refuses paths outside the project); `Workspace` (one run directory for all of a verify's calls); the three kicad-cli calls; `record::replace_whole` under a lock; `Git::archive` |
 | `pcbc-geom` | span on nm; item cores (§25.8 V4); `clip` (a centre line's length inside a region less shapes cut out of it, and two regions sharing area); `Polygon` (rings read even-odd in i128, edges indexed: contains, gap, touch); `Contact` (where two shapes touch, as a superset, and its depth outside a pad or within a disc); `arc` (an arc as chords and how far their sweep differs) |
 | `pcbc-judge` | `Board`, the judge's one input, from pcbc's placed board or from a read KiCad board (`read`: pads as placed, outline loops, polygon rule areas, fills and copper drawings as items, the copper normalised, arc tracks); a link set per item; the contact predicate, shared by the topology rules; `links` (the contact graph, inference, order, tees, shared copper, hints); `Judge::inferred`. A pad's exact shape and hole stay the scene's: both boards give it the same placed pad. |
-| `pcbc-physics` | `coupled_cpwg`; a refusal outside every closed form's validity; loop area |
+| `pcbc-physics` | `coupled_cpwg` with its openEMS rows (`COUPLED_CPWG_ROWS`, the box they cover and their interval); `impedance::Form::check`, a refusal (`Outside`) outside every closed form's stated validity; `LoopMeasure.area_mm2` and `chain` |
 | `pcbc-model` | `ReqBody::Under` (its `body=` and `region=` polygons in the footprint frame, cited by the statement's `source=`), `Property::Under`; `Measure.lo` and `Measure.hi`; `Fact.places`; the new codes |
 | `pcbc-verify` (new) | parity; the scene build; the verdict dispatch; `decide`; the arbiter (owned keys, severities, rules, the copy, drift, reading reports back); fast and full; baseline; `pcbc.verify/1` |
 | `pcbc-cli` | `verify`; `compile --write-rules` |
@@ -2876,9 +2876,9 @@ matrices after the table give the numbers.
 | V5 | `Path(amps=)` where the current must change layer; `vias_max=` | Judged only on a hop whose cores at the required width do not connect within one layer. Build the graph of the pieces per layer of the hop's copper and its stations' pads (the items that touch on that layer; a via's land is copper of each of its layers, so a via standing in a station pad joins that pad's piece) with each via as a unit-capacity edge between its land's pieces on consecutive layers; the minimum cut (max-flow) is the number of barrels the current must share, and the record names the vias of one. Pass iff cut × `via_amps(smallest drill of the cut, plating, rise)` ≥ amps. It is a second condition of the Path's current verdict, not a method of the width: a hop passes when its width passes and its barrels carry the amps, and fails when either fails (so wide copper never hides a short cut as a disagreement). A short cut is `verify.via_current` (E); a Path writes `vias_max=` for a count, which the judge's count still judges. Stations that join on one layer with no barrel, or not at all (the topology verdict's open), are not judged. This replaces the judge's per-change count on inferred copper, because "a layer change" is not one place on a model's board. | physics: IPC-2221B internal curve on the barrel (Brooks and Adam 2021 ch. 9) | `vias_h2h_kicad_r2_sw_two_per_change`: cut 2, 1.35 A at 10 °C (F) and 1.83 A at 20 °C (F); on hand-built boards `a_via_in_a_station_pad_is_a_barrel_of_the_cut` (cut 1, 0.843 A: F) and `barrels_in_parallel_add_and_a_short_cut_fails_wide_copper` (three 0.4 mm vias 2.53 A: P; two 1.69 A: F) | the raster's labelling (`raster_via_cut`): the painted copper's cells in pieces per layer, each via a unit edge between the pieces its hole's cells lie in, the same max flow; the two cuts are two methods of V5, decided by §25.7 | buck kicad-r2 SW: F. Not judged on the others (no hop needs a layer change). |
 | V6 | `Path` topology: open, station order, Kelvin (`sense=True`), tee, junction (a)–(d) | §25.6, on the contact graph; each bypass is evidence on the verdict with how far it reaches past its station pad (the inference's depth), the narrowest leg of the shared copper and that copper's length (§25.20 question 17) | topology from the Path (KiCad cannot express it: KAT 1) | `order_h2h_buck_bypasses`; `kelvin_h2h_buck`; `feed_order_h2h_c3`; `h2h_tees`; the hand-built scenes in §25.15.2 | the raster with the station pad cut (verdicts' `order2.py`, `c3.py`) | Buck order: P F(VIN) F(5V, 0.40) F(5V, 0.10) P P. Kelvin: P on all. c3_usb feed order: P on all. VBUS tee: a point on five; P on limits-r2 and pcbc-r1; F on kicad-r1, kicad-r2 and limits-r1 (the point past the 4.8 mm span) and on pcbc-r2 (no point). Rule (d): as in §25.6 and the matrices. |
 | V7 | `Loop(pads…, max_nh=)` | `loop_measure::measure` on the read board's copper and fills: each net step is the shortest route through its copper on the loop's side of the plane; each part step is a bar between pad centres; the number is withheld past 5 % displaced return (`DISPLACED_MAX`). New: `LoopMeasure.area_mm2`, the shoelace area of the closed chain projected to XY. Area, nH per step and route lengths are always reported. Without `max_nh`: not checked, with `loop.no_budget`. | physics: Hoer and Love 1965; Ruehli 1972; Grover 1946; Campbell 1915; Paul 2010 (inductance.rs). The budget is written with its source, or is a gate-only owner preference (§25.20 question 11). | `loop_h2h_buck_area_and_rank`: the nH rank equals the area rank, and the pcbc boards are at least 1.5× the others; the area function pinned against an independent computation of the same definition to 0.01 mm²; loop_measure's own analytic KATs; `a_chains_area_is_its_shoelace_closed_back_to_the_first` (hand-built chains, 4 and 5 mm²) | the re-measure's geodesic raster area (a different definition, so published as an agreement table); its 4-pad-centre quad where both legs run straight between the pad centres (the same definition, to 0.01 mm²); openEMS at commit for nH | Area mm² (pcbc): 3.040, 3.150, 2.850, 2.945, 5.102, 5.582 (re-measure geodesic 3.00, 2.85, 2.85, 2.93, 5.06, 4.93). nH (upper bound): 2.134, withheld, 1.979, 2.024, 3.442, 3.551. buck kicad-r2's loop is withheld by the 5 % screen (17.0 % of its return over no plane copper: its SW island on B.Cu slots the GND plane): `loop.withheld`, not checked, the expected output. Under the gate's 2.37 nH: P NC P P F F. |
-| V8 | `Pair(z_diff_ohm, z_tol_pct, skew_ps, uncoupled_mm, gap_mm, layers, reference)` | **Sections:** P and N segments on one layer, parallel, overlapping in projection. Each has a length, a width (unequal widths are `pair.asymmetric`, not derived), a gap, and the side ground on each outer side, sampled every 0.05 mm (nearest reference-net copper on the layer, refilled in full). **Structures,** each refusing geometry outside its validity (`pair.outside_validity`, not derived): coupled microstrip, and coupled CPWG (§25.8.2). **Reference:** the return-share screen from `loop_measure::displaced` (5 %). **Verdict:** pass iff every section's interval is in the band and the out-of-band, uncoupled or not-derived length is ≤ `uncoupled_mm`; fail iff the length that surely fails exceeds it; otherwise not checked. **Skew:** Σ L·√eeff / c per member, between its first and last stations; stubs reported by length, not counted. | physics: USB 2.0 ch. 7 (90 Ω ±15 %); the budgets written with their sources | `coupled_cpwg_far_ground_is_kj`; `coupled_cpwg_against_h2h_fd_t0` (§25.8.2, ±5 %); `coupled_cpwg_against_openems` (commit tier, t = 0 and 35 µm); `kj_refuses_outside_validity` (0.127/0.127 mm on 1.53 mm is not derived; this replaces `the_pair_outside_the_formulas_range_is_still_stated`) | openEMS at commit tier on the sections the corpus and the gate use | impedance: F, F or NC, F, NC or F, F, F (matrix below). Skew by the written budget. |
-| V9 | `Under(part, nets=, routes=, layers=, body= \| region=)`: a datasheet layout rule | **Region:** the part's body, `body=` (the package outline from the datasheet's drawing, its corners in the footprint frame, cited by the statement's `source=`), minus the part's own pads; or `region=` in the footprint frame (an antenna keep-out), whole. Both are on the Under, not the part: a part's body serves the rule that cites it, and two Unders on one part are two rules, never merged. `nets=` absent is every net; `layers=` absent every copper layer; `routes=` names declared Loops by their key (`"C_IN1.1>U1.VIN>U1.GND>C_IN1.2"`), a route being V7's chain of net steps. `body=` is cross-checked against the footprint's F.Fab body box (`FootprintGeom.body`): a side more than 0.1 mm off, or no F.Fab body drawn, is `under.body_check` (W). Without either: `under.no_body`, not checked; both is `under.two_regions` (E); a route no Loop closes is `under.route` (E). **Measured, exact** (`pcbc_geom::clip`): each named net's track centre-line length inside the region, its vias whose barrel meets it, any of its fill islands sharing area with it (that area on the 0.01 mm raster as evidence); for each named route, its centre-line length inside. Pass iff all are none. Centre line, not copper area: a 0.9 mm track ending on a 0.532 mm pad reaches about 0.002 mm² past the pad under the body edge while its current enters the pad. | the cited datasheet clause (TI TPS54202 SLVSD26C §7.4.1); which nets and routes it covers is §25.20 question 6 | `under_h2h_buck`, to 1 µm against the independent parser (`tests/independent/under.py`); `a_centre_line_inside_a_body_less_its_pads`, `regions_meet_where_they_share_area` (by hand) | the raster's centre line and area (verdicts' `under.py`, `under2.py`) | Default (SW and the hot loop): F P F F F F. c3_usb antenna (every net, `region=`): P P F P P F (GND fill under it on limits-r1, F.Cu and B.Cu, 1.98 mm² each; on pcbc-r2, B.Cu, 1.32 mm²) |
-| V10 | Fab hygiene and owner preferences | Silk to pad ≥ 0.15 mm, silk line ≥ 0.15 mm, text ≥ 1.0 mm (KiCad DRC in full). Fiducials: at least 3, 1 mm copper, 2 mm mask, ≥ 3.35 mm from the edge, when the profile's assembly service is used. Angles (`judge.angle`), bend (`judge.bend`), pad entry (`judge.entry`), part origins on the 0.05 mm grid and rotations in 90° steps (`hygiene.grid`). | silk and fiducials: fab limits (JLC, cited); angles, bend, entry and grid: owner preferences (§0.7, §5d) | `hygiene_h2h` | KiCad DRC (silk); KiCad `assertion` (angles); KiCad `track_angle` for the bend once its KAT holds (§25.19 item 1); the parser | matrix below |
+| V8 | `Pair(z_diff_ohm, z_tol_pct, skew_ps, uncoupled_mm, gap_mm, layers, reference)` | **Sections** (`pcbc_verify::pair`): legs of the two members' Paths on one layer, parallel, overlapping in projection; each stretch of a P leg is paired with the nearest N leg beside it. Each has a length, a width (unequal widths are `pair.asymmetric`, not derived), a gap, and the side ground on each outer side, sampled every 0.05 mm: the first reference-net copper (its fills, tracks, pads, vias; the Path's `reference=`, else the spec's grounds) a ray from the strip's outer edge meets within coupled CPWG's widest side-gap row. **Structures,** each refusing geometry outside its validity (`pair.outside_validity`, not derived): coupled CPWG (§25.8.2), its interval bounded below by the nearest side ground (a side with none that near: the widest row) and above by the farthest (any sample with none that near: no side ground); and coupled microstrip (Kirschning–Jansen with Jansen's thickness, ±5 %) where no reference copper stands within 20 h of either strip at any sample. **Reference:** `loop_measure::displaced` over the plane under the section's layer; past 5 % the section is `pair.no_reference`, not derived. **Impedance** (judged whether or not compile could size the pair: a missing gap stops compile only): pass iff the uncoupled length plus the length of sections not surely in the band is ≤ `uncoupled_mm`; fail iff the uncoupled length plus the length surely out of it exceeds it; otherwise not checked. **Uncoupled:** the longer member's Path copper outside its sections, exact against `uncoupled_mm`. **Skew:** Σ L·√eeff / c per member over its Path's copper (the structure's odd-mode eeff on its sections, the microstrip's elsewhere), the interval the rows' eeff ratios; stubs (legs in no link) reported by length, not counted. | physics: USB 2.0 ch. 7 (90 Ω ±15 %); the budgets written with their sources | `coupled_cpwg_far_ground_is_kj`; `coupled_cpwg_against_h2h_fd_t0`; `coupled_cpwg_rows_set_its_box_and_interval`; `coupled_cpwg_against_openems` (commit tier, 14 rows); `kj_refuses_outside_validity` (replaces `the_pair_outside_the_formulas_range_is_still_stated`); `pair_h2h` | openEMS at commit tier on the rows the corpus and the gate use | impedance F F F F F F (every board runs 3.6–6.3 mm uncoupled against 2 mm); uncoupled F on all; skew P F P F F F (§28.2) |
+| V9 | `Under(part, nets=, routes=, layers=, body= \| region=)`: a datasheet layout rule | **Region:** the part's body, `body=` (the package outline from the datasheet's drawing, its corners in the footprint frame, cited by the statement's `source=`), minus the part's own pads; or `region=` in the footprint frame (an antenna keep-out), whole. Both are on the Under, not the part: a part's body serves the rule that cites it, and two Unders on one part are two rules, never merged. `nets=` absent is every net; `layers=` absent every copper layer; `routes=` names declared Loops by their key (`"C_IN1.1>U1.VIN>U1.GND>C_IN1.2"`), a route being V7's chain of net steps. `body=` is cross-checked against the footprint's F.Fab body box (`FootprintGeom.body`): a side more than 0.1 mm off, or no F.Fab body drawn, is `under.body_check` (W). Without either: `under.no_body`, not checked; both is `under.two_regions` (E); a route no Loop closes is `under.route` (E). **Measured, exact** (`pcbc_geom::clip`): each named net's track centre-line length inside the region, its vias whose barrel meets it, any of its fill islands sharing area with it (that area on a 0.05 mm raster as evidence); for each named route, its centre-line length inside. Pass iff all are none. Centre line, not copper area: a 0.9 mm track ending on a 0.532 mm pad reaches about 0.002 mm² past the pad under the body edge while its current enters the pad. | the cited datasheet clause (TI TPS54202 SLVSD26C §7.4.1); which nets and routes it covers is §25.20 question 6 | `under_h2h_buck`, to 1 µm against the independent parser (`tests/independent/under.py`); `a_centre_line_inside_a_body_less_its_pads`, `regions_meet_where_they_share_area` (by hand) | the raster's centre line and area (verdicts' `under.py`, `under2.py`) | Default (SW and the hot loop): F P F F F F. c3_usb antenna (every net, `region=`): P P F P P F (GND fill under it on limits-r1, F.Cu and B.Cu, 1.98 mm² each; on pcbc-r2, B.Cu, 1.32 mm²) |
+| V10 | Fab hygiene and owner preferences | Silk to pad ≥ 0.15 mm, silk line ≥ 0.15 mm, text ≥ 1.0 mm: KiCad's DRC in full (its silk and text checks are errors, §25.9.3). Fiducials (`hygiene.fiducial`, E), when the profile's assembly service names a fiducial rule: at least its count, each a round dot of its copper diameter with its mask opening (the pad's margin, else the footprint's, else the board's), and its mask opening's edge at least the rule's distance from the board edge (the strict reading, §25.20 question 13: the centre at least distance + opening/2 in, measured to the outline's centre lines). A fiducial is a footprint whose library or reference names one, or whose pad carries KiCad's fiducial property. Angles (`judge.angle`), bend (`judge.bend`), pad entry (`judge.entry`): the judge's. Part origins on the 0.05 mm grid and rotations in 90° steps (`hygiene.grid`, E, one per footprint). | silk and fiducials: fab limits (JLC, cited); angles, bend, entry and grid: owner preferences (§0.7, §5d) | `hygiene_h2h` (grid counts, fiducial counts and least centre-to-edge distances against `hyg.py`'s rows) | KiCad DRC (silk); KiCad `assertion` (angles, §26.3: its counts equal the angle rows); the parser | matrix below: under the strict reading every board fails the fiducial rule |
 | K | Full only: KiCad DRC under the compiled rules, ERC, KiCad's sheet-to-board parity, unconnected items | §25.9 | the compiled rules; KiCad's own ERC policy | the §25.15.3 arbiter tests | pcbc's judge (clearance, edge, holes) on the same copper | c3_usb pcbc-r1: 25 `net_conflict`, 19 `footprint_symbol_mismatch`, 2 `extra_footprint`. buck kicad-r2 and c3_usb limits-r1: no parity findings. The other boards' counts come from the builder's first full run. |
 
 #### 25.8.1 Expected results on the corpus (gate spec, 10 °C, Max standard)
@@ -2952,7 +2952,13 @@ Notes on the c3_usb matrix:
 - **Backed dielectric.** It is the same, after Ghione and Naldi's tanh(πx/2h) map.
 - **Zdiff** = Z_half(P) + Z_half(N), each half with its own side gap. With symmetric sides this is exact in quasi-static
   terms; with asymmetric sides it is an approximation.
-- **Anchors.** Wen 1969; Ghione and Naldi 1987; Simons 2001 ch. 6. The builder confirms the citation.
+- **Anchors.** Wen 1969 (IEEE MTT-17(12), the CPW conformal map); Ghione and Naldi 1987 (IEEE MTT-35(3), the
+  conductor-backed tanh map and coupled CPW); Simons 2001, *Coplanar Waveguide Circuits, Components, and Systems*, ch. 6
+  (coupled CPW). The builder confirmed the citations bibliographically, not against the texts (none is on this machine);
+  the formula itself is confirmed by its known answers: Kirschning–Jansen at t = 0 with the side ground pulled away
+  (within KJ's stated 1 %), the h2h field solve, and openEMS at t = 0 (every zero-thickness row within 0.3 %).
+- **Built** as `coupled_cpwg(w, s, [g_p, g_n], h, er, t)`: each half's odd mode by the map, Gupta's edge widening D/2 on
+  the air half for copper thickness (as `cpwg`), Zdiff the two halves in series.
 - **The zero-thickness prototype** (verdicts' `zz.py`):
   - with the side gap going to infinity it equals Kirschning–Jansen at t = 0 to 0.3 % (0.3/0.15: 117.8 against
     117.5 Ω);
@@ -2960,10 +2966,13 @@ Notes on the c3_usb matrix:
     96.7–103.0 Ω; 0.37/0.13/0.2 gives 98.3 against 102.6 Ω.
 - **Thickness is not optional.** At 0.127/0.127 mm, KJ gives 143.7 Ω at t = 0, 119.3 Ω with Jansen's correction, and
   openEMS gives 125.2 Ω.
-- **The structure's validity and interval.** Both are set by its openEMS rows, at commit tier, over the range the
-  corpus and the gate use: w 0.127–0.6 mm, s 0.13–0.32 mm, side gap 0.1–0.2 mm or none, h 1.53 mm, t 0 and 0.035 mm.
-  The interval is the largest deviation those rows show, including the thickness effect, until a thickness correction
-  has its own rows. Outside the covered range the structure refuses.
+- **The structure's validity and interval.** Both are set by its openEMS rows (`COUPLED_CPWG_ROWS`, 14 rows run by
+  `tools/openems_coupled_cpwg.py`, openEMS 0.37.0), in two families: with side ground (w 0.3–0.6 mm, s 0.13–0.32 mm,
+  side gap 0.1–0.2 mm, t 0–0.035 mm; openEMS / formula 0.998–1.062) and with none (w 0.127–0.6 mm, s 0.13–0.32 mm;
+  0.960–1.032), h 1.53 mm, Dk 4.6. Narrow strips beside side ground (w 0.127 at g 0.1) did not settle in 40 minutes
+  of FDTD and are no rows, so that family refuses them. A side gap past the widest row is bounded by that row below
+  and by none above (the formula falls as a side ground comes nearer). Outside the covered range the structure
+  refuses.
 
 **Compile's pair guidance.** Compile emits a candidate table per structure the stack supports.
 - Every candidate is inside its structure's validity, at or above the fab's `track_min`, with a gap at least the
@@ -3087,7 +3096,9 @@ same 62.
 **The compiled `.kicad_dru`** (`pcbc_verify::rules`), in this order:
 1. the canary;
 2. the fab and net rules: clearance per class pair and layer side, holes, edge, silk, angles, and pads of one part at
-   the IPC-2221C A7 number per net pair (V2);
+   the IPC-2221C A7 number per net pair (V2: `rules::pads_of_one_part`, one `pads_of_one_part:<a>:<b>` rule per net pair
+   compile derived a spacing for, after placement's 0 mm rule for a part's own pads, so KiCad's last matching rule
+   holds each such pair to it);
 3. the link-group rules from `pcbc_judge::dru`: width per link and layer, the impedance band, layers, `via_count`,
    `length`;
 4. the pair rules through `inDiffPair`, each with its KAT.
@@ -3292,7 +3303,10 @@ error NetReq(SW) span 7.296 mm > 6 mm at buck.kicad_pcb L1.1 (12.30, 8.10), C_BO
 ### 25.12 The CLI, and what is parked
 
 **Phase 1** (before the gate) adds two things: `pcbc verify`, and `pcbc compile --write-rules [<project>]`. The latter
-writes the Project-variant `.kicad_dru`, `limits.md`, and the owned `.kicad_pro` keys into the model's project. The
+writes the Project-variant `.kicad_dru`, `limits.md`, and the owned `.kicad_pro` keys into the model's project.
+`limits.md` (`pcbc_verify::limits`) states numbers and sources only: the fab profile's limits, every requirement with
+its numbers and source, the clearance between each pair of net classes, each link's width per layer, and each line of a
+set impedance (width, gap, band), a number compile does not derive stated with what it lacks. The
 `.kicad_dru` and `limits.md` carry a "BUILD OUTPUT" banner; the `.kicad_pro` cannot (JSON has no comments), and its
 other keys stay the model's. The gate's limits arms need both. Everything else waits for the gate. If
 the kill switch fires, option 3 decides what remains.
@@ -4105,3 +4119,69 @@ the eight V4 and two V5 known answers named in §25.8. In the crates: `decide`'s
 - The arbiter's recordings and their tests still judge the corpus by the examples' specs on `jlcpcb_2l_1oz`.
 - Fact places are set by parity only; the verdicts' facts carry their items, and `pcbc.verify/1`'s `places` and `open`
   merge are stage 6's.
+
+## 28. pcbc verify, builder B stage 2 as built
+
+Built 2026-11-12 on §25 (builder B's second stage: V7–V10, the openEMS rows, and compile's part-proving rules and
+`limits.md`). §25.2, §25.8, §25.8.1, §25.8.2, §25.9.3, §25.12 and §25.14.1 were fixed as built in the same commits.
+
+### 28.1 What exists
+
+- **V7** (`pcbc_verify::loops`): the read board as `loop_measure`'s board (pads as the scene placed them, tracks, arcs,
+  vias, the fills judged on), built once per judged board; `LoopMeasure.area_mm2` (`chain_area`, the shoelace of the
+  chain projected) and `chain`; the interval [L/1.19, L]; `loop.withheld`. The buck gate states `max_nh = 2.37`.
+- **V9**: `Under(part, nets=, routes=, layers=, body= | region=)` in the language (`pcbc lang`), the model
+  (`ReqBody::Under`, `Property::Under`; never merged) and check (`under.no_body`, `under.two_regions`, `under.route`,
+  `spec.unknown_part`); `pcbc_geom::clip` (`length_inside`, `regions_meet`, `first_hit`); `pcbc_verify::under` with the
+  F.Fab cross-check (`under.body_check`). The buck gate states TI's rule; the c3_usb gates the antenna area.
+- **V8**: `impedance::coupled_cpwg`, `Form::check` / `Outside` for every closed form, the 14 openEMS rows and the box and
+  interval they set; `pcbc_verify::pair` (sections, side ground, reference screen, lengths, skew); the impedance,
+  uncoupled and skew verdicts; `pair.asymmetric`, `pair.outside_validity`, `pair.no_reference`.
+- **V10** (`pcbc_verify::hygiene`): `hygiene.grid`, `hygiene.fiducial` (strict reading), in both modes.
+- **Compile:** `Pad.mask_margin` (the pad's, else the footprint's); `part.mask_bridge` (E) and `part.pad_gap_fab` (W),
+  stating lower bounds where pcbc holds the copper by a superset; `PinSpacing.net_pairs` and the run's
+  `pads_of_one_part:<a>:<b>` rules at the A7 number; `limits.md` written by `pcbc compile --write-rules`.
+- **KiCad's reports** are read with each finding's items in one order (KiCad swaps them between runs); the recordings
+  were made again under `PCBC_RECORD=1`.
+
+### 28.2 Results on the corpus, and what differs from §25.8.1
+
+- **V7:** areas 3.040, 3.150, 2.850, 2.945, 5.102, 5.582 mm²; nH 2.134, withheld (17.0 %), 1.979, 2.024, 3.442, 3.551.
+  The area equals the re-measure's 4-pad-centre quad to 0.01 mm² where the legs run straight; the nH rank is the area
+  rank; the pcbc loops are ≥ 1.5× the others. Under 2.37 nH: P NC P P F F.
+- **V9:** SW centre line under U1 1.814 / 0 / 1.830 / 1.888 / 0 / 0 mm and the hot loop's route 0 / 0 / 0 / 0 / 2.968 /
+  2.926 mm, each equal to an independent parser's (`tests/independent/under.py`) to 1 µm: F P F F F F, as §25.8.1. U1's
+  footprint draws no F.Fab body: `under.body_check` on every buck board. Antenna area: P P F P P F.
+- **V8:** every board runs 3.55–6.26 mm of its members outside coupled sections (breakouts and turns), over the
+  2 mm budget: impedance and uncoupled F on all six. §25.8.1 had NC for kicad-r2 and limits-r2's main runs: on its own
+  that holds (kicad-r2's 4.06 mm at 0.3/0.15 straddles the band, [97.8, 110.9] Ω; limits-r2's 4.1 mm at 0.37/0.13 is in
+  it, [87.6, 99.5] Ω), but the uncoupled length fails the verdict. The pcbc boards' 0.127/0.155 mm runs are refused,
+  not failed: their side ground lies past the widest row and no row holds a 0.127 mm strip beside side ground.
+  **Skew** P F P F F F: the h2h's mismatches (1.351, 0.406, … mm) count stubs (kicad-r1's P member carries 2.37 mm of
+  stub against N's 1.10); §25.8 counts the Path's copper only, so kicad-r1 and limits-r1 pass.
+- **V10:** grid counts 3, 4, 2, 5, 0, 0 and 11, 8, 6, 4, 0, 0, and the fiducial counts and least edge distances of
+  §25.8.1, each pinned (`hygiene_h2h`); every board fails the strict fiducial reading.
+- **J1** (`pad_gap_j1_hro_type_c_31_m_12`, gaps by `tests/independent/padgap.py`: 0.100179, 0.099976, 0.149848,
+  0.200000 mm): B1A12–B4A9 fails A7 and the h2h profile's 0.10 mm dam; A1B12–A4B9 is held by a superset (a notch in its
+  polygon) so it is `part.pin_spacing_bound` and, on the Rust profile's 0.13 mm dam, `part.mask_bridge` as a bound;
+  all three under 0.15 mm are `part.pad_gap_fab`; the gate's KiCad land gives none.
+- **Full mode:** 3.2–5.4 s per corpus board (debug build, with the twelve recordings remade); two runs identical.
+
+### 28.3 Measurements
+
+- openEMS rows: 14, 81–912 s each (`tools/openems_coupled_cpwg.py`); the driver's thickness probe reads the 0.127/0.127
+  mm pair 123.98 Ω against the 2026-10-26 study's 125.17 Ω; the side-ground row 0.3/0.15/0.2 reads 108.37 at −50 dB and
+  108.34 at −40 dB.
+- `--fast` wall (release, best of seven, the CLI process whole, load average 10 on the machine): 137–566 ms per corpus
+  board; buck kicad-r2, buck pcbc-r2 and c3_usb pcbc-r2 are the slowest. The ≤ 200 ms acceptance is not shown on this
+  loaded machine.
+- Fast tier: 543 passed, 0 failed, 37 ignored (with the untracked `draw_scale.rs`); clippy clean.
+
+### 28.4 Open
+
+- Compile's corrected pair guidance (§25.8.2's candidate tables, `pair.impedance_unbuildable` replacing
+  `pair.no_gap`) is not built: compile still asks for `gap_mm=` (`pair.no_gap`), and only stops its own sizing on it.
+- Rows for narrow strips beside side ground (w 0.127 mm) need a faster FDTD setup; until then that geometry is refused.
+- TI's DDC package drawing at maximum dimensions is the owner's to transcribe: `body=` is the 2.9 × 1.6 mm nominal.
+- `--fast` time on an unloaded machine; the mutation suite, baseline, `pcbc.verify/1`'s final shape and the gate
+  harness are later stages.

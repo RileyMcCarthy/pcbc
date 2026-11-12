@@ -3,6 +3,8 @@
     "facts": {
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 7,
+      "hygiene.fiducial": 2,
+      "impedance.no_layer": 1,
       "judge.bend": 1,
       "judge.edge": 1,
       "judge.entry": 7,
@@ -13,10 +15,13 @@
       "link.hint_form": 52,
       "net.volts_not_derived": 1,
       "pair.no_gap": 1,
+      "pair.outside_validity": 10,
       "parity.board_only": 1,
       "parity.board_only_attr": 1,
       "parity.pad_override": 6,
+      "part.mask_bridge": 1,
       "part.no_3d": 6,
+      "part.pad_gap_fab": 1,
       "part.pin_roles": 3,
       "part.pin_spacing": 1,
       "part.pin_spacing_bound": 1,
@@ -27,17 +32,17 @@
       [
         "Pair(USB_DP/USB_DN)",
         "impedance",
-        "not_checked"
+        "fail"
       ],
       [
         "Pair(USB_DP/USB_DN)",
         "skew",
-        "not_checked"
+        "fail"
       ],
       [
         "Pair(USB_DP/USB_DN)",
         "uncoupled",
-        "not_checked"
+        "fail"
       ],
       [
         "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
@@ -95,6 +100,8 @@
     "facts": {
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 7,
+      "hygiene.fiducial": 2,
+      "impedance.no_layer": 1,
       "judge.bend": 1,
       "judge.edge": 1,
       "judge.entry": 7,
@@ -105,6 +112,7 @@
       "link.hint_form": 52,
       "net.volts_not_derived": 1,
       "pair.no_gap": 1,
+      "pair.outside_validity": 10,
       "parity.board_only": 1,
       "parity.board_only_attr": 1,
       "parity.footprint": 11,
@@ -118,17 +126,17 @@
       [
         "Pair(USB_DP/USB_DN)",
         "impedance",
-        "not_checked"
+        "fail"
       ],
       [
         "Pair(USB_DP/USB_DN)",
         "skew",
-        "not_checked"
+        "fail"
       ],
       [
         "Pair(USB_DP/USB_DN)",
         "uncoupled",
-        "not_checked"
+        "fail"
       ],
       [
         "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
@@ -186,6 +194,7 @@
     "facts": {
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 7,
+      "hygiene.fiducial": 2,
       "judge.bend": 1,
       "judge.edge": 1,
       "judge.entry": 7,
@@ -202,7 +211,9 @@
       "parity.board_only": 1,
       "parity.board_only_attr": 1,
       "parity.pad_override": 6,
+      "part.mask_bridge": 1,
       "part.no_3d": 6,
+      "part.pad_gap_fab": 1,
       "part.pin_roles": 3,
       "part.pin_spacing": 1,
       "part.pin_spacing_bound": 1,

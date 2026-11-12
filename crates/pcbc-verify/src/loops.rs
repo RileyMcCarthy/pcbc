@@ -101,9 +101,30 @@ pub fn stations(design: &Design, j: &Judge, pads: &[PadRef]) -> Option<(Vec<Stri
     Some((ids, steps))
 }
 
+/// The read board as the loop measure holds it, built once for every Loop and route judged on it (its routes and
+/// plane cover are cached inside it).
+pub struct Loops<'a> {
+    design: &'a Design,
+    j: &'a Judge,
+    k: &'a KicadBoard,
+    board: std::cell::OnceCell<Option<loop_measure::Board>>,
+}
+
+impl<'a> Loops<'a> {
+    /// The board is built when a first Loop or route is measured on it.
+    pub fn new(design: &'a Design, j: &'a Judge, k: &'a KicadBoard) -> Loops<'a> {
+        Loops { design, j, k, board: std::cell::OnceCell::new() }
+    }
+
+    /// Measure one Loop; None when a station names no pad of the board or the profile has no stack.
+    pub fn measure(&self, name: &str, pads: &[PadRef]) -> Option<LoopMeasure> {
+        let (ids, steps) = stations(self.design, self.j, pads)?;
+        let b = self.board.get_or_init(|| board(self.design, self.j, self.k)).as_ref()?;
+        Some(loop_measure::measure(b, name, &ids, &steps, None))
+    }
+}
+
 /// Measure one Loop on the read board.
 pub fn measure(design: &Design, j: &Judge, k: &KicadBoard, name: &str, pads: &[PadRef]) -> Option<LoopMeasure> {
-    let (ids, steps) = stations(design, j, pads)?;
-    let b = board(design, j, k)?;
-    Some(loop_measure::measure(&b, name, &ids, &steps, None))
+    Loops::new(design, j, k).measure(name, pads)
 }

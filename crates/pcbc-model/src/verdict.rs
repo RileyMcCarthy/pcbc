@@ -109,10 +109,24 @@ words!(Property {
     Statement => "statement",
 });
 
+/// Which side of its limit a measure keeps: what "worse" means for it (`pcbc_verify::baseline` reads it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Keep {
+    /// At most the limit (a span, an inductance, a length under a part).
+    AtMost,
+    /// At least the limit (a width, a current, the links joined).
+    AtLeast,
+    /// As near the limit as it can be (an impedance against its target).
+    Near,
+}
+
 /// One number a verdict rests on. `lo` and `hi` bound the measured value in its own unit: the method's resolution
 /// (exact geometry ±1 nm, a raster ± its cell, a closed form ± its validated deviation) or the interval an upper-bound
 /// method spans (docs/rust-architecture.md §25.7). Both are null when nothing is measured or the method states no
-/// interval; `pcbc_verify::decide` reads them.
+/// interval; `pcbc_verify::decide` reads them. `keep` says which side of `limit` the measure keeps (null with no
+/// limit), and `items` names the board items it was measured on (pads as `REF.PAD`, tracks and vias by uuid), so a
+/// reader finds them on the board.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Measure {
     pub name: String,
@@ -120,13 +134,15 @@ pub struct Measure {
     pub lo: Option<f64>,
     pub hi: Option<f64>,
     pub limit: Option<Quantity>,
+    pub keep: Option<Keep>,
+    pub items: Vec<String>,
     pub at: Option<Span>,
 }
 
 impl Measure {
     /// A measure with no interval.
     pub fn new(name: impl Into<String>, measured: Option<Quantity>, limit: Option<Quantity>) -> Measure {
-        Measure { name: name.into(), measured, lo: None, hi: None, limit, at: None }
+        Measure { name: name.into(), measured, lo: None, hi: None, limit, keep: None, items: Vec::new(), at: None }
     }
 
     /// The same measure, its value known to lie in [lo, hi].
@@ -134,6 +150,28 @@ impl Measure {
         self.lo = Some(lo);
         self.hi = Some(hi);
         self
+    }
+
+    /// The same measure, keeping `keep` of its limit.
+    pub fn keeps(mut self, keep: Keep) -> Measure {
+        self.keep = Some(keep);
+        self
+    }
+
+    /// The same measure, measured on these board items.
+    pub fn on<I: IntoIterator<Item = S>, S: Into<String>>(mut self, items: I) -> Measure {
+        self.items = items.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Whether `now` is worse than `then` for this measure: farther past its limit on the side it must not cross, or
+    /// for `Near`, farther from it. A measure with no limit or no side is never worse.
+    pub fn worse(keep: Keep, limit: f64, then: f64, now: f64) -> bool {
+        match keep {
+            Keep::AtMost => now > then && now > limit,
+            Keep::AtLeast => now < then && now < limit,
+            Keep::Near => (now - limit).abs() > (then - limit).abs(),
+        }
     }
 }
 

@@ -241,7 +241,7 @@ fn verify_is_deterministic() {
     for (board, arm) in [("buck", "kicad-r2"), ("c3_usb", "limits-r1")] {
         let a = verify(board, &corpus(board, arm), &recorded(board, arm));
         let b = verify(board, &corpus(board, arm), &recorded(board, arm));
-        assert_eq!(pcbc_verify::full::record_text(&untimed(&a.doc)), pcbc_verify::full::record_text(&untimed(&b.doc)));
+        assert_eq!(pcbc_verify::record::json_text(&untimed(&a.doc)), pcbc_verify::record::json_text(&untimed(&b.doc)));
         assert_ne!(a.doc["timing_ms"], Value::Null);
     }
 }
@@ -386,4 +386,35 @@ fn a_missing_refill_is_a_fact_never_the_saved_fill() {
     let a = v.arbiter.as_ref().unwrap();
     assert!(a.fills.is_empty() && !a.outputs.contains_key("refilled.kicad_pcb"));
     assert!(v.facts.iter().all(|f| f.code != "arbiter.fill_stale"));
+}
+
+/// Verdicts differ between fast and full only with their cause listed (§25.10): on each corpus board's recording,
+/// every verdict whose status differs from fast's is in `fast_full`, by KiCad's answers on the saved fills (`kicad`)
+/// or by KiCad's refill (`fill`, with every fill the refill changed), and no other verdict is.
+#[test]
+fn fast_and_full_differ_only_with_their_cause() {
+    let mut flips = 0;
+    for board in BOARDS {
+        for arm in ARMS {
+            let full = verify(board, &corpus(board, arm), &recorded(board, arm));
+            let fast = pcbc_verify::verify(&spec(board), &corpus(board, arm), pcbc_verify::Judged::Fast, &opts());
+            assert_eq!(full.verdicts.len(), fast.verdicts.len());
+            let mut listed = full.fast_full.iter();
+            for (f, u) in fast.verdicts.iter().zip(&full.verdicts) {
+                assert_eq!((&f.req, f.property), (&u.req, u.property));
+                if f.status == u.status {
+                    continue;
+                }
+                flips += 1;
+                let d = listed.next().unwrap_or_else(|| panic!("{board}/{arm}: {} {} not listed", u.req, u.property));
+                assert_eq!((&d.req, d.property, d.fast, d.full), (&u.req, u.property, f.status, u.status), "{board}/{arm}");
+                assert!(!d.by.is_empty() && d.by.iter().all(|b| b == "kicad" || b == "fill"), "{board}/{arm}: {d:?}");
+                assert_eq!(d.by.iter().any(|b| b == "fill"), !d.fills.is_empty(), "{board}/{arm}: {d:?}");
+                assert!(d.fills.iter().all(|x| x.saved_mm2 != x.refilled_mm2));
+            }
+            assert!(listed.next().is_none(), "{board}/{arm}");
+            assert_eq!(full.doc["fast_full"].as_array().unwrap().len(), full.fast_full.len());
+        }
+    }
+    eprintln!("verdicts that differ between fast and full on the twelve recordings: {flips}");
 }

@@ -467,7 +467,7 @@ fn topology_h2h_c3() {
 /// What fast verify says of a board under a spec, as the expected file holds it: each verdict's (requirement,
 /// property, status), and each fact code with its count.
 fn fast_answer(spec_name: &str, b: &str, arm: &str) -> Value {
-    let opts = pcbc_verify::Options { keep_run: None, version: "0.1.0".into(), build: "test".into() };
+    let opts = pcbc_verify::Options { keep_run: None, version: "0.1.0".into(), build: "test".into(), baseline: None };
     let v = pcbc_verify::verify(&root().join(spec_name), &root().join(format!("{b}/{arm}")), pcbc_verify::Judged::Fast, &opts);
     let verdicts: Vec<Value> = v.verdicts.iter().map(|x| serde_json::json!([x.req, x.property, x.status])).collect();
     serde_json::json!({ "verdicts": verdicts, "facts": codes(&v.facts) })

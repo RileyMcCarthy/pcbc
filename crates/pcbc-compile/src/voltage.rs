@@ -1031,7 +1031,8 @@ impl<'a> Voltages<'a> {
                         unknown.iter().map(|(n, w)| format!("{n} ({w})")).collect::<Vec<_>>().join("; ")
                     ),
                 )
-                .items(unknown.iter().map(|(n, _)| n.clone())),
+                .items(unknown.iter().map(|(n, _)| n.clone()))
+                .at(design.nets.iter().find(|n| n.name == unknown[0].0).map(|n| n.at.clone())),
             );
         }
     }

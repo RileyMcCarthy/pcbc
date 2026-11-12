@@ -19,7 +19,7 @@ use pcbc_kicad::KicadBoard;
 use pcbc_model::layout::{mm, Nm};
 use pcbc_model::num::{round_to, Quantity};
 use pcbc_model::verdict::Measure;
-use pcbc_model::{Design, Fact, NetKind, Property, ReqBody, Stage, Status, Subject, Unit, Verdict};
+use pcbc_model::{Design, Fact, Keep, NetKind, Property, ReqBody, Stage, Status, Subject, Unit, Verdict};
 use std::collections::BTreeSet;
 
 const SPAN: &str = "pcbc_geom::span: the farthest two pad centres, exact on integer nm";
@@ -135,7 +135,7 @@ fn span(v: &Verdict, net: &str, limit: f64, j: &Judge, k: &KicadBoard) -> Verdic
     let d = f.mm();
     let (a, b) = (&pads[f.a].0, &pads[f.b].0);
     // The pad centres are whole nanometres and the limit is one, so the comparison is exact and never undecided.
-    let mut evidence = vec![Measure::new(format!("the farthest two pad centres of {net}: {a} and {b}"), Some(q_mm(d)), Some(q_mm(limit))).within(d, d)];
+    let mut evidence = vec![Measure::new(format!("the farthest two pad centres of {net}: {a} and {b}"), Some(q_mm(d)), Some(q_mm(limit))).within(d, d).keeps(Keep::AtMost).on([a.clone(), b.clone()])];
     evidence.extend(extent(j, &name));
     let status = if f.within((limit * 1e6).round() as Nm) { Status::Pass } else { Status::Fail };
     let reason = format!("{net}'s pads {a} and {b} are {d:.3} mm apart, centre to centre; {net}'s span is {limit} mm");
@@ -195,17 +195,17 @@ fn inductance(v: &Verdict, loops: &crate::loops::Loops<'_>, k: &KicadBoard, pads
         evidence.push(Measure::new(format!("{step}: its share of the loop"), Some(q(*nh, Unit::NH)), None));
     }
     if let Some(d) = m.displaced {
-        evidence.push(Measure::new("the share of the return over no plane copper", Some(q(d, Unit::Ratio)), Some(q(pcbc_physics::loop_measure::DISPLACED_MAX, Unit::Ratio))));
+        evidence.push(Measure::new("the share of the return over no plane copper", Some(q(d, Unit::Ratio)), Some(q(pcbc_physics::loop_measure::DISPLACED_MAX, Unit::Ratio))).keeps(Keep::AtMost));
     }
     let limit = max_nh.map(|x| q(x, Unit::NH));
     let Some(nh) = m.nh else {
         facts.push(Fact::warning("loop.withheld", format!("{}: no number on {}: {}", v.req, k.file, m.fact)).req(&v.req));
-        evidence.push(Measure::new("the loop's inductance", None, limit));
+        evidence.push(Measure::new("the loop's inductance", None, limit).keeps(Keep::AtMost));
         let stage = if max_nh.is_some() { Stage::Verify } else { v.stage };
         return Verdict { stage, ..judged(v, Status::NotChecked, &checker, evidence, format!("withheld: {}", m.fact)) };
     };
     let lo = nh / crate::loops::UPPER_BOUND_FACTOR;
-    evidence.insert(0, Measure::new(format!("the loop's inductance ({})", m.reference), Some(q(nh, Unit::NH)), limit).within(lo, nh));
+    evidence.insert(0, Measure::new(format!("the loop's inductance ({})", m.reference), Some(q(nh, Unit::NH)), limit).within(lo, nh).keeps(Keep::AtMost));
     let Some(budget) = max_nh else {
         return Verdict { stage: v.stage, ..judged(v, Status::NotChecked, &checker, evidence, format!("{}; at most {nh:.3} nH, area {:.3} mm²", v.reason, m.area_mm2.unwrap_or(0.0))) };
     };
@@ -234,17 +234,17 @@ fn under(v: &Verdict, design: &Design, j: &Judge, k: &KicadBoard, loops: &crate:
     let mut evidence = Vec::new();
     let mut found = Vec::new();
     for (net, layer, len) in &m.tracks {
-        evidence.push(Measure::new(format!("{net}'s track centre line under {reference} on {layer}"), Some(q_mm(len / 1e6)), Some(q_mm(0.0))).within(len / 1e6, len / 1e6));
+        evidence.push(Measure::new(format!("{net}'s track centre line under {reference} on {layer}"), Some(q_mm(len / 1e6)), Some(q_mm(0.0))).within(len / 1e6, len / 1e6).keeps(Keep::AtMost));
         found.push(format!("{net} {:.3} mm on {layer}", len / 1e6));
     }
     for (key, len) in &m.routes {
-        evidence.push(Measure::new(format!("the route {key}'s centre line under {reference}"), Some(q_mm(len / 1e6)), Some(q_mm(0.0))).within(len / 1e6, len / 1e6));
+        evidence.push(Measure::new(format!("the route {key}'s centre line under {reference}"), Some(q_mm(len / 1e6)), Some(q_mm(0.0))).within(len / 1e6, len / 1e6).keeps(Keep::AtMost));
         if *len > 0.0 {
             found.push(format!("the route {key} {:.3} mm", len / 1e6));
         }
     }
     if !m.vias.is_empty() {
-        evidence.push(Measure::new(format!("vias under {reference}: {}", m.vias.join(", ")), Some(q(m.vias.len() as f64, Unit::Count)), Some(q(0.0, Unit::Count))));
+        evidence.push(Measure::new(format!("vias under {reference}: {}", m.vias.join(", ")), Some(q(m.vias.len() as f64, Unit::Count)), Some(q(0.0, Unit::Count))).keeps(Keep::AtMost).on(m.vias.iter().cloned()));
         found.push(format!("{} via(s)", m.vias.len()));
     }
     for (name, net, layer) in &m.copper {
@@ -284,7 +284,7 @@ fn pair(v: &Verdict, m: &crate::pair::Measured, (p, n): (&str, &str), st: &PairS
     match v.property {
         Property::Uncoupled => {
             let Some(budget) = st.uncoupled else { return v.clone() };
-            evidence.insert(0, Measure::new("the longer member's copper outside its sections, and outside its surely coupled ones", Some(q_mm(unc_hi)), Some(q_mm(budget))).within(unc_lo, unc_hi));
+            evidence.insert(0, Measure::new("the longer member's copper outside its sections, and outside its surely coupled ones", Some(q_mm(unc_hi)), Some(q_mm(budget))).within(unc_lo, unc_hi).keeps(Keep::AtMost));
             let (status, fact) = decide::decide(&[Said::new(PAIR_LENGTHS, decide::call(unc_lo, unc_hi, decide::Limit::AtMost(budget)))], &v.req, "uncoupled length", "a field solver's coupling on the sections pcbc cannot call coupled");
             facts.extend(fact);
             judged(v, status, &checker, evidence, format!("{unc_lo:.3}-{unc_hi:.3} mm uncoupled against {budget} mm"))
@@ -302,7 +302,7 @@ fn pair(v: &Verdict, m: &crate::pair::Measured, (p, n): (&str, &str), st: &PairS
             let (e1, e2) = (pcbc_physics::impedance::coupled_cpwg_interval(true).1, pcbc_physics::impedance::coupled_cpwg_interval(false).1);
             let (elo, ehi) = (e1.0.min(e2.0), e1.1.max(e2.1));
             let (lo, hi) = (skew * elo.min(1.0).sqrt(), skew * ehi.max(1.0).sqrt());
-            evidence.insert(0, Measure::new(format!("the members' flight times differ ({:.3} and {:.3} ps)", times[0], times[1]), Some(q(skew, Unit::Ps)), Some(q(budget, Unit::Ps))).within(lo, hi));
+            evidence.insert(0, Measure::new(format!("the members' flight times differ ({:.3} and {:.3} ps)", times[0], times[1]), Some(q(skew, Unit::Ps)), Some(q(budget, Unit::Ps))).within(lo, hi).keeps(Keep::AtMost));
             let (status, fact) = decide::decide(&[Said::new("Σ L·√eeff / c per member", decide::call(lo, hi, decide::Limit::AtMost(budget)))], &v.req, "skew", "a field solver's eeff");
             facts.extend(fact);
             judged(v, status, &checker, evidence, format!("{skew:.3} ps between the members against {budget} ps; length difference {:.3} mm", (m.member_mm[0] - m.member_mm[1]).abs()))
@@ -326,7 +326,7 @@ fn pair(v: &Verdict, m: &crate::pair::Measured, (p, n): (&str, &str), st: &PairS
                         crate::pair::Refused::Outside => Fact::warning("pair.outside_validity", words),
                     };
                     facts.push(fact.req(&v.req));
-                    evidence.push(Measure::new(format!("section {place}: not derived"), None, Some(q(zd, Unit::Ohm))));
+                    evidence.push(Measure::new(format!("section {place}: not derived"), None, Some(q(zd, Unit::Ohm))).keeps(Keep::Near));
                     maybe += s.length_mm;
                     continue;
                 }
@@ -335,7 +335,8 @@ fn pair(v: &Verdict, m: &crate::pair::Measured, (p, n): (&str, &str), st: &PairS
                 let (lo, hi) = s.z.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, x| (a.0.min(x.1), a.1.max(x.2)));
                 evidence.push(
                     Measure::new(format!("section {place}, side ground {:?}: Zdiff by {}", s.side, said.iter().map(|x| x.method.as_str()).collect::<Vec<_>>().join(" and ")), Some(q(0.5 * (lo + hi), Unit::Ohm)), Some(q(zd, Unit::Ohm)))
-                        .within(lo, hi),
+                        .within(lo, hi)
+                        .keeps(Keep::Near),
                 );
                 match status {
                     Status::Pass => {}
@@ -346,7 +347,7 @@ fn pair(v: &Verdict, m: &crate::pair::Measured, (p, n): (&str, &str), st: &PairS
                     Status::NotChecked => maybe += s.length_mm,
                 }
             }
-            evidence.insert(0, Measure::new("the pair's length out of the band, uncoupled or not derived", Some(q_mm(maybe)), Some(q_mm(budget))).within(sure, maybe));
+            evidence.insert(0, Measure::new("the pair's length out of the band, uncoupled or not derived", Some(q_mm(maybe)), Some(q_mm(budget))).within(sure, maybe).keeps(Keep::AtMost));
             let (status, fact) = decide::decide(&[Said::new(PAIR_LENGTHS, decide::call(sure, maybe, decide::Limit::AtMost(budget)))], &v.req, "impedance", "openEMS on the sections not derived or not decided");
             facts.extend(fact);
             let reason = format!(
@@ -400,7 +401,7 @@ fn current(v: &Verdict, design: &Design, stated: &Stated<'_>, j: &Judge, fill: &
         let mut said = vec![Said::new(EXACT, h.exact)];
         let hi_req = h.required.1;
         let measured = h.narrowest.map(|w| q_mm(mm(w)));
-        let mut m = Measure::new(format!("hop {}: the narrowest track of the widest route (exact)", h.hop), measured, Some(q_mm(hi_req)));
+        let mut m = Measure::new(format!("hop {}: the narrowest track of the widest route (exact)", h.hop), measured, Some(q_mm(hi_req))).keeps(Keep::AtLeast);
         if let Some(w) = h.narrowest {
             m = m.within(mm(w), mm(w));
         }
@@ -412,12 +413,13 @@ fn current(v: &Verdict, design: &Design, stated: &Stated<'_>, j: &Judge, fill: &
                 format!("hop {}: the width its current needs on {}, {under}: IPC-2221B {:.6} mm, IPC-2152 {:.6} mm; {governs}", h.hop, n.layer, n.need.ipc2221, n.need.ipc2152),
                 None,
                 Some(q_mm(n.need.mm)),
-            ));
+            )
+            .keeps(Keep::AtLeast));
         }
         if let Some((c, w)) = h.raster {
             said.push(Said::new(RASTER, c));
             let cell = width::CELL as f64 / 1e6;
-            let mut m = Measure::new(format!("hop {}: the widest route's narrowest width (0.01 mm raster)", h.hop), w.map(|x| q_mm(x / 1e6)), Some(q_mm(hi_req)));
+            let mut m = Measure::new(format!("hop {}: the widest route's narrowest width (0.01 mm raster)", h.hop), w.map(|x| q_mm(x / 1e6)), Some(q_mm(hi_req))).keeps(Keep::AtLeast);
             if let Some(x) = w {
                 m = m.within(x / 1e6 - cell, x / 1e6 + cell);
             }
@@ -437,7 +439,9 @@ fn current(v: &Verdict, design: &Design, stated: &Stated<'_>, j: &Judge, fill: &
                         Some(q(total, Unit::A)),
                         Some(q(amps, Unit::A)),
                     )
-                    .within(total, total),
+                    .within(total, total)
+                    .keeps(Keep::AtLeast)
+                    .on(cut.barrels.iter().cloned()),
                 );
                 if cut.call == Call::Fail {
                     facts.push(
@@ -461,7 +465,8 @@ fn current(v: &Verdict, design: &Design, stated: &Stated<'_>, j: &Judge, fill: &
                     let total = rc as f64 * cut.amps_each;
                     evidence.push(
                         Measure::new(format!("hop {}: the barrels its current must share by the raster's labelling ({rc})", h.hop), Some(q(total, Unit::A)), Some(q(amps, Unit::A)))
-                            .within(total, total),
+                            .within(total, total)
+                            .keeps(Keep::AtLeast),
                     );
                     said.push(Said::new(BARRELS_RASTER, decide::call(total, total, decide::Limit::AtLeast(amps))));
                 }
@@ -502,7 +507,7 @@ fn topology(v: &Verdict, j: &Judge) -> Verdict {
         return judged(v, Status::Fail, "pcbc inference (§25.6)", vec![], format!("{} has no copper", path.net));
     };
     let joined = path.links.iter().filter(|l| r.links.get(l).is_some_and(|s| s.joined)).count();
-    let mut evidence = vec![Measure::new("links joined by their own copper", Some(q(joined as f64, Unit::Count)), Some(q(path.links.len() as f64, Unit::Count)))];
+    let mut evidence = vec![Measure::new("links joined by their own copper", Some(q(joined as f64, Unit::Count)), Some(q(path.links.len() as f64, Unit::Count))).keeps(Keep::AtLeast)];
     for s in r.shared.iter().filter(|s| s.links.iter().any(|l| path.links.contains(l))) {
         let Some((pad, depth)) = &s.bypass else { continue };
         let legs: Vec<(Nm, f64)> = s
@@ -530,7 +535,9 @@ fn topology(v: &Verdict, j: &Judge) -> Verdict {
                 Some(q_mm(depth / 1e6)),
                 Some(q_mm(pcbc_judge::links::TAU as f64 / 1e6)),
             )
-            .within(depth / 1e6 - 1e-6, depth / 1e6 + 1e-6),
+            .within(depth / 1e6 - 1e-6, depth / 1e6 + 1e-6)
+            .keeps(Keep::AtMost)
+            .on(names),
         );
     }
     let breaks: Vec<&str> = r.breaks.iter().filter(|(q, p, _)| *q == path.req && *p == Property::Topology).map(|(_, _, m)| m.as_str()).collect();

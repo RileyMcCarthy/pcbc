@@ -1,0 +1,248 @@
+//! The record a model reads (docs/rust-architecture.md §25.11) and the review lens (§25.9.7), on the h2h corpus under
+//! its own specs, in fast mode.
+
+use pcbc_verify::{Judged, Options, Verified};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+const ARMS: [&str; 6] = ["kicad-r1", "kicad-r2", "limits-r1", "limits-r2", "pcbc-r1", "pcbc-r2"];
+const SPECS: [(&str, &[&str]); 2] = [("buck", &["buck.star", "buck.gate.star"]), ("c3_usb", &["c3_usb.star", "c3_usb.gate.star"])];
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/h2h-2026-11")
+}
+
+fn opts() -> Options {
+    Options { keep_run: None, version: "0.1.0".into(), build: "test".into(), baseline: None }
+}
+
+fn fast(spec: &str, board: &str, arm: &str) -> Verified {
+    pcbc_verify::verify(&root().join(spec), &root().join(format!("{board}/{arm}")), Judged::Fast, &opts())
+}
+
+/// Every corpus board under each of its specs, fast.
+fn all() -> Vec<(String, Verified)> {
+    let mut out = Vec::new();
+    for (b, specs) in SPECS {
+        for s in specs {
+            for arm in ARMS {
+                out.push((format!("{s} {b}/{arm}"), fast(s, b, arm)));
+            }
+        }
+    }
+    out
+}
+
+fn keys(v: &Value) -> BTreeSet<String> {
+    v.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default()
+}
+
+fn set(words: &[&str]) -> BTreeSet<String> {
+    words.iter().map(|w| w.to_string()).collect()
+}
+
+/// `verify_json_has_one_shape`: the record's keys are §25.11's; every open item, unchecked item, fact, verdict and
+/// measure has one set of keys, whatever it holds.
+#[test]
+fn verify_json_has_one_shape() {
+    let top = set(&["schema", "ok", "mode", "spec", "project", "summary", "open", "unchecked", "verdicts", "facts", "arbiter", "fast_full", "baseline", "stamp", "timing_ms"]);
+    let open = set(&["rank", "kind", "code", "req", "property", "fact", "numbers", "places", "spec", "facts"]);
+    let unchecked = set(&["req", "property", "stage", "reason", "blocker", "evidence"]);
+    let place = set(&["file", "item", "uuid", "layer", "at_mm", "line"]);
+    let measure = set(&["name", "measured", "lo", "hi", "limit", "keep", "items", "at"]);
+    let mut seen = (0, 0, 0);
+    for (name, v) in all() {
+        let d = &v.doc;
+        assert_eq!(keys(d), top, "{name}");
+        assert_eq!(d["schema"], "pcbc.verify/1");
+        assert_eq!(keys(&d["summary"]), set(&["requirements", "pass", "fail", "not_checked", "errors", "warnings", "notes", "regressions", "improvements"]), "{name}");
+        for o in d["open"].as_array().unwrap() {
+            assert_eq!(keys(o), open, "{name}: {o}");
+            for p in o["places"].as_array().unwrap() {
+                assert_eq!(keys(p), place, "{name}: {p}");
+            }
+            seen.0 += 1;
+        }
+        for u in d["unchecked"].as_array().unwrap() {
+            assert_eq!(keys(u), unchecked, "{name}: {u}");
+            seen.1 += 1;
+        }
+        let fact_keys = keys(&d["facts"][0]);
+        for f in d["facts"].as_array().unwrap() {
+            assert_eq!(keys(f), fact_keys, "{name}");
+        }
+        for v in d["verdicts"].as_array().unwrap() {
+            for m in v["evidence"].as_array().unwrap() {
+                assert_eq!(keys(m), measure, "{name}: {m}");
+                assert!(m["limit"].is_null() || !m["keep"].is_null(), "{name}: a measure with a limit says which side it keeps: {m}");
+                seen.2 += 1;
+            }
+        }
+    }
+    assert!(seen.0 > 100 && seen.1 > 50 && seen.2 > 100, "{seen:?}");
+}
+
+/// `every_open_item_has_a_place_or_a_spec_line`: on every corpus board under each spec, each open item names a place
+/// on the board or a line of the spec, and each place is in the project's board file with a line.
+#[test]
+fn every_open_item_has_a_place_or_a_spec_line() {
+    for (name, v) in all() {
+        let board = v.doc["project"].as_str().unwrap().replace(".kicad_pro", ".kicad_pcb");
+        for o in v.doc["open"].as_array().unwrap() {
+            let places = o["places"].as_array().unwrap();
+            assert!(!places.is_empty() || o["spec"].is_object(), "{name}: {o}");
+            for p in places {
+                assert_eq!(p["file"], board.as_str(), "{name}: {p}");
+                assert!(p["line"].as_u64().is_some_and(|l| l > 0), "{name}: {p}");
+            }
+            if let Some(s) = o["spec"].as_object() {
+                assert!(s["file"].as_str().unwrap().ends_with(".star") && s["line"].as_u64().unwrap() > 0, "{name}: {o}");
+            }
+        }
+    }
+}
+
+/// The group an open item stands in (§25.11's order): the spec and project, the board's own findings, the
+/// requirements, KiCad's answers, drift, the baseline.
+fn group(o: &Value) -> u8 {
+    if o["kind"] == "verdict" || !o["req"].is_null() {
+        return 2;
+    }
+    let code = o["code"].as_str().unwrap();
+    match code.split('.').next().unwrap() {
+        "judge" | "hygiene" | "copper" | "link" => 1,
+        "verify" | "ext" => 3,
+        "arbiter" if code == "arbiter.no_kicad" || code == "arbiter.tool_older" => 3,
+        "arbiter" => 4,
+        "baseline" => 5,
+        _ => 0,
+    }
+}
+
+/// `open` holds every error fact and every failing verdict, once each: a failing verdict merges the error facts of its
+/// requirement, and no such fact stands alone. Ranks run 1..n, groups in order, and within a group by file, then line.
+#[test]
+fn open_holds_every_error_and_failure_once_in_order() {
+    for (name, v) in all() {
+        let d = &v.doc;
+        let open = d["open"].as_array().unwrap();
+        let failing: BTreeSet<&str> = v.verdicts.iter().filter(|x| x.status == pcbc_model::Status::Fail).map(|x| x.req.as_str()).collect();
+        let verdict_items = open.iter().filter(|o| o["kind"] == "verdict").count();
+        assert_eq!(verdict_items, v.verdicts.iter().filter(|x| x.status == pcbc_model::Status::Fail).count(), "{name}");
+        let mut listed: BTreeMap<u64, usize> = BTreeMap::new();
+        for o in open {
+            for i in o["facts"].as_array().unwrap() {
+                *listed.entry(i.as_u64().unwrap()).or_default() += 1;
+            }
+        }
+        for (i, f) in v.facts.iter().enumerate().filter(|(_, f)| f.is_error()) {
+            let n = listed.get(&(i as u64)).copied().unwrap_or(0);
+            let merged = f.req.as_deref().is_some_and(|r| failing.contains(r));
+            if merged {
+                let into = v.verdicts.iter().filter(|x| x.status == pcbc_model::Status::Fail && Some(x.req.as_str()) == f.req.as_deref()).count();
+                assert_eq!(n, into, "{name}: {} is in each failing verdict of its requirement", f.code);
+            } else {
+                assert_eq!(n, 1, "{name}: {} stands alone", f.code);
+            }
+        }
+        let ranks: Vec<u64> = open.iter().map(|o| o["rank"].as_u64().unwrap()).collect();
+        assert_eq!(ranks, (1..=open.len() as u64).collect::<Vec<_>>(), "{name}");
+        let groups: Vec<u8> = open.iter().map(group).collect();
+        assert!(groups.windows(2).all(|w| w[0] <= w[1]), "{name}: {groups:?}");
+        for w in open.windows(2).filter(|w| group(&w[0]) == group(&w[1]) && group(&w[0]) != 2) {
+            let at = |o: &Value| o["places"][0]["line"].as_u64().map(|l| (o["places"][0]["file"].as_str().unwrap().to_string(), l));
+            if let (Some(a), Some(b)) = (at(&w[0]), at(&w[1])) {
+                assert!(a <= b, "{name}: {a:?} after {b:?}");
+            }
+        }
+    }
+}
+
+/// The text output (§25.11): one line per open item, then the summary. buck pcbc-r1 under the gate spec, its span
+/// line by hand from the board file: C_BOOT at (19.3, 8.85) turned 180°, its pad 2 at (0.48, 0) → (18.82, 8.85); L1 at
+/// (19.1, 15.3), its pad 1 at (3.13, 0) → (22.23, 15.3); √(3.41² + 6.45²) = 7.29593 mm against SW's 6 mm, stated on
+/// line 50 of buck_spec.star.
+#[test]
+fn the_text_output_is_one_line_per_open_item_then_the_summary() {
+    let v = fast("buck.gate.star", "buck", "pcbc-r1");
+    let text = pcbc_verify::record::text(&v.doc);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), v.doc["open"].as_array().unwrap().len() + 1, "{text}");
+    assert!(
+        lines.contains(&"error NetReq(SW) span 7.29593 mm > 6 mm at buck.kicad_pcb C_BOOT.2 (18.82, 8.85), L1.1 (22.23, 15.30) [buck_spec.star:50]"),
+        "{text}"
+    );
+    let last = lines.last().unwrap();
+    assert!(last.starts_with("failed (fast): 9 requirement(s), 7 pass, 3 fail, 2 not checked;"), "{last}");
+}
+
+/// `unchecked` holds every verdict not checked, with the fact that blocks it: under the base buck spec, which states
+/// no temperature rise, each Path's current names `path.no_temp_rise`.
+#[test]
+fn unchecked_names_what_blocks_it() {
+    let v = fast("buck.star", "buck", "kicad-r1");
+    let u = v.doc["unchecked"].as_array().unwrap();
+    assert_eq!(u.len(), v.verdicts.iter().filter(|x| x.status == pcbc_model::Status::NotChecked).count());
+    let current: Vec<&Value> = u.iter().filter(|x| x["property"] == "current").collect();
+    assert_eq!(current.len(), 3);
+    assert!(current.iter().all(|x| x["blocker"] == "path.no_temp_rise"), "{current:?}");
+}
+
+/// Fast mode never starts KiCad and says what it did not check; every verdict judged on a fill says it was the saved
+/// one.
+#[test]
+fn fast_says_what_kicad_did_not_check_and_names_the_saved_fill() {
+    let v = fast("buck.gate.star", "buck", "limits-r1");
+    let a = &v.doc["arbiter"];
+    assert_eq!(a["ran"], false);
+    let nc: Vec<&str> = a["not_checked"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+    assert_eq!(nc, ["sheet parity: fast mode never starts KiCad", "ERC: fast mode never starts KiCad", "KiCad's DRC: fast mode never starts KiCad", "the refill: fast mode never starts KiCad"]);
+    let filled: Vec<&String> = v.verdicts.iter().filter_map(|x| x.checker.as_ref()).filter(|c| c.contains("fill")).collect();
+    assert!(filled.len() >= 3, "{filled:?}");
+    assert!(filled.iter().all(|c| c.contains("on the saved fill") && !c.contains("refill")), "{filled:?}");
+    assert!(v.fast_full.is_empty() && v.doc["fast_full"] == Value::Array(vec![]));
+}
+
+/// Two fast runs give one record byte for byte but for `timing_ms`, and one lens.
+#[test]
+fn fast_verify_is_deterministic() {
+    for (b, arm) in [("buck", "kicad-r2"), ("c3_usb", "pcbc-r1")] {
+        let spec = format!("{b}.gate.star");
+        let (x, y) = (fast(&spec, b, arm), fast(&spec, b, arm));
+        let untimed = |d: &Value| {
+            let mut d = d.clone();
+            d.as_object_mut().unwrap().remove("timing_ms");
+            pcbc_verify::record::json_text(&d)
+        };
+        assert_eq!(untimed(&x.doc), untimed(&y.doc));
+        assert_eq!(x.lens, y.lens);
+    }
+}
+
+/// `board.lines`: a two-line banner, then one line per footprint, pad, track, via, zone, drawing and group of the board,
+/// sorted. Moving one footprint changes its line and its pads' lines and nothing else.
+#[test]
+fn board_lines_is_one_sorted_line_per_item_and_a_move_changes_only_its_own() {
+    let path = root().join("buck/pcbc-r1/buck.kicad_pcb");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let k = pcbc_kicad::pcb::read(&text, "buck.kicad_pcb").unwrap();
+    let lens = pcbc_verify::lens::lines(&k);
+    let lines: Vec<&str> = lens.lines().skip(2).collect();
+    let items = k.footprints.len() + k.footprints.iter().map(|f| f.pads.len()).sum::<usize>() + k.tracks.len() + k.vias.len() + k.zones.len() + k.drawings.len() + k.groups.len();
+    assert_eq!(lines.len(), items);
+    assert!(lines.windows(2).all(|w| w[0] <= w[1]));
+    assert!(lens.lines().take(2).all(|l| l.starts_with("# ")));
+    // C_BOOT moved 0.1 mm in x: its footprint and its two pads move, nothing else.
+    let moved = text.replacen("(at 19.3 8.85 180)", "(at 19.4 8.85 180)", 1);
+    assert_ne!(moved, text);
+    let k2 = pcbc_kicad::pcb::read(&moved, "buck.kicad_pcb").unwrap();
+    let after = pcbc_verify::lens::lines(&k2);
+    let (a, b): (BTreeSet<&str>, BTreeSet<&str>) = (lens.lines().collect(), after.lines().collect());
+    let gone: Vec<&&str> = a.difference(&b).collect();
+    let came: Vec<&&str> = b.difference(&a).collect();
+    assert_eq!(gone.len(), 3, "{gone:#?}");
+    assert_eq!(came.len(), 3);
+    assert!(gone.iter().all(|l| l.starts_with("Footprint(\"C_BOOT\"") || l.starts_with("Pad(\"C_BOOT.")), "{gone:#?}");
+    assert!(came.iter().any(|l| l.starts_with("Pad(\"C_BOOT.2\"") && l.contains("at=(18.92, 8.85)")), "{came:#?}");
+}

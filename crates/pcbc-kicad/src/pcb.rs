@@ -106,6 +106,8 @@ pub struct Setup {
     pub pad_to_paste_clearance_ratio: Option<Dec>,
     pub allow_soldermask_bridges_in_footprints: bool,
     pub tenting: Option<Tenting>,
+    /// The line of `(setup …)`; 0 when the board writes none.
+    pub line: u32,
 }
 
 /// Which sides' mask covers a via (or, in `Setup`, the board's default).
@@ -1112,7 +1114,7 @@ pub fn read(text: &str, file: &str) -> Result<KicadBoard, Box<Fact>> {
             }
             "setup" => match r.check(node, idx, &kinds::SETUP, false, "setup", None).and_then(|_| setup(node)) {
                 Ok((s, st)) => {
-                    board.setup = s;
+                    board.setup = Setup { line, ..s };
                     board.stackup = st;
                 }
                 Err(b) => r.bad(b, "setup", line, false),
@@ -1214,6 +1216,7 @@ fn setup(node: &Sexp) -> R<(Setup, Option<Stackup>)> {
         pad_to_paste_clearance_ratio: opt_dec(node, "pad_to_paste_clearance_ratio")?,
         allow_soldermask_bridges_in_footprints: flag(node, "allow_soldermask_bridges_in_footprints")?,
         tenting: tenting(node)?,
+        line: 0,
     };
     let stackup = match node.child("stackup") {
         None => None,

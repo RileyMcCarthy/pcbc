@@ -1,7 +1,9 @@
 //! `pcbc verify` (§25.10): the spec loaded and compiled, the project read, the board read and judged with its links
-//! inferred on the saved fills (fast), drift reported; and in full mode the arbiter: the run copy made, KiCad run on
-//! it, its answers read back as facts, and the board judged again on KiCad's refilled fills. The record is
-//! `pcbc.verify/1` (§25.11); `timing_ms` is its only field that changes between two runs.
+//! inferred on the saved fills (fast: KiCad is never started, so sheet parity, ERC and KiCad's DRC are not checked and
+//! the record says so), drift reported; and in full mode the arbiter: the run copy made, KiCad run on it, its answers
+//! read back as facts, and the board judged again on KiCad's refilled fills, each verdict that differs from fast's
+//! listed with its cause. With a baseline, the same verify of the baseline compared (`crate::baseline`). The record is
+//! `pcbc.verify/1` (§25.11, `crate::record`); `timing_ms` is its only field that changes between two runs.
 
 use crate::arbiter::{Answers, Arbiter, Run};
 use crate::copy::{self, RunFile};
@@ -20,13 +22,10 @@ use pcbc_model::compiled::Compiled;
 use pcbc_model::num::Quantity;
 use pcbc_model::{Design, Fact, ReadLog, Stamp, Status, Unit, Verdict};
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
-
-/// The record's shape.
-pub const SCHEMA: &str = "pcbc.verify/1";
 
 /// The board-file versions each kicad-cli major version reads, newest first known: the version its own saves write
 /// (KiCad 9: the `kicad9_net_numbers_resolve` fixture; KiCad 10: the corpus and every board kicad-cli 10.0.6 saves).
@@ -74,10 +73,29 @@ impl Mode {
 }
 
 /// What judges the run in full mode: an arbiter, or the fact that there is none (`arbiter.no_kicad`).
+#[derive(Clone)]
 pub enum Judged<'a> {
     Fast,
     Full(&'a dyn Arbiter),
     NoKicad(Box<Fact>),
+}
+
+/// What a run is compared with (§25.10 `--baseline`): a revision of the repository holding the spec and the project,
+/// or a prior record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Baseline {
+    Rev(String),
+    File(PathBuf),
+}
+
+impl Baseline {
+    /// The words the stamp's options and the record name it by.
+    pub fn words(&self) -> String {
+        match self {
+            Baseline::Rev(r) => format!("rev {r}"),
+            Baseline::File(f) => format!("file {}", f.display()),
+        }
+    }
 }
 
 /// The run's settings and identity.
@@ -85,12 +103,15 @@ pub struct Options {
     pub keep_run: Option<PathBuf>,
     pub version: String,
     pub build: String,
+    pub baseline: Option<Baseline>,
 }
 
 /// The arbiter's part of the record (§25.11 `arbiter`).
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct ArbiterRecord {
     pub ran: bool,
+    /// What KiCad would have checked and did not, each with why; empty when it ran.
+    pub not_checked: Vec<String>,
     pub tool: BTreeMap<String, String>,
     pub stem: String,
     pub files: Vec<RunFile>,
@@ -101,6 +122,25 @@ pub struct ArbiterRecord {
     pub outputs: BTreeMap<String, String>,
 }
 
+/// What only KiCad checks: without it, each is not checked.
+const KICAD_CHECKS: [&str; 4] = ["sheet parity", "ERC", "KiCad's DRC", "the refill"];
+
+fn not_checked(why: &str) -> Vec<String> {
+    KICAD_CHECKS.iter().map(|c| format!("{c}: {why}")).collect()
+}
+
+/// A verdict whose status differs between fast and full (§25.10), and what moved it: `kicad` (KiCad's answers, on the
+/// saved fills), `fill` (KiCad's refill, with KiCad's answers), or both; with every fill the refill changed.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ModeDifference {
+    pub req: String,
+    pub property: pcbc_model::Property,
+    pub fast: Status,
+    pub full: Status,
+    pub by: Vec<String>,
+    pub fills: Vec<FillRecord>,
+}
+
 /// One verify.
 pub struct Verified {
     pub ok: bool,
@@ -108,10 +148,13 @@ pub struct Verified {
     pub facts: Vec<Fact>,
     pub verdicts: Vec<Verdict>,
     pub arbiter: Option<ArbiterRecord>,
+    pub fast_full: Vec<ModeDifference>,
     pub stamp: Stamp,
     pub timing_ms: BTreeMap<String, f64>,
     /// The record, `pcbc.verify/1`.
     pub doc: Value,
+    /// The review lens of the board read (`board.lines`), when it was read.
+    pub lens: Option<String>,
 }
 
 /// The board's own spelling of a spec net: the name itself, else KiCad's root-sheet `/NAME`.
@@ -244,149 +287,249 @@ fn ms(t: Instant) -> f64 {
     (t.elapsed().as_secs_f64() * 1e6).round() / 1e3
 }
 
-/// Verify `board` (board.star) against the KiCad project at `project` (a directory or its `.kicad_pro`).
+/// What one run of the steps gives, before the baseline and the record.
+struct Steps {
+    spec: Spec,
+    facts: Vec<Fact>,
+    verdicts: Vec<Verdict>,
+    places: Option<crate::places::Places>,
+    /// The arbiter's record, once the run copy is made.
+    arbiter: Option<ArbiterRecord>,
+    /// What KiCad did not check when no copy was made, each with why.
+    not_checked: Vec<String>,
+    fast_full: Vec<ModeDifference>,
+    reads: ReadLog,
+    tools: BTreeMap<String, String>,
+    project: String,
+    lens: Option<String>,
+}
+
+/// The verdicts that differ between fast (`fast`: the saved fills, no KiCad), the saved fills with KiCad's answers
+/// (`answered`) and full (`full`: KiCad's refill and answers), each with its cause.
+fn differences(fast: &[Verdict], answered: &[Verdict], full: &[Verdict], fills: &[FillRecord]) -> Vec<ModeDifference> {
+    let changed: Vec<FillRecord> = fills.iter().filter(|f| f.saved_mm2 != f.refilled_mm2).cloned().collect();
+    let mut out = Vec::new();
+    for ((f, a), u) in fast.iter().zip(answered).zip(full) {
+        if f.status == u.status {
+            continue;
+        }
+        let mut by = Vec::new();
+        if f.status != a.status {
+            by.push("kicad".to_string());
+        }
+        if a.status != u.status {
+            by.push("fill".to_string());
+        }
+        let fills = if a.status != u.status { changed.clone() } else { Vec::new() };
+        out.push(ModeDifference { req: u.req.clone(), property: u.property, fast: f.status, full: u.status, by, fills });
+    }
+    out
+}
+
+/// The steps of §25.10 on one spec and project: load, read, parity, judge and the verdicts, drift; in full mode the
+/// arbiter and the verdicts again on KiCad's refill.
+fn steps(board: &Path, project: &Path, judged_by: &Judged<'_>, opts: &Options, timing: &mut BTreeMap<String, f64>) -> Steps {
+    let t = Instant::now();
+    let spec = load(board);
+    timing.insert("load".into(), ms(t));
+    let mut out = Steps {
+        facts: spec.facts.clone(),
+        verdicts: spec.verdicts.clone(),
+        reads: spec.design.reads.clone(),
+        spec,
+        places: None,
+        arbiter: None,
+        not_checked: Vec::new(),
+        fast_full: Vec::new(),
+        tools: BTreeMap::new(),
+        project: String::new(),
+        lens: None,
+    };
+    if !matches!(judged_by, Judged::Full(_)) {
+        let why = match judged_by {
+            Judged::Fast => "fast mode never starts KiCad",
+            _ => "KiCad is not available (arbiter.no_kicad)",
+        };
+        out.not_checked = not_checked(why);
+    }
+    if out.spec.design.stopped {
+        return out;
+    }
+    let spec = &out.spec;
+    let facts = &mut out.facts;
+    let t = Instant::now();
+    let (p, pfacts) = match pcbc_ext::project::read(project) {
+        Ok(x) => x,
+        Err(f) => {
+            facts.extend(f);
+            return out;
+        }
+    };
+    facts.extend(pfacts);
+    out.reads.extend(p.reads());
+    out.project = p.pro.name.clone();
+    let k = match pcbc_kicad::pcb::read(&p.board_text(), &p.pcb.name) {
+        Ok(k) => k,
+        Err(f) => {
+            facts.push(*f);
+            return out;
+        }
+    };
+    timing.insert("read".into(), ms(t));
+    out.lens = Some(crate::lens::lines(&k));
+    let t = Instant::now();
+    let sheets: Vec<String> = std::iter::once(&p.sch).chain(p.sheets.iter()).map(|s| String::from_utf8_lossy(&s.bytes).into_owned()).collect();
+    facts.extend(crate::parity::parity(&spec.design, &k, &crate::parity::sheet_references(sheets.iter().map(String::as_str))));
+    let (j, r) = judged(&spec.numbers, &k);
+    out.places = Some(crate::places::Places::new(&k, &r.legs));
+    facts.extend(crate::hygiene::facts(&spec.design, &j, &k));
+    let fast_facts = board_facts(&k, &j, &r);
+    let namer = kicad_namer(&k);
+    let canary = canary_reference(&k);
+    // Drift: what the model's editor shows against what judges the board.
+    let owned_keys = owned::compiled(&spec.design, &spec.numbers, &namer);
+    match Project::parse(&String::from_utf8_lossy(&p.pro.bytes)) {
+        Ok(pro) => facts.extend(owned::drift(&pro, &owned_keys, &p.pro.name)),
+        Err(e) => facts.push(Fact::error("kicad.malformed", format!("{}: {e}", p.pro.name)).items([p.pro.name.clone()])),
+    }
+    let project_rules = rules::text(&rules::compiled(spec, &canary, &namer, RulesFor::Project));
+    let dru_name = format!("{}.kicad_dru", p.stem);
+    facts.extend(rules::drift(p.dru.as_ref().map(|d| String::from_utf8_lossy(&d.bytes).into_owned()).as_deref(), &project_rules, &dru_name));
+    facts.extend(setup(&spec.design, &k, &p.pcb.name));
+    facts.extend(local_clearances(&spec.numbers, &k));
+    timing.insert("fast".into(), ms(t));
+    let saved = |facts: &mut Vec<Fact>, timing: &mut BTreeMap<String, f64>| {
+        let t = Instant::now();
+        let v = refined(spec, &j, &k, &pcbc_judge::verdicts::Kicad::default(), &Fill::Saved, facts);
+        timing.insert("verdicts".into(), ms(t));
+        v
+    };
+    let arbiter = match judged_by {
+        Judged::Fast => {
+            facts.extend(fast_facts);
+            out.verdicts = saved(facts, timing);
+            return out;
+        }
+        Judged::NoKicad(f) => {
+            facts.push((**f).clone());
+            facts.extend(fast_facts);
+            out.verdicts = saved(facts, timing);
+            return out;
+        }
+        Judged::Full(a) => *a,
+    };
+    let t = Instant::now();
+    let (run, mut rec) = match run_copy(&p, &k, &j, &r, spec, &namer, &canary) {
+        Ok(x) => x,
+        Err(f) => {
+            facts.push(*f);
+            facts.extend(fast_facts);
+            out.not_checked = not_checked("the run copy was not made (see the facts)");
+            out.verdicts = saved(facts, timing);
+            return out;
+        }
+    };
+    for (name, bytes) in &run.files {
+        out.reads.insert(format!("run/{name}"), pcbc_model::sha256(bytes));
+    }
+    if !k.groups.is_empty() {
+        let names: Vec<String> = k.groups.iter().map(|g| g.name.clone()).collect();
+        facts.push(
+            Fact::note(
+                "arbiter.groups_replaced",
+                format!(
+                    "the arbiter's copy removed the project's {} group(s) ({}) and put in pcbc's {} inferred link and neck group(s)",
+                    names.len(),
+                    names.join(", "),
+                    rec.groups.len()
+                ),
+            )
+            .items(names),
+        );
+    }
+    timing.insert("copy".into(), ms(t));
+    let Some(tool) = a_tool(arbiter, &k, facts) else {
+        facts.extend(fast_facts);
+        rec.not_checked = not_checked("KiCad was not run on the board (see the facts)");
+        out.arbiter = Some(rec);
+        out.verdicts = saved(facts, timing);
+        return out;
+    };
+    out.tools.insert(tool.tool.clone(), tool.version.clone());
+    rec.tool = BTreeMap::from([(tool.tool.clone(), tool.version.clone()), ("path".to_string(), tool.path.clone())]);
+    let answers = arbiter.judge(&run, opts.keep_run.as_deref());
+    rec.ran = true;
+    let (kfacts, kicad_info, refilled) = read_back(&answers, &k, &mut rec, timing, &namer);
+    facts.extend(kfacts);
+    let t = Instant::now();
+    match refilled {
+        Some(fills) => {
+            let (records, stale) = kicad::fills(&k, &fills);
+            rec.fills = records;
+            facts.extend(stale);
+            let k2 = kicad::with_fills(&k, &fills);
+            let (j2, r2) = judged(&spec.numbers, &k2);
+            facts.extend(board_facts(&k2, &j2, &r2));
+            out.verdicts = refined(spec, &j2, &k2, &kicad_info, &Fill::Refilled(tool.version.clone()), facts);
+            let fast = refined(spec, &j, &k, &pcbc_judge::verdicts::Kicad::default(), &Fill::Saved, &mut Vec::new());
+            let answered = refined(spec, &j, &k, &kicad_info, &Fill::Saved, &mut Vec::new());
+            out.fast_full = differences(&fast, &answered, &out.verdicts, &rec.fills);
+        }
+        None => {
+            facts.extend(fast_facts);
+            rec.not_checked = vec!["the refill: KiCad's refilled board was not read (see the facts); the verdicts are on the saved fills".to_string()];
+            out.verdicts = refined(spec, &j, &k, &kicad_info, &Fill::Saved, facts);
+        }
+    }
+    timing.insert("full".into(), ms(t));
+    out.arbiter = Some(rec);
+    out
+}
+
+/// Verify `board` (board.star) against the KiCad project at `project` (a directory or its `.kicad_pro`), and compare
+/// with the baseline when one is named.
 pub fn verify(board: &Path, project: &Path, judged_by: Judged<'_>, opts: &Options) -> Verified {
     let start = Instant::now();
     let mode = if matches!(judged_by, Judged::Fast) { Mode::Fast } else { Mode::Full };
     let mut timing: BTreeMap<String, f64> = BTreeMap::new();
-    let t = Instant::now();
-    let spec = load(board);
-    timing.insert("load".into(), ms(t));
-    let mut facts = spec.facts.clone();
-    let mut reads: ReadLog = spec.design.reads.clone();
-    let mut verdicts = spec.verdicts.clone();
-    let mut arbiter_record = None;
-    let mut tools = BTreeMap::new();
-    let spec_name = board.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut project_name = String::new();
-    'run: {
-        if spec.design.stopped {
-            break 'run;
-        }
-        let t = Instant::now();
-        let (p, pfacts) = match pcbc_ext::project::read(project) {
-            Ok(x) => x,
-            Err(f) => {
-                facts.extend(f);
-                break 'run;
-            }
-        };
-        facts.extend(pfacts);
-        reads.extend(p.reads());
-        project_name = p.pro.name.clone();
-        let k = match pcbc_kicad::pcb::read(&p.board_text(), &p.pcb.name) {
-            Ok(k) => k,
-            Err(f) => {
-                facts.push(*f);
-                break 'run;
-            }
-        };
-        timing.insert("read".into(), ms(t));
-        let t = Instant::now();
-        let sheets: Vec<String> = std::iter::once(&p.sch).chain(p.sheets.iter()).map(|s| String::from_utf8_lossy(&s.bytes).into_owned()).collect();
-        facts.extend(crate::parity::parity(&spec.design, &k, &crate::parity::sheet_references(sheets.iter().map(String::as_str))));
-        let (j, r) = judged(&spec.numbers, &k);
-        facts.extend(crate::hygiene::facts(&spec.design, &j, &k));
-        let fast_facts = board_facts(&k, &j, &r);
-        let namer = kicad_namer(&k);
-        let canary = canary_reference(&k);
-        // Drift: what the model's editor shows against what judges the board.
-        let owned_keys = owned::compiled(&spec.design, &spec.numbers, &namer);
-        match Project::parse(&String::from_utf8_lossy(&p.pro.bytes)) {
-            Ok(pro) => facts.extend(owned::drift(&pro, &owned_keys, &p.pro.name)),
-            Err(e) => facts.push(Fact::error("kicad.malformed", format!("{}: {e}", p.pro.name)).items([p.pro.name.clone()])),
-        }
-        let project_rules = rules::text(&rules::compiled(&spec, &canary, &namer, RulesFor::Project));
-        let dru_name = format!("{}.kicad_dru", p.stem);
-        facts.extend(rules::drift(p.dru.as_ref().map(|d| String::from_utf8_lossy(&d.bytes).into_owned()).as_deref(), &project_rules, &dru_name));
-        facts.extend(setup(&spec.design, &k, &p.pcb.name));
-        facts.extend(local_clearances(&spec.numbers, &k));
-        timing.insert("fast".into(), ms(t));
-        let arbiter = match judged_by {
-            Judged::Fast => {
-                facts.extend(fast_facts);
-                let t = Instant::now();
-                verdicts = refined(&spec, &j, &k, &pcbc_judge::verdicts::Kicad::default(), &Fill::Saved, &mut facts);
-                timing.insert("verdicts".into(), ms(t));
-                break 'run;
-            }
-            Judged::NoKicad(f) => {
-                facts.push(*f);
-                facts.extend(fast_facts);
-                verdicts = refined(&spec, &j, &k, &pcbc_judge::verdicts::Kicad::default(), &Fill::Saved, &mut facts);
-                break 'run;
-            }
-            Judged::Full(a) => a,
-        };
-        let t = Instant::now();
-        let (run, mut rec) = match run_copy(&p, &k, &j, &r, &spec, &namer, &canary) {
-            Ok(x) => x,
-            Err(f) => {
-                facts.push(*f);
-                facts.extend(fast_facts);
-                break 'run;
-            }
-        };
-        for (name, bytes) in &run.files {
-            reads.insert(format!("run/{name}"), pcbc_model::sha256(bytes));
-        }
-        if !k.groups.is_empty() {
-            let names: Vec<String> = k.groups.iter().map(|g| g.name.clone()).collect();
-            facts.push(
-                Fact::note(
-                    "arbiter.groups_replaced",
-                    format!(
-                        "the arbiter's copy removed the project's {} group(s) ({}) and put in pcbc's {} inferred link and neck group(s)",
-                        names.len(),
-                        names.join(", "),
-                        rec.groups.len()
-                    ),
-                )
-                .items(names),
-            );
-        }
-        timing.insert("copy".into(), ms(t));
-        let tool = match a_tool(arbiter, &k, &mut facts) {
-            Some(v) => v,
-            None => {
-                facts.extend(fast_facts);
-                arbiter_record = Some(rec);
-                break 'run;
-            }
-        };
-        tools.insert(tool.tool.clone(), tool.version.clone());
-        rec.tool = BTreeMap::from([(tool.tool.clone(), tool.version.clone()), ("path".to_string(), tool.path.clone())]);
-        let answers = arbiter.judge(&run, opts.keep_run.as_deref());
-        rec.ran = true;
-        let (kfacts, kicad_info, refilled) = read_back(&answers, &k, &mut rec, &mut timing, &namer);
-        facts.extend(kfacts);
-        let t = Instant::now();
-        match refilled {
-            Some(fills) => {
-                let (records, stale) = kicad::fills(&k, &fills);
-                rec.fills = records;
-                facts.extend(stale);
-                let k2 = kicad::with_fills(&k, &fills);
-                let (j2, r2) = judged(&spec.numbers, &k2);
-                facts.extend(board_facts(&k2, &j2, &r2));
-                verdicts = refined(&spec, &j2, &k2, &kicad_info, &Fill::Refilled(tool.version.clone()), &mut facts);
-            }
-            None => {
-                facts.extend(fast_facts);
-                verdicts = refined(&spec, &j, &k, &kicad_info, &Fill::Saved, &mut facts);
-            }
-        }
-        timing.insert("full".into(), ms(t));
-        arbiter_record = Some(rec);
+    let mut r = steps(board, project, &judged_by, opts, &mut timing);
+    if let Some(p) = &r.places {
+        p.fill(&mut r.facts);
     }
-    pcbc_check::sort_facts(&mut facts);
-    let options = BTreeMap::from([("mode".to_string(), mode.word().to_string())]);
-    let stamp = Stamp::new("verify", &opts.version, &opts.build, &reads, BTreeMap::new(), options).with_tools(tools);
-    let failing = verdicts.iter().any(|v| v.status == Status::Fail);
-    let ok = !facts.iter().any(Fact::is_error) && !failing;
+    let mut baseline = Value::Null;
+    if let Some(b) = &opts.baseline {
+        let t = Instant::now();
+        let (facts, record) = crate::baseline::against(b, board, project, &judged_by, opts, &r.verdicts, &r.facts, &r.tools);
+        r.facts.extend(facts);
+        baseline = record;
+        timing.insert("baseline".into(), ms(t));
+    }
+    pcbc_check::sort_facts(&mut r.facts);
+    let mut options = BTreeMap::from([("mode".to_string(), mode.word().to_string())]);
+    if let Some(b) = &opts.baseline {
+        options.insert("baseline".into(), b.words());
+    }
+    let stamp = Stamp::new("verify", &opts.version, &opts.build, &r.reads, BTreeMap::new(), options).with_tools(r.tools.clone());
+    let failing = r.verdicts.iter().any(|v| v.status == Status::Fail);
+    let ok = !r.facts.iter().any(Fact::is_error) && !failing;
     timing.insert("total".into(), ms(start));
-    let doc = document(ok, mode, &spec_name, &project_name, &facts, &verdicts, arbiter_record.as_ref(), &stamp, &timing);
-    Verified { ok, mode, facts, verdicts, arbiter: arbiter_record, stamp, timing_ms: timing, doc }
+    let spec_name = board.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let doc = crate::record::document(&crate::record::Parts {
+        ok,
+        mode: mode.word(),
+        spec: &spec_name,
+        project: &r.project,
+        design: &r.spec.design,
+        facts: &r.facts,
+        verdicts: &r.verdicts,
+        places: r.places.as_ref(),
+        arbiter: serde_json::to_value(r.arbiter.clone().unwrap_or(ArbiterRecord { not_checked: r.not_checked.clone(), ..Default::default() })).unwrap_or(Value::Null),
+        fast_full: serde_json::to_value(&r.fast_full).unwrap_or(Value::Null),
+        baseline,
+        stamp: &stamp,
+        timing: &timing,
+    });
+    Verified { ok, mode, facts: r.facts, verdicts: r.verdicts, arbiter: r.arbiter, fast_full: r.fast_full, stamp, timing_ms: timing, doc, lens: r.lens }
 }
 
 /// The tool, when it can read the board: none is a fact (`ext.*` from the tool, or `arbiter.tool_older`).
@@ -528,82 +671,4 @@ fn read_back(
     }
     rec.kicad = counts;
     (facts, info, fills)
-}
-
-/// Where an open item stands in the to-do list (§25.11): project and parity, then the board's own findings, then
-/// failing verdicts, then KiCad's, then drift.
-fn rank(code: &str) -> u8 {
-    match code.split('.').next().unwrap_or("") {
-        "project" | "kicad" | "parity" | "load" | "lang" => 0,
-        "verify" => 3,
-        "arbiter" => 4,
-        _ => 1,
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn document(
-    ok: bool,
-    mode: Mode,
-    spec: &str,
-    project: &str,
-    facts: &[Fact],
-    verdicts: &[Verdict],
-    arbiter: Option<&ArbiterRecord>,
-    stamp: &Stamp,
-    timing: &BTreeMap<String, f64>,
-) -> Value {
-    let count = |s: pcbc_model::Severity| facts.iter().filter(|f| f.severity == s).count();
-    let by = |s: Status| verdicts.iter().filter(|v| v.status == s).count();
-    let mut open: Vec<(u8, Value)> = facts
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| f.is_error())
-        .map(|(i, f)| (rank(&f.code), json!({ "kind": "fact", "code": f.code, "fact": f.message, "items": f.items, "at": f.at, "facts": [i] })))
-        .collect();
-    open.extend(verdicts.iter().filter(|v| v.status == Status::Fail).map(|v| {
-        (2, json!({ "kind": "verdict", "req": v.req, "property": v.property, "fact": v.reason }))
-    }));
-    open.sort_by_key(|(r, _)| *r);
-    let open: Vec<Value> = open.into_iter().enumerate().map(|(i, (_, mut v))| {
-        v["rank"] = json!(i + 1);
-        v
-    }).collect();
-    json!({
-        "schema": SCHEMA,
-        "ok": ok,
-        "mode": mode.word(),
-        "spec": spec,
-        "project": project,
-        "summary": {
-            "requirements": verdicts.iter().map(|v| v.req.as_str()).collect::<BTreeSet<_>>().len(),
-            "pass": by(Status::Pass),
-            "fail": by(Status::Fail),
-            "not_checked": by(Status::NotChecked),
-            "errors": count(pcbc_model::Severity::Error),
-            "warnings": count(pcbc_model::Severity::Warning),
-            "notes": count(pcbc_model::Severity::Note),
-            "regressions": 0,
-        },
-        "open": open,
-        "verdicts": verdicts,
-        "facts": facts,
-        "arbiter": arbiter,
-        "baseline": Value::Null,
-        "stamp": stamp,
-        "timing_ms": timing,
-    })
-}
-
-/// The record's text: the document, `timing_ms` and all, as pretty JSON with a final newline.
-pub fn record_text(doc: &Value) -> String {
-    serde_json::to_string_pretty(doc).unwrap_or_default() + "\n"
-}
-
-/// Write the record into the project, replaced whole under the lock: `<project>/.pcbc/verify/<mode>.json`.
-pub fn write_record(project_dir: &Path, mode: Mode, doc: &Value) -> Result<PathBuf, Box<Fact>> {
-    let name = format!(".pcbc/verify/{}.json", mode.word());
-    let text = record_text(doc);
-    let written = pcbc_ext::record::replace_whole(project_dir, "verify", &[(name.as_str(), text.as_bytes())])?;
-    Ok(written.into_iter().next().unwrap_or_default())
 }

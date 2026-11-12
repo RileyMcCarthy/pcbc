@@ -8,7 +8,7 @@
 use crate::judge::Judge;
 use pcbc_model::num::Quantity;
 use pcbc_model::verdict::Measure;
-use pcbc_model::{Design, Property, ReqBody, Stage, Status, Subject, Unit, Verdict};
+use pcbc_model::{Design, Keep, Property, ReqBody, Stage, Status, Subject, Unit, Verdict};
 use std::collections::BTreeSet;
 
 /// What KiCad's DRC said about the copper, as the verdicts need it.
@@ -58,7 +58,7 @@ pub fn refine(verdicts: &mut [Verdict], design: &Design, j: &Judge, kicad: &Kica
             match v.property {
                 Property::Topology => {
                     let b = breaks(Property::Topology);
-                    v.evidence.push(measure("links joined by their own copper", Some(count(joined as f64)), Some(count(path.links.len() as f64))));
+                    v.evidence.push(measure("links joined by their own copper", Some(count(joined as f64)), Some(count(path.links.len() as f64))).keeps(Keep::AtLeast));
                     v.stage = Stage::Route;
                     v.checker = Some(JUDGE.into());
                     if b.is_empty() && all {
@@ -71,7 +71,7 @@ pub fn refine(verdicts: &mut [Verdict], design: &Design, j: &Judge, kicad: &Kica
                 }
                 Property::Vias => {
                     let limit = if path.vias_allowed { path.vias_max } else { Some(0) };
-                    v.evidence.push(measure("vias on the Path's copper", Some(count(f64::from(vias))), limit.map(|m| count(f64::from(m)))));
+                    v.evidence.push(measure("vias on the Path's copper", Some(count(f64::from(vias))), limit.map(|m| count(f64::from(m)))).keeps(Keep::AtMost));
                     let b = breaks(Property::Vias);
                     if !b.is_empty() {
                         v.status = Status::Fail;
@@ -87,7 +87,7 @@ pub fn refine(verdicts: &mut [Verdict], design: &Design, j: &Judge, kicad: &Kica
                 }
                 Property::Length => {
                     if let Some(limit) = path.length_mm {
-                        v.evidence.push(measure("the Path's copper length", Some(mm(length)), Some(mm(limit))));
+                        v.evidence.push(measure("the Path's copper length", Some(mm(length)), Some(mm(limit))).keeps(Keep::AtMost));
                         if all {
                             v.status = if length <= limit { Status::Pass } else { Status::Fail };
                             v.stage = Stage::Route;
@@ -101,7 +101,7 @@ pub fn refine(verdicts: &mut [Verdict], design: &Design, j: &Judge, kicad: &Kica
                         let spec = &n.links[*l];
                         for (layer, w) in &spec.widths {
                             if let Some(min) = w.min {
-                                v.evidence.push(measure(&format!("{} width on {layer} (the least it may be)", spec.key), None, Some(mm(pcbc_model::layout::mm(min)))));
+                                v.evidence.push(measure(&format!("{} width on {layer} (the least it may be)", spec.key), None, Some(mm(pcbc_model::layout::mm(min)))).keeps(Keep::AtLeast));
                             }
                         }
                     }

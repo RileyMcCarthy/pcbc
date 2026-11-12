@@ -31,7 +31,7 @@ pub fn recording(board: &str, arm: &str) -> PathBuf {
 }
 
 pub fn opts() -> Options {
-    Options { keep_run: None, version: "0.1.0".into(), build: "test".into() }
+    Options { keep_run: None, version: "0.1.0".into(), build: "test".into(), baseline: None }
 }
 
 /// KiCad's recorded answers for a corpus board.

@@ -63,7 +63,8 @@ pub fn facts(design: &Design, j: &Judge, k: &KicadBoard) -> Vec<Fact> {
         out.push(Fact::error(
             "hygiene.fiducial",
             format!("{} has {} fiducial(s); the assembly service places by at least {} ({cite})", k.file, fids.len(), rule.count_min),
-        ));
+        )
+        .items(std::iter::once(k.file.clone()).chain(fids.iter().map(|f| f.reference.clone()))));
     }
     for f in fids {
         let Some(p) = f.pads.first() else { continue };

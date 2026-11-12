@@ -20,7 +20,7 @@ mod widths;
 use pcbc_model::compiled::{Compiled, Outcome};
 use pcbc_model::num::Quantity;
 use pcbc_model::verdict::Measure;
-use pcbc_model::{Design, Fact, Property, ReqBody, Requirement, Stage, Status, Subject, Verdict};
+use pcbc_model::{Design, Fact, Keep, Property, ReqBody, Requirement, Stage, Status, Subject, Verdict};
 use std::collections::BTreeSet;
 
 /// What check could not judge: requirements that do not resolve, and (requirement, property) pairs check stopped at
@@ -137,8 +137,9 @@ fn q(value: f64, unit: pcbc_model::Unit) -> Option<Quantity> {
     Some(Quantity { value, unit })
 }
 
-fn measure(name: String, limit: Option<Quantity>) -> Measure {
-    Measure::new(name, None, limit)
+/// A limit compile derives, kept on the side its property keeps.
+fn measure(name: String, limit: Option<Quantity>, keep: Keep) -> Measure {
+    Measure::new(name, None, limit).keeps(keep)
 }
 
 fn missing_text<'a>(outcomes: impl IntoIterator<Item = &'a Outcome>) -> Option<String> {
@@ -176,7 +177,7 @@ fn largest(what: &str, all: &[&Outcome]) -> Option<Measure> {
         } else {
             format!("{what}, of those derived ({not} of {} not derived)", all.len())
         };
-        measure(name, q(w, unit))
+        measure(name, q(w, unit), Keep::AtLeast)
     })
 }
 
@@ -205,6 +206,7 @@ fn current(req: &Requirement, c: &Compiled) -> Option<Refined> {
                     Outcome::Derived(w) => out.evidence.push(measure(
                         format!("{}{} -> {} width on {}", if l.lead { "lead " } else { "" }, l.from, l.to, lw.layer),
                         q(w.value, w.unit),
+                        Keep::AtLeast,
                     )),
                     o => outs.push(o),
                 }
@@ -212,7 +214,7 @@ fn current(req: &Requirement, c: &Compiled) -> Option<Refined> {
             outs.extend(lw.current.iter());
         }
         if let Some(n) = &l.vias_per_change {
-            out.evidence.push(measure(format!("{} -> {} vias per layer change", l.from, l.to), q(n.value, n.unit)));
+            out.evidence.push(measure(format!("{} -> {} vias per layer change", l.from, l.to), q(n.value, n.unit), Keep::AtLeast));
         }
     }
     out.missing = missing_text(outs);
@@ -226,7 +228,7 @@ fn impedance(req: &Requirement, c: &Compiled) -> Refined {
     for l in &ls {
         if let Some(d) = l.width.derived() {
             out.evidence
-                .push(measure(format!("{} width on {} ({})", l.structure, l.layer, l.z_target), q(d.value, d.unit)));
+                .push(measure(format!("{} width on {} ({})", l.structure, l.layer, l.z_target), q(d.value, d.unit), Keep::Near));
         }
     }
     out.missing = missing_text(ls.iter().map(|l| &l.width));
@@ -277,7 +279,7 @@ fn refine(merged: &[Requirement], verdicts: &[Verdict], c: &Compiled) -> Vec<Ver
                 Property::Skew => match c.timing.iter().find(|t| t.req == req.id) {
                     Some(t) => match &t.length {
                         Outcome::Derived(d) if t.one_velocity => Refined {
-                            evidence: vec![measure(format!("skew {} ps as length", t.skew_ps), q(d.value, d.unit))],
+                            evidence: vec![measure(format!("skew {} ps as length", t.skew_ps), q(d.value, d.unit), Keep::AtMost)],
                             ..Refined::default()
                         },
                         Outcome::Derived(d) => {
@@ -289,6 +291,7 @@ fn refine(merged: &[Requirement], verdicts: &[Verdict], c: &Compiled) -> Vec<Ver
                                 evidence: vec![measure(
                                     format!("skew {} ps as length, for members of one velocity", t.skew_ps),
                                     q(d.value, d.unit),
+                                    Keep::AtMost,
                                 )],
                                 ..Refined::default()
                             }

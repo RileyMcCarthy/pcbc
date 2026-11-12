@@ -179,6 +179,10 @@ enum Command {
         /// Seconds each KiCad call may take (headroom, not physics: a short limit can only lose verdicts).
         #[arg(long, default_value_t = 120)]
         kicad_timeout: u64,
+        /// Compare with a baseline: a prior fast.json or full.json when a file of that name exists, else a git
+        /// revision (its tree verified in the same mode). The exit code is then 1 only on a regression.
+        #[arg(long)]
+        baseline: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -260,8 +264,8 @@ fn main() -> ExitCode {
             draw(&board, DrawCall { net, pts, layer, width, link, via_drill, via_diameter, dry }, json)
         }
         Command::Rip { board, targets, dry, json } => rip(&board, &targets, dry, json),
-        Command::Verify { board, project, fast, keep_run, kicad_timeout, json } => {
-            verify(&board, project.as_deref(), fast, keep_run, kicad_timeout, json)
+        Command::Verify { board, project, fast, keep_run, kicad_timeout, baseline, json } => {
+            verify(&board, project.as_deref(), VerifyCall { fast, keep_run, timeout: kicad_timeout, baseline }, json)
         }
         Command::Fab { .. } => not_yet("fab", "7"),
         Command::Build { .. } => not_yet("build", "2-7"),
@@ -1016,55 +1020,60 @@ fn project_of(board: &Path, named: Option<&Path>) -> PathBuf {
     }
 }
 
-fn verify(board: &Path, project: Option<&Path>, fast: bool, keep_run: Option<PathBuf>, timeout: u64, json: bool) -> ExitCode {
+/// How `pcbc verify` was asked to run.
+struct VerifyCall {
+    fast: bool,
+    keep_run: Option<PathBuf>,
+    timeout: u64,
+    baseline: Option<String>,
+}
+
+/// `pcbc verify` (§25.10): the record and the review lens written into the project, the text output or the record
+/// printed. Exit 0 when ok, else 1; with `--baseline`, 1 only on a regression or a baseline that cannot be read.
+fn verify(board: &Path, project: Option<&Path>, call: VerifyCall, json: bool) -> ExitCode {
     let project = project_of(board, project);
-    let kicad = (!fast).then(|| pcbc_verify::Kicad::find(std::time::Duration::from_secs(timeout)));
+    let kicad = (!call.fast).then(|| pcbc_verify::Kicad::find(std::time::Duration::from_secs(call.timeout)));
     let judged = match &kicad {
         None => pcbc_verify::Judged::Fast,
         Some(Ok(k)) => pcbc_verify::Judged::Full(k),
         Some(Err(f)) => pcbc_verify::Judged::NoKicad(f.clone()),
     };
-    let opts = pcbc_verify::Options { keep_run, version: VERSION.into(), build: BUILD.into() };
+    let baseline = call.baseline.map(|b| {
+        let p = PathBuf::from(&b);
+        if p.is_file() {
+            pcbc_verify::Baseline::File(p)
+        } else {
+            pcbc_verify::Baseline::Rev(b)
+        }
+    });
+    let gate = baseline.is_some();
+    let opts = pcbc_verify::Options { keep_run: call.keep_run, version: VERSION.into(), build: BUILD.into(), baseline };
     let v = pcbc_verify::verify(board, &project, judged, &opts);
     let dir = if project.is_dir() { project.clone() } else { project.parent().map(Path::to_path_buf).unwrap_or_default() };
     let mut write_fact = None;
     if dir.join(".").is_dir() && v.doc["project"].as_str().is_some_and(|p| !p.is_empty()) {
-        if let Err(f) = pcbc_verify::full::write_record(&dir, v.mode, &v.doc) {
+        if let Err(f) = pcbc_verify::record::write(&dir, v.mode.word(), &v.doc, v.lens.as_deref()) {
             write_fact = Some(*f);
         }
     }
     if json {
-        print!("{}", pcbc_verify::full::record_text(&v.doc));
+        print!("{}", pcbc_verify::record::json_text(&v.doc));
     } else {
-        for item in v.doc["open"].as_array().into_iter().flatten() {
-            let what = match item["kind"].as_str() {
-                Some("verdict") => format!("fail {} {}", item["req"].as_str().unwrap_or(""), item["property"].as_str().unwrap_or("")),
-                _ => format!("error {}", item["code"].as_str().unwrap_or("")),
-            };
-            println!("{what}: {}", item["fact"].as_str().unwrap_or(""));
-        }
-        let s = &v.doc["summary"];
-        println!(
-            "{} ({}): {} pass, {} fail, {} not checked; {} error(s), {} warning(s), {} note(s); stamp {}",
-            if v.ok { "ok" } else { "failed" },
-            v.mode.word(),
-            s["pass"],
-            s["fail"],
-            s["not_checked"],
-            s["errors"],
-            s["warnings"],
-            s["notes"],
-            &v.stamp.sha[..12]
-        );
+        print!("{}", pcbc_verify::record::text(&v.doc));
     }
     if let Some(f) = write_fact {
         eprintln!("{f}");
         return ExitCode::from(1);
     }
-    if v.ok {
-        ExitCode::SUCCESS
+    let failed = if gate {
+        v.facts.iter().any(|f| f.code == "baseline.regression" || f.code == "baseline.unavailable")
     } else {
+        !v.ok
+    };
+    if failed {
         ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
     }
 }
 

@@ -3222,9 +3222,12 @@ The stamp is `Stamp::new("verify", version, build, &reads, {}, options).with_too
   changes from run to run), the netlist without its `(source …)` (the run directory) and `(date …)`, and the refilled
   board reduced to its header, layers, setup, nets and zones (what verify reads of it).
 
-Records go to `<project>/.pcbc/verify/{fast,full}.json`, plus `board.lines` (the review lens: one `prim_line` per item,
-sorted, never read back). They are written with `replace_whole` under an `flock` on `.pcbc/verify/lock`. `.pcbc/`
-belongs in the project's `.gitignore`.
+Records go to `<project>/.pcbc/verify/{fast,full}.json`, plus `board.lines` (`pcbc_verify::lens`, the review lens: one
+line per footprint, pad, track, via, zone, rule area, drawing and group of the board the model wrote, every field verify
+reads written out with lengths as exact decimals of the file's nanometres and a fill as its area per layer to
+0.001 mm², the lines sorted, never read back). `prim_line` cannot write it: it holds pcbc's own primitives, not a model's
+board. Both are written in one `replace_whole` under an `flock` on `.pcbc/verify/lock`. `.pcbc/` belongs in the
+project's `.gitignore`.
 
 ### 25.10 Two speeds, and the baseline gate
 
@@ -3236,90 +3239,141 @@ belongs in the project's `.gitignore`.
 5. drift.
 
 Fast never reads the project's rule files to judge, so a project that tampers with its rules cannot affect it. Its
-fill-based verdicts say "on the saved fill". Sheet parity, ERC and KiCad DRC are not checked, with that reason. It
-writes `fast.json`.
+fill-based verdicts say "on the saved fill". Sheet parity, ERC, KiCad's DRC and the refill are not checked: the
+record's `arbiter` is `{"ran": false, "not_checked": ["sheet parity: fast mode never starts KiCad", …]}` (full mode
+without KiCad says why the same way). It writes `fast.json` and `board.lines`. `Judged::Fast` holds no arbiter, so fast
+cannot start KiCad.
 
 **Full** runs fast's steps 1–3, then the arbiter (§25.9), then step 4 on the refilled board, then the KiCad facts. It
-writes `full.json`. Verdicts may differ from fast only on fill-based checks, and each difference is listed with its fill
-difference.
+writes `full.json`. A verdict may differ from fast's by KiCad's answers (a clearance verdict reads KiCad's DRC) or by
+the refill, and each difference is listed in the record's `fast_full`: `{req, property, fast, full, by, fills}`. Full
+judges the verdicts three times to tell the two apart: fast's (saved fills, no KiCad), the saved fills with KiCad's
+answers, and the refill with them. `by` holds `kicad` when the first two differ and `fill` when the last two do; `fills`
+lists every (net, layer) the refill changed when `by` holds `fill` (`fast_and_full_differ_only_with_their_cause`).
 
 **`--baseline <rev|file>`** is the commit gate.
 - **`<rev>`:** `Git::archive` (`git archive | tar -x` into a `Workspace`, both separate processes: the `tar` crate is not
   in the offline registry, and the system's tar needs none) gives the tree at the
   revision. Verify runs there in the same mode with the same binary, so a difference is the design's, never the tool's.
   The recommended hook is `pcbc verify board.star --baseline HEAD`.
-- **`<file>`:** a prior `fast.json` or `full.json`. Another build or KiCad version is `baseline.other_build` (W).
+- **`<file>`:** a prior `fast.json` or `full.json`, its verdicts and facts read back as the model's types. A stamp
+  whose `pcbc_version`, `build` or `tools` differs from this run's is `baseline.other_build` (W), one per field.
+- The CLI takes `--baseline X` as a file when a file `X` exists, else as a revision. The stamp's `options.baseline` is
+  `rev X` or `file X`; the record's `baseline` is `{against, available, commit, stamp, ok, summary}` of the baseline
+  run.
 
 Verdicts are keyed by (requirement id, property). Requirement ids are subject keys
 (`Path(5V:L1.2>C_OUT1.1>J_OUT.1)`), so editing lines elsewhere in board.star does not move them.
 
 Each of these is a `baseline.regression` (E):
 - pass → fail, or anything checked → not checked;
-- fail → fail where a measure's printed value moved away from its limit (the output is deterministic, so equal printed
-  values mean no change);
-- a new error fact, keyed by (code, subject, sorted items with coordinates stripped). A fact that only moved is not new.
+- fail → fail where a measure moved further past its limit. "Away from its limit" needs the side the measure keeps, so
+  `Measure` carries `keep` (`at_most`, `at_least`, `near`; every measure with a limit sets it, a test holds that):
+  `Measure::worse` is `now > then` and past the limit for `at_most`, `now < then` and short of it for `at_least`, and
+  farther from it for `near` (an impedance against its target). A passing measure of a failing verdict that moves
+  within its limit is no regression. The output is deterministic, so equal values mean no change. The regression
+  carries `then` and `now`;
+- a new error fact, keyed by (code, subject, the uuids of the board items it stands on — its `places` — else its items
+  sorted with coordinates stripped), counted, so a second fact of one key is new. A fact that only moved is not new: a
+  uuid stays with its item when the item moves, and when the judge's normalisation chains segments differently (the
+  judge names a leg `<chain> leg N`, and a width changed elsewhere re-chains; measured on buck limits-r1, where three
+  `judge.entry` and two `judge.junction` facts were renamed by one narrowed segment). The regression carries the new
+  fact's places.
 
 The other baseline facts:
 - `baseline.requirement_removed` (W) and `baseline.new_requirement_fails` (W);
-- `baseline.unavailable` (E) when the revision or the repository is not found.
+- `baseline.improved` (N): fail or not checked → pass; fail → fail with a measure nearer its limit and none further; an
+  error fact of the baseline gone. The summary counts `regressions` and `improvements`;
+- `baseline.unavailable` (E) when the revision, the repository or the file is not found or does not read, or the spec
+  or project lies outside the repository.
 
 **Exit codes.**
 - Without `--baseline`: 0 when `ok`, 1 otherwise. `ok` means no error fact and no failing verdict.
-- With `--baseline`: 1 only on a regression, so a board still in progress can be committed when nothing got worse.
+- With `--baseline`: 1 only on a regression or `baseline.unavailable` (a gate that cannot compare fails closed), so a
+  board still in progress can be committed when nothing got worse.
 - 2 is a usage error.
 
 ### 25.11 What the model reads: `pcbc.verify/1`
 
 ```json
 {
-  "schema": "pcbc.verify/1", "ok": false, "mode": "full",
-  "spec": "buck.star", "project": "buck.kicad_pro",
-  "summary": {"requirements": 11, "pass": 7, "fail": 2, "not_checked": 2,
-              "errors": 3, "warnings": 5, "notes": 1, "regressions": 0},
+  "schema": "pcbc.verify/1", "ok": false, "mode": "fast",
+  "spec": "buck.gate.star", "project": "buck.kicad_pro",
+  "summary": {"requirements": 9, "pass": 7, "fail": 3, "not_checked": 2,
+              "errors": 10, "warnings": 15, "notes": 10, "regressions": 0, "improvements": 0},
   "open": [
-    {"rank": 1, "kind": "verdict", "req": "NetReq(SW)", "property": "span",
-     "fact": "SW's pads L1.1 and C_BOOT.2 are 7.296 mm apart, centre to centre; SW's span is 6 mm",
-     "numbers": {"measured": {"value": 7.296, "lo": 7.296, "hi": 7.296, "unit": "mm"},
-                 "limit": {"value": 6, "unit": "mm"}},
-     "places": [{"file": "buck.kicad_pcb", "item": "Footprint L1 pad 1", "uuid": "…", "layer": "F.Cu", "at_mm": [12.30, 8.10], "line": 812},
-                {"file": "buck.kicad_pcb", "item": "Footprint C_BOOT pad 2", "uuid": "…", "layer": "F.Cu", "at_mm": [5.10, 6.95], "line": 640}],
-     "spec": {"file": "buck.star", "line": 74, "col": 1}, "facts": [12]}
+    {"rank": 12, "kind": "verdict", "code": null, "req": "NetReq(SW)", "property": "span",
+     "fact": "SW's pads C_BOOT.2 and L1.1 are 7.296 mm apart, centre to centre; SW's span is 6 mm",
+     "numbers": {"measure": "the farthest two pad centres of SW: C_BOOT.2 and L1.1",
+                 "measured": {"value": 7.29593, "lo": 7.295930372474781, "hi": 7.295930372474781, "unit": "mm"},
+                 "limit": {"value": 6, "unit": "mm"}, "keep": "at_most"},
+     "places": [{"file": "buck.kicad_pcb", "item": "Footprint C_BOOT pad 2", "uuid": "…", "layer": "F.Cu", "at_mm": [18.82, 8.85], "line": 270},
+                {"file": "buck.kicad_pcb", "item": "Footprint L1 pad 1", "uuid": "…", "layer": "F.Cu", "at_mm": [22.23, 15.3], "line": 985}],
+     "spec": {"file": "buck_spec.star", "line": 50, "col": 5}, "facts": []}
   ],
-  "unchecked": [{"req": "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)", "property": "inductance",
-                 "reason": "no budget written", "blocker": "loop.no_budget",
-                 "evidence": {"area_mm2": 5.06, "nh": "…"}}],
-  "verdicts": ["… Verdict, its shape unchanged but for Measure.lo/hi; checker names the method and the fill …"],
+  "unchecked": [{"req": "NetReq(VIN)", "property": "clearance", "stage": "compile",
+                 "reason": "not derived: missing NetReq(\"SW\", volts=), NetReq(\"BOOT\", volts=) …", "blocker": null,
+                 "evidence": ["… the verdict's measures that hold a value …"]}],
+  "verdicts": ["… Verdict, its shape unchanged but for Measure.lo/hi/keep/items; checker names the method and the fill …"],
   "facts": ["… Fact, one shape, with places …"],
-  "arbiter": {"ran": true, "tool": {"kicad-cli": "10.0.6", "path": "…"}, "stem": "buck",
+  "arbiter": {"ran": true, "not_checked": [], "tool": {"kicad-cli": "10.0.6", "path": "…"}, "stem": "buck",
     "files": [{"name": "buck.kicad_pcb", "project_sha": "…", "run_sha": "…", "edits": ["groups removed: 0", "groups added: 7 (31 members)"]},
               {"name": "buck.kicad_dru", "project_sha": "…", "run_sha": "…", "edits": ["replaced whole"]}],
+    "groups": ["pcbc:link:…"],
     "fills": [{"net": "GND", "layer": "F.Cu", "saved_mm2": 196.821, "refilled_mm2": 198.570}],
     "kicad": {"drc": {"error:clearance": 0}, "erc": {"warning:pin_to_pin": 12}, "sch_pcb": {}, "unconnected": 0, "canary": true},
     "outputs": {"drc.json": "…", "erc.json": "…", "netlist.net": "…", "refilled.kicad_pcb": "…"}},
+  "fast_full": [],
   "baseline": null,
-  "stamp": {"stage": "verify", "sha": "…", "build": "…", "reads": {}, "tools": {}, "options": {"mode": "full"}},
-  "timing_ms": {"load": 6, "read": 9, "fast": 3, "kicad.netlist": 350, "kicad.erc": 360, "kicad.drc": 870, "total": 1700}
+  "stamp": {"stage": "verify", "sha": "…", "build": "…", "reads": {}, "tools": {}, "options": {"mode": "fast"}},
+  "timing_ms": {"load": 42.752, "read": 17.1, "fast": 52.887, "verdicts": 16.96, "total": 134.069}
 }
 ```
 
-**`open` is the to-do list.** It holds every error fact and every failing verdict. A verdict and the fact that fails it
-are merged into one item.
-- Order: project and parity; fab hygiene; failing verdicts; KiCad DRC errors; drift. Within a group, items are sorted
-  by file, then position.
-- Each item names `places` (where the copper or footprint is) and `spec` (the requirement's line). It says what is wrong
-  and where, never what to do (§7b).
+**`open` is the to-do list** (`pcbc_verify::record`). It holds every error fact and every failing verdict. Every item has
+one shape: `rank`, `kind` (`verdict` or `fact`), `code` (null for a verdict), `req`, `property`, `fact` (the verdict's
+reason or the fact's message), `numbers`, `places`, `spec`, `facts` (indices into `facts`).
+- A failing verdict merges every error fact of its requirement (`Fact.req`) into its item; such a fact stands alone only
+  when its requirement has no failing verdict. A baseline fact is never merged.
+- A verdict's `numbers` is the measure that fails it: the first that breaks its limit on the side it `keep`s. A verdict
+  failed by a rule and not by a number (a tee, an order) has none, and its text line states the reason.
+- **Places.** A verdict's are the places of that measure's `items` (`Measure.items`: the pads of a span, the barrels of
+  a via cut, the legs of a bypass, the vias under a part), then those of its merged facts, else the board's pads its
+  subject names (a Path's or Loop's stations, a net's pads, a Pair's members' pads, a part's footprint). A fact's are
+  its items found on the board (`pcbc_verify::places`: a pad as `REF.PAD`, a footprint by reference, a track, via, zone,
+  drawing or group by uuid, the judge's `<chain> leg N` as the segment it was cut from, `fill of zone <uuid> on <layer>`,
+  a board setting at the board's `(setup …)`, the board file itself as `Board`), else the board item on the line it is
+  `at`. Both modes resolve on the project's board.
+- Order: the spec and project (parity, the reader, check and compile); the board's own findings (the judge's rules,
+  hygiene); the requirements (failing verdicts, and error facts of a requirement); KiCad's answers; drift; the
+  baseline. Within the requirements, by the requirement's line; within the others, by the first place's file and line,
+  else the spec line. Then by the facts' own order.
+- `spec` is the requirement's line, or a spec fact's own `at`. On the corpus every open item has a place or a spec
+  line (`every_open_item_has_a_place_or_a_spec_line`); that took `net.volts_not_derived` an `at` (the first such net's
+  declaration), `Setup` a line, and the fiducial count fact its items.
+- It says what is wrong and where, never what to do (§7b).
+
+**`unchecked`** holds every verdict not checked: its `stage`, `reason`, `blocker` (the code check stopped it with, else
+the first error, else warning fact of its requirement) and the measures that hold a value all the same.
 
 **Shape changes.**
 - `Fact` gains `places: Vec<Place>`, where `Place` is `{file, item, uuid, layer, at_mm, line}`; the list is empty for a
   spec fact. The fact-shape test (`every_fact_has_one_shape_and_the_requirements_carry_their_sources`) changes with it.
+- `Measure` gains `keep` (§25.10) and `items`.
 
-**Determinism.** `timing_ms` is the only field outside the guarantee: two runs are byte-identical apart from it.
+**Determinism.** `timing_ms` is the only field outside the guarantee: two runs are byte-identical apart from it
+(`verify_is_deterministic` in full mode on the recordings, `fast_verify_is_deterministic`).
 
-**Text output** is one line per open item, then the summary:
+**Text output** (`pcbc_verify::record::text`, from the record) is one line per open item, then the summary:
 
 ```
-error NetReq(SW) span 7.296 mm > 6 mm at buck.kicad_pcb L1.1 (12.30, 8.10), C_BOOT.2 (5.10, 6.95) [buck.star:74]
+error NetReq(SW) span 7.29593 mm > 6 mm at buck.kicad_pcb C_BOOT.2 (18.82, 8.85), L1.1 (22.23, 15.30) [buck_spec.star:50]
+error judge.edge: fill of zone d4a1… on F.Cu reaches 0.2755 mm from the board edge …; the fab keeps copper 0.3 mm inside at buck.kicad_pcb Zone GND d4a1… (6.45, 2.10)
+failed (fast): 9 requirement(s), 7 pass, 3 fail, 2 not checked; 10 error(s), 15 warning(s), 10 note(s); stamp 5d0515f8f2a1
 ```
+
+A verdict's line prints its measure against its limit with `>` (`at_most`) or `<` (`at_least`), else its reason. With
+`--baseline` the summary adds the regressions and improvements.
 
 ### 25.12 The CLI, and what is parked
 
@@ -3521,18 +3575,29 @@ gate on the h2h land), fast verify's (requirement, property, status) triples and
   - `a_board_that_cannot_be_read_fails_the_run`
 - **Verdicts:** every KAT named in §25.8, and `decide`'s rule (`a_straddling_interval_is_not_checked`,
   `methods_that_disagree_are_an_error`).
-- **The record:**
+- **The record** (`tests/record.rs`, `tests/arbiter.rs`):
   - `the_stamp_names_every_input_and_changes_with_each`
-  - `verify_is_deterministic`
+  - `verify_is_deterministic`, `fast_verify_is_deterministic`
   - `verify_json_has_one_shape`
   - `every_open_item_has_a_place_or_a_spec_line`
-- **Baseline:**
+  - `open_holds_every_error_and_failure_once_in_order`
+  - `the_text_output_is_one_line_per_open_item_then_the_summary`
+  - `unchecked_names_what_blocks_it`
+  - `fast_says_what_kicad_did_not_check_and_names_the_saved_fill`
+  - `fast_and_full_differ_only_with_their_cause`
+  - `board_lines_is_one_sorted_line_per_item_and_a_move_changes_only_its_own`
+- **Baseline** (`tests/baseline.rs`, answers by hand; and `pcbc-cli/tests/baseline.rs`):
   - `pass_to_fail_is_a_regression`
   - `checked_to_unchecked_is_a_regression`
   - `a_failing_number_that_grows_is_a_regression`
   - `a_new_error_fact_is_a_regression`
   - `a_fact_that_only_moves_is_not_new`
   - `a_removed_requirement_is_a_warning`
+  - `an_improvement_is_reported`
+  - `a_baseline_file_is_compared_and_another_build_is_named`
+  - `a_revision_with_no_repository_is_unavailable`
+  - `baseline_head_catches_a_regression_and_reports_an_improvement` (a real two-commit repository, through the CLI and
+    its exit codes)
 - **Corpus, fast:**
   - `h2h_station_order_matches_the_independent_raster`
   - `h2h_tees`

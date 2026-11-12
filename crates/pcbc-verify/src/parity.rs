@@ -10,38 +10,11 @@
 //!   spec leaves open on no net of two or more pads, and the board's names the spec's (or KiCad's root-sheet `/NAME`).
 //! - Value, MPN and LCSC against the spec; the board's stackup against the fab profile, decimal-exact.
 
+use crate::places;
 use pcbc_kicad::pcb::{KFootprint, KPad, KicadBoard, PadGeom, Side};
 use pcbc_kicad::{dec::Dec, sexp};
-use pcbc_model::layout::mm;
 use pcbc_model::{Design, Fact, FabProfile, Place, StackItem};
 use std::collections::{BTreeMap, BTreeSet};
-
-/// Where a footprint stands on the board.
-pub fn footprint_place(k: &KicadBoard, f: &KFootprint) -> Place {
-    Place {
-        file: k.file.clone(),
-        item: format!("Footprint {}", f.reference),
-        uuid: f.uuid.clone(),
-        layer: Some(match f.side {
-            Side::Front => "F.Cu".into(),
-            Side::Back => "B.Cu".into(),
-        }),
-        at_mm: Some((mm(f.at.0), mm(f.at.1))),
-        line: Some(f.loc.line as usize),
-    }
-}
-
-/// Where a pad stands on the board.
-pub fn pad_place(k: &KicadBoard, f: &KFootprint, p: &KPad) -> Place {
-    Place {
-        file: k.file.clone(),
-        item: format!("Footprint {} pad {}", f.reference, p.geom.number),
-        uuid: p.uuid.clone(),
-        layer: k.copper_of(&p.geom.layers).into_iter().next(),
-        at_mm: Some((mm(p.board_at.0), mm(p.board_at.1))),
-        line: Some(p.loc.line as usize),
-    }
-}
 
 /// The references of every symbol the sheets place (power symbols, `#…`, are not parts): each placed symbol's
 /// instance reference where it has one, else its Reference property. A sheet that does not parse names none (the
@@ -121,7 +94,7 @@ fn parts(
     }
     for f in k.footprints.iter().filter(|f| !spec_refs.contains(f.reference.as_str())) {
         let on_net: Vec<String> = f.pads.iter().filter_map(|p| p.net.clone()).filter(|n| !open_net(Some(n))).collect();
-        let place = footprint_place(k, f);
+        let place = places::footprint(k, f);
         if !on_net.is_empty() {
             out.push(
                 Fact::error(
@@ -201,7 +174,7 @@ fn footprint(k: &KicadBoard, f: &KFootprint, text: &str, name: &str, out: &mut V
                 ),
             )
             .items(std::iter::once(f.reference.clone()).chain(board_only).chain(part_only))
-            .place(footprint_place(k, f)),
+            .place(places::footprint(k, f)),
         );
     }
     let mut unmatched: Vec<&PadGeom> = lib.iter().collect();
@@ -225,7 +198,7 @@ fn footprint(k: &KicadBoard, f: &KFootprint, text: &str, name: &str, out: &mut V
         out.push(
             Fact::error("parity.footprint", format!("{pad} differs from its pad in {name}: {}", fields.join("; ")))
                 .items(std::iter::once(pad).chain(d.iter().map(|x| x.field.clone())))
-                .place(pad_place(k, f, p)),
+                .place(places::pad(k, f, p)),
         );
     }
 }
@@ -244,7 +217,7 @@ fn fields(k: &KicadBoard, f: &KFootprint, value: Option<&str>, mpn: &str, lcsc: 
                     format!("{}'s {field} is {board:?} on {} and {spec:?} in the spec: the BOM is written from the spec", f.reference, k.file),
                 )
                 .items([f.reference.clone(), field.to_string()])
-                .place(footprint_place(k, f)),
+                .place(places::footprint(k, f)),
             );
         }
     };
@@ -286,7 +259,7 @@ fn overrides(k: &KicadBoard, out: &mut Vec<Fact>) {
             out.push(
                 Fact::note("parity.pad_override", format!("{} sets for its pads: {}", f.reference, s.join(", ")))
                     .items(std::iter::once(f.reference.clone()).chain(s))
-                    .place(footprint_place(k, f)),
+                    .place(places::footprint(k, f)),
             );
         }
         for p in f.pads.iter().filter(|p| !p.overrides.is_empty()) {
@@ -294,7 +267,7 @@ fn overrides(k: &KicadBoard, out: &mut Vec<Fact>) {
             out.push(
                 Fact::note("parity.pad_override", format!("{}.{} sets: {}", f.reference, p.geom.number, s.join(", ")))
                     .items(std::iter::once(format!("{}.{}", f.reference, p.geom.number)).chain(s))
-                    .place(pad_place(k, f, p)),
+                    .place(places::pad(k, f, p)),
             );
         }
     }
@@ -326,7 +299,7 @@ fn nets(design: &Design, k: &KicadBoard, by_ref: &BTreeMap<&str, &KFootprint>, o
     for (r, n) in spec.keys() {
         let Some(f) = by_ref.get(r.as_str()) else { continue };
         for p in f.pads.iter().filter(|p| &p.geom.number == n) {
-            board.insert((r.clone(), n.clone()), (p.net.clone().filter(|x| !open_net(Some(x))), pad_place(k, f, p)));
+            board.insert((r.clone(), n.clone()), (p.net.clone().filter(|x| !open_net(Some(x))), places::pad(k, f, p)));
         }
     }
     // Pads per board net, counted over the whole board (an open pin's net counts its other pads).

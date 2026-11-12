@@ -459,14 +459,20 @@ fn read_back(
     timing: &mut BTreeMap<String, f64>,
     namer: &dyn Fn(&str) -> String,
 ) -> (Vec<Fact>, pcbc_judge::verdicts::Kicad, Option<kicad::Fills>) {
-    let mut facts = Vec::new();
+    let mut facts = a.facts.clone();
     let mut info = pcbc_judge::verdicts::Kicad::default();
     let mut counts = Counts::default();
+    let mut output = |name: &str, bytes: &[u8], facts: &mut Vec<Fact>| match kicad::stable(name, bytes) {
+        Ok(b) => {
+            rec.outputs.insert(name.into(), pcbc_model::sha256(&b));
+        }
+        Err(e) => facts.push(Fact::error("ext.failed", format!("kicad-cli's {name} does not read ({e}): its hash is not recorded"))),
+    };
     for (name, label, r) in [("netlist.net", "kicad.netlist", &a.netlist), ("erc.json", "kicad.erc", &a.erc), ("drc.json", "kicad.drc", &a.drc)] {
         match r {
             Ok(ans) => {
                 timing.insert(label.into(), (ans.ms * 1e3).round() / 1e3);
-                rec.outputs.insert(name.into(), pcbc_model::sha256(&kicad::stable(name, &ans.bytes)));
+                output(name, &ans.bytes, &mut facts);
             }
             Err(f) => facts.push((**f).clone()),
         }
@@ -502,12 +508,15 @@ fn read_back(
             }
             Err(f) => facts.push(*f),
         }
-        if let Some(b) = &a.refilled {
-            rec.outputs.insert("refilled.kicad_pcb".into(), pcbc_model::sha256(&kicad::stable("refilled.kicad_pcb", b)));
-            match kicad::refilled(&String::from_utf8_lossy(b), &k.file) {
-                Ok(f) => fills = Some(f),
-                Err(f) => facts.push(*f),
+        match &a.refilled {
+            Ok(b) => {
+                output("refilled.kicad_pcb", b, &mut facts);
+                match kicad::refilled(&String::from_utf8_lossy(b), &k.file) {
+                    Ok(f) => fills = Some(f),
+                    Err(f) => facts.push(*f),
+                }
             }
+            Err(f) => facts.push((**f).clone()),
         }
     }
     rec.kicad = counts;

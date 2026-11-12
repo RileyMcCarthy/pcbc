@@ -113,9 +113,6 @@ mod tests {
     /// `baseline.unavailable`.
     #[test]
     fn an_archive_is_the_revisions_tree() {
-        if Command::new("git").arg("--version").output().is_err() {
-            return;
-        }
         let repo = Workspace::new("git-repo").unwrap();
         let d = repo.path();
         sh(d, &["init", "-q"]);

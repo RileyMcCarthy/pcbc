@@ -26,9 +26,25 @@ pub struct Finding {
     pub items: Vec<FindingItem>,
 }
 
+/// The severities KiCad writes in a report.
+const SEVERITIES: [&str; 3] = ["error", "warning", "info"];
+
 impl Finding {
-    fn of(v: &Value) -> Finding {
-        let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    /// A finding of KiCad's report `what`: its type, severity and description are KiCad's always, and its severity one
+    /// of KiCad's; a finding without them is not KiCad's form, and the report is not read.
+    fn of(v: &Value, what: &str) -> Result<Finding, Box<Fact>> {
+        let s = |k: &str| -> Result<String, Box<Fact>> {
+            v.get(k).and_then(Value::as_str).map(str::to_string).ok_or_else(|| {
+                Box::new(Fact::error("ext.failed", format!("kicad-cli's {what} report has a finding with no {k}: it is not KiCad's report form, and is not read")))
+            })
+        };
+        let (kind, severity, description) = (s("type")?, s("severity")?, s("description")?);
+        if !SEVERITIES.contains(&severity.as_str()) {
+            return Err(Box::new(Fact::error(
+                "ext.failed",
+                format!("kicad-cli's {what} report has a finding of severity {severity:?}, none of KiCad's ({}): it is not read", SEVERITIES.join(", ")),
+            )));
+        }
         let items = v
             .get("items")
             .and_then(Value::as_array)
@@ -43,7 +59,7 @@ impl Finding {
                 )
             })
             .collect();
-        Finding { kind: s("type"), severity: s("severity"), description: s("description"), items }
+        Ok(Finding { kind, severity, description, items })
     }
 
     fn words(&self) -> String {
@@ -134,7 +150,8 @@ pub fn drc(bytes: &[u8], file: &str) -> Result<Drc, Box<Fact>> {
     let mut facts = Vec::new();
     let mut counts = Counts::default();
     let mut clearance_nets = BTreeSet::new();
-    let violations: Vec<Finding> = array(&doc, "violations").into_iter().map(Finding::of).collect();
+    let read = |key: &str| -> Result<Vec<Finding>, Box<Fact>> { array(&doc, key).into_iter().map(|v| Finding::of(v, "DRC")).collect() };
+    let violations = read("violations")?;
     counts.canary = violations.iter().any(|v| v.description.contains(&canary_word));
     if !counts.canary {
         facts.push(Fact::error(
@@ -155,11 +172,11 @@ pub fn drc(bytes: &[u8], file: &str) -> Result<Drc, Box<Fact>> {
         };
         facts.push(f.items(v.uuids()));
     }
-    for p in array(&doc, "schematic_parity").into_iter().map(Finding::of) {
+    for p in read("schematic_parity")? {
         *counts.sch_pcb.entry(p.kind.clone()).or_default() += 1;
         facts.push(Fact::error("verify.sch_pcb", format!("KiCad schematic parity {}", p.words())).items(p.uuids()));
     }
-    for u in array(&doc, "unconnected_items").into_iter().map(Finding::of) {
+    for u in read("unconnected_items")? {
         counts.unconnected += 1;
         facts.push(Fact::error("verify.unconnected", format!("KiCad {}", u.words())).items(u.uuids()));
     }
@@ -172,7 +189,7 @@ pub fn erc(bytes: &[u8], counts: &mut Counts) -> Result<Vec<Fact>, Box<Fact>> {
         serde_json::from_slice(bytes).map_err(|e| Box::new(Fact::error("ext.failed", format!("kicad-cli's ERC report is not JSON: {e}"))))?;
     let mut facts = Vec::new();
     for sheet in array(&doc, "sheets") {
-        for v in array(sheet, "violations").into_iter().map(Finding::of) {
+        for v in array(sheet, "violations").into_iter().map(|v| Finding::of(v, "ERC")).collect::<Result<Vec<_>, _>>()? {
             *counts.erc.entry(format!("{}:{}", v.severity, v.kind)).or_default() += 1;
             let m = format!("KiCad ERC {}", v.words());
             facts.push(if v.severity == "error" { Fact::error("verify.erc", m) } else { Fact::warning("verify.erc", m) }.items(v.uuids()));
@@ -181,44 +198,43 @@ pub fn erc(bytes: &[u8], counts: &mut Counts) -> Result<Vec<Fact>, Box<Fact>> {
     Ok(facts)
 }
 
-/// An output's bytes as the record hashes them: a report without its `date` and its findings in one order, a netlist without its `(source …)` (the
-/// run directory) and `(date …)`, and the refilled board as `fills_only` (what verify reads of it). Two runs give one
-/// record, and a recording gives the record KiCad's live answers give.
-pub fn stable(name: &str, bytes: &[u8]) -> Vec<u8> {
+/// An output's bytes as the record hashes them: a report without its `date` and its findings in one order, a netlist
+/// without its `(source …)` (the run directory) and `(date …)`, and the refilled board as `fills_only` (what verify
+/// reads of it). Two runs give one record, and a recording gives the record KiCad's live answers give. An output that
+/// does not read in its form is an error, and has no stable form.
+pub fn stable(name: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
     if name.ends_with(".kicad_pcb") {
-        return fills_only(&String::from_utf8_lossy(bytes)).into_bytes();
+        return fills_only(&String::from_utf8_lossy(bytes)).map(String::into_bytes);
     }
     if name.ends_with(".json") {
-        if let Ok(doc) = serde_json::from_slice::<Value>(bytes) {
-            return serde_json::to_vec(&ordered(doc)).unwrap_or_default();
-        }
+        let doc = serde_json::from_slice::<Value>(bytes).map_err(|e| e.to_string())?;
+        return serde_json::to_vec(&ordered(doc)).map_err(|e| e.to_string());
     }
     if name.ends_with(".net") {
         let text = String::from_utf8_lossy(bytes);
-        if let (Ok(tree), Ok(spans)) = (pcbc_kicad::parse(&text), pcbc_kicad::sexp::spans(&text)) {
-            let mut edits = Vec::new();
-            for (i, c) in tree.indexed_children(0) {
-                if c.head() == Some("design") {
-                    for (j, d) in c.indexed_children(i) {
-                        if matches!(d.head(), Some("source") | Some("date")) {
-                            edits.push(pcbc_kicad::patch::Edit::delete(spans[j].clone()));
-                        }
+        let tree = pcbc_kicad::parse(&text).map_err(|e| e.to_string())?;
+        let spans = pcbc_kicad::sexp::spans(&text).map_err(|e| e.to_string())?;
+        let mut edits = Vec::new();
+        for (i, c) in tree.indexed_children(0) {
+            if c.head() == Some("design") {
+                for (j, d) in c.indexed_children(i) {
+                    if matches!(d.head(), Some("source") | Some("date")) {
+                        edits.push(pcbc_kicad::patch::Edit::delete(spans[j].clone()));
                     }
                 }
             }
-            if let Ok(t) = pcbc_kicad::patch::apply(&text, &edits) {
-                return t.into_bytes();
-            }
         }
+        return pcbc_kicad::patch::apply(&text, &edits).map(String::into_bytes).map_err(|e| e.to_string());
     }
-    bytes.to_vec()
+    Err(format!("{name} is no output kicad-cli gives"))
 }
 
 /// A board's text reduced to what the refilled fills need (its header, layers, setup, nets and zones): what a
 /// recording keeps of the board KiCad saved.
-pub fn fills_only(text: &str) -> String {
+pub fn fills_only(text: &str) -> Result<String, String> {
     const KEEP: &[&str] = &["version", "generator", "generator_version", "general", "paper", "layers", "setup", "net", "zone"];
-    let (Ok(tree), Ok(spans)) = (pcbc_kicad::parse(text), pcbc_kicad::sexp::spans(text)) else { return text.to_string() };
+    let tree = pcbc_kicad::parse(text).map_err(|e| e.to_string())?;
+    let spans = pcbc_kicad::sexp::spans(text).map_err(|e| e.to_string())?;
     let edits: Vec<pcbc_kicad::patch::Edit> = tree
         .indexed_children(0)
         .into_iter()
@@ -229,7 +245,7 @@ pub fn fills_only(text: &str) -> String {
             pcbc_kicad::patch::Edit::delete(start..r.end)
         })
         .collect();
-    pcbc_kicad::patch::apply(text, &edits).unwrap_or_else(|_| text.to_string())
+    pcbc_kicad::patch::apply(text, &edits).map_err(|e| e.to_string())
 }
 
 /// The refilled board's fills, by zone uuid: only its `filled_polygon` nodes are read (everything else comes from the
@@ -353,11 +369,41 @@ mod tests {
     fn a_stable_output_drops_the_runs_time_and_directory() {
         let a = br#"{"date":"2026-11-12T01:00:00","violations":[]}"#;
         let b = br#"{"date":"2026-11-12T02:00:00","violations":[]}"#;
-        assert_eq!(stable("drc.json", a), stable("drc.json", b));
+        assert_eq!(stable("drc.json", a).unwrap(), stable("drc.json", b).unwrap());
         let n1 = "(export (version \"E\")\n\t(design\n\t\t(source \"/tmp/a/x.kicad_sch\")\n\t\t(date \"1\")\n\t\t(tool \"Eeschema 10.0.6\"))\n\t(nets))\n";
         let n2 = n1.replace("/tmp/a/", "/tmp/b/").replace("\"1\"", "\"2\"");
-        assert_eq!(stable("netlist.net", n1.as_bytes()), stable("netlist.net", n2.as_bytes()));
-        assert!(String::from_utf8(stable("netlist.net", n1.as_bytes())).unwrap().contains("Eeschema 10.0.6"));
+        assert_eq!(stable("netlist.net", n1.as_bytes()).unwrap(), stable("netlist.net", n2.as_bytes()).unwrap());
+        assert!(String::from_utf8(stable("netlist.net", n1.as_bytes()).unwrap()).unwrap().contains("Eeschema 10.0.6"));
+    }
+
+    /// A finding without KiCad's type, severity or description, or of a severity KiCad does not write, means the report
+    /// is not KiCad's form: the report is an error and is not read, so no finding is ever read at a milder severity.
+    #[test]
+    fn a_report_not_in_kicads_form_is_not_read() {
+        let canary = r#"{"type":"assertion_failure","severity":"warning","description":"Assertion failure (rule 'pcbc_canary')","items":[]}"#;
+        for bad in [
+            r#"{"type":"clearance","description":"Clearance violation","items":[]}"#,
+            r#"{"severity":"error","description":"Clearance violation","items":[]}"#,
+            r#"{"type":"clearance","severity":"error","items":[]}"#,
+            r#"{"type":"clearance","severity":"fatal","description":"Clearance violation","items":[]}"#,
+        ] {
+            let report = format!(r#"{{"violations":[{canary},{bad}],"unconnected_items":[],"schematic_parity":[]}}"#);
+            let f = drc(report.as_bytes(), "b.kicad_pcb").err().unwrap_or_else(|| panic!("{bad}: read"));
+            assert_eq!(f.code, "ext.failed", "{bad}");
+            let erc_report = format!(r#"{{"sheets":[{{"violations":[{bad}]}}]}}"#);
+            assert_eq!(erc(erc_report.as_bytes(), &mut Counts::default()).err().unwrap().code, "ext.failed", "{bad}");
+        }
+        assert_eq!(drc(br#"{"violations":[],"schematic_parity":[{"type":"net_conflict","severity":"error","description":"x"}]}"#, "b").unwrap().facts.len(), 2);
+    }
+
+    /// An output that does not read in its form has no stable form: its hash is never of the raw bytes.
+    #[test]
+    fn an_output_that_does_not_read_has_no_stable_form() {
+        assert!(stable("drc.json", b"{not json").is_err());
+        assert!(stable("netlist.net", b"(export (design").is_err());
+        assert!(stable("refilled.kicad_pcb", b"(kicad_pcb (zone").is_err());
+        assert!(fills_only("(kicad_pcb (zone").is_err());
+        assert!(stable("notes.txt", b"x").is_err());
     }
 
     #[test]

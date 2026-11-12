@@ -388,8 +388,15 @@ impl KicadCli {
     }
 
     /// The board's DRC, every severity, in mm, with schematic parity, the zones refilled first and the refilled board
-    /// saved over `board` in `ws`; the report is `drc.json`.
+    /// saved over `board` in `ws`; the report is `drc.json`. The board is stamped at the epoch first, so `saved_board`
+    /// tells KiCad's save from the board it was given.
     pub fn drc_in(&self, ws: &Workspace, board: &str) -> Result<Answer, Box<Fact>> {
+        let at = ws.at(board).map_err(|e| failed(self.id(), format!("{board}: {e}")))?;
+        std::fs::File::options()
+            .write(true)
+            .open(&at)
+            .and_then(|f| f.set_modified(std::time::UNIX_EPOCH))
+            .map_err(|e| failed(self.id(), format!("stamping {board} before the DRC: {e}")))?;
         self.call_in(
             ws,
             &[
@@ -409,6 +416,19 @@ impl KicadCli {
             ],
             "drc.json",
         )
+    }
+}
+
+impl KicadCli {
+    /// The board `drc_in` saved after refilling its zones: an error when KiCad did not save it (the board still bears
+    /// the epoch stamp `drc_in` gave it), since the board it was given is not a refill.
+    pub fn saved_board(&self, ws: &Workspace, board: &str) -> Result<Vec<u8>, Box<Fact>> {
+        let at = ws.at(board).map_err(|e| failed(self.id(), format!("{board}: {e}")))?;
+        let modified = std::fs::metadata(&at).and_then(|m| m.modified()).map_err(|e| failed(self.id(), format!("{board}: {e}")))?;
+        if modified == std::time::UNIX_EPOCH {
+            return Err(failed(self.id(), format!("pcb drc --refill-zones --save-board did not save {board}: no refill was made")));
+        }
+        std::fs::read(&at).map_err(|e| failed(self.id(), format!("{board}: {e}")))
     }
 }
 
@@ -514,6 +534,30 @@ mod tests {
         assert_eq!(r.violations[0].at[1], (1.7, 2.0));
         assert_eq!(r.unconnected, 2);
         assert_eq!(r.parity[0].kind, "missing_footprint");
+    }
+
+    /// A kicad-cli stand-in (a shell script) that writes the DRC report and saves the board, or writes the report only:
+    /// the board it saved is read back, and an unsaved board is an error, never the board KiCad was given.
+    #[test]
+    fn a_board_the_drc_did_not_save_is_no_refill() {
+        let tools = Workspace::new("fake-kicad").unwrap();
+        let script = |name: &str, body: &str| {
+            tools.write(name, format!("#!/bin/sh\n{body}").as_bytes()).unwrap();
+            let p = tools.path().join(name);
+            std::fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            KicadCli { path: p, timeout: Duration::from_secs(10) }
+        };
+        let saves = script("saves", "echo '{}' > drc.json\nfor a; do last=$a; done\nprintf '(kicad_pcb refilled)' > \"$last\"\n");
+        let keeps = script("keeps", "echo '{}' > drc.json\n");
+        for (cli, saved) in [(&saves, true), (&keeps, false)] {
+            let ws = Workspace::new("drc").unwrap();
+            ws.write("b.kicad_pcb", b"(kicad_pcb given)").unwrap();
+            assert_eq!(cli.drc_in(&ws, "b.kicad_pcb").unwrap().bytes, b"{}\n");
+            match cli.saved_board(&ws, "b.kicad_pcb") {
+                Ok(b) => assert!(saved && b == b"(kicad_pcb refilled)"),
+                Err(f) => assert!(!saved && f.code == "ext.failed" && f.message.contains("did not save"), "{f:?}"),
+            }
+        }
     }
 
     #[test]

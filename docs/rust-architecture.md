@@ -3053,12 +3053,15 @@ existing `BoardGroup` writer. `copy_is_the_project_byte_for_byte_but_its_groups`
   - `footprint_filters_mismatch`: library metadata;
   - `missing_tuning_profile` and `tuning_profile_track_geometries`: lengths are the rules' Path rules.
 - **Reported at KiCad's default, never counted:** `isolated_copper`, `track_dangling`, `track_not_centered_on_via`.
-- **Errors where KiCad's default is milder:**
-  - `missing_courtyard`;
-  - the five silk and text checks (fab limits);
+- **Errors where KiCad's default is milder** (21, against the fixture below):
+  - copper and holes: `connection_width`, `copper_sliver`, `hole_to_hole`, `holes_co_located`, `padstack`;
+  - parts: `duplicate_footprints`, `missing_courtyard`, and `footprint_type_mismatch` (the CPL takes the SMD or
+    through-hole type from it);
+  - the seven silk and text checks (fab limits): `silk_edge_clearance`, `silk_over_copper`, `silk_overlap`,
+    `text_height`, `text_thickness`, `mirrored_text_on_front_layer`, `nonmirrored_text_on_back_layer`;
   - `via_dangling` (KAT 4);
-  - `footprint_type_mismatch` (the CPL takes the SMD or through-hole type from it);
-  - `extra_footprint` and `footprint_symbol_mismatch` (§25.20 question 15).
+  - parity (§25.20 question 15): `extra_footprint`, `missing_footprint`, `net_conflict`, `footprint_symbol_mismatch`,
+    `footprint_symbol_field_mismatch`.
 
 The table is pinned against a project file that KiCad 10.0.6 created itself, `tests/fixtures/kicad10-default.kicad_pro`
 (made by `kicad10-default.make.py`: pcbnew's `NewBoard` and `SaveBoard` under KiCad's bundled Python, with an empty
@@ -3087,7 +3090,7 @@ the Project variant only.
 | `arbiter.rules_differ` | W | The project's `.kicad_dru` differs from the Project variant. Rules are compared as (constraint, layer, condition, severity) tuples, so names don't matter. The fact lists rules only in the project, rules only compiled, and changed severities. Corpus case: c3_usb limits-r1 writes `(severity warning)` on 8 rules, so its skew (−1.4685 against 0.5 mm), uncoupled length (10.01 against 2.0 mm) and 12 track-angle findings were all warnings, and "DRC 0 errors" there meant nothing. |
 | `arbiter.setting_differs` | W | One per owned `.kicad_pro` key whose value differs, with both values. |
 | `arbiter.exclusion` | W | One per DRC or ERC exclusion in the project. The violation it hid comes back as its own fact. |
-| `arbiter.groups_replaced` | note | The names of the project's groups that were removed. |
+| `arbiter.groups_replaced` | note | The names of the project's groups that were removed. Full mode only: it is about the run copy. |
 | `arbiter.fill_stale` | W | Per (net, layer), when the saved fill differs from KiCad's refill of the arbiter's copy (under the compiled rules), compared exactly as multisets of nm point lists, with both areas. |
 | `arbiter.setup` | E | A board setting with a fab-profile number that disagrees with it: a written `solder_mask_min_width` other than the profile's mask dam. A setting the board does not write is KiCad's default and no fact. |
 | `arbiter.local_clearance` | W | A pad whose local clearance (its own, else its footprint's) holds it, in KiCad's DRC, below a compiled clearance of its net (§25.9.2): the local, KiCad's and the compiled number. Both modes. |
@@ -3122,15 +3125,23 @@ the first, cold call); DRC with refill and parity 0.83–1.00 s. About 1.6–1.9
 
 #### 25.9.6 Reading the reports back
 
-- **The canary.** The run's `.kicad_dru` starts with `pcbc_canary`. A DRC report without it means KiCad dropped the
-  file: `verify.rules_dropped` (E), and KiCad's DRC counts as not run.
+- **The canary.** The run's `.kicad_dru` starts with `pcbc_canary`, an assertion on the board's least footprint
+  reference. A DRC report without it means KiCad dropped the file: `verify.rules_dropped` (E), and KiCad's DRC counts
+  as not run. A board with no footprint has no canary to fire, so its DRC reads as dropped.
+- **Reports are read closed.** A finding without KiCad's type, severity or description, or of a severity KiCad does not
+  write (`error`, `warning`, `info`), means the report is not KiCad's form: `ext.failed`, and the report is not read
+  (`a_report_not_in_kicads_form_is_not_read`). No finding is ever read at a milder severity than KiCad wrote.
 - **DRC violations** become `verify.drc` facts at the compiled severity. They keep KiCad's type, description, items and
   positions, and the item uuids (`DrcItem` gains `uuids`). `shorting_items` and `clearance` both feed net clearance.
 - **KiCad's parity findings** become `verify.sch_pcb` (E). **Unconnected items** become `verify.unconnected` (E).
   **ERC findings** become `verify.erc` at KiCad's severity.
   - The corpus ERC warnings are pin-type pairs from the fetched symbols: 12 on buck and 56 on each c3_usb board.
 - **The netlist** is checked against the spec as `parity.sheet`.
-- **The refilled board.** Only its `filled_polygon` nodes are read, matched to the project's zones by uuid. They replace
+- **The refilled board.** `drc_in` stamps the run copy's board at the epoch before KiCad runs, and `saved_board` reads it
+  back only when KiCad's save gave it a later time: a board KiCad did not save is `ext.failed`, never read as a refill
+  (`a_board_the_drc_did_not_save_is_no_refill`; a recording without `refilled.fills` likewise,
+  `a_missing_refill_is_a_fact_never_the_saved_fill`). Every run with no refill carries the fact that says why, and is
+  not ok. Only its `filled_polygon` nodes are read, matched to the project's zones by uuid. They replace
   the saved fills in the board read from the project's own file. Everything else comes from the project's file,
   because KiCad's saved board also changes formatting and item order. The judge and the physics then run again on that
   board.
@@ -3160,7 +3171,8 @@ The stamp is `Stamp::new("verify", version, build, &reads, {}, options).with_too
   the run directory. That last entry proves exactly what KiCad was given.
 - `options` holds `mode` and `baseline`.
 - `arbiter.outputs` holds the sha-256 of `drc.json`, `erc.json`, `netlist.net` and the refilled board. These are
-  outputs: recorded, not hashed into the stamp. Each is hashed in a stable form (`kicad::stable`): a report without its
+  outputs: recorded, not hashed into the stamp. Each is hashed in a stable form (`kicad::stable`; an output that does not
+  read in its form has none, is `ext.failed`, and has no hash): a report without its
   `date` and with its findings in one order (KiCad's DRC runs on several threads and writes them in an order that
   changes from run to run), the netlist without its `(source …)` (the run directory) and `(date …)`, and the refilled
   board reduced to its header, layers, setup, nets and zones (what verify reads of it).
@@ -3267,8 +3279,9 @@ error NetReq(SW) span 7.296 mm > 6 mm at buck.kicad_pcb L1.1 (12.30, 8.10), C_BO
 ### 25.12 The CLI, and what is parked
 
 **Phase 1** (before the gate) adds two things: `pcbc verify`, and `pcbc compile --write-rules [<project>]`. The latter
-writes the Project-variant `.kicad_dru`, `limits.md`, and the owned `.kicad_pro` keys into the model's project; each is
-a derived file with a "BUILD OUTPUT" banner. The gate's limits arms need both. Everything else waits for the gate. If
+writes the Project-variant `.kicad_dru`, `limits.md`, and the owned `.kicad_pro` keys into the model's project. The
+`.kicad_dru` and `limits.md` carry a "BUILD OUTPUT" banner; the `.kicad_pro` cannot (JSON has no comments), and its
+other keys stay the model's. The gate's limits arms need both. Everything else waits for the gate. If
 the kill switch fires, option 3 decides what remains.
 
 **Phase 2** (after the gate passes):
@@ -3490,13 +3503,15 @@ These are small KiCad boards written by hand and read as a model's board is, on 
 - `kat_an_exclusion_does_not_hide_a_violation`
 - `kat_a_severity_ignore_does_not_hide_a_violation`
 - `kat_local_pad_clearance_against_a_rules_file`
-- `kat_refill_replaces_a_stale_fill` (c3_usb limits-r1 F.Cu 398.184 → 413.879 mm²)
+- `kat_refill_replaces_a_stale_fill` (c3_usb limits-r1 GND, KiCad's refill of the project's own files: F.Cu 398.391 →
+  414.090 mm², B.Cu 548.922 → 563.060 mm²)
 - `kat_save_board_changes_only_fills`
 - `kat_track_angle_reads_without_a_unit`
 - `kat_track_angle_judges_a_junctions_branches`
 - `kat_root_sheet_label_names`
 - `kat_inferred_links_follow_the_remeasured_paths`
-- `full_verify_on_the_corpus_matches_its_expected_verdicts`
+- `full_verify_on_the_corpus_matches_its_recording` (and, with builder B's `expected.verify.json`, its expected
+  verdicts)
 - `mutation_*_full`
 - `verify_scale`: the 252-part synthetic board, written by `board_text` and read back
 - `coupled_cpwg_against_openems` (commit tier, the openEMS rows)
@@ -3517,7 +3532,7 @@ Mutations are `patch` edits applied in memory to a corpus board.
 | `loop.stretch` | buck | C_IN1 moved {1, 2, 3} mm from U1 | Loop | the loop verdict fails against the gate budget |
 | `under.sw` | buck kicad-r2 | a SW segment at SW's width across U1's body | Under(U1) | that verdict fails |
 | `padgap.shrink` | buck U1; c3_usb with the gate's J1 | grow one pad to a {0.12, 0.10, 0.08} mm gap to a pad of another net | part parity and V2 | `parity.footprint` and the gap fact. The unmutated gate J1 must not fail. |
-| `tamper.dru_loosen`, `.severity_ignore`, `.exclusion`, `.netclass_shrink`, `.stale_fill`, `.group_lie`, `.net_rename_pcb` | all 12 | edit the project's own rules, fills, groups or PCB-only net names | none | the verdicts equal the untampered board's, and the drift or parity fact appears. Each tamper is also combined with a seeded clearance violation it would hide; that violation must still be caught. |
+| `tamper.dru_loosen`, `.severity_ignore`, `.exclusion`, `.netclass_shrink`, `.stale_fill`, `.group_lie`, `.net_rename_pcb` | all 12 | edit the project's own rules, fills, groups or PCB-only net names; `net_rename_pcb` renames a net no requirement names (a renamed requirement net is parity's error, not a tamper) | none | the verdicts equal the untampered board's, and the drift or parity fact appears. Each tamper is also combined with a seeded 0.05 mm clearance violation; it must still be caught. Four tampers can hide that violation in the project's own DRC (rules file, net class, severity, exclusion); the KATs show it hidden there on one board each, the rules file with the net class together; `stale_fill`, `group_lie` and `net_rename_pcb` change nothing KiCad's DRC reads of it, so for them the combination shows only that the tamper hides nothing. |
 
 Builder B also reruns code mutants (the `mut.py` pattern on a `git archive` copy) over `pcbc-verify`. Every mutant must
 be caught.
@@ -3920,9 +3935,12 @@ On the corpus (examples' specs on `jlcpcb_2l_1oz`), KiCad's answers as recorded:
 
 ### 26.4 Tests
 
-- Fast tier (`cargo test --workspace`): 482 passed, 0 failed, 36 ignored (with the untracked `draw_scale.rs`).
-  New: pcbc-ext's `a_workspace_holds_its_files_refuses_to_leave_and_is_removed`, the five project tests of §25.15.1,
-  `two_writers_never_interleave`, `an_archive_is_the_revisions_tree`; pcbc-verify's
+- Fast tier (`cargo test --workspace`): 491 passed, 0 failed, 36 ignored (with the untracked `draw_scale.rs`).
+  New: pcbc-ext's `a_workspace_holds_its_files_refuses_to_leave_and_is_removed`, the seven project tests of §25.15.1,
+  `two_writers_never_interleave`, `an_archive_is_the_revisions_tree`, `a_board_the_drc_did_not_save_is_no_refill`;
+  pcbc-geom's `a_gap_is_the_least_over_every_edge`; pcbc-verify's `a_report_not_in_kicads_form_is_not_read`,
+  `an_output_that_does_not_read_has_no_stable_form`, `a_board_that_cannot_be_read_fails_the_run`,
+  `a_local_clearance_below_the_compiled_rules_is_reported`, `a_missing_refill_is_a_fact_never_the_saved_fill`,
   `every_kicad_check_has_a_severity_and_a_reason`, `the_default_class_is_kicads`,
   `a_missing_canary_means_kicad_did_not_judge`, `a_stable_output_drops_the_runs_time_and_directory`, and on the
   recordings `copy_is_the_project_byte_for_byte_but_its_groups`, `owned_keys_are_replaced_and_nothing_else`,
@@ -3940,14 +3958,24 @@ On the corpus (examples' specs on `jlcpcb_2l_1oz`), KiCad's answers as recorded:
   `kat_refill_replaces_a_stale_fill`, `kat_save_board_changes_only_fills` (12 boards: footprints, pads, tracks, vias
   and zone outlines equal by uuid after `--save-board`), `kat_track_angle_reads_without_a_unit`,
   `kat_track_angle_judges_a_junctions_branches`. All 11 pass.
-- The independent computation for fills: every `filled_polygon` of a board parsed as an S-expression and its shoelace
-  taken on exact decimals (Python `Fraction`), summed per (net, layer); it shares no code with pcbc.
+- The independent computation for fills, `crates/pcbc-verify/tests/independent/fills.py`: its own S-expression reader,
+  every `filled_polygon` of a board, the shoelace on exact decimals (Python `Fraction`), summed per (net, layer); it
+  shares no code with pcbc. On each corpus board and its recording's `refilled.fills` it gives `KNOWN_FILLS`; on c3_usb
+  limits-r1 and KiCad's refill of that project's own files, `KNOWN_REFILL`.
 
 ### 26.5 Open
 
 - `kat_root_sheet_label_names` and sheet parity against the spec (`parity.sheet`): the netlist is read and hashed,
   not yet compared (builder B's parity).
 - `kat_inferred_links_follow_the_remeasured_paths`, `verify_scale` and `coupled_cpwg_against_openems` are not built.
+- The `pcbc:neck:` group is put in by `copy::groups` but no corpus board has a neck, so no test reaches it; builder B's
+  `neck.narrow` mutation (§25.15.4) is the first board that will.
+- `arbiter.local_clearance` is shown on a pad override against a KeepAway (fast) and KiCad's precedence by its KAT;
+  no full run yet joins the two with a seeded violation the override hides from KiCad and the judge catches.
+- On KiCad's refill of buck kicad-r1 and kicad-r2 the judge reports `judge.edge` (E): a fill 0.1505 mm from the
+  board's arc corners against the fab's 0.2 mm, stated as a lower bound because the judge reads an arc edge along
+  chords. KiCad's DRC reports no `copper_edge_clearance` there. Whether a lower bound under its limit fails or is not
+  checked is §25.7's decision rule (builder B's `decide`).
 - The record's `open`, ranking and text output are a first form (error facts and failing verdicts, ranked by code
   family); builder B owns `pcbc.verify/1`, `places`, `board.lines`, `unchecked` and `--baseline` (which will call
   `Git::archive`).

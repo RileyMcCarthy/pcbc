@@ -209,7 +209,8 @@ fn a_stale_fill_is_reported_with_both_areas() {
     }
 }
 
-/// (board, arm, net, layer, saved mm², refilled mm²): the independent computation's answers (§26).
+/// (board, arm, net, layer, saved mm², refilled mm²): the independent computation's answers (§26.4:
+/// `tests/independent/fills.py` on each corpus board and on its recording's `refilled.fills`), to 0.001 mm².
 const KNOWN_FILLS: &[(&str, &str, &str, &str, f64, f64)] = &[
     ("buck", "kicad-r1", "GND", "B.Cu", 626.187, 641.082),
     ("buck", "kicad-r1", "GND", "F.Cu", 509.584, 531.394),
@@ -365,4 +366,24 @@ fn a_local_clearance_below_the_compiled_rules_is_reported() {
     let facts: Vec<&pcbc_model::Fact> = v.facts.iter().filter(|f| f.code == "arbiter.local_clearance").collect();
     assert_eq!(facts.len(), 1, "{:#?}", v.facts.iter().map(|f| &f.code).collect::<Vec<_>>());
     assert_eq!(facts[0].items, ["R_FB_TOP.2"]);
+}
+
+/// A recording without KiCad's refilled fills is a fact, and full mode judges no fill as refilled: the run is not ok.
+#[test]
+fn a_missing_refill_is_a_fact_never_the_saved_fill() {
+    let (board, arm) = ("buck", "kicad-r2");
+    let ws = pcbc_ext::Workspace::new("recording").unwrap();
+    for e in std::fs::read_dir(recording(board, arm)).unwrap().flatten() {
+        if e.file_name() != "refilled.fills" {
+            ws.write(&e.file_name().to_string_lossy(), &std::fs::read(e.path()).unwrap()).unwrap();
+        }
+    }
+    let v = pcbc_verify::verify(&spec(board), &corpus(board, arm), pcbc_verify::Judged::Full(&pcbc_verify::Recorded { dir: ws.path().to_path_buf() }), &opts());
+    let missing: Vec<&pcbc_model::Fact> = v.facts.iter().filter(|f| f.code == "ext.failed").collect();
+    assert_eq!(missing.len(), 1, "{:#?}", v.facts.iter().map(|f| &f.code).collect::<Vec<_>>());
+    assert!(missing[0].message.contains("refilled.fills"), "{}", missing[0].message);
+    assert!(!v.ok);
+    let a = v.arbiter.as_ref().unwrap();
+    assert!(a.fills.is_empty() && !a.outputs.contains_key("refilled.kicad_pcb"));
+    assert!(v.facts.iter().all(|f| f.code != "arbiter.fill_stale"));
 }

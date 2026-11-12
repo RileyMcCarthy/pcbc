@@ -31,8 +31,18 @@ pub struct Answers {
     pub netlist: Result<Answer, Box<Fact>>,
     pub erc: Result<Answer, Box<Fact>>,
     pub drc: Result<Answer, Box<Fact>>,
-    /// The board KiCad saved after refilling its zones (when the DRC ran).
-    pub refilled: Option<Vec<u8>>,
+    /// The board KiCad saved after refilling its zones; read only when the DRC ran (a failed DRC carries its fact here
+    /// too).
+    pub refilled: Result<Vec<u8>, Box<Fact>>,
+    /// What went wrong around the calls: the run directory not kept (`--keep-run`), a recording not written.
+    pub facts: Vec<Fact>,
+}
+
+impl Answers {
+    /// Every call failed with `f`.
+    fn failed(f: Box<Fact>) -> Answers {
+        Answers { netlist: Err(f.clone()), erc: Err(f.clone()), drc: Err(f.clone()), refilled: Err(f), facts: Vec::new() }
+    }
 }
 
 pub trait Arbiter {
@@ -73,25 +83,27 @@ impl Arbiter for Kicad {
     fn judge(&self, run: &Run, keep: Option<&Path>) -> Answers {
         let ws = match Workspace::new("verify") {
             Ok(w) => w,
-            Err(e) => {
-                let f = || Err(failed(format!("kicad-cli: no run directory: {e}")));
-                return Answers { netlist: f(), erc: f(), drc: f(), refilled: None };
-            }
+            Err(e) => return Answers::failed(failed(format!("kicad-cli: no run directory: {e}"))),
         };
         for (name, bytes) in &run.files {
             if let Err(e) = ws.write(name, bytes) {
-                let f = || Err(failed(format!("kicad-cli: writing {name} into the run directory: {e}")));
-                return Answers { netlist: f(), erc: f(), drc: f(), refilled: None };
+                return Answers::failed(failed(format!("kicad-cli: writing {name} into the run directory: {e}")));
             }
         }
         let netlist = self.cli.netlist_in(&ws, &run.sheet());
         let erc = self.cli.erc_in(&ws, &run.sheet());
         let drc = self.cli.drc_in(&ws, &run.board());
-        let refilled = drc.as_ref().ok().and_then(|_| ws.read(&run.board()));
+        let refilled = match &drc {
+            Ok(_) => self.cli.saved_board(&ws, &run.board()),
+            Err(f) => Err(f.clone()),
+        };
+        let mut facts = Vec::new();
         if let Some(dir) = keep {
-            let _ = ws.keep(dir);
+            if let Err(e) = ws.keep(dir) {
+                facts.push(Fact::error("ext.failed", format!("--keep-run: the run directory was not kept in {}: {e}", dir.display())));
+            }
         }
-        Answers { netlist, erc, drc, refilled }
+        Answers { netlist, erc, drc, refilled, facts }
     }
 }
 
@@ -126,17 +138,19 @@ impl Arbiter for Recorded {
     }
 
     fn judge(&self, run: &Run, _keep: Option<&Path>) -> Answers {
-        let fail = |f: Box<Fact>| Answers { netlist: Err(f.clone()), erc: Err(f.clone()), drc: Err(f), refilled: None };
         let m = match self.meta() {
             Ok(m) => m,
-            Err(f) => return fail(f),
+            Err(f) => return Answers::failed(f),
         };
-        let want: BTreeMap<String, String> = serde_json::from_value(m["files"].clone()).unwrap_or_default();
+        let want: BTreeMap<String, String> = match serde_json::from_value(m["files"].clone()) {
+            Ok(w) => w,
+            Err(e) => return Answers::failed(failed(format!("{}: files: {e}", self.dir.join(RUN).display()))),
+        };
         let have = shas(run);
         if want != have {
             let differ: Vec<&String> =
                 want.keys().chain(have.keys()).filter(|n| want.get(*n) != have.get(*n)).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
-            return fail(failed(format!(
+            return Answers::failed(failed(format!(
                 "the recording at {} is of another run copy (differing: {}); record it again with PCBC_RECORD=1",
                 self.dir.display(),
                 differ.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
@@ -147,8 +161,11 @@ impl Arbiter for Recorded {
             std::fs::read(&p).map(|bytes| Answer { bytes, ms: 0.0 }).map_err(|e| failed(format!("{}: {e}", p.display())))
         };
         let drc = read(DRC);
-        let refilled = drc.as_ref().ok().and_then(|_| std::fs::read(self.dir.join(FILLS)).ok());
-        Answers { netlist: read(NETLIST), erc: read(ERC), drc, refilled }
+        let refilled = match &drc {
+            Ok(_) => read(FILLS).map(|a| a.bytes),
+            Err(f) => Err(f.clone()),
+        };
+        Answers { netlist: read(NETLIST), erc: read(ERC), drc, refilled, facts: Vec::new() }
     }
 }
 
@@ -163,22 +180,31 @@ impl Arbiter for Recording {
         self.kicad.tool()
     }
 
+    /// KiCad's answers, each written into the recording; a file not written is a fact, and the replay of a recording
+    /// that lacks a file is that file's fact.
     fn judge(&self, run: &Run, keep: Option<&Path>) -> Answers {
-        let a = self.kicad.judge(run, keep);
-        let _ = std::fs::create_dir_all(&self.dir);
-        let tool = self.kicad.tool().ok();
-        let meta = serde_json::json!({ "tool": tool, "files": shas(run) });
-        let write = |name: &str, bytes: &[u8]| {
-            let _ = std::fs::write(self.dir.join(name), bytes);
-        };
-        write(RUN, (serde_json::to_string_pretty(&meta).unwrap_or_default() + "\n").as_bytes());
+        let mut a = self.kicad.judge(run, keep);
+        let mut files: Vec<(&str, Result<Vec<u8>, String>)> = Vec::new();
+        let meta = self
+            .kicad
+            .tool()
+            .map_err(|f| f.message)
+            .and_then(|tool| serde_json::to_string_pretty(&serde_json::json!({ "tool": tool, "files": shas(run) })).map_err(|e| e.to_string()));
+        files.push((RUN, meta.map(|m| (m + "\n").into_bytes())));
         for (name, r) in [(NETLIST, &a.netlist), (ERC, &a.erc), (DRC, &a.drc)] {
             if let Ok(x) = r {
-                write(name, &x.bytes);
+                files.push((name, Ok(x.bytes.clone())));
             }
         }
-        if let Some(b) = &a.refilled {
-            write(FILLS, crate::kicad::fills_only(&String::from_utf8_lossy(b)).as_bytes());
+        if let Ok(b) = &a.refilled {
+            files.push((FILLS, crate::kicad::fills_only(&String::from_utf8_lossy(b)).map(String::into_bytes)));
+        }
+        let made = std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string());
+        for (name, bytes) in files {
+            let written = made.clone().and(bytes).and_then(|b| std::fs::write(self.dir.join(name), b).map_err(|e| e.to_string()));
+            if let Err(e) = written {
+                a.facts.push(Fact::error("ext.failed", format!("PCBC_RECORD=1: {} was not recorded: {e}", self.dir.join(name).display())));
+            }
         }
         a
     }

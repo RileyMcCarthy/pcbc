@@ -66,8 +66,10 @@ fn tampers_change_no_verdict_and_are_reported_full() {
     assert_eq!(runs, 84);
 }
 
-/// Each tamper combined with a seeded clearance violation (0.05 mm, under every compiled clearance) that the tamper
-/// would hide in the model's own project: the arbiter catches it in all 84.
+/// Each tamper combined with a seeded clearance violation (0.05 mm, under every compiled clearance): the arbiter catches
+/// it in all 84, and the tamper's fact is there. The rules-file, net-class, severity and exclusion tampers can hide such
+/// a violation in the model's own DRC (the KATs below show it on one board each); the stale-fill, group and net-rename
+/// tampers change nothing KiCad's DRC reads of it, so for them this shows only that the tamper hides nothing.
 #[test]
 #[ignore]
 fn tampers_hide_no_seeded_violation_full() {
@@ -198,7 +200,7 @@ fn kat_refill_replaces_a_stale_fill() {
 }
 
 /// c3_usb limits-r1's GND fills, saved and as KiCad 10.0.6 refills the project's own files, mm²: the independent
-/// computation (§26).
+/// computation (§26.4: `tests/independent/fills.py` on the project's board and on KiCad's refill of its own files).
 const KNOWN_REFILL: [(&str, f64, f64); 2] = [("B.Cu", 548.922, 563.060), ("F.Cu", 398.391, 414.090)];
 
 /// KiCad's `--save-board` changes only the fills: every footprint, pad, track, via and zone outline reads back equal,

@@ -185,6 +185,94 @@ behaviour change is its own decision. The plan is `docs/rust-migration.md`.
   (the derived outline, fiducials, edge-docked parts) happen and are reported; moving another part with its own `Place()`
   decision needs the AI's explicit `--accept`.
 
+### 0.8 The head-to-head, and the pivot to spec-and-verify over a KiCad project (2026-11-12)
+
+The owner asked whether pcbc is worth having now that a pretrained model can lay out a board itself: *"is it better to
+use pretrained models and not rely on this tool"*, then *"run the head-to-head first then build what is best"*.
+
+**The experiment.**
+- Claude Fable 5.2 (effort high) designed two boards from the same SPEC, components and fab limits, with no placement
+  or routing given:
+  - buck: TPS54202, 12 V to 5 V / 2 A, 12 parts;
+  - c3_usb: ESP32-C3 with USB-C, LDO and ESD, 19 parts.
+- There were three arms, two runs each:
+  - **kicad:** KiCad 10 plus the model's own scripts, no pcbc;
+  - **limits:** the same, plus pcbc's compiled limits and a `.kicad_dru`;
+  - **pcbc:** the full Python pipeline at b6576e4; the model never edited a KiCad file.
+- How the twelve boards were judged:
+  - a harness written without pcbc's code, with its own known-answer tests;
+  - a blinded engineering panel on shuffled renders;
+  - an independent re-measurement from pcbnew rasters;
+  - five adversarial reviewers of the decision.
+- Everything is in `docs/h2h-2026-11/`: EVIDENCE.md, RESULTS-analysis.md, DECISION.md, refute-votes.json, the judge
+  JSON and the blind map. The boards themselves are in `~/pcbc-wt/h2h-2026-11/`.
+
+**What it showed.**
+- All twelve are complete: ERC 0, DRC 0 under their own rules, nothing unconnected, netlist parity passes, fab package
+  present.
+- **The pcbc arm ranked 5th or 6th in all six blinded panels.**
+  - Mean rank 5.5 of 6, against 2.2 for kicad and 2.8 for limits.
+  - Schematic 1.5/5: label-only, crammed in one corner.
+  - Layout 2.3/5.
+- **Its buck switch node spans 7.30 and 7.50 mm pad-centre to pad-centre against 6 mm.** pcbc's span check (a tree of
+  nearest gaps) passed both, so both designers reported the requirement as met.
+- **Its routed input hot loop is 1.7× larger:** 5.0 mm² against 2.9 mm².
+- **Its USB pair is the furthest from 90 Ω.** pcbc's impedance model gives no credit for coplanar ground.
+- **It used more tool calls:** 88 against 55 per board.
+- **These were the model's choices made through pcbc's vocabulary.** The designers locked every part and drew every
+  track with the router off. The experiment measured pcbc as an *indirect editor of KiCad*; it never exercised the
+  auto-placer or router.
+- **kicad and limits cannot be told apart.**
+  - The limits arm's one physics edge (a 0.80 mm SW track against kicad's 0.50 mm) came from a 10 °C rise stated in
+    limits.md that SPEC withheld.
+  - Both limits runs reached that width by running SW under U1, which the TPS54202 datasheet forbids (SLVSD26C §7.4.1).
+  - The compiled pair guidance (0.127/0.127 mm at "119 Ω") was outside its formula's validity, and wrong.
+- **Every c3_usb failure that all six shared traces to two things:**
+  - the J1 footprint supplied from pcbc's own example library, whose VBUS/GND pads are 0.10 mm apart against JLC's
+    0.15 mm;
+  - over-strict rules in the harness.
+
+**Decision (provisional, with a kill switch).** pcbc becomes a **spec-and-verify layer over a KiCad project that the
+model edits directly**. The full pipeline as the only route to copper is rejected. Dropping pcbc (KiCad plus a SPEC
+template) was argued by one reviewer and is the fallback. The deciding piece, a pcbc verifier gating a model-edited
+board, was never measured, so it is built first and measured before anything else grows.
+
+- **Sources of truth (amends §2 and §3):**
+  - `board.star` is the only source for the circuit, the physics, the fab profile and the parts.
+  - The KiCad project (`.kicad_sch`, `.kicad_pcb`) is the only source for decisions: placement, copper, sheet
+    drawing. `layout.core`, `schematic.core` and the gen files retire as sources.
+  - Everything else is derived and regenerated every run: limits, `.kicad_dru`, net classes, verdicts, a
+    one-primitive-per-line review text, the fab package.
+- **§3's reason survives.** The checker must be independent of the writer. The model writes the KiCad files, and pcbc
+  plus KiCad judge them:
+  - `pcbc verify` runs KiCad on an isolated copy whose rules are regenerated from the spec. A difference from the
+    project's own copies is a reported fact.
+  - pcbc's physics checks measure the copper.
+  - Model claims are never verdicts: the false-claim rate was 0.75 per run in every arm.
+- **Two speeds:**
+  - `pcbc verify --fast`: the Rust judge's rules and closed-form physics on the `.kicad_pcb`, in milliseconds.
+  - full: isolated KiCad DRC/ERC/parity with refilled zones; later ngspice and openEMS; fab; a `--baseline` verdict
+    difference as the commit gate.
+- **Kept:**
+  - the requirement language;
+  - the limits compiler, with its pair guidance corrected;
+  - pcbc-physics;
+  - part proving, including intra-part pad gaps against the fab's rule (the J1 case);
+  - netlist and part parity from the spec to both KiCad files;
+  - fab export, with fab hygiene (angles, grid, silk, fiducials) as hard checks;
+  - the Rust farthest-pair span check.
+- **Optional:** `pcbc place --draft`, the Rust placer writing poses into the KiCad project; it never gates.
+- **Parked:**
+  - the auto-schematic;
+  - `draw`/`rip` and the tool session;
+  - the bulk-routing question, until a waist-board measurement (docs/router-decision.md).
+- **Dropped:** the Python native router (it stalled at 19 open nets after 12.5 h on the waist board).
+
+**The kill switch.** Once `pcbc verify` exists, a gate experiment seeds violations into the boards: span, neck, pair, hot
+loop, switching current under the device, a footprint pad gap. It compares pcbc verify against a checker the model
+writes from the same SPEC. If pcbc verify does not catch strictly more with zero false passes, pcbc falls back to the
+SPEC template and compiled limits, and the rest is parked.
+
 ### 0.5 Open items (2026-10-23)
 
 The audit (`docs/audit.md`: every check and every constant sorted into KiCad DRC, SPICE, external solver, or custom with

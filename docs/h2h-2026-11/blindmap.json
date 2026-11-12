@@ -1,0 +1,14 @@
+{
+ "buck-P": "buck-pcbc-r1",
+ "buck-Q": "buck-kicad-r1",
+ "buck-R": "buck-limits-r1",
+ "buck-S": "buck-limits-r2",
+ "buck-T": "buck-pcbc-r2",
+ "buck-U": "buck-kicad-r2",
+ "c3_usb-P": "c3_usb-limits-r1",
+ "c3_usb-Q": "c3_usb-pcbc-r1",
+ "c3_usb-R": "c3_usb-pcbc-r2",
+ "c3_usb-S": "c3_usb-limits-r2",
+ "c3_usb-T": "c3_usb-kicad-r2",
+ "c3_usb-U": "c3_usb-kicad-r1"
+}

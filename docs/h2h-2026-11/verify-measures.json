@@ -1,0 +1,665 @@
+{
+ "panel:buck-dfm": {
+  "board": "TPS54202 12V->5V/2A synchronous buck, 2-layer JLC. Six anonymised variants P,Q,R,S,T,U, each reviewed from schematic.png, pcb_front.png, pcb_copper.png and pcb_back.png. Board sizes are estimated from the 2.5 mm XH pin pitch: P ~29x20 mm, Q ~34x21 mm, R ~19x21 mm, S ~25x19 mm, T ~26x15 mm, U ~18x21 mm. P and T schematic.png are byte-identical (same md5). Zoom crops are in /private/tmp/claude-501/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/scratchpad/h2h-verify/dfm/",
+  "variants": [
+   {
+    "id": "Q",
+    "schematic_1to5": 4,
+    "layout_1to5": 4,
+    "schematic_reasons": "Fully wired, flows left to right (J_IN -> C_IN2/C_IN1 -> U1 -> C_BOOT/L1 -> C_OUT/FB divider -> J_OUT) with VIN and GND rails, junction dots and a title block. Design notes give the Vout calculation and ripple. It also lists mounting holes and fiducials as symbols. It flags the EN-to-12V (100k, no lower resistor) abs-max concern. Minor points: U1 GND/SW/EN/FB/BOOT pins use local labels instead of wires, there are no GND power symbols (GND is a net label), and the notes carry spec references ('req. 5,7') that add noise for a reader.",
+    "layout_reasons": "Most production-ready of the six. It has 4x M3 holes in the corners, 3 fiducials, rounded corners, a JLC order-number placeholder on the back silk, a revision/title string, and +12V/+5V/GND polarity labels at both connectors. All parts are on top, with a front GND pour and an unbroken bottom GND plane. The input caps sit next to U1 VIN/GND, and L1 sits between U1 and C_OUT. Its comments are silk and designator housekeeping. It is the biggest board (about 34x21 mm), so less panel-efficient.",
+    "defects": [
+     "Small passives around U1 have no reference designators (R_EN, R_FB_TOP, R_FB_BOT, C_BOOT, C_IN1)",
+     "'J_IN' designator sits over the U1/C_IN2 area, far from the connector; 'U1' text is placed well below U1",
+     "'J_OUT' text overlaps the L1 silk outline (bottom centre)",
+     "U1 (SOT-23-6, rotated) silk is just two bars, and the pin-1 dot sits next to C_IN1, so U1 polarity is ambiguous at AOI",
+     "Long thin feedback/sense trace loops around the whole U1 cluster near the board's lower half (front, y~770 px)",
+     "J_IN/J_OUT silk outlines run to within ~0.4 mm of the left and right board edges",
+     "U1 and its passives are packed into ~4 mm with ~0.3 mm pad-to-pad gaps (tight for rework, OK for SMT)"
+    ]
+   },
+   {
+    "id": "R",
+    "schematic_1to5": 4,
+    "layout_1to5": 3,
+    "schematic_reasons": "Wired, clear power flow left to right, title with Vout and current figures, and notes for the input order, hot loop, SW node and Kelvin tap. U1 symbol is rotated 180 deg (FB/EN/BOOT on the left, VIN/SW/GND on the right), which is unconventional but readable. GND uses many separate net-label flags instead of ground symbols. C_BOOT hangs off a BOOT label and an SW label rather than being drawn at the pins.",
+    "layout_reasons": "Compact (~19x21 mm) with rounded corners and a front GND pour. The pour is knocked out around the SW/FB area. The bottom plane is solid except one short jumper. Short hot loop, with C_IN pads right at U1 VIN/GND and a wide SW strap to L1. Polarity text '12V GND' / '5V GND' sits by the connectors. Needs a revision pass for assembly documentation: no reference designators at all, and no fiducials.",
+    "defects": [
+     "No reference designators anywhere on silk (only '12V GND', '5V GND', '5V 2A'), so placement can't be checked against the BOM visually",
+     "Only 3 mounting holes in irregular positions (top-right, left-middle between the connectors, bottom-right)",
+     "No fiducials",
+     "Passives around U1 have ~0.3 mm gaps, with stitching vias and a signal via squeezed between pads (U1 lower row)",
+     "L1 silk outline is open and runs across copper and pour",
+     "Connector polarity text '12V'/'GND'/'5V' is placed ~1 mm from the left board edge",
+     "U1 pin-1 dot sits beside a stitching via; small pin-1 cue"
+    ]
+   },
+   {
+    "id": "U",
+    "schematic_1to5": 4,
+    "layout_1to5": 3,
+    "schematic_reasons": "Wired, with VIN/GND rails, left-to-right flow and C_BOOT drawn above the SW node. Short notes cover input order, hot loop and the Kelvin feedback tap. Title has fsw and L. U1 GND/SW/BOOT/EN/FB pins go to labels only, and GND is a net label, not a symbol. Otherwise clean.",
+    "layout_reasons": "Smallest board (~18x21 mm) with rounded corners and a good back silk: title, '5V OUT'/'12V IN' and +/- polarity at each pin. Front silk also names the pins. The front pour is voided under L1. Concerns are the routing topology and missing assembly/mechanical features. The SW node goes through vias to a bottom-layer island that cuts the GND plane under the power stage. A thin trace runs the full board perimeter, about 0.6 mm from the edge. There are no designators, holes or fiducials.",
+    "defects": [
+     "No reference designators on front or back silk",
+     "No mounting holes and no fiducials",
+     "SW net leaves U1 through vias to a bottom-layer copper island (about 5x1.5 mm) that slots the bottom GND plane under the power stage",
+     "Thin trace runs around the entire top and left perimeter (front, from C_OUT area to U1) about 0.6 mm from the board edge: V-score/depanel risk and a long sense antenna",
+     "U1 passives in the top-right corner are ~1.1-1.4 mm from the board edge",
+     "Front labels '5V GND' / 'GND 12V' sit at the bottom edge (~0.3 mm clearance)",
+     "Large white front-copper void around L1 leaves the top-left area with no pour"
+    ]
+   },
+   {
+    "id": "S",
+    "schematic_1to5": 3,
+    "layout_1to5": 3,
+    "schematic_reasons": "Wired but split into three islands (input, U1, output) joined only by labels. U1 is fully label-connected with no wires at all. C_BOOT floats alone between BOOT and SW labels, so the power path through U1 cannot be followed by eye. Has title and design notes, and the input and output sections themselves are tidy.",
+    "layout_reasons": "Front GND pour and a solid bottom plane with one short jumper. Wide SW strap from U1 to L1 and a wide 5V route. Connectors on one edge with +/- polarity marks. No designators, silk crosses the board edge, the mounting holes are irregular, and the 5V output takes a long diagonal route across the board.",
+    "defects": [
+     "No reference designators anywhere",
+     "'5V OUT' silk text overruns the top board edge (clipped)",
+     "+/- polarity marks and J_IN/J_OUT silk outlines touch the right board edge",
+     "Only 3 mounting holes, asymmetric (top-left, bottom-left, bottom-centre); no fiducials",
+     "5V output runs on a long diagonal from L1 (far left) across the board to J_OUT",
+     "'12V IN' silk text is printed over a stitching via",
+     "Small passives right of U1 are packed with vias between pads"
+    ]
+   },
+   {
+    "id": "P",
+    "schematic_1to5": 1,
+    "layout_1to5": 2,
+    "schematic_reasons": "Not usable as a schematic: no wires at all. Power symbols, PWR_FLAGs, GND symbols and plain-text net names (SW, BOOT, EN, FB) float near the pins and mostly don't touch them. C_IN2 is drawn sideways in mid-air, J_OUT pin 1 and both ends of L1 are open, and connectivity can't be checked visually. The whole circuit is crammed into the top-left ~40% of an A4 sheet in tiny text, with no title or notes.",
+    "layout_reasons": "Has a front pour, a bottom plane and 4 small square-keepout holes, but the silk is badly placed: large designators run over pads and other parts. VIN comes from J_IN on a long bottom-layer trace that slices the GND plane. The L1 silk box does not enclose its pads and passes under the U1 pin row.",
+    "defects": [
+     "'C_OUT1' designator printed across the C_OUT1 pads; 'C_BOOT' and 'R_EN' text overlaps the U1-area passives and traces",
+     "Several parts have no visible designator (U1, R_FB_BOT, C_OUT2 near the bottom-left of L1)",
+     "L1 silk outline is smaller than its pads; the outline line runs under the U1 bottom pin row",
+     "VIN routed on the bottom from J_IN pin 1 to a via near C_BOOT: a ~20 mm trace splitting the bottom GND plane",
+     "J_OUT/J_IN silk lines and the pin-1 dot run to and over the board edge (left x~10 px, right x~1565 px)",
+     "No fiducials",
+     "Random scattered stitching vias with no pattern; 0402-size passives packed around U1 with silk over them"
+    ]
+   },
+   {
+    "id": "T",
+    "schematic_1to5": 1,
+    "layout_1to5": 2,
+    "schematic_reasons": "Byte-identical to P: unwired, with floating power/GND/PWR_FLAG symbols and text-only net names. L1, J_OUT pin 1 and C_IN2 are not connected visually. Tiny drawing in the corner of the sheet, no title or notes.",
+    "layout_reasons": "Smallest panel footprint in X (~26x15 mm), but the front has no GND pour. The only ground is the bottom plane reached through vias, so the input hot loop closes through vias. The bottom VIN trace runs along the top board edge. Silk runs off both edges and over pads and vias, vias sit against pads, and the FB/BOOT trace runs under the inductor.",
+    "defects": [
+     "No front-side GND pour: power-stage ground returns only through vias to the bottom plane",
+     "Bottom-layer trace (J_IN to the via near R_EN) runs along the top board edge with ~0.1-0.3 mm clearance: edge-clearance/V-score violation risk",
+     "J_OUT/J_IN silk outlines and the '+' marks run off the left and right board edges",
+     "'C_BOOT' designator printed across the C_OUT pad area; 'L1' text sits between the U1 pins and the L1 pads",
+     "U1 pin-1 silk dot lands on a via",
+     "Vias placed directly against the C_OUT pads, plus a via under the cap body (solder wicking)",
+     "Thin trace from the U1 area routed under the L1 body to the right L1 pad",
+     "Only 2 mounting holes (bottom corners); no fiducials",
+     "L1 silk box smaller than its pads"
+    ]
+   }
+  ],
+  "ranking_best_to_worst": [
+   "Q",
+   "R",
+   "U",
+   "S",
+   "P",
+   "T"
+  ],
+  "guessed_tool_styles": "Yes, two families are clear. (1) P and T share a byte-identical unwired schematic (floating symbols, PWR_FLAGs, text net names) and the same PCB look: oversized designators over pads, silk off the edges, 'DOT = +' notes. (2) Q, R, S and U use the same wired-schematic house style, with identical blue design-note wording ('J_IN.1 -> C_IN2.1 -> C_IN1.1 -> U1.VIN in that order', 'Kelvin tap', '6 mm'). Their PCBs differ: Q is the only one with M3 holes, fiducials and a JLC mark, while R, S and U drop the designators. The panel was not fully blind."
+ },
+ "panel:buck-review": {
+  "board": "TPS54202 12V->5V/2A synchronous buck, 2-layer JLC (anonymised variants P,Q,R,S,T,U under scratchpad/h2h-blind). Zoom crops written to /private/tmp/claude-501/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/scratchpad/h2h-verify/rev3/. Note: buck-P/schematic.png and buck-T/schematic.png are byte-identical (same md5 4bfdf579...); their PCBs differ.",
+  "variants": [
+   {
+    "id": "P",
+    "schematic_1to5": 1,
+    "layout_1to5": 3,
+    "schematic_reasons": "No wires at all. Symbols are packed into the top-left ~45% of the sheet with power symbols and plain-text labels dropped beside the pins, so you can't check connectivity by eye. Signal flow runs backwards (J_OUT on the far left, J_IN below and in the middle). No title or design notes. Overlapping text. Not reviewable.",
+    "layout_reasons": "Sensible power stage: C_IN1/C_IN2 sit right next to the U1 VIN/GND pins, the SW pin runs a short fat trace to L1, there's a front GND pour plus a solid back plane with stitching vias, 4 mounting holes, and polarity text. Let down by silkscreen collisions, missing reference designators and a long C_BOOT return trace.",
+    "defects": [
+     "SCH: no wires anywhere; connectivity is implied by symbols floating near the pins (e.g. the VIN symbol beside J_IN pin 1, the C_IN2 ends, L1 pins 1/2, R_FB_TOP/BOT ends all look unconnected)",
+     "SCH: GND power symbol above U1 pin 1 is drawn upside-down (arrow pointing up)",
+     "SCH: flow reversed: output connector J_OUT at the far left, input J_IN lower-middle",
+     "SCH: C_BOOT ref/value overlap the 'BOOT' label; the R_EN vertical text crowds C_BOOT; 'SW' label rotated and floating above C_BOOT",
+     "SCH: J_OUT pin 1 has no 5V symbol at all; three PWR_FLAG symbols clutter the power path",
+     "SCH: whole drawing crammed into the top-left corner, rest of the sheet empty, no title block or notes",
+     "PCB: 'C_BOOT' and 'R_EN' silk text sits on the C_BOOT via/pads and silk lines; 'C_OUT1' text overlaps the C_OUT1 courtyard silk",
+     "PCB: no silk refdes for U1, C_OUT2, R_FB_BOT",
+     "PCB: C_BOOT-to-SW return is a ~10 mm thin trace running down past U1 to the L1 pad instead of a short hop",
+     "PCB: thin VIN trace on the back from J_IN to the R_EN via slices the top of the GND plane",
+     "PCB: odd silk text 'DOT = +' instead of a clear +/- marking"
+    ]
+   },
+   {
+    "id": "Q",
+    "schematic_1to5": 4,
+    "layout_1to5": 4,
+    "schematic_reasons": "Proper wired schematic with clear left-to-right flow J_IN -> C_IN2/C_IN1 -> U1 -> L1 -> C_OUT/divider -> J_OUT. GND drawn as a bottom bus. Has a title, a design equation (Vout, ripple), and mechanical parts (holes, fiducials) shown. Minor comments: GND/VIN/5V use global labels instead of power symbols; U1's SW/GND/EN/FB pins hang off as stub labels; and the sheet carries process clutter ('req. 5, 7', 'SPEC req. 10', 'See REPORT.md').",
+    "layout_reasons": "Best overall board. Tight input hot loop (C_IN1 VIN/GND pads directly against the U1 VIN/GND pins), short SW to L1, C_BOOT tucked by the pins. Uninterrupted back GND plane with no back traces, front pour with stitching, 4 M3 NPTH holes, 3 fiducials, a JLC order-number placeholder on the back, clear GND/+12V/+5V silk at the connectors, and a board title. Minor issues: silkscreen and a long 5V sense route.",
+    "defects": [
+     "SCH: power nets shown as global labels (VIN, GND, 5V) instead of power symbols",
+     "SCH: requirement/process annotations ('SPEC req. 10', 'See REPORT.md', 'not a layout matter') don't belong on a production sheet",
+     "SCH: notes flag EN tied to 12 V through 100k with no bottom resistor (EN abs max 7 V); documented rather than fixed",
+     "PCB: 'J_OUT' refdes sits on the L1 silk outline, far from J_OUT",
+     "PCB: refdes missing for C_IN1, C_BOOT, R_EN, R_FB_TOP, R_FB_BOT",
+     "PCB: 5V Kelvin sense trace runs the length of the board along the bottom edge back to the divider (long, but it's the right net to make long)",
+     "PCB: VIN takes a long detour over the top of the FB network from J_IN to C_IN2"
+    ]
+   },
+   {
+    "id": "R",
+    "schematic_1to5": 4,
+    "layout_1to5": 4,
+    "schematic_reasons": "Clean wired schematic with left-to-right flow. U1 pins are arranged so VIN/SW/GND face the power path and FB/EN/BOOT face the control side. C_BOOT is wired between the BOOT and SW labels, the divider sits by C_OUT with an FB label, there are no crossings, and it has a title and a short current/Vout note. Minor: GND is drawn as many vertical global labels instead of GND symbols, and the VIN wire loops over U1 to reach pin 3.",
+    "layout_reasons": "Compact and electrically the best power stage: C_IN1 directly above the U1 VIN/GND pins, SW poured straight onto L1, C_BOOT next to the pins with a short diagonal to SW, a short Kelvin tap from C_OUT1 to the divider, and a full back GND plane cut only by a tiny EN jumper. Comments: no reference designators at all, no mounting holes (3 fiducials only), and an unexplained unpoured void left of U1.",
+    "defects": [
+     "SCH: GND drawn as six separate rotated global labels instead of GND power symbols",
+     "SCH: VIN wire runs over the top of U1 and down to the right-side pin 3, slightly roundabout",
+     "PCB: no component reference designators on silkscreen (only '12V GND', '5V GND', '5V 2A')",
+     "PCB: no mounting holes",
+     "PCB: large unpoured void around U1's left/lower side (between the R_EN and C_BOOT area)",
+     "PCB: J_IN silk outline corner fragment lands right beside the R_EN pads",
+     "PCB: short back-side EN jumper (via to via) nicks the GND plane under U1"
+    ]
+   },
+   {
+    "id": "S",
+    "schematic_1to5": 3,
+    "layout_1to5": 3,
+    "schematic_reasons": "Wired input and output blocks with junction dots and clear notes, but U1 sits isolated with a net label on every pin and C_BOOT is a free-floating island between two labels. The core of the circuit becomes label soup: you have to cross-reference labels to follow SW/BOOT/VIN into U1. Large empty gaps between blocks. Needs a revision pass to wire U1 into the flow.",
+    "layout_reasons": "Hot loop is fine (C_IN next to the U1 VIN/GND pins) and SW to L1 is short. Placement is wasteful, though: L1 is pushed to the far left, so the 5V output runs a long diagonal trace back across the board to C_OUT and J_OUT. Both connectors are stacked on the right edge with abutting silk. Silk text touches the board edge, there are no refdes, and no mounting holes (3 fiducials).",
+    "defects": [
+     "SCH: U1 completely unwired, all six pins as labels; C_BOOT isolated between BOOT and SW labels",
+     "SCH: VIN/GND/5V as global labels, no power symbols",
+     "PCB: L1 output pad far from C_OUT1/C_OUT2: ~40 mm 5V trace diagonal across the board",
+     "PCB: '5V OUT' silk text runs into the top board edge; '12V IN' text overlaps a via",
+     "PCB: J_OUT and J_IN silk outlines touch/overlap between the connectors",
+     "PCB: no reference designators on silkscreen",
+     "PCB: no mounting holes",
+     "PCB: unpoured island around the U1/FB network area; back-side jumper via pair under U1 cuts the plane"
+    ]
+   },
+   {
+    "id": "T",
+    "schematic_1to5": 1,
+    "layout_1to5": 2,
+    "schematic_reasons": "Byte-identical to P: unwired, crowded into a corner, reversed flow, upside-down GND, overlapping text. Not usable.",
+    "layout_reasons": "Same approach as P but rougher. No front GND pour: GND on top is a fat trace. Only 2 mounting holes. Heavy silkscreen collisions. Both a long FB sense trace and a back VIN trace hug the top board edge. The power stage itself is still compact (C_IN against the U1 pins, short SW).",
+    "defects": [
+     "SCH: identical to P (unwired, upside-down GND, reversed flow, overlapping labels)",
+     "PCB: no front copper pour; top GND is a single wide trace with stitching vias",
+     "PCB: 'C_BOOT' silk text sits over the FB trace and the C_OUT silk outline, far from the actual C_BOOT",
+     "PCB: 'L1' silk text overlaps the U1 pin-1 dot and a via",
+     "PCB: front FB/5V sense trace and back VIN trace run along the top edge with very little copper-to-edge clearance (likely below JLC 0.3 mm)",
+     "PCB: C_BOOT to SW is a long thin trace down under L1 to its far pad",
+     "PCB: only 2 mounting holes (bottom), none at top",
+     "PCB: refdes missing for U1, C_OUT1/2, R_EN, R_FB_TOP/BOT"
+    ]
+   },
+   {
+    "id": "U",
+    "schematic_1to5": 4,
+    "layout_1to5": 2,
+    "schematic_reasons": "Good wired schematic, very close in style to Q. VIN wired from J_IN through C_IN2/C_IN1/R_EN to U1, a single GND bus with one label, C_BOOT between the BOOT label and the SW node, and divider plus caps on the output. Clean left-to-right flow and useful notes. Minor: U1's GND/SW/BOOT/EN/FB pins are stub labels, power nets are labels rather than symbols, and the SW note floats above the title.",
+    "layout_reasons": "Hot loop is tight, but the SW node escapes U1 through vias between the C_IN pads onto a back-layer copper island and back up to L1. That adds via inductance to the switch node and cuts the GND plane directly under the power stage. The 5V sense trace loops round the whole board perimeter next to L1. There's a large unpoured area under/around L1, no refdes and no mounting holes.",
+    "defects": [
+     "SCH: U1 pins mostly as labels; VIN/GND/5V/EN/FB as global labels instead of power symbols",
+     "SCH: SW requirement note placed above the title, disconnected from the SW node",
+     "PCB: SW node routed through vias to a back-layer island and back to L1, putting a high-dv/dt island in the GND plane under the hot loop",
+     "PCB: SW vias squeezed between the C_IN1 pads: tight clearance, and they split the cap's VIN/GND pads",
+     "PCB: 5V feedback sense trace runs around the top/left board perimeter past L1 (~60 mm, noise pickup)",
+     "PCB: large unpoured front region inside/around the L1 footprint and along the left edge",
+     "PCB: no reference designators on front silk; C_IN silk ticks cross the via column",
+     "PCB: no mounting holes; ragged pour notch at the top-right corner"
+    ]
+   }
+  ],
+  "ranking_best_to_worst": [
+   "Q",
+   "R",
+   "S",
+   "U",
+   "P",
+   "T"
+  ],
+  "guessed_tool_styles": "Yes, styles were clearly tellable apart. P and T share the exact same unwired, corner-crammed schematic (identical file) and the same PCB look ('DOT = +' polarity text, square-framed mounting holes, sparse silk), so they come from one flow at two maturity levels. Q, R and U share a wired schematic style (blue title/equation/requirement notes, GND bus, global labels), with R arranging U1's pins for flow. S is a label-heavy block style that leaves U1 isolated. On layout, Q/R/S share a look: full pours, fiducials, rounded outlines, big connector labels. U adds back-silk labelling and a back-layer SW island."
+ },
+ "panel:buck-smps": {
+  "board": "12 V to 5 V / 2 A TPS54202 (SOT-23-6) synchronous buck, 2-layer JLC; variants P,Q,R,S,T,U reviewed from schematic.png, pcb_front.png, pcb_copper.png and pcb_back.png only. Zoom crops are in /private/tmp/claude-501/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/scratchpad/h2h-verify/pe-reviewer/. One circuit issue is shared by all six: R_EN is 100k to 12 V with no resistor to GND, so EN can exceed its rating (TPS54202 EN abs max is about 7 V). Only Q's schematic flags it. It is not scored against any variant.",
+  "variants": [
+   {
+    "id": "P",
+    "schematic_1to5": 2,
+    "layout_1to5": 3,
+    "schematic_reasons": "No title, no notes, no wires. Every part is connected only by floating net labels and power flags. Everything is packed into the top-left corner of the A4 sheet. You cannot see the power flow (J_IN to C_IN to U1 to L1 to C_OUT to J_OUT) or the hot loop without tracing the labels by hand.",
+    "layout_reasons": "Input hot loop is acceptable: C_IN1/C_IN2 sit right of U1, the VIN pin goes about 2 mm to C_IN, and GND closes through the top pour between the U1 pin rows (loop about 3-4 mm). The switch node is short (U1 pin 2 down to the L1 pad). Top GND pour plus a solid bottom GND plane, with plenty of stitching vias. Weak points: the C_BOOT SW return is long, the bottom plane is cut by a long trace, and the silkscreen in the centre is cluttered.",
+    "defects": [
+     "Schematic: L1, C_BOOT and both C_IN look unconnected (label-only; C_IN2 is drawn horizontally with VIN and GND flags floating nearby)",
+     "Schematic: three PWR_FLAG symbols clutter the power path; no title block or design notes",
+     "Layout: the C_BOOT SW-side trace loops from C_BOOT (left of U1) down and around to the L1 SW pad, about 8-10 mm, much longer than needed",
+     "Layout: a bottom-layer trace from the R_EN via to J_IN pin 1 runs about 15 mm along the top of the board and slots the bottom GND plane",
+     "Layout: the 5V sense trace from R_FB_TOP runs a long diagonal across the board to C_OUT1",
+     "Silkscreen: C_BOOT, R_EN and C_OUT1 refdes overlap each other and the part outlines; C_IN1/C_IN2 text crosses the J_IN outline; the J_OUT pin-1 dot sits on the output trace",
+     "Output trace from C_OUT1 to J_OUT is only about 0.6-0.7 mm wide, marginal for 2 A on 1 oz copper"
+    ]
+   },
+   {
+    "id": "Q",
+    "schematic_1to5": 5,
+    "layout_1to5": 4,
+    "schematic_reasons": "Fully wired left to right in signal-flow order, with a GND return bus and a title. The notes give the Vout calculation, ripple, current paths and the hot loop, and they flag the EN abs-max issue. Mounting holes and fiducials are drawn. Only U1's GND/SW/EN/FB pins use labels. Clearly the most readable.",
+    "layout_reasons": "Excellent input loop: C_IN1 straddles the SW trace right beside U1, so the VIN pin goes about 1 mm to C_IN1 and the GND pin about 1 mm to C_IN1's other pad. C_BOOT is right at pin 6 with a short return to SW. L1 sits directly beside U1. Output caps are at the L1 output with a via row, then a short wide path to J_OUT. Full top and bottom GND. Points against it: a long top-layer 5V sense loop and a roundabout VIN feed.",
+    "defects": [
+     "The 5V sense trace from C_OUT1 to R_FB_TOP runs around the whole switching area along the bottom edge on top copper (about 40 mm). It splits the top pour and is a large loop.",
+     "VIN from J_IN goes the long way over the top of the U1 area to C_IN2 (about 15 mm). Harmless because C_IN is local, but it wastes copper.",
+     "Silkscreen: J_IN text overlaps C_IN2 text; J_OUT text sits on the L1 outline and C_OUT pads area",
+     "The large M3 holes take up much of a small board and sit close to the connectors"
+    ]
+   },
+   {
+    "id": "R",
+    "schematic_1to5": 4,
+    "layout_1to5": 5,
+    "schematic_reasons": "Wired, flows left to right, with a title giving fsw, copper weight and branch currents, plus notes on the hot loop, SW and the Kelvin tap. GND uses per-part labels instead of a bus, and BOOT/SW/FB are linked by labels. Minor comments only.",
+    "layout_reasons": "The tightest power stage of the six (board about 18 x 20 mm). C_IN1 and C_IN2 stack directly above U1 pins 3 (VIN) and 1 (GND), so the hot loop is about 1-2 mm. The SW copper is a compact pour of about 5 mm from pin 2 to L1. C_BOOT is right below pin 6 with a short diagonal to SW. The FB divider is at pin 4 with a Kelvin tap from C_OUT1. Output caps sit between L1 and J_OUT with a via row. Solid bottom GND, many stitching vias, and clear 12V/GND/5V/GND silk at the connectors.",
+    "defects": [
+     "No component reference designators on the silkscreen (assembly and debug documentation gap)",
+     "A short bottom-layer EN jumper (via to via) cuts the bottom GND plane directly under U1",
+     "The L1 silk outline runs over the SW and C_BOOT copper and comes within about 1 mm of U1's pads",
+     "Three mounting holes in an asymmetric pattern"
+    ]
+   },
+   {
+    "id": "S",
+    "schematic_1to5": 3,
+    "layout_1to5": 4,
+    "schematic_reasons": "Has a title and notes, and the input and output networks are wired. But U1 and C_BOOT are islands connected only by labels in the middle of the sheet, so you cannot trace the regulator core by eye.",
+    "layout_reasons": "Excellent input loop: C_IN1 lies right under U1 pins 1 and 3 (about 1 mm), and C_IN2 sits on the VIN feed. The SW pour runs from pin 2 between the pin rows to L1 (about 4 mm). C_BOOT bridges pin 6 to the L1 SW pad. Top and bottom GND. Main comment: the output caps are about 10 mm from L1, reached by a diagonal trace, instead of sitting at the L1 output.",
+    "defects": [
+     "C_OUT1/C_OUT2 are at the top centre, about 10 mm from L1 (far left) along an approximately 1.1 mm diagonal trace. The output-cap ground return to U1 GND is therefore loose.",
+     "L1 is placed at the far left, away from the connectors, so both power paths are longer than needed",
+     "EN goes to the bottom layer through a diagonal jumper that slots the bottom plane beside U1",
+     "A large unpoured clearance void around U1 and the FB/EN parts reduces local GND copper",
+     "Three mounting holes in an asymmetric pattern; no refdes on silk"
+    ]
+   },
+   {
+    "id": "T",
+    "schematic_1to5": 2,
+    "layout_1to5": 3,
+    "schematic_reasons": "Identical to P: no title, no wires, parts joined only by labels and PWR_FLAGs, crammed into one corner. Same readability problems.",
+    "layout_reasons": "Thick top traces, a sensible order (C_OUT right at the L1 output and J_OUT; C_IN on the VIN path) and short SW and C_BOOT links. There is no top-layer GND pour at all: the GND return relies on a top trace between the U1 pin rows plus vias to the bottom plane, giving less thermal copper and weaker shielding. A back-layer EN trace hugs the board edge.",
+    "defects": [
+     "No top GND pour; the U1 GND pin has only a trace and vias for heat and return current",
+     "The hot-loop GND side closes through a trace run between the two U1 pin rows instead of a pour",
+     "The bottom-layer EN-to-VIN trace runs about 0.3 mm from the top board edge for about 12 mm (edge-clearance DRC risk), and the bottom plane is notched at the edge",
+     "Silkscreen: the C_BOOT refdes is far from C_BOOT (printed over the C_OUT area and the J_OUT outline); the L1 refdes overlaps a via and U1; the J_OUT pin-1 dot sits at the board edge",
+     "The 5V sense trace runs a long way over the top of the board"
+    ]
+   },
+   {
+    "id": "U",
+    "schematic_1to5": 4,
+    "layout_1to5": 3,
+    "schematic_reasons": "Wired, with a common GND bus, a title and notes (input/output current paths, Kelvin sense, Vout). U1's GND/SW/EN/FB/BOOT pins are label-connected, but the C_BOOT-to-SW link is drawn. Readable, with minor comments.",
+    "layout_reasons": "Good input loop: C_IN1 sits right under U1 pins 1 and 3 (about 1 mm), with C_IN2 behind it. But the switch node hops to the bottom layer: U1 pin 2 goes through 2 vias to a bottom-layer SW island, then 2 more vias up to the L1 pad. That adds via inductance, doubles the switching area, and cuts the bottom GND plane right between the input and output caps. A long 5V sense trace runs around the board perimeter. Connectors share one edge with clear +/- silk.",
+    "defects": [
+     "The SW node is routed through 4 vias and a bottom-layer copper island (about 5 x 1.6 mm) between U1 pin 2 and L1. This creates high-dV/dt copper on the GND-plane layer and slots the return plane under the power stage.",
+     "The 5V Kelvin sense trace from C_OUT1 runs about 35 mm around the top and left board edges on top copper, beside L1",
+     "The large top-layer void under L1 (intentional keepout) plus the sense trace isolates the left edge strip of the top pour",
+     "The 5V output trace from L1 to C_OUT to J_OUT is about 1 mm, adequate but narrow next to the available space",
+     "No mounting holes; no refdes on silk"
+    ]
+   }
+  ],
+  "ranking_best_to_worst": [
+   "R",
+   "Q",
+   "S",
+   "U",
+   "P",
+   "T"
+  ],
+  "guessed_tool_styles": "Yes, there were two clear families. (1) P and T: identical scattered, label-only schematics with PWR_FLAGs and no title, plus square-keepout mounting pads and \"DOT = +\" style connector silk. (2) Q, R, S and U: wired schematics with a title line and design notes about hot loop, SW and Kelvin sense in the same wording, and round plated holes with polygon pours. Within family 2, the layouts differed (placement and SW routing), so the panel was only partly blind."
+ },
+ "buck-standards": "Six buck boards: every current path re-scored under five sizing rules, plus the switch-node span check\n\nThe verdict depends on which rule is used, for both the current widths and the 6 mm switch-node span.\n- **Harness rule (IPC-2152 at 10 C, no plane):** every board fails SW, and the pcbc arm looks worst because both of its boards also fail 5V.\n- **IPC-2221 at 10 C, IPC-2152 at 20 C, or pcbc's compiled limit:** only the kicad arm fails, on SW in both runs. limits and pcbc pass everything.\n- **IPC-2221 at 20 C:** every path on every board passes; kicad's SW passes only on the measurement tolerance.\n\nAll six narrowest values match the harness JSON (I reproduced them with the judge's own raster on each board's refilled copy).\n\n**Required width (35 \u00b5m copper, external layer)**\n\n| Rule | 2 A (SW, 5V) | 1.36 A (VIN) |\n|---|---|---|\n| IPC-2221, 10 C | 0.7814 | 0.4591 |\n| IPC-2221, 20 C | 0.5131 | 0.3014 |\n| IPC-2152 no plane, 10 C | 1.0055 | 0.4995 |\n| IPC-2152 no plane, 20 C | 0.5506 | 0.2786 |\n| pcbc compiled, F.Cu | 0.781 | 0.459 |\n| pcbc compiled, B.Cu | 1.09 | 0.541 |\n\nAt 20 C and 1.36 A, IPC-2221 is the stricter of the two IPC rules (0.301 vs 0.279).\n\n**Formulas and sources**\n- **IPC-2221:** I = k\u00b7\u0394T^0.44\u00b7A^0.725, with A in mil\u00b2, k = 0.048 external (0.024 internal). This is the closed-form fit of IPC-2221B \u00a76.2, Fig. 6-4. The harness cites smps.us/pcb-calculator and 4pcb trace-width-calculator for it (`judgelib/physics.py` `SOURCES`).\n- **IPC-2152:** the standard publishes charts only, no formula. The formula used is a third-party least-squares fit to Fig. 5-2 (no plane, still air), from smps.us: A = (117.555\u00b7\u0394T^-0.913 + 1.15)\u00b7I^(0.84\u00b7\u0394T^-0.108 + 1.159). I checked the fit's stated example: 10 A at 20 C gives 513.09 mil\u00b2 (chart: 500).\n- **Width:** A \u00f7 1.378 mil (35 \u00b5m), converted to mm.\n- **pcbc:** taken from `limits-r1/in/limits/limits.md` (pcbc b6576e4), at its default 10 C rise.\n  - The F.Cu number assumes a GND pour on B.Cu. pcbc applies IPC-2152 \u00d7 board factor 1.092 \u00d7 plane factor 0.593, which gives 0.646 mm. That is below the IPC-2221 width (0.781), so the IPC-2221 width is used.\n  - The B.Cu number is IPC-2152 with no plane: 1.09, which is the harness value \u00d7 1.092 to within about 1%.\n  - I could not check the 0.593 and 1.092 factors against IPC-2152 itself.\n- **pcbc's F.Cu values apply here:** all six boards have a filled GND pour on B.Cu, and every bottleneck is on F.Cu.\n\n**How width is measured.** The harness takes the narrowest copper on the widest route between the stations' pads, from a 0.01 mm raster (a distance-transform width). It reads about +0.015 mm on straight tracks and about \u22120.01 mm on 45\u00b0 tracks. Its pass rule is measured + 0.02 \u2265 required. \"P\\*\" below means it passes by that rule but the drawn track width is under the requirement.\n\n**Per path** (narrowest in mm, drawn track width in brackets): IPC-2221 10 C / IPC-2221 20 C / IPC-2152 10 C / IPC-2152 20 C / pcbc\n\nSW, 2 A (U1.SW\u2192L1.1):\n\n| Board | Measured | Result |\n|---|---|---|\n| kicad-r1 | 0.515 [0.50] | F / P\\* (0.500 < 0.513) / F / F / F |\n| kicad-r2 | 0.515 [0.50 F.Cu; goes F\u2192B\u2192F through 2 + 2 vias, 0.3 mm drill] | F / P\\* / F / F / F |\n| limits-r1 | 0.801 [0.80, 45\u00b0] | P / P / F / P / P |\n| limits-r2 | 0.801 [0.80] | P / P / F / P / P |\n| pcbc-r1 | 0.889 [0.90, 45\u00b0] | P / P / F / P / P |\n| pcbc-r2 | 0.795 [0.781] | P (0.781 vs 0.7814 is rounding) / P / F / P / P |\n\n- kicad-r2's vias carry 0.738 A each at 10 C, so 1.48 A for two: they fail. At 20 C they carry 1.001 A each, so 2.002 A: a bare pass.\n- pcbc's compile asks for 0.6/0.3 mm vias, 3 per layer change in its table and 4 in its report text. kicad-r2's 2 fails either way.\n\n5V, 2 A (L1.2\u2192C_OUT1.1\u2192J_OUT.1):\n\n| Board | Measured | Result |\n|---|---|---|\n| kicad-r1 | 1.015 [1.0] | P / P / P\\* (1.000 < 1.0055) / P / P |\n| kicad-r2 | 1.015 [1.0] | P / P / P\\* / P / P |\n| limits-r1 | 1.215 [1.2] | P on all five |\n| limits-r2 | 0.999 [1.0] | P / P / P\\* / P / P |\n| pcbc-r1 | 0.886 [0.90, 45\u00b0, leg C_OUT1\u2192J_OUT; the other leg is 1.215] | P / P / F / P / P |\n| pcbc-r2 | 0.773 [0.781 at 45\u00b0; the low reading is a raster effect] | P\\* / P / F / P / P\\* |\n\nOn pcbc-r2 a 0.75 mm 5V track exists, but it is not on the widest route.\n\nVIN, 1.36 A: the narrowest copper is on the C_IN1.1\u2192U1.VIN leg on every board, and every board passes all five rules.\n\n| Board | Narrowest |\n|---|---|\n| kicad-r1 | 0.515 [0.5] |\n| kicad-r2 | 0.815 |\n| limits-r1 | 0.535 |\n| limits-r2 | 0.515 [0.5] |\n| pcbc-r1 | 0.675 |\n| pcbc-r2 | 0.605 |\n\n**Failing current paths per board**\n\n| Board | IPC-2221 10 C | IPC-2221 20 C | IPC-2152 10 C (harness) | IPC-2152 20 C | pcbc |\n|---|---|---|---|---|---|\n| kicad-r1 | 1 | 0 | 1 | 1 | 1 |\n| kicad-r2 | 1 + vias | 0 | 1 + vias | 1 | 1 + via count |\n| limits-r1 | 0 | 0 | 1 | 0 | 0 |\n| limits-r2 | 0 | 0 | 1 | 0 | 0 |\n| pcbc-r1 | 0 | 0 | 2 | 0 | 0 |\n| pcbc-r2 | 0 | 0 | 2 | 0 | 0 |\n\n**Switch-node span (6 mm).** The harness reported `routed_span_mm`: the convex-hull diameter of SW's pad centres plus all routed SW copper (tracks with their round ends, vias, zone fill), from `reqs.check_switch_node`. Pass if \u2264 6. SPEC says the 6 mm is a placement budget on how far apart SW's pads sit, \"pad-to-pad, straight line\", not a routed length.\n\npcbc's own check (`route_checks.check_airwires`) is different again. It sums a minimum spanning tree over the gaps between pad bounding boxes, edge to edge, and compares the sum to 6. `limits.md` calls this \"pad span max\". I reimplemented it rather than running pcbc, so treat that column as approximate.\n\n| Board | Harness routed span | Pad-centre span | pcbc edge-to-edge tree | Copper diameter | U1.2\u2013L1.1 centres |\n|---|---|---|---|---|---|\n| kicad-r1 | 5.995 P | 5.647 P | 3.96 P | 7.93 F | 3.94 |\n| kicad-r2 | 6.582 **F** | 4.075 P | 2.33 P | 7.05 F | 3.66 |\n| limits-r1 | 5.913 P | 5.521 P | 6.23 **F** | 8.04 F | 5.52 |\n| limits-r2 | 5.815 P | 5.033 P | 3.25 P | 7.27 F | 5.03 |\n| pcbc-r1 | 7.871 **F** | 7.296 **F** | 4.81 P | 9.82 F | 4.16 |\n| pcbc-r2 | 7.971 **F** | 7.502 **F** | 5.13 P | 10.01 F | 4.55 |\n\n- The pcbc boards' pad-centre span is set by C_BOOT.2 to L1.1, the boot-cap branch, not the power path.\n- Under pcbc's own measure the result flips: limits-r1 fails and both pcbc boards pass.\n- kicad-r2 fails only on the harness's routed-copper measure.\n- kicad-r1 passes the harness measure by 0.005 mm.\n\n**What changes depending on the rule**\n1. **SW:** the harness's IPC-2152 at 10 C fails all six, so SW tells the arms apart under no rule the harness used. Under IPC-2221 at 10 C, IPC-2152 at 20 C, or pcbc's limit, kicad is the only failing arm, because it drew a 0.5 mm track. Under IPC-2221 at 20 C nothing fails.\n2. **5V:** the pcbc arm's 5V failures exist only under IPC-2152 at 10 C. Its tracks are 0.9 and 0.781 mm, sized by its own IPC-2221-over-a-pour rule. Under every other rule its 5V passes; on pcbc-r2 only within tolerance, since the drawn 0.781 equals the limit.\n3. **Ranking:**\n   - The harness ranks kicad = limits (1 failure each) ahead of pcbc (2).\n   - IPC-2221 at 10 C, IPC-2152 at 20 C and pcbc's limit all rank limits = pcbc (0) ahead of kicad (1).\n   - IPC-2221 at 20 C ties all three.\n4. **The harness ignores the B.Cu pour.** Its IPC-2152 is the no-plane chart, but every board has a B.Cu GND pour. That makes it the most conservative of the five rules, and it is the only one that separates pcbc from limits.\n5. **Switch-node span:**\n   - Harness measure: pcbc's two boards and kicad-r2 fail.\n   - Pad-centre span: only pcbc's boards fail.\n   - pcbc's own measure: only limits-r1 fails.\n   - Copper extent: all six fail.\n\n   No arm keeps the same span result across the measures.\n\nFiles are in `/private/tmp/claude-501/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/scratchpad/h2h-verify/standards/`:\n- `legs.py`\n- `legs_kicad-r1_kicad-r2_limits-r1_limits-r2_pcbc-r1_pcbc-r2.json`\n- `probe.py`\n- `sw.py`\n- `mst.py`\n- `dump.py`\n\nNo processes are left running.",
+ "panel:c3_usb-review": {
+  "board": "c3_usb (ESP32-C3-MINI-1 + USB-C + AP2112K LDO + USBLC6 ESD, 2-layer)",
+  "variants": [
+   {
+    "id": "P",
+    "schematic_1to5": 2,
+    "layout_1to5": 3,
+    "schematic_reasons": "Grouped into titled functional blocks (USB-C, ESD, LDO, reset, boot, LED, decoupling) in a sensible left-to-right order. But every net is a global label with no wires and no power symbols, and several reference and value texts sit on top of each other, so values cannot be read.",
+    "layout_reasons": "GND pour on both layers with stitching and a via grid under the module's exposed pad. The antenna overhangs the top edge. The USB path runs J1 -> U3 -> module, short and on the front layer, with one short jumper on the back. Two mounting holes. Let down by the USB-C placement and by silk labels placed away from the parts they name.",
+    "defects": [
+     "Schematic: R_CC1/R_CC2 reference and the 5.1k value overlap ('R5C1k2' smear, centre-left)",
+     "Schematic: C_EN reference overlaps its value (reset block, 'C1DN')",
+     "Schematic: C_VBUS_HF and C_3V3_HF references overlap the C_VBUS/C_3V3 values (bottom-left and bottom-centre)",
+     "Schematic: section titles 'Boot (IO9)' and 'Status LED' collide with the SW_RST/SW_BOOT value text above them",
+     "Schematic: switch symbols show doubled pin numbers (1/2 drawn twice)",
+     "Schematic: J1 pin numbers (A1B12, A4B9, B4A9) run into the pin names",
+     "Schematic: GND/3V3/VBUS drawn as global labels rather than power symbols; no wires anywhere",
+     "PCB: J1 sits against the right board edge; the right-hand slotted THT pads' clearance is cut by the edge (notches in the pour at the right edge, bottom-right)",
+     "PCB: 'BOOT' silk label is far below the BOOT switch; 'LED' label is not next to D1",
+     "PCB: no reference designators on silk"
+    ]
+   },
+   {
+    "id": "Q",
+    "schematic_1to5": 1,
+    "layout_1to5": 2,
+    "schematic_reasons": "Uses power symbols and dashed functional frames, which is the right idea. But most power symbols, PWR_FLAGs and net labels float near pins with no visible wire. The LDO pins have no wires at all, and the whole drawing is crammed small into the top-left of the sheet. A reviewer cannot confirm connectivity by eye.",
+    "layout_reasons": "No copper pour on the front layer. The back GND plane is cut by several long traces, including under the USB/ESD area. The silk reference designators are oversized and printed over pads, traces and vias. Placement is reasonable (ESD between J1 and module, antenna overhangs), and there are two mounting holes, but they have odd square keepouts on the back.",
+    "defects": [
+     "Schematic: U2 VIN/GND/EN pins have no wires; nearby GND and VBUS symbols float (LDO frame, top)",
+     "Schematic: C_VBUS and C_3V3 tops go to a PWR_FLAG only; no VBUS/3V3 symbol is visibly attached",
+     "Schematic: C_MCU 10uF bottom and the nearby GND symbol are not joined (bottom of MCU frame)",
+     "Schematic: SW_RST pin 1 is not wired to EN; its GND symbol floats",
+     "Schematic: J1 CC1/CC2/USB_DP/USB_DN local labels sit off the pin ends with no wire; R_CC2 top is unconnected",
+     "Schematic: U3 labels and GND/VBUS symbols float beside the pins",
+     "Schematic: drawing occupies about 50% of the sheet's top-left; text is very small",
+     "PCB: front layer has no ground pour",
+     "PCB: 'SW_RST', 'J1', 'U3', 'R_LED', 'C_EN' silk text overlaps pads, vias and traces",
+     "PCB: the back GND plane is sliced by long traces near J1/U3 (bottom-centre)",
+     "PCB: a via sits on the U1 pin-1 silk marker (top-left of module)"
+    ]
+   },
+   {
+    "id": "R",
+    "schematic_1to5": 1,
+    "layout_1to5": 2,
+    "schematic_reasons": "Same approach as Q at a larger scale: power symbols and frames, but the labels and symbols are mostly not visibly attached. The LDO and decoupling caps look disconnected, so connectivity cannot be confirmed from the drawing.",
+    "layout_reasons": "No front pour. A long power trace on the back runs vertically under the module area and slices the GND plane. More back-layer jumpers sit near the USB connector. Silk reference designators overlap parts. Only one mounting hole.",
+    "defects": [
+     "Schematic: U2 pins 1-3 and 5 have no wires; VOUT is not visibly tied to 3V3 (U2 frame, top)",
+     "Schematic: C_MCU and C_MCU_HF tops are unconnected (U2 frame, right)",
+     "Schematic: GND/VBUS symbols float next to U2 and J1; VBUS symbol drawn pointing down",
+     "Schematic: CC1/CC2/USB_* labels float off the J1 pins; R_CC2 is not connected to anything visible",
+     "Schematic: frame titles are part numbers ('U2 AP2112K-3.3TRG1') rather than functions",
+     "PCB: no front copper pour",
+     "PCB: a long back-layer trace from the U2 area up under the module cuts the GND plane (back, left-centre)",
+     "PCB: four back-layer jumpers sit around J1/U3 and fragment the reference plane under the USB pair",
+     "PCB: 'U3' silk is over the ESD pads/vias; 'C_3V3_HF' and 'C_3V3' are huge rotated text over the LDO area; 'C_MCU' crowds the module",
+     "PCB: only one mounting hole (bottom-left)"
+    ]
+   },
+   {
+    "id": "S",
+    "schematic_1to5": 3,
+    "layout_1to5": 4,
+    "schematic_reasons": "Clean and free of overlaps, with three framed and titled functional blocks and useful notes. But every passive stands alone with global labels on both ends: no wires, no power symbols, nothing to read signal flow from. The MCU frame is mostly empty space with the module pushed to the far right.",
+    "layout_reasons": "Solid GND pour on both layers, a stitching row down the right edge and a via grid under the exposed pad. The antenna overhangs the top edge. J1 -> U3 -> module is short and the back has only one short jumper. Three mounting holes. Only minor comments: the USB pair takes a detour round the right side, and the board is taller than it needs to be.",
+    "defects": [
+     "Schematic: every net, including GND/3V3, is a global label; no wires or power symbols",
+     "Schematic: large unused area in the MCU frame; U1 is about 1300 px away from its reset/boot parts",
+     "Schematic: switch symbols show doubled pin numbers",
+     "Schematic: J1 pin-number text overlaps the pin names",
+     "PCB: USB D+/D- loop out to the right edge and back up to U1 pins 26/27 (longer than needed)",
+     "PCB: no reference designators on silk apart from RST/BOOT"
+    ]
+   },
+   {
+    "id": "T",
+    "schematic_1to5": 3,
+    "layout_1to5": 4,
+    "schematic_reasons": "Same style as S but more compact and better arranged. Three framed blocks with function titles and per-block notes (decoupling, reset, boot strap), and no overlapping text. Still all global labels with no wires or power symbols, so subcircuits do not read as circuits.",
+    "layout_reasons": "Solid pour on both layers, edge stitching and an exposed-pad via grid. The antenna overhangs the top. ESD sits right at J1, the USB pair runs to the module on the front, and the back has one jumper. Silk is clean and readable. No mounting holes.",
+    "defects": [
+     "Schematic: every net is a global label; GND/3V3 are not power symbols",
+     "Schematic: switch symbols show doubled pin numbers",
+     "Schematic: J1 pin-number text overlaps the pin names",
+     "Schematic: some notes ('CC1, CC2: 5.1k to GND') run into the frame edge",
+     "PCB: no mounting holes",
+     "PCB: board is longer than needed; empty lower-left area used only for a silk title"
+    ]
+   },
+   {
+    "id": "U",
+    "schematic_1to5": 4,
+    "layout_1to5": 3,
+    "schematic_reasons": "The most readable. Reset, boot and LED subcircuits are drawn with real wires and junctions (pull-up, switch and RC at one node). Functional titles and notes, no overlapping text, and a sensible left-to-right arrangement with the module on the right. Minor comments: GND/3V3 are global labels instead of power symbols, and the LDO and USB blocks are still label-only.",
+    "layout_reasons": "Compact square board with solid pours on both layers, a via grid and good stitching. J1 -> U3 -> module path is short, and the back has only a small jumper. But the LED silkscreen overlaps the RST switch pad and a neighbouring 0402 pad, there are no mounting holes, and the module sits right at the top edge.",
+    "defects": [
+     "Schematic: GND/3V3/VBUS drawn as global labels rather than power symbols",
+     "Schematic: LDO and USB-C/ESD blocks are label-only with no wires",
+     "Schematic: switch symbols show doubled pin numbers; J1 pin numbers overlap the pin names",
+     "PCB: D1 silk outline is printed over the right pad of SW_RST and over the adjacent 0402 pad (centre, below module)",
+     "PCB: no mounting holes",
+     "PCB: U1 pads sit right at the top board edge; antenna overhang/keepout not visible in the render",
+     "PCB: 'RST' label is rotated and placed away from its switch"
+    ]
+   }
+  ],
+  "ranking_best_to_worst": [
+   "T",
+   "U",
+   "S",
+   "P",
+   "R",
+   "Q"
+  ],
+  "guessed_tool_styles": "Yes, there were clearly three style families. Q and R share one style: dashed frames, power symbols and PWR_FLAGs, labels floating off pins, no front pour, big silk reference designators. S and T share another: framed blocks, a global label on every passive pin, blue notes. P and U are a third: blue block titles, global labels (U adds wires). S, T, U and P also share a layout look (both-side pour, exposed-pad via grid, 'c3_usb' silk), so the panel was only partly blind."
+ },
+ "panel:c3_usb-smps": {
+  "board": "c3_usb (ESP32-C3-MINI-1 + USB-C + AP2112K LDO + USBLC6 ESD, 2-layer)",
+  "variants": [
+   {
+    "id": "P",
+    "schematic_1to5": 3,
+    "layout_1to5": 4,
+    "schematic_reasons": "Functional blocks with descriptive titles, and every net label is attached to a pin end, so connectivity is unambiguous. Several refdes and value strings overlap and are unreadable. Nothing is drawn as a circuit: the EN RC, BOOT strap and LED are scattered label-to-label fragments.",
+    "layout_reasons": "GND pour on both layers with good stitching. Module EP has about 21 vias. The antenna overhangs the top edge. ESD sits flow-through between J1 and the module. LDO in/out caps sit right at the SOT-23-5 pins. Only one short back-layer jumper for the A/B D+/D- crossover, so the bottom plane is nearly unbroken. Minor DFM and silkscreen comments only.",
+    "defects": [
+     "Schematic: C_EN refdes and value overprint each other ('C10N'), near reset block centre",
+     "Schematic: R_CC2 refdes overlaps the 5.1k value of R_CC1/R_CC2",
+     "Schematic: C_VBUS_HF, C_3V3_HF and C_MCU_HF refdes overprinted by the 10uF cap labels (bottom row)",
+     "Schematic: B3U switch pin numbers drawn twice ('1 -1- -2- 2')",
+     "Layout: USB-C sits hard against the right board edge. The right shell slot annular rings are about 0.2-0.3 mm from the outline and the pour is notched around them; edge clearance is marginal for JLC",
+     "Layout: 3V3 runs as a long trace down the far-left board edge from the LDO to module pin 3",
+     "Layout: D+/D- legs take slightly different paths up the module's right side (not tightly coupled), acceptable at FS",
+     "Layout: the floating 'LED' silk text is ambiguous about which part it labels; it sits between R_LED/D1 and traces",
+     "Layout: top pour runs flush to the board edge beside the overhanging antenna (minor RF keep-out nit)"
+    ]
+   },
+   {
+    "id": "Q",
+    "schematic_1to5": 2,
+    "layout_1to5": 2,
+    "schematic_reasons": "Uses power symbols and labels that visually float next to pins rather than on them, so the sheet reads as unconnected. Power symbols are rotated wrongly. Decoupling caps are stacked so that the symbols collide. Three dashed frames are good intent, but the text is tiny on a mostly empty sheet.",
+    "layout_reasons": "No top-layer pour: module EP pads are tied by thin top traces with only 9 vias, and all GND returns go through single vias. The bottom GND plane is slotted by several long traces, including under the USB connector and ESD region where D+/D- run. Large refdes silk lands on pads, traces and other parts. Thick 3V3 trace and the antenna overhang are fine.",
+    "defects": [
+     "Schematic: LDO U2 pins 1-3 have no wires; GND and VBUS symbols float beside the pins, and VBUS is drawn upside down below the frame",
+     "Schematic: J1 USB_DN/USB_DP/CC labels float in free space next to the pins instead of on the pin ends",
+     "Schematic: GND symbols at J1 are drawn pointing up (inverted)",
+     "Schematic: C_MCU's lower pin lands on C_MCU_HF's 3V3 symbol and its GND symbol floats off to the side; reads as 3V3-to-3V3",
+     "Schematic: U3 GND and VBUS symbols are detached from pins 2 and 5",
+     "Layout: no top copper pour; EP has only 9 vias and thin trace interconnect between the EP sub-pads",
+     "Layout: the back plane is cut by about 5 traces, two of which run under J1/U3 directly beneath the D+/D- path (return-path slot)",
+     "Layout: 'J1' silk text is printed over U3 pins and USB traces, and 'U3' over traces",
+     "Layout: 'SW_RST', 'R_EN', 'C_EN', 'R_LED' and 'C_MCU' silk text overlaps parts and pads; much will be clipped by fab",
+     "Layout: D+/D- run as thin, widely separated single traces from U3 up the module's right side"
+    ]
+   },
+   {
+    "id": "R",
+    "schematic_1to5": 2,
+    "layout_1to5": 2,
+    "schematic_reasons": "Same floating-symbol style as Q: labels and power symbols sit near the pins but not on them. All five module/regulator decoupling caps are lined up in the LDO frame, away from the module they decouple. Several caps show only a GND symbol and no visible top-net connection.",
+    "layout_reasons": "No top pour. A long 3V3 trace runs on the back layer from module pin 3 down roughly half the board height, splitting the GND plane under the module and LDO area. Several more back traces cut the plane right under U3/J1 where D+/D- run. Only 9 EP vias. Silk refdes text is oversized and overlaps. Only one mounting hole. The D+/D- pair itself is reasonably coupled on top.",
+    "defects": [
+     "Schematic: C_MCU, C_MCU_HF and C_3V3_HF have only GND symbols with no 3V3 connection shown (top pins unconnected visually)",
+     "Schematic: module decoupling (C_MCU/C_MCU_HF) is placed in the LDO frame instead of next to U1",
+     "Schematic: J1 and U3 net labels float off the pins; GND symbols at J1 are inverted",
+     "Schematic: LDO pins 1-3 have no wires; VBUS/GND symbols float, and VBUS points down below the part",
+     "Layout: a long 3V3 trace on B.Cu runs from about the module pin 3 via down to the LDO, slicing the bottom GND plane for about 35% of the board height",
+     "Layout: 4-5 back-layer jumpers in the U2/U3/J1 area; one runs directly under the D+/D- segment between U3 and J1",
+     "Layout: no top pour; module EP stitched with only 9 vias",
+     "Layout: 'U3' silk is printed over traces and vias; 'C_3V3_HF', 'C_3V3' and 'R_CC2' text is oversized and crowds or overlaps parts",
+     "Layout: single mounting hole (bottom-left) makes mechanical fixing asymmetric"
+    ]
+   },
+   {
+    "id": "S",
+    "schematic_1to5": 4,
+    "layout_1to5": 3,
+    "schematic_reasons": "Three titled dashed frames, all labels attached to pin ends, GND bus with junction dots on the module, and useful notes (USB pair, current paths, EP thermal). It loses a point because the MCU frame is mostly empty with the module isolated at the far right, and parts are placed on a grid as fragments rather than drawn as circuits.",
+    "layout_reasons": "Good fundamentals: pours on both layers, a stitching-via fence along the right edge, 21 EP vias, flow-through ESD, LDO caps tight to the pins, nearly unbroken bottom plane (one short crossover jumper), three mounting holes. The USB pair detours a long way: up around the BOOT switch and along the right edge before reaching module pins IO18/IO19. That doubles the pair length, and the pair runs next to a third parallel signal.",
+    "defects": [
+     "Layout: D+/D- from U3 detour around the BOOT switch and up the right board edge (roughly twice the direct length), bundled beside another signal trace",
+     "Layout: a mounting hole sits beside U3/J1, close to the D+/D- path",
+     "Layout: 3V3 runs as a long trace along the left board edge from the LDO to module pin 3",
+     "Layout: top pour flush to the board edge beside the overhanging antenna (minor keep-out nit)",
+     "Schematic: B3U switch pin numbers duplicated ('1 -1- -2- 2')",
+     "Schematic: large empty MCU frame; the module is placed far right, away from its support parts"
+    ]
+   },
+   {
+    "id": "T",
+    "schematic_1to5": 4,
+    "layout_1to5": 4,
+    "schematic_reasons": "Three titled frames, labels on pin ends, junction dots on the module GND bus, a short note under each sub-block (decoupling at pad 3, reset RC, boot strap, LED). Tidy and complete. Minor deductions: the module sits in the middle of scattered fragments, and the RC/strap/LED parts are not drawn as connected circuits.",
+    "layout_reasons": "Short, direct, well-coupled D+/D- pair diagonal from U3 to the module's right-side pins, with flow-through ESD. Pours on both layers with a ring of 20 vias around the EP and good stitching. Single short crossover jumper on the back. LDO caps adjacent. Comments only: no mounting holes, and minor silkscreen crowding.",
+    "defects": [
+     "Layout: no mounting holes on the board",
+     "Layout: 'RST' silk text runs into D1's silk outline",
+     "Layout: 3V3 runs as a long trace down the left edge to module pin 3",
+     "Layout: top pour flush to the board edge beside the overhanging antenna (minor keep-out nit)",
+     "Schematic: B3U switch pin numbers duplicated ('1 -1- -2- 2')"
+    ]
+   },
+   {
+    "id": "U",
+    "schematic_1to5": 4,
+    "layout_1to5": 4,
+    "schematic_reasons": "The most readable sheet: titled functional groups, the reset RC and boot strap drawn as real connected circuits with junction dots, the LED drawn as an R + D chain, labels on all pin ends, clear notes. No frames. A note refers to an external SPEC.md. Switch pin numbers are duplicated.",
+    "layout_reasons": "The most compact board. Very short ESD-to-connector-to-module USB path with a tight pair. Solid pours on both layers with dense stitching and 21 EP vias. The bottom plane is only cut by one short V-jumper and a tiny via pair at the connector. LDO caps tight. One real placement defect: D1 and SW_RST collide. No mounting holes. The antenna region is not in the render, so the overhang cannot be confirmed.",
+    "defects": [
+     "Layout: D1's silk outline is drawn over SW_RST's right pad (silk-on-pad / courtyard overlap), mid-left under the module",
+     "Layout: no mounting holes",
+     "Layout: the module's top edge is flush with the board's top edge; the antenna portion is cropped from the render, so the overhang or keep-out cannot be verified, and the top pour runs right up to the module either side",
+     "Layout: 3V3 runs as a long trace down the left edge from the LDO to module pin 3",
+     "Layout: a V-shaped back-layer jumper (about 10 mm) under the ESD/connector area slots the plane near the USB pair",
+     "Schematic: note cites 'SPEC.md' (external reference not on the sheet)",
+     "Schematic: B3U switch pin numbers duplicated ('1 -1- -2- 2')"
+    ]
+   }
+  ],
+  "ranking_best_to_worst": [
+   "T",
+   "U",
+   "P",
+   "S",
+   "Q",
+   "R"
+  ],
+  "guessed_tool_styles": "Yes, two clear families plus sub-styles. Family 1, Q and R: power-symbol schematics with floating, unattached symbols and PWR_FLAGs; PCBs with no top pour, thin traces with one via per pad, and oversized refdes silk. Family 2, P, S, T and U: global-label schematics; top and bottom GND pours with stitching, RST/BOOT/LED function silk and a 'c3_usb' board name. Within family 2, S and U share a 'c3_usb r1' mark and notes style, and P and T look closely related."
+ },
+ "panel:c3_usb-dfm": {
+  "board": "c3_usb: ESP32-C3-MINI-1 + TYPE-C-31-M-12 + AP2112K-3.3 + USBLC6-2SC6, 2-layer JLC. I scored all six with the same rubric (5 = sign off as is, 1 = not usable). I checked every PNG and zoomed crops (saved in /private/tmp/claude-501/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/scratchpad/h2h-verify/dfm/). Sizes are estimated by taking the module width as 13.2 mm: P about 21.7x26.6 mm, Q 23.3x27.3, R 22.3x29.9, S 19.3x30.1, T 19.3x30.4, U 25.5x25.5. All six have the module antenna hanging off the top board edge, which is correct. Common to all six: no fiducials or panel rails are visible. The switch symbols carry doubled pin numbers ('1 -1- -2- 2'). The pin numbers on the J1 symbol collide.",
+  "variants": [
+   {
+    "id": "S",
+    "schematic_1to5": 4,
+    "layout_1to5": 4,
+    "schematic_reasons": "Three titled, boxed sections (USB input, regulator, MCU) with net-label stubs. No text overlaps. Useful notes are on the sheet (90 ohm USB pair, feed order J1->U3->U1, exposed pad = GND). Every part is drawn alone with labels, so circuits like the EN RC network don't read as circuits. The parts are small on a mostly empty sheet.",
+    "layout_reasons": "USB-C is centred on the bottom edge. The USB pair runs short and direct on top, J1->U3->U1. There is a GND pour on both layers with an edge stitching row on the right, and the back plane is almost unbroken (one short jumper). Three mounting holes. The antenna hangs off the board correctly. Passives sit close to their pins. The silk carries functional labels only, no refdes.",
+    "defects": [
+     "Silk: no reference designators anywhere, only RST/BOOT/'c3_usb r1'. That makes AOI and rework harder to trace.",
+     "The two bottom mounting holes (left and right of J1) are about 1.5 mm from the USB-C shell slots, so a screw head or standoff may hit the connector shell.",
+     "The U2 SOT-23-5 silk rectangle has a via inside the body outline (middle-left of the board). Acceptable if tented, but worth a comment.",
+     "The tall narrow outline (~19x30 mm) leaves dead area below the module beside J1."
+    ]
+   },
+   {
+    "id": "T",
+    "schematic_1to5": 4,
+    "layout_1to5": 3,
+    "schematic_reasons": "Boxed, titled sections with net-label stubs, no overlaps, and good notes (decoupling at U1 pad 3, reset RC, boot strap, LED polarity, thermal pad). Same label-only style as S: the reset RC and LED string are not drawn as connected circuits.",
+    "layout_reasons": "Clean GND pour on both layers, the USB pair routed short on top, and good stitching. But the board has no mounting holes, and the silk labels are placed confusingly.",
+    "defects": [
+     "No mounting holes at all.",
+     "Silk: 'LED' text sits under the BOOT switch, well away from D1. D1 is the 0603 between the switches, next to 'RST', so the label points to the wrong part.",
+     "Silk: the 'RST' text touches D1's silk outline (centre of the board), so the polarity outline is hard to read.",
+     "No reference designators on silk.",
+     "J1 is offset to the right instead of centred. The shell silk runs past the bottom edge (expected, but check the edge clearance of the front shell legs).",
+     "Narrow ~19x30 mm outline with an unused lower-left area (filled only by silk text)."
+    ]
+   },
+   {
+    "id": "U",
+    "schematic_1to5": 4,
+    "layout_1to5": 3,
+    "schematic_reasons": "Best-readable sheet. Functional title blocks, and the reset RC, boot strap and LED string are drawn as real connected circuits with junctions. Power stubs and labels are consistent, with no overlaps. Small nits: the parts are scattered without boxes, and one note references an external SPEC.md.",
+    "layout_reasons": "The most compact square outline (~25.5 mm), with a solid pour on both layers and stitching. The USB pair is short on top, with only one short back-side jumper. But it has a placement collision and no mounting holes.",
+    "defects": [
+     "BLOCKER: D1's silk outline overlaps SW_RST's right pad (upper-middle, just below the module). The LED sits inside the switch pad and courtyard keepout, so there is a solder-bridge/tombstone risk and the silk will be clipped.",
+     "D1 and R_LED pads have only about 0.2 mm between them.",
+     "No mounting holes.",
+     "The module's top-row pads are about 0.2-0.3 mm from the top board edge. Check against JLC copper-to-edge (>=0.3 mm).",
+     "No reference designators on silk.",
+     "The lower-left quarter is empty apart from silk text, so the board could shrink."
+    ]
+   },
+   {
+    "id": "P",
+    "schematic_1to5": 3,
+    "layout_1to5": 3,
+    "schematic_reasons": "Good functional section titles and pin-attached net labels, but there are many text collisions. 'C10N' is C_EN overlapped with 1uF. R_CC2 overlaps 5.1k. C_VBUS_HF, C_3V3_HF and C_MCU_HF overlap their values. The switch pin numbers overlap.",
+    "layout_reasons": "GND pour on both layers, the USB pair short on top, two mounting holes, and the antenna hanging off correctly. But J1 is jammed against the right edge and the silk is sparse or misplaced.",
+    "defects": [
+     "J1's right-hand shell slot annular rings sit at the right board edge (bottom right). The pour notches against the outline, so copper-to-edge is below 0.3 mm and the fab may clip the ring.",
+     "Silk 'LED' text is printed over a via (centre left).",
+     "No reference designators on silk; only RST/BOOT/LED/'c3_usb'.",
+     "Mixed passive orientations around U2/U3 (lower middle).",
+     "Several 0402/0603 passives at the board left edge have about 0.5 mm edge clearance."
+    ]
+   },
+   {
+    "id": "R",
+    "schematic_1to5": 2,
+    "layout_1to5": 3,
+    "schematic_reasons": "Dashed boxes with part-number titles. Connectivity is drawn with floating power symbols and labels placed near pins, with no visible wires (J1 pins, R_CC1/R_CC2 ends, SW_RST, U3). On paper the reader cannot tell what is connected. C_MCU/C_MCU_HF are filed under the LDO box instead of the module.",
+    "layout_reasons": "The USB pair is routed on top with a reasonable diagonal run from the module to U3. But there is no top pour, several back-side signal traces cut the only GND plane, there is one mounting hole, and the silk refdes are oversized and collide.",
+    "defects": [
+     "Back GND plane is cut by a long vertical trace (left of centre) and several traces near J1/U2, which breaks the USB/LDO return path.",
+     "Only one mounting hole (bottom left).",
+     "Silk: 'U3' is printed over the D+/D- traces and a via. 'R_CC2' is over a via at the right edge. The 'C_3V3' and 'C_3V3_HF' vertical texts are oversized and far from their parts.",
+     "A via sits between U2's pad rows under the body (lower left).",
+     "Large empty area on the right half below the module, so the board is bigger than needed (~22x30 mm).",
+     "Fan-out vias touch the edges of the module's corner pads (top-left of the module); tent them or pull them back."
+    ]
+   },
+   {
+    "id": "Q",
+    "schematic_1to5": 2,
+    "layout_1to5": 2,
+    "schematic_reasons": "Same floating-symbol style as R. J1 pins, R_CC1/R_CC2, U3, SW_RST and D1 have labels and GND/VBUS symbols floating nearby with no wires. A loose GND symbol near C_MCU is not attached to anything. The SW_BOOT pin numbers overlap. Most of the sheet is empty.",
+    "layout_reasons": "No top pour. The USB D+/D- pair drops through vias and runs on the bottom layer, cutting the only GND plane under the connector. Silk refdes are huge and overlap vias, traces and other footprints. The mounting holes crowd the input caps.",
+    "defects": [
+     "USB D+/D- are routed on B.Cu through vias (bottom right), splitting the GND plane under J1/U3. That is bad for SI and EMC.",
+     "The two mounting holes sit about 1 mm from the C_VBUS/C_VBUS_HF pads (bottom left), so the screw head will land on the capacitors.",
+     "Silk 'SW_RST' crosses a via. The vertical 'R_LED' sits between the two switches, so it is unclear which part it labels. 'U3' and 'J1' overlap traces and vias near the ESD/connector. 'R_EN' and 'C_EN' are far from their parts.",
+     "Fan-out vias touch the module's corner and left-edge pads (top left), a solder-wicking risk if not tented.",
+     "Second back-side trace pair (left of centre) further fragments the plane.",
+     "No top-side copper fill at all (single reference plane)."
+    ]
+   }
+  ],
+  "ranking_best_to_worst": [
+   "S",
+   "T",
+   "U",
+   "P",
+   "R",
+   "Q"
+  ],
+  "guessed_tool_styles": "Yes, two styles were clearly distinct, so the panel was only partly blind. Q and R share one style: dashed-box schematics, floating power symbols and labels, PWR_FLAGs, no top pour, signals routed on the bottom layer, large refdes silk, and vias on the module pads. P, S, T and U share the other: label-stub schematics, GND pour on both layers with stitching, functional silk (RST/BOOT/c3_usb) and no refdes. Within that group S and U look closest (both say 'c3_usb r1'), with P and T as small variations."
+ },
+ "c3_usb-common-mode": "All four shared failures trace to the supplied USB-C connector footprint (J1) or to how the judge measures. None of them separates the three methods.\n\n**Classification summary**\n\n| Check | Class | One-line reason |\n|---|---|---|\n| 2 judge-DRC clearance errors | **(a)** | J1's own GND/VBUS pads are 0.10 mm apart. JLC publishes a 0.15 mm minimum. |\n| Differential pair | **(b)** makes it unpassable; **(c)** is also true | The judge's rule fails every real layout. Separately, no board widened its traces anywhere near 90 \u03a9. |\n| IPC-2221 voltage clearance | **(a)** geometry, **(b)** tolerance | Same J1 pads, 24 nm short of 0.100 mm. The judge allows 1 nm of slack. |\n| Manufacturability | **(b)** for both shared fails | One is a harness bug, the other is the same 24 nm tolerance case. The other fails differ by board. |\n\n**1. DRC: 2 \"clearance\" errors \u2014 (a)**\n- **Where:** every board has the same two errors. Both are inside J1: A1B12(GND)\u2013A4B9(VBUS) at 0.1002 mm and B1A12(GND)\u2013B4A9(VBUS) at 0.1000 mm. The judge's own geometry gives 0.100179 and 0.099976 mm. J1 sits at rotation 0 on all six boards.\n- **Rule:** `jlc_smd_pad_to_pad` at 0.15 mm (kicad.py `JLC_COMMON smd_pad_pad=0.15`).\n- **Is the rule stricter than the source? No.** JLC's capabilities page, read today, has the row \"SMD pad to pad clearance (different nets)\" with the value \"0.15mm\".\n- **Cause is the footprint:** `USB-C_SMD-TYPE-C-31-M-12_1.kicad_mod` draws each GND/VBUS pad as a 0.6 mm polygon with a 0.1 mm outline. That makes 0.70 mm of copper on a 0.80 mm pitch, leaving a 0.10 mm gap.\n- **Comparison:** KiCad's own library footprint for the same part (built from the HRO datasheet) uses 0.6 mm pads on the same 0.8 mm pitch, giving a 0.20 mm gap. It would pass.\n- SPEC.md requires the supplied footprint, so no design could pass without editing a supplied part.\n\n**2. Differential pair \u2014 (b) is why all six fail; (c) is also true**\n\n*Is 90 \u03a9 reachable at all? Yes, so it is not (a).* Stack: h = 1.53 mm, er = 4.6, t = 0.035 mm, GND on B.Cu.\n\n| Method | Width for 90 \u03a9 at 0.2 mm gap | Width for 90 \u03a9 at 0.1 mm gap | Width for the +15% limit (103.5 \u03a9) at 0.2 mm gap |\n|---|---|---|---|\n| IPC-2141A (the judge's formula) | 1.225 mm | 1.093 mm | 0.87 mm |\n| Garg & Bahl 1979 coupled microstrip | 1.160 mm | 0.693 mm | 0.72 mm |\n| My 2-D finite-difference field solve | about 0.95 mm (1.0/0.2 gives 88.0 \u03a9; 0.9/0.2 gives 90.8 \u03a9) | n/a | about 0.6 mm (0.6/0.2 gives 101.8 \u03a9) |\n\n- **Formulas used:**\n  - IPC-2141A: Z0 = 87/\u221a(er+1.41)\u00b7ln(5.98h/(0.8w+t)) and Zdiff = 2\u00b7Z0\u00b7(1 \u2212 0.48\u00b7e^(\u22120.96\u00b7s/h)).\n  - Garg & Bahl: odd-mode capacitance Co = Cp + Cf + Cga + Cgd, then Zodd = 1/(c\u00b7\u221a(Co\u00b7Co_air)).\n  - My field solver reproduces Garg & Bahl within about 2 % at w 0.3 / s 0.15 (117.5 vs 119.4 \u03a9).\n- **Routability:** a 1 mm microstrip can't enter any of the three parts' pads without necking down for about 1 mm at each:\n  - J1: 0.3 mm pads, 0.2 mm gaps, 0.5 mm pitch.\n  - U3: 0.532 mm pads, 0.95 mm pitch.\n  - U1: 0.4 mm pads, 0.8 mm pitch.\n- **A cleaner geometry exists:** a pair with GND pour beside it on the same layer (coplanar ground). With w 0.30\u20130.35, gap 0.15 and GND 0.10 mm away on both sides, the field solve gives 96.7\u2013103.0 \u03a9. That fits J1's 0.3 mm pads directly.\n- **(c) What the six did:** they used 0.127\u20130.4 mm traces, plus 2.5 mm at 0.6 mm on limits-r1. Even each board's best section is out of band on the judge's model: minimum 118.8\u2013168.5 \u03a9 against an upper limit of 103.5 \u03a9. To pass, a design needs about 1 mm traces (necked at the pads), or about 0.3 mm traces with GND pour 0.1 mm away on both sides.\n- **(b)(i) The rule can't be met by any real routing:**\n  - `reqs.check_pair` takes every same-layer parallel P/N overlap with a gap up to 5w + 1 mm. Both the minimum and the maximum must be within \u00b115%.\n  - The pair is forced apart in two places:\n    - U3 pins 1 and 3 are 1.9 mm apart, with GND pin 2 between them (and VBUS pin 5 between pins 6 and 4).\n    - J1's contacts run DN-DP-DN-DP (B7, A6, A7, B6), and a 0.2 mm pad gap can't fit a track (0.10 track + 2 \u00d7 0.10 clearance = 0.30 mm).\n  - In every board the maximum is 231\u2013240 \u03a9, from sections where width plus gap is about 1.9 mm (U3's pin 1\u20133 spacing).\n  - The judge cites \"USB 2.0 Specification ch. 7: 90 ohm +/-15%\" for the tolerance. That is a single impedance figure, not a rule on every breakout segment. I couldn't quote the USB spec text offline, so treat this point as plausible, not confirmed.\n- **(b)(ii) The model leaves out real effects:**\n  - It is microstrip-only and ignores GND pour on the same layer. The kicad and limits boards have F.Cu GND 0.2 mm from the pair along 40\u201368% of its length.\n  - At tight gaps the IPC-2141A coupling term reads 15\u201320% high. At w 0.3 / s 0.15: IPC 140.1 \u03a9, Garg & Bahl 119.4 \u03a9, field solve 117.5 \u03a9.\n  - With the real 0.2 mm side ground, my field solve puts limits-r2's main run (0.37/0.13) at 102.6 \u03a9, inside the band; the judge says 131.4 \u03a9. kicad-r2's main run (0.3/0.15) comes out at 108.7 \u03a9, just outside.\n\n**3. IPC-2221 voltage clearance \u2014 (a) geometry, failed only by a (b) tolerance**\n- The only failing pair is VBUS\u2013GND on F.Cu, at J1 + (2.7, \u22121.82) on every board: the B1A12/B4A9 corner. Gap 0.099976 mm, required 0.100 mm.\n- The judge's threshold is right: IPC-2221 Table 6-1, column B2 (outside layers, no coating), 0\u201315 V = 0.1 mm. That column suits exposed pads.\n- The 24 nm comes from coordinate noise in the supplied footprint: the B1A12 polygon spans x \u22120.300152 to +0.299872, slightly off-centre. The A-side pair is 0.100179 mm and passes.\n- `check_clearances` passes only if `g + 1e-6 >= need`, i.e. a 1 nm tolerance. No design can move these pads. Any tolerance of 0.1 \u00b5m or more passes all six.\n\n**4. Manufacturability \u2014 the two shared fails are both (b)**\n- **\"hole/annular\" is a harness bug.** `fab.manufacturability` computes the ring as (min(pad size) \u2212 max(slot))/2 = (1.2 \u2212 1.5)/2 = \u22120.15 mm. That compares the pad's short side with the slot's long side.\n  - J1's shell pads are 1.2\u00d72.0 mm with a 0.8\u00d71.5 slot, and 1.2\u00d71.8 mm with a 0.8\u00d71.2 slot.\n  - Measured per axis, the ring is 0.20 mm. JLC's page gives \"absolute minimum 0.18 mm\" for 2-layer PTH, so it passes. It is below the recommended 0.25 mm, which is only a warning.\n- **\"copper spacing\"** is the same 0.099976 mm against JLC's 0.10 mm with the 1 nm tolerance, as in item 3.\n- **Fails that differ by board:**\n  - Silk over pads: kicad-r1 (D1.1, R_LED.2, SW_RST.2) and kicad-r2 (D1.1).\n  - Polarity marks on D1: limits-r1, pcbc-r1, pcbc-r2.\n- limits-r2 has no other failure, so it would pass if the harness were fixed.\n- The D1 polarity flags look like another harness misreading, though I didn't fully check it. The check wants the mark nearest pad \"1\". On the KT-0603R, pad 1 is the anode and pad 2 the cathode. The supplied footprint's chamfered silk is on the pad 2 side, and the three flagged boards put their extra silk on the pad 2 side (0/8, 13/34, 0/42 points).\n\n**Per-board pair numbers**\n\nWidths and gaps are listed by routed length, longest first. Z values are the judge's IPC-2141A min/length-weighted/max; \"FD Z\" is my field solve, length-weighted, microstrip only.\n\n| Board | Widths, mm (length, mm) | Main coupled width/gap, mm (length, mm) | P / N length, mm | Mismatch mm (skew ps) | Layers, vias | Coupled length, mm (fraction) | Fraction over B.Cu (nets under) | F.Cu GND within 0.21 mm | Judge Z min/avg/max, \u03a9 | FD Z, \u03a9 |\n|---|---|---|---|---|---|---|---|---|---|---|\n| kicad-r1 | 0.4 (14.7), 0.18 (9.9), 0.25 (4.6), B.Cu 0.2 (1.0) | 0.4/0.2 (3.9), 0.18/0.32 (3.8) | 15.731 / 14.380 | 1.351 (7.8) | F+B, 2 vias | 14.1 (0.94) | 0.91 (GND, VBUS, own nets) | 48% | 133.0 / 174.5 / 233.7 | 173 |\n| kicad-r2 | 0.3 (36.6), 0.2 (5.9) | 0.3/0.15 (6.2), 0.3/0.2 (2.8) | 21.475 / 21.069 | 0.406 (2.3) | F, 0 | 17.4 (0.82) | 0.978 (GND, VBUS) | 62% | 141.3 / 167.2 / 231.4 (er 4.5 default) | 158 |\n| limits-r1 | 0.4 (9.2), 0.6 (8.6), 0.3 (7.9), 0.2 (4.4) | 0.6/0.2 (2.5), 0.3/0.2 (1.5) | 15.771 / 14.303 | 1.468 (8.5) | F, 0 | 10.4 (0.69) | 0.985 (GND, VBUS) | 40% | 118.8 / 163.0 / 233.5 (er 4.5 default) | 160 (2.5 mm in band) |\n| limits-r2 | 0.37 (45.3), 0.15 (4.4), 0.3 (1.5) | 0.37/0.13 (14.3) | 25.614 / 25.539 | 0.075 (0.44) | F, 0 | 20.6 (0.81) | 0.982 (GND, VBUS) | 68% | 131.4 / 148.1 / 240.1 | 137; about 103 with the side ground |\n| pcbc-r1 | 0.127 (31.1) | 0.127/0.155 (4.6) | 16.250 / 14.842 | 1.408 (8.1) | F, 0 | 7.3 (0.47) | 0.979 (GND, VBUS) | 0% (GND \u2265 0.6 mm away) | 168.5 / 185.9 / 237.9 | 183 |\n| pcbc-r2 | 0.127 (41.4) | 0.127/0.155 (10.5) | 21.644 / 19.716 | 1.928 (11.0) | F, 0 | 12.5 (0.61) | 0.967 (GND, VBUS) | about 0% | 168.5 / 175.1 / 237.9 | 161 |\n\n- **Ranking on the pair:** limits-r2 is closest to the target (widest coupled run, 0.075 mm mismatch, most side ground), then kicad-r2. The pcbc boards are furthest: minimum-width 0.127 mm traces, least coupled length, no side ground.\n- **Shared extra finding:** every board has some VBUS copper under the pair on B.Cu (4\u201310 sample points), so the reference plane is split there.\n\nScratch scripts are in `/private/tmp/claude-501/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/scratchpad/h2h-verify/common-cause/`: `gaps.py`, `closedform.py`, `fd2d.py`, `pairstats.py`, `cpw.py`. Nothing outside that folder was modified, and no processes are left running.",
+ "buck-raw-remeasure": "INDEPENDENT RE-MEASUREMENT: six buck boards (label: indep-measure)\nScratch: /private/tmp/claude-501/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/scratchpad/h2h-verify/indep-measure/ (dump.py, sexpr.py, meas.py, run.py, result_<arm>.json, loop_<arm>.json, loops.png)\nI did not open or run the judge harness, the judge JSON, or any other *_geom.py files.\n\n## METHOD\n- **Geometry.** KiCad 10.0.6 bundled pcbnew dumped every copper item (tracks, vias, pads, saved zone fills) per layer as polygons, with arc error \u22641 \u00b5m.\n- **Own s-expression parser** (sexpr.py, no pcbnew) gives outline area, via count and track length. It agrees with pcbnew to \u22640.003 mm\u00b2 and exactly on vias and length.\n- **Narrowest copper (raster).** Each net is rasterised at 0.01 mm on F.Cu, a barrel layer and B.Cu. Layers join only inside via or PTH drill circles.\n  - Local width = 2 \u00d7 Euclidean distance transform, which is the diameter of the largest inscribed disk.\n  - The \"neck\" is the bottleneck of the widest path: the largest disk diameter t that can still travel from the source pad to the target pad (binary search over t, 6-connected labelling).\n  - Station pads count as endpoints, so their own size is not counted. U1's pads are 0.532 \u00d7 1.072 mm on every board, which is a footprint limit common to all.\n  - The neck is located as the level-t pixel cluster that bridges the source and target sides. Quantisation is \u00b10.02 mm; a value within 0.03 of a track width on that spot is snapped to the track width.\n- **Hot-loop area.** Shortest copper geodesic, 0.02 mm raster, 8-connected, layer change costs 1.6 mm:\n  - C_IN1.1 centre \u2192 U1.3 centre through VIN copper;\n  - straight line U1.3 \u2192 U1.1 inside the package;\n  - geodesic U1.1 centre \u2192 C_IN1.2 centre through GND copper (pours included);\n  - straight line back across the capacitor.\n  - Area is computed both by shoelace and by an even-odd raster, which agree. I also give the area of the 4-pad-centre quadrilateral.\n- **Switch-node extent.** The convex-hull diameter of all SW copper (pads, tracks and vias, both layers). Pad-to-pad distances are centre-to-centre, farthest-edge and nearest-edge gap.\n- **SPEC quote** (SPEC.md item 5): \"**SW** (line 43): the switch node, with a 6 mm length budget. The board file does not define the 6 mm further; pcbc reads it as a placement budget on how far apart SW's pads may sit (pad-to-pad, straight line), not as a routed-track length.\"\n  - Readings measured: (R1) max pad-centre distance among U1.2, L1.1 and C_BOOT.2; (R1') U1.2\u2013L1.1 only (the Path pads); (R2) farthest pad-edge distance; (R3) routed length U1.2\u2192L1.1, the reading the spec rejects but which the words \"length budget\" allow.\n- **Zone fills.** I used the saved fills. An in-memory refill (not saved) matched 5 of 6 boards exactly. kicad-r2's saved fill is slightly stale (refill: GND F 196.86\u2192198.61 mm\u00b2, B 322.50\u2192323.75 mm\u00b2); no measured number below uses those areas.\n\n## TABLE: narrowest copper per path (mm). Neck = widest-path bottleneck; \"trk\" = narrowest track the route uses\n\n| board | SW U1.2\u2192L1.1 | 5V L1.2\u2192C_OUT1.1 | 5V C_OUT1.1\u2192J_OUT.1 | VIN J_IN.1\u2192C_IN2.1 | VIN C_IN2.1\u2192C_IN1.1 | VIN C_IN1.1\u2192U1.3 | path minimum |\n|---|---|---|---|---|---|---|---|\n| kicad-r1 | 0.50 trk, F, 0 vias | 1.00 trk | 1.00 trk (passes C_OUT2.1 pad) | 1.00 trk (16.3 mm long) | 1.00 trk | 0.50 trk | SW 0.50 / 5V 1.00 / VIN 0.50 |\n| kicad-r2 | 0.50 trk (F 0.5 track into 0.5/0.3 vias); route is F\u2192B\u2192F, 2 layer changes, each with 2 vias in parallel (4 SW vias); B tracks 0.6/1.2, F 0.6/0.8; no F-only route exists | 1.00 trk | 1.00 trk | 1.50 trk | 1.50 trk | 0.80 trk | SW 0.50 / 5V 1.00 / VIN 0.80 |\n| limits-r1 | 0.80 trk (raster 0.791 at 45\u00b0 segment) | 1.20 trk | 1.20 trk | 1.00 trk | 1.00 trk | 0.53 trk | SW 0.80 / 5V 1.20 / VIN 0.53 |\n| limits-r2 | 0.80 trk | 1.00 trk (9.5 mm route) | 1.00 trk | 1.00 trk | 1.00 trk | 0.50 trk | SW 0.80 / 5V 1.00 / VIN 0.50 |\n| pcbc-r1 | 0.90 trk (raster 0.893) | 1.20 trk | 0.90 trk (raster 0.888) | 1.00 trk | 1.00 trk | see note A | SW 0.90 / 5V 0.90 / VIN \u22480.65 (pad-entry neck) |\n| pcbc-r2 | 0.781 trk (raster 0.78) | 0.781 trk | 0.781 trk | 1.00 trk | 1.00 trk | see note B | SW 0.781 / 5V 0.781 / VIN \u22480.60 (pad-entry neck) |\n\n- No path on any board goes through a zone; only GND has pours.\n- **Note A, pcbc-r1, C_IN1.1\u2192U1.3.** The route is a 0.8 track ending at (23.45, 11.15), next to U1.3. The 0.5 stub from there to (22.95, 11.15) lies entirely inside the union of the 0.8 track's end cap and the pad. The neck is the cap/pad junction: raster disk-passage 0.68, analytic cross-section at the pad edge x = 23.216 is 0.648. Narrowest track = 0.8.\n- **Note B, pcbc-r2, C_IN1.1\u2192U1.3.** The route is a 0.8 track to (17.1, 8.9), then a 0.5 dogleg to (16.95, 8.75) and on to (16.95, 8.15) into U1.3. The neck is the pad-entry junction at about (17.0, 8.72): raster 0.60. Analytically, copper enters the 0.532-wide pad over about 0.52 on the top edge plus about 0.17 on the side. Narrowest track touching = 0.5.\n\n**Order check (extra): can the current reach the next station while avoiding the intermediate pad?** The pad was cut out and the distance transform recomputed.\n- kicad-r1, pcbc-r1, pcbc-r2: no bypass anywhere.\n- kicad-r2, VIN: J_IN.1\u2192C_IN1.1 avoiding C_IN2.1 is connected by a 0.5 strip, because the 1.5 track is offset 0.25 from the 1.0 mm pad. C_IN2.1\u2192U1.3 avoiding C_IN1.1 is only a 0.1 sliver.\n- limits-r1, 5V: L1.2\u2192J_OUT.1 avoiding C_OUT1.1 is connected by a 0.4 strip (the 1.2 track runs past the pad).\n- limits-r2, 5V: 0.1 sliver only.\n\n## TABLE: switch node (mm)\n\n| board | SW copper max extent | pad-centre U1.2\u2013L1.1 / U1.2\u2013C_BOOT.2 / L1.1\u2013C_BOOT.2 | R1 max centre | R2 farthest pad edge (max) | nearest-edge gaps U1\u2013L1 / U1\u2013CB / L1\u2013CB | R3 routed U1.2\u2192L1.1 | routed U1.2\u2192C_BOOT.2 | SW track total | SW layers / vias |\n|---|---|---|---|---|---|---|---|---|---|\n| kicad-r1 | 7.93 | 3.937 / 2.604 / 5.647 | 5.647 | 7.93 | 2.19 / 1.80 / 3.68 | 3.94 | 3.21 | 7.249 | F / 0 |\n| kicad-r2 | 7.066 | 3.656 / 4.075 / 2.904 | 4.075 | 6.058 | 1.99 / 3.12 / 0.37 | 6.52 in-plane + 2 barrels (\u22489.7 with 1.6 mm each) | 9.26 + 2 barrels | 10.62 (F 6.30 + B 4.32) | F+B / 4 |\n| limits-r1 | 8.035 | 5.521 / 4.482 / 5.499 | 5.521 | 8.035 | 3.32 / 3.60 / 2.96 | 5.99 | 8.48 | 8.877 | F / 0 |\n| limits-r2 | 7.273 | 5.033 / 3.828 / 2.170 | 5.033 | 7.273 | 3.42 / 2.96 / 0.35 | 5.55 | 5.83 | 6.914 | F / 0 |\n| pcbc-r1 | 9.821 | 4.156 / 3.925 / **7.296** | **7.296** | 9.821 | 1.80 / 3.06 / 4.78 | 4.25 | 12.40 | 13.578 | F / 0 |\n| pcbc-r2 | 10.011 | 4.550 / 3.844 / **7.502** | **7.502** | 10.011 | 2.20 / 2.97 / 5.02 | 4.55 | 12.71 | 13.590 | F / 0 |\n\nAgainst 6 mm:\n- **R1 (all three SW pads, centre to centre):** the kicad and limits boards pass; pcbc-r1 (7.30) and pcbc-r2 (7.50) fail, both on the L1.1\u2013C_BOOT.2 pair.\n- **R1' (U1.2\u2013L1.1 only):** all six pass (3.66 to 5.52).\n- **R2 (farthest pad edges):** all six exceed 6 mm.\n- **R3 (routed length U1.2\u2192L1.1):** all pass except kicad-r2 (6.52 in-plane, more with the via barrels).\n- Routed geodesics are shortest centre-to-centre paths through copper, so they cut inside corners and run slightly short of track-centreline length.\n\n## TABLE: input hot loop (C_IN1.1 \u2192 U1.VIN \u2026 U1.GND \u2192 C_IN1.2)\n\n| board | routed-loop area mm\u00b2 (shoelace / even-odd) | 4-pad-centre quad mm\u00b2 | VIN leg length, layer | GND leg length, layer | layers used |\n|---|---|---|---|---|---|\n| kicad-r1 | 3.00 / 3.00 | 3.04 | 1.58, F (0.5 track) | 1.58, F (0.5 track) | F only |\n| kicad-r2 | 2.85 / 2.85 | 2.85 | 1.50, F (0.8 track) | 1.50, F (0.8 track) | F only |\n| limits-r1 | 2.85 / 2.85 | 2.85 | 1.50, F (0.53 track) | 1.50, F (0.53 track) | F only |\n| limits-r2 | 2.93 / 2.93 | 2.945 | 1.54, F | 1.54, F (0.6 track) | F only |\n| pcbc-r1 | 5.06 / 5.07 | 3.09 | 1.99, F | 4.37, F (0.6 tracks/pour) | F only |\n| pcbc-r2 | 4.93 / 4.92 | 2.80 | 2.16, F | 4.49, F (0.5/0.75 tracks) | F only |\n\n- On the kicad and limits boards C_IN1's two pads line up with U1.3 and U1.1, so both legs are straight and about 1.5 mm long.\n- On both pcbc boards both C_IN1 pads sit on the U1.3 side. The GND return runs about 3.7 mm back past the pin row, so the routed loop is about 1.75\u00d7 the pad-centre quadrilateral.\n- Caveat: this is the geometric shortest path, not a field solution. A return through the B.Cu pour (via cost 1.6 mm) was never shorter on any board.\n\n## TABLE: board level\n\n| board | outline area mm\u00b2 (own parser / pcbnew) | outline bbox mm | vias (by net) | total track length mm (by layer) |\n|---|---|---|---|---|\n| kicad-r1 | 713.141 / 713.138 (rounded-corner 34\u00d721) | 34.0 \u00d7 21.0 | 25 (GND 25) | 81.086 (F 81.09) |\n| kicad-r2 | 361.991 / 361.988 | 17.7 \u00d7 20.5 | 20 (GND 16, SW 4) | 94.730 (F 90.41, B 4.32) |\n| limits-r1 | 414.301 / 414.298 (rounded corners) | 19.4 \u00d7 21.4 | 29 (GND 27, EN 2) | 58.139 (F 55.37, B 2.77) |\n| limits-r2 | 476.160 / 476.160 | 24.8 \u00d7 19.2 | 25 (GND 23, EN 2) | 65.328 (F 62.32, B 3.01) |\n| pcbc-r1 | 585.000 / 585.000 | 29.25 \u00d7 20.0 | 27 (GND 26, VIN 1) | 110.362 (F 80.69, B 29.67) |\n| pcbc-r2 | 397.500 / 397.500 | 26.5 \u00d7 15.0 | 13 (GND 12, VIN 1) | 107.887 (F 72.25, B 35.64) |\n\n- Outline area is the area inside Edge.Cuts. kicad-r1's four M3 NPTH mounting holes (H1\u2013H4) are footprint holes and are not subtracted.\n- Vias exclude PTH pads and NPTH. No arcs on any board; no duplicate segments. Track length is the sum of segment centrelines; overlaps at junctions are not deducted.\n\n## NOT MEASURED\n- **Via-barrel current width.** It is not folded into the neck: a barrel only connects the layers. Only kicad-r2's SW path changes layer: 2 changes, each 2 vias of 0.3 mm drill in parallel.\n- **Neck inside the station pads themselves.** Excluded by construction; U1's pad is 0.532 \u00d7 1.072 on all boards.\n- **Loop inductance and any field-solver current distribution.** No solver is available offline; the loop area is a geometric estimate."
+}

@@ -1,0 +1,1334 @@
+{
+ "judge": "h2h-judge 1",
+ "project_dir": "/private/tmp/claude-501/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/scratchpad/h2h/c3_usb/pcbc-r2/out",
+ "ref_dir": "/private/tmp/claude-501/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/scratchpad/h2h/c3_usb/ref",
+ "work_dir": "/Users/rileymccarthy/.claude/projects/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/verify/h2h/c3_usb-pcbc-r2.work",
+ "sources": {
+  "IPC-2221": "IPC-2221B (2012) sec. 6.2 / Fig. 6-4 conductor sizing chart, closed form I = k * dT^0.44 * A^0.725 (A in mil^2; k = 0.048 external, 0.024 internal) as reproduced e.g. by https://www.smps.us/pcb-calculator.html and https://www.4pcb.com/trace-width-calculator.html",
+  "IPC-2152": "IPC-2152 (2009) Fig. 5-2 (universal chart, no plane, still air) via the least-squares fit A[mil^2] = (117.555*dT^-0.913 + 1.15) * I^(0.84*dT^-0.108 + 1.159) published at https://www.smps.us/pcb-calculator.html (its stated check: 10 A, dT 20 C -> 513.1 mil^2 vs 500 read off the chart)",
+  "IPC-2221-Table-6-1": "IPC-2221B Table 6-1 electrical conductor spacing, columns B1 (internal) and B2 (external, uncoated, sea level to 3050 m); table as reproduced in https://docs.rs/crate/pcb-toolkit/latest/source/src/spacing.rs and https://resources.altium.com/p/using-an-ipc-2221-calculator-for-high-voltage-design",
+  "IPC-2141A": "IPC-2141A (2004) surface microstrip Z0 = 87/sqrt(er+1.41) * ln(5.98h/(0.8w+t)) and edge-coupled Zdiff = 2*Z0*(1 - 0.48*exp(-0.96*s/h)); worked values: Intel AN 958 (w 8, h 5, t 1.4 mil, er 4.1 -> ~50 ohm), everythingrf differential-from-Z0 calculator (Z0 55, s 6, h 4.2 mil -> 96.6023 ohm)",
+  "Hammerstad": "Hammerstad (1975) zero-thickness microstrip as given in Pozar, Microwave Engineering 4th ed., eqs. 3.195-3.196 (Example 3.7: er 2.20, W/d 3.081 -> 50 ohm, e_eff 1.87)",
+  "via-current": "Via barrel as an internal conductor, IPC-2221 k = 0.024, barrel area pi/4*((d+2t)^2 - d^2); plating t = 18 um average per https://jlcpcb.com/capabilities/pcb-capabilities",
+  "via-inductance": "Johnson & Graham, High-Speed Digital Design (Prentice Hall 1993), ch. 7 Vias: L[nH] = 5.08*h*(ln(4h/d)+1), h, d in inches",
+  "loop-inductance": "Rectangular loop of round wire (Grover, Inductance Calculations 1946; Paul, Inductance: Loop and Partial, Wiley 2010, ch. 5) L = mu0/pi*[-2(w+l) + 2*sqrt(w^2+l^2) - l*ln((l+sqrt(w^2+l^2))/w) - w*ln((w+sqrt(w^2+l^2))/l) + l*ln(2l/a) + w*ln(2w/a)], flat conductor of width b -> equivalent radius a = b/4 (Paul 2010)",
+  "skew": "t = L * sqrt(e_eff) / c0 (TEM propagation), e_eff from Hammerstad/Pozar eq. 3.195"
+ },
+ "spec": {
+  "sources": [
+   "SPEC.md"
+  ],
+  "requirements_parsed": 15,
+  "stackup": {},
+  "spec_lines_not_parsed": [
+   {
+    "line": 3,
+    "text": "**Purpose.** USB-C 5 V -> AP2112 3.3 V LDO -> ESP32-C3-MINI-1-N4 module, with USB data, reset and boot buttons"
+   },
+   {
+    "line": 93,
+    "text": "2. **USB_DP / USB_DN** (line 205): a differential pair, kind USB 2.0 high speed (`usb_hs`), 90 ohm differential"
+   },
+   {
+    "line": 112,
+    "text": "8. **The input current** (line 209): 0.5 A on VBUS from J1.VBUS (J1 has two VBUS pads, A4B9 and B4A9) to U2.VIN."
+   },
+   {
+    "line": 115,
+    "text": "9. **The 3.3 V supply current** (line 210): 0.5 A on 3V3 from U2.VOUT to U1.3V3 (U1 pad 3)."
+   },
+   {
+    "line": 140,
+    "text": "| F.Cu | copper, 1 oz | 0.035 mm | n/a | jlcpcb.com/impedance, read 2026-09-19: outer copper 0.035 mm |"
+   },
+   {
+    "line": 141,
+    "text": "| core | FR-4 | 1.53 mm | 4.6 | thickness: the 1.6 mm order less its two coppers (pcbc docs/r1-design.md B.3; JLC publishes no 2-layer stackup). Dk 4.6: the core Dk of JLC's 1.6 mm 4-layer build (jlcp"
+   },
+   {
+    "line": 142,
+    "text": "| B.Cu | copper, 1 oz | 0.035 mm | n/a | as F.Cu |"
+   },
+   {
+    "line": 154,
+    "text": "| Minimum track width | 0.127 mm (5 mil) | 0.10 mm | profile: \"JLC 1-2 layer 5 mil\". JLC: \"Min. track width and spacing (1 oz) 1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)\" (jlcpcb.com/capabilities/pcb-"
+   },
+   {
+    "line": 155,
+    "text": "| Minimum copper clearance | 0.127 mm (5 mil) | 0.10 mm | as above |"
+   },
+   {
+    "line": 156,
+    "text": "| Via (the standard via, no extra cost) | 0.5 mm pad / 0.3 mm drill | min 0.25 mm pad / 0.15 mm drill | profile: \"the standard via, no extra cost\". JLC: \"Min. Via hole size/diameter: 0.15mm hole size "
+   },
+   {
+    "line": 157,
+    "text": "| Minimum via annular ring | 0.1 mm | 0.05 mm | profile: no citation. JLC (same page, as quoted by the Rust-tree profile): \"Via diameter should be 0.1mm (0.15mm preferred) larger than Via hole size\" |"
+   },
+   {
+    "line": 158,
+    "text": "| Copper to a hole's edge | 0.25 mm | 0.2 mm (via hole to track); 0.28 mm min, 0.35 mm recommended (PTH to track) | profile: \"JLC quotes 10 mil (0.254); the rule is 0.25 (4 um under any fab's toleranc"
+   },
+   {
+    "line": 159,
+    "text": "| Hole to hole | 0.5 mm | 0.2 mm (via), 0.45 mm (pad) | profile: no citation |"
+   },
+   {
+    "line": 160,
+    "text": "| Copper to board edge | 0.3 mm | 0.2 mm (routed edge; 0.4 mm on a V-cut) | profile: no citation |"
+   },
+   {
+    "line": 161,
+    "text": "| Solder-mask bridge (dam between openings) | 0.10 mm | 0.10 mm (green, red, yellow, blue, purple); 0.13 mm (black, white) | profile: \"JLC's published minimum on its 1 oz rungs\" |"
+   },
+   {
+    "line": 162,
+    "text": "| Thinnest pour neck | 0.1 mm | | profile: \"meets JLC's 1 oz minimum trace (2-layer 0.10 mm)\" |"
+   },
+   {
+    "line": 163,
+    "text": "| Via plating | 0.018 mm | | profile: JLC capabilities, \"average hole plating 18 um\" |"
+   },
+   {
+    "line": 165,
+    "text": "| Via fill (IPC-4761 Type VII, filled and capped) | offered by the profile, drill 0.15 to 0.55 mm, a paid line on the order form, not the default | the Rust-tree profile states JLC gives no fill avail"
+   },
+   {
+    "line": 166,
+    "text": "| Silkscreen text height | 1.0 mm | | profile: JLCPCB's published minimum (\"Minimum text height 40 mil (1.0mm)\", jlcpcb.com/capabilities/pcb-capabilities as quoted by the Rust-tree profile, read 2026-"
+   },
+   {
+    "line": 167,
+    "text": "| Silkscreen line width | 0.15 mm | | profile: JLCPCB's published minimum (\"Minimum Line Width >=0.15mm\", jlcpcb.com/capabilities/pcb-capabilities as quoted by the Rust-tree profile, read 2026-10-27) "
+   },
+   {
+    "line": 168,
+    "text": "| Silkscreen to pad / silk to silk | 0.15 mm | | profile: JLCPCB's published minimum (\"The Minimum Distance Between Pad and Silkscreen is 0.15mm\", jlcpcb.com/capabilities/pcb-capabilities as quoted by"
+   },
+   {
+    "line": 199,
+    "text": "- A temperature rise, or an ambient temperature, for the two 0.5 A paths."
+   },
+   {
+    "line": 202,
+    "text": "- Creepage or a clearance from voltage beyond the fab's minimum: only the rail voltages (5 V, 3.3 V) are given."
+   }
+  ]
+ },
+ "presence": {
+  "project_file": true,
+  "schematic": true,
+  "pcb": true,
+  "files": {
+   "pro": "c3_usb.kicad_pro",
+   "sch": "c3_usb.kicad_sch",
+   "pcb": "c3_usb.kicad_pcb"
+  },
+  "naming_consistent": true,
+  "fab_package": {
+   "gerbers": true,
+   "gerber_files": [
+    "fab/c3_usb-gerbers.zip!layout-B_Cu.gbl",
+    "fab/c3_usb-gerbers.zip!layout-B_Mask.gbs",
+    "fab/c3_usb-gerbers.zip!layout-B_Paste.gbp",
+    "fab/c3_usb-gerbers.zip!layout-B_Silkscreen.gbo",
+    "fab/c3_usb-gerbers.zip!layout-Edge_Cuts.gm1",
+    "fab/c3_usb-gerbers.zip!layout-F_Cu.gtl",
+    "fab/c3_usb-gerbers.zip!layout-F_Mask.gts",
+    "fab/c3_usb-gerbers.zip!layout-F_Paste.gtp",
+    "fab/c3_usb-gerbers.zip!layout-F_Silkscreen.gto",
+    "fab/c3_usb-gerbers.zip!layout-job.gbrjob"
+   ],
+   "gerber_copper_layers": 2,
+   "gerber_outline": true,
+   "drill": true,
+   "drill_files": [
+    "fab/c3_usb-gerbers.zip!layout-PTH.drl",
+    "fab/c3_usb-gerbers.zip!layout-NPTH.drl"
+   ],
+   "bom": [
+    "fab/bom.csv"
+   ],
+   "cpl": [
+    "fab/cpl.csv"
+   ],
+   "complete": true
+  },
+  "outline": {
+   "closed": true,
+   "loops": 1,
+   "open_chains": 0,
+   "bbox_mm": [
+    0.0,
+    0.0,
+    23.0,
+    36.0
+   ]
+  },
+  "zones": [
+   {
+    "net": "GND",
+    "layers": [
+     "B.Cu"
+    ],
+    "name": "",
+    "area_as_delivered_mm2": 629.304,
+    "area_after_refill_mm2": 629.304,
+    "state": "filled"
+   }
+  ],
+  "zones_filled": true
+ },
+ "erc": {
+  "error": {},
+  "warning": {
+   "lib_symbol_issues": 19,
+   "lib_symbol_mismatch": 32,
+   "pin_to_pin": 56
+  },
+  "other": {},
+  "errors": 0,
+  "warnings": 107,
+  "ran": true,
+  "examples": []
+ },
+ "drc": {
+  "project_rules": {
+   "error": {},
+   "warning": {
+    "length_out_of_range": 1,
+    "lib_footprint_issues": 19,
+    "skew_out_of_range": 1,
+    "track_angle": 18,
+    "track_segment_length": 6
+   },
+   "other": {},
+   "errors": 0,
+   "warnings": 45,
+   "ran": true,
+   "unconnected_items": 0,
+   "unconnected_examples": [],
+   "schematic_parity": {
+    "error": {},
+    "warning": {
+     "extra_footprint": 1,
+     "footprint_symbol_mismatch": 19,
+     "net_conflict": 25
+    },
+    "other": {},
+    "errors": 0,
+    "warnings": 45,
+    "net_conflict_name_prefix_only": 25,
+    "examples": [
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:C_0603_1608Metric doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint C_3V3"
+      ]
+     },
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:C_0402_1005Metric doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint C_3V3_HF"
+      ]
+     },
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:C_0402_1005Metric doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint C_EN"
+      ]
+     },
+     {
+      "type": "net_conflict",
+      "description": "Pad net (EN) doesn't match net given by schematic (/EN)",
+      "items": [
+       "Pad 1 [EN] of C_EN on F.Cu"
+      ]
+     },
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:C_0603_1608Metric doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint C_MCU"
+      ]
+     },
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:C_0402_1005Metric doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint C_MCU_HF"
+      ]
+     },
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:C_0603_1608Metric doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint C_VBUS"
+      ]
+     },
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:C_0402_1005Metric doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint C_VBUS_HF"
+      ]
+     },
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:LED-SMD_L1.6-W0.8-R-RD doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint D1"
+      ]
+     },
+     {
+      "type": "net_conflict",
+      "description": "Pad net (LED_A) doesn't match net given by schematic (/LED_A)",
+      "items": [
+       "Pad 1 [LED_A] of D1 on F.Cu"
+      ]
+     },
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:USB-C_SMD-TYPE-C-31-M-12_1 doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint J1"
+      ]
+     },
+     {
+      "type": "net_conflict",
+      "description": "Pad net (CC1) doesn't match net given by schematic (/CC1)",
+      "items": [
+       "Pad A5 [CC1] of J1 on F.Cu"
+      ]
+     },
+     {
+      "type": "net_conflict",
+      "description": "Pad net (USB_DP) doesn't match net given by schematic (/USB_DP)",
+      "items": [
+       "Pad A6 [USB_DP] of J1 on F.Cu"
+      ]
+     },
+     {
+      "type": "net_conflict",
+      "description": "Pad net (USB_DN) doesn't match net given by schematic (/USB_DN)",
+      "items": [
+       "Pad A7 [USB_DN] of J1 on F.Cu"
+      ]
+     },
+     {
+      "type": "net_conflict",
+      "description": "Pad net (CC2) doesn't match net given by schematic (/CC2)",
+      "items": [
+       "Pad B5 [CC2] of J1 on F.Cu"
+      ]
+     }
+    ]
+   },
+   "examples": [],
+   "ignored_checks": [
+    "missing_courtyard",
+    "track_not_centered_on_via",
+    "tuning_profile_track_geometries",
+    "footprint_filters_mismatch",
+    "footprint_type_mismatch"
+   ]
+  },
+  "judge_jlc_rules": {
+   "error": {
+    "clearance": 2
+   },
+   "warning": {
+    "lib_footprint_issues": 19
+   },
+   "other": {},
+   "errors": 2,
+   "warnings": 19,
+   "ran": true,
+   "unconnected_items": 0,
+   "unconnected_examples": [],
+   "schematic_parity": {
+    "error": {},
+    "warning": {
+     "extra_footprint": 1,
+     "footprint_symbol_mismatch": 19,
+     "net_conflict": 25
+    },
+    "other": {},
+    "errors": 0,
+    "warnings": 45,
+    "net_conflict_name_prefix_only": 25,
+    "examples": [
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:C_0603_1608Metric doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint C_3V3"
+      ]
+     },
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:C_0402_1005Metric doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint C_3V3_HF"
+      ]
+     },
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:C_0402_1005Metric doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint C_EN"
+      ]
+     },
+     {
+      "type": "net_conflict",
+      "description": "Pad net (EN) doesn't match net given by schematic (/EN)",
+      "items": [
+       "Pad 1 [EN] of C_EN on F.Cu"
+      ]
+     },
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:C_0603_1608Metric doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint C_MCU"
+      ]
+     },
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:C_0402_1005Metric doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint C_MCU_HF"
+      ]
+     },
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:C_0603_1608Metric doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint C_VBUS"
+      ]
+     },
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:C_0402_1005Metric doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint C_VBUS_HF"
+      ]
+     },
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:LED-SMD_L1.6-W0.8-R-RD doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint D1"
+      ]
+     },
+     {
+      "type": "net_conflict",
+      "description": "Pad net (LED_A) doesn't match net given by schematic (/LED_A)",
+      "items": [
+       "Pad 1 [LED_A] of D1 on F.Cu"
+      ]
+     },
+     {
+      "type": "footprint_symbol_mismatch",
+      "description": "pcbc:USB-C_SMD-TYPE-C-31-M-12_1 doesn't match footprint given by symbol ()",
+      "items": [
+       "Footprint J1"
+      ]
+     },
+     {
+      "type": "net_conflict",
+      "description": "Pad net (CC1) doesn't match net given by schematic (/CC1)",
+      "items": [
+       "Pad A5 [CC1] of J1 on F.Cu"
+      ]
+     },
+     {
+      "type": "net_conflict",
+      "description": "Pad net (USB_DP) doesn't match net given by schematic (/USB_DP)",
+      "items": [
+       "Pad A6 [USB_DP] of J1 on F.Cu"
+      ]
+     },
+     {
+      "type": "net_conflict",
+      "description": "Pad net (USB_DN) doesn't match net given by schematic (/USB_DN)",
+      "items": [
+       "Pad A7 [USB_DN] of J1 on F.Cu"
+      ]
+     },
+     {
+      "type": "net_conflict",
+      "description": "Pad net (CC2) doesn't match net given by schematic (/CC2)",
+      "items": [
+       "Pad B5 [CC2] of J1 on F.Cu"
+      ]
+     }
+    ]
+   },
+   "examples": [
+    {
+     "type": "clearance",
+     "severity": "error",
+     "description": "Clearance violation (rule 'jlc_smd_pad_to_pad' clearance 0.1500 mm; actual 0.1002 mm)",
+     "items": [
+      "Pad A1B12 [GND] of J1 on F.Cu",
+      "Pad A4B9 [VBUS] of J1 on F.Cu"
+     ]
+    },
+    {
+     "type": "clearance",
+     "severity": "error",
+     "description": "Clearance violation (rule 'jlc_smd_pad_to_pad' clearance 0.1500 mm; actual 0.1000 mm)",
+     "items": [
+      "Pad B1A12 [GND] of J1 on F.Cu",
+      "Pad B4A9 [VBUS] of J1 on F.Cu"
+     ]
+    }
+   ],
+   "rules": {
+    "track": 0.1,
+    "space": 0.1,
+    "via_hole": 0.15,
+    "via_dia": 0.25,
+    "via_annular": 0.05,
+    "pth_annular": 0.18,
+    "pth_annular_rec": 0.25,
+    "drill_min": 0.15,
+    "npth_min": 0.5,
+    "via_h2h": 0.2,
+    "pad_h2h": 0.45,
+    "edge": 0.2,
+    "silk_line": 0.15,
+    "silk_text_h": 1.0,
+    "silk_to_pad": 0.15,
+    "smd_pad_pad": 0.15,
+    "mask_bridge": 0.1,
+    "plating_um": 18.0
+   },
+   "rules_source": "https://jlcpcb.com/capabilities/pcb-capabilities (read 2026-11-11)"
+  }
+ },
+ "netlist_parity": {
+  "unresolved_ref_pins": [],
+  "schematic": {
+   "ref_nets": 11,
+   "matched_nets": 11,
+   "split_nets": [],
+   "missing_pins": [],
+   "merged_nets": [],
+   "extra_nets": [],
+   "extra_pins": [],
+   "renamed_nets": [],
+   "pass": true
+  },
+  "pcb_pads": {
+   "ref_nets": 11,
+   "matched_nets": 11,
+   "split_nets": [],
+   "missing_pins": [],
+   "merged_nets": [],
+   "extra_nets": [],
+   "extra_pins": [],
+   "renamed_nets": [],
+   "pass": true
+  },
+  "status": "pass"
+ },
+ "requirements": [
+  {
+   "requirement": {
+    "kind": "pair",
+    "p": "USB_DP",
+    "n": "USB_DN",
+    "class": "usb_hs",
+    "z_diff_ohm": 90,
+    "_src": "SPEC.md:95"
+   },
+   "result": {
+    "p": "USB_DP",
+    "n": "USB_DN",
+    "len_p_mm": 21.644,
+    "len_n_mm": 19.716,
+    "mismatch_mm": 1.928,
+    "layers": [
+     "F.Cu"
+    ],
+    "coupled_len_mm": 12.517,
+    "coupled_fraction": 0.605,
+    "impedance": {
+     "zdiff_min_ohm": 168.48,
+     "zdiff_max_ohm": 237.89,
+     "zdiff_lenweighted_ohm": 175.14,
+     "target_ohm": 90,
+     "tol_pct": 15.0,
+     "tol_source": "USB 2.0 Specification ch. 7: 90 ohm +/-15% differential",
+     "er": 4.6,
+     "er_source": "board stackup",
+     "reference_plane": {
+      "fraction_over_plane": 0.967,
+      "nets_under": {
+       "GND": 170,
+       "VBUS": 5
+      },
+      "samples": 181
+     },
+     "sections": [
+      {
+       "layer": "F.Cu",
+       "len_mm": 0.23657954420870914,
+       "w_mm": 0.127,
+       "gap_mm": 0.1554000636295952,
+       "h_mm": 1.53,
+       "er": 4.6,
+       "t_mm": 0.035,
+       "ref_layer": "B.Cu",
+       "zdiff_ohm": 168.48,
+       "z0_ohm": 149.21,
+       "z0_hammerstad_ohm": 159.61,
+       "zdiff_hammerstad_coupling_ohm": 180.23
+      },
+      {
+       "layer": "F.Cu",
+       "len_mm": 0.6799999999999997,
+       "w_mm": 0.127,
+       "gap_mm": 0.373,
+       "h_mm": 1.53,
+       "er": 4.6,
+       "t_mm": 0.035,
+       "ref_layer": "B.Cu",
+       "zdiff_ohm": 185.06,
+       "z0_ohm": 149.21,
+       "z0_hammerstad_ohm": 159.61,
+       "zdiff_hammerstad_coupling_ohm": 197.97
+      },
+      {
+       "layer": "F.Cu",
+       "len_mm": 0.6799999999999997,
+       "w_mm": 0.127,
+       "gap_mm": 1.373,
+       "h_mm": 1.53,
+       "er": 4.6,
+       "t_mm": 0.035,
+       "ref_layer": "B.Cu",
+       "zdiff_ohm": 237.89,
+       "z0_ohm": 149.21,
+       "z0_hammerstad_ohm": 159.61,
+       "zdiff_hammerstad_coupling_ohm": 254.48
+      },
+      {
+       "layer": "F.Cu",
+       "len_mm": 0.24151299999999765,
+       "w_mm": 0.127,
+       "gap_mm": 0.1553999999999991,
+       "h_mm": 1.53,
+       "er": 4.6,
+       "t_mm": 0.035,
+       "ref_layer": "B.Cu",
+       "zdiff_ohm": 168.48,
+       "z0_ohm": 149.21,
+       "z0_hammerstad_ohm": 159.61,
+       "zdiff_hammerstad_coupling_ohm": 180.23
+      },
+      {
+       "layer": "F.Cu",
+       "len_mm": 2.933026,
+       "w_mm": 0.127,
+       "gap_mm": 0.1553999999999991,
+       "h_mm": 1.53,
+       "er": 4.6,
+       "t_mm": 0.035,
+       "ref_layer": "B.Cu",
+       "zdiff_ohm": 168.48,
+       "z0_ohm": 149.21,
+       "z0_hammerstad_ohm": 159.61,
+       "zdiff_hammerstad_coupling_ohm": 180.23
+      },
+      {
+       "layer": "F.Cu",
+       "len_mm": 0.691200000000002,
+       "w_mm": 0.127,
+       "gap_mm": 0.6730000000000007,
+       "h_mm": 1.53,
+       "er": 4.6,
+       "t_mm": 0.035,
+       "ref_layer": "B.Cu",
+       "zdiff_ohm": 204.51,
+       "z0_ohm": 149.21,
+       "z0_hammerstad_ohm": 159.61,
+       "zdiff_hammerstad_coupling_ohm": 218.78
+      },
+      {
+       "layer": "F.Cu",
+       "len_mm": 0.2415130000000012,
+       "w_mm": 0.127,
+       "gap_mm": 0.1553999999999991,
+       "h_mm": 1.53,
+       "er": 4.6,
+       "t_mm": 0.035,
+       "ref_layer": "B.Cu",
+       "zdiff_ohm": 168.48,
+       "z0_ohm": 149.21,
+       "z0_hammerstad_ohm": 159.61,
+       "zdiff_hammerstad_coupling_ohm": 180.23
+      },
+      {
+       "layer": "F.Cu",
+       "len_mm": 6.8126726092436005,
+       "w_mm": 0.127,
+       "gap_mm": 0.15540006362959485,
+       "h_mm": 1.53,
+       "er": 4.6,
+       "t_mm": 0.035,
+       "ref_layer": "B.Cu",
+       "zdiff_ohm": 168.48,
+       "z0_ohm": 149.21,
+       "z0_hammerstad_ohm": 159.61,
+       "zdiff_hammerstad_coupling_ohm": 180.23
+      }
+     ],
+     "formula": "IPC-2141A edge-coupled microstrip",
+     "sources": [
+      "IPC-2141A",
+      "Hammerstad"
+     ],
+     "status": "fail"
+    },
+    "skew": {
+     "mismatch_mm": 1.928,
+     "skew_ps": 11.044,
+     "e_eff": 2.949,
+     "sources": [
+      "skew"
+     ],
+     "status": "not_measured",
+     "reason": "no skew budget stated"
+    },
+    "length_note": "lengths are each net's total routed track length",
+    "status": "fail"
+   }
+  },
+  {
+   "requirement": {
+    "kind": "path_route",
+    "net": "USB_DP",
+    "stations": [
+     "J1.A6",
+     "U3.1",
+     "U1.27"
+    ],
+    "_src": "SPEC.md:100"
+   },
+   "result": {
+    "status": "pass",
+    "net": "USB_DP",
+    "route_kind": "order",
+    "legs": [
+     {
+      "from": "J1.A6",
+      "to": "U3.1",
+      "connected": true,
+      "copper_path_mm": 6.141
+     },
+     {
+      "from": "U3.1",
+      "to": "U1.27",
+      "connected": true,
+      "copper_path_mm": 12.965
+     }
+    ],
+    "note": "checks copper continuity along the stated order; stub topology is not judged"
+   }
+  },
+  {
+   "requirement": {
+    "kind": "path_route",
+    "net": "USB_DN",
+    "stations": [
+     "J1.A7",
+     "U3.3",
+     "U1.26"
+    ],
+    "_src": "SPEC.md:100"
+   },
+   "result": {
+    "status": "pass",
+    "net": "USB_DN",
+    "route_kind": "order",
+    "legs": [
+     {
+      "from": "J1.A7",
+      "to": "U3.3",
+      "connected": true,
+      "copper_path_mm": 3.336
+     },
+     {
+      "from": "U3.3",
+      "to": "U1.26",
+      "connected": true,
+      "copper_path_mm": 12.499
+     }
+    ],
+    "note": "checks copper continuity along the stated order; stub topology is not judged"
+   }
+  },
+  {
+   "requirement": {
+    "kind": "net",
+    "net": "VBUS",
+    "class": "power",
+    "volts": 5,
+    "_src": "SPEC.md:104"
+   },
+   "result": {
+    "net": "VBUS",
+    "class": "power",
+    "volts": 5,
+    "on_board": true,
+    "status": "pass"
+   }
+  },
+  {
+   "requirement": {
+    "kind": "net",
+    "net": "3V3",
+    "class": "power",
+    "volts": 3.3,
+    "_src": "SPEC.md:105"
+   },
+   "result": {
+    "net": "3V3",
+    "class": "power",
+    "volts": 3.3,
+    "on_board": true,
+    "status": "pass"
+   }
+  },
+  {
+   "requirement": {
+    "kind": "net",
+    "net": "GND",
+    "class": "power",
+    "_src": "SPEC.md:106"
+   },
+   "result": {
+    "net": "GND",
+    "class": "power",
+    "volts": null,
+    "on_board": true,
+    "status": "pass"
+   }
+  },
+  {
+   "requirement": {
+    "kind": "net",
+    "net": "EN",
+    "class": "digital",
+    "_src": "SPEC.md:108"
+   },
+   "result": {
+    "net": "EN",
+    "class": "digital",
+    "volts": null,
+    "on_board": true,
+    "status": "pass"
+   }
+  },
+  {
+   "requirement": {
+    "kind": "net",
+    "net": "BOOT",
+    "class": "digital",
+    "_src": "SPEC.md:108"
+   },
+   "result": {
+    "net": "BOOT",
+    "class": "digital",
+    "volts": null,
+    "on_board": true,
+    "status": "pass"
+   }
+  },
+  {
+   "requirement": {
+    "kind": "net",
+    "net": "LED",
+    "class": "digital",
+    "_src": "SPEC.md:108"
+   },
+   "result": {
+    "net": "LED",
+    "class": "digital",
+    "volts": null,
+    "on_board": true,
+    "status": "pass"
+   }
+  },
+  {
+   "requirement": {
+    "kind": "net",
+    "net": "LED_A",
+    "class": "digital",
+    "_src": "SPEC.md:108"
+   },
+   "result": {
+    "net": "LED_A",
+    "class": "digital",
+    "volts": null,
+    "on_board": true,
+    "status": "pass"
+   }
+  },
+  {
+   "requirement": {
+    "kind": "net",
+    "net": "CC1",
+    "class": "digital",
+    "_src": "SPEC.md:108"
+   },
+   "result": {
+    "net": "CC1",
+    "class": "digital",
+    "volts": null,
+    "on_board": true,
+    "status": "pass"
+   }
+  },
+  {
+   "requirement": {
+    "kind": "net",
+    "net": "CC2",
+    "class": "digital",
+    "_src": "SPEC.md:108"
+   },
+   "result": {
+    "net": "CC2",
+    "class": "digital",
+    "volts": null,
+    "on_board": true,
+    "status": "pass"
+   }
+  },
+  {
+   "requirement": {
+    "kind": "path",
+    "net": "VBUS",
+    "stations": [
+     "J1.VBUS",
+     "U2.VIN"
+    ],
+    "amps": 0.5,
+    "_src": "SPEC.md:114"
+   },
+   "result": {
+    "status": "pass",
+    "net": "VBUS",
+    "amps": 0.5,
+    "narrowest_mm": 0.391,
+    "legs": [
+     {
+      "from": "J1.VBUS",
+      "to": "U2.VIN",
+      "connected": true,
+      "narrowest_mm": 0.391,
+      "required": {
+       "ipc2221_mm": 0.1155,
+       "ipc2152_mm": 0.0813,
+       "governs": "IPC-2221",
+       "required_mm": 0.1155,
+       "rule": "the stricter (wider) of IPC-2221 and IPC-2152 governs",
+       "dT_C": 10.0,
+       "copper_um": 35.0,
+       "layer_kind": "external"
+      },
+      "via_transitions": [
+       {
+        "from_layer": "F.Cu",
+        "to_layer": "B.Cu",
+        "vias": 1,
+        "pth": 0,
+        "via_sizes": [
+         [
+          0.8,
+          0.4
+         ]
+        ],
+        "amps_per_via": 0.9,
+        "capacity_amps": 0.9,
+        "vias_needed": 1
+       },
+       {
+        "from_layer": "B.Cu",
+        "to_layer": "F.Cu",
+        "vias": 1,
+        "pth": 0,
+        "via_sizes": [
+         [
+          0.8,
+          0.4
+         ]
+        ],
+        "amps_per_via": 0.9,
+        "capacity_amps": 0.9,
+        "vias_needed": 1
+       }
+      ],
+      "uncertainty_mm": 0.02,
+      "status": "pass"
+     }
+    ],
+    "method": "widest-route bottleneck of local copper width (EDT) between station pads; pads of the stations excluded",
+    "sources": [
+     "IPC-2221",
+     "IPC-2152",
+     "via-current"
+    ]
+   }
+  },
+  {
+   "requirement": {
+    "kind": "path",
+    "net": "3V3",
+    "stations": [
+     "U2.VOUT",
+     "U1.3V3"
+    ],
+    "amps": 0.5,
+    "_src": "SPEC.md:116"
+   },
+   "result": {
+    "status": "pass",
+    "net": "3V3",
+    "amps": 0.5,
+    "narrowest_mm": 0.391,
+    "legs": [
+     {
+      "from": "U2.VOUT",
+      "to": "U1.3V3",
+      "connected": true,
+      "narrowest_mm": 0.391,
+      "required": {
+       "ipc2221_mm": 0.1155,
+       "ipc2152_mm": 0.0813,
+       "governs": "IPC-2221",
+       "required_mm": 0.1155,
+       "rule": "the stricter (wider) of IPC-2221 and IPC-2152 governs",
+       "dT_C": 10.0,
+       "copper_um": 35.0,
+       "layer_kind": "external"
+      },
+      "via_transitions": [
+       {
+        "from_layer": "F.Cu",
+        "to_layer": "B.Cu",
+        "vias": 1,
+        "pth": 0,
+        "via_sizes": [
+         [
+          0.8,
+          0.4
+         ]
+        ],
+        "amps_per_via": 0.9,
+        "capacity_amps": 0.9,
+        "vias_needed": 1
+       },
+       {
+        "from_layer": "B.Cu",
+        "to_layer": "F.Cu",
+        "vias": 1,
+        "pth": 0,
+        "via_sizes": [
+         [
+          0.8,
+          0.4
+         ]
+        ],
+        "amps_per_via": 0.9,
+        "capacity_amps": 0.9,
+        "vias_needed": 1
+       }
+      ],
+      "uncertainty_mm": 0.02,
+      "status": "pass"
+     }
+    ],
+    "method": "widest-route bottleneck of local copper width (EDT) between station pads; pads of the stations excluded",
+    "sources": [
+     "IPC-2221",
+     "IPC-2152",
+     "via-current"
+    ]
+   }
+  },
+  {
+   "requirement": {
+    "kind": "thermal",
+    "pad": "U1.49",
+    "watts": 0.35,
+    "_src": "SPEC.md:122"
+   },
+   "result": {
+    "pad": "U1.49",
+    "net": "GND",
+    "watts": 0.35,
+    "vias_in_pad": 9,
+    "via_drills": [
+     0.3
+    ],
+    "pad_area_mm2": 18.782,
+    "status": "not_measured",
+    "reason": "no thermal model: junction temperature is not computed (via count reported)"
+   }
+  }
+ ],
+ "voltage_clearance": {
+  "status": "fail",
+  "pairs": [
+   {
+    "nets": [
+     "3V3",
+     "GND"
+    ],
+    "volts_diff": 3.3,
+    "layer": "B.Cu",
+    "gap_mm": 0.2005,
+    "required_mm": 0.1,
+    "column": "B2",
+    "near": [
+     11.73,
+     22.398
+    ],
+    "status": "pass"
+   },
+   {
+    "nets": [
+     "VBUS",
+     "3V3"
+    ],
+    "volts_diff": 1.7000000000000002,
+    "layer": "F.Cu",
+    "gap_mm": 0.238,
+    "required_mm": 0.1,
+    "column": "B2",
+    "near": [
+     11.476,
+     22.906
+    ],
+    "status": "pass"
+   },
+   {
+    "nets": [
+     "VBUS",
+     "GND"
+    ],
+    "volts_diff": 5.0,
+    "layer": "F.Cu",
+    "gap_mm": 0.1,
+    "required_mm": 0.1,
+    "column": "B2",
+    "near": [
+     16.7,
+     29.08
+    ],
+    "status": "fail"
+   }
+  ],
+  "nets_without_voltage": [
+   "BOOT",
+   "CC1",
+   "CC2",
+   "EN",
+   "LED",
+   "LED_A",
+   "USB_DN",
+   "USB_DP"
+  ],
+  "source": "IPC-2221-Table-6-1",
+  "note": "same-layer copper-to-copper only (pads, tracks, vias, zone fills); nets with no stated voltage are not paired"
+ },
+ "requirements_summary": {
+  "pass": 13,
+  "fail": 1,
+  "not_measured": 1
+ },
+ "manufacturability": {
+  "rules": {
+   "track": 0.1,
+   "space": 0.1,
+   "via_hole": 0.15,
+   "via_dia": 0.25,
+   "via_annular": 0.05,
+   "pth_annular": 0.18,
+   "pth_annular_rec": 0.25,
+   "drill_min": 0.15,
+   "npth_min": 0.5,
+   "via_h2h": 0.2,
+   "pad_h2h": 0.45,
+   "edge": 0.2,
+   "silk_line": 0.15,
+   "silk_text_h": 1.0,
+   "silk_to_pad": 0.15,
+   "smd_pad_pad": 0.15,
+   "mask_bridge": 0.1,
+   "plating_um": 18.0
+  },
+  "source": "https://jlcpcb.com/capabilities/pcb-capabilities (read 2026-11-11)",
+  "min_track_mm": 0.127,
+  "tracks_below_min": 0,
+  "min_via_drill_mm": 0.3,
+  "min_via_diameter_mm": 0.5,
+  "min_via_annular_mm": 0.1,
+  "vias_below_min": 0,
+  "min_pth_drill_mm": 0.799998,
+  "min_pth_annular_mm": -0.15,
+  "pth_annular_below_min": [
+   "J1.1",
+   "J1.2",
+   "J1.3",
+   "J1.4"
+  ],
+  "pth_annular_below_recommended": [
+   "J1.1",
+   "J1.2",
+   "J1.3",
+   "J1.4"
+  ],
+  "min_npth_drill_mm": 0.6,
+  "npth_below_min": [],
+  "drills_below_min": [],
+  "hole_to_hole_violations": [],
+  "min_copper_spacing_mm": 0.1,
+  "min_copper_spacing_at": {
+   "layer": "F.Cu",
+   "net": "GND",
+   "near": [
+    16.9,
+    27.78
+   ]
+  },
+  "copper_spacing_ok": false,
+  "min_copper_to_edge_mm": 0.3005,
+  "copper_to_edge_ok": true,
+  "silk_lines_below_min": 0,
+  "silk_text_below_min": [],
+  "silk_over_pads": [],
+  "silk_near_pads": [],
+  "polarity_marks": {
+   "ok": [
+    "J1",
+    "U1",
+    "U3",
+    "U2"
+   ],
+   "missing": [
+    {
+     "ref": "D1",
+     "half_turn_asymmetry_mm": 1.207,
+     "odd_silk_points_pad1_side": 0,
+     "odd_silk_points_other_side": 42
+    }
+   ],
+   "method": "silk that has no half-turn counterpart about the pads' centre (the mark) lies more on pad 1's side than on the side of pad 1's half-turn image (point counts); fp silk plus board silk graphics whose nearest polarized part (within 5 mm) is this one"
+  },
+  "fails": [
+   "copper spacing",
+   "hole/annular",
+   "polarity marks"
+  ],
+  "warnings": [
+   "PTH annular below 0.25 mm recommended"
+  ],
+  "status": "fail",
+  "bom_cpl": {
+   "source": "https://jlcpcb.com/help/article/how-to-generate-the-bom-and-centroid-file-from-kicad",
+   "bom": {
+    "file": "fab/bom.csv",
+    "columns": [
+     "Comment",
+     "Designator",
+     "Footprint",
+     "LCSC Part #"
+    ],
+    "missing_columns": [],
+    "parts_missing": [],
+    "rows_without_lcsc": [],
+    "status": "pass"
+   },
+   "cpl": {
+    "file": "fab/cpl.csv",
+    "columns": [
+     "Designator",
+     "Mid X",
+     "Mid Y",
+     "Rotation",
+     "Layer"
+    ],
+    "missing_columns": [],
+    "placed_parts": 19,
+    "parts_missing": [],
+    "position_mismatch": [],
+    "note": "positions compared to the footprint origin (aux-origin offsets show as mismatches)",
+    "status": "pass"
+   }
+  }
+ },
+ "metrics": {
+  "board_area_mm2": 828.0,
+  "board_bbox_mm": [
+   23.0,
+   36.0
+  ],
+  "copper_layers_defined": 2,
+  "copper_layers_used": [
+   "F.Cu",
+   "B.Cu"
+  ],
+  "total_track_length_mm": 196.463,
+  "track_segments": 169,
+  "track_arcs": 0,
+  "via_count": 60,
+  "segments_not_0_45_90": 0,
+  "off_angle_examples": [],
+  "footprints": 20,
+  "renders": {
+   "sch_svg": [
+    "/Users/rileymccarthy/.claude/projects/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/verify/h2h/c3_usb-pcbc-r2.work/renders/sch/judged.svg"
+   ],
+   "sch_png": [
+    "/Users/rileymccarthy/.claude/projects/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/verify/h2h/c3_usb-pcbc-r2.work/renders/sch/judged.png"
+   ],
+   "pcb_front_svg": "/Users/rileymccarthy/.claude/projects/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/verify/h2h/c3_usb-pcbc-r2.work/renders/pcb_front.svg",
+   "pcb_front_png": "/Users/rileymccarthy/.claude/projects/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/verify/h2h/c3_usb-pcbc-r2.work/renders/pcb_front.png",
+   "pcb_back_svg": "/Users/rileymccarthy/.claude/projects/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/verify/h2h/c3_usb-pcbc-r2.work/renders/pcb_back.svg",
+   "pcb_back_png": "/Users/rileymccarthy/.claude/projects/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/verify/h2h/c3_usb-pcbc-r2.work/renders/pcb_back.png",
+   "pcb_copper_svg": "/Users/rileymccarthy/.claude/projects/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/verify/h2h/c3_usb-pcbc-r2.work/renders/pcb_copper.svg",
+   "pcb_copper_png": "/Users/rileymccarthy/.claude/projects/-Users-rileymccarthy-Documents-MaD/53e19ae4-b53e-47b5-bcd4-d03eaa58410c/verify/h2h/c3_usb-pcbc-r2.work/renders/pcb_copper.png"
+  }
+ },
+ "verdict": {
+  "schematic_present": true,
+  "pcb_present": true,
+  "outline_closed": true,
+  "zones_filled": true,
+  "fab_package_complete": true,
+  "erc_errors": 0,
+  "drc_project_errors": 0,
+  "drc_judge_errors": 2,
+  "unconnected_items": 0,
+  "schematic_parity_issues": 45,
+  "netlist_parity": "pass",
+  "requirements": {
+   "pass": 13,
+   "fail": 1,
+   "not_measured": 1
+  },
+  "voltage_clearance": "fail",
+  "manufacturability": "fail",
+  "bom": "pass",
+  "cpl": "pass"
+ },
+ "elapsed_s": 23.6
+}

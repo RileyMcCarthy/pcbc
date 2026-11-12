@@ -307,43 +307,58 @@ fn kat_track_angle_judges_a_junctions_branches() {
     assert_eq!(angle_pairs(&r), ["1-2", "1-2", "2-3", "2-3"], "{r:#}");
 }
 
-/// The DRC of a board with one pad of net A at (10, 10), 1 × 1 mm, carrying a local clearance `local` (mm), and a
-/// track of net B whose edge stands 0.3 mm from the pad's, under `rules`. The clearance findings' descriptions.
-fn local_clearance_board(local: Option<&str>, rules: &str) -> Vec<String> {
-    let clearance = local.map(|c| format!(" (clearance {c})")).unwrap_or_default();
+/// The DRC of a board with one pad of net A at (10, 10), 1 × 1 mm, and a track of net B whose edge stands 0.05 mm from
+/// the pad's, under a rules file holding every clearance to 0.1 mm: the pad's local clearance `pad` (mm), its
+/// footprint's `footprint`, and the project's board minimum `min_clearance`. The clearance findings' descriptions.
+fn local_clearance_board(pad: Option<&str>, footprint: Option<&str>, min_clearance: Option<&str>) -> Vec<String> {
+    let pad = pad.map(|c| format!(" (clearance {c})")).unwrap_or_default();
+    let footprint = footprint.map(|c| format!(" (clearance {c})")).unwrap_or_default();
     let pcb = format!(
         "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\")\n\
          (general (thickness 1.6))\n(paper \"A4\")\n\
          (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user) (31 \"F.CrtYd\" user))\n(setup (pad_to_mask_clearance 0))\n\
          (net 0 \"\")\n(net 1 \"A\")\n(net 2 \"B\")\n\
-         (footprint \"kat:P\" (layer \"F.Cu\") (uuid \"f0000000-0000-4000-8000-000000000001\") (at 10 10)\n\
+         (footprint \"kat:P\" (layer \"F.Cu\") (uuid \"f0000000-0000-4000-8000-000000000001\") (at 10 10){footprint}\n\
            (property \"Reference\" \"P1\" (at 0 -2 0) (layer \"F.SilkS\") (hide yes) (uuid \"f0000000-0000-4000-8000-000000000002\") (effects (font (size 1 1) (thickness 0.15))))\n\
            (attr smd)\n\
            (fp_rect (start -0.75 -0.75) (end 0.75 0.75) (stroke (width 0.05) (type default)) (fill no) (layer \"F.CrtYd\") (uuid \"f0000000-0000-4000-8000-000000000004\"))\n\
-           (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net 1 \"A\"){clearance} (uuid \"f0000000-0000-4000-8000-000000000003\")))\n\
+           (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net 1 \"A\"){pad} (uuid \"f0000000-0000-4000-8000-000000000003\")))\n\
          (gr_rect (start 0 0) (end 30 30) (stroke (width 0.1) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"e0000000-0000-4000-8000-000000000001\"))\n\
-         (segment (start 10.9 5) (end 10.9 15) (width 0.2) (layer \"F.Cu\") (net 2) (uuid \"b0000000-0000-4000-8000-000000000001\"))\n)\n"
+         (segment (start 10.65 5) (end 10.65 15) (width 0.2) (layer \"F.Cu\") (net 2) (uuid \"b0000000-0000-4000-8000-000000000001\"))\n)\n"
     );
+    let pro = match min_clearance {
+        Some(m) => format!("{{\"board\": {{\"design_settings\": {{\"rules\": {{\"min_clearance\": {m}}}}}}}}}\n"),
+        None => "{}\n".to_string(),
+    };
+    let rules = "(version 1)\n(rule \"floor\"\n\t(constraint clearance (min 0.1mm)))\n";
     let cli = KicadCli::find().unwrap();
-    let files = [("kat.kicad_pcb", pcb.as_bytes()), ("kat.kicad_pro", b"{}\n".as_slice()), ("kat.kicad_dru", rules.as_bytes())];
+    let files = [("kat.kicad_pcb", pcb.as_bytes()), ("kat.kicad_pro", pro.as_bytes()), ("kat.kicad_dru", rules.as_bytes())];
     let r = cli
         .pcb_drc(&BoardFiles { board: "kat.kicad_pcb", files: files.iter().map(|(n, b)| Input { name: n, bytes: b }).collect() }, false)
         .unwrap();
     r.violations.iter().filter(|v| v.kind == "clearance").map(|v| v.description.clone()).collect()
 }
 
-/// What KiCad 10.0.6 does with a pad's local clearance under a rules file (§25.9.2): the track stands 0.3 mm from the
-/// pad. With no override and a 0.1 mm rule, nothing is reported; a 0.5 mm local clearance is reported against the
-/// track although the rules file says 0.1 mm, so the local override still binds in KiCad's DRC under pcbc's rules.
+/// What KiCad 10.0.6 does with a pad's local clearance under a rules file (§25.9.2): it applies the local clearance (the
+/// pad's, else its footprint's) before any rule, in both directions, floored only at the board minimum, and reads 0 as
+/// no override. The track's edge is 0.05 mm from the pad's; the rules file says 0.1 mm.
 #[test]
 #[ignore]
 fn kat_local_pad_clearance_against_a_rules_file() {
-    let rules = "(version 1)\n(rule \"floor\"\n\t(constraint clearance (min 0.1mm)))\n";
-    let none = local_clearance_board(None, rules);
-    let local = local_clearance_board(Some("0.5"), rules);
-    eprintln!("no override: {none:?}\nlocal 0.5 mm: {local:?}");
-    assert!(none.is_empty(), "{none:?}");
-    assert_eq!(local.len(), 1, "{local:?}");
+    let one = |pad, footprint, min| {
+        let r = local_clearance_board(pad, footprint, min);
+        eprintln!("pad {pad:?} footprint {footprint:?} board minimum {min:?}: {r:?}");
+        assert!(r.len() <= 1, "{r:?}");
+        r.into_iter().next()
+    };
+    let rule = Some("Clearance violation (rule 'floor' clearance 0.1000 mm; actual 0.0500 mm)".to_string());
+    assert_eq!(one(None, None, None), rule, "no override: the rule");
+    assert_eq!(one(Some("0"), None, None), rule, "0 is no override");
+    assert_eq!(one(None, Some("0"), None), rule, "0 is no override");
+    assert_eq!(one(Some("0.5"), None, None).as_deref(), Some("Clearance violation (pad clearance 0.5000 mm; actual 0.0500 mm)"), "stricter");
+    assert_eq!(one(Some("0.01"), None, None), None, "looser: below the rules file, with no board minimum");
+    assert_eq!(one(None, Some("0.01"), None), None, "the footprint's, looser");
+    let floor = Some("Clearance violation (board minimum clearance 0.0800 mm; actual 0.0500 mm)".to_string());
+    assert_eq!(one(Some("0.01"), None, Some("0.08")), floor, "looser, floored at the board minimum");
+    assert_eq!(one(None, Some("0.01"), Some("0.08")), floor, "the footprint's, floored at the board minimum");
 }
-
-

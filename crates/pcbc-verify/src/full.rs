@@ -16,7 +16,8 @@ use pcbc_judge::Judge;
 use pcbc_kicad::project::Project;
 use pcbc_kicad::KicadBoard;
 use pcbc_model::compiled::Compiled;
-use pcbc_model::{Design, Fact, ReadLog, Stamp, Status, Verdict};
+use pcbc_model::num::Quantity;
+use pcbc_model::{Design, Fact, ReadLog, Stamp, Status, Unit, Verdict};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -169,6 +170,63 @@ fn setup(design: &Design, k: &KicadBoard, file: &str) -> Vec<Fact> {
     out
 }
 
+/// `arbiter.local_clearance`: a pad whose local clearance (its own, else its footprint's) makes KiCad's DRC hold it
+/// below a compiled clearance. KiCad applies a pad's local clearance before any rule, floored only at the board minimum
+/// (the fab floor in the arbiter's copy), and reads 0 as no override (measured: `kat_local_pad_clearance_against_a_rules_file`).
+/// pcbc's judge measures the pad at the compiled number whatever the board says, so no verdict changes; KiCad's DRC is
+/// the weaker method on that pad.
+pub fn local_clearances(n: &Numbers, k: &KicadBoard) -> Vec<Fact> {
+    let mm = pcbc_model::layout::mm;
+    let mut out = Vec::new();
+    for f in &k.footprints {
+        for p in &f.pads {
+            let (local, whose) = match (p.overrides.clearance.filter(|c| *c > 0), f.overrides.clearance.filter(|c| *c > 0)) {
+                (Some(c), _) => (c, "its own"),
+                (None, Some(c)) => (c, "its footprint's"),
+                (None, None) => continue,
+            };
+            let kicad = local.max(n.fab.clearance_min);
+            let net = p.net.as_deref().filter(|s| !s.is_empty());
+            let mut compiled = (n.fab.pad_track, "the fab's floor for a pad".to_string(), String::new());
+            for l in k.copper_of(&p.geom.layers).iter().filter_map(|c| n.layer(c)) {
+                for other in k.nets.iter().filter(|m| !m.is_empty() && Some(m.as_str()) != net) {
+                    let (c, why, _) = match net {
+                        Some(net) => n.clearance(net, other, l, n.fab.pad_track),
+                        None => continue,
+                    };
+                    if c > compiled.0 {
+                        compiled = (c, why, other.clone());
+                    }
+                }
+            }
+            if kicad >= compiled.0 {
+                continue;
+            }
+            let name = format!("{}.{}", f.reference, p.geom.number);
+            let to = if compiled.2.is_empty() { String::new() } else { format!(" to {}", compiled.2) };
+            out.push(
+                Fact::warning(
+                    "arbiter.local_clearance",
+                    format!(
+                        "{name} ({}) has a local clearance of {} mm ({whose}): KiCad's DRC holds the pad at {} mm (the larger of it and the board minimum, {} mm) before any rule, below the compiled {} mm{to} ({}); pcbc's judge measures the pad at the compiled number",
+                        net.unwrap_or("no net"),
+                        mm(local),
+                        mm(kicad),
+                        mm(n.fab.clearance_min),
+                        mm(compiled.0),
+                        compiled.1
+                    ),
+                )
+                .items([name])
+                .number("local", Quantity { value: mm(local), unit: Unit::Mm })
+                .number("kicad", Quantity { value: mm(kicad), unit: Unit::Mm })
+                .number("compiled", Quantity { value: mm(compiled.0), unit: Unit::Mm }),
+            );
+        }
+    }
+    out
+}
+
 fn major(version: &str) -> Option<u32> {
     version.split('.').next()?.trim().parse().ok()
 }
@@ -237,6 +295,7 @@ pub fn verify(board: &Path, project: &Path, judged_by: Judged<'_>, opts: &Option
         let dru_name = format!("{}.kicad_dru", p.stem);
         facts.extend(rules::drift(p.dru.as_ref().map(|d| String::from_utf8_lossy(&d.bytes).into_owned()).as_deref(), &project_rules, &dru_name));
         facts.extend(setup(&spec.design, &k, &p.pcb.name));
+        facts.extend(local_clearances(&spec.numbers, &k));
         timing.insert("fast".into(), ms(t));
         let arbiter = match judged_by {
             Judged::Fast => {

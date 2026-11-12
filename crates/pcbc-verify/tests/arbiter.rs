@@ -301,3 +301,68 @@ fn a_board_that_cannot_be_read_fails_the_run() {
         assert!(v.arbiter.is_none());
     }
 }
+
+
+/// examples/buck in a workspace, its board.star with `extra` appended.
+fn buck_spec_with(extra: &str) -> pcbc_ext::Workspace {
+    fn copy(from: &std::path::Path, to: &std::path::Path, ws: &pcbc_ext::Workspace) {
+        for e in std::fs::read_dir(from).unwrap().flatten() {
+            let rel = to.join(e.file_name());
+            if e.file_type().unwrap().is_dir() {
+                copy(&e.path(), &rel, ws);
+            } else {
+                ws.write(rel.to_str().unwrap(), &std::fs::read(e.path()).unwrap()).unwrap();
+            }
+        }
+    }
+    let ws = pcbc_ext::Workspace::new("spec").unwrap();
+    copy(&root().join("examples/buck"), std::path::Path::new(""), &ws);
+    let mut text = std::fs::read_to_string(ws.path().join("buck.star")).unwrap();
+    text.push_str(extra);
+    ws.write("buck.star", text.as_bytes()).unwrap();
+    ws
+}
+
+/// KiCad applies a pad's local clearance (its own, else its footprint's) before any rule, floored only at the board
+/// minimum (`kat_local_pad_clearance_against_a_rules_file`), so an override can hold a pad below a compiled clearance in
+/// KiCad's DRC: that is `arbiter.local_clearance`, with the three numbers. Hand-computed: a 0.3 mm KeepAway of FB from
+/// SW; R_FB_TOP.2 (FB) set to 0.01 mm is held by KiCad at the board minimum, the fab's 0.1 mm, below 0.3 mm; its footprint
+/// set to 0.2 mm holds both its pads at 0.2 mm, below 0.3 mm for the FB pad and above the 0.1 mm compiled for the 5V
+/// pad; 0.5 mm is above every compiled clearance (KiCad then is the stricter method), and 0 is KiCad's "no override".
+#[test]
+fn a_local_clearance_below_the_compiled_rules_is_reported() {
+    let spec = buck_spec_with("\nKeepAway(\"FB\", \"SW\", mm = 0.3, source = \"test: a keep-away above the fab's floor\")\n");
+    let numbers = pcbc_verify::load(&spec.path().join("buck.star")).numbers;
+    let text = std::fs::read_to_string(corpus("buck", "kicad-r2").join("buck.kicad_pcb")).unwrap();
+    let k = read_board(&text);
+    let r1 = k.footprints.iter().position(|f| f.reference == "R_FB_TOP").unwrap();
+    assert_eq!(k.footprints[r1].pads.iter().map(|p| p.net.as_deref().unwrap()).collect::<Vec<_>>(), ["5V", "FB"]);
+    assert!(pcbc_verify::full::local_clearances(&numbers, &k).is_empty(), "no override on the board");
+    let with = |pad: Option<i64>, footprint: Option<i64>| {
+        let mut k = k.clone();
+        k.footprints[r1].pads[1].overrides.clearance = pad;
+        k.footprints[r1].overrides.clearance = footprint;
+        pcbc_verify::full::local_clearances(&numbers, &k)
+            .iter()
+            .map(|f| {
+                assert_eq!(f.code, "arbiter.local_clearance");
+                assert!(!f.is_error());
+                (f.items[0].clone(), f.numbers["local"].value, f.numbers["kicad"].value, f.numbers["compiled"].value)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(with(Some(10_000), None), [("R_FB_TOP.2".to_string(), 0.01, 0.1, 0.3)]);
+    assert_eq!(with(None, Some(200_000)), [("R_FB_TOP.2".to_string(), 0.2, 0.2, 0.3)]);
+    assert_eq!(with(Some(500_000), None), []);
+    assert_eq!(with(Some(0), None), []);
+    assert_eq!(with(Some(0), Some(0)), []);
+    // Read from the board's text and reported by verify, in fast mode as in full.
+    let ws = project_copy("buck", "kicad-r2");
+    let pad = "(net \"FB\")\n\t\t\t(uuid \"9332f0dc-75cc-4be4-a391-c0c68b2c6da7\")";
+    assert_eq!(text.matches(pad).count(), 1);
+    ws.write("buck.kicad_pcb", text.replace(pad, &pad.replace("(uuid", "(clearance 0.01)\n\t\t\t(uuid")).as_bytes()).unwrap();
+    let v = pcbc_verify::verify(&spec.path().join("buck.star"), ws.path(), pcbc_verify::Judged::Fast, &opts());
+    let facts: Vec<&pcbc_model::Fact> = v.facts.iter().filter(|f| f.code == "arbiter.local_clearance").collect();
+    assert_eq!(facts.len(), 1, "{:#?}", v.facts.iter().map(|f| &f.code).collect::<Vec<_>>());
+    assert_eq!(facts[0].items, ["R_FB_TOP.2"]);
+}

@@ -3011,8 +3011,16 @@ what the fab receives:
 
 The arbiter judges the copper those settings produce and never rewrites them. A board setting that disagrees with a fab
 profile number is `arbiter.setup` (E). pcbc's own judge measures clearances against the compiled numbers whatever a
-local override says. A slow test records what KiCad does with an override
-(`kat_local_pad_clearance_against_a_rules_file`). If the two differ on a board, §25.7's two-method rule reports it.
+local override says.
+
+KiCad does not. It applies a pad's local clearance (its own, else its footprint's) before any rule, in both directions,
+floored only at the board minimum clearance, and reads 0 as no override (`kat_local_pad_clearance_against_a_rules_file`,
+measured on KiCad 10.0.6). A zone's own clearance shapes only its fill: the rules still bind its DRC (measured). So:
+- an override above the compiled clearance makes KiCad the stricter method, and what it finds is `verify.drc`;
+- an override below it holds the pad, in KiCad's DRC, at the larger of the override and the copy's board minimum (the
+  fab's floor). Where that is below a compiled clearance of the pad's net, KiCad's DRC is the weaker method on that
+  pad, and the judge alone measures it at the compiled number: `arbiter.local_clearance` (W) states the three numbers.
+  On `jlcpcb_2l_1oz` every compiled clearance of the corpus is the fab's floor, so no corpus board has one.
 
 **pcbc's groups.** KiCad lets an item belong to one group only, so the project's groups come out before pcbc's go in.
 pcbc's groups come from the inference (§25.6):
@@ -3082,6 +3090,7 @@ the Project variant only.
 | `arbiter.groups_replaced` | note | The names of the project's groups that were removed. |
 | `arbiter.fill_stale` | W | Per (net, layer), when the saved fill differs from KiCad's refill of the arbiter's copy (under the compiled rules), compared exactly as multisets of nm point lists, with both areas. |
 | `arbiter.setup` | E | A board setting with a fab-profile number that disagrees with it: a written `solder_mask_min_width` other than the profile's mask dam. A setting the board does not write is KiCad's default and no fact. |
+| `arbiter.local_clearance` | W | A pad whose local clearance (its own, else its footprint's) holds it, in KiCad's DRC, below a compiled clearance of its net (§25.9.2): the local, KiCad's and the compiled number. Both modes. |
 
 What drift tells the model is that KiCad's editor is showing it rules other than the ones that judge the board.
 
@@ -3418,6 +3427,8 @@ Each tolerance is the stated quantisation of the method being compared:
   - `a_missing_canary_means_kicad_did_not_judge`
   - `recorded_kicad_answers_become_facts`
   - `a_stale_fill_is_reported_with_both_areas`
+  - `a_local_clearance_below_the_compiled_rules_is_reported`
+  - `a_board_that_cannot_be_read_fails_the_run`
 - **Verdicts:** every KAT named in §25.8, and `decide`'s rule (`a_straddling_interval_is_not_checked`,
   `methods_that_disagree_are_an_error`).
 - **The record:**
@@ -3818,7 +3829,7 @@ verdicts compile and the judge give today (`pcbc_judge::verdicts::refine`), and 
   keys, the replaced files kept in `.pcbc/compile/prev/`).
 - **Codes.** `project.missing`, `project.stem`, `project.sheet_missing`, `project.outside`, `baseline.unavailable`,
   `arbiter.no_kicad`, `arbiter.tool_older`, `arbiter.rules_differ`, `arbiter.setting_differs`, `arbiter.exclusion`,
-  `arbiter.groups_replaced`, `arbiter.fill_stale`, `arbiter.setup`, `rules.no_profile`, `verify.rules_dropped`,
+  `arbiter.groups_replaced`, `arbiter.fill_stale`, `arbiter.setup`, `arbiter.local_clearance`, `rules.no_profile`, `verify.rules_dropped`,
   `verify.drc`, `verify.sch_pcb`, `verify.unconnected`, `verify.erc`.
 - **Fixture and recordings.** `tests/fixtures/kicad10-default.kicad_pro` with `kicad10-default.make.py`;
   `crates/pcbc-verify/tests/recorded/<board>/<arm>/` (run.json with every run file's sha-256 and the tool,
@@ -3849,9 +3860,13 @@ verdicts compile and the judge give today (`pcbc_judge::verdicts::refine`), and 
   was reported by KiCad as `Track [5V]`, with no clearance or short at all. The judge reports the overlap; KiCad's DRC
   cannot. A model that overlaps nets is caught by pcbc's judge only. The seeded violation of the tamper suite therefore
   stands clear of all copper but its target.
-- **A pad's local clearance binds under pcbc's rules** (`kat_local_pad_clearance_against_a_rules_file`): a 0.5 mm pad
-  override against a track 0.3 mm away is reported ("pad clearance 0.5000 mm") although the rules file says 0.1 mm;
-  without the override nothing is. So an override can only make KiCad stricter than the compiled rules.
+- **A pad's local clearance binds before pcbc's rules, both ways** (`kat_local_pad_clearance_against_a_rules_file`,
+  track edge 0.05 mm from the pad, rules file 0.1 mm): no override reports the rule's 0.1 mm; a 0.5 mm override
+  reports "pad clearance 0.5000 mm"; a 0.01 mm override, the pad's or its footprint's, reports nothing with no board
+  minimum and "board minimum clearance 0.0800 mm" with a 0.08 mm one; 0 is no override. A zone's own clearance does
+  not override the rules in DRC. So an override can make KiCad's DRC looser than the compiled rules, down to the copy's
+  board minimum (the fab's floor): `arbiter.local_clearance` (W) reports each pad where that is below a compiled
+  clearance, and the judge measures it at the compiled number.
 - **Exclusions.** KiCad 10.0.6 keys an exclusion as `type|x_nm|y_nm|uuidA|uuidB` and reports an excluded finding with
   its severity unchanged and `"excluded": true` (measured; `kat_an_exclusion_does_not_hide_a_violation` offers the
   candidate marker points and KiCad marks the seeded finding excluded in the project's own run).

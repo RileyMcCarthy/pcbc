@@ -325,3 +325,31 @@ fn close_screens_against_the_cover_it_is_given() {
     assert_eq!(g(4.0), "4");
     assert_eq!(g(0.0), "0");
 }
+
+/// `chain_area` is the shoelace area of the chain's ends in order, closed back to the first: the hand-built decap loop
+/// (4 mm out on 3V3, 1 mm through C1, back 4 mm through the plane between its two vias, 1 mm through U1) encloses 4 mm²;
+/// an L-shaped loop of six bars 3 + 1 + 1 + 1 + 2 + 2 mm encloses 3·2 − 1·1 = 5 mm²; a via (a point) and a chain run the
+/// other way change nothing. Mutations: the closing edge left out; a signed sum; a bar's end counted twice.
+#[test]
+fn a_chains_area_is_its_shoelace_closed_back_to_the_first() {
+    let hand = [
+        bar((0.0, 0.0), (4.0, 0.0), 0.2),
+        bar((4.0, 0.0), (4.0, -1.0), PAD_W),
+        tube((4.0, -1.0), H, 0.0),
+        tube((0.0, -1.0), 0.0, H),
+        bar((0.0, -1.0), (0.0, 0.0), PAD_W),
+    ];
+    assert!((chain_area(&hand) - 4.0).abs() < 1e-12);
+    let l = [
+        bar((0.0, 0.0), (3.0, 0.0), 0.2),
+        bar((3.0, 0.0), (3.0, 1.0), 0.2),
+        bar((3.0, 1.0), (2.0, 1.0), 0.2),
+        bar((2.0, 1.0), (2.0, 2.0), 0.2),
+        bar((2.0, 2.0), (0.0, 2.0), 0.2),
+    ];
+    assert!((chain_area(&l) - 5.0).abs() < 1e-12, "{}", chain_area(&l));
+    let back: Vec<Conductor> = l.iter().rev().map(|c| bar((c.b[0], c.b[1]), (c.a[0], c.a[1]), 0.2)).collect();
+    assert!((chain_area(&back) - 5.0).abs() < 1e-12);
+    let m = decap(&board(vec![seg("3V3", (0.0, 0.0), (4.0, 0.0))]));
+    assert!(m.area_mm2.is_some_and(|a| a > 0.0), "a measured loop reports its area: {m:?}");
+}

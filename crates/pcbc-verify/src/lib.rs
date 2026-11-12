@@ -15,6 +15,7 @@ pub mod copy;
 pub mod decide;
 pub mod full;
 pub mod kicad;
+pub mod loops;
 pub mod parity;
 pub mod project;
 pub mod raster;

@@ -797,6 +797,36 @@
    "source": "/c3_usb-common-mode",
    "quote": "The judge's own geometry gives 0.100179 and 0.099976 mm.",
    "pads": "B1A12-B4A9"
+  },
+  {
+   "board": "buck",
+   "arm": "kicad-r1",
+   "quantity": "V7 input hot loop: 4-pad-centre quad (the same definition where both legs run straight between the pad centres)",
+   "value": 3.04,
+   "unit": "mm2",
+   "tolerance": 0.01,
+   "source": "/buck-raw-remeasure",
+   "quote": "| kicad-r1 | 3.00 / 3.00 | 3.04 |"
+  },
+  {
+   "board": "buck",
+   "arm": "limits-r1",
+   "quantity": "V7 input hot loop: 4-pad-centre quad (the same definition where both legs run straight between the pad centres)",
+   "value": 2.85,
+   "unit": "mm2",
+   "tolerance": 0.01,
+   "source": "/buck-raw-remeasure",
+   "quote": "| limits-r1 | 2.85 / 2.85 | 2.85 |"
+  },
+  {
+   "board": "buck",
+   "arm": "limits-r2",
+   "quantity": "V7 input hot loop: 4-pad-centre quad (the same definition where both legs run straight between the pad centres)",
+   "value": 2.945,
+   "unit": "mm2",
+   "tolerance": 0.01,
+   "source": "/buck-raw-remeasure",
+   "quote": "| limits-r2 | 2.93 / 2.93 | 2.945 |"
   }
  ]
 }

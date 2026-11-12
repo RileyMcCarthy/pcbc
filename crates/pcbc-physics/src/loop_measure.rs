@@ -1291,6 +1291,8 @@ pub struct LoopMeasure {
     pub line: Option<u32>,
     /// (step, its conductors' rows of the sum, nH): where the inductance sits.
     pub by_step: Vec<(String, f64)>,
+    /// The area the closed chain encloses, projected onto the board (`chain_area`), mm²; None when no chain was built.
+    pub area_mm2: Option<f64>,
 }
 
 impl LoopMeasure {
@@ -1369,11 +1371,31 @@ pub fn measure(board: &Board, name: &str, stations: &[String], steps: &[StepKind
             return fail(&base, w);
         }
     }
-    let shaped = LoopMeasure { conductors: ch.bars.len(), vias: ch.vias, copper_mm: ch.copper_mm(), parallel, ..base };
+    let shaped = LoopMeasure { conductors: ch.bars.len(), vias: ch.vias, copper_mm: ch.copper_mm(), parallel, area_mm2: Some(chain_area(&ch.bars)), ..base };
     match close(&ch, &side, &BoardCover::new(board, &side)) {
         Ok(c) => LoopMeasure { nh: Some(c.nh), displaced: c.displaced, by_step: c.by_step, reference: c.reference, ..shaped },
         Err(w) => fail(&shaped, w),
     }
+}
+
+/// The area a loop's conductors enclose projected onto the board: the shoelace sum over the polygon their ends make
+/// in order (each conductor's start, then its end where it does not meet the next one's start), closed back to the
+/// first. A via projects to a point; the chain's own closure is the polygon's last edge.
+pub fn chain_area(bars: &[Conductor]) -> f64 {
+    let mut pts: Vec<(f64, f64)> = Vec::new();
+    for c in bars {
+        for p in [(c.a[0], c.a[1]), (c.b[0], c.b[1])] {
+            if pts.last() != Some(&p) {
+                pts.push(p);
+            }
+        }
+    }
+    let n = pts.len();
+    let twice: f64 = (0..n).map(|i| {
+        let (p, q) = (pts[i], pts[(i + 1) % n]);
+        p.0 * q.1 - q.0 * p.1
+    }).sum();
+    twice.abs() / 2.0
 }
 
 /// A loop to measure: its name, stations and steps, the parts it names, its line.

@@ -1,4 +1,4 @@
-58f775a36779e4316cfc2ea7649743d2573332caba27c27cd4efaad4aa45e814  buck.gate.star
+bb65a3e39fa7383df3560ed86179063f922a7d6f05995b90722d3274091dafa7  buck.gate.star
 fc2fc48954c021f09f9602fa72d89ad5804de062cc569adbac07e7ab16d52f6c  buck.star
 49a1e1d31a0368b5ac69a4f802511db05ba84b33887d2be480ea9c142e75518d  buck/kicad-r1/buck.kicad_pcb
 2ddbcc51cd654706a1f190e7720a70c7536035713a4e35c13309e85025190391  buck/kicad-r1/buck.kicad_prl
@@ -8,7 +8,7 @@ fecd9a40a736ef57b88e00fd2b59b794a5f93da56c9cf64a5c2d470cf99b8121  buck/kicad-r1/
 968d207b8b08e7788506454d69e457dbf65aeb10e6e715612df09bd3eaa7a829  buck/kicad-r1/buck.pretty/CONN-TH_B2B-XH-A-LF-SN.kicad_mod
 046c5f281833460642ba1294c149c8e432d4f5d6c150ba42390c7c70466b8dd9  buck/kicad-r1/buck.pretty/IND-SMD_L7.0-W6.6_FXL0630.kicad_mod
 e50a58720076003d958a1beb411ea9278e77f4166e4b3d240719293e4481d7eb  buck/kicad-r1/buck.pretty/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod
-2c33f3864f4a2cd0935ab90904f55388f7ec395ca98e0e22c1080813db69f5f7  buck/kicad-r1/expected.verify.json
+40dc34bb2fd24296f40f44333fe4bbacc55f0951af5666822249234ab98bc10c  buck/kicad-r1/expected.verify.json
 7470f6ca93accca9c0a0b449dbcafd3e5c4f319052aca3a3b59290316ee223c3  buck/kicad-r1/fp-lib-table
 98c0b062331c21e9a76efb00234a4fff03a065e174c75791cccc24183644eb7e  buck/kicad-r1/sym-lib-table
 f14aee795a4b0b58614b2a3028ef3b824ce546a3e2ba1819b1281a5c7e7a8db5  buck/kicad-r2/buck.kicad_dru
@@ -19,7 +19,7 @@ f14aee795a4b0b58614b2a3028ef3b824ce546a3e2ba1819b1281a5c7e7a8db5  buck/kicad-r2/
 968d207b8b08e7788506454d69e457dbf65aeb10e6e715612df09bd3eaa7a829  buck/kicad-r2/buck.pretty/CONN-TH_B2B-XH-A-LF-SN.kicad_mod
 046c5f281833460642ba1294c149c8e432d4f5d6c150ba42390c7c70466b8dd9  buck/kicad-r2/buck.pretty/IND-SMD_L7.0-W6.6_FXL0630.kicad_mod
 e50a58720076003d958a1beb411ea9278e77f4166e4b3d240719293e4481d7eb  buck/kicad-r2/buck.pretty/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod
-b3bbc63ae6eb7f1b3a4374835a74cc6c3419ee2869787369e3a5665ecd030a55  buck/kicad-r2/expected.verify.json
+c170b131f2f00691f2853397bbecfb8a891471b2032fcca1e1ac97bd2af8aa4f  buck/kicad-r2/expected.verify.json
 6cba0cb5d7633d8b3bd08eb28f60aaf1e5cd80aabe89d4c66687b27d5f32215c  buck/kicad-r2/fp-lib-table
 8804ac5b2b1fdc3b4b21f862522839916d32616fea3f2c579bb2cf8ce385a553  buck/kicad-r2/sym-lib-table
 eb073638c3e0b7ee786523f5b712d676f42df4f485fe6134bfddc6ea3948ab34  buck/limits-r1/buck.kicad_dru
@@ -31,7 +31,7 @@ bda384788ebcc3772c4a0495f32c4f0b26ed9cd37000dfa363b355ae86ce4194  buck/limits-r1
 968d207b8b08e7788506454d69e457dbf65aeb10e6e715612df09bd3eaa7a829  buck/limits-r1/buck.pretty/CONN-TH_B2B-XH-A-LF-SN.kicad_mod
 046c5f281833460642ba1294c149c8e432d4f5d6c150ba42390c7c70466b8dd9  buck/limits-r1/buck.pretty/IND-SMD_L7.0-W6.6_FXL0630.kicad_mod
 e50a58720076003d958a1beb411ea9278e77f4166e4b3d240719293e4481d7eb  buck/limits-r1/buck.pretty/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod
-2a0c2fe50b2d2be12671322ba1b2f6d9b00683479febec46714a67f60b2443bd  buck/limits-r1/expected.verify.json
+a9a39d0f8047c4ee73ff3eea554eccf480c8838d0c618c07a8041947a3f2bd75  buck/limits-r1/expected.verify.json
 39900369a1267165bdf402d4ecbc8ed42ef36da841a7e0ef7eddc2ef3321562d  buck/limits-r1/fp-lib-table
 c2ef49a3955d29c85fa0979ee5192e8eae0a5bcabba78d5a5f90517a29563237  buck/limits-r1/sym-lib-table
 eb073638c3e0b7ee786523f5b712d676f42df4f485fe6134bfddc6ea3948ab34  buck/limits-r2/buck.kicad_dru
@@ -43,7 +43,7 @@ b902cd2935e12a545a7f1b0256752c502f3d38efc73ba7092f68b2ccd9c8a062  buck/limits-r2
 901bc6ba3b6d375f2b26d248d08f678e27adba28934d133f336c7bc459c776f1  buck/limits-r2/e.pretty/CONN-TH_B2B-XH-A-LF-SN.kicad_mod
 e6dbaf3f62a6214d435106edbea136682d15aeab8b226feb0c35552d49901a27  buck/limits-r2/e.pretty/IND-SMD_L7.0-W6.6_FXL0630.kicad_mod
 c8231dde881487eaa2af6f40556e8b7beb5adef396348709393122c727c731a9  buck/limits-r2/e.pretty/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod
-ec8b97869d13e3a9e86f8f6cb282ae3b643bb01c777e94b5b5e4591345a2f648  buck/limits-r2/expected.verify.json
+99bdcca7923d171d0e76062a0e70b23f0ea293ba96b16a643c2ffeba187bce52  buck/limits-r2/expected.verify.json
 969899a05efe08c88cb69bd1fe2f815f6cb78a4db40300062e501f42380bca81  buck/limits-r2/fp-lib-table
 89e53ab0f2ee9b476b166f406d3ba431c6ebd0381bb146d8cfe2ba833e197487  buck/limits-r2/sym-lib-table
 eb073638c3e0b7ee786523f5b712d676f42df4f485fe6134bfddc6ea3948ab34  buck/pcbc-r1/buck.kicad_dru
@@ -51,14 +51,14 @@ eb073638c3e0b7ee786523f5b712d676f42df4f485fe6134bfddc6ea3948ab34  buck/pcbc-r1/b
 00673885b4a481b1800c7c0c2cfa49b4e9a3903ae7003ff2405e90ab893d2697  buck/pcbc-r1/buck.kicad_prl
 22abd7576fa02d0651539e5f593d078fa48ab48a9aedf60e72b3049829585170  buck/pcbc-r1/buck.kicad_pro
 df06bb1f722f3a616da2d942115933ee4eaabb0399397d89c03b5da99c03ea71  buck/pcbc-r1/buck.kicad_sch
-4ef27172f61823924a65f5c8a24ed9e317baf221224c1c26682fe510bcb970e6  buck/pcbc-r1/expected.verify.json
+9407efd395d389e74ac62b2abffe412a75240a2f0d6ebb693bfd776cb64420dd  buck/pcbc-r1/expected.verify.json
 eb073638c3e0b7ee786523f5b712d676f42df4f485fe6134bfddc6ea3948ab34  buck/pcbc-r2/buck.kicad_dru
 6f8d26e6d2620638d3b871c109b632b3df638ddf0b78f90c63f0d88e5ae48029  buck/pcbc-r2/buck.kicad_pcb
 00673885b4a481b1800c7c0c2cfa49b4e9a3903ae7003ff2405e90ab893d2697  buck/pcbc-r2/buck.kicad_prl
 22abd7576fa02d0651539e5f593d078fa48ab48a9aedf60e72b3049829585170  buck/pcbc-r2/buck.kicad_pro
 df06bb1f722f3a616da2d942115933ee4eaabb0399397d89c03b5da99c03ea71  buck/pcbc-r2/buck.kicad_sch
-58201921a2fcd4f2ecea18e85acb4697ec31aa96da5a035faa991bbe59c9af72  buck/pcbc-r2/expected.verify.json
-677c3c17c60774e8b7519c858005dbd2c3048b4819aea4dee7d9f2bcd3112ac6  buck_spec.star
+41fef38b5fe19818589fc43a3519f0601c2e749b40e087f9075bafefb859b469  buck/pcbc-r2/expected.verify.json
+a8731d8bf7767d330239fb4cc2faf2f9b6cbf83dbcda3481cde4574e49238b1d  buck_spec.star
 629329c047e6a4839bd201e2acb3806214c37fc7c4a3fc9d1798d842d3ec4f4c  c3_usb.gate-h2h-land.star
 5406804e64f04b34b1d5c9c934ddb9c49400a57cb31606967013fe4e33e85e77  c3_usb.gate.star
 4c6519fb78edb376747cfc183306d9f30b7bba6f7bd175224c239e2b25f78936  c3_usb.star
@@ -166,4 +166,4 @@ d24fc396b98fa262d6010f2ad81156242d03adfd5f80dfb1eff19093e59bc2ea  components/Omr
 4db26793c8fdf097ed54d8abcbe7cb9c17465693fce89c68ef8eed233b6dd406  components/UMW/USBLC6-2SC6/USBLC6-2SC6.kicad_sym
 0acdb07c63f17ecfd5c428eb96ad436f8c13cb14df49bb3d9a15b555ebf23117  components/UMW/USBLC6-2SC6/part.star
 2681209dcd6ec648498f8429f71ecedf0df78af2f3bb624e1e45eb6b994bcade  h2h_2026_11.star
-dbc2d8b18f8ca67039da285a728c3629b5e18f1734dc3828a2f5ddb93bb45c3b  known.json
+dcf4d6299855dbc7bd5eba7ca33ae73fed11a54af502e6f4e69ba1c1ca823943  known.json

@@ -9,7 +9,6 @@
       "judge.sliver": 1,
       "judge.width": 1,
       "link.hint_form": 3,
-      "loop.no_budget": 1,
       "net.volts_not_derived": 1,
       "parity.board_only": 2,
       "parity.board_only_attr": 2,
@@ -74,7 +73,7 @@
       [
         "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
         "inductance",
-        "not_checked"
+        "fail"
       ]
     ]
   },

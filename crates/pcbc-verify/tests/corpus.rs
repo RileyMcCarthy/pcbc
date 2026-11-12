@@ -492,3 +492,41 @@ fn expected_fast_verdicts() {
         }
     }
 }
+
+fn hot_loop(arm: &str) -> pcbc_physics::loop_measure::LoopMeasure {
+    let s = spec("buck.gate.star");
+    let k = board("buck", arm);
+    let (j, _) = full::judged(&s.numbers, &k);
+    let req = s.design.spec.iter().find(|r| r.id.starts_with("Loop")).unwrap();
+    let pcbc_model::Subject::Loop { pads } = &req.subject else { unreachable!("a Loop") };
+    pcbc_verify::loops::measure(&s.design, &j, &k, &req.id, pads).unwrap()
+}
+
+/// V7 (`loop_h2h_buck_area_and_rank`): the input hot loop on the six buck boards. Where both legs run straight between
+/// the four pad centres (buck kicad-r1, limits-r1, limits-r2) the area is the re-measure's 4-pad-centre quad to 0.01 mm²,
+/// an independent computation of the same definition; elsewhere the re-measure's geodesic area is another definition
+/// and is the agreement table of §27. The nH rank equals the area rank; the pcbc boards' loops are at least 1.5x each
+/// kicad and limits board's, in area and in nH; buck kicad-r2's number is withheld by the 5 % screen (its SW island on
+/// B.Cu slots the GND plane under the loop), its area still reported.
+#[test]
+fn loop_h2h_buck_area_and_rank() {
+    let m: BTreeMap<&str, _> = ARMS.iter().map(|a| (*a, hot_loop(a))).collect();
+    for e in entries("V7 input hot loop: 4-pad-centre quad") {
+        let a = m[e["arm"].as_str().unwrap()].area_mm2.unwrap();
+        assert!((a - e["value"].as_f64().unwrap()).abs() <= e["tolerance"].as_f64().unwrap(), "{e}: {a}");
+    }
+    let r2 = &m["kicad-r2"];
+    assert!(r2.nh.is_none() && r2.displaced.is_some_and(|d| d > pcbc_physics::loop_measure::DISPLACED_MAX) && r2.area_mm2.is_some(), "{r2:?}");
+    let mut by_nh: Vec<(&str, f64, f64)> = m.iter().filter_map(|(a, x)| x.nh.map(|n| (*a, n, x.area_mm2.unwrap()))).collect();
+    assert_eq!(by_nh.len(), 5);
+    by_nh.sort_by(|x, y| x.1.total_cmp(&y.1));
+    assert!(by_nh.windows(2).all(|w| w[0].2 < w[1].2), "the nH rank is the area rank: {by_nh:?}");
+    for p in ["pcbc-r1", "pcbc-r2"] {
+        for o in ["kicad-r1", "kicad-r2", "limits-r1", "limits-r2"] {
+            assert!(m[p].area_mm2.unwrap() >= 1.5 * m[o].area_mm2.unwrap(), "{p} against {o}");
+            if let Some(n) = m[o].nh {
+                assert!(m[p].nh.unwrap() >= 1.5 * n, "{p} against {o}");
+            }
+        }
+    }
+}

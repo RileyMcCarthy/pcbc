@@ -6,7 +6,6 @@
       "arbiter.setting_differs": 5,
       "judge.entry": 8,
       "judge.junction": 2,
-      "loop.no_budget": 1,
       "net.volts_not_derived": 1,
       "parity.board_only": 3,
       "parity.pad_override": 4,
@@ -70,7 +69,7 @@
       [
         "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
         "inductance",
-        "not_checked"
+        "pass"
       ]
     ]
   },

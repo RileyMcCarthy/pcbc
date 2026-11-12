@@ -329,6 +329,7 @@ pub const CODES: &[Code] = &[
     Code::new("path.link_twice", E, "Two Paths name one link (two consecutive stations); a link carries one width."),
     Code::new("path.sense_on_plane", E, "A sense path on a poured net: the pour joins its far pad, so it is not Kelvin."),
     Code::new("path.sense_every_pad", E, "A sense path names every pad of its net; nothing is left to be the rail it leaves."),
+    Code::new("loop.withheld", W, "A Loop's inductance has no number on the board: more than 5 % of its return falls where its plane has no copper (loop_measure::DISPLACED_MAX, the image model's stated screen), or a step has no route on the loop's side of its plane; the fact names the point or the step, and a field solver is the tool that answers. Its area and routes are still reported."),
     Code::new("loop.station_many_pads", E, "A Loop station is a pin of several pads; a station is one pad."),
     Code::new("loop.pad_twice", E, "A Loop passes one pad twice."),
     Code::new("loop.step", E, "A Loop step is neither one net nor one part."),

@@ -9,8 +9,9 @@ load("h2h_2026_11.star", "h2h_2026_11")
 
 _S = "SPEC-buck "
 
-def buck(rise = None):
-    """The SPEC's circuit and requirements; `rise` = (temp_rise_c, its source) on every Path with a current."""
+def buck(rise = None, hot_loop = None):
+    """The SPEC's circuit and requirements; `rise` = (temp_rise_c, its source) on every Path with a current;
+    `hot_loop` = (max_nh, its source) on the input hot loop."""
     U1 = part("components/TI/TPS54202DDCR")
     L1 = part("components/Changjiang/FXL0630-150-M")
     JST = part("components/JST/B2B-XH-A")
@@ -60,5 +61,9 @@ def buck(rise = None):
     Path("5V", "C_OUT1.1", "R_FB_TOP.1", sense = True, source = _S + "item 9 (line 50): the divider's top fed from 5V at C_OUT1.1, a feedback (sense) connection carrying no stated current")
     current("VIN", ["J_IN.1", "C_IN2.1", "C_IN1.1", "U1.VIN"], 1.36, _S + "item 10 (line 53): '1.36 A on VIN from J_IN.1, through C_IN2.1, then C_IN1.1, to U1.VIN (pad 3), in that order'")
 
-    # Item 11: the input hot loop, no budget written.
-    Loop("C_IN1.1", "U1.VIN", "U1.GND", "C_IN1.2", source = _S + "item 11 (line 52): the input hot loop; 'writes no area budget'")
+    # Item 11: the input hot loop; the SPEC writes no budget.
+    loop = _S + "item 11 (line 52): the input hot loop; 'writes no area budget'"
+    if hot_loop == None:
+        Loop("C_IN1.1", "U1.VIN", "U1.GND", "C_IN1.2", source = loop)
+    else:
+        Loop("C_IN1.1", "U1.VIN", "U1.GND", "C_IN1.2", max_nh = hot_loop[0], source = loop + "; max_nh: " + hot_loop[1])

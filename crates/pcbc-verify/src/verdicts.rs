@@ -74,11 +74,19 @@ pub fn judge(design: &Design, verdicts: &[Verdict], j: &Judge, k: &KicadBoard, k
                 Some(current(v, design, &Stated { amps: a.value, rise: rise.value, reference: reference.as_deref() }, j, fill, &mut facts))
             }
             (Property::Topology, _, ReqBody::Path { .. }) if v.status == Status::NotChecked && v.stage == Stage::Verify => Some(topology(v, j)),
+            (Property::Inductance, Subject::Loop { pads }, ReqBody::Loop { max_nh }) if open || blocker(v) == Some("loop.no_budget") => {
+                Some(inductance(v, design, j, k, pads, max_nh.as_ref().map(|n| n.value), fill, &mut facts))
+            }
             _ => None,
         };
         out.push(mine.unwrap_or(r));
     }
     (out, facts)
+}
+
+/// The code of the fact that stopped a verdict at the spec (`not judged: [code] …`, as check writes it).
+fn blocker(v: &Verdict) -> Option<&str> {
+    (v.stage == Stage::Spec).then(|| v.reason.strip_prefix("not judged: [")?.split(']').next()).flatten()
 }
 
 fn judged(v: &Verdict, status: Status, checker: &str, evidence: Vec<Measure>, reason: String) -> Verdict {
@@ -148,6 +156,41 @@ fn extent(j: &Judge, net: &str) -> Vec<Measure> {
         out.push(Measure::new(format!("{net}'s copper area on {name} (0.01 mm raster)"), Some(q(r.area_mm2(l), Unit::Mm2)), None));
     }
     out
+}
+
+const LOOP: &str = "pcbc_physics::loop_measure (Hoer and Love 1965; Ruehli 1972; Grover 1946; Campbell 1915; Paul 2010), an upper bound: [L/1.19, L]";
+
+/// V7: a Loop's inductance on the board's copper and fills; its area, nH per step and routes always reported.
+#[allow(clippy::too_many_arguments)]
+fn inductance(v: &Verdict, design: &Design, j: &Judge, k: &KicadBoard, pads: &[pcbc_model::PadRef], max_nh: Option<f64>, fill: &Fill, facts: &mut Vec<Fact>) -> Verdict {
+    let checker = format!("{LOOP}, {}", fill.words());
+    let Some(m) = crate::loops::measure(design, j, k, &v.req, pads) else {
+        return judged(v, Status::NotChecked, &checker, vec![], format!("{} names a pad the board does not have (parity)", v.req));
+    };
+    let mut evidence = vec![Measure::new("the loop's area, its routed chain projected onto the board", m.area_mm2.map(|a| q(a, Unit::Mm2)), None)];
+    evidence.push(Measure::new(format!("the loop's copper: {} conductors, {} via(s)", m.conductors, m.vias), Some(q_mm(m.copper_mm)), None));
+    for (step, nh) in &m.by_step {
+        evidence.push(Measure::new(format!("{step}: its share of the loop"), Some(q(*nh, Unit::NH)), None));
+    }
+    if let Some(d) = m.displaced {
+        evidence.push(Measure::new("the share of the return over no plane copper", Some(q(d, Unit::Ratio)), Some(q(pcbc_physics::loop_measure::DISPLACED_MAX, Unit::Ratio))));
+    }
+    let limit = max_nh.map(|x| q(x, Unit::NH));
+    let Some(nh) = m.nh else {
+        facts.push(Fact::warning("loop.withheld", format!("{}: no number on {}: {}", v.req, k.file, m.fact)).req(&v.req));
+        evidence.push(Measure::new("the loop's inductance", None, limit));
+        let stage = if max_nh.is_some() { Stage::Verify } else { v.stage };
+        return Verdict { stage, ..judged(v, Status::NotChecked, &checker, evidence, format!("withheld: {}", m.fact)) };
+    };
+    let lo = nh / crate::loops::UPPER_BOUND_FACTOR;
+    evidence.insert(0, Measure::new(format!("the loop's inductance ({})", m.reference), Some(q(nh, Unit::NH)), limit).within(lo, nh));
+    let Some(budget) = max_nh else {
+        return Verdict { stage: v.stage, ..judged(v, Status::NotChecked, &checker, evidence, format!("{}; at most {nh:.3} nH, area {:.3} mm²", v.reason, m.area_mm2.unwrap_or(0.0))) };
+    };
+    let (status, fact) = decide::decide(&[Said::new(LOOP, decide::call(lo, nh, decide::Limit::AtMost(budget)))], &v.req, "inductance", "openEMS");
+    facts.extend(fact);
+    let reason = format!("at most {nh:.3} nH (at least {lo:.3}) against {budget} nH; area {:.3} mm²", m.area_mm2.unwrap_or(0.0));
+    judged(v, status, &checker, evidence, reason)
 }
 
 /// What a Path states of its current: the amps, the rise, and the reference net it names.

@@ -1,0 +1,508 @@
+use super::*;
+use std::path::{Path, PathBuf};
+
+fn corpus_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/h2h-2026-11")
+}
+
+/// The twelve corpus boards: (board/arm-rk, its directory, its stem).
+fn corpus_boards() -> Vec<(String, PathBuf, String)> {
+    let mut out = Vec::new();
+    for board in ["buck", "c3_usb"] {
+        for arm in ["kicad-r1", "kicad-r2", "limits-r1", "limits-r2", "pcbc-r1", "pcbc-r2"] {
+            out.push((format!("{board}/{arm}"), corpus_dir().join(board).join(arm), board.to_string()));
+        }
+    }
+    out
+}
+
+fn read_corpus(dir: &Path, stem: &str) -> KicadBoard {
+    let file = format!("{stem}.kicad_pcb");
+    let text = std::fs::read_to_string(dir.join(&file)).unwrap();
+    read(&text, &file).unwrap_or_else(|f| panic!("{}: {f}", dir.display()))
+}
+
+fn codes(b: &KicadBoard) -> Vec<(String, Severity, Option<u32>)> {
+    b.facts.iter().map(|f| (f.code.clone(), f.severity, f.at.as_ref().map(|s| s.line))).collect()
+}
+
+use pcbc_model::Severity;
+
+/// Every corpus board reads with no fact at all, and with the counts an independent text census of the files gives
+/// (grep over the corpus, 2026-11-12; the reader design's Python census agrees on the totals, §25.3).
+#[test]
+fn reads_every_h2h_board_with_no_unmapped_field() {
+    // footprints, segments, vias, zones, rule areas, saved fills, groups, board drawings (not text), arc tracks;
+    // then whether a stackup is written, and the outline loop's edges
+    let census: &[(&str, [usize; 9], bool, usize)] = &[
+        ("buck/kicad-r1", [19, 30, 25, 2, 0, 3, 0, 8, 0], false, 8),
+        ("buck/kicad-r2", [12, 41, 20, 3, 1, 3, 0, 8, 0], true, 8),
+        ("buck/limits-r1", [15, 40, 29, 2, 0, 2, 0, 8, 0], true, 8),
+        ("buck/limits-r2", [15, 33, 25, 2, 0, 2, 0, 1, 0], true, 4),
+        ("buck/pcbc-r1", [15, 67, 27, 5, 3, 2, 0, 3, 0], true, 4),
+        ("buck/pcbc-r2", [14, 62, 13, 3, 2, 1, 3, 3, 0], true, 4),
+        ("c3_usb/kicad-r1", [19, 93, 67, 2, 0, 5, 0, 4, 0], true, 4),
+        ("c3_usb/kicad-r2", [19, 87, 56, 3, 1, 4, 0, 1, 0], false, 4),
+        ("c3_usb/limits-r1", [21, 93, 45, 5, 3, 6, 0, 2, 0], false, 4),
+        ("c3_usb/limits-r2", [22, 104, 54, 3, 1, 6, 0, 1, 0], true, 4),
+        ("c3_usb/pcbc-r1", [21, 168, 60, 4, 3, 1, 52, 3, 0], true, 4),
+        ("c3_usb/pcbc-r2", [20, 169, 60, 3, 2, 1, 52, 4, 0], true, 4),
+    ];
+    let mut shapes: BTreeMap<String, usize> = BTreeMap::new();
+    let mut max_fill = 0;
+    for ((name, dir, stem), (cname, n, stackup, edges)) in corpus_boards().iter().zip(census) {
+        assert_eq!(name, cname);
+        let b = read_corpus(dir, stem);
+        assert!(b.facts.is_empty(), "{name}: {:#?}", b.facts.iter().map(ToString::to_string).collect::<Vec<_>>());
+        let rule_areas = b.zones.iter().filter(|z| z.rule_area.is_some()).count();
+        let got = [
+            b.footprints.len(),
+            b.tracks.len(),
+            b.vias.len(),
+            b.zones.len(),
+            rule_areas,
+            b.zones.iter().map(|z| z.fills.len()).sum(),
+            b.groups.len(),
+            b.drawings.len(),
+            b.tracks.iter().filter(|t| t.mid.is_some()).count(),
+        ];
+        assert_eq!(&got, n, "{name}");
+        assert_eq!(b.stackup.is_some(), *stackup, "{name}");
+        assert_eq!(b.outline.len(), 1, "{name}");
+        assert_eq!(b.outline[0].edges.len(), *edges, "{name}");
+        assert_eq!(b.version, 20260206);
+        assert_eq!(b.copper, ["F.Cu", "B.Cu"]);
+        for fp in &b.footprints {
+            assert_eq!(fp.side, Side::Front, "{name} {}", fp.reference);
+            assert!(fp.angle.quarter().is_some(), "{name} {} at {}", fp.reference, fp.angle);
+            for p in &fp.pads {
+                *shapes.entry(format!("{:?} {:?}", p.geom.kind, p.geom.shape)).or_default() += 1;
+            }
+        }
+        for z in &b.zones {
+            assert_eq!(z.rule_area.is_none(), b.is_copper_zone(z), "{name}: zones are copper or rule areas");
+            assert!(z.rule_area.is_some() || z.filled, "{name}: every copper zone was saved filled");
+            max_fill = max_fill.max(z.fills.iter().map(|f| f.pts.len()).max().unwrap_or(0));
+        }
+        // Where the stackup is written it is the profile's: Cu 0.035 mm, core 1.53 mm, Dk 4.6.
+        if let Some(st) = &b.stackup {
+            let cu: Vec<_> = st.layers.iter().filter(|l| l.kind == "copper").map(|l| l.thickness).collect();
+            assert_eq!(cu, [Some(35_000), Some(35_000)], "{name}");
+            let core: Vec<_> = st.layers.iter().filter(|l| l.kind == "core").collect();
+            assert_eq!(core.len(), 1, "{name}");
+            assert_eq!(core[0].thickness, Some(1_530_000), "{name}");
+            assert_eq!(core[0].epsilon_r, Some(Dec::parse("4.6").unwrap()), "{name}");
+        }
+    }
+    let want: BTreeMap<String, usize> = [
+        ("NpThruHole Circle", 16),
+        ("Smd Circle", 22),
+        ("Smd Custom", 30),
+        ("Smd Rect", 558),
+        ("Smd RoundRect", 240),
+        ("ThruHole Circle", 24),
+        ("ThruHole Oval", 24),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v))
+    .collect();
+    assert_eq!(shapes, want);
+    assert_eq!(max_fill, 2574);
+}
+
+/// Each corpus footprint whose library is in the board's own directory is its library footprint's pads exactly:
+/// local positions, local angles (the written angle less the footprint's), sizes, shapes, drills and layers.
+#[test]
+fn board_pads_are_their_library_pads_exactly() {
+    let mut compared = 0;
+    for (name, dir, stem) in corpus_boards() {
+        let b = read_corpus(&dir, &stem);
+        for fp in &b.footprints {
+            let Some((lib, item)) = fp.lib_id.split_once(':') else { continue };
+            let path = dir.join(format!("{lib}.pretty")).join(format!("{item}.kicad_mod"));
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let lib_pads = library_pads(&text).unwrap();
+            let board: Vec<&PadGeom> = fp.pads.iter().map(|p| &p.geom).collect();
+            assert_eq!(board, lib_pads.iter().collect::<Vec<_>>(), "{name} {} ({})", fp.reference, fp.lib_id);
+            compared += 1;
+        }
+    }
+    // The kicad and limits arms carry their footprints in a local library; the pcbc arm does not.
+    assert_eq!(compared, 44);
+}
+
+/// A board pad's centre on the board is its footprint's position plus its local position turned by the footprint's
+/// angle, the way KiCad turns it; its board angle is the angle KiCad wrote.
+#[test]
+fn a_pad_is_placed_by_its_footprints_turn() {
+    let text = format!(
+        "(kicad_pcb (version 20260206) (generator \"pcbnew\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal))\n{}\n)",
+        "(footprint \"L:R\" (layer \"F.Cu\") (uuid \"f\") (at 10 20 90) (property \"Reference\" \"R1\")
+           (pad \"1\" smd rect (at -0.825 0 90) (size 0.8 0.95) (layers \"F.Cu\") (uuid \"a\"))
+           (pad \"2\" smd rect (at 0.825 0.1 180) (size 0.8 0.95) (layers \"F.Cu\") (uuid \"b\")))"
+    );
+    let b = read(&text, "t.kicad_pcb").unwrap();
+    let p = &b.footprints[0].pads;
+    assert_eq!(p[0].geom.at, (-825_000, 0));
+    assert_eq!(p[0].geom.angle, Angle::ZERO);
+    assert_eq!(p[0].board_at, (10_000_000, 20_825_000));
+    assert_eq!(p[1].geom.angle, Angle::parse("90").unwrap());
+    assert_eq!(p[1].board_angle, Angle::parse("180").unwrap());
+    // (0.825, 0.1) turned a quarter turn: (0.1, −0.825).
+    assert_eq!(p[1].board_at, (10_100_000, 19_175_000));
+    // The model pad's copper is in the footprint's frame: pad 2 turned 90 there spans 0.95 across x.
+    assert_eq!(p[1].copper.size, (0.95, 0.8));
+}
+
+const KICAD9: &str = r#"(kicad_pcb
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(general
+		(thickness 1.6)
+		(legacy_teardrops no)
+	)
+	(paper "A4")
+	(layers
+		(0 "F.Cu" signal)
+		(2 "B.Cu" signal)
+		(25 "Edge.Cuts" user)
+	)
+	(setup
+		(pad_to_mask_clearance 0)
+		(allow_soldermask_bridges_in_footprints no)
+		(tenting front back)
+	)
+	(net 0 "")
+	(net 1 "GND")
+	(net 2 "/SW")
+	(footprint "R:R_0603"
+		(layer "F.Cu")
+		(uuid "f1")
+		(at 10 20 90)
+		(property "Reference" "R1"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(uuid "p1")
+			(effects (font (size 1 1) (thickness 0.15)))
+		)
+		(property "Value" "10k"
+			(at 0 1 0)
+			(layer "F.Fab")
+			(uuid "p2")
+			(effects (font (size 1 1) (thickness 0.15)))
+		)
+		(attr smd)
+		(pad "1" smd roundrect
+			(at -0.825 0 90)
+			(size 0.8 0.95)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(roundrect_rratio 0.2173913043)
+			(net 1 "GND")
+			(pinfunction "A")
+			(pintype "passive")
+			(uuid "a1")
+		)
+		(pad "2" smd roundrect
+			(at 0.825 0 90)
+			(size 0.8 0.95)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(roundrect_rratio 0.25)
+			(net 2 "/SW")
+			(pinfunction "B")
+			(pintype "passive")
+			(uuid "a2")
+		)
+	)
+	(segment
+		(start 10 19.175)
+		(end 15 19.175)
+		(width 0.25)
+		(layer "F.Cu")
+		(net 2)
+		(uuid "s1")
+	)
+	(via
+		(at 15 19.175)
+		(size 0.6)
+		(drill 0.3)
+		(layers "F.Cu" "B.Cu")
+		(free yes)
+		(net 2)
+		(uuid "v1")
+	)
+	(zone
+		(net 1)
+		(net_name "GND")
+		(layer "B.Cu")
+		(uuid "z1")
+		(hatch edge 0.5)
+		(connect_pads
+			(clearance 0.5)
+		)
+		(min_thickness 0.25)
+		(filled_areas_thickness no)
+		(fill yes
+			(thermal_gap 0.5)
+			(thermal_bridge_width 0.5)
+		)
+		(polygon
+			(pts
+				(xy 0 0) (xy 30 0) (xy 30 30) (xy 0 30)
+			)
+		)
+		(filled_polygon
+			(layer "B.Cu")
+			(pts
+				(xy 1 1) (xy 29 1) (xy 29 29) (xy 1 29)
+			)
+		)
+		(filled_polygon
+			(layer "B.Cu")
+			(island)
+			(pts
+				(xy 40 40) (xy 41 40) (xy 41 41)
+			)
+		)
+	)
+	(gr_rect
+		(start 0 0)
+		(end 30 30)
+		(stroke
+			(width 0.05)
+			(type default)
+		)
+		(fill no)
+		(layer "Edge.Cuts")
+		(uuid "e1")
+	)
+)
+"#;
+
+/// KiCad 9 writes a net table and then numbers: `(net 2)` on a track, `(net 2 "/SW")` on a pad, `(net 1)` with
+/// `(net_name "GND")` on a zone. Each resolves to its name; net 0 is no net.
+#[test]
+fn kicad9_net_numbers_resolve() {
+    let b = read(KICAD9, "k9.kicad_pcb").unwrap();
+    assert!(b.facts.is_empty(), "{:?}", codes(&b));
+    assert_eq!(b.version, 20241229);
+    assert_eq!(b.nets, ["GND", "/SW"]);
+    let fp = &b.footprints[0];
+    assert_eq!(fp.pads[0].net.as_deref(), Some("GND"));
+    assert_eq!(fp.pads[1].net.as_deref(), Some("/SW"));
+    assert_eq!(fp.pads[0].geom.roundrect_rratio.unwrap().to_string(), "0.2173913043");
+    assert_eq!(b.tracks[0].net.as_deref(), Some("/SW"));
+    assert_eq!(b.vias[0].net.as_deref(), Some("/SW"));
+    assert!(b.vias[0].free);
+    assert_eq!(b.zones[0].net.as_deref(), Some("GND"));
+    assert_eq!(b.zones[0].fills.len(), 2);
+    assert!(!b.zones[0].fills[0].island && b.zones[0].fills[1].island);
+    assert_eq!(b.setup.tenting, Some(Tenting { front: true, back: true }));
+    assert_eq!(b.thickness, 1_600_000);
+    // The track starts on pad 2's centre: (0.825, 0) turned a quarter turn about (10, 20).
+    assert_eq!(fp.pads[1].board_at, b.tracks[0].start);
+    // A number with no table entry, or a name that disagrees with the table, is malformed.
+    let bad = KICAD9.replace("(net 2)\n\t\t(uuid \"s1\")", "(net 7)\n\t\t(uuid \"s1\")");
+    let b = read(&bad, "k9.kicad_pcb").unwrap();
+    assert_eq!(codes(&b), [("kicad.malformed".to_string(), Severity::Error, Some(61))]);
+    assert!(b.tracks.is_empty());
+    let bad = KICAD9.replace("(net_name \"GND\")", "(net_name \"VIN\")");
+    assert_eq!(codes(&read(&bad, "k9.kicad_pcb").unwrap())[0].0, "kicad.malformed");
+}
+
+/// A closed Edge.Cuts outline for a hand-written board.
+const OUTLINE: &str = "(gr_rect (start -50 -50) (end 150 50) (stroke (width 0.05) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"e\"))";
+
+/// Coordinates are KiCad's decimal text read straight to nanometres; a seventh decimal is finer than KiCad's unit.
+#[test]
+fn decimals_are_exact() {
+    let seg = |start: &str| {
+        format!(
+            "(kicad_pcb (version 20260206) (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n\t(segment (start {start}) (end 0.000001 -0.5) (width 0.2) (layer \"F.Cu\") (net \"A\") (uuid \"s\"))\n\t{OUTLINE}\n)"
+        )
+    };
+    let b = read(&seg("116.399999 -12.000001"), "t.kicad_pcb").unwrap();
+    assert!(b.facts.is_empty());
+    assert_eq!(b.tracks[0].start, (116_399_999, -12_000_001));
+    assert_eq!(b.tracks[0].end, (1, -500_000));
+    assert_eq!(b.tracks[0].width, 200_000);
+    let b = read(&seg("116.3999999 0"), "t.kicad_pcb").unwrap();
+    assert_eq!(codes(&b), [("kicad.unmapped".to_string(), Severity::Error, Some(2))]);
+    assert!(b.tracks.is_empty(), "a coordinate the reader cannot hold leaves the track unread");
+    let b = read(&seg("1e-3 0"), "t.kicad_pcb").unwrap();
+    assert_eq!(codes(&b), [("kicad.malformed".to_string(), Severity::Error, Some(2))]);
+}
+
+/// A field no list names is a fact at its own line: an error on copper (the pad then names it as unmapped), a warning
+/// on a footprint or the board.
+#[test]
+fn an_unknown_field_is_a_fact_at_its_line() {
+    let text = "(kicad_pcb (version 20260206) (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal))
+	(footprint \"L:R\" (layer \"F.Cu\") (uuid \"f\") (at 0 0)
+		(property \"Reference\" \"R1\")
+		(wobble 3)
+		(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\")
+			(padstack (mode front_inner_back))
+			(uuid \"a\")))
+	(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"A\") (backdrill 1) (uuid \"v\"))
+	(zone (net \"A\") (layer \"F.Cu\") (uuid \"z\") (fill yes (blobs 2)) (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))
+	(zone (layer \"F.Cu\") (uuid \"k\") (keepout (tracks not_allowed) (vias allowed) (pads allowed) (copperpour allowed) (footprints allowed) (glue allowed)) (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))
+	(gr_line (start 0 0) (end 1 0) (layer \"F.Cu\") (glow 1) (uuid \"g\"))
+	(sparkle)
+	{OUTLINE}
+)";
+    let b = read(&text.replace("{OUTLINE}", OUTLINE), "t.kicad_pcb").unwrap();
+    let want = [
+        ("kicad.unmapped", Severity::Warning, 9),
+        ("kicad.unmapped", Severity::Warning, 4),
+        ("kicad.unmapped", Severity::Error, 6),
+        ("kicad.unmapped", Severity::Error, 8),
+        ("kicad.unmapped", Severity::Error, 9),
+        ("kicad.unmapped", Severity::Warning, 10),
+        ("kicad.unmapped", Severity::Error, 11),
+    ];
+    let got: Vec<(&str, Severity, u32)> =
+        b.facts.iter().map(|f| (f.code.as_str(), f.severity, f.at.as_ref().unwrap().line)).collect();
+    // The board's own unknown (sparkle, line 12) is reported first, by the board's audit.
+    assert_eq!(got[0], ("kicad.unmapped", Severity::Warning, 12));
+    assert_eq!(&got[1..], &want[1..]);
+    assert_eq!(b.footprints[0].pads[0].unmapped, ["pad/padstack"]);
+    assert_eq!(b.footprints[0].unmapped, ["footprint/wobble"]);
+    assert_eq!(b.vias[0].unmapped, ["via/backdrill"]);
+    assert_eq!(b.zones[0].unmapped, ["zone/fill/blobs"]);
+    assert_eq!(b.zones[1].unmapped, ["zone/keepout/glue"]);
+    assert_eq!(b.drawings[0].unmapped, ["gr/glow"]);
+    let fact = &b.facts[2];
+    assert!(fact.message.contains("pad 1 of R1") && fact.message.contains("pad/padstack"), "{}", fact.message);
+    assert_eq!(fact.items, ["pad 1 of R1", "pad/padstack", "a"]);
+    assert_eq!(fact.at.as_ref().unwrap().file, "t.kicad_pcb");
+    // An unknown version is a warning of its own.
+    let b = read("(kicad_pcb (version 20990101))", "t.kicad_pcb").unwrap();
+    assert_eq!(
+        codes(&b),
+        [
+            ("kicad.version".to_string(), Severity::Warning, Some(1)),
+            ("kicad.outline_open".to_string(), Severity::Error, Some(1))
+        ]
+    );
+}
+
+/// Edge.Cuts lines and arcs chain end to end into one loop, each turned to run on from the last; a gap is an error at
+/// the end that meets nothing.
+#[test]
+fn outline_arcs_chain() {
+    let b = read_corpus(&corpus_dir().join("buck/kicad-r1"), "buck");
+    let edges = &b.outline[0].edges;
+    assert_eq!(edges.len(), 8);
+    let ends = |g: &Geom| match g {
+        Geom::Line(a, b) => (*a, *b),
+        Geom::Arc { start, end, .. } => (*start, *end),
+        other => panic!("{other:?}"),
+    };
+    for i in 0..edges.len() {
+        assert_eq!(
+            ends(&edges[i].geom).1,
+            ends(&edges[(i + 1) % edges.len()].geom).0,
+            "edge {i} runs into edge {}",
+            i + 1
+        );
+    }
+    let arcs = edges.iter().filter(|e| matches!(e.geom, Geom::Arc { .. })).count();
+    assert_eq!(arcs, 4);
+    assert!(
+        edges.windows(2).all(|w| matches!(w[0].geom, Geom::Arc { .. }) != matches!(w[1].geom, Geom::Arc { .. })),
+        "lines and arcs alternate"
+    );
+    // An arc given backwards is turned: its start becomes its end, its mid stays.
+    let text = "(kicad_pcb (version 20260206) (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))
+	(gr_line (start 0 0) (end 10 0) (stroke (width 0.05) (type default)) (layer \"Edge.Cuts\") (uuid \"a\"))
+	(gr_arc (start 0 0) (mid 5 -5) (end 10 0) (stroke (width 0.05) (type default)) (layer \"Edge.Cuts\") (uuid \"b\"))
+	(gr_line (start 20 0) (end 30 0) (stroke (width 0.05) (type default)) (layer \"Edge.Cuts\") (uuid \"c\"))
+	(gr_line (start 30 0) (end 30.000001 5) (stroke (width 0.05) (type default)) (layer \"Edge.Cuts\") (uuid \"d\"))
+)";
+    let b = read(text, "t.kicad_pcb").unwrap();
+    assert_eq!(b.outline.len(), 1);
+    assert_eq!(
+        b.outline[0].edges[1].geom,
+        Geom::Arc { start: (10_000_000, 0), mid: (5_000_000, -5_000_000), end: (0, 0) }
+    );
+    assert_eq!(b.outline[0].edges[0].width, 50_000);
+    assert_eq!(
+        codes(&b),
+        [
+            ("kicad.outline_open".to_string(), Severity::Error, Some(4)),
+            ("kicad.outline_open".to_string(), Severity::Error, Some(5))
+        ]
+    );
+    assert!(b.facts[0].message.contains("(20, 0)"), "{}", b.facts[0].message);
+}
+
+/// A copper zone saved unfilled has no copper for fast mode to judge.
+#[test]
+fn an_unfilled_copper_zone_is_a_warning() {
+    let text = KICAD9.replace("(fill yes\n", "(fill\n");
+    let b = read(&text, "k9.kicad_pcb").unwrap();
+    assert_eq!(codes(&b), [("kicad.unfilled".to_string(), Severity::Warning, Some(78))]);
+}
+
+/// Every ignored field states why no verdict reads it.
+#[test]
+fn every_ignored_field_has_a_reason() {
+    let all = kinds::ignored();
+    assert!(all.len() > 30);
+    for (kind, field, why) in all {
+        assert!(why.len() > 10, "{kind}/{field}");
+    }
+}
+
+/// A footprint flipped once through pcbnew (`tests/fixtures/flipped`, made by `make.py` with KiCad 10.0.6): its pads,
+/// read back through the flip rule, are its library footprint's pads; and every pad's centre and angle on the board,
+/// and every drawing's ends, are where KiCad itself put them.
+#[test]
+fn flipped_footprint_matches_library() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/flipped");
+    let library = library_pads(&std::fs::read_to_string(dir.join("Flip.kicad_mod")).unwrap()).unwrap();
+    let b = read(&std::fs::read_to_string(dir.join("flipped.kicad_pcb")).unwrap(), "flipped.kicad_pcb").unwrap();
+    // pcbnew's fresh board draws no outline.
+    assert_eq!(codes(&b), [("kicad.outline_open".to_string(), Severity::Error, Some(1))]);
+    let answers: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("flipped.json")).unwrap()).unwrap();
+    let nm = |v: &serde_json::Value| (v[0].as_i64().unwrap(), v[1].as_i64().unwrap());
+    assert_eq!(
+        b.footprints.iter().map(|f| (f.reference.as_str(), f.side)).collect::<Vec<_>>(),
+        [("F1", Side::Front), ("F2", Side::Back), ("F3", Side::Back)]
+    );
+    for fp in &b.footprints {
+        let want = &answers["footprints"][fp.reference.as_str()];
+        assert_eq!(fp.at, nm(&want["at_nm"]));
+        assert_eq!(fp.pads.len(), library.len());
+        for (p, lib) in fp.pads.iter().zip(&library) {
+            let as_library = match fp.side {
+                Side::Front => p.geom.clone(),
+                Side::Back => p.geom.flipped(&b.copper),
+            };
+            assert_eq!(as_library.differences(lib), [], "{} pad {}", fp.reference, lib.number);
+            let kicad = &want["pads"][lib.number.as_str()];
+            assert_eq!(p.board_at, nm(&kicad["at_nm"]), "{} pad {}", fp.reference, lib.number);
+            let angle = Angle::new(Dec::parse(&format!("{}", kicad["angle"].as_f64().unwrap())).unwrap());
+            assert_eq!(p.board_angle, angle, "{} pad {}", fp.reference, lib.number);
+        }
+        // The silk line and the courtyard rectangle, moved onto the board by the footprint's turn.
+        let drawn: Vec<(Pt, Pt)> = fp
+            .graphics
+            .iter()
+            .filter_map(|g| match g.graphic.geom {
+                Geom::Line(a, c) | Geom::Rect(a, c) => Some((fp.to_board(a), fp.to_board(c))),
+                _ => None,
+            })
+            .collect();
+        let kicad: Vec<(Pt, Pt)> =
+            want["drawings"].as_array().unwrap().iter().map(|d| (nm(&d["start_nm"]), nm(&d["end_nm"]))).collect();
+        assert_eq!(drawn, kicad, "{}", fp.reference);
+    }
+    // The flip rule is what makes them equal: read as written, a back pad is mirrored.
+    let f2 = &b.footprints[1];
+    let diffs: Vec<String> = f2.pads[1].geom.differences(&library[1]).into_iter().map(|d| d.field).collect();
+    assert_eq!(diffs, ["at", "chamfer", "layers"]);
+    assert_eq!(f2.pads[1].geom.chamfer, ["top_right", "bottom_left"]);
+}

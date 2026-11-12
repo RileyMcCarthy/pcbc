@@ -2421,7 +2421,7 @@ project dir ── project::read ──► the files, each with its sha-256 ─�
 
 | Crate | What it gains |
 |---|---|
-| `pcbc-kicad` | `sexp::spans` (the byte range of every list, parallel to the tree); `Sexp::nm` (exact decimal text to i64 nm); an exact angle type; a public `footprint::read_pad`; `pcb::read` → `KicadBoard`; `project` (the `.kicad_pro` JSON); `patch` (byte-range edits) |
+| `pcbc-kicad` | `sexp::spans` (the byte range of every list, parallel to the tree); `Sexp::nm` (exact decimal text to i64 nm); `dec` (the exact decimal and angle types); a public `footprint::read_pad`; `pcb::read` → `KicadBoard`, with its closed field lists (`pcb::kinds`) and the flip rule (`PadGeom::flipped`, `PadGeom::differences`); `project` (the `.kicad_pro` JSON); `patch` (byte-range edits) |
 | `pcbc-ext` | `project::read` (finds the project's files, follows sub-sheets to closure, refuses paths outside the project); `Workspace` (one run directory for all of a verify's calls); the three kicad-cli calls; `record::replace_whole` under a lock; `Git::archive` |
 | `pcbc-geom` | span on nm; item cores (§25.8 V4); segment-in-rectangle clipping; even-odd point-in-polygon in i128; polygon touch tests; a pad's exact shape and hole (moved out of the judge's scene) |
 | `pcbc-judge` | a scene built from a read board (outline loops, polygon rule areas, fill items, a link set per item); the contact predicate, shared by the topology rules; `links` (inference, tees, hints) |
@@ -2433,72 +2433,126 @@ project dir ── project::read ──► the files, each with its sha-256 ─�
 ### 25.3 The reader (`pcbc_kicad::pcb::read`)
 
 `decompile` reads back only footprints whose body equals pcbc's own library footprint, so it cannot read a model's
-board. It parks with the pipeline (§25.12). The new reader accepts any KiCad 10 board as placed.
+board. It parks with the pipeline (§25.12). The new reader accepts any KiCad 9 or 10 board as placed:
+`pcb::read(text, file) -> Result<KicadBoard, Box<Fact>>`. Only text that is not a `(kicad_pcb …)` S-expression is the
+`Err` (one `kicad.malformed`); everything else reads, with its facts on the board.
 
 **Parsing and numbers.**
 - `sexp::parse` builds the tree. It is iterative and safe on untrusted text.
-- `sexp::spans` gives each list's byte range in document order. Every item then carries its file line and uuid (its
-  `Place`, §25.11), and `patch` can edit it. The `Sexp` type is unchanged.
-- Coordinates are KiCad's decimal text, read straight to i64 nm, never through f64. More than six decimals is
-  `kicad.unmapped`.
-- Angles are exact decimals, normalised mod 360. The corpus writes both −90 and 270.
+- `sexp::spans` gives each list's byte range in the order a pre-order walk of the tree meets the lists;
+  `Sexp::indexed_children` gives a list's children with their indices into it, and `sexp::Lines` turns a byte into its
+  line. Every object then carries its `Loc` (line and bytes), its uuid, and `patch` can edit it. The `Sexp` type is
+  unchanged.
+- `pcbc_kicad::dec`: `Dec` is an exact decimal (i64 units, a scale, no trailing zero, so equal values are equal);
+  `Sexp::nm` reads KiCad's decimal text straight to i64 nm, never through f64. A coordinate with more than six decimals
+  is `kicad.unmapped` and its object is not read; text that is no decimal (an exponent, a word) is `kicad.malformed`.
+  Ratios and dielectric constants stay `Dec`: KiCad 9 writes `roundrect_rratio 0.2173913043`.
+- `Angle` is an exact decimal of degrees, normalised mod 360 (the corpus writes both −90 and 270), with `+`, `−` and
+  negation. `Angle::turn` turns a point as KiCad does (y down, counter-clockwise on screen): exact on a quarter turn,
+  otherwise rounded to the nanometre KiCad itself stores.
 - A pad's angle on the board is absolute. Its local angle is the board angle minus the footprint's angle; its
-  position is already local.
+  position is already local. `KFootprint::to_board` moves a point of the written frame onto the board.
 
 **What it holds (`KicadBoard`).**
-- the version, the generator, the copper layers in stack order, the thickness, and the stackup if written;
-- footprints: reference, value, lib id, uuid, side, position, angle, locked, sheet path, attributes, properties, local
-  overrides, pads, the graphics for courtyard, fab body and silk, 3D models, line;
-- pads: number, kind, shape with its parameters, local position and angle, size, layers, drill, net, overrides, uuid;
-- tracks (start, end, arc mid, width, layer, net, uuid, locked, line) and vias;
-- zones: net, layers, priority, connection, minimum thickness, rule-area words, outline, saved fills per layer;
-- drawings, groups, and the facts found while reading.
+- the version, the generator, every declared layer, the copper layers in stack order, the thickness, the board-wide
+  `Setup` (mask and paste clearances, `solder_mask_min_width`, tenting) and the stackup if written;
+- every net the file names (KiCad 9's table, or the names the objects use); the empty net is no net;
+- footprints: lib id, reference, value, uuid, side, position, angle, locked, placed, sheet path, attributes, properties,
+  local overrides, net-tie and jumper pad groups, pads, drawings on every layer (courtyard, fab body, silk, copper),
+  3D model paths, `Loc`;
+- pads: `PadGeom` (number, kind, shape, local position and angle, size, roundrect and chamfer ratios, the chamfered
+  corners as a set in KiCad's order, trapezoid delta, drill and offset, layers, custom anchor, clearance and primitives,
+  remove-unused and keep-end layers), the board position and angle, overrides, fab property, die length, zone-layer
+  connections, net, uuid, and `copper`: the model `Pad` from `footprint::read_pad(pad, footprint angle)`;
+- tracks (start, end, arc mid, width, layer, net, uuid, locked) and vias (kind, size, drill, end layers, free,
+  unused-layer removal, zone-layer connections, tenting);
+- zones: net, the layers as written (`KicadBoard::copper_of` expands `*.Cu` and `F&B.Cu`), priority, connection and
+  clearance, minimum thickness, filled, thermal gap and spoke, rule-area prohibitions, teardrop, outline, saved fills;
+- board drawings (`gr_*`, with a net where a copper drawing carries one), the outline loops, groups, and the facts.
+- Each copper object lists its own unmapped fields (`unmapped`), so a verdict knows what it cannot judge.
 
-**Format variants.** KiCad 10 names a net directly (`(net "SW")`). KiCad 9 writes a net table and then `(net 3)`.
-Both are read.
+**Format variants.** KiCad 10 names a net directly (`(net "SW")`). KiCad 9 writes a net table and then `(net 3)` on a
+track, `(net 3 "GND")` on a pad, `(net 3)` with `(net_name "GND")` on a zone. Both are read; a number missing from the
+table, or a written name that disagrees with it, is `kicad.malformed`.
 
-**Closed field lists.**
-- Every object kind lists the fields it maps, and the fields it ignores with the reason (`pcbplotparams` and
-  `embedded_fonts`: no verdict reads them).
-- An unknown field on a copper object (pad, track, via, copper zone, a footprint's copper override) is
-  `kicad.unmapped`, an error. The verdicts that read that object are not checked.
+**Closed field lists** (`pcb::kinds`).
+- Every object kind lists the bare words it may carry, the fields it maps, and the fields it ignores with the reason
+  no verdict reads them (`pcbplotparams`, `embedded_fonts`, `pinfunction`/`pintype`, fill parameters, via protection,
+  `hatch`, …). Nested kinds (a pad's drill, options and primitives; a zone's fill, keepout and polygons; the stackup's
+  layers) are checked to their leaves.
+- An unknown field on a copper object (pad, track, via, copper zone, a drawing on a copper layer) is `kicad.unmapped`,
+  an error, at the field's own line. The verdicts that read that object are not checked.
+- Text on a copper layer (`gr_text`, `fp_text`, their boxes) is copper the reader does not map: the same error. A zone
+  inside a footprint is not mapped either: an error when it is copper, a warning when it is a rule area.
 - An unknown field anywhere else is the same code as a warning.
-- The twelve boards read with none. The 228-part waist board gives `embedded_files` on 203 footprints, which must be
-  mapped or listed with a reason.
+- The twelve boards read with no fact at all. The 228-part waist board's `embedded_files` (on 203 footprints and the
+  board) is a file embedded for 3D display, listed as ignored with that reason, so the waist board reads with no
+  unmapped field either.
 
-**Version.** A file version with no reader known-answer test is `kicad.version` (warning). The closed lists are what
-protects against an unknown format.
+**Version.** A file version with no reader known-answer test is `kicad.version` (warning). The known versions are
+20241229 (KiCad 9, the `kicad9_net_numbers_resolve` fixture and a real 280-footprint KiCad 9 board) and 20260206
+(KiCad 10, the corpus). The closed lists are what protects against an unknown format.
 
-**Outline.** Edge.Cuts lines, arcs, rectangles, circles and polygons, including those inside footprints, are chained
-into loops by exact endpoint equality, each with its stroke width. A gap is `kicad.outline_open` (error).
+**Outline.** Edge.Cuts lines, arcs, rectangles, circles and polygons, including those inside footprints (moved onto the
+board), are chained into loops by exact endpoint equality, each with its stroke width; an arc given end first is
+turned to run on. A circle, rectangle or polygon is a loop by itself. A point where an end meets no other edge, or where
+more than two ends meet, is `kicad.outline_open` (error), and the edges through it are in no loop. A board that draws
+no outline at all is the same fact.
 
 **Fills.**
-- Each saved `filled_polygon` is one island, held as its edges plus an even-odd containment test. That takes 5.8 ms
-  on a buck board, against 557 ms for a trapezoid decomposition, with identical connectivity.
-- A copper zone with no saved fill is `kicad.unfilled` (warning): fast cannot judge what it would join.
+- Each saved `filled_polygon` is one island: its layer, its fractured outline as points (read even-odd by the scene),
+  and KiCad's `island` mark. That takes 5.8 ms on a buck board, against 557 ms for a trapezoid decomposition, with
+  identical connectivity.
+- A copper zone saved without `(fill yes …)` is `kicad.unfilled` (warning): fast cannot judge what it would join.
 
-**Arc tracks** (none in the corpus).
+**Arc tracks** (none in the corpus) are read as stated: start, mid, end. How the scene holds them:
 - For clearance an arc is read as a superset: its chords pushed outward, `exact: false`.
 - For connectivity it is read as a subset: its chords swept by half the width less the sagitta. A false join can
   never close an open net.
 - Each arc is also `judge.angle`, since arcs are outside §0.7's directions.
 
-**Back-side footprints** (none in the corpus) are read by KiCad's flip rule. A fixture flipped once through pcbnew
-proves it (`pcb::flipped_footprint_matches_library`).
+**Back-side footprints** (none in the corpus). KiCad writes a flipped footprint's children mirrored in y within its
+frame: positions and offsets (`y → −y`), angles negated, chamfered corners top ↔ bottom, layers swapped for their
+counterparts, and an arc's ends traded. `PadGeom::flipped` undoes this, giving the pad as its library footprint draws
+it, and `PadGeom::differences` names each field in which two pads differ. One exception to exact equality: when KiCad
+flips an arc it recomputes the arc's middle point from its centre, rounded to its 1 nm storage step, so two arcs are
+equal when their ends are equal and each middle lies within 1 nm of the circle through the other's three points, on
+the same side of the chord (measured 0.29 nm on the fixture). A footprint placed three times through pcbnew
+(`tests/fixtures/flipped`, made by `make.py` under KiCad 10.0.6: front, flipped left-right, flipped top-bottom) proves
+it: `pcb::flipped_footprint_matches_library`, with every pad centre and angle and every drawing end equal to KiCad's
+own.
 
-**The corpus, as read.**
-- 212 footprints, all on F.Cu.
+**The corpus, as read** (`reads_every_h2h_board_with_no_unmapped_field`, against a text census of the files).
+- 212 footprints, all on F.Cu, every angle a quarter turn.
 - 914 pads: rect 558, roundrect 240, circle 62, custom 30, oval 24. By type: smd 850, through-hole 48, NPTH 16.
 - 987 segments, no arc tracks, 481 vias (all through).
 - 37 zones: 21 copper zones with 36 saved fills of up to 2,574 vertices, and 16 rule areas.
 - 107 groups, all on the pcbc arm, none of the form `pcbc:link:`.
+- One outline loop per board: 8 edges (four lines, four corner arcs) on buck kicad-r1, kicad-r2 and limits-r1, four
+  elsewhere.
 - A stackup on 9 of the 12 boards. It is absent on buck kicad-r1, c3_usb kicad-r2 and c3_usb limits-r1. Where present
   it is Cu 0.035 mm, core 1.53 mm, Dk 4.6.
+- The 44 footprints whose library is in the board's own directory equal their library's pads exactly
+  (`board_pads_are_their_library_pads_exactly`).
 
 **Speed and connectivity.**
-- Each board is read, normalised and given its contact graph in 9–15 ms.
-- A real 244-part routed board (1,696 legs, 355 vias, 30,632 fill edges) takes 0.15 s for the whole process.
+- The reader (parse, spans, the board, its outline) takes 1.1–3.2 ms per corpus board (release build, median of 21).
+  Copper normalisation (splits and chains) and the contact graph are the scene's (§25.5–§25.6); the prototype measured
+  read, normalisation and the contact graph together at 9–15 ms.
+- Real boards: the KiCad 9 MaD_Edge board (3.2 MB; 280 footprints, 764 pads, 1,675 tracks, 355 vias, 36 fills of
+  30,632 vertices) reads in 48 ms; the KiCad 10 MaD_Edge_v2 board (306 footprints, 1,047 pads, unrouted) in 20 ms; the
+  waist board (228 footprints, 732 pads, unrouted) in 16 ms. A prototype measured 0.15 s for the whole process on the
+  first.
 - Every net on all twelve boards is one piece, which agrees with KiCad's zero unconnected items.
+
+**The project file** (`pcbc_kicad::project`). `Project::parse` reads `.kicad_pro` JSON; typed views give the net
+classes, patterns and assignments, `design_settings.rules`, the DRC and ERC severities and exclusions; `replace` puts
+a whole key at a JSON pointer; `text` writes sorted keys with two-space indentation, which is KiCad's own form (a
+KiCad-saved project reads back to its own bytes). A length is a JSON number of millimetres, held exactly as nm when it
+has at most six decimals and refused otherwise.
+
+**Edits** (`pcbc_kicad::patch`). `apply(text, edits)` replaces byte ranges of the original text: edits in order of
+their start, insertions at one point in the order given, an overlap refused.
 
 ### 25.4 Parity (`pcbc_verify::parity`)
 
@@ -2508,7 +2562,7 @@ It cannot replace this check, because the model writes both sides.
 | Check | How | Facts |
 |---|---|---|
 | Parts | each footprint is matched to a spec part by its Reference | `parity.part_missing` (E). `parity.part_extra` (E): a footprint the spec lacks, with a pad on a net. `parity.board_only` (note): a part the spec lacks with no pin or pad on any net (fiducials, mounting holes), handed to fab hygiene. `parity.board_only_attr` (E): such a footprint with no symbol on the sheet and no `board_only` attribute, so the sheet and the board disagree on the part list. |
-| Footprint against its proven part (`PartDef.footprint.text`) | Pads are compared as multisets by number (U1.49 is several pads). Every geometry field must be equal, exactly, in KiCad's own decimal units: shape, local position and angle, size, roundrect ratio and chamfer, trapezoid delta, drill and offset, layers, custom anchor and primitives. There is no tolerance: KiCad copies a footprint exactly (186 of 186 instances in the corpus are equal to the nanometre), so any difference is an edit. | `parity.footprint` (E), naming the pad, the field and both values. `parity.pad_override` (note): zone connection, thermal, clearance, mask or paste overrides, which a board may set. Corpus: zone connection on 42 pads and 3 footprints; no clearance overrides. |
+| Footprint against its proven part (`PartDef.footprint.text`) | Pads are compared as multisets by number (U1.49 is several pads). Every geometry field must be equal, exactly, in KiCad's own decimal units: shape, local position and angle, size, roundrect ratio and chamfer, trapezoid delta, drill and offset, layers, custom anchor and primitives. There is no tolerance: KiCad copies a footprint exactly (186 of 186 instances in the corpus are equal to the nanometre), so any difference is an edit. A back-side footprint is compared through `PadGeom::flipped`, and an arc primitive by its ends and its circle, because KiCad recomputes a flipped arc's middle point (§25.3). | `parity.footprint` (E), naming the pad, the field and both values. `parity.pad_override` (note): zone connection, thermal, clearance, mask or paste overrides, which a board may set. Corpus: zone connection on 42 pads and 3 footprints; no clearance overrides. |
 | Nets, compared as pad partitions | each spec pad (a pin's pads, `Pin.pads`) is checked against its board net | `parity.pad_net`, `parity.net_split`, `parity.net_merged` (E). `parity.net_name` (E): the board name is neither the spec name nor `/NAME`; this is an error because the compiled rules key on names. `parity.open_pin` (E): a pin the spec leaves open sits on a net of two or more pads. KiCad's single-pad `unconnected-(…)` nets count as open. |
 | Sheet | full mode only: `kicad-cli sch export netlist`, compared with the spec by the same partition test. The root sheet's `/` is how KiCad names a root-sheet label; it is stripped once. | `parity.sheet` (E) |
 | Fields | Value, MPN and LCSC against the spec | `parity.field` (W): the BOM is written from the spec |
@@ -3369,8 +3423,8 @@ Phase 1 is all of verify v1: DECISION items 1–4, and every verdict the six see
    arbiter tests.
 
 **Builder A acceptance:**
-- All twelve corpus boards read with zero `kicad.unmapped`. The waist board reads with `embedded_files` as its only
-  unmapped field until it is mapped. `decimals_are_exact` and the KiCad 9 fixture pass.
+- All twelve corpus boards read with zero `kicad.unmapped`. The waist board reads with none either (`embedded_files`
+  is listed as ignored, with its reason). `decimals_are_exact` and the KiCad 9 fixture pass.
 - Read, normalisation and the contact graph take ≤ 15 ms per corpus board. The whole fast path takes ≤ 0.5 s on the
   244-part board.
 - Every net on all twelve boards is one piece.
@@ -3475,7 +3529,7 @@ Phase 1 is all of verify v1: DECISION items 1–4, and every verdict the six see
 | 18 | c3_usb pcbc-r1 KiCad parity: 25/19/2 | Confirmed from the arbiter design's recorded `drc3.json`. |
 | 19 | The reader: "FID1–3 on 10 boards" | **Corrected:** fiducials are on nine boards (none on buck kicad-r2, c3_usb kicad-r1 or c3_usb kicad-r2). |
 | 20 | Stamp, `with_tools`, `DrcItem` without uuids, `replace_whole`, `project_text`, the `BoardGroup` writer, `tee_radius`, `Bins` in `pcbc-geom`, `Keepout { rect }`, `outline: Option<Rect>`, `Item.link: Option<usize>`, station resolution (a pad number names one pad; a pin name names all its pads) | Confirmed in the code. |
-| 21 | KiCad's default maximum arc error is 0.005 mm (τ's reason); `--save-board` requires `--refill-zones` | Not checked against KiCad's source; the builder confirms both. |
+| 21 | KiCad's default maximum arc error is 0.005 mm (τ's reason); `--save-board` requires `--refill-zones` | The first is consistent with KiCad's own output: the KiCad-saved buck kicad-r1 project writes `"max_error": 0.005` in `design_settings.rules`. Not checked against KiCad's source; the second is the arbiter builder's. |
 
 ### 25.20 Questions for the owner, each with the default the build proceeds on
 

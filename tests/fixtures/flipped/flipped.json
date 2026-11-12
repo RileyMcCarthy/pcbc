@@ -1,0 +1,380 @@
+{
+ "footprints": {
+  "F1": {
+   "angle": 90.0,
+   "at_nm": [
+    20000000,
+    30000000
+   ],
+   "back": false,
+   "drawings": [
+    {
+     "end_nm": [
+      18000000,
+      28500000
+     ],
+     "layer": "F.Silkscreen",
+     "start_nm": [
+      18250000,
+      32500000
+     ]
+    },
+    {
+     "end_nm": [
+      22750000,
+      26750000
+     ],
+     "layer": "F.Courtyard",
+     "start_nm": [
+      17500000,
+      33000000
+     ]
+    }
+   ],
+   "pads": {
+    "1": {
+     "angle": 120.0,
+     "at_nm": [
+      19300000,
+      28900000
+     ],
+     "layers": [
+      "F.Cu",
+      "F.Mask",
+      "F.Paste"
+     ]
+    },
+    "2": {
+     "angle": 90.0,
+     "at_nm": [
+      20500000,
+      31200000
+     ],
+     "layers": [
+      "F.Cu",
+      "F.Mask",
+      "F.Paste"
+     ]
+    },
+    "3": {
+     "angle": 180.0,
+     "at_nm": [
+      21500000,
+      29700000
+     ],
+     "layers": [
+      "F.Cu",
+      "F.Mask",
+      "F.Paste"
+     ]
+    },
+    "4": {
+     "angle": 90.0,
+     "at_nm": [
+      21000000,
+      28000000
+     ],
+     "layers": [
+      "F.Cu",
+      "F.Mask",
+      "B.Cu",
+      "B.Mask",
+      "In1.Cu",
+      "In2.Cu",
+      "In3.Cu",
+      "In4.Cu",
+      "In5.Cu",
+      "In6.Cu",
+      "In7.Cu",
+      "In8.Cu",
+      "In9.Cu",
+      "In10.Cu",
+      "In11.Cu",
+      "In12.Cu",
+      "In13.Cu",
+      "In14.Cu",
+      "In15.Cu",
+      "In16.Cu",
+      "In17.Cu",
+      "In18.Cu",
+      "In19.Cu",
+      "In20.Cu",
+      "In21.Cu",
+      "In22.Cu",
+      "In23.Cu",
+      "In24.Cu",
+      "In25.Cu",
+      "In26.Cu",
+      "In27.Cu",
+      "In28.Cu",
+      "In29.Cu",
+      "In30.Cu"
+     ]
+    },
+    "5": {
+     "angle": 105.0,
+     "at_nm": [
+      19000000,
+      32000000
+     ],
+     "layers": [
+      "F.Cu",
+      "F.Mask",
+      "F.Paste"
+     ]
+    }
+   }
+  },
+  "F2": {
+   "angle": 90.0,
+   "at_nm": [
+    40000000,
+    30000000
+   ],
+   "back": true,
+   "drawings": [
+    {
+     "end_nm": [
+      42000000,
+      28500000
+     ],
+     "layer": "B.Silkscreen",
+     "start_nm": [
+      41750000,
+      32500000
+     ]
+    },
+    {
+     "end_nm": [
+      37250000,
+      26750000
+     ],
+     "layer": "B.Courtyard",
+     "start_nm": [
+      42500000,
+      33000000
+     ]
+    }
+   ],
+   "pads": {
+    "1": {
+     "angle": 60.0,
+     "at_nm": [
+      40700000,
+      28900000
+     ],
+     "layers": [
+      "B.Cu",
+      "B.Mask",
+      "B.Paste"
+     ]
+    },
+    "2": {
+     "angle": 90.0,
+     "at_nm": [
+      39500000,
+      31200000
+     ],
+     "layers": [
+      "B.Cu",
+      "B.Mask",
+      "B.Paste"
+     ]
+    },
+    "3": {
+     "angle": 0.0,
+     "at_nm": [
+      38500000,
+      29700000
+     ],
+     "layers": [
+      "B.Cu",
+      "B.Mask",
+      "B.Paste"
+     ]
+    },
+    "4": {
+     "angle": 90.0,
+     "at_nm": [
+      39000000,
+      28000000
+     ],
+     "layers": [
+      "F.Cu",
+      "F.Mask",
+      "B.Cu",
+      "B.Mask",
+      "In1.Cu",
+      "In2.Cu",
+      "In3.Cu",
+      "In4.Cu",
+      "In5.Cu",
+      "In6.Cu",
+      "In7.Cu",
+      "In8.Cu",
+      "In9.Cu",
+      "In10.Cu",
+      "In11.Cu",
+      "In12.Cu",
+      "In13.Cu",
+      "In14.Cu",
+      "In15.Cu",
+      "In16.Cu",
+      "In17.Cu",
+      "In18.Cu",
+      "In19.Cu",
+      "In20.Cu",
+      "In21.Cu",
+      "In22.Cu",
+      "In23.Cu",
+      "In24.Cu",
+      "In25.Cu",
+      "In26.Cu",
+      "In27.Cu",
+      "In28.Cu",
+      "In29.Cu",
+      "In30.Cu"
+     ]
+    },
+    "5": {
+     "angle": 75.0,
+     "at_nm": [
+      41000000,
+      32000000
+     ],
+     "layers": [
+      "B.Cu",
+      "B.Mask",
+      "B.Paste"
+     ]
+    }
+   }
+  },
+  "F3": {
+   "angle": -90.0,
+   "at_nm": [
+    60000000,
+    30000000
+   ],
+   "back": true,
+   "drawings": [
+    {
+     "end_nm": [
+      58000000,
+      31500000
+     ],
+     "layer": "B.Silkscreen",
+     "start_nm": [
+      58250000,
+      27500000
+     ]
+    },
+    {
+     "end_nm": [
+      62750000,
+      33250000
+     ],
+     "layer": "B.Courtyard",
+     "start_nm": [
+      57500000,
+      27000000
+     ]
+    }
+   ],
+   "pads": {
+    "1": {
+     "angle": 240.0,
+     "at_nm": [
+      59300000,
+      31100000
+     ],
+     "layers": [
+      "B.Cu",
+      "B.Mask",
+      "B.Paste"
+     ]
+    },
+    "2": {
+     "angle": 270.0,
+     "at_nm": [
+      60500000,
+      28800000
+     ],
+     "layers": [
+      "B.Cu",
+      "B.Mask",
+      "B.Paste"
+     ]
+    },
+    "3": {
+     "angle": 180.0,
+     "at_nm": [
+      61500000,
+      30300000
+     ],
+     "layers": [
+      "B.Cu",
+      "B.Mask",
+      "B.Paste"
+     ]
+    },
+    "4": {
+     "angle": 270.0,
+     "at_nm": [
+      61000000,
+      32000000
+     ],
+     "layers": [
+      "F.Cu",
+      "F.Mask",
+      "B.Cu",
+      "B.Mask",
+      "In1.Cu",
+      "In2.Cu",
+      "In3.Cu",
+      "In4.Cu",
+      "In5.Cu",
+      "In6.Cu",
+      "In7.Cu",
+      "In8.Cu",
+      "In9.Cu",
+      "In10.Cu",
+      "In11.Cu",
+      "In12.Cu",
+      "In13.Cu",
+      "In14.Cu",
+      "In15.Cu",
+      "In16.Cu",
+      "In17.Cu",
+      "In18.Cu",
+      "In19.Cu",
+      "In20.Cu",
+      "In21.Cu",
+      "In22.Cu",
+      "In23.Cu",
+      "In24.Cu",
+      "In25.Cu",
+      "In26.Cu",
+      "In27.Cu",
+      "In28.Cu",
+      "In29.Cu",
+      "In30.Cu"
+     ]
+    },
+    "5": {
+     "angle": 255.0,
+     "at_nm": [
+      59000000,
+      28000000
+     ],
+     "layers": [
+      "B.Cu",
+      "B.Mask",
+      "B.Paste"
+     ]
+    }
+   }
+  }
+ },
+ "version": "10.0.6"
+}

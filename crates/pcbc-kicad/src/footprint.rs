@@ -1,5 +1,6 @@
 //! `.kicad_mod` → pads.
 
+use crate::dec::Angle;
 use crate::sexp::{parse, Sexp};
 use pcbc_model::geom::{area, hull, Convex};
 use pcbc_model::Pad;
@@ -231,6 +232,50 @@ fn drill(d: &Sexp) -> Option<pcbc_model::Drill> {
     (size.0 > 0.0 && size.1 > 0.0).then_some(pcbc_model::Drill { size, offset })
 }
 
+/// One `(pad …)` of a footprint, its copper in the footprint's frame. `frame` is the angle the pad's frame is already
+/// turned by: zero in a library footprint, the footprint's angle on a board, where KiCad writes each pad's angle
+/// absolute and its position local.
+pub fn read_pad(p: &Sexp, frame: Angle) -> Result<Pad, FootprintError> {
+    let number = p.arg(0).unwrap_or_default().to_string();
+    let xy = |head: &str| -> Result<(f64, f64), FootprintError> {
+        let a = p.child(head).ok_or_else(|| FootprintError(format!("pad {number:?} has no ({head} …)")))?;
+        pair(a).ok_or_else(|| FootprintError(format!("pad {number:?}: ({head} …) is not two numbers")))
+    };
+    let at = xy("at")?;
+    let size = xy("size")?;
+    let written = match p.child("at").and_then(|a| a.items().get(3)) {
+        Some(a) => Angle::new(a.dec().map_err(|e| FootprintError(format!("pad {number:?}: its angle is {e}")))?),
+        None => Angle::ZERO,
+    };
+    let turn = (written - frame).to_f64();
+    let (local, exact) = pad_copper(p, size);
+    let copper: Vec<Convex> = local.iter().map(|c| c.placed(turn, at)).collect();
+    // `size` is the box centred on the pad that holds its copper, as it lies on the footprint (a turned pad's box, a
+    // custom pad's primitives).
+    let round = |v: f64| (v * 1e9).round() / 1e9;
+    let (mut hx, mut hy) = (0.0f64, 0.0f64);
+    for c in &copper {
+        let ((x0, y0), (x1, y1)) = c.extent();
+        hx = hx.max((x0 - at.0).abs()).max((x1 - at.0).abs());
+        hy = hy.max((y0 - at.1).abs()).max((y1 - at.1).abs());
+    }
+    let layers: Vec<String> = p
+        .child("layers")
+        .map(|l| l.items().iter().skip(1).filter_map(Sexp::text).map(str::to_string).collect())
+        .unwrap_or_default();
+    Ok(Pad {
+        number,
+        kind: p.arg(1).unwrap_or_default().to_string(),
+        at,
+        size: (round(2.0 * hx), round(2.0 * hy)),
+        copper,
+        exact,
+        angle: turn,
+        layers,
+        drill: p.child("drill").and_then(drill),
+    })
+}
+
 /// A footprint: its pads, its `LCSC Part`, its 3D models.
 pub fn read_footprint(text: &str) -> Result<Footprint, FootprintError> {
     let fp = parse(text).map_err(|e| FootprintError(format!("not an S-expression: {e}")))?;
@@ -241,41 +286,7 @@ pub fn read_footprint(text: &str) -> Result<Footprint, FootprintError> {
         }
         _ => return Err(FootprintError("not a footprint".into())),
     }
-    let mut pads = Vec::new();
-    for p in fp.children("pad") {
-        let number = p.arg(0).unwrap_or_default().to_string();
-        let xy = |head: &str| -> Result<(f64, f64), FootprintError> {
-            let a = p.child(head).ok_or_else(|| FootprintError(format!("pad {number:?} has no ({head} …)")))?;
-            pair(a).ok_or_else(|| FootprintError(format!("pad {number:?}: ({head} …) is not two numbers")))
-        };
-        let at = xy("at")?;
-        let size = xy("size")?;
-        let turn = p.child("at").and_then(|a| a.items().get(3)).and_then(Sexp::number).unwrap_or(0.0);
-        let (local, exact) = pad_copper(p, size);
-        let copper: Vec<Convex> = local.iter().map(|c| c.placed(turn, at)).collect();
-        // `size` is the box centred on the pad that holds its copper, as it lies on the footprint (a turned pad's
-        // box, a custom pad's primitives).
-        let round = |v: f64| (v * 1e9).round() / 1e9;
-        let (mut hx, mut hy) = (0.0f64, 0.0f64);
-        for c in &copper {
-            let ((x0, y0), (x1, y1)) = c.extent();
-            hx = hx.max((x0 - at.0).abs()).max((x1 - at.0).abs());
-            hy = hy.max((y0 - at.1).abs()).max((y1 - at.1).abs());
-        }
-        let layers: Vec<String> =
-            p.child("layers").map(|l| l.items().iter().skip(1).filter_map(Sexp::text).map(str::to_string).collect()).unwrap_or_default();
-        pads.push(Pad {
-            number,
-            kind: p.arg(1).unwrap_or_default().to_string(),
-            at,
-            size: (round(2.0 * hx), round(2.0 * hy)),
-            copper,
-            exact,
-            angle: turn,
-            layers,
-            drill: p.child("drill").and_then(drill),
-        });
-    }
+    let pads = fp.children("pad").map(|p| read_pad(p, Angle::ZERO)).collect::<Result<Vec<_>, _>>()?;
     if pads.is_empty() {
         return Err(FootprintError("no pads".into()));
     }

@@ -4172,9 +4172,13 @@ Built 2026-11-12 on §25 (builder B's second stage: V7–V10, the openEMS rows, 
 - openEMS rows: 14, 81–912 s each (`tools/openems_coupled_cpwg.py`); the driver's thickness probe reads the 0.127/0.127
   mm pair 123.98 Ω against the 2026-10-26 study's 125.17 Ω; the side-ground row 0.3/0.15/0.2 reads 108.37 at −50 dB and
   108.34 at −40 dB.
-- `--fast` wall (release, best of seven, the CLI process whole, load average 10 on the machine): 137–566 ms per corpus
-  board; buck kicad-r2, buck pcbc-r2 and c3_usb pcbc-r2 are the slowest. The ≤ 200 ms acceptance is not shown on this
-  loaded machine.
+- `--fast` wall (release, best of seven, the CLI process whole, under the machine lock at load average 5): 17–127 ms
+  per corpus board, c3_usb pcbc-r2 the slowest; `timing_ms.verdicts` 1–113 ms. The ≤ 200 ms acceptance holds. It did
+  not at first (137–566 ms): the raster painted each shape by testing every cell of its box exactly (an inductor pad is
+  250 000 cells), and its route searches looked ends up in ordered sets cell by cell. A shape is convex, so the raster
+  now takes each row's run of cells between ends found in floating point and decides only the cells within 2 nm of
+  an end exactly (`a_shapes_cells_are_the_centres_it_holds` against the cell-by-cell predicate); the searches use
+  masks.
 - Fast tier: 543 passed, 0 failed, 37 ignored (with the untracked `draw_scale.rs`); clippy clean.
 
 ### 28.4 Open
@@ -4183,5 +4187,5 @@ Built 2026-11-12 on §25 (builder B's second stage: V7–V10, the openEMS rows, 
   `pair.no_gap`) is not built: compile still asks for `gap_mm=` (`pair.no_gap`), and only stops its own sizing on it.
 - Rows for narrow strips beside side ground (w 0.127 mm) need a faster FDTD setup; until then that geometry is refused.
 - TI's DDC package drawing at maximum dimensions is the owner's to transcribe: `body=` is the 2.9 × 1.6 mm nominal.
-- `--fast` time on an unloaded machine; the mutation suite, baseline, `pcbc.verify/1`'s final shape and the gate
+- The mutation suite, baseline, `pcbc.verify/1`'s final shape and the gate
   harness are later stages.

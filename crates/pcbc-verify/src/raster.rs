@@ -42,14 +42,26 @@ impl Raster {
         (lo(r.x0, self.x0, self.w), hi(r.x1, self.x0, self.w), lo(r.y0, self.y0, self.h), hi(r.y1, self.y0, self.h))
     }
 
-    /// The cells of `layer` whose centres a shape holds.
+    /// The cells whose centres a shape holds. A shape is a convex core swept by its radius, so it is convex and the
+    /// cells it holds on a row are one run: the run's ends are found in floating point (`row_span`), the cells clear of
+    /// them by `MARGIN` are taken, and only the cells within `MARGIN` of an end are decided by the exact predicate.
     pub fn cells_of(&self, s: &Shape) -> Vec<usize> {
         let (x0, x1, y0, y1) = self.span(&s.bbox());
+        let pieces = pieces(s);
         let mut out = Vec::new();
         for iy in y0..y1 {
-            for ix in x0..x1 {
+            let y = self.y0 + iy as Nm * self.cell + self.cell / 2;
+            let Some((lo, hi)) = row_span(&pieces, y as f64) else { continue };
+            let cx = |ix: usize| (self.x0 + ix as Nm * self.cell + self.cell / 2) as f64;
+            let first = (((lo - MARGIN) - cx(0)) / self.cell as f64).ceil().max(x0 as f64) as usize;
+            let last = (((hi + MARGIN) - cx(0)) / self.cell as f64).floor().min(x1 as f64 - 1.0);
+            if last < first as f64 {
+                continue;
+            }
+            for ix in first..=last as usize {
                 let i = iy * self.w + ix;
-                if s.contains(self.centre(i)) {
+                let x = cx(ix);
+                if (x >= lo + MARGIN && x <= hi - MARGIN) || s.contains(self.centre(i)) {
                     out.push(i);
                 }
             }
@@ -112,6 +124,66 @@ impl Raster {
         let c = self.cell as f64;
         d2.iter().zip(&self.copper[layer]).map(|(d, on)| if *on { 2.0 * (*d as f64).sqrt() * c - c } else { 0.0 }).collect()
     }
+}
+
+/// How far, nm, a cell centre must stand inside a run's floating-point ends to be taken without the exact predicate:
+/// coordinates on a board are under 2^31 nm, so the ends' rounding is under a millionth of a nanometre.
+const MARGIN: f64 = 2.0;
+
+/// A shape as the convex pieces whose union it is, in floating point: the core itself (a polygon, or a segment), each
+/// edge swept by the radius (a rectangle), and each vertex's disc, as (polygon, disc centre and radius).
+enum Piece {
+    Poly(Vec<(f64, f64)>),
+    Disc((f64, f64), f64),
+}
+
+fn pieces(s: &Shape) -> Vec<Piece> {
+    let pts: Vec<(f64, f64)> = s.core.points().iter().map(|p| (p.0 as f64, p.1 as f64)).collect();
+    let r = s.r as f64;
+    let mut out: Vec<Piece> = pts.iter().map(|p| Piece::Disc(*p, r)).collect();
+    if pts.len() >= 2 {
+        out.push(Piece::Poly(pts.clone()));
+    }
+    let edges = if pts.len() >= 3 { pts.len() } else { pts.len().saturating_sub(1) };
+    for k in 0..edges {
+        let (a, b) = (pts[k], pts[(k + 1) % pts.len()]);
+        let l = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
+        if l > 0.0 && r > 0.0 {
+            let n = (-(b.1 - a.1) / l * r, (b.0 - a.0) / l * r);
+            out.push(Piece::Poly(vec![(a.0 + n.0, a.1 + n.1), (b.0 + n.0, b.1 + n.1), (b.0 - n.0, b.1 - n.1), (a.0 - n.0, a.1 - n.1)]));
+        }
+    }
+    out
+}
+
+/// The x extent of the pieces on the line at `y`: the union of convex pieces of a convex shape is one run.
+fn row_span(pieces: &[Piece], y: f64) -> Option<(f64, f64)> {
+    let mut run: Option<(f64, f64)> = None;
+    let mut add = |lo: f64, hi: f64| run = Some(run.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
+    for p in pieces {
+        match p {
+            Piece::Disc(c, r) => {
+                let d = r * r - (y - c.1).powi(2);
+                if d >= 0.0 {
+                    add(c.0 - d.sqrt(), c.0 + d.sqrt());
+                }
+            }
+            Piece::Poly(v) => {
+                for k in 0..v.len() {
+                    let (a, b) = (v[k], v[(k + 1) % v.len()]);
+                    if (a.1 - y) * (b.1 - y) <= 0.0 {
+                        if a.1 == b.1 {
+                            add(a.0.min(b.0), a.0.max(b.0));
+                        } else {
+                            let x = a.0 + (y - a.1) * (b.0 - a.0) / (b.1 - a.1);
+                            add(x, x);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    run
 }
 
 /// One dimension of Felzenszwalb and Huttenlocher's squared distance transform (2012), on integer cells.
@@ -252,36 +324,57 @@ impl Raster {
         out
     }
 
+    /// The ends and the barrels on the grid of every layer: whether each cell is a `from` or `to` end, and each cell's
+    /// barrel partners (a dense mask, the partners of the few cells a barrel stands in kept apart).
+    fn wiring(&self, e: &Ends) -> Wiring {
+        let n = self.w * self.h;
+        let total = n * self.copper.len();
+        let id = |c: &Cell| c.0 * n + c.1;
+        let mut from = vec![false; total];
+        let mut to = vec![false; total];
+        for c in &e.from {
+            from[id(c)] = true;
+        }
+        for c in &e.to {
+            to[id(c)] = true;
+        }
+        let mut barrel = vec![false; total];
+        let mut partners: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
+        for (a, b) in &e.barrels {
+            let (a, b) = (id(a), id(b));
+            barrel[a] = true;
+            barrel[b] = true;
+            partners.entry(a).or_default().push(b);
+            partners.entry(b).or_default().push(a);
+        }
+        Wiring { n, from, to, barrel, partners }
+    }
+
     /// The widest route's narrowest width, nm: the largest w such that copper of local width at least w joins the
     /// ends (the end cells pass at any width). None when no copper joins them.
     pub fn widest(&self, widths: &[Vec<f64>], e: &Ends) -> Option<f64> {
-        let n = self.w * self.h;
-        let id = |c: Cell| c.0 * n + c.1;
+        let wr = self.wiring(e);
+        let n = wr.n;
         let total = n * self.copper.len();
         let (s, t) = (total, total + 1);
         let mut uf = Uf((0..total + 2).collect());
         let mut on = vec![false; total];
-        let mut partners: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
-        for (a, b) in &e.barrels {
-            partners.entry(id(*a)).or_default().push(id(*b));
-            partners.entry(id(*b)).or_default().push(id(*a));
-        }
-        let ends: std::collections::BTreeSet<usize> = e.from.iter().chain(&e.to).map(|c| id(*c)).collect();
         let mut order: Vec<(f64, usize)> = Vec::new();
         for (l, layer) in self.copper.iter().enumerate() {
             for (i, c) in layer.iter().enumerate() {
-                if *c || ends.contains(&(l * n + i)) {
-                    let w = if ends.contains(&(l * n + i)) { f64::INFINITY } else { widths[l][i] };
-                    order.push((w, l * n + i));
+                let k = l * n + i;
+                let end = wr.from[k] || wr.to[k];
+                if *c || end {
+                    order.push((if end { f64::INFINITY } else { widths[l][i] }, k));
                 }
             }
         }
-        order.sort_by(|a, b| b.0.total_cmp(&a.0));
-        for c in &e.from {
-            uf.join(id(*c), s);
+        order.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        for k in (0..total).filter(|k| wr.from[*k]) {
+            uf.join(k, s);
         }
-        for c in &e.to {
-            uf.join(id(*c), t);
+        for k in (0..total).filter(|k| wr.to[*k]) {
+            uf.join(k, t);
         }
         for (w, k) in order {
             on[k] = true;
@@ -291,9 +384,11 @@ impl Raster {
                     uf.join(k, l * n + m);
                 }
             }
-            for &m in partners.get(&k).into_iter().flatten() {
-                if on[m] {
-                    uf.join(k, m);
+            if wr.barrel[k] {
+                for &m in &wr.partners[&k] {
+                    if on[m] {
+                        uf.join(k, m);
+                    }
                 }
             }
             if uf.find(s) == uf.find(t) {
@@ -305,28 +400,21 @@ impl Raster {
 
     /// Whether the cells `ok` admits join the ends (the end cells always pass).
     pub fn joins(&self, ok: &dyn Fn(usize, usize) -> bool, e: &Ends) -> bool {
-        let n = self.w * self.h;
-        let id = |c: Cell| c.0 * n + c.1;
-        let ends_to: std::collections::BTreeSet<usize> = e.to.iter().map(|c| id(*c)).collect();
-        let ends_from: std::collections::BTreeSet<usize> = e.from.iter().map(|c| id(*c)).collect();
-        let mut partners: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
-        for (a, b) in &e.barrels {
-            partners.entry(id(*a)).or_default().push(id(*b));
-            partners.entry(id(*b)).or_default().push(id(*a));
-        }
-        let pass = |k: usize| ends_from.contains(&k) || ends_to.contains(&k) || (self.copper[k / n][k % n] && ok(k / n, k % n));
+        let wr = self.wiring(e);
+        let n = wr.n;
+        let pass = |k: usize| wr.from[k] || wr.to[k] || (self.copper[k / n][k % n] && ok(k / n, k % n));
         let mut seen = vec![false; n * self.copper.len()];
-        let mut stack: Vec<usize> = ends_from.iter().copied().collect();
+        let mut stack: Vec<usize> = (0..seen.len()).filter(|k| wr.from[*k]).collect();
         for k in &stack {
             seen[*k] = true;
         }
         while let Some(k) = stack.pop() {
-            if ends_to.contains(&k) {
+            if wr.to[k] {
                 return true;
             }
             let (l, i) = (k / n, k % n);
-            let next: Vec<usize> = self.neighbours(i).map(|m| l * n + m).chain(partners.get(&k).into_iter().flatten().copied()).collect();
-            for m in next {
+            let barrels = if wr.barrel[k] { wr.partners[&k].as_slice() } else { &[] };
+            for m in self.neighbours(i).map(|m| l * n + m).chain(barrels.iter().copied()) {
                 if !seen[m] && pass(m) {
                     seen[m] = true;
                     stack.push(m);
@@ -335,6 +423,15 @@ impl Raster {
         }
         false
     }
+}
+
+/// The ends and barrels of a route search, on the cells of every layer (`Raster::wiring`).
+struct Wiring {
+    n: usize,
+    from: Vec<bool>,
+    to: Vec<bool>,
+    barrel: Vec<bool>,
+    partners: std::collections::BTreeMap<usize, Vec<usize>>,
 }
 
 #[cfg(test)]
@@ -400,6 +497,24 @@ mod tests {
         assert!(cut.joins(&|_, _| true, &ends));
         let widths = cut.widths(0);
         assert!(!cut.joins(&|_, i| widths[i] >= 400_000.0, &ends));
+    }
+
+    /// The cells a shape holds by its runs are the cells whose centres the exact predicate holds, one by one: a disc,
+    /// a track at an odd angle, a rounded pentagon, a bare triangle, a point, each placed off the grid.
+    #[test]
+    fn a_shapes_cells_are_the_centres_it_holds() {
+        let shapes = [
+            Shape::point((123_457, -98_765), 333_333),
+            Shape::seg((-1_234_567, 20_001), (987_654, 765_431), 125_000),
+            Shape::poly(vec![(0, 0), (600_013, -50_000), (900_000, 400_000), (450_000, 800_007), (-10_000, 500_000)], 70_001),
+            Shape::poly(vec![(5_000, 5_000), (805_000, 5_000), (5_000, 605_000)], 0),
+            Shape::seg((10_000, 10_000), (10_000, 10_000), 0),
+        ];
+        for s in &shapes {
+            let r = Raster::new(&s.bbox(), 10_000, 1);
+            let brute: Vec<usize> = (0..r.w * r.h).filter(|i| s.contains(r.centre(*i))).collect();
+            assert_eq!(r.cells_of(s), brute, "{s:?}");
+        }
     }
 
     /// A region painted by scan line: a 1 mm square with a 0.4 mm hole is 0.84 mm², to the cells'.

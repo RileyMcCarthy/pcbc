@@ -305,7 +305,9 @@ pub fn verify(board: &Path, project: &Path, judged_by: Judged<'_>, opts: &Option
         let arbiter = match judged_by {
             Judged::Fast => {
                 facts.extend(fast_facts);
+                let t = Instant::now();
                 verdicts = refined(&spec, &j, &k, &pcbc_judge::verdicts::Kicad::default(), &Fill::Saved, &mut facts);
+                timing.insert("verdicts".into(), ms(t));
                 break 'run;
             }
             Judged::NoKicad(f) => {

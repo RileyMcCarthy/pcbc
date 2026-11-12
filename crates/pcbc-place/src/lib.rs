@@ -679,12 +679,11 @@ pub fn place(input: &Input<'_>) -> Output {
                 .req(&l.req),
             );
             for vd in verdicts.iter_mut().filter(|vd| vd.req == l.req && vd.property == Property::Inductance) {
-                vd.evidence.push(Measure {
-                    name: "placement model estimate (verify judges copper)".into(),
-                    measured: Some(Quantity { value: v, unit: Unit::NH }),
-                    limit: Some(Quantity { value: l.limit, unit: Unit::NH }),
-                    at: None,
-                });
+                vd.evidence.push(Measure::new(
+                    "placement model estimate (verify judges copper)",
+                    Some(Quantity { value: v, unit: Unit::NH }),
+                    Some(Quantity { value: l.limit, unit: Unit::NH }),
+                ));
             }
         }
         loops_rec.push(LoopRecord {
@@ -704,9 +703,9 @@ pub fn place(input: &Input<'_>) -> Output {
             Some(p) => (obj.span(&scene, sp, p.0, &p.1).0, true),
             None => (None, false),
         };
-        let m = m.filter(|_| all);
-        if let Some(m) = m {
-            let over = m > sp.limit;
+        if let Some(f) = m.filter(|_| all) {
+            let m = f.mm();
+            let over = !f.within(pcbc_model::layout::nm(sp.limit));
             if over {
                 facts.push(
                     Fact::error(
@@ -719,12 +718,11 @@ pub fn place(input: &Input<'_>) -> Output {
                 );
             }
             for vd in verdicts.iter_mut().filter(|vd| vd.req == sp.req && vd.property == Property::Span) {
-                vd.evidence.push(Measure {
-                    name: "the farthest two pad centres of the node (placement)".into(),
-                    measured: Some(Quantity { value: m, unit: Unit::Mm }),
-                    limit: Some(Quantity { value: sp.limit, unit: Unit::Mm }),
-                    at: None,
-                });
+                vd.evidence.push(Measure::new(
+                    "the farthest two pad centres of the node (placement)",
+                    Some(Quantity { value: m, unit: Unit::Mm }),
+                    Some(Quantity { value: sp.limit, unit: Unit::Mm }),
+                ));
                 vd.status = if over { Status::Fail } else { Status::Pass };
                 vd.stage = Stage::Place;
                 vd.checker = Some("pcbc placement: the farthest two pad centres of the node (straight line)".into());
@@ -735,7 +733,7 @@ pub fn place(input: &Input<'_>) -> Output {
                 vd.reason = format!("a pad of {} is on a part that is not placed", sp.net);
             }
         }
-        spans_rec.push(SpanRecord { req: sp.req.clone(), net: sp.net.clone(), span_mm: m, limit_mm: sp.limit });
+        spans_rec.push(SpanRecord { req: sp.req.clone(), net: sp.net.clone(), span_mm: m.map(|f| f.mm()), limit_mm: sp.limit });
     }
     let mut lengths_rec = Vec::new();
     for l in &obj.lengths {
@@ -758,12 +756,11 @@ pub fn place(input: &Input<'_>) -> Output {
                 );
             }
             for vd in verdicts.iter_mut().filter(|vd| vd.req == l.req && vd.property == Property::Length) {
-                vd.evidence.push(Measure {
-                    name: "octile lower bound of the route (placement)".into(),
-                    measured: Some(Quantity { value: b, unit: Unit::Mm }),
-                    limit: Some(Quantity { value: l.limit, unit: Unit::Mm }),
-                    at: None,
-                });
+                vd.evidence.push(Measure::new(
+                    "octile lower bound of the route (placement)",
+                    Some(Quantity { value: b, unit: Unit::Mm }),
+                    Some(Quantity { value: l.limit, unit: Unit::Mm }),
+                ));
                 if over {
                     vd.status = Status::Fail;
                     vd.stage = Stage::Place;

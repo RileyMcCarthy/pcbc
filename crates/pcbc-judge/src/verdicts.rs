@@ -33,7 +33,7 @@ fn mm(v: f64) -> Quantity {
 }
 
 fn measure(name: &str, measured: Option<Quantity>, limit: Option<Quantity>) -> Measure {
-    Measure { name: name.into(), measured, limit, at: None }
+    Measure::new(name, measured, limit)
 }
 
 /// Refine the verdicts with what the copper measured.

@@ -12,6 +12,7 @@
 
 pub mod arbiter;
 pub mod copy;
+pub mod decide;
 pub mod full;
 pub mod kicad;
 pub mod project;

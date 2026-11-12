@@ -106,12 +106,32 @@ words!(Property {
     Statement => "statement",
 });
 
+/// One number a verdict rests on. `lo` and `hi` bound the measured value in its own unit: the method's resolution
+/// (exact geometry ±1 nm, a raster ± its cell, a closed form ± its validated deviation) or the interval an upper-bound
+/// method spans (docs/rust-architecture.md §25.7). Both are null when nothing is measured or the method states no
+/// interval; `pcbc_verify::decide` reads them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Measure {
     pub name: String,
     pub measured: Option<Quantity>,
+    pub lo: Option<f64>,
+    pub hi: Option<f64>,
     pub limit: Option<Quantity>,
     pub at: Option<Span>,
+}
+
+impl Measure {
+    /// A measure with no interval.
+    pub fn new(name: impl Into<String>, measured: Option<Quantity>, limit: Option<Quantity>) -> Measure {
+        Measure { name: name.into(), measured, lo: None, hi: None, limit, at: None }
+    }
+
+    /// The same measure, its value known to lie in [lo, hi].
+    pub fn within(mut self, lo: f64, hi: f64) -> Measure {
+        self.lo = Some(lo);
+        self.hi = Some(hi);
+        self
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

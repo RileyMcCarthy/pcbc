@@ -495,8 +495,8 @@ impl Physics {
     }
 
     /// A span's measure with `part` at `pose`: the farthest two centres among the placed pads on the net (mm, straight
-    /// line), and whether every pad of the net is placed.
-    pub fn span(&self, scene: &Scene, s: &SpanReq, part: usize, pose: &Pose) -> (Option<f64>, bool) {
+    /// line, compared exactly by `pcbc_geom::span`), and whether every pad of the net is placed.
+    pub fn span(&self, scene: &Scene, s: &SpanReq, part: usize, pose: &Pose) -> (Option<pcbc_geom::span::Farthest>, bool) {
         let mut pts = Vec::new();
         let mut all = true;
         for (i, k) in net_pads(scene, &s.net) {
@@ -506,17 +506,7 @@ impl Physics {
                 None => all = false,
             }
         }
-        if pts.len() < 2 {
-            return (None, all);
-        }
-        let mut m = 0.0f64;
-        for (x, a) in pts.iter().enumerate() {
-            for b in &pts[x + 1..] {
-                let (dx, dy) = (pcbc_model::layout::mm(b.0 - a.0), pcbc_model::layout::mm(b.1 - a.1));
-                m = m.max((dx * dx + dy * dy).sqrt());
-            }
-        }
-        (Some(m), all)
+        (pcbc_geom::span::farthest(&pts), all)
     }
 }
 
@@ -643,7 +633,8 @@ impl Physics {
         }
         for &k in self.span_of.get(&part).map(Vec::as_slice).unwrap_or(&[]) {
             let sp = &self.spans[k];
-            if let (Some(m), _) = self.span(scene, sp, part, pose) {
+            if let (Some(f), _) = self.span(scene, sp, part, pose) {
+                let m = f.mm();
                 judge(m, sp.limit, &mut s.span_fails, &mut s.span_excess);
                 s.span_mm += m;
             }

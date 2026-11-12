@@ -138,7 +138,7 @@ fn q(value: f64, unit: pcbc_model::Unit) -> Option<Quantity> {
 }
 
 fn measure(name: String, limit: Option<Quantity>) -> Measure {
-    Measure { name, measured: None, limit, at: None }
+    Measure::new(name, None, limit)
 }
 
 fn missing_text<'a>(outcomes: impl IntoIterator<Item = &'a Outcome>) -> Option<String> {

@@ -24,6 +24,12 @@ fn r4(v: f64) -> f64 {
     pcbc_model::num::round_to(v, 4)
 }
 
+/// A width published for copper to meet, rounded up to the micrometre: a rounding never favours the design
+/// (docs/rust-architecture.md §25.20 question 5; verify judges against the unrounded number).
+fn up_um(v: f64) -> f64 {
+    pcbc_model::num::round_to((v * 1e3 - 1e-9).ceil() / 1e3, 3)
+}
+
 /// The width copper on `layer` needs to carry `amps` at `rise` (°C), by the profile's width standard: IPC-2221B eq.
 /// 6-2 on the layer's own copper and side (external k 0.048, internal 0.024), IPC-2152's chart fit with the board and
 /// nearest-plane modifiers, or the larger.
@@ -78,7 +84,7 @@ pub(crate) fn current_width(stack: &Stack, layer: &str, amps: &Input, rise: &Inp
         ),
         Input::new("ipc2152_mm", r4(w2152), Unit::Mm, "IPC-2152 fits (docs/constraints.md C.6)"),
     ];
-    let mut d = Derived::new(r4(value), Unit::Mm, formula, inputs).note(format!(
+    let mut d = Derived::new(up_um(value), Unit::Mm, formula, inputs).note(format!(
         "width standard {}: {}",
         match standard {
             WidthStandard::Ipc2221 => "ipc2221",

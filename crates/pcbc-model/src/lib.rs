@@ -26,7 +26,7 @@ pub mod verdict;
 pub use codes::{explain, CODES};
 pub use design::{Board, Bridge, BridgeKind, Design, Environment, Instance, Net, NetKind, Plane};
 pub use fab::{Assembly, FabLimits, FiducialRule, FabProfile, ImpedanceRow, StackItem, Structure, Via, ViaFill, WidthStandard};
-pub use fact::{Fact, Severity};
+pub use fact::{Fact, Place, Severity};
 pub use num::{Num, Source, Unit};
 pub use part::{
     Device, Drill, FootprintGeom, JlcLand, Model3d, Pad, PartDef, PartKind, Pin, PinRole, Ratings, Registration, RegistrationStatus,
@@ -34,7 +34,7 @@ pub use part::{
 pub use spec::{merged, PadRef, ReqBody, Requirement, Subject};
 pub use stamp::{sha256, uid, ReadLog, Stamp};
 pub use symbol::{Bounds, SymbolDef, SymbolField, SymbolPin, SymbolUnit};
-pub use verdict::{Property, Stage, Status, Verdict};
+pub use verdict::{Measure, Property, Stage, Status, Verdict};
 
 use serde::{Deserialize, Serialize};
 use std::fmt;

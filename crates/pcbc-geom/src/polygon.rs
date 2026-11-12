@@ -107,6 +107,18 @@ impl Polygon {
         best
     }
 
+    /// The shape lies wholly inside the region: a point of its core inside, and no boundary edge reaching it (exact).
+    /// An edge written twice, once each way, is no boundary: it is the cut KiCad fractures a hole into its ring by,
+    /// copper on both sides.
+    pub fn holds(&self, s: &Shape) -> bool {
+        if !s.core.points().first().is_some_and(|p| self.contains(*p)) {
+            return false;
+        }
+        let near: Vec<(Pt, Pt)> = self.edges_near(&s.bbox().grown(1)).collect();
+        let written: std::collections::BTreeSet<(Pt, Pt)> = near.iter().copied().collect();
+        near.iter().filter(|(a, b)| !written.contains(&(*b, *a))).all(|(a, b)| Shape::seg(*a, *b, 0).gap_cmp(s, 0) == Ordering::Greater)
+    }
+
     /// The shape's copper and the region share a point: an edge touches it, or its core lies inside.
     pub fn touches(&self, s: &Shape) -> bool {
         self.gap_cmp(s, 0) != Ordering::Greater
@@ -179,6 +191,22 @@ mod tests {
         assert!(p.contains((3, 5)), "an edge is the region's");
         assert!(!p.contains((11, 5)));
         assert!(!p.contains((-1, 0)));
+    }
+
+    /// A track under a pour is held by it only wholly inside: across the hole's edge, touching an edge, or in the hole
+    /// it is not.
+    #[test]
+    fn a_region_holds_a_shape_only_wholly_inside() {
+        let p = fractured();
+        assert!(p.holds(&Shape::seg((1, 1), (1, 2), 0)));
+        assert!(p.holds(&Shape::seg((1, 2), (2, 2), 0)));
+        assert!(p.holds(&Shape::point((8, 8), 1)));
+        assert!(!p.holds(&Shape::seg((1, 2), (2, 2), 1)), "its sweep reaches x = 0, the outer edge");
+        assert!(!p.holds(&Shape::seg((1, 1), (2, 1), 1)), "its sweep reaches y = 0, the outer edge");
+        assert!(!p.holds(&Shape::seg((1, 5), (6, 5), 0)), "it crosses into the hole");
+        assert!(!p.holds(&Shape::point((5, 5), 1)), "in the hole");
+        assert!(!p.holds(&Shape::seg((9, 1), (12, 1), 0)), "it leaves the region");
+        assert!(p.holds(&Shape::seg((4, 9), (6, 9), 0)), "it lies across the cut, which is copper on both sides");
     }
 
     #[test]

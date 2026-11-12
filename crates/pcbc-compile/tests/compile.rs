@@ -103,8 +103,8 @@ fn width(out: &Out, req: &str, link: usize, layer: &str) -> f64 {
         .value
 }
 
-/// docs/constraints.md C.10 vector 18: 2 A at 10 C on 1 oz over the 2-layer pour at 1.53 mm: IPC-2221 0.781 over
-/// IPC-2152 0.646, so the larger is 0.781 on F.Cu; on B.Cu (the pour's own layer, no plane next to it) IPC-2152 raises
+/// docs/constraints.md C.10 vector 18: 2 A at 10 C on 1 oz over the 2-layer pour at 1.53 mm: IPC-2221 0.781437 over
+/// IPC-2152 0.646, so the larger, published rounded up to the micrometre, is 0.782 on F.Cu; on B.Cu (the pour's own layer, no plane next to it) IPC-2152 raises
 /// it to 1.090. Vias: ceil(2 / 0.676) = 3 of 0.3 mm per layer change (vector 21 had 0.707 A on the thin-wall barrel; the annulus
 /// inside the drilled hole carries 0.676).
 #[test]
@@ -114,7 +114,7 @@ fn a_currents_width_per_layer_by_the_profiles_standard_and_its_vias() {
         "Plane(\"GND\", \"B.Cu\")\nPath(\"3V3\", \"U1.VOUT\", \"C1.1\", amps = 2, temp_rise_c = 10, source = \"load\")\n",
     );
     let req = "Path(3V3:U1.VOUT>C1.1)";
-    assert!((width(&out, req, 0, "F.Cu") - 0.781).abs() < 0.0006, "{}", width(&out, req, 0, "F.Cu"));
+    assert_eq!(width(&out, req, 0, "F.Cu"), 0.782);
     assert!((width(&out, req, 0, "B.Cu") - 1.090).abs() < 0.002, "{}", width(&out, req, 0, "B.Cu"));
     let link = &out.compiled.paths[0].links[0];
     assert_eq!(link.vias_per_change.as_ref().unwrap().value, 3.0);
@@ -126,7 +126,7 @@ fn a_currents_width_per_layer_by_the_profiles_standard_and_its_vias() {
     assert!(d.formula.contains("IPC-2221B governs"), "{}", d.formula);
     assert!(d.notes.iter().any(|n| n.contains("§0.4b")), "the width standard and its source are on the record");
     let v = out.verdicts.iter().find(|v| v.req == req && v.property == Property::Current).unwrap();
-    assert!(v.evidence.iter().any(|m| m.limit.is_some_and(|q| (q.value - 0.7808).abs() < 0.001)), "{v:#?}");
+    assert!(v.evidence.iter().any(|m| m.limit.is_some_and(|q| q.value == 0.782)), "{v:#?}");
 }
 
 /// Each JLC profile places its base-price via (owner, 2026-10-31): 0.2 mm in 0.45 mm on four layers (the capability
@@ -857,7 +857,7 @@ fn an_ipc2221_extrapolation_is_stated() {
 }
 
 /// Direction §0.4b: the fab profile or Board() names the width standard. A board naming IPC-2221 sizes B.Cu's 2 A at
-/// 10 °C by eq. 6-2 (0.781 mm), where the profile's "max" takes IPC-2152's 1.090 mm.
+/// 10 °C by eq. 6-2 (0.781437 mm, published rounded up: 0.782 mm), where the profile's "max" takes IPC-2152's 1.090 mm.
 #[test]
 fn a_board_names_its_width_standard_over_the_profiles() {
     let path = "Plane(\"GND\", \"B.Cu\")\nPath(\"3V3\", \"U1.VOUT\", \"C1.1\", amps = 2, temp_rise_c = 10, source = \"load\")\n";
@@ -869,7 +869,7 @@ fn a_board_names_its_width_standard_over_the_profiles() {
     );
     assert_eq!(own.compiled.width_standard, pcbc_model::WidthStandard::Ipc2221);
     let req = "Path(3V3:U1.VOUT>C1.1)";
-    assert!((width(&own, req, 0, "B.Cu") - 0.781).abs() < 0.0006, "{}", width(&own, req, 0, "B.Cu"));
+    assert_eq!(width(&own, req, 0, "B.Cu"), 0.782);
     assert!((width(&compile("jlcpcb_2l_1oz", path), req, 0, "B.Cu") - 1.090).abs() < 0.002);
 }
 

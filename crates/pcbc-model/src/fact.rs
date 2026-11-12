@@ -19,6 +19,19 @@ pub enum Severity {
     Note,
 }
 
+/// Where on a KiCad file a fact stands (docs/rust-architecture.md §25.11): the file, the item as a person names it
+/// (`Footprint L1 pad 1`, `Segment 7a562b63`), its uuid, its copper layer, its position on the board in mm and the
+/// line it is written on. A spec fact has none: its `at` is the requirement's line.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Place {
+    pub file: String,
+    pub item: String,
+    pub uuid: Option<String>,
+    pub layer: Option<String>,
+    pub at_mm: Option<(f64, f64)>,
+    pub line: Option<usize>,
+}
+
 /// One fact. Every key is always present in the JSON (an empty list or null when it has nothing), so a reader sees
 /// one shape for every fact.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -40,6 +53,8 @@ pub struct Fact {
     pub items: Vec<String>,
     /// Other lines that bear on it (the conflicting declaration, the net's NetReq).
     pub related: Vec<Span>,
+    /// Where on the KiCad project it stands; empty for a fact about the spec alone.
+    pub places: Vec<Place>,
 }
 
 impl Fact {
@@ -55,6 +70,7 @@ impl Fact {
             numbers: BTreeMap::new(),
             items: Vec::new(),
             related: Vec::new(),
+            places: Vec::new(),
         }
     }
 
@@ -97,6 +113,11 @@ impl Fact {
 
     pub fn related(mut self, span: Span) -> Self {
         self.related.push(span);
+        self
+    }
+
+    pub fn place(mut self, place: Place) -> Self {
+        self.places.push(place);
         self
     }
 

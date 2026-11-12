@@ -181,6 +181,8 @@ pub const CODES: &[Code] = &[
     Code::new("verify.sch_pcb", E, "KiCad's schematic-to-board parity found the sheet and the board disagreeing (net_conflict, footprint_symbol_mismatch, extra_footprint, missing_footprint, …): the two files the model owns disagree."),
     Code::new("verify.unconnected", E, "KiCad found an item of a net not joined to the rest of its net on the refilled board."),
     Code::new("verify.erc", EW, "A finding of KiCad's ERC of the sheet, at KiCad's severity (pcbc compiles no electrical policy: KiCad's own defaults, its library checks ignored)."),
+    Code::new("verify.within_uncertainty", W, "No method's interval lies wholly on one side of the requirement's limit: the verdict is not checked, and the fact names the method that would decide (§25.7)."),
+    Code::new("verify.methods_disagree", E, "One method surely passes a requirement property and another surely fails it: the verdict is not checked, and the run is not ok (§25.7)."),
     Code::new("sch.not_drawn", E, "The sheet is not drawn: the circuit it would draw has an error (load, bindings, references, nets, a part's symbol or footprint)."),
     Code::new("sch.no_symbol", E, "A part has no symbol the sheet can draw (part.symbol says why)."),
     Code::new("sch.unknown", E, "A schematic.core.star line names a part, unit, pin or net the board does not have, or a part of several units by its reference where one unit is meant (REF:UNIT)."),

@@ -156,7 +156,7 @@ fn every_fact_has_one_shape_and_the_requirements_carry_their_sources() {
     let (_, doc) = check("node/node.star");
     assert_eq!(doc["schema"], "pcbc.check/1");
     for f in doc["facts"].as_array().unwrap() {
-        for key in ["code", "severity", "subject", "req", "at", "trace", "message", "numbers", "items", "related"] {
+        for key in ["code", "severity", "subject", "req", "at", "trace", "message", "numbers", "items", "related", "places"] {
             assert!(f.get(key).is_some(), "{key} missing from {f}");
         }
     }

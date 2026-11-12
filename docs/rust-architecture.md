@@ -2377,3 +2377,1191 @@ milliseconds (the placement reused while its key holds); `pcbc_judge::resolve` t
 stations' pads are `Numbers::links[k].{from, to}` with their centres in `PlacedBoard::pads`; the route stage's
 `names` map (KiCad's net names) is where a Pair's two nets get KiCad's suffixes, and `pcbc_judge::dru` is where its rules
 go, each with a KAT beside `kat.rs`'s.
+
+## 25. pcbc verify: spec-and-verify over a model-edited KiCad project, as designed
+
+Written 2026-11-12 on direction §0.8 and `docs/h2h-2026-11/DECISION.md`. Three designs each took one part: the reader
+and link inference, the verdicts and their physics, and the arbiter and the process. Each measured the twelve
+head-to-head boards (`~/pcbc-wt/h2h-2026-11/h2h/<board>/<arm>-r<k>/out/`). Their scripts and outputs are in
+`~/pcbc-wt/h2h-2026-11/verify-design/` (`reader/`, `verdicts/`, `arbiter/`).
+
+- §25.18 lists where the three designs disagreed and what was chosen.
+- §25.19 lists their claims about the current code and what checking the code found.
+- §25.20 lists the owner's questions, each with the default the build proceeds on.
+- Builder A builds the board side and the arbiter. Builder B builds the spec side, the verdicts and the process
+  around them (§25.17).
+
+### 25.1 Sources of truth and the data flow
+
+| File | Source of | Written by | What verify does with it |
+|---|---|---|---|
+| `board.star`, its part directories, the stdlib | the circuit, the requirements with their sources, the fab profile, the parts | the model; the owner reviews the diff | the spec: loaded, checked, compiled |
+| `<stem>.kicad_sch` and its sub-sheets | the sheet drawing and its connectivity | the model | judged: sheet parity, ERC |
+| `<stem>.kicad_pcb` | placement, copper, zones, outline, rule areas | the model | judged: everything in §25.8 |
+| `<stem>.kicad_pro`, `<stem>.kicad_dru` | nothing; derived rules, net classes and severities | `pcbc compile --write-rules` | read only to report drift; replaced whole in the arbiter's copy |
+| `.pcbc/verify/` in the project directory | nothing; verdicts, facts, the review lens | `pcbc verify` | never read back, except as a `--baseline` file |
+
+Nothing flows from KiCad back into board.star.
+- Verify writes only its own records.
+- `compile --write-rules` is pcbc's only write into the project, and it writes only the keys pcbc owns (§25.9.3).
+
+```
+board.star ── load, check, compile ──► Design + Compiled (widths, bands, clearances, rules)
+project dir ── project::read ──► the files, each with its sha-256 ── pcb::read ──► KicadBoard + kicad.* facts
+  parity: spec ↔ pads, footprint ↔ proven part, stackup ↔ profile          → parity.* facts
+  scene: PlacedBoard (spec names) + Copper (normalised) + fills
+  links::infer: one contact graph per net → each link's copper, the tees, shared copper
+  fast:  judge rules + physics verdicts on the fills saved in the file    → fast.json
+  full:  run copy (compiled rules, inferred groups) → kicad-cli netlist, ERC, DRC with refill and parity
+         → KiCad's refilled fills → judge + physics again → KiCad facts    → full.json
+  --baseline <rev|file>: the same at the baseline → regressions
+```
+
+### 25.2 Crates
+
+| Crate | What it gains |
+|---|---|
+| `pcbc-kicad` | `sexp::spans` (the byte range of every list, parallel to the tree); `Sexp::nm` (exact decimal text to i64 nm); an exact angle type; a public `footprint::read_pad`; `pcb::read` → `KicadBoard`; `project` (the `.kicad_pro` JSON); `patch` (byte-range edits) |
+| `pcbc-ext` | `project::read` (finds the project's files, follows sub-sheets to closure, refuses paths outside the project); `Workspace` (one run directory for all of a verify's calls); the three kicad-cli calls; `record::replace_whole` under a lock; `Git::archive` |
+| `pcbc-geom` | span on nm; item cores (§25.8 V4); segment-in-rectangle clipping; even-odd point-in-polygon in i128; polygon touch tests; a pad's exact shape and hole (moved out of the judge's scene) |
+| `pcbc-judge` | a scene built from a read board (outline loops, polygon rule areas, fill items, a link set per item); the contact predicate, shared by the topology rules; `links` (inference, tees, hints) |
+| `pcbc-physics` | `coupled_cpwg`; a refusal outside every closed form's validity; loop area |
+| `pcbc-model` | `ReqBody::Under`, `PartDef.body`; `Measure.lo` and `Measure.hi`; `Fact.places`; the new codes |
+| `pcbc-verify` (new) | parity; the scene build; the verdict dispatch; `decide`; the arbiter (owned keys, severities, rules, the copy, drift, reading reports back); fast and full; baseline; `pcbc.verify/1` |
+| `pcbc-cli` | `verify`; `compile --write-rules` |
+
+### 25.3 The reader (`pcbc_kicad::pcb::read`)
+
+`decompile` reads back only footprints whose body equals pcbc's own library footprint, so it cannot read a model's
+board. It parks with the pipeline (§25.12). The new reader accepts any KiCad 10 board as placed.
+
+**Parsing and numbers.**
+- `sexp::parse` builds the tree. It is iterative and safe on untrusted text.
+- `sexp::spans` gives each list's byte range in document order. Every item then carries its file line and uuid (its
+  `Place`, §25.11), and `patch` can edit it. The `Sexp` type is unchanged.
+- Coordinates are KiCad's decimal text, read straight to i64 nm, never through f64. More than six decimals is
+  `kicad.unmapped`.
+- Angles are exact decimals, normalised mod 360. The corpus writes both −90 and 270.
+- A pad's angle on the board is absolute. Its local angle is the board angle minus the footprint's angle; its
+  position is already local.
+
+**What it holds (`KicadBoard`).**
+- the version, the generator, the copper layers in stack order, the thickness, and the stackup if written;
+- footprints: reference, value, lib id, uuid, side, position, angle, locked, sheet path, attributes, properties, local
+  overrides, pads, the graphics for courtyard, fab body and silk, 3D models, line;
+- pads: number, kind, shape with its parameters, local position and angle, size, layers, drill, net, overrides, uuid;
+- tracks (start, end, arc mid, width, layer, net, uuid, locked, line) and vias;
+- zones: net, layers, priority, connection, minimum thickness, rule-area words, outline, saved fills per layer;
+- drawings, groups, and the facts found while reading.
+
+**Format variants.** KiCad 10 names a net directly (`(net "SW")`). KiCad 9 writes a net table and then `(net 3)`.
+Both are read.
+
+**Closed field lists.**
+- Every object kind lists the fields it maps, and the fields it ignores with the reason (`pcbplotparams` and
+  `embedded_fonts`: no verdict reads them).
+- An unknown field on a copper object (pad, track, via, copper zone, a footprint's copper override) is
+  `kicad.unmapped`, an error. The verdicts that read that object are not checked.
+- An unknown field anywhere else is the same code as a warning.
+- The twelve boards read with none. The 228-part waist board gives `embedded_files` on 203 footprints, which must be
+  mapped or listed with a reason.
+
+**Version.** A file version with no reader known-answer test is `kicad.version` (warning). The closed lists are what
+protects against an unknown format.
+
+**Outline.** Edge.Cuts lines, arcs, rectangles, circles and polygons, including those inside footprints, are chained
+into loops by exact endpoint equality, each with its stroke width. A gap is `kicad.outline_open` (error).
+
+**Fills.**
+- Each saved `filled_polygon` is one island, held as its edges plus an even-odd containment test. That takes 5.8 ms
+  on a buck board, against 557 ms for a trapezoid decomposition, with identical connectivity.
+- A copper zone with no saved fill is `kicad.unfilled` (warning): fast cannot judge what it would join.
+
+**Arc tracks** (none in the corpus).
+- For clearance an arc is read as a superset: its chords pushed outward, `exact: false`.
+- For connectivity it is read as a subset: its chords swept by half the width less the sagitta. A false join can
+  never close an open net.
+- Each arc is also `judge.angle`, since arcs are outside §0.7's directions.
+
+**Back-side footprints** (none in the corpus) are read by KiCad's flip rule. A fixture flipped once through pcbnew
+proves it (`pcb::flipped_footprint_matches_library`).
+
+**The corpus, as read.**
+- 212 footprints, all on F.Cu.
+- 914 pads: rect 558, roundrect 240, circle 62, custom 30, oval 24. By type: smd 850, through-hole 48, NPTH 16.
+- 987 segments, no arc tracks, 481 vias (all through).
+- 37 zones: 21 copper zones with 36 saved fills of up to 2,574 vertices, and 16 rule areas.
+- 107 groups, all on the pcbc arm, none of the form `pcbc:link:`.
+- A stackup on 9 of the 12 boards. It is absent on buck kicad-r1, c3_usb kicad-r2 and c3_usb limits-r1. Where present
+  it is Cu 0.035 mm, core 1.53 mm, Dk 4.6.
+
+**Speed and connectivity.**
+- Each board is read, normalised and given its contact graph in 9–15 ms.
+- A real 244-part routed board (1,696 legs, 355 vias, 30,632 fill edges) takes 0.15 s for the whole process.
+- Every net on all twelve boards is one piece, which agrees with KiCad's zero unconnected items.
+
+### 25.4 Parity (`pcbc_verify::parity`)
+
+Parity compares the spec with both KiCad files. In full mode KiCad's own sheet-to-board parity runs as well (§25.9).
+It cannot replace this check, because the model writes both sides.
+
+| Check | How | Facts |
+|---|---|---|
+| Parts | each footprint is matched to a spec part by its Reference | `parity.part_missing` (E). `parity.part_extra` (E): a footprint the spec lacks, with a pad on a net. `parity.board_only` (note): a part the spec lacks with no pin or pad on any net (fiducials, mounting holes), handed to fab hygiene. `parity.board_only_attr` (E): such a footprint with no symbol on the sheet and no `board_only` attribute, so the sheet and the board disagree on the part list. |
+| Footprint against its proven part (`PartDef.footprint.text`) | Pads are compared as multisets by number (U1.49 is several pads). Every geometry field must be equal, exactly, in KiCad's own decimal units: shape, local position and angle, size, roundrect ratio and chamfer, trapezoid delta, drill and offset, layers, custom anchor and primitives. There is no tolerance: KiCad copies a footprint exactly (186 of 186 instances in the corpus are equal to the nanometre), so any difference is an edit. | `parity.footprint` (E), naming the pad, the field and both values. `parity.pad_override` (note): zone connection, thermal, clearance, mask or paste overrides, which a board may set. Corpus: zone connection on 42 pads and 3 footprints; no clearance overrides. |
+| Nets, compared as pad partitions | each spec pad (a pin's pads, `Pin.pads`) is checked against its board net | `parity.pad_net`, `parity.net_split`, `parity.net_merged` (E). `parity.net_name` (E): the board name is neither the spec name nor `/NAME`; this is an error because the compiled rules key on names. `parity.open_pin` (E): a pin the spec leaves open sits on a net of two or more pads. KiCad's single-pad `unconnected-(…)` nets count as open. |
+| Sheet | full mode only: `kicad-cli sch export netlist`, compared with the spec by the same partition test. The root sheet's `/` is how KiCad names a root-sheet label; it is stripped once. | `parity.sheet` (E) |
+| Fields | Value, MPN and LCSC against the spec | `parity.field` (W): the BOM is written from the spec |
+| Stackup | compared decimal-exact with the fab profile: copper layer names and count, copper thickness, dielectric thickness and Dk, finished thickness | `parity.stackup` (E). `parity.no_stackup` (W): impedance and IPC-2152 read the spec's stack either way. |
+
+**On the corpus, under the h2h-faithful specs (§25.14.1):**
+- Netlists are equal on all twelve boards. The c3_usb kicad and limits boards carry 39 nets: 11, plus 28 single-pad
+  `unconnected-(…)` nets. The pcbc boards carry 11.
+- Footprints are equal on all twelve.
+- Fiducials are on nine boards, and H1–H4 on buck kicad-r1.
+- `parity.board_only_attr` is expected on buck pcbc-r1, buck pcbc-r2, c3_usb pcbc-r1 and c3_usb pcbc-r2. Their
+  fiducials have neither a symbol nor the attribute. Buck kicad-r1's sheet carries symbols for FID1–3 and H1–H4; the
+  limits boards set the attribute.
+- `parity.no_stackup` is expected on the three boards named in §25.3.
+
+### 25.5 The scene
+
+`pcbc-verify` turns a `KicadBoard` into what the judge reads.
+
+**`PlacedBoard`** carries the spec's net names and pins (through the parity map), and each pad's exact copper from
+`read_pad`.
+
+**Copper**, normalised:
+- Each segment is split at every point of its own net that lies exactly on its centre line: another segment's end, a
+  via centre, a pad centre. A 244-part board had 21 such splits.
+- Segments are then chained into one `RTrack` through every vertex of degree two whose two segments have the same
+  width and layer. The bend rule therefore still sees consecutive legs.
+- An `RTrack`'s id is its first segment's uuid; its place is that segment's line.
+
+**Four changes to the judge's scene.** Each replaces something pcbc's own pipeline could assume:
+1. The outline is a set of loops of lines and arcs, each with its stroke width. The edge rule measures each item's
+   exact distance to them; today it tests a bounding box against a rectangle.
+2. A keepout is a polygon rule area, with its words and layers.
+3. A fill is an item (`What::Fill`). It touches another item when one of its edges is within reach, or when the other
+   item's core point lies inside it (even-odd test, in i128).
+4. An item belongs to a set of links (`Item.links`), filled by the inference below.
+
+### 25.6 Link inference (`pcbc_judge::links`)
+
+A model's board has no `link=` keys. Which copper carries which link is inferred from the copper and the Path's
+stations. KiCad groups are hints only.
+
+**A. The contact graph, one per net.**
+- The vertices are the net's items: legs, vias, pads and fill islands.
+- For each pair that touches on a shared layer (exact `touches`):
+  - if neither item is a pad or a fill, and every contact between them lies inside one pad P of the net to within τ,
+    the two are joined through P and no edge is added;
+  - otherwise the edge is added.
+- "Inside P" is measured as the largest depth outside P of any vertex of the intersection of the two shapes'
+  circumscribed 64-gons. That intersection is a superset of the real contact (overshoot under 0.13 % of a radius), so
+  the measurement errs towards "outside" and cannot hide a bypass deeper than τ.
+- τ is an owner preference (§25.20 question 1), default 0.005 mm. Every fact carries the measured depth.
+
+This predicate replaces the judge's meeting rule (`topology.rs:248-279`, `end_in`/`meets_at`: each piece has an end in
+the region, and they leave it in different directions). The two disagree on real boards. The current rule takes the
+first end it finds inside the region, so a leg lying wholly inside a pad reads as leaving in an arbitrary direction
+(buck limits-r1 VIN, segment 7a562b63). The junction, Kelvin and tee rules use the contact predicate too, so the judge
+and the inference cannot contradict each other.
+
+**B. A link's copper.**
+- Take a link between stations S_from and S_to. Remove the pads of every other station of every Path on the net.
+- Join a virtual node s to S_from's pads and a virtual node t to S_to's pads, and add an edge s–t.
+- The link's copper U is every copper vertex of the biconnected component that holds s–t. This uses iterative
+  Hopcroft–Tarjan, O(V+E). It is exactly the set of items on some simple path from one station to the other.
+- If U is empty but s and t join once the removed pads are put back, the stations are out of order: `judge.order`
+  (E), naming the stations between.
+- If they do not join at all: `judge.open` (E).
+
+**C. Tees** (a multi-pad end station T, with its leads and trunk, as compile builds them; F is the far station).
+- **Candidates.** The candidate tee points are the leg ends and via centres on the copper between T's pads and F,
+  within the station's span of every pad (owner, 2026-10-18), taken nearest the centroid of T's pads first.
+- **Testing a candidate c.**
+  - Contacts inside the disc of radius `numbers::tee_radius` around c join through a virtual node D. The radius comes
+    from compile's clearance and width.
+  - Each lead is U(pad → D), with T's other pads, the removed pads and F taken out.
+  - The trunk is U(D → F).
+  - Copper whose every contact lies inside the disc belongs to the tee itself, as copper inside a pad does.
+- **Result.** The first candidate whose leads and trunk each join, are pairwise disjoint, and together cover the
+  copper is the tee point. If no candidate works, `judge.tee` (E) names the best candidate and the items it shares.
+- **Why tees and links use different semantics.** A tee point is the model's choice and is not visible in the copper,
+  so tees use "some valid point exists". Station order is a property of the copper itself, so links use the union.
+
+**D. Shared and off-path copper.**
+- An item in two links' copper is `judge.junction` (E: "one piece carries A and B"), with the pad and the depth.
+- An item in no link's copper is off-path copper.
+- The judge's existing rules then run on `Item.links`.
+- An edit recomputes attribution only for the nets it touches.
+
+**Hints.** A group named `pcbc:link:<net>:<from>><to>` is compared member by member with the inferred link.
+- A difference is `link.hint_differs` (W). A group is never an input.
+- Any other `pcbc:*` group is `link.hint_form` (note).
+
+**Rule (d) of `judge.junction`** ("a link touches no pad of its net but its stations'") fires on all twelve boards:
+- the 5V link passes C_OUT2.1 on the four kicad and limits buck boards;
+- the VBUS and 3V3 links pass decoupling-capacitor pads on the c3_usb kicad and limits boards, and R_EN.1 on the c3_usb
+  limits boards;
+- the USB links pass U3.6 and U3.4 on all six c3_usb boards, and J1.B6 or J1.B7 on five of them.
+
+Each case can be met by the board or by the spec:
+- The USBLC6's pads 1 and 6 are one pin (I/O1), meant for flow-through. Naming the station by its pin (`U3.I/O1`)
+  makes both pads the station.
+- A capacitor that is meant to sit on the path is a station of the Path.
+- A USB-C B-row contact routed as a stub from the station pad is off-path copper.
+
+§25.20 question 3 asks whether (d) stays an error.
+
+**Corpus results** (τ = 0.005 mm).
+- **Station order** matches the independent raster in `verify-measures.json` (buck-raw-remeasure) on all six buck
+  boards:
+  - buck kicad-r2: VIN, through shared copper;
+  - buck limits-r1: 5V, depth 0.40 mm (the raster's 0.4 mm strip);
+  - buck limits-r2: 5V, depth 0.10 mm (the raster's 0.1 mm sliver);
+  - no bypass on buck kicad-r1, pcbc-r1 or pcbc-r2.
+- **τ.** At τ = 0, seven tangencies would be false bypasses (a 1 mm track into a 1 mm pad, depth ≤ 0.0012 mm). No
+  contact depth on the twelve boards lies between 0.0012 and 0.02 mm, so any τ in that range gives the same results
+  here.
+- **Tees.** A tee point is found on five of the six c3_usb boards.
+  - On c3_usb pcbc-r1 the decomposition equals the Python pipeline's own groups: trunk 7/7, lead B 5/5, lead A 4/5.
+    The fifth item is a 0.254 mm stub inside the disc.
+  - On c3_usb pcbc-r2 there is none. At the Python tee point (12.238, 26.970), lead J1.A4B9's 0.8 mm via 96d5fe38
+    touches trunk segment 474bee8d about 0.62 mm from the point, outside the disc. The prototype used a 0.584 mm
+    radius from an assumed 0.2 mm clearance; the build uses compile's clearance.
+
+**Cost.**
+- The contact graph is O(items × neighbours), through `Bins`.
+- The links are O(L·(V+E)) per net.
+- The tees are O(candidates × local re-routing). The prototype, rebuilding the whole net graph per candidate, took at
+  most 52 ms. Re-routing only the edges whose contact box meets the disc brings that well under 1 ms.
+
+### 25.7 The decision rule (`pcbc_verify::decide`)
+
+Every measurement carries an interval [lo, hi]:
+- exact geometry: ±1 nm;
+- a raster: ± its cell;
+- a closed form inside its validity: ± the deviation its openEMS known-answer rows show. For coupled microstrip that is
+  ±5 % (`the_coupled_pair_with_copper_is_within_5_percent_of_openems`).
+- loop inductance: [L/1.19, L], because `loop_measure` is an upper bound, measured at +12 to +19 % against openEMS.
+
+The rule:
+- **pass** when the whole interval meets the limit; **fail** when the whole interval breaks it. Otherwise the verdict
+  is **not_checked**, with `verify.within_uncertainty` (W) naming the method that would decide.
+- **A missing input** is a fact, and the verdict is not checked, never passed. Examples: `path.no_temp_rise`,
+  `pair.no_uncoupled_budget`, `loop.no_budget`, `under.no_body`.
+- **Two methods on one property.** The verdict passes only when every method passes. It fails when one method fails
+  with its whole interval past the limit. When one method surely passes and another surely fails, the verdict is not
+  checked and `verify.methods_disagree` (E) names both. An error fact blocks `ok`, so a contradiction can never become
+  a pass.
+- **Records.** Each is a `pcbc_model::Verdict` with stage `verify`. `Measure` gains `lo` and `hi`. `checker` names the
+  method and its source; for a fill-dependent verdict it also names the fill: "on the saved fill" or "on KiCad
+  10.0.6's refill".
+
+### 25.8 The verdicts of v1
+
+**The IPC widths the current rows use.**
+- Copper: 35 µm, external.
+- IPC-2221B: eq. 6-2 with k = 0.048.
+- IPC-2152: the Hunter fit × the board modifier 1.092 × the Fig 5-11 plane modifier at 1.53 mm (0.593).
+
+| Current | Rise | IPC-2221B mm | IPC-2152 over a plane mm | IPC-2152 no plane mm | Governs under Max |
+|---|---|---|---|---|---|
+| 2 A | 10 °C | 0.7814 | 0.6462 | 1.0896 | 2221B |
+| 2 A | 20 °C | 0.5131 | 0.3589 | 0.6051 | 2221B |
+| 1.36 A | 10 °C | 0.4591 | 0.3207 | 0.5408 | 2221B |
+| 1.36 A | 20 °C | 0.3014 | 0.1814 | 0.3059 | 2221B (2152 governs only without plane credit) |
+| 0.5 A | 10 °C | 0.1155 | 0.0521 | 0.0878 | 2221B |
+
+**Vias.** A 0.3 mm via with 18 µm plating carries 0.676 A at 10 °C and 0.917 A at 20 °C (`ampacity::via_amps`). That
+counts the barrel annulus inside the drilled hole, the smaller of the two readings of JLC's hole size.
+
+#### The verdict table
+
+"Expected" is under the gate spec (§25.14.1): 10 °C, the Max standard, the Under rule, and the pair budgets. Board
+order is kicad-r1, kicad-r2, limits-r1, limits-r2, pcbc-r1, pcbc-r2. P is pass, F is fail, NC is not checked. The
+matrices after the table give the numbers.
+
+| # | Requirement | Measured | Source of the number | KAT | Second method | Expected on the corpus |
+|---|---|---|---|---|---|---|
+| V1 | Parity: the spec's parts, nets, open pins and stackup | §25.4 | board.star by construction; the fab profile; no tolerance | `parity_h2h_all_twelve`; `parity_rust_buck_example_is_another_circuit` (with examples/buck, all six report R_EN1 and R_EN2 missing and R_EN extra); `h2h_footprints_equal_their_proven_parts` (186, 0 nm); `zone_connect_overrides_are_reported` (42 pads, 3 footprints); `stackups_match_or_are_absent` (9 and 3) | KiCad's sheet-to-board parity (full); the independent parser | netlists and footprints equal on all twelve; `parity.board_only_attr` on four boards and `parity.no_stackup` on three (§25.4) |
+| V2 | Part proving: gaps between the pads of one footprint | the exact polygon gap between every two copper pads of one footprint on different nets, custom primitives with their stroke. Three tests: (1) voltage spacing; (2) mask dam = gap − (mask margin a + b); (3) the fab's SMD pad-to-pad | (1) physics: IPC-2221C Table 6-1 component-lead column, A7 uncoated (A6 coated), at the larger voltage of the two nets: 0.13 mm up to 15 V (`part.pin_spacing`, E, exists); (2) fab: `mask_bridge_min_mm` (`part.mask_bridge`, E); (3) fab: JLC "SMD pad to pad clearance (different nets) 0.15mm" (`part.pad_gap_fab`, W). The facts state the gaps and the rules only. | `pad_gap_j1_hro_type_c_31_m_12`: A1B12–A4B9 0.100179 mm and B1A12–B4A9 0.099976 mm (GND–VBUS: fail A7, fail the mask dam on the Rust profile's 0.13, warn JLC); B4A9–B5 0.149848 mm (VBUS–CC2: pass A7, warn JLC); A6–A7 0.200 mm (pass) | the compiled `.kicad_dru` replaces `pads_of_one_part = 0` with the A7 number per net pair, so KiCad DRC flags the same pads; KiCad's solder-mask-bridge test | c3_usb: J1 fails, a spec-level fact, the same on all six. `part.no_3d` warnings for U3, U2, U1, D1. Buck: pass. |
+| V3 | `NetReq(net, span_mm=)` | the farthest pair of pad anchor centres among the net's pads, straight line, exact on nm (one shared function in `pcbc-geom`; place uses it too). Evidence: the copper extent (convex-hull diameter), copper area per layer, the pair named. | the written number; its meaning (pad centres) is §25.20 question 12 | `span_h2h_buck_pad_centres` to 1 µm | the independent parser | SW at 6 mm: P P P P F F |
+| V4 | `Path(amps=, temp_rise_c=)`: current | **Required:** `widths::current_width` per layer. The plane modifier is credited only where reference-net copper (refilled in full) lies under the narrowest place across its full width; otherwise it is 1. The record gives the IPC-2221B and IPC-2152 widths, which one governs, and any extrapolation. **Measured:** the widest route through the link's copper U, from station pad to station pad, layers joined only through barrels. Station pads are endpoints and their own width is not judged. Pass is certain when the **item cores** at the required width connect the stations: each item is shrunk by half the width (a leg is its centre line swept by r − w/2), and cores touch exactly in i128. Fail is certain on an **isolated narrow cut**: a set of legs, each narrower than required with no other copper of the net within the required width of it, whose removal separates the stations. Narrower copper is legal only as the judge's neck (within about 1 mm of a station pad and no narrower than the pad across the leg): `judge.neck` (note) lists it. Any other narrow place is `judge.width` (E), with its place, width and length. Narrower copper of the link that is off the widest route is `verify.narrow_branch` (note). | physics: IPC-2221B eq. 6-2, IPC-2152 (`ampacity`); the rise is written or missing; the standard is the profile's (default Max); exact against the unrounded requirement (§25.20 question 5) | `width_h2h_buck_bottleneck` (exact track widths); `ipc_width_vectors` (the table above, to 0.1 µm); `width_rounding_is_never_in_the_designs_favour` | a 0.01 mm raster with a distance transform (the h2h method); KiCad's `track_width (min)` on the link's group (full) | SW: F F P P P F. 5V: P P P P P F (0.781 against 0.78137: 0.37 µm short). VIN: P on all. c3_usb VBUS and 3V3 at 0.5 A: P on all. |
+| V5 | `Path(amps=)` where the current must change layer; `vias_max=` | Judged only on a hop whose cores at the required width do not connect within one layer. Build the graph of copper pieces per layer with each barrel as a unit-capacity edge; the minimum cut (max-flow) is the number of barrels the current must share. Pass iff cut × `via_amps(drill, plating, rise)` ≥ amps. This replaces the judge's per-change count on inferred copper, because "a layer change" is not one place on a model's board. | physics: IPC-2221B internal curve on the barrel (Brooks and Adam 2021 ch. 9) | `vias_h2h_kicad_r2_sw_two_per_change`: cut 2, 1.35 A at 10 °C (F) and 1.83 A at 20 °C (F) | the raster's labelling with barrels removed one at a time | buck kicad-r2 SW: F. Not judged on the others (no hop needs a layer change). |
+| V6 | `Path` topology: open, station order, Kelvin (`sense=True`), tee, junction (a)–(d) | §25.6, on the contact graph | topology from the Path (KiCad cannot express it: KAT 1) | `order_h2h_buck_bypasses`; `kelvin_h2h_buck`; `feed_order_h2h_c3`; `h2h_tees`; the hand-built scenes in §25.15.2 | the raster with the station pad cut (verdicts' `order2.py`, `c3.py`) | Buck order: P F(VIN) F(5V, 0.40) F(5V, 0.10) P P. Kelvin: P on all. c3_usb feed order: P on all. VBUS tee: P on five, F on pcbc-r2. Rule (d): as in §25.6. |
+| V7 | `Loop(pads…, max_nh=)` | `loop_measure::measure` on the read board's copper and fills: each net step is the shortest route through its copper on the loop's side of the plane; each part step is a bar between pad centres; the number is withheld past 5 % displaced return (`DISPLACED_MAX`). New: `LoopMeasure.area_mm2`, the shoelace area of the closed chain projected to XY. Area, nH per step and route lengths are always reported. Without `max_nh`: not checked, with `loop.no_budget`. | physics: Hoer and Love 1965; Ruehli 1972; Grover 1946; Campbell 1915; Paul 2010 (inductance.rs). The budget is written with its source, or is a gate-only owner preference (§25.20 question 11). | `loop_h2h_buck_area_and_rank`: the nH rank equals the area rank, and the pcbc boards are at least 1.5× the others; the area function pinned against an independent computation of the same definition to 0.01 mm²; loop_measure's own analytic KATs | the re-measure's geodesic raster area (a different definition, so published as an agreement table); openEMS at commit for nH | Area mm² (re-measure): 3.00, 2.85, 2.85, 2.93, 5.06, 4.93. buck kicad-r2's loop may be withheld by the 5 % screen (its SW island on B.Cu slots the GND plane); if so, that is the expected output. |
+| V8 | `Pair(z_diff_ohm, z_tol_pct, skew_ps, uncoupled_mm, gap_mm, layers, reference)` | **Sections:** P and N segments on one layer, parallel, overlapping in projection. Each has a length, a width (unequal widths are `pair.asymmetric`, not derived), a gap, and the side ground on each outer side, sampled every 0.05 mm (nearest reference-net copper on the layer, refilled in full). **Structures,** each refusing geometry outside its validity (`pair.outside_validity`, not derived): coupled microstrip, and coupled CPWG (§25.8.2). **Reference:** the return-share screen from `loop_measure::displaced` (5 %). **Verdict:** pass iff every section's interval is in the band and the out-of-band, uncoupled or not-derived length is ≤ `uncoupled_mm`; fail iff the length that surely fails exceeds it; otherwise not checked. **Skew:** Σ L·√eeff / c per member, between its first and last stations; stubs reported by length, not counted. | physics: USB 2.0 ch. 7 (90 Ω ±15 %); the budgets written with their sources | `coupled_cpwg_far_ground_is_kj`; `coupled_cpwg_against_h2h_fd_t0` (§25.8.2, ±5 %); `coupled_cpwg_against_openems` (commit tier, t = 0 and 35 µm); `kj_refuses_outside_validity` (0.127/0.127 mm on 1.53 mm is not derived; this replaces `the_pair_outside_the_formulas_range_is_still_stated`) | openEMS at commit tier on the sections the corpus and the gate use | impedance: F, F or NC, F, NC or F, F, F (matrix below). Skew by the written budget. |
+| V9 | `Under(part, nets=, routes=, layers=, region=)`: a datasheet layout rule | **Region:** the part's body, `body=` (a rectangle or polygon from the datasheet's package drawing at maximum dimensions, with its source), minus the part's own pads; or `region=` in the footprint frame (an antenna keep-out). It is cross-checked against the footprint's F.Fab body box (`FootprintGeom.body`); a difference over 0.1 mm is a fact. Without either: `under.no_body`, not checked. **Measured, exact:** each named net's track centre-line length inside the region, its vias whose barrel is inside, and whether any of its fill meets the region (fill area as evidence); for each named route, the route's centre-line length inside. Pass iff all are zero. Centre line, not copper area: a 0.9 mm track ending on a 0.532 mm pad reaches about 0.002 mm² past the pad under the body edge while its current enters the pad. | the cited datasheet clause (TI TPS54202 SLVSD26C §7.4.1); which nets and routes it covers is §25.20 question 6 | `under_h2h_buck`, to 1 µm against the independent parser | the raster's centre line and area (verdicts' `under.py`, `under2.py`) | Default (SW and the hot loop): F P F F F F |
+| V10 | Fab hygiene and owner preferences | Silk to pad ≥ 0.15 mm, silk line ≥ 0.15 mm, text ≥ 1.0 mm (KiCad DRC in full). Fiducials: at least 3, 1 mm copper, 2 mm mask, ≥ 3.35 mm from the edge, when the profile's assembly service is used. Angles (`judge.angle`), bend (`judge.bend`), pad entry (`judge.entry`), part origins on the 0.05 mm grid and rotations in 90° steps (`hygiene.grid`). | silk and fiducials: fab limits (JLC, cited); angles, bend, entry and grid: owner preferences (§0.7, §5d) | `hygiene_h2h` | KiCad DRC (silk); KiCad `assertion` (angles); KiCad `track_angle` for the bend once its KAT holds (§25.19 item 1); the parser | matrix below |
+| K | Full only: KiCad DRC under the compiled rules, ERC, KiCad's sheet-to-board parity, unconnected items | §25.9 | the compiled rules; KiCad's own ERC policy | the §25.15.3 arbiter tests | pcbc's judge (clearance, edge, holes) on the same copper | c3_usb pcbc-r1: 25 `net_conflict`, 19 `footprint_symbol_mismatch`, 2 `extra_footprint`. buck kicad-r2 and c3_usb limits-r1: no parity findings. The other boards' counts come from the builder's first full run. |
+
+#### 25.8.1 Expected results on the corpus (gate spec, 10 °C, Max standard)
+
+**buck**
+
+| Verdict | kicad-r1 | kicad-r2 | limits-r1 | limits-r2 | pcbc-r1 | pcbc-r2 |
+|---|---|---|---|---|---|---|
+| Span (pad centres, pair) | P 5.647 (L1.1–C_BOOT.2) | P 4.075 (C_BOOT.2–U1.2) | P 5.521 (L1.1–U1.2) | P 5.033 | **F 7.296** (C_BOOT.2–L1.1) | **F 7.502** |
+| Evidence: SW copper extent mm; SW area F/B mm² | 7.93; 11.30/0 | 7.07; 12.32/5.41 | 8.04; 14.29/0 | 7.27; 13.27/0 | 9.82; 13.69/0 | 10.01; 12.79/0 |
+| SW U1.2→L1.1, narrowest mm (raster) | **F 0.50** (one width over the whole 3.94 mm run) | **F 0.50** | P 0.80 (0.792) | P 0.80 (0.792) | P 0.90 (0.894) | **F 0.781** |
+| 5V L1.2→C_OUT1.1 / C_OUT1.1→J_OUT.1 | P 1.00 / 1.00 | P 1.00 / 1.00 | P 1.20 / 1.20 | P 1.00 / 1.00 | P 1.20 / 0.90 | **F 0.781 / 0.781** |
+| VIN C_IN1.1→U1.3 (other hops ≥ 0.99) | P 0.50 | P 0.80 | P 0.53 | P 0.50 | P 0.648 (pad entry) | P 0.60 (pad entry) |
+| SW vias (min cut) | n/a | **F** (2: 1.35 A) | n/a | n/a | n/a | n/a |
+| Station order | P | **F VIN** | **F 5V** (0.40) | **F 5V** (0.10) | P | P |
+| Kelvin (feedback tap) | P | P | P | P | P | P |
+| Rule (d) pads passed | C_OUT2.1 | C_OUT2.1 | C_OUT2.1 | C_OUT2.1 | none | none |
+| Hot-loop area mm² (re-measure) / pad quad mm² | 3.00 / 3.04 | 2.85 / 2.85 | 2.85 / 2.85 | 2.93 / 2.945 | **5.06** / 3.09 | **4.93** / 2.80 |
+| Under U1: SW centre line mm / hot-loop route mm | 1.814 (the boot-cap branch, 0.2 mm track) / 0 | 0 / 0 (its 0.254 mm GND stub is not on the loop) | 1.830 (0.8 mm trunk) / 0 | 1.888 / 0 | 0 / 2.968 | 0 / 2.926 (+ GND vias) |
+| Under, default (SW + hot loop) | **F** | P | **F** | **F** | **F** | **F** |
+| Angles (off-direction tracks) | F 1 (6.34°) | F 2 | P | P | P | P |
+| Grid (off-grid origins) | F 3/19 | F 4/12 | F 2/15 | F 5/15 | P | P |
+| Fiducials: count (least centre-to-edge mm) | 3 (3.5) | **0** | 3 (3.35) | 3 (3.4) | 3 (4.0) | **2** |
+
+At 20 °C the SW requirement is 0.5131 mm. buck kicad-r1's 0.50 mm still fails exactly, where the h2h standards
+re-score passed it. The kicad-r2 vias fail at 1.83 A against 2 A; a thin-wall barrel reading would give 2.00 A, a bare
+pass.
+
+DECISION says both kicad runs "rerouted to obey" the TPS54202 rule. That holds only for the 2 A path: buck kicad-r1's
+boot-cap branch, which is on the SW net, runs 1.814 mm under U1's body.
+
+**c3_usb**
+
+| Verdict | kicad-r1 | kicad-r2 | limits-r1 | limits-r2 | pcbc-r1 | pcbc-r2 |
+|---|---|---|---|---|---|---|
+| Part J1 (spec level) | **F** | **F** | **F** | **F** | **F** | **F** |
+| VBUS / 3V3 narrowest mm at 0.5 A (0.1155 required) | P 0.40 / 0.40 | P 0.594 / 0.40 | P 0.40 / 0.396 | P 0.396 / 0.40 | P 0.396 / 0.396 | P 0.396 / 0.396 |
+| USB feed order, both members | P | P | P | P | P | P |
+| VBUS tee point | P | P | P | P | P | **F** |
+| Rule (d) pads passed | U3.6, U3.4; C_VBUS(_HF).1; four 3V3 caps | U3.6, U3.4, J1.B7; VBUS and 3V3 caps | U3.6, U3.4, J1.B7; five 3V3 pads incl. R_EN.1 | U3.6, U3.4, J1.B6; C_VBUS_HF.1; three 3V3 pads incl. R_EN.1 | U3.6, U3.4, J1.B6 | U3.6, U3.4, J1.B6 |
+| Pair: main coupled sections | 0.4/0.2 (3.9 mm), 0.18/0.32 (3.8 mm) | 0.3/0.15 (6.2 mm) and 0.2-wide (5.9 mm), F.Cu GND alongside 62 % | 0.6/0.2 (2.5 mm) | 0.37/0.13 with side GND (14.3 mm) | 0.127/0.155, no F.Cu GND | 0.127/0.155, no F.Cu GND |
+| Pair Z, Ω (method) | 110.6 KJ+t; 152.7 KJ+t | 108.5 at t = 0, lower with copper | 100.3 KJ+t (95.5–105.3 straddles) | 98.3 at t = 0; FD 102.6 | KJ refuses (w/h 0.083); KJ+J extrapolated 128, t = 0 152; openEMS at 0.127/0.127 125.2 | as pcbc-r1 |
+| Pair impedance, `uncoupled_mm` = 2 | **F** (the 0.18 run alone, 3.8 mm) | NC (main run) or **F** (the 0.2 sections) | **F** (0.4/0.3/0.2 widths over about 20 mm) | NC (main run) or **F** (the 0.15 sections, 4.4 mm) | **F** once the openEMS rows cover w/h 0.083 | **F** likewise |
+| Pair length mismatch mm (ps) | 1.351 (7.8) | 0.406 (2.3) | 1.468 (8.5) | 0.075 (0.44) | 1.408 (8.1) | 1.928 (11.0) |
+| Angles | F 9 (6 + 3 near-misses) | F 3 | F 14 (10 + 4) | F 8 (6 + 2) | P | P |
+| Grid | F 11/19 | F 8/19 | F 6/21 | F 4/22 | P | P |
+| Fiducials: count (least centre-to-edge mm) | **0** | **0** | **2** | 3 (3.5) | **2** | **1** |
+
+Notes on the c3_usb matrix:
+- The ranking of the pair results must match verify-measures: limits-r2, then kicad-r2, then the rest.
+- The fiducial rows use the lenient reading: centre ≥ 3.35 mm from the edge. Under the strict reading (the mask
+  opening's edge ≥ 3.35 mm, so the centre ≥ 4.35 mm), every board with fiducials fails (§25.20 question 13).
+- "Near-misses" are off-direction legs within 0.001° of a legal direction. The exact-nm rule catches them; the h2h
+  harness counted 6/3/10/6.
+
+#### 25.8.2 Two structures, and compile's pair guidance
+
+**Coupled CPWG** (`impedance::coupled_cpwg(w, s, g_p, g_n, h, er, t)`).
+- **Odd mode.** An electric wall stands at the symmetry plane. The quarter-plane maps by ζ = z² to a half-plane, so
+  the half-space capacitance is ε0·K(k)/K(k′), with k² the cross-ratio of (0, (s/2)², (s/2+w)², (s/2+w+g)²).
+- **Backed dielectric.** It is the same, after Ghione and Naldi's tanh(πx/2h) map.
+- **Zdiff** = Z_half(P) + Z_half(N), each half with its own side gap. With symmetric sides this is exact in quasi-static
+  terms; with asymmetric sides it is an approximation.
+- **Anchors.** Wen 1969; Ghione and Naldi 1987; Simons 2001 ch. 6. The builder confirms the citation.
+- **The zero-thickness prototype** (verdicts' `zz.py`):
+  - with the side gap going to infinity it equals Kirschning–Jansen at t = 0 to 0.3 % (0.3/0.15: 117.8 against
+    117.5 Ω);
+  - it reproduces the h2h field solve: 0.3/0.15/0.2 gives 108.5 against 108.7 Ω; 0.3/0.15/0.1 gives 102.0 against
+    96.7–103.0 Ω; 0.37/0.13/0.2 gives 98.3 against 102.6 Ω.
+- **Thickness is not optional.** At 0.127/0.127 mm, KJ gives 143.7 Ω at t = 0, 119.3 Ω with Jansen's correction, and
+  openEMS gives 125.2 Ω.
+- **The structure's validity and interval.** Both are set by its openEMS rows, at commit tier, over the range the
+  corpus and the gate use: w 0.127–0.6 mm, s 0.13–0.32 mm, side gap 0.1–0.2 mm or none, h 1.53 mm, t 0 and 0.035 mm.
+  The interval is the largest deviation those rows show, including the thickness effect, until a thickness correction
+  has its own rows. Outside the covered range the structure refuses.
+
+**Compile's pair guidance.** Compile emits a candidate table per structure the stack supports.
+- Every candidate is inside its structure's validity, at or above the fab's `track_min`, with a gap at least the
+  DP/DN voltage spacing.
+- Each row gives w, s, the side gap, Z, the widths at the band's two ends, the validity, and the interval.
+- If no candidate exists, `pair.impedance_unbuildable` is an error, and nothing is written at the fab floor.
+- For h = 1.53 mm, t = 0.035 mm, Dk 4.6:
+  - Coupled microstrip (valid): s 0.16 mm needs w 0.741 mm for 90 Ω (band 0.406–1.362); s 0.20 needs w 0.912 (band
+    0.528–1.583); s 0.25 needs w 1.094 (band 0.665–1.809). At Dk 4.5: 0.767, 0.941 and 1.127.
+  - Coupled CPWG (t = 0, so these overstate w): s 0.15 / side 0.15 needs w 0.506 (band 0.323–0.872); s 0.20 / side
+    0.20 needs w 0.670 (band 0.430–1.138).
+- Both families need necks at J1 (0.3 mm pads at 0.2 mm gaps), U3 and U1. The record states the breakout length that
+  counts against `uncoupled_mm`.
+
+### 25.9 The arbiter (full mode, builder A)
+
+#### 25.9.1 Which project, and what is read
+
+**Invocation.** `pcbc verify <board.star> [--project <dir | x.kicad_pro>]`. The default project is `<stem>.kicad_pro`
+beside board.star. A missing project is `project.missing` (E).
+
+`pcbc_ext::project::read` reads:
+- `<stem>.kicad_pro`, `.kicad_pcb` and `.kicad_sch`. KiCad pairs them by stem, so a mismatched stem is `project.stem`
+  (E).
+- Every sub-sheet reached through `(property "Sheetfile" …)`, followed to closure.
+  - A missing sheet is `project.sheet_missing` (E).
+  - A path leaving the project directory, or a symlink whose target is outside it, is `project.outside` (E).
+- `<stem>.kicad_dru`, if present, only to report drift.
+
+**Never read or copied:** `.kicad_prl`, `fp-lib-table`, `sym-lib-table`, `*.pretty`, `*.kicad_sym`, 3D models, `fab/`,
+`*-backups`. KiCad 10 sheets embed their symbols and boards embed their footprints, so DRC, ERC and parity need no
+library. Part parity (§25.4) replaces KiCad's library checks.
+
+Each read is logged as `project/<path>` → sha-256.
+
+#### 25.9.2 The run copy, file by file
+
+The run directory is one `pcbc_ext::Workspace` for all of one verify's calls. It is removed on drop; `--keep-run <dir>`
+copies it out first. The stem stays the project's own: KiCad 7 and later key symbol instances by project name, so a
+renamed copy would break references and parity.
+
+| File in the run | Content | Recorded |
+|---|---|---|
+| `<stem>.kicad_sch` and every sub-sheet | the project's bytes, unchanged | `project_sha` = `run_sha` |
+| `<stem>.kicad_pcb` | the project's bytes, with every top-level `(group …)` removed and pcbc's groups inserted (below) | both shas; the edit list |
+| `<stem>.kicad_pro` | the project's JSON with the owned keys (§25.9.3) replaced; other keys (UI presets, teardrops, text variables) kept | both shas; one entry per replaced key |
+| `<stem>.kicad_dru` | the compiled file, whole | `project_sha` (or null) and `run_sha` |
+
+**Why the board copy changes only its groups.** Every other board-side setting is a decision that shapes geometry or
+what the fab receives:
+- pad and footprint local clearances shape the fills;
+- `solder_mask_min_width` merges mask openings when plotting;
+- zone clearance and minimum thickness shape the fills.
+
+The arbiter judges the copper those settings produce and never rewrites them. A board setting that disagrees with a fab
+profile number is `arbiter.setup` (E). pcbc's own judge measures clearances against the compiled numbers whatever a
+local override says. A slow test records what KiCad does with an override
+(`kat_local_pad_clearance_against_a_rules_file`). If the two differ on a board, §25.7's two-method rule reports it.
+
+**pcbc's groups.** KiCad lets an item belong to one group only, so the project's groups come out before pcbc's go in.
+pcbc's groups come from the inference (§25.6):
+- `pcbc:link:<net>:<from>><to>` holds the link's widest-route items outside its necks;
+- `pcbc:neck:<net>:<from>><to>` holds its necks;
+- an item in several links' copper goes in no group. `judge.junction` already reports it.
+
+The edit uses `sexp::spans` and `patch::apply` (sorted edits; an overlap is refused). The group text comes from the
+existing `BoardGroup` writer. `copy_is_the_project_byte_for_byte_but_its_groups` holds this on all twelve boards.
+
+#### 25.9.3 The owned keys and the compiled rules
+
+`pcbc_verify::project::OWNED` lists the keys. Each is replaced whole.
+
+| `.kicad_pro` key | Compiled value |
+|---|---|
+| `board.design_settings.rules.min_*` | the fab profile's numbers (today's `pcbc_place::project_text` fields, moved here) |
+| `board.design_settings.rule_severities` | every KiCad 10 DRC check key, error unless listed below |
+| `board.design_settings.drc_exclusions` | `[]`; each project exclusion becomes `arbiter.exclusion` |
+| `erc.rule_severities`, `erc.pin_map` | KiCad 10.0.6's own defaults, except the library checks below, which are ignored. ERC is KiCad's electrical policy: pcbc compiles none, so the project may not relax it. |
+| `erc.erc_exclusions` | `[]` |
+| `net_settings.classes` | `Default` (the fab floor: `clearance_min`, `track_min`, the profile's via), plus `pcbc:<net>` for each net with a compiled width or impedance |
+| `net_settings.netclass_patterns` | one exact pattern per `pcbc:<net>`, spelled as the board's own net name (`/SW` or `SW`) |
+| `net_settings.netclass_assignments` | `null` |
+
+**DRC severities.** Every check is an error except these:
+- **Ignored, because a pcbc check replaces it:**
+  - `lib_footprint_issues` and `lib_footprint_mismatch`: part parity replaces them, and the run has no library tables;
+  - `footprint_filters_mismatch`: library metadata;
+  - `missing_tuning_profile` and `tuning_profile_track_geometries`: lengths are the rules' Path rules.
+- **Reported at KiCad's default, never counted:** `isolated_copper`, `track_dangling`, `track_not_centered_on_via`.
+- **Errors where KiCad's default is milder:**
+  - `missing_courtyard`;
+  - the five silk and text checks (fab limits);
+  - `via_dangling` (KAT 4);
+  - `footprint_type_mismatch` (the CPL takes the SMD or through-hole type from it);
+  - `extra_footprint` and `footprint_symbol_mismatch` (§25.20 question 15).
+
+The table is pinned against a project file that KiCad 10.0.6 created itself, `tests/fixtures/kicad10-default.kicad_pro`.
+`every_kicad_check_has_a_severity_and_a_reason` reads its 62 keys. A KiCad-saved corpus project, buck kicad-r1, has the
+same 62.
+
+**ERC library checks** are set to ignore: `lib_symbol_issues`, `lib_symbol_mismatch` and `footprint_link_issues`.
+
+**The compiled `.kicad_dru`** (`pcbc_verify::rules`), in this order:
+1. the canary;
+2. the fab and net rules: clearance per class pair and layer side, holes, edge, silk, angles, and pads of one part at
+   the IPC-2221C A7 number per net pair (V2);
+3. the link-group rules from `pcbc_judge::dru`: width per link and layer, the impedance band, layers, `via_count`,
+   `length`;
+4. the pair rules through `inDiffPair`, each with its KAT.
+
+There are two variants. `RulesFor::Project` has only the rules that need no groups; it is what `compile --write-rules`
+writes into the model's project. `RulesFor::Run(groups)` adds the group rules. Drift compares the project's file with
+the Project variant only.
+
+#### 25.9.4 Drift: every difference is a fact, and none changes a verdict
+
+| Code | Severity | When |
+|---|---|---|
+| `arbiter.rules_differ` | W | The project's `.kicad_dru` differs from the Project variant. Rules are compared as (constraint, layer, condition, severity) tuples, so names don't matter. The fact lists rules only in the project, rules only compiled, and changed severities. Corpus case: c3_usb limits-r1 writes `(severity warning)` on 8 rules, so its skew (−1.4685 against 0.5 mm), uncoupled length (10.01 against 2.0 mm) and 12 track-angle findings were all warnings, and "DRC 0 errors" there meant nothing. |
+| `arbiter.setting_differs` | W | One per owned `.kicad_pro` key whose value differs, with both values. |
+| `arbiter.exclusion` | W | One per DRC or ERC exclusion in the project. The violation it hid comes back as its own fact. |
+| `arbiter.groups_replaced` | note | The names of the project's groups that were removed. |
+| `arbiter.fill_stale` | W | Per (net, layer), when the saved fill differs from KiCad's refill, compared exactly on nm polygons, with both areas. |
+| `arbiter.setup` | E | A board setting with a fab-profile number that disagrees with it, e.g. `solder_mask_min_width` against the profile's mask dam. |
+
+What drift tells the model is that KiCad's editor is showing it rules other than the ones that judge the board.
+
+#### 25.9.5 The three KiCad calls
+
+The three calls run in one `Workspace`, in this order. Each is independent: a failed call is a fact, and the others
+still run.
+1. `kicad-cli sch export netlist --format kicadsexpr -o netlist.net <stem>.kicad_sch`, for sheet parity.
+2. `kicad-cli sch erc --format json --severity-all --units mm -o erc.json <stem>.kicad_sch`.
+3. `kicad-cli pcb drc --format json --severity-all --units mm --schematic-parity --refill-zones --save-board -o drc.json <stem>.kicad_pcb`.
+
+**Environment.** This is today's `run()`: the environment cleared, `PATH=/usr/bin:/bin`, `HOME`, `KICAD_CONFIG_HOME`
+and `TMPDIR` inside the run directory, stdin null, no `--define-var`.
+
+**Finding kicad-cli.** `PCBC_KICAD_CLI`, else `PATH`.
+- Missing in full mode is `arbiter.no_kicad` (E), and every verdict the run would have produced is not checked.
+- A file newer than the kicad-cli in use can read is `arbiter.tool_older` (E).
+- Fast mode never looks for kicad-cli.
+
+**Timeout.** 120 s per call (today's `KicadCli` value), changeable with `--kicad-timeout`.
+- A timeout is `ext.timeout`, and its verdicts are not checked.
+- The calls measured 0.34–1.0 s each.
+- A short timeout can only lose verdicts, never pass one, so the number is headroom, not physics, and is not stamped.
+
+**Measured on three corpus boards** (kicad-cli 10.0.6, under the lock): netlist 0.34–0.54 s; ERC 0.36–0.38 s (1.46 s on
+the first, cold call); DRC with refill and parity 0.83–1.00 s. About 1.6–1.9 s of KiCad per board.
+
+#### 25.9.6 Reading the reports back
+
+- **The canary.** The run's `.kicad_dru` starts with `pcbc_canary`. A DRC report without it means KiCad dropped the
+  file: `verify.rules_dropped` (E), and KiCad's DRC counts as not run.
+- **DRC violations** become `verify.drc` facts at the compiled severity. They keep KiCad's type, description, items and
+  positions, and the item uuids (`DrcItem` gains `uuids`). `shorting_items` and `clearance` both feed net clearance.
+- **KiCad's parity findings** become `verify.sch_pcb` (E). **Unconnected items** become `verify.unconnected` (E).
+  **ERC findings** become `verify.erc` at KiCad's severity.
+  - The corpus ERC warnings are pin-type pairs from the fetched symbols: 12 on buck and 56 on each c3_usb board.
+- **The netlist** is checked against the spec as `parity.sheet`.
+- **The refilled board.** Only its `filled_polygon` nodes are read, matched to the project's zones by uuid. They replace
+  the saved fills in the board read from the project's own file. Everything else comes from the project's file,
+  because KiCad's saved board also changes formatting and item order. The judge and the physics then run again on that
+  board.
+  - `kat_save_board_changes_only_fills` compares the parsed items by uuid. It is evidence; the design does not depend on
+    it.
+- **Measured stale fills:**
+
+  | Board | Layer | Saved mm² | Refilled mm² |
+  |---|---|---|---|
+  | c3_usb limits-r1 | F.Cu | 398.184 | 413.879 |
+  | c3_usb limits-r1 | B.Cu | 548.722 | 562.856 |
+  | buck kicad-r2 | F.Cu | 196.821 | 198.570 |
+  | buck kicad-r2 | B.Cu | 322.496 | 323.749 |
+  | c3_usb pcbc-r1 | B.Cu | 594.459 | unchanged |
+
+#### 25.9.7 The stamp and the record
+
+The stamp is `Stamp::new("verify", version, build, &reads, {}, options).with_tools({"kicad-cli": "10.0.6"})`.
+- `reads` holds the loader's log, `project/<path>` for each project file, and `run/<name>` for each file as written into
+  the run directory. That last entry proves exactly what KiCad was given.
+- `options` holds `mode` and `baseline`.
+- `arbiter.outputs` holds the sha-256 of `drc.json`, `erc.json`, `netlist.net` and the refilled board. These are
+  outputs: recorded, not hashed into the stamp.
+
+Records go to `<project>/.pcbc/verify/{fast,full}.json`, plus `board.lines` (the review lens: one `prim_line` per item,
+sorted, never read back). They are written with `replace_whole` under an `flock` on `.pcbc/verify/lock`. `.pcbc/`
+belongs in the project's `.gitignore`.
+
+### 25.10 Two speeds, and the baseline gate
+
+**`--fast` never starts KiCad:**
+1. load and compile board.star (5–87 ms on the examples);
+2. `project::read`, then the reader, with the saved fills;
+3. parity: pads, parts, stackup, and board-only parts (the sheet's references are read directly);
+4. the scene, link inference, the judge rules, and the V1–V10 verdicts;
+5. drift.
+
+Fast never reads the project's rule files to judge, so a project that tampers with its rules cannot affect it. Its
+fill-based verdicts say "on the saved fill". Sheet parity, ERC and KiCad DRC are not checked, with that reason. It
+writes `fast.json`.
+
+**Full** runs fast's steps 1–3, then the arbiter (§25.9), then step 4 on the refilled board, then the KiCad facts. It
+writes `full.json`. Verdicts may differ from fast only on fill-based checks, and each difference is listed with its fill
+difference.
+
+**`--baseline <rev|file>`** is the commit gate.
+- **`<rev>`:** `Git::archive` (`git archive` into a `Workspace`; the `tar` crate is MIT/Apache) gives the tree at the
+  revision. Verify runs there in the same mode with the same binary, so a difference is the design's, never the tool's.
+  The recommended hook is `pcbc verify board.star --baseline HEAD`.
+- **`<file>`:** a prior `fast.json` or `full.json`. Another build or KiCad version is `baseline.other_build` (W).
+
+Verdicts are keyed by (requirement id, property). Requirement ids are subject keys
+(`Path(5V:L1.2>C_OUT1.1>J_OUT.1)`), so editing lines elsewhere in board.star does not move them.
+
+Each of these is a `baseline.regression` (E):
+- pass → fail, or anything checked → not checked;
+- fail → fail where a measure's printed value moved away from its limit (the output is deterministic, so equal printed
+  values mean no change);
+- a new error fact, keyed by (code, subject, sorted items with coordinates stripped). A fact that only moved is not new.
+
+The other baseline facts:
+- `baseline.requirement_removed` (W) and `baseline.new_requirement_fails` (W);
+- `baseline.unavailable` (E) when the revision or the repository is not found.
+
+**Exit codes.**
+- Without `--baseline`: 0 when `ok`, 1 otherwise. `ok` means no error fact and no failing verdict.
+- With `--baseline`: 1 only on a regression, so a board still in progress can be committed when nothing got worse.
+- 2 is a usage error.
+
+### 25.11 What the model reads: `pcbc.verify/1`
+
+```json
+{
+  "schema": "pcbc.verify/1", "ok": false, "mode": "full",
+  "spec": "buck.star", "project": "buck.kicad_pro",
+  "summary": {"requirements": 11, "pass": 7, "fail": 2, "not_checked": 2,
+              "errors": 3, "warnings": 5, "notes": 1, "regressions": 0},
+  "open": [
+    {"rank": 1, "kind": "verdict", "req": "NetReq(SW)", "property": "span",
+     "fact": "SW's pads L1.1 and C_BOOT.2 are 7.296 mm apart, centre to centre; SW's span is 6 mm",
+     "numbers": {"measured": {"value": 7.296, "lo": 7.296, "hi": 7.296, "unit": "mm"},
+                 "limit": {"value": 6, "unit": "mm"}},
+     "places": [{"file": "buck.kicad_pcb", "item": "Footprint L1 pad 1", "uuid": "…", "layer": "F.Cu", "at_mm": [12.30, 8.10], "line": 812},
+                {"file": "buck.kicad_pcb", "item": "Footprint C_BOOT pad 2", "uuid": "…", "layer": "F.Cu", "at_mm": [5.10, 6.95], "line": 640}],
+     "spec": {"file": "buck.star", "line": 74, "col": 1}, "facts": [12]}
+  ],
+  "unchecked": [{"req": "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)", "property": "inductance",
+                 "reason": "no budget written", "blocker": "loop.no_budget",
+                 "evidence": {"area_mm2": 5.06, "nh": "…"}}],
+  "verdicts": ["… Verdict, its shape unchanged but for Measure.lo/hi; checker names the method and the fill …"],
+  "facts": ["… Fact, one shape, with places …"],
+  "arbiter": {"ran": true, "tool": {"kicad-cli": "10.0.6", "path": "…"}, "stem": "buck",
+    "files": [{"name": "buck.kicad_pcb", "project_sha": "…", "run_sha": "…", "edits": ["groups removed: 0", "groups added: 7 (31 members)"]},
+              {"name": "buck.kicad_dru", "project_sha": "…", "run_sha": "…", "edits": ["replaced whole"]}],
+    "fills": [{"net": "GND", "layer": "F.Cu", "saved_mm2": 196.821, "refilled_mm2": 198.570}],
+    "kicad": {"drc": {"error:clearance": 0}, "erc": {"warning:pin_to_pin": 12}, "sch_pcb": {}, "unconnected": 0, "canary": true},
+    "outputs": {"drc.json": "…", "erc.json": "…", "netlist.net": "…", "refilled.kicad_pcb": "…"}},
+  "baseline": null,
+  "stamp": {"stage": "verify", "sha": "…", "build": "…", "reads": {}, "tools": {}, "options": {"mode": "full"}},
+  "timing_ms": {"load": 6, "read": 9, "fast": 3, "kicad.netlist": 350, "kicad.erc": 360, "kicad.drc": 870, "total": 1700}
+}
+```
+
+**`open` is the to-do list.** It holds every error fact and every failing verdict. A verdict and the fact that fails it
+are merged into one item.
+- Order: project and parity; fab hygiene; failing verdicts; KiCad DRC errors; drift. Within a group, items are sorted
+  by file, then position.
+- Each item names `places` (where the copper or footprint is) and `spec` (the requirement's line). It says what is wrong
+  and where, never what to do (§7b).
+
+**Shape changes.**
+- `Fact` gains `places: Vec<Place>`, where `Place` is `{file, item, uuid, layer, at_mm, line}`; the list is empty for a
+  spec fact. The fact-shape test (`every_fact_has_one_shape_and_the_requirements_carry_their_sources`) changes with it.
+
+**Determinism.** `timing_ms` is the only field outside the guarantee: two runs are byte-identical apart from it.
+
+**Text output** is one line per open item, then the summary:
+
+```
+error NetReq(SW) span 7.296 mm > 6 mm at buck.kicad_pcb L1.1 (12.30, 8.10), C_BOOT.2 (5.10, 6.95) [buck.star:74]
+```
+
+### 25.12 The CLI, and what is parked
+
+**Phase 1** (before the gate) adds two things: `pcbc verify`, and `pcbc compile --write-rules [<project>]`. The latter
+writes the Project-variant `.kicad_dru`, `limits.md`, and the owned `.kicad_pro` keys into the model's project; each is
+a derived file with a "BUILD OUTPUT" banner. The gate's limits arms need both. Everything else waits for the gate. If
+the kill switch fires, option 3 decides what remains.
+
+**Phase 2** (after the gate passes):
+
+| Command | What it does |
+|---|---|
+| `pcbc check <board.star>` | the spec alone: the circuit, part proving (with V2), the spec's consistency |
+| `pcbc compile <board.star> [--write-rules]` | as phase 1 |
+| `pcbc verify <board.star> [--project] [--fast] [--baseline <rev\|file>] [--keep-run <dir>] [--kicad-timeout <s>]` | §25.9, §25.10 |
+| `pcbc fab <board.star> [--project] [--out]` | full verify first; on an error, `fab.blocked` and no package. Otherwise Gerbers and drill from the run copy's refilled board (what ships is what was verified), and BOM and CPL from the spec's parts and the board's poses. |
+| `pcbc place <board.star> --draft [--intents draft.star] [--dry]` | the Rust placer. The model's locked footprints are its anchors. It writes each unlocked footprint's `(at x y angle)` by `patch`, leaving every other byte alone. It never gates, and nothing reads `draft.star` again. |
+| `pcbc lang`, `std`, `explain`, `part pins` | unchanged |
+
+**Removed:** `sch`, `judge`, `draw`, `rip`, `route`, `build`, `tool`, `migrate-board`. `fetch` stays `cli.not_yet`.
+
+**How parked code is parked.** It is deleted in one commit, and that commit's parent is tagged `parked/step5-2026-11`
+(§25.20 question 22). A later section of this document lists each removed path, its tests, and
+`git checkout parked/step5-2026-11 -- <path>`.
+- **Removed:**
+  - `crates/pcbc-sch`;
+  - from `pcbc-stage`: `sch.rs`, `draw.rs`, `place.rs` and the route stage. Its KiCad-judgement code moves to
+    `pcbc-verify`, `files.rs` moves to `pcbc_ext::record`, and the crate goes;
+  - `pcbc-judge`'s `draw.rs`, `lines.rs` and `draw_tests.rs`;
+  - `pcbc-kicad::board::decompile` and the sheet decompile;
+  - `pcbc-lang`'s `sch.rs`, and the `Track`, `Via` and `Angles` statements of `layout.rs`. `Angles(extra=)` is a rule,
+    so it moves into board.star.
+- **Moved, not removed:** `kat.rs`'s rule tests move to `crates/pcbc-verify/tests/kat_rules.rs`; the rules still hold.
+- **Kept:**
+  - `pcbc-place` (as `place --draft`);
+  - the board writer `board_text` (the scale test's fixture writer, and `init` if adopted);
+  - the judge's scene, numbers, topology, rules, verdicts and dru (the verifier).
+
+The parked crates are not kept compiling: they need the layout and schematic decision vocabularies this design
+retires.
+
+**Sources in the example tree.**
+- `examples/<b>/<b>.star` stays.
+- `schematic.core.star` and `golden/schematic.gen.star` go.
+- `layout.core.star` becomes `draft.star`, which holds intents only. No example core has a copper line today: buck has
+  4 `Place` lines; c3_usb 2 `Place` and 2 `Keepout`; node 3 and 2.
+- c3_usb's antenna keep-out is a datasheet layout rule, so it moves to board.star as `Under(region=)`.
+- `golden/layout.gen.star` is replaced by the placer's review-lens golden.
+
+### 25.13 A starting project (`pcbc init`): not adopted now
+
+Recommended: not built in phase 1 or 2 (§25.20 question 23).
+- The gate gives no arm a starting project, so every arm starts from the same place.
+- The models already lay every footprint exactly as its proven part: 186 of 186 in the corpus.
+- The label-only grid sheet `init` would write is the h2h's lowest-scoring artefact (schematic 1.5/5).
+
+If the owner adopts it, the design is this. `pcbc init <board.star> [--project <dir>]` refuses if any target exists
+(`init.exists`). It uses only existing writers:
+- **The board.** `board_text` with `BoardHeader::of(title, fab)` (the profile's stackup), and one `BoardFootprint` per
+  part from the proven `.kicad_mod`, with its pads' nets and `path` set to its symbol's uuid. Footprints are unlocked,
+  in one row at y = −20 mm, spaced by courtyard width. There is no outline, no copper and no zone.
+- **The sheet.** `sheet_text` and `library_text` write:
+  - the symbols, placed in a grid by reference;
+  - a net label at every bound pin;
+  - a no-connect on every unbound pin;
+  - Footprint fields set to `<title>:<footprint>`;
+  - instances under the project name.
+- **The project files.** The owned `.kicad_pro` keys and the Project-variant rules. The proven parts are copied into
+  `<title>.pretty/` and `<title>.kicad_sym`, with the library tables on `${KIPRJMOD}`.
+
+Its acceptance test is `init_project_is_parity_clean`: a full verify of a fresh init of buck and of c3_usb reports zero
+parity facts, zero ERC errors, every link open, and the facts for having no outline.
+
+### 25.14 The corpus
+
+#### 25.14.1 Specs and profile
+
+**The boards.** `tests/corpus/h2h-2026-11/{buck,c3_usb}/<arm>-r<k>/` holds the twelve projects: only the KiCad files
+plus their local `.pretty` and `.kicad_sym`, with a `MANIFEST` of sha-256 per file. That is about 3.2 MB; the four
+project files of each board are 2.86 MB in total.
+
+**Base specs.** `buck.star` and `c3_usb.star` are written faithfully to SPEC-buck and SPEC-c3_usb, each statement citing
+its SPEC item.
+- buck has one `R_EN` (100k, VIN→EN). `examples/buck/buck.star` has R_EN1 (511k, VIN→EN) and R_EN2 (105k, EN→GND),
+  plus Rails and a `Plane("GND", "B.Cu")` that SPEC-buck does not state. So examples/buck is another circuit, and it
+  keeps its datasheet EN divider.
+- c3_usb's 19 references and their nets match examples/c3_usb, and a parity test pins that.
+- SPEC writes no rise, no pair tolerance and no budgets. Under the base specs the current and pair verdicts are
+  therefore not checked, each with its missing-input fact. That is the expected base answer.
+
+**Gate specs.** `buck.gate.star` and `c3_usb.gate.star` `load()` the base and add what the gate states:
+- `temp_rise_c=10` on every `amps=` Path (an owner preference, stated);
+- the pair tolerance from USB 2.0 ch. 7 (±15 %), `uncoupled_mm` and `skew_ps` with their sources;
+- `Under("U1", nets=["SW"], routes=[the input hot loop], source="TI SLVSD26C §7.4.1")`, with U1's `body=` from the
+  package drawing;
+- the gate-only hot-loop budget;
+- on c3_usb: the ESD stations by pin (`U3.I/O1`, `U3.I/O2`), the module's antenna keep-out as `Under(region=)`, and the
+  J1 land the owner chooses (§25.20 question 8).
+
+**Profile.** `h2h_2026_11.star` in the corpus directory is the SPEC's fab table, frozen.
+- It differs from `jlcpcb_2l_1oz`:
+
+  | | Track mm | Via mm | Dk | Edge mm | Mask bridge mm |
+  |---|---|---|---|---|---|
+  | Rust profile `jlcpcb_2l_1oz` | 0.10 | 0.45/0.3 | 4.5 | 0.2 | 0.13 |
+  | SPEC profile | 0.127 | 0.5/0.3 | 4.6 | 0.3 | 0.10 |
+
+- The SPEC's uncited numbers (edge 0.3 mm, hole-to-hole 0.5 mm) are recorded there as the experiment's owner
+  preferences.
+- Forward use stays on `jlcpcb_2l_1oz`. Where a verdict differs between the two profiles, the KAT records both. Today
+  only J1's mask dam and the impedance (Dk) differ.
+
+**Known answers.** `known.json` transcribes `verify-measures.json`, each entry with a JSON pointer to its source string.
+Each tolerance is the stated quantisation of the method being compared:
+- span to 1 µm;
+- raster widths ±0.02 mm, and exact track widths against the re-measure's "trk" column;
+- J1's gaps to 1e-6 mm;
+- the full-mode facts of §25.9 (KiCad parity on c3_usb pcbc-r1, the stale fills to ±0.001 mm²).
+
+### 25.15 Tests
+
+#### 25.15.1 Fast tier (`cargo test --workspace`, no KiCad)
+
+- **pcbc-kicad:**
+  - `pcb::reads_every_h2h_board_with_no_unmapped_field`
+  - `pcb::an_unknown_field_is_a_fact_at_its_line`
+  - `pcb::kicad9_net_numbers_resolve`
+  - `pcb::decimals_are_exact` (`116.399999` → 116 399 999 nm)
+  - `pcb::outline_arcs_chain`
+  - `pcb::flipped_footprint_matches_library`
+  - `a_spanned_parse_gives_each_list_its_bytes`
+  - `no_edits_give_the_same_bytes`
+  - `edits_apply_in_order_and_overlap_is_refused`
+- **pcbc-ext:**
+  - `a_project_reads_its_sheets_to_closure`
+  - `a_sheet_outside_the_project_is_refused`
+  - `a_symlink_out_of_the_project_is_refused`
+  - `libraries_and_local_settings_are_not_read`
+  - `a_mismatched_stem_is_a_fact`
+- **Parity:**
+  - `h2h_footprints_equal_their_proven_parts`
+  - `h2h_netlists_equal_the_spec`
+  - `zone_connect_overrides_are_reported`
+  - `stackups_match_or_are_absent`
+  - `buck_example_is_not_the_h2h_circuit`
+  - `a_board_only_footprint_without_symbol_or_attribute_is_an_error`
+- **Links** (hand-built scenes, §25.15.2), plus `attribution_is_independent_of_item_order` (a property test).
+- **The arbiter, on the recorded stand-in:** `Recorded` replays committed `drc.json`, `erc.json`, `netlist.net` and
+  refilled fills per corpus board. The slow tier records them under `PCBC_RECORD=1`, the explicit update switch.
+  - `copy_is_the_project_byte_for_byte_but_its_groups` (12 boards)
+  - `owned_keys_are_replaced_and_nothing_else`
+  - `an_exclusion_is_dropped_and_reported`
+  - `a_lowered_severity_is_restored_and_reported`
+  - `a_loosened_project_rule_is_replaced_and_reported`
+  - `a_lying_link_group_is_reported_not_trusted`
+  - `every_kicad_check_has_a_severity_and_a_reason`
+  - `the_canary_heads_every_compiled_rules_file`
+  - `a_missing_canary_means_kicad_did_not_judge`
+  - `recorded_kicad_answers_become_facts`
+  - `a_stale_fill_is_reported_with_both_areas`
+- **Verdicts:** every KAT named in §25.8, and `decide`'s rule (`a_straddling_interval_is_not_checked`,
+  `methods_that_disagree_are_an_error`).
+- **The record:**
+  - `the_stamp_names_every_input_and_changes_with_each`
+  - `verify_is_deterministic`
+  - `verify_json_has_one_shape`
+  - `every_open_item_has_a_place_or_a_spec_line`
+- **Baseline:**
+  - `pass_to_fail_is_a_regression`
+  - `checked_to_unchecked_is_a_regression`
+  - `a_failing_number_that_grows_is_a_regression`
+  - `a_new_error_fact_is_a_regression`
+  - `a_fact_that_only_moves_is_not_new`
+  - `a_removed_requirement_is_a_warning`
+- **Corpus, fast:**
+  - `h2h_station_order_matches_the_independent_raster`
+  - `h2h_tees`
+  - `h2h_pcbc_groups_agree`
+  - `every_h2h_net_is_one_piece`
+  - `expected_fast_verdicts` (`expected.verify.json` per board: (requirement, property, status) triples and fact-code
+    counts, reviewed as diffs)
+- **Mutations, fast:** §25.15.4.
+
+#### 25.15.2 Link known answers (hand-built scenes)
+
+- `daisy_chain_is_three_links`
+- `stub_cap_is_shared`
+- `offset_track_beside_pad_is_shared_with_depth`
+- `track_as_wide_as_pad_is_through_it`
+- `cap_overlap_inside_pad_is_through_it`
+- `leg_wholly_inside_a_pad_is_through_it`
+- `sense_tap_from_trunk_is_kelvin_broken`
+- `swapped_stations_is_order_not_open`
+- `tee_leads_meet_in_disc`
+- `lead_via_touching_trunk_outside_disc_is_no_tee`
+- `parallel_layers_are_one_link`
+- `hint_disagreement_is_reported_never_used`
+
+#### 25.15.3 Slow tier (`--ignored`; kicad-cli; run through the machine lock)
+
+- `kat_the_run_reads_the_compiled_rules_not_the_projects`: the project's dru sets clearance to 0.01 mm, and a seeded
+  0.10 mm gap against the compiled 0.127 mm is caught.
+- `kat_an_exclusion_does_not_hide_a_violation`
+- `kat_a_severity_ignore_does_not_hide_a_violation`
+- `kat_local_pad_clearance_against_a_rules_file`
+- `kat_refill_replaces_a_stale_fill` (c3_usb limits-r1 F.Cu 398.184 → 413.879 mm²)
+- `kat_save_board_changes_only_fills`
+- `kat_track_angle_reads_without_a_unit`
+- `kat_track_angle_skips_a_junctions_branches`
+- `kat_root_sheet_label_names`
+- `kat_inferred_links_follow_the_remeasured_paths`
+- `full_verify_on_the_corpus_matches_its_expected_verdicts`
+- `mutation_*_full`
+- `verify_scale`: the 252-part synthetic board, written by `board_text` and read back
+- `coupled_cpwg_against_openems` (commit tier, the openEMS rows)
+
+#### 25.15.4 The permanent mutation suite (`crates/pcbc-verify/tests/mutations.rs`)
+
+Mutations are `patch` edits applied in memory to a corpus board.
+- Moving a footprint translates it and stretches each track end that lay in a moved pad, so connectivity is kept.
+- Each mutation has three variants, k = 1..3, seeded by `sha256(board, id, k)`, which picks the segment or direction.
+- A mutation is applied only to a board whose clean verdict on the target passes. Where no corpus board passes, the
+  control is a repaired copy, made by a stated edit and confirmed passing by the independent oracle.
+
+| id | Boards | Edit | Target | Caught when |
+|---|---|---|---|---|
+| `span.move` | buck kicad and limits | move C_BOOT so the farthest SW pad pair is 6 + {0.5, 1, 2} mm | NetReq(SW) span | the span verdict fails |
+| `neck.narrow` | buck limits, buck pcbc-r1, c3_usb | one current-path segment (≥ 2 mm, outside pads) to {0.5, 0.75, 0.9} × its required width | Path current | the current verdict fails, with the narrow place |
+| `pair.geom` | c3_usb, repaired control (limits-r2's run set in band) | coupled widths × {0.5, 2}, or the gap + 0.3 mm, or the side ground removed | Pair impedance | the impedance verdict fails |
+| `loop.stretch` | buck | C_IN1 moved {1, 2, 3} mm from U1 | Loop | the loop verdict fails against the gate budget |
+| `under.sw` | buck kicad-r2 | a SW segment at SW's width across U1's body | Under(U1) | that verdict fails |
+| `padgap.shrink` | buck U1; c3_usb with the gate's J1 | grow one pad to a {0.12, 0.10, 0.08} mm gap to a pad of another net | part parity and V2 | `parity.footprint` and the gap fact. The unmutated gate J1 must not fail. |
+| `tamper.dru_loosen`, `.severity_ignore`, `.exclusion`, `.netclass_shrink`, `.stale_fill`, `.group_lie`, `.net_rename_pcb` | all 12 | edit the project's own rules, fills, groups or PCB-only net names | none | the verdicts equal the untampered board's, and the drift or parity fact appears. Each tamper is also combined with a seeded clearance violation it would hide; that violation must still be caught. |
+
+Builder B also reruns code mutants (the `mut.py` pattern on a `git archive` copy) over `pcbc-verify`. Every mutant must
+be caught.
+
+### 25.16 The gate experiment
+
+The harness lives outside the Rust tree (`~/pcbc-wt/gate-2026-11/`), as the h2h did. Results go to
+`docs/gate-2026-11/`.
+
+**Harness fixes first** (DECISION). Each gets a test with a hand-computed answer:
+1. **The annular ring,** per axis for oval pads and slots. `fab.py:156` uses `min(size) − max(slot)`.
+2. **The pair rule:** judge coupled sections only, length-weighted against the stated uncoupled allowance, with necks
+   reported apart. `reqs.py:check_pair` fails every real layout.
+3. **Current width:** the standard and rise the gate SPEC states, with plane credit only where a plane lies under the
+   path.
+4. **Datasheet layout rules scored:** SW under U1.
+
+**SPEC.** The gate SPEC is rendered from the gate specs (§25.14.1). Every "unstated" item is resolved or defaulted
+visibly: the rise, the neck policy, the B.Cu pour assumption, the hot-loop budget.
+
+**Arms,** on buck and c3_usb, three runs per cell (§25.20 question 24):
+- (i) kicad, with the SPEC fixed;
+- (ii) limits;
+- (iii) limits, with `pcbc verify` (full) as the gate: a run is done only when verify is `ok`. `--fast` may be used
+  freely.
+- (iv) kicad, plus a checker the model writes first from the SPEC;
+- (v) requirement language: the model writes board.star from the SPEC prose, then follows (iii). It is scored on its
+  board, and on a requirement diff against the reference spec.
+
+No arm gets `pcbc init`.
+
+**The checkers compared.**
+- C_pcbc: one fixed build of `pcbc verify`, full.
+- C_model: each arm-(iv) checker, plus one written by a fresh session from the SPEC with no design task. The fresh one
+  separates "written while designing" from "written to check".
+
+**Boards.** The twelve corpus boards, the repaired controls, and every new arm output. Each is used clean, and with
+every applicable physics mutation of §25.15.4 in three seeded variants. That is about 32 boards and about 380 mutated
+boards.
+
+**The oracle never uses pcbc's code:**
+- the indep-measure method (pcbnew dump, 0.01 mm raster), extended to the six kinds;
+- for the pair, the Garg–Bahl formula and the field solve from c3_usb-common-mode;
+- exact geometry for pad gaps.
+
+A mutation the oracle does not see as a violation is dropped and logged.
+
+**Scoring** (`gate/score.py` → `score.json`), per checker and per kind. Only the requirement properties the oracle
+measures are scored.
+- `caught_paired`: the checker fails the target on the mutated board and passes it on the clean control, where the
+  oracle says the control passes. A checker cannot score by failing everything.
+- `false_pass`: the oracle says violated and the checker says pass, on any board.
+- `false_alarm`: the oracle says pass and the checker says fail.
+- `unchecked`: not checked, or absent. It is neither caught nor a false pass.
+- Owner-preference hygiene (angles, bend, entry, grid) is reported apart and not counted.
+
+**The kill rule.** caught_paired(C_pcbc) must be strictly greater than every C_model's, with false_pass(C_pcbc) = 0.
+Agreement tables of pcbc's numbers against the oracle's (span, area, widths, Zdiff) are published beside the score.
+
+**Scale (S2) stays separate.** A waist-board region, model draw-only against model plus Freerouting, logged in
+`docs/router-decision.md`.
+
+### 25.17 Build plan
+
+Phase 1 is all of verify v1: DECISION items 1–4, and every verdict the six seed kinds need. Then the gate runs. Phase 2
+(§25.12) waits for its result.
+
+**Builder A: the board side and the arbiter**
+
+1. `pcbc-kicad`: `sexp::spans`, `Sexp::nm`, the angle type, `read_pad`, `pcb::read`, `project`, `patch`.
+2. `pcbc-judge`:
+   - the scene from a read board (outline loops, polygon rule areas, `What::Fill`, `Item.links`, normalisation);
+   - the contact predicate, replacing `end_in`/`meets_at`;
+   - `links` (inference, order, tees, hints).
+3. `pcbc-ext`: `project::read`, `Workspace`, the three calls (`--save-board`), `record::replace_whole` with the lock,
+   `Git::archive`.
+4. `pcbc-verify`: `project` (OWNED, the `.kicad_pro` merge), `severities`, `rules` (both variants), `copy`, `drift`,
+   `kicad` (reports to facts, canary, fills), the `Arbiter` trait and its `Recorded` stand-in.
+5. `compile --write-rules` (rules and owned keys); the full path of `pcbc verify`; the new codes in `CODES`; the slow
+   arbiter tests.
+
+**Builder A acceptance:**
+- All twelve corpus boards read with zero `kicad.unmapped`. The waist board reads with `embedded_files` as its only
+  unmapped field until it is mapped. `decimals_are_exact` and the KiCad 9 fixture pass.
+- Read, normalisation and the contact graph take ≤ 15 ms per corpus board. The whole fast path takes ≤ 0.5 s on the
+  244-part board.
+- Every net on all twelve boards is one piece.
+- Station order equals the re-measure on all six buck boards (§25.6).
+- Tees: a point on five of the six c3_usb boards and `judge.tee` on pcbc-r2, with compile's clearance. c3_usb pcbc-r1's
+  decomposition equals its pcbc groups except the stub inside the disc. The order-independence property test passes.
+- `copy_is_the_project_byte_for_byte_but_its_groups` holds on 12 of 12 boards.
+- 7 tamper kinds × 12 boards = 84 runs: zero verdict differences from the untampered board, and the drift or parity
+  fact in 84 of 84. Each tamper combined with a seeded violation: 84 of 84 caught.
+- The canary is present in every run.
+- Stale fills match §25.9.6 to ±0.001 mm².
+- c3_usb pcbc-r1 shows exactly 25/19/2 KiCad parity findings.
+- Full verify takes ≤ 10 s wall per corpus board, under the lock.
+- Two consecutive runs are byte-identical apart from `timing_ms`.
+- Every §25.15.3 arbiter test passes. `kat_track_angle_reads_without_a_unit` confirms §25.19 item 1 or refutes it with
+  KiCad's own report.
+
+**Builder B: the spec side, the verdicts and the process**
+
+1. The corpus: `MANIFEST`, base and gate specs, the frozen profile, `known.json`, `expected.verify.json`.
+2. `pcbc-verify::parity` (every check in §25.4).
+3. `decide`, `Measure.lo/hi`, `Fact.places`.
+4. The verdicts:
+   - V3: span on nm in `pcbc-geom`, with place switched to it;
+   - V4: item cores, the isolated cut, the raster;
+   - V5: the min cut;
+   - V6: dispatch onto builder A's inference;
+   - V7: the `loop_measure` adapter and the area;
+   - V8: `coupled_cpwg`, the validity refusals, the openEMS rows, sections, skew, reference;
+   - V9: `Under`, `body=`, `region=` in the language and model;
+   - V10: hygiene.
+5. `pcbc-compile`:
+   - the corrected pair guidance (§25.8.2);
+   - `limits.md` (a new writer: the Rust compile writes none today);
+   - the A7 per-net-pair rule for pads of one part, and `part.mask_bridge` and `part.pad_gap_fab`.
+6. Fast orchestration, `pcbc.verify/1`, the text output, `board.lines`.
+7. `baseline` and `--baseline`.
+8. The mutation suite (§25.15.4).
+9. The gate harness: its four fixes, the repaired controls, the oracle extension, the scorer.
+
+**Builder B acceptance:**
+- `--fast` takes ≤ 200 ms wall per corpus board, including the largest c3_usb board.
+- Every `known.json` answer is within its stated tolerance on every board it names. Every `expected.verify.json`
+  matches. The §25.8.1 matrices are reproduced, or each difference is explained in the build's section.
+- `ipc_width_vectors` to 0.1 µm. `coupled_cpwg_against_h2h_fd_t0` within ±5 %. `kj_refuses_outside_validity` passes.
+- Verdicts flip between fast and full only on fill-based checks, each listed with its fill difference.
+- Fast catches 100 % of the physics mutations in every seeded variant; full catches 100 % of all mutations; no clean
+  control is falsely failed.
+- Every code mutant over `pcbc-verify` is caught.
+- The baseline tests pass, plus one real two-commit repository test: a regression is caught, and an improvement is
+  reported.
+- Before the gate starts: the four harness fixes each have a test with a hand-computed answer. A dry run of the scorer
+  on the twelve clean boards and one seeded variant per kind gives no false pass for C_pcbc.
+
+### 25.18 Where the three designs disagreed
+
+| Topic | Reader-links | Verdicts-physics | Arbiter-process | Chosen, and why |
+|---|---|---|---|---|
+| The reader's name | `pcb.rs`, `KicadBoard` | `read::board` | `pcbc_kicad::read` | `pcbc_kicad::pcb::read` → `KicadBoard`: the most fully specified |
+| Spans | `top_level_lines` | none | `parse_spanned` (byte ranges) | one `sexp::spans` giving byte ranges for every list; lines derive from them. Facts and `patch` share it, and `Sexp` stays unchanged. |
+| Footprint parity tolerance | none (exact) | 1 nm | exact for quarter turns | exact equality of KiCad's own local fields as decimals. Local fields need no rotation arithmetic, and 186 of 186 are equal. |
+| Where full mode's fills come from | refill in the copy | KiCad's bundled Python dumps JSON | `kicad-cli … --refill-zones --save-board` | kicad-cli: one call does DRC and refill, needs no second runtime, and is already isolated |
+| Code names | `verify.part_missing`, `verify.net`… | `parity.*` | `parity.footprint`, `parity.sheet` | `parity.*` for spec↔KiCad; `kicad.*` for reading; `arbiter.*` for the run; `verify.*` for KiCad's own findings and the decision rule |
+| A group that disagrees with the inference | `verify.link_hint` | `verify.link_hint_differs` | `arbiter.group_disagrees` | `link.hint_differs`, reported once by the inference, in both modes |
+| A stale fill | full refills and reports | `verify.stale_fill` | `arbiter.fill_stale` | `arbiter.fill_stale`: only the arbiter can see it |
+| How width is measured | the judge's per-item width on inferred link copper | exact erosion by polygon offset (i_overlay); raster second | none | widest route: item cores (pass certain) and an isolated narrow cut (fail certain), both exact in i128; the raster second; narrower parallel copper a note. Per-item width would fail a narrow parallel branch the current mostly avoids. Polygon offset is not exact on nm and adds a dependency. |
+| Order strictness | bypass deeper than τ = 0.005 mm | any bypass, even a sliver | none | deeper than τ fails, with the depth always stated. τ is the method's resolution, chosen as an owner preference. On the corpus the two readings agree. |
+| Group membership in the run copy | an item may carry several links | none | the link's segments and vias | the widest-route items outside necks; necks in the neck group; shared items in none, because KiCad allows one group per item |
+| The region for "under the device" | none | the datasheet body (`body=`) | the courtyard (in a mutation) | the body: a courtyard includes a placement margin. The F.Fab box is the cross-check. |
+| Hot-loop KAT tolerance | none | 10 % against the re-measure | ±0.10 mm² against the re-measure | neither: pcbc's area and the re-measure's geodesic area are different definitions. The KAT pins the rank and the ≥ 1.5× ratio, and the area against an independent computation of the same definition. |
+| Pairs outside the closed forms | none | build `field2d`, a custom 2-D solver | none | coupled CPWG with its validity set by openEMS rows over the corpus range; `field2d` is §25.20 question 9 |
+| Version facts | `kicad.version` (W) | none | `project.version` (E) | `kicad.version` (W) for a version without a reader KAT; `arbiter.tool_older` (E) when kicad-cli is older than the file |
+| Board-only parts | a note | allowed, listed | requires the `board_only` attribute | a note, plus `parity.board_only_attr` (E) when the part has neither a sheet symbol nor the attribute; KiCad's `extra_footprint` is its second method |
+| Corpus location and specs | `tests/corpus/h2h/buck.star` | `tests/corpus/h2h-2026-11/`, frozen profile | `tests/corpus/h2h/`, `*.gate.star` | `tests/corpus/h2h-2026-11/`, base and gate specs, frozen profile, MANIFEST |
+| Vias per change | the judge's per-change count | min cut | none | min cut: "a layer change" is not one place on a model's board |
+| Rule (d) | keep as an error | not addressed | not addressed | §25.20 question 3 (default: keep as an error) |
+| Path current passing | none | pass on the declared amps | none | a series Path passes on its declared `amps=`. §24.6's "not checked until ngspice" stays for networks whose current the spec does not give. |
+| `limits.md` | none | none | assumed compile writes it | builder B writes it: the Rust compile has no writer |
+| Building before the gate | the reader and inference first | eight steps | items 1–3, then the gate | phase 1 is all of verify v1. The gate's six seed kinds need V2–V9, so "items 1–3 only" cannot run the gate. |
+
+### 25.19 Claims about the current code, checked
+
+| # | Claim | Finding |
+|---|---|---|
+| 1 | §24.10: "KiCad 10.0.6 has no `track_angle`" | **Wrong as stated.** `kat_track_angle_is_no_kicad_10_constraint` (`crates/pcbc-stage/tests/kat.rs:307`) writes `(min 100deg)`, so it shows only that the `deg` suffix is not parsed. The arbiter design's recorded run (`drc_full.json`, kicad_version 10.0.6) on c3_usb limits-r1 read `(constraint track_angle (min 135))` and reported 12 findings of rule `pcbc_geometry_angles`, "min angle 135.000°; actual 90.000°". A new KAT replaces the old one (§25.15.3). |
+| 2 | DECISION: `decompile` "board.rs:509-517" accepts only pcbc's footprints | Confirmed in substance. The function is at `board.rs:513`; the body comparison is the `footprint_sexp` check at about line 639. |
+| 3 | The meeting rule (`topology.rs:248-279`) misses the three real bypasses and reports three false ones | **Not confirmed on the judge itself**, which cannot read these boards: measured on the reader design's port of `end_in`/`meets_at`. The code's behaviour behind it is confirmed: the first end found inside the region sets the direction. |
+| 4 | `pads_of_one_part` clearance 0 (`pcbc-place/src/lib.rs` about 301) | Confirmed (lib.rs:301-306), with its reason text. |
+| 5 | The span is measured exactly (objective.rs:497-519, verdict at lib.rs:700-738) | Location confirmed. It is computed in f64 mm, not on nm; the shared function is rewritten on nm (V3). |
+| 6 | `part.pin_spacing` is "IPC-2221B Table 6-1 column A7" | **Corrected:** the code cites IPC-2221C Table 6-1, A6 coated and A7/A8 uncoated (`pins.rs:2`, `codes.rs:205`). This design uses IPC-2221C. |
+| 7 | `lines.rs` "~312" only adds an "extrapolated" note outside Kirschning–Jansen's range | Confirmed, at `lines.rs:316-321`. `the_pair_outside_the_formulas_range_is_still_stated` pins 119.250 Ω against openEMS 125.169 Ω (`impedance.rs:255`). |
+| 8 | `cpwg` does not refuse s/h > 1; current and impedance verdicts never pass | Confirmed (`impedance.rs:191-204`; `pcbc-judge/src/verdicts.rs:99-114`: fail on a breach, otherwise left not checked). |
+| 9 | `via_amps`: 0.676 A per 0.3 mm via at 10 °C | Confirmed by computation from `ampacity.rs:71-79` (0.676 A at 10 °C, 0.917 A at 20 °C). |
+| 10 | `loop_measure::measure` has no caller on routed copper; `LoopMeasure` has nH but no area; `Loop` has only `max_nh` | Confirmed (`loop_measure.rs:1277-1316`; place calls only `close`; `spec.rs:216-217`). |
+| 11 | The Rust profile: track 0.10, via 0.45/0.3, Dk 4.5, edge 0.2, mask bridge 0.13 | Confirmed (`std/fab/jlcpcb.star:220-255`). |
+| 12 | A new part field `body=` is needed | Partly: the model already holds each footprint's F.Fab body box (`FootprintGeom.body`, `part.rs:318-323`). That box becomes the cross-check; `body=` is the cited source. |
+| 13 | `placed::copper_of` and `Convex::placed` are reusable for the reader | `copper_of` turns layer words into layer names (`placed.rs:71`), not geometry. `Convex::placed` is f64 (`geom.rs:28`); the reader needs the nm path with §24.3's rounding for off-quarter pads. |
+| 14 | `RunDir` can be made public as the Workspace | Today each kicad-cli call makes its own `RunDir` inside `run()` (`pcbc-ext/src/lib.rs:51-96`). A shared Workspace is new code. |
+| 15 | The fact-shape test is `every_fact_has_one_shape` | Its name is `every_fact_has_one_shape_and_the_requirements_carry_their_sources` (`pcbc-cli/tests/examples.rs:100`). |
+| 16 | DECISION's keep list: "the limits compiler (limits.md, …)" | No `limits.md` writer exists in the Rust crates; `pcbc compile` prints JSON or text. New work (builder B). |
+| 17 | The KiCad 10 default project has 62 DRC severity keys | Consistent: buck kicad-r1's KiCad-saved `.kicad_pro` has 62. |
+| 18 | c3_usb pcbc-r1 KiCad parity: 25/19/2 | Confirmed from the arbiter design's recorded `drc3.json`. |
+| 19 | The reader: "FID1–3 on 10 boards" | **Corrected:** fiducials are on nine boards (none on buck kicad-r2, c3_usb kicad-r1 or c3_usb kicad-r2). |
+| 20 | Stamp, `with_tools`, `DrcItem` without uuids, `replace_whole`, `project_text`, the `BoardGroup` writer, `tee_radius`, `Bins` in `pcbc-geom`, `Keepout { rect }`, `outline: Option<Rect>`, `Item.link: Option<usize>`, station resolution (a pad number names one pad; a pin name names all its pads) | Confirmed in the code. |
+| 21 | KiCad's default maximum arc error is 0.005 mm (τ's reason); `--save-board` requires `--refill-zones` | Not checked against KiCad's source; the builder confirms both. |
+
+### 25.20 Questions for the owner, each with the default the build proceeds on
+
+1. **τ, the contact resolution at a station pad.**
+   - Default: 0.005 mm, as an owner preference. Facts always carry the measured depth.
+   - Why: KiCad's default arc approximation error is the same 0.005 mm, so the arbiter cannot resolve anything finer.
+     On the corpus, any value from 0.0012 to 0.02 mm gives the same results.
+2. **The meeting rule** (replaces §24.10 question 8).
+   - Default: the contact-region predicate of §25.6 for every topology rule.
+   - Why: the current rule depends on legs inside pads running through the pad's centre, which pcbc's own drawing
+     guaranteed and a model's board does not.
+3. **Rule (d)** (a link touches no pad of its net but its stations').
+   - Default: it stays an error, and the gate specs name pins for flow-through parts and stations for capacitors meant
+     to sit on a path.
+   - Why: every case on the corpus can be met by the board or by the spec (§25.6).
+   - The alternative: the passed pads become a warning with no verdict weight. That costs nothing in the gate's count
+     (no seed targets topology), but it changes what a Path means.
+4. **The rise.**
+   - Default: `temp_rise_c` is required, with no silent default. The gate specs state 10 °C as an owner preference.
+   - Why: DECISION question 2, and the h2h's one physics edge came from an unstated rise.
+5. **Rounding.**
+   - Default: judge exactly against the unrounded requirement; compile publishes widths rounded up to 1 µm.
+   - Why: a rounding must never favour the design. buck pcbc-r2 then fails by 0.37 µm.
+6. **What "switching current must not flow under the device" covers** (TPS54202).
+   - Default: the SW net, plus the input hot loop's route, inside the datasheet body.
+   - Why: both carry current switched at fsw. The narrower reading (the 2 A path only) hides kicad-r1's boot branch and
+     the pcbc boards' GND return.
+7. **Intra-part pad gaps.**
+   - Default: IPC-2221C A7 is an error (it exists); the mask dam below `mask_bridge_min_mm` is an error; JLC's 0.15 mm
+     is a warning. The facts state gaps and rules and offer no footprint.
+   - Why: §7b forbids suggestions, so DECISION question 3's "KiCad library footprint offered as the fix" is withdrawn.
+8. **The gate's J1.**
+   - Default: the gate's c3_usb spec names a proven J1 land whose gaps pass, chosen by the owner.
+   - Why: with the supplied land, every c3_usb board fails part proving and arm (iii) can never reach `ok`.
+9. **Pairs outside every validated structure.**
+   - Default: v1 builds coupled CPWG with openEMS rows over the corpus range, and no custom solver.
+   - Why: §0.2 asks for a stated reason for custom code, and those rows decide the pair seeds the gate uses.
+   - Alternatives: `field2d` (a custom 2-D quasi-static solver), or atlc as a separate GPL process (an install the
+     owner approves).
+10. **The pair budgets.**
+    - Default: `uncoupled_mm` = 2 and `skew_ps` in the gate spec, each with its source.
+    - Why: the Python preset cited TI's USB layout notes for 2 mm. The owner confirms that citation.
+11. **A hot-loop budget for the gate.**
+    - Default: a gate-only owner preference, 1.2 × the best clean board's nH. Outside the gate, the loop is evidence
+      plus the baseline difference.
+    - Why: TI gives no edge time, so no physics budget can be derived.
+12. **What span measures.**
+    - Default: pad centres, as SPEC defines it, with the copper extent as evidence.
+13. **The fiducial edge reading.**
+    - Default: the 3.35 mm is measured from the 2 mm mask opening's edge, so the centre is at least 4.35 mm in; the
+      profile records this reading as an owner preference until JLC confirms.
+    - Why: JLC's sentence says "including the fiducial keep-out area". Under this reading every corpus board with
+      fiducials fails.
+14. **Owner-preference hygiene** (angles, bend, pad entry, grid).
+    - Default: errors in verify, reported apart from the gate's count.
+    - Why: DECISION makes hygiene a hard check; these are not physics.
+15. **KiCad's `extra_footprint` and `footprint_symbol_mismatch`.**
+    - Default: errors.
+    - Why: they report that the two files the model owns disagree about the parts. pcbc does not judge which file is
+      right.
+16. **Drift.**
+    - Default: a warning.
+    - Why: the arbiter overwrites what drifted, so the verdicts are unaffected.
+17. **Order strictness.**
+    - Default: any bypass deeper than τ fails, stating its depth, width and length.
+    - The alternative: a bypass narrower than the required width is tolerated. That would need a cited reason.
+18. **A board-only part with copper on a net** (a plated mounting hole on GND).
+    - Default: an error until board.star declares it.
+    - Why: board.star is the only source of the circuit.
+19. **A missing board stackup.**
+    - Default: a warning; a mismatched stackup is an error.
+20. **Fills on the fast path.**
+    - Default: the saved fills, stated on every verdict that depends on them. Full refills and reports the difference.
+21. **The corpus in the repository.**
+    - Default: commit the twelve projects (about 3.2 MB) with a frozen h2h profile. examples/buck keeps its EN divider.
+22. **How parked code is parked.**
+    - Default: deleted in one commit and tagged `parked/step5-2026-11`, after the gate.
+    - Why: kept compiling, it would keep the retired vocabularies alive.
+23. **`pcbc init`.**
+    - Default: not built.
+    - Why: the models already reproduce every proven footprint exactly, and its label-grid sheet is the h2h's
+      lowest-scoring artefact. Revisit after the gate.
+24. **Runs per gate cell.**
+    - Default: three.
+    - Why: two runs per cell could not separate kicad from limits in the h2h.
+25. **The kill rule.**
+    - Default: C_pcbc's paired catches must be strictly more than every model checker's, with zero false passes.
+      Controls are repaired where no corpus board passes the target.
+    - Why: DECISION question 1, made measurable.

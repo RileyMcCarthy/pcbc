@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 const ARMS: [&str; 6] = ["kicad-r1", "kicad-r2", "limits-r1", "limits-r2", "pcbc-r1", "pcbc-r2"];
-const SPECS: [(&str, &[&str]); 2] = [("buck", &["buck.star", "buck.gate.star"]), ("c3_usb", &["c3_usb.star", "c3_usb.gate.star"])];
+const SPECS: [(&str, &[&str]); 2] = [("buck", &["buck.star", "buck.gate-h2h.star"]), ("c3_usb", &["c3_usb.star", "c3_usb.gate.star"])];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/h2h-2026-11")
@@ -162,19 +162,20 @@ fn open_holds_every_error_and_failure_once_in_order() {
 /// The text output (§25.11): one line per open item, then the summary. buck pcbc-r1 under the gate spec, its span
 /// line by hand from the board file: C_BOOT at (19.3, 8.85) turned 180°, its pad 2 at (0.48, 0) → (18.82, 8.85); L1 at
 /// (19.1, 15.3), its pad 1 at (3.13, 0) → (22.23, 15.3); √(3.41² + 6.45²) = 7.29593 mm against SW's 6 mm, stated on
-/// line 50 of buck_spec.star.
+/// line 58 of buck_spec.star. The gate states SW's and BOOT's voltages (buck_gate.star), so ten requirements, the two
+/// voltages' clearances not checked in fast mode (KiCad's DRC judges them).
 #[test]
 fn the_text_output_is_one_line_per_open_item_then_the_summary() {
-    let v = fast("buck.gate.star", "buck", "pcbc-r1");
+    let v = fast("buck.gate-h2h.star", "buck", "pcbc-r1");
     let text = pcbc_verify::record::text(&v.doc);
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), v.doc["open"].as_array().unwrap().len() + 1, "{text}");
     assert!(
-        lines.contains(&"error NetReq(SW) span 7.29593 mm > 6 mm at buck.kicad_pcb C_BOOT.2 (18.82, 8.85), L1.1 (22.23, 15.30) [buck_spec.star:50]"),
+        lines.contains(&"error NetReq(SW) span 7.29593 mm > 6 mm at buck.kicad_pcb C_BOOT.2 (18.82, 8.85), L1.1 (22.23, 15.30) [buck_spec.star:58]"),
         "{text}"
     );
     let last = lines.last().unwrap();
-    assert!(last.starts_with("failed (fast): 9 requirement(s), 7 pass, 3 fail, 2 not checked;"), "{last}");
+    assert!(last.starts_with("failed (fast): 10 requirement(s), 7 pass, 3 fail, 4 not checked;"), "{last}");
 }
 
 /// `unchecked` holds every verdict not checked, with the fact that blocks it: under the base buck spec, which states
@@ -193,7 +194,7 @@ fn unchecked_names_what_blocks_it() {
 /// one.
 #[test]
 fn fast_says_what_kicad_did_not_check_and_names_the_saved_fill() {
-    let v = fast("buck.gate.star", "buck", "limits-r1");
+    let v = fast("buck.gate-h2h.star", "buck", "limits-r1");
     let a = &v.doc["arbiter"];
     assert_eq!(a["ran"], false);
     let nc: Vec<&str> = a["not_checked"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
@@ -253,14 +254,14 @@ fn board_lines_is_one_sorted_line_per_item_and_a_move_changes_only_its_own() {
 #[test]
 fn a_baseline_fact_stands_alone_and_the_summary_counts_it() {
     let ws = pcbc_ext::Workspace::new("record-baseline").unwrap();
-    let first = fast("buck.gate.star", "buck", "kicad-r1");
+    let first = fast("buck.gate-h2h.star", "buck", "kicad-r1");
     let mut doc = first.doc.clone();
     let under = doc["verdicts"].as_array_mut().unwrap().iter_mut().find(|v| v["req"] == "Under(U1)" && v["status"] == "fail").unwrap();
     under["status"] = "pass".into();
     ws.write("fast.json", pcbc_verify::record::json_text(&doc).as_bytes()).unwrap();
     let mut o = opts();
     o.baseline = Some(pcbc_verify::Baseline::File(ws.path().join("fast.json")));
-    let v = pcbc_verify::verify(&root().join("buck.gate.star"), &root().join("buck/kicad-r1"), Judged::Fast, &o);
+    let v = pcbc_verify::verify(&root().join("buck.gate-h2h.star"), &root().join("buck/kicad-r1"), Judged::Fast, &o);
     let regressions: Vec<usize> = v.facts.iter().enumerate().filter(|(_, f)| f.code == "baseline.regression").map(|(i, _)| i).collect();
     assert_eq!(regressions.len(), 1, "{:#?}", v.facts.iter().filter(|f| f.code.starts_with("baseline.")).collect::<Vec<_>>());
     let r = regressions[0];
@@ -281,7 +282,7 @@ fn a_baseline_fact_stands_alone_and_the_summary_counts_it() {
 /// footprint.
 #[test]
 fn a_parts_requirement_stands_on_its_footprint() {
-    let v = fast("buck.gate.star", "buck", "kicad-r1");
+    let v = fast("buck.gate-h2h.star", "buck", "kicad-r1");
     let item = v.doc["open"].as_array().unwrap().iter().find(|x| x["kind"] == "verdict" && x["req"] == "Under(U1)").unwrap().clone();
     let places: Vec<&str> = item["places"].as_array().unwrap().iter().map(|p| p["item"].as_str().unwrap()).collect();
     assert_eq!(places, ["Footprint U1"], "{item}");
@@ -304,7 +305,7 @@ fn unchecked_keeps_what_was_measured() {
         }
     }
     assert!(with >= 1);
-    let v = fast("buck.gate.star", "buck", "kicad-r2");
+    let v = fast("buck.gate-h2h.star", "buck", "kicad-r2");
     assert!(v.doc["unchecked"].as_array().unwrap().iter().any(|x| !x["evidence"].as_array().unwrap().is_empty()));
 }
 

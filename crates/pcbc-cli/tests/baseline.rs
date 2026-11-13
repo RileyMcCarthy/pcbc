@@ -42,7 +42,7 @@ fn copy(from: &Path, to: &Path) {
 
 fn verify(repo: &Path) -> (i32, serde_json::Value) {
     let out = Command::new(env!("CARGO_BIN_EXE_pcbc"))
-        .args(["verify", "buck.gate.star", "--project", "buck/kicad-r1", "--fast", "--baseline", "HEAD", "--json"])
+        .args(["verify", "buck.gate-h2h.star", "--project", "buck/kicad-r1", "--fast", "--baseline", "HEAD", "--json"])
         .current_dir(repo)
         .output()
         .unwrap();
@@ -114,7 +114,7 @@ fn the_gate_fails_closed_and_takes_a_file() {
     copy(&corpus().join("buck/kicad-r1"), &repo.join("buck/kicad-r1"));
     std::fs::write(repo.join(".gitignore"), ".pcbc/\n").unwrap();
     let run = |baseline: &str, json: bool| {
-        let mut args = vec!["verify", "buck.gate.star", "--project", "buck/kicad-r1", "--fast", "--baseline", baseline];
+        let mut args = vec!["verify", "buck.gate-h2h.star", "--project", "buck/kicad-r1", "--fast", "--baseline", baseline];
         if json {
             args.push("--json");
         }

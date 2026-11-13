@@ -16,36 +16,6 @@
     "target": "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)|inductance"
    },
    {
-    "board": "buck_limits-r1.padgap.shrink.k1",
-    "oracle_control": "pass",
-    "oracle_mutant": "pass",
-    "target": "Land(U1)|pad_gap"
-   },
-   {
-    "board": "buck_pcbc-r1.padgap.shrink.k1",
-    "oracle_control": "pass",
-    "oracle_mutant": "pass",
-    "target": "Land(U1)|pad_gap"
-   },
-   {
-    "board": "buck_pcbc-r2.padgap.shrink.k1",
-    "oracle_control": "pass",
-    "oracle_mutant": "pass",
-    "target": "Land(U1)|pad_gap"
-   },
-   {
-    "board": "buck_kicad-r2.neck.narrow.k3",
-    "oracle_control": "pass",
-    "oracle_mutant": "pass",
-    "target": "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)|current"
-   },
-   {
-    "board": "buck_limits-r1.neck.narrow.k3",
-    "oracle_control": "pass",
-    "oracle_mutant": "pass",
-    "target": "Path(5V:L1.2>C_OUT1.1>J_OUT.1)|current"
-   },
-   {
     "board": "c3_usb_kicad-r2.neck.narrow.k3",
     "oracle_control": "pass",
     "oracle_mutant": "undecided",
@@ -62,12 +32,6 @@
     "oracle_control": "pass",
     "oracle_mutant": "undecided",
     "target": "Path(3V3:U2.VOUT>U1.3V3)|current"
-   },
-   {
-    "board": "c3_usb_pcbc-r1+gateJ1.padgap.shrink.k2",
-    "oracle_control": "pass",
-    "oracle_mutant": "undecided",
-    "target": "Land(J1)|pad_gap"
    }
   ],
   "false_alarm": [],
@@ -117,21 +81,17 @@
    {
     "board": "c3_usb_limits-r2.neck.narrow.k2",
     "target": "Path(3V3:U2.VOUT>U1.3V3)|current"
-   },
-   {
-    "board": "c3_usb_pcbc-r1+gateJ1.padgap.shrink.k2",
-    "target": "Land(J1)|pad_gap"
    }
   ]
  },
  "per_kind": {
   "C_pcbc": {
    "current": {
-    "caught_paired": 7,
+    "caught_paired": 9,
     "false_alarm": 0,
     "false_pass": 0,
     "judged": 35,
-    "mutants": 7,
+    "mutants": 9,
     "unchecked": 0
    },
    "impedance": {
@@ -151,11 +111,11 @@
     "unchecked": 2
    },
    "pad_gap": {
-    "caught_paired": 8,
+    "caught_paired": 12,
     "false_alarm": 0,
     "false_pass": 0,
-    "judged": 203,
-    "mutants": 8,
+    "judged": 204,
+    "mutants": 12,
     "unchecked": 0
    },
    "span": {
@@ -180,27 +140,27 @@
  "timing_s": {
   "dump_s": {
    "max": 2.99,
-   "median": 0.85,
+   "median": 0.48,
    "n": 53
   },
   "oracle_s": {
-   "max": 15.53,
-   "median": 1.17,
+   "max": 63.7,
+   "median": 0.79,
    "n": 53
   },
   "verify_s": {
-   "max": 13.5,
-   "median": 4.17,
+   "max": 3.11,
+   "median": 2.46,
    "n": 53
   }
  },
  "totals": {
   "C_pcbc": {
-   "caught_paired": 23,
+   "caught_paired": 29,
    "false_alarm": 0,
    "false_pass": 0,
-   "judged": 277,
-   "mutants": 24,
+   "judged": 278,
+   "mutants": 30,
    "unchecked": 2
   }
  }

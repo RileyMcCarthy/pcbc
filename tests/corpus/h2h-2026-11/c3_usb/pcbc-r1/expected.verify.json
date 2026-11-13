@@ -11,7 +11,6 @@
       "judge.sliver": 3,
       "judge.via_in_pad": 9,
       "link.hint_form": 52,
-      "net.volts_not_derived": 1,
       "pair.no_gap": 1,
       "pair.outside_validity": 10,
       "parity.board_only": 2,
@@ -91,6 +90,41 @@
         "Under(U1)",
         "under",
         "pass"
+      ],
+      [
+        "NetReq(USB_DP)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "NetReq(USB_DN)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "NetReq(CC1)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "NetReq(CC2)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "NetReq(BOOT)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "NetReq(LED)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "NetReq(LED_A)",
+        "clearance",
+        "not_checked"
       ]
     ]
   },
@@ -107,7 +141,6 @@
       "judge.sliver": 3,
       "judge.via_in_pad": 9,
       "link.hint_form": 52,
-      "net.volts_not_derived": 1,
       "pair.no_gap": 1,
       "pair.outside_validity": 10,
       "parity.board_only": 2,
@@ -115,9 +148,10 @@
       "parity.footprint": 11,
       "parity.pad_gap": 3,
       "parity.pad_override": 7,
+      "part.lcsc": 1,
       "part.no_3d": 6,
       "part.pin_roles": 3,
-      "part.registration": 9,
+      "part.registration": 8,
       "thermal.no_rise": 1
     },
     "verdicts": [
@@ -185,6 +219,41 @@
         "Under(U1)",
         "under",
         "pass"
+      ],
+      [
+        "NetReq(USB_DP)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "NetReq(USB_DN)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "NetReq(CC1)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "NetReq(CC2)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "NetReq(BOOT)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "NetReq(LED)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "NetReq(LED_A)",
+        "clearance",
+        "not_checked"
       ]
     ]
   },

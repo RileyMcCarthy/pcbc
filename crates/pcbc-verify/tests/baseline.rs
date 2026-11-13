@@ -210,7 +210,7 @@ fn opts(baseline: Option<Baseline>, build: &str) -> Options {
 #[test]
 fn a_baseline_file_is_compared_and_another_build_is_named() {
     let ws = pcbc_ext::Workspace::new("baseline-file").unwrap();
-    let spec = corpus().join("buck.gate.star");
+    let spec = corpus().join("buck.gate-h2h.star");
     let project = corpus().join("buck/limits-r1");
     let first = pcbc_verify::verify(&spec, &project, Judged::Fast, &opts(None, "test"));
     ws.write("fast.json", pcbc_verify::record::json_text(&first.doc).as_bytes()).unwrap();
@@ -245,10 +245,10 @@ fn a_baseline_file_is_compared_and_another_build_is_named() {
 #[test]
 fn a_revision_with_no_repository_is_unavailable() {
     let ws = pcbc_ext::Workspace::new("baseline-norepo").unwrap();
-    for name in ["buck.gate.star", "buck_spec.star", "h2h_2026_11.star"] {
+    for name in ["buck.gate-h2h.star", "buck_gate.star", "buck_spec.star", "h2h_2026_11.star"] {
         ws.write(name, &std::fs::read(corpus().join(name)).unwrap()).unwrap();
     }
-    let v = pcbc_verify::verify(&ws.path().join("buck.gate.star"), &corpus().join("buck/limits-r1"), Judged::Fast, &opts(Some(Baseline::Rev("HEAD".into())), "test"));
+    let v = pcbc_verify::verify(&ws.path().join("buck.gate-h2h.star"), &corpus().join("buck/limits-r1"), Judged::Fast, &opts(Some(Baseline::Rev("HEAD".into())), "test"));
     let u: Vec<&Fact> = v.facts.iter().filter(|f| f.code == "baseline.unavailable").collect();
     assert_eq!(u.len(), 1, "{:#?}", v.facts.iter().filter(|f| f.code.starts_with("baseline")).collect::<Vec<_>>());
     assert_eq!(v.doc["baseline"]["available"], false);
@@ -306,7 +306,7 @@ fn repository(label: &str, project: &str) -> pcbc_ext::Workspace {
 #[test]
 fn a_revision_is_verified_in_the_same_mode_and_inside_its_repository() {
     let repo = repository("baseline-mode", "buck/limits-r1");
-    let spec = repo.path().join("buck.gate.star");
+    let spec = repo.path().join("buck.gate-h2h.star");
     let project = repo.path().join("buck/limits-r1");
     let no_kicad = || Judged::NoKicad(Box::new(Fact::error("arbiter.no_kicad", "no kicad-cli in this test")));
     for (judged, mode) in [(Judged::Fast, "fast"), (no_kicad(), "full")] {

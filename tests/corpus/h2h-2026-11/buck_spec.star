@@ -9,9 +9,9 @@ load("h2h_2026_11.star", "h2h_2026_11")
 
 _S = "SPEC-buck "
 
-def buck(rise = None, hot_loop = None):
+def buck(rise = None, hot_loop = None, en_divider = False):
     """The SPEC's circuit and requirements; `rise` = (temp_rise_c, its source) on every Path with a current;
-    `hot_loop` = (max_nh, its source) on the input hot loop."""
+    `hot_loop` = (max_nh, its source) on the input hot loop; `en_divider` puts EN on TI's divider (the gate's circuit)."""
     U1 = part("components/TI/TPS54202DDCR")
     L1 = part("components/Changjiang/FXL0630-150-M")
     JST = part("components/JST/B2B-XH-A")
@@ -39,7 +39,15 @@ def buck(rise = None, hot_loop = None):
     res = dict(package = "0402", manufacturer = "UniOhm")
     Resistor("R_FB_TOP", "100k", mpn = "0402WGF1003TCE", lcsc = "C25741", p1 = V5, p2 = FB, **res)
     Resistor("R_FB_BOT", "13.3k", mpn = "0402WGF1332TCE", lcsc = "C25879", p1 = FB, p2 = GND, **res)
-    Resistor("R_EN", "100k", mpn = "0402WGF1003TCE", lcsc = "C25741", p1 = VIN, p2 = EN, **res)
+    if en_divider:
+        # TPS54202's EN is rated to 7 V (SLVSD26C §5.1), so the input is never tied to it directly: TI's adjustable UVLO
+        # divider (SLVSD26C §6.3.5, Figure 6-1; R4 = 511k, R5 = 105k in the 5 V, 2 A reference design, Figure 7-1), as
+        # examples/buck has it (the owner's answer I, 2026-10-31, §11). Their tolerance lets compile solve it at its corners.
+        en = dict(tol_pct = 1, volts_max = 50, watts_max = 0.0625, **res)
+        Resistor("R_EN", "511k", mpn = "0402WGF5113TCE", lcsc = "C64042", p1 = VIN, p2 = EN, ratings_source = "LCSC C64042 (UniOhm 0402WGF5113TCE): 511 kOhm +-1 %, 62.5 mW, 50 V (read 2026-10-31)", **en)
+        Resistor("R_EN_BOT", "105k", mpn = "0402WGF1053TCE", lcsc = "C25742", p1 = EN, p2 = GND, ratings_source = "LCSC C25742 (UniOhm 0402WGF1053TCE): 105 kOhm +-1 %, 62.5 mW, 50 V (read 2026-10-31)", **en)
+    else:
+        Resistor("R_EN", "100k", mpn = "0402WGF1003TCE", lcsc = "C25741", p1 = VIN, p2 = EN, **res)
 
     # Item 1: two copper layers on the SPEC's fab table.
     Board(fab = h2h_2026_11)

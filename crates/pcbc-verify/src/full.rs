@@ -40,7 +40,7 @@ pub struct Spec {
     pub numbers: Numbers,
 }
 
-/// Load, check and compile board.star.
+/// Load, check and compile board.star. A Pair's sizing facts are verify's warnings (`sizing_in_verify`).
 pub fn load(board: &Path) -> Spec {
     let design = pcbc_lang::load_board(board);
     let report = pcbc_check::check(&design);
@@ -51,9 +51,28 @@ pub fn load(board: &Path) -> Spec {
         facts.extend(o.facts.iter().cloned());
         verdicts = o.verdicts.clone();
     }
+    let facts = facts.into_iter().map(|f| sizing_in_verify(&design, f)).collect();
     let compiled = out.map(|o| o.compiled);
     let numbers = Numbers::of(&design, compiled.as_ref(), &[]);
     Spec { design, compiled, verdicts, facts, numbers }
+}
+
+/// A Pair's sizing facts in verify (§25.10): check and compile refuse to size the copper pcbc would draw for a Pair
+/// with no gap written and no profile row (`pair.no_gap`), no layer with a closed form (`impedance.no_layer`), or no
+/// buildable structure (`pair.impedance_unbuildable`). That stops compile only: V8 judges the pair's copper laid
+/// whether or not compile could size it (§25.8), so verify carries each as a warning.
+fn sizing_in_verify(design: &Design, f: Fact) -> Fact {
+    let on_pair = design.spec.iter().any(|r| f.req.as_deref() == Some(r.id.as_str()) && matches!(r.body, pcbc_model::ReqBody::Pair { .. }));
+    if !on_pair || !f.is_error() {
+        return f;
+    }
+    let w = match f.code.as_str() {
+        "pair.no_gap" => Fact::warning("pair.no_gap", f.message.clone()),
+        "impedance.no_layer" => Fact::warning("impedance.no_layer", f.message.clone()),
+        "pair.impedance_unbuildable" => Fact::warning("pair.impedance_unbuildable", f.message.clone()),
+        _ => return f,
+    };
+    Fact { severity: w.severity, ..f }
 }
 
 /// Fast or full.

@@ -130,10 +130,45 @@ fn pair_sections_keep_their_band() {
     assert!(sections >= 6, "{sections}");
 }
 
+/// The gate's specs hold no error fact of their own (§25.20 question 26): verify's `ok` on a gate board is the board's
+/// to reach, so arms (iii) and (v) can finish. The corpus variants keep the fault of the circuit or the land they
+/// reproduce, and nothing else: buck's EN pulled to 12 V through R_EN alone, and the h2h J1's 0.099976 mm GND-VBUS gap.
+#[test]
+fn the_gate_specs_hold_no_error_of_their_own() {
+    for (s, want) in [
+        ("buck.gate.star", &[][..]),
+        ("c3_usb.gate.star", &[][..]),
+        ("buck.gate-h2h.star", &["part.rating_volts"][..]),
+        ("c3_usb.gate-h2h-land.star", &["part.mask_bridge", "part.pin_spacing", "part.pin_spacing_bound"][..]),
+    ] {
+        let spec = pcbc_verify::load(&root().join(s));
+        let errors: BTreeSet<&str> = spec.facts.iter().filter(|f| f.is_error()).map(|f| f.code.as_str()).collect();
+        assert_eq!(errors, want.iter().copied().collect::<BTreeSet<_>>(), "{s}");
+    }
+}
+
+/// A Pair's sizing facts stop compile, not verify (§25.10): c3_usb's Pair writes no gap and no Plane() stands beside
+/// either layer, so check and compile refuse to size it (`pair.no_gap`, `impedance.no_layer`, errors), and verify carries
+/// both as warnings while V8 judges the pair's copper laid.
+#[test]
+fn a_pairs_sizing_facts_are_warnings_in_verify() {
+    let d = design("c3_usb.gate.star");
+    let checked = pcbc_check::check(d);
+    let compiled = pcbc_compile::compile(d, &checked.verdicts, &checked.unresolved).unwrap();
+    let at_compile: Vec<&Fact> = checked.facts.iter().chain(&compiled.facts).filter(|f| ["pair.no_gap", "impedance.no_layer"].contains(&f.code.as_str())).collect();
+    assert!(at_compile.len() == 2 && at_compile.iter().all(|f| f.is_error()), "{at_compile:#?}");
+    let s = pcbc_verify::load(&root().join("c3_usb.gate.star"));
+    let in_verify: Vec<&Fact> = s.facts.iter().filter(|f| ["pair.no_gap", "impedance.no_layer"].contains(&f.code.as_str())).collect();
+    assert!(in_verify.len() == 2 && in_verify.iter().all(|f| f.severity == pcbc_model::Severity::Warning), "{in_verify:#?}");
+    let v = pcbc_verify::verify(&root().join("c3_usb.gate.star"), &root().join("c3_usb/limits-r2"), pcbc_verify::Judged::Fast, &pcbc_verify::Options { keep_run: None, version: "0.1.0".into(), build: "test".into(), baseline: None });
+    let z = v.verdicts.iter().find(|x| x.req == "Pair(USB_DP/USB_DN)" && x.property == pcbc_model::Property::Impedance).unwrap();
+    assert_eq!(z.status, pcbc_model::Status::Fail, "{z:?}");
+}
+
 /// The base specs load with no load fact: every statement the SPEC writes is one pcbc reads.
 #[test]
 fn the_corpus_specs_load() {
-    for s in ["buck.star", "c3_usb.star", "buck.gate.star", "c3_usb.gate.star", "c3_usb.gate-h2h-land.star"] {
+    for s in ["buck.star", "c3_usb.star", "buck.gate.star", "buck.gate-h2h.star", "c3_usb.gate.star", "c3_usb.gate-h2h-land.star"] {
         let d = design(s);
         assert!(!d.stopped && d.load_facts.iter().all(|f| !f.is_error()), "{s}: {:#?}", d.load_facts);
     }
@@ -313,7 +348,7 @@ fn inputs<'a>(s: &'a Spec, j: &'a Judge, amps: f64, rise: f64, layers: &'a [widt
 fn span_h2h_buck_pad_centres() {
     for e in entries("V3 SW span") {
         let arm = e["arm"].as_str().unwrap();
-        let (_, _, v, _) = verdicts("buck.gate.star", "buck", arm);
+        let (_, _, v, _) = verdicts("buck.gate-h2h.star", "buck", arm);
         let span = v.iter().find(|x| x.property == Property::Span).unwrap();
         let got = span.evidence[0].measured.as_ref().unwrap().value;
         assert!((got - e["value"].as_f64().unwrap()).abs() <= e["tolerance"].as_f64().unwrap(), "{arm}: {got}");
@@ -329,11 +364,11 @@ fn span_h2h_buck_pad_centres() {
 /// exactly, and the raster reads the re-measure's own raster to ±0.02 mm.
 #[test]
 fn width_h2h_buck_bottleneck() {
-    let s = spec("buck.gate.star");
+    let s = spec("buck.gate-h2h.star");
     let (layers, board_mm) = width::layers(&s.design.board.as_ref().unwrap().fab);
     for e in entries("V4 ") {
         let (arm, net, hop) = (e["arm"].as_str().unwrap(), e["net"].as_str().unwrap(), e["hop"].as_str().unwrap());
-        let (j, _, _, _) = verdicts("buck.gate.star", "buck", arm);
+        let (j, _, _, _) = verdicts("buck.gate-h2h.star", "buck", arm);
         let h = hop_of(&j, net, hop);
         let amps = if net == "VIN" { 1.36 } else { 2.0 };
         let inp = inputs(s, &j, amps, 10.0, &layers, board_mm);
@@ -357,7 +392,7 @@ fn width_h2h_buck_bottleneck() {
 /// Max (the larger).
 #[test]
 fn ipc_width_vectors() {
-    let s = spec("buck.gate.star");
+    let s = spec("buck.gate-h2h.star");
     let (layers, board_mm) = width::layers(&s.design.board.as_ref().unwrap().fab);
     assert_eq!(layers.len(), 2);
     assert!((board_mm - 1.6).abs() < 1e-12, "{board_mm}");
@@ -383,10 +418,10 @@ fn ipc_width_vectors() {
 /// so compile's F.Cu width is IPC-2152's bare 1.089579 mm, published as 1.09).
 #[test]
 fn width_rounding_is_never_in_the_designs_favour() {
-    let (_, _, v, _) = verdicts("buck.gate.star", "buck", "pcbc-r2");
+    let (_, _, v, _) = verdicts("buck.gate-h2h.star", "buck", "pcbc-r2");
     let five = v.iter().find(|x| x.req == "Path(5V:L1.2>C_OUT1.1>J_OUT.1)" && x.property == Property::Current).unwrap();
     assert_eq!(five.status, Status::Fail, "{five:#?}");
-    let s = spec("buck.gate.star");
+    let s = spec("buck.gate-h2h.star");
     let c = s.compiled.as_ref().unwrap();
     // Every current width compile derived, by its formula: each is the unrounded width rounded up to the micrometre.
     fn widths(v: &Value, out: &mut Vec<f64>) {
@@ -411,10 +446,10 @@ fn width_rounding_is_never_in_the_designs_favour() {
 /// so its cut is 2: 1.353 A at 10 °C and 1.835 A at 20 °C, both short of 2 A. No other board's current must change layer.
 #[test]
 fn vias_h2h_kicad_r2_sw_two_per_change() {
-    let s = spec("buck.gate.star");
+    let s = spec("buck.gate-h2h.star");
     let (layers, board_mm) = width::layers(&s.design.board.as_ref().unwrap().fab);
     for arm in ARMS {
-        let (j, _, _, _) = verdicts("buck.gate.star", "buck", arm);
+        let (j, _, _, _) = verdicts("buck.gate-h2h.star", "buck", arm);
         for (net, hop) in [("SW", "U1.2->L1.1"), ("5V", "L1.2->C_OUT1.1"), ("5V", "C_OUT1.1->J_OUT.1"), ("VIN", "J_IN.1->C_IN2.1"), ("VIN", "C_IN2.1->C_IN1.1"), ("VIN", "C_IN1.1->U1.3")] {
             let h = hop_of(&j, net, hop);
             for rise in [10.0, 20.0] {
@@ -443,7 +478,7 @@ fn vias_h2h_kicad_r2_sw_two_per_change() {
 fn order_h2h_buck_bypasses() {
     let bypasses = entries("V6 ");
     for arm in ARMS {
-        let (_, _, v, _) = verdicts("buck.gate.star", "buck", arm);
+        let (_, _, v, _) = verdicts("buck.gate-h2h.star", "buck", arm);
         let mut got: Vec<(String, String, f64)> = Vec::new();
         for x in v.iter().filter(|x| x.property == Property::Topology) {
             let net = x.req.trim_start_matches("Path(").split(':').next().unwrap().to_string();
@@ -467,7 +502,7 @@ fn order_h2h_buck_bypasses() {
 #[test]
 fn kelvin_h2h_buck() {
     for arm in ARMS {
-        let (_, _, v, _) = verdicts("buck.gate.star", "buck", arm);
+        let (_, _, v, _) = verdicts("buck.gate-h2h.star", "buck", arm);
         let k = v.iter().find(|x| x.req == "Path(5V:C_OUT1.1>R_FB_TOP.1)").unwrap();
         assert_eq!(k.status, Status::Pass, "{arm}: {}", k.reason);
     }
@@ -561,7 +596,7 @@ fn fast_answer(spec_name: &str, b: &str, arm: &str) -> Value {
 /// `expected.verify.json`, reviewed as a diff. `PCBC_EXPECT=1` writes the files (the explicit update switch).
 #[test]
 fn expected_fast_verdicts() {
-    let specs: [(&str, &[&str]); 2] = [("buck", &["buck.star", "buck.gate.star"]), ("c3_usb", &["c3_usb.star", "c3_usb.gate.star", "c3_usb.gate-h2h-land.star"])];
+    let specs: [(&str, &[&str]); 2] = [("buck", &["buck.star", "buck.gate.star", "buck.gate-h2h.star"]), ("c3_usb", &["c3_usb.star", "c3_usb.gate.star", "c3_usb.gate-h2h-land.star"])];
     for (b, names) in specs {
         for arm in ARMS {
             let got: serde_json::Map<String, Value> = names.iter().map(|s| (s.to_string(), fast_answer(s, b, arm))).collect();
@@ -578,7 +613,7 @@ fn expected_fast_verdicts() {
 }
 
 fn hot_loop(arm: &str) -> pcbc_physics::loop_measure::LoopMeasure {
-    let s = spec("buck.gate.star");
+    let s = spec("buck.gate-h2h.star");
     let k = board("buck", arm);
     let (j, _) = full::judged(&s.numbers, &k);
     let req = s.design.spec.iter().find(|r| r.id.starts_with("Loop")).unwrap();
@@ -632,7 +667,7 @@ const KNOWN_UNDER: [(&str, f64, f64); 6] = [
 /// either is more than none: F P F F F F (§25.8.1).
 #[test]
 fn under_h2h_buck() {
-    let s = spec("buck.gate.star");
+    let s = spec("buck.gate-h2h.star");
     let req = s.design.spec.iter().find(|r| r.id.starts_with("Under")).unwrap();
     for (arm, sw, route) in KNOWN_UNDER {
         let k = board("buck", arm);
@@ -719,7 +754,7 @@ fn hygiene_h2h() {
         ("c3_usb", "pcbc-r2", 0, 1, None),
     ];
     for (b, arm, grid, fids, least) in rows {
-        let s = spec(if b == "buck" { "buck.gate.star" } else { "c3_usb.gate-h2h-land.star" });
+        let s = spec(if b == "buck" { "buck.gate-h2h.star" } else { "c3_usb.gate-h2h-land.star" });
         let k = board(b, arm);
         let (j, _) = full::judged(&s.numbers, &k);
         let facts = pcbc_verify::hygiene::facts(&s.design, &j, &k);

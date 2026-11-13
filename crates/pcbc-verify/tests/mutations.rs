@@ -199,7 +199,7 @@ fn span_move(b: &Board, k: u32) -> Mutant {
         }
     }
     let d = ((hi * ux).round() as Nm, (hi * uy).round() as Nm);
-    Mutant { id: "span.move", board: b.name.clone(), k, base: b.text.clone(), spec: "buck.gate.star", req: "NetReq(SW)".into(), property: Property::Span, text: move_footprint(b, "C_BOOT", d), place: None, fact: None }
+    Mutant { id: "span.move", board: b.name.clone(), k, base: b.text.clone(), spec: "buck.gate-h2h.star", req: "NetReq(SW)".into(), property: Property::Span, text: move_footprint(b, "C_BOOT", d), place: None, fact: None }
 }
 
 /// The segment uuid each leg the judge names was cut from.
@@ -293,8 +293,8 @@ fn loop_stretch(b: &Board, k: u32) -> Mutant {
     let base = ((c.1 - u.1) as f64).atan2((c.0 - u.0) as f64);
     let angle = base + (unit(seed(&b.name, "loop.stretch", k)) - 0.5) * std::f64::consts::PI / 3.0;
     let d = ((k as f64 * 1e6 * angle.cos()).round() as Nm, (k as f64 * 1e6 * angle.sin()).round() as Nm);
-    let req = spec("buck.gate.star").design.spec.iter().find(|r| r.id.starts_with("Loop")).unwrap().id.clone();
-    Mutant { id: "loop.stretch", board: b.name.clone(), k, base: b.text.clone(), spec: "buck.gate.star", req, property: Property::Inductance, text: move_footprint(b, "C_IN1", d), place: None, fact: None }
+    let req = spec("buck.gate-h2h.star").design.spec.iter().find(|r| r.id.starts_with("Loop")).unwrap().id.clone();
+    Mutant { id: "loop.stretch", board: b.name.clone(), k, base: b.text.clone(), spec: "buck.gate-h2h.star", req, property: Property::Inductance, text: move_footprint(b, "C_IN1", d), place: None, fact: None }
 }
 
 /// `under.sw`: a B.Cu segment of SW, as wide as SW's widest track, through U1's centre at a seeded angle and 4 mm long
@@ -317,8 +317,8 @@ fn under_sw(b: &Board, k: u32) -> Mutant {
     let close = b.text.trim_end().len() - 1;
     let at = b.text[..close].rfind('\n').unwrap() + 1;
     let text = patch::apply(&b.text, &[Edit::insert(at, seg)]).unwrap();
-    let req = spec("buck.gate.star").design.spec.iter().find(|r| r.id.starts_with("Under")).unwrap().id.clone();
-    Mutant { id: "under.sw", board: b.name.clone(), k, base: b.text.clone(), spec: "buck.gate.star", req, property: Property::Under, text, place: None, fact: None }
+    let req = spec("buck.gate-h2h.star").design.spec.iter().find(|r| r.id.starts_with("Under")).unwrap().id.clone();
+    Mutant { id: "under.sw", board: b.name.clone(), k, base: b.text.clone(), spec: "buck.gate-h2h.star", req, property: Property::Under, text, place: None, fact: None }
 }
 
 /// The least gap from a pad copper to the pads of the footprint on another net than `net`, mm (`pcbc_model::Pad::gap`,
@@ -492,13 +492,13 @@ fn mutants() -> &'static [Mutant] {
 fn make() -> Vec<Mutant> {
     let mut out = Vec::new();
     for arm in ["kicad-r1", "kicad-r2", "limits-r1", "limits-r2"] {
-        let b = board(&format!("buck/{arm}"), "buck.gate.star");
+        let b = board(&format!("buck/{arm}"), "buck.gate-h2h.star");
         out.extend((1..=3).map(|k| span_move(&b, k)));
     }
     for (name, s) in [
-        ("buck/limits-r1", "buck.gate.star"),
-        ("buck/limits-r2", "buck.gate.star"),
-        ("buck/pcbc-r1", "buck.gate.star"),
+        ("buck/limits-r1", "buck.gate-h2h.star"),
+        ("buck/limits-r2", "buck.gate-h2h.star"),
+        ("buck/pcbc-r1", "buck.gate-h2h.star"),
         ("c3_usb/kicad-r1", "c3_usb.gate-h2h-land.star"),
         ("c3_usb/kicad-r2", "c3_usb.gate-h2h-land.star"),
         ("c3_usb/limits-r1", "c3_usb.gate-h2h-land.star"),
@@ -510,14 +510,14 @@ fn make() -> Vec<Mutant> {
         out.extend((1..=3).filter_map(|k| neck_narrow(&b, s, k)));
     }
     for arm in ["kicad-r1", "limits-r1", "limits-r2"] {
-        let b = board(&format!("buck/{arm}"), "buck.gate.star");
+        let b = board(&format!("buck/{arm}"), "buck.gate-h2h.star");
         out.extend((1..=3).map(|k| loop_stretch(&b, k)));
     }
-    let b = board("buck/kicad-r2", "buck.gate.star");
+    let b = board("buck/kicad-r2", "buck.gate-h2h.star");
     out.extend((1..=3).map(|k| under_sw(&b, k)));
     for arm in ["kicad-r1", "kicad-r2", "limits-r1", "limits-r2", "pcbc-r1", "pcbc-r2"] {
-        let b = board(&format!("buck/{arm}"), "buck.gate.star");
-        out.extend((1..=3).map(|k| padgap_shrink(&b, "buck.gate.star", "U1", k)));
+        let b = board(&format!("buck/{arm}"), "buck.gate-h2h.star");
+        out.extend((1..=3).map(|k| padgap_shrink(&b, "buck.gate-h2h.star", "U1", k)));
         let c = gate_j1(&format!("c3_usb/{arm}"));
         out.extend((1..=3).map(|k| padgap_shrink(&c, "c3_usb.gate.star", "J1", k)));
     }

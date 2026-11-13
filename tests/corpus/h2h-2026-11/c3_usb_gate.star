@@ -1,13 +1,21 @@
 # What the gate states on c3_usb beyond SPEC-c3_usb (docs/rust-architecture.md §25.14.1, §25.16): the rise, the pair's
 # tolerance and budgets, the ESD stations by pin (GATE), the J1 land of §25.20 question 8 (gate_j1), and the module's
-# antenna keep-out (antenna).
+# antenna keep-out (antenna), and the voltages SPEC-c3_usb leaves unwritten (volts).
 #
-#   load("c3_usb_gate.star", "GATE", "gate_j1", "antenna")
+#   load("c3_usb_gate.star", "GATE", "gate_j1", "antenna", "volts")
 
 def gate_j1(VBUS, GND, CC1, CC2, USB_DP, USB_DN):
     """J1 on KiCad's own HRO TYPE-C-31-M-12 land (components/HRO/TYPE-C-31-M-12-KiCad)."""
     USBC = part("components/HRO/TYPE-C-31-M-12-KiCad")
     USBC("J1", **{"VBUS": VBUS, "GND": GND, "SHIELD": GND, "CC1": CC1, "CC2": CC2, "D+": USB_DP, "D-": USB_DN})
+
+def volts():
+    """The voltages of the nets compile cannot derive (docs/rust-architecture.md §25.20 question 26): those a connector
+    brings from off the board, and those U1's untyped GPIOs drive. Every one is at most 15 V, where IPC-2221C Table 6-1
+    asks the same spacing of any voltage (B2 0.1 mm, A7 0.13 mm), so none of them moves a clearance."""
+    NetReq("USB_DP", "USB_DN", volts = 3.6, source = "Universal Serial Bus Specification Revision 2.0 (2000), Table 7-7: a driven high level (VOH) of at most 3.6 V")
+    NetReq("CC1", "CC2", volts = 5, source = "owner preference for the gate (docs/rust-architecture.md §25.20 question 26): a USB source pulls CC up from its own supply, taken as VBUS's 5 V (SPEC-c3_usb item 4); any value up to 15 V gives the same spacings")
+    NetReq("BOOT", "LED", "LED_A", volts = 3.3, source = "U1's GPIOs IO9 and IO10 are supplied from its 3V3 (SPEC-c3_usb item 5, line 207: 'a power net at 3.3 V'), and a push-pull output stays within its supply; R_BOOT pulls BOOT to 3V3, and LED_A is LED through R_LED")
 
 def antenna():
     """The module's antenna keep-out (docs/rust-architecture.md §25.12: a datasheet layout rule, so a requirement)."""

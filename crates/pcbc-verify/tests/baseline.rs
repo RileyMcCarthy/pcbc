@@ -89,6 +89,8 @@ fn a_new_error_fact_is_a_regression() {
     assert_eq!(r[0].places, f.places);
     assert!(compare(&[], &[f.clone()], &[], &[f.clone()]).is_empty());
     assert_eq!(compare(&[], &[f.clone()], &[], &[f.clone(), f.clone()]).len(), 1);
+    // Counted: two at the baseline and three now is one new.
+    assert_eq!(compare(&[], &[f.clone(), f.clone()], &[], &[f.clone(), f.clone(), f.clone()]).len(), 1);
     assert!(compare(&[], &[], &[], &[Fact::warning("judge.width", "m")]).is_empty());
     // A fact gone is an improvement.
     assert_eq!(codes(&compare(&[], &[f.clone()], &[], &[])), one("baseline.improved", &["U1.1", "a1b2"]));
@@ -126,6 +128,10 @@ fn a_removed_requirement_is_a_warning() {
     let r = compare(&[], &[], &now, &[]);
     assert_eq!(codes(&r), one("baseline.new_requirement_fails", &[SPAN, "span"]));
     assert_eq!(r[0].severity, pcbc_model::Severity::Warning);
+    // A new requirement that passes, or is not checked, is nothing.
+    for s in [Status::Pass, Status::NotChecked] {
+        assert!(compare(&[], &[], &[verdict(SPAN, Property::Span, s, vec![])], &[]).is_empty(), "{s}");
+    }
 }
 
 /// `an_improvement_is_reported`: fail or not checked to pass.

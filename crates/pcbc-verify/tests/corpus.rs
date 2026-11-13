@@ -46,6 +46,30 @@ fn codes(facts: &[Fact]) -> BTreeMap<String, usize> {
     m
 }
 
+/// V2 on the board's own land (`parity::land`): under the gate spec every c3_usb board's J1 is the h2h land, not the
+/// gate's KiCad land, so its pads are held to what compile holds the proven land to. The three gaps under 0.15 mm are
+/// `tests/independent/padgap.py`'s (its own reader, §28.2): 0.099976 mm (under the h2h profile's 0.10 mm mask dam, an
+/// error), 0.100179 mm and 0.149848 mm; each pair names both pads. Under the base spec J1 is its proven part and nothing
+/// is judged again.
+#[test]
+fn land_gaps_h2h_j1() {
+    for arm in ARMS {
+        let d = design("c3_usb.gate.star");
+        let s = pcbc_verify::load(&root().join("c3_usb.gate.star"));
+        let f = parity::land(d, s.compiled.as_ref(), &board("c3_usb", arm));
+        let mut gaps: Vec<(f64, bool)> = f.iter().map(|x| (x.numbers["gap"].value, x.is_error())).collect();
+        gaps.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(gaps.len(), 3, "{arm}: {f:#?}");
+        for ((g, _), want) in gaps.iter().zip([0.099976, 0.100179, 0.149848]) {
+            assert!((g - want).abs() <= 1e-6, "{arm}: {gaps:?}");
+        }
+        assert!(gaps[0].1, "{arm}: under the dam is an error");
+        assert!(f.iter().all(|x| x.code == "parity.pad_gap" && x.items.len() == 2 && x.places.len() == 2), "{arm}");
+        let base = pcbc_verify::load(&root().join("c3_usb.star"));
+        assert!(parity::land(design("c3_usb.star"), base.compiled.as_ref(), &board("c3_usb", arm)).is_empty(), "{arm}");
+    }
+}
+
 /// The base specs load with no load fact: every statement the SPEC writes is one pcbc reads.
 #[test]
 fn the_corpus_specs_load() {

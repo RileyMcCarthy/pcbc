@@ -393,7 +393,7 @@ fn a_missing_refill_is_a_fact_never_the_saved_fill() {
 /// or by KiCad's refill (`fill`, with every fill the refill changed), and no other verdict is.
 #[test]
 fn fast_and_full_differ_only_with_their_cause() {
-    let mut flips = 0;
+    let mut flips: BTreeMap<String, usize> = BTreeMap::new();
     for board in BOARDS {
         for arm in ARMS {
             let full = verify(board, &corpus(board, arm), &recorded(board, arm));
@@ -405,16 +405,16 @@ fn fast_and_full_differ_only_with_their_cause() {
                 if f.status == u.status {
                     continue;
                 }
-                flips += 1;
                 let d = listed.next().unwrap_or_else(|| panic!("{board}/{arm}: {} {} not listed", u.req, u.property));
                 assert_eq!((&d.req, d.property, d.fast, d.full), (&u.req, u.property, f.status, u.status), "{board}/{arm}");
                 assert!(!d.by.is_empty() && d.by.iter().all(|b| b == "kicad" || b == "fill"), "{board}/{arm}: {d:?}");
                 assert_eq!(d.by.iter().any(|b| b == "fill"), !d.fills.is_empty(), "{board}/{arm}: {d:?}");
                 assert!(d.fills.iter().all(|x| x.saved_mm2 != x.refilled_mm2));
+                *flips.entry(format!("{} {} by {}", d.property, if d.fast == pcbc_model::Status::Pass { "pass to" } else { "to" }, d.by.join("+"))).or_default() += 1;
             }
             assert!(listed.next().is_none(), "{board}/{arm}");
             assert_eq!(full.doc["fast_full"].as_array().unwrap().len(), full.fast_full.len());
         }
     }
-    eprintln!("verdicts that differ between fast and full on the twelve recordings: {flips}");
+    eprintln!("verdicts that differ between fast and full on the twelve recordings: {flips:?}");
 }

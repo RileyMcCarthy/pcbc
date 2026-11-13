@@ -4319,5 +4319,111 @@ Built 2026-11-12 on §25 (builder B's second stage: V7–V10, the openEMS rows, 
 
 - Rows for narrow strips beside side ground (w 0.127 mm) need a faster FDTD setup; until then that geometry is refused.
 - TI's DDC package drawing at maximum dimensions is the owner's to transcribe: `body=` is the 2.9 × 1.6 mm nominal.
-- The mutation suite, baseline, `pcbc.verify/1`'s final shape and the gate
-  harness are later stages.
+- The gate harness is stage 4. The mutation suite, baseline and `pcbc.verify/1`'s final shape are §29.
+
+## 29. pcbc verify, builder B stage 3 as built
+
+Built 2026-11-12 on §25 (builder B's third stage: the process). §25.4, §25.9.7, §25.10, §25.11, §25.15.1, §25.15.3 and
+§25.15.4 were fixed as built in the same commits.
+
+### 29.1 What exists
+
+- **`pcbc_verify::record`**: `pcbc.verify/1` (`open`, `unchecked`, `summary` with `regressions` and `improvements`,
+  `fast_full`, `baseline`), the text output (`record::text`, from the record, so a file can be printed the same way),
+  and `record::write` (the record and `board.lines` in one `replace_whole` under the lock).
+- **`pcbc_verify::places`**: every item of a read board by the names facts and measures give it, the judge's legs
+  resolved to the segments they were cut from (`Read.legs`); facts get their places in both modes.
+- **`pcbc_verify::lens`**: `board.lines`.
+- **`pcbc_verify::baseline`**: `compare` (the regression rules on the model's types) and `against` (a revision by
+  `Git::archive` and verify in process, or a record file).
+- **`pcbc_verify::full`**: the steps of §25.10 (`steps`), `Judged` clonable, `Options.baseline`, `ArbiterRecord.not_checked`,
+  `ModeDifference` and `Verified.fast_full` (full judges the verdicts on the saved fills with and without KiCad's
+  answers to name each difference's cause), `Verified.lens`.
+- **`pcbc_verify::parity::land`**: V2 on a board footprint that is not its proven part (`parity.pad_gap`, E | W).
+- **Model:** `Measure.keep` (`Keep`: `at_most`, `at_least`, `near`), `Measure.items`, `Measure::worse`; every verdict
+  measure with a limit sets `keep` (verify's, the judge's refinement and compile's). `Setup.line` in `pcbc-kicad`.
+  `HopWidth.narrowest_at` and `need_of` in `width`.
+- **Codes:** `baseline.regression` (E), `baseline.improved` (N), `baseline.requirement_removed` (W),
+  `baseline.new_requirement_fails` (W), `baseline.other_build` (W), `parity.pad_gap` (E | W).
+- **CLI:** `pcbc verify … --baseline <rev|file>`; the text output; exit 0/1, and with a baseline 1 only on a regression
+  or an unavailable baseline.
+- **Elsewhere:** `net.volts_not_derived` is `at` its first net's declaration; the fiducial count fact names the board
+  and its fiducials; a fill area never prints as −0.000.
+
+### 29.2 What differs from §25, and why (each §25 text fixed in the same commit)
+
+- **A measure says which side of its limit it keeps** (`Measure.keep`). §25.10's "a measure moved away from its limit"
+  cannot be read from a value and a limit alone: a passing hop of a failing current verdict moving away from its limit
+  is better, not worse. The open item's `numbers` is the measure that breaks its limit by the same field.
+- **A fact's identity across runs is the uuids of the items it stands on.** §25.10 keyed by items with coordinates
+  stripped; the judge names a leg by the chain its normalisation made, which a width changed elsewhere re-chains
+  (measured: one narrowed 5V segment on buck limits-r1 renamed three `judge.entry` and two `judge.junction` facts,
+  each reported "new"). Items with coordinates stripped remain the key of a fact on no item with a uuid.
+- **Improvements are reported** (`baseline.improved`, N), which §25.17's acceptance asks for and §25.10 named no code
+  for.
+- **A baseline that cannot be compared fails the gate** (exit 1): a gate that cannot compare must not pass.
+- **`board.lines` is not `prim_line`**: that writer holds pcbc's own primitives only.
+- **Fast and full differences are listed with their cause** (`kicad` or `fill`), since a clearance verdict reads
+  KiCad's DRC: "only on fill-based checks" is not what the design does; every difference is named by what moved it.
+- **The pair's mutation control is written by hand, and its third variant is +1.0 mm** (§25.15.4).
+- **V2 on the board's land** is new (§25.4): without it a grown pad was seen only as `parity.footprint`.
+
+### 29.3 Acceptance (§25.17 builder B, the process)
+
+| Criterion | Result |
+|---|---|
+| `--fast` ≤ 200 ms per corpus board | 23–105 ms (release, the CLI process whole with its record written, best of nine, interleaved with stage 2's build of the same boards under the machine lock at load 10–11: 21–104 ms); buck kicad-r2 the slowest. This stage's steps cost under 3 ms of it (places 0.3, lens 0.4, land 0.5, measured). |
+| every `known.json` answer within tolerance | all, on the fast tier (`tests/corpus.rs`) |
+| every `expected.verify.json` matches | all twelve; regenerated once (`PCBC_EXPECT=1`) for `parity.pad_gap`: +3 per c3_usb board under `c3_usb.gate.star` (the h2h land's 0.100179, 0.099976, 0.149848 mm), reviewed as that diff; MANIFEST remade |
+| fast catches 100 % of the physics mutations | 90/90 in every seeded variant, every control passing (§25.15.4) |
+| full catches 100 % of all | the 90 physics mutations 90/90 (465 s); the 7 tamper kinds × 12 boards, with and without the seeded violation, 168/168 in `slow.rs`, rerun on this stage's build: the whole slow tier, 13 of 13, 1307 s under the machine lock |
+| no clean control failed | none, fast and full |
+| baseline tests and a real two-commit repository | the seven rule tests with answers by hand, the file and no-repository tests, and `baseline_head_catches_a_regression_and_reports_an_improvement` (exit 1 on the regression, 0 with the improvement although the board still fails) |
+| determinism | `verify_is_deterministic` (full, recordings) and `fast_verify_is_deterministic`, byte for byte but `timing_ms`, and the lens |
+| verdicts differ fast to full only with their cause | `fast_and_full_differ_only_with_their_cause` on the twelve recordings (the examples' specs): 60 differences, every one a net's clearance verdict going from not checked (fast has no KiCad DRC) to checked by KiCad's answers; none by the refill |
+| every code mutant over pcbc-verify caught | §29.4 |
+
+### 29.4 Code mutants
+
+The `mut.py` pattern on a `git archive` copy of `842ee3b` in the session's scratch directory, its own target
+directory, each `cargo test` through `heavy.py`: one edit per mutant, the fast subset first (`pcbc-verify`'s lib,
+`record`, `baseline`, `corpus`, `arbiter`, `width`), then `mutations`, then the CLI's `baseline` and `examples`. 33
+mutants over `pcbc-verify` (and `Measure::worse` in the model): `record` (group order, a breaking measure's side, the
+merge, the sort, the blocker, the text's operator, the summary, a verdict's places, the lens not written), `baseline`
+(`worse`, pass to fail, checked to unchecked, the uuid key, the stripping, warnings as errors, the count, a new passing
+requirement, another build, an unavailable revision), `places` (the legs, the fill), `lens` (the sort, the decimals),
+`parity::land` (the dam, every footprint, the severity), `full` (a difference's cause, fast's unchecked list, places
+after the baseline), `decide`, `verdicts` (the narrowest track, the span's pads) and `width` (`need_of`).
+
+28 were caught on the first run, 26 by the fast subset and 2 (the legs' places, the narrowest track named) only by the
+mutation suite. Five were missed, and each gap is closed by a test, rerun and caught:
+- the count of new error facts (two at the baseline, three now): `a_new_error_fact_is_a_regression`;
+- a new requirement that passes is nothing: `a_removed_requirement_is_a_warning`;
+- `parity.pad_gap`'s severity: `land_gaps_h2h_j1` (the J1 gaps against `padgap.py`'s, the one under the dam an error),
+  and `padgap.shrink` at 0.08 mm asks for the error;
+- `HopWidth.need_of` and `narrowest_at`: the hand-built boards of `tests/width.rs` (1.089579 and 0.781437 mm);
+- `board.lines` written beside the record: `write_rules_leaves_no_drift`.
+
+33 of 33 are caught.
+
+### 29.5 Tests
+
+- Fast tier (`cargo test --workspace`, with the untracked `draw_scale.rs`): 577 passed, 0 failed, 39 ignored. Clippy
+  clean. Slow tier (`-p pcbc-verify --test slow --test mutations -- --ignored --test-threads=1`): 13 passed.
+- New: `tests/record.rs` (8), `tests/baseline.rs` (9), `tests/mutations.rs` (4 fast, 2 slow), `pcbc-cli/tests/baseline.rs`
+  (1), `fast_and_full_differ_only_with_their_cause` in `tests/arbiter.rs`, `land_gaps_h2h_j1` in `tests/corpus.rs`, and
+  in the crates `lengths_are_exact_decimals` and `an_items_coordinates_are_stripped`; `need_of`, `narrowest_at` and
+  `board.lines` asserted in `tests/width.rs` and `write_rules_leaves_no_drift`.
+
+### 29.6 Open
+
+- A zone whose uuid is not a uuid comes back from KiCad's save with a new one, so its refill matches no project zone:
+  full mode then reads that fill as refilled to nothing (`arbiter.fill_stale`) and the verdicts on it have no plane.
+  The arbiter should say that KiCad renamed the zone (builder A's `kicad::fills`).
+- The suite's `under.sw` and `loop.stretch` items name no place (`under::measure` aggregates per net and layer; the loop
+  verdict's measures name no item); their open items fall back to the subject's pads and footprint.
+- A requirement not checked at the baseline that fails now is neither a regression nor a warning (§25.10's rules);
+  the failing verdict is in `open` either way.
+- §25.15.4's c3_usb side-ground variant has no control: no corpus pair passes, and the written control has no side
+  ground.
+- The gate harness (stage 4).

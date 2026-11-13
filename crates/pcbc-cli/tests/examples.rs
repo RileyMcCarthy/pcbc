@@ -128,6 +128,8 @@ fn write_rules_leaves_no_drift() {
     let record: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join(".pcbc/verify/fast.json")).unwrap()).unwrap();
     assert_eq!(record["schema"], "pcbc.verify/1");
     assert_eq!(record["stamp"], after["stamp"]);
+    let lens = std::fs::read_to_string(dir.join(".pcbc/verify/board.lines")).unwrap();
+    assert!(lens.starts_with("# board.lines - the review lens of buck.kicad_pcb") && lens.lines().any(|l| l.starts_with("Footprint(\"U1\"")), "{lens}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

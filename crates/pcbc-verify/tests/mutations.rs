@@ -432,7 +432,8 @@ fn caught(m: &Mutant, v: &Verified) -> Result<(), String> {
     if let Some(code) = m.fact {
         let place = m.place.as_deref().unwrap_or_default();
         let parity = v.facts.iter().any(|f| f.code == code && f.is_error() && f.places.iter().any(|p| p.uuid.as_deref() == Some(place)));
-        let gap = v.facts.iter().any(|f| f.code == "parity.pad_gap" && f.places.iter().any(|p| p.uuid.as_deref() == Some(place)));
+        // At 0.08 mm the gap is under the fab's 0.10 mm mask dam whatever the nets' voltage: an error.
+        let gap = v.facts.iter().any(|f| f.code == "parity.pad_gap" && (m.k < 3 || f.is_error()) && f.places.iter().any(|p| p.uuid.as_deref() == Some(place)));
         return if parity && gap && !v.ok { Ok(()) } else { Err(format!("{code}: {parity}, parity.pad_gap: {gap}, ok: {}", v.ok)) };
     }
     if status(v, &m.req, m.property) != Some(Status::Fail) {

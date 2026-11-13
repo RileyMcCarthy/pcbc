@@ -152,6 +152,8 @@ fn a_track_wide_enough_without_a_plane_passes_by_its_cores() {
     let body = [caps(1.5, false), seg("t", (10.0, 20.0), (30.0, 20.0), 1.2, "F.Cu")].join("\n");
     let h = hop(&body);
     assert_eq!((h.exact, h.raster.is_none(), h.narrowest, h.vias.is_none()), (pcbc_verify::decide::Call::Pass, true, Some(1_200_000), true));
+    assert_eq!(h.narrowest_at.as_deref(), Some("t leg 1"));
+    assert_eq!(h.need_of.iter().map(|(n, w)| (n.as_str(), round6(*w))).collect::<Vec<_>>(), [("t leg 1", BARE)]);
     assert_eq!(h.needs.len(), 1);
     assert_eq!((round6(h.needs[0].need.mm), round6(h.needs[0].need.ipc2152), round6(h.needs[0].need.ipc2221), h.needs[0].plane_mm), (BARE, BARE, PLANE, None));
     let (v, _) = current(&body);
@@ -183,6 +185,7 @@ fn a_plane_under_the_whole_leg_earns_its_credit() {
     let h = hop(&body);
     assert_eq!(h.exact, pcbc_verify::decide::Call::Pass);
     assert_eq!((round6(h.needs[0].need.mm), h.needs[0].plane_mm), (PLANE, Some(1.53)));
+    assert_eq!(h.need_of.iter().map(|(n, w)| (n.as_str(), round6(*w))).collect::<Vec<_>>(), [("t leg 1", PLANE)]);
     let (v, _) = current(&body);
     assert_eq!(v.status, Status::Pass, "{}", v.reason);
     assert!(v.evidence.iter().any(|m| m.name.contains("a plane 1.53 mm under it") && m.name.contains("IPC-2221B governs")), "{:#?}", v.evidence);

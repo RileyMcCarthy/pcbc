@@ -3766,7 +3766,11 @@ boards.
 - for the pair, the Garg–Bahl formula and the field solve from c3_usb-common-mode;
 - exact geometry for pad gaps.
 
-A mutation the oracle does not see as a violation is dropped and logged.
+A mutation the oracle does not see as a violation is dropped and logged. The oracle's verdict on a target is `pass`,
+`violated`, or `undecided` where its own uncertainty straddles the limit (the raster's ±0.02 mm, the loop's interval
+between a perfect plane's image and none, the pair's two methods disagreeing on the band); an undecided target is not
+scored. The loop has no indep-measure number to extend, so its oracle is the partial-inductance sum of the loop's chain
+(§30.2).
 
 **Scoring** (`gate/score.py` → `score.json`), per checker and per kind. Only the requirement properties the oracle
 measures are scored.
@@ -3776,6 +3780,10 @@ measures are scored.
 - `false_alarm`: the oracle says pass and the checker says fail.
 - `unchecked`: not checked, or absent. It is neither caught nor a false pass.
 - Owner-preference hygiene (angles, bend, entry, grid) is reported apart and not counted.
+
+A mutation is applied to every board whose control the oracle passes on the target (the corpus lists of §25.15.4 are the
+Rust suite's), `pair.geom` to the repaired control only; a mutated board is measured on its target alone, a clean one on
+every target.
 
 **The kill rule.** caught_paired(C_pcbc) must be strictly greater than every C_model's, with false_pass(C_pcbc) = 0.
 Agreement tables of pcbc's numbers against the oracle's (span, area, widths, Zdiff) are published beside the score.
@@ -4485,3 +4493,189 @@ first run; the two missed (the sections on `near`, the footprint's margin first)
 Fast tier after the fix (`cargo test --workspace`, with the untracked `draw_scale.rs`): 591 passed, 0 failed, 39
 ignored; clippy clean. The slow tier was not rerun: no verdict's status changed (a measure's `keep` decides no verdict,
 and the land's facts are the same code in both modes).
+
+## 30. pcbc verify, builder B stage 4 as built: the gate harness
+
+Built 2026-11-12 on §25.16 (builder B's fourth stage). The harness lives outside the Rust tree in
+`~/pcbc-wt/gate-2026-11/` (`README.md` there); its dry run's results are in `docs/gate-2026-11/dry-run/`, with a
+`MANIFEST` of the sha-256 of every harness file that ran. §25.16 was fixed as built in the same commit. No design arm
+ran.
+
+### 30.1 What exists, and what of the interrupted attempt was kept
+
+An earlier attempt at this stage was cut off by an app restart; it had committed nothing and left `judge/`, `lib/`,
+`oracle/` and `spec/`. Each part was checked before it was kept.
+
+- **`judge/`, kept.** The h2h judge copied from `h2h-2026-11/h2h/judge/` (the original untouched), with the four fixes
+  (§30.3). Its tests pass as found: `test_fixes.py` 17 of 17, `test_judge.py --quick` 12 of 12, and the full
+  `test_judge.py` (kicad-cli under the lock) 25 of 25.
+- **`spec/`, kept and re-rendered.** `render_spec.py` renders `buck/SPEC.md` and `c3_usb/SPEC.md` (what an arm reads),
+  each board's `netlist.json`, and `gate.json` (the requirements and policies as data) from the gate specs. Re-rendered
+  with `pcbc check --json` from HEAD's release build: every `gate.json` and `netlist.json` byte-identical to the
+  attempt's; the copies in `spec/pcbc/` equal `tests/corpus/h2h-2026-11/`, and the h2h SPEC text equals the h2h's.
+  Two sentences of the SPEC were wrong and are fixed (§30.2).
+- **`lib/`, kept.** The harness's own exact reader (integer nm, byte spans, `apply` for edits) and pad shapes; the
+  generator and the pad-gap oracle are tested through it.
+- **`oracle/`, finished.** `dump.py` (pcbnew refills in memory and dumps every copper outline) and `fd.py` (the field
+  solve) kept; `raster.py` reworked (its painter was right but read as an XOR and took 80 s on a pour, now a scanline
+  fill tested cell for cell against matplotlib's; a barrel outside a cropped grid crashed it); `physics.py` kept with
+  one strip's own impedance added. New: `measure.py`, `inductance.py`, `pair.py`.
+- **New:** `gate/mutate.py`, `gate/controls.py`, `gate/score.py`, `gate/agree.py`, `gate/dryrun.py`,
+  `tests/test_oracle.py`, `tests/test_mutate.py`.
+
+### 30.2 What differs from §25.16, and why
+
+- **The oracle has three answers.** Every measure carries its method's own uncertainty, and a target whose uncertainty
+  straddles its limit is `undecided` and not scored. Without that the oracle would call a 0.781 mm track on 0.781437 mm
+  (pcbc-r2's 5V) by a raster whose stated error is ±0.02 mm.
+- **The loop's oracle is a partial-inductance sum,** since the indep-measure method has no inductance: each net step the
+  raster's shortest route through its copper, each part step a bar between pad centres (the requirement's chain), as
+  flat conductors (Grover's bar, Neumann's integral, the closed forms for parallel filaments and for filaments meeting
+  at a point), each conductor one filament and three across its width; the interval spans both counts, without and
+  with a perfect plane's image. On the corpus the interval's top (one filament, no image) is 0.4 to 7 % above
+  pcbc's upper bound on the boards whose loop is small (kicad-r1, limits-r1, limits-r2) and 17 to 20 % below it on the
+  two pcbc boards, its bottom 1.25 to 1.53 × below pcbc's (§30.5): both put the two pcbc boards highest, and their scales
+  differ by the share each gives the wide pads and the plane.
+- **The pair's two methods disagree at tight gaps:** 1.2 mm strips 0.2 mm apart read 88.02 ohm by Garg and Bahl and
+  79.96 by the field solve (77.40, 78.68, 79.40 ohm at cells of 0.04, 0.02, 0.0125 mm, extrapolated); at 4 mm apart they
+  agree within 1.5 %. A section counts as in band only where both say so, with 1 % at the band's edges; coupled means
+  the odd mode more than the tolerance below one strip's own (Garg and Bahl, 2 % either side undecided); the reference
+  is ground copper under both centre lines on KiCad's refill; side ground within 1 mm takes the field solve at the
+  nearest and farthest gap. The h2h's study was the template; its script was rewritten with copper thickness and side
+  ground.
+- **Where mutations go.** §25.15.4's board lists are the Rust suite's, chosen by pcbc's verdicts. The gate applies each
+  kind to every board whose control the oracle passes on the target (so pcbc's own answer never picks the boards), and
+  `pair.geom` to the repaired control only (its variants are the control rewritten; a general model board has no
+  "twice the width with the gap kept" edit that keeps its connectivity). `neck.narrow` finds its candidates itself
+  (a straight segment with 2 mm outside every pad that is a bridge of its hop, by the harness's own contact test) and
+  narrows to the factor times the width the SPEC asks there, plane credit only where ground copper lies under the whole
+  track on KiCad's refill. The seeds, the sorting and the edits are the Rust suite's.
+- **The dry run's variant** is k = 1 + sha256(board, id, 0) mod 3 per kind and board: one seeded variant each, on every
+  board the kind applies to (§25.17 asks one per kind; this is that, on each board).
+- **A mutated board is measured on its target only;** a clean board and a control on every target.
+- **The repaired controls** are the pair (the Rust suite's `pair_project`, written as KiCad files by `controls.py`) and
+  the six c3_usb boards with the gate's J1 land put in (`mutate.gate_j1`), these scored on J1's land only (their copper
+  no longer meets J1).
+- **C_pcbc on a land** fails it on an error fact of `parity.pad_gap`, `part.pin_spacing` or `part.mask_bridge` naming the
+  part, and passes it otherwise (V2 judges every land); `parity.footprint` (the land is not the library's) is another
+  property and is not scored.
+- **The SPEC, fixed in two places.** It said "pads, vias and pours pass at any width": no source said so, and V4 judges
+  fills and other pads by their width. It now says a station pad's own width is not judged, a via passes at any width
+  (its current is the barrels'), and all other copper is held to the width. It now also states V4's rule at a
+  through-hole station pad: the copper within the neck's 1 mm of it earns the plane's credit when the pour lies under
+  the path's copper just past that 1 mm (the pour's void around the pad is the pad's).
+- **The pad-gap voltage rule needs both voltages.** The first dry run showed three false passes on `padgap.shrink`
+  (§30.5); each was the oracle applying A7 to a pair with one net's voltage unwritten (SW–GND, SW–VIN on U1 at 0.12 mm;
+  VBUS–CC2 on J1 at 0.10), which the SPEC says no pad-gap voltage rule binds. The oracle was wrong, not pcbc; it is
+  fixed with a known answer (GND–SW 0.12 mm with no mask margin passes) and the run repeated.
+
+### 30.3 The four harness fixes, each with an answer by hand (`judge/test_fixes.py`)
+
+1. **The annular ring per axis.** KiCad's gate J1 shield, oval 1.0 × 2.1 mm with an oval slot 0.6 × 1.7: 0.2 mm on each
+   axis (the old `min(size) − max(slot)` read −0.35); oval 1.2 × 2.0 with slot 0.6 × 1.0: 0.3; a round pad 1.8 with a
+   1.4 × 0.6 slot: 0.2; a rect 1.7 × 2.0 with a 1.0 drill and the copper 0.1 off: 0.25; a roundrect 2.0 × 2.0 (r 0.5)
+   with its hole 0.6 off each way: 0.2 − 0.1√2 = 0.058579.
+2. **The pair rule on coupled sections.** Two 1.2 mm strips 0.2 mm apart for 20 mm (IPC-2141A 90.80 ohm, by hand)
+   breaking out 1.0 mm apart (117.11 ohm, coupled but out of band): a 0.9 mm breakout passes (DP 0.9, DN 1.7 mm outside
+   in-band sections against 2 mm, every bit of it neck); a 1.5 mm breakout fails (DN 2.3 mm), its necks 1.0 mm each,
+   reported apart.
+3. **Current width under the SPEC's standard and rise.** 2 A at 10 °C on a 0.9 mm track: the pour under all of it
+   passes (0.781437 mm by IPC-2221B), a pour under half of it fails (1.0896 mm where none lies under, IPC-2152 bare),
+   no pour fails; no stated rise is not measured.
+4. **The datasheet rule under U1.** SW straight through the body: 2.9 mm, fail; 0.05 mm outside it: pass; U1 turned a
+   quarter: 1.34 mm, fail; the hot loop's GND route between U1's pad columns: 1.47 mm under the body (±0.03, the
+   raster's), fail.
+
+### 30.4 The oracle's and the generator's tests (`tests/`)
+
+- `test_oracle.py`, 27 answers: Grover's square of tube (30.649 nH) and ring (58.869 nH, a 128-gon within 0.05 %); two
+  parallel filaments (4.186471 nH); the meeting closed form against Neumann's integral (1e-4 nH); a flat square of
+  0.5 mm strip against Grover with the strip's GMD (3.268 nH: three filaments within 1.5 %, one within 3.5 %); a plane's
+  image lowers it; IPC-2221B and IPC-2152 at 2 A, 10 °C (0.781437, 1.0896, 0.6462 mm) and a 0.3 mm via (0.676 A); the
+  scanline painter cell for cell; strips 0.15 to 1.0 mm at 0 to 90° read within 0.02 mm; span exact on nm; pad gaps with
+  A7 and the mask dam (four cases, one of them GND–SW with SW's voltage unwritten); current pass, violated, undecided and a two-via cut (1.353 A); under 2.9 mm and
+  none; the pair control and `pair.geom`'s three variants on both methods.
+- `test_mutate.py`, 20 answers: the seed is the Rust suite's; span.move reads 6.5, 7, 8 mm back by pad centres;
+  loop.stretch moves C_IN1 by 2 mm and keeps every track end in its pads; under.sw's segment is 4 mm on B.Cu centred on
+  U1; padgap.shrink reads 0.12, 0.10, 0.08 mm back by exact gaps; the gate J1 land's nets and its 0.20 mm GND–VBUS gap;
+  the pair control's 0.2 mm gap; the scorer on a hand-built table (C_pcbc 2 caught paired, a model 1 false pass and 2
+  false alarms, one mutation dropped, the kill rule) and C_pcbc's land answer.
+
+### 30.5 The dry run
+
+`gate/dryrun.py` with `pcbc verify` full (the release build of HEAD `7f45f17`, KiCad 10.0.6) on the twelve clean
+corpus boards (buck under `buck.gate.star`, c3_usb under `c3_usb.gate-h2h-land.star`), the repaired controls (the pair
+control; the six c3_usb boards with the gate's J1 under `c3_usb.gate.star`), and one seeded variant of each kind on
+every board its control passes: 53 verify runs, 34 mutated boards, 15 minutes, every verify, dump and kicad-cli call
+under the lock (verify 4.2 s median, 13.5 s at most; dump 0.9 s; oracle 1.2 s median, 15.5 s at most).
+
+| Kind | Mutated | The oracle's violation | caught_paired | Dropped (oracle: not a violation / undecided) | Clean and control targets judged | false_pass | false_alarm | unchecked |
+|---|---|---|---|---|---|---|---|---|
+| span | 4 | 4 | 4 | 0 | 6 | 0 | 0 | 0 |
+| current | 12 | 7 | 7 | 2 / 3 | 26 | 0 | 0 | 0 |
+| inductance | 4 | 3 | 2 | 0 / 1 | 5 | 0 | 0 | 2 |
+| under | 1 | 1 | 1 | 0 | 12 | 0 | 0 | 0 |
+| impedance | 1 | 1 | 1 | 0 | 7 | 0 | 0 | 0 |
+| pad_gap | 12 | 8 | 8 | 3 / 1 | 192 | 0 | 0 | 0 |
+| **all** | **34** | **24** | **23** | **10** | **248** | **0** | **0** | **2** |
+
+- **C_pcbc: zero false passes and zero false alarms** over 277 judged targets (the clean boards' and controls' 248, the
+  mutants' 29: 24 violations and 5 the oracle passes). Five clean targets are undecided and not scored: SW's
+  current on buck limits-r1, limits-r2 and pcbc-r2, pcbc-r2's 5V, and pcbc-r1's loop. The kill rule is not decided: no C_model ran.
+- **The one scored mutant not caught** is buck kicad-r2's `loop.stretch` (C_IN1 3 mm out, the oracle [3.39, 4.55] nH):
+  pcbc withholds kicad-r2's loop on control and mutant alike (`loop.withheld`, 17.0 % of its return over no plane
+  copper, §25.8), so it is unchecked, not a false pass.
+- **Dropped, each logged:** three `padgap.shrink` at 0.12 mm on U1, where the grown pad (SW, or EN–BOOT) meets nets whose
+  voltage is unwritten and the dam stays 0.12 mm (no rule breaks: pcbc warns `parity.pad_gap`, the fab's 0.15 mm, and
+  passes; so does the oracle); two `neck.narrow` at 0.9 × on buck (0.487 and 0.981 mm, inside the raster's ±0.02 mm of
+  the need, the oracle passes them); three at 0.5 A on c3_usb (0.104 and 0.087 mm against 0.1155 mm: inside the
+  raster's error, undecided); `loop.stretch` k = 1 on limits-r1 ([2.03, 2.78] nH straddles 2.37); J1.B5 at 0.10 mm to
+  VBUS (CC2 unwritten: the dam equals 0.10 mm exactly, at the oracle's 1e-6 mm edge).
+- **The first run** (`score-first-run.json`) had three false passes; all three were the oracle's error (§30.2), none
+  pcbc's.
+- **Not applied** (the oracle's control does not pass): `under.sw` on kicad-r1, limits-r1, limits-r2, pcbc-r1 and pcbc-r2
+  (SW already under U1, as pcbc says: F P F F F F); `span.move` on pcbc-r1 and pcbc-r2 (7.30 and 7.50 mm);
+  `loop.stretch` on pcbc-r1 (undecided, [2.25, 2.75] nH) and pcbc-r2 (violated).
+- **Agreement** (`agree.md`, the clean boards): spans equal to 1 µm on all six buck boards; SW's centre line under U1 to 1 µm
+  (1.814, 1.830, 1.888 mm on kicad-r1, limits-r1, limits-r2), the hot loop's route under it on pcbc-r1 and pcbc-r2 as
+  2.968 and 2.926 mm by pcbc's chain and 2.354 and 2.444 mm by the raster's shortest route (two routes, one verdict) and the antenna fills (1.98 mm² on each layer of c3_usb
+  limits-r1, 1.32 mm² on pcbc-r2's B.Cu); every current verdict the oracle decides equals pcbc's (buck SW: pcbc F F P P P
+  F, the oracle violated, violated, undecided, undecided, pass, undecided; 5V and VIN pass on all but pcbc-r2's 5V,
+  0.781 against 0.781437 mm, undecided); the pair fails on all six by both (pcbc 11.8 to 21.6 mm out of the band, the
+  oracle's intervals 10.0 to 24.9 mm, each above 2 mm); the hot loop: pcbc's upper bound 2.134, withheld, 1.979, 2.024,
+  3.442, 3.551 nH against the oracle's [1.674, 2.143], [1.664, 2.055], [1.578, 2.115], [1.423, 2.158], [2.253, 2.746],
+  [2.681, 2.947] nH (areas 3.02, 2.85, 2.85, 2.96, 4.02, 3.93 mm², pcbc's chain 3.04, 3.15, 2.85, 2.95, 5.10, 5.58).
+- **The judge and the SPEC:** J1's land fails on all six c3_usb boards by both (0.100179 and 0.099976 mm GND–VBUS at
+  5 V); every other land passes by both.
+
+**Acceptance (§25.17, builder B, the gate):**
+
+| Criterion | Result |
+|---|---|
+| the four harness fixes, each with a hand-computed answer | `judge/test_fixes.py` 17 of 17 (§30.3); the judge's own KATs 12 of 12 quick, 25 of 25 full |
+| the gate SPEC rendered for buck and c3_usb, every unstated item resolved or defaulted visibly | `spec/buck/SPEC.md`, `spec/c3_usb/SPEC.md`: rise, standard, plane credit (with the through-hole void), necks, vias, station order, pad gaps, fiducials, hygiene, the hot-loop budget, the Under rules, the pair's numbers, J1's land, U1.49, and what stays the arm's |
+| the oracle (never pcbc's code), the repaired controls, the generator, the scorer | §30.1, §30.4 |
+| a dry run on the twelve clean boards and one seeded variant per kind: no false pass for C_pcbc | 0 false passes, 0 false alarms, 23 of 24 caught paired (the 24th unchecked) |
+
+### 30.6 Open
+
+- **c3_usb under the gate spec can never be `ok`.** `pcbc check` of `c3_usb.gate.star` holds two errors, and `pcbc verify`
+  carries them into every run: `pair.no_gap` (the Pair states no `gap_mm=`, and the frozen profile publishes no
+  90 ohm row: compile's guidance, but an error in verify too) and `part.registration` (the gate's J1 is KiCad's land,
+  not the one JLC registers for C165948). Measured on c3_usb limits-r2: both facts, as errors, in fast verify's record.
+  Arm (iii) is done only when verify is `ok`, so on c3_usb it cannot finish, and arm (v) follows (iii). This must be
+  decided before the experiment launches (the pair's gap stays the arm's under §25.16, so the first is pcbc's to
+  settle in verify; the second is the owner's: drop the LCSC number from the gate J1, or register its rotation).
+- **SW's voltage is unwritten,** so no pad-gap voltage rule binds a pad on SW: 0.12 mm between U1's SW and VIN pads
+  passes both checkers. SW swings to 12 V; the SPEC could state it (§25.20, the owner's).
+- **The oracle's resolution drops mutants.** 0.5 A paths need 0.1155 mm, and 0.9 × that is inside the raster's
+  ±0.02 mm; a 1 mm `loop.stretch` lands inside the loop's interval. More variants per kind, or k fixed to the larger
+  edits, would score more of them; §25.16's ~380 mutated boards will lose the same share.
+- **The pair's methods disagree by up to 9 %** at the corpus's tight gaps (§30.2); with no openEMS on this machine there
+  is no third method to say which. Every section where it matters is `undecided` (counted both ways).
+- **The loop's oracle has no measured reference:** its formulas are checked against Grover's closed forms, not a field
+  solver; pcbc's own +12 to +19 % against openEMS is the only link to one.
+- **Not built here:** the arms, C_model (the model-written checkers and their adapter: `score.py` reads any checker as
+  `{"id|property": pass | fail | unchecked}`), and the runs of §25.16's full scale (all kinds × three variants on the
+  arm outputs). `pair.geom` has no edit for a general board.
+- **The harness is not under version control;** the dry run's `MANIFEST` pins the sha-256 of every file that ran.

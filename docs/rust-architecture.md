@@ -4440,3 +4440,48 @@ mutation suite. Five were missed, and each gap is closed by a test, rerun and ca
 - §25.15.4's c3_usb side-ground variant has no control: no corpus pair passes, and the written control has no side
   ground.
 - The gate harness (stage 4).
+
+### 29.7 The independent check, and what it changed
+
+The check ran 15 code mutants of its own: 13 got through, and it found a false regression and six smaller gaps. Each
+defect was reproduced first on `ce95da3` (a `git archive` copy with the reproduction tests: all four failed), then fixed
+with a test that fails before and passes after; §25.4, §25.10, §25.11, §25.15.4 and §25.17 were fixed in the same
+commit.
+- **A fiducial added was a regression.** The count fact stood on the board and its fiducials, and the key is the
+  places' uuids, so each fiducial added made a "new" fact. The count now stands on the board alone and names the
+  fiducials in its message (`a_fiducial_added_is_no_regression`, the checker's own case: c3_usb pcbc-r2 with FID1
+  removed at the baseline; the two regressions left are FID1's own faults). A scan of the twelve records found no
+  other error fact on a set that grows with the board (the facts on more than two uuids are U1.49's nine pads).
+- **A pair section moving inside its band was a regression.** `Keep::Near` held no band. A section now keeps
+  `Within { lo, hi }`, the Pair's band around its target, and `Measure::past` (0 on its side or in its band) decides
+  both `worse` and what breaks a limit (`past_and_worse_by_hand`, `pair_sections_keep_their_band`). `Near` stays for
+  compile's width for an impedance, a target with no band.
+- **Not checked → fail is decided:** `baseline.newly_judged_fails` (W), as a new requirement that fails; a baseline
+  whose board does not read judged nothing.
+- **The land's mask dam read only the pads' own margins.** It now reads KiCad's order, pad, then footprint, then the
+  board's `pad_to_mask_clearance` (`KicadBoard::mask_margin`, shared with the fiducial check); buck kicad-r1 and
+  kicad-r2 set 0.05 mm on the board (`land_dam_reads_the_boards_mask_expansion`).
+- **A fact's key holds its places' layers**, so a zone's fill on F.Cu is not its fill on B.Cu. A fill's islands stay
+  counted under one key: a refill renumbers them, so one sliver fixed and another found on the same fill is no
+  change.
+- **The fail-closed paths are tested in process and through the CLI.** `Verified::fails` is the exit's answer and
+  `Baseline::named` reads `--baseline`; the record's `baseline` holds the run's `mode` and has one shape when not
+  available. `a_revision_is_verified_in_the_same_mode_and_inside_its_repository` (fast and full without KiCad, a
+  project outside the repository, a revision that does not exist) and `the_gate_fails_closed_and_takes_a_file` (no
+  repository, a bad revision, a record file, the text summary).
+- **The mutation suite** asserts neck.narrow's 27 exactly, and checks each narrowed segment against IPC-2221B's
+  outer-conductor fit computed in the test (to 5 nm; the fit pinned first at 2 A, 10 °C: 0.781437 mm), not against
+  `need_of`. The IPC-2141A values are recomputed and pinned (90.80, 102.24, 144.88, 63.16, 121.87 ohm).
+- **§25.17's fast/full line** now says what §25.10 says: every difference listed with its cause.
+
+Code mutants, rerun on a `git archive` copy of the fix (`mut.py` in the session's scratch, its own target): the
+checker's 15, adapted to the fixed code, and 13 new ones over the fixes (`past` at equal values, the band unclamped,
+`breaks` ignoring a band, the sections back on `near`, the text's band, the board's mask fallback dropped, the
+footprint's margin before the pad's, the count on its fiducials, the key without its layer, not checked → fail
+silent, the baseline's mode fixed, the short unavailable record, `fails` ignoring `ok`). 26 of 28 were caught on the
+first run; the two missed (the sections on `near`, the footprint's margin first) are now caught by
+`pair_sections_keep_their_band` and the pad-margin case of `land_dam_reads_the_boards_mask_expansion`. 28 of 28.
+
+Fast tier after the fix (`cargo test --workspace`, with the untracked `draw_scale.rs`): 591 passed, 0 failed, 39
+ignored; clippy clean. The slow tier was not rerun: no verdict's status changed (a measure's `keep` decides no verdict,
+and the land's facts are the same code in both modes).

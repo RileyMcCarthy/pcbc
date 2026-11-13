@@ -97,6 +97,37 @@ fn land_dam_reads_the_boards_mask_expansion() {
     let own = format!("{}\t(solder_mask_margin 0)\n\t{}", &board[..end], &board[end..]);
     let back = pair(&own);
     assert_eq!(back.severity, pcbc_model::Severity::Warning, "{back:#?}");
+    // A pad's own margin comes before its footprint's: 0.03 mm on both pads of the pair, under J1's 0, is the error again.
+    let k = pcbc_kicad::pcb::read(&own, "c3_usb.kicad_pcb").unwrap();
+    let j1 = k.footprints.iter().find(|f| f.reference == "J1").unwrap();
+    let mut ends: Vec<usize> = j1.pads.iter().filter(|p| back.items.contains(&format!("J1.{}", p.geom.number))).map(|p| p.loc.bytes.end - 1).collect();
+    assert_eq!(ends.len(), 2, "{:?}", back.items);
+    ends.sort_unstable();
+    let mut padded = own.clone();
+    for end in ends.into_iter().rev() {
+        assert_eq!(&padded[end..=end], ")");
+        padded.insert_str(end, " (solder_mask_margin 0.03)");
+    }
+    let mine = pair(&padded);
+    assert!(mine.is_error() && mine.message.contains("its mask dam 0.089848 mm"), "{mine:#?}");
+}
+
+/// A pair section's impedance keeps the Pair's band, not only its target: on every c3_usb board under the gate the
+/// impedance verdict's section measures keep 90 ohm ±15 % (76.5–103.5 ohm), so a section that moves inside the band is
+/// no regression (§25.10).
+#[test]
+fn pair_sections_keep_their_band() {
+    let mut sections = 0;
+    for arm in ARMS {
+        let v = pcbc_verify::verify(&root().join("c3_usb.gate.star"), &root().join(format!("c3_usb/{arm}")), pcbc_verify::Judged::Fast, &pcbc_verify::Options { keep_run: None, version: "0.1.0".into(), build: "test".into(), baseline: None });
+        let z = v.verdicts.iter().find(|x| x.req == "Pair(USB_DP/USB_DN)" && x.property == pcbc_model::Property::Impedance).unwrap();
+        for m in z.evidence.iter().filter(|m| m.name.starts_with("section ")) {
+            let Some(pcbc_model::Keep::Within { lo, hi }) = m.keep else { panic!("{arm}: {m:?}") };
+            assert!((lo - 76.5).abs() < 1e-9 && (hi - 103.5).abs() < 1e-9 && m.limit.unwrap().value == 90.0, "{arm}: {m:?}");
+            sections += 1;
+        }
+    }
+    assert!(sections >= 6, "{sections}");
 }
 
 /// The base specs load with no load fact: every statement the SPEC writes is one pcbc reads.

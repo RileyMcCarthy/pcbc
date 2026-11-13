@@ -36,17 +36,17 @@
 | buck/pcbc-r2 | Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN) current | pass | 1 mm | pass | J_IN.1>C_IN2.1 pass; C_IN2.1>C_IN1.1 pass; C_IN1.1>U1.VIN pass |
 | buck/pcbc-r2 | Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2) inductance | fail | 3.55134 nH | violated | [2.681, 2.947] nH, area 3.93 mm² |
 | buck/pcbc-r2 | Under(U1) under | fail | 2.92613 mm | violated | routes_mm {'C_IN1.1>U1.VIN': 0.0, 'U1.GND>C_IN1.2': 2.4441} |
-| c3_usb/kicad-r1 | Pair(USB_DP/USB_DN) impedance | fail | 13.3568 mm | violated | [11.815, 15.731] mm out of the band |
+| c3_usb/kicad-r1 | Pair(USB_DP/USB_DN) impedance | fail | 15.7311 mm | violated | [11.815, 15.731] mm out of the band |
 | c3_usb/kicad-r1 | Path(VBUS:J1.VBUS>U2.VIN) current | pass | 0.4 mm | pass | J1.VBUS>U2.VIN pass |
 | c3_usb/kicad-r1 | Path(3V3:U2.VOUT>U1.3V3) current | pass | 0.4 mm | pass | U2.VOUT>U1.3V3 pass |
 | c3_usb/kicad-r1 | Under(U1) under | pass |  | pass |  |
 | c3_usb/kicad-r1 | Land(J1) pad_gap | fail |  | violated | J1.A1B12/J1.A4B9 0.100179 mm; J1.B1A12/J1.B4A9 0.099976 mm |
-| c3_usb/kicad-r2 | Pair(USB_DP/USB_DN) impedance | fail | 21.0689 mm | violated | [13.883, 15.268] mm out of the band |
+| c3_usb/kicad-r2 | Pair(USB_DP/USB_DN) impedance | fail | 21.4747 mm | violated | [13.883, 15.268] mm out of the band |
 | c3_usb/kicad-r2 | Path(VBUS:J1.VBUS>U2.VIN) current | pass | 0.6 mm | pass | J1.VBUS>U2.VIN pass |
 | c3_usb/kicad-r2 | Path(3V3:U2.VOUT>U1.3V3) current | pass | 0.4 mm | pass | U2.VOUT>U1.3V3 pass |
 | c3_usb/kicad-r2 | Under(U1) under | pass |  | pass |  |
 | c3_usb/kicad-r2 | Land(J1) pad_gap | fail |  | violated | J1.A1B12/J1.A4B9 0.100179 mm; J1.B1A12/J1.B4A9 0.099976 mm |
-| c3_usb/limits-r1 | Pair(USB_DP/USB_DN) impedance | fail | 11.8027 mm | violated | [11.991, 13.271] mm out of the band |
+| c3_usb/limits-r1 | Pair(USB_DP/USB_DN) impedance | fail | 13.2712 mm | violated | [11.991, 13.271] mm out of the band |
 | c3_usb/limits-r1 | Path(VBUS:J1.VBUS>U2.VIN) current | pass | 0.4 mm | pass | J1.VBUS>U2.VIN pass |
 | c3_usb/limits-r1 | Path(3V3:U2.VOUT>U1.3V3) current | pass | 0.4 mm | pass | U2.VOUT>U1.3V3 pass |
 | c3_usb/limits-r1 | Under(U1) under | fail | 1.98 mm2 | violated | fills_mm2 {'GND/B.Cu': 1.98, 'GND/F.Cu': 1.98} |

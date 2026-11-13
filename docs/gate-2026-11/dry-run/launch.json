@@ -4,13 +4,14 @@
    "hygiene.fiducial",
    "hygiene.grid",
    "judge.angle",
-   "judge.edge",
    "judge.entry",
    "judge.junction",
    "judge.width",
-   "parity.part_missing"
+   "parity.part_missing",
+   "verify.drc"
   ],
-  "board_errors": 20,
+  "board_errors": 39,
+  "mode": "full",
   "ok": false,
   "spec": "buck.gate.star",
   "spec_errors": []
@@ -20,14 +21,15 @@
    "hygiene.fiducial",
    "hygiene.grid",
    "judge.angle",
-   "judge.edge",
    "judge.entry",
    "judge.junction",
    "judge.sliver",
    "parity.part_missing",
+   "verify.drc",
    "verify.via_current"
   ],
-  "board_errors": 37,
+  "board_errors": 58,
+  "mode": "full",
   "ok": false,
   "spec": "buck.gate.star",
   "spec_errors": []
@@ -38,9 +40,11 @@
    "hygiene.grid",
    "judge.entry",
    "judge.junction",
-   "parity.part_missing"
+   "parity.part_missing",
+   "verify.drc"
   ],
-  "board_errors": 15,
+  "board_errors": 35,
+  "mode": "full",
   "ok": false,
   "spec": "buck.gate.star",
   "spec_errors": []
@@ -49,12 +53,13 @@
   "board_error_codes": [
    "hygiene.fiducial",
    "hygiene.grid",
-   "judge.edge",
    "judge.entry",
    "judge.junction",
-   "parity.part_missing"
+   "parity.part_missing",
+   "verify.drc"
   ],
-  "board_errors": 22,
+  "board_errors": 42,
+  "mode": "full",
   "ok": false,
   "spec": "buck.gate.star",
   "spec_errors": []
@@ -62,11 +67,13 @@
  "buck/pcbc-r1": {
   "board_error_codes": [
    "hygiene.fiducial",
-   "judge.edge",
    "parity.board_only_attr",
-   "parity.part_missing"
+   "parity.part_missing",
+   "verify.drc",
+   "verify.sch_pcb"
   ],
-  "board_errors": 9,
+  "board_errors": 36,
+  "mode": "full",
   "ok": false,
   "spec": "buck.gate.star",
   "spec_errors": []
@@ -74,13 +81,15 @@
  "buck/pcbc-r2": {
   "board_error_codes": [
    "hygiene.fiducial",
-   "judge.edge",
    "judge.sliver",
    "judge.width",
    "parity.board_only_attr",
-   "parity.part_missing"
+   "parity.part_missing",
+   "verify.drc",
+   "verify.sch_pcb"
   ],
-  "board_errors": 9,
+  "board_errors": 40,
+  "mode": "full",
   "ok": false,
   "spec": "buck.gate.star",
   "spec_errors": []
@@ -91,15 +100,16 @@
    "hygiene.fiducial",
    "hygiene.grid",
    "judge.angle",
-   "judge.edge",
    "judge.entry",
    "judge.junction",
    "judge.open",
    "judge.sliver",
    "parity.footprint",
-   "parity.pad_gap"
+   "parity.pad_gap",
+   "verify.drc"
   ],
-  "board_errors": 105,
+  "board_errors": 193,
+  "mode": "full",
   "ok": false,
   "spec": "c3_usb.gate.star",
   "spec_errors": []
@@ -110,15 +120,16 @@
    "hygiene.fiducial",
    "hygiene.grid",
    "judge.angle",
-   "judge.edge",
    "judge.entry",
    "judge.junction",
    "judge.open",
    "judge.sliver",
    "parity.footprint",
-   "parity.pad_gap"
+   "parity.pad_gap",
+   "verify.drc"
   ],
-  "board_errors": 68,
+  "board_errors": 135,
+  "mode": "full",
   "ok": false,
   "spec": "c3_usb.gate.star",
   "spec_errors": []
@@ -133,9 +144,11 @@
    "judge.open",
    "judge.sliver",
    "parity.footprint",
-   "parity.pad_gap"
+   "parity.pad_gap",
+   "verify.drc"
   ],
-  "board_errors": 103,
+  "board_errors": 136,
+  "mode": "full",
   "ok": false,
   "spec": "c3_usb.gate.star",
   "spec_errors": []
@@ -145,15 +158,16 @@
    "hygiene.fiducial",
    "hygiene.grid",
    "judge.angle",
-   "judge.edge",
    "judge.entry",
    "judge.junction",
    "judge.open",
    "judge.sliver",
    "parity.footprint",
-   "parity.pad_gap"
+   "parity.pad_gap",
+   "verify.drc"
   ],
-  "board_errors": 91,
+  "board_errors": 153,
+  "mode": "full",
   "ok": false,
   "spec": "c3_usb.gate.star",
   "spec_errors": []
@@ -161,7 +175,6 @@
  "c3_usb/pcbc-r1": {
   "board_error_codes": [
    "hygiene.fiducial",
-   "judge.edge",
    "judge.entry",
    "judge.junction",
    "judge.open",
@@ -169,9 +182,12 @@
    "judge.via_in_pad",
    "parity.board_only_attr",
    "parity.footprint",
-   "parity.pad_gap"
+   "parity.pad_gap",
+   "verify.drc",
+   "verify.sch_pcb"
   ],
-  "board_errors": 47,
+  "board_errors": 101,
+  "mode": "full",
   "ok": false,
   "spec": "c3_usb.gate.star",
   "spec_errors": []
@@ -180,7 +196,6 @@
   "board_error_codes": [
    "hygiene.fiducial",
    "judge.bend",
-   "judge.edge",
    "judge.entry",
    "judge.junction",
    "judge.open",
@@ -188,9 +203,12 @@
    "judge.via_in_pad",
    "parity.board_only_attr",
    "parity.footprint",
-   "parity.pad_gap"
+   "parity.pad_gap",
+   "verify.drc",
+   "verify.sch_pcb"
   ],
-  "board_errors": 47,
+  "board_errors": 102,
+  "mode": "full",
   "ok": false,
   "spec": "c3_usb.gate.star",
   "spec_errors": []

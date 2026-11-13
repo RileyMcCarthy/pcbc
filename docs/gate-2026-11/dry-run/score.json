@@ -139,18 +139,18 @@
  "schema": "gate.score/1",
  "timing_s": {
   "dump_s": {
-   "max": 2.99,
-   "median": 0.48,
+   "max": 0.57,
+   "median": 0.46,
    "n": 53
   },
   "oracle_s": {
-   "max": 63.7,
-   "median": 0.79,
+   "max": 47.78,
+   "median": 0.66,
    "n": 53
   },
   "verify_s": {
-   "max": 3.11,
-   "median": 2.46,
+   "max": 2.65,
+   "median": 2.29,
    "n": 53
   }
  },

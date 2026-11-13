@@ -2,9 +2,9 @@
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./gate/__init__.py
 061504d42a28a13737a066841fe2f2d8f8ce7d3fbc4aa79f588eba74810f7ee7  ./gate/agree.py
 41d4c5577bed3b41756848cf9178f98a0ff4a616b77b93a6ac4c14eb7f0c2be7  ./gate/controls.py
-902c118da842b4ec1aee505663d4c5b871d36a3f56682d5f2d1148c9b06011d1  ./gate/dryrun.py
+9dfea5305a055d5f748055f8c7de2e95acc9fc18641a4560367b92b5eb50c356  ./gate/dryrun.py
 2557b49a01b502f61f33caa38113f00abbf5a42eeac2170cd8ac4aacbb96eb1f  ./gate/mutate.py
-fd37e0527e541d480da7841f511e4158abbcbcb058c53688fc9268e9dd3e3dbc  ./gate/score.py
+1a8c9aa1fd25a65330ad90ba6c0be0bb0a24172ac306a66a5d76fbc647da3e7f  ./gate/score.py
 7cd551f6e50c2b1905462ccb2e19dbad1c047e6e512f8f894a974dec9205846b  ./judge/README.md
 39a31fbb3d4ca85095bf5db687f516e95d0bda48b27700ceb7d5dc6492e71c72  ./judge/judge.py
 21add729fc1c3b1b61b57d9e14a28f67cc846dd6efffa611c3ddc64233b14e3c  ./judge/judgelib/board.py
@@ -34,12 +34,12 @@ b5ff72e9d3a38555b5a92b65ea3362c41dadf297e718578160286ab47600b8c1  ./oracle/pair.
 3a40f5ce9736da8119cb81c9bcda9770b82c5bfae7e1166dce073ce843b00550  ./oracle/raster.py
 3c89394e6a5c7664f5ec2ff54b680dc5f351267e3e82f32b97866f86fa5bdf7c  ./spec/buck-h2h/gate.json
 035140530f849a64ce0c22ab1c6ccaed78d27cb87e77fe9ac769f9a4998985a7  ./spec/buck-h2h/netlist.json
-8dc0fb5e156d05f85af66792e5ad82417fb9c76d677a00be732a43def6878406  ./spec/buck/SPEC.md
+ad45ea10c190f41f0aa028a883c2874caead61061524726d3bbd61326472f1f2  ./spec/buck/SPEC.md
 e9e5100fa8d4959332f957aa74d2de66e42a604341ed66cd703d04b5854b7bf9  ./spec/buck/gate.json
 79eaeb71c0a3a66b54049664a86b8fef9cd250af9d3749d2df221f48cfd86de3  ./spec/buck/netlist.json
 462ddbfbb07b57b13cca1ff6ff8eadf1e7283bc2824b5c9cfaa593083e1e63c7  ./spec/c3_usb-h2h-land/gate.json
 ed1465c9fb04a4258c32d5587c2f992bd2733c67fd7d4cea84330fc6e4ae65c7  ./spec/c3_usb-h2h-land/netlist.json
-5a71660ba964c183447abd7b7936d15851b17cae0d5e38a4071d2c3a322c249a  ./spec/c3_usb/SPEC.md
+99c642438e9982d8b0c202d0cd0288023cc426e8f828273a0c244d9138d33c4e  ./spec/c3_usb/SPEC.md
 471187df99a07fff677c9bd97f54fd85a634fcb9f6f429fef23042b3c5926baf  ./spec/c3_usb/gate.json
 2caa518b442e809cd94fd76c7cd4972134ace64761d39c0cfc8935f63cc70bdb  ./spec/c3_usb/netlist.json
 c454e53ce2e9e8eaad8ae24ed0a9efdec82b44206e38eda0df434ef3fe0fa3ae  ./spec/h2h/SPEC-buck.md
@@ -85,7 +85,7 @@ d24fc396b98fa262d6010f2ad81156242d03adfd5f80dfb1eff19093e59bc2ea  ./spec/pcbc/co
 4db26793c8fdf097ed54d8abcbe7cb9c17465693fce89c68ef8eed233b6dd406  ./spec/pcbc/components/UMW/USBLC6-2SC6/USBLC6-2SC6.kicad_sym
 0acdb07c63f17ecfd5c428eb96ad436f8c13cb14df49bb3d9a15b555ebf23117  ./spec/pcbc/components/UMW/USBLC6-2SC6/part.star
 2681209dcd6ec648498f8429f71ecedf0df78af2f3bb624e1e45eb6b994bcade  ./spec/pcbc/h2h_2026_11.star
-e6eac12425102f323cc867661d70b3de3cffed10aa19168881215d5e55616d28  ./spec/render_spec.py
-b7afc511ab0c68c637ce26f42517488336e7b4aa7874f03019c49777e71df9dc  ./tests/test_mutate.py
+0d9b130a9455f53a3e6a0a9c79e03bc4d6f99060700d0ca525a0177266b2c05b  ./spec/render_spec.py
+36db9ec7f1c0da1b2f1ba80f7733da20e67abb48f1d17c6125c1289c5e0c393b  ./tests/test_mutate.py
 2771288103a7f25b0a589eca0fd1fbd6c691051c62c434dd67ab5ed76fb21b89  ./tests/test_oracle.py
 1bbd11a8ddd60f513e968ae848d251220a921cf86a7ac5234385ce0be7bf2a28  ./tests/test_spec.py

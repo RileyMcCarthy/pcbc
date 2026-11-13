@@ -2933,7 +2933,7 @@ boot-cap branch, which is on the SW net, runs 1.814 mm under U1's body.
 | Pair impedance, `uncoupled_mm` = 2 | **F** | **F** | **F** | **F** | **F** | **F** (every board runs 7.64–8.56 mm of a member's copper, its stubs counted, outside any section; on its own kicad-r2's main run straddles the band and limits-r2's is in it, §28.2) |
 | Pair copper (the larger member's, stubs counted) outside any section / outside the surely coupled ones, mm | 8.226 / 15.731 | 7.893 / 21.475 | 8.496 / 15.771 | 7.641 / 25.614 | 8.563 / 16.250 | 8.466 / 21.644 |
 | Pair length mismatch mm, Path copper (the h2h's, stubs counted) | 0.077 (1.351) | 1.574 (0.406) | 0.346 (1.468) | 1.066 (0.075) | 2.688 (1.408) | 3.432 (1.928) |
-| Pair skew against 3.577 ps | P 0.464 | **F** 9.138 | P 1.957 | **F** 6.191 | **F** 15.462 | **F** 19.743 |
+| Pair skew against 3.577 ps | P 0.468 | **F** 9.139 | P 1.951 | **F** 6.190 | **F** 15.462 | **F** 19.743 |
 | Angles | F 9 (6 + 3 near-misses) | F 3 | F 14 (10 + 4) | F 8 (6 + 2) | P | P |
 | Grid | F 11/19 | F 8/19 | F 6/21 | F 4/22 | P | P |
 | Fiducials: count (least centre-to-edge mm) | **0** | **0** | **2** | 3 (3.5) | **2** | **1** |
@@ -4823,3 +4823,148 @@ after; §25.10, §25.14.1, §25.16 and §25.20 (questions 8 and 26) were fixed i
   asserted answers were right.
 - **The scorer:** a checker with no answer on a board is unchecked there (the old scorer raised `KeyError`), and
   C_pcbc's land is unchecked where a voltage or clearance was not derived (two hand cases in `test_mutate.py`).
+
+## 31. Refutation round 6 (verify v1), as fixed
+
+Four refuters checked HEAD `4216b5e`: an oracle written from scratch over the twelve corpus boards and three specs
+(`verify-scratch/oracle-refuter/`), a false-pass hunt by board mutation (`refute-falsepass/`), a design-quality reading
+(`refuter-design-quality/`) and the gate's readiness (`refuter-gate-readiness/`). Each finding below was reproduced on
+`4216b5e` first, then fixed with a test that fails there and passes now, or kept with its reason. §25.3, §25.4, §25.6,
+§25.8, §25.8.1, §25.9.2, §25.9.3, §25.11, §25.15.1, §25.16, §25.18, §25.20 (questions 27-29), §20, §26.2, §26.5, §27.4,
+§29.1 and §29.5 were fixed in the same commit (`285faef`). The gate-readiness lens's own text reached this round cut
+short; its findings are read from its reproductions (`repro/kill_cross_circuit.py`, `repro/kill_miskeyed.py`) and its
+full-mode launch runs (`launchfull/`).
+
+### 31.1 Fixed
+
+**Blockers.**
+- **`judge.edge` measured from the outline's stroke edge; KiCad and the fab measure from its centre line.** KiCad
+  10.0.6's DRC on buck pcbc-r1's refill under an edge rule of 0.31 mm reads "actual 0.3005 mm" for both GND fills, and
+  the fills' vertices are 0.3005 mm from the outline's centre line (checked here by a separate script on the kept
+  board); pcbc said 0.2755 mm and failed eleven of twelve boards in full mode, KiCad's own refill under pcbc's own
+  rules included. The outline is now its centre lines (`board::Edge`, an arc's chords swept by their sagitta only);
+  the placer's half-stroke margins went with the claim (§20's bullet, `OUTLINE_STROKE` now only the width pcbc draws),
+  and the examples' goldens moved by 25 µm. KAT `the_edge_is_the_outlines_centre_line_not_its_stroke` (a fill
+  0.2005 mm inside a 0.1 mm stroke's line clears 0.2 mm; one 0.1995 mm inside fails at exactly 0.1995 mm);
+  `the_edge_is_measured_to_an_arc_outline` now 0.074517 mm. §26.5's 0.1505 mm "arc chords" item was this half stroke.
+  On the corpus, `judge.edge` is gone from every board in both modes.
+- **V8 did not count a pair member's stubs.** A 10 mm or 35 mm dangling USB_DP stub passed impedance and uncoupled;
+  the gate's oracle calls both violated. The uncoupled length is now the larger member's copper, its stubs included,
+  outside its sections, and the impedance verdict's length out of the band starts from it
+  (`a_pair_members_stub_is_uncoupled_and_other_copper_is_not_measured`: 10.000 mm, fail; the refuter's two cases fail
+  at 10 and 35 mm). The corpus's pair copper outside any section is now 8.226, 7.893, 8.496, 7.641, 8.563 and 8.466 mm
+  (`pair_h2h`); every pair verdict keeps its status.
+- **The kill rule pooled the circuits** (gate readiness): a buck-only model catching 3 against C_pcbc's 2 on buck lost
+  to C_pcbc's 5 pooled with c3_usb, a circuit it never saw. `gate/score.py` now decides it circuit by circuit (a run's
+  circuit is its spec's name up to the first dot), on every circuit a model answered on; and an answer naming no target
+  of its board (a model's own spelling of a requirement) is refused (`Unscorable`) instead of read as no answer, which
+  scored a model's catches as unchecked. Two hand cases in `tests/test_mutate.py`.
+
+**Majors.**
+- **The gate's ESD stations by pin failed the datasheet's flow-through.** The track from U3 pad 6 to pad 1 sat in both
+  links' blocks. A station's pads are now one node of the block (`links::between`), so copper between them is the
+  station's (`copper_between_a_stations_pads_is_the_stations`; it fails on `4216b5e` with `judge.junction`). Under the
+  gate specs USB_DP's topology goes F→P on limits-r2, pcbc-r1 and pcbc-r2 and USB_DN's on kicad-r2 and limits-r1, the
+  five the refuter named; what still fails is the B-row stub. kicad-r2's flow-through legs were a 1.6 mm "section";
+  they are the stations' copper now (one `pair.outside_validity` fewer per board).
+- **V4's plane credit at a through-hole station pad depended on how the track was cut into legs.** Copper wholly
+  within the neck's reach of such a pad now takes the plane of the hop's copper it adjoins past the reach (through
+  other such copper; the credit when every such piece earns it), and the raster credits those cells alike
+  (`copper_near_a_through_hole_pad_takes_the_plane_past_it`: one leg and three legs both 0.781437 mm). The refuter's
+  buck pcbc-r2 with its 5V segments at 0.8 mm now passes against 0.781437 mm on both hops, as the gate SPEC states.
+- **A second footprint with a Reference changed verdicts.** `parity.duplicate_reference` (E) names every footprint
+  that carries it, and no verdict is judged on such a board (§25.20 question 28;
+  `a_reference_on_two_footprints_judges_nothing`; the refuter's two decoys now leave Under(U1) and Path(SW) current not
+  checked).
+- **A proven land's mask dam ignored the board's expansion.** The dam of a footprint equal to its proven part is judged
+  again with the board's mask expansion where the library's passes; `allow_soldermask_bridges` changes nothing and the
+  fact says KiCad's DRC will not report it (`a_proven_lands_mask_opened_on_the_board_is_judged`: 0.418 − 2 × 0.17 =
+  0.078 mm on buck limits-r1's U1; the refuter's J1 at margin 0.06 mm gives a 0.08 mm dam, an error, with and without
+  the attribute). No corpus board changes.
+- **A member drawn as a fill or a drawing was invisible to V8.** Sections and lengths are read on straight legs, so an
+  arc, a fill or a copper drawing of a member is `pair.member_copper` (E) and the three verdicts are not checked (the
+  refuter's `pair_pw1` and `pair_pw3`).
+- **Full verify contradicted itself on Path current.** The run's link groups carried compile's bare `track_width`
+  minimum; KiCad's answer was a free-standing error against copper V4 passed. The run's rules put no width rule on a
+  model's link (`dru::width_rules` is pcbc's own copper's; `dru::group_rules` keeps layers, vias and length); V4's
+  second method is the raster alone (§25.8 V4, §25.9.3). The full launch check now shows no `track_width` on any board.
+- **Two neck definitions with opposite width rules.** One definition, shared by the judge and V4
+  (`pcbc_judge::topology::{outside_pad, across, neck_width}`): within 1 mm of the pad and no narrower than it across
+  (§25.20 question 27, which states why "no more than the pad's own width" is not read literally). The judge's KAT now
+  passes a 0.6 mm neck on a 0.6 mm pad and fails a 0.5 mm one; `outside_pad` measures the length outside the union of
+  a pad's pieces exactly, where V4 sampled at 1 µm and the judge took the least over pieces.
+- **The run copy's neck groups were never built** (the judge with inferred links runs no neck rule). With no width
+  rule on a model's link there is nothing to keep necks out of: `copy::groups` puts every single-link item in its
+  `pcbc:link:` group and there is no neck group (§25.9.2).
+- **Skew used an eeff outside its closed form's validity.** A section is the two members side by side, one length in
+  one odd mode on both, so its time cancels from the skew whatever its eeff: the skew is now each member's copper
+  outside the sections at Hammerstad–Jensen's eeff, checked inside that form's validity (`Section.eeff` is gone). The
+  corpus skews keep their verdicts, P F P F F F (0.468, 9.139, 1.951, 6.190, 15.462, 19.743 ps; before 0.464, 9.138,
+  1.957, 6.191, 15.462, 19.743): the sections' terms always cancelled, and the flow-through legs have left the Path
+  copper.
+
+**Minors fixed.**
+- A failing clearance verdict KiCad decided now carries KiCad's numbers and items, nearest first
+  (`pcbc_judge::verdicts::Clearance`; `a_clearance_item_keeps_its_numbers_and_items`, and the judge's clearance KAT).
+- V9 subtracts a pad's copper only on its own layers, and holds a via under the body unless the part's pad copper
+  holds its whole hole (`copper_under_a_pads_shadow_on_another_layer_is_under_the_body`: 0.700 mm of SW on B.Cu; the
+  refuter's via 0.164 mm out of U1.2 now fails Under).
+- A fiducial is a copper dot with its mask opening on the assembly side
+  (`a_fiducial_is_a_copper_dot_on_the_assembly_side`).
+- Every pad of a multi-pad pin is checked against its net (`every_pad_of_a_pin_is_on_its_net`).
+- Vias whose holes meet are one barrel, by both methods (`vias_at_one_centre_are_one_barrel`; the refuter's doubled
+  vias now cut 2, 1.353 A).
+- A saved fill outside its zone's outline is `kicad.fill_outside` (E) and not read
+  (`a_saved_fill_outside_its_zone_is_not_read`).
+- §25.8.1's near-miss definition: 0.5°, not 0.001° (limits-r2's two at 0.248° and 0.2715°, measured here
+  independently: 3, 0, 4, 2 near-misses).
+- `hygiene::GRID` is `layout::GRID_NM`; the F.Fab cross-check's 0.1 mm is owner question 29; §26.2, §26.5, §29.1 and
+  §29.5's stale lines are corrected.
+- The gate's launch check runs full verify (`gate/dryrun.py`), and the SPEC states the edge's centre line, the mask dam
+  with the board's expansion, unique references, stubs in the pair's length and flow-through copper as the station's.
+
+### 31.2 Not fixed, with the reason
+
+- **limits-r2's 0.78 mm USB_DN stub counted as link copper** (minor). The stub ends on the trunk 0.17 mm from the joint
+  of two legs, and its copper overlaps the 0.3 mm leg from J1.A7 outside any joint's radius, so it is on a simple path
+  of the link. Joining a piece through a point only one of the two ends at broke four inference KATs
+  (`a_piece_short_of_the_pad_is_not_joined_through_it`, `lead_via_touching_trunk_outside_disc_is_no_tee`,
+  `parallel_layers_are_one_link`, `shared_stub_through_vias_is_one_finding_in_any_order`) and was reverted. The skew is
+  F either way; the uncoupled length now counts the stub whichever side it is on.
+- **The gate's loop oracle scales inconsistently on the two pcbc boards** (minor). It is the oracle's, not pcbc's, and
+  no field-solver reference exists for these geometries; its intervals stay as §30.5 gives them, and pcbc-r1's loop
+  stays undecided (unscored).
+- **Design-quality refactors with no defect behind them:** the blocking fact's code parsed from `not judged: [code]`,
+  `decide::Limit` beside `Keep`, the land rules judged in compile and in `parity::land` under two code families, the
+  root-sheet naming written four times, `pair::Section`'s two refusal fields, `record::open`'s fallback places for V7
+  and V9, and `copy::without_groups` public for a test. Each is a cleanup that changes no answer; they are left for a
+  round that is about structure, so this one changes only what was wrong.
+
+### 31.3 Measured after the fixes (HEAD `285faef`, KiCad 10.0.6)
+
+- Fast tier (`cargo test --workspace`, with the untracked `draw_scale.rs`): 605 passed, 0 failed, 39 ignored; clippy
+  clean with `-D warnings`.
+- Slow tier (`-p pcbc-verify --test slow --test mutations -- --ignored --test-threads=1`): 13 of 13 (the recordings
+  remade first under `PCBC_RECORD=1`): the 84-run tamper suites, every KAT, and the full mutation suite with every
+  control passing on KiCad's refill.
+- Harness: `judge/test_fixes.py` 17 of 17, `tests/test_spec.py` 19 of 19, `tests/test_mutate.py` 36 of 36.
+- The gate dry run (`gate/dryrun.py`, the release build of `285faef`; `docs/gate-2026-11/dry-run/`, its `MANIFEST`
+  remade): 34 mutated boards, 30 the oracle's violations, 29 caught paired, 4 dropped (undecided), 0 false passes and
+  0 false alarms over 278 judged targets, 2 unchecked (buck kicad-r2's withheld loop, control and mutant): as §30.5.
+- The launch check in full mode: no error located in a spec on any of the twelve boards under the arms' specs; no
+  `judge.edge` and no `track_width` on any; each board's remaining errors are its own copper, parts and silk (KiCad's
+  silk checks, `parity.part_missing` R_EN_BOT, the h2h J1 where the gate's land is asked).
+- The refuters' cases rerun on the fixed build: every false pass of the false-pass lens is now a fail, a fact or not
+  checked (stub 10/35 mm: impedance and uncoupled fail; decoys: not checked with `parity.duplicate_reference`; mask
+  dam 0.08 and −0.1 mm: `parity.pad_gap`; fill and drawing members: `pair.member_copper`; B.Cu shadow and via:
+  Under fails; mask-only and back fiducials: `hygiene.fiducial`; U1.49 on 3V3: `parity.pad_net`; doubled vias: cut 2;
+  fabricated fill: `kicad.fill_outside`).
+
+### 31.4 Can the gate experiment start
+
+Yes, on `285faef`, with the harness as `MANIFEST` pins it. Every blocker and major is fixed: the dry run keeps zero
+false passes, the false-pass lens's scored false pass (the stub) is caught, the kill rule is per circuit and cannot be
+fooled by a mis-keyed checker, and nothing in pcbc now puts an error on copper it passes (the edge and the link-group
+widths). Arms (iii) and (v) have no spec error to meet; that a board can reach full `ok` is still shown only by every
+remaining error being a board's own, not by a corpus board reaching it. The owner's defaults of §25.20 questions 27-29
+are new and stand until the owner answers.

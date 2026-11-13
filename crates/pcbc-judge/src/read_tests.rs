@@ -54,10 +54,10 @@ fn a_fill_holds_what_lies_inside_it_and_not_what_lies_in_its_hole() {
     assert_eq!(named, [("fill of zone z on F.Cu".to_string(), "in".to_string())]);
 }
 
-/// The edge rule measures to the outline's own edges: a rounded corner (a 5 mm arc about (5, 5), stroke 0.05 mm) and a
-/// via at (1.8, 1.8): its land's far side is 4.525483 + 0.4 mm from the arc's centre and the stroke's inner edge 4.975
-/// mm, a gap of 0.049517 mm, under the fab's edge clearance, and stated as a lower bound (the arc is read along chords
-/// that hold it, within 2 nm). The same via at (3, 3) clears it: 4.975 − (2.828427 + 0.4) = 1.746573 mm.
+/// The edge rule measures to the outline's own edges, along their centre lines: a rounded corner (a 5 mm arc about
+/// (5, 5), stroke 0.05 mm) and a via at (1.8, 1.8): its land's far side is 4.525483 + 0.4 mm from the arc's centre and
+/// the arc's line 5 mm, a gap of 0.074517 mm, under the fab's edge clearance, and stated as a lower bound (the arc is
+/// read along chords that hold it, within 2 nm). The same via at (3, 3) clears it: 5 − (2.828427 + 0.4) = 1.771573 mm.
 #[test]
 fn the_edge_is_measured_to_an_arc_outline() {
     let s = 5.0 - 5.0 * std::f64::consts::FRAC_1_SQRT_2;
@@ -74,8 +74,32 @@ fn the_edge_is_measured_to_an_arc_outline() {
     assert_eq!(edge.len(), 1, "{f:#?}");
     assert_eq!(edge[0].items, ["near"]);
     let d = edge[0].numbers["measured"].value;
-    assert!((d - 0.049517).abs() <= 0.000003, "{d}");
+    assert!((d - 0.074517).abs() <= 0.000003, "{d}");
     assert!(edge[0].message.contains("lower bound"), "{}", edge[0].message);
+}
+
+/// The fab cuts along the outline's centre line and KiCad measures from it, whatever the stroke: KiCad 10.0.6's DRC
+/// reads a GND fill 0.3005 mm from a 0.05 mm stroke's centre line as "actual 0.3005 mm" (buck pcbc-r1's refill under
+/// an edge rule of 0.31 mm; at 0.3 mm it reports none, §31). Here a 0.1 mm stroke and the fab's 0.2 mm: a fill 0.2005
+/// mm inside the line clears it, one 0.1995 mm inside is `judge.edge` at exactly 0.1995 mm (the stroke's edge would
+/// have read 0.1505 and 0.1495).
+#[test]
+fn the_edge_is_the_outlines_centre_line_not_its_stroke() {
+    let outline = "(gr_rect (start 0 0) (end 50 40) (stroke (width 0.1) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"edge\"))";
+    let fill = |id: &str, x0: f64, inset: f64| {
+        let (a, b, c, d) = (x0, inset, x0 + 10.0, 40.0 - inset);
+        format!(
+            "(zone (net \"GND\") (layer \"F.Cu\") (uuid \"{id}\") (fill yes) (polygon (pts (xy {a} {b}) (xy {c} {b}) (xy {c} {d}) (xy {a} {d})))
+  (filled_polygon (layer \"F.Cu\") (pts (xy {a} {b}) (xy {c} {b}) (xy {c} {d}) (xy {a} {d}))))"
+        )
+    };
+    let (j, _) = judged_in("", &[fill("clear", 5.0, 0.2005), fill("near", 30.0, 0.1995)].join("\n"), outline);
+    let f = j.facts();
+    let edge = of(&f, "judge.edge");
+    assert_eq!(edge.len(), 1, "{f:#?}");
+    assert_eq!(edge[0].items, ["fill of zone near on F.Cu"]);
+    assert_eq!(edge[0].numbers["measured"].value, 0.1995);
+    assert!(!edge[0].message.contains("lower bound"), "{}", edge[0].message);
 }
 
 /// A rule area is its polygon: the triangle (10, 10), (20, 10), (10, 20) forbids tracks; a track at (12, 12) is inside
@@ -102,4 +126,27 @@ fn an_arc_track_is_held_wider_for_clearance_and_narrower_for_joining() {
     let f = j.facts();
     let angle: Vec<&Vec<String>> = of(&f, "judge.angle").into_iter().map(|f| &f.items).collect();
     assert_eq!(angle, [&["arc"]]);
+}
+
+/// KiCad fills a zone only inside its outline. A zone drawn as the 0.5 mm square at (13, 36) whose saved fill is the
+/// rectangle (10, 10)–(12, 12) is no fill KiCad made: `kicad.fill_outside` (E) at the zone's line, and the fill is not
+/// read; a fill inside its outline, touching it, is read.
+#[test]
+fn a_saved_fill_outside_its_zone_is_not_read() {
+    let zone = |id: &str, outline: &str, fill: &str| {
+        format!("(zone (net \"N\") (layer \"F.Cu\") (uuid \"{id}\") (fill yes) (polygon (pts {outline})) (filled_polygon (layer \"F.Cu\") (pts {fill})))")
+    };
+    let sq = |x0: f64, y0: f64, x1: f64, y1: f64| format!("(xy {x0} {y0}) (xy {x1} {y0}) (xy {x1} {y1}) (xy {x0} {y1})");
+    let text = format!(
+        "(kicad_pcb (version 20260206) (generator \"pcbnew\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n{}\n{}\n{RECT}\n)",
+        zone("far", &sq(13.0, 36.0, 13.5, 36.5), &sq(10.0, 10.0, 12.0, 12.0)),
+        zone("in", &sq(20.0, 20.0, 30.0, 30.0), &sq(20.0, 20.0, 30.0, 25.0)),
+    );
+    let k = pcbc_kicad::pcb::read(&text, "t.kicad_pcb").unwrap();
+    let n = crate::links_tests::numbers("");
+    let r = crate::read::read(&k, &n.copper);
+    let f = of(&r.facts, "kicad.fill_outside");
+    assert_eq!(f.len(), 1, "{:#?}", r.facts);
+    assert_eq!(f[0].items, ["far"]);
+    assert_eq!(r.board.fills.iter().map(|x| x.zone.as_str()).collect::<Vec<_>>(), ["in"]);
 }

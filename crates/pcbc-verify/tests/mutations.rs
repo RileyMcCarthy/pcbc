@@ -750,6 +750,34 @@ fn pair_geometry_mutations_are_caught_fast() {
     assert!(inside(ipc2141(1.2, 0.5)), "gap + 0.3 mm stays in the band: {}", ipc2141(1.2, 0.5));
 }
 
+/// A pair member's stub is copper of the line that no section holds (the gate SPEC: each member's copper outside
+/// coupled sections in the band, at most 2 mm; the gate oracle counts every segment of the net). The control passes; a
+/// 10 mm stub of USB_DP, (20, 20) to (20, 10), leaves at least 10 mm of DP's copper outside every section, so the
+/// uncoupled length and the impedance both fail. A USB_DP copper drawing on F.Cu widening the strip is copper V8 does
+/// not measure: `pair.member_copper` (E), and the three verdicts are not checked.
+#[test]
+fn a_pair_members_stub_is_uncoupled_and_other_copper_is_not_measured() {
+    let req = "Pair(USB_DP/USB_DN)";
+    let with = |extra: &str| {
+        let ws = pair_project(1.2, 0.2);
+        let pcb = String::from_utf8(std::fs::read(ws.path().join("board.kicad_pcb")).unwrap()).unwrap();
+        ws.write("board.kicad_pcb", pcb.replacen("(gr_rect", &format!("{extra}\n(gr_rect"), 1).as_bytes()).unwrap();
+        let v = pcbc_verify::verify(&ws.path().join("board.star"), ws.path(), Judged::Fast, &opts());
+        let st = |p: Property| status(&v, req, p);
+        (st(Property::Impedance), st(Property::Uncoupled), v)
+    };
+    let (z, u, _) = with("");
+    assert_eq!((z, u), (Some(Status::Pass), Some(Status::Pass)));
+    let (z, u, v) = with("(segment (start 20 20) (end 20 10) (width 0.3) (layer \"F.Cu\") (net \"USB_DP\") (uuid \"000005e9-0000-4000-8000-0000000000a1\"))");
+    assert_eq!((z, u), (Some(Status::Fail), Some(Status::Fail)), "{:#?}", v.verdicts.iter().filter(|x| x.req == req).collect::<Vec<_>>());
+    let unc = v.verdicts.iter().find(|x| x.req == req && x.property == Property::Uncoupled).unwrap();
+    let lo = unc.evidence[0].lo.unwrap();
+    assert!((lo - 10.0).abs() < 1e-6, "{lo}: {:#?}", unc.evidence);
+    let (z, u, v) = with("(gr_poly (pts (xy 10 17.6) (xy 30 17.6) (xy 30 20) (xy 10 20)) (stroke (width 0) (type solid)) (fill yes) (layer \"F.Cu\") (net \"USB_DP\") (uuid \"000005e9-0000-4000-8000-0000000000a2\"))");
+    assert_eq!((z, u), (Some(Status::NotChecked), Some(Status::NotChecked)));
+    assert!(v.facts.iter().any(|f| f.code == "pair.member_copper" && f.is_error()), "{:#?}", v.facts);
+}
+
 /// Full catches every physics mutation in every variant (the slow tier: kicad-cli on each mutated project's run copy,
 /// the verdicts on KiCad's refill), and passes every control, the pair's included.
 #[test]

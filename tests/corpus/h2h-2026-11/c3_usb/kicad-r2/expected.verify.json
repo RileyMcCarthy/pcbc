@@ -8,15 +8,14 @@
       "hygiene.grid": 8,
       "impedance.no_layer": 1,
       "judge.angle": 3,
-      "judge.edge": 2,
       "judge.entry": 9,
-      "judge.junction": 24,
+      "judge.junction": 22,
       "judge.sliver": 7,
       "judge.tee": 1,
       "pair.asymmetric": 1,
       "pair.no_gap": 1,
       "pair.no_reference": 3,
-      "pair.outside_validity": 4,
+      "pair.outside_validity": 3,
       "parity.no_stackup": 1,
       "parity.pad_override": 5,
       "part.mask_bridge": 1,
@@ -53,7 +52,7 @@
       [
         "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
         "topology",
-        "fail"
+        "pass"
       ],
       [
         "NetReq(VBUS)",
@@ -141,15 +140,14 @@
       "hygiene.grid": 8,
       "impedance.no_layer": 1,
       "judge.angle": 3,
-      "judge.edge": 2,
       "judge.entry": 9,
-      "judge.junction": 19,
+      "judge.junction": 17,
       "judge.open": 5,
       "judge.sliver": 7,
       "pair.asymmetric": 1,
       "pair.no_gap": 1,
       "pair.no_reference": 3,
-      "pair.outside_validity": 4,
+      "pair.outside_validity": 3,
       "parity.footprint": 11,
       "parity.no_stackup": 1,
       "parity.pad_gap": 3,
@@ -185,7 +183,7 @@
       [
         "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
         "topology",
-        "fail"
+        "pass"
       ],
       [
         "NetReq(VBUS)",
@@ -272,7 +270,6 @@
       "hygiene.fiducial": 1,
       "hygiene.grid": 8,
       "judge.angle": 3,
-      "judge.edge": 2,
       "judge.entry": 9,
       "judge.junction": 22,
       "judge.sliver": 7,

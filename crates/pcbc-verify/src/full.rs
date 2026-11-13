@@ -692,9 +692,11 @@ fn read_back(
                 // KiCad's names back to the design's.
                 let back: BTreeMap<String, String> =
                     k.nets.iter().map(|n| (n.clone(), n.strip_prefix('/').filter(|s| namer(s) == *n).unwrap_or(n).to_string())).collect();
+                let design_name = |n: &String| back.get(n).cloned().unwrap_or_else(|| n.clone());
                 info = pcbc_judge::verdicts::Kicad {
                     ran: drc.judged,
-                    clearance_nets: drc.clearance_nets.iter().map(|n| back.get(n).cloned().unwrap_or_else(|| n.clone())).collect(),
+                    clearance_nets: drc.clearance_nets.iter().map(design_name).collect(),
+                    clearances: drc.clearances.into_iter().map(|c| pcbc_judge::verdicts::Clearance { nets: c.nets.iter().map(design_name).collect(), ..c }).collect(),
                     unconnected: drc.counts.unconnected,
                 };
             }

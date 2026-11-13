@@ -89,7 +89,7 @@ fn land_dam_reads_the_boards_mask_expansion() {
     let board = text.replacen("(pad_to_mask_clearance 0)", "(pad_to_mask_clearance 0.03)", 1);
     assert_ne!(board, text);
     let wide = pair(&board);
-    assert!(wide.is_error() && wide.message.contains("its mask dam 0.089848 mm is under the fab's 0.1 mm"), "{wide:#?}");
+    assert!(wide.is_error() && wide.message.contains("its mask dam 0.089848 mm (mask openings 0.03 and 0.03 mm past the copper on this board) is under the fab's 0.1 mm"), "{wide:#?}");
     let k = pcbc_kicad::pcb::read(&board, "c3_usb.kicad_pcb").unwrap();
     let j1 = k.footprints.iter().find(|f| f.reference == "J1").unwrap();
     let end = j1.loc.bytes.end - 1;
@@ -770,12 +770,13 @@ fn hygiene_h2h() {
 }
 
 /// V8 (`pair_h2h`): the USB pair on the six c3_usb boards under the gate on the h2h land.
-/// - Every board runs more than its 2 mm outside any section (its breakouts at J1, U3 and U1 and its turns), so the
-///   impedance and uncoupled verdicts fail on all six. The lengths outside every section are this code's own, pinned
-///   as a regression (no independent measure of the same definition exists): 3.552, 5.187, 4.728, 5.341, 6.263 and
-///   6.166 mm.
-/// - Legs surely apart are no section. kicad-r2's three runs at 0.3/0.3 mm 1.6 mm apart with nothing beside them are
-///   sections whose coupling is not known: by hand from the formulas (verify-design's zz.py, t = 0) Zo/Z0 is about
+/// - Every board runs more than its 2 mm outside any section (its breakouts at J1, U3 and U1, its turns, its stubs to
+///   the B-row contacts and the copper between each ESD station's two pads), so the impedance and uncoupled verdicts
+///   fail on all six. The larger member's copper outside every section, stubs counted, is this code's own, pinned as a
+///   regression: 8.226, 7.893, 8.496, 7.641, 8.563 and 8.466 mm.
+/// - Legs surely apart are no section. kicad-r2's two runs at 0.3/0.3 mm 1.6 mm apart with nothing beside them are
+///   sections whose coupling is not known (a third, between the pads of each ESD station, is the stations' own copper
+///   and no Path's): by hand from the formulas (verify-design's zz.py, t = 0) Zo/Z0 is about
 ///   0.85 there, so × 1.05 it is not surely within 15 % and × 0.95 not surely past it. limits-r1's legs 12.01 mm apart
 ///   are of unequal widths (0.4/0.2), whose coupling no formula here states: not known either, never coupled.
 /// - limits-r2's longest derived run (4.1 mm at 0.37/0.13 mm with side ground at 0.2 mm; its 6.9 mm run has 16.7 %
@@ -786,7 +787,7 @@ fn hygiene_h2h() {
 #[test]
 fn pair_h2h() {
     let s = spec("c3_usb.gate-h2h-land.star");
-    let outside = [3.552, 5.187, 4.728, 5.341, 6.263, 6.166];
+    let outside = [8.226, 7.893, 8.496, 7.641, 8.563, 8.466];
     for (arm, want) in ARMS.into_iter().zip(outside) {
         let k = board("c3_usb", arm);
         let (j, _) = full::judged(&s.numbers, &k);
@@ -809,7 +810,7 @@ fn pair_h2h() {
         }
         if arm == "kicad-r2" {
             let wide: Vec<_> = m.sections.iter().filter(|x| (x.gap_mm - 1.6).abs() < 1e-6).collect();
-            assert_eq!(wide.len(), 3, "{arm}");
+            assert_eq!(wide.len(), 2, "{arm}");
             assert!(wide.iter().all(|x| !coupled(x)), "{arm}");
         }
         if arm == "limits-r1" {

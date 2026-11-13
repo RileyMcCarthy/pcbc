@@ -255,8 +255,8 @@ impl Judge {
     fn judge_item(&mut self, id: ItemId) {
         let Some(it) = self.scene.item(id).cloned() else { return };
         let mut found: Vec<(&'static str, Fact)> = Vec::new();
-        // The edge: copper and holes inside the outline, the fab's edge clearance from every edge's stroke (as KiCad
-        // measures).
+        // The edge: copper and holes inside the outline, the fab's edge clearance from every edge's centre line (where
+        // the fab cuts, and as KiCad measures).
         if let Some(o) = &self.scene.board.outline {
             let c = self.numbers.fab.edge;
             let probe = it
@@ -280,7 +280,7 @@ impl Judge {
                     Fact::error(
                         "judge.edge",
                         format!(
-                            "{} reaches {} mm from the board edge (its stroke's edge, as KiCad measures){}; the fab keeps copper {} mm inside",
+                            "{} reaches {} mm from the board edge (its centre line){}; the fab keeps copper {} mm inside",
                             self.scene.name(id),
                             mm_text(gap.floor() as Nm),
                             if exact { "" } else { " (a lower bound: an arc edge is read along chords that hold it)" },

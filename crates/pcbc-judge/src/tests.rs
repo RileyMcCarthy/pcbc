@@ -257,14 +257,17 @@ fn a_link_runs_at_its_width_or_as_a_neck() {
     let narrow = full.replace(r#", link="#, r#", width=0.3, link="#);
     let f = b.judge(&narrow).facts();
     assert_eq!(errors_of(&f, "judge.width").len(), 1, "{f:#?}");
-    // A neck: 0.5 mm wide (under the 0.6 mm pad), leaving U1.1 north for 0.8 mm past its edge into the full-width run.
+    // A neck: 0.6 mm wide (the 0.6 mm pad's width, under the link's), leaving U1.1 north for 0.8 mm past its edge into
+    // the full-width run.
     let necked = format!(
-        r#"Track("VIN", id="n", layer="F.Cu", pts=[(4, 10), (4, 8.9)], width=0.5, link="U1.A->U2.A")
+        r#"Track("VIN", id="n", layer="F.Cu", pts=[(4, 10), (4, 8.9)], width=0.6, link="U1.A->U2.A")
 Track("VIN", id="v", layer="F.Cu", pts=[(4, 8.9), (4, 7), (14, 7), (14, 10)], width={wmm}, link="U1.A->U2.A")
 "#
     );
     let f = b.judge(&necked).facts();
     assert!(!has(&f, "judge.width") && has(&f, "judge.neck"), "{f:#?}");
+    // Narrower than the pad (0.5 mm): no neck, the pad is not the narrowest copper the current enters.
+    assert!(has(&b.judge(&necked.replace("width=0.6", "width=0.5")).facts(), "judge.width"));
     // Too long past the pad (1.5 mm): no neck.
     let long = necked.replace("8.9", "8.2");
     assert!(has(&b.judge(&long).facts(), "judge.width"));
@@ -603,6 +606,15 @@ NetReq("OTHER", volts = 3.3, source = "t")"#);
     assert_eq!(status(routed, &crate::verdicts::Kicad::default()), pcbc_model::Status::NotChecked, "KiCad did not run");
     let near = format!("{routed}\nTrack(\"OTHER\", id=\"o\", layer=\"F.Cu\", pts=[(16, 10), (16, 15), (6.2, 15)], width=0.2)\n");
     assert_eq!(status(&near, &ran), pcbc_model::Status::Fail);
+    // KiCad's items fail it with their numbers: its measure is KiCad's nearest, on KiCad's items.
+    let item = |actual: f64, u: &str| crate::verdicts::Clearance { nets: vec!["SIG".into(), "OTHER".into()], required_mm: Some(0.2), actual_mm: Some(actual), uuids: vec![u.into()], words: format!("{actual} at {u}") };
+    let found = crate::verdicts::Kicad { ran: true, clearance_nets: ["SIG".to_string()].into(), clearances: vec![item(0.15, "far"), item(0.1, "near")], ..Default::default() };
+    let mut v = b.verdicts.clone();
+    crate::verdicts::refine(&mut v, &b.design, &b.judge(routed), &found);
+    let c = v.iter().find(|x| x.req == "NetReq(SIG)" && x.property == pcbc_model::Property::Clearance).unwrap();
+    assert_eq!(c.status, pcbc_model::Status::Fail);
+    let m = c.evidence.iter().find(|m| m.breaks()).expect("a measure that fails it");
+    assert_eq!((m.measured.as_ref().map(|q| q.value), m.limit.as_ref().map(|q| q.value), m.items.clone()), (Some(0.1), Some(0.2), vec!["near".to_string()]));
 }
 
 /// Two links of one amps= path meet at their shared station's pad only where all their copper's contact lies inside

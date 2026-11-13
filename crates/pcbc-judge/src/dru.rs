@@ -149,6 +149,7 @@ pub fn via_hole_to_hole(v: Nm, source: &str) -> Rule {
 /// rules on every link's group. `kicad` gives KiCad's name for a net.
 pub fn rules(n: &Numbers, kicad: &dyn Fn(&str) -> String) -> Vec<Rule> {
     let mut out = net_rules(n, kicad);
+    out.extend(width_rules(n, &|_| true));
     out.extend(group_rules(n, &|_| true));
     out
 }
@@ -189,9 +190,9 @@ pub fn net_rules(n: &Numbers, kicad: &dyn Fn(&str) -> String) -> Vec<Rule> {
     out
 }
 
-/// The rules on the links' groups (`memberOfGroup`): each link's width per layer and its layers, each Path's vias and
-/// length, for the groups `present` says the board holds.
-pub fn group_rules(n: &Numbers, present: &dyn Fn(&str) -> bool) -> Vec<Rule> {
+/// Each link's width per layer on its group (its necks in their own group), for the groups `present` says the board
+/// holds: pcbc's own copper, whose links are drawn at compile's widths.
+pub fn width_rules(n: &Numbers, present: &dyn Fn(&str) -> bool) -> Vec<Rule> {
     let mut out = Vec::new();
     for l in &n.links {
         let g = group(&l.net, &l.key);
@@ -202,6 +203,16 @@ pub fn group_rules(n: &Numbers, present: &dyn Fn(&str) -> bool) -> Vec<Rule> {
                 }
             }
         }
+    }
+    out
+}
+
+/// The rules on the links' groups (`memberOfGroup`) that hold on whatever copper carries a link: its layers, each
+/// Path's vias and length, for the groups `present` says the board holds.
+pub fn group_rules(n: &Numbers, present: &dyn Fn(&str) -> bool) -> Vec<Rule> {
+    let mut out = Vec::new();
+    for l in &n.links {
+        let g = group(&l.net, &l.key);
         if l.widths.len() < n.copper.len() && !l.widths.is_empty() {
             let allowed: Vec<String> = l.widths.keys().cloned().collect();
             for grp in [g.clone(), neck_group(&l.net, &l.key)].into_iter().filter(|x| present(x)) {

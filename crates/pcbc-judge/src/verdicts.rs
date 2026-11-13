@@ -18,8 +18,21 @@ pub struct Kicad {
     pub ran: bool,
     /// The nets (the design's names) a clearance item named.
     pub clearance_nets: BTreeSet<String>,
+    /// Each clearance item: the nets it names (the design's), the clearance its rule asks and the one it found (mm;
+    /// None where KiCad states none, a short), and its items' uuids.
+    pub clearances: Vec<Clearance>,
     /// KiCad's unconnected items: the plane's assumed connectivity is checked by them.
     pub unconnected: usize,
+}
+
+/// One clearance item of KiCad's DRC.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Clearance {
+    pub nets: Vec<String>,
+    pub required_mm: Option<f64>,
+    pub actual_mm: Option<f64>,
+    pub uuids: Vec<String>,
+    pub words: String,
 }
 
 const JUDGE: &str = "pcbc judge (exact geometry on integer nm)";
@@ -140,6 +153,14 @@ pub fn refine(verdicts: &mut [Verdict], design: &Design, j: &Judge, kicad: &Kica
                 v.stage = Stage::Route;
                 v.checker = Some(if by_kicad { "KiCad DRC (rules generated from the requirement)".into() } else { JUDGE.into() });
                 v.reason = format!("a clearance item names {}", nets.join(", "));
+                // KiCad's items on these nets, the nearest first: the measure that fails the verdict, with its items.
+                let mut items: Vec<&Clearance> = kicad.clearances.iter().filter(|c| c.nets.iter().any(|x| nets.contains(x))).collect();
+                items.sort_by(|a, b| a.actual_mm.unwrap_or(0.0).total_cmp(&b.actual_mm.unwrap_or(0.0)).then(a.words.cmp(&b.words)));
+                for c in items {
+                    v.evidence.push(
+                        measure(&format!("KiCad DRC: {}", c.words), Some(mm(c.actual_mm.unwrap_or(0.0))), c.required_mm.map(mm)).keeps(Keep::AtLeast).on(c.uuids.clone()),
+                    );
+                }
             } else if kicad.ran {
                 v.status = Status::Pass;
                 v.stage = Stage::Route;

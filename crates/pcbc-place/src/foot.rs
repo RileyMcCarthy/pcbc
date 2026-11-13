@@ -16,9 +16,9 @@ pub struct Clearances {
     pub pad_half: Nm,
     /// Half the silk-to-mask clearance (the fab's pad-to-silkscreen distance; silk to silk keeps the same, §4c G3).
     pub silk_half: Nm,
-    /// Copper to a routed edge's line: the fab's edge clearance and half the outline's stroke.
+    /// Copper to a routed edge's line (its centre line, where the fab cuts): the fab's edge clearance.
     pub edge: Nm,
-    /// Ink to a routed edge's line: the edge's dimension tolerance and half the outline's stroke.
+    /// Ink to a routed edge's line (its centre line): the edge's dimension tolerance.
     pub tolerance: Nm,
     /// The fab's thinnest silk line, mm: a thinner library line prints widened to it (the silk pass).
     pub line: f64,
@@ -42,8 +42,8 @@ impl Clearances {
         Clearances {
             pad_half: half(l.smd_pad_clearance.value),
             silk_half: half(l.silk_clearance.value),
-            edge: nm(l.edge_clearance.value) + OUTLINE_STROKE / 2,
-            tolerance: nm(l.outline_tolerance.value) + OUTLINE_STROKE / 2,
+            edge: nm(l.edge_clearance.value),
+            tolerance: nm(l.outline_tolerance.value),
             line: l.silk_line.value,
         }
     }

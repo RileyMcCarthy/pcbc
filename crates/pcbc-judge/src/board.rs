@@ -1,18 +1,19 @@
 //! The board the judge reads (docs/rust-architecture.md §24.4, §25.5): every pad as placed, the outline as loops of
-//! edges with their strokes, the rule areas as regions, the saved zone fills and any copper drawn on a copper layer.
+//! edges along their centre lines, the rule areas as regions, the saved zone fills and any copper drawn on a copper layer.
 //! It is built from either of the two boards pcbc meets: its own placed board (`PlacedBoard`, whose outline is a
 //! rectangle and whose keepouts are rectangles) or a KiCad board as a model left it (`crate::read`).
 
 use pcbc_geom::{arc, Bins, Polygon, Shape};
-use pcbc_model::layout::{KeepoutWord, Nm, Rect, OUTLINE_STROKE};
+use pcbc_model::layout::{KeepoutWord, Nm, Rect};
 use pcbc_model::placed::{PlacedBoard, PlacedPad};
 use pcbc_model::Span;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// One edge of the outline: its stroke as shapes (a line's one segment, an arc's chords), each swept by half the
-/// stroke; `exact` false when the shapes hold the stroke as a superset (an arc's chords, by `pcbc_geom::arc::Chords`'s
-/// grow).
+/// One edge of the outline: its centre line as shapes (a line's one segment, an arc's chords), the line where the fab
+/// cuts and the line KiCad measures every edge clearance from (a fill 0.3005 mm from a 0.05 mm stroke's centre line
+/// reads "actual 0.3005 mm" in KiCad 10.0.6's `copper_edge_clearance`, docs/rust-architecture.md §31); `exact` false
+/// when the shapes hold the line as a superset (an arc's chords, swept by `pcbc_geom::arc::Chords`'s grow).
 #[derive(Clone, Debug)]
 pub struct Edge {
     pub shapes: Vec<Shape>,
@@ -29,11 +30,11 @@ pub struct Outline {
     refs: Vec<(usize, usize)>,
 }
 
-/// One loop's edge as read: a line or an arc (start, middle, end), its stroke width, its line in the file.
+/// One loop's edge as read: a line or an arc (start, middle, end), its line in the file.
 #[derive(Clone, Debug)]
 pub enum LoopEdge {
-    Line { a: (Nm, Nm), b: (Nm, Nm), width: Nm, line: Option<u32> },
-    Arc { start: (Nm, Nm), mid: (Nm, Nm), end: (Nm, Nm), width: Nm, line: Option<u32> },
+    Line { a: (Nm, Nm), b: (Nm, Nm), line: Option<u32> },
+    Arc { start: (Nm, Nm), mid: (Nm, Nm), end: (Nm, Nm), line: Option<u32> },
 }
 
 impl Outline {
@@ -45,19 +46,14 @@ impl Outline {
             let mut ring: Vec<(Nm, Nm)> = Vec::new();
             for e in lp {
                 match e {
-                    LoopEdge::Line { a, b, width, line } => {
+                    LoopEdge::Line { a, b, line } => {
                         ring.push(*a);
-                        edges.push(Edge {
-                            shapes: vec![Shape::seg(*a, *b, half(*width))],
-                            exact: width % 2 == 0,
-                            line: *line,
-                        });
+                        edges.push(Edge { shapes: vec![Shape::seg(*a, *b, 0)], exact: true, line: *line });
                     }
-                    LoopEdge::Arc { start, mid, end, width, line } => {
+                    LoopEdge::Arc { start, mid, end, line } => {
                         let c = arc::chords(*start, *mid, *end);
                         ring.extend(c.pts[..c.pts.len() - 1].iter().copied());
-                        let r = half(*width) + c.grow;
-                        let shapes = c.pts.windows(2).map(|w| Shape::seg(w[0], w[1], r)).collect();
+                        let shapes = c.pts.windows(2).map(|w| Shape::seg(w[0], w[1], c.grow)).collect();
                         edges.push(Edge { shapes, exact: false, line: *line });
                     }
                 }
@@ -75,11 +71,10 @@ impl Outline {
         Outline { region: Arc::new(Polygon::new(rings)), edges, index, refs }
     }
 
-    /// pcbc's own outline: a rectangle drawn with pcbc's stroke.
+    /// pcbc's own outline: a rectangle.
     pub fn rect(r: Rect) -> Outline {
         let c = [(r.x0, r.y0), (r.x1, r.y0), (r.x1, r.y1), (r.x0, r.y1)];
-        let lp: Vec<LoopEdge> =
-            (0..4).map(|i| LoopEdge::Line { a: c[i], b: c[(i + 1) % 4], width: OUTLINE_STROKE, line: None }).collect();
+        let lp: Vec<LoopEdge> = (0..4).map(|i| LoopEdge::Line { a: c[i], b: c[(i + 1) % 4], line: None }).collect();
         Outline::of(&[lp])
     }
 

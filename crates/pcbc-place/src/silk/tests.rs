@@ -389,9 +389,9 @@ fn the_judge_holds_the_reach_and_the_edge_and_a_turned_reference_is_turned() {
     assert!(f.judge(&dot(-1.8, -0.5), 0, "1", false, 0.15, &none).is_ok());
     // 1.4 mm out from the body's edge: past the reach.
     assert_eq!(f.judge(&dot(-3.15, -0.5), 0, "1", false, 0.15, &none), Err(super::field::Block::Reach));
-    // An outline whose left side is 0.2 mm from the dot's ink: inside the 0.2 mm tolerance plus half the 0.05 mm
-    // stroke, refused.
-    let o = pcbc_model::layout::Rect::of_mm(-2.25, -5.0, 5.0, 5.0);
+    // An outline whose left side (its centre line, where the fab cuts) is 0.19 mm from the dot's ink: inside the 0.2 mm
+    // tolerance, refused.
+    let o = pcbc_model::layout::Rect::of_mm(-2.24, -5.0, 5.0, 5.0);
     let f = super::field::Field::new(&scene, &rules, Some(o));
     assert_eq!(f.judge(&dot(-1.8, -0.5), 0, "1", false, 0.15, &none), Err(super::field::Block::Edge));
     // Across parts (G6): R1's pad 0.18 mm from the dot is not 0.2 mm farther than U1's body edge (its pad 1 is under

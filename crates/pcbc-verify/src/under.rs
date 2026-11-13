@@ -88,18 +88,26 @@ pub fn measure(design: &Design, j: &Judge, k: &KicadBoard, loops: &crate::loops:
         out.missing.push(format!("{reference} is not on {}", k.file));
         return out;
     };
-    // The body is the part less its own pads; a region of its own is the region whole.
-    let holes: Vec<Shape> = if outline.is_some() {
+    // The body is the part less its own pads, on each layer the pads it has there; a region of its own is the region
+    // whole.
+    let own: Vec<(u64, Shape)> = if outline.is_some() {
         j.scene
             .items
             .iter()
             .flatten()
             .filter(|it| matches!(it.what, What::Pad(p) if j.scene.board.pads[p].reference == reference))
-            .flat_map(|it| it.copper.iter().cloned())
+            .flat_map(|it| it.copper.iter().map(move |s| (it.layers, s.clone())))
             .collect()
     } else {
         Vec::new()
     };
+    let holes_on = |layer: &str| -> Vec<Shape> {
+        match j.numbers.copper.iter().position(|c| c == layer) {
+            Some(l) => own.iter().filter(|(on, _)| on & (1 << l) != 0).map(|(_, s)| s.clone()).collect(),
+            None => Vec::new(),
+        }
+    };
+    let holes: Vec<Shape> = own.iter().map(|(_, s)| s.clone()).collect();
     let on_layer = |l: &str| layers.as_ref().is_none_or(|ls| ls.iter().any(|x| x == l));
     let nets: Option<Vec<String>> = nets.as_ref().map(|ns| ns.iter().map(|n| namer(n)).collect());
     // No nets= is every net, and copper on none with them.
@@ -115,21 +123,32 @@ pub fn measure(design: &Design, j: &Judge, k: &KicadBoard, loops: &crate::loops:
             Some(m) => pcbc_geom::arc::chords(t.start, m, t.end).pts,
             None => vec![t.start, t.end],
         };
+        let holes = holes_on(&t.layer);
         let len: f64 = pts.windows(2).map(|w| length_inside(w[0], w[1], &region, &holes)).sum();
         if len > 0.0 {
             *by.entry((net_name(&t.net), t.layer.clone())).or_default() += len;
         }
     }
     out.tracks = by.into_iter().map(|((n, l), v)| (n, l, v)).collect();
+    // A via's barrel runs through every layer: it is under the body unless the part's own pad copper holds the whole
+    // hole (the 64-gon about it, a superset of its disc).
     for v in k.vias.iter().filter(|v| named(&v.net)) {
-        let barrel = Shape::point(v.at, (v.drill + 1) / 2);
-        if region.touches(&barrel) && !holes.iter().any(|h| h.contains(v.at)) {
+        let r = (v.drill + 1) / 2;
+        let barrel = Shape::point(v.at, r);
+        let mut rim = (0..64).map(|i| {
+            let a = i as f64 * std::f64::consts::TAU / 64.0;
+            let r = r as f64 / (std::f64::consts::PI / 64.0).cos();
+            ((v.at.0 as f64 + r * a.cos()).round() as Nm, (v.at.1 as f64 + r * a.sin()).round() as Nm)
+        });
+        let in_pad = rim.all(|p| holes.iter().any(|h| h.contains(p)));
+        if region.touches(&barrel) && !in_pad {
             out.vias.push(format!("via at ({}, {}) on {}", mm(v.at.0), mm(v.at.1), net_name(&v.net)));
         }
     }
     for z in k.zones.iter().filter(|z| z.rule_area.is_none() && named(&z.net)) {
         for i in z.fills.iter().filter(|i| on_layer(&i.layer)) {
             let island = Polygon::new(vec![i.pts.clone()]);
+            let holes = holes_on(&i.layer);
             if regions_meet(&island, &region, &holes) {
                 out.fills.push((net_name(&z.net), i.layer.clone(), area_inside(&region, &island, &holes)));
             }

@@ -310,6 +310,25 @@ fn swapped_stations_is_order_not_open() {
     assert!(open(&f).is_empty(), "{f:#?}");
 }
 
+/// A flow-through station: J1.V is one pin on pads 1 (18, 10) and 3 (22, 10), the middle station of C1.A → J1.V →
+/// C2.A. The track C1.1 → J1.1 carries the first link, J1.3 → C2.1 the second, and the 0.5 mm track from pad 1's
+/// centre to pad 3's runs between the two pads of the one station: it is the station's own, in neither link, and no
+/// junction (§25.6 B).
+#[test]
+fn copper_between_a_stations_pads_is_the_stations() {
+    let path = r#"Path("N", "C1.A", "J1.V", "C2.A")"#;
+    let body = |through: &str| {
+        [cap("C1", (5.0, 10.0), (1.0, 1.0)), cap("C2", (35.0, 10.0), (1.0, 1.0)), connector((20.0, 10.0)), seg("a", (5.0, 10.0), (18.0, 10.0), 0.5, "F.Cu"), through.to_string()].join("\n")
+    };
+    let (j, _) = judged(path, &body(&[seg("ft", (18.0, 10.0), (22.0, 10.0), 0.5, "F.Cu"), seg("b", (22.0, 10.0), (35.0, 10.0), 0.5, "F.Cu")].join("\n")));
+    let c = carried(&j);
+    assert_eq!(c["a leg 1"], keys(&["C1.A->J1.V"]));
+    assert_eq!(c["b leg 1"], keys(&["J1.V->C2.A"]));
+    assert_eq!(c["ft leg 1"], keys(&[]));
+    let f = j.facts();
+    assert!(of(&f, "judge.junction").is_empty() && open(&f).is_empty(), "{f:#?}");
+}
+
 const TEE: &str = r#"Path("N", "J1.V", "C1.A", amps = 0.5, temp_rise_c = 10, source = "t")"#;
 const LEAD1: &str = "J1.1->tee(J1.V)";
 const LEAD3: &str = "J1.3->tee(J1.V)";

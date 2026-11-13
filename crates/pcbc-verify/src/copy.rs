@@ -5,9 +5,8 @@
 //! key symbol instances by project name, so a renamed copy would break references and parity.
 //!
 //! pcbc's groups come from the link inference (§25.6): `pcbc:link:<net>:<from>><to>` holds the segments, arcs and vias
-//! that carry that one link outside its necks, `pcbc:neck:<net>:<from>><to>` its necks (the judge's `judge.neck`). A
-//! segment the normalisation split carries the link only when every piece does; an item carrying several links, or none,
-//! is in no group (`judge.junction` already reports shared copper).
+//! that carry that one link. A segment the normalisation split carries the link only when every piece does; an item
+//! carrying several links, or none, is in no group (`judge.junction` already reports shared copper).
 
 use pcbc_judge::read::Read;
 use pcbc_judge::Judge;
@@ -16,7 +15,7 @@ use pcbc_kicad::KicadBoard;
 use pcbc_model::layout::BoardGroup;
 use pcbc_model::sha256;
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// One file of the run, as the record states it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -32,7 +31,6 @@ pub struct RunFile {
 /// pcbc's groups for a board judged with its links inferred, by name. `title` seeds their uuids (`pcbc_model::uid`), so
 /// one board gives one copy byte for byte.
 pub fn groups(j: &Judge, r: &Read, k: &KicadBoard, title: &str) -> Vec<BoardGroup> {
-    let necks: BTreeSet<String> = j.facts().into_iter().filter(|f| f.code == "judge.neck").flat_map(|f| f.items).collect();
     let mut members: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let links_of = |ids: &[usize]| -> Option<usize> {
         let mut one = None;
@@ -46,32 +44,28 @@ pub fn groups(j: &Judge, r: &Read, k: &KicadBoard, title: &str) -> Vec<BoardGrou
         one
     };
     let by_id = |id: &str| j.scene.by_id.get(id).cloned().unwrap_or_default();
-    let mut put = |l: usize, neck: bool, uuid: &str| {
+    let mut put = |l: usize, uuid: &str| {
         let s = &j.numbers.links[l];
-        let name = if neck { pcbc_judge::dru::neck_group(&s.net, &s.key) } else { pcbc_judge::dru::group(&s.net, &s.key) };
-        members.entry(name).or_default().push(uuid.to_string());
+        members.entry(pcbc_judge::dru::group(&s.net, &s.key)).or_default().push(uuid.to_string());
     };
     for t in &k.tracks {
         let Some(u) = &t.uuid else { continue };
-        let (ids, tracks): (Vec<usize>, BTreeSet<&str>) = match r.legs.get(u) {
-            Some(ls) => (
-                ls.iter().filter_map(|(id, leg)| j.scene.by_id.get(id).and_then(|v| v.get(*leg)).copied()).collect(),
-                ls.iter().map(|(id, _)| id.as_str()).collect(),
-            ),
-            None => (by_id(u), BTreeSet::from([u.as_str()])),
+        let ids: Vec<usize> = match r.legs.get(u) {
+            Some(ls) => ls.iter().filter_map(|(id, leg)| j.scene.by_id.get(id).and_then(|v| v.get(*leg)).copied()).collect(),
+            None => by_id(u),
         };
         if ids.is_empty() {
             continue;
         }
         if let Some(l) = links_of(&ids) {
-            put(l, tracks.iter().all(|t| necks.contains(*t)), u);
+            put(l, u);
         }
     }
     for v in &k.vias {
         let Some(u) = &v.uuid else { continue };
         let ids = by_id(u);
         if let Some(l) = (!ids.is_empty()).then(|| links_of(&ids)).flatten() {
-            put(l, false, u);
+            put(l, u);
         }
     }
     members

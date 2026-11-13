@@ -18,7 +18,8 @@
 //!
 //! **A link's copper** is every copper vertex on some simple path from one of its stations to the other, with the pads
 //! of every other station of the net's Paths taken out: the biconnected block holding a virtual edge between a node
-//! joined to the one station's pads and a node joined to the other's (Hopcroft–Tarjan, iterative). None, though the
+//! that is the one station's pads and a node that is the other's (Hopcroft–Tarjan, iterative). A station is one node,
+//! so copper between two pads of one station (a flow-through part's pad 1 to pad 6) is the station's. None, though the
 //! stations join once those pads are put back: the copper passes the stations out of order (`judge.order`). None at
 //! all: `judge.open`.
 //!
@@ -318,6 +319,9 @@ fn st_block(n: usize, edges: &[(usize, usize)], s: usize, t: usize) -> BTreeSet<
 }
 
 /// The vertices on some simple path from any of `from` to any of `to`, `removed` taken out: None when there is none.
+/// Each end's pads are one vertex (a station is its pads, joined inside its part), so copper between two pads of one
+/// station (a flow-through part's pad 1 to pad 6) is the station's own and lies on no path between the ends; two ends
+/// whose pads touch join with no copper between them.
 fn between(
     n: usize,
     edges: &[(usize, usize)],
@@ -326,12 +330,17 @@ fn between(
     removed: &BTreeSet<usize>,
 ) -> Option<BTreeSet<usize>> {
     let (s, t) = (n, n + 1);
+    let end = |v: usize| if from.contains(&v) { s } else if to.contains(&v) { t } else { v };
     let mut all: Vec<(usize, usize)> = vec![(s, t)];
-    all.extend(edges.iter().copied().filter(|(a, b)| !removed.contains(a) && !removed.contains(b)));
-    all.extend(from.iter().filter(|v| !removed.contains(v)).map(|&v| (s, v)));
-    all.extend(to.iter().filter(|v| !removed.contains(v)).map(|&v| (v, t)));
+    for &(a, b) in edges.iter().filter(|(a, b)| !removed.contains(a) && !removed.contains(b)) {
+        let (x, y) = (end(a), end(b));
+        if x != y {
+            all.push((x, y));
+        }
+    }
+    let touching = all[1..].iter().any(|&(x, y)| (x, y) == (s, t) || (x, y) == (t, s));
     let block = st_block(n + 2, &all, s, t);
-    (block.len() > 2).then(|| block.into_iter().filter(|v| *v < n).collect())
+    (block.len() > 2 || touching).then(|| block.into_iter().filter(|v| *v < n).collect())
 }
 
 /// What became of a link.

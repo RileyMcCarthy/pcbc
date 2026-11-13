@@ -2,7 +2,8 @@
 //! sheet-to-board parity runs in full mode as well, but it cannot replace this: the model writes both sides.
 //!
 //! - Parts, by Reference: missing, extra (a pad on a net), board-only (no pad on any net) and whether the sheet or the
-//!   footprint's `board_only` attribute says so.
+//!   footprint's `board_only` attribute says so; a Reference two footprints carry is `parity.duplicate_reference`, and
+//!   no verdict reads such a board (`duplicated`).
 //! - Each footprint against its proven part, pad by pad as multisets by number, every geometry field exactly in
 //!   KiCad's own decimal units (`PadGeom::differences`); a back-side footprint through `PadGeom::flipped`. A pad's or a
 //!   footprint's own overrides are listed, never judged.
@@ -55,9 +56,31 @@ fn spec_name<'a>(board: &'a str, spec_nets: &BTreeSet<&str>) -> &'a str {
     }
 }
 
+/// The references more than one footprint of the board carries, with those footprints. A pad's name (`U1.2`) then
+/// names copper of two parts, so the spec's parts, pins and stations do not map onto the board.
+pub fn duplicated(k: &KicadBoard) -> BTreeMap<&str, Vec<&KFootprint>> {
+    let mut by: BTreeMap<&str, Vec<&KFootprint>> = BTreeMap::new();
+    for f in &k.footprints {
+        by.entry(f.reference.as_str()).or_default().push(f);
+    }
+    by.retain(|_, v| v.len() > 1);
+    by
+}
+
 /// Every parity fact of the board against the spec. `sheet_refs` are the references the sheets place.
 pub fn parity(design: &Design, k: &KicadBoard, sheet_refs: &BTreeSet<String>) -> Vec<Fact> {
     let mut out = Vec::new();
+    for (r, fs) in duplicated(k) {
+        let mut f = Fact::error(
+            "parity.duplicate_reference",
+            format!("{} footprints on {} carry the Reference {r} ({}): its pads' names name copper of several parts, so no requirement is judged on this board", fs.len(), k.file, fs.iter().map(|f| f.lib_id.as_str()).collect::<Vec<_>>().join(", ")),
+        )
+        .items([r.to_string()]);
+        for fp in fs {
+            f = f.place(places::footprint(k, fp));
+        }
+        out.push(f);
+    }
     let by_ref: BTreeMap<&str, &KFootprint> = k.footprints.iter().map(|f| (f.reference.as_str(), f)).collect();
     let spec_refs: BTreeSet<&str> = design.instances.iter().map(|i| i.reference.as_str()).collect();
     parts(design, k, &by_ref, &spec_refs, sheet_refs, &mut out);
@@ -131,8 +154,11 @@ fn parts(
 /// `KicadBoard::mask_margin`), or under the IPC-2221C spacing compile derived for its two nets on this part
 /// (`Compiled::pin_spacing`), is `parity.pad_gap`, an error; a pair of SMD pads only under the fab's SMD pad-to-pad gap
 /// is the same code as a warning (compile's `part.pad_gap_fab`). The gaps are the pads' copper in the footprint's frame
-/// (`pcbc_model::Pad::gap`), a lower bound where a pad is held by a superset. A footprint equal to its proven part is
-/// compile's to judge, and is not judged again here.
+/// (`pcbc_model::Pad::gap`), a lower bound where a pad is held by a superset. A footprint equal to its proven part has
+/// compile's gaps, which compile judges with the library's mask margins; the board may still open its mask wider (a
+/// pad's or the footprint's `solder_mask_margin`, the board's `pad_to_mask_clearance`), so its dam is judged again with
+/// the board's expansion where the library's passes. KiCad's `allow_soldermask_bridges` changes neither: the dam is
+/// the fab's.
 pub fn land(design: &Design, compiled: Option<&pcbc_model::compiled::Compiled>, k: &KicadBoard) -> Vec<Fact> {
     let Some(b) = &design.board else { return Vec::new() };
     let lim = &b.fab.limits;
@@ -144,9 +170,8 @@ pub fn land(design: &Design, compiled: Option<&pcbc_model::compiled::Compiled>, 
         let Some(fp) = &part.footprint else { continue };
         let mut differs = Vec::new();
         footprint(k, f, &fp.text, &fp.name, &mut differs);
-        if differs.is_empty() {
-            continue;
-        }
+        let proven = differs.is_empty();
+        let lib_margin = |n: &str| part.pads.iter().filter(|p| p.number == n).map(|p| p.mask_margin).fold(0.0, f64::max);
         let spacing = compiled.and_then(|c| c.pin_spacing.iter().find(|p| p.reference == inst.reference));
         let required = |a: &str, b: &str| -> Option<&pcbc_model::compiled::Derived> {
             spacing?.net_pairs.iter().find(|(x, y, _)| (x == a && y == b) || (x == b && y == a)).map(|(_, _, d)| d)
@@ -168,21 +193,28 @@ pub fn land(design: &Design, compiled: Option<&pcbc_model::compiled::Compiled>, 
                 let (gap, exact) = pa.copper.gap(&pb.copper);
                 let gap = pcbc_model::num::round_to(gap, 6);
                 let bound = if exact { "" } else { " (at least: a pad is held by a superset)" };
-                let dam = pcbc_model::num::round_to(gap - mm(k.mask_margin(f, pa)) - mm(k.mask_margin(f, pb)), 6);
+                let (ma, mb) = (mm(k.mask_margin(f, pa)), mm(k.mask_margin(f, pb)));
+                let dam = pcbc_model::num::round_to(gap - ma - mb, 6);
+                let under = |d: f64| d < lim.mask_bridge_min.value - 1e-9;
+                let lib_dam = pcbc_model::num::round_to(gap - lib_margin(&pa.geom.number) - lib_margin(&pb.geom.number), 6);
+                let bridges = if f.attrs.allow_soldermask_bridges { " (the footprint allows solder mask bridges, so KiCad's DRC does not report it)" } else { "" };
                 let mut errors = Vec::new();
-                if dam < lim.mask_bridge_min.value - 1e-9 {
-                    errors.push(format!("its mask dam {dam} mm is under the fab's {} mm ({})", lim.mask_bridge_min.value, b.fab.name));
+                if under(dam) && !(proven && under(lib_dam)) {
+                    errors.push(format!("its mask dam {dam} mm (mask openings {ma} and {mb} mm past the copper on this board) is under the fab's {} mm ({}){bridges}", lim.mask_bridge_min.value, b.fab.name));
                 }
-                if let Some(d) = required(na, nb).filter(|d| gap < d.value - 1e-9) {
-                    errors.push(format!("the {} mm IPC-2221C asks between {na} and {nb} on {} ({})", d.value, inst.reference, d.formula));
+                if !proven {
+                    if let Some(d) = required(na, nb).filter(|d| gap < d.value - 1e-9) {
+                        errors.push(format!("the {} mm IPC-2221C asks between {na} and {nb} on {} ({})", d.value, inst.reference, d.formula));
+                    }
                 }
                 let smd = pa.geom.kind == pcbc_kicad::pcb::PadKind::Smd && pb.geom.kind == pcbc_kicad::pcb::PadKind::Smd;
-                let fab_gap = smd && gap < lim.smd_pad_clearance.value - 1e-9;
+                let fab_gap = !proven && smd && gap < lim.smd_pad_clearance.value - 1e-9;
                 if errors.is_empty() && !fab_gap {
                     continue;
                 }
                 let (a, c) = (format!("{}.{}", f.reference, pa.geom.number), format!("{}.{}", f.reference, pb.geom.number));
-                let head = format!("{a} ({na}) and {c} ({nb}) are {gap} mm apart{bound} on {}'s land, which is not its proven part's", f.reference);
+                let whose = if proven { "its proven part's, with this board's mask expansion" } else { "not its proven part's" };
+                let head = format!("{a} ({na}) and {c} ({nb}) are {gap} mm apart{bound} on {}'s land, {whose}", f.reference);
                 let fact = if errors.is_empty() {
                     Fact::warning("parity.pad_gap", format!("{head}: SMD pads of two nets closer than the fab's {} mm ({})", lim.smd_pad_clearance.value, b.fab.name))
                 } else {
@@ -370,13 +402,28 @@ type ByBoardNet<'a> = BTreeMap<Option<&'a str>, Vec<&'a (String, String)>>;
 fn nets(design: &Design, k: &KicadBoard, by_ref: &BTreeMap<&str, &KFootprint>, out: &mut Vec<Fact>) {
     let spec = spec_pads(design);
     let spec_nets: BTreeSet<&str> = design.nets.iter().map(|n| n.name.as_str()).collect();
-    // The board's net of each spec pad, and where it stands.
+    // The board's net of each spec pad, and where it stands. A number several pads carry (U1.49) is one pad of the
+    // spec: its pads are on the net most of them are on, and each pad on another is `parity.pad_net` itself.
     let mut board: BTreeMap<(String, String), (Option<String>, Place)> = BTreeMap::new();
     for (r, n) in spec.keys() {
         let Some(f) = by_ref.get(r.as_str()) else { continue };
-        for p in f.pads.iter().filter(|p| &p.geom.number == n) {
-            board.insert((r.clone(), n.clone()), (p.net.clone().filter(|x| !open_net(Some(x))), places::pad(k, f, p)));
+        let pads: Vec<(Option<String>, Place)> =
+            f.pads.iter().filter(|p| &p.geom.number == n).map(|p| (p.net.clone().filter(|x| !open_net(Some(x))), places::pad(k, f, p))).collect();
+        let mut count: BTreeMap<&Option<String>, usize> = BTreeMap::new();
+        for (net, _) in &pads {
+            *count.entry(net).or_default() += 1;
         }
+        let Some(main) = count.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0))).map(|(n, _)| (*n).clone()) else { continue };
+        for (net, place) in pads.iter().filter(|(net, _)| *net != main) {
+            let on = |x: &Option<String>| x.as_ref().map_or("no net".to_string(), |x| format!("net {x:?}"));
+            out.push(
+                Fact::error("parity.pad_net", format!("a pad of {r}.{n} is on {} of {}, and its other pads on {}", on(net), k.file, on(&main)))
+                    .items([format!("{r}.{n}")])
+                    .place(place.clone()),
+            );
+        }
+        let place = pads.iter().find(|(net, _)| *net == main).map(|(_, p)| p.clone()).expect("the main net is some pad's");
+        board.insert((r.clone(), n.clone()), (main, place));
     }
     // Pads per board net, counted over the whole board (an open pin's net counts its other pads).
     let mut on_board: BTreeMap<&str, usize> = BTreeMap::new();

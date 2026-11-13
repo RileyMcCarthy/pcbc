@@ -1,8 +1,8 @@
 (export
 	(version "E")
 	(design
-		(source "/private/var/folders/l7/683xwn4n203_0vjfbqtwqb180000gn/T/pcbc-verify-84900-64-1794520534124616000/c3_usb.kicad_sch")
-		(date "2026-11-12T13:55:34")
+		(source "/private/var/folders/l7/683xwn4n203_0vjfbqtwqb180000gn/T/pcbc-verify-5297-64-1794562448814633000/c3_usb.kicad_sch")
+		(date "2026-11-13T01:34:09")
 		(tool "Eeschema 10.0.6")
 		(sheet
 			(number "1")

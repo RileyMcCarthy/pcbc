@@ -5,14 +5,13 @@
       "arbiter.setting_differs": 7,
       "hygiene.fiducial": 3,
       "impedance.no_layer": 1,
-      "judge.edge": 1,
       "judge.entry": 7,
-      "judge.junction": 4,
+      "judge.junction": 2,
       "judge.sliver": 3,
       "judge.via_in_pad": 9,
       "link.hint_form": 52,
       "pair.no_gap": 1,
-      "pair.outside_validity": 10,
+      "pair.outside_validity": 9,
       "parity.board_only": 2,
       "parity.board_only_attr": 2,
       "parity.pad_override": 7,
@@ -44,7 +43,7 @@
       [
         "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
         "topology",
-        "fail"
+        "pass"
       ],
       [
         "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
@@ -134,15 +133,14 @@
       "arbiter.setting_differs": 7,
       "hygiene.fiducial": 3,
       "impedance.no_layer": 1,
-      "judge.edge": 1,
       "judge.entry": 7,
-      "judge.junction": 4,
+      "judge.junction": 2,
       "judge.open": 5,
       "judge.sliver": 3,
       "judge.via_in_pad": 9,
       "link.hint_form": 52,
       "pair.no_gap": 1,
-      "pair.outside_validity": 10,
+      "pair.outside_validity": 9,
       "parity.board_only": 2,
       "parity.board_only_attr": 2,
       "parity.footprint": 11,
@@ -173,7 +171,7 @@
       [
         "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
         "topology",
-        "fail"
+        "pass"
       ],
       [
         "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
@@ -262,7 +260,6 @@
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 7,
       "hygiene.fiducial": 3,
-      "judge.edge": 1,
       "judge.entry": 7,
       "judge.junction": 2,
       "judge.sliver": 3,

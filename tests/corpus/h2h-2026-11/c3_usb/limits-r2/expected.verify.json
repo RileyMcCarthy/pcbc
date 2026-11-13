@@ -7,14 +7,13 @@
       "hygiene.grid": 4,
       "impedance.no_layer": 1,
       "judge.angle": 8,
-      "judge.edge": 2,
       "judge.entry": 19,
-      "judge.junction": 17,
+      "judge.junction": 15,
       "judge.sliver": 27,
       "pair.asymmetric": 1,
       "pair.no_gap": 1,
       "pair.no_reference": 5,
-      "pair.outside_validity": 5,
+      "pair.outside_validity": 4,
       "parity.board_only": 3,
       "parity.pad_override": 11,
       "part.mask_bridge": 1,
@@ -45,7 +44,7 @@
       [
         "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
         "topology",
-        "fail"
+        "pass"
       ],
       [
         "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
@@ -137,15 +136,14 @@
       "hygiene.grid": 4,
       "impedance.no_layer": 1,
       "judge.angle": 8,
-      "judge.edge": 2,
       "judge.entry": 19,
-      "judge.junction": 10,
+      "judge.junction": 8,
       "judge.open": 5,
       "judge.sliver": 27,
       "pair.asymmetric": 1,
       "pair.no_gap": 1,
       "pair.no_reference": 5,
-      "pair.outside_validity": 5,
+      "pair.outside_validity": 4,
       "parity.board_only": 3,
       "parity.footprint": 11,
       "parity.pad_gap": 3,
@@ -175,7 +173,7 @@
       [
         "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
         "topology",
-        "fail"
+        "pass"
       ],
       [
         "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
@@ -266,7 +264,6 @@
       "hygiene.fiducial": 3,
       "hygiene.grid": 4,
       "judge.angle": 8,
-      "judge.edge": 2,
       "judge.entry": 19,
       "judge.junction": 15,
       "judge.sliver": 27,

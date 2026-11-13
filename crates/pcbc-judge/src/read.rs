@@ -96,13 +96,13 @@ fn pad(k: &KicadBoard, fp: &KFootprint, p: &KPad) -> PlacedPad {
 }
 
 /// A drawing's geometry as outline edges (a rectangle, a circle and a polygon are each a loop by themselves).
-fn loop_edges(g: &Geom, width: Nm, line: Option<u32>) -> Vec<LoopEdge> {
+fn loop_edges(g: &Geom, line: Option<u32>) -> Vec<LoopEdge> {
     let lines = |pts: &[Pt]| -> Vec<LoopEdge> {
-        (0..pts.len()).map(|i| LoopEdge::Line { a: pts[i], b: pts[(i + 1) % pts.len()], width, line }).collect()
+        (0..pts.len()).map(|i| LoopEdge::Line { a: pts[i], b: pts[(i + 1) % pts.len()], line }).collect()
     };
     match g {
-        Geom::Line(a, b) => vec![LoopEdge::Line { a: *a, b: *b, width, line }],
-        Geom::Arc { start, mid, end } => vec![LoopEdge::Arc { start: *start, mid: *mid, end: *end, width, line }],
+        Geom::Line(a, b) => vec![LoopEdge::Line { a: *a, b: *b, line }],
+        Geom::Arc { start, mid, end } => vec![LoopEdge::Arc { start: *start, mid: *mid, end: *end, line }],
         Geom::Rect(a, b) => lines(&[*a, (b.0, a.1), *b, (a.0, b.1)]),
         Geom::Poly(pts) => lines(pts),
         Geom::Circle { center: c, end: e } => {
@@ -110,8 +110,8 @@ fn loop_edges(g: &Geom, width: Nm, line: Option<u32>) -> Vec<LoopEdge> {
             let (dx, dy) = (e.0 - c.0, e.1 - c.1);
             let opp = (c.0 - dx, c.1 - dy);
             vec![
-                LoopEdge::Arc { start: *e, mid: (c.0 - dy, c.1 + dx), end: opp, width, line },
-                LoopEdge::Arc { start: opp, mid: (c.0 + dy, c.1 - dx), end: *e, width, line },
+                LoopEdge::Arc { start: *e, mid: (c.0 - dy, c.1 + dx), end: opp, line },
+                LoopEdge::Arc { start: opp, mid: (c.0 + dy, c.1 - dx), end: *e, line },
             ]
         }
     }
@@ -119,7 +119,7 @@ fn loop_edges(g: &Geom, width: Nm, line: Option<u32>) -> Vec<LoopEdge> {
 
 /// A copper drawing: its stroke as shapes and, when filled, its region.
 fn drawing(g: &Graphic, layer: &str, net: Option<String>, name: String, at: Span) -> Drawing {
-    let edges = loop_edges(&g.geom, g.width, None);
+    let edges = loop_edges(&g.geom, None);
     let mut shapes = Vec::new();
     let mut ring: Vec<Pt> = Vec::new();
     let mut exact = g.width % 2 == 0;
@@ -220,7 +220,7 @@ pub fn read(k: &KicadBoard, copper: &[String]) -> Read {
     let loops: Vec<Vec<LoopEdge>> = k
         .outline
         .iter()
-        .map(|l| l.edges.iter().flat_map(|e| loop_edges(&e.geom, e.width, Some(e.line))).collect())
+        .map(|l| l.edges.iter().flat_map(|e| loop_edges(&e.geom, Some(e.line))).collect())
         .collect();
     let outline = (!loops.is_empty()).then(|| Outline::of(&loops));
     let mut rule_areas = Vec::new();
@@ -248,9 +248,22 @@ pub fn read(k: &KicadBoard, copper: &[String]) -> Read {
             });
             continue;
         }
+        let bounds = Polygon::new(z.outline.clone());
         for f in &z.fills {
             if layer(&f.layer).is_none() {
                 off_layer(format!("a fill of zone {zone}"), &f.layer, z.loc.line, &mut facts);
+                continue;
+            }
+            // KiCad fills a zone only inside its outline: a saved fill past it is no fill KiCad made.
+            if let Some(p) = f.pts.iter().find(|p| !bounds.contains(**p) && bounds.gap(&Shape::point(**p, 0)) > 1.0) {
+                facts.push(
+                    Fact::error(
+                        "kicad.fill_outside",
+                        format!("a fill of zone {zone} on {} reaches ({}, {}), outside the zone's outline: KiCad fills a zone only inside it, so the saved fill is not read", f.layer, mm(p.0), mm(p.1)),
+                    )
+                    .items([zone.clone()])
+                    .at(Some(at.clone())),
+                );
                 continue;
             }
             fills.push(Fill {

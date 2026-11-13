@@ -366,17 +366,12 @@ fn allowed(j: &Judge, tees: &BTreeMap<usize, Region>, me: ItemId, other: ItemId)
     }
 }
 
-/// The length of the part of a→b outside a shape, mm (a measurement in floating point: the neck's 1 mm is the owner's
-/// "about").
-fn outside_mm(a: (Nm, Nm), b: (Nm, Nm), s: &Shape) -> f64 {
-    let len = (((b.0 - a.0) as f64).powi(2) + ((b.1 - a.1) as f64).powi(2)).sqrt();
-    if len == 0.0 {
-        return 0.0;
-    }
+/// The part of a→b inside one convex shape, as an interval of t in [0, 1] (None: none of it): the distance to a convex
+/// set is convex along a line, so its least point is found by ternary search and each side's crossing of the boundary
+/// by bisection.
+fn inside(a: (Nm, Nm), b: (Nm, Nm), s: &Shape) -> Option<(f64, f64)> {
     let at = |t: f64| ((a.0 as f64 + t * (b.0 - a.0) as f64).round() as Nm, (a.1 as f64 + t * (b.1 - a.1) as f64).round() as Nm);
     let d = |t: f64| dist(&s.core, &Core::Point(at(t))) - s.r as f64;
-    // The distance to a convex set is convex along a line: its least point by ternary search, then each side's
-    // crossing of the boundary by bisection.
     let (mut lo, mut hi) = (0.0, 1.0);
     for _ in 0..80 {
         let (m1, m2) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
@@ -388,7 +383,7 @@ fn outside_mm(a: (Nm, Nm), b: (Nm, Nm), s: &Shape) -> f64 {
     }
     let tm = (lo + hi) / 2.0;
     if d(tm) > 0.0 {
-        return mm(len as Nm);
+        return None;
     }
     let cross = |mut inn: f64, mut out: f64| {
         for _ in 0..80 {
@@ -401,13 +396,35 @@ fn outside_mm(a: (Nm, Nm), b: (Nm, Nm), s: &Shape) -> f64 {
         }
         (inn + out) / 2.0
     };
-    let t0 = if d(0.0) <= 0.0 { 0.0 } else { cross(tm, 0.0) };
-    let t1 = if d(1.0) <= 0.0 { 1.0 } else { cross(tm, 1.0) };
-    mm(((1.0 - (t1 - t0)) * len) as Nm)
+    Some((if d(0.0) <= 0.0 { 0.0 } else { cross(tm, 0.0) }, if d(1.0) <= 0.0 { 1.0 } else { cross(tm, 1.0) }))
+}
+
+/// How far the segment a→b runs outside a pad's copper (the union of its convex pieces), nm.
+pub fn outside_pad(j: &Judge, pad: &str, a: (Nm, Nm), b: (Nm, Nm)) -> f64 {
+    let len = (((b.0 - a.0) as f64).powi(2) + ((b.1 - a.1) as f64).powi(2)).sqrt();
+    let mut cover: Vec<(f64, f64)> = j
+        .scene
+        .pad_item
+        .get(pad)
+        .into_iter()
+        .flatten()
+        .filter_map(|i| j.scene.item(*i))
+        .flat_map(|x| x.copper.iter().filter_map(|s| inside(a, b, s)).collect::<Vec<_>>())
+        .collect();
+    cover.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let (mut held, mut to) = (0.0, 0.0f64);
+    for (lo, hi) in cover {
+        let lo = lo.max(to);
+        if hi > lo {
+            held += hi - lo;
+        }
+        to = to.max(hi);
+    }
+    (1.0 - held) * len
 }
 
 /// A pad's extent across a direction, nm (its copper projected on the normal).
-fn across(j: &Judge, pad: &str, u: (Nm, Nm)) -> f64 {
+pub fn across(j: &Judge, pad: &str, u: (Nm, Nm)) -> f64 {
     let len = ((u.0 as f64).powi(2) + (u.1 as f64).powi(2)).sqrt();
     let (nx, ny) = (-(u.1 as f64) / len, (u.0 as f64) / len);
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -421,6 +438,12 @@ fn across(j: &Judge, pad: &str, u: (Nm, Nm)) -> f64 {
         }
     }
     hi - lo
+}
+
+/// Whether copper `w` nm wide may be a neck of a pad `wide` nm across it: no narrower than the pad (to the nanometre),
+/// so the pad and not the neck is the narrowest copper the current enters (direction §5b; the gate SPEC).
+pub fn neck_width(w: f64, wide: f64) -> bool {
+    w + 1.0 >= wide
 }
 
 /// The tee points: where a lead's end and a trunk's end coincide, else where two leads' ends do; each a disc.
@@ -990,9 +1013,10 @@ fn widths(j: &Judge, net: &Net<'_>, l: usize, spec: &LinkSpec, facts: &mut Vec<F
     }
 }
 
-/// A narrower track of a link is a neck (owner decision 1, direction §5b): one end inside a station pad of the link, at
-/// most the pad's width across its leg, at most 1 mm past the pad, its other end in the link's full-width copper, a
-/// via of the net, or the net's plane (a saved fill of the net on its layer, or on pcbc's own copper a declared one).
+/// A narrower track of a link is a neck (owner decision 1, direction §5b): one end inside a station pad of the link, no
+/// narrower than the pad across its leg (`neck_width`), at most `NECK_MAX` past the pad, its other end in the link's
+/// full-width copper, a via of the net, or the net's plane (a saved fill of the net on its layer, or on pcbc's own
+/// copper a declared one).
 fn neck(j: &Judge, net: &Net<'_>, l: usize, spec: &LinkSpec, t: usize, min: Nm) -> Result<String, String> {
     let tr = &j.scene.copper.tracks[t];
     let layers = 1u64 << tr.layer;
@@ -1002,16 +1026,13 @@ fn neck(j: &Judge, net: &Net<'_>, l: usize, spec: &LinkSpec, t: usize, min: Nm) 
             if !in_region(j, e, layers, &Region::Pad(pad.clone())) {
                 continue;
             }
-            let shapes: Vec<Shape> = j.scene.pad_item.get(&pad).into_iter().flatten().filter_map(|i| j.scene.item(*i)).flat_map(|x| x.copper.clone()).collect();
-            let past: f64 = (0..tr.pts.len() - 1)
-                .map(|k| shapes.iter().map(|s| outside_mm(tr.pts[k], tr.pts[k + 1], s)).fold(f64::INFINITY, f64::min))
-                .sum();
+            let past = (0..tr.pts.len() - 1).map(|k| outside_pad(j, &pad, tr.pts[k], tr.pts[k + 1])).sum::<f64>() / 1e6;
             if past > mm(NECK_MAX) + 1e-9 {
                 return Err(format!("it runs {past:.3} mm past {pad}, over the 1 mm a neck may (direction §5b)"));
             }
             let wide = across(j, &pad, (next.0 - e.0, next.1 - e.1));
-            if tr.width as f64 > wide + 1e-6 {
-                return Err(format!("it is wider than {pad} across its leg ({} mm)", mm_text(wide as Nm)));
+            if !neck_width(tr.width as f64, wide) {
+                return Err(format!("it is narrower than {pad} across its leg ({} mm)", mm_text(wide as Nm)));
             }
             // Its far end in the link's full-width copper, a via of the net, or the net's plane.
             let full = net.items.iter().any(|i| {

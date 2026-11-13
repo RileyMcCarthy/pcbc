@@ -220,6 +220,26 @@ fn copper_with_nothing_judged_earns_no_plane_credit() {
     assert_eq!(current(&body).0.status, Status::Fail);
 }
 
+/// Copper within the neck's reach of a through-hole station pad takes the plane of the copper it adjoins past that
+/// reach, however the track is cut into legs (the gate SPEC: "the copper within the neck's 1 mm of such a pad earns the
+/// credit when the pour lies under the path's copper just past that 1 mm"). C1.1 and C2.1 are 1.5 mm through-hole pads
+/// at (10, 20) and (30, 20), the reach 0.75 + 1 mm from each centre; a GND pour on B.Cu from x = 11.3 to 28.7 holds a
+/// 0.8 mm track's copper wherever its centre line is 1.75 mm or more from both pads. Drawn as one leg, its judged part
+/// lies over the pour: 0.781437 mm, and 0.8 mm passes. Drawn as three legs, (10, 20)-(11, 20)-(11.5, 20)-(30, 20), the
+/// first two lie wholly within the reach of C1.1 and the third over the pour past it: the same 0.781437 mm, and a pass.
+#[test]
+fn copper_near_a_through_hole_pad_takes_the_plane_past_it() {
+    let pour = plane((11.3, 15.0), (28.7, 25.0));
+    for legs in [vec![((10.0, 20.0), (30.0, 20.0))], vec![((10.0, 20.0), (11.0, 20.0)), ((11.0, 20.0), (11.5, 20.0)), ((11.5, 20.0), (30.0, 20.0))]] {
+        let segs: Vec<String> = legs.iter().enumerate().map(|(k, (a, b))| seg(&format!("t{k}"), *a, *b, 0.8, "F.Cu")).collect();
+        let body = [caps(1.5, true), segs.join("\n"), pour.clone()].join("\n");
+        let h = hop(&body);
+        assert_eq!(h.needs.iter().map(|n| (round6(n.need.mm), n.plane_mm)).collect::<Vec<_>>(), [(PLANE, Some(1.53))], "{} legs: {:?}", legs.len(), h.need_of);
+        assert_eq!(h.exact, pcbc_verify::decide::Call::Pass, "{} legs", legs.len());
+        assert_eq!(current(&body).0.status, Status::Pass, "{} legs", legs.len());
+    }
+}
+
 /// A neck: C1.1 a 0.6 mm square, left by a 0.6 mm leg to (10.8, 20), 0.5 mm past the pad and no narrower than it
 /// across, then 1.2 mm to C2.1. The neck passes as its centre line (`judge.neck`, a note), the rest by its core.
 #[test]
@@ -323,4 +343,26 @@ fn barrels_in_parallel_add_and_a_short_cut_fails_wide_copper() {
     assert_eq!(v.status, Status::Fail, "{}", v.reason);
     assert!(codes(&f, "verify.methods_disagree").is_empty(), "{f:#?}");
     assert_eq!(codes(&f, "verify.via_current").len(), 1);
+}
+
+/// Vias at one centre are one hole, so one barrel: the two-via board of the test above with every via written twice
+/// at its centre still has a cut of 2 by both methods, 1.685522 A against 2 A (fail), and the cut names both copies.
+#[test]
+fn vias_at_one_centre_are_one_barrel() {
+    let mut out = vec![
+        caps(1.5, false),
+        seg("f1", (10.0, 20.0), (15.0, 20.0), 1.2, "F.Cu"),
+        seg("b", (15.0, 20.0), (25.0, 20.0), 1.2, "B.Cu"),
+        seg("f2", (25.0, 20.0), (30.0, 20.0), 1.2, "F.Cu"),
+    ];
+    for (k, y) in [20.0, 19.2].iter().enumerate() {
+        for copy in ["", "b"] {
+            out.push(via(&format!("a{k}{copy}"), (15.0, *y)));
+            out.push(via(&format!("z{k}{copy}"), (25.0, *y)));
+        }
+    }
+    let h = hop(&out.join("\n"));
+    let c = h.vias.expect("the hop changes layer");
+    assert_eq!((c.cut, c.raster_cut, round6(c.cut as f64 * c.amps_each), c.call), (2, Some(2), 1.685522, pcbc_verify::decide::Call::Fail), "{:?}", c.barrels);
+    assert_eq!(c.barrels.len(), 4, "{:?}", c.barrels);
 }

@@ -56,6 +56,16 @@ impl Fill {
 
 /// Every verdict of the spec, judged on the board: V3, V4/V5 and V6 here, the rest by the judge's refinement.
 pub fn judge(design: &Design, verdicts: &[Verdict], j: &Judge, k: &KicadBoard, kicad: &pcbc_judge::verdicts::Kicad, fill: &Fill) -> (Vec<Verdict>, Vec<Fact>) {
+    // A Reference two footprints carry maps no spec part onto the board (parity says which): nothing is judged on it.
+    let dup: Vec<&str> = crate::parity::duplicated(k).into_keys().collect();
+    if !dup.is_empty() {
+        let why = format!("not judged: [parity.duplicate_reference] the board carries {} on several footprints", dup.join(", "));
+        let out = verdicts
+            .iter()
+            .map(|v| if v.status == Status::NotChecked && v.stage != Stage::Spec { Verdict { stage: Stage::Verify, reason: why.clone(), ..v.clone() } } else { v.clone() })
+            .collect();
+        return (out, Vec::new());
+    }
     let mut refined = verdicts.to_vec();
     pcbc_judge::verdicts::refine(&mut refined, design, j, kicad);
     let mut facts = Vec::new();
@@ -91,7 +101,18 @@ pub fn judge(design: &Design, verdicts: &[Verdict], j: &Judge, k: &KicadBoard, k
                 let m = pairs.entry(v.req.clone()).or_insert_with(|| {
                     let namer = crate::full::kicad_namer(k);
                     let reference = crate::pair::reference_nets(design, stated.reference, &namer);
-                    crate::pair::measure(design, j, &namer(p), &namer(n), &reference, stated.tol.map(|t| t / 100.0))
+                    let m = crate::pair::measure(design, j, &namer(p), &namer(n), &reference, stated.tol.map(|t| t / 100.0));
+                    if !m.unmeasured.is_empty() {
+                        facts.push(
+                            Fact::error(
+                                "pair.member_copper",
+                                format!("{}: {} of the members is copper V8 does not measure (sections and lengths are read on straight legs)", v.req, m.unmeasured.join(", ")),
+                            )
+                            .req(&v.req)
+                            .items(m.unmeasured.clone()),
+                        );
+                    }
+                    m
                 });
                 Some(pair(v, m, (p, n), &stated, fill, &mut facts))
             }
@@ -281,10 +302,13 @@ fn pair(v: &Verdict, m: &crate::pair::Measured, (p, n): (&str, &str), st: &PairS
         Measure::new(format!("stubs off {p} / {n}: {:.3} / {:.3} mm", m.stub_mm[0], m.stub_mm[1]), None, None),
     ];
     let (unc_lo, unc_hi) = m.uncoupled_mm;
+    if !m.unmeasured.is_empty() {
+        return judged(v, Status::NotChecked, &checker, evidence, format!("not judged: [pair.member_copper] {} is no straight leg", m.unmeasured.join(", ")));
+    }
     match v.property {
         Property::Uncoupled => {
             let Some(budget) = st.uncoupled else { return v.clone() };
-            evidence.insert(0, Measure::new("the longer member's copper outside its sections, and outside its surely coupled ones", Some(q_mm(unc_hi)), Some(q_mm(budget))).within(unc_lo, unc_hi).keeps(Keep::AtMost));
+            evidence.insert(0, Measure::new("the larger member's copper, stubs included, outside its sections, and outside its surely coupled ones", Some(q_mm(unc_hi)), Some(q_mm(budget))).within(unc_lo, unc_hi).keeps(Keep::AtMost));
             let (status, fact) = decide::decide(&[Said::new(PAIR_LENGTHS, decide::call(unc_lo, unc_hi, decide::Limit::AtMost(budget)))], &v.req, "uncoupled length", "a field solver's coupling on the sections pcbc cannot call coupled");
             facts.extend(fact);
             judged(v, status, &checker, evidence, format!("{unc_lo:.3}-{unc_hi:.3} mm uncoupled against {budget} mm"))
@@ -302,7 +326,12 @@ fn pair(v: &Verdict, m: &crate::pair::Measured, (p, n): (&str, &str), st: &PairS
             let (e1, e2) = (pcbc_physics::impedance::coupled_cpwg_interval(true).1, pcbc_physics::impedance::coupled_cpwg_interval(false).1);
             let (elo, ehi) = (e1.0.min(e2.0), e1.1.max(e2.1));
             let (lo, hi) = (skew * elo.min(1.0).sqrt(), skew * ehi.max(1.0).sqrt());
-            evidence.insert(0, Measure::new(format!("the members' flight times differ ({:.3} and {:.3} ps)", times[0], times[1]), Some(q(skew, Unit::Ps)), Some(q(budget, Unit::Ps))).within(lo, hi).keeps(Keep::AtMost));
+            evidence.insert(
+                0,
+                Measure::new(format!("the members' flight times outside their shared sections differ ({:.3} and {:.3} ps)", times[0], times[1]), Some(q(skew, Unit::Ps)), Some(q(budget, Unit::Ps)))
+                    .within(lo, hi)
+                    .keeps(Keep::AtMost),
+            );
             let (status, fact) = decide::decide(&[Said::new("Σ L·√eeff / c per member", decide::call(lo, hi, decide::Limit::AtMost(budget)))], &v.req, "skew", "a field solver's eeff");
             facts.extend(fact);
             judged(v, status, &checker, evidence, format!("{skew:.3} ps between the members against {budget} ps; length difference {:.3} mm", (m.member_mm[0] - m.member_mm[1]).abs()))

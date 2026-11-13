@@ -1,7 +1,9 @@
 //! The compiled `.kicad_dru` (§25.9.3), in the order KiCad reads it (the last matching rule wins between rules of one
 //! constraint): the canary first, then the fab's rules (placement's: edge, silk, courtyards, holes, pads of two
 //! parts), then the net rules (clearance per class pair and side, keep-aways, angles, dangling vias, the via's holes),
-//! then, in the arbiter's run only, the rules on pcbc's link groups (width per link and layer, layers, vias, length).
+//! then, in the arbiter's run only, the rules on pcbc's link groups (layers, vias, length). No width rule goes on a
+//! model's link: V4 holds each piece of a link to the width its current needs with the plane under that piece and
+//! passes its necks (§25.8 V4), which no group-wide minimum states.
 //!
 //! Two variants: `RulesFor::Project` needs no group and is what `pcbc compile --write-rules` writes into the model's
 //! project; `RulesFor::Run` adds the group rules for the groups the run copy holds. Drift compares a project's file with

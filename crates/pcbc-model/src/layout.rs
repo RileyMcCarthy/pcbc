@@ -13,10 +13,10 @@ pub use crate::sch::Side;
 /// A length in integer nanometres.
 pub type Nm = i64;
 
-/// The outline's stroke on Edge.Cuts (KiCad's default line width there, a drawing's choice, not a fab number). KiCad
-/// measures every edge clearance from the stroke's edge, not its centre line (measured 2026-11-01: DS2's J1 silk
-/// 0.205 mm from the line read 0.18 mm; with a zero width KiCad draws its own default and read 0.175 mm), so every
-/// distance to the edge adds half of it.
+/// The outline's stroke pcbc draws on Edge.Cuts (KiCad's default line width there, a drawing's choice, not a fab
+/// number). No distance reads it: the fab cuts along the outline's centre line and KiCad measures every edge clearance
+/// from that line (KiCad 10.0.6: a fill 0.3005 mm from a 0.05 mm stroke's centre line reads "actual 0.3005 mm",
+/// docs/rust-architecture.md §31).
 pub const OUTLINE_STROKE: Nm = 50_000;
 
 /// The placement grid (direction §5d, owner, 2026-10-17): every part's origin on multiples of it.

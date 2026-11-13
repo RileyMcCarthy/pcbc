@@ -170,6 +170,10 @@ pub struct HopWidth {
     pub raster: Option<(Call, Option<f64>)>,
     /// The narrowest track of the widest route, nm (None: the stations join with no track, or not at all).
     pub narrowest: Option<Nm>,
+    /// That track, as the scene names it.
+    pub narrowest_at: Option<String>,
+    /// The width each item of the hop's copper is held to, mm, by the scene's name.
+    pub need_of: BTreeMap<String, f64>,
     /// The hop's station pads the board does not have (parity reports them): the hop is not judged.
     pub missing: Vec<String>,
     /// The least and the largest requirement any of the hop's copper has, mm.
@@ -486,7 +490,19 @@ pub fn hop_width(inp: &Inputs<'_>, net: &str, hop: &Hop) -> HopWidth {
     let (s_ids, t_ids) = (pad_ids(&hop.from), pad_ids(&hop.to));
     let missing: Vec<String> = hop.from.iter().chain(&hop.to).filter(|p| !j.scene.pad_item.contains_key(*p)).cloned().collect();
     if !missing.is_empty() {
-        return HopWidth { hop: hop.name(), exact: Call::Undecided, raster: None, narrowest: None, missing, required: (0.0, 0.0), needs: Vec::new(), vias: None, facts };
+        return HopWidth {
+            hop: hop.name(),
+            exact: Call::Undecided,
+            raster: None,
+            narrowest: None,
+            narrowest_at: None,
+            need_of: BTreeMap::new(),
+            missing,
+            required: (0.0, 0.0),
+            needs: Vec::new(),
+            vias: None,
+            facts,
+        };
     }
     let station: BTreeSet<ItemId> = s_ids.iter().chain(&t_ids).copied().collect();
     let u: Vec<ItemId> = items
@@ -683,12 +699,17 @@ pub fn hop_width(inp: &Inputs<'_>, net: &str, hop: &Hop) -> HopWidth {
             }
             let joined = from.iter().any(|f| to.iter().any(|t| on[*f] && on[*t] && root(&mut parent, *f) == root(&mut parent, *t)));
             if joined {
-                found = Some(weight(k));
+                found = weight(k).map(|w| (w, ids.get(k).copied().flatten().map(|i| j.scene.name(i))));
                 break;
             }
         }
-        found.flatten()
+        found
     };
+    let (narrowest, narrowest_at) = match narrowest {
+        Some((w, at)) => (Some(w), at),
+        None => (None, None),
+    };
+    let need_of: BTreeMap<String, f64> = req.iter().map(|(i, (r, _))| (j.scene.name(*i), r / 1e6)).collect();
     let raster = (exact == Call::Undecided).then(|| raster_call(inp, &u, &s_ids, &t_ids, &fills, &bare));
     // V5: only where the cores at the required width do not join within one layer.
     let one_layer = (0..inp.layers.len()).any(|l| {
@@ -696,7 +717,7 @@ pub fn hop_width(inp: &Inputs<'_>, net: &str, hop: &Hop) -> HopWidth {
         joins(&n, &f, &t)
     });
     let vias = (!one_layer).then(|| via_cut(inp, &u, &s_ids, &t_ids)).flatten();
-    HopWidth { hop: hop.name(), exact, raster, narrowest, missing: Vec::new(), required, needs, vias, facts }
+    HopWidth { hop: hop.name(), exact, raster, narrowest, narrowest_at, need_of, missing: Vec::new(), required, needs, vias, facts }
 }
 
 /// Whether the graph joins `from` to `to` when the last `2 × cuts` nodes are the cut legs' halves, each pair meeting

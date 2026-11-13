@@ -113,6 +113,7 @@
       "parity.board_only": 2,
       "parity.board_only_attr": 2,
       "parity.footprint": 11,
+      "parity.pad_gap": 3,
       "parity.pad_override": 7,
       "part.no_3d": 6,
       "part.pin_roles": 3,

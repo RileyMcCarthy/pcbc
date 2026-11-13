@@ -302,8 +302,9 @@ pub struct FillRecord {
     pub stale: bool,
 }
 
+/// To 0.001, with no negative zero (an empty sum of f64 is -0.0).
 fn round3(v: f64) -> f64 {
-    (v * 1000.0).round() / 1000.0
+    (v * 1000.0).round() / 1000.0 + 0.0
 }
 
 /// Per (net, layer): the saved fill against KiCad's refill, compared exactly as multisets of nm point lists; a

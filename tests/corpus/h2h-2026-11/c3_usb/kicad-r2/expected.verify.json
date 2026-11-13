@@ -119,6 +119,7 @@
       "pair.outside_validity": 4,
       "parity.footprint": 11,
       "parity.no_stackup": 1,
+      "parity.pad_gap": 3,
       "parity.pad_override": 5,
       "part.no_3d": 6,
       "part.pin_roles": 3,

@@ -190,6 +190,7 @@ pub const CODES: &[Code] = &[
     Code::new("parity.part_extra", E, "A footprint the spec does not have, with a pad on a net: the circuit is the spec's alone."),
     Code::new("parity.board_only", N, "A footprint the spec does not have, with no pad on any net (a fiducial, a mounting hole): handed to fab hygiene."),
     Code::new("parity.board_only_attr", E, "A board-only footprint that is on no sheet and does not set KiCad's board_only attribute: the sheet and the board disagree on the part list."),
+    Code::new("parity.pad_gap", EW, "A footprint whose pads are not its proven part's puts two pads of different nets closer than compile holds the proven land to: an error under the fab's mask dam or the IPC-2221C spacing derived for the two nets, a warning when SMD pads are only under the fab's SMD pad-to-pad gap. The fact names both pads."),
     Code::new("parity.footprint", E, "A footprint's pads differ from its proven part's, by number, field and both values: KiCad copies a footprint exactly, so any difference is an edit."),
     Code::new("parity.pad_override", N, "A pad or footprint sets its own zone connection, thermal, clearance, mask or paste: a board may, so it is listed."),
     Code::new("parity.pad_net", E, "A pad of the spec is on another net on the board than its spec net's, or on none."),

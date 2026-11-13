@@ -124,6 +124,80 @@ fn parts(
     }
 }
 
+/// V2 on the board's own land (§25.8 V2): a footprint whose pads are not its proven part's (`parity.footprint`) is held,
+/// pair by pair of its pads on two nets that share a copper side, to what compile holds the proven land to. A pair
+/// under the fab's mask dam, or under the IPC-2221C spacing compile derived for its two nets on this part
+/// (`Compiled::pin_spacing`), is `parity.pad_gap`, an error; a pair of SMD pads only under the fab's SMD pad-to-pad gap
+/// is the same code as a warning (compile's `part.pad_gap_fab`). The gaps are the pads' copper in the footprint's frame
+/// (`pcbc_model::Pad::gap`), a lower bound where a pad is held by a superset. A footprint equal to its proven part is
+/// compile's to judge, and is not judged again here.
+pub fn land(design: &Design, compiled: Option<&pcbc_model::compiled::Compiled>, k: &KicadBoard) -> Vec<Fact> {
+    let Some(b) = &design.board else { return Vec::new() };
+    let lim = &b.fab.limits;
+    let spec_nets: BTreeSet<&str> = design.nets.iter().map(|n| n.name.as_str()).collect();
+    let by_ref: BTreeMap<&str, &KFootprint> = k.footprints.iter().map(|f| (f.reference.as_str(), f)).collect();
+    let mut out = Vec::new();
+    for inst in &design.instances {
+        let (Some(f), Some(part)) = (by_ref.get(inst.reference.as_str()), design.part(&inst.part)) else { continue };
+        let Some(fp) = &part.footprint else { continue };
+        let mut differs = Vec::new();
+        footprint(k, f, &fp.text, &fp.name, &mut differs);
+        if differs.is_empty() {
+            continue;
+        }
+        let spacing = compiled.and_then(|c| c.pin_spacing.iter().find(|p| p.reference == inst.reference));
+        let required = |a: &str, b: &str| -> Option<&pcbc_model::compiled::Derived> {
+            spacing?.net_pairs.iter().find(|(x, y, _)| (x == a && y == b) || (x == b && y == a)).map(|(_, _, d)| d)
+        };
+        let side = |p: &KPad| -> Vec<char> {
+            k.copper_of(&p.geom.layers).iter().map(|l| if l == "F.Cu" { 'F' } else if l == "B.Cu" { 'B' } else { 'I' }).collect()
+        };
+        let pads: Vec<(&KPad, &str)> = f
+            .pads
+            .iter()
+            .filter(|p| p.geom.kind != pcbc_kicad::pcb::PadKind::NpThruHole)
+            .filter_map(|p| p.net.as_deref().filter(|n| !open_net(Some(n))).map(|n| (p, spec_name(n, &spec_nets))))
+            .collect();
+        for (i, (pa, na)) in pads.iter().enumerate() {
+            for (pb, nb) in &pads[i + 1..] {
+                if na == nb || !side(pa).iter().any(|s| side(pb).contains(s)) {
+                    continue;
+                }
+                let (gap, exact) = pa.copper.gap(&pb.copper);
+                let gap = pcbc_model::num::round_to(gap, 6);
+                let bound = if exact { "" } else { " (at least: a pad is held by a superset)" };
+                let dam = pcbc_model::num::round_to(gap - pa.copper.mask_margin - pb.copper.mask_margin, 6);
+                let mut errors = Vec::new();
+                if dam < lim.mask_bridge_min.value - 1e-9 {
+                    errors.push(format!("its mask dam {dam} mm is under the fab's {} mm ({})", lim.mask_bridge_min.value, b.fab.name));
+                }
+                if let Some(d) = required(na, nb).filter(|d| gap < d.value - 1e-9) {
+                    errors.push(format!("the {} mm IPC-2221C asks between {na} and {nb} on {} ({})", d.value, inst.reference, d.formula));
+                }
+                let smd = pa.geom.kind == pcbc_kicad::pcb::PadKind::Smd && pb.geom.kind == pcbc_kicad::pcb::PadKind::Smd;
+                let fab_gap = smd && gap < lim.smd_pad_clearance.value - 1e-9;
+                if errors.is_empty() && !fab_gap {
+                    continue;
+                }
+                let (a, c) = (format!("{}.{}", f.reference, pa.geom.number), format!("{}.{}", f.reference, pb.geom.number));
+                let head = format!("{a} ({na}) and {c} ({nb}) are {gap} mm apart{bound} on {}'s land, which is not its proven part's", f.reference);
+                let fact = if errors.is_empty() {
+                    Fact::warning("parity.pad_gap", format!("{head}: SMD pads of two nets closer than the fab's {} mm ({})", lim.smd_pad_clearance.value, b.fab.name))
+                } else {
+                    Fact::error("parity.pad_gap", format!("{head}: {}", errors.join("; ")))
+                };
+                out.push(
+                    fact.items([a, c])
+                        .number("gap", pcbc_model::num::Quantity { value: gap, unit: pcbc_model::Unit::Mm })
+                        .place(places::pad(k, f, pa))
+                        .place(places::pad(k, f, pb)),
+                );
+            }
+        }
+    }
+    out
+}
+
 /// A pad as a person names it: its number, or "an unnumbered pad" (a mounting hole's).
 fn pad_name(reference: &str, number: &str) -> String {
     if number.is_empty() {

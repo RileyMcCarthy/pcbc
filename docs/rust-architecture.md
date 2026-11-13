@@ -2592,6 +2592,7 @@ It cannot replace this check, because the model writes both sides.
 |---|---|---|
 | Parts | each footprint is matched to a spec part by its Reference | `parity.part_missing` (E). `parity.part_extra` (E): a footprint the spec lacks, with a pad on a net. `parity.board_only` (note): a part the spec lacks with no pin or pad on any net (fiducials, mounting holes), handed to fab hygiene. `parity.board_only_attr` (E): such a footprint with no symbol on the sheet and no `board_only` attribute, so the sheet and the board disagree on the part list. |
 | Footprint against its proven part (`PartDef.footprint.text`) | Pads are compared as multisets by number (U1.49 is several pads): one fact names the numbers only one side has, then one per pad whose geometry equals no pad of its number in the part. Every geometry field must be equal, exactly, in KiCad's own decimal units: shape, local position and angle, size, roundrect ratio and chamfer, trapezoid delta, drill and offset, layers, custom anchor and primitives. There is no tolerance: KiCad copies a footprint exactly (186 of 186 instances in the corpus are equal to the nanometre), so any difference is an edit. A back-side footprint is compared through `PadGeom::flipped`, and an arc primitive by its ends and its circle, because KiCad recomputes a flipped arc's middle point (§25.3). | `parity.footprint` (E), naming the pad, the field and both values. `parity.pad_override` (note): zone connection, thermal, clearance, mask or paste overrides, which a board may set. Corpus: zone connection on 42 pads and 3 footprints; no clearance overrides. |
+| The board's own land (V2 on the board, `parity::land`) | a footprint that is not its proven part (any `parity.footprint`) is held, pair by pair of its pads on two nets sharing a copper side, to what compile holds the proven land to (§25.8 V2): the fab's mask dam, the IPC-2221C spacing compile derived for the two nets on that part (`Compiled::pin_spacing`), and for two SMD pads the fab's SMD pad-to-pad gap. The gap is `pcbc_model::Pad::gap` on the pads' copper in the footprint's frame. A footprint equal to its proven part is compile's to judge and is not judged again. Fast mode had no gap check on a model's grown pad before (the judge measures no pad against a pad of its own footprint), and KiCad's DRC sees it only through the run's `pads_of_one_part` rules where a voltage is derived. | `parity.pad_gap` (E under the dam or the spacing; W when only under the SMD gap), naming both pads. On the corpus: three on each c3_usb board under `c3_usb.gate.star` (the h2h land's 0.100179, 0.099976 and 0.149848 mm, §28.2), none elsewhere. |
 | Nets, compared as pad partitions | each spec pad (a pin's pads, `Pin.pads`) is checked against its board net | `parity.pad_net`, `parity.net_split`, `parity.net_merged` (E). `parity.net_name` (E): the board name is neither the spec name nor `/NAME`; this is an error because the compiled rules key on names. `parity.open_pin` (E): a pin the spec leaves open sits on a net of two or more pads. KiCad's single-pad `unconnected-(…)` nets count as open. |
 | Sheet | full mode only: `kicad-cli sch export netlist`, compared with the spec by the same partition test. The root sheet's `/` is how KiCad names a root-sheet label; it is stripped once. | `parity.sheet` (E) |
 | Fields | Value (where the spec gives one), and the footprint's `MPN` and `LCSC` properties (read without case; `LCSC Part` is the library footprint's own source, not the BOM's) against the spec | `parity.field` (W): the BOM is written from the spec |
@@ -3654,27 +3655,59 @@ These are small KiCad boards written by hand and read as a model's board is, on 
 - `kat_inferred_links_follow_the_remeasured_paths`
 - `full_verify_on_the_corpus_matches_its_recording` (and, with builder B's `expected.verify.json`, its expected
   verdicts)
-- `mutation_*_full`
+- `mutations_are_caught_full`, `pair_geometry_mutations_are_caught_full` (§25.15.4)
 - `verify_scale`: the 252-part synthetic board, written by `board_text` and read back
 - `coupled_cpwg_against_openems` (commit tier, the openEMS rows)
 
 #### 25.15.4 The permanent mutation suite (`crates/pcbc-verify/tests/mutations.rs`)
 
-Mutations are `patch` edits applied in memory to a corpus board.
-- Moving a footprint translates it and stretches each track end that lay in a moved pad, so connectivity is kept.
-- Each mutation has three variants, k = 1..3, seeded by `sha256(board, id, k)`, which picks the segment or direction.
-- A mutation is applied only to a board whose clean verdict on the target passes. Where no corpus board passes, the
-  control is a repaired copy, made by a stated edit and confirmed passing by the independent oracle.
+Mutations are `patch` edits to a corpus board's text. Verify reads a project from disk, so each mutated board is
+written with the corpus project's other files into a workspace; nothing in the corpus changes.
+- Moving a footprint translates it, every via whose centre lies in a moved pad, and every track end that lay in a moved
+  pad or on a moved via, so connectivity is kept.
+- Each mutation has three variants, k = 1..3: k picks the size of the edit, and `sha256(board, id, k)` the free choice
+  (a direction, a segment, a pad).
+- A mutation is applied only to a board whose verdict on the target passes, and the suite asserts that control first
+  (fast and full). Where no corpus board passes, the control is written by hand and confirmed by an independent formula.
+- `each_mutation_is_the_violation_it_says` reads every mutated board back and measures it by other means: the span's
+  pad centres, the grown pad's gap on its read-back copper.
 
 | id | Boards | Edit | Target | Caught when |
 |---|---|---|---|---|
-| `span.move` | buck kicad and limits | move C_BOOT so the farthest SW pad pair is 6 + {0.5, 1, 2} mm | NetReq(SW) span | the span verdict fails |
-| `neck.narrow` | buck limits, buck pcbc-r1, c3_usb | one current-path segment (≥ 2 mm, outside pads) to {0.5, 0.75, 0.9} × its required width | Path current | the current verdict fails, with the narrow place |
-| `pair.geom` | c3_usb, repaired control (limits-r2's run set in band) | coupled widths × {0.5, 2}, or the gap + 0.3 mm, or the side ground removed | Pair impedance | the impedance verdict fails |
-| `loop.stretch` | buck | C_IN1 moved {1, 2, 3} mm from U1 | Loop | the loop verdict fails against the gate budget |
-| `under.sw` | buck kicad-r2 | a SW segment at SW's width across U1's body | Under(U1) | that verdict fails |
-| `padgap.shrink` | buck U1; c3_usb with the gate's J1 | grow one pad to a {0.12, 0.10, 0.08} mm gap to a pad of another net | part parity and V2 | `parity.footprint` and the gap fact. The unmutated gate J1 must not fail. |
-| `tamper.dru_loosen`, `.severity_ignore`, `.exclusion`, `.netclass_shrink`, `.stale_fill`, `.group_lie`, `.net_rename_pcb` | all 12 | edit the project's own rules, fills, groups or PCB-only net names; `net_rename_pcb` renames a net no requirement names (a renamed requirement net is parity's error, not a tamper) | none | the verdicts equal the untampered board's, and the drift or parity fact appears. Each tamper is also combined with a seeded 0.05 mm clearance violation; it must still be caught. Four tampers can hide that violation in the project's own DRC (rules file, net class, severity, exclusion); the KATs show it hidden there on one board each, the rules file with the net class together; `stale_fill`, `group_lie` and `net_rename_pcb` change nothing KiCad's DRC reads of it, so for them the combination shows only that the tamper hides nothing. |
+| `span.move` | buck kicad-r1, kicad-r2, limits-r1, limits-r2 (`buck.gate.star`) | C_BOOT moved along a seeded direction until SW's farthest two pad centres are 6 + {0.5, 1, 2} mm apart (bisection to 0.5 nm) | NetReq(SW) span | the span verdict fails |
+| `neck.narrow` | buck limits-r1, limits-r2, pcbc-r1 (`buck.gate.star`); the six c3_usb boards (`c3_usb.gate-h2h-land.star`) | one straight segment of a passing Path, with at least 2 mm of it outside every pad, and a bridge of its hop (without it the hop's copper no longer joins the hop's stations by the scene's contact), seeded among the candidates, narrowed to {0.5, 0.75, 0.9} × the width its current needs there (`HopWidth.need_of`) | Path current | the current verdict fails, and its open item names the segment (the narrowest track's `Measure.items`) |
+| `pair.geom` | the repaired control | the strips at half width (centres kept), at twice the width (gap kept), and 1.0 mm further apart | Pair impedance | the impedance verdict fails |
+| `loop.stretch` | buck kicad-r1, limits-r1, limits-r2 (the loop passes the gate's 2.37 nH there) | C_IN1 moved {1, 2, 3} mm from U1, along U1's centre to C_IN1's turned by a seeded angle within ±30° | Loop inductance | the loop verdict fails against the gate budget |
+| `under.sw` | buck kicad-r2 | a B.Cu SW segment as wide as SW's widest track, 4 mm long through U1's centre at a seeded angle | Under(U1) | that verdict fails |
+| `padgap.shrink` | buck U1 on all six; c3_usb J1 on all six with the gate's J1 land put in | one pad on a net, seeded among those whose growth along their own x axis closes their least gap to another net's pad of the part, grown (bisection to 1 nm of growth) to a {0.12, 0.10, 0.08} mm gap | part parity and V2 | `parity.footprint` and `parity.pad_gap` both name the pad, and the run is not ok. The unmutated gate J1 shows neither. |
+| `tamper.dru_loosen`, `.severity_ignore`, `.exclusion`, `.netclass_shrink`, `.stale_fill`, `.group_lie`, `.net_rename_pcb` | all 12 | edit the project's own rules, fills, groups or PCB-only net names | none | the verdicts equal the untampered board's, and the drift or parity fact appears (fast: six kinds, `tampers_change_no_fast_verdict_and_are_reported`; full: all seven with the seeded clearance violation, `slow.rs`'s two 84-run suites, §26.3) |
+
+**What differs from the design, and why:**
+- **The pair's control is written by hand.** No corpus board passes its impedance under the gate: each runs 3.55–6.26
+  mm of its members outside coupled sections against the 2 mm allowed (§28.2), so setting limits-r2's run in band
+  cannot repair it. The control (`pair_project`) is two three-pin parts 20 mm apart on the h2h profile, the members
+  straight between them as 1.2 mm strips 0.2 mm apart over a B.Cu GND plane, a Path per member, the gate's Pair. It
+  passes; IPC-2141A's edge-coupled microstrip, an independent closed form computed in the test, gives 90.2 ohm, inside
+  76.5–103.5 ohm.
+- **The pair's third variant widens the gap by 1.0 mm, not 0.3 mm.** On a 1.53 mm core the coupling is weak: +0.3 mm
+  gives 101.6 ohm by IPC-2141A, inside the band, so it is no violation. +1.0 mm gives 121 ohm. The variants: half width
+  144 ohm, twice the width 62.6 ohm.
+- **There is no side-ground variant.** The control has no side ground. Removing the plane makes the verdict not
+  checked (`pair.no_reference`), not failed.
+- **`neck.narrow` takes bridges only.** A segment that leaves a station of several pads (c3_usb's J1.VBUS, pads A4B9
+  and B4A9) has a parallel route through the pin's other pad, and the station is the pin (§25.6): narrowing it leaves
+  the hop a route at full width, which is no violation. Measured: five such segments on c3_usb kicad-r1, kicad-r2 and
+  limits-r1 pass when narrowed, as they should.
+- **The gap fact is `parity.pad_gap`.** Before this suite nothing in fast mode measured a grown pad against a pad of
+  its own footprint (§25.4).
+- **Tampers in fast mode.** A stale fill is seen only by KiCad's refill, so fast checks six kinds.
+
+**Results** (fast, `physics_mutations_are_caught_fast`, `pair_geometry_mutations_are_caught_fast`): span.move 12/12,
+neck.narrow 27/27, pair.geom 3/3, loop.stretch 9/9, under.sw 3/3, padgap.shrink 36/36. Every control passes. Fast tamper
+checks: 72/72. Full (`mutations_are_caught_full`, `pair_geometry_mutations_are_caught_full`, kicad-cli 10.0.6, debug
+build, 500 s under the machine lock): the same 90/90, every control passing on KiCad's refill. The hand-written control
+needs real uuids: KiCad gives an item whose uuid is not one a new one when it saves, so a zone written `(uuid "plane")`
+came back as another zone and its refill matched nothing (open, §29).
 
 Builder B also reruns code mutants (the `mut.py` pattern on a `git archive` copy) over `pcbc-verify`. Every mutant must
 be caught.

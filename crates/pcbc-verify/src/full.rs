@@ -380,6 +380,7 @@ fn steps(board: &Path, project: &Path, judged_by: &Judged<'_>, opts: &Options, t
     let t = Instant::now();
     let sheets: Vec<String> = std::iter::once(&p.sch).chain(p.sheets.iter()).map(|s| String::from_utf8_lossy(&s.bytes).into_owned()).collect();
     facts.extend(crate::parity::parity(&spec.design, &k, &crate::parity::sheet_references(sheets.iter().map(String::as_str))));
+    facts.extend(crate::parity::land(&spec.design, spec.compiled.as_ref(), &k));
     let (j, r) = judged(&spec.numbers, &k);
     out.places = Some(crate::places::Places::new(&k, &r.legs));
     facts.extend(crate::hygiene::facts(&spec.design, &j, &k));

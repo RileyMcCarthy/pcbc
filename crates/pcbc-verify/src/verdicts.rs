@@ -403,7 +403,7 @@ fn current(v: &Verdict, design: &Design, stated: &Stated<'_>, j: &Judge, fill: &
         let measured = h.narrowest.map(|w| q_mm(mm(w)));
         let mut m = Measure::new(format!("hop {}: the narrowest track of the widest route (exact)", h.hop), measured, Some(q_mm(hi_req))).keeps(Keep::AtLeast);
         if let Some(w) = h.narrowest {
-            m = m.within(mm(w), mm(w));
+            m = m.within(mm(w), mm(w)).on(h.narrowest_at.iter().cloned());
         }
         evidence.push(m);
         for n in &h.needs {

@@ -70,6 +70,35 @@ fn land_gaps_h2h_j1() {
     }
 }
 
+/// The land's mask dam is the gap less each pad's mask opening past its copper on the board, in KiCad's order (the
+/// pad's own margin, else its footprint's, else the board's `pad_to_mask_clearance`): on c3_usb kicad-r1 under the gate,
+/// the J1 pair 0.149848 mm apart (a warning with no expansion) has a 0.149848 − 2 × 0.03 = 0.089848 mm dam with the
+/// board's 0.03 mm, under the profile's 0.10 mm, an error; J1's own `(solder_mask_margin 0)` takes it back to a warning.
+#[test]
+fn land_dam_reads_the_boards_mask_expansion() {
+    let d = design("c3_usb.gate.star");
+    let s = pcbc_verify::load(&root().join("c3_usb.gate.star"));
+    let text = std::fs::read_to_string(root().join("c3_usb/kicad-r1/c3_usb.kicad_pcb")).unwrap();
+    let pair = |text: &str| -> Fact {
+        let k = pcbc_kicad::pcb::read(text, "c3_usb.kicad_pcb").unwrap();
+        let f = parity::land(d, s.compiled.as_ref(), &k);
+        f.into_iter().find(|x| (x.numbers["gap"].value - 0.149848).abs() <= 1e-6).unwrap()
+    };
+    let plain = pair(&text);
+    assert_eq!(plain.severity, pcbc_model::Severity::Warning, "{plain:#?}");
+    let board = text.replacen("(pad_to_mask_clearance 0)", "(pad_to_mask_clearance 0.03)", 1);
+    assert_ne!(board, text);
+    let wide = pair(&board);
+    assert!(wide.is_error() && wide.message.contains("its mask dam 0.089848 mm is under the fab's 0.1 mm"), "{wide:#?}");
+    let k = pcbc_kicad::pcb::read(&board, "c3_usb.kicad_pcb").unwrap();
+    let j1 = k.footprints.iter().find(|f| f.reference == "J1").unwrap();
+    let end = j1.loc.bytes.end - 1;
+    assert_eq!(&board[end..=end], ")");
+    let own = format!("{}\t(solder_mask_margin 0)\n\t{}", &board[..end], &board[end..]);
+    let back = pair(&own);
+    assert_eq!(back.severity, pcbc_model::Severity::Warning, "{back:#?}");
+}
+
 /// The base specs load with no load fact: every statement the SPEC writes is one pcbc reads.
 #[test]
 fn the_corpus_specs_load() {

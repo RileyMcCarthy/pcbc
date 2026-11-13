@@ -315,6 +315,7 @@ fn pair(v: &Verdict, m: &crate::pair::Measured, (p, n): (&str, &str), st: &PairS
                 return judged(v, Status::NotChecked, &checker, evidence, "not judged: [pair.no_uncoupled] no uncoupled_mm= to hold the length not surely in the band to".into());
             };
             let band = (zd * (1.0 - tol / 100.0), zd * (1.0 + tol / 100.0));
+            let within = Keep::Within { lo: band.0, hi: band.1 };
             let (mut sure, mut maybe) = (unc_lo, unc_lo);
             for s in &m.sections {
                 let place = format!("{} {:.3} mm at ({}, {}): {}/{} mm at {:.3} mm", s.layer, s.length_mm, mm(s.from.0), mm(s.from.1), s.w_p, s.w_n, s.gap_mm);
@@ -326,7 +327,7 @@ fn pair(v: &Verdict, m: &crate::pair::Measured, (p, n): (&str, &str), st: &PairS
                         crate::pair::Refused::Outside => Fact::warning("pair.outside_validity", words),
                     };
                     facts.push(fact.req(&v.req));
-                    evidence.push(Measure::new(format!("section {place}: not derived"), None, Some(q(zd, Unit::Ohm))).keeps(Keep::Near));
+                    evidence.push(Measure::new(format!("section {place}: not derived"), None, Some(q(zd, Unit::Ohm))).keeps(within));
                     maybe += s.length_mm;
                     continue;
                 }
@@ -336,7 +337,7 @@ fn pair(v: &Verdict, m: &crate::pair::Measured, (p, n): (&str, &str), st: &PairS
                 evidence.push(
                     Measure::new(format!("section {place}, side ground {:?}: Zdiff by {}", s.side, said.iter().map(|x| x.method.as_str()).collect::<Vec<_>>().join(" and ")), Some(q(0.5 * (lo + hi), Unit::Ohm)), Some(q(zd, Unit::Ohm)))
                         .within(lo, hi)
-                        .keeps(Keep::Near),
+                        .keeps(within),
                 );
                 match status {
                     Status::Pass => {}

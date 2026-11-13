@@ -1038,15 +1038,7 @@ fn verify(board: &Path, project: Option<&Path>, call: VerifyCall, json: bool) ->
         Some(Ok(k)) => pcbc_verify::Judged::Full(k),
         Some(Err(f)) => pcbc_verify::Judged::NoKicad(f.clone()),
     };
-    let baseline = call.baseline.map(|b| {
-        let p = PathBuf::from(&b);
-        if p.is_file() {
-            pcbc_verify::Baseline::File(p)
-        } else {
-            pcbc_verify::Baseline::Rev(b)
-        }
-    });
-    let gate = baseline.is_some();
+    let baseline = call.baseline.as_deref().map(pcbc_verify::Baseline::named);
     let opts = pcbc_verify::Options { keep_run: call.keep_run, version: VERSION.into(), build: BUILD.into(), baseline };
     let v = pcbc_verify::verify(board, &project, judged, &opts);
     let dir = if project.is_dir() { project.clone() } else { project.parent().map(Path::to_path_buf).unwrap_or_default() };
@@ -1065,12 +1057,7 @@ fn verify(board: &Path, project: Option<&Path>, call: VerifyCall, json: bool) ->
         eprintln!("{f}");
         return ExitCode::from(1);
     }
-    let failed = if gate {
-        v.facts.iter().any(|f| f.code == "baseline.regression" || f.code == "baseline.unavailable")
-    } else {
-        !v.ok
-    };
-    if failed {
+    if v.fails() {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS

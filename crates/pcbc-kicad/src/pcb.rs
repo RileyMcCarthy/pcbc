@@ -618,6 +618,12 @@ pub struct OutlineLoop {
 }
 
 impl KicadBoard {
+    /// How far a pad's solder-mask opening stands past its copper on this board, KiCad's order: the pad's own
+    /// `solder_mask_margin`, else its footprint's, else the board's `pad_to_mask_clearance`, else none.
+    pub fn mask_margin(&self, f: &KFootprint, p: &KPad) -> Nm {
+        p.overrides.solder_mask_margin.or(f.overrides.solder_mask_margin).or(self.setup.pad_to_mask_clearance).unwrap_or(0)
+    }
+
     /// The copper layers a list of layer words names, in stack order: `*.Cu` is all of them, `F&B.Cu` the outer two.
     pub fn copper_of(&self, words: &[String]) -> Vec<String> {
         let n = self.copper.len();

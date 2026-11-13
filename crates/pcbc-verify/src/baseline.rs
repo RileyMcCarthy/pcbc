@@ -3,13 +3,17 @@
 //! - **A revision:** its tree (`Git::archive`) verified in the same mode by this same binary, in process, so a
 //!   difference is the design's, never the tool's.
 //! - **A file:** a prior `fast.json` or `full.json`; another pcbc build or KiCad version is `baseline.other_build`.
+//! - Either way the gate fails closed: `baseline.unavailable` when the baseline cannot be compared
+//!   (`crate::Verified::fails`).
 //!
 //! Verdicts are keyed by (requirement id, property), and requirement ids are subject keys, so editing board.star
 //! elsewhere moves nothing. `baseline.regression` (an error) is: pass to fail; anything checked to not checked; fail to
 //! fail where a measure moved further past its limit on the side it keeps (`Measure::worse`; the record is
 //! deterministic, so equal values are no change); and a new error fact, keyed by (code, subject, the uuids of the board
-//! items it stands on, else its items sorted with coordinates stripped), counted, so a fact that only moved is not new. `baseline.improved` (a note) is the other way:
-//! fail or not checked to pass, a failing measure nearer its limit with none further, an error fact gone.
+//! items it stands on with their layers, else its items sorted with coordinates stripped), counted, so a fact that only
+//! moved is not new. `baseline.improved` (a note) is the other way: fail or not checked to pass, a failing measure nearer
+//! its limit with none further, an error fact gone. Not checked to fail is `baseline.newly_judged_fails` (a warning),
+//! as a new requirement that fails is: the baseline never judged it.
 
 use crate::full::{Baseline, Judged, Options};
 use pcbc_model::num::Quantity;
@@ -18,10 +22,15 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// The record's `baseline` when nothing was compared: its shape, every field but `against` null.
+fn not_compared(b: &Baseline) -> Value {
+    json!({ "against": b.words(), "available": false, "commit": null, "mode": null, "stamp": null, "ok": null, "summary": null })
+}
+
 fn unavailable(b: &Baseline, why: String) -> (Vec<Fact>, Value) {
     (
         vec![Fact::error("baseline.unavailable", format!("the baseline {}: {why}; nothing is compared with it", b.words())).items([b.words()])],
-        json!({ "against": b.words(), "available": false }),
+        not_compared(b),
     )
 }
 
@@ -49,7 +58,7 @@ pub fn against(
             let dir = board.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
             let git = match pcbc_ext::git::Git::of(dir) {
                 Ok(g) => g,
-                Err(f) => return (vec![*f], json!({ "against": b.words(), "available": false })),
+                Err(f) => return (vec![*f], not_compared(b)),
             };
             let root = match git.repo.canonicalize() {
                 Ok(r) => r,
@@ -61,17 +70,17 @@ pub fn against(
             };
             let commit = match git.commit(rev) {
                 Ok(c) => c,
-                Err(f) => return (vec![*f], json!({ "against": b.words(), "available": false })),
+                Err(f) => return (vec![*f], not_compared(b)),
             };
             let ws = match git.archive(&commit) {
                 Ok(w) => w,
-                Err(f) => return (vec![*f], json!({ "against": b.words(), "available": false })),
+                Err(f) => return (vec![*f], not_compared(b)),
             };
             let then_opts = Options { keep_run: None, version: opts.version.clone(), build: opts.build.clone(), baseline: None };
             let then = crate::full::verify(&ws.path().join(&rel_board), &ws.path().join(&rel_project), judged.clone(), &then_opts);
             let found = compare(&then.verdicts, &then.facts, verdicts, facts);
             let record = json!({
-                "against": b.words(), "available": true, "commit": commit, "stamp": then.stamp.sha,
+                "against": b.words(), "available": true, "commit": commit, "mode": then.mode.word(), "stamp": then.stamp.sha,
                 "ok": then.ok, "summary": then.doc["summary"],
             });
             (found, record)
@@ -113,7 +122,7 @@ pub fn against(
             }
             found.extend(compare(&then_v, &then_f, verdicts, facts));
             let record = json!({
-                "against": b.words(), "available": true, "commit": Value::Null, "stamp": stamp["sha"],
+                "against": b.words(), "available": true, "commit": Value::Null, "mode": doc["mode"], "stamp": stamp["sha"],
                 "ok": doc["ok"], "summary": doc["summary"],
             });
             (found, record)
@@ -121,11 +130,12 @@ pub fn against(
     }
 }
 
-/// A fact's identity across two runs: its code, its subject, and the board items it stands on by uuid; a fact on no
-/// item with a uuid, by its items sorted, every coordinate stripped from them. A uuid stays with its item when the item
-/// moves and when the judge's normalisation chains segments differently.
+/// A fact's identity across two runs: its code, its subject, and the board items it stands on by uuid, each on its layer
+/// (a zone's fill on F.Cu is not its fill on B.Cu); a fact on no item with a uuid, by its items sorted, every
+/// coordinate stripped from them. A uuid stays with its item when the item moves and when the judge's normalisation
+/// chains segments differently.
 fn key(f: &Fact) -> String {
-    let mut ids: Vec<String> = f.places.iter().filter_map(|p| p.uuid.clone()).collect();
+    let mut ids: Vec<String> = f.places.iter().filter_map(|p| p.uuid.as_ref().map(|u| format!("{u} on {}", p.layer.as_deref().unwrap_or("")))).collect();
     if ids.is_empty() {
         ids = f.items.iter().map(|i| strip(i)).filter(|i| !i.is_empty()).collect();
     }
@@ -241,6 +251,11 @@ pub fn compare(then: &[Verdict], then_facts: &[Fact], now: &[Verdict], now_facts
                 }
             }
             (Status::Fail | Status::NotChecked, Status::Pass) => out.push(improved(v, format!("{} at the baseline, passes now", t.status))),
+            (Status::NotChecked, Status::Fail) => out.push(
+                Fact::warning("baseline.newly_judged_fails", format!("{} {}: not checked at the baseline, judged now and fails: {}", v.req, v.property, v.reason))
+                    .req(&v.req)
+                    .items([v.req.clone(), v.property.to_string()]),
+            ),
             _ => {}
         }
     }

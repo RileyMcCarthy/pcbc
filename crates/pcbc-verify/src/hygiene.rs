@@ -59,18 +59,23 @@ pub fn facts(design: &Design, j: &Judge, k: &KicadBoard) -> Vec<Fact> {
     let Some(rule) = design.board.as_ref().and_then(|b| b.fab.assembly.as_ref()).and_then(|a| a.fiducials.as_ref()) else { return out };
     let fids: Vec<&KFootprint> = k.footprints.iter().filter(|f| is_fiducial(f)).collect();
     let cite = &rule.cite;
+    // The count stands on the board, the thing that is short: a fiducial added or removed changes its number, not what
+    // it is about (the baseline keys a fact by what it stands on).
     if (fids.len() as u32) < rule.count_min {
-        out.push(Fact::error(
-            "hygiene.fiducial",
-            format!("{} has {} fiducial(s); the assembly service places by at least {} ({cite})", k.file, fids.len(), rule.count_min),
-        )
-        .items(std::iter::once(k.file.clone()).chain(fids.iter().map(|f| f.reference.clone()))));
+        let found = if fids.is_empty() { String::new() } else { format!(" ({})", fids.iter().map(|f| f.reference.as_str()).collect::<Vec<_>>().join(", ")) };
+        out.push(
+            Fact::error(
+                "hygiene.fiducial",
+                format!("{} has {} fiducial(s){found}; the assembly service places by at least {} ({cite})", k.file, fids.len(), rule.count_min),
+            )
+            .items([k.file.clone()]),
+        );
     }
     for f in fids {
         let Some(p) = f.pads.first() else { continue };
         let copper = mm(p.geom.size.0.min(p.geom.size.1));
         let round = p.geom.shape == PadShape::Circle;
-        let margin = p.overrides.solder_mask_margin.or(f.overrides.solder_mask_margin).or(k.setup.pad_to_mask_clearance).unwrap_or(0);
+        let margin = k.mask_margin(f, p);
         let mask = copper + 2.0 * mm(margin);
         let mut wrong = Vec::new();
         if !round || (copper - rule.copper_mm).abs() > 1e-9 {

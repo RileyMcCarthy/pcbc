@@ -10,7 +10,7 @@
 //! - Two runs give one record byte for byte but for `timing_ms`.
 
 use crate::places::Places;
-use pcbc_model::{Design, Fact, Keep, Measure, Place, Severity, Span, Stamp, Status, Subject, Verdict};
+use pcbc_model::{Design, Fact, Measure, Place, Severity, Span, Stamp, Status, Subject, Verdict};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -66,19 +66,10 @@ fn span_json(s: &Span) -> Value {
     json!({ "file": s.file, "line": s.line, "col": s.col })
 }
 
-/// A measure that breaks its own limit on the side it keeps.
-fn breaks(m: &Measure) -> bool {
-    match (m.keep, &m.measured, &m.limit) {
-        (Some(Keep::AtMost), Some(v), Some(l)) => v.value > l.value,
-        (Some(Keep::AtLeast), Some(v), Some(l)) => v.value < l.value,
-        _ => false,
-    }
-}
-
 /// The measure that fails a verdict: the first that breaks its limit on the side it keeps. A verdict failed by a rule
 /// and not by a number (a tee, an order) has none, and its item states the reason.
 fn deciding(v: &Verdict) -> Option<&Measure> {
-    v.evidence.iter().find(|m| breaks(m))
+    v.evidence.iter().find(|m| m.breaks())
 }
 
 fn numbers_of(m: Option<&Measure>) -> Value {
@@ -288,12 +279,14 @@ pub fn text(doc: &Value) -> String {
             line.push_str(&format!("{} {}", item["req"].as_str().unwrap_or(""), item["property"].as_str().unwrap_or("")));
             match (n.get("measured").filter(|m| !m.is_null()), n.get("limit").filter(|l| !l.is_null())) {
                 (Some(m), Some(l)) => {
-                    let op = match n["keep"].as_str() {
-                        Some("at_most") => ">",
-                        Some("at_least") => "<",
-                        _ => "vs",
+                    let unit = l["unit"].as_str().unwrap_or("");
+                    let against = match (n["keep"].as_str(), n["keep"].get("within")) {
+                        (Some("at_most"), _) => format!("> {} {unit}", number(&l["value"])),
+                        (Some("at_least"), _) => format!("< {} {unit}", number(&l["value"])),
+                        (_, Some(b)) => format!("outside {}-{} {unit}", number(&b["lo"]), number(&b["hi"])),
+                        _ => format!("vs {} {unit}", number(&l["value"])),
                     };
-                    line.push_str(&format!(" {} {} {op} {} {}", number(&m["value"]), m["unit"].as_str().unwrap_or(""), number(&l["value"]), l["unit"].as_str().unwrap_or("")));
+                    line.push_str(&format!(" {} {} {against}", number(&m["value"]), m["unit"].as_str().unwrap_or("")));
                 }
                 _ => line.push_str(&format!(": {}", item["fact"].as_str().unwrap_or(""))),
             }

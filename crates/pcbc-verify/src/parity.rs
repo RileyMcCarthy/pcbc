@@ -13,6 +13,7 @@
 use crate::places;
 use pcbc_kicad::pcb::{KFootprint, KPad, KicadBoard, PadGeom, Side};
 use pcbc_kicad::{dec::Dec, sexp};
+use pcbc_model::layout::mm;
 use pcbc_model::{Design, Fact, FabProfile, Place, StackItem};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -126,7 +127,8 @@ fn parts(
 
 /// V2 on the board's own land (§25.8 V2): a footprint whose pads are not its proven part's (`parity.footprint`) is held,
 /// pair by pair of its pads on two nets that share a copper side, to what compile holds the proven land to. A pair
-/// under the fab's mask dam, or under the IPC-2221C spacing compile derived for its two nets on this part
+/// under the fab's mask dam (the gap less each pad's mask opening past its copper on this board,
+/// `KicadBoard::mask_margin`), or under the IPC-2221C spacing compile derived for its two nets on this part
 /// (`Compiled::pin_spacing`), is `parity.pad_gap`, an error; a pair of SMD pads only under the fab's SMD pad-to-pad gap
 /// is the same code as a warning (compile's `part.pad_gap_fab`). The gaps are the pads' copper in the footprint's frame
 /// (`pcbc_model::Pad::gap`), a lower bound where a pad is held by a superset. A footprint equal to its proven part is
@@ -166,7 +168,7 @@ pub fn land(design: &Design, compiled: Option<&pcbc_model::compiled::Compiled>, 
                 let (gap, exact) = pa.copper.gap(&pb.copper);
                 let gap = pcbc_model::num::round_to(gap, 6);
                 let bound = if exact { "" } else { " (at least: a pad is held by a superset)" };
-                let dam = pcbc_model::num::round_to(gap - pa.copper.mask_margin - pb.copper.mask_margin, 6);
+                let dam = pcbc_model::num::round_to(gap - mm(k.mask_margin(f, pa)) - mm(k.mask_margin(f, pb)), 6);
                 let mut errors = Vec::new();
                 if dam < lim.mask_bridge_min.value - 1e-9 {
                     errors.push(format!("its mask dam {dam} mm is under the fab's {} mm ({})", lim.mask_bridge_min.value, b.fab.name));

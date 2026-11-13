@@ -246,3 +246,97 @@ fn board_lines_is_one_sorted_line_per_item_and_a_move_changes_only_its_own() {
     assert!(gone.iter().all(|l| l.starts_with("Footprint(\"C_BOOT\"") || l.starts_with("Pad(\"C_BOOT.")), "{gone:#?}");
     assert!(came.iter().any(|l| l.starts_with("Pad(\"C_BOOT.2\"") && l.contains("at=(18.92, 8.85)")), "{came:#?}");
 }
+
+/// A baseline fact is never merged into a verdict's item (§25.11), though it names the requirement: buck kicad-r1
+/// against its own record with Under(U1)'s failing verdict set to pass there regresses that verdict, once, and the
+/// regression stands alone, last; the text's summary counts it.
+#[test]
+fn a_baseline_fact_stands_alone_and_the_summary_counts_it() {
+    let ws = pcbc_ext::Workspace::new("record-baseline").unwrap();
+    let first = fast("buck.gate.star", "buck", "kicad-r1");
+    let mut doc = first.doc.clone();
+    let under = doc["verdicts"].as_array_mut().unwrap().iter_mut().find(|v| v["req"] == "Under(U1)" && v["status"] == "fail").unwrap();
+    under["status"] = "pass".into();
+    ws.write("fast.json", pcbc_verify::record::json_text(&doc).as_bytes()).unwrap();
+    let mut o = opts();
+    o.baseline = Some(pcbc_verify::Baseline::File(ws.path().join("fast.json")));
+    let v = pcbc_verify::verify(&root().join("buck.gate.star"), &root().join("buck/kicad-r1"), Judged::Fast, &o);
+    let regressions: Vec<usize> = v.facts.iter().enumerate().filter(|(_, f)| f.code == "baseline.regression").map(|(i, _)| i).collect();
+    assert_eq!(regressions.len(), 1, "{:#?}", v.facts.iter().filter(|f| f.code.starts_with("baseline.")).collect::<Vec<_>>());
+    let r = regressions[0];
+    assert_eq!(v.facts[r].req.as_deref(), Some("Under(U1)"));
+    let open = v.doc["open"].as_array().unwrap();
+    let item = open.iter().find(|x| x["kind"] == "verdict" && x["req"] == "Under(U1)").unwrap();
+    assert!(!item["facts"].as_array().unwrap().contains(&Value::from(r)), "{item}");
+    let last = open.last().unwrap();
+    assert_eq!((last["kind"].as_str(), last["code"].as_str(), last["facts"].clone()), (Some("fact"), Some("baseline.regression"), serde_json::json!([r])));
+    let text = pcbc_verify::record::text(&v.doc);
+    let summary = text.lines().last().unwrap();
+    assert!(summary.contains(", 1 regression(s), 0 improvement(s); stamp "), "{summary}");
+    assert!(!pcbc_verify::record::text(&first.doc).contains("regression(s)"), "without a baseline the summary names none");
+}
+
+/// A failing verdict whose deciding measure names no board item, with no fact of its own on the board, stands on what
+/// its subject names: Under(U1) on buck kicad-r1 under the gate (SW's centre line under U1, an aggregate) on U1's
+/// footprint.
+#[test]
+fn a_parts_requirement_stands_on_its_footprint() {
+    let v = fast("buck.gate.star", "buck", "kicad-r1");
+    let item = v.doc["open"].as_array().unwrap().iter().find(|x| x["kind"] == "verdict" && x["req"] == "Under(U1)").unwrap().clone();
+    let places: Vec<&str> = item["places"].as_array().unwrap().iter().map(|p| p["item"].as_str().unwrap()).collect();
+    assert_eq!(places, ["Footprint U1"], "{item}");
+    assert!(item["numbers"]["measure"].as_str().unwrap().starts_with("SW's track centre line under U1"), "{item}");
+}
+
+/// `unchecked` keeps what was measured all the same: each item's evidence is its verdict's measures that hold a value,
+/// in order; buck kicad-r2 under the gate has such a verdict.
+#[test]
+fn unchecked_keeps_what_was_measured() {
+    let mut with = 0;
+    for (name, v) in all() {
+        let u = v.doc["unchecked"].as_array().unwrap();
+        let nc: Vec<&pcbc_model::Verdict> = v.verdicts.iter().filter(|x| x.status == pcbc_model::Status::NotChecked).collect();
+        assert_eq!(u.len(), nc.len(), "{name}");
+        for (item, verdict) in u.iter().zip(nc) {
+            let want: Vec<Value> = verdict.evidence.iter().filter(|m| m.measured.is_some()).map(|m| serde_json::to_value(m).unwrap()).collect();
+            assert_eq!(item["evidence"].as_array().unwrap(), &want, "{name}: {item}");
+            with += usize::from(!want.is_empty());
+        }
+    }
+    assert!(with >= 1);
+    let v = fast("buck.gate.star", "buck", "kicad-r2");
+    assert!(v.doc["unchecked"].as_array().unwrap().iter().any(|x| !x["evidence"].as_array().unwrap().is_empty()));
+}
+
+/// A fill stands on its zone, on the layer the fill is named on: c3_usb limits-r1's two-layer zone 4ac3ba3d (F.Cu and
+/// B.Cu) is on F.Cu by its own name, and its fill on B.Cu on B.Cu.
+#[test]
+fn a_fill_stands_on_its_zone_on_its_own_layer() {
+    let text = std::fs::read_to_string(root().join("c3_usb/limits-r1/c3_usb.kicad_pcb")).unwrap();
+    let k = pcbc_kicad::pcb::read(&text, "c3_usb.kicad_pcb").unwrap();
+    let p = pcbc_verify::places::Places::new(&k, &Default::default());
+    let zone = "4ac3ba3d-53cc-4ac7-99dd-12c8d9013152";
+    let own = p.of(zone);
+    assert_eq!((own.len(), own[0].layer.as_deref()), (1, Some("F.Cu")));
+    let fill = p.of(&format!("fill of zone {zone} on B.Cu (island 2)"));
+    assert_eq!(fill.len(), 1);
+    assert_eq!((fill[0].uuid.as_deref(), fill[0].layer.as_deref(), fill[0].line), (Some(zone), Some("B.Cu"), own[0].line));
+}
+
+/// A verdict's text line prints its measure against its limit by the side it keeps: `>` at most, `<` at least, and
+/// `outside lo-hi` for a band (a pair section 110 ohm against 90 ohm ±15 %).
+#[test]
+fn a_text_line_prints_the_side_its_measure_keeps() {
+    let line = |keep: Value, value: f64, limit: f64, unit: &str| {
+        let doc = serde_json::json!({
+            "ok": false, "mode": "fast", "baseline": null, "stamp": {"sha": "0123456789abcdef"},
+            "summary": {"requirements": 1, "pass": 0, "fail": 1, "not_checked": 0, "errors": 0, "warnings": 0, "notes": 0},
+            "open": [{"kind": "verdict", "req": "R", "property": "p", "fact": "f", "places": [], "spec": null,
+                      "numbers": {"measured": {"value": value, "unit": unit}, "limit": {"value": limit, "unit": unit}, "keep": keep}}],
+        });
+        pcbc_verify::record::text(&doc).lines().next().unwrap().to_string()
+    };
+    assert_eq!(line("at_most".into(), 7.29593, 6.0, "mm"), "error R p 7.29593 mm > 6 mm");
+    assert_eq!(line("at_least".into(), 0.4, 0.781437, "mm"), "error R p 0.4 mm < 0.781437 mm");
+    assert_eq!(line(serde_json::json!({"within": {"lo": 76.5, "hi": 103.5}}), 110.0, 90.0, "ohm"), "error R p 110 ohm outside 76.5-103.5 ohm");
+}

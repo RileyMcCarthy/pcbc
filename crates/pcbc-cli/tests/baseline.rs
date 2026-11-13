@@ -96,3 +96,50 @@ fn baseline_head_catches_a_regression_and_reports_an_improvement() {
     assert_eq!(doc["ok"], false, "the board still fails other requirements");
     assert_eq!(code, 0);
 }
+
+/// The gate fails closed (§25.10): `--baseline HEAD` with no repository, and a revision the repository does not have,
+/// exit 1 on `baseline.unavailable`; `--baseline <file>` names a prior record when that file exists, and the board
+/// against its own record exits 0 although it fails its spec. The text output's summary counts the regressions.
+#[test]
+fn the_gate_fails_closed_and_takes_a_file() {
+    let ws = pcbc_ext::Workspace::new("gate-closed").unwrap();
+    let repo = ws.path();
+    for e in std::fs::read_dir(corpus()).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_some_and(|x| x == "star") {
+            std::fs::copy(&p, repo.join(p.file_name().unwrap())).unwrap();
+        }
+    }
+    copy(&corpus().join("components"), &repo.join("components"));
+    copy(&corpus().join("buck/kicad-r1"), &repo.join("buck/kicad-r1"));
+    std::fs::write(repo.join(".gitignore"), ".pcbc/\n").unwrap();
+    let run = |baseline: &str, json: bool| {
+        let mut args = vec!["verify", "buck.gate.star", "--project", "buck/kicad-r1", "--fast", "--baseline", baseline];
+        if json {
+            args.push("--json");
+        }
+        let out = Command::new(env!("CARGO_BIN_EXE_pcbc")).args(&args).current_dir(repo).output().unwrap();
+        (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let (code, out) = run("HEAD", true);
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(of(&doc, "baseline.unavailable").len(), 1, "{out}");
+    assert_eq!(code, 1, "no repository");
+    git(repo, &["init", "-q"]);
+    git(repo, &["add", "-A"]);
+    git(repo, &["commit", "-qm", "clean"]);
+    let (code, out) = run("no-such-revision", true);
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(of(&doc, "baseline.unavailable").len(), 1, "{out}");
+    assert_eq!(code, 1, "no such revision");
+    let (code, out) = run("HEAD", true);
+    assert_eq!(code, 0, "{out}");
+    std::fs::copy(repo.join("buck/kicad-r1/.pcbc/verify/fast.json"), repo.join("then.json")).unwrap();
+    let (code, out) = run("then.json", true);
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((doc["baseline"]["against"].as_str(), doc["baseline"]["commit"].is_null(), doc["baseline"]["available"].as_bool()), (Some("file then.json"), true, Some(true)), "{out}");
+    assert_eq!((code, doc["ok"].as_bool()), (0, Some(false)));
+    let (code, text) = run("then.json", false);
+    assert_eq!(code, 0);
+    assert!(text.lines().last().unwrap().contains(", 0 regression(s), 0 improvement(s); stamp "), "{text}");
+}

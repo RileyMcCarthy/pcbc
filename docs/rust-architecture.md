@@ -2592,7 +2592,7 @@ It cannot replace this check, because the model writes both sides.
 |---|---|---|
 | Parts | each footprint is matched to a spec part by its Reference | `parity.part_missing` (E). `parity.part_extra` (E): a footprint the spec lacks, with a pad on a net. `parity.board_only` (note): a part the spec lacks with no pin or pad on any net (fiducials, mounting holes), handed to fab hygiene. `parity.board_only_attr` (E): such a footprint with no symbol on the sheet and no `board_only` attribute, so the sheet and the board disagree on the part list. |
 | Footprint against its proven part (`PartDef.footprint.text`) | Pads are compared as multisets by number (U1.49 is several pads): one fact names the numbers only one side has, then one per pad whose geometry equals no pad of its number in the part. Every geometry field must be equal, exactly, in KiCad's own decimal units: shape, local position and angle, size, roundrect ratio and chamfer, trapezoid delta, drill and offset, layers, custom anchor and primitives. There is no tolerance: KiCad copies a footprint exactly (186 of 186 instances in the corpus are equal to the nanometre), so any difference is an edit. A back-side footprint is compared through `PadGeom::flipped`, and an arc primitive by its ends and its circle, because KiCad recomputes a flipped arc's middle point (§25.3). | `parity.footprint` (E), naming the pad, the field and both values. `parity.pad_override` (note): zone connection, thermal, clearance, mask or paste overrides, which a board may set. Corpus: zone connection on 42 pads and 3 footprints; no clearance overrides. |
-| The board's own land (V2 on the board, `parity::land`) | a footprint that is not its proven part (any `parity.footprint`) is held, pair by pair of its pads on two nets sharing a copper side, to what compile holds the proven land to (§25.8 V2): the fab's mask dam, the IPC-2221C spacing compile derived for the two nets on that part (`Compiled::pin_spacing`), and for two SMD pads the fab's SMD pad-to-pad gap. The gap is `pcbc_model::Pad::gap` on the pads' copper in the footprint's frame. A footprint equal to its proven part is compile's to judge and is not judged again. Fast mode had no gap check on a model's grown pad before (the judge measures no pad against a pad of its own footprint), and KiCad's DRC sees it only through the run's `pads_of_one_part` rules where a voltage is derived. | `parity.pad_gap` (E under the dam or the spacing; W when only under the SMD gap), naming both pads. On the corpus: three on each c3_usb board under `c3_usb.gate.star` (the h2h land's 0.100179, 0.099976 and 0.149848 mm, §28.2), none elsewhere. |
+| The board's own land (V2 on the board, `parity::land`) | a footprint that is not its proven part (any `parity.footprint`) is held, pair by pair of its pads on two nets sharing a copper side, to what compile holds the proven land to (§25.8 V2): the fab's mask dam (the gap less each pad's mask opening past its copper on the board, in KiCad's order: the pad's `solder_mask_margin`, else its footprint's, else the board's `pad_to_mask_clearance`; `land_dam_reads_the_boards_mask_expansion`), the IPC-2221C spacing compile derived for the two nets on that part (`Compiled::pin_spacing`), and for two SMD pads the fab's SMD pad-to-pad gap. The gap is `pcbc_model::Pad::gap` on the pads' copper in the footprint's frame. A footprint equal to its proven part is compile's to judge and is not judged again. Fast mode had no gap check on a model's grown pad before (the judge measures no pad against a pad of its own footprint), and KiCad's DRC sees it only through the run's `pads_of_one_part` rules where a voltage is derived. | `parity.pad_gap` (E under the dam or the spacing; W when only under the SMD gap), naming both pads. On the corpus: three on each c3_usb board under `c3_usb.gate.star` (the h2h land's 0.100179, 0.099976 and 0.149848 mm, §28.2), none elsewhere. |
 | Nets, compared as pad partitions | each spec pad (a pin's pads, `Pin.pads`) is checked against its board net | `parity.pad_net`, `parity.net_split`, `parity.net_merged` (E). `parity.net_name` (E): the board name is neither the spec name nor `/NAME`; this is an error because the compiled rules key on names. `parity.open_pin` (E): a pin the spec leaves open sits on a net of two or more pads. KiCad's single-pad `unconnected-(…)` nets count as open. |
 | Sheet | full mode only: `kicad-cli sch export netlist`, compared with the spec by the same partition test. The root sheet's `/` is how KiCad names a root-sheet label; it is stripped once. | `parity.sheet` (E) |
 | Fields | Value (where the spec gives one), and the footprint's `MPN` and `LCSC` properties (read without case; `LCSC Part` is the library footprint's own source, not the BOM's) against the spec | `parity.field` (W): the BOM is written from the spec |
@@ -3259,9 +3259,10 @@ lists every (net, layer) the refill changed when `by` holds `fill` (`fast_and_fu
   The recommended hook is `pcbc verify board.star --baseline HEAD`.
 - **`<file>`:** a prior `fast.json` or `full.json`, its verdicts and facts read back as the model's types. A stamp
   whose `pcbc_version`, `build` or `tools` differs from this run's is `baseline.other_build` (W), one per field.
-- The CLI takes `--baseline X` as a file when a file `X` exists, else as a revision. The stamp's `options.baseline` is
-  `rev X` or `file X`; the record's `baseline` is `{against, available, commit, stamp, ok, summary}` of the baseline
-  run.
+- The CLI takes `--baseline X` as a file when a file `X` exists, else as a revision (`Baseline::named`). The stamp's
+  `options.baseline` is `rev X` or `file X`; the record's `baseline` is `{against, available, commit, mode, stamp, ok,
+  summary}` of the baseline run (`mode` the revision's run's, or the file's), every field but `against` null when it is
+  not available.
 
 Verdicts are keyed by (requirement id, property). Requirement ids are subject keys
 (`Path(5V:L1.2>C_OUT1.1>J_OUT.1)`), so editing lines elsewhere in board.star does not move them.
@@ -3269,29 +3270,40 @@ Verdicts are keyed by (requirement id, property). Requirement ids are subject ke
 Each of these is a `baseline.regression` (E):
 - pass → fail, or anything checked → not checked;
 - fail → fail where a measure moved further past its limit. "Away from its limit" needs the side the measure keeps, so
-  `Measure` carries `keep` (`at_most`, `at_least`, `near`; every measure with a limit sets it, a test holds that):
-  `Measure::worse` is `now > then` and past the limit for `at_most`, `now < then` and short of it for `at_least`, and
-  farther from it for `near` (an impedance against its target). A passing measure of a failing verdict that moves
-  within its limit is no regression. The output is deterministic, so equal values mean no change. The regression
+  `Measure` carries `keep` (every measure with a limit sets it, a test holds that): `at_most`, `at_least`, `within`
+  `{lo, hi}` (a band around its limit, the target: a pair section's impedance and its tolerance), or `near` (a target
+  with no band stated: compile's width for an impedance). `Measure::past` is how far the value lies past its limit on
+  the side it keeps, 0 on its side or inside its band (`near` is never past), and `Measure::worse` is `past` grown (for
+  `near`, farther from its target). So a passing measure of a failing verdict that moves within its limit or its band
+  is no regression, and an equal value is no change whatever the side (the output is deterministic). The regression
   carries `then` and `now`;
 - a new error fact, keyed by (code, subject, the uuids of the board items it stands on — its `places` — else its items
   sorted with coordinates stripped), counted, so a second fact of one key is new. A fact that only moved is not new: a
   uuid stays with its item when the item moves, and when the judge's normalisation chains segments differently (the
   judge names a leg `<chain> leg N`, and a width changed elsewhere re-chains; measured on buck limits-r1, where three
-  `judge.entry` and two `judge.junction` facts were renamed by one narrowed segment). The regression carries the new
-  fact's places.
+  `judge.entry` and two `judge.junction` facts were renamed by one narrowed segment). Each uuid is keyed with its
+  place's layer: a zone's fill on F.Cu is not its fill on B.Cu. A fact stands on what it is about: the fiducial count
+  on the board (it names the fiducials it counted in its message), so a fiducial added changes its number, not its key
+  (`a_fiducial_added_is_no_regression`). The facts on one item and layer are counted, not told apart: a fill's islands
+  are renumbered by any refill, so one sliver fixed and another found on the same fill is no change in the count. The
+  regression carries the new fact's places.
 
 The other baseline facts:
 - `baseline.requirement_removed` (W) and `baseline.new_requirement_fails` (W);
+- `baseline.newly_judged_fails` (W): not checked at the baseline, judged now and failing. Like a new requirement, the
+  baseline never judged it, so it is no regression (it is in `open` either way), and a model is never pushed to keep a
+  requirement unchecked. A baseline whose board does not read judged nothing: every verdict judged now is newly judged,
+  and every error fact of the board is new;
 - `baseline.improved` (N): fail or not checked → pass; fail → fail with a measure nearer its limit and none further; an
   error fact of the baseline gone. The summary counts `regressions` and `improvements`;
 - `baseline.unavailable` (E) when the revision, the repository or the file is not found or does not read, or the spec
-  or project lies outside the repository.
+  or project lies outside the repository (`a_revision_is_verified_in_the_same_mode_and_inside_its_repository`).
 
 **Exit codes.**
 - Without `--baseline`: 0 when `ok`, 1 otherwise. `ok` means no error fact and no failing verdict.
 - With `--baseline`: 1 only on a regression or `baseline.unavailable` (a gate that cannot compare fails closed), so a
-  board still in progress can be committed when nothing got worse.
+  board still in progress can be committed when nothing got worse. `Verified::fails` is the answer the CLI exits with
+  (`the_gate_fails_closed_and_takes_a_file`).
 - 2 is a usage error.
 
 ### 25.11 What the model reads: `pcbc.verify/1`
@@ -3373,7 +3385,8 @@ error judge.edge: fill of zone d4a1… on F.Cu reaches 0.2755 mm from the board 
 failed (fast): 9 requirement(s), 7 pass, 3 fail, 2 not checked; 10 error(s), 15 warning(s), 10 note(s); stamp 5d0515f8f2a1
 ```
 
-A verdict's line prints its measure against its limit with `>` (`at_most`) or `<` (`at_least`), else its reason. With
+A verdict's line prints its measure against its limit with `>` (`at_most`), `<` (`at_least`) or `outside lo-hi`
+(`within`), else its reason. With
 `--baseline` the summary adds the regressions and improvements.
 
 ### 25.12 The CLI, and what is parked
@@ -3687,11 +3700,11 @@ written with the corpus project's other files into a workspace; nothing in the c
   mm of its members outside coupled sections against the 2 mm allowed (§28.2), so setting limits-r2's run in band
   cannot repair it. The control (`pair_project`) is two three-pin parts 20 mm apart on the h2h profile, the members
   straight between them as 1.2 mm strips 0.2 mm apart over a B.Cu GND plane, a Path per member, the gate's Pair. It
-  passes; IPC-2141A's edge-coupled microstrip, an independent closed form computed in the test, gives 90.2 ohm, inside
+  passes; IPC-2141A's edge-coupled microstrip, an independent closed form computed in the test, gives 90.80 ohm, inside
   76.5–103.5 ohm.
 - **The pair's third variant widens the gap by 1.0 mm, not 0.3 mm.** On a 1.53 mm core the coupling is weak: +0.3 mm
-  gives 101.6 ohm by IPC-2141A, inside the band, so it is no violation. +1.0 mm gives 121 ohm. The variants: half width
-  144 ohm, twice the width 62.6 ohm.
+  gives 102.24 ohm by IPC-2141A, inside the band, so it is no violation. +1.0 mm gives 121.87 ohm. The variants: half width
+  144.88 ohm, twice the width 63.16 ohm (h 1.53, t 0.035, εr 4.6; the test pins the five values to 0.005 ohm).
 - **There is no side-ground variant.** The control has no side ground. Removing the plane makes the verdict not
   checked (`pair.no_reference`), not failed.
 - **`neck.narrow` takes bridges only.** A segment that leaves a station of several pads (c3_usb's J1.VBUS, pads A4B9
@@ -3839,7 +3852,8 @@ Phase 1 is all of verify v1: DECISION items 1–4, and every verdict the six see
 - Every `known.json` answer is within its stated tolerance on every board it names. Every `expected.verify.json`
   matches. The §25.8.1 matrices are reproduced, or each difference is explained in the build's section.
 - `ipc_width_vectors` to 0.1 µm. `coupled_cpwg_against_h2h_fd_t0` within ±5 %. `kj_refuses_outside_validity` passes.
-- Verdicts flip between fast and full only on fill-based checks, each listed with its fill difference.
+- Every verdict that differs between fast and full is listed with its cause (`kicad`: KiCad's answers, such as a
+  clearance verdict reading KiCad's DRC; `fill`: the refill, with the fills it changed), as §25.10 says.
 - Fast catches 100 % of the physics mutations in every seeded variant; full catches 100 % of all mutations; no clean
   control is falsely failed.
 - Every code mutant over `pcbc-verify` is caught.
@@ -4344,7 +4358,8 @@ Built 2026-11-12 on §25 (builder B's third stage: the process). §25.4, §25.9.
   measure with a limit sets `keep` (verify's, the judge's refinement and compile's). `Setup.line` in `pcbc-kicad`.
   `HopWidth.narrowest_at` and `need_of` in `width`.
 - **Codes:** `baseline.regression` (E), `baseline.improved` (N), `baseline.requirement_removed` (W),
-  `baseline.new_requirement_fails` (W), `baseline.other_build` (W), `parity.pad_gap` (E | W).
+  `baseline.new_requirement_fails` (W), `baseline.newly_judged_fails` (W), `baseline.other_build` (W),
+  `parity.pad_gap` (E | W).
 - **CLI:** `pcbc verify … --baseline <rev|file>`; the text output; exit 0/1, and with a baseline 1 only on a regression
   or an unavailable baseline.
 - **Elsewhere:** `net.volts_not_derived` is `at` its first net's declaration; the fiducial count fact names the board
@@ -4422,8 +4437,6 @@ mutation suite. Five were missed, and each gap is closed by a test, rerun and ca
   The arbiter should say that KiCad renamed the zone (builder A's `kicad::fills`).
 - The suite's `under.sw` and `loop.stretch` items name no place (`under::measure` aggregates per net and layer; the loop
   verdict's measures name no item); their open items fall back to the subject's pads and footprint.
-- A requirement not checked at the baseline that fails now is neither a regression nor a warning (§25.10's rules);
-  the failing verdict is in `open` either way.
 - §25.15.4's c3_usb side-ground variant has no control: no corpus pair passes, and the written control has no side
   ground.
 - The gate harness (stage 4).

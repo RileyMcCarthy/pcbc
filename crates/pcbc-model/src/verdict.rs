@@ -109,15 +109,19 @@ words!(Property {
     Statement => "statement",
 });
 
-/// Which side of its limit a measure keeps: what "worse" means for it (`pcbc_verify::baseline` reads it).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Which side of its limit a measure keeps: what "past its limit" and "worse" mean for it (`pcbc_verify::baseline` and
+/// `pcbc_verify::record` read it).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Keep {
     /// At most the limit (a span, an inductance, a length under a part).
     AtMost,
     /// At least the limit (a width, a current, the links joined).
     AtLeast,
-    /// As near the limit as it can be (an impedance against its target).
+    /// Inside the band [lo, hi] around its limit, the target (an impedance and its tolerance).
+    Within { lo: f64, hi: f64 },
+    /// As near the limit as it can be, with no band stated (a width compile derives for an impedance target): never past
+    /// it, and worse only farther from it.
     Near,
 }
 
@@ -164,13 +168,31 @@ impl Measure {
         self
     }
 
-    /// Whether `now` is worse than `then` for this measure: farther past its limit on the side it must not cross, or
-    /// for `Near`, farther from it. A measure with no limit or no side is never worse.
+    /// How far `v` lies past `limit` on the side `keep` must not cross, in the measure's unit: 0 on its side (for
+    /// `Within`, inside the band). `Near` states no side, so it is never past.
+    pub fn past(keep: Keep, limit: f64, v: f64) -> f64 {
+        match keep {
+            Keep::AtMost => (v - limit).max(0.0),
+            Keep::AtLeast => (limit - v).max(0.0),
+            Keep::Within { lo, hi } => (lo - v).max(v - hi).max(0.0),
+            Keep::Near => 0.0,
+        }
+    }
+
+    /// Whether `now` is worse than `then` for this measure: farther past its limit than it was (a value that moves on
+    /// its side of the limit, or inside its band, is never worse), or for `Near`, farther from its target.
     pub fn worse(keep: Keep, limit: f64, then: f64, now: f64) -> bool {
         match keep {
-            Keep::AtMost => now > then && now > limit,
-            Keep::AtLeast => now < then && now < limit,
             Keep::Near => (now - limit).abs() > (then - limit).abs(),
+            _ => Measure::past(keep, limit, now) > Measure::past(keep, limit, then),
+        }
+    }
+
+    /// Whether this measure breaks its limit: its value is past it on the side it keeps.
+    pub fn breaks(&self) -> bool {
+        match (self.keep, &self.measured, &self.limit) {
+            (Some(k), Some(v), Some(l)) => Measure::past(k, l.value, v.value) > 0.0,
+            _ => false,
         }
     }
 }
@@ -194,6 +216,35 @@ pub struct Verdict {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `past` and `worse`, by hand: a span 7.5 mm against at most 6 mm is 1.5 mm past it; a width 0.4 mm against at
+    /// least 0.78 mm is 0.38 mm short; an impedance 110 ohm against 76.5-103.5 is 6.5 ohm out, 95 ohm is in. A value
+    /// that moves on its side of the limit or inside its band is never worse; an equal value is never worse.
+    #[test]
+    fn past_and_worse_by_hand() {
+        let band = Keep::Within { lo: 76.5, hi: 103.5 };
+        assert_eq!(Measure::past(Keep::AtMost, 6.0, 7.5), 1.5);
+        assert_eq!(Measure::past(Keep::AtMost, 6.0, 5.0), 0.0);
+        assert!((Measure::past(Keep::AtLeast, 0.78, 0.4) - 0.38).abs() < 1e-12);
+        assert_eq!(Measure::past(band, 90.0, 110.0), 6.5);
+        assert_eq!(Measure::past(band, 90.0, 72.0), 4.5);
+        assert_eq!(Measure::past(band, 90.0, 95.0), 0.0);
+        assert_eq!(Measure::past(Keep::Near, 90.0, 120.0), 0.0);
+        assert!(Measure::worse(Keep::AtMost, 6.0, 5.0, 6.5));
+        assert!(!Measure::worse(Keep::AtMost, 6.0, 5.0, 5.5));
+        assert!(Measure::worse(Keep::AtLeast, 0.78, 0.5, 0.4));
+        assert!(!Measure::worse(band, 90.0, 95.0, 80.0), "inside the band both times");
+        assert!(Measure::worse(band, 90.0, 95.0, 110.0));
+        assert!(!Measure::worse(band, 90.0, 110.0, 72.0));
+        assert!(Measure::worse(Keep::Near, 90.0, 95.0, 80.0));
+        for k in [Keep::AtMost, Keep::AtLeast, band, Keep::Near] {
+            assert!(!Measure::worse(k, 90.0, 95.0, 95.0), "{k:?}");
+            assert!(!Measure::worse(k, 90.0, 110.0, 110.0), "{k:?}");
+        }
+        let m = |v: f64, k: Keep| Measure::new("m", Some(Quantity { value: v, unit: crate::Unit::Ohm }), Some(Quantity { value: 90.0, unit: crate::Unit::Ohm })).keeps(k);
+        assert!(m(110.0, band).breaks() && !m(95.0, band).breaks() && !m(120.0, Keep::Near).breaks());
+        assert_eq!(serde_json::to_value(band).unwrap(), serde_json::json!({ "within": { "lo": 76.5, "hi": 103.5 } }));
+    }
 
     /// The words the text output prints are the JSON's: one spelling per value.
     #[test]

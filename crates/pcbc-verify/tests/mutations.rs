@@ -541,17 +541,26 @@ fn physics_mutations_are_caught_fast() {
     }
     assert!(missed.is_empty(), "{missed:#?}");
     eprintln!("caught fast: {kinds:?}");
-    for (id, n) in [("span.move", 12), ("loop.stretch", 9), ("under.sw", 3), ("padgap.shrink", 36)] {
-        assert_eq!(kinds.get(id).copied().unwrap_or(0), n, "{id}");
+    for (id, n) in [("span.move", 12), ("neck.narrow", 27), ("loop.stretch", 9), ("under.sw", 3), ("padgap.shrink", 36)] {
+        assert_eq!(kinds.get(id).copied().unwrap_or(0), n, "{id}: {kinds:?}");
     }
-    assert!(kinds["neck.narrow"] >= 24, "{kinds:?}");
+}
+
+/// IPC-2221B §6.2's external-conductor curve fit, an independent closed form (not `pcbc_verify::width`): the cross
+/// section A = (I / (0.048 ΔT^0.44))^(1/0.725) mil², over the copper's thickness, mm.
+fn ipc2221_outer_mm(amps: f64, rise: f64, t_mm: f64) -> f64 {
+    let area_mil2 = (amps / (0.048 * rise.powf(0.44))).powf(1.0 / 0.725);
+    area_mil2 / (t_mm / 0.0254) * 0.0254
 }
 
 /// Each mutation is the violation it says: span.move's farthest SW pair is 6 + {0.5, 1, 2} mm to 1 µm, by the pad
 /// centres read back from the mutated text; padgap.shrink's least gap is {0.12, 0.10, 0.08} mm to 1 µm; neck.narrow's
-/// segment is narrower than the width its current needs.
+/// segment is {0.5, 0.75, 0.9} x the width IPC-2221B asks for its Path's whole current at its rise on the h2h
+/// profile's 0.035 mm outer copper (a bridge carries all of it), computed here by its own formula, to 5 nm. The formula
+/// is pinned by hand first: 2 A at 10 °C is 0.781437 mm (`tests/width.rs`'s answer).
 #[test]
 fn each_mutation_is_the_violation_it_says() {
+    assert!((ipc2221_outer_mm(2.0, 10.0, 0.035) - 0.781437).abs() <= 5e-7, "{}", ipc2221_outer_mm(2.0, 10.0, 0.035));
     for m in mutants() {
         let b = m.board.split('/').next().unwrap();
         let k = pcbc_kicad::pcb::read(&m.text, &format!("{b}.kicad_pcb")).unwrap();
@@ -569,7 +578,11 @@ fn each_mutation_is_the_violation_it_says() {
             }
             "neck.narrow" => {
                 let t = k.tracks.iter().find(|t| t.uuid == m.place).unwrap();
-                assert!(t.width > 0 && t.width < 1_100_000, "{} k={}", m.board, m.k);
+                assert!(t.layer == "F.Cu" || t.layer == "B.Cu", "{} k={}: an outer layer", m.board, m.k);
+                let req = spec(m.spec).design.spec.iter().find(|r| r.id == m.req).unwrap();
+                let pcbc_model::ReqBody::Path { amps: Some(a), temp_rise_c: Some(rise), .. } = &req.body else { panic!("{}: a Path with its current", m.req) };
+                let want = [0.5, 0.75, 0.9][m.k as usize - 1] * ipc2221_outer_mm(a.value, rise.value, 0.035) * 1e6;
+                assert!((t.width as f64 - want).abs() <= 5.0, "{} k={}: {} nm, IPC-2221B {want} nm", m.board, m.k, t.width);
             }
             _ => {}
         }
@@ -707,10 +720,11 @@ fn ipc2141(w: f64, s: f64) -> f64 {
     2.0 * z0 * (1.0 - 0.48 * (-0.96 * s / h).exp())
 }
 
-/// `pair.geom` on the repaired control: 1.2 mm strips 0.2 mm apart, 90.2 ohm by IPC-2141A, pass; the strips at half
-/// width (0.6 mm, the centre lines kept: 144 ohm), at twice the width (2.4 mm, the gap kept: 62.6 ohm), and 1.0 mm
-/// further apart (121 ohm) fail. The table's "gap + 0.3 mm" is no violation on this 1.53 mm core: 101.6 ohm by
-/// IPC-2141A, inside the 76.5–103.5 ohm band, so the third variant widens the gap by 1.0 mm.
+/// `pair.geom` on the repaired control: 1.2 mm strips 0.2 mm apart, 90.80 ohm by IPC-2141A, pass; the strips at half
+/// width (0.6 mm, the centre lines kept: 144.88 ohm), at twice the width (2.4 mm, the gap kept: 63.16 ohm), and 1.0 mm
+/// further apart (121.87 ohm) fail. The table's "gap + 0.3 mm" is no violation on this 1.53 mm core: 102.24 ohm by
+/// IPC-2141A, inside the 76.5–103.5 ohm band, so the third variant widens the gap by 1.0 mm. The five values were
+/// computed by hand from the formula (h 1.53, t 0.035, εr 4.6) and are pinned to 0.005 ohm.
 #[test]
 fn pair_geometry_mutations_are_caught_fast() {
     let req = "Pair(USB_DP/USB_DN)";
@@ -720,6 +734,9 @@ fn pair_geometry_mutations_are_caught_fast() {
         assert!(!v.facts.iter().any(|f| f.code.starts_with("load.") || f.code.starts_with("lang.")), "{:#?}", v.facts);
         (status(&v, req, Property::Impedance), v)
     };
+    for ((w, s), z) in [((1.2, 0.2), 90.80), ((1.2, 0.5), 102.24), ((0.6, 0.8), 144.88), ((2.4, 0.2), 63.16), ((1.2, 1.2), 121.87)] {
+        assert!((ipc2141(w, s) - z).abs() <= 0.005, "({w}, {s}): {} against {z}", ipc2141(w, s));
+    }
     let band = (76.5, 103.5);
     let inside = |z: f64| band.0 <= z && z <= band.1;
     assert!(inside(ipc2141(1.2, 0.2)), "{}", ipc2141(1.2, 0.2));

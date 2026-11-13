@@ -89,6 +89,16 @@ pub enum Baseline {
 }
 
 impl Baseline {
+    /// What `--baseline <arg>` names: a file when a file of that name exists, else a revision.
+    pub fn named(arg: &str) -> Baseline {
+        let p = PathBuf::from(arg);
+        if p.is_file() {
+            Baseline::File(p)
+        } else {
+            Baseline::Rev(arg.to_string())
+        }
+    }
+
     /// The words the stamp's options and the record name it by.
     pub fn words(&self) -> String {
         match self {
@@ -155,6 +165,18 @@ pub struct Verified {
     pub doc: Value,
     /// The review lens of the board read (`board.lines`), when it was read.
     pub lens: Option<String>,
+}
+
+impl Verified {
+    /// Whether the run fails (the exit code, §25.10): with a baseline, on a regression or a baseline that cannot be
+    /// compared (the gate fails closed); without one, when it is not `ok`.
+    pub fn fails(&self) -> bool {
+        if self.doc["baseline"].is_null() {
+            !self.ok
+        } else {
+            self.facts.iter().any(|f| f.code == "baseline.regression" || f.code == "baseline.unavailable")
+        }
+    }
 }
 
 /// The board's own spelling of a spec net: the name itself, else KiCad's root-sheet `/NAME`.

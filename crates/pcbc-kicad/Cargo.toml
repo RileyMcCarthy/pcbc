@@ -10,5 +10,9 @@ pcbc-model.workspace = true
 # rounded, in every build; starlark turns the feature on for the workspace anyway.
 serde_json = { workspace = true, features = ["arbitrary_precision"] }
 
+[features]
+# `schematic::testkit`: a `Schematic` stated as parts and nets, for the tests of the crates that read one (§32.6.3).
+testkit = []
+
 [lints]
 workspace = true

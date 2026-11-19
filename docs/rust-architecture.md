@@ -5621,7 +5621,8 @@ written into the rules below.
 - **Test support: `pcbc_kicad::schematic::testkit`**, behind the crate feature `testkit`, which the testing crates
   turn on as a dev-dependency.
   - It builds a `Schematic` from parts (reference, Value, Footprint field, `MPN`, `LCSC` and any other field, flags), nets as `{name: [REF.PIN]}` and
-    no-connect flags, taking each part's pins (number, name, type, unit) from a `SymbolDef`: a loaded `Library`
+    no-connect flags (a shared unit's pin is a pin of each unit as the reader gives it, rule 7: `U1.5` names every
+    copy, `U1B.5` unit B's), taking each part's pins (number, name, type, unit) from a `SymbolDef`: a loaded `Library`
     entry's proven symbol, since pcbc-kicad cannot depend on pcbc-lang. A pin no net lists is a net of its own,
     named as KiCad names a lone pin; a symbol with no pin is mechanical.
   - It has no geometry. It is how the check, compile, judge and verify tests state a circuit (§32.17), as they state
@@ -6229,7 +6230,8 @@ new path in the stage named below. Its board.star original goes in M8's deletion
   - `kicads_netlist_reads_as_the_reader_reads_the_sheet` (`netlist::read` on the recordings).
   - `a_pinless_symbol_is_mechanical`; `the_flags_are_read` (DNP, `in_bom`, `on_board`, and fields as KiCad reads them);
     `a_nets_drivers_are_its_label_names_best_first`.
-  - The testkit: `a_stated_sheet_reads_as_its_parts_and_nets`.
+  - The testkit: `a_stated_sheet_reads_as_its_parts_and_nets`, `a_shared_unit_pin_is_stated_as_the_reader_reads_it`
+    (`kat/shared_unit_pins` stated and read alike), `a_unit_copy_on_two_nets_is_a_mistake_in_the_test`.
 - **M2, pcbc-lang:**
   - `gap_is_accepted_only_in_required_fields`, `gap_has_no_operations`.
   - `the_physics_table_has_no_circuit_schematic_or_layout_role`, `a_board_statement_is_unknown_in_a_physics_file`.

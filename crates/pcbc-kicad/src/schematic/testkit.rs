@@ -4,11 +4,19 @@
 //! starting `/` a root local label's, `Net-(…)` and `unconnected-(…)` KiCad's own); a pin no net lists is a net of its
 //! own, named as KiCad names a lone pin.
 //!
+//! A part's pins are as the reader gives them (§32.6.2 rule 7): every unit is placed, and a pin of the shared unit 0 is
+//! a pin of each unit, each copy on its own net. A test names a pin `REF.NUMBER`, every copy of it, or `REFU.NUMBER`
+//! with the unit's letter after the reference as KiCad's names write it (`U1B.5`), that unit's copy alone.
+//!
 //! Built behind the crate feature `testkit`, which the testing crates turn on as a dev-dependency.
 
 use super::{auto_name, repeated_name, Driver, NetBy, SchMechanical, SchNet, SchPart, SchPin, Schematic, SheetInstance, KNOWN_VERSIONS};
+use pcbc_model::symbol::unit_letter;
 use pcbc_model::{Place, SymbolDef};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// One copy of a part's pin: (reference, number, unit).
+type PinCopy = (String, String, u32);
 
 /// One part of a stated sheet.
 #[derive(Clone, Debug)]
@@ -102,6 +110,29 @@ fn split(pin: &str) -> (&str, &str) {
     pin.split_once('.').unwrap_or_else(|| panic!("testkit: {pin:?} is not REF.PIN"))
 }
 
+/// The copies a pin's name in a test stands for: `REF.NUMBER` every unit's, `REFU.NUMBER` unit U's.
+fn copies(parts: &[Part], pin: &str) -> Vec<PinCopy> {
+    let (r, n) = split(pin);
+    let drawn = |p: &Part, unit: Option<u32>| -> Vec<PinCopy> {
+        p.symbol
+            .units
+            .iter()
+            .filter(|u| unit.is_none_or(|w| w == u.unit) && u.pins.iter().any(|q| q.number == n))
+            .map(|u| (p.reference.clone(), n.to_string(), u.unit))
+            .collect()
+    };
+    let found = match parts.iter().find(|p| p.reference == r) {
+        Some(p) => drawn(p, None),
+        None => parts
+            .iter()
+            .flat_map(|p| p.symbol.units.iter().filter(|u| format!("{}{}", p.reference, unit_letter(u.unit)) == r).map(move |u| (p, u.unit)))
+            .flat_map(|(p, unit)| drawn(p, Some(unit)))
+            .collect(),
+    };
+    assert!(!found.is_empty(), "testkit: {pin}: no part's pin");
+    found
+}
+
 impl Sheet {
     pub fn new() -> Sheet {
         Sheet::default()
@@ -124,18 +155,19 @@ impl Sheet {
         self
     }
 
-    /// The schematic. A pin named twice, or a pin or part that is not stated, is a mistake in the test: it panics.
+    /// The schematic. A copy of a pin on two nets, or a pin or part that is not stated, is a mistake in the test: it
+    /// panics.
     pub fn build(self) -> Schematic {
-        let mut net_of: BTreeMap<(String, String), String> = BTreeMap::new();
+        let mut net_of: BTreeMap<PinCopy, String> = BTreeMap::new();
         for (name, pins) in &self.nets {
             for p in pins {
-                let (r, n) = split(p);
-                let part = self.parts.iter().find(|q| q.reference == r).unwrap_or_else(|| panic!("testkit: {p}: no part {r}"));
-                assert!(part.symbol.units.iter().any(|u| u.pins.iter().any(|q| q.number == n)), "testkit: {p}: {r} has no pin {n}");
-                let before = net_of.insert((r.into(), n.into()), name.clone());
-                assert!(before.is_none(), "testkit: {p} is on two nets");
+                for copy in copies(&self.parts, p) {
+                    let before = net_of.insert(copy, name.clone());
+                    assert!(before.is_none(), "testkit: {p} is on two nets");
+                }
             }
         }
+        let flagged: BTreeSet<PinCopy> = self.no_connects.iter().flat_map(|f| copies(&self.parts, f)).collect();
         let mut parts = BTreeMap::new();
         let mut mechanical = Vec::new();
         let mut nets: BTreeMap<String, SchNet> = BTreeMap::new();
@@ -150,25 +182,21 @@ impl Sheet {
             let mut pins: Vec<SchPin> = Vec::new();
             for u in &p.symbol.units {
                 for lp in &u.pins {
-                    if pins.iter().any(|q| q.number == lp.number) {
-                        continue;
-                    }
-                    let key = (p.reference.clone(), lp.number.clone());
-                    let net = net_of.get(&key).cloned().unwrap_or_else(|| {
+                    let copy = (p.reference.clone(), lp.number.clone(), u.unit);
+                    let net = net_of.get(&copy).cloned().unwrap_or_else(|| {
                         auto_name(&p.reference, several.then_some(u.unit), &lp.name, &lp.number, repeated_name(&u.pins, lp), true)
                     });
-                    nets.entry(net.clone())
-                        .or_insert_with(|| SchNet {
-                            name: net.clone(),
-                            by: by_name(&net),
-                            pins: BTreeSet::new(),
-                            drivers: match by_name(&net) {
-                                NetBy::Auto | NetBy::Unconnected => Vec::new(),
-                                by => vec![Driver { name: net.clone(), by }],
-                            },
-                        })
-                        .pins
-                        .insert(key.clone());
+                    let no_connect = flagged.contains(&copy);
+                    let entry = nets.entry(net.clone()).or_insert_with(|| SchNet {
+                        name: net.clone(),
+                        by: by_name(&net),
+                        pins: BTreeSet::new(),
+                        drivers: match by_name(&net) {
+                            NetBy::Auto | NetBy::Unconnected => Vec::new(),
+                            by => vec![Driver { name: net.clone(), by }],
+                        },
+                    });
+                    entry.pins.insert((p.reference.clone(), lp.number.clone()));
                     pins.push(SchPin {
                         number: lp.number.clone(),
                         name: lp.name.clone(),
@@ -177,7 +205,7 @@ impl Sheet {
                         unit: u.unit,
                         at_nm: (0, 0),
                         hidden: lp.hidden,
-                        no_connect: self.no_connects.iter().any(|f| split(f) == (p.reference.as_str(), lp.number.as_str())),
+                        no_connect,
                         net,
                     });
                 }
@@ -199,10 +227,6 @@ impl Sheet {
                     loc,
                 },
             );
-        }
-        for f in &self.no_connects {
-            let (r, n) = split(f);
-            assert!(parts.get(r).is_some_and(|p: &SchPart| p.pins.iter().any(|q| q.number == n)), "testkit: no-connect on {f}, which is no part's pin");
         }
         Schematic {
             version: KNOWN_VERSIONS[KNOWN_VERSIONS.len() - 1],
@@ -257,6 +281,49 @@ mod tests {
         assert!(s.parts["R1"].dnp && !s.parts["R2"].in_bom);
         assert_eq!(s.net_of("R2", "1"), Some("/OUT"));
         assert_eq!(s.mechanical.iter().map(|m| (m.reference.as_str(), m.on_board)).collect::<Vec<_>>(), [("H1", false)]);
+    }
+
+    /// The testkit states a shared unit's pin as the reader reads it (§32.6.2 rule 7): the circuit of
+    /// `kat/shared_unit_pins`, stated by its nets with a unit's copy named `U1A.5`, is the reader's reading of that
+    /// sheet, net for net and each part's pin copies on the same nets. The symbols are the sheet's own.
+    #[test]
+    fn a_shared_unit_pin_is_stated_as_the_reader_reads_it() {
+        use crate::files::{KicadProject, ProjectFile};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/schematic/kat/shared_unit_pins");
+        let file = |n: &str| ProjectFile { name: n.into(), sha: String::new(), bytes: std::fs::read(dir.join(n)).unwrap() };
+        let project = KicadProject { dir: dir.clone(), stem: "fx".into(), pro: file("fx.kicad_pro"), pcb: None, sch: file("fx.kicad_sch"), sheets: vec![], dru: None };
+        let read = crate::schematic::read(&project).unwrap();
+        let tree = crate::parse(std::str::from_utf8(&project.sch.bytes).unwrap()).unwrap();
+        let def = |name: &str| {
+            let node = tree.child("lib_symbols").unwrap().children("symbol").find(|s| s.arg(0) == Some(name)).unwrap();
+            crate::symbol::symbol_def(node).unwrap()
+        };
+        let (shared, r) = (def("kat:SHARED"), def("Device:R"));
+        let stated = Sheet::new()
+            .part(Part::new("U1", &shared).value("SHARED"))
+            .part(Part::new("U2", &shared).value("SHARED"))
+            .part(Part::new("R1", &r).value("1k"))
+            .part(Part::new("R2", &r).value("1k"))
+            .net("X", &["U1A.5"])
+            .net("Y", &["U2A.5", "R1.1"])
+            .net("Z", &["U2B.5", "R2.1"])
+            .build();
+        let nets = |s: &Schematic| s.nets.iter().map(|n| (n.name.clone(), n.pins.clone())).collect::<Vec<_>>();
+        assert_eq!(nets(&stated), nets(&read));
+        let pins = |s: &Schematic| {
+            s.parts.values().map(|p| (p.reference.clone(), p.pins.iter().map(|q| (q.unit, q.number.clone(), q.net.clone())).collect::<Vec<_>>())).collect::<Vec<_>>()
+        };
+        assert_eq!(pins(&stated), pins(&read));
+    }
+
+    #[test]
+    #[should_panic(expected = "on two nets")]
+    fn a_unit_copy_on_two_nets_is_a_mistake_in_the_test() {
+        let shared = symbol(
+            r#"(symbol "S" (symbol "S_0_1" (pin passive line (at 0 0 0) (name "V") (number "5"))) (symbol "S_1_1" (pin passive line (at 1 0 0) (name "A") (number "1")))
+            (symbol "S_2_1" (pin passive line (at 1 0 0) (name "B") (number "2"))))"#,
+        );
+        Sheet::new().part(Part::new("U1", &shared)).net("A", &["U1.5"]).net("B", &["U1B.5"]).build();
     }
 
     #[test]

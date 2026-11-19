@@ -1477,10 +1477,12 @@ pass, `field.rs` the board as silk sees it and the judge, `marks.rs`, `refs.rs`;
   (the profile's new `outline_tolerance_mm`, cited); and a footprint's own drawing against its own pad, which is the
   library's, is stated by pcbc (`place.library_silk`, its distance) and not judged by KiCad, so its findings cannot
   crowd placement's out of KiCad's 199-per-kind report (the synthetic and waist boards hit that cap).
-- **KiCad measures an edge clearance from the outline's centre line**, where the fab cuts (KiCad 10.0.6: a fill
+- **KiCad measures copper's edge clearance from the outline's centre line**, where the fab cuts (KiCad 10.0.6: a fill
   0.3005 mm from a 0.05 mm stroke's centre line reads "actual 0.3005 mm" in `copper_edge_clearance`, and a silk segment
-  0.155 mm from it reads 0.1550 mm in `silk_edge_clearance`; §31). No distance to the edge reads the stroke
-  (`foot::OUTLINE_STROKE` is only the width pcbc draws).
+  0.155 mm from it reads 0.1550 mm in `silk_edge_clearance`; §31). A `silk_clearance` rule against an Edge.Cuts item,
+  the placer's `silk_to_edge`, measures to the stroke's edge: ink 0.2 mm from the centre line reads "actual 0.1750 mm"
+  (buck's J_IN and J_OUT, §32.20). So the placer keeps copper the edge clearance from the centre line and ink the edge's
+  tolerance from the stroke (`foot::Clearances::tolerance`).
 - **A derived outline's fiducials**: step 4 placed them just outside the parts and grew the free sides to them, so a
   fiducial that walked out left the others off the inset, and the derived outline pasted alone moved them (found when
   the silk keep changed a walk). Now each free side moves out by the fiducial's reach plus the inset and the fiducials
@@ -4843,8 +4845,9 @@ full-mode launch runs (`launchfull/`).
   the fills' vertices are 0.3005 mm from the outline's centre line (checked here by a separate script on the kept
   board); pcbc said 0.2755 mm and failed eleven of twelve boards in full mode, KiCad's own refill under pcbc's own
   rules included. The outline is now its centre lines (`board::Edge`, an arc's chords swept by their sagitta only);
-  the placer's half-stroke margins went with the claim (§20's bullet, `OUTLINE_STROKE` now only the width pcbc draws),
-  and the examples' goldens moved by 25 µm. KAT `the_edge_is_the_outlines_centre_line_not_its_stroke` (a fill
+  the placer's half-stroke margins went with the claim (§20's bullet), and the examples' goldens moved by 25 µm. The
+  ink's half stroke was wrong to go: the placer's own `silk_to_edge` rule is measured to the stroke, and §32.20 put it
+  back. KAT `the_edge_is_the_outlines_centre_line_not_its_stroke` (a fill
   0.2005 mm inside a 0.1 mm stroke's line clears 0.2 mm; one 0.1995 mm inside fails at exactly 0.1995 mm);
   `the_edge_is_measured_to_an_arc_outline` now 0.074517 mm. §26.5's 0.1505 mm "arc chords" item was this half stroke.
   On the corpus, `judge.edge` is gone from every board in both modes.
@@ -5801,20 +5804,23 @@ pcbc lang [--json] | std [path] | explain [code] | part pins <part dir>
 
 #### 32.11.1 The examples (blinky, buck, c3_usb, node)
 
-Stage S0, while `pcbc sch` still exists:
+Stage S0, while `pcbc sch` still exists (as built: §32.20):
 1. **`pcbc_sch::emit` changes twice.**
-   - Symbols carry `MPN`, `LCSC` and `Manufacturer`. Today it writes only Footprint and Datasheet.
+   - Symbols carry `MPN`, `LCSC` and `Manufacturer`, each one the part has. Today it writes only Footprint and
+     Datasheet. The placer's footprints carry the same fields: KiCad's parity reports "Missing symbol field 'MPN' in
+     footprint" for a symbol field its footprint lacks.
    - It writes global labels. Today it writes local ones (`(label "SW")`), which KiCad names `/SW`
-     (`emitted_sheet_names_nets_without_a_sheet_path`).
-2. **Emit and assemble each project:**
-   - `examples/<b>/<b>.kicad_{sch,pcb,pro}`;
+     (`emitted_sheet_names_nets_without_a_sheet_path`). A global label's outline is centred on its line, so the
+     layout's label box is that outline.
+2. **Emit and assemble each project** (`tools/emit_projects.py`, from `pcbc sch` and `pcbc place` with KiCad judging):
+   - `examples/<b>/<b>.kicad_{sch,pcb,pro}`: the board's footprints name `<b>.kicad_sch` as their sheet file, and the
+     project file is the placer's;
    - `<b>.kicad_sym` (the emitted `pcbc.kicad_sym`, renamed);
-   - `<b>.pretty`;
-   - `fp-lib-table` and `sym-lib-table` on `${KIPRJMOD}`.
+   - `<b>.pretty` (the footprint library `pcbc sch` now writes beside its sheet);
+   - `fp-lib-table` and `sym-lib-table` on `${KIPRJMOD}`, under the nickname `pcbc` the sheet and the board name.
 
-   The placer's `.kicad_dru` is dropped; `compile --write-rules` writes it. Measured on buck: `pcbc sch` 1.7–2.4 s per
-   example; KiCad parity 0, ERC 0 errors (12 `pin_to_pin` and 13 `footprint_link_issues` warnings), 23 unconnected (no
-   copper).
+   The placer's `.kicad_dru` is dropped; `compile --write-rules` writes it. Measured (§32.20): on all six projects ERC
+   0 errors (only `pin_to_pin` warnings) and no net named with a `/`; on the four examples KiCad parity 0.
 
 Stage M6:
 1. **Passive entries.** Each example's `components/` gains one entry per distinct passive MPN: blinky 1, buck 6,
@@ -5848,8 +5854,9 @@ Acceptance:
   - `buck.gate.physics.star` (the gate's statements, recorded against `given/buck`);
   - `c3_usb.physics.star`, `c3_usb.gate-h2h-land.physics.star` and `c3_usb.gate.physics.star`, alike. The last is
     recorded against `given/c3_usb`, whose J1 is KiCad's land.
-- **`given/{buck,c3_usb}/`:** the gate's circuits as projects (sheet, project file, symbol and footprint libraries, no
-  board), emitted at S0 from `buck.gate.star` and `c3_usb.gate.star`. They need no board (§32.6.3).
+- **`given/{buck,c3_usb}/`:** the gate's circuits as projects (`<c>.kicad_sch`, `<c>.kicad_pro`, `<c>.kicad_sym`,
+  `<c>.pretty/` and their tables, no board), emitted at S0 from `buck.gate.star` and `c3_usb.gate.star` into
+  `tests/corpus/h2h-2026-11/given/<c>/` and pinned in `MANIFEST`. They need no board (§32.6.3).
 - **`components/` gains 12 passive entries:**
   - CL21A226MAQNNNE, CL05B104KO5NNNC, 0402WGF1003TCE, 0402WGF1332TCE;
   - CL10A106KP8NNNC, CL10A106KO8NQNC, CL05A105KA5NQNC, 0402WGF1002TCE, 0402WGF5101TCE, 0402WGF1001TCE;
@@ -6006,7 +6013,7 @@ Parked code is not kept compiling.
   moves into `pcbc_verify::rules`.
 - **pcbc-cli:** the removed commands, `tests/sch.rs`, `--project`.
 - **pcbc-ext:** `parse_netlist` (now `pcbc_kicad::netlist::read`).
-- **The examples' files** listed in §32.11.1, and `tools/migrate_board.py`.
+- **The examples' files** listed in §32.11.1, `tools/migrate_board.py` and `tools/emit_projects.py`.
 - **Codes:**
   - the 85 of pcbc-sch, placement, draw, rip, route and stage, except those `place --draft` keeps;
   - `move.*`; `copper.*` except `copper.layer` and `copper.no_source`;
@@ -6228,7 +6235,8 @@ new path in the stage named below. Its board.star original goes in M8's deletion
   12 V against 7 V, SLVSD26C §5.1).
 - **M7, pcbc-place and pcbc-cli:** `draft_changes_only_unlocked_at_fields`, `draft_reads_its_anchors_from_the_board`,
   `fab_is_blocked_by_any_error`, `fab_excludes_dnp_and_takes_lcsc_from_the_entry`.
-- **S0, pcbc-sch:** `emitted_symbols_carry_mpn_and_lcsc`, `emitted_sheet_names_nets_without_a_sheet_path`.
+- **S0, pcbc-sch:** `emitted_symbols_carry_mpn_and_lcsc`, `emitted_sheet_names_nets_without_a_sheet_path`,
+  `a_symbols_stacked_pins_are_named_once`; **pcbc-stage:** `the_emitted_projects_read_as_their_board_stars` (§32.20).
 
 ### 32.18 Build plan
 
@@ -6242,7 +6250,7 @@ are until M8 removes them whole, and no file is evaluated against both tables. E
 
 | Stage | Work | Measurable acceptance, besides green |
 |---|---|---|
-| **S0** | `pcbc_sch::emit`: the BOM fields and global labels. Emit `given/{buck,c3_usb}` and the four examples' projects. Record the before-fixtures: the examples' check and compile JSON, the requirement ids, the corpus fast and full records, the dry-run score. | Both emit tests pass. On each of the 6 projects: ERC 0 errors, and KiCad's netlist partition equal to its board.star's. On the 4 examples (the 2 given projects have no board): KiCad parity 0. |
+| **S0** | `pcbc_sch::emit`: the BOM fields and global labels; the placer's footprints carry the same fields. Emit `given/{buck,c3_usb}` and the four examples' projects. Record the before-fixtures: the examples' check and compile JSON, the requirement ids, the corpus fast and full records, the dry-run score. | Both emit tests pass. On each of the 6 projects: ERC 0 errors, and KiCad's netlist partition equal to its board.star's. On the 4 examples (the 2 given projects have no board): KiCad parity 0. |
 | **G** | The gate (§25.16) on `285faef` and S0, arms (i)–(iv) on the given sheets; the four sheet seeds on the same tool (§32.12) | The kill rule as written. If it fires, the owner decides what remains (§25.12). The sheet seeds' catches are recorded. |
 | **M1** | `schematic::read`, `netlist::read`; `ProjectFile` and `KicadProject` moved into pcbc-kicad, the board optional; the integer pin transform; `SymbolDef`'s power scope | §32.17's M1 tests. The 13 KATs pass. The 12 corpus sheets and 6 real projects equal KiCad's netlists (partition and names). p2ctl is refused. No `sch.unmapped` on the 18. Median ≤ 1.5 ms per corpus sheet and ≤ 15 ms on edge-v2, release build. |
 | **M2** | The physics table and `load_physics` (net statements, GAP, `Netlist`); `load_library`; the 12 corpus passive entries; `assemble` (binding, the fitted circuit, resolution, open pins); the record compare; `testkit`; check's and lang's twins | §32.17's M2 tests. The 8 global-label boards bind every part; the 4 pcbc-arm boards give `part.unbound` 12/12 and 19/19. `requirement_ids_map_from_board_star` passes. |
@@ -6347,6 +6355,87 @@ are until M8 removes them whole, and no file is evaluated against both tables. E
     - Default: if at M5 pcbc catches no more sheet seeds than C_model's checker, the owner decides before M8 whether the
       circuit's second copy is retired.
     - The alternative: the sheet seeds join the kill rule.
+
+### 32.20 Stage S0, as built
+
+Built 2026-11-18 on `7a3667f`, KiCad 10.0.6, every cargo and kicad-cli run under `heavy.py`. The gate (G) did not run:
+it waits for the owner's answer to question 1 and runs separately on `285faef`.
+
+**What was built.**
+- **The BOM fields.** `pcbc_model::part::BOM_FIELDS` is `MPN`, `LCSC`, `Manufacturer`, spelt so;
+  `PartDef::bom_fields` gives each one the part has. The emitter writes them on every placed symbol, hidden, and the
+  placer's footprints carry the same ones (`BoardFootprint.fields`, hidden properties on F.Fab, each replacing a
+  library property of its name; `board::decompile` reads them back only as the writer writes them).
+- **Global labels.** `SheetLabel` is written as `(global_label … (shape passive) … (property "Intersheetrefs" …))`,
+  as KiCad 10.0.6 saves one, and `sheet::decompile` reads exactly that back. The layout's label box is the global
+  label's outline (`font::label_box`): from the anchor along the text, its width plus 0.47625 mm each side
+  (`LABEL_MARGIN`, KiCad's label box expansion, 0.375 times the text size), centred on the anchor's line, 1.11125 mm
+  each side. The board's pad nets, the stage's name maps and `kicad_net_names` read KiCad's names as the labels'
+  texts.
+- **Stacked pins.** `commit_sym` joins pins of one net whose ends coincide into one group, and a stacked pin whose group
+  is already named is not named again (`stacked_named`). KiCad's USB-C receptacle on `c3_usb.gate.star` stacks VBUS
+  (A4, A9, B4, B9) and GND (A1, A12, B1, B12); without this `pcbc sch` left J1.B1 unnamed (`sch.unnamed`), on HEAD's
+  local labels too.
+- **The sheet stage writes its footprint library** (`pcbc.pretty/`, `fp-lib-table`) beside its sheet: the files KiCad
+  was already handed for ERC, now one list (`pcbc_stage::sch::sheet_files`).
+- **The placer keeps ink the edge's tolerance from the outline's stroke**, copper the edge clearance from its centre
+  line. §31 took the half stroke from both; KiCad's `silk_clearance` rule against an Edge.Cuts item (the placer's
+  `silk_to_edge`) measures to the stroke, and read buck's J_IN and J_OUT silk at "actual 0.1750 mm" against 0.2 mm.
+  That failed `kicad_finds_no_drc_error_and_no_parity_finding_on_the_placed_examples` on HEAD (measured on a byte copy
+  of `7a3667f`) and stopped `pcbc place` on buck. The placement lines of buck's, c3_usb's and node's goldens return to
+  their `285faef^` values; blinky's outline and fiducials, set by copper, keep §31's.
+- **`tools/emit_projects.py`** draws and places each board.star in a copy, stops on any stage error, and assembles the
+  six projects (§32.11.1, §32.11.2). It goes at M8 with pcbc-sch.
+- **The before-fixtures,** in `tests/fixtures/before-physics/`, all from the release build of `7a3667f`:
+  - `examples/<b>.check.json` and `examples/<b>.compile.json`: `pcbc check` and `pcbc compile --json` as printed;
+  - `requirement_ids.json`: every requirement id of the four examples' and the six corpus top files (1, 10, 12, 14;
+    buck 8, 11, 11; c3_usb 8, 16, 16), Rails among them;
+  - `corpus.verify.fast.json` and `corpus.verify.full.json`: the 12 boards under each of their circuit's three top
+    files (72 runs, each on a copy), as `ok`, summary, facts by code and severity, and verdicts. The fast ones equal
+    every `expected.verify.json` (36 of 36);
+  - `gate-dry-run.score.json`: the dry run's score.
+
+**Acceptance (§32.18 S0).**
+
+| Criterion | Result |
+|---|---|
+| `emitted_symbols_carry_mpn_and_lcsc` | passes (buck: all 13 parts carry the three fields, 7 checked against buck.star and part.star by hand; no `LCSC Part`) |
+| `emitted_sheet_names_nets_without_a_sheet_path` (slow tier) | passes: kicad-cli's raw netlist of buck's sheet names exactly 5V, BOOT, EN, FB, GND, SW, VIN |
+| ERC on the 6 projects | 0 errors on each. Warnings only `pin_to_pin`: blinky 2, buck 12, c3_usb 56, node 74, given/buck 12, given/c3_usb 44. No `footprint_link_issues`: the projects carry their footprint libraries |
+| KiCad's netlist partition equal to the board.star's | equal on all 6 (`the_emitted_projects_read_as_their_board_stars`); no net name holds a `/` and none is KiCad-made, apart from the `unconnected-(…)` nets of open pins |
+| KiCad parity on the 4 examples | 0 on each (`pcb drc --schematic-parity`); unconnected 1, 23, 79, 110 (no copper) |
+| The dry run (§30.5, §31) | 278 judged, 30 mutants, 29 caught paired, 0 false passes, 0 false alarms, 2 unchecked; kill rule not decided (no C_model). `runs.json` equals `docs/gate-2026-11/dry-run/runs.json` run for run (53 of 53, every oracle verdict and checker answer) and `launch.json` is byte-equal; only the timings differ. Outputs in `~/pcbc-wt/gate-2026-11/dry-run-s0/` |
+
+**What differs from §32, and why** (each fixed in §32's text in this commit):
+- The placer's footprints carry the BOM fields too (§32.11.1, §32.18). Measured: one `MPN` field added to a symbol of a
+  parity-clean project gives KiCad's "Missing symbol field 'MPN' in footprint".
+- A part with no LCSC number (the gate's J1) gets no `LCSC` field, rather than an empty one: absent on the sheet and in
+  the entry alike.
+- `pcbc sch` writes its footprint library, and its layout learned global labels and stacked pins (above). §32
+  assumed the emitter's labels and the gate's J1 drew as they were.
+- Where the given projects live and how the projects are assembled (§32.11.1, §32.11.2): `tests/corpus/h2h-2026-11/
+  given/<c>/`, pinned in `MANIFEST`; the nickname `pcbc` on `${KIPRJMOD}`; the placer's project file.
+- Tests beyond §32.17's two: `a_symbols_stacked_pins_are_named_once` (fails without the join) and
+  `the_emitted_projects_read_as_their_board_stars` (slow tier). The turned-stub fixture (`boxed_pin_board`) now
+  stands J1's pins 1.27 mm apart: a centred global label fits between grounds 2.54 mm apart, so the old fixture no
+  longer needed a turn. `parity_finds_a_board_that_names_nets_otherwise` now gives the board `/LED` where the sheet's
+  global label gives `LED`.
+
+**Tests.** `cargo test --workspace` (with the untracked `draw_scale.rs`): 606 passed, 1 failed, 41 ignored. `cargo clippy --workspace --all-targets -- -D warnings`: clean. The
+one failure is `the_corpus_is_its_manifest`, and only in this worktree: two untracked `.kicad_prl` files (KiCad's
+local settings, `buck/kicad-r2` and `c3_usb/limits-r2`) are on disk and not in `MANIFEST`; every pinned file matches.
+Slow tier run: pcbc-stage's `sheet_kicad` (5), `place_kicad` (3), `pairs` (2), `kat` (9), `route` (4); pcbc-sch's
+fixed-point suites (2, release) and both emit tests; pcbc-place's `examples` (1, release): all pass.
+
+**Open.**
+- With the placer's `.kicad_dru` dropped, KiCad's DRC on the c3_usb and node examples holds J1's own pads to its own
+  NPTH holes at the board's hole clearance: 2 and 4 errors (0.2601 to 0.2921 mm against 0.28 and 0.3 mm). The placer's
+  rules excused a part's own pads; `compile --write-rules` must write that rule before M6's projects are judged in
+  full.
+- `the_corpus_is_its_manifest` stays red here until the two untracked `.kicad_prl` files go (they are not this
+  build's to remove).
+- §32.16 row 17 counts the examples' requirements as 1, 10, 10 and 12; the check JSON lists 1, 10, 12 and 14, its Rail
+  statements among them. M6's port counts by the fixture.
 
 ### 32.A The worked physics files
 

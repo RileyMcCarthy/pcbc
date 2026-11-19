@@ -84,3 +84,62 @@ fn the_stage_replaces_its_files_whole_and_stamps_its_options() {
     assert!(!dir.join(".pcbc/sch/staging").exists());
 }
 
+/// Every file of a committed project, by its name under the project directory.
+fn project_files(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else {
+                out.push((p.strip_prefix(dir).unwrap().to_string_lossy().into_owned(), std::fs::read(&p).unwrap()));
+            }
+        }
+    }
+    out
+}
+
+/// The six projects stage S0 emits (docs/rust-architecture.md §32.11, §32.18), each read by KiCad as committed: its
+/// sheet's netlist partitions the pads as its board.star binds them, its ERC has no error, and (the four examples) its
+/// board has no schematic parity finding. `tools/emit_projects.py` writes them.
+#[test]
+#[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
+fn the_emitted_projects_read_as_their_board_stars() {
+    let Some(cli) = cli() else { return };
+    let root = common::root();
+    let corpus = root.join("tests/corpus/h2h-2026-11");
+    let mut projects: Vec<(std::path::PathBuf, std::path::PathBuf, String)> = ["blinky", "buck", "c3_usb", "node"]
+        .iter()
+        .map(|b| (root.join("examples").join(b), root.join("examples").join(b).join(format!("{b}.star")), b.to_string()))
+        .collect();
+    for (c, star) in [("buck", "buck.gate.star"), ("c3_usb", "c3_usb.gate.star")] {
+        projects.push((corpus.join("given").join(c), corpus.join(star), c.to_string()));
+    }
+    for (dir, star, stem) in projects {
+        let all = project_files(&dir);
+        let kicad: Vec<pcbc_ext::Input<'_>> = all
+            .iter()
+            .filter(|(n, _)| n.starts_with(&format!("{stem}.")) || n.ends_with("-lib-table"))
+            .map(|(n, b)| pcbc_ext::Input { name: n.as_str(), bytes: b.as_slice() })
+            .collect();
+        let sheet = format!("{stem}.kicad_sch");
+        let files = pcbc_ext::SheetFiles { sheet: &sheet, files: kicad };
+        let partition = |n: &pcbc_ext::Netlist| -> std::collections::BTreeSet<std::collections::BTreeSet<(String, String)>> {
+            n.values().filter(|pads| pads.len() > 1).cloned().collect()
+        };
+        let got = cli.sch_netlist(&files).unwrap();
+        let want = pcbc_sch::expected_nets(&pcbc_lang::load_board(&star));
+        assert_eq!(partition(&got), partition(&want), "{}", dir.display());
+        let errors: Vec<String> =
+            cli.sch_erc(&files).unwrap().iter().filter(|i| i.severity == "error").map(|i| i.description.clone()).collect();
+        assert!(errors.is_empty(), "{}: {errors:?}", dir.display());
+        let board = format!("{stem}.kicad_pcb");
+        if all.iter().any(|(n, _)| *n == board) {
+            let files = pcbc_ext::BoardFiles { board: &board, files: files.files };
+            let report = cli.pcb_drc(&files, true).unwrap();
+            assert!(report.parity.is_empty(), "{}: {:#?}", dir.display(), report.parity);
+        }
+    }
+}

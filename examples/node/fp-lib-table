@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "pcbc") (type "KiCad") (uri "${KIPRJMOD}/node.pretty") (options "") (descr "node: every footprint the project uses"))
+)

@@ -1,5 +1,6 @@
 //! The h2h-2026-11 corpus (§25.14.1): twelve model-edited KiCad projects, only their KiCad files and local libraries,
-//! each file pinned by its sha-256 in `MANIFEST`.
+//! and the gate's two given circuits as projects with no board (`given/`, §32.11.2); each file pinned by its sha-256 in
+//! `MANIFEST`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

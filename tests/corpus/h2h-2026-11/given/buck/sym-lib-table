@@ -1,0 +1,4 @@
+(sym_lib_table
+	(version 7)
+	(lib (name "pcbc") (type "KiCad") (uri "${KIPRJMOD}/buck.kicad_sym") (options "") (descr "buck: every symbol the project uses"))
+)

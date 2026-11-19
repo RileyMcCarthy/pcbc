@@ -346,6 +346,17 @@ properties? is it a file that is generated from kicad schematic and we define pr
     there.
   - Two facts follow from KiCad's view: a part marked not on board is absent from the circuit, and `PWR_FLAG` is not
     evidence for `spec init`.
+- **KiCad 11 now** (owner, 2026-11-18). The owner installed the KiCad 11 nightly in place of 10.0.6 and chose
+  *"11 nightly now"* over reinstalling 10.0.6.
+  - The owner's boards and pcbc's pinned KiCad are the nightly 10.99.0-6353-g0ef63a79e8 (the dmg is kept in
+    `~/Downloads`). pcbc re-pins at 11.0-rc1 and again at 11.0.
+  - A board saved by it cannot be opened by KiCad 10 again, and pcbc's own board reader must learn its format.
+  - The plugin uses KiCad 11's API from the start: DRC and ERC results, the schematic netlist, custom rules, and the
+    Tools menu in every editor.
+- **The physics page is a KiCad-style window** (owner, 2026-11-18: *"KiCad-style window"* over a browser page). It is a
+  wx window opened by the plugin, since KiCad lets no plugin add a page inside its own windows. KiCad 11's macOS build
+  bundles wxWidgets but no Python or wxPython, so the plugin's environment needs wxPython from PyPI, with the owner's
+  approval of that download.
 
 ### 0.5 Open items (2026-10-23)
 

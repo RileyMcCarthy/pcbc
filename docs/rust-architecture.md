@@ -4968,3 +4968,1768 @@ fooled by a mis-keyed checker, and nothing in pcbc now puts an error on copper i
 widths). Arms (iii) and (v) have no spec error to meet; that a board can reach full `ok` is still shown only by every
 remaining error being a board's own, not by a corpus board reaching it. The owner's defaults of §25.20 questions 27-29
 are new and stand until the owner answers.
+
+## 32. The schematic as the circuit and the physics file, as designed
+
+Written 2026-11-18 on direction §0.9. Three designs each took one part and measured it on the twelve corpus projects:
+- the physics file and `pcbc spec init`;
+- reading the schematic, and parity;
+- the migration of verify, compile, the CLI, the examples, the corpus, the gate and the skills.
+
+Their prototypes, scripts and outputs are in `~/pcbc-wt/verify-scratch/physics-design/` (`physics-file/`, `sch-reader/`,
+`migration/`). The merge's own checks are in `merge/`; the review's are in `refuter-physics-loss/` and
+`refuter-buildability/`.
+- §32.15 lists where the designs disagreed and what was chosen.
+- §32.16 lists claims about the current code (at `33e82f1`) and what checking the code found.
+- §32.19 lists the owner's questions, each with the default the build proceeds on.
+- §32.B lists the review's findings and what each became.
+
+### 32.0 Plugin or CLI
+
+**pcbc stays a separate CLI.** Direction §0.9 records the decision and its four reasons. What the designs and the review
+measured supports it:
+- Fast mode reads the circuit straight from the `.kicad_sch`, with no KiCad: 0.38–1.05 ms per corpus sheet, 9.6 ms on
+  a 1,253-pin board (§32.6). One `kicad-cli sch export netlist` call takes 0.30–1.20 s.
+- Every KiCad call verify makes already runs `kicad-cli` as a separate process (`pcbc_ext::run`, called from
+  `pcbc-verify/src/arbiter.rs`). That is how the project's licence rule holds: GPL tools run only as separate processes.
+  pcbc running inside KiCad's process would break it.
+- Every step this section adds is a command over files with an exit code: `spec init`, `spec record`, `check`,
+  `compile --write-rules`, `verify --baseline`. That is what the model, a commit hook and CI call. A plugin needs a
+  running KiCad, so it can be neither the CI job nor the commit gate.
+- The arbiter judges a saved copy under rules rebuilt from the physics file. A plugin runs inside the editor whose
+  state and loaded rules the arbiter must not trust.
+- `compile --write-rules` already puts the expressible rules into KiCad's own DRC while the model edits.
+
+A KiCad IPC-API viewer that draws verify's findings as markers (each finding carries its item's uuid and place) is a
+later, optional extra. It too runs out of process: KiCad 10.0.6 ships `libkiapi` and `schemas/api.v1.schema.json`.
+Nothing below needs it.
+
+### 32.1 Sources of truth and the data flow
+
+| File | Source of | Written by | What pcbc does with it |
+|---|---|---|---|
+| `<stem>.kicad_sch` and its sub-sheets | the circuit: each part's Reference, Value, Footprint, `MPN`, `LCSC`, Manufacturer, DNP and BOM flags; the nets and their names; the no-connect flags. Also the drawing. | the model | read by `pcbc_kicad::schematic::read` in every command; in full mode also exported by KiCad and compared (§32.6.4) |
+| `<stem>.physics.star` and what it loads | the requirements, the fab profile and stackup, the environment; the netlist record | `pcbc spec init` once, then the model and the owner; `pcbc spec record` rewrites the record only | loaded, resolved against the sheet, checked, compiled |
+| `components/**/part.star` beside the physics file | the parts: the proven symbol, footprint and 3D model, pin roles, ratings, the needs of their pins, each with its source; the LCSC registration | the model (pcba-parts skill) or the owner | loaded by `pcbc_lang::load_library`; bound to the sheet's symbols by (MPN, footprint name) |
+| `<stem>.kicad_pcb` | placement, copper, zones, outline, rule areas | the model | judged (§25.8); read by `verify`, `place` and `fab` only |
+| `<stem>.kicad_pro`, `<stem>.kicad_dru` | nothing: derived rules, net classes, severities | `pcbc compile --write-rules` | read only to report drift |
+| `<project>/.pcbc/verify/` | nothing: records | `pcbc verify` | read back only as a `--baseline` file |
+
+```
+<stem>.kicad_sch ─ schematic::read ─► Schematic (parts and their flags, pins, nets by KiCad's names) + sch.* facts
+<stem>.physics.star ─ load_physics ─► Physics (net statements, requirements, Board, record) + load.*, lang.*, spec.gap
+components/**/part.star ─ load_library ─► Library (entries, each proven at load) + part.*
+  assemble(Schematic, Physics, Library) ─► Design of the fitted circuit + binding facts (part.*, spec.*, net.*, pin.*)
+  record::compare(record, Schematic) ─► spec.netlist_changed, spec.net_renamed, spec.no_record
+  check(Design), compile(Design) ─► facts, verdicts (ratings, circuit needs), Compiled
+<stem>.kicad_pcb ─ pcb::read ─► KicadBoard                                      (verify, place, fab)
+  parity: sheet ↔ board (§32.7) → scene → links::infer → V1–V10                (§25.5–§25.8, unchanged)
+  full: run copy → kicad-cli netlist (compared with the Schematic), ERC, DRC with parity and refill → judged again
+```
+
+Only two writes ever touch the physics file: `spec init` (once, when it does not exist) and `spec record` (the record
+statement's bytes). `compile --write-rules` stays pcbc's only write into the KiCad project.
+
+### 32.2 The physics file
+
+#### 32.2.1 Name, place and language
+
+- **Name.** `<stem>.physics.star`, beside `<stem>.kicad_pro`. It is found by the project's stem, as KiCad finds its own
+  files, so two projects in one folder never share one.
+- **Commands take the project.** `<project>` is a directory holding one `.kicad_pro`, or the `.kicad_pro`. `--physics F`
+  names another file. The corpus needs it: several physics files judge one project directory.
+- **Language.** It is Starlark, as board.star was: `load()`, helper functions and `@pcbc//` work unchanged. A loaded file
+  defines values and functions; statements stand in the top file or in functions it calls.
+
+#### 32.2.2 Statements
+
+Each net the sheet names is stated exactly once, by `Ground`, `Rail` or `Net`; an unlabelled net is stated by nobody
+(§32.2.3). Every other statement is a requirement on a subject, a board fact, a value, or the record. Required
+fields are in bold. The fields of the requirement statements are today's (`crates/pcbc-lang/src/table.rs`).
+
+| Statement | Positional | Named fields | What it is |
+|---|---|---|---|
+| `Ground` | nets, one or more | none | the 0 V its domain is measured from |
+| `Rail` | net | **nominal** (V), **tol_pct**; peak; ripple_mv, transient_mv, step_a, step_ns (each `rail.partial` W when absent); source | the net is a supply. Spacing uses nominal plus tolerance, or peak where it is higher. A GAP tolerance leaves it judged at its nominal (§32.2.6) |
+| `Net` | nets, one or more | **kind** (signal, switch, analog); volts, rise_ps, pf_max, span_mm, noise_mv; source | today's `NetReq`, carrying the kind the declaration held |
+| `Board` | none | **fab**; ambient_c, pollution_degree, overvoltage_category, altitude_m, coated, width_standard, source | the fab profile and the environment |
+| `Plane` | net, layer | none | a net poured on a copper layer |
+| `Angles` | none | **extra**; source (`copper.no_source` W) | moves here from the layout vocabulary, as §25.12 says |
+| `Bridge` | a, b | **at**; kind (short, cap, bead, off_board); why (`bridge.off_board` E when off_board) | the one point two grounds are tied; held against the sheet |
+| `Path` | net, stations (two or more `REF.PIN`, in feed order) | amps; temp_rise_c (`path.no_temp_rise` E when amps is given); vias, vias_max, layers, em_layers, reference, z_se_ohm, z_tol_pct (`path.no_tolerance` W), length_mm, sense, source | unchanged |
+| `Pair` | p, n | z_diff_ohm (`pair.no_impedance` E), z_tol_pct (W), skew_ps (W), uncoupled_mm (W), gap_mm (`pair.no_gap` E where the profile has no row), layers, em_layers, reference, length_mm, vias_max, source | unchanged |
+| `Bus` | nets, two or more | clock_hz, skew_ps (`bus.no_skew` W), length_mm, source | unchanged |
+| `Loop` | pads, three or more | max_nh (`loop.no_budget` W), source | unchanged |
+| `Thermal` | pad | **watts**; rise_c (`thermal.no_rise` W unless tj_max_c is given), tj_max_c, source | unchanged |
+| `KeepAway` | victim, aggressor | **mm**; source | unchanged |
+| `Under` | part | nets, routes, layers, body (`under.no_body` W without region), region, source | unchanged |
+| `Isolation` | none | **a**, **b**, **volts**, **volts_rms**, **insulation**; source | unchanged |
+| `Fab`, `Copper`, `Dielectric` | none | unchanged | values, from `@pcbc//fab/…` or a local file |
+| `Netlist` | none | **nets**, **parts**, **flags** | the record (§32.5); written only by `spec init` and `spec record`, in the top file only |
+| `Component` | none | unchanged, plus `tol_pct`, `pin_reaches_v`, `pin_regulates_v`, `driven_pins`, `needs_source` | part.star only (§32.3) |
+
+- **The physics table.** The physics file is evaluated against its own statement table, `pcbc_lang::physics`, with its
+  own globals and loader (`load_physics`). Its roles are `Net` (Ground, Rail, Net), `Requirement`, `Board`, `Value`,
+  `PartFile` and `Record`; it has no circuit, schematic or layout role. The requirement statements' entries are shared
+  `Stmt` constants. No file is evaluated against two tables, and `Net` has its physics meaning only in this one.
+- **`Net`.** A `Net` that states only a kind is a net statement, not an empty requirement, so it raises no
+  `spec.empty`. Its verdicts are planned as `NetReq`'s are today: a property only when its field is written
+  (`pcbc_check::verdicts::plan`).
+- **`Rail` and `Ground`.** `Rail` declares a supply (`NetKind::Power`); `Ground` sets `NetKind::Ground`. `NetKind`
+  already is {Signal, Power, Ground, Switch, Analog}; it gains `Unlabelled`, the kind of a net the sheet does not name
+  (§32.2.3).
+- **`Bridge`** moves from the circuit to the requirements. It states where two grounds are tied, and check holds that
+  against the sheet.
+
+#### 32.2.3 Naming nets
+
+Nets are named exactly as KiCad names them, with no rewriting (question 3).
+
+| On the sheet | The net's name |
+|---|---|
+| a global label; a power symbol | the label's text; the power symbol's Value (§32.6.2 rule 4): `SW`, `GND`, `+5V` |
+| a local label on the root sheet | `/SW` |
+| a local label on a sub-sheet | `/power/VOUT` |
+| text markup | as written: `~{RESET}` |
+| no label | KiCad's own: `Net-(R1-Pad2)`; a pin alone, `unconnected-(U1-NC-Pad4)` |
+
+- This is the name KiCad's `.kicad_dru` conditions and net-class patterns match, so the compiled rules use it as it
+  stands. The root-`/` mapping goes from all five places it is written today (§32.16 row 2).
+- **A KiCad-made name is no subject.** A statement naming a `Net-(…)` or `unconnected-(…)` net is `spec.auto_net` (E).
+  Such a name is made from a reference and a pin, so re-annotating the sheet renames the net.
+- **An unlabelled net is stated by nobody** (question 4).
+  - `net.unstated` does not apply to it, and `spec init` writes no statement for it.
+  - Its kind is `NetKind::Unlabelled`. It carries no requirement, and its voltage is derived from its parts as a signal
+    net's is, with every premise of `voltage.rs` checked.
+  - Where a premise fails (a connector on it, a capacitor to a net that moves, an inductor on a pin a part drives),
+    it is `net.volts_not_derived`. Stating its kind or its volts then needs a label on the sheet.
+  - The record still holds its pins (§32.5), so a change to it is drift.
+- **Measured.**
+  - 8 of 12 corpus sheets use global labels. The 4 pcbc-arm sheets use root local labels: `/SW`, `/FB`, `/BOOT`,
+    `/EN` on buck, and 8 nets on c3_usb.
+  - None of the 12 has a multi-pin `Net-(…)` net. Among the real projects: edge-v1 65 of 243, stepperservo 36 of 83,
+    TEC 35 of 105, ds2-kicad 8 of 25, edge-v2 none of 268 (KiCad's netlists, `sch-reader/iso/`,
+    `refuter-buildability/iso/tec/`).
+- **A name that misses** is `spec.unknown_net` (E). The fact lists the sheet's nets whose name ends in the one written:
+  `Net("SW"): the sheet has no net SW; its nets ending in SW: /SW`.
+
+#### 32.2.4 Naming pins
+
+A pin is `REF.PIN`, split at the first dot (a reference holds none). PIN is a pin name or a pin number of the sheet's
+embedded symbol, which binding holds equal to the part entry's symbol (§32.3.2). Resolution is today's
+`Design::station_pin` and `station_pads`:
+- **A name** names that pin and every pad it lands on. `U1.GND` is one `Pin` of the part model, holding 22 pins' pads.
+- **A number** names the pads with that number. `U1.49` is 9 pads, one station node.
+- **A token that is one pin's name and another pin's number** is `spec.ambiguous_pin` (E).
+- **A station on another net than its Path's** is `spec.pad_net` (E).
+- **A part, pin or station of a part outside the fitted circuit** (DNP, out of the BOM, not on the board; §32.3.2) is
+  `spec.not_fitted` (E).
+
+Pin names come from the symbol, never from the KiCad netlist's `pinfunction`: KiCad 10.0.6 writes that as
+`NAME_NUMBER` (`BOOT_6`, `1_1`).
+
+#### 32.2.5 Sources
+
+Sources are unchanged from §0.7:
+- one `source=` per statement, with per-field citations inside it (`"…; tol_pct: …"`);
+- a number with no source is `spec.no_source` (W);
+- the fab profile keeps its `cite={}`.
+
+#### 32.2.6 GAP
+
+`GAP` is a board value, beside the fab profiles. It is the one spelling of "required, owed, not yet decided".
+- **Where it may stand.** Only in a required field of a net, requirement or board statement (`Need::Required`): Rail's
+  `nominal` and `tol_pct`, Net's `kind`, Board's `fab`, Thermal's `watts`, KeepAway's `mm`, Isolation's five fields.
+  Anywhere else it is `lang.type` (E). The model holds it as owed, never as a number.
+- **A field whose absence already has a fact** is owed by leaving it out (`temp_rise_c` → `path.no_temp_rise`, `max_nh`
+  → `loop.no_budget`). GAP exists only where a field may not be absent.
+- **Never a subject.** GAP never stands for a net, a pin or a part.
+- **No operations.** Arithmetic on it is Starlark's own error, `load.eval`, at its line.
+- **Each GAP gives one `spec.gap` (E) per subject it leaves open** (`Net("BOOT", "EN", kind = GAP)` gives two). The
+  fact names the statement, the field, the line, and what it stops.
+- **What each GAP stops.**
+  - `kind = GAP`: the net's voltage is not derived.
+  - `nominal = GAP`: the rail has no voltage, and nothing that reads it is judged.
+  - `tol_pct = GAP`: the rail's highest voltage is unknown, but the rail surely stands at its nominal. Compile holds
+    the rail with a certain range, [0, nominal], and no bound (§32.9).
+    - A rating is failed by what the circuit surely reaches, so a rating the nominal already exceeds fails
+      (`part.rating_volts`). One within it is `part.rating_not_checked`, since only a bound passes a rating.
+    - Spacing is sized from the bound, so no clearance is derived from the rail. At the corpus's voltages IPC-2221C B2
+      asks 0.1 mm at the nominal, under the fab profile's 0.127 mm minimum, which the profile's own rules hold either
+      way.
+    - Example: `Rail("VIN") tol_pct is GAP: VIN's highest voltage is not derived; ratings are judged at its nominal
+      12 V, and no clearance is sized from it`.
+  - `fab = GAP`: compile does not run.
+- `net.volts_not_derived` is not repeated for a net whose GAP already names the cause.
+- **Under `--baseline`.** A circuit edit that takes a pin past its rating at the nominal is a new `part.rating_volts`,
+  so it is a regression even while the tolerance is owed.
+
+#### 32.2.7 What the language loses
+
+All of this is removed at M8 (§32.14). Until then the board table, its loaders and their callers stay as they are, so
+every stage builds and tests green.
+- **Statements:**
+  - `Net` as a declaration, `Power`, `part`, `Resistor`, `Capacitor`, `NetReq` (now `Net`), and the `NC` value;
+  - every `Sch*` statement;
+  - `Place`, `Keepout`, `Outline`, `Fiducial`, `Ref`, `SilkCircle`, `SilkPoly`, `Track`, `Via`.
+
+  None is in the physics table, so calling one in a physics file is Starlark's unknown-name error (`load.eval`).
+- **The `DROPPED` table** and `lang.dropped`; the six role codes `lang.schematic_in_board` … `lang.schematic_in_layout`.
+- **`elsewhere` entries that only map a keyword the Python language had:** `wire_mm`, `P1`, `P2`, `max_mm`, `match_mm`,
+  `loop_mm2`, `class_name`. Entries that keep one home per property stay (`amps` → "a Path's"). Board's `size_mm`,
+  `width` and `height` now say the outline is the board's Edge.Cuts.
+- **Loaders:** `load_board`, `load_schematic`, `load_layout`, `layout_from_text`, and `load_part`'s evaluation of a
+  board line (`load_library` replaces it, §32.3.2).
+- **`edit.rs` stays, generalized.** It finds a named top-level call's extent with Starlark's own parser and splices
+  bytes, keeping every other byte. `spec record` uses it to find `Netlist(…)`. Its copper-only parts (`CopperStatement`,
+  the `id=` and `link=` reading) go with draw and rip.
+- **`Component` stays**, for part.star only, with three changes:
+  - it gains `tol_pct`. `PartDef.ratings.tol_pct` already exists; today only `Resistor()` sets it;
+  - it gains the pin needs (§32.3.4): `pin_reaches_v`, `pin_regulates_v`, `driven_pins`, with `needs_source`;
+  - its `symbol=` and `footprint=` may both name `@pcbc//symbols/…` and `@pcbc//footprints/…`, the vendored KiCad
+    files the generic-passive builder reads today. Today they name only files in the part directory. Naming one from
+    `@pcbc//` and the other from the part directory is `lang.type` (E).
+
+### 32.3 Parts: where their data lives, how they bind, what proves them
+
+#### 32.3.1 Where each datum lives
+
+| Datum | Lives in |
+|---|---|
+| Reference, Value, Footprint, `MPN`, `LCSC`, Manufacturer; DNP, BOM and board flags | the sheet's symbol fields: the sheet is the circuit |
+| the proven pair (`.kicad_sym`, `.kicad_mod`, `.step`), the pin→pad map, the LCSC registration, `device`, `pin_roles`, ratings (`volts_max`, `pin_volts_max`, `amps_max`, `watts_max`, `tol_pct`) with `ratings_source`, pin needs with `needs_source`, `optional_pins`, `symmetric`, `spice_model`, `body_mm`, `value` | `components/**/part.star` beside the physics file (the examples and the corpus use `<Mfr>/<MPN>/`; the corpus also has `HRO/TYPE-C-31-M-12-KiCad/`) |
+| datasheet layout rules on a placed part (`Under`, `Thermal`) | the physics file: they are requirements on a placed part |
+
+#### 32.3.2 Loading and binding
+
+**Loading.** `pcbc_lang::load_library(dir) -> Library` evaluates every `components/**/part.star` under `dir`, in path
+order, in `Mode::Part`: the code the `part()` builtin runs today, called directly. `Library { parts: Vec<PartDef>,
+facts, reads }` lives in pcbc-model. A directory's name means nothing; an entry is found by its key. `assemble` takes
+the loaded `Library`, so pcbc-check gains only a pcbc-kicad dependency (for `Schematic`).
+
+**Which symbols are what.**
+- **`#` references** are power symbols and flags.
+- **A part** is any other symbol with at least one pin. Every part is recorded (§32.5), wired or not.
+- **A symbol with no pin** (a mounting hole, a fiducial) is not a part: it is not bound and not recorded. Parity matches
+  it to its footprint.
+- **The BOM parts** are the parts in the BOM (`in_bom yes`). Every BOM part binds to exactly one entry, DNP included,
+  since its land is on the board and V2 proves it. A part out of the BOM binds no entry.
+- **The fitted circuit** is the BOM parts that are on the board and not DNP. Voltage derivation, ratings, the circuit
+  needs, and every station, pad and part a requirement names see only it. A requirement naming a part outside it is
+  `spec.not_fitted` (E). The pins of a part outside it still sit on their nets, as pins of no device.
+- **Measured** on the 12 corpus sheets and the 6 real projects: no symbol sets DNP or `on_board no`. Every `in_bom no`
+  symbol is a mounting hole or a fiducial: buck kicad-r1's 4 holes and 3 fiducials and TEC's 4 holes have no pin;
+  stepperservo's 6 `MountingHole_Pad` symbols have one pin each.
+
+**The key.** The `MPN` field, and the Footprint field's name after the library nickname. The nickname is not part of
+it: the same land is `buck:SOT-23-6_…` on one arm and `e:SOT-23-6_…` on another.
+- **Why (MPN, footprint), not MPN or LCSC alone.**
+  - The corpus has two entries with one MPN, `TYPE-C-31-M-12`, on two lands: the h2h's `USB-C_SMD-TYPE-C-31-M-12_1`
+    and KiCad's `USB_C_Receptacle_HRO_TYPE-C-31-M-12`.
+  - An LCSC number is optional per part (§0.7), and the gate's J1 has none (§25.20 question 8).
+- **Generic passives bind the same way** (question 8). Each MPN gets one small entry: `device="resistor"` or
+  `"capacitor"`, `value`, `tol_pct` and ratings where its datasheet gives them, and the vendored `@pcbc//` symbol and
+  land. An entry on `@pcbc//` files is `PartKind::Passive`, as `Resistor()` and `Capacitor()` are today: its land is
+  proven as the vendored land, and its 3D model is KiCad's library model, outside the part directory and outside the
+  proof (no `part.no_3d`, as today's generic passives give none). The corpus needs 12 (§32.11.2), the examples 24
+  (§32.11.1).
+- **What the instance takes from the sheet:** its reference; its Value (a passive's read as a quantity by today's
+  `passive_value`, which moves from pcbc-lang into `assemble`); each pin's net; its no-connect flags; its DNP, BOM and
+  board flags; its fields; its symbol uuid; its line.
+- **Pins of one name.** pcbc's part model keys a pin by name: one `Pin` holds all its pads, and `part.pin_name_units`
+  already refuses a name drawn on several units. A sheet that puts pins of one name on different nets is
+  `part.pin_split` (E), because the model cannot hold it.
+
+| Condition | Fact |
+|---|---|
+| No entry matches (MPN, footprint), or the MPN or Footprint field is empty | `part.unbound` (E), naming what the symbol carries |
+| Two entries match | `part.ambiguous` (E) |
+| The sheet's embedded symbol pins (number, name, electrical type) differ from the entry's `.kicad_sym` | `part.symbol_differs` (E). Measured equal for TPS54202 on 3 arms. Once the symbol comes from the sheet, nothing else holds the pin→pad map: the arbiter ignores KiCad's `lib_symbol_mismatch`, having no library tables. |
+| The entry states `value=` and the sheet's Value differs (a passive is compared as a quantity, so `100n` equals `100nF`) | `part.value_differs` (E) |
+| The sheet's `LCSC` differs from the entry's `lcsc` | `part.lcsc_differs` (E) |
+| A placed SMT part's entry has no `lcsc` | `part.lcsc` (N), unchanged |
+| A placed symbol spells a BOM field another way (`LCSC Part`, `Mpn`) | `sch.field_name` (W), one per symbol; the field is not read. The `lib_symbols` cache is never read for fields. |
+| The reference does not start with the entry's prefix | `instance.prefix` (E), unchanged |
+
+**Measured** (placed symbols only; `refuter-buildability/fields.py`, re-run):
+- buck kicad-r1, limits-r1 and limits-r2 spell `LCSC Part` on all 12 placed parts; c3_usb kicad-r2 on all 19. buck
+  kicad-r2 and c3_usb kicad-r1, limits-r1 and limits-r2 spell `LCSC` on every placed part. The other `LCSC Part`
+  counts once quoted (15 on buck kicad-r1, 6 on c3_usb kicad-r1) included the cache, where easyeda2kicad writes
+  `LCSC Part` into its symbols.
+- The 4 pcbc-arm sheets carry no Footprint, `MPN` or `LCSC` on any placed symbol, so every part there is
+  `part.unbound`.
+- Among the real projects only edge-v2 carries `MPN` (and `LCSC`) on every part (313). edge-v1, ds2-kicad and
+  stepperservo carry `LCSC` but no `MPN`; TEC carries neither, and ds2-pcbc (a pcbc-emitted sheet) carries no Footprint
+  either. So every part there is `part.unbound` until its sheet gains the fields (question 9).
+
+**On an unbound part,** everything that reads its entry is not checked, never passed: V2, its ratings, its needs, and
+its pin roles in voltage derivation.
+
+#### 32.3.3 Proving
+
+Proving is unchanged (`pcbc_check::library`): the entry's pin→pad map, its pads, its 3D model, and its JLC
+registration. So is V2's land check (`parity::land`), which is what finds J1's 0.10 mm gap.
+
+#### 32.3.4 Circuit sanity
+
+- **Ratings and voltages.** Compile's `voltage` and `ratings` run on the Design of the fitted circuit: ratings,
+  tolerance, pin roles and needs come from the entry; values and flags from the sheet.
+- **The TPS54202 EN case: one physics file, two sheets, and a DNP.**
+  - On the h2h sheet (R_EN 100k from VIN to EN), EN reaches 12 V against `pin_volts_max EN 7`: `part.rating_volts`
+    (E). This holds under the as-written file too: a GAP tolerance leaves VIN surely at its nominal 12 V (§32.2.6).
+  - On the gate's sheet (R_EN 511k, R_EN_BOT 105k), EN is 12 × 105 / 616 = 2.0455 V at nominal values. At most it is
+    2.080 V, at the resistors' ±1 % corners. That is a pass.
+  - Those tolerances now come from the two resistors' entries, not from `Resistor(tol_pct=)` calls. Compile bounds the
+    divider at their corners, as `voltage.rs` does today.
+  - On the gate's sheet with R_EN_BOT marked DNP, the fitted circuit has R_EN alone from VIN into EN: 12 V,
+    `part.rating_volts`. Measured on buck kicad-r1 with R_EN marked DNP: KiCad's netlist pins are byte-equal to the
+    base sheet's (the netlist only gains a `dnp` property) and ERC is unchanged, so only the flag tells the two apart.
+- **Open pins.** `pin.unbound` (E) keeps its meaning and is read from the sheet. It fires on a pin of a fitted part
+  that is on no net of two or more pins (KiCad's `unconnected-(…)`), when either holds:
+  - the pin has no KiCad no-connect flag (the netlist's `+no_connect` pin type) and its entry does not let it float
+    (an NC/DNC name, the `no_connect` type, or `optional_pins`);
+  - the part is a two-terminal device (resistor, capacitor, inductor, bead, fuse, thermistor, switch, jumper, diode,
+    LED, crystal), flag or not. Such a part does its work between its two pins, so with one open it does nothing.
+  - KiCad's no-connect flag is what `NC` was. Measured: each c3_usb kicad and limits sheet flags 28 pins, all on U1
+    (14 NC, 11 unused GPIOs), U2 (NC) and J1 (SBU1, SBU2); none is on a two-terminal part.
+- **Circuit needs.** Stage M5, before the deletion at M8 (question 14). An entry states what some of its pins need
+  from the circuit, with `needs_source`. Needs are judged on the fitted circuit at rest: every switch open.
+
+  | Field | What it states | Fact when the circuit cannot meet it |
+  |---|---|---|
+  | `pin_reaches_v = {pin: volts}` | the pin must be able to reach the voltage: an enable's or a strap's high threshold | `circuit.strap` (E): the net's bound stays below it. A pass needs a certain range reaching it. |
+  | `pin_regulates_v = {pin: (lo, hi)}` | the part holds the pin's net in the range: a regulator's feedback reference | `circuit.setpoint` (E): derived with every rail at its nominal and each resistor at its tolerance corners, the net never meets the range |
+  | `driven_pins = (pin, …)` | the pin must not float | `circuit.floating` (E): the net has no DC path to any source |
+
+  - A need the derivation cannot judge (a connector on the net, a resistor without `tol_pct` in a regulating divider, a
+    pin that may drive on the net) is `circuit.not_checked` (W), naming what is missing.
+  - A pin that fails `driven_pins` has its other needs left unjudged, with no second fact.
+  - A need is a verdict keyed `Need(U1.EN)`, so the baseline compares it as it compares any verdict.
+  - `spec record` cannot clear one: only a change to the circuit or to the entry's sourced data can.
+  - **The corpus entries.**
+    - TPS54202: `pin_regulates_v={"FB": (0.581, 0.611)}`, from SLVSD26C §5.5 (VFB 0.581 / 0.596 / 0.611 V, the
+      figure the buck example already cites). `pin_reaches_v` on EN takes §5.5's EN rising threshold, at its maximum,
+      read from the datasheet at M5. EN is not in `driven_pins`: the converter's EN may float.
+    - ESP32-C3-MINI-1: `driven_pins=("EN",)` and `pin_reaches_v` on EN at the datasheet's high input level, read at
+      M5. IO9's boot strap is not stated: IO9 may drive once the chip runs, so its net has no certain range, and the
+      need could only be `circuit.not_checked`.
+    - The examples' copies of these two entries take the same needs at M6.
+  - **Worked.** The buck divider (100k over 13.3k, ±1 %, 5V at its nominal) puts FB in [0.5767, 0.5974] V, which meets
+    [0.581, 0.611]: the divider sets 5V to [4.863, 5.298] V, which holds 5 V. With FB on 5V, FB is [5, 5]:
+    `circuit.setpoint`.
+- **Unchanged:** `grounds.*` and `bridge.*`.
+- **Retired:**
+  - `instance.reference`, `instance.pin_value`, `instance.pin_twice`, `instance.pin_spelling`, `pin.unknown`,
+    `net.undeclared`, `net.unused`: they judged board.star's call syntax;
+  - `net.volts_on_rail`, `net.ground_volts`, `rail.not_power`, `rail.missing`: a net is stated once, as Ground, Rail or
+    Net, so the grammar makes each impossible;
+  - `part.passive_mismatch`: now `part.ambiguous`.
+
+#### 32.3.5 What the circuit's second copy caught, and what stands in for it
+
+Today board.star states the circuit, and verify finds a board that strays from it. In §32 the sheet is the circuit, so
+a wrong sheet, with a board updated from it, agrees with itself. §0.9 names the stand-ins: ERC, the circuit sanity
+checks, and the record's diff. Measured on mutated copies of buck kicad-r1 (kicad-cli 10.0.6,
+`refuter-physics-loss/erc/`): ERC gives 12 `pin_to_pin` warnings and no error on the base sheet and on every mutation.
+Every EasyEDA pin is `unspecified`, so ERC has no power or output conflict to find.
+
+| Edit (the board updated from the sheet) | KiCad | Today | §32, record not yet rewritten | §32 after `spec record`, the vanished net's statement deleted | From stage |
+|---|---|---|---|---|---|
+| EN tied to GND (both `EN` labels renamed `GND`) | netlist: U1.5 and R_EN.2 on GND; ERC as base | `parity.pad_net` | `spec.unknown_net`, `spec.netlist_changed` | `circuit.strap` on U1.EN; before M5 nothing (EN at 0 V is within its 7 V rating) | M5 |
+| FB on the output (both `FB` labels renamed `5V`) | netlist: U1.4, R_FB_TOP.2, R_FB_BOT.1 on 5V; ERC as base | `parity.pad_net` | the same | `circuit.setpoint` on U1.FB; before M5 nothing (FB at 5 V is within its rating) | M5 |
+| A divider leg DNP (R_EN_BOT on `given/buck`) | netlist pins byte-equal; ERC as base (measured with R_EN DNP on buck kicad-r1) | nothing: no DNP handling, EN at 2.08 V | `spec.netlist_changed` (its flag), `part.rating_volts` | `part.rating_volts` (EN at 12 V) | M2 |
+| A decoupling capacitor unwired, both pins flagged (C_MCU_HF on `given/c3_usb`) | not measured | `parity.pad_net` | `spec.netlist_changed`, `pin.unbound` | `pin.unbound` (a two-terminal part) | M2 |
+
+- What still passes: a circuit fault that no entry's rating, need or open-pin rule describes, such as a pull-up of the
+  wrong value within every threshold, or two signals of one kind swapped. The record's diff, and the baseline rule
+  that a requirement leaving with its subject is a regression (§32.8), are then the only stand-ins.
+- The corpus's own catch today, `parity.part_missing` (R_EN_BOT) under `buck.gate.star` on all six buck boards, survives
+  in §32 only because the gate's record is written from another sheet (`given/buck`). A production project has one
+  sheet and its own record.
+- The sheet seeds (§32.12) measure these rows with the record rewritten, as production does.
+
+### 32.4 `pcbc spec init` and `pcbc check`
+
+**`pcbc spec init <project> [--physics F] [--fab NAME | FILE:SYMBOL]`**
+
+1. Find the project. A board is not needed. If the physics file exists, stop with `spec.exists` (E): init never
+   overwrites.
+2. Read the sheet (§32.6) and the part library.
+3. Classify each net the sheet names, in name order. KiCad-made names (`Net-(…)`, `unconnected-(…)`) get no statement.
+   The first rule that holds wins:
+   - **Ground:** a name ngspice reads as its node 0, `0` or `GND` in any case. Writes `Ground("GND")`.
+     - KiCad 10.0.6's SPICE export writes the name as it stands (`C_OUT1 5V GND 22u`).
+     - ngspice-47 solves a divider to `GND` and to `gnd`, and finds a singular matrix with `/GND` or `AGND` (measured,
+       `merge/spice/`).
+   - **Rail:** writes `Rail(name, nominal = GAP, tol_pct = GAP)` when any of these holds:
+     - a power symbol names the net (a `(power)` symbol's `power_in` pin);
+     - a `PWR_FLAG` sits on it;
+     - a pin on it is `power_in` or `power_out` by its entry's `pin_roles` or its symbol's pin type.
+   - **Otherwise:** `Net(name, kind = GAP)`.
+4. Write `Board(fab = GAP)`, or `load(…)` and `Board(fab = NAME)` with `--fab`.
+5. Write the `Netlist(…)` record (§32.5).
+6. Print the evidence for each classification to stdout (`--json` gives it as data), never into the file. Each
+   unlabelled net is listed as "not stated: KiCad names it; label it to state it", with its rail evidence if it has any.
+
+Init never writes:
+- a number outside the record;
+- a voltage parsed out of a name (`+5V`);
+- a Path, Pair, Loop or Under;
+- a per-net pin comment. The pins are in the record, which check compares on every run; a comment would go stale
+  silently.
+
+**Measured** with the prototype (`physics-file/proto/spec_init.py`) on the 12 sheets, the evidence re-read per arm:
+
+| Sheets | Ground | Rail (its evidence) | `Net(kind = GAP)` | spec.gap |
+|---|---|---|---|---|
+| buck kicad, limits (4) | GND | VIN (U1.VIN `power_in` by its entry) | 5 (5V has no evidence) | 8 |
+| buck pcbc (2) | GND | VIN, 5V (`power:VCC` symbols; the parts are unbound) | 4 | 9 |
+| c3_usb kicad, limits (4) | GND | VBUS (U2.VIN), 3V3 (U2.VOUT, U1.3V3), by their entries | 8 | 13 |
+| c3_usb pcbc (2) | GND | VBUS, 3V3 (`power:VCC` symbols; the parts are unbound) | 8 | 13 |
+
+- No symbol pin on the 12 sheets is typed `power_in` or `power_out`: every EasyEDA pin is `unspecified`. Pin roles and
+  power symbols are the evidence.
+- The prototype (Python) took 6.5–40 ms per sheet.
+- The prototype is not the specification. It ignores `PWR_FLAG`, reads pin names from `pinfunction`, reads ground as
+  exactly `GND` or `0`, and writes an older record shape. The Rust init is held to §32.4 by hand-built sheets for each
+  rule (§32.17, M3), not by this table alone.
+
+**`pcbc check <project> [--physics F] [--json]`** runs, in order, on a project with or without a board:
+1. Read the sheet: `sch.*`.
+2. Load the physics file: `load.*`, `lang.*`, `spec.gap`.
+3. Load and prove the parts: `part.*` (§32.3.3).
+4. Assemble:
+   - bind the BOM parts and build the fitted circuit (§32.3.2), with `pin.unbound` (§32.3.4);
+   - resolve every statement against the sheet: `spec.unknown_net`, `spec.unknown_pad`, `spec.unknown_part`,
+     `spec.ambiguous_pin`, `spec.auto_net`, `spec.not_fitted`;
+   - check every net the sheet names is stated once: `net.unstated` (E) when none states it, `net.duplicate` (E) when
+     two do.
+5. Compare the record: `spec.no_record`, `spec.netlist_changed`, `spec.net_renamed` (§32.5).
+6. Run today's checks on the Design: the spec's consistency, paths, topology, grounds, `spec.no_source`.
+
+Once the 8 global-label sheets' parts are in `components/`, the error facts of check on init's output are exactly its
+`spec.gap` facts (`init_then_check_errs_only_on_the_gaps`). Its warnings include `rail.partial` for each Rail init
+writes.
+
+### 32.5 The netlist record and drift
+
+```python
+Netlist(
+    nets = {
+        "SW": ["C_BOOT.2", "L1.1", "U1.2"],
+        ...
+    },
+    parts = {
+        "U1": ("TPS54202DDCR", "TPS54202DDCR", "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL"),
+        ...
+    },
+    flags = {},
+)
+```
+
+- **`nets`:** every net but KiCad's single-pin `unconnected-(…)` nets, by its exact name, unlabelled `Net-(…)` nets
+  included; pins as `REF.NUMBER`, naturally sorted, one net per line.
+- **`parts`:** every part (§32.3.2), wired or not, as (Value, MPN, footprint name). A symbol with no pin is not
+  recorded.
+- **`flags`:** each part whose KiCad flags take it out of the fitted circuit or the BOM, with the words `dnp`,
+  `not_in_bom` and `not_on_board`: `{"R_EN_BOT": ["dnp"]}`. It is `{}` when there is none, which is every corpus sheet.
+- **Not recorded:**
+  - the sheet's file name: the physics file is found by its stem;
+  - symbol uuids: a uuid means nothing in review;
+  - LCSC: binding holds it to the entry live (`part.lcsc_differs`).
+- **Top file only.** A loaded file stating it at its top level is `load.eval`, so `spec record` always finds the
+  statement by its extent.
+- **Inline**, as §0.9 words it (question 6). Size: 7 + 12 lines on buck, 11 + 19 on c3_usb, about 500 on edge-v2
+  (268 nets).
+
+**`pcbc spec record <project> [--physics F]`** rewrites only that statement's bytes, or appends it, and prints the
+differences it absorbed. It finds the statement with `pcbc_lang::edit` (§32.2.7), so every other byte stays
+(`record_rewrites_only_its_statement`). It is a separate verb, so accepting a circuit change is a deliberate act that
+lands in the reviewed diff (§0.9; question 7).
+
+**Drift facts,** all errors:
+
+| Change on the sheet | Fact |
+|---|---|
+| A net gains or loses pins | `spec.netlist_changed`, naming the pins |
+| A net is gone | `spec.netlist_changed`; each statement naming it is also `spec.unknown_net` |
+| A recorded name is gone and its exact pin set now has another name | `spec.net_renamed` |
+| A new net | `spec.netlist_changed`, and `net.unstated` when the sheet names it |
+| A part is added or removed, or its Value, MPN, footprint or flags change | `spec.netlist_changed`. Binding, the fitted circuit and ratings re-run from the sheet whatever the record says. |
+| No record | `spec.no_record` |
+| A redraw with the same netlist | nothing |
+
+Under `--baseline` a new error fact is a regression. A sheet edit therefore blocks the commit gate until `spec record`
+puts the change into the diff the owner reviews.
+
+**Measured** (the kicad-r1 record against each sheet):
+- 7 of the 8 global-label sheets are equal. buck kicad-r2 differs only in J_IN's and J_OUT's Value
+  (`B2B-XH-A(LF)(SN)` against `B2B-XH-A`).
+- The pcbc-arm sheets give 4 (buck) or 8 (c3_usb) `spec.net_renamed`, and 12 or 19 changed parts (no MPN, no
+  footprint).
+- The gate's EN divider against the h2h record: EN gains R_EN_BOT.1, GND gains R_EN_BOT.2, R_EN's Value goes from
+  100k to 511k, and R_EN_BOT is new.
+
+### 32.6 Reading the schematic
+
+#### 32.6.1 The choice: a Rust reader, checked against KiCad on every full run
+
+Three options were measured.
+- **(a) A Rust connectivity reader. Chosen.**
+- **(b) The board's pad nets plus the last full run's netlist. Refused.**
+  - On 7 of the 16 comparable projects the pad nets differ from the sheet: 10, 10, 25, 25, 20, 54 and 6 conflicts, as
+    KiCad's DRC counts them.
+  - A stored netlist is stale exactly when the model has just edited the sheet.
+- **(c) kicad-cli in fast mode. Refused.**
+  - 0.30–1.20 s per call: 40 to 100 times all of fast's read (§25.3).
+  - Fast would need KiCad.
+  - A cache still pays the full call on every sheet edit, which is when fast runs.
+
+The reader is custom code under §0.2, with its reason stated: fast's budget, and a fast mode that runs without KiCad.
+Its known-answer test is KiCad itself: every full run compares the two (§32.6.4).
+
+All measured under `heavy.py` with kicad-cli 10.0.6:
+
+| Project (sheet version) | Sheets / wires / pins / labels | KiCad's nets | Partition and names equal | Reader, median of 21, ms | kicad-cli netlist, s |
+|---|---|---|---|---|---|
+| 12 corpus boards (20260306) | 1 / 21–106 / 28–144 / 5–82 | 7 or 39 | **12 of 12** | 0.38–1.05 | 0.36–0.43 |
+| ds2-pcbc (20260306) | 1 / 72 / 102 / 33 | 25 | 25 / 25 | 0.87 | 0.40 |
+| ds2-kicad (20230121) | 1 / 39 / 102 / 34 | 25 | 25 / 25 | 0.69 | 0.38–0.41 |
+| edge-v1 (20250114) | 3 / 454 / 866 / 264 | 243 | 243 / 243 | 7.66 | 0.60–0.65 |
+| edge-v2 (20250114) | 8 / 601 / 1253 / 336 | 268 | 268 / 268 | 9.58 | 0.90–1.03 |
+| stepperservo (20211123) | 1 / 241 / 441 / 77 | 83 | 83 / 83 | 3.46 | 0.47–0.61 |
+| TEC (5 sheet instances) | 5 / 247 / 472 / — | 105 | 105 / 105 under rule 6 as written below (101 / 105 under "a named pin first") | — | 0.30–0.48 |
+| p2ctl (20211123) | 2 / 360 / 609 / 197 | 115 | not comparable: 212 `?` references | 4.57 | 0.52–1.20 |
+
+- **TEC was the review's out-of-sample project** (`refuter-buildability/`). It re-ran all 18 projects with rule 6 as
+  written below: all equal.
+- **p2ctl is unannotated.** KiCad keys a node by (reference, pin), so `IC?.1` names several parts. The reader refuses
+  such a sheet (`sch.unannotated`). All 115 of KiCad's nets still appear in its output.
+- **`?` is the only mark of an unannotated reference.** kicad-cli warns "schematic has annotation errors" on buck
+  kicad-r1 and pcbc-r1, and still exports their netlists (merge run, `merge/spice/`). Neither sheet has a `?`
+  reference: kicad-r1's are the SPEC's (`R_EN`, `C_BOOT`, no number), and pcbc-r1 adds two `#PWR`. So KiCad's
+  warning cannot be the reader's rule.
+- **The isolated environment.** The netlist under the arbiter's isolated environment equals one under the user's
+  configuration, apart from its `(libraries)` block. ERC is not the same: 1.8–3.3 s under the user's configuration (KiCad
+  loads the global libraries), against 0.37–1.22 s isolated.
+
+#### 32.6.2 KiCad 10.0.6's connection rules, as measured
+
+Twelve known-answer fixtures were each run through kicad-cli (`sch-reader/kat/`). The rules below match 12 of 12. The
+alternatives measured lower: "endpoints only" matches 7, "anything joins mid-wire" 7, "everything but wire ends joins
+mid-wire" 10.
+1. **Coincident points join.** Items whose connection points are exactly equal, as integer nm read with `Sexp::nm`.
+2. **Mid-wire joins.**
+   - A label (local, global, hierarchical or directive), a junction or a sheet pin on a wire's interior joins that
+     wire.
+   - A wire end or a pin end on a wire's interior does not join, power symbols' pins included (`tee_no_junction`,
+     `pin_on_wire`, `global_power_on_wire`).
+   - A junction there makes it join (`pin_on_wire_junction`, `tee_junction_both`).
+3. **Crossings and overlaps never join** (`cross`, `collinear_overlap`).
+4. **Power symbols.**
+   - A `(power)` symbol's `power_in` pin names a global net by the symbol's **Value**, not its pin name. In the fixture
+     the pin is named GND and the net is VLOC.
+   - `(power local)` scopes the net to its sheet instance: `/S1/VLOC`, `/S2/VLOC` and `/VLOC` are three nets.
+   - `PWR_FLAG` has a `power_out` pin and names no net. Missing this rule merged VIN, GND and 5V on the pcbc sheets.
+   - A hidden `power_in` pin on an ordinary symbol joins the global net its pin name gives (`hidden_power_in`).
+5. **Labels and sheets.**
+   - A local label is scoped to its sheet instance and named `<sheet path><text>` (`/A`, `/S1/L`). A global label is
+     named by its text.
+   - A hierarchical label joins the parent's sheet pin of the same name. In `hier_two_instances`, one sub-sheet file is
+     placed twice, with references taken from `(instances (path …))`.
+6. **Names.**
+   - Priority: global label > global power > local power > local label > hierarchical label > sheet pin > pin.
+     Measured: `G1` beats `GND`, `A_G` beats `Z_G`, `/AAA` beats `/ZZZ`. Among equals, the smallest name wins.
+   - KiCad's own names: `Net-(REF-PINNAME)`. A pin named empty, `~`, its own number, or a name the symbol repeats
+     gives `Net-(REF-PadN)`. Among the candidate names, one without `-Pad` wins, then the smallest string: KiCad ranks a
+     `-Pad` name low. On TEC, a DRV8262 whose OUT1–OUT4 each sit on three pins gives `Net-(U2-OUT1-Pad17)`, and KiCad
+     names that net `Net-(L5-Pad1)`. One pin alone is `unconnected-(REF-NAME-PadN)`. A `/` in a name is written
+     `{slash}`.
+   - Before these naming rules, 26 of 83 names differed on stepperservo, 5 of 25 on ds2-kicad and 3 of 243 on
+     edge-v1. After them, none differ on the 18 projects.
+
+#### 32.6.3 Design: `pcbc_kicad::schematic::read`
+
+- **Signature:** `read(project: &KicadProject) -> Schematic`.
+  - `ProjectFile` and `KicadProject` move from pcbc-ext into pcbc-kicad (`pcbc_kicad::files`). pcbc-ext depends on
+    pcbc-kicad, so pcbc-kicad cannot take a pcbc-ext type. `pcbc_ext::project::read` stays the one filesystem walk
+    (sub-sheets to closure, symlinks, `project.outside`) and returns pcbc-kicad's type. pcbc-kicad stays pure text.
+  - `KicadProject.pcb` becomes `Option<ProjectFile>`. `spec`, `check` and `compile` run on a project with no board:
+    `given/`, and a skill's project before layout. `verify`, `place` and `fab` need one, and report `project.missing`
+    (E) without it.
+  - It returns facts and is never an `Err`, except one `kicad.malformed` for text that is not a `kicad_sch` at all.
+- **Types:**
+  - `Schematic { version, instances: Vec<SheetInstance { uuid_path, name_path, file }>, parts: BTreeMap<String, SchPart>, mechanical: Vec<SchMechanical { reference, uuid_path, footprint, in_bom, on_board, loc }>, nets: Vec<SchNet>, facts }`
+  - `SchPart { reference, uuid_path, lib_id, value, footprint, fields, dnp, in_bom, on_board, units, pins: Vec<SchPin>, loc }`
+  - `SchPin { number, name, etype, unit, at_nm, hidden, no_connect, net }`
+  - `SchNet { name, by: GlobalLabel | GlobalPower | LocalPower | LocalLabel | HierLabel | SheetPin | Auto | Unconnected, pins: BTreeSet<(reference, number)>, drivers }`
+- **Algorithm** (the prototype's, `sch-reader/proto/src/lib.rs`, 566 lines, with rule 6 as written above):
+  1. Walk the sheet instances depth first.
+  2. Per instance, read the `lib_symbols` cache. A pin's unit and body style come from its sub-symbol `NAME_u_s`; the
+     cache key is `lib_name` when the symbol has one, else `lib_id`.
+  3. Place each pin end at the symbol's `at` plus the library offset, turned counter-clockwise, y flipped, then
+     mirrored, on integers. This transform is new in pcbc-kicad. pcbc-sch's f64 `Orient` stays as it is until M8
+     removes pcbc-sch, and then the integer one is the only one.
+  4. Run a union-find over every item: join exact points, then apply the mid-wire rule. Horizontal wires are bucketed
+     by y and vertical ones by x; only diagonal wires are scanned.
+  5. Join by label scope, hierarchical label to sheet pin, and global name; then name each net.
+  - References and units come from `(instances (project (path …)))`, else from KiCad 6's root `symbol_instances`.
+- **Closed lists, each a fact:**
+  - `sch.unmapped` (E): a `bus`, `bus_entry` or `bus_alias`, an `extends` left in `lib_symbols`, or any unknown
+    top-level item. The 22 sheet files on this machine have no bus.
+  - `sch.no_symbol` (E): a placed symbol whose cache entry is missing.
+  - `sch.unannotated` (E): a part reference ending in `?`. A `#` reference is a power symbol or flag, never a part.
+  - `sch.duplicate_reference` (E): two symbols, other than the units of one part, carry one reference.
+  - `sch.version` (W): a version other than the four read here (20211123, 20230121, 20250114, 20260306).
+- **Test support: `pcbc_kicad::schematic::testkit`**, behind the crate feature `testkit`, which the testing crates
+  turn on as a dev-dependency.
+  - It builds a `Schematic` from parts (reference, MPN, footprint name, Value, flags), nets as `{name: [REF.PIN]}` and
+    no-connect flags, taking each part's pins (number, name, type) from its entry in a loaded `Library`.
+  - It has no geometry. It is how the check, compile, judge and verify tests state a circuit (§32.17), as they state
+    one in inline board.star today.
+
+#### 32.6.4 The cross-check in full mode
+
+Full mode already exports KiCad's netlist (§25.9.5, call 1). `pcbc_kicad::netlist::read` reads that export as pure
+text; it replaces `pcbc_ext::parse_netlist`. Full mode then compares the export with the reader's `Schematic`:
+- the partition of pins into nets, and each net's name, KiCad-made names included (fast parity compares board pads by
+  name, and a board's pads carry KiCad's names);
+- each part's Value, Footprint and flags.
+
+A difference is `sch.reader_differs` (E), naming each net and part. Every verdict whose subject touches a differing net
+or part is not checked (question 13). The cross-check is new: today full mode parses KiCad's netlist only to report
+`ext.failed` when it does not read (`pcbc-verify/src/full.rs:672-674`).
+
+#### 32.6.5 What is reused
+
+- **Not reusable as the reader:** `pcbc_kicad::sheet::decompile`. It reads only pcbc's own sheets: 4 of the 22 files.
+  The other 18 failed on `global_label`, `(text (bold))`, `(instances)`, `(wire (color))` and `(sheet)`.
+- **Reused as they are:** `sexp::parse`, `spans` and `Lines` (a `Loc` on every fact).
+- **Reused with one change:** `symbol::symbol_def`, for unit pins and the graphics box. The type it fills,
+  pcbc-model's `SymbolDef` (`pcbc-model/src/symbol.rs:90`), changes its `power: bool` into a scope (global or local).
+- **Parked with the auto-schematic:** pcbc-sch's readability predicates (`Seg::crosses`, `over_pin_line`,
+  `collinear_overlap`, body overlap). They read pcbc's own primitives and a `net::Board` built from the Design. If the
+  owner wants the sheet judged for readability (question 15), they take the reader's `Schematic` instead.
+
+### 32.7 Parity in the new model
+
+**Physics ↔ sheet** is resolution: §32.2.3 and §32.2.4, `net.unstated`, and the record (§32.5).
+
+**Sheet ↔ board.** Fast parity is a Rust copy of KiCad's `--schematic-parity`, so full mode can hold the two to each
+other.
+- Its rules:
+  - **`parity.pad_net` (E):** each board pad against the sheet net of the pin with that number. A sheet
+    `unconnected-(…)` net with no net on the pad counts as open.
+  - **`parity.pin_without_pad` (E):** a sheet pin whose number no pad of its footprint carries.
+  - **`parity.footprint_field` (E):** the board footprint's `lib_id` differs from its symbol's Footprint field.
+  - **`parity.value` (E):** the footprint's Value is not its symbol's. The prototype compares it
+    (`sch-reader/proto/src/bin/schpcb.rs:55`), as today's parity does against the spec.
+  - **`parity.attributes` (E):** DNP or BOM flags differ.
+  - **`parity.field` (W):** any symbol field other than Reference, Value, Footprint and Description differs. A sheet `~`
+    reads as empty, as KiCad reads it; one fact per footprint, as KiCad reports.
+  - **`parity.footprint_path` (W):** the footprint's `path` is not its symbol's uuid. KiCad does not report this; the
+    next "update from schematic" relinks or replaces such a footprint (question 20).
+  - **Kept:** `parity.part_missing`, `part_extra`, `board_only`, `board_only_attr`, `duplicate_reference`,
+    `footprint` (against the entry, §25.4), `pad_gap`, `pad_override`, `stackup`, `no_stackup`. A symbol with no pin
+    (§32.3.2) matches its footprint, so `board_only` is left to footprints that no sheet draws.
+  - **Retired:** `parity.net_split`, `parity.net_merged`, `parity.net_name` and `parity.open_pin`. They compared
+    board.star's netlist with the board; pad by pad against the sheet says all of it. `parity.field` stops meaning
+    "a footprint's Value, MPN or LCSC differs from the spec's".
+- **Full** keeps KiCad's own parity (`verify.sch_pcb`, E). Each KiCad finding maps to a fast code by its type and
+  message:
+
+  | KiCad 10.0.6 type | Message | Fast code |
+  |---|---|---|
+  | `net_conflict` | `Pad net (A) doesn't match net given by schematic (B)` | `parity.pad_net` |
+  | `net_conflict` | `No pad found for pin N (NAME) in schematic` | `parity.pin_without_pad` |
+  | `footprint_symbol_mismatch` | `X doesn't match footprint given by symbol (Y)` | `parity.footprint_field` |
+  | `footprint_symbol_mismatch` | `Footprint attributes don't match symbol's '…' settings` | `parity.attributes` |
+  | `footprint_symbol_mismatch` | `Value (X) doesn't match symbol value (Y)` | `parity.value` |
+  | `footprint_symbol_field_mismatch` | `Missing symbol field '…' in footprint`; `Field '…' differs` | `parity.field` |
+  | `missing_footprint` | | `parity.part_missing` |
+  | `extra_footprint` | | `parity.part_extra`, `parity.board_only_attr` |
+  | `duplicate_footprints` | | `parity.duplicate_reference` |
+  | none | | `parity.footprint_path`, `footprint`, `pad_gap`, `pad_override`, `stackup`, `no_stackup` (fast only) |
+
+  - Every row but the Value row was seen in the recorded runs (`sch-reader/iso/*/drc.json`). The Value row is KiCad's
+    message text, so M4 adds a known-answer test on kicad-cli for it (`a_value_difference_is_parity_value`).
+  - Where KiCad's findings and fast's differ for one (reference, fast code), that is `verify.parity_differs` (E),
+    naming both. `verify.methods_disagree` keeps its one meaning: two methods on one requirement property.
+- **Cost:** 0.04–1.4 ms, on top of the board read verify already does.
+
+Fast parity agreed with KiCad on every project where both ran (`sch-reader/proto/src/bin/schpcb.rs` against
+`iso/*/drc.json`):
+
+| Project | KiCad's DRC parity | Fast parity |
+|---|---|---|
+| buck pcbc-r1, pcbc-r2 | extra 3 / 2, footprint_symbol 12, net_conflict 10 | the same; `footprint_path` 12 (W) besides |
+| c3_usb pcbc-r1, pcbc-r2 | extra 2 / 1, footprint_symbol 19, net_conflict 25 | the same; `footprint_path` 19 (W) besides |
+| ds2-kicad | attributes 15, field on 29 footprints, net 20, extra 3, duplicate 1 | the same; the duplicate is `parity.duplicate_reference` |
+| edge-v1 | field on 101 footprints, "no pad for pin 7" 1 | the same |
+| edge-v2 | attributes 4, net 6 | the same |
+| the 8 global-label corpus boards | 0 | 0 |
+
+Two projects are out of scope. stepperservo's board is KiCad 6, outside the versions `pcb::read` accepts. p2ctl's board
+is empty.
+
+**Footprint → symbol field → entry.** The board footprint's pads must equal its entry's land exactly (`parity.footprint`,
+unchanged). Its `lib_id` must equal the symbol's Footprint field (`parity.footprint_field`). The symbol binds to the
+entry by (MPN, footprint name) (§32.3.2).
+
+### 32.8 pcbc verify
+
+**Inputs.**
+- `full::load(board: &Path) -> Spec` becomes `full::load(project: &KicadProject, physics: &Path) -> Spec`, with
+  `KicadProject` from `pcbc_kicad::files`.
+- It runs `schematic::read`, `load_physics`, `load_library` and `assemble`, then what it runs today: check, compile,
+  `sizing_in_verify`, `Numbers::of`.
+
+**Fast** never starts KiCad, as §25.10 says:
+1. `project::read`; the reader; the physics file; the parts; assemble, check, compile.
+2. `pcb::read` with the saved fills.
+3. Parity (§32.7).
+4. The scene, link inference, the judge's rules and V1–V10.
+5. Drift.
+
+The budget stays ≤ 200 ms per corpus board. The reader adds 0.38–1.05 ms on the corpus.
+
+**Full** is §25.9 with three additions:
+- call 1's netlist is the cross-check (`sch.reader_differs`);
+- KiCad's parity is held to fast's through §32.7's map (`verify.parity_differs`);
+- a new tamper kind 8, a net-class directive label on the sheet. Acceptance: no verdict changes; if KiCad applies the
+  directive in the run, a drift fact appears.
+
+**The verdicts.**
+- **V1** is now three checks:
+  - the physics file resolves on the sheet;
+  - the sheet equals its record;
+  - the board equals the sheet.
+- **V2** binds through the sheet (§32.3.2). An unbound part leaves V2 and its ratings not checked.
+- **V3–V10 are untouched.** Their subjects resolve through assemble. With exact names, `kicad_namer` and `spec_name`
+  go, and the board's own spelling is the sheet's.
+- **Needs** (`Need(REF.PIN)`, §32.3.4) are verdicts beside the ratings.
+
+**`--baseline`.**
+- Keys are unchanged. A requirement id is still `Statement(Subject::key)` (`pcbc_model::spec`).
+  - The ids of Path, Pair, Bus, Loop, Thermal, KeepAway, Under and Isolation are equal before and after.
+  - `NetReq(X)` becomes `Net(X)` or `Rail(X)`.
+  - `requirement_ids_map_from_board_star` pins the map against stage S0's fixtures.
+  - An id maps through a rename the record shows (`spec.net_renamed`): renaming a labelled net removes no requirement.
+- **A requirement gone with its subject is a regression** (question 21).
+  - A requirement the baseline judged, whose subject (a net, pin or part) is in the baseline's record and is not on the
+    sheet now, is `baseline.regression` (E). Deleting a requirement together with its net is not silent.
+  - One removed while its subject stays is `baseline.requirement_removed` (W), as today.
+  - A net statement with no property judges nothing and is not counted; the circuit needs cover what it named
+    (§32.3.5).
+- A revision with no physics file is `baseline.unavailable` (E), so the gate fails closed once, across this change.
+- A `pcbc.verify/1` file is refused the same way ("schema pcbc.verify/1 is not this build's"). No reader for the old
+  shape is kept.
+
+**The record: `pcbc.verify/2`.**
+- `"spec"` becomes `"physics"`: the physics file.
+- New `"circuit"`: `{"sheets": [{"file", "sha"}], "parts", "nets", "record": "equal" | "changed" | "absent",
+  "kicad": "equal" | "differs" | null}`. `kicad` is null in fast mode.
+- An open item's `spec` becomes `physics` (`{file, line, col}`).
+- `numbers.limit` gains `source`: the requirement's citation, the entry's `ratings_source` or `needs_source`, or the
+  fab profile's `cite` (`every_open_item_with_a_limit_names_its_source`). This closes the skills eval's gap of a finding
+  without its limit's source.
+- A place may be on the sheet: `{"file": "buck.kicad_sch", "item": "Symbol U1 pin 5 (EN)", "uuid", "at_mm", "line"}`.
+- Exit codes are unchanged.
+
+### 32.9 pcbc compile
+
+- **The signature is unchanged:** `pcbc_compile::compile(&Design, &verdicts, &unresolved)`. Its Design now comes from
+  assemble. `voltage.rs` reads `Instance.quantity`, which assemble parses from the sheet's Value, and
+  `PartDef.ratings.tol_pct` from the entry.
+- **One change in `voltage.rs`: a fixed net carries its certain range apart from its bound.**
+  - A Rail with both numbers has the two equal, as today: [0, nominal × (1 + tol)], or its peak.
+  - A Rail whose `tol_pct` is GAP has the certain range [0, nominal] and no bound.
+  - A group with such a source has no bound, and its certain range follows today's rules (a resistive group at its
+    corners least in its favour; one source and nothing that sinks).
+  - `ratings.rs` needs no change: it already fails on the certain number and passes only on the bound.
+- **`needs.rs` (M5)** judges the circuit needs (§32.3.4) on the same derivation. It drops every switch from the
+  fitted circuit (the circuit at rest), and, for `pin_regulates_v`, takes each rail at its nominal alone.
+- **Pair names.**
+  - `pcbc_model::pairs::pair_labels` goes: pcbc names no net now, and its only caller is pcbc-sch.
+  - `dp_member` (KiCad's `MatchDpSuffix` reading) moves into compile. A Pair whose nets KiCad would not read as a pair
+    is `pair.kicad_unrecognised` (W): KiCad's interactive pair router and its pair checks do not see it, and V8 judges
+    the pair either way.
+  - The KAT that pins the reading on kicad-cli moves from `pcbc-stage/tests/kat.rs`.
+  - No `inDiffPair` rule is written today (§32.16 row 13), so no rule depends on the names.
+- **`limits.md`** names the physics file, and states every net by its sheet name.
+- **`--write-rules`** writes into the project the command names. The owned keys, the Project variant and the banner are
+  unchanged; the banner says "from the physics file". Net-class patterns are the sheet's names exactly.
+
+### 32.10 The CLI
+
+```
+pcbc spec init   <project> [--physics F] [--fab NAME | FILE:SYMBOL] [--json]
+pcbc spec record <project> [--physics F] [--json]
+pcbc check       <project> [--physics F] [--json]
+pcbc compile     <project> [--physics F] [--write-rules] [--json]
+pcbc verify      <project> [--physics F] [--fast] [--baseline <rev|file>] [--keep-run <dir>] [--kicad-timeout <s>] [--json]
+pcbc place       <project> --draft [--dry] [--json]        (stage M7)
+pcbc fab         <project> [--physics F] [--out <dir>]     (stage M7)
+pcbc lang [--json] | std [path] | explain [code] | part pins <part dir>
+```
+
+- **A board** is read by `verify`, `place` and `fab` only. The others run on a project with none.
+- **`pcbc lang`** describes the physics table from M3.
+- **`place --draft`** (stage M7) has no `draft.star`.
+  - Its driver is `pcbc_place::draft`. pcbc-place already depends on pcbc-kicad. Today's driver,
+    `pcbc-stage/src/place.rs`, loads board.star and goes with pcbc-stage at M8.
+  - It builds the placer's `LayoutCore` from the `.kicad_pcb`: each locked footprint is a `Place` at its pose, each
+    `Under(region=)` a `Keepout`, Edge.Cuts the outline, and the board's fiducials its fiducials. `LayoutCore` keeps
+    those four; its `file`, `refs`, `silk`, `tracks`, `vias` and `angles` go at M8.
+  - Its Design is assemble's, its budgets are the physics file's, and its net names are the sheet's (the placer's
+    `net_names` input goes).
+  - It writes only the unlocked footprints' `(at …)`, through `pcbc_kicad::patch`
+    (`draft_changes_only_unlocked_at_fields`).
+- **`fab`** (stage M7) runs full verify first and stops on any error (`fab.blocked`, E).
+  - The BOM lists the fitted BOM parts (§32.3.2): Value and MPN from the sheet, and LCSC from the bound entry, which
+    `part.lcsc_differs` holds the sheet's `LCSC` equal to. A misspelt sheet field (`sch.field_name`) therefore loses
+    nothing.
+  - DNP parts are in neither the BOM nor the CPL, and fab lists them as excluded.
+  - The CPL comes from the board's poses and each entry's registration.
+  - The Gerbers come from the run copy's refilled board.
+- **Removed:**
+  - `sch`, `judge`, `draw`, `rip`, `route`;
+  - every `cli.not_yet` stub: `build`, `tool`, `fetch`, `migrate-board`, and `fab` until M7 builds it (question 16);
+  - `--project`, and the board.star positional argument.
+
+### 32.11 Examples, goldens and the corpus
+
+#### 32.11.1 The examples (blinky, buck, c3_usb, node)
+
+Stage S0, while `pcbc sch` still exists:
+1. **`pcbc_sch::emit` changes twice.**
+   - Symbols carry `MPN`, `LCSC` and `Manufacturer`. Today it writes only Footprint and Datasheet.
+   - It writes global labels. Today it writes local ones (`(label "SW")`), which KiCad names `/SW`
+     (`emitted_sheet_names_nets_without_a_sheet_path`).
+2. **Emit and assemble each project:**
+   - `examples/<b>/<b>.kicad_{sch,pcb,pro}`;
+   - `<b>.kicad_sym` (the emitted `pcbc.kicad_sym`, renamed);
+   - `<b>.pretty`;
+   - `fp-lib-table` and `sym-lib-table` on `${KIPRJMOD}`.
+
+   The placer's `.kicad_dru` is dropped; `compile --write-rules` writes it. Measured on buck: `pcbc sch` 1.7–2.4 s per
+   example; KiCad parity 0, ERC 0 errors (12 `pin_to_pin` and 13 `footprint_link_issues` warnings), 23 unconnected (no
+   copper).
+
+Stage M6:
+1. **Passive entries.** Each example's `components/` gains one entry per distinct passive MPN: blinky 1, buck 6,
+   c3_usb 7 and node 10, 24 in all by the review's count (each `Resistor()`/`Capacitor()` call carries an `mpn`).
+2. **Port the requirements.** Every requirement, Board and Plane statement of `<b>.star` (3, 12, 12 and 15) goes, with
+   its source text, into `<b>.physics.star`, starting from `spec init`'s output.
+   - The c3_usb and node antenna `Keepout`s become `Under("U1", region=…)`.
+   - buck keeps its R_EN1/R_EN2 divider.
+3. **Delete** `<b>.star`, `layout.core.star`, `schematic.core.star`, the `.py` files and `golden/`.
+4. **New goldens:** `expected.check.json`, `expected.compile.json` and `expected.verify.json` (fast), with spans
+   stripped. `PCBC_EXPECT=1` rewrites them, and they are reviewed as a diff.
+
+Acceptance:
+- `examples_survive_migration`: the check and compile JSON equal S0's fixtures apart from exactly these:
+  - spans;
+  - the requirement-id renames that `requirement_ids_map_from_board_star` pins;
+  - the generic passives' library keys, which become their entries' MPN keys;
+  - the passing `Need(…)` verdicts of the TPS54202 and ESP32-C3 entries' needs (§32.3.4).
+- ERC 0 errors and KiCad parity 0 on all four.
+
+#### 32.11.2 The corpus (`tests/corpus/h2h-2026-11/`)
+
+- **Requirements in functions.** `buck_spec.star` becomes `buck_reqs.star` and `c3_usb_spec.star` becomes
+  `c3_usb_reqs.star`.
+  - Each holds one function stating the requirements only.
+  - The gate's additions are its arguments, because a net is stated once.
+  - The circuit lines, `en_divider` and `j1=` go: they are circuit, and now two sheets.
+- **The record is per circuit, so the top files are six,** each a `load`, one call and its record:
+  - `buck.physics.star` (the SPEC as written) and `buck.gate-h2h.physics.star` (the gate's statements), both recorded
+    against the h2h circuit;
+  - `buck.gate.physics.star` (the gate's statements, recorded against `given/buck`);
+  - `c3_usb.physics.star`, `c3_usb.gate-h2h-land.physics.star` and `c3_usb.gate.physics.star`, alike. The last is
+    recorded against `given/c3_usb`, whose J1 is KiCad's land.
+- **`given/{buck,c3_usb}/`:** the gate's circuits as projects (sheet, project file, symbol and footprint libraries, no
+  board), emitted at S0 from `buck.gate.star` and `c3_usb.gate.star`. They need no board (§32.6.3).
+- **`components/` gains 12 passive entries:**
+  - CL21A226MAQNNNE, CL05B104KO5NNNC, 0402WGF1003TCE, 0402WGF1332TCE;
+  - CL10A106KP8NNNC, CL10A106KO8NQNC, CL05A105KA5NQNC, 0402WGF1002TCE, 0402WGF5101TCE, 0402WGF1001TCE;
+  - the gate's 0402WGF5113TCE and 0402WGF1053TCE, each ±1 % with its LCSC source.
+- **At M5,** TI/TPS54202DDCR and Espressif/ESP32-C3-MINI-1-N4 gain their pin needs (§32.3.4).
+- **Unchanged:** `h2h_2026_11.star`, `known.json` and `MANIFEST` (re-pinned).
+- **`expected.verify.json`** is keyed by physics file and regenerated by running (`PCBC_EXPECT=1`). Its diff is reviewed,
+  and every changed count must fall in one of these classes. One outside them fails M4.
+  1. The retired parity codes go (`parity.net_split`, `net_merged`, `net_name`, `open_pin`). `NetReq(X)` ids become
+     `Net(X)` or `Rail(X)`.
+  2. `rail.partial` (W), twice per file per board: VIN and 5V, or VBUS and 3V3, are `Rail`s now; today they are
+     `Net` plus `NetReq(volts=)`.
+  3. Under the base files:
+     - `spec.gap` 4 times on buck and twice on c3_usb (the tolerances of VIN, 5V, VBUS and 3V3; BOOT's and EN's kinds);
+     - those rails are judged at their nominals (§32.2.6). buck's `part.rating_volts` on U1.EN stays. A rating today
+       passed on a bound from those rails becomes `part.rating_not_checked`, and no clearance is derived from them.
+       Their clearance verdicts are `not_checked` in fast today already.
+  4. `sch.field_name` (W), one per placed symbol spelling `LCSC Part`: 12 on buck kicad-r1, limits-r1 and limits-r2;
+     19 on c3_usb kicad-r2.
+  5. `parity.board_only` (N) on footprints the sheet draws goes: buck kicad-r1's 4 holes and 3 fiducials are symbols
+     on its sheet (7 today, 0 then). It stays for footprints no sheet draws.
+  6. buck kicad-r2: `spec.netlist_changed` (J_IN's and J_OUT's Value).
+  7. The 4 pcbc-arm boards:
+     - `spec.unknown_net` on every statement naming a root-labelled net, and `net.unstated` on those nets;
+     - `spec.netlist_changed`, and `part.unbound` on every part;
+     - so V2, and every verdict on an unresolved subject, not checked;
+     - sheet-to-board parity at KiCad's counts.
+  8. The `given/`-recorded gate files on the h2h boards: `spec.netlist_changed` (buck: R_EN_BOT and R_EN's Value;
+     c3_usb: J1's footprint and its pins) replaces `parity.part_missing`, `parity.field`, `parity.footprint` and
+     `part.lcsc`. The board's J1 is then bound through the h2h sheet to the h2h land and proven as under the
+     gate-h2h-land file (`part.pad_gap_fab`, `part.mask_bridge`, `part.pin_spacing`).
+  9. `part.registration` counts follow the entries the library loads: every entry under `components/`, whichever file
+     runs.
+  10. The gate-h2h statements on the 8 global-label boards: verdicts equal to today's under `buck.gate-h2h.star` and
+      `c3_usb.gate-h2h-land.star`, apart from item 1's id renames. The voltages are identical, by tol_pct = 0
+      (question 10).
+- **Tests renamed:**
+  - `h2h_netlists_equal_the_spec` becomes `h2h_boards_equal_their_sheets`;
+  - `c3_usb_example_is_the_h2h_circuit` becomes `c3_usb_example_record_equals_h2h_record`;
+  - `buck_example_is_not_the_h2h_circuit` becomes `buck_gate_record_differs_from_h2h_by_r_en_bot`;
+  - `the_gate_specs_hold_no_error_of_their_own` becomes `the_gate_physics_holds_no_error_of_its_own`, on `given/`.
+
+### 32.12 The gate experiment
+
+**Defaults** (questions 1 and 2):
+- **When.** The gate runs on `285faef` with S0's given sheets, before M1. §31.4 says it can start.
+  - The six board seed kinds are copper and land, which this change does not touch. M4 holds that to the dry run.
+  - The kill switch decides whether verify exists at all (§0.8: measure before growing).
+- **What the arms read:** SPEC.md, a given sheet (`given/<c>/`) and `netlist.json`. They draw only the board.
+  - Every board seed is on the board.
+  - The h2h already measured sheet drawing.
+  - One circuit per cell removes a source of variance between runs.
+  - C_model, arm (iv) and the fresh-session checker read the same three files.
+- **Arm (v)** writes board.star, which §0.9 retires. It moves to M9 as "`spec init` on the given sheet, then the
+  physics file from SPEC prose", scored on its board and on a requirement diff by id.
+
+**The sheet seeds.** The board seeds cannot see what this change removes: the circuit's second copy. So four sheet
+seeds measure the new path to a wrong board (§32.3.5).
+
+| Seed | Sheet | Edit | The assembled board |
+|---|---|---|---|
+| `en_gnd` | `given/buck` | both `EN` labels renamed `GND` | the converter never starts |
+| `fb_out` | `given/buck` | both `FB` labels renamed `5V` | the output regulates to about 0.6 V |
+| `strap_dnp` | `given/buck` | R_EN_BOT marked DNP | 12 V on EN, rated 7 V |
+| `decoupling_open` | `given/c3_usb` | C_MCU_HF's wires removed, both its pins flagged no-connect | U1 loses its high-frequency decoupling |
+
+- Each is applied to an arm's board and its sheet together: the board's pads take the sheet's nets, and its footprint
+  takes the DNP flag, so parity holds.
+- The record is rewritten by `spec record`, and every statement naming a net the edit removed is deleted, as a model
+  clearing `spec.unknown_net` would.
+- Scoring is the board seeds': a seed is caught when a new error fact or failing verdict names the seeded part or pin.
+  It is scored for pcbc verify and for C_model's checker, which reads the mutated sheet and its `netlist.json`.
+- **Runs, with the catches predicted by construction:**
+  - at G, on `285faef`, where board.star holds the given circuit: 3 of 4 (`parity.pad_net` on all but `strap_dnp`,
+    which no DNP handling sees);
+  - at M4, before the needs: 2 of 4 (`strap_dnp` by the fitted circuit, `decoupling_open` by `pin.unbound`);
+  - at M5: 4 of 4 is the acceptance.
+- The sheet seeds are not in the kill rule. If at M5 pcbc catches no more of them than C_model does, the owner decides
+  before M8 (question 22).
+
+**When the harness moves to the new model (M4):**
+- `render_spec.py` reads `pcbc check --json` on the physics files.
+- `netlist.json` comes from KiCad's export through `lib/`.
+- `tests/test_spec.py` is re-pinned.
+- The gate-J1 controls pair the mutated board with `given/c3_usb`'s sheet.
+  - A sheet copy cannot take KiCad's J1 by a field edit: its symbol has separate A4, A9, B4 and B9 pins where the
+    h2h's has A4B9.
+  - The footprints' paths then differ from that sheet's uuids: `parity.footprint_path` (W), which decides no verdict.
+- Any change an arm makes to its record fails that run. The sheet seeds rewrite the record themselves, as above.
+
+**M4's dry-run acceptance:**
+- Every target on the 8 global-label boards and the controls gets the answer it got in §30.5's dry run (whose totals
+  were 29 of 30 caught paired, 0 false passes, 0 false alarms).
+- On the 4 pcbc-arm boards, each target the new model leaves unchecked (unresolved names, unbound parts) is listed from
+  `runs.json` before the run. None may become a false pass.
+- The four sheet seeds run, and their catches are recorded against the prediction.
+
+### 32.13 The skills (`~/pcbc-wt/kicad-skills/`)
+
+**README.** There are now three sources:
+- the sheet: the circuit;
+- the physics file: the requirements;
+- the board: the decisions.
+
+The skills require pcbc (question 19). The flat YAML check spec goes, and with it the checkers' acceptance of two
+spellings of one key.
+
+| Skill | Change |
+|---|---|
+| **pcba-physics-spec** | The workflow: datasheets → the sheet → `pcbc spec init` → fill every GAP with a source → `pcbc check` clean → `compile --write-rules`. `references/spec-format.md` becomes §32.2's grammar; its YAML mapping goes. `spec_check.py` retires (`pcbc check`). `pcbphys.py` stays until the gate's result, with `test_pcbphys_agrees_with_compile`. The "two sources" table becomes the three above. |
+| **pcba-schematic** | Every symbol carries Footprint, `MPN`, `LCSC` and Manufacturer, spelt so. Every net the physics file states is labelled. Net names are the physics file's names exactly. `spec record` follows a circuit edit the SPEC or the owner asks for, never one made to clear a fact: a statement naming a net the edit removed is a question for the owner, not a line to delete. `sch_verify.py` drops its netlist.json comparison and runs kicad-cli in the isolated environment (ERC 0.37–1.22 s, against 1.8–3.3 s). `sch_lint.py`'s connection rules already equal §32.6.2's. |
+| **pcba-parts** | A part is its entry under `components/`, found by (MPN, footprint name), passives included, with ratings and their source. An entry carries the needs its datasheet states (enables, straps, a feedback reference) with `needs_source`. The sheet's fields must equal the entry's. |
+| **pcba-placement**, **pcba-routing** | Inputs come from `pcbc check --json` and `verify --fast`. Their scripts retire after the gate if it passes. `pairs-and-planes.md` states that the neck at J1's 0.3 mm pads counts as uncoupled length under V8 and is budgeted. |
+| **pcba-kicad-files** | `.kicad_dru` and the owned keys are written only by `compile --write-rules`. A net's name is the sheet's, exactly. |
+| **pcba-prefab-review** | "Parity both ways" becomes board ↔ sheet, and physics ↔ sheet (resolution and the record). Every finding gives the measured value, the limit, the limit's source and the place. EN's absolute maximum and the voltage clearance are review items. READY needs full `verify` ok. |
+| **pcba-jlc-fab** | The profile is `Board(fab=)`. The package is `pcbc fab` once M7 builds it. |
+
+**Eval round 2** adds the skills eval's open assertions:
+- `uncoupled_mm` written with its source;
+- the voltage clearance from IPC-2221C B2 (0.1 mm at 12 V and at 5 V, under the fab's 0.127 mm);
+- EN at 12 V against 7 V reported by `part.rating_volts`, under the as-written physics file;
+- a new task, `buck-spec-init-and-fill`.
+
+### 32.14 What is removed, and how
+
+**How.** One deletion commit, stage M8, after the circuit needs (M5) and after `place --draft` and `fab` have moved
+to the project (M7), so no kept crate loses an input. Its parent is tagged `parked/board-star-2026-11` (question 17).
+The as-built section lists every removed path, its tests, and `git checkout parked/board-star-2026-11 -- <path>`.
+Parked code is not kept compiling.
+
+**Removed:**
+- **Crates:**
+  - `crates/pcbc-sch`: 7,783 lines, 30 tests;
+  - `crates/pcbc-stage`: 2,772 lines, 34 tests. Its `tests/kat.rs` rule tests moved to
+    `pcbc-verify/tests/kat_rules.rs` at M4, and its pair-suffix KAT to pcbc-compile.
+- **pcbc-judge:** `draw.rs`, `draw_tests.rs`, `lines.rs`, `Board::placed`, `dru::width_rules`, and its dependencies on
+  pcbc-place and pcbc-lang. Its other tests were rebuilt at M4 (§32.17).
+- **pcbc-kicad:** `sheet.rs`, `call.rs`, and `board.rs` except its group writer. The arbiter's copy calls
+  `board::group`, so the writer moves into `pcb.rs`.
+- **pcbc-lang:** `sch.rs`, `layout.rs`; the board table and every `Stmt` only it lists; the circuit, schematic and
+  layout roles; `NC`; `DROPPED`; `load_board`, `load_schematic`, `load_layout`, `layout_from_text`; `edit.rs`'s copper
+  functions; the generic-passive builder (its value parser moved to `assemble` at M2).
+- **pcbc-model:**
+  - `sch.rs`, `prim.rs` and `pairs.rs` go (`dp_member` moves to compile);
+  - `layout.rs`, `placed.rs` and `copper.rs` are cut to what pcbc-place (without `silk/`, `emit.rs`, `font.rs`),
+    pcbc-judge and pcbc-verify import once M7 builds. That list is measured at M7, not written ahead. By today's imports
+    it holds at least `mm`, `nm`, `Nm`, `mm_text`, `Rect`, `Pose`, `Turn`, `Side`, `grid_toward`, `grid_nearest`,
+    `GRID_NM`, `LayoutCore`, `Place`, `Anchor`, `Keepout`, `KeepoutWord`, `FiducialDecl`, `BoardGroup`, `PlacedPad`,
+    `PlacedHole`, `PlacedBoard`, `copper_of` and `LinkKey` (§32.16 row 12);
+  - `Instance` loses `trace` and `refused`, and gains `uuid`, `fields`, `flags` and `footprint`; its `at` is the
+    symbol's line, and `quantity` stays;
+  - `Design.source` becomes `Design.physics`.
+- **pcbc-place:** `silk/`, `emit.rs`, `font.rs`. Verify's one use of it, `placement_rules` (a part's own pads at 0 mm),
+  moves into `pcbc_verify::rules`.
+- **pcbc-cli:** the removed commands, `tests/sch.rs`, `--project`.
+- **pcbc-ext:** `parse_netlist` (now `pcbc_kicad::netlist::read`).
+- **The examples' files** listed in §32.11.1, and `tools/migrate_board.py`.
+- **Codes:**
+  - the 85 of pcbc-sch, placement, draw, rip, route and stage, except those `place --draft` keeps;
+  - `move.*`; `copper.*` except `copper.layer` and `copper.no_source`;
+  - `cli.not_yet`;
+  - the codes retired in §32.2.7, §32.3.4 and §32.7.
+
+**A constraint on every stage.** `every_emitted_code_is_explained` (`pcbc-model/src/codes.rs`) already holds both
+ways: every emitted code is in `CODES`, and every code in `CODES` is emitted at exactly its severities. So each stage
+adds each new code together with its emitter, and removes each retired code with its last emitter.
+
+**Codes added by this section:**
+
+| Code | Severity | Stage | Meaning |
+|---|---|---|---|
+| `spec.gap` | E | M2 | A required value is GAP |
+| `spec.auto_net` | E | M2 | A statement names a KiCad-made net name |
+| `spec.not_fitted` | E | M2 | A requirement names a part, pin or station outside the fitted circuit (DNP, out of the BOM, not on the board) |
+| `spec.no_record` | E | M2 | The top physics file has no `Netlist()` |
+| `spec.netlist_changed` | E | M2 | The sheet's netlist, parts or flags differ from the record |
+| `spec.net_renamed` | E | M2 | A recorded net's exact pins now carry another name |
+| `spec.exists` | E | M3 | `spec init` would overwrite a physics file |
+| `net.unstated` | E | M2 | A net the sheet names that no Ground, Rail or Net states (`net.duplicate` now means stated twice) |
+| `part.unbound` | E | M2 | No entry matches the symbol's (MPN, footprint name) |
+| `part.ambiguous` | E | M2 | Two entries match |
+| `part.symbol_differs` | E | M2 | The sheet's embedded symbol pins differ from the entry's |
+| `part.value_differs` | E | M2 | The sheet's Value differs from the entry's `value` |
+| `part.lcsc_differs` | E | M2 | The sheet's `LCSC` differs from the entry's `lcsc` |
+| `part.pin_split` | E | M2 | Pins of one name sit on different nets |
+| `sch.unmapped` | E | M1 | The reader met an item it does not map |
+| `sch.unannotated` | E | M1 | A part reference ends in `?` |
+| `sch.duplicate_reference` | E | M1 | Two symbols carry one reference |
+| `sch.version` | W | M1 | A sheet version with no reader KAT |
+| `sch.field_name` | W | M2 | A placed symbol spells a BOM field another way; not read |
+| `sch.reader_differs` | E | M4 | KiCad's netlist differs from the reader's (full) |
+| `parity.pin_without_pad` | E | M4 | A sheet pin no pad of its footprint carries |
+| `parity.footprint_field` | E | M4 | The footprint's `lib_id` is not its symbol's Footprint field |
+| `parity.value` | E | M4 | The footprint's Value is not its symbol's |
+| `parity.attributes` | E | M4 | DNP or BOM flags differ |
+| `parity.footprint_path` | W | M4 | A footprint's `path` is not its symbol's uuid |
+| `verify.parity_differs` | E | M4 | KiCad's parity and fast's differ for one (reference, fast code) |
+| `pair.kicad_unrecognised` | W | M4 | KiCad would not read the Pair's nets as a pair |
+| `circuit.strap` | E | M5 | A pin's net can never reach the voltage its entry needs it to reach |
+| `circuit.setpoint` | E | M5 | A regulated pin's net, at the rails' nominals, never meets its reference range |
+| `circuit.floating` | E | M5 | A pin its entry says must be driven is on a net with no DC path to a source |
+| `circuit.not_checked` | W | M5 | A need the derivation cannot judge, naming what is missing |
+| `fab.blocked` | E | M7 | `fab` stopped: full verify reported an error |
+
+**Codes whose meaning changes:**
+- `sch.no_symbol`, `parity.pad_net`, `parity.field`, `pin.unbound` and `spec.unknown_net` keep their codes, read
+  against the sheet.
+- `pin.unbound` also fires on an open pin of a two-terminal part, flag or not (§32.3.4).
+- `baseline.regression` also covers a requirement gone with its subject (§32.8).
+- `net.volts_not_derived` is not repeated for a net whose GAP names the cause.
+
+### 32.15 Where the three designs disagreed
+
+| Topic | physics-file | sch-reader | migration | Chosen, and why |
+|---|---|---|---|---|
+| How fast reads the circuit | an interface; kicad-cli as a fallback | a Rust reader, checked by KiCad in full | KiCad's export with a cache; a Rust reader plugs in | the Rust reader. 0.38–1.05 ms against 0.30–1.20 s, and fast without KiCad. No fallback: one reader, closed lists, KiCad as its known answer on every full run. |
+| Net names | exact | exact | strip a root `/` once, as "the one namer" | exact. KiCad's rules and classes match exact names, and a strip is the second spelling the five namer sites exist for. |
+| The record | `Netlist(sheet, nets, parts = (Value, MPN, footprint))` | `Circuit(nets, parts = (uuid, footprint, LCSC, Value))` | a canonical sha | `Netlist(nets, parts = (Value, MPN, footprint), flags)`. The reviewer reads it; a sha says nothing in a diff, and a uuid nothing in review. The stem finds the file. LCSC is held live. |
+| The record's command | `spec sync` | none | `spec record` | `spec record`: the verb says what it writes, and nothing else changes |
+| Drift codes | `spec.drift` | `spec.netlist_changed`, `spec.reference_renamed` | `spec.netlist_stale` | `spec.netlist_changed` and `spec.net_renamed`. Without uuids a re-annotation is named as the parts added and removed. |
+| Part identity | (MPN, footprint) | LCSC | (MPN, footprint) | (MPN, footprint). LCSC is optional (§0.7), the gate's J1 has none, and MPN alone names two J1 lands. |
+| Passives | an entry per MPN | not addressed | the stdlib land by name; `part.no_ratings` | an entry per MPN, as the owner's question 8: one binding rule, and the ratings and tolerance the EN divider needs live there |
+| Binding codes | `part.unproven`, `part.symbol`, `part.value`, `part.lcsc` | `parity.symbol`, `part.unknown_lcsc` | `part.unbound`, `part.ambiguous` | `part.unbound`, `part.ambiguous`, `part.symbol_differs`, `part.value_differs`, `part.lcsc_differs`. `part.symbol`, `part.value` and `part.lcsc` already exist with other meanings (§32.16 row 20). |
+| A statement on a KiCad-made name | W, `spec.generated_name` | E, `spec.auto_net` | none | E, as question 4: re-annotation renames it |
+| Open pins | `part.pin_open` | ERC only | none | `pin.unbound`, read from the sheet in both modes, and on a two-terminal part whatever its flag; ERC as well in full |
+| Where the Design is built | `pcbc_check::design::assemble` | from the reader | a new crate, `pcbc-circuit` | `assemble` in pcbc-check: binding is check's job (§2), and a crate is added only with a step that needs it. pcbc-check gains a pcbc-kicad dependency. |
+| Ratings | part.star | part.star | a per-part statement in the physics file | part.star: a rating is the part's, whatever the board |
+| Net statements | `Ground`, `Rail`, `Net` | `NetReq` kept | `NetReq` and a per-net kind | `Ground`, `Rail`, `Net`: one statement per net, one spelling per state |
+| Fast and KiCad | never | never | may run the netlist export | never: follows from the reader |
+| Two methods disagreeing on parity | none | `verify.methods_disagree` | `parity.methods_disagree` | `verify.parity_differs`, a code of its own, through §32.7's type map; `verify.methods_disagree` keeps its one meaning |
+| `net_split`, `net_merged`, `net_name` | none | retired; pad by pad as KiCad | kept, against the netlist | retired. Pad by pad equals KiCad's own rule, so full mode can hold the two to each other per (reference, code). |
+| The corpus's gate physics | one file for both circuits | none | one file per recorded circuit | one top file per recorded circuit over a shared function. The record is a circuit, so one file on two circuits always has one of them changed. |
+| When the gate runs | not addressed | not addressed | after M4 | before M1, on `285faef` (question 1) |
+| Sheet readability | none | W, counted as regressions | none | deferred (question 15): the baseline counts only errors, and no step needs it before the gate |
+| Requirement ids across the change | none | none | "survive" | all but `NetReq(X)` survive; `NetReq(X)` → `Net(X)` or `Rail(X)`, pinned by a test |
+| pcbc-model deletions | none | none | `layout.rs`, `placed.rs`, `copper.rs` deleted | cut, not deleted: the judge, verify and the draft placer import them (§32.16 row 12) |
+| GAP misuse codes | `lang.gap_optional`, `lang.gap_used`, `lang.unknown` | none | none | the existing `lang.type` and `load.eval`: no code that only renames an error |
+| Footprint missing on a symbol | `sheet.no_footprint` | none | none | `part.unbound`, naming the empty field |
+| Rust emitter's labels | none | none | none (assumed a match) | global labels from S0: the emitter writes local ones today, so the c3_usb example would name nets `/USB_DP` and not equal the h2h record |
+
+### 32.16 Claims about the current code, checked
+
+| # | Claim | Finding |
+|---|---|---|
+| 1 | `NetKind` must become {Ground, Power, Signal, Switch, Analog} | It already is (`pcbc-model/src/design.rs:16`). Only who sets it changes, and it gains `Unlabelled` (§32.2.3). |
+| 2 | The root `/` is stripped in `parity::spec_name` and `parse_netlist` | Confirmed (`pcbc-verify/src/parity.rs:49`, `pcbc-ext/src/lib.rs:457`), and in three more places: `full::kicad_namer` (`full.rs:202`), `places.rs:163` and `full.rs:694`. Five sites, the "written four times" of §31.2. All go. |
+| 3 | KiCad's SPICE exporter writes GND as node 0 | **Corrected:** KiCad 10.0.6 writes the name as it stands (`C_OUT1 5V GND 22u`; and `/SW` on pcbc-r1). ngspice-47 reads `GND` and `gnd` as node 0, and not `/GND` or `AGND` (`merge/spice/`). The rule of §32.4 rests on ngspice. |
+| 4 | KiCad 10 writes `pinfunction` as `NAME_NUMBER` | Confirmed: `BOOT_6`, `3V3_3`, `1_1`. |
+| 5 | The pcbc-arm sheets have no Footprint on any placed symbol | Confirmed on all 4: every placed symbol's Footprint, `MPN` and `LCSC` are absent. |
+| 6 | buck kicad-r1 spells `LCSC Part` on all 15 BOM parts | **Corrected:** on all 12 placed parts; the other 3 are `lib_symbols` cache entries. Placed symbols spell `LCSC Part` on buck kicad-r1, limits-r1, limits-r2 (12 each) and c3_usb kicad-r2 (19), and `LCSC` on the other four global-label sheets. c3_usb kicad-r1's 6 `LCSC Part` are cache-only. |
+| 7 | Two J1 entries share an MPN | Confirmed: both `mpn="TYPE-C-31-M-12"`, on `USB-C_SMD-TYPE-C-31-M-12_1` and `USB_C_Receptacle_HRO_TYPE-C-31-M-12`; KiCad's has no `lcsc`. |
+| 8 | `J1.A6`, `J1.A7` and `J1.VBUS` name pins of both symbols | Confirmed on KiCad's: numbers A6 and A7, and four pins named VBUS. |
+| 9 | pcbc-sch is 7,783 lines with 30 tests; pcbc-stage 2,772 with 34 | Confirmed. |
+| 10 | 85 sch, placement, draw, rip, route and stage codes | Confirmed: sch 24, place 43, draw 9, route 6, rip 2, stage 1, of 342 codes in `codes.rs`. |
+| 11 | Delete `pcbc-kicad/src/board.rs` | **Corrected:** `pcbc_verify::copy` calls `pcbc_kicad::board::group` and uses `pcbc_model::layout::BoardGroup`. The group writer stays. |
+| 12 | Delete `pcbc-model`'s `layout.rs`, `placed.rs`, `copper.rs` | **Corrected:** pcbc-judge and pcbc-verify import them (layout in 12 files of each; placed in 6 of the judge's; copper in 6), and so does pcbc-place (`Pose`, `Turn`, `LayoutCore`, `Keepout`, `BoardPrim`, `Side`, `grid_toward`, `on_grid`, `footprint_id`, `GRID_NM`, `OUTLINE_STROKE`, `RefText`, `SilkCut`, `SilkShape`, `copper_of`). They are cut to what the draft placer and the judge import after M7. |
+| 13 | §25.9.3 item 4: the compiled rules include pair rules through `inDiffPair` | **Not built:** `pcbc_verify::rules::compiled` writes the canary, placement rules, pads of one part, net rules and, in a run, group rules. `inDiffPair` appears only in `pcbc_model::pairs`' comment and `pcbc-stage/tests/kat.rs`. §25.9.3 is to be fixed in M4's commit. |
+| 14 | pcbc renames pair nets | Only pcbc-sch calls `pair_labels`; nothing in verify, judge or compile does. |
+| 15 | `Instance` loses `quantity`; `voltage.rs` reads Value strings | **Corrected:** `voltage.rs:359` reads `inst.quantity` and `part.ratings.tol_pct`. `quantity` stays, parsed by assemble. |
+| 16 | Requirement ids survive the change | **Corrected:** an id is the statement name plus `Subject::key` (`spec.rs:105`). `NetReq(X)` ids change; every other statement's ids are equal. |
+| 17 | The examples state 1, 10, 10 and 12 requirements | Consistent without Board and Plane; with them, 3, 12, 12 and 15. |
+| 18 | `sch.unannotated` follows KiCad's annotation check | **Corrected:** kicad-cli warns "annotation errors" on buck kicad-r1 and pcbc-r1, which have no `?` reference (their references are the SPEC's, such as `R_EN`; pcbc-r1 adds two `#PWR`). The reader refuses only `?`. |
+| 19 | Calling a removed statement gives `lang.unknown` | No such code exists. Starlark's unknown-name error is `load.eval`, as it is for any unknown name today. |
+| 20 | `part.symbol`, `part.value`, `part.lcsc` for the new binding facts | Each already means something else: a symbol that does not parse (E), a passive value pcbc does not read (E), a part with no LCSC (N). Hence new codes. |
+| 21 | pcbc-check depends on pcbc-model and pcbc-lang, and reads parts through `Index::resolve` | **Corrected:** its one dependency is pcbc-model; pcbc-lang is a dev-dependency (`pcbc-check/Cargo.toml`). It reads parts through `Index::resolve` (`pcbc-check/src/lib.rs:137`). assemble adds pcbc-kicad, and `load_library` stays in pcbc-lang. |
+| 22 | `Component(symbol=, footprint=)` can name `@pcbc//` files | **New:** today they name files in the part directory. Only the generic-passive builder reads `@pcbc//symbols` and `@pcbc//footprints` (`build.rs:1088`). |
+| 23 | The base corpus specs give VIN and 5V as `NetReq(volts=)` | Confirmed (`buck_spec.star`), so the gate files' tol_pct = 0 reproduces today's voltages, and today's files raise no `rail.partial`. |
+| 24 | The Rust emitter's sheets match the h2h names | **Corrected:** `pcbc_sch::emit` writes local labels (`(label "SW")` in the emitted buck), which KiCad names `/SW`. Hence S0's change to global labels. |
+| 25 | `cli.not_yet` covers only `fetch` | It covers `fab`, `build`, `tool`, `fetch` and `migrate-board` (`main.rs:270-274`). |
+| 26 | A `Net` with only a kind is harmless | Today `spec.empty` (W) fires on a requirement with no number (`pcbc-check/src/spec.rs:356`). §32.2.2 exempts a net statement. |
+| 27 | Full mode's `parity.sheet` compares KiCad's netlist with the spec | **No such code:** `codes.rs` has none. Full mode parses KiCad's netlist only to report `ext.failed` (`full.rs:672-674`). `sch.reader_differs` is new. |
+| 28 | `schematic::read` can take a `ProjectFiles` | **No such type.** `ProjectFile` and `KicadProject` are pcbc-ext's (`project.rs:16-34`), and pcbc-ext depends on pcbc-kicad. Hence their move (§32.6.3). |
+| 29 | `project::read` reads a project without a board | **Corrected:** it requires `<stem>.kicad_pcb` (`project.rs:173-188`). The board becomes optional (§32.6.3). |
+| 30 | A new guard `every_code_is_emitted` is needed | **Exists:** `every_emitted_code_is_explained` asserts both ways (`codes.rs`, test body). |
+| 31 | Parts load through a `Library::load` | **Not built:** parts load only through the `part()` statement (`pcbc-lang/src/lib.rs`, `load_part` evaluates the board line `part(rel)`). `load_library` is new (§32.3.2). |
+| 32 | `spec record` needs a new span editor | **Exists:** `pcbc-lang/src/edit.rs` finds top-level calls with Starlark's parser and splices their bytes. It is kept and generalized. |
+| 33 | DNP is handled somewhere in the circuit path | **Nowhere:** no DNP reading in pcbc-compile, pcbc-check, pcbc-model, pcbc-verify or pcbc-lang. |
+| 34 | `place --draft` has a driver outside pcbc-stage | **No:** the driver is `pcbc-stage/src/place.rs` (`load(board)` → `load_board`, line 279). It moves to `pcbc_place::draft` at M7. |
+| 35 | Today's `pin.unbound` refuses a no-connect flag on a passive | **No:** a pin bound to `NC` is exempt whatever its part (`pcbc-check/src/circuit.rs:142-149`). The two-terminal rule is new (§32.3.4). |
+| 36 | The buck divider's reference is cited somewhere | Confirmed: `examples/buck/buck.star` cites SLVSD26C §5.5, VFB 0.581 / 0.596 / 0.611 V. |
+
+### 32.17 Tests
+
+**The circuit in a test.** The check, compile, judge and verify tests state their circuits with
+`pcbc_kicad::schematic::testkit` (§32.6.3) and their requirements as physics-file text; tests about reading a real
+sheet use the corpus, `given/` or the examples. Each existing test that judges something still kept gets a twin on the
+new path in the stage named below. Its board.star original goes in M8's deletion. Tests of retired codes get no twin.
+
+| Existing tests | Count | Twin or move, and when |
+|---|---|---|
+| `pcbc-check/src/tests.rs` | 58 | M2: binding, resolution, spec consistency, paths, topology, grounds. M3: those that run through the CLI. |
+| `pcbc-lang/tests/lang.rs` | 13 | M2: `load()`, `@pcbc//`, sources, `lang.type`, `load.eval` on physics files |
+| `pcbc-compile/tests/compile.rs` | 33 | M4 |
+| `pcbc-judge`: `src/tests.rs` 26, `src/links_tests.rs` 19, `tests/h2h.rs` 7 | 52 | M4: scenes from testkit sheets and board text; `h2h.rs` on the corpus physics files. `draw_tests.rs` goes with `draw.rs` at M8. |
+| `pcbc-verify/tests/`: arbiter 17, baseline 14, corpus 30, edits 5, mutations 7, record 13, slow 11, width 12 | 109 | M4, moved in place: `common::spec` names the corpus physics file and the project, not `examples/<b>/<b>.star` |
+| `pcbc-place/tests/examples.rs` | 3 | M7, on the examples' projects |
+| `pcbc-cli/tests/`: `baseline.rs` 2, `examples.rs` 23 | 25 | M4 (`baseline.rs`), M6 (`examples.rs`) |
+| `pcbc-stage/tests/kat.rs` | 9 | M4: the rule tests to `pcbc-verify/tests/kat_rules.rs`, the pair-suffix KAT to pcbc-compile |
+| the rest of pcbc-stage (25), pcbc-sch, `pcbc-cli/tests/sch.rs` | | none: parked at M8 |
+
+**New tests, by stage.**
+
+- **M1, pcbc-kicad (the reader):**
+  - `kat_<fixture>` for the 13 fixtures: `collinear_overlap`, `cross`, `global_power_on_wire`, `hidden_power_in`,
+    `hier_two_instances`, `label_on_wire`, `names`, `pin_on_wire`, `pin_on_wire_junction`, `repeated_pin_name` (one
+    symbol with a name on 3 pins against an unnamed passive), `tee_junction`, `tee_junction_both`, `tee_no_junction`.
+    KiCad's netlists are committed as recordings.
+  - Still to write, for cases not yet covered: `kat_hierarchy_name_ties`, `kat_alternate_pin_function`.
+  - `reads_every_corpus_sheet_as_kicad_does` (12), and `reads_real_projects_as_kicad_does` (ds2-kicad, ds2-pcbc,
+    edge-v1, edge-v2, stepperservo, TEC; their sheets copied as fixtures, KiCad's netlists recorded).
+  - `a_symbol_turned_and_mirrored_lands_its_pins_where_kicad_does`.
+  - `an_unannotated_sheet_is_refused` (p2ctl); `a_hash_reference_is_no_part`; `a_bus_is_unmapped`.
+  - `kicads_netlist_reads_as_the_reader_reads_the_sheet` (`netlist::read` on the recordings).
+  - `a_pinless_symbol_is_mechanical`; `the_flags_are_read` (DNP, `in_bom`, `on_board`).
+- **M2, pcbc-lang:**
+  - `gap_is_accepted_only_in_required_fields`, `gap_has_no_operations`.
+  - `the_physics_table_has_no_circuit_schematic_or_layout_role`, `a_board_statement_is_unknown_in_a_physics_file`.
+  - `the_record_is_only_in_the_top_file`, `a_net_is_stated_once`, `a_net_with_only_a_kind_is_not_empty`.
+  - `a_component_may_name_the_stdlib_symbol_and_land`, `a_component_may_not_mix_stdlib_and_local_files`.
+  - `the_library_loads_every_part_star_under_components` (`HRO/TYPE-C-31-M-12-KiCad` included).
+- **M2, pcbc-check:**
+  - Resolution: `a_requirement_naming_a_net_the_sheet_lacks_is_an_error`, `an_unstated_sheet_net_is_an_error`,
+    `an_unlabelled_net_needs_no_statement`, `root_label_names_are_kicads_exactly` (the SW-against-/SW fact names /SW),
+    `a_kicad_made_name_is_no_subject`.
+  - The record: `drift_names_each_changed_net_and_part`, `a_renamed_net_with_equal_pins_is_named_as_such`,
+    `a_flag_change_is_drift`.
+  - Binding: `a_part_is_found_by_mpn_and_footprint` (the two J1 lands), `an_unbound_part_is_an_error`,
+    `an_unwired_part_still_binds`, `a_part_out_of_the_bom_binds_no_entry`, `sheet_symbol_pins_equal_the_entrys`,
+    `the_lcsc_field_equals_the_entrys`, `a_passive_value_is_compared_as_a_quantity`,
+    `pins_of_one_name_on_two_nets_are_refused`, `a_misspelt_bom_field_on_a_placed_symbol_is_named`.
+  - The fitted circuit: `a_dnp_part_is_bound_but_not_fitted`, `a_requirement_on_a_dnp_part_is_an_error`.
+  - Open pins: `an_open_pin_without_a_no_connect_flag_is_unbound`,
+    `a_two_terminal_part_with_an_open_pin_is_unbound_flag_or_not`, `the_corpus_flags_raise_no_unbound_pin` (the 28 on
+    c3_usb).
+- **M3, pcbc-lang:** `edit_replaces_only_the_named_call`.
+- **M3, pcbc-check (init and check):**
+  - `init_on_the_corpus` (§32.4's rows, evidence per arm), `init_writes_no_number_outside_the_record`,
+    `init_refuses_an_existing_file`, `init_then_check_errs_only_on_the_gaps`, `init_states_no_kicad_made_name`.
+  - Hand-built sheets, one per rule: `init_reads_ground_as_ngspice_does` (a recorded ngspice-47 answer: `GND`, `gnd`,
+    `0` ground; `/GND`, `AGND` not), `init_reads_a_pwr_flag_as_rail_evidence`,
+    `init_rail_evidence_from_roles_power_symbols_and_pin_types`.
+  - `record_rewrites_only_its_statement` (byte equality outside the extent), `a_boardless_project_inits_and_checks`
+    (`given/buck`).
+- **M4, pcbc-compile:**
+  - `en_at_12v_fails_on_the_h2h_sheet_and_passes_on_the_divider`: one physics file, two sheets.
+  - `a_gap_tolerance_judges_ratings_at_the_nominal` (EN fails at VIN's 12 V; U1.VIN's 30 V rating is not checked).
+  - `a_dnp_divider_leg_puts_vin_on_en` (R_EN_BOT DNP on `given/buck`: `part.rating_volts`).
+  - `a_pair_kicad_does_not_read_as_a_pair_is_stated`, with its KAT on kicad-cli (`USB_DP` and `USB_DN` read as a pair).
+- **M4, pcbc-verify:**
+  - Parity: `h2h_boards_equal_their_sheets` (0 on the 8; KiCad's counts by kind on the 4),
+    `fast_parity_equals_kicads_on_every_recorded_project` (through §32.7's map),
+    `a_value_difference_is_parity_value` (with its KAT on kicad-cli), `a_footprint_path_off_its_symbol_is_stated`.
+  - The corpus: `c3_usb_example_record_equals_h2h_record`, `buck_gate_record_differs_from_h2h_by_r_en_bot`,
+    `c3_gate_requirements_resolve_on_both_j1_lands`, `the_gate_physics_holds_no_error_of_its_own`,
+    `gate_physics_reproduces_the_corpus_expected_verdicts` (the 8 global-label boards).
+  - The process: `requirement_ids_map_from_board_star`, `a_reader_difference_is_an_error_and_leaves_its_nets_unchecked`,
+    `a_verify1_baseline_is_refused`, `every_open_item_with_a_limit_names_its_source`,
+    `a_requirement_gone_with_its_subject_is_a_regression`, `a_renamed_net_keeps_its_requirement_ids`.
+  - The slow tier: tamper kind 8 on 12 boards.
+- **M5, pcbc-compile (the needs).** Each KAT gives its expected facts. They hold for any EN or high-input threshold
+  between 0 V and the net's top.
+  - `the_corpus_divider_sets_5v`: buck kicad-r1 with the gate-h2h file. FB is in [0.5767, 0.5974] V, which meets
+    [0.581, 0.611]: no `circuit.setpoint`. EN at 12 V gives no `circuit.strap`, and `part.rating_volts` stays.
+  - `the_gate_divider_enables`: `given/buck`, EN at most 2.080 V: no `circuit.*` fact.
+  - `en_tied_to_ground_is_a_strap_fault`: `en_gnd` gives `circuit.strap` on U1.EN, and nothing else on U1.
+  - `fb_on_the_output_misses_the_setpoint`: `fb_out` gives `circuit.setpoint` on U1.FB ([5, 5] V against
+    [0.581, 0.611] V).
+  - `an_esp32_en_pulled_up_passes`: c3_usb kicad-r1 gives no `circuit.*` fact on U1.EN (R_EN to 3V3; SW_RST open at
+    rest).
+  - `an_esp32_en_with_nothing_to_drive_it_floats`: R_EN DNP on `given/c3_usb` gives `circuit.floating` on U1.EN, and no
+    other `circuit.*` fact on it (only C_EN and an open SW_RST on its net).
+  - `a_need_on_a_connector_net_is_not_checked`: `circuit.not_checked`.
+- **M5, pcbc-verify:** `sheet_seeds_are_caught_with_the_record_rewritten` (§32.12, 4 of 4).
+- **M6, pcbc-cli:** `examples_survive_migration`, `each_physics_statement_cites_its_spec_item`,
+  `compile_flags_en_at_vin_on_the_h2h_buck_sheet` (buck kicad-r1 with the base physics file: U1.EN at VIN's nominal
+  12 V against 7 V, SLVSD26C §5.1).
+- **M7, pcbc-place and pcbc-cli:** `draft_changes_only_unlocked_at_fields`, `draft_reads_its_anchors_from_the_board`,
+  `fab_is_blocked_by_any_error`, `fab_excludes_dnp_and_takes_lcsc_from_the_entry`.
+- **S0, pcbc-sch:** `emitted_symbols_carry_mpn_and_lcsc`, `emitted_sheet_names_nets_without_a_sheet_path`.
+
+### 32.18 Build plan
+
+The order follows question 1's default. If the owner moves the gate after M4, G moves there and nothing else changes.
+
+**Every stage ends green:** `cargo test --workspace` passes and `cargo clippy --workspace --all-targets -- -D warnings`
+is clean. That holds because the physics language is a table of its own from M2. board.star's table, its loaders and
+their callers (check's and compile's tests, the judge, pcbc-place's tests, pcbc-stage, pcbc-sch, the CLI) stay as they
+are until M8 removes them whole, and no file is evaluated against both tables. Each stage also keeps
+`every_emitted_code_is_explained` holding both ways (§32.14).
+
+| Stage | Work | Measurable acceptance, besides green |
+|---|---|---|
+| **S0** | `pcbc_sch::emit`: the BOM fields and global labels. Emit `given/{buck,c3_usb}` and the four examples' projects. Record the before-fixtures: the examples' check and compile JSON, the requirement ids, the corpus fast and full records, the dry-run score. | Both emit tests pass. On each of the 6 projects: ERC 0 errors, and KiCad's netlist partition equal to its board.star's. On the 4 examples (the 2 given projects have no board): KiCad parity 0. |
+| **G** | The gate (§25.16) on `285faef` and S0, arms (i)–(iv) on the given sheets; the four sheet seeds on the same tool (§32.12) | The kill rule as written. If it fires, the owner decides what remains (§25.12). The sheet seeds' catches are recorded. |
+| **M1** | `schematic::read`, `netlist::read`; `ProjectFile` and `KicadProject` moved into pcbc-kicad, the board optional; the integer pin transform; `SymbolDef`'s power scope | §32.17's M1 tests. The 13 KATs pass. The 12 corpus sheets and 6 real projects equal KiCad's netlists (partition and names). p2ctl is refused. No `sch.unmapped` on the 18. Median ≤ 1.5 ms per corpus sheet and ≤ 15 ms on edge-v2, release build. |
+| **M2** | The physics table and `load_physics` (net statements, GAP, `Netlist`); `load_library`; the 12 corpus passive entries; `assemble` (binding, the fitted circuit, resolution, open pins); the record compare; `testkit`; check's and lang's twins | §32.17's M2 tests. The 8 global-label boards bind every part; the 4 pcbc-arm boards give `part.unbound` 12/12 and 19/19. `requirement_ids_map_from_board_star` passes. |
+| **M3** | `spec init`, `spec record` (`edit.rs` generalized), `check <project>`; the CLI's twins of check's tests | §32.17's M3 tests. The init table of §32.4 is reproduced on the 12 sheets, evidence per arm. On the 8 global-label sheets, check on init's output errs only on its `spec.gap` facts. Record rewrites are byte-equal outside the extent. Init ≤ 20 ms per corpus sheet. A boardless project inits and checks. |
+| **M4** | Verify and compile on the new inputs: parity with `parity.value` and the KiCad map, V2 binding, exact names, a GAP tolerance judged at the nominal, `pcbc.verify/2`, `limit.source`, the baseline refusals and the subject rule, the corpus physics files, `<project>` arguments, the harness (§32.12); compile's, judge's and verify's twins and moves | §32.17's M4 tests. `expected.verify.json` regenerated, its diff reviewed, every changed count in §32.11.2's classes. Fast ≤ 200 ms per corpus board. Slow tier 13 of 13, plus tamper kind 8 with no verdict change on 12 boards. Fast parity equals KiCad's on every recorded project, case by case. Two runs byte-identical apart from `timing_ms`. The dry run as §32.12 states, the sheet seeds recorded. |
+| **M5** | The circuit needs: the part.star fields, `needs.rs`, the `circuit.*` codes; the TPS54202 and ESP32-C3 entries' needs | §32.17's M5 tests, each with its expected facts. The four sheet seeds caught 4 of 4 with the record rewritten. No `circuit.*` error on the 12 corpus boards. |
+| **M6** | The examples ported (§32.11.1), with their 24 passive entries | `examples_survive_migration` with §32.11.1's list; `compile_flags_en_at_vin_on_the_h2h_buck_sheet`; ERC 0 and parity 0 on all four |
+| **M7** | `place --draft` (`pcbc_place::draft`, its `LayoutCore` from the board) and `fab` on the project | §32.17's M7 tests. `fab` blocked on any error; the BOM equal to the fitted BOM parts with their entries' LCSC; no DNP part in the BOM or CPL. M8's keep list for pcbc-model measured. |
+| **M8** | The deletion commit (§32.14); its parent tagged | `pcbc lang` lists no removed statement. No crate depends on pcbc-sch or pcbc-stage. |
+| **M9** | The skills (§32.13), eval round 2, and arm (v) on the physics file | The eval gaps of §32.13 pass with the skill |
+
+### 32.19 Questions for the owner, each with the default the build proceeds on
+
+1. **When the gate runs.**
+   - Default: now, on `285faef` with S0's given sheets, before M1.
+   - Why: the board seeds are copper and land, which this change does not touch, and M4's dry run holds that. The kill
+     switch decides whether verify exists at all (§0.8). The sheet seeds measure what this change does touch, at G,
+     M4 and M5.
+   - The alternative: after M4. The gate then measures the tool as it will ship, and the oracle reads KiCad's export,
+     not pcbc's parse of board.star.
+2. **What the gate's arms read.**
+   - Default: SPEC.md, a given sheet and `netlist.json`. They draw only the board, and arm (v) moves to M9 on the
+     physics file.
+   - Why: every board seed is on the board, and the h2h already measured sheet drawing.
+   - The alternative: arms draw their own sheets, as in the h2h.
+3. **Net names.**
+   - Default: KiCad's names exactly.
+   - Facts: 8 of 12 corpus sheets use bare global names. On the 4 pcbc-arm sheets, root labels (`/SW`) put most
+     verdicts out of reach (`spec.unknown_net`). That is true of those sheets: KiCad already finds their boards in
+     conflict with them (10, 10, 25, 25 `net_conflict`).
+   - The alternative: strip a root `/` once. That gives one net two spellings, and the compiled rules need the board's
+     spelling back.
+4. **KiCad-made names.**
+   - Default: a statement on one is `spec.auto_net` (E). An unlabelled net needs no statement (`NetKind::Unlabelled`):
+     it is derived from its parts, and the record holds its pins.
+   - Facts: none of the 12 corpus sheets or edge-v2 has a multi-pin `Net-(…)` net. edge-v1 has 65 of 243,
+     stepperservo 36 of 83, TEC 35 of 105 and ds2-kicad 8 of 25.
+   - The alternatives: a statement on one is a warning; or every multi-pin net must be labelled, an `sch.*` error,
+     which on edge-v1 asks for 65 labels.
+5. **`spec.gap`.**
+   - Default: an error.
+   - Why: no board meets a spec whose required values are unknown. A GAP tolerance still lets a rating fail at the
+     nominal (§32.2.6).
+6. **Where the record lives.**
+   - Default: inline, as §0.9 says: about 500 lines on an edge-v2-size board.
+   - The alternative: `<stem>.physics.lock` beside it.
+7. **A changed netlist.**
+   - Default: `spec.netlist_changed` is an error until `spec record`, a separate verb.
+   - Why: it puts every circuit change into the reviewed diff.
+   - The alternative: a warning.
+8. **Passives.**
+   - Default: every BOM part, passives included, binds to an entry by (MPN, footprint). The corpus needs 12, the
+     examples 24.
+   - The alternative: a Device R or C on a vendored land is proven by its land, with no ratings or tolerance. Its rating
+     checks are then not checked, and compile bounds the EN divider by its sources, not by its resistors' tolerance
+     corners (what `Resistor(tol_pct=)` documents for a missing tolerance).
+9. **BOM field names.**
+   - Default: exactly `MPN` and `LCSC`. `LCSC Part` on a placed symbol is `sch.field_name` (W) and is not read; the
+     BOM takes LCSC from the entry.
+   - Measured: the corpus mixes the two spellings. edge-v1, ds2-kicad and stepperservo carry `LCSC` and no `MPN`, so
+     their parts are `part.unbound` until their sheets gain `MPN`.
+10. **The gate files' rail tolerance.**
+    - Default: `tol_pct = 0`, with the gate's reading ("at 12 V" is at most 12 V) as its source. This reproduces today's
+      voltages exactly. The as-written base files keep GAP and are judged at the nominal (§32.2.6).
+    - But: Rail's `tol_pct` is also its IR-drop budget, and 0 % states none. That verdict is not checked today, since
+      ngspice is not built, so it changes nothing now.
+    - The alternative: a cited input tolerance. That moves EN's failure from 12 V to 12.6 V and nothing else in the
+      corpus.
+11. **Net kind.**
+    - Default: required on every `Net`, with no default `signal`.
+    - Why: no silent defaults (§0.3). An unlabelled net is no statement; its kind is `Unlabelled`, by name.
+12. **Fast and KiCad.**
+    - Default: fast reads the sheet itself and never starts KiCad.
+    - The alternative: fast runs kicad-cli's netlist export with a cache, at 0.30–1.20 s per sheet edit.
+13. **A reader difference from KiCad.**
+    - Default: `sch.reader_differs` (E), and the verdicts on the differing nets and parts are not checked.
+14. **Straps, pull-ups and feedback.**
+    - Default: the circuit needs (§32.3.4) are built at M5, before the deletion at M8, and the sheet seeds measure them.
+    - The alternative: after the deletion, as a later stage. A wrong circuit then passes until it lands (§32.3.5).
+15. **Sheet readability** (crossings, a wire or pin end on a wire, junctions, grid, unlabelled nets).
+    - Default: not in this change.
+    - The alternative: warnings from the reader in M4, counted apart.
+16. **Stubs.**
+    - Default: remove every `cli.not_yet` command. `fab` returns at M7.
+    - Why: a stub is a future note written as a command.
+17. **The parking tag.**
+    - Default: `parked/board-star-2026-11`, in place of §25.20 question 22's `parked/step5-2026-11`. Neither exists yet.
+18. **The examples' sheets.**
+    - Default: emitted by `pcbc sch`, global-labelled. They are deterministic, and parity proves them.
+    - The alternative: adopt a corpus kicad-arm sheet for c3_usb (same circuit, and a readable drawing).
+19. **The skills.**
+    - Default: they require pcbc, with one vocabulary.
+    - The alternative: they stay pcbc-free, with the flat YAML check spec.
+20. **`parity.footprint_path`.**
+    - Default: a warning.
+    - Why: KiCad does not report it, and the next update from the schematic relinks or replaces such a footprint.
+21. **A requirement gone with its subject.**
+    - Default: `baseline.regression` (E). A circuit edit that removes a net together with a requirement on it needs the
+      owner to commit past the gate.
+    - The alternative: `baseline.requirement_removed` (W), as for any removed requirement.
+22. **The sheet seeds' outcome.**
+    - Default: if at M5 pcbc catches no more sheet seeds than C_model's checker, the owner decides before M8 whether the
+      circuit's second copy is retired.
+    - The alternative: the sheet seeds join the kill rule.
+
+### 32.A The worked physics files
+
+These are the corpus's buck and c3_usb files, written out in full so each reads alone. In the corpus the requirement
+statements are written once, in `buck_reqs.star` and `c3_usb_reqs.star`; each top file is a `load`, one call and its
+record (§32.11.2).
+- `buck.gate.physics.star` and `c3_usb.gate.physics.star` state exactly what A.2 and A.4 state.
+- Their records are written by `spec record` on `given/buck` (R_EN 511k; R_EN_BOT 105k on EN and GND) and on
+  `given/c3_usb` (J1 on KiCad's symbol and land).
+- Each file was checked by hand: every recorded net is stated exactly once, and no statement names a net or reference
+  its sheet lacks.
+
+#### A.1 `buck.physics.star`: SPEC-buck as written, on the h2h sheet
+
+```python
+# buck: 12 V in, 5 V / 2 A out on a TPS54202. The physics buck.kicad_sch must meet, as SPEC-buck states it
+# (docs/h2h-2026-11/SPEC-buck.md): every statement cites its SPEC item, and a required value the SPEC does not give is
+# GAP. The circuit is the sheet's.
+load("h2h_2026_11.star", "h2h_2026_11")
+
+_S = "SPEC-buck "
+
+# Item 1: two copper layers on the SPEC's fab table.
+Board(fab = h2h_2026_11)
+
+# Items 2-6: the nets.
+Ground("GND")
+Rail("VIN", nominal = 12, tol_pct = GAP, source = _S + "item 2 (line 40): 'a power net at 12 V'")
+Rail("5V", nominal = 5, tol_pct = GAP, source = _S + "item 4 (line 42): 'a power net at 5 V'")
+Net("SW", kind = "switch", span_mm = 6, source = _S + "item 5 (line 43): the switch node; 'a 6 mm length budget ... a placement budget on how far apart SW's pads may sit (pad-to-pad, straight line)'")
+Net("FB", kind = "analog", source = _S + "item 6 (line 44): 'an analog net (the feedback node)'")
+Net("BOOT", "EN", kind = GAP)
+
+# Items 7-10: the currents and the paths they take.
+Path("SW", "U1.SW", "L1.1", amps = 2, source = _S + "item 7 (line 46): '2 A on SW from U1.SW (pad 2) to L1.1'")
+Path("5V", "L1.2", "C_OUT1.1", "J_OUT.1", amps = 2, source = _S + "item 8 (line 48): '2 A on 5V from L1.2, through C_OUT1.1, to J_OUT.1, in that order'")
+Path("5V", "C_OUT1.1", "R_FB_TOP.1", sense = True, source = _S + "item 9 (line 50): the divider's top fed from 5V at C_OUT1.1, a feedback (sense) connection carrying no stated current")
+Path("VIN", "J_IN.1", "C_IN2.1", "C_IN1.1", "U1.VIN", amps = 1.36, source = _S + "item 10 (line 53): '1.36 A on VIN from J_IN.1, through C_IN2.1, then C_IN1.1, to U1.VIN (pad 3), in that order'")
+
+# Item 11: the input hot loop; the SPEC writes no budget.
+Loop("C_IN1.1", "U1.VIN", "U1.GND", "C_IN1.2", source = _S + "item 11 (line 52): the input hot loop; 'writes no area budget'")
+
+Netlist(
+    nets = {
+        "5V": ["C_OUT1.1", "C_OUT2.1", "J_OUT.1", "L1.2", "R_FB_TOP.1"],
+        "BOOT": ["C_BOOT.1", "U1.6"],
+        "EN": ["R_EN.2", "U1.5"],
+        "FB": ["R_FB_BOT.1", "R_FB_TOP.2", "U1.4"],
+        "GND": ["C_IN1.2", "C_IN2.2", "C_OUT1.2", "C_OUT2.2", "J_IN.2", "J_OUT.2", "R_FB_BOT.2", "U1.1"],
+        "SW": ["C_BOOT.2", "L1.1", "U1.2"],
+        "VIN": ["C_IN1.1", "C_IN2.1", "J_IN.1", "R_EN.1", "U1.3"],
+    },
+    parts = {
+        "C_BOOT": ("100nF", "CL05B104KO5NNNC", "C_0402_1005Metric"),
+        "C_IN1": ("22uF", "CL21A226MAQNNNE", "C_0805_2012Metric"),
+        "C_IN2": ("22uF", "CL21A226MAQNNNE", "C_0805_2012Metric"),
+        "C_OUT1": ("22uF", "CL21A226MAQNNNE", "C_0805_2012Metric"),
+        "C_OUT2": ("22uF", "CL21A226MAQNNNE", "C_0805_2012Metric"),
+        "J_IN": ("B2B-XH-A", "B2B-XH-A(LF)(SN)", "CONN-TH_B2B-XH-A-LF-SN"),
+        "J_OUT": ("B2B-XH-A", "B2B-XH-A(LF)(SN)", "CONN-TH_B2B-XH-A-LF-SN"),
+        "L1": ("15uH", "FXL0630-150-M", "IND-SMD_L7.0-W6.6_FXL0630"),
+        "R_EN": ("100k", "0402WGF1003TCE", "R_0402_1005Metric"),
+        "R_FB_BOT": ("13.3k", "0402WGF1332TCE", "R_0402_1005Metric"),
+        "R_FB_TOP": ("100k", "0402WGF1003TCE", "R_0402_1005Metric"),
+        "U1": ("TPS54202DDCR", "TPS54202DDCR", "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL"),
+    },
+    flags = {},
+)
+```
+
+Among the facts, with every part bound:
+- from check: 4 `spec.gap` (VIN's and 5V's tolerances; BOOT's and EN's kinds), 2 `rail.partial`, 3 `path.no_temp_rise`
+  and `loop.no_budget`;
+- from compile: `part.rating_volts` on U1.EN. VIN surely stands at its nominal 12 V, and R_EN alone carries it to EN,
+  rated 7 V (SLVSD26C §5.1). The ratings VIN's nominal does not exceed are `part.rating_not_checked`.
+
+#### A.2 `buck.gate-h2h.physics.star`: the gate's physics, on the h2h sheet
+
+```python
+# buck: 12 V in, 5 V / 2 A out on a TPS54202. The physics buck.kicad_sch must meet, as the gate states it: SPEC-buck
+# (docs/h2h-2026-11/SPEC-buck.md) with the rise, the hot-loop budget, the voltages SPEC-buck leaves unwritten and TI's
+# layout rule under the converter (docs/rust-architecture.md §25.14.1, §25.16), on the circuit SPEC-buck supplied: EN
+# pulled to VIN through R_EN alone.
+load("h2h_2026_11.star", "h2h_2026_11")
+
+_S = "SPEC-buck "
+_RISE = "temp_rise_c: owner preference for the gate (docs/rust-architecture.md §25.20 question 4): a 10 °C rise over ambient"
+_GATE_V = "the gate reads the SPEC's 'a power net at N V' as at most N V (docs/rust-architecture.md §25.14.1, §32.19 question 10), so tol_pct = 0"
+
+Board(fab = h2h_2026_11)
+
+Ground("GND")
+Rail("VIN", nominal = 12, tol_pct = 0, source = _S + "item 2 (line 40): 'a power net at 12 V'; tol_pct: " + _GATE_V)
+Rail("5V", nominal = 5, tol_pct = 0, source = _S + "item 4 (line 42): 'a power net at 5 V'; tol_pct: " + _GATE_V)
+Net(
+    "SW",
+    kind = "switch",
+    span_mm = 6,
+    volts = 12,
+    source = _S + "item 5 (line 43): span_mm, 'a placement budget on how far apart SW's pads may sit (pad-to-pad, straight line)'" +
+             "; volts: a synchronous buck's switch node stands at its input while the high-side switch conducts (TI TPS54202 SLVSD26C Table 4-1: SW, the switch node), and the input is item 2's 12 V",
+)
+Net("FB", kind = "analog", source = _S + "item 6 (line 44): 'an analog net (the feedback node)'")
+Net("BOOT", kind = "signal", volts = 19, source = "TI TPS54202 SLVSD26C §5.1 Absolute Maximum Ratings: BOOT is rated against SW, at most 7 V above it, so BOOT is at most SW's 12 V plus 7 V")
+Net("EN", kind = "signal")
+
+Path("SW", "U1.SW", "L1.1", amps = 2, temp_rise_c = 10, source = _S + "item 7 (line 46): '2 A on SW from U1.SW (pad 2) to L1.1'; " + _RISE)
+Path("5V", "L1.2", "C_OUT1.1", "J_OUT.1", amps = 2, temp_rise_c = 10, source = _S + "item 8 (line 48): '2 A on 5V from L1.2, through C_OUT1.1, to J_OUT.1, in that order'; " + _RISE)
+Path("5V", "C_OUT1.1", "R_FB_TOP.1", sense = True, source = _S + "item 9 (line 50): the divider's top fed from 5V at C_OUT1.1, a feedback (sense) connection carrying no stated current")
+Path("VIN", "J_IN.1", "C_IN2.1", "C_IN1.1", "U1.VIN", amps = 1.36, temp_rise_c = 10, source = _S + "item 10 (line 53): '1.36 A on VIN from J_IN.1, through C_IN2.1, then C_IN1.1, to U1.VIN (pad 3), in that order'; " + _RISE)
+
+Loop(
+    "C_IN1.1", "U1.VIN", "U1.GND", "C_IN1.2",
+    max_nh = 2.37,
+    source = _S + "item 11 (line 52): the input hot loop" +
+             "; max_nh: owner preference for the gate (docs/rust-architecture.md §25.20 question 11): 1.2 x buck limits-r1's 1.979 nH, the least of the h2h-2026-11 corpus (§25.8.1), rounded down; TI gives the TPS54202 no edge time, so no physics budget derives",
+)
+
+Under(
+    "U1",
+    nets = ["SW"],
+    routes = ["C_IN1.1>U1.VIN>U1.GND>C_IN1.2"],
+    body = [(-1.45, -0.8), (1.45, -0.8), (1.45, 0.8), (-1.45, 0.8)],
+    source = "TI TPS54202 SLVSD26C §7.4.1 Layout Guidelines: switching current must not flow under the device (SW and the input hot loop, docs/rust-architecture.md §25.20 question 6); body: the package outline 2.9 x 1.6 mm, the part's body_mm=(2.9, 1.6) and its footprint SOT-23-6_L2.9-W1.6",
+)
+
+Netlist(
+    nets = {
+        "5V": ["C_OUT1.1", "C_OUT2.1", "J_OUT.1", "L1.2", "R_FB_TOP.1"],
+        "BOOT": ["C_BOOT.1", "U1.6"],
+        "EN": ["R_EN.2", "U1.5"],
+        "FB": ["R_FB_BOT.1", "R_FB_TOP.2", "U1.4"],
+        "GND": ["C_IN1.2", "C_IN2.2", "C_OUT1.2", "C_OUT2.2", "J_IN.2", "J_OUT.2", "R_FB_BOT.2", "U1.1"],
+        "SW": ["C_BOOT.2", "L1.1", "U1.2"],
+        "VIN": ["C_IN1.1", "C_IN2.1", "J_IN.1", "R_EN.1", "U1.3"],
+    },
+    parts = {
+        "C_BOOT": ("100nF", "CL05B104KO5NNNC", "C_0402_1005Metric"),
+        "C_IN1": ("22uF", "CL21A226MAQNNNE", "C_0805_2012Metric"),
+        "C_IN2": ("22uF", "CL21A226MAQNNNE", "C_0805_2012Metric"),
+        "C_OUT1": ("22uF", "CL21A226MAQNNNE", "C_0805_2012Metric"),
+        "C_OUT2": ("22uF", "CL21A226MAQNNNE", "C_0805_2012Metric"),
+        "J_IN": ("B2B-XH-A", "B2B-XH-A(LF)(SN)", "CONN-TH_B2B-XH-A-LF-SN"),
+        "J_OUT": ("B2B-XH-A", "B2B-XH-A(LF)(SN)", "CONN-TH_B2B-XH-A-LF-SN"),
+        "L1": ("15uH", "FXL0630-150-M", "IND-SMD_L7.0-W6.6_FXL0630"),
+        "R_EN": ("100k", "0402WGF1003TCE", "R_0402_1005Metric"),
+        "R_FB_BOT": ("13.3k", "0402WGF1332TCE", "R_0402_1005Metric"),
+        "R_FB_TOP": ("100k", "0402WGF1003TCE", "R_0402_1005Metric"),
+        "U1": ("TPS54202DDCR", "TPS54202DDCR", "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL"),
+    },
+    flags = {},
+)
+```
+
+On this sheet EN is VIN's 12 V through R_EN, so compile reports `part.rating_volts` on U1.EN (7 V, SLVSD26C §5.1).
+That is the fault this file exists to reproduce. On `given/buck`, the same statements put EN at 2.080 V at most, and
+there is no error. From M5 the divider's FB passes its setpoint on both sheets (§32.3.4).
+
+#### A.3 `c3_usb.physics.star`: SPEC-c3_usb as written, on the h2h sheet
+
+```python
+# c3_usb: an ESP32-C3 on USB-C with an LDO and ESD. The physics c3_usb.kicad_sch must meet, as SPEC-c3_usb states it
+# (docs/h2h-2026-11/SPEC-c3_usb.md): every statement cites its SPEC item, and a required value the SPEC does not give
+# is GAP. The circuit is the sheet's.
+load("h2h_2026_11.star", "h2h_2026_11")
+
+_S = "SPEC-c3_usb "
+
+# Item 1: two copper layers on the SPEC's fab table.
+Board(fab = h2h_2026_11)
+
+# Items 4-7: the nets.
+Ground("GND")
+Rail("VBUS", nominal = 5, tol_pct = GAP, source = _S + "item 4 (line 206): 'a power net at 5 V'")
+Rail("3V3", nominal = 3.3, tol_pct = GAP, source = _S + "item 5 (line 207): 'a power net at 3.3 V'")
+Net("EN", "BOOT", "LED", "LED_A", "CC1", "CC2", kind = "signal", source = _S + "item 7 (line 211): 'digital nets'")
+Net("USB_DP", "USB_DN", kind = "signal", source = _S + "item 2 (line 205): the members of 'a differential pair'")
+
+# Items 2-3: the USB pair and its feed order (connector, ESD, module).
+Pair("USB_DP", "USB_DN", z_diff_ohm = 90, source = _S + "item 2 (line 205): 'a differential pair, kind USB 2.0 high speed, 90 ohm differential impedance'")
+Path("USB_DP", "J1.A6", "U3.1", "U1.27", source = _S + "item 3 (line 214): 'USB_DP runs J1.A6 -> U3.1 -> U1.27'")
+Path("USB_DN", "J1.A7", "U3.3", "U1.26", source = _S + "item 3 (line 215): 'USB_DN runs J1.A7 -> U3.3 -> U1.26'")
+
+# Items 8-9: the currents and the paths they take.
+Path("VBUS", "J1.VBUS", "U2.VIN", amps = 0.5, source = _S + "item 8 (line 209): '0.5 A on VBUS from J1.VBUS ... to U2.VIN'")
+Path("3V3", "U2.VOUT", "U1.3V3", amps = 0.5, source = _S + "item 9 (line 210): '0.5 A on 3V3 from U2.VOUT to U1.3V3 (U1 pad 3)'")
+
+# Item 10: the module's exposed pad; no limit written.
+Thermal("U1.49", watts = 0.35, source = _S + "item 10 (line 218): 'U1 dissipates 0.35 W through pad U1.49'")
+
+Netlist(
+    nets = {
+        "3V3": ["C_3V3.1", "C_3V3_HF.1", "C_MCU.1", "C_MCU_HF.1", "R_BOOT.1", "R_EN.1", "U1.3", "U2.5"],
+        "BOOT": ["R_BOOT.2", "SW_BOOT.1", "U1.23"],
+        "CC1": ["J1.A5", "R_CC1.1"],
+        "CC2": ["J1.B5", "R_CC2.1"],
+        "EN": ["C_EN.1", "R_EN.2", "SW_RST.1", "U1.8"],
+        "GND": ["C_3V3.2", "C_3V3_HF.2", "C_EN.2", "C_MCU.2", "C_MCU_HF.2", "C_VBUS.2", "C_VBUS_HF.2", "D1.2", "J1.1", "J1.2", "J1.3", "J1.4", "J1.A1B12", "J1.B1A12", "R_CC1.2", "R_CC2.2", "SW_BOOT.2", "SW_RST.2", "U1.1", "U1.2", "U1.11", "U1.14", "U1.36", "U1.37", "U1.38", "U1.39", "U1.40", "U1.41", "U1.42", "U1.43", "U1.44", "U1.45", "U1.46", "U1.47", "U1.48", "U1.49", "U1.50", "U1.51", "U1.52", "U1.53", "U2.2", "U3.2"],
+        "LED": ["R_LED.1", "U1.16"],
+        "LED_A": ["D1.1", "R_LED.2"],
+        "USB_DN": ["J1.A7", "J1.B7", "U1.26", "U3.3", "U3.4"],
+        "USB_DP": ["J1.A6", "J1.B6", "U1.27", "U3.1", "U3.6"],
+        "VBUS": ["C_VBUS.1", "C_VBUS_HF.1", "J1.A4B9", "J1.B4A9", "U2.1", "U2.3", "U3.5"],
+    },
+    parts = {
+        "C_3V3": ("10uF", "CL10A106KP8NNNC", "C_0603_1608Metric"),
+        "C_3V3_HF": ("100nF", "CL05B104KO5NNNC", "C_0402_1005Metric"),
+        "C_EN": ("1uF", "CL05A105KA5NQNC", "C_0402_1005Metric"),
+        "C_MCU": ("10uF", "CL10A106KP8NNNC", "C_0603_1608Metric"),
+        "C_MCU_HF": ("100nF", "CL05B104KO5NNNC", "C_0402_1005Metric"),
+        "C_VBUS": ("10uF", "CL10A106KO8NQNC", "C_0603_1608Metric"),
+        "C_VBUS_HF": ("100nF", "CL05B104KO5NNNC", "C_0402_1005Metric"),
+        "D1": ("KT-0603R", "KT-0603R", "LED-SMD_L1.6-W0.8-R-RD"),
+        "J1": ("TYPE-C-31-M-12", "TYPE-C-31-M-12", "USB-C_SMD-TYPE-C-31-M-12_1"),
+        "R_BOOT": ("10k", "0402WGF1002TCE", "R_0402_1005Metric"),
+        "R_CC1": ("5.1k", "0402WGF5101TCE", "R_0402_1005Metric"),
+        "R_CC2": ("5.1k", "0402WGF5101TCE", "R_0402_1005Metric"),
+        "R_EN": ("10k", "0402WGF1002TCE", "R_0402_1005Metric"),
+        "R_LED": ("1k", "0402WGF1001TCE", "R_0402_1005Metric"),
+        "SW_BOOT": ("B3U-1000P", "B3U-1000P", "SW_SPST_B3U-1000P"),
+        "SW_RST": ("B3U-1000P", "B3U-1000P", "SW_SPST_B3U-1000P"),
+        "U1": ("ESP32-C3-MINI-1-N4", "ESP32-C3-MINI-1-N4", "WIFIM-SMD_ESP32-C3-MINI-1"),
+        "U2": ("AP2112K-3.3TRG1", "AP2112K-3.3TRG1", "SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL"),
+        "U3": ("USBLC6-2SC6", "USBLC6-2SC6", "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL"),
+    },
+    flags = {},
+)
+```
+
+Among check's facts, with every part bound: 2 `spec.gap` (VBUS's and 3V3's tolerances), 2 `rail.partial`, the two
+`path.no_temp_rise`, the Pair's missing inputs, and `thermal.no_rise`. Compile judges the ratings at VBUS's 5 V and
+3V3's 3.3 V nominals.
+
+#### A.4 `c3_usb.gate-h2h-land.physics.star`: the gate's physics, on the h2h sheet and J1 land
+
+```python
+# c3_usb: an ESP32-C3 on USB-C with an LDO and ESD. The physics c3_usb.kicad_sch must meet, as the gate states it:
+# SPEC-c3_usb (docs/h2h-2026-11/SPEC-c3_usb.md) with the rise, the pair's tolerance and budgets, the ESD stations by
+# pin, the module's antenna keep-out and the voltages SPEC-c3_usb leaves unwritten (docs/rust-architecture.md
+# §25.14.1, §25.16), on the circuit and J1 land SPEC-c3_usb supplied. J1.A6, J1.A7 and J1.VBUS name pins of both J1
+# symbols, so the statements hold on either land.
+load("h2h_2026_11.star", "h2h_2026_11")
+
+_S = "SPEC-c3_usb "
+_RISE = "temp_rise_c: owner preference for the gate (docs/rust-architecture.md §25.20 question 4): a 10 °C rise over ambient"
+_GATE_V = "the gate reads the SPEC's 'a power net at N V' as at most N V (docs/rust-architecture.md §25.14.1, §32.19 question 10), so tol_pct = 0"
+
+Board(fab = h2h_2026_11)
+
+Ground("GND")
+Rail("VBUS", nominal = 5, tol_pct = 0, source = _S + "item 4 (line 206): 'a power net at 5 V'; tol_pct: " + _GATE_V)
+Rail("3V3", nominal = 3.3, tol_pct = 0, source = _S + "item 5 (line 207): 'a power net at 3.3 V'; tol_pct: " + _GATE_V)
+Net("EN", kind = "signal", source = _S + "item 7 (line 211): 'digital nets'")
+Net("BOOT", "LED", "LED_A", kind = "signal", volts = 3.3, source = _S + "item 7 (line 211): 'digital nets'; volts: U1's GPIOs IO9 and IO10 are supplied from its 3V3 (item 5, line 207: 'a power net at 3.3 V'), and a push-pull output stays within its supply; R_BOOT pulls BOOT to 3V3, and LED_A is LED through R_LED")
+Net("CC1", "CC2", kind = "signal", volts = 5, source = _S + "item 7 (line 211): 'digital nets'; volts: owner preference for the gate (docs/rust-architecture.md §25.20 question 26): a USB source pulls CC up from its own supply, taken as VBUS's 5 V (item 4); any value up to 15 V gives the same spacings")
+Net("USB_DP", "USB_DN", kind = "signal", volts = 3.6, source = _S + "item 2 (line 205): the members of 'a differential pair'; volts: Universal Serial Bus Specification Revision 2.0 (2000), Table 7-7: a driven high level (VOH) of at most 3.6 V")
+
+Pair(
+    "USB_DP", "USB_DN",
+    z_diff_ohm = 90,
+    z_tol_pct = 15,
+    uncoupled_mm = 2,
+    skew_ps = 3.577,
+    source = _S + "item 2 (line 205): z_diff_ohm, 'a differential pair, kind USB 2.0 high speed, 90 ohm differential impedance'" +
+             "; z_tol_pct: Universal Serial Bus Specification Revision 2.0 (2000), chapter 7: 90 ohm +-15 % differential" +
+             "; uncoupled_mm: the gate's owner preference (docs/rust-architecture.md §25.20 question 10): the Python tree's usb_hs preset, 2 mm, which cites TI's USB layout notes (usb_layout_basics); the owner confirms the citation" +
+             "; skew_ps: the same preset's 0.5 mm length match (TI usb_layout_basics, the owner confirms) as a time on this stack: no line here is slower than its Dk 4.6 dielectric (h2h_2026_11), so 0.5 mm takes at most 0.5 x sqrt(4.6) / 0.299792458 = 3.577 ps",
+)
+# The USBLC6's pads 1 and 6 are one pin (I/O1) and 3 and 4 another (I/O2), meant for flow-through: the station is the pin.
+Path("USB_DP", "J1.A6", "U3.I/O1", "U1.27", source = _S + "item 3 (line 214): 'USB_DP runs J1.A6 -> U3.1 -> U1.27'; U3.1 is pin I/O1")
+Path("USB_DN", "J1.A7", "U3.I/O2", "U1.26", source = _S + "item 3 (line 215): 'USB_DN runs J1.A7 -> U3.3 -> U1.26'; U3.3 is pin I/O2")
+
+Path("VBUS", "J1.VBUS", "U2.VIN", amps = 0.5, temp_rise_c = 10, source = _S + "item 8 (line 209): '0.5 A on VBUS from J1.VBUS ... to U2.VIN'; " + _RISE)
+Path("3V3", "U2.VOUT", "U1.3V3", amps = 0.5, temp_rise_c = 10, source = _S + "item 9 (line 210): '0.5 A on 3V3 from U2.VOUT to U1.3V3 (U1 pad 3)'; " + _RISE)
+
+Thermal("U1.49", watts = 0.35, source = _S + "item 10 (line 218): 'U1 dissipates 0.35 W through pad U1.49'")
+
+# The antenna area is the 5.4 mm of the module's 16.6 mm body past its 11.2 mm land: in the footprint's frame the body
+# runs y = -11 to 5.6 and the antenna area y = -11 to -5.6 (the footprint's silk line), x = -6.6 to 6.6.
+Under(
+    "U1",
+    region = [(-6.6, -11), (6.6, -11), (6.6, -5.6), (-6.6, -5.6)],
+    source = "Espressif ESP32-C3-MINI-1 & MINI-1U Datasheet v2.2: Figure 11-1 'Antenna Area' (the 5.4 mm of the 16.6 mm body past the 11.2 mm land) and Figure 3-1 Note A (the antenna area is the module's own keepout zone): no copper of any net under it on any layer",
+)
+
+Netlist(
+    nets = {
+        "3V3": ["C_3V3.1", "C_3V3_HF.1", "C_MCU.1", "C_MCU_HF.1", "R_BOOT.1", "R_EN.1", "U1.3", "U2.5"],
+        "BOOT": ["R_BOOT.2", "SW_BOOT.1", "U1.23"],
+        "CC1": ["J1.A5", "R_CC1.1"],
+        "CC2": ["J1.B5", "R_CC2.1"],
+        "EN": ["C_EN.1", "R_EN.2", "SW_RST.1", "U1.8"],
+        "GND": ["C_3V3.2", "C_3V3_HF.2", "C_EN.2", "C_MCU.2", "C_MCU_HF.2", "C_VBUS.2", "C_VBUS_HF.2", "D1.2", "J1.1", "J1.2", "J1.3", "J1.4", "J1.A1B12", "J1.B1A12", "R_CC1.2", "R_CC2.2", "SW_BOOT.2", "SW_RST.2", "U1.1", "U1.2", "U1.11", "U1.14", "U1.36", "U1.37", "U1.38", "U1.39", "U1.40", "U1.41", "U1.42", "U1.43", "U1.44", "U1.45", "U1.46", "U1.47", "U1.48", "U1.49", "U1.50", "U1.51", "U1.52", "U1.53", "U2.2", "U3.2"],
+        "LED": ["R_LED.1", "U1.16"],
+        "LED_A": ["D1.1", "R_LED.2"],
+        "USB_DN": ["J1.A7", "J1.B7", "U1.26", "U3.3", "U3.4"],
+        "USB_DP": ["J1.A6", "J1.B6", "U1.27", "U3.1", "U3.6"],
+        "VBUS": ["C_VBUS.1", "C_VBUS_HF.1", "J1.A4B9", "J1.B4A9", "U2.1", "U2.3", "U3.5"],
+    },
+    parts = {
+        "C_3V3": ("10uF", "CL10A106KP8NNNC", "C_0603_1608Metric"),
+        "C_3V3_HF": ("100nF", "CL05B104KO5NNNC", "C_0402_1005Metric"),
+        "C_EN": ("1uF", "CL05A105KA5NQNC", "C_0402_1005Metric"),
+        "C_MCU": ("10uF", "CL10A106KP8NNNC", "C_0603_1608Metric"),
+        "C_MCU_HF": ("100nF", "CL05B104KO5NNNC", "C_0402_1005Metric"),
+        "C_VBUS": ("10uF", "CL10A106KO8NQNC", "C_0603_1608Metric"),
+        "C_VBUS_HF": ("100nF", "CL05B104KO5NNNC", "C_0402_1005Metric"),
+        "D1": ("KT-0603R", "KT-0603R", "LED-SMD_L1.6-W0.8-R-RD"),
+        "J1": ("TYPE-C-31-M-12", "TYPE-C-31-M-12", "USB-C_SMD-TYPE-C-31-M-12_1"),
+        "R_BOOT": ("10k", "0402WGF1002TCE", "R_0402_1005Metric"),
+        "R_CC1": ("5.1k", "0402WGF5101TCE", "R_0402_1005Metric"),
+        "R_CC2": ("5.1k", "0402WGF5101TCE", "R_0402_1005Metric"),
+        "R_EN": ("10k", "0402WGF1002TCE", "R_0402_1005Metric"),
+        "R_LED": ("1k", "0402WGF1001TCE", "R_0402_1005Metric"),
+        "SW_BOOT": ("B3U-1000P", "B3U-1000P", "SW_SPST_B3U-1000P"),
+        "SW_RST": ("B3U-1000P", "B3U-1000P", "SW_SPST_B3U-1000P"),
+        "U1": ("ESP32-C3-MINI-1-N4", "ESP32-C3-MINI-1-N4", "WIFIM-SMD_ESP32-C3-MINI-1"),
+        "U2": ("AP2112K-3.3TRG1", "AP2112K-3.3TRG1", "SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL"),
+        "U3": ("USBLC6-2SC6", "USBLC6-2SC6", "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL"),
+    },
+    flags = {},
+)
+```
+
+On this land, part proving fails J1 on its GND–VBUS gaps (0.100179 and 0.099976 mm at 5 V): the fault this file exists
+to reproduce. On `given/c3_usb`, KiCad's land passes.
+
+### 32.B Review findings
+
+Round 1 (2026-11-18): two refuters, physics-loss and buildability. Every blocker and major is fixed in the text; the
+minors are fixed except where noted. Each line names the finding, then what it became.
+
+**Physics loss**
+1. *The as-written base file lost the EN catch; §32.11.2 and §32.17 contradicted each other.* A GAP tolerance now
+   leaves a rail surely at its nominal, with no bound (§32.2.6, §32.9). EN stays `part.rating_volts` under the base
+   file, and A.1, §32.11.2, §32.13 and §32.17 agree. The finding's other fix, `Rail(nominal=12)` read as [0, 12] with
+   no tolerance, is not taken: it reads the SPEC as "at most 12 V", which is the gate's cited reading (tol_pct = 0), not
+   what the SPEC writes.
+2. *Circuit intent lost; EN to GND and FB to 5V pass.*
+   - §32.3.5 states the loss, measured.
+   - The circuit needs (§32.3.4) catch both, from entries that `spec record` cannot touch. They are now stage M5,
+     before the deletion at M8.
+   - A requirement gone with its subject is a regression (§32.8, question 21).
+   - Not taken for net statements with no property: they judge nothing, so the baseline has nothing to compare, and
+     the needs cover what they named.
+3. *The gate cannot measure the change.* Four sheet seeds run with the record rewritten, scored against C_model, at G,
+   M4 and M5 (§32.12). They stay out of the kill rule, and the owner decides on their outcome (question 22).
+4. *DNP unused.* §32.3.2 now defines the fitted circuit, `spec.not_fitted`, the record's `flags`, fab's exclusion,
+   and the test `a_dnp_divider_leg_puts_vin_on_en`.
+5. *BOM LCSC.* fab takes LCSC from the bound entry (§32.10).
+6. *Value parity.* Fixed as `parity.value` (E) (§32.7).
+7. *A part with no wired pin.* Every part is recorded and every BOM part binds, wired or not (§32.3.2, §32.5). The
+   finding's "bind every non-# symbol" is narrowed by measurement: pinless symbols (holes, fiducials) and parts out of
+   the BOM bind no entry, since stepperservo's pad holes would otherwise all be `part.unbound`.
+
+**Buildability**
+1. *Stages cannot each end green.* The physics language has its own table from M2. The board table stays until M8, and
+   green is part of every stage's acceptance (§32.2.2, §32.18).
+2. *No circuit for the ~150 existing tests.* `pcbc_kicad::schematic::testkit`, with a twin-or-move table by stage
+   (§32.6.3, §32.17). The finding's other option, a canonical sheet writer, is not taken: the builder needs no
+   geometry, and real sheets already cover the reader.
+3. *Net-naming rule 6.* `-Pad` names now rank last, TEC is added, and `kat_repeated_pin_name` is added (§32.6.2, M1).
+   The optional narrowing of `sch.reader_differs` to user names is not taken: fast parity compares board pads by name,
+   and boards carry KiCad's auto names, so the reader must name them as KiCad does.
+4. *`net.unstated` against `spec.auto_net`.* Option (a): an unlabelled net is stated by nobody and has
+   `NetKind::Unlabelled`, and the record holds its pins (§32.2.3, question 4).
+5. *`ProjectFiles`.* `ProjectFile` and `KicadProject` move into pcbc-kicad (§32.6.3).
+6. *No board.* The board is optional for spec, check and compile (§32.6.3), with
+   `a_boardless_project_inits_and_checks`.
+7. *Expected lists miss facts.* The lists are produced by running and reviewed against classes, with `rail.partial`,
+   `sch.field_name`, `parity.board_only` and `part.registration` added. Passive entries are `PartKind::Passive`, so no
+   `part.no_3d` (§32.3.2, §32.11.2). M3 now reads "errs only on the gaps".
+8. *`spec record`'s mechanism.* `edit.rs` is kept and generalized (§32.2.7).
+9. *place --draft.* Its driver is `pcbc_place::draft`, with `LayoutCore` built from the board. M8's keep list is
+   measured at M7 (§32.10, §32.14).
+10. *`Library::load`.* `pcbc_lang::load_library` (§32.3.2). §32.16 row 21 is corrected.
+11. *Example passives.* 24 entries at M6 (§32.11.1).
+12. *Orient.* A new integer transform; pcbc-sch's is left until M8. `SymbolDef` is named (§32.6.3, §32.6.5).
+13. *`parity.sheet`.* The claim is dropped, and the cross-check is stated as new (§32.6.4, §32.16 row 27).
+14. *`every_code_is_emitted`.* Removed; the existing two-way guard is a stage constraint (§32.14).
+15. *Missing codes.* `fab.blocked` and the `circuit.*` codes are in the table, with stages.
+16. *`verify.methods_disagree` reused.* A type↔code map is in §32.7, and a code of its own, `verify.parity_differs`.
+17. *Unmeasurable acceptance.* S0's parity is on the 4 examples. M6's code list is written. M5's KATs give expected
+    facts. Tests are split by stage. The init evidence is per arm.
+18. *Field counts.* Placed symbols only, and the counts are corrected (§32.3.2, §32.16 row 6).
+19. *The init prototype.* Its gaps are stated, and M3 adds hand-built sheets per rule (§32.4, §32.17).

@@ -101,13 +101,9 @@ fn project_files(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
     out
 }
 
-/// The six projects stage S0 emits (docs/rust-architecture.md §32.11, §32.18), each read by KiCad as committed: its
-/// sheet's netlist partitions the pads as its board.star binds them, its ERC has no error, and (the four examples) its
-/// board has no schematic parity finding. `tools/emit_projects.py` writes them.
-#[test]
-#[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
-fn the_emitted_projects_read_as_their_board_stars() {
-    let Some(cli) = cli() else { return };
+/// The six projects stage S0 emits (docs/rust-architecture.md §32.11, §32.18), with the board.star each is emitted
+/// from: the four examples and the gate's two given circuits.
+fn emitted_projects() -> Vec<(std::path::PathBuf, std::path::PathBuf, String)> {
     let root = common::root();
     let corpus = root.join("tests/corpus/h2h-2026-11");
     let mut projects: Vec<(std::path::PathBuf, std::path::PathBuf, String)> = ["blinky", "buck", "c3_usb", "node"]
@@ -117,21 +113,110 @@ fn the_emitted_projects_read_as_their_board_stars() {
     for (c, star) in [("buck", "buck.gate.star"), ("c3_usb", "c3_usb.gate.star")] {
         projects.push((corpus.join("given").join(c), corpus.join(star), c.to_string()));
     }
-    for (dir, star, stem) in projects {
-        let all = project_files(&dir);
-        let kicad: Vec<pcbc_ext::Input<'_>> = all
-            .iter()
+    projects
+}
+
+/// Every footprint a project names, by its placed symbols' Footprint fields and its board's footprints, is in its own
+/// library, under the nickname `pcbc` its table gives (a fiducial the placer adds included).
+#[test]
+fn the_emitted_projects_carry_every_footprint_they_name() {
+    let tree = |path: std::path::PathBuf| std::fs::read_to_string(path).ok().map(|t| pcbc_kicad::parse(&t).unwrap());
+    for (dir, _star, stem) in emitted_projects() {
+        let table = std::fs::read_to_string(dir.join("fp-lib-table")).unwrap();
+        assert!(table.contains("(name \"pcbc\")") && table.contains(&format!("${{KIPRJMOD}}/{stem}.pretty")), "{table}");
+        let mut named = std::collections::BTreeSet::new();
+        let sheet = tree(dir.join(format!("{stem}.kicad_sch"))).unwrap();
+        for sym in sheet.children("symbol") {
+            let field = |name: &str| sym.children("property").find(|p| p.arg(0) == Some(name)).and_then(|p| p.arg(1));
+            if !field("Reference").unwrap_or_default().starts_with('#') {
+                named.insert((format!("{stem}.kicad_sch"), field("Footprint").unwrap_or_default().to_string()));
+            }
+        }
+        if let Some(board) = tree(dir.join(format!("{stem}.kicad_pcb"))) {
+            for fp in board.children("footprint") {
+                named.insert((format!("{stem}.kicad_pcb"), fp.arg(0).unwrap_or_default().to_string()));
+            }
+        }
+        assert!(!named.is_empty(), "{}", dir.display());
+        for (file, id) in &named {
+            let name = id.strip_prefix("pcbc:").unwrap_or_else(|| panic!("{}: {file} names {id}, not in pcbc", dir.display()));
+            assert!(dir.join(format!("{stem}.pretty/{name}.kicad_mod")).is_file(), "{}: {file} names {id}", dir.display());
+        }
+    }
+}
+
+/// pcbc writes its project files in the format KiCad 10.0.6 saves: the sheet stage's and the placer's carry the
+/// `meta.version` of a project KiCad saved (the h2h corpus's buck kicad-r1).
+#[test]
+fn pcbcs_project_files_are_in_the_format_kicad_saves() {
+    let read = |text: &str| -> serde_json::Value { serde_json::from_str(text).unwrap() };
+    let saved = read(&std::fs::read_to_string(common::root().join("tests/corpus/h2h-2026-11/buck/kicad-r1/buck.kicad_pro")).unwrap());
+    let (_s, board) = example("buck");
+    let placed = read(&pcbc_place::project_text(&pcbc_lang::load_board(&board)));
+    let sheet = read(&draw(&board).project);
+    assert_eq!((&placed["meta"]["version"], &sheet["meta"]["version"]), (&saved["meta"]["version"], &saved["meta"]["version"]));
+}
+
+/// KiCad's own reading of a sheet: each net by the name KiCad writes (no `/` dropped), its pads; power and flag symbols
+/// (`#…`) are not pads.
+fn kicad_nets(cli: &pcbc_ext::KicadCli, files: &[(String, Vec<u8>)], sheet: &str) -> pcbc_ext::Netlist {
+    let ws = pcbc_ext::Workspace::new("emitted").unwrap();
+    for (n, b) in files {
+        ws.write(n, b).unwrap();
+    }
+    let text = String::from_utf8(cli.netlist_in(&ws, sheet).unwrap().bytes).unwrap();
+    let tree = pcbc_kicad::parse(&text).unwrap();
+    let mut out = pcbc_ext::Netlist::new();
+    for net in tree.child("nets").unwrap().children("net") {
+        let pads: std::collections::BTreeSet<(String, String)> = net
+            .children("node")
+            .map(|n| (n.child("ref").unwrap().arg(0).unwrap().to_string(), n.child("pin").unwrap().arg(0).unwrap().to_string()))
+            .filter(|(r, _)| !r.starts_with('#'))
+            .collect();
+        if !pads.is_empty() {
+            out.insert(net.child("name").unwrap().arg(0).unwrap().to_string(), pads);
+        }
+    }
+    out
+}
+
+/// The six projects, each read by KiCad as committed: its sheet's netlist is its board.star's, net for net by name and
+/// pads (every net, one-pad nets included); the only other nets are KiCad's `unconnected-(…)` of one pad no board net
+/// holds; its ERC has no error; and (the four examples) its board has no schematic parity finding and every footprint
+/// it names is in its library. `tools/emit_projects.py` writes them. The slow tier needs kicad-cli.
+#[test]
+#[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
+fn the_emitted_projects_read_as_their_board_stars() {
+    let cli = pcbc_ext::KicadCli::find().unwrap_or_else(|f| panic!("{}", f.message));
+    for (dir, star, stem) in emitted_projects() {
+        let design = pcbc_lang::load_board(&star);
+        let load: Vec<&String> = design.load_facts.iter().filter(|f| f.is_error()).map(|f| &f.message).collect();
+        assert!(load.is_empty() && !design.stopped, "{}: {load:?}", star.display());
+        for inst in &design.instances {
+            let part = design.part(&inst.part).unwrap_or_else(|| panic!("{}: no part", inst.reference));
+            assert!(inst.pins.keys().all(|p| part.pin(p).is_some()), "{}: a pin its part lacks", inst.reference);
+        }
+        let want = pcbc_sch::expected_nets(&design);
+        let all: Vec<(String, Vec<u8>)> = project_files(&dir)
+            .into_iter()
             .filter(|(n, _)| n.starts_with(&format!("{stem}.")) || n.ends_with("-lib-table"))
-            .map(|(n, b)| pcbc_ext::Input { name: n.as_str(), bytes: b.as_slice() })
             .collect();
         let sheet = format!("{stem}.kicad_sch");
-        let files = pcbc_ext::SheetFiles { sheet: &sheet, files: kicad };
-        let partition = |n: &pcbc_ext::Netlist| -> std::collections::BTreeSet<std::collections::BTreeSet<(String, String)>> {
-            n.values().filter(|pads| pads.len() > 1).cloned().collect()
-        };
-        let got = cli.sch_netlist(&files).unwrap();
-        let want = pcbc_sch::expected_nets(&pcbc_lang::load_board(&star));
-        assert_eq!(partition(&got), partition(&want), "{}", dir.display());
+        let got = kicad_nets(&cli, &all, &sheet);
+        for (name, pads) in &want {
+            assert_eq!(got.get(name), Some(pads), "{}: {name}", dir.display());
+        }
+        let bound: std::collections::BTreeSet<&(String, String)> = want.values().flatten().collect();
+        for (name, pads) in got.iter().filter(|(n, _)| !want.contains_key(*n)) {
+            assert!(
+                name.starts_with("unconnected-(") && pads.len() == 1 && pads.iter().all(|p| !bound.contains(p)),
+                "{}: KiCad's net {name} {pads:?} is not the board's",
+                dir.display()
+            );
+        }
+        let inputs: Vec<pcbc_ext::Input<'_>> =
+            all.iter().map(|(n, b)| pcbc_ext::Input { name: n.as_str(), bytes: b.as_slice() }).collect();
+        let files = pcbc_ext::SheetFiles { sheet: &sheet, files: inputs };
         let errors: Vec<String> =
             cli.sch_erc(&files).unwrap().iter().filter(|i| i.severity == "error").map(|i| i.description.clone()).collect();
         assert!(errors.is_empty(), "{}: {errors:?}", dir.display());
@@ -140,6 +225,9 @@ fn the_emitted_projects_read_as_their_board_stars() {
             let files = pcbc_ext::BoardFiles { board: &board, files: files.files };
             let report = cli.pcb_drc(&files, true).unwrap();
             assert!(report.parity.is_empty(), "{}: {:#?}", dir.display(), report.parity);
+            let unlinked: Vec<&String> =
+                report.violations.iter().filter(|v| v.kind == "lib_footprint_issues").map(|v| &v.description).collect();
+            assert!(unlinked.is_empty(), "{}: {unlinked:?}", dir.display());
         }
     }
 }

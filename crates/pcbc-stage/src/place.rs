@@ -98,18 +98,25 @@ pub fn board_files(out: &pcbc_place::Output, sheet: Option<&pcbc_sch::Output>) -
         files.push((pcbc_sch::LIBRARY_FILE.into(), s.library.clone().into_bytes()));
         files.push(("sym-lib-table".into(), s.sym_lib_table.clone().into_bytes()));
     }
+    files.extend(board_library(out));
+    files
+}
+
+/// The board's footprint library as the stage writes it beside the board: every footprint the board names (the parts'
+/// lands and the fiducials'), each as its library draws it, and the table that names the library `pcbc`.
+pub fn board_library(out: &pcbc_place::Output) -> Vec<(String, Vec<u8>)> {
     let mut libs: BTreeMap<String, String> = BTreeMap::new();
     for p in &out.prims {
         if let pcbc_model::layout::BoardPrim::Footprint(f) = p {
             libs.entry(f.lib_id.trim_start_matches("pcbc:").to_string()).or_insert_with(|| f.source.clone());
         }
     }
-    let texts = &out.library;
-    for (name, source) in libs {
-        if let Some(t) = texts.get(&source) {
-            files.push((format!("pcbc.pretty/{name}.kicad_mod"), t.clone().into_bytes()));
-        }
-    }
+    let mut files: Vec<(String, Vec<u8>)> = libs
+        .into_iter()
+        .filter_map(|(name, source)| {
+            out.library.get(&source).map(|t| (format!("pcbc.pretty/{name}.kicad_mod"), t.clone().into_bytes()))
+        })
+        .collect();
     files.push(("fp-lib-table".into(), pcbc_sch::FP_LIB_TABLE.as_bytes().to_vec()));
     files
 }
@@ -351,12 +358,14 @@ pub fn run(board: &Path, opts: &Options, version: &str, build: &str) -> PlaceRun
                 }
             }
         }
-        let written: Vec<(&str, &[u8])> = vec![
+        let library = board_library(&out);
+        let mut written: Vec<(&str, &[u8])> = vec![
             ("layout.gen.star", out.gen.as_bytes()),
             ("layout.kicad_pcb", out.board.as_bytes()),
             ("layout.kicad_dru", out.dru.as_bytes()),
             ("layout.kicad_pro", out.project.as_bytes()),
         ];
+        written.extend(library.iter().map(|(n, b)| (n.as_str(), b.as_slice())));
         if let Err(e) = std::fs::create_dir_all(&out_dir) {
             facts.push(Fact::error("stage.write", format!("creating {}: {e}", out_dir.display())));
         } else {

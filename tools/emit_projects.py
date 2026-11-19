@@ -9,8 +9,9 @@ Each board.star is drawn and placed in a copy under --work (nothing is written b
 with KiCad judging (the stages' netlist, ERC and parity checks); a stage that ends with an error stops the run. The
 projects are then assembled under the stem their sheet is named for:
 
-- `<b>.kicad_sch` is the stage's `schematic.kicad_sch`, `<b>.kicad_sym` its `pcbc.kicad_sym`, `<b>.pretty/` its
-  `pcbc.pretty/`; the tables keep the nickname `pcbc` the sheet and the board name, on `${KIPRJMOD}`;
+- `<b>.kicad_sch` is the stage's `schematic.kicad_sch`, `<b>.kicad_sym` its `pcbc.kicad_sym`; `<b>.pretty/` holds
+  the footprints of the sheet stage's `pcbc.pretty/` and of the place stage's (the board's, its fiducials' among them),
+  one file per name; the tables keep the nickname `pcbc` the sheet and the board name, on `${KIPRJMOD}`;
 - `<b>.kicad_pcb` is the placed `layout.kicad_pcb`, its footprints' `sheetfile` the project's sheet; `<b>.kicad_pro`
   is the placed `layout.kicad_pro` (the sheet's own project file for a given circuit), named for its stem;
 - the placer's `layout.kicad_dru` is not kept: `pcbc compile --write-rules` writes a project's rules.
@@ -72,8 +73,14 @@ def assemble(sheet_dir, dest, stem, placed_dir=None):
     shutil.rmtree(os.path.join(dest, f"{stem}.pretty"), ignore_errors=True)
     write(os.path.join(dest, f"{stem}.kicad_sch"), read(os.path.join(sheet_dir, "schematic.kicad_sch")))
     write(os.path.join(dest, f"{stem}.kicad_sym"), read(os.path.join(sheet_dir, "pcbc.kicad_sym")))
-    for f in sorted(glob.glob(os.path.join(sheet_dir, "pcbc.pretty", "*.kicad_mod"))):
-        write(os.path.join(dest, f"{stem}.pretty", os.path.basename(f)), read(f))
+    footprints = {}
+    for lib in [sheet_dir] + ([placed_dir] if placed_dir else []):
+        for f in sorted(glob.glob(os.path.join(lib, "pcbc.pretty", "*.kicad_mod"))):
+            name, text = os.path.basename(f), read(f)
+            if footprints.setdefault(name, text) != text:
+                sys.exit(f"{f}: differs from the sheet stage's {name}")
+    for name, text in sorted(footprints.items()):
+        write(os.path.join(dest, f"{stem}.pretty", name), text)
     write(os.path.join(dest, "sym-lib-table"), table("sym", stem, f"{stem}.kicad_sym"))
     write(os.path.join(dest, "fp-lib-table"), table("fp", stem, f"{stem}.pretty"))
     if placed_dir is None:

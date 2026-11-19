@@ -103,6 +103,18 @@ fn the_place_stage_replaces_its_files_whole_and_stamps_its_options() {
         assert!(dir.join(f).is_file(), "{f}");
     }
     let first = std::fs::read(dir.join("layout.kicad_pcb")).unwrap();
+    // The board's footprint library beside it: every footprint the board names, the fiducials' among them.
+    let named: std::collections::BTreeSet<&str> = std::str::from_utf8(&first)
+        .unwrap()
+        .split("(footprint \"pcbc:")
+        .skip(1)
+        .map(|rest| &rest[..rest.find('"').unwrap()])
+        .collect();
+    assert!(named.contains("Fiducial_1mm_Mask2mm") && named.len() == 3, "{named:?}");
+    for n in &named {
+        assert!(dir.join(format!("pcbc.pretty/{n}.kicad_mod")).is_file(), "{n}");
+    }
+    assert!(dir.join("fp-lib-table").is_file());
     let again = pcbc_stage::place::run(&board, &pcbc_stage::place::Options { kicad: false }, "0", "b");
     assert!(again.ok());
     assert_eq!(std::fs::read(dir.join("layout.kicad_pcb")).unwrap(), first);

@@ -15,6 +15,10 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt;
 
+/// The project file format KiCad 10.0.6 saves (`meta.version`; every KiCad-saved project of the h2h corpus holds it).
+/// pcbc writes its project files in it.
+pub const PROJECT_VERSION: i64 = 3;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Project {
     json: Value,

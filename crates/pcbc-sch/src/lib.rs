@@ -184,8 +184,10 @@ pub fn draw(inp: &Inputs<'_>) -> Output {
         "(sym_lib_table\n\t(version 7)\n\t(lib (name \"{}\") (type \"KiCad\") (uri \"${{KIPRJMOD}}/{LIBRARY_FILE}\") (options \"\") (descr \"pcbc: every symbol schematic.kicad_sch uses\"))\n)\n",
         net::LIB_NICK
     );
-    let project =
-        "{\n  \"meta\": {\n    \"filename\": \"schematic.kicad_pro\",\n    \"version\": 3\n  }\n}\n".to_string();
+    let project = format!(
+        "{{\n  \"meta\": {{\n    \"filename\": \"schematic.kicad_pro\",\n    \"version\": {}\n  }}\n}}\n",
+        pcbc_kicad::project::PROJECT_VERSION
+    );
     readability_facts(&readability, &board, &mut facts);
     let mut seen = BTreeSet::new();
     facts.retain(|f| seen.insert((f.code.clone(), f.message.clone(), f.at.clone())));

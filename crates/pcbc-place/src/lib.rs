@@ -327,7 +327,7 @@ pub fn project_text(design: &Design) -> String {
             "min_text_height": l.silk_text.value,
             "min_text_thickness": l.silk_line.value
         } } },
-        "meta": { "filename": "layout.kicad_pro", "version": 1 },
+        "meta": { "filename": "layout.kicad_pro", "version": pcbc_kicad::project::PROJECT_VERSION },
         "net_settings": { "classes": [ {
             "name": "Default",
             "clearance": l.clearance_min.value,

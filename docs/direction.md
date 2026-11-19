@@ -305,17 +305,29 @@ properties? is it a file that is generated from kicad schematic and we define pr
 - **The board is judged against the schematic** (KiCad's sheet-to-board parity in the arbiter) and against the physics
   file (§0.8's verdicts).
 
-- **pcbc stays a separate CLI, not a KiCad plugin** (owner: *"should this be a kicad plugin? or a seperate CLI tool?"*). Four
-  reasons:
-  - the model works through files and commands;
-  - the arbiter must judge a saved copy with rules regenerated from the physics file, never the editor's live state or
-    its loaded rules;
-  - the commit gate (`verify --baseline`) and CI need a command;
-  - `pcbc compile --write-rules` already puts the expressible rules into the project's `.kicad_dru`, so KiCad's own DRC
-    shows them live while editing.
-
-  A thin KiCad IPC-API plugin that reads verify's JSON (every finding carries its item uuid and place) and shows the
-  findings as markers is a later, optional viewer.
+- **pcbc is one engine with a KiCad plugin as its front end.** The owner asked *"should this be a kicad plugin? or a
+  seperate CLI tool?"*, then decided *"lets pivot to a plugin if possible, would be nice to have this integrated into
+  kicad"* (2026-11-18). What KiCad 10.0.6 allows sets the split (measured in `~/pcbc-wt/verify-scratch/plugin-question/`):
+  - **The engine cannot live in KiCad 10's plugin API.**
+    - The API's schematic side has no read command, so a plugin cannot see the circuit.
+    - It cannot run DRC, read DRC results, or read or write custom rules and severities.
+    - It works only with KiCad's GUI open and its API server switched on.
+    - KiCad 11 adds a headless API server, schematic reads and custom-rule access.
+  - **The engine is the `pcbc` binary over saved files.** The model, the commit gate (`verify --baseline`) and CI call it
+    as a command.
+  - **The plugin is a front end with no logic of its own, in the PCB editor.** "Verify physics" saves the board, runs the
+    same binary, and puts each finding on the board as a DRC marker. The marker carries the code, the measure against
+    its limit, and the source. It is stage P of the build, after verify moves to the physics file (§32.18).
+  - **It runs out of process** through the IPC API, so the licence rule (GPL tools only as separate processes) holds.
+  - **`pcbc compile --write-rules` does not show the physics in KiCad.** It writes only what KiCad can express into the
+    project's `.kicad_dru`: distances, lengths and net-class widths. It carries no path width at its current, no
+    topology, no loops and no Under. On the h2h buck, KiCad's DRC with the written rules passes the 0.5 mm SW neck that
+    verify fails against 0.781 mm. The markers are how the editor shows those findings.
+- **The physics inputs stay in the physics file.** KiCad has no field that means current, temperature rise, loop
+  inductance or a source.
+  - A directive label's fields reach neither netlist export nor the board, and a save reorders them.
+  - Part ratings could move to symbol fields later, since they survive every KiCad export, but pcbc would still judge
+    them.
 
 ### 0.5 Open items (2026-10-23)
 

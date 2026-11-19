@@ -1084,7 +1084,14 @@ fn write_rules_into(board: &Path, project: &Path, json: bool) -> ExitCode {
             }
         };
         facts.extend(pfacts);
-        let k = match pcbc_kicad::pcb::read(&p.board_text(), &p.pcb.name) {
+        let board = match p.board() {
+            Ok(b) => b,
+            Err(f) => {
+                facts.push(*f);
+                break 'write;
+            }
+        };
+        let k = match pcbc_kicad::pcb::read(&board.text(), &board.name) {
             Ok(k) => k,
             Err(f) => {
                 facts.push(*f);

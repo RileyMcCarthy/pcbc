@@ -1,56 +1,19 @@
-//! A KiCad project's files, as verify reads them (§25.9.1): `<stem>.kicad_pro`, `.kicad_pcb` and `.kicad_sch` (KiCad
-//! pairs them by stem), every sub-sheet reached through `(property "Sheetfile" …)` followed to closure, and
-//! `<stem>.kicad_dru` when present (read only to report drift). Nothing else is read: not `.kicad_prl`, the library
+//! A KiCad project's files, as pcbc reads them (§25.9.1, §32.6.3): `<stem>.kicad_pro` and `.kicad_sch` (KiCad pairs a
+//! project's files by stem), `.kicad_pcb` when the project has a board, every sub-sheet reached through its sheet file
+//! (`Sheetfile`, KiCad 6's `Sheet file`) followed to closure, and `<stem>.kicad_dru` when present (read only to report
+//! drift). The values are `pcbc_kicad::files`'s; this is the one walk of the filesystem that fills them. Nothing else is read: not `.kicad_prl`, the library
 //! tables, `*.pretty`, `*.kicad_sym`, 3D models, `fab/` or backups. KiCad 10 sheets embed their symbols and boards
 //! their footprints, so KiCad's DRC, ERC and parity need no library, and part parity replaces KiCad's library checks.
 //!
 //! Every file must lie inside the project's directory: a sheet path that leaves it, or a symlink whose target is
 //! outside it, is `project.outside` and is not read.
 
-use pcbc_model::{sha256, Fact, ReadLog};
+pub use pcbc_kicad::files::{KicadProject, ProjectFile};
+
+use pcbc_kicad::files::{sheet_file_of, under_project};
+use pcbc_model::{sha256, Fact};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-
-/// One file of the project: its path relative to the project's directory, its bytes and their sha-256.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProjectFile {
-    pub name: String,
-    pub bytes: Vec<u8>,
-    pub sha: String,
-}
-
-/// The files of one KiCad project.
-#[derive(Clone, Debug)]
-pub struct KicadProject {
-    pub dir: PathBuf,
-    pub stem: String,
-    pub pro: ProjectFile,
-    pub pcb: ProjectFile,
-    /// The root sheet.
-    pub sch: ProjectFile,
-    /// The sub-sheets, in the order they were reached (breadth first from the root, each sheet's own in file order).
-    pub sheets: Vec<ProjectFile>,
-    pub dru: Option<ProjectFile>,
-}
-
-impl KicadProject {
-    /// Every file read, in a fixed order: the project, the board, the sheets, the rules.
-    pub fn files(&self) -> Vec<&ProjectFile> {
-        let mut v = vec![&self.pro, &self.pcb, &self.sch];
-        v.extend(self.sheets.iter());
-        v.extend(self.dru.iter());
-        v
-    }
-
-    /// Each file read, as `project/<name>` → sha-256.
-    pub fn reads(&self) -> ReadLog {
-        self.files().into_iter().map(|f| (format!("project/{}", f.name), f.sha.clone())).collect()
-    }
-
-    pub fn board_text(&self) -> String {
-        String::from_utf8_lossy(&self.pcb.bytes).into_owned()
-    }
-}
 
 fn missing(what: String) -> Fact {
     Fact::error("project.missing", what)
@@ -119,34 +82,13 @@ fn sheet_files(sheet: &ProjectFile) -> Result<Vec<String>, Box<Fact>> {
     })?;
     Ok(tree
         .children("sheet")
-        .filter_map(|s| s.children("property").find(|p| p.arg(0) == Some("Sheetfile")).and_then(|p| p.arg(1)))
+        .filter_map(sheet_file_of)
         .map(str::to_string)
         .collect())
 }
 
-/// A path written in a sheet, relative to the project's directory, normalised (`.` and `..` resolved lexically); None
-/// when it is absolute or climbs above the directory.
-fn under_project(from: &str, written: &str) -> Option<String> {
-    let w = Path::new(written);
-    if w.is_absolute() {
-        return None;
-    }
-    let mut parts: Vec<String> = Path::new(from).parent().into_iter().flat_map(|p| p.iter()).map(|c| c.to_string_lossy().into_owned()).collect();
-    for c in w.components() {
-        match c {
-            std::path::Component::Normal(n) => parts.push(n.to_string_lossy().into_owned()),
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                parts.pop()?;
-            }
-            _ => return None,
-        }
-    }
-    Some(parts.join("/"))
-}
-
 /// The project at `at` (a directory, or its `.kicad_pro`): its files and the facts about them. `Err` holds the facts
-/// (at least one) when the project, its board or its root sheet cannot be read.
+/// (at least one) when the project or its root sheet cannot be read, or its board is there and cannot be.
 pub fn read(at: &Path) -> Result<(KicadProject, Vec<Fact>), Vec<Fact>> {
     let (dir, stem) = locate(at).map_err(|f| vec![*f])?;
     let root = dir.canonicalize().map_err(|e| vec![missing(format!("{}: {e}", dir.display()))])?;
@@ -171,7 +113,10 @@ pub fn read(at: &Path) -> Result<(KicadProject, Vec<Fact>), Vec<Fact>> {
             .items(others.iter().map(|s| s.to_string()))
         }))
     };
-    let (pro, pcb, sch) = (need("kicad_pro"), need("kicad_pcb"), need("kicad_sch"));
+    let (pro, sch) = (need("kicad_pro"), need("kicad_sch"));
+    // A project with no board at all reads without one; a board of another stem, or one that cannot be read, is a fact.
+    let has = |ext: &str| names.iter().any(|n| n.ends_with(&format!(".{ext}")));
+    let pcb = has("kicad_pcb").then(|| need("kicad_pcb")).transpose();
     let dru = names.contains(&format!("{stem}.kicad_dru")).then(|| need("kicad_dru"));
     let mut facts: Vec<Fact> = Vec::new();
     let dru = match dru {
@@ -365,6 +310,18 @@ mod tests {
         assert!(facts.is_empty());
         let names: Vec<&str> = p.files().iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["p.kicad_pro", "p.kicad_pcb", "p.kicad_sch"]);
+    }
+
+    /// A project before its layout has no board: it reads, and says so only when a board is asked for.
+    #[test]
+    fn a_project_without_a_board_reads() {
+        let ws = Workspace::new("proj-boardless").unwrap();
+        ws.write("p.kicad_pro", b"{}\n").unwrap();
+        ws.write("p.kicad_sch", SHEET.as_bytes()).unwrap();
+        let (p, facts) = read(ws.path()).unwrap();
+        assert!(facts.is_empty() && p.pcb.is_none(), "{facts:#?}");
+        assert_eq!(p.reads().keys().cloned().collect::<Vec<_>>(), ["project/p.kicad_pro", "project/p.kicad_sch"]);
+        assert_eq!(p.board().unwrap_err().code, "project.missing");
     }
 
     #[test]

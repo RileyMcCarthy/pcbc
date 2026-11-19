@@ -16,9 +16,10 @@ mod workspace;
 
 pub use workspace::Workspace;
 
+use pcbc_kicad::netlist::Netlist;
 use pcbc_model::Fact;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -167,9 +168,6 @@ pub struct KicadCli {
     pub timeout: Duration,
 }
 
-/// A net as KiCad reads it from a sheet: its name and its `(reference, pin)` nodes.
-pub type Netlist = BTreeMap<String, BTreeSet<(String, String)>>;
-
 /// One ERC finding, as KiCad reports it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ErcItem {
@@ -215,8 +213,7 @@ impl KicadCli {
         run(self.id(), &self.path, args, &sheet.files, outputs, self.timeout)
     }
 
-    /// The netlist KiCad reads from the sheet: net name (a root-sheet label's leading `/` dropped) → nodes. Power
-    /// and flag symbols (`#…` references) are not nodes.
+    /// The netlist KiCad reads from the sheet (`pcbc_kicad::netlist`).
     pub fn sch_netlist(&self, sheet: &SheetFiles<'_>) -> Result<Netlist, Box<Fact>> {
         let out = self.sheet_run(
             sheet,
@@ -228,7 +225,7 @@ impl KicadCli {
             .get("netlist.net")
             .map(|b| String::from_utf8_lossy(b).into_owned())
             .ok_or_else(|| failed(self.id(), format!("sch export netlist wrote nothing: {}", out.stderr.trim())))?;
-        parse_netlist(&text).map_err(|e| failed(self.id(), format!("netlist: {e}")))
+        pcbc_kicad::netlist::read(&text).map_err(|e| failed(self.id(), format!("netlist: {e}")))
     }
 
     /// KiCad's ERC of the sheet, every severity.
@@ -447,29 +444,6 @@ impl Runner for KicadCli {
     }
 }
 
-/// `(export … (nets (net (code) (name) (node (ref) (pin) …) …)))` → net name → nodes.
-pub fn parse_netlist(text: &str) -> Result<Netlist, String> {
-    let tree = pcbc_kicad::parse(text).map_err(|e| e.to_string())?;
-    let nets = tree.child("nets").ok_or("no (nets …)")?;
-    let mut out = Netlist::new();
-    for net in nets.children("net") {
-        let name = net.child("name").and_then(|n| n.arg(0)).unwrap_or_default();
-        let name = name.strip_prefix('/').unwrap_or(name).to_string();
-        let nodes: BTreeSet<(String, String)> = net
-            .children("node")
-            .filter_map(|nd| {
-                let r = nd.child("ref")?.arg(0)?.to_string();
-                let p = nd.child("pin")?.arg(0)?.to_string();
-                (!r.starts_with('#')).then_some((r, p))
-            })
-            .collect();
-        if !nodes.is_empty() {
-            out.insert(name, nodes);
-        }
-    }
-    Ok(out)
-}
-
 /// KiCad's JSON ERC report → its findings.
 pub fn parse_erc(bytes: &[u8]) -> Result<Vec<ErcItem>, String> {
     let doc: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
@@ -503,18 +477,6 @@ pub fn parse_erc(bytes: &[u8]) -> Result<Vec<ErcItem>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_netlist_reads_nets_and_drops_power_symbols() {
-        let text = r##"(export (version "E") (nets
-            (net (code "1") (name "/EN") (class "Default") (node (ref "R1") (pin "2") (pintype "passive")) (node (ref "U1") (pin "3")))
-            (net (code "2") (name "GND") (node (ref "#PWR01") (pin "1")) (node (ref "C1") (pin "2")))
-            (net (code "3") (name "unconnected-(U1-NC-Pad4)") (node (ref "U1") (pin "4")))))"##;
-        let n = parse_netlist(text).unwrap();
-        assert_eq!(n["EN"].len(), 2);
-        assert_eq!(n["GND"], BTreeSet::from([("C1".to_string(), "2".to_string())]));
-        assert!(n.contains_key("unconnected-(U1-NC-Pad4)"));
-    }
 
     #[test]
     fn an_erc_report_reads_each_finding() {

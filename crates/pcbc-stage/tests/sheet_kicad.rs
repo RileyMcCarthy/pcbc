@@ -6,6 +6,7 @@
 mod common;
 
 use common::{boxed_pin_board, draw, example, rc_board};
+use std::collections::{BTreeMap, BTreeSet};
 
 fn cli() -> Option<pcbc_ext::KicadCli> {
     match pcbc_ext::KicadCli::find() {
@@ -159,25 +160,13 @@ fn pcbcs_project_files_are_in_the_format_kicad_saves() {
 
 /// KiCad's own reading of a sheet: each net by the name KiCad writes (no `/` dropped), its pads; power and flag symbols
 /// (`#…`) are not pads.
-fn kicad_nets(cli: &pcbc_ext::KicadCli, files: &[(String, Vec<u8>)], sheet: &str) -> pcbc_ext::Netlist {
+fn kicad_nets(cli: &pcbc_ext::KicadCli, files: &[(String, Vec<u8>)], sheet: &str) -> BTreeMap<String, BTreeSet<(String, String)>> {
     let ws = pcbc_ext::Workspace::new("emitted").unwrap();
     for (n, b) in files {
         ws.write(n, b).unwrap();
     }
     let text = String::from_utf8(cli.netlist_in(&ws, sheet).unwrap().bytes).unwrap();
-    let tree = pcbc_kicad::parse(&text).unwrap();
-    let mut out = pcbc_ext::Netlist::new();
-    for net in tree.child("nets").unwrap().children("net") {
-        let pads: std::collections::BTreeSet<(String, String)> = net
-            .children("node")
-            .map(|n| (n.child("ref").unwrap().arg(0).unwrap().to_string(), n.child("pin").unwrap().arg(0).unwrap().to_string()))
-            .filter(|(r, _)| !r.starts_with('#'))
-            .collect();
-        if !pads.is_empty() {
-            out.insert(net.child("name").unwrap().arg(0).unwrap().to_string(), pads);
-        }
-    }
-    out
+    pcbc_kicad::netlist::read(&text).unwrap().nodes_by_name()
 }
 
 /// The six projects, each read by KiCad as committed: its sheet's netlist is its board.star's, net for net by name and

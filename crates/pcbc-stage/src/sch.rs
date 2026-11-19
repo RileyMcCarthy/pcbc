@@ -2,11 +2,11 @@
 //! (netlist, ERC, its own drawing's text boxes for the readability score, docs/rust-architecture.md §15.4), and its
 //! files replaced whole. The command line prints what `run` returns; the tests judge a sheet with `judge`.
 
-use pcbc_ext::{ErcItem, Input, KicadCli, Netlist, Runner, SheetFiles, ToolVersion};
+use pcbc_ext::{ErcItem, Input, KicadCli, Runner, SheetFiles, ToolVersion};
 use pcbc_model::{Fact, Stamp};
 use pcbc_sch::Readability;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// What the sheet stage is asked to do.
@@ -23,6 +23,10 @@ impl Options {
     }
 }
 
+/// A sheet's nets as the stage compares them with the board's: net name (a root-sheet label's leading `/` dropped) →
+/// its `(reference, pin)` nodes, power and flag symbols left out.
+pub type Netlist = BTreeMap<String, BTreeSet<(String, String)>>;
+
 /// What judges a drawn sheet: KiCad, or a stand-in in a test.
 pub trait SheetJudge {
     fn tool(&self) -> Result<ToolVersion, Box<Fact>>;
@@ -36,7 +40,7 @@ impl SheetJudge for KicadCli {
         self.version()
     }
     fn netlist(&self, files: &SheetFiles<'_>) -> Result<Netlist, Box<Fact>> {
-        self.sch_netlist(files)
+        Ok(self.sch_netlist(files)?.nodes_by_name().into_iter().map(|(n, nodes)| (n.strip_prefix('/').map(str::to_string).unwrap_or(n), nodes)).collect())
     }
     fn erc(&self, files: &SheetFiles<'_>) -> Result<Vec<ErcItem>, Box<Fact>> {
         self.sch_erc(files)

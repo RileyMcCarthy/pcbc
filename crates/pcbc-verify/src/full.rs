@@ -11,7 +11,7 @@ use crate::kicad::{self, Counts, FillRecord};
 use crate::project as owned;
 use crate::rules::{self, RulesFor};
 use crate::verdicts::Fill;
-use pcbc_ext::project::KicadProject;
+use pcbc_kicad::files::KicadProject;
 use pcbc_judge::judge::CELL;
 use pcbc_judge::numbers::Numbers;
 use pcbc_judge::read::Read;
@@ -409,7 +409,14 @@ fn steps(board: &Path, project: &Path, judged_by: &Judged<'_>, opts: &Options, t
     facts.extend(pfacts);
     out.reads.extend(p.reads());
     out.project = p.pro.name.clone();
-    let k = match pcbc_kicad::pcb::read(&p.board_text(), &p.pcb.name) {
+    let board = match p.board() {
+        Ok(b) => b,
+        Err(f) => {
+            facts.push(*f);
+            return out;
+        }
+    };
+    let k = match pcbc_kicad::pcb::read(&board.text(), &board.name) {
         Ok(k) => k,
         Err(f) => {
             facts.push(*f);
@@ -437,7 +444,7 @@ fn steps(board: &Path, project: &Path, judged_by: &Judged<'_>, opts: &Options, t
     let project_rules = rules::text(&rules::compiled(spec, &canary, &namer, RulesFor::Project));
     let dru_name = format!("{}.kicad_dru", p.stem);
     facts.extend(rules::drift(p.dru.as_ref().map(|d| String::from_utf8_lossy(&d.bytes).into_owned()).as_deref(), &project_rules, &dru_name));
-    facts.extend(setup(&spec.design, &k, &p.pcb.name));
+    facts.extend(setup(&spec.design, &k, &board.name));
     facts.extend(local_clearances(&spec.numbers, &k));
     timing.insert("fast".into(), ms(t));
     let saved = |facts: &mut Vec<Fact>, timing: &mut BTreeMap<String, f64>| {
@@ -611,21 +618,21 @@ fn run_copy(
     namer: &dyn Fn(&str) -> String,
     canary: &str,
 ) -> Result<(Run, ArbiterRecord), Box<Fact>> {
+    let pcb = p.board()?;
     let mut rec = ArbiterRecord { stem: p.stem.clone(), ..Default::default() };
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     let groups = copy::groups(j, r, k, &p.stem);
-    let text = p.board_text();
-    let board = copy::board(&text, k, &groups)
-        .map_err(|e| Box::new(Fact::error("ext.failed", format!("the run copy of {}: {e}", p.pcb.name))))?;
+    let board = copy::board(&pcb.text(), k, &groups)
+        .map_err(|e| Box::new(Fact::error("ext.failed", format!("the run copy of {}: {e}", pcb.name))))?;
     let members: usize = groups.iter().map(|g| g.members.len()).sum();
     rec.groups = groups.iter().map(|g| g.name.clone()).collect();
     rec.files.push(copy::record(
-        &p.pcb.name,
-        Some(&p.pcb.bytes),
+        &pcb.name,
+        Some(&pcb.bytes),
         board.as_bytes(),
         vec![format!("groups removed: {}", k.groups.len()), format!("groups added: {} ({members} members)", groups.len())],
     ));
-    files.push((p.pcb.name.clone(), board.into_bytes()));
+    files.push((pcb.name.clone(), board.into_bytes()));
     let owned_keys = owned::compiled(&spec.design, &spec.numbers, namer);
     let (pro, replaced) = owned::merge(&String::from_utf8_lossy(&p.pro.bytes), &owned_keys)
         .map_err(|e| Box::new(Fact::error("kicad.malformed", format!("{}: {e}", p.pro.name)).items([p.pro.name.clone()])))?;
@@ -670,7 +677,7 @@ fn read_back(
         }
     }
     if let Ok(n) = &a.netlist {
-        if let Err(e) = pcbc_ext::parse_netlist(&String::from_utf8_lossy(&n.bytes)) {
+        if let Err(e) = pcbc_kicad::netlist::read(&String::from_utf8_lossy(&n.bytes)) {
             facts.push(Fact::error("ext.failed", format!("kicad-cli's netlist does not read: {e}")));
         }
     }

@@ -214,7 +214,7 @@ fn scene(board: &Board, prims: &[Prim], members: &BTreeMap<String, Vec<String>>)
                 let lib = &board.libs[li];
                 let o = orient_of(s);
                 let value = s.fields.iter().find(|f| f.name == "Value").map(|f| f.value.clone()).unwrap_or_default();
-                if lib.def.power {
+                if lib.def.power.is_some() {
                     let flag = li == board.flag_lib;
                     let ground = li == board.ground_lib;
                     // Where it points from its rotation.

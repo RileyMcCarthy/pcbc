@@ -54,6 +54,23 @@ pub struct SymbolPin {
     pub length: f64,
     /// `(hide yes)` on the pin: KiCad draws nothing, the pin still connects.
     pub hidden: bool,
+    /// The other functions a placed symbol may choose for the pin (`(alternate "SDA" open_collector line)`).
+    pub alternates: Vec<PinAlternate>,
+}
+
+/// An alternate function of a pin: its name and its electrical type.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PinAlternate {
+    pub name: String,
+    pub etype: String,
+}
+
+/// Where a power symbol's net reaches: `(power)` names a global net, `(power local)` a net of its sheet instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerScope {
+    Global,
+    Local,
 }
 
 /// What one unit draws (its own sub-symbols with the shared unit 0, body style 1).
@@ -86,8 +103,8 @@ pub struct SymbolDef {
     /// The main symbol, as an S-expression text (`(symbol "NAME" …)`), every unit and body style: what the sheet's
     /// library and the project library carry.
     pub text: String,
-    /// `(power)`: a power symbol (its Value names the net it joins).
-    pub power: bool,
+    /// `(power)` or `(power local)`: a power symbol, whose Value names the net its power input joins.
+    pub power: Option<PowerScope>,
     pub units: Vec<SymbolUnit>,
     /// Pin names hidden (`(pin_names (hide yes))`).
     pub pin_names_hidden: bool,

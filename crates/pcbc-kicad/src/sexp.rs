@@ -207,19 +207,30 @@ impl Sexp {
 
 /// Parse one top-level expression (a KiCad file is one list).
 pub fn parse(text: &str) -> Result<Sexp, SexpError> {
-    let mut p = Parser { chars: text.chars().peekable(), line: 1 };
+    parse_lined(text).map(|(s, _)| s)
+}
+
+/// `parse`, and the 1-based line each list item of the top-level list starts on, in the order the list holds them:
+/// for a reader that needs the place of a file's top-level objects and not of every list (`spans`).
+pub fn parse_lined(text: &str) -> Result<(Sexp, Vec<u32>), SexpError> {
+    let mut p = Parser { text, bytes: text.as_bytes(), i: 0, line: 1, item_lines: Vec::new() };
     p.skip_ws();
     let out = p.expr()?;
     p.skip_ws();
-    if p.chars.peek().is_some() {
+    if p.i < p.bytes.len() {
         return Err(p.err("text after the closing parenthesis"));
     }
-    Ok(out)
+    Ok((out, p.item_lines))
 }
 
+/// A scan over the text's bytes. It stops only at ASCII delimiters, so every slice it takes is on a character
+/// boundary; a character outside ASCII is decoded only to ask whether it is white space (as `char::is_whitespace`).
 struct Parser<'a> {
-    chars: std::iter::Peekable<std::str::Chars<'a>>,
+    text: &'a str,
+    bytes: &'a [u8],
+    i: usize,
     line: u32,
+    item_lines: Vec<u32>,
 }
 
 impl Parser<'_> {
@@ -227,17 +238,27 @@ impl Parser<'_> {
         SexpError { line: self.line, message: message.to_string() }
     }
 
-    fn bump(&mut self) -> Option<char> {
-        let c = self.chars.next();
-        if c == Some('\n') {
-            self.line += 1;
-        }
-        c
+    /// The character at the scan and its length in bytes.
+    fn char_at(&self) -> Option<(char, usize)> {
+        let c = self.text[self.i..].chars().next()?;
+        Some((c, c.len_utf8()))
     }
 
     fn skip_ws(&mut self) {
-        while matches!(self.chars.peek(), Some(c) if c.is_whitespace()) {
-            self.bump();
+        while let Some(&b) = self.bytes.get(self.i) {
+            match b {
+                b'\n' => self.line += 1,
+                b' ' | b'\t' | b'\r' | 0x0b | 0x0c => {}
+                0x80.. => match self.char_at() {
+                    Some((c, n)) if c.is_whitespace() => {
+                        self.i += n;
+                        continue;
+                    }
+                    _ => return,
+                },
+                _ => return,
+            }
+            self.i += 1;
         }
     }
 
@@ -246,7 +267,7 @@ impl Parser<'_> {
         let mut open: Vec<Vec<Sexp>> = Vec::new();
         loop {
             self.skip_ws();
-            let item = match self.chars.peek() {
+            let item = match self.bytes.get(self.i) {
                 None => {
                     return Err(self.err(if open.is_empty() {
                         "unexpected end of file"
@@ -254,20 +275,23 @@ impl Parser<'_> {
                         "unclosed parenthesis"
                     }))
                 }
-                Some('(') => {
-                    self.bump();
+                Some(b'(') => {
+                    self.i += 1;
+                    if open.len() == 1 {
+                        self.item_lines.push(self.line);
+                    }
                     if open.len() >= MAX_DEPTH {
                         return Err(self.err(&format!("lists nested deeper than {MAX_DEPTH}")));
                     }
                     open.push(Vec::new());
                     continue;
                 }
-                Some(')') => {
+                Some(b')') => {
                     let Some(items) = open.pop() else { return Err(self.err("unexpected ')'")) };
-                    self.bump();
+                    self.i += 1;
                     Sexp::List(items)
                 }
-                Some('"') => self.string()?,
+                Some(b'"') => self.string()?,
                 Some(_) => self.atom(),
             };
             match open.last_mut() {
@@ -277,34 +301,69 @@ impl Parser<'_> {
         }
     }
 
+    /// A quoted string, its escapes read: `\n` and `\t` are a line break and a tab, `\` before any other character
+    /// is that character.
     fn string(&mut self) -> Result<Sexp, SexpError> {
-        self.bump();
+        self.i += 1;
         let mut s = String::new();
         loop {
-            match self.bump() {
+            let start = self.i;
+            while let Some(&b) = self.bytes.get(self.i) {
+                if b == b'"' || b == b'\\' {
+                    break;
+                }
+                if b == b'\n' {
+                    self.line += 1;
+                }
+                self.i += 1;
+            }
+            s.push_str(&self.text[start..self.i]);
+            match self.bytes.get(self.i) {
                 None => return Err(self.err("unclosed string")),
-                Some('"') => return Ok(Sexp::Str(s)),
-                Some('\\') => match self.bump() {
-                    Some('n') => s.push('\n'),
-                    Some('t') => s.push('\t'),
-                    Some(c) => s.push(c),
-                    None => return Err(self.err("unclosed string")),
-                },
-                Some(c) => s.push(c),
+                Some(b'"') => {
+                    self.i += 1;
+                    return Ok(Sexp::Str(s));
+                }
+                Some(_) => {
+                    self.i += 1;
+                    let Some((c, n)) = self.char_at() else { return Err(self.err("unclosed string")) };
+                    self.i += n;
+                    match c {
+                        'n' => s.push('\n'),
+                        't' => s.push('\t'),
+                        c => {
+                            if c == '\n' {
+                                self.line += 1;
+                            }
+                            s.push(c);
+                        }
+                    }
+                }
             }
         }
     }
 
     fn atom(&mut self) -> Sexp {
-        let mut s = String::new();
-        while let Some(&c) = self.chars.peek() {
-            if c.is_whitespace() || c == '(' || c == ')' || c == '"' {
+        let start = self.i;
+        while let Some(&b) = self.bytes.get(self.i) {
+            if b == b'(' || b == b')' || b == b'"' {
                 break;
             }
-            s.push(c);
-            self.bump();
+            let n = if b < 0x80 {
+                if (b as char).is_whitespace() {
+                    break;
+                }
+                1
+            } else {
+                match self.char_at() {
+                    Some((c, _)) if c.is_whitespace() => break,
+                    Some((_, n)) => n,
+                    None => break,
+                }
+            };
+            self.i += n;
         }
-        Sexp::Atom(s)
+        Sexp::Atom(self.text[start..self.i].to_string())
     }
 }
 
@@ -374,6 +433,25 @@ const MAX_DEPTH: usize = 1_000;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn item_lines_are_the_lines_of_the_top_level_lists() {
+        // A string holding a parenthesis, an escaped quote and a line break, then a nested list.
+        let text = "(kicad_sch (version 1)\n  (a \"(no \\\" list\n\")\n  (b (c)))\n";
+        let (tree, lines) = parse_lined(text).unwrap();
+        assert_eq!(tree.items().iter().filter(|c| matches!(c, Sexp::List(_))).count(), 3);
+        assert_eq!(lines, [1, 2, 4]);
+    }
+
+    /// White space is `char::is_whitespace`, a no-break space too; any other character is part of an atom; a line
+    /// break inside a string or an escape counts for an error's line.
+    #[test]
+    fn atoms_and_strings_outside_ascii() {
+        let s = parse("(a\u{a0}b \u{3a9}\u{b5} \"x\\\u{e9}\\ny\")").unwrap();
+        assert_eq!(s.items(), [Sexp::Atom("a".into()), Sexp::Atom("b".into()), Sexp::Atom("\u{3a9}\u{b5}".into()), Sexp::Str("x\u{e9}\ny".into())]);
+        assert_eq!(parse("(a \"x\ny\\\nz").unwrap_err(), SexpError { line: 3, message: "unclosed string".into() });
+        assert_eq!(parse("(a)\n b").unwrap_err().message, "text after the closing parenthesis");
+    }
 
     #[test]
     fn reads_lists_atoms_and_strings() {

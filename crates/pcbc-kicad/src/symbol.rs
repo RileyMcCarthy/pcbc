@@ -2,7 +2,7 @@
 //! sheet draws it (`read_symbol_def`): each unit's pins and graphics in the library frame, its fields, and its text.
 
 use crate::sexp::{parse, Sexp};
-use pcbc_model::{Bounds, Pin, SymbolDef, SymbolField, SymbolPin, SymbolUnit};
+use pcbc_model::{Bounds, Pin, PinAlternate, PowerScope, SymbolDef, SymbolField, SymbolPin, SymbolUnit};
 use std::fmt;
 
 #[derive(Debug)]
@@ -95,67 +95,27 @@ fn add_pin(pin: &Sexp, unit: u32, pins: &mut Vec<Pin>, split: &mut Vec<String>) 
 
 /// The first symbol of a library file as the sheet draws it: every unit's pins (shared unit-0 pins on each), the box
 /// of its graphics, its fields and its text. A symbol that `extends` another is refused: its drawing is in a file pcbc
-/// did not read.
+/// did not read. A part's symbol with no pin is refused too, unless it is a power symbol.
 pub fn read_symbol_def(text: &str) -> Result<SymbolDef, SymbolError> {
     let lib = parse(text).map_err(|e| SymbolError(format!("not an S-expression: {e}")))?;
     if lib.head() != Some("kicad_symbol_lib") {
         return Err(SymbolError("not a kicad_symbol_lib".into()));
     }
     let main = lib.child("symbol").ok_or_else(|| SymbolError("no symbol in the library".into()))?;
-    symbol_def(main)
+    let def = symbol_def(main)?;
+    if def.units.iter().all(|u| u.pins.is_empty()) && def.power.is_none() {
+        return Err(SymbolError(format!("symbol {:?} has no pins", def.name)));
+    }
+    Ok(def)
 }
 
-/// One `(symbol …)` node as the sheet draws it.
+/// One `(symbol …)` node as the sheet draws it (a library file's, or a sheet's `lib_symbols` entry).
 pub fn symbol_def(main: &Sexp) -> Result<SymbolDef, SymbolError> {
     let name = main.arg(0).unwrap_or_default().to_string();
     if main.child("extends").is_some() {
         return Err(SymbolError(format!("symbol {name:?} extends another symbol, whose drawing is not in this file")));
     }
-    // Sub-symbols NAME_<unit>_<style>: unit 0 is drawn on every unit, style 0 in both body styles; style 2 (De Morgan)
-    // is not drawn.
-    let mut subs: Vec<(u32, u32, &Sexp)> = Vec::new();
-    for child in main.children("symbol") {
-        let sub = child.arg(0).unwrap_or_default();
-        let tail = sub.strip_prefix(name.as_str()).and_then(|r| r.strip_prefix('_')).unwrap_or(sub);
-        let mut parts = tail.rsplitn(2, '_');
-        let style = parts.next().and_then(|s| s.parse().ok());
-        let unit = parts.next().and_then(|s| s.rsplit('_').next()).and_then(|s| s.parse().ok());
-        if let (Some(u), Some(s)) = (unit, style) {
-            subs.push((u, s, child));
-        }
-    }
-    let count = subs.iter().map(|(u, _, _)| *u).max().unwrap_or(0).max(1);
-    let mut units = Vec::new();
-    for unit in 1..=count {
-        let mut pins: Vec<SymbolPin> = Vec::new();
-        let mut graphics: Option<Bounds> = None;
-        for (u, s, node) in &subs {
-            if (*u != 0 && *u != unit) || *s > 1 {
-                continue;
-            }
-            for item in node.items() {
-                match item.head() {
-                    Some("pin") => {
-                        if let Some(p) = symbol_pin(item) {
-                            if !pins.iter().any(|q| q.number == p.number) {
-                                pins.push(p);
-                            }
-                        }
-                    }
-                    Some(_) => {
-                        if let Some(b) = graphic_bounds(item) {
-                            graphics = Some(graphics.map_or(b, |g| g.union(b)));
-                        }
-                    }
-                    None => {}
-                }
-            }
-        }
-        units.push(SymbolUnit { unit, pins, graphics });
-    }
-    if units.iter().all(|u| u.pins.is_empty()) && main.child("power").is_none() {
-        return Err(SymbolError(format!("symbol {name:?} has no pins")));
-    }
+    let units = symbol_units(main);
     let hidden = |node: Option<&Sexp>| {
         node.is_some_and(|n| {
             n.items().iter().any(|i| i.text() == Some("hide"))
@@ -198,13 +158,67 @@ pub fn symbol_def(main: &Sexp) -> Result<SymbolDef, SymbolError> {
     Ok(SymbolDef {
         name: name.clone(),
         text: main.pretty(0),
-        power: main.child("power").is_some(),
+        power: power_scope(main),
         units,
         pin_names_hidden: hidden(pin_names),
         pin_name_offset,
         pin_numbers_hidden: hidden(main.child("pin_numbers")),
         fields,
     })
+}
+
+/// What each unit of a `(symbol …)` draws: its pins (the shared unit 0's on each) and the box of its graphics, body
+/// style 1. A symbol that `extends` another draws nothing here: its drawing is in the symbol it extends.
+pub fn symbol_units(main: &Sexp) -> Vec<SymbolUnit> {
+    let name = main.arg(0).unwrap_or_default();
+    // Sub-symbols NAME_<unit>_<style>: unit 0 is drawn on every unit, style 0 in both body styles; style 2 (De Morgan)
+    // is not drawn.
+    let mut subs: Vec<(u32, u32, &Sexp)> = Vec::new();
+    for child in main.children("symbol") {
+        let sub = child.arg(0).unwrap_or_default();
+        let tail = sub.strip_prefix(name).and_then(|r| r.strip_prefix('_')).unwrap_or(sub);
+        let mut parts = tail.rsplitn(2, '_');
+        let style = parts.next().and_then(|s| s.parse().ok());
+        let unit = parts.next().and_then(|s| s.rsplit('_').next()).and_then(|s| s.parse().ok());
+        if let (Some(u), Some(s)) = (unit, style) {
+            subs.push((u, s, child));
+        }
+    }
+    let count = subs.iter().map(|(u, _, _)| *u).max().unwrap_or(0).max(1);
+    let mut units = Vec::new();
+    for unit in 1..=count {
+        let mut pins: Vec<SymbolPin> = Vec::new();
+        let mut graphics: Option<Bounds> = None;
+        for (u, s, node) in &subs {
+            if (*u != 0 && *u != unit) || *s > 1 {
+                continue;
+            }
+            for item in node.items() {
+                match item.head() {
+                    Some("pin") => {
+                        if let Some(p) = symbol_pin(item) {
+                            if !pins.iter().any(|q| q.number == p.number) {
+                                pins.push(p);
+                            }
+                        }
+                    }
+                    Some(_) => {
+                        if let Some(b) = graphic_bounds(item) {
+                            graphics = Some(graphics.map_or(b, |g| g.union(b)));
+                        }
+                    }
+                    None => {}
+                }
+            }
+        }
+        units.push(SymbolUnit { unit, pins, graphics });
+    }
+    units
+}
+
+/// `(power)` names a global net, `(power local)` one of its sheet instance; None for any other symbol.
+pub fn power_scope(main: &Sexp) -> Option<PowerScope> {
+    main.child("power").map(|p| if p.arg(0) == Some("local") { PowerScope::Local } else { PowerScope::Global })
 }
 
 fn symbol_pin(pin: &Sexp) -> Option<SymbolPin> {
@@ -222,6 +236,10 @@ fn symbol_pin(pin: &Sexp) -> Option<SymbolPin> {
         angle,
         length: pin.child("length").and_then(|l| l.items().get(1)).and_then(Sexp::number).unwrap_or(2.54),
         hidden,
+        alternates: pin
+            .children("alternate")
+            .filter_map(|a| Some(PinAlternate { name: a.arg(0)?.to_string(), etype: a.arg(1)?.to_string() }))
+            .collect(),
     })
 }
 
@@ -344,6 +362,28 @@ mod tests {
         assert_eq!(u.pins[0].angle, 270);
         assert!(def.field("Footprint").unwrap().hidden && !def.field("Reference").unwrap().hidden);
         assert_eq!(def.field("Reference").unwrap().angle, 90.0);
+    }
+
+    #[test]
+    fn a_symbol_def_reads_its_power_scope_and_pin_alternates() {
+        let def = |text: &str| symbol_def(&crate::parse(text).unwrap()).unwrap();
+        let pin = r#"(symbol "P_1_1" (pin power_in line (at 0 0 270) (length 0) (hide yes) (name "P") (number "1")))"#;
+        assert_eq!(def(&format!(r#"(symbol "P" (power) {pin})"#)).power, Some(PowerScope::Global));
+        assert_eq!(def(&format!(r#"(symbol "P" (power local) {pin})"#)).power, Some(PowerScope::Local));
+        assert_eq!(def(&format!(r#"(symbol "P" {pin})"#)).power, None);
+        let io = def(r#"(symbol "IO" (symbol "IO_1_1" (pin bidirectional line (at 0 0 0) (name "GPIO0") (number "1")
+            (alternate "SDA" open_collector line) (alternate "TX" output line))))"#);
+        let alts: Vec<(&str, &str)> = io.units[0].pins[0].alternates.iter().map(|a| (a.name.as_str(), a.etype.as_str())).collect();
+        assert_eq!(alts, [("SDA", "open_collector"), ("TX", "output")]);
+    }
+
+    /// A sheet's mounting hole draws no pin: its library entry is read; a part's symbol file with no pin is refused.
+    #[test]
+    fn a_pinless_symbol_reads_and_a_pinless_part_symbol_does_not() {
+        let hole = r#"(symbol "H" (symbol "H_0_1" (circle (center 0 0) (radius 1.27))))"#;
+        let d = symbol_def(&crate::parse(hole).unwrap()).unwrap();
+        assert!(d.units.iter().all(|u| u.pins.is_empty()));
+        assert!(read_symbol_def(&format!("(kicad_symbol_lib {hole})")).unwrap_err().0.contains("has no pins"));
     }
 
     #[test]

@@ -328,6 +328,13 @@ properties? is it a file that is generated from kicad schematic and we define pr
   - A directive label's fields reach neither netlist export nor the board, and a save reorders them.
   - Part ratings could move to symbol fields later, since they survive every KiCad export, but pcbc would still judge
     them.
+- **pcbc is a physics validation tool, and nothing else** (owner, 2026-11-18: *"cut them"*). The model draws, places,
+  routes and makes the fab package in KiCad.
+  - pcbc states the physics, proves the parts, compiles what KiCad can check into KiCad's rules, and judges the rest.
+  - `place --draft` and `pcbc fab` are cut from the plan (§32 stage M7). pcbc checks a fab package; it does not make
+    one.
+  - The owner also asked how far the physics inputs and checks can live inside KiCad: *"can we make a custom page for
+    setting physical values per net or route and then custom scripts to validate it"*. That design is §34.
 
 ### 0.5 Open items (2026-10-23)
 

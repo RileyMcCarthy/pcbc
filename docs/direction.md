@@ -335,6 +335,17 @@ properties? is it a file that is generated from kicad schematic and we define pr
     one.
   - The owner also asked how far the physics inputs and checks can live inside KiCad: *"can we make a custom page for
     setting physical values per net or route and then custom scripts to validate it"*. That design is §34.
+- **The circuit comes from KiCad's own netlist, not from pcbc reading the schematic** (owner, 2026-11-18: *"does kicad
+  have a good way of getting the info we need without reading schematic directly?"*, then *"switch"*).
+  - `kicad-cli sch export netlist` gives every part (value, footprint, fields, DNP and BOM flags), every net (name, net
+    class) and every pin (number, type, no-connect flag), by KiCad's own connection rules. On KiCad 11 the same comes
+    from the API (`GetSchematicNetlist`).
+  - pcbc caches the export by the content of the project's files and re-exports only when they change: 0.4-1.0 s per
+    schematic edit, nothing on a board edit.
+  - pcbc's own `.kicad_sch` reader goes. Its reasons were speed and a fast mode without KiCad, and KiCad is now always
+    there.
+  - Two facts follow from KiCad's view: a part marked not on board is absent from the circuit, and `PWR_FLAG` is not
+    evidence for `spec init`.
 
 ### 0.5 Open items (2026-10-23)
 

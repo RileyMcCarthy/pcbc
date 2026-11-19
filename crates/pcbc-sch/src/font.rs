@@ -173,9 +173,11 @@ pub fn field_box(text: &str, at: Pt, just: HJust, vertical: bool) -> Rect {
 /// (0.375) times the text size (KiCad 10 `SCH_LABEL_BASE::GetLabelBoxExpansion`, `DEFAULT_LABEL_SIZE_RATIO`).
 pub const LABEL_MARGIN: f64 = 0.375 * SIZE;
 
-/// A global label's outline (shape passive, KiCad 10 `SCH_GLOBALLABEL::CreateGraphicShape`): from the anchor toward
-/// `runs`, the text's width and a margin each side long; centred on the anchor's line, the text's size and a margin
-/// each side deep.
+/// A global label's box (shape passive): from the anchor toward `runs`, the text's width and a margin each side long;
+/// centred on the anchor's line, the text's size and a margin each side deep. KiCad draws its outline (KiCad 10
+/// `SCH_GLOBALLABEL::CreateGraphicShape`) round this box grown on its three free sides by the text's pen (an eighth of
+/// its size) and 3 of its 100 nm units, 0.159 mm at 1.27 mm, so the outlines of labels on pins 2.54 mm apart touch, as
+/// KiCad draws them on any symbol of that pitch; what the layout keeps clear is the text and its margin.
 pub fn label_box(text: &str, at: Pt, runs: Side) -> Rect {
     let len = width(text) + 2.0 * LABEL_MARGIN;
     let half = SIZE / 2.0 + LABEL_MARGIN;
@@ -211,5 +213,18 @@ mod tests {
         let b = label_box("EN", (10.0, 10.0), Side::Top);
         assert_eq!((b.x0, b.x1, b.y1), (10.0 - 1.11125, 10.0 + 1.11125, 10.0));
         assert!(b.y0 < 10.0);
+    }
+
+    #[test]
+    fn kicads_label_outline_is_the_box_grown_by_the_texts_pen() {
+        // KiCad 10.0.6's SVG of given/buck's sheet draws SW's outline (anchor (99.06, 38.1), running left) from x 95.065
+        // to 99.06 and y 36.8296 to 39.3704. Deep: the box and 1.27 / 8 + 0.0003 mm each side, to the 100 nm KiCad
+        // rounds the margin and the pen to. Long: the box and about 0.18 mm, the pen and KiCad's text box past the
+        // glyphs' advance.
+        let b = label_box("SW", (99.06, 38.1), Side::Left);
+        let pen = 1.27 / 8.0 + 0.0003;
+        assert_eq!(b.x1, 99.06);
+        assert!((b.y0 - 36.8296 - pen).abs() < 2e-4 && (39.3704 - b.y1 - pen).abs() < 2e-4, "{b:?}");
+        assert!((b.x0 - 95.065 - 0.18).abs() < 0.01, "{b:?}");
     }
 }

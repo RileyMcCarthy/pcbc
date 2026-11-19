@@ -161,6 +161,16 @@ pub fn rc_board(stages: usize) -> (Scratch, PathBuf) {
 /// point, all but one hidden): VBUS on numbers 1 and 2 at one end, GND on 3 and 4 at another; and a resistor from VBUS
 /// to GND beside it.
 pub fn stacked_pin_board() -> (Scratch, PathBuf) {
+    stacked_board("VBUS", "VBUS=VBUS, GND=GND")
+}
+
+/// The same connector with pin 2, stacked under VBUS's pin 1, named SENSE and bound to GND: one point of the symbol on
+/// two of the board's nets.
+pub fn stacked_split_board() -> (Scratch, PathBuf) {
+    stacked_board("SENSE", "VBUS=VBUS, SENSE=GND, GND=GND")
+}
+
+fn stacked_board(under_vbus: &str, binding: &str) -> (Scratch, PathBuf) {
     let s = Scratch::new("stacked");
     let d = s.0.join("components/Test/STK");
     std::fs::create_dir_all(&d).unwrap();
@@ -173,7 +183,7 @@ pub fn stacked_pin_board() -> (Scratch, PathBuf) {
     let sym = format!(
         "(kicad_symbol_lib (version 20251024) (generator \"pcbc-test\")\n (symbol \"STK\" (in_bom yes) (on_board yes)\n  (property \"Reference\" \"J\" (at 0 0 0) (effects (font (size 1.27 1.27))))\n  (property \"Value\" \"STK\" (at 0 0 0) (effects (font (size 1.27 1.27))))\n  (symbol \"STK_0_1\" (rectangle (start -7.62 5.08) (end 7.62 -5.08) (stroke (width 0.254) (type default)) (fill (type background))))\n  (symbol \"STK_1_1\"\n{}{}{}{}  )\n )\n)\n",
         pin("VBUS", "1", 2.54, false),
-        pin("VBUS", "2", 2.54, true),
+        pin(under_vbus, "2", 2.54, true),
         pin("GND", "3", -2.54, false),
         pin("GND", "4", -2.54, true)
     );
@@ -185,7 +195,7 @@ pub fn stacked_pin_board() -> (Scratch, PathBuf) {
     std::fs::write(d.join("STK.kicad_sym"), sym).unwrap();
     std::fs::write(d.join("STK.kicad_mod"), fp).unwrap();
     std::fs::write(d.join("part.star"), "part = Component(device=\"connector\", name=\"STK\", prefix=\"J\", mpn=\"STK\", manufacturer=\"Test\", footprint=\"STK.kicad_mod\", symbol=\"STK.kicad_sym\")\n").unwrap();
-    let b = "load(\"@pcbc//fab/jlcpcb.star\", \"jlcpcb_4l_1oz\")\nBoard(fab=jlcpcb_4l_1oz)\nGND = Ground(\"GND\")\nVBUS = Net(\"VBUS\")\nSTK = part(\"components/Test/STK\")\nSTK(\"J1\", VBUS=VBUS, GND=GND)\nResistor(\"R1\", \"10k\", package=\"0402\", manufacturer=\"UniOhm\", mpn=\"0402WGF1002TCE\", p1=VBUS, p2=GND)\n";
+    let b = format!("load(\"@pcbc//fab/jlcpcb.star\", \"jlcpcb_4l_1oz\")\nBoard(fab=jlcpcb_4l_1oz)\nGND = Ground(\"GND\")\nVBUS = Net(\"VBUS\")\nSTK = part(\"components/Test/STK\")\nSTK(\"J1\", {binding})\nResistor(\"R1\", \"10k\", package=\"0402\", manufacturer=\"UniOhm\", mpn=\"0402WGF1002TCE\", p1=VBUS, p2=GND)\n");
     let board = s.0.join("stacked.star");
     std::fs::write(&board, b).unwrap();
     (s, board)

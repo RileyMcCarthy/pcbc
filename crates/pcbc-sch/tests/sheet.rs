@@ -82,10 +82,7 @@ fn emitted_sheet_names_nets_without_a_sheet_path() {
             .and_then(|path| std::env::split_paths(&path).map(|d| d.join("kicad-cli")).find(|p| p.is_file()))
         {
             Some(p) => p,
-            None => {
-                eprintln!("skipped: no kicad-cli on PATH and no PCBC_KICAD_CLI");
-                return;
-            }
+            None => panic!("the slow tier needs kicad-cli: none on PATH and no PCBC_KICAD_CLI"),
         },
     };
     let (s, board) = example("buck");
@@ -539,6 +536,19 @@ fn a_symbols_stacked_pins_are_named_once() {
     assert_eq!(out.readability.hard, 0, "{:?}", out.readability.detail);
     let names = |head: &str, net: &str| out.gen.lines().filter(|l| l.starts_with(&format!("{head}(\"{net}\", pin=\"J1."))).count();
     assert_eq!((names("SchLabel", "VBUS"), names("SchPower", "GND")), (1, 1), "{}", out.gen);
+}
+
+/// Pins a symbol stacks on one point are one net in KiCad's reading, so a board that binds them to different nets is
+/// refused (`sch.stacked_nets`), naming the part, the pins and their nets: the sheet would join VBUS and GND.
+#[test]
+fn pins_a_symbol_stacks_on_different_nets_are_an_error() {
+    let (_s, board) = common::stacked_split_board();
+    let out = draw(&board);
+    let stacked: Vec<&str> =
+        out.facts.iter().filter(|f| f.code == "sch.stacked_nets" && f.is_error()).map(|f| f.message.as_str()).collect();
+    assert_eq!(stacked, ["J1: its symbol stacks pins 1 on VBUS, 2 on GND on one point, which KiCad joins into one net"]);
+    let (_s, board) = common::stacked_pin_board();
+    assert!(!draw(&board).facts.iter().any(|f| f.code == "sch.stacked_nets"), "one net stacked is one connection");
 }
 
 /// A library symbol that draws its own pin texts over one another (JLC's EasyEDA LMV321 in the node example: GND, V+

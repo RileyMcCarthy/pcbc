@@ -5810,8 +5810,9 @@ Stage S0, while `pcbc sch` still exists (as built: §32.20):
      Datasheet. The placer's footprints carry the same fields: KiCad's parity reports "Missing symbol field 'MPN' in
      footprint" for a symbol field its footprint lacks.
    - It writes global labels. Today it writes local ones (`(label "SW")`), which KiCad names `/SW`
-     (`emitted_sheet_names_nets_without_a_sheet_path`). A global label's outline is centred on its line, so the
-     layout's label box is that outline.
+     (`emitted_sheet_names_nets_without_a_sheet_path`). A global label is centred on its line, so the layout's label
+     box is too: its text and KiCad's label box expansion. KiCad draws the outline round that box, its text's pen
+     further out (§32.20).
 2. **Emit and assemble each project** (`tools/emit_projects.py`, from `pcbc sch` and `pcbc place` with KiCad judging):
    - `examples/<b>/<b>.kicad_{sch,pcb,pro}`: the board's footprints name `<b>.kicad_sch` as their sheet file, and the
      project file is the placer's;
@@ -6015,7 +6016,8 @@ Parked code is not kept compiling.
 - **pcbc-ext:** `parse_netlist` (now `pcbc_kicad::netlist::read`).
 - **The examples' files** listed in §32.11.1, `tools/migrate_board.py` and `tools/emit_projects.py`.
 - **Codes:**
-  - the 85 of pcbc-sch, placement, draw, rip, route and stage, except those `place --draft` keeps;
+  - the 86 of pcbc-sch, placement, draw, rip, route and stage (§32.16 row 10's 85 and S0's `sch.stacked_nets`),
+    except those `place --draft` keeps;
   - `move.*`; `copper.*` except `copper.layer` and `copper.no_source`;
   - `cli.not_yet`;
   - the codes retired in §32.2.7, §32.3.4 and §32.7.
@@ -6236,7 +6238,9 @@ new path in the stage named below. Its board.star original goes in M8's deletion
 - **M7, pcbc-place and pcbc-cli:** `draft_changes_only_unlocked_at_fields`, `draft_reads_its_anchors_from_the_board`,
   `fab_is_blocked_by_any_error`, `fab_excludes_dnp_and_takes_lcsc_from_the_entry`.
 - **S0, pcbc-sch:** `emitted_symbols_carry_mpn_and_lcsc`, `emitted_sheet_names_nets_without_a_sheet_path`,
-  `a_symbols_stacked_pins_are_named_once`; **pcbc-stage:** `the_emitted_projects_read_as_their_board_stars` (§32.20).
+  `a_symbols_stacked_pins_are_named_once`, `pins_a_symbol_stacks_on_different_nets_are_an_error`,
+  `kicads_label_outline_is_the_box_grown_by_the_texts_pen`; **pcbc-stage:**
+  `the_emitted_projects_read_as_their_board_stars` (§32.20).
 
 ### 32.18 Build plan
 
@@ -6367,15 +6371,20 @@ it waits for the owner's answer to question 1 and runs separately on `285faef`.
   placer's footprints carry the same ones (`BoardFootprint.fields`, hidden properties on F.Fab, each replacing a
   library property of its name; `board::decompile` reads them back only as the writer writes them).
 - **Global labels.** `SheetLabel` is written as `(global_label … (shape passive) … (property "Intersheetrefs" …))`,
-  as KiCad 10.0.6 saves one, and `sheet::decompile` reads exactly that back. The layout's label box is the global
-  label's outline (`font::label_box`): from the anchor along the text, its width plus 0.47625 mm each side
-  (`LABEL_MARGIN`, KiCad's label box expansion, 0.375 times the text size), centred on the anchor's line, 1.11125 mm
-  each side. The board's pad nets, the stage's name maps and `kicad_net_names` read KiCad's names as the labels'
-  texts.
+  as KiCad 10.0.6 saves one, and `sheet::decompile` reads exactly that back. The layout's label box
+  (`font::label_box`) runs from the anchor along the text, its width plus 0.47625 mm each side (`LABEL_MARGIN`, KiCad's
+  label box expansion, 0.375 times the text size), and is centred on the anchor's line, 1.11125 mm each side. KiCad
+  draws the outline round it, its three free sides grown by the text's pen (an eighth of its size) and 3 of its 100 nm
+  units: measured in KiCad 10.0.6's SVG of `given/buck`, SW's outline is 2.5408 mm deep and 3.995 mm long against the
+  box's 2.2225 and 3.814 (`kicads_label_outline_is_the_box_grown_by_the_texts_pen`). So the outlines of labels on pins
+  2.54 mm apart touch, as KiCad draws them on any symbol of that pitch; the layout keeps the text and its margin
+  clear. The board's pad nets, the stage's name maps and `kicad_net_names` read KiCad's names as the labels' texts.
 - **Stacked pins.** `commit_sym` joins pins of one net whose ends coincide into one group, and a stacked pin whose group
   is already named is not named again (`stacked_named`). KiCad's USB-C receptacle on `c3_usb.gate.star` stacks VBUS
   (A4, A9, B4, B9) and GND (A1, A12, B1, B12); without this `pcbc sch` left J1.B1 unnamed (`sch.unnamed`), on HEAD's
-  local labels too.
+  local labels too. Points are compared in KiCad's own unit (`pcbc_kicad::sheet::iu`, 100 nm, eeschema's
+  `schIUScale`). A symbol whose stacked pins the board binds to different nets, or some to none, is `sch.stacked_nets`
+  (E), since KiCad would join those nets (`pins_a_symbol_stacks_on_different_nets_are_an_error`).
 - **The sheet stage writes its footprint library** (`pcbc.pretty/`, `fp-lib-table`) beside its sheet: the files KiCad
   was already handed for ERC, now one list (`pcbc_stage::sch::sheet_files`).
 - **The placer keeps ink the edge's tolerance from the outline's stroke**, copper the edge clearance from its centre

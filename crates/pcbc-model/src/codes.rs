@@ -217,6 +217,7 @@ pub const CODES: &[Code] = &[
     Code::new("sch.unnamed", E, "The layout found no clean spot for a group's label or power symbol near its pins; the group carries no name (so KiCad names its net itself)."),
     Code::new("sch.unflagged", E, "A supply net's PWR_FLAG found no clean spot, so KiCad's ERC finds its power pins undriven."),
     Code::new("sch.lock_unmet", W, "A schematic.core.star line the drawing cannot honour: a relation whose part found no clean spot on a wire from its node (drawn apart, named at both ends), or a pose, field, label or power symbol that is not clean where the line puts it (the layout's own choice stands). The fact is at the line."),
+    Code::new("sch.stacked_nets", E, "Pins a part's symbol stacks on one point are bound to different nets (or some to none); KiCad joins stacked pins into one net, so the sheet would join the board's nets."),
     Code::new("sch.symbol_text", W, "A symbol's library drawing puts its own pin numbers or names over one another (KiCad prints them overlapped); the layout cannot move them, since the library symbol is the part's input."),
     Code::new("stage.write", E, "A stage could not write its files (the path and the system's error): the previous result stands."),
     Code::new("sch.drawn_apart", W, "The layout found no clean spot on a wire from the node a part hangs off; the part is drawn apart and both ends carry the net's name."),

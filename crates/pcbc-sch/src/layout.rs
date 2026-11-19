@@ -638,7 +638,7 @@ impl<'a> Layout<'a> {
         for i in 0..sym.pins.len() {
             let pg = pin_geo(sym, i, at, o);
             if let Some(n) = sym.pins[i].net {
-                let end = ((pg.end.0 * 1e4).round() as i64, (pg.end.1 * 1e4).round() as i64);
+                let end = (pcbc_kicad::sheet::iu(pg.end.0), pcbc_kicad::sheet::iu(pg.end.1));
                 match stacked.get(&(end, n)) {
                     Some(&first) => self.join((s, first), (s, i)),
                     None => {

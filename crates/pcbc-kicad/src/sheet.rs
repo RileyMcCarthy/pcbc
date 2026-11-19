@@ -35,9 +35,18 @@ pub fn num(v: f64) -> String {
     }
 }
 
+/// KiCad's schematic unit per mm: a sheet holds positions in 100 nm (eeschema's `schIUScale`), written as mm to 4
+/// decimals.
+pub const IU_PER_MM: f64 = 10_000.0;
+
+/// A schematic position in KiCad's own unit, where two points are one exactly when KiCad connects them.
+pub fn iu(v: f64) -> i64 {
+    (v * IU_PER_MM).round() as i64
+}
+
 /// A value rounded to what the file holds (4 decimals).
 pub fn q4(v: f64) -> f64 {
-    let r = (v * 10_000.0).round() / 10_000.0;
+    let r = (v * IU_PER_MM).round() / IU_PER_MM;
     if r == 0.0 {
         0.0
     } else {

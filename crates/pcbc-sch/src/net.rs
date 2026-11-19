@@ -240,6 +240,31 @@ pub fn board(design: &Design, core: &SchCore, power: [&SymbolDef; 3], sheet_wire
                     etype: p.etype.clone(),
                 });
             }
+            // KiCad joins pins a symbol stacks on one point into one net: the board must bind them alike.
+            let mut stacks: BTreeMap<(i64, i64), Vec<&SPin>> = BTreeMap::new();
+            for p in &pins {
+                stacks.entry((pcbc_kicad::sheet::iu(p.at.0), pcbc_kicad::sheet::iu(p.at.1))).or_default().push(p);
+            }
+            for stack in stacks.values().filter(|st| st.iter().any(|p| p.net != st[0].net)) {
+                let bound: Vec<String> = stack
+                    .iter()
+                    .map(|p| match p.net {
+                        Some(n) => format!("{} on {}", p.number, nets[n as usize].name),
+                        None => format!("{} on no net", p.number),
+                    })
+                    .collect();
+                facts.push(
+                    Fact::error(
+                        "sch.stacked_nets",
+                        format!(
+                            "{}: its symbol stacks pins {} on one point, which KiCad joins into one net",
+                            inst.reference,
+                            bound.join(", ")
+                        ),
+                    )
+                    .subject(pcbc_model::Subject::Part { reference: inst.reference.clone() }),
+                );
+            }
             let pins_box = pins.iter().fold(None::<Rect>, |b, p| {
                 let r = rect(p.at.0, p.at.1, p.at.0, p.at.1);
                 Some(b.map_or(r, |b| b.union(r)))

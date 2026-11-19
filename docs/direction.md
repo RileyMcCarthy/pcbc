@@ -273,6 +273,50 @@ loop, switching current under the device, a footprint pad gap. It compares pcbc 
 writes from the same SPEC. If pcbc verify does not catch strictly more with zero false passes, pcbc falls back to the
 SPEC template and compiled limits, and the rest is parked.
 
+### 0.9 The schematic is the circuit; a physics file states the requirements (2026-11-18)
+
+Owner: *"so the idea is skills + tools to validating the physical properties of the board? how do we define physical
+properties? is it a file that is generated from kicad schematic and we define properties per net/route?"*, then
+*"continue"* on the recommendation below. This amends §0.8's sources of truth.
+
+- **The KiCad schematic is the only source of the circuit:** parts, their values, footprints and LCSC numbers, and the
+  nets. The model draws it once. §0.8's `board.star` holding the circuit as well is withdrawn, because it made the
+  model write the circuit twice and judged one copy against the other.
+- **A physics file beside the KiCad project states the requirements, and only the requirements.** It names nets by the
+  schematic's net names and pins as `REF.PIN`. It states:
+  - per net: voltage or rail, kind, span, plane, isolation;
+  - per route (`Path`): ordered stations, current with its stated rise, vias, length or delay, Kelvin taps;
+  - per pair: impedance, skew, uncoupled length;
+  - per loop: inductance budget;
+  - per part: datasheet layout rules (`Under`), thermal, keep-outs;
+  - the fab profile and stackup.
+
+  Every number carries its source (§0.3). It is Starlark, so helpers and sources work as before.
+- **`pcbc spec init` writes the first physics file from the schematic.**
+  - It lists every net with its pins, and marks power nets from their power symbols.
+  - It invents no physics: each unknown (a rail's voltage, a path's current) is a visible gap that `pcbc check` reports
+    until it is filled.
+  - After that the file is the owner's and the model's, a source like any other.
+- **A requirement that names a net or pin the schematic no longer has is an error.** So a schematic edit cannot
+  silently orphan a requirement. The physics file records the netlist it was written against, so a circuit change
+  shows in its diff.
+- **Losing the circuit's second copy also loses the check that the sheet matches an intended netlist.** What stands in
+  its place is ERC, the circuit sanity checks (part ratings, absolute maxima, pull-ups and straps) and that diff.
+- **The board is judged against the schematic** (KiCad's sheet-to-board parity in the arbiter) and against the physics
+  file (§0.8's verdicts).
+
+- **pcbc stays a separate CLI, not a KiCad plugin** (owner: *"should this be a kicad plugin? or a seperate CLI tool?"*). Four
+  reasons:
+  - the model works through files and commands;
+  - the arbiter must judge a saved copy with rules regenerated from the physics file, never the editor's live state or
+    its loaded rules;
+  - the commit gate (`verify --baseline`) and CI need a command;
+  - `pcbc compile --write-rules` already puts the expressible rules into the project's `.kicad_dru`, so KiCad's own DRC
+    shows them live while editing.
+
+  A thin KiCad IPC-API plugin that reads verify's JSON (every finding carries its item uuid and place) and shows the
+  findings as markers is a later, optional viewer.
+
 ### 0.5 Open items (2026-10-23)
 
 The audit (`docs/audit.md`: every check and every constant sorted into KiCad DRC, SPICE, external solver, or custom with

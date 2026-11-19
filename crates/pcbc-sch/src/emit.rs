@@ -73,12 +73,13 @@ pub struct Sheet {
     pub lock_lines: Vec<String>,
 }
 
+/// A global label's angle and justification as KiCad 10 saves them for a label reading toward `runs`.
 fn label_angle(runs: Side) -> (f64, Vec<String>) {
     match runs {
-        Side::Right => (0.0, vec!["left".into(), "bottom".into()]),
-        Side::Top => (90.0, vec!["left".into(), "bottom".into()]),
-        Side::Left => (180.0, vec!["right".into(), "bottom".into()]),
-        Side::Bottom => (270.0, vec!["right".into(), "bottom".into()]),
+        Side::Right => (0.0, vec!["left".into()]),
+        Side::Top => (90.0, vec!["left".into()]),
+        Side::Left => (180.0, vec!["right".into()]),
+        Side::Bottom => (270.0, vec!["right".into()]),
     }
 }
 
@@ -334,13 +335,14 @@ pub fn emit(
                 ],
             };
             let lib = &board.libs[sym.lib];
-            let fields = vec![
+            let mut fields = vec![
                 sym_field("Reference", &sym.reference, &placed.texts[0], &placed),
                 sym_field("Value", &sym.value, &placed.texts[1], &placed),
                 field("Footprint", &sym.footprint, at, 0.0, true, Vec::new()),
                 field("Datasheet", "", at, 0.0, true, Vec::new()),
                 field("Description", "", at, 0.0, true, Vec::new()),
             ];
+            fields.extend(sym.fields.iter().map(|(name, value)| field(name, value, at, 0.0, true, Vec::new())));
             let pins: Vec<(String, String)> = sym
                 .pins
                 .iter()

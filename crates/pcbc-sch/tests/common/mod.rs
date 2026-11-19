@@ -157,12 +157,46 @@ pub fn rc_board(stages: usize) -> (Scratch, PathBuf) {
     (s, board)
 }
 
-/// A one-row header of `n` pins, all on the symbol's left side at 2.54 mm (a connector drawn as the waist board's
-/// tail connector is), written into `dir/components/Test/HDR`.
-pub fn header_part(dir: &Path, n: usize) {
+/// A connector whose symbol stacks pins (KiCad's USB-C receptacle draws VBUS's four pins, and GND's, each on one
+/// point, all but one hidden): VBUS on numbers 1 and 2 at one end, GND on 3 and 4 at another; and a resistor from VBUS
+/// to GND beside it.
+pub fn stacked_pin_board() -> (Scratch, PathBuf) {
+    let s = Scratch::new("stacked");
+    let d = s.0.join("components/Test/STK");
+    std::fs::create_dir_all(&d).unwrap();
+    let pin = |name: &str, number: &str, y: f64, hide: bool| {
+        format!(
+            "   (pin passive line (at -10.16 {y} 0) (length 2.54){} (name \"{name}\" (effects (font (size 1.27 1.27)))) (number \"{number}\" (effects (font (size 1.27 1.27)))))\n",
+            if hide { " (hide yes)" } else { "" }
+        )
+    };
+    let sym = format!(
+        "(kicad_symbol_lib (version 20251024) (generator \"pcbc-test\")\n (symbol \"STK\" (in_bom yes) (on_board yes)\n  (property \"Reference\" \"J\" (at 0 0 0) (effects (font (size 1.27 1.27))))\n  (property \"Value\" \"STK\" (at 0 0 0) (effects (font (size 1.27 1.27))))\n  (symbol \"STK_0_1\" (rectangle (start -7.62 5.08) (end 7.62 -5.08) (stroke (width 0.254) (type default)) (fill (type background))))\n  (symbol \"STK_1_1\"\n{}{}{}{}  )\n )\n)\n",
+        pin("VBUS", "1", 2.54, false),
+        pin("VBUS", "2", 2.54, true),
+        pin("GND", "3", -2.54, false),
+        pin("GND", "4", -2.54, true)
+    );
+    let mut fp = String::from("(footprint \"STK\" (version 20260206) (layer \"F.Cu\")\n");
+    for i in 1..=4 {
+        fp.push_str(&format!(" (pad \"{i}\" thru_hole circle (at 0 {}) (size 1.7 1.7) (drill 1) (layers \"*.Cu\" \"*.Mask\"))\n", 2.54 * (i - 1) as f64));
+    }
+    fp.push_str(")\n");
+    std::fs::write(d.join("STK.kicad_sym"), sym).unwrap();
+    std::fs::write(d.join("STK.kicad_mod"), fp).unwrap();
+    std::fs::write(d.join("part.star"), "part = Component(device=\"connector\", name=\"STK\", prefix=\"J\", mpn=\"STK\", manufacturer=\"Test\", footprint=\"STK.kicad_mod\", symbol=\"STK.kicad_sym\")\n").unwrap();
+    let b = "load(\"@pcbc//fab/jlcpcb.star\", \"jlcpcb_4l_1oz\")\nBoard(fab=jlcpcb_4l_1oz)\nGND = Ground(\"GND\")\nVBUS = Net(\"VBUS\")\nSTK = part(\"components/Test/STK\")\nSTK(\"J1\", VBUS=VBUS, GND=GND)\nResistor(\"R1\", \"10k\", package=\"0402\", manufacturer=\"UniOhm\", mpn=\"0402WGF1002TCE\", p1=VBUS, p2=GND)\n";
+    let board = s.0.join("stacked.star");
+    std::fs::write(&board, b).unwrap();
+    (s, board)
+}
+
+/// A one-row header of `n` pins, all on the symbol's left side `pitch` mm apart (2.54 mm: a connector drawn as the
+/// waist board's tail connector is), every pin optional, written into `dir/components/Test/HDR`.
+pub fn header_part(dir: &Path, n: usize, pitch: f64) {
     let d = dir.join("components/Test/HDR");
     std::fs::create_dir_all(&d).unwrap();
-    let top = 2.54 * (n as f64 - 1.0) / 2.0;
+    let top = pitch * (n as f64 - 1.0) / 2.0;
     let mut sym = format!(
         "(kicad_symbol_lib (version 20251024) (generator \"pcbc-test\")\n (symbol \"HDR\" (in_bom yes) (on_board yes)\n  (property \"Reference\" \"J\" (at 0 0 0) (effects (font (size 1.27 1.27))))\n  (property \"Value\" \"HDR\" (at 0 0 0) (effects (font (size 1.27 1.27))))\n  (symbol \"HDR_0_1\" (rectangle (start -7.62 {}) (end 7.62 {}) (stroke (width 0.254) (type default)) (fill (type background))))\n  (symbol \"HDR_1_1\"\n",
         top + 2.54,
@@ -172,7 +206,7 @@ pub fn header_part(dir: &Path, n: usize) {
     for i in 0..n {
         sym.push_str(&format!(
             "   (pin passive line (at -10.16 {} 0) (length 2.54) (name \"P{}\" (effects (font (size 1.27 1.27)))) (number \"{}\" (effects (font (size 1.27 1.27)))))\n",
-            top - 2.54 * i as f64,
+            top - pitch * i as f64,
             i + 1,
             i + 1
         ));
@@ -194,13 +228,13 @@ pub fn header_part(dir: &Path, n: usize) {
     .unwrap();
 }
 
-/// The waist board's VREFP pattern (docs/rust-architecture.md §16.5, §17): a signal pin (J1.P2) between two pins of a
-/// ground whose power symbols point out beside it at 2.54 mm and whose long name takes the band its label would stand
-/// in, out past where a straight stub may reach; the signal's other pin on a second header.
+/// A signal pin with no straight name room (docs/rust-architecture.md §16.5, §17): J1's pins stand 1.27 mm apart, so
+/// the ground symbol pointing out of P1 takes the band of a label straight off P2 (a global label is centred on its
+/// line), a stub across P2 meets P1 or the no-connect mark on P3, and the signal's other pin is on a second header.
 pub fn boxed_pin_board() -> (Scratch, PathBuf) {
     let s = Scratch::new("boxed");
-    header_part(&s.0, 3);
-    let b = "load(\"@pcbc//fab/jlcpcb.star\", \"jlcpcb_4l_1oz\")\nBoard(fab=jlcpcb_4l_1oz)\nGND = Ground(\"AGND_REFERENCE_RETURN_PATH\")\nSIG = Net(\"VREFP\")\nHDR = part(\"components/Test/HDR\")\nHDR(\"J1\", P1=GND, P2=SIG, P3=GND)\nHDR(\"J2\", P1=SIG)\n";
+    header_part(&s.0, 3, 1.27);
+    let b = "load(\"@pcbc//fab/jlcpcb.star\", \"jlcpcb_4l_1oz\")\nBoard(fab=jlcpcb_4l_1oz)\nGND = Ground(\"AGND_REFERENCE_RETURN_PATH\")\nSIG = Net(\"VREFP\")\nHDR = part(\"components/Test/HDR\")\nHDR(\"J1\", P1=GND, P2=SIG)\nHDR(\"J2\", P1=SIG)\n";
     let board = s.0.join("boxed.star");
     std::fs::write(&board, b).unwrap();
     (s, board)
@@ -210,7 +244,7 @@ pub fn boxed_pin_board() -> (Scratch, PathBuf) {
 /// crowding at which parts go apart and, deep enough, under the region's drawing.
 pub fn header_rc_board(stages: usize) -> (Scratch, PathBuf) {
     let s = Scratch::new("hdr");
-    header_part(&s.0, 40);
+    header_part(&s.0, 40, 2.54);
     let mut b = String::from(
         "load(\"@pcbc//fab/jlcpcb.star\", \"jlcpcb_4l_1oz\")\nBoard(fab=jlcpcb_4l_1oz)\nGND = Ground(\"GND\")\nHDR = part(\"components/Test/HDR\")\nr = dict(package=\"0402\", manufacturer=\"UniOhm\", mpn=\"0402WGF1002TCE\")\nc = dict(package=\"0402\", manufacturer=\"Samsung\", mpn=\"CL05B104KO5NNNC\")\n",
     );

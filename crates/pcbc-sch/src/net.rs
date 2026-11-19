@@ -58,6 +58,8 @@ pub struct Sym {
     pub value: String,
     /// The footprint the board places for it (`pcbc:<name>`), its Footprint field.
     pub footprint: String,
+    /// Its part's BOM fields (`PartDef::bom_fields`): MPN, LCSC and Manufacturer, each one it has.
+    pub fields: Vec<(String, String)>,
     /// In the bill of materials: not when its footprint excludes it.
     pub in_bom: bool,
     pub device: Device,
@@ -256,6 +258,7 @@ pub fn board(design: &Design, core: &SchCore, power: [&SymbolDef; 3], sheet_wire
                 lib,
                 value: value.clone(),
                 footprint: libs_fp.get(&part.key).map(|(n, _)| pcbc_model::layout::footprint_id(n)).unwrap_or_default(),
+                fields: part.bom_fields(),
                 in_bom: !part.footprint.as_ref().is_some_and(|g| g.exclude_from_bom),
                 device: part.device,
                 pins,

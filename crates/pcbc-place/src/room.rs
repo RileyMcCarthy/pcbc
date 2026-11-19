@@ -9,7 +9,7 @@
 //! Everything it reads is earlier in the schedule (the placed parts, their reserved spots, the declared outline and
 //! the sides fixed so far), so gen's lines pasted into the core reserve the same spots and the pass stays a fixed point.
 
-use crate::foot::{Clearances, Foot};
+use crate::foot::{Clearances, Foot, OUTLINE_STROKE};
 use crate::index::Bins;
 use crate::scene::Scene;
 use pcbc_model::layout::{grid_nearest, grid_toward, nm, Nm, Pose, Rect, Side, GRID_NM};
@@ -32,7 +32,7 @@ pub struct RefRoom {
     reserved: Bins,
     /// Half the fab's silk clearance (silk to a mask opening, silk to silk).
     half: Nm,
-    /// Ink to a routed edge's line (its centre line): the edge's dimension tolerance.
+    /// Ink to a routed edge: the edge's dimension tolerance from the outline's drawn stroke (`Clearances::tolerance`).
     edge: Nm,
 }
 
@@ -61,7 +61,7 @@ impl RefRoom {
             text,
             reserved: Bins::default(),
             half: cl.silk_half,
-            edge: nm(rules.edge),
+            edge: nm(rules.edge) + OUTLINE_STROKE / 2,
         })
     }
 

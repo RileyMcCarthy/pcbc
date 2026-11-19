@@ -1,5 +1,5 @@
 //! A Pair's nets named for KiCad (direction §0.7, docs/rust-architecture.md §25): c3_usb's USB pair renamed DPLUS and
-//! DMINUS (names KiCad does not read as a pair) prints DP and DN on the sheet, the board carries /DP and /DN, the sheet's
+//! DMINUS (names KiCad does not read as a pair) prints DP and DN on the sheet, the board carries DP and DN, the sheet's
 //! netlist and the board's schematic parity stay clean, and KiCad's findings name the design's nets again.
 
 use std::path::{Path, PathBuf};
@@ -66,14 +66,14 @@ fn a_pairs_nets_print_kicad_pair_names() {
     let printed = labels(&out);
     assert!(printed.contains("DP") && printed.contains("DN") && !printed.contains("DPLUS"), "{printed:?}");
     let names = pcbc_sch::kicad_net_names(&out.prims, &l.design);
-    assert_eq!((names["DPLUS"].as_str(), names["DMINUS"].as_str()), ("/DP", "/DN"));
+    assert_eq!((names["DPLUS"].as_str(), names["DMINUS"].as_str()), ("DP", "DN"));
     let (l, out) = sheet(&renamed("USB_DP", "USB_DN"));
     assert!(labels(&out).contains("USB_DP"));
-    assert_eq!(pcbc_sch::kicad_net_names(&out.prims, &l.design)["USB_DP"], "/USB_DP");
+    assert_eq!(pcbc_sch::kicad_net_names(&out.prims, &l.design)["USB_DP"], "USB_DP");
 }
 
 /// With KiCad: the sheet's netlist is the board's, the placed board's parity is clean with the KiCad names, and the
-/// route stage's unconnected items name DPLUS, not /DP.
+/// route stage's unconnected items name DPLUS, not DP.
 #[test]
 #[ignore = "slow tier (kicad-cli)"]
 fn kicad_reads_the_pair_names_and_the_reports_name_the_design() {
@@ -93,9 +93,9 @@ fn kicad_reads_the_pair_names_and_the_reports_name_the_design() {
         p.facts.iter().filter(|f| f.code == "place.parity").collect::<Vec<_>>()
     );
     let pcb = std::fs::read_to_string(board.parent().unwrap().join("layout/c3_usb/placed/layout.kicad_pcb")).unwrap();
-    assert!(pcb.contains("\"/DP\"") && pcb.contains("\"/DN\"") && !pcb.contains("DPLUS"));
+    assert!(pcb.contains("\"DP\"") && pcb.contains("\"DN\"") && !pcb.contains("DPLUS"));
     let r = pcbc_stage::copper::run(&board, &pcbc_stage::copper::Options { kicad: true }, "0", "pairs");
     let un: Vec<&pcbc_model::Fact> = r.facts.iter().filter(|f| f.code == "route.unconnected").collect();
     assert!(un.iter().any(|f| f.message.contains("[DPLUS]")), "{un:#?}");
-    assert!(!un.iter().any(|f| f.message.contains("[/DP]")), "{un:#?}");
+    assert!(!un.iter().any(|f| f.message.contains("[DP]")), "{un:#?}");
 }

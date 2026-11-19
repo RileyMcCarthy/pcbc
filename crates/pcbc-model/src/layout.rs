@@ -14,9 +14,11 @@ pub use crate::sch::Side;
 pub type Nm = i64;
 
 /// The outline's stroke pcbc draws on Edge.Cuts (KiCad's default line width there, a drawing's choice, not a fab
-/// number). No distance reads it: the fab cuts along the outline's centre line and KiCad measures every edge clearance
-/// from that line (KiCad 10.0.6: a fill 0.3005 mm from a 0.05 mm stroke's centre line reads "actual 0.3005 mm",
-/// docs/rust-architecture.md §31).
+/// number). The fab cuts along the outline's centre line, and KiCad measures copper's edge clearance from that line
+/// (KiCad 10.0.6: a fill 0.3005 mm from a 0.05 mm stroke's centre line reads "actual 0.3005 mm",
+/// docs/rust-architecture.md §31). A `silk_clearance` rule against an Edge.Cuts item (the placer's `silk_to_edge`) it
+/// measures to the stroke's edge (ink 0.2 mm from the centre line reads "actual 0.1750 mm", §32.20), so the placer
+/// keeps ink its tolerance off the stroke.
 pub const OUTLINE_STROKE: Nm = 50_000;
 
 /// The placement grid (direction §5d, owner, 2026-10-17): every part's origin on multiples of it.
@@ -394,7 +396,7 @@ impl LayoutCore {
 // ----------------------------------------------------------------------------------------------- board primitives
 
 /// `(footprint "lib:name" (layer "F.Cu") (uuid) (at x y angle) [(locked yes)] (path "/uuid") … (property "Reference")
-/// (property "Value") … (pad … (net "NAME")) …)`: one placed footprint. The body (pads, graphics, the library's own
+/// (property "Value") (property "MPN") … (pad … (net "NAME")) …)`: one placed footprint. The body (pads, graphics, the library's own
 /// properties) is the library footprint's, read from `source`; these are the fields the placement gives it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BoardFootprint {
@@ -404,6 +406,9 @@ pub struct BoardFootprint {
     pub source: String,
     pub reference: String,
     pub value: String,
+    /// Its part's BOM fields (`part::BOM_FIELDS`), the ones its sheet symbol carries: KiCad's schematic parity holds a
+    /// footprint to every field of its symbol.
+    pub fields: Vec<(String, String)>,
     pub at: (Nm, Nm),
     pub angle: u32,
     pub locked: bool,

@@ -124,8 +124,8 @@ pub fn judge(out: &pcbc_place::Output, sheet: Option<&pcbc_sch::Output>, j: &dyn
     judge_files(&board_files(out, sheet), &out.prims, sheet.is_some(), j, Judged::Place)
 }
 
-/// KiCad's net names in KiCad's findings read back as the design's (`names`: the design's name → KiCad's, a label's
-/// `/NAME`, a Pair member's KiCad pair name), so every report names the design's nets (direction §0.7).
+/// KiCad's net names in KiCad's findings read back as the design's (`names`: the design's name → KiCad's, a Pair
+/// member's KiCad pair name), so every report names the design's nets (direction §0.7).
 pub fn design_names(facts: &mut [Fact], names: &BTreeMap<String, String>) {
     let back: Vec<(String, String)> = names.iter().filter(|(d, k)| d != k).map(|(d, k)| (k.clone(), d.clone())).collect();
     let map = |s: &mut String| {

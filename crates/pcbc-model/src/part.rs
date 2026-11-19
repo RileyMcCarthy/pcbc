@@ -433,7 +433,21 @@ pub struct Registration {
     pub evidence: String,
 }
 
+/// The bill-of-materials fields a sheet symbol and its board footprint carry, spelt exactly so (docs/rust-architecture.md §32.3.1): KiCad's
+/// schematic parity holds the footprint's to the symbol's, and the sheet binds a symbol to its part by them.
+pub const BOM_FIELDS: [&str; 3] = ["MPN", "LCSC", "Manufacturer"];
+
 impl PartDef {
+    /// The BOM fields the part gives, in `BOM_FIELDS` order: (name, value) for each one it has.
+    pub fn bom_fields(&self) -> Vec<(String, String)> {
+        let values = [Some(self.mpn.as_str()), self.lcsc.as_deref(), Some(self.manufacturer.as_str())];
+        BOM_FIELDS
+            .iter()
+            .zip(values)
+            .filter_map(|(name, v)| v.filter(|v| !v.is_empty()).map(|v| (name.to_string(), v.to_string())))
+            .collect()
+    }
+
     pub fn pin(&self, name: &str) -> Option<&Pin> {
         self.pins.iter().find(|p| p.name == name)
     }

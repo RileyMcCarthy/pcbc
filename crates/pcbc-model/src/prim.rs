@@ -57,7 +57,8 @@ pub struct SheetNoConnect {
     pub uuid: String,
 }
 
-/// `(label "text" (at x y angle) (effects (font (size s s)) (justify h v)) (uuid))`: a local net label.
+/// `(global_label "text" (shape passive) (at x y angle) (effects (font (size s s)) (justify h)) (uuid) (property
+/// "Intersheetrefs" …))`: a net label. Global, so KiCad names its net by its text alone, with no sheet path.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SheetLabel {
     pub text: String,

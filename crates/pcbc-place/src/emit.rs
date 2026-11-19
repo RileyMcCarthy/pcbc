@@ -141,6 +141,7 @@ pub fn prims(
             source: f.source.clone(),
             reference: f.reference.clone(),
             value: f.value.clone(),
+            fields: f.fields.clone(),
             at: pose.at,
             angle: pose.turn.degrees(),
             locked,

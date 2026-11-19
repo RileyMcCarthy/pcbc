@@ -169,19 +169,21 @@ pub fn field_box(text: &str, at: Pt, just: HJust, vertical: bool) -> Rect {
     }
 }
 
-/// How far a local label's text stands off its wire (KiCad's label offset), and its box's depth.
-pub const LABEL_OFFSET: f64 = 0.15;
+/// What a global label's outline adds around its text: KiCad's label box expansion, its default label size ratio
+/// (0.375) times the text size (KiCad 10 `SCH_LABEL_BASE::GetLabelBoxExpansion`, `DEFAULT_LABEL_SIZE_RATIO`).
+pub const LABEL_MARGIN: f64 = 0.375 * SIZE;
 
-/// A local label's text box: the text runs from the anchor toward `runs`, standing just off the wire (above a
-/// horizontal one, left of a vertical one).
+/// A global label's outline (shape passive, KiCad 10 `SCH_GLOBALLABEL::CreateGraphicShape`): from the anchor toward
+/// `runs`, the text's width and a margin each side long; centred on the anchor's line, the text's size and a margin
+/// each side deep.
 pub fn label_box(text: &str, at: Pt, runs: Side) -> Rect {
-    let w = width(text) + 0.1;
-    let (a, b) = (LABEL_OFFSET, LABEL_OFFSET + HEIGHT);
+    let len = width(text) + 2.0 * LABEL_MARGIN;
+    let half = SIZE / 2.0 + LABEL_MARGIN;
     match runs {
-        Side::Right => rect(at.0 + 0.1, at.1 - b, at.0 + w, at.1 - a),
-        Side::Left => rect(at.0 - w, at.1 - b, at.0 - 0.1, at.1 - a),
-        Side::Top => rect(at.0 - b, at.1 - w, at.0 - a, at.1 - 0.1),
-        Side::Bottom => rect(at.0 - b, at.1 + 0.1, at.0 - a, at.1 + w),
+        Side::Right => rect(at.0, at.1 - half, at.0 + len, at.1 + half),
+        Side::Left => rect(at.0 - len, at.1 - half, at.0, at.1 + half),
+        Side::Top => rect(at.0 - half, at.1 - len, at.0 + half, at.1),
+        Side::Bottom => rect(at.0 - half, at.1, at.0 + half, at.1 + len),
     }
 }
 
@@ -200,10 +202,14 @@ mod tests {
     }
 
     #[test]
-    fn a_label_stands_off_its_wire_on_the_side_it_reads() {
+    fn a_label_runs_from_its_anchor_centred_on_its_line() {
+        // Long: the text's width plus 0.47625 mm (0.375 x 1.27 mm) each side. Deep: 0.635 mm (half of 1.27 mm) plus
+        // 0.47625 mm each side of the anchor's line, 1.11125 mm.
         let b = label_box("EN", (10.0, 10.0), Side::Right);
-        assert!(b.y1 < 10.0 && b.x0 > 10.0);
+        assert_eq!((b.x0, b.y0, b.y1), (10.0, 10.0 - 1.11125, 10.0 + 1.11125));
+        assert!((b.x1 - (10.0 + width("EN") + 0.9525)).abs() < 1e-9);
         let b = label_box("EN", (10.0, 10.0), Side::Top);
-        assert!(b.x1 < 10.0 && b.y1 < 10.0);
+        assert_eq!((b.x0, b.x1, b.y1), (10.0 - 1.11125, 10.0 + 1.11125, 10.0));
+        assert!(b.y0 < 10.0);
     }
 }

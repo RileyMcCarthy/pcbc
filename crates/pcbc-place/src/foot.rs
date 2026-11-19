@@ -18,7 +18,10 @@ pub struct Clearances {
     pub silk_half: Nm,
     /// Copper to a routed edge's line (its centre line, where the fab cuts): the fab's edge clearance.
     pub edge: Nm,
-    /// Ink to a routed edge's line (its centre line): the edge's dimension tolerance.
+    /// Ink to a routed edge: the edge's dimension tolerance from the outline's drawn stroke, where KiCad's
+    /// `silk_clearance` rule against an Edge.Cuts item measures it (KiCad 10.0.6 reads ink 0.2 mm from the centre line
+    /// of a 0.05 mm outline as "actual 0.1750 mm"); copper is measured from the centre line, where the fab cuts
+    /// (`edge`).
     pub tolerance: Nm,
     /// The fab's thinnest silk line, mm: a thinner library line prints widened to it (the silk pass).
     pub line: f64,
@@ -43,7 +46,7 @@ impl Clearances {
             pad_half: half(l.smd_pad_clearance.value),
             silk_half: half(l.silk_clearance.value),
             edge: nm(l.edge_clearance.value),
-            tolerance: nm(l.outline_tolerance.value),
+            tolerance: nm(l.outline_tolerance.value) + OUTLINE_STROKE / 2,
             line: l.silk_line.value,
         }
     }
@@ -100,6 +103,8 @@ pub struct Foot {
     pub part: String,
     pub device: Option<Device>,
     pub value: String,
+    /// Its part's BOM fields (`PartDef::bom_fields`), which the board footprint carries as its symbol does.
+    pub fields: Vec<(String, String)>,
     /// The courtyard box in the footprint's frame; `courtyard_drawn` false when the footprint draws none and the pads'
     /// copper box stands in.
     pub courtyard: Rect,
@@ -337,6 +342,7 @@ pub fn feet(design: &Design) -> (Vec<Foot>, Vec<Fact>) {
             part: part.key.clone(),
             device: Some(part.device),
             value: inst.shown_value(part),
+            fields: part.bom_fields(),
             keep: keep_of(&courtyard, &pads, &ink, &cl),
             edge_box: edge_box_of(&courtyard, &pads, &ink, &cl),
             flush_box: edge_box_of(&courtyard, &pads, &[], &cl),
@@ -385,6 +391,7 @@ pub fn fiducial(name: &str, file: &str, text: &str, cl: &Clearances) -> Option<F
         part: String::new(),
         device: None,
         value: fp.name.clone(),
+        fields: Vec::new(),
         keep: keep_of(&courtyard, &pads, &ink, cl),
         edge_box: edge_box_of(&courtyard, &pads, &ink, cl),
         flush_box: edge_box_of(&courtyard, &pads, &[], cl),

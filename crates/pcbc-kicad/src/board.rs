@@ -119,21 +119,12 @@ pub fn footprint_sexp(fp: &BoardFootprint, library: &str) -> Result<Sexp, Unmapp
     if !lib.children("property").any(|p| p.arg(0) == Some("Reference")) {
         out.push(reference_property(fp, &[atom("property"), string("Reference"), string(&fp.reference)]));
     }
-    for (name, value) in [("Value", &fp.value)] {
-        if !lib.children("property").any(|p| p.arg(0) == Some(name)) {
-            out.push(list(vec![
-                atom("property"),
-                string(name),
-                string(value),
-                list(vec![atom("at"), atom("0"), atom("0")]),
-                kv("layer", string("F.Fab")),
-                kv("hide", atom("yes")),
-                list(vec![
-                    atom("effects"),
-                    list(vec![atom("font"), list(vec![atom("size"), atom("1"), atom("1")]), kv("thickness", atom("0.15"))]),
-                ]),
-            ]));
-        }
+    if !lib.children("property").any(|p| p.arg(0) == Some("Value")) {
+        out.push(hidden_property("Value", &fp.value));
+    }
+    // The part's BOM fields, as its symbol carries them: each replaces a library property of its name.
+    for (name, value) in &fp.fields {
+        out.push(hidden_property(name, value));
     }
     let mut pad_i = 0usize;
     let mut silk_i = 0u32;
@@ -154,6 +145,7 @@ pub fn footprint_sexp(fp: &BoardFootprint, library: &str) -> Result<Sexp, Unmapp
         match head {
             "version" | "generator" | "generator_version" | "layer" | "uuid" | "at" | "locked" | "path" | "sheetname"
             | "sheetfile" => continue,
+            "property" if fp.fields.iter().any(|(name, _)| c.arg(0) == Some(name.as_str())) => continue,
             "property" => {
                 let mut items: Vec<Sexp> = c.items().to_vec();
                 match c.arg(0) {
@@ -201,6 +193,22 @@ pub fn footprint_sexp(fp: &BoardFootprint, library: &str) -> Result<Sexp, Unmapp
         }
     }
     Ok(list(out))
+}
+
+/// A property the board adds to a library footprint: hidden, on F.Fab, at the footprint's origin.
+fn hidden_property(name: &str, value: &str) -> Sexp {
+    list(vec![
+        atom("property"),
+        string(name),
+        string(value),
+        list(vec![atom("at"), atom("0"), atom("0")]),
+        kv("layer", string("F.Fab")),
+        kv("hide", atom("yes")),
+        list(vec![
+            atom("effects"),
+            list(vec![atom("font"), list(vec![atom("size"), atom("1"), atom("1")]), kv("thickness", atom("0.15"))]),
+        ]),
+    ])
 }
 
 /// A library item with its own uuid made this footprint's: KiCad's KIIDs are one per board item, so a library uuid
@@ -626,6 +634,17 @@ pub fn decompile(
                     source,
                     reference: prop("Reference"),
                     value: prop("Value"),
+                    // A BOM field is the board's when it is written as the board writes one (a library property of
+                    // that name is the library's).
+                    fields: pcbc_model::part::BOM_FIELDS
+                        .iter()
+                        .filter_map(|name| {
+                            c.children("property")
+                                .filter_map(|p| p.arg(1).map(|v| (p, v)))
+                                .find(|(p, v)| p.arg(0) == Some(name) && **p == hidden_property(name, v))
+                                .map(|(_, v)| (name.to_string(), v.to_string()))
+                        })
+                        .collect(),
                     at: pos,
                     angle,
                     locked: c.child("locked").and_then(|l| l.arg(0)) == Some("yes"),
@@ -793,11 +812,12 @@ fn q(s: &str) -> String {
 pub fn prim_line(p: &BoardPrim) -> String {
     match p {
         BoardPrim::Footprint(f) => format!(
-            "Footprint({}, source={}, reference={}, value={}, at={}, angle={}, locked={}, uuid={}, path={}, nets=[{}], ref_at={}, ref_angle={}, ref_size={}, ref_thickness={}, ref_hide={}, omit=[{}], cut=[{}])",
+            "Footprint({}, source={}, reference={}, value={}, fields=[{}], at={}, angle={}, locked={}, uuid={}, path={}, nets=[{}], ref_at={}, ref_angle={}, ref_size={}, ref_thickness={}, ref_hide={}, omit=[{}], cut=[{}])",
             q(&f.lib_id),
             q(&f.source),
             q(&f.reference),
             q(&f.value),
+            f.fields.iter().map(|(k, v)| format!("({}, {})", q(k), q(v))).collect::<Vec<_>>().join(", "),
             pt_text(f.at),
             f.angle,
             if f.locked { "True" } else { "False" },
@@ -922,24 +942,29 @@ pub fn parse_prim_line(line: &str) -> Result<BoardPrim, Unmapped> {
     let mut a = args(v, &name)?;
     let out = match name.as_str() {
         "Footprint" => {
-            let nets = seq(take(&mut a, "nets", None)?, "nets")?
-                .into_iter()
-                .map(|x| match x {
-                    V::Seq(pair) if pair.len() == 2 => {
-                        let mut it = pair.into_iter();
-                        Ok((
-                            as_str(it.next().unwrap_or(V::Bool(false)), "pad")?,
-                            as_str(it.next().unwrap_or(V::Bool(false)), "net")?,
-                        ))
-                    }
-                    _ => Err(Unmapped("a net entry is (pad, net)".into())),
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+            let pairs = |v: V, what: &str, first: &str, second: &str| -> Result<Vec<(String, String)>, Unmapped> {
+                seq(v, what)?
+                    .into_iter()
+                    .map(|x| match x {
+                        V::Seq(pair) if pair.len() == 2 => {
+                            let mut it = pair.into_iter();
+                            Ok((
+                                as_str(it.next().unwrap_or(V::Bool(false)), first)?,
+                                as_str(it.next().unwrap_or(V::Bool(false)), second)?,
+                            ))
+                        }
+                        _ => Err(Unmapped(format!("a {what} entry is ({first}, {second})"))),
+                    })
+                    .collect()
+            };
+            let fields = pairs(take(&mut a, "fields", None)?, "fields", "name", "value")?;
+            let nets = pairs(take(&mut a, "nets", None)?, "nets", "pad", "net")?;
             BoardPrim::Footprint(BoardFootprint {
                 lib_id: as_str(take(&mut a, "lib_id", Some(0))?, "lib_id")?,
                 source: as_str(take(&mut a, "source", None)?, "source")?,
                 reference: as_str(take(&mut a, "reference", None)?, "reference")?,
                 value: as_str(take(&mut a, "value", None)?, "value")?,
+                fields,
                 at: pt_of(take(&mut a, "at", None)?, "at")?,
                 angle: as_num(take(&mut a, "angle", None)?, "angle")? as u32,
                 locked: as_bool(take(&mut a, "locked", None)?, "locked")?,
@@ -1071,6 +1096,7 @@ mod tests {
                 source: "@pcbc//footprints/R_0402.kicad_mod".into(),
                 reference: "R1".into(),
                 value: "1k".into(),
+                fields: vec![("MPN".into(), "0402WGF1001TCE".into()), ("LCSC".into(), "C21190".into())],
                 at: (8_950_000, 12_500_000),
                 angle: 90,
                 locked: true,
@@ -1167,6 +1193,8 @@ mod tests {
         // The reference prints where the board puts it: (8.95, 11) is (-1.5, 0) from the origin turned back by 90.
         assert!(text.contains("\"R1\"\n\t\t\t(at 1.5 0)") || text.contains("(at 1.5 0)"), "{text}");
         assert!(text.contains("(gr_circle") && text.contains("(gr_poly") && text.contains("(fill yes)"));
+        // The part's BOM fields, which KiCad's parity holds to its symbol's.
+        assert!(text.contains("(property \"MPN\" \"0402WGF1001TCE\"") && text.contains("(property \"LCSC\" \"C21190\""), "{text}");
     }
 
     /// Two instances of a library footprint whose items carry their own uuids get one uuid per board item (KiCad's

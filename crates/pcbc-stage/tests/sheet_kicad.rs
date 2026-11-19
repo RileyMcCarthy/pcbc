@@ -71,7 +71,8 @@ fn the_stage_replaces_its_files_whole_and_stamps_its_options() {
     let opts = pcbc_stage::sch::Options { kicad: false };
     let first = pcbc_stage::sch::run(&board, &opts, "0", "test");
     assert!(first.ok(), "{:#?}", first.facts);
-    assert_eq!(first.files.len(), 5);
+    // The sheet, gen, the project, the symbol library and its table, the footprint table and blinky's two lands.
+    assert_eq!(first.files.len(), 8);
     assert_eq!(first.stamp.options["kicad"], "no");
     let dir = s.0.join("layout/blinky");
     let gen = std::fs::read_to_string(dir.join("schematic.gen.star")).unwrap();
@@ -82,3 +83,4 @@ fn the_stage_replaces_its_files_whole_and_stamps_its_options() {
     assert!(dir.join(".pcbc/sch/prev/schematic.kicad_sch").is_file(), "the previous result moved to prev");
     assert!(!dir.join(".pcbc/sch/staging").exists());
 }
+

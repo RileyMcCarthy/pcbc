@@ -121,10 +121,19 @@ pub fn write_prim(p: &Prim) -> String {
             l.push("\t)".into());
         }
         Prim::Label(lb) => {
-            l.push(format!("\t(label {}", quote(&lb.text)));
+            l.push(format!("\t(global_label {}", quote(&lb.text)));
+            l.push("\t\t(shape passive)".into());
             l.push(format!("\t\t(at {} {} {})", num(lb.at.0), num(lb.at.1), num(lb.angle)));
             effects(&mut l, "\t\t", lb.size, &lb.justify);
             l.push(format!("\t\t(uuid {})", quote(&lb.uuid)));
+            // KiCad adds the field on load and saves it so: hidden, at the label's anchor.
+            l.push("\t\t(property \"Intersheetrefs\" \"${INTERSHEET_REFS}\"".into());
+            l.push(format!("\t\t\t(at {} {} 0)", num(lb.at.0), num(lb.at.1)));
+            l.push("\t\t\t(hide yes)".into());
+            l.push("\t\t\t(show_name no)".into());
+            l.push("\t\t\t(do_not_autoplace no)".into());
+            effects(&mut l, "\t\t\t", lb.size, &[]);
+            l.push("\t\t)".into());
             l.push("\t)".into());
         }
         Prim::Symbol(s) => {
@@ -330,11 +339,19 @@ fn prim(node: &Sexp) -> Result<Prim, Unmapped> {
             must(one(&st, "type", w)?, 1, "default", w)?;
             Prim::Wire(SheetWire { a: xy(pts[0], w)?, b: xy(pts[1], w)?, uuid: uuid(&k)? })
         }
-        "label" => {
-            let k = kids(node, w, &["at", "effects", "uuid"])?;
+        "global_label" => {
+            let k = kids(node, w, &["shape", "at", "effects", "uuid", "property"])?;
+            must(one(&k, "shape", w)?, 1, "passive", w)?;
             let (at, angle) = at3(one(&k, "at", w)?, w)?;
             let (size, justify) = effects_of(one(&k, "effects", w)?, w)?;
-            Prim::Label(SheetLabel { text: word(node, 1, w)?.to_string(), at, angle, size, justify, uuid: uuid(&k)? })
+            let label = SheetLabel { text: word(node, 1, w)?.to_string(), at, angle, size, justify, uuid: uuid(&k)? };
+            // Its one field is the one the writer writes, exactly.
+            let written = parse(&write_prim(&Prim::Label(label.clone())))
+                .map_err(|e| Unmapped(format!("{w}: the written label does not parse: {e}")))?;
+            if written != *node {
+                return Err(Unmapped(format!("{w}: a field or token pcbc does not write")));
+            }
+            Prim::Label(label)
         }
         "symbol" => {
             let k = kids(
@@ -672,7 +689,7 @@ mod tests {
                 at: (3.81, 7.62),
                 angle: 180.0,
                 size: 1.27,
-                justify: vec!["right".into(), "bottom".into()],
+                justify: vec!["right".into()],
                 uuid: "e".into(),
             }),
             Prim::Rect(SheetRect {

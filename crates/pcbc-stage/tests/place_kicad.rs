@@ -65,8 +65,8 @@ fn kicad_finds_no_drc_error_and_no_parity_finding_on_the_placed_examples() {
     }
 }
 
-/// The nets the board names must be KiCad's sheet netlist's: named by the design's own names, parity finds every
-/// labelled net in conflict.
+/// The nets the board names must be KiCad's sheet netlist's: a board whose pads carry a sheet path the sheet's global
+/// label does not give (`/LED` where KiCad names the net `LED`), parity finds in conflict.
 #[test]
 #[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
 fn parity_finds_a_board_that_names_nets_otherwise() {
@@ -82,7 +82,7 @@ fn parity_finds_a_board_that_names_nets_otherwise() {
         core: &l.layout.core,
         title: &l.title,
         fiducial_land: pcbc_stage::place::fiducial_land(&l.design),
-        net_names: None,
+        net_names: Some(std::collections::BTreeMap::from([("LED".to_string(), "/LED".to_string())])),
         objective: None,
     });
     let (facts, report, _) = pcbc_stage::place::judge(&out, Some(&sheet), &cli);

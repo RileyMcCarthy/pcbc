@@ -240,6 +240,7 @@ mod tests {
             part: "p".into(),
             device: None,
             value: String::new(),
+            fields: Vec::new(),
             courtyard: Rect::new(-900_000, -450_000, 900_000, 450_000),
             keep: Rect::new(-900_000, -450_000, 900_000, 450_000),
             edge_box: Rect::new(-900_000, -450_000, 900_000, 450_000),

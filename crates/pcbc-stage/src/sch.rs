@@ -76,14 +76,18 @@ pub struct Judged {
     pub tools: BTreeMap<String, String>,
 }
 
-/// The files of a drawn sheet as KiCad is given them (the project's own library and table: no user library is read).
-pub fn sheet_files(out: &pcbc_sch::Output) -> Vec<(&'static str, &[u8])> {
-    vec![
-        ("schematic.kicad_sch", out.sheet.as_bytes()),
-        (pcbc_sch::LIBRARY_FILE, out.library.as_bytes()),
-        ("sym-lib-table", out.sym_lib_table.as_bytes()),
-        ("schematic.kicad_pro", out.project.as_bytes()),
-    ]
+/// The files of a drawn sheet, as KiCad is given them and as the stage writes them: the sheet, its project, and the
+/// project's own symbol and footprint libraries with their tables (no user library is read).
+pub fn sheet_files(out: &pcbc_sch::Output) -> Vec<(String, &[u8])> {
+    let mut files = vec![
+        ("schematic.kicad_sch".to_string(), out.sheet.as_bytes()),
+        (pcbc_sch::LIBRARY_FILE.to_string(), out.library.as_bytes()),
+        ("sym-lib-table".to_string(), out.sym_lib_table.as_bytes()),
+        ("schematic.kicad_pro".to_string(), out.project.as_bytes()),
+        ("fp-lib-table".to_string(), pcbc_sch::FP_LIB_TABLE.as_bytes()),
+    ];
+    files.extend(out.footprints.iter().map(|(n, t)| (format!("pcbc.pretty/{n}.kicad_mod"), t.as_bytes())));
+    files
 }
 
 /// Judge a drawn sheet: KiCad's netlist against the board's (`sch.netlist`), its ERC (`sch.erc`), and the
@@ -97,11 +101,8 @@ pub fn judge(out: &pcbc_sch::Output, j: &dyn SheetJudge) -> Judged {
         }
         Err(f) => facts.push(*f),
     }
-    let pretty: Vec<(String, &[u8])> =
-        out.footprints.iter().map(|(n, t)| (format!("pcbc.pretty/{n}.kicad_mod"), t.as_bytes())).collect();
-    let mut inputs: Vec<Input<'_>> = sheet_files(out).into_iter().map(|(name, bytes)| Input { name, bytes }).collect();
-    inputs.extend(pretty.iter().map(|(n, b)| Input { name: n.as_str(), bytes: b }));
-    inputs.push(Input { name: "fp-lib-table", bytes: pcbc_sch::FP_LIB_TABLE.as_bytes() });
+    let owned = sheet_files(out);
+    let inputs: Vec<Input<'_>> = owned.iter().map(|(name, bytes)| Input { name: name.as_str(), bytes }).collect();
     let files = SheetFiles { sheet: "schematic.kicad_sch", files: inputs };
     let mut report = KicadReport { checked: true, ..Default::default() };
     match j.netlist(&files) {
@@ -140,8 +141,8 @@ pub fn judge(out: &pcbc_sch::Output, j: &dyn SheetJudge) -> Judged {
         }
         Err(f) => facts.push(*f),
     }
-    // KiCad's names (a label's `/NAME`, a Pair member's KiCad pair name) read back as the design's.
-    let names: BTreeMap<String, String> = out.board.nets.iter().filter(|n| n.kind == pcbc_sch::net::Kind::Signal).map(|n| (n.name.clone(), format!("/{}", n.label))).collect();
+    // KiCad's names (a Pair member's KiCad pair name) read back as the design's.
+    let names: BTreeMap<String, String> = out.board.nets.iter().map(|n| (n.name.clone(), n.label.clone())).collect();
     crate::place::design_names(&mut facts, &names);
     Judged { facts, readability, report, tools }
 }
@@ -225,8 +226,9 @@ pub fn run(board: &Path, opts: &Options, version: &str, build: &str) -> SchRun {
             }
         }
         let gen = with_readability(&out.gen, &vector);
-        let mut written: Vec<(&str, &[u8])> = sheet_files(&out);
-        written.insert(1, ("schematic.gen.star", gen.as_bytes()));
+        let mut owned = sheet_files(&out);
+        owned.insert(1, ("schematic.gen.star".to_string(), gen.as_bytes()));
+        let written: Vec<(&str, &[u8])> = owned.iter().map(|(name, bytes)| (name.as_str(), *bytes)).collect();
         if let Err(e) = std::fs::create_dir_all(&out_dir) {
             facts.push(Fact::error("stage.write", format!("creating {}: {e}", out_dir.display())));
         } else {

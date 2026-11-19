@@ -627,14 +627,25 @@ impl<'a> Layout<'a> {
         true
     }
 
-    /// Commit a symbol: body, pin lines, pin ends, pin texts.
+    /// Commit a symbol: body, pin lines, pin ends, pin texts. Pins of one net whose ends coincide (a library's stacked
+    /// pins: KiCad's USB-C receptacle puts A4, A9, B4 and B9 on one point) are one group: KiCad joins coincident ends.
     fn commit_sym(&mut self, s: usize, at: Pt, o: Orient) {
         let sym = self.sym(s);
         let g = graphics(sym, at, o);
         self.d.occ.add(Kind::Body, g, None, None, s as u32);
         self.grow(g);
+        let mut stacked: BTreeMap<((i64, i64), u32), usize> = BTreeMap::new();
         for i in 0..sym.pins.len() {
             let pg = pin_geo(sym, i, at, o);
+            if let Some(n) = sym.pins[i].net {
+                let end = ((pg.end.0 * 1e4).round() as i64, (pg.end.1 * 1e4).round() as i64);
+                match stacked.get(&(end, n)) {
+                    Some(&first) => self.join((s, first), (s, i)),
+                    None => {
+                        stacked.insert((end, n), i);
+                    }
+                }
+            }
             self.d.occ.add_seg(Kind::PinLine, pg.line, sym.pins[i].net, s as u32);
             self.grow(pg.line.bounds());
             if let Some(n) = sym.pins[i].net {
@@ -942,7 +953,8 @@ impl<'a> Layout<'a> {
         Orient::PLAIN
     }
 
-    /// The pins of a placed symbol not hanging anything: each named now (its own group).
+    /// The pins of a placed symbol not hanging anything: each named now (its own group, or a stacked pin's, named
+    /// once).
     fn name_free_pins(&mut self, s: usize, st: &Structure) -> bool {
         let n = self.sym(s).pins.len();
         let mut ok = true;
@@ -953,9 +965,20 @@ impl<'a> Layout<'a> {
             if st.parent.get(&s).is_some_and(|&(_, _, own)| own == p) {
                 continue;
             }
+            if self.stacked_named((s, p)) {
+                continue;
+            }
             ok &= self.name_group((s, p));
         }
         ok
+    }
+
+    /// Whether `pin` stands on a pin of its symbol already named (stacked pins are one group from `commit_sym`).
+    fn stacked_named(&mut self, pin: PinKey) -> bool {
+        self.pins.has(pin) && {
+            let g = self.group(pin);
+            self.pins.named(g)
+        }
     }
 
     /// The order a root's hung pins are drawn in, and the side each one's hangers drop to: on each side, the pins
@@ -1066,6 +1089,9 @@ impl<'a> Layout<'a> {
             }
             if let Some(id) = fronts.remove(&p) {
                 self.d.occ.remove(id);
+            }
+            if self.stacked_named((root, p)) {
+                continue;
             }
             self.name_group((root, p));
         }

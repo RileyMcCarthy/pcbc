@@ -20,7 +20,7 @@ pub enum Kind {
     PinText,
     /// A Reference or Value.
     Field,
-    /// A local label's text.
+    /// A label's outline.
     Label,
     /// A power symbol's or PWR_FLAG's graphic.
     Power,

@@ -36,6 +36,93 @@ fn the_sheet_is_written_from_gens_primitive_lines_and_reads_back_to_them() {
     }
 }
 
+/// Every placed symbol carries its part's BOM fields, spelt `MPN`, `LCSC` and `Manufacturer` (docs/rust-architecture.md
+/// §32.3.1): the values are buck.star's and its parts' part.star lines, read by hand.
+#[test]
+fn emitted_symbols_carry_mpn_and_lcsc() {
+    let (_s, board) = example("buck");
+    let out = draw(&board);
+    let (_, _, prims) = pcbc_kicad::sheet::decompile(&out.sheet).unwrap();
+    let mut seen = std::collections::BTreeMap::new();
+    for p in &prims {
+        let pcbc_model::prim::Prim::Symbol(s) = p else { continue };
+        let field = |n: &str| s.fields.iter().find(|f| f.name == n).map(|f| f.value.clone());
+        let reference = field("Reference").unwrap();
+        if reference.starts_with('#') {
+            continue;
+        }
+        assert!(!s.fields.iter().any(|f| f.name == "LCSC Part"), "{reference}");
+        seen.insert(reference, (field("MPN"), field("LCSC"), field("Manufacturer")));
+    }
+    let want = |m: &str, l: &str, f: &str| (Some(m.to_string()), Some(l.to_string()), Some(f.to_string()));
+    for (r, fields) in [
+        ("U1", want("TPS54202DDCR", "C191884", "Texas Instruments")),
+        ("L1", want("FXL0630-150-M", "C177243", "Changjiang Microelectronics")),
+        ("J_IN", want("B2B-XH-A(LF)(SN)", "C158012", "JST")),
+        ("C_IN1", want("CL21A226MAQNNNE", "C45783", "Samsung")),
+        ("C_BOOT", want("CL05B104KO5NNNC", "C1525", "Samsung")),
+        ("R_FB_BOT", want("0402WGF1332TCE", "C25879", "UniOhm")),
+        ("R_EN1", want("0402WGF5113TCE", "C64042", "UniOhm")),
+    ] {
+        assert_eq!(seen.get(r), Some(&fields), "{r}");
+    }
+    // The 13 parts of buck.star, every one with all three.
+    assert_eq!(seen.len(), 13);
+    assert!(seen.values().all(|(m, l, f)| m.is_some() && l.is_some() && f.is_some()), "{seen:?}");
+}
+
+/// KiCad names every net of an emitted sheet by its label's or power symbol's text alone, with no sheet path: buck's
+/// nets as buck.star names them (VIN, 5V, GND, SW, FB, BOOT, EN). kicad-cli 10's own netlist, read raw.
+#[test]
+#[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
+fn emitted_sheet_names_nets_without_a_sheet_path() {
+    let cli = match std::env::var_os("PCBC_KICAD_CLI") {
+        Some(p) => std::path::PathBuf::from(p),
+        None => match std::env::var_os("PATH")
+            .and_then(|path| std::env::split_paths(&path).map(|d| d.join("kicad-cli")).find(|p| p.is_file()))
+        {
+            Some(p) => p,
+            None => {
+                eprintln!("skipped: no kicad-cli on PATH and no PCBC_KICAD_CLI");
+                return;
+            }
+        },
+    };
+    let (s, board) = example("buck");
+    let out = draw(&board);
+    let dir = s.0.join("kicad");
+    std::fs::create_dir_all(dir.join("home")).unwrap();
+    for (name, text) in [
+        ("schematic.kicad_sch", &out.sheet),
+        (pcbc_sch::LIBRARY_FILE, &out.library),
+        ("sym-lib-table", &out.sym_lib_table),
+        ("schematic.kicad_pro", &out.project),
+    ] {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    let run = std::process::Command::new(&cli)
+        .args(["sch", "export", "netlist", "--format", "kicadsexpr", "-o", "n.net", "schematic.kicad_sch"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", dir.join("home"))
+        .env("KICAD_CONFIG_HOME", dir.join("home"))
+        .env("TMPDIR", dir.join("home"))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let netlist = pcbc_kicad::parse(&std::fs::read_to_string(dir.join("n.net")).unwrap()).unwrap();
+    let names: std::collections::BTreeSet<String> = netlist
+        .child("nets")
+        .unwrap()
+        .children("net")
+        .filter_map(|n| n.child("name")?.arg(0).map(str::to_string))
+        .filter(|n| !n.starts_with("unconnected-"))
+        .collect();
+    let want: std::collections::BTreeSet<String> =
+        ["5V", "BOOT", "EN", "FB", "GND", "SW", "VIN"].iter().map(|s| s.to_string()).collect();
+    assert_eq!(names, want);
+}
+
 #[test]
 fn a_board_draws_the_same_sheet_every_time() {
     let (_s, board) = example("node");
@@ -394,20 +481,19 @@ fn a_board_of_many_channels_keeps_each_channels_caps_and_fits_its_paper() {
     }
 }
 
-/// A pin whose straight name room is taken (the waist board's VREFP pattern, `common::boxed_pin_board`: its label's
-/// band is under a neighbour's long ground name out past where a straight stub reaches, and a stub across the pin
-/// meets its neighbours) is named at the end of a turned stub: out along its row, then across to free room on the
-/// grid, its text still reading out. The line gen writes for it is a fixed point, and a turned line that is not clean
-/// is unmet at its line with the layout's name standing.
+/// A pin whose straight name room is taken (`common::boxed_pin_board`: the ground symbol of the pin 1.27 mm above
+/// takes its label's band, and a stub across meets the neighbours) is named at the end of a turned stub: out along its
+/// row, then across to free room on the grid, its text still reading out. The line gen writes for it is a fixed point,
+/// and a turned line that is not clean is unmet at its line with the layout's name standing.
 #[test]
 fn a_pin_whose_straight_name_room_is_taken_is_named_at_the_end_of_a_turned_stub() {
     let (_s, board) = common::boxed_pin_board();
     let out = draw(&board);
     assert_eq!(errors(&out), Vec::<String>::new());
     assert_eq!(out.readability.hard, 0, "{:?}", out.readability.detail);
-    let line = "SchLabel(\"VREFP\", pin=\"J1.P2\", side=\"left\", stub=7.62, turn=\"bottom\", run=2.54)";
+    let line = "SchLabel(\"VREFP\", pin=\"J1.P2\", side=\"left\", stub=2.54, turn=\"bottom\", run=2.54)";
     assert!(out.gen.lines().any(|l| l == line), "{}", out.gen);
-    // Its two legs: down 2.54 mm to the label from a corner that a wire 7.62 mm long along the pin's row reaches.
+    // Its two legs: down 2.54 mm to the label from a corner that a wire 2.54 mm long along the pin's row reaches.
     let close = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3;
     let mut wires = Vec::new();
     let mut labels = Vec::new();
@@ -423,9 +509,9 @@ fn a_pin_whose_straight_name_room_is_taken_is_named_at_the_end_of_a_turned_stub(
     };
     let turned = labels.iter().any(|&at| {
         let corner = (at.0, at.1 - 2.54);
-        leg(at, corner) && leg(corner, (corner.0 + 7.62, corner.1))
+        leg(at, corner) && leg(corner, (corner.0 + 2.54, corner.1))
     });
-    assert!(turned, "no label at the end of a 7.62 mm leg and a 2.54 mm leg down: {labels:?} {wires:?}");
+    assert!(turned, "no label at the end of a 2.54 mm leg and a 2.54 mm leg down: {labels:?} {wires:?}");
     let all = lock_lines(&out.gen);
     let together = with_core(&board, &all, &all);
     assert!(errors(&together).is_empty(), "{:?}", errors(&together));
@@ -433,13 +519,26 @@ fn a_pin_whose_straight_name_room_is_taken_is_named_at_the_end_of_a_turned_stub(
     let alone = with_core(&board, &[line.to_string()], &all);
     assert!(alone.sheet == out.sheet, "the turned line alone changed the sheet");
     assert!(alone.gen.contains(&format!("{line}  # locked: schematic.core.star:1")), "{}", alone.gen);
-    // Up from the first grid pitch out, the turn runs into P1's ground symbol.
+    // Up from the first grid pitch out, the turn runs into P1's ground and its stub.
     let dirty = "SchLabel(\"VREFP\", pin=\"J1.P2\", side=\"left\", stub=2.54, turn=\"top\", run=2.54)".to_string();
     let d = with_core(&board, std::slice::from_ref(&dirty), &all);
     let f = d.facts.iter().find(|f| f.code == "sch.lock_unmet").unwrap_or_else(|| panic!("{:#?}", d.facts));
     assert!(f.at.as_ref().is_some_and(|a| a.file.ends_with("schematic.core.star")), "{f:?}");
     assert_eq!(d.readability.hard, 0, "{:?}", d.readability.detail);
     assert!(d.sheet == out.sheet, "the layout's own name stands");
+}
+
+/// Pins of one net stacked on one point of a symbol (KiCad's USB-C receptacle) are one connection, as KiCad reads
+/// coincident ends: the sheet names each stack once and leaves no group unnamed. Fails when each pin of a stack is
+/// named alone (no room for the hidden one's name: `sch.unnamed`).
+#[test]
+fn a_symbols_stacked_pins_are_named_once() {
+    let (_s, board) = common::stacked_pin_board();
+    let out = draw(&board);
+    assert_eq!(errors(&out), Vec::<String>::new());
+    assert_eq!(out.readability.hard, 0, "{:?}", out.readability.detail);
+    let names = |head: &str, net: &str| out.gen.lines().filter(|l| l.starts_with(&format!("{head}(\"{net}\", pin=\"J1."))).count();
+    assert_eq!((names("SchLabel", "VBUS"), names("SchPower", "GND")), (1, 1), "{}", out.gen);
 }
 
 /// A library symbol that draws its own pin texts over one another (JLC's EasyEDA LMV321 in the node example: GND, V+

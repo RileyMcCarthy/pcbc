@@ -72,9 +72,9 @@ pub const FP_LIB_TABLE: &str =
 
 pub const LIBRARY_FILE: &str = "pcbc.kicad_sym";
 
-/// The name KiCad's netlist gives each net the sheet draws: a power symbol names its net globally (`GND`), a local
-/// label on the root sheet as `/NAME`, and a power symbol wins where a net carries both. The board names its pads' nets
-/// the same, so KiCad's schematic parity reads one project.
+/// The name KiCad's netlist gives each net the sheet draws: a power symbol's Value (`GND`) or a global label's text
+/// (`SW`), with no sheet path, a power symbol winning where a net carries both. The board names its pads' nets the
+/// same, so KiCad's schematic parity reads one project.
 pub fn kicad_net_names(prims: &[pcbc_model::prim::Prim], design: &Design) -> BTreeMap<String, String> {
     use pcbc_model::prim::Prim;
     // A label prints a Pair member's KiCad pair name (`pcbc_model::pairs`): read back to the design's net.
@@ -84,7 +84,7 @@ pub fn kicad_net_names(prims: &[pcbc_model::prim::Prim], design: &Design) -> BTr
     for p in prims {
         if let Prim::Label(l) = p {
             let net = net_of.get(l.text.as_str()).map_or_else(|| l.text.clone(), |n| n.to_string());
-            out.entry(net).or_insert_with(|| format!("/{}", l.text));
+            out.entry(net).or_insert_with(|| l.text.clone());
         }
     }
     for p in prims {

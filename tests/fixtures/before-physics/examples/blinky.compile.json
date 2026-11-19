@@ -1,0 +1,572 @@
+{
+ "board": "examples/blinky/blinky.star",
+ "compiled": {
+  "clearances": [
+   {
+    "a": [
+     "VCC",
+     "LED"
+    ],
+    "b": [
+     "VCC",
+     "LED"
+    ],
+    "external": {
+     "derived": {
+      "formula": "max(IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column B2 (external conductors, uncoated, sea level to 3050 m), row 0-15 V; the fab's clearance_min)",
+      "inputs": [
+       {
+        "from": "derived: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       },
+       {
+        "from": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652)",
+        "name": "table_mm",
+        "unit": "mm",
+        "value": 0.1
+       },
+       {
+        "from": "fab jlcpcb_2l_1oz: https://jlcpcb.com/capabilities/pcb-capabilities, read 2026-10-27: 'Min. track width and spacing (1 oz) 1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)'; JLC's limit with no margin (owner, 2026-10-31)",
+        "name": "clearance_min_mm",
+        "unit": "mm",
+        "value": 0.1
+       }
+      ],
+      "notes": [
+       "no coating declared; B2 and B3 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.1
+     }
+    },
+    "internal": null,
+    "volts": {
+     "derived": {
+      "formula": "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+      "inputs": [
+       {
+        "from": "VCC's range",
+        "name": "a.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "VCC's range",
+        "name": "a.hi",
+        "unit": "V",
+        "value": 3.3495
+       },
+       {
+        "from": "VCC's range",
+        "name": "b.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "VCC's range",
+        "name": "b.hi",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 3.3495
+     }
+    }
+   },
+   {
+    "a": [
+     "VCC",
+     "LED"
+    ],
+    "b": [
+     "GND"
+    ],
+    "external": {
+     "derived": {
+      "formula": "max(IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column B2 (external conductors, uncoated, sea level to 3050 m), row 0-15 V; the fab's clearance_min)",
+      "inputs": [
+       {
+        "from": "derived: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       },
+       {
+        "from": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652)",
+        "name": "table_mm",
+        "unit": "mm",
+        "value": 0.1
+       },
+       {
+        "from": "fab jlcpcb_2l_1oz: https://jlcpcb.com/capabilities/pcb-capabilities, read 2026-10-27: 'Min. track width and spacing (1 oz) 1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)'; JLC's limit with no margin (owner, 2026-10-31)",
+        "name": "clearance_min_mm",
+        "unit": "mm",
+        "value": 0.1
+       }
+      ],
+      "notes": [
+       "no coating declared; B2 and B3 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.1
+     }
+    },
+    "internal": null,
+    "volts": {
+     "derived": {
+      "formula": "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+      "inputs": [
+       {
+        "from": "VCC's range",
+        "name": "a.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "VCC's range",
+        "name": "a.hi",
+        "unit": "V",
+        "value": 3.3495
+       },
+       {
+        "from": "GND's range",
+        "name": "b.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "GND's range",
+        "name": "b.hi",
+        "unit": "V",
+        "value": 0.0
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 3.3495
+     }
+    }
+   }
+  ],
+  "lines": [],
+  "nets": [
+   {
+    "basis": "rail",
+    "certain": [
+     0.0,
+     3.3495
+    ],
+    "ground": null,
+    "hi": 3.3495,
+    "how": "nominal 3.3 V, tolerance 1.5 %, reaches 3.3495 V",
+    "inputs": [
+     {
+      "from": "Rail(VCC) line 34 (source: the host's Diodes AP2112K-3.3: AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA))",
+      "name": "nominal",
+      "unit": "V",
+      "value": 3.3
+     },
+     {
+      "from": "Rail(VCC) line 34 (source: the host's Diodes AP2112K-3.3: AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA))",
+      "name": "tol_pct",
+      "unit": "%",
+      "value": 1.5
+     }
+    ],
+    "lo": 0.0,
+    "net": "VCC"
+   },
+   {
+    "basis": "ground",
+    "certain": [
+     0.0,
+     0.0
+    ],
+    "ground": null,
+    "hi": 0.0,
+    "how": "a Ground(): the 0 V its domain is measured from",
+    "inputs": [],
+    "lo": 0.0,
+    "net": "GND"
+   },
+   {
+    "basis": "derived",
+    "certain": null,
+    "ground": null,
+    "hi": 3.3495,
+    "how": "from the parts that drive it: D1 (led) from GND; R1 (resistor) from VCC; the hull of its sources (nothing settles one number it surely reaches)",
+    "inputs": [],
+    "lo": 0.0,
+    "net": "LED"
+   }
+  ],
+  "paths": [],
+  "pin_spacing": [
+   {
+    "judged": 1,
+    "net_pairs": [
+     [
+      "VCC",
+      "LED",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "VCC to LED: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "R1",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.48,
+     "nets": [
+      "VCC",
+      "LED"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "1",
+      "2"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "VCC to LED: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 1,
+    "net_pairs": [
+     [
+      "LED",
+      "GND",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "LED to GND: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "D1",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.7,
+     "nets": [
+      "LED",
+      "GND"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "A",
+      "K"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "LED to GND: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   }
+  ],
+  "rails": [
+   {
+    "loop_max_nh": {
+     "not_derived": {
+      "missing": [
+       "Rail(transient_mv=)",
+       "Rail(step_a=)",
+       "Rail(step_ns=)"
+      ],
+      "reason": "the decoupling-loop budget needs the rail's transient excursion and its load step"
+     }
+    },
+    "net": "VCC",
+    "req": "Rail(VCC)"
+   }
+  ],
+  "ratings": [],
+  "timing": [],
+  "width_standard": "max",
+  "width_standard_source": {
+   "cite": "owner preference, docs/direction.md §0.4b: the larger of IPC-2221 and IPC-2152",
+   "kind": "fab",
+   "profile": "jlcpcb_2l_1oz"
+  }
+ },
+ "facts": [
+  {
+   "at": {
+    "col": 1,
+    "file": "blinky.star",
+    "line": 34
+   },
+   "code": "rail.partial",
+   "items": [
+    "ripple_mv",
+    "transient_mv",
+    "step_a",
+    "step_ns"
+   ],
+   "message": "Rail(VCC): no ripple_mv=, transient_mv=, step_a=, step_ns=; the rail's budgets they set are not checked and the decoupling and loop budgets that derive from them are not derived (its voltage, which spacing derives from, is given)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Rail(VCC)",
+   "severity": "warning",
+   "subject": {
+    "kind": "rail",
+    "net": "VCC"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/KENTO/KT-0603R/part.star",
+    "line": 3
+   },
+   "code": "part.no_3d",
+   "items": [
+    "LED-SMD_L1.6-W0.8-R-RD.step"
+   ],
+   "message": "KT-0603R: its footprint names 3D model(s) not in the part directory: LED-SMD_L1.6-W0.8-R-RD.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/KENTO/KT-0603R"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "blinky.star",
+    "line": 7
+   },
+   "code": "part.registration",
+   "items": [],
+   "message": "0402WGF1001TCE (C21190): CPL rotation not registered: no JLC footprint for C21190 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C21190); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "passive:R:0402:0402WGF1001TCE:C21190:UniOhm"
+   },
+   "trace": []
+  }
+ ],
+ "ok": true,
+ "registrations": [
+  {
+   "evidence": "no JLC footprint for C21190 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C21190); the board footprint is not JLC's (it records no LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C21190",
+   "orientation_matters": false,
+   "part": "passive:R:0402:0402WGF1001TCE:C21190:UniOhm",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "not_registered",
+   "theta": null
+  },
+  {
+   "evidence": "the board footprint is JLC's own for C2286 (its LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C2286",
+   "orientation_matters": true,
+   "part": "components/KENTO/KT-0603R",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "identity",
+   "theta": 0
+  }
+ ],
+ "requirements": [
+  {
+   "at": {
+    "col": 1,
+    "file": "blinky.star",
+    "line": 34
+   },
+   "body": {
+    "Rail": {
+     "nominal": {
+      "source": {
+       "cite": "the host's Diodes AP2112K-3.3: AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA)",
+       "kind": "written"
+      },
+      "unit": "V",
+      "value": 3.3
+     },
+     "peak": null,
+     "ripple_mv": null,
+     "step_a": null,
+     "step_ns": null,
+     "tol_pct": {
+      "source": {
+       "cite": "the host's Diodes AP2112K-3.3: AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA)",
+       "kind": "written"
+      },
+      "unit": "%",
+      "value": 1.5
+     },
+     "transient_mv": null
+    }
+   },
+   "cite": "the host's Diodes AP2112K-3.3: AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA)",
+   "id": "Rail(VCC)",
+   "merges": [],
+   "subject": {
+    "kind": "rail",
+    "net": "VCC"
+   },
+   "trace": []
+  }
+ ],
+ "schema": "pcbc.compile/1",
+ "stamp": {
+  "build": "32fa2178ee25fc83",
+  "inputs": {},
+  "options": {},
+  "pcbc_version": "0.1.0",
+  "reads": {
+   "@pcbc//fab/jlcpcb.star": "d40aa3be1b500c53b15ba87d039cc4d7fdaa071da9eba85b41af53a5ff235277",
+   "@pcbc//footprints/R_0402_1005Metric.kicad_mod": "e05c7605248c220836f642ed1f526133edf0374acdfd5bb2631e58b4e377acfb",
+   "@pcbc//symbols/Device_R.kicad_sym": "db1dd3eb60dbcc9e239d107e2d123ee253aefdd841186076e9df39444d4e11c7",
+   "blinky.star": "496c291d8f5eae53a28211c0c16cf1e12c1c0923f04848e98a463f26641373c6",
+   "components/KENTO/KT-0603R/KT-0603R.kicad_sym": "f5935cb4746785fb1c45fef3d73b617a9af130b4335a76a22fc40b21b7a46870",
+   "components/KENTO/KT-0603R/LED-SMD_L1.6-W0.8-R-RD.kicad_mod": "d91d61678348a488b6e4820ee6c3d7538ec1b5d47da13ebac4416a2c4b21fe1a",
+   "components/KENTO/KT-0603R/LED-SMD_L1.6-W0.8-R-RD.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/KENTO/KT-0603R/part.star": "18a6740fa29b3a19a08947af11566b8865dbde8a4dd72e458bf3c43b67f7b2d7"
+  },
+  "sha": "7b84522701c23a85a8d163beabefdd84bfa0b16efbfd035b401ab8d7d83024b6",
+  "stage": "compile",
+  "tools": {}
+ },
+ "summary": {
+  "errors": 0,
+  "instances": 2,
+  "nets": 3,
+  "notes": 1,
+  "parts": 2,
+  "requirements": 1,
+  "warnings": 2
+ },
+ "verdicts": [
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "blinky.star",
+     "line": 34
+    }
+   ],
+   "checker": null,
+   "evidence": [
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.1
+     },
+     "lo": null,
+     "measured": null,
+     "name": "largest clearance to another net, external copper"
+    }
+   ],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "req": "Rail(VCC)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "blinky.star",
+     "line": 34
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "tolerance",
+   "reason": "judged at verify by ngspice (IR drop); check runs before placement",
+   "req": "Rail(VCC)",
+   "stage": "verify",
+   "status": "not_checked"
+  }
+ ]
+}

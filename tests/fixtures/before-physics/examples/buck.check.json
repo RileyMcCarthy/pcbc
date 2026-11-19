@@ -1,0 +1,1334 @@
+{
+ "board": "examples/buck/buck.star",
+ "facts": [
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 85
+   },
+   "code": "path.no_temp_rise",
+   "items": [],
+   "message": "Path(SW:U1.SW>L1.1): amps=2 sizes copper, and no temp_rise_c= says how hot that copper may run",
+   "numbers": {
+    "amps": {
+     "unit": "A",
+     "value": 2.0
+    }
+   },
+   "places": [],
+   "related": [],
+   "req": "Path(SW:U1.SW>L1.1)",
+   "severity": "error",
+   "subject": {
+    "kind": "path",
+    "net": "SW",
+    "stations": [
+     "U1.SW",
+     "L1.1"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 87
+   },
+   "code": "path.no_temp_rise",
+   "items": [],
+   "message": "Path(5V:L1.2>C_OUT1.1>J_OUT.1): amps=2 sizes copper, and no temp_rise_c= says how hot that copper may run",
+   "numbers": {
+    "amps": {
+     "unit": "A",
+     "value": 2.0
+    }
+   },
+   "places": [],
+   "related": [],
+   "req": "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+   "severity": "error",
+   "subject": {
+    "kind": "path",
+    "net": "5V",
+    "stations": [
+     "L1.2",
+     "C_OUT1.1",
+     "J_OUT.1"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 92
+   },
+   "code": "path.no_temp_rise",
+   "items": [],
+   "message": "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN): amps=1.36 sizes copper, and no temp_rise_c= says how hot that copper may run",
+   "numbers": {
+    "amps": {
+     "unit": "A",
+     "value": 1.36
+    }
+   },
+   "places": [],
+   "related": [],
+   "req": "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+   "severity": "error",
+   "subject": {
+    "kind": "path",
+    "net": "VIN",
+    "stations": [
+     "J_IN.1",
+     "C_IN2.1",
+     "C_IN1.1",
+     "U1.VIN"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 6,
+    "file": "buck.star",
+    "line": 9
+   },
+   "code": "switch.no_input",
+   "items": [
+    "rise_ps"
+   ],
+   "message": "switch node SW: no NetReq(rise_ps=); its hot-loop and coupling budgets need its edge and are not checked",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "net",
+    "net": "SW"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 6,
+    "file": "buck.star",
+    "line": 10
+   },
+   "code": "analog.no_noise",
+   "items": [],
+   "message": "analog net FB: no NetReq(noise_mv=); its pickup and keep-away budgets are not checked",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "net",
+    "net": "FB"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 55
+   },
+   "code": "rail.partial",
+   "items": [
+    "transient_mv",
+    "step_a",
+    "step_ns"
+   ],
+   "message": "Rail(VIN): no transient_mv=, step_a=, step_ns=; the rail's budgets they set are not checked and the decoupling and loop budgets that derive from them are not derived (its voltage, which spacing derives from, is given)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Rail(VIN)",
+   "severity": "warning",
+   "subject": {
+    "kind": "rail",
+    "net": "VIN"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 79
+   },
+   "code": "spec.no_source",
+   "items": [
+    "span_mm"
+   ],
+   "message": "NetReq(SW): span_mm written with no source=",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "NetReq(SW)",
+   "severity": "warning",
+   "subject": {
+    "kind": "net",
+    "net": "SW"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 85
+   },
+   "code": "spec.no_source",
+   "items": [
+    "amps"
+   ],
+   "message": "Path(SW:U1.SW>L1.1): amps written with no source=",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Path(SW:U1.SW>L1.1)",
+   "severity": "warning",
+   "subject": {
+    "kind": "path",
+    "net": "SW",
+    "stations": [
+     "U1.SW",
+     "L1.1"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 87
+   },
+   "code": "spec.no_source",
+   "items": [
+    "amps"
+   ],
+   "message": "Path(5V:L1.2>C_OUT1.1>J_OUT.1): amps written with no source=",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+   "severity": "warning",
+   "subject": {
+    "kind": "path",
+    "net": "5V",
+    "stations": [
+     "L1.2",
+     "C_OUT1.1",
+     "J_OUT.1"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 91
+   },
+   "code": "loop.no_budget",
+   "items": [],
+   "message": "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2): no max_nh=; the loop's inductance is not checked",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+   "severity": "warning",
+   "subject": {
+    "kind": "loop",
+    "pads": [
+     "C_IN1.1",
+     "U1.VIN",
+     "U1.GND",
+     "C_IN1.2"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 92
+   },
+   "code": "spec.no_source",
+   "items": [
+    "amps"
+   ],
+   "message": "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN): amps written with no source=",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+   "severity": "warning",
+   "subject": {
+    "kind": "path",
+    "net": "VIN",
+    "stations": [
+     "J_IN.1",
+     "C_IN2.1",
+     "C_IN1.1",
+     "U1.VIN"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Changjiang/FXL0630-150-M/part.star",
+    "line": 2
+   },
+   "code": "part.no_3d",
+   "items": [
+    "IND-SMD_L7.0-W6.6_FXL0630.step"
+   ],
+   "message": "FXL0630-150-M: its footprint names 3D model(s) not in the part directory: IND-SMD_L7.0-W6.6_FXL0630.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/Changjiang/FXL0630-150-M"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/JST/B2B-XH-A/part.star",
+    "line": 2
+   },
+   "code": "part.no_3d",
+   "items": [
+    "CONN-TH_B2B-XH-A-LF-SN.step"
+   ],
+   "message": "B2B-XH-A: its footprint names 3D model(s) not in the part directory: CONN-TH_B2B-XH-A-LF-SN.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/JST/B2B-XH-A"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/TI/TPS54202DDCR/part.star",
+    "line": 2
+   },
+   "code": "part.no_3d",
+   "items": [
+    "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step"
+   ],
+   "message": "TPS54202DDCR: its footprint names 3D model(s) not in the part directory: SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/TI/TPS54202DDCR"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 24
+   },
+   "code": "part.registration",
+   "items": [],
+   "message": "CL21A226MAQNNNE (C45783): CPL rotation not registered: no JLC footprint for C45783 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C45783); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "passive:C:0805:CL21A226MAQNNNE:C45783:Samsung"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 28
+   },
+   "code": "part.registration",
+   "items": [],
+   "message": "CL05B104KO5NNNC (C1525): CPL rotation not registered: no JLC footprint for C1525 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C1525); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "passive:C:0402:CL05B104KO5NNNC:C1525:Samsung"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 31
+   },
+   "code": "part.registration",
+   "items": [],
+   "message": "0402WGF1003TCE (C25741): CPL rotation not registered: no JLC footprint for C25741 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25741); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "passive:R:0402:0402WGF1003TCE:C25741:UniOhm"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 32
+   },
+   "code": "part.registration",
+   "items": [],
+   "message": "0402WGF1332TCE (C25879): CPL rotation not registered: no JLC footprint for C25879 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25879); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "passive:R:0402:0402WGF1332TCE:C25879:UniOhm"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 39
+   },
+   "code": "part.registration",
+   "items": [],
+   "message": "0402WGF5113TCE (C64042): CPL rotation not registered: no JLC footprint for C64042 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C64042); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "passive:R:0402:0402WGF5113TCE:C64042:UniOhm:volts_max=50,watts_max=0.0625,tol_pct=1"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 40
+   },
+   "code": "part.registration",
+   "items": [],
+   "message": "0402WGF1053TCE (C25742): CPL rotation not registered: no JLC footprint for C25742 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25742); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "passive:R:0402:0402WGF1053TCE:C25742:UniOhm:volts_max=50,watts_max=0.0625,tol_pct=1"
+   },
+   "trace": []
+  }
+ ],
+ "ok": false,
+ "registrations": [
+  {
+   "evidence": "the board footprint is JLC's own for C191884 (its LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C191884",
+   "orientation_matters": true,
+   "part": "components/TI/TPS54202DDCR",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "identity",
+   "theta": 0
+  },
+  {
+   "evidence": "the board footprint is JLC's own for C177243 (its LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C177243",
+   "orientation_matters": false,
+   "part": "components/Changjiang/FXL0630-150-M",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "identity",
+   "theta": 0
+  },
+  {
+   "evidence": "the board footprint is JLC's own for C158012 (its LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C158012",
+   "orientation_matters": true,
+   "part": "components/JST/B2B-XH-A",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "identity",
+   "theta": 0
+  },
+  {
+   "evidence": "no JLC footprint for C45783 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C45783); the board footprint is not JLC's (it records no LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C45783",
+   "orientation_matters": false,
+   "part": "passive:C:0805:CL21A226MAQNNNE:C45783:Samsung",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "not_registered",
+   "theta": null
+  },
+  {
+   "evidence": "no JLC footprint for C1525 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C1525); the board footprint is not JLC's (it records no LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C1525",
+   "orientation_matters": false,
+   "part": "passive:C:0402:CL05B104KO5NNNC:C1525:Samsung",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "not_registered",
+   "theta": null
+  },
+  {
+   "evidence": "no JLC footprint for C25741 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25741); the board footprint is not JLC's (it records no LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C25741",
+   "orientation_matters": false,
+   "part": "passive:R:0402:0402WGF1003TCE:C25741:UniOhm",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "not_registered",
+   "theta": null
+  },
+  {
+   "evidence": "no JLC footprint for C25879 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25879); the board footprint is not JLC's (it records no LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C25879",
+   "orientation_matters": false,
+   "part": "passive:R:0402:0402WGF1332TCE:C25879:UniOhm",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "not_registered",
+   "theta": null
+  },
+  {
+   "evidence": "no JLC footprint for C64042 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C64042); the board footprint is not JLC's (it records no LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C64042",
+   "orientation_matters": false,
+   "part": "passive:R:0402:0402WGF5113TCE:C64042:UniOhm:volts_max=50,watts_max=0.0625,tol_pct=1",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "not_registered",
+   "theta": null
+  },
+  {
+   "evidence": "no JLC footprint for C25742 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25742); the board footprint is not JLC's (it records no LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C25742",
+   "orientation_matters": false,
+   "part": "passive:R:0402:0402WGF1053TCE:C25742:UniOhm:volts_max=50,watts_max=0.0625,tol_pct=1",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "not_registered",
+   "theta": null
+  }
+ ],
+ "requirements": [
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 55
+   },
+   "body": {
+    "Rail": {
+     "nominal": {
+      "source": {
+       "cite": "nominal, tol_pct: Mean Well GST25A12-P1J, GST25A-SPEC (2026-04-03): DC voltage 12 V, voltage tolerance +-3.0 % (Note 4), rated current 2.08 A; ripple_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: input ripple voltage 400 mV",
+       "kind": "written"
+      },
+      "unit": "V",
+      "value": 12.0
+     },
+     "peak": null,
+     "ripple_mv": {
+      "source": {
+       "cite": "nominal, tol_pct: Mean Well GST25A12-P1J, GST25A-SPEC (2026-04-03): DC voltage 12 V, voltage tolerance +-3.0 % (Note 4), rated current 2.08 A; ripple_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: input ripple voltage 400 mV",
+       "kind": "written"
+      },
+      "unit": "mV",
+      "value": 400.0
+     },
+     "step_a": null,
+     "step_ns": null,
+     "tol_pct": {
+      "source": {
+       "cite": "nominal, tol_pct: Mean Well GST25A12-P1J, GST25A-SPEC (2026-04-03): DC voltage 12 V, voltage tolerance +-3.0 % (Note 4), rated current 2.08 A; ripple_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: input ripple voltage 400 mV",
+       "kind": "written"
+      },
+      "unit": "%",
+      "value": 3.0
+     },
+     "transient_mv": null
+    }
+   },
+   "cite": "nominal, tol_pct: Mean Well GST25A12-P1J, GST25A-SPEC (2026-04-03): DC voltage 12 V, voltage tolerance +-3.0 % (Note 4), rated current 2.08 A; ripple_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: input ripple voltage 400 mV",
+   "id": "Rail(VIN)",
+   "merges": [],
+   "subject": {
+    "kind": "rail",
+    "net": "VIN"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 64
+   },
+   "body": {
+    "Rail": {
+     "nominal": {
+      "source": {
+       "cite": "nominal, tol_pct: TI TPS54202 SLVSD26C (rev. 2026-02) section 5.5: VFB 0.581 / 0.596 / 0.611 V; ripple_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: output voltage ripple 30 mVpp; transient_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: transient response, 1.5 A load step, dVOUT = +-5 % (7.2.3.5.2: 0.05 x 5 V = 0.25 V); step_a: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: transient response, 1.5 A load step; step_ns: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Figures 7-10 and 7-11 Transient Response: load steps at a slew rate of 250 mA/us, so Table 7-1's 1.5 A step takes 1.5 A / 0.25 A/us = 6 us",
+       "kind": "written"
+      },
+      "unit": "V",
+      "value": 5.0
+     },
+     "peak": null,
+     "ripple_mv": {
+      "source": {
+       "cite": "nominal, tol_pct: TI TPS54202 SLVSD26C (rev. 2026-02) section 5.5: VFB 0.581 / 0.596 / 0.611 V; ripple_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: output voltage ripple 30 mVpp; transient_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: transient response, 1.5 A load step, dVOUT = +-5 % (7.2.3.5.2: 0.05 x 5 V = 0.25 V); step_a: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: transient response, 1.5 A load step; step_ns: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Figures 7-10 and 7-11 Transient Response: load steps at a slew rate of 250 mA/us, so Table 7-1's 1.5 A step takes 1.5 A / 0.25 A/us = 6 us",
+       "kind": "written"
+      },
+      "unit": "mV",
+      "value": 30.0
+     },
+     "step_a": {
+      "source": {
+       "cite": "nominal, tol_pct: TI TPS54202 SLVSD26C (rev. 2026-02) section 5.5: VFB 0.581 / 0.596 / 0.611 V; ripple_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: output voltage ripple 30 mVpp; transient_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: transient response, 1.5 A load step, dVOUT = +-5 % (7.2.3.5.2: 0.05 x 5 V = 0.25 V); step_a: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: transient response, 1.5 A load step; step_ns: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Figures 7-10 and 7-11 Transient Response: load steps at a slew rate of 250 mA/us, so Table 7-1's 1.5 A step takes 1.5 A / 0.25 A/us = 6 us",
+       "kind": "written"
+      },
+      "unit": "A",
+      "value": 1.5
+     },
+     "step_ns": {
+      "source": {
+       "cite": "nominal, tol_pct: TI TPS54202 SLVSD26C (rev. 2026-02) section 5.5: VFB 0.581 / 0.596 / 0.611 V; ripple_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: output voltage ripple 30 mVpp; transient_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: transient response, 1.5 A load step, dVOUT = +-5 % (7.2.3.5.2: 0.05 x 5 V = 0.25 V); step_a: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: transient response, 1.5 A load step; step_ns: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Figures 7-10 and 7-11 Transient Response: load steps at a slew rate of 250 mA/us, so Table 7-1's 1.5 A step takes 1.5 A / 0.25 A/us = 6 us",
+       "kind": "written"
+      },
+      "unit": "ns",
+      "value": 6000.0
+     },
+     "tol_pct": {
+      "source": {
+       "cite": "nominal, tol_pct: TI TPS54202 SLVSD26C (rev. 2026-02) section 5.5: VFB 0.581 / 0.596 / 0.611 V; ripple_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: output voltage ripple 30 mVpp; transient_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: transient response, 1.5 A load step, dVOUT = +-5 % (7.2.3.5.2: 0.05 x 5 V = 0.25 V); step_a: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: transient response, 1.5 A load step; step_ns: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Figures 7-10 and 7-11 Transient Response: load steps at a slew rate of 250 mA/us, so Table 7-1's 1.5 A step takes 1.5 A / 0.25 A/us = 6 us",
+       "kind": "written"
+      },
+      "unit": "%",
+      "value": 2.5
+     },
+     "transient_mv": {
+      "source": {
+       "cite": "nominal, tol_pct: TI TPS54202 SLVSD26C (rev. 2026-02) section 5.5: VFB 0.581 / 0.596 / 0.611 V; ripple_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: output voltage ripple 30 mVpp; transient_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: transient response, 1.5 A load step, dVOUT = +-5 % (7.2.3.5.2: 0.05 x 5 V = 0.25 V); step_a: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: transient response, 1.5 A load step; step_ns: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Figures 7-10 and 7-11 Transient Response: load steps at a slew rate of 250 mA/us, so Table 7-1's 1.5 A step takes 1.5 A / 0.25 A/us = 6 us",
+       "kind": "written"
+      },
+      "unit": "mV",
+      "value": 250.0
+     }
+    }
+   },
+   "cite": "nominal, tol_pct: TI TPS54202 SLVSD26C (rev. 2026-02) section 5.5: VFB 0.581 / 0.596 / 0.611 V; ripple_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: output voltage ripple 30 mVpp; transient_mv: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: transient response, 1.5 A load step, dVOUT = +-5 % (7.2.3.5.2: 0.05 x 5 V = 0.25 V); step_a: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Table 7-1 Design Parameters: transient response, 1.5 A load step; step_ns: TI TPS54202 SLVSD26C (April 2016, revised February 2026, https://www.ti.com/lit/ds/symlink/tps54202.pdf), Figures 7-10 and 7-11 Transient Response: load steps at a slew rate of 250 mA/us, so Table 7-1's 1.5 A step takes 1.5 A / 0.25 A/us = 6 us",
+   "id": "Rail(5V)",
+   "merges": [],
+   "subject": {
+    "kind": "rail",
+    "net": "5V"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 79
+   },
+   "body": {
+    "NetReq": {
+     "noise_mv": null,
+     "pf_max": null,
+     "rise_ps": null,
+     "span_mm": {
+      "source": {
+       "cite": null,
+       "kind": "written"
+      },
+      "unit": "mm",
+      "value": 6.0
+     },
+     "volts": null
+    }
+   },
+   "cite": null,
+   "id": "NetReq(SW)",
+   "merges": [],
+   "subject": {
+    "kind": "net",
+    "net": "SW"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 82
+   },
+   "body": {
+    "NetReq": {
+     "noise_mv": null,
+     "pf_max": null,
+     "rise_ps": null,
+     "span_mm": null,
+     "volts": {
+      "source": {
+       "cite": "the high-side switch puts VIN on SW: VIN's 12.36 V (the Rail's top); ringing above it and the body diode's drop below ground are not counted (example assumption)",
+       "kind": "written"
+      },
+      "unit": "V",
+      "value": 12.36
+     }
+    }
+   },
+   "cite": "the high-side switch puts VIN on SW: VIN's 12.36 V (the Rail's top); ringing above it and the body diode's drop below ground are not counted (example assumption)",
+   "id": "NetReq(SW)#2",
+   "merges": [],
+   "subject": {
+    "kind": "net",
+    "net": "SW"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 83
+   },
+   "body": {
+    "NetReq": {
+     "noise_mv": null,
+     "pf_max": null,
+     "rise_ps": null,
+     "span_mm": null,
+     "volts": {
+      "source": {
+       "cite": "SW's 12.36 V plus BOOT to SW at its 7 V absolute maximum, TI TPS54202 SLVSD26C section 5.1",
+       "kind": "written"
+      },
+      "unit": "V",
+      "value": 19.36
+     }
+    }
+   },
+   "cite": "SW's 12.36 V plus BOOT to SW at its 7 V absolute maximum, TI TPS54202 SLVSD26C section 5.1",
+   "id": "NetReq(BOOT)",
+   "merges": [],
+   "subject": {
+    "kind": "net",
+    "net": "BOOT"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 85
+   },
+   "body": {
+    "Path": {
+     "amps": {
+      "source": {
+       "cite": null,
+       "kind": "written"
+      },
+      "unit": "A",
+      "value": 2.0
+     },
+     "draws": [],
+     "em_layers": null,
+     "layers": null,
+     "length_mm": null,
+     "reference": null,
+     "sense": false,
+     "temp_rise_c": null,
+     "vias": null,
+     "vias_max": null,
+     "z_se_ohm": null,
+     "z_tol_pct": null
+    }
+   },
+   "cite": null,
+   "id": "Path(SW:U1.SW>L1.1)",
+   "merges": [],
+   "subject": {
+    "kind": "path",
+    "net": "SW",
+    "stations": [
+     "U1.SW",
+     "L1.1"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 87
+   },
+   "body": {
+    "Path": {
+     "amps": {
+      "source": {
+       "cite": null,
+       "kind": "written"
+      },
+      "unit": "A",
+      "value": 2.0
+     },
+     "draws": [],
+     "em_layers": null,
+     "layers": null,
+     "length_mm": null,
+     "reference": null,
+     "sense": false,
+     "temp_rise_c": null,
+     "vias": null,
+     "vias_max": null,
+     "z_se_ohm": null,
+     "z_tol_pct": null
+    }
+   },
+   "cite": null,
+   "id": "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+   "merges": [],
+   "subject": {
+    "kind": "path",
+    "net": "5V",
+    "stations": [
+     "L1.2",
+     "C_OUT1.1",
+     "J_OUT.1"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 89
+   },
+   "body": {
+    "Path": {
+     "amps": null,
+     "draws": [],
+     "em_layers": null,
+     "layers": null,
+     "length_mm": null,
+     "reference": null,
+     "sense": true,
+     "temp_rise_c": null,
+     "vias": null,
+     "vias_max": null,
+     "z_se_ohm": null,
+     "z_tol_pct": null
+    }
+   },
+   "cite": null,
+   "id": "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+   "merges": [],
+   "subject": {
+    "kind": "path",
+    "net": "5V",
+    "stations": [
+     "C_OUT1.1",
+     "R_FB_TOP.1"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 91
+   },
+   "body": {
+    "Loop": {
+     "max_nh": null
+    }
+   },
+   "cite": null,
+   "id": "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+   "merges": [],
+   "subject": {
+    "kind": "loop",
+    "pads": [
+     "C_IN1.1",
+     "U1.VIN",
+     "U1.GND",
+     "C_IN1.2"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.star",
+    "line": 92
+   },
+   "body": {
+    "Path": {
+     "amps": {
+      "source": {
+       "cite": null,
+       "kind": "written"
+      },
+      "unit": "A",
+      "value": 1.36
+     },
+     "draws": [],
+     "em_layers": null,
+     "layers": null,
+     "length_mm": null,
+     "reference": null,
+     "sense": false,
+     "temp_rise_c": null,
+     "vias": null,
+     "vias_max": null,
+     "z_se_ohm": null,
+     "z_tol_pct": null
+    }
+   },
+   "cite": null,
+   "id": "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+   "merges": [],
+   "subject": {
+    "kind": "path",
+    "net": "VIN",
+    "stations": [
+     "J_IN.1",
+     "C_IN2.1",
+     "C_IN1.1",
+     "U1.VIN"
+    ]
+   },
+   "trace": []
+  }
+ ],
+ "schema": "pcbc.check/1",
+ "stamp": {
+  "build": "32fa2178ee25fc83",
+  "inputs": {},
+  "options": {},
+  "pcbc_version": "0.1.0",
+  "reads": {
+   "@pcbc//fab/jlcpcb.star": "d40aa3be1b500c53b15ba87d039cc4d7fdaa071da9eba85b41af53a5ff235277",
+   "@pcbc//footprints/C_0402_1005Metric.kicad_mod": "0403382fc4583ed510b461b1fa4a36dfaec6f4c0d9b1a67e6b0027837a54e1b5",
+   "@pcbc//footprints/C_0805_2012Metric.kicad_mod": "62775a51fe74ba7f1b572de327bdbd3fc92582721b2abcaa47787865590d89cb",
+   "@pcbc//footprints/R_0402_1005Metric.kicad_mod": "e05c7605248c220836f642ed1f526133edf0374acdfd5bb2631e58b4e377acfb",
+   "@pcbc//symbols/Device_C.kicad_sym": "533df5a016c224a83701e2e66b767864f39fc44c972a2a4f821987f1fd99573e",
+   "@pcbc//symbols/Device_R.kicad_sym": "db1dd3eb60dbcc9e239d107e2d123ee253aefdd841186076e9df39444d4e11c7",
+   "buck.star": "9c3b4b1c366388d86a157208866733b5c5c5f15ac4f0d6856c6a6c5975355001",
+   "components/Changjiang/FXL0630-150-M/FXL0630-150-M.kicad_sym": "9f4c45e05fd04b81eb6c7c91f7c6bf984d9139c2e8448a67fca434ed6db47ae6",
+   "components/Changjiang/FXL0630-150-M/IND-SMD_L7.0-W6.6_FXL0630.kicad_mod": "4615025be524067be9b4ce6184afa00125a80e55877113ff218653f74ce66ac6",
+   "components/Changjiang/FXL0630-150-M/IND-SMD_L7.0-W6.6_FXL0630.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/Changjiang/FXL0630-150-M/part.star": "244cdd688cd16db41a1457818c1d46fa7809a30822baea503838d52d8d127df1",
+   "components/JST/B2B-XH-A/B2B-XH-A.kicad_sym": "d9178204224e8b82d780631205abf02e0686bc04f83189ba8e938a4b95f653c7",
+   "components/JST/B2B-XH-A/CONN-TH_B2B-XH-A-LF-SN.kicad_mod": "185c8e8e64b6cc133ad43b18413dad31d70b9c1edab6423f0e8fc316ae774b74",
+   "components/JST/B2B-XH-A/CONN-TH_B2B-XH-A-LF-SN.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/JST/B2B-XH-A/part.star": "eccbd0fdcc17f4ee0122e6bb9ff7e0bca7a307f8c1d99066b85165fb6f19a9ed",
+   "components/TI/TPS54202DDCR/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod": "53165ecbe3d844dec0e2fd09ae52eeb1d1a558e1ab9923fd933977ae8c1ac85a",
+   "components/TI/TPS54202DDCR/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/TI/TPS54202DDCR/TPS54202DDCR.kicad_sym": "13c59b3d4316f1ca64d8ab176eea4327323bc148e3f4b06e96d95f62337fef74",
+   "components/TI/TPS54202DDCR/part.star": "2b4a7ea07290c95f213ada43b24d26c4c37d6543db70153f02ce4c4130a54090"
+  },
+  "sha": "7c7b9e46d8c4483280ac8d849b2b8d19d43258fd029ef585c45563bc3f168ce4",
+  "stage": "check",
+  "tools": {}
+ },
+ "summary": {
+  "errors": 3,
+  "instances": 13,
+  "nets": 7,
+  "notes": 6,
+  "parts": 9,
+  "requirements": 10,
+  "warnings": 11
+ },
+ "verdicts": [
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 55
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement",
+   "req": "Rail(VIN)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 55
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "tolerance",
+   "reason": "judged at verify by ngspice (IR drop); check runs before placement",
+   "req": "Rail(VIN)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 55
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "ripple",
+   "reason": "judged at verify by ngspice (PDN AC sweep); check runs before placement",
+   "req": "Rail(VIN)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 64
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement",
+   "req": "Rail(5V)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 64
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "tolerance",
+   "reason": "judged at verify by ngspice (IR drop); check runs before placement",
+   "req": "Rail(5V)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 64
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "ripple",
+   "reason": "judged at verify by ngspice (PDN AC sweep); check runs before placement",
+   "req": "Rail(5V)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 64
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "transient",
+   "reason": "judged at verify by ngspice (PDN transient); check runs before placement",
+   "req": "Rail(5V)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 79
+    },
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 82
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement",
+   "req": "NetReq(SW)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 79
+    },
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 82
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "span",
+   "reason": "judged at place by pcbc placement, then KiCad DRC; check runs before placement",
+   "req": "NetReq(SW)",
+   "stage": "place",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 83
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement",
+   "req": "NetReq(BOOT)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 85
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "topology",
+   "reason": "judged at verify by pcbc judge (station order, junction rules); check runs before placement",
+   "req": "Path(SW:U1.SW>L1.1)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 85
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "current",
+   "reason": "not judged: [path.no_temp_rise] Path(SW:U1.SW>L1.1): amps=2 sizes copper, and no temp_rise_c= says how hot that copper may run",
+   "req": "Path(SW:U1.SW>L1.1)",
+   "stage": "spec",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 87
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "topology",
+   "reason": "judged at verify by pcbc judge (station order, junction rules); check runs before placement",
+   "req": "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 87
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "current",
+   "reason": "not judged: [path.no_temp_rise] Path(5V:L1.2>C_OUT1.1>J_OUT.1): amps=2 sizes copper, and no temp_rise_c= says how hot that copper may run",
+   "req": "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+   "stage": "spec",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 89
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "topology",
+   "reason": "judged at verify by pcbc judge (station order, junction rules); check runs before placement",
+   "req": "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 91
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "inductance",
+   "reason": "not judged: [loop.no_budget] Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2): no max_nh=; the loop's inductance is not checked",
+   "req": "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+   "stage": "spec",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 92
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "topology",
+   "reason": "judged at verify by pcbc judge (station order, junction rules); check runs before placement",
+   "req": "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "buck.star",
+     "line": 92
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "current",
+   "reason": "not judged: [path.no_temp_rise] Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN): amps=1.36 sizes copper, and no temp_rise_c= says how hot that copper may run",
+   "req": "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+   "stage": "spec",
+   "status": "not_checked"
+  }
+ ]
+}

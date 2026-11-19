@@ -5521,7 +5521,11 @@ All measured under `heavy.py` with kicad-cli 10.0.6:
 Twelve known-answer fixtures were each run through kicad-cli (`sch-reader/kat/`). The rules below match 12 of 12. The
 alternatives measured lower: "endpoints only" matches 7, "anything joins mid-wire" 7, "everything but wire ends joins
 mid-wire" 10. M1 wrote the fixtures again, and seven more, as `tests/fixtures/schematic/` (§32.21); what those found is
-written into the rules below.
+written into the rules below, and so is what M1's independent check found on its 16 probe sheets
+(`tests/fixtures/schematic/probes/`, each recorded by kicad-cli 10.0.6). The rules are 10.0.6's. kicad-cli 10.99 (the
+nightly before 11, installed on this machine in place of 10.0.6 on 2026-11-18) exports another netlist for 11 of the
+54 reproducible recordings: it joins a pin end or wire end on a wire's interior, rounds the 50.80006 wire end onto the
+pin, does not count a `PWR_FLAG`'s pin toward a lone pin, and does not let a `#` reference name its net.
 1. **Coincident points join.** Items whose connection points are equal on KiCad's own 100 nm unit, as eeschema loads
    them: the written millimetres read as a double, times 10 000, rounded half away from zero. A wire end written
    50.80004 meets a pin at 50.8; one written 50.80006 does not (`kat_rounding`).
@@ -5531,17 +5535,29 @@ written into the rules below.
    - A wire end or a pin end on a wire's interior does not join, power symbols' pins included (`tee_no_junction`,
      `pin_on_wire`, `global_power_on_wire`).
    - A junction there makes it join (`pin_on_wire_junction`, `tee_junction_both`).
+   - A pin whose type is `no_connect` (its chosen function's, when it has one) joins nothing, wired, touching another
+     pin's end or under a label: it is a net of its own (`nc_type_coincident`, `flat_probe`).
+   - A no-connect flag joins as any item at its point does (rule 1). On a wire's interior there is no 10.0.6
+     recording; the reader joins it at points only.
 3. **Crossings and overlaps never join** (`cross`, `collinear_overlap`).
 4. **Power symbols.**
    - A `(power)` symbol's `power_in` pin names a global net by the symbol's **Value**, not its pin name. In the fixture
      the pin is named GND and the net is VLOC.
    - `(power local)` scopes the net to its sheet instance: `/S1/VLOC`, `/S2/VLOC` and `/VLOC` are three nets. On its
-     sheet it joins a local label of its Value (`kat_names`: label `VL` and local power `VL` are one net, `/VL`).
+     sheet it is a local name (rule 5) (`kat_names`: label `VL` and local power `VL` are one net, `/VL`).
    - `PWR_FLAG` has a `power_out` pin and names no net. Missing this rule merged VIN, GND and 5V on the pcbc sheets.
    - A hidden `power_in` pin on an ordinary symbol joins the global net its pin name gives (`hidden_power_in`).
 5. **Labels and sheets.**
    - A local label is scoped to its sheet instance and named `<sheet path><text>` (`/A`, `/S1/L`). A global label is
      named by its text.
+   - On one sheet instance, the local names of a text (local labels, local power symbols, hierarchical labels) are one
+     net, and it joins every global name of that text on the same instance: a global label, a global power symbol's
+     Value, an ordinary symbol's hidden power input. Measured: local label VCC with power VCC is `VCC`
+     (`local_label_vs_gpower`), local power GND with power GND (`lp5`), local power VL with global label VL (`lp4`), a
+     local and a global label (`local_label_vs_global`), and in a sub-sheet a local label with a power symbol and a
+     hierarchical label with a global label (`hier4`, `hier_probe`). It is per instance: a sub-sheet's local power VL
+     and the root's global label VL stay two nets (`hier3`), and a lone local power GND is `/GND` (`lp1`). A hidden
+     power input meeting a local label has a recording on 10.99 only, where it joins as rule 5 says.
    - A hierarchical label joins the parent's sheet pin of the same name. In `hier_two_instances`, one sub-sheet file is
      placed twice, with references taken from `(instances (path …))`.
 6. **Names.**
@@ -5554,18 +5570,26 @@ written into the rules below.
      then the smallest string: KiCad ranks a `-Pad` name low. On TEC, a DRV8262 whose OUT1–OUT4 each sit on three
      pins gives `Net-(U2-OUT1-Pad17)`, and KiCad names that net `Net-(L5-Pad1)` (`kat_repeated_pin_name`). A net of
      one pin is `unconnected-(REF-NAME-PadN)`; every symbol's pins count, so a pin with only a `PWR_FLAG` on it is
-     `Net-(REF-Pad1)` (`kat_auto_names`). A `/` in a name is written `{slash}`.
+     `Net-(REF-Pad1)` (`kat_auto_names`). A no-connect flag on a net of several pins also makes it `unconnected-(…)`,
+     by the same candidates (`nc_flag_three`: `unconnected-(R4-Pad1)` for R4.1 and R5.1), unless a label names it
+     (`nc_flag_and_label`). A `/` in a name is written `{slash}`.
    - Measured in M1 (`kat_auto_names`, `kat_alternate_pin_function`): on a symbol of several units the reference
      carries the unit's letter (`Net-(U1B-B)`, `unconnected-(U1A-A-Pad1)`), and "repeats" means within the unit
      (`U1B`'s `B` is not `-Pad`ded though unit A has a pin `B`). A pin set to an alternate function names its net by
      the library pin's own name (`Net-(U1-GPIO0)` for a pin set to `SDA`) and types its node by the function's type.
-     The pins of a power symbol, a `#` reference or a symbol off the board name no net.
+     The pins of a power symbol or a symbol off the board name no net. A `#` reference on any other symbol does name
+     its net (`flat_probe`: `Net-(#X1-Pad1)` for a `Device:R` placed as `#X1` on R12.2), though KiCad's netlist holds
+     no `#` symbol.
    - Before these naming rules, 26 of 83 names differed on stepperservo, 5 of 25 on ds2-kicad and 3 of 243 on
      edge-v1. After them, none differ on the 18 projects.
 7. **Units.** A pin of the shared unit 0 is drawn by every unit placed, and each copy is a node of its own: KiCad's
    netlist puts U1.5 on `X` and on `unconnected-(U1B-V-Pad5)`, and U2.5 on both `Y` and `Z` (`kat_shared_unit_pins`).
    The reader keeps each copy as a pin of the part, on its own net. None of the 18 projects places a symbol of
    several units.
+8. **One number, two points.** A unit that draws one pin number at two points connects both, and KiCad's netlist puts
+   that (reference, number) on two nets, the second named with `_1` (`dup_pin_number`: `Net-(U1-G)` and
+   `Net-(U1-G)_1`). No pad can be on two nets, so the reader refuses such a library symbol (`sch.unmapped` on each
+   symbol it draws). One number drawn twice at one point is one pin.
 
 #### 32.6.3 Design: `pcbc_kicad::schematic::read`
 
@@ -5590,9 +5614,10 @@ written into the rules below.
   - `SchPin { number, name, function, etype, unit, at_nm, hidden, no_connect, net }`: `function` is the alternate the
     placed symbol chose, and `etype` that function's type when it chose one; `no_connect` is a flag on the pin's end;
     `net` is its net's name.
-  - `SchNet { name, by: GlobalLabel | GlobalPower | LocalPower | LocalLabel | HierLabel | SheetPin | Auto | Unconnected, pins: BTreeSet<(reference, number)>, drivers: Vec<Driver { name, by }> }`:
+  - `SchNet { name, by: GlobalLabel | GlobalPower | LocalPower | LocalLabel | HierLabel | SheetPin | Auto | Unconnected, pins: BTreeSet<(reference, number)>, drivers: Vec<Driver { name, by }>, no_connect }`:
     `drivers` holds every name the net's labels, power symbols and sheet pins give it, best first; it is empty for a
-    net a pin names. `nets` holds every net with a part's pin, a part off the board included (KiCad's netlist holds
+    net a pin names. `no_connect` is a flag anywhere on the net; KiCad's netlist marks a node `+no_connect` when its
+    net is flagged and has that one node. `nets` holds every net with a part's pin, a part off the board included (KiCad's netlist holds
     no symbol off the board, so the cross-check leaves those pins out).
 - **Algorithm** (the prototype's idea, `sch-reader/proto/src/lib.rs`, written again with rule 6 as written above):
   1. Walk the sheet instances depth first.
@@ -5604,18 +5629,24 @@ written into the rules below.
      transform is new in pcbc-kicad. pcbc-sch's f64 `Orient` stays as it is until M8 removes pcbc-sch, and then the
      integer one is the only one.
   4. Run a union-find over every item: join exact points, then apply the mid-wire rule. Horizontal wires are bucketed
-     by y and vertical ones by x; only diagonal wires are scanned.
-  5. Join by label scope, hierarchical label to sheet pin, and global name; then name each net.
+     by y and vertical ones by x; only diagonal wires are scanned. A `no_connect` pin takes no point.
+  5. Join by label scope (each instance's local names, and those to its global names of their text), hierarchical
+     label to sheet pin, and global name; then name each net.
   - References and units come from `(instances (project (path …)))`, else from KiCad 6's root `symbol_instances`.
 - **Closed lists, each a fact:**
-  - `sch.unmapped` (E): a `bus`, `bus_entry` or `bus_alias`, an `extends` left in `lib_symbols`, a symbol turned
-    other than by a right angle or drawn in its De Morgan body style (no sheet here has one), a sheet inside itself,
-    or any top-level item on neither the read list (`wire`, `junction`, `no_connect`, the four labels, `symbol`,
+  - `sch.unmapped` (E): a `bus`, `bus_entry` or `bus_alias`, a symbol whose `lib_symbols` entry `extends` another
+    or draws one pin number at two points of a unit (rule 8), a symbol turned other than by a right angle or drawn in
+    its De Morgan body style (no sheet here has one), a sheet inside itself, or any top-level item on neither the read
+    list (`wire`, `junction`, `no_connect`, the four labels, `symbol`,
     `sheet`) nor the ignored one (graphics, text, tables, rule areas, the file's own header and caches). The 22
     sheet files on this machine have no bus.
   - `sch.no_symbol` (E): a placed symbol whose cache entry is missing. The code is the sheet stage's, its meaning
     widened to "a symbol has no library drawing", since the two meanings are one and the sheet stage goes at M8.
-  - `sch.unannotated` (E): a part reference ending in `?`. A `#` reference is a power symbol or flag, never a part.
+  - `sch.unannotated` (E): a part reference ending in `?`; its pins are in no net. A `#` reference is never a part.
+  - `kicad.malformed` (E): an item KiCad never writes so: a wire of other than two points; a junction, flag or label
+    with no position; a sheet with no name or file, or a sheet pin with no name or position; a symbol with no
+    reference, no position, an angle that is no number, a `(mirror …)` other than `x` or `y`, or a unit its library
+    symbol lacks.
   - `sch.duplicate_reference` (E): two symbols, other than the units of one part, carry one reference.
   - `sch.version` (W): a version other than the four read here (20211123, 20230121, 20250114, 20260306).
 - **Test support: `pcbc_kicad::schematic::testkit`**, behind the crate feature `testkit`, which the testing crates
@@ -6221,13 +6252,19 @@ new path in the stage named below. Its board.star original goes in M8's deletion
     `hierarchy_name_ties`, `alternate_pin_function`, `auto_names` (units, `/`, a pin with only a flag on it),
     `rounding` (KiCad's 100 nm unit) and `shared_unit_pins`. Two more sheets are read by the tests named for them: `orientations` and
     `flags_and_mechanical`. `make_kat.py` writes every sheet; KiCad's netlists are committed as recordings.
+  - `probe_<sheet>` for 15 of the independent check's probe sheets (`probes/`, copied with their kicad-cli 10.0.6
+    recordings), each held to KiCad as a `kat_` is: `flat_probe` (14 cases on one sheet), `hier_probe`, `hier3`,
+    `hier4`, `local_label_vs_global`, `local_label_vs_gpower`, `lp1`–`lp5`, `nc_flag_and_label`, `nc_flag_three`,
+    `nc_type_coincident`, `tee_through_label`. `a_no_connect_flag_marks_its_net`;
+    `a_pin_number_kicad_puts_on_two_nets_is_refused` (the sixteenth, `dup_pin_number`);
+    `a_pin_number_drawn_twice_at_one_point_is_one_pin`.
   - `reads_every_corpus_sheet_as_kicad_does` (12), and `reads_real_projects_as_kicad_does` (ds2-kicad, ds2-pcbc,
     edge-v1, edge-v2, stepperservo, TEC; their sheets copied as fixtures, KiCad's netlists recorded).
   - `a_symbol_turned_and_mirrored_lands_its_pins_where_kicad_does` (the twelve placements).
-  - `an_unannotated_sheet_is_refused` (p2ctl); `a_hash_reference_is_no_part`; `a_bus_is_unmapped`;
+  - `an_unannotated_sheet_is_refused` (p2ctl, its nets holding no `?` pin); `a_bus_is_unmapped`;
     `a_symbol_the_reader_cannot_place_is_a_fact`; `a_malformed_item_is_a_fact_at_its_line`;
     `an_unknown_version_is_a_warning`.
-  - `kicads_netlist_reads_as_the_reader_reads_the_sheet` (`netlist::read` on the recordings).
+  - `kicads_netlist_reads_every_component_node_and_net` (`netlist::read` on the recordings).
   - `a_pinless_symbol_is_mechanical`; `the_flags_are_read` (DNP, `in_bom`, `on_board`, and fields as KiCad reads them);
     `a_nets_drivers_are_its_label_names_best_first`.
   - The testkit: `a_stated_sheet_reads_as_its_parts_and_nets`, `a_shared_unit_pin_is_stated_as_the_reader_reads_it`
@@ -6577,7 +6614,7 @@ it waits for the owner's answer to question 1 and runs separately on `285faef`.
 
 | Criterion | Result |
 |---|---|
-| §32.17's M1 tests | all written and passing: 18 `kat_*` (the 13, `hierarchy_name_ties`, `alternate_pin_function`, `auto_names`, `rounding`, `shared_unit_pins`), the corpus and real-project tests, the transform, refusal, flag, fact and netlist tests (31 in `pcbc-kicad/tests/schematic.rs`), and the testkit's |
+| §32.17's M1 tests | all written and passing: 18 `kat_*` (the 13, `hierarchy_name_ties`, `alternate_pin_function`, `auto_names`, `rounding`, `shared_unit_pins`), the corpus and real-project tests, the transform, refusal, flag, fact and netlist tests (31 in `pcbc-kicad/tests/schematic.rs`; 48 after the check below), and the testkit's |
 | The 13 KATs | pass, each equal to KiCad's netlist in nets, names, Value, Footprint, fields, flags and pin types, with no fact |
 | The 12 corpus sheets | equal KiCad's netlists in partition and names (7 nets on each buck sheet, 39 on each c3_usb sheet), no fact |
 | The 6 real projects | equal: ds2-kicad 25, ds2-pcbc 25, edge-v1 243, edge-v2 268, stepperservo 83, TEC 105 nets, no fact |
@@ -6621,6 +6658,47 @@ on c3_usb is a third.
   That is why the sheet is refused; its test reads only the recording's counts.
 - **The testkit has no user yet.** M2 is its first.
 - **The sheet stage's netlist map** (`pcbc_stage::sch::Netlist`) goes with the stage at M8.
+
+**The independent check, and what each finding became** (2026-11-18, on `34ad57e`; fixed on `d1217da`). The check ran
+its own probe sheets through kicad-cli 10.0.6 and found the reader off KiCad on four rules none of the 20 sheets or 18
+projects exercises. Its 16 probe sheets and their 10.0.6 recordings are now fixtures (`probes/`, copied as the
+projects are; `record.py` records them too and refuses a netlist of any version but 10.0.6). Run on the reader as
+it was, 15 of the new tests fail; all pass now.
+- **A local name and a global name of one text on one sheet instance are one net** (major). The reader kept them
+  apart. Rule 5 now says so and the reader joins them per instance (`Scope`): 9 probe tests.
+- **A pin of type `no_connect` joins nothing** (major). The reader joined it. Such a pin now takes no point
+  (`probe_nc_type_coincident`, `probe_flat_probe`).
+- **A `#` reference's pin** (major, the check's reading upheld). `a_hash_reference_is_no_part` took its answer from
+  the reader; on 10.0.6 a `Device:R` placed as `#X1` names its net `Net-(#X1-Pad1)`. The test is gone, `flat_probe`
+  holds the answer, and only a power symbol's or an off-board symbol's pin names nothing.
+- **A no-connect flag on a net of several pins names it `unconnected-(…)`** (minor). Fixed: `SchNet.no_connect`, and
+  the cross-check compares KiCad's `+no_connect` with the net's flag (`a_no_connect_flag_marks_its_net`).
+- **One pin number at two points of a unit** (minor). `symbol_units` kept the first and dropped the other. It now
+  keeps every pin (`symbol_def` keeps the first of a number, as before); the reader refuses such a library symbol,
+  `sch.unmapped` on each symbol it draws (rule 8), and reads one number twice at one point as one pin.
+- **The testkit and the reader disagreed on a shared unit's pin** (minor). The testkit now gives each unit its copy
+  and names one `U1B.5`; `a_shared_unit_pin_is_stated_as_the_reader_reads_it` states `kat/shared_unit_pins` and
+  equals the reader's reading of it.
+- **An unannotated sheet's nets held `?` pins** (minor). A `?` reference's pins are in no net now; p2ctl reads as 1
+  part, 2 nets, 119 facts.
+- **The closed lists** (minor). A `(mirror …)` other than `x` or `y`, a sheet pin with no name or position and a
+  symbol with no reference are `kicad.malformed` at their line; an `extends` or split pin number is a fact on each
+  symbol it would draw, not on the cache entry.
+- **`kicads_netlist_reads_as_the_reader_reads_the_sheet`** (minor) is renamed for what it checks,
+  `kicads_netlist_reads_every_component_node_and_net`.
+- **The timing margin** (minor). Measured again after the fixes, release, three rounds of 21 reads at load average
+  7.7: corpus medians 0.355–1.07 ms (1.07 a cold first read of buck kicad-r1; c3_usb 0.91–1.02), edge-v2 9.38–10.05
+  ms, edge-v1 7.31–7.37, stepperservo 3.26–3.33, TEC 3.31–3.33, ds2 0.72–0.81, p2ctl 4.03–4.05 ms. The check saw up to
+  1.38 ms and 13.4 ms on a busier machine. Both stay under the budget; neither margin is wide.
+
+Open after the check:
+- **kicad-cli 10.0.6 is no longer on this machine.** At 22:40 on 2026-11-18 `/Applications/KiCad` became 10.99 (the
+  nightly before 11). Its netlists differ from 10.0.6's on 11 of the 54 reproducible recordings, so no sheet was
+  recorded with it; the fix uses only 10.0.6 recordings. Two choices have none: a no-connect flag on a wire's
+  interior (the reader joins it at points only) and an ordinary symbol's hidden power input meeting a local label of
+  its name (joined, as 10.99 does).
+- **Direction §0.9 now retires the reader** (`d1217da`, committed while this fix ran): the circuit is to come from
+  KiCad's own netlist export, cached by the project's content. §32 and the build plan are not yet rewritten for it.
 
 ### 32.A The worked physics files
 

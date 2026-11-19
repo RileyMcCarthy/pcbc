@@ -7,21 +7,26 @@
 //! 1. Items whose connection points are equal join. Points are KiCad's own: the written millimetres rounded to its
 //!    100 nm unit, as eeschema loads them (so 50.80004 is 50.8, and 50.80006 is not).
 //! 2. A label (local, global, hierarchical or directive), a junction or a sheet pin on a wire's interior joins that
-//!    wire. A wire end or a pin end there does not, unless a junction is there too.
+//!    wire. A wire end or a pin end there does not, unless a junction is there too. A pin whose type is `no_connect`
+//!    (its chosen function's, when it has one) joins nothing: it is a net of its own.
 //! 3. Wires that cross or overlap do not join.
 //! 4. A power symbol's power input joins the net its Value names: global for `(power)`, the sheet instance's for
-//!    `(power local)`, where it joins a local label of that name. A hidden power input on any other symbol joins the
-//!    global net its pin's name gives. A power symbol's other pins (`PWR_FLAG`'s output) name nothing.
-//! 5. A local label joins its sheet instance's labels of its text; a global label joins every one of its text, and the
-//!    global power nets; a hierarchical label joins its parent's sheet pin of its name.
+//!    `(power local)`. A hidden power input on any other symbol joins the global net its pin's name gives. A power
+//!    symbol's other pins (`PWR_FLAG`'s output) name nothing.
+//! 5. On a sheet instance, the local names (local labels, local power, hierarchical labels) of one text are one net,
+//!    and that net joins every global name (global label, global power, hidden power input) of the text on the same
+//!    instance. A global name joins every one of its text on every sheet; a hierarchical label joins its parent's
+//!    sheet pin of its name.
 //! 6. A net's name is its best driver's: global label, then global power (a power symbol's before another symbol's
 //!    hidden pin), local power, local label, hierarchical label, sheet pin; among equals the one nearest the root, then
-//!    the smallest name. A net with none is named by its pins (`auto_name`).
+//!    the smallest name. A net with none is named by its pins (`auto_name`): any pin but a power symbol's or one off
+//!    the board, a `#` reference's included; `unconnected-(…)` when the net has one pin, or a no-connect flag.
 //! 7. A pin of the shared unit 0 is drawn by each unit placed, and each copy connects on its own.
 //!
 //! **Closed lists.** A sheet item on no list below is `sch.unmapped` and is not read; so are buses, a library symbol
-//! that `extends` another, a symbol turned other than by a right angle, and a De Morgan body style. A fact on a sheet
-//! item names its sheet file, item and line; one on a sheet file or a library symbol names that.
+//! that `extends` another or draws one pin number at two points of a unit, a symbol turned other than by a right
+//! angle, and a De Morgan body style, each a fact on every symbol it would draw. A fact on a sheet item names its sheet
+//! file, item and line; one on a sheet file names that.
 
 use crate::dec::Angle;
 use crate::files::{sheet_file_of, sheet_name_of, under_project, KicadProject, ProjectFile};
@@ -160,7 +165,7 @@ pub enum NetBy {
     SheetPin,
     /// KiCad's own `Net-(…)` name, from a pin.
     Auto,
-    /// KiCad's `unconnected-(…)`: one pin alone, or a no-connect pin.
+    /// KiCad's `unconnected-(…)`: one pin alone, or a net a no-connect flag stands on.
     Unconnected,
 }
 
@@ -194,6 +199,8 @@ pub struct SchNet {
     pub pins: BTreeSet<(String, String)>,
     /// Every name its labels, power symbols and sheet pins give it, the best first; empty for a net named by a pin.
     pub drivers: Vec<Driver>,
+    /// A no-connect flag stands on the net: on a pin's end or a wire's end.
+    pub no_connect: bool,
 }
 
 impl Schematic {
@@ -288,9 +295,9 @@ struct SheetFile {
     lines: Vec<u32>,
     version: u32,
     uuid: String,
-    /// The `lib_symbols` cache by name; None for an entry that is not read (its fact is in `lib_facts`).
-    lib: HashMap<String, Option<LibEntry>>,
-    lib_facts: Vec<Fact>,
+    /// The `lib_symbols` cache by name; an entry that is not read is the reason, `sch.unmapped` on each symbol it
+    /// draws.
+    lib: HashMap<String, Result<LibEntry, String>>,
 }
 
 struct LibEntry {
@@ -315,22 +322,24 @@ impl SheetFile {
         let version = tree.child("version").and_then(|v| v.arg(0)).and_then(|v| v.parse().ok()).unwrap_or(0);
         let uuid = tree.child("uuid").and_then(|u| u.arg(0)).unwrap_or_default().to_string();
         let mut lib = HashMap::new();
-        let mut lib_facts = Vec::new();
         for s in tree.child("lib_symbols").into_iter().flat_map(|l| l.children("symbol")) {
             let key = s.arg(0).unwrap_or_default().to_string();
             let entry = if s.child("extends").is_some() {
-                lib_facts.push(
-                    Fact::error("sch.unmapped", format!("{}: the library symbol {key} extends another, whose drawing the sheet does not hold: its symbols are not read", f.name))
-                        .items([key.clone()]),
-                );
-                None
+                Err(format!("the library symbol {key} extends another, whose drawing the sheet does not hold"))
             } else {
-                let de_morgan = s.children("symbol").any(|sub| sub.arg(0).is_some_and(|n| n.ends_with("_2")) && sub.child("pin").is_some());
-                Some(LibEntry { units: crate::symbol::symbol_units(s), power: crate::symbol::power_scope(s), de_morgan })
+                match pins_once(crate::symbol::symbol_units(s)) {
+                    Ok(units) => {
+                        let de_morgan = s.children("symbol").any(|sub| sub.arg(0).is_some_and(|n| n.ends_with("_2")) && sub.child("pin").is_some());
+                        Ok(LibEntry { units, power: crate::symbol::power_scope(s), de_morgan })
+                    }
+                    Err((unit, number)) => Err(format!(
+                        "the library symbol {key} draws pin {number} at two points of unit {unit}, and KiCad's netlist keys a pin by (reference, number)"
+                    )),
+                }
             };
             lib.insert(key, entry);
         }
-        Ok(SheetFile { name: f.name.clone(), tree, lines, version, uuid, lib, lib_facts })
+        Ok(SheetFile { name: f.name.clone(), tree, lines, version, uuid, lib })
     }
 
     /// The items of the sheet, each with the line it starts on.
@@ -349,6 +358,23 @@ impl SheetFile {
             line: Some(line as usize),
         }
     }
+}
+
+/// Each unit's pins with each number once: a number drawn twice at one point is one pin; drawn at two points, the
+/// unit and number are the `Err`.
+fn pins_once(mut units: Vec<SymbolUnit>) -> Result<Vec<SymbolUnit>, (u32, String)> {
+    for u in &mut units {
+        let mut kept: Vec<SymbolPin> = Vec::with_capacity(u.pins.len());
+        for p in std::mem::take(&mut u.pins) {
+            match kept.iter().find(|q| q.number == p.number) {
+                None => kept.push(p),
+                Some(q) if (lib_nm(q.at.0), lib_nm(q.at.1)) == (lib_nm(p.at.0), lib_nm(p.at.1)) => {}
+                Some(_) => return Err((u.unit, p.number)),
+            }
+        }
+        u.pins = kept;
+    }
+    Ok(units)
 }
 
 /// KiCad 6's `(symbol_instances (path "/<sheet uuids>/<symbol uuid>" (reference) (unit)))` on the root sheet.
@@ -409,9 +435,9 @@ struct PinRec {
     pin: SchPin,
     /// The library pin's name is on another pin the unit draws.
     repeated: bool,
-    /// May name a net (rule 6): not a power or flag symbol's, not off the board.
+    /// May name a net (rule 6): not a power symbol's, not off the board.
     names: bool,
-    /// A part's pin (the reference is not `#…`).
+    /// A part's pin: its reference is not `#…`, and not unannotated.
     part: bool,
 }
 
@@ -438,6 +464,8 @@ struct Graph {
     parent: Vec<usize>,
     cands: Vec<(usize, Cand)>,
     globals: HashMap<String, usize>,
+    /// The no-connect flags' nodes.
+    flags: Vec<usize>,
     pins: Vec<PinRec>,
     placed: Vec<Placed>,
 }
@@ -488,6 +516,7 @@ impl Graph {
             let r = self.find(node);
             cands.entry(r).or_default().push(c);
         }
+        let flagged: HashSet<usize> = (0..self.flags.len()).map(|i| self.find(self.flags[i])).collect();
         let mut names: HashMap<usize, (String, NetBy, Vec<Driver>)> = HashMap::new();
         for (root, pins) in &by_root {
             let mut cs = cands.remove(root).unwrap_or_default();
@@ -501,7 +530,7 @@ impl Graph {
             let named = match drivers.first() {
                 Some(d) => (d.name.clone(), d.by, drivers.clone()),
                 None => {
-                    let (name, by) = self.pin_name(pins);
+                    let (name, by) = self.pin_name(pins, flagged.contains(root));
                     (name, by, Vec::new())
                 }
             };
@@ -515,19 +544,22 @@ impl Graph {
             if part_pins.is_empty() {
                 continue;
             }
-            let net = nets.entry(name.clone()).or_insert_with(|| SchNet { name: name.clone(), by: *by, pins: BTreeSet::new(), drivers: drivers.clone() });
+            let net = nets
+                .entry(name.clone())
+                .or_insert_with(|| SchNet { name: name.clone(), by: *by, pins: BTreeSet::new(), drivers: drivers.clone(), no_connect: false });
             net.pins.extend(part_pins);
+            net.no_connect |= flagged.contains(root);
         }
         let of_pin = roots.iter().map(|r| names[r].0.clone()).collect();
         (nets.into_values().collect(), of_pin)
     }
 
     /// The name KiCad makes for a net no label names: each pin that may name a net proposes `auto_name`; a name
-    /// without `-Pad` wins, then the smallest. A net of one pin, every symbol's counted, is unconnected. A net whose
-    /// pins all belong to power symbols, flags or parts off the board (no netlist holds it) is named by the same rule
-    /// over its parts' pins.
-    fn pin_name(&self, pins: &[usize]) -> (String, NetBy) {
-        let lone = pins.len() == 1;
+    /// without `-Pad` wins, then the smallest. A net of one pin, every symbol's counted, or one a no-connect flag
+    /// stands on is unconnected. A net whose pins all belong to power symbols (`PWR_FLAG` among them) or parts off
+    /// the board (no netlist holds it) is named by the same rule over its parts' pins.
+    fn pin_name(&self, pins: &[usize], flagged: bool) -> (String, NetBy) {
+        let unconnected = flagged || pins.len() == 1;
         let pool: Vec<&PinRec> = {
             let naming: Vec<&PinRec> = pins.iter().map(|&i| &self.pins[i]).filter(|p| p.names).collect();
             if naming.is_empty() {
@@ -538,17 +570,10 @@ impl Graph {
         };
         let best = pool
             .iter()
-            .map(|p| {
-                let unconnected = lone || p.pin.etype == "no_connect";
-                let n = auto_name(&p.reference, p.shown_unit, &p.pin.name, &p.pin.number, p.repeated, unconnected);
-                (n.contains("-Pad"), n, unconnected)
-            })
-            .min_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
-        match best {
-            Some((_, n, true)) => (n, NetBy::Unconnected),
-            Some((_, n, false)) => (n, NetBy::Auto),
-            None => (String::new(), NetBy::Auto),
-        }
+            .map(|p| auto_name(&p.reference, p.shown_unit, &p.pin.name, &p.pin.number, p.repeated, unconnected))
+            .min_by(|a, b| (a.contains("-Pad"), a).cmp(&(b.contains("-Pad"), b)));
+        let by = if unconnected { NetBy::Unconnected } else { NetBy::Auto };
+        (best.unwrap_or_default(), by)
     }
 }
 
@@ -655,24 +680,21 @@ impl Reader<'_> {
         let Some(sheet) = self.file(file) else { return hier };
         out.push(SheetInstance { uuid_path: uuid_path.into(), name_path: name_path.into(), file: file.into() });
         let first = self.seen.insert(file.to_string());
-        if first {
-            self.facts.extend(sheet.lib_facts.iter().cloned());
-            if !KNOWN_VERSIONS.contains(&sheet.version) {
-                self.facts.push(
-                    Fact::warning(
-                        "sch.version",
-                        format!("{file}: version {} has no reader known-answer test (known: {KNOWN_VERSIONS:?}); the closed item lists still say what was not read", sheet.version),
-                    )
-                    .items([file.to_string()]),
-                );
-            }
+        if first && !KNOWN_VERSIONS.contains(&sheet.version) {
+            self.facts.push(
+                Fact::warning(
+                    "sch.version",
+                    format!("{file}: version {} has no reader known-answer test (known: {KNOWN_VERSIONS:?}); the closed item lists still say what was not read", sheet.version),
+                )
+                .items([file.to_string()]),
+            );
         }
         self.stack.push(file.to_string());
         let mut points: Vec<(Pt, usize)> = Vec::new();
         let mut joiners: Vec<(Pt, usize)> = Vec::new();
         let mut wires = Wires::new();
         let mut no_connects: HashSet<Pt> = HashSet::new();
-        let mut locals: HashMap<String, usize> = HashMap::new();
+        let mut scope = Scope::default();
         let first_pin = self.g.pins.len();
         let mut subs: Vec<SubSheet> = Vec::new();
         let unmapped = |what: String, line: u32, item: &str, node: &Sexp| {
@@ -701,11 +723,12 @@ impl Reader<'_> {
                         object_facts.push(malformed_item(format!("a {head} with no position"), line, head, node));
                         continue;
                     };
+                    let n = self.g.node();
+                    points.push((p, n));
                     if head == "no_connect" {
                         no_connects.insert(p);
+                        self.g.flags.push(n);
                     } else {
-                        let n = self.g.node();
-                        points.push((p, n));
                         joiners.push((p, n));
                     }
                 }
@@ -721,21 +744,22 @@ impl Reader<'_> {
                     match head {
                         "label" => {
                             self.g.name(n, NetBy::LocalLabel, depth, format!("{name_path}{text}"), false);
-                            local(&mut self.g, &mut locals, text, n);
+                            scope.local(&mut self.g, &text, n);
                         }
                         "global_label" => {
                             self.g.name(n, NetBy::GlobalLabel, 0, text.clone(), false);
-                            self.g.global(&text, n);
+                            scope.global(&mut self.g, &text, n);
                         }
                         "hierarchical_label" => {
                             self.g.name(n, NetBy::HierLabel, depth, format!("{name_path}{text}"), false);
-                            local(&mut self.g, &mut hier, text, n);
+                            scope.local(&mut self.g, &text, n);
+                            hier.entry(text).or_insert(n);
                         }
                         _ => {}
                     }
                 }
                 "symbol" => {
-                    if let Err(f) = self.symbol(&sheet, line, node, uuid_path, name_path, depth, root_uuid, &mut points, &mut locals) {
+                    if let Err(f) = self.symbol(&sheet, line, node, uuid_path, name_path, depth, root_uuid, &mut points, &mut scope) {
                         object_facts.push(*f);
                     }
                 }
@@ -747,7 +771,10 @@ impl Reader<'_> {
                     };
                     let mut pins = Vec::new();
                     for p in node.children("pin") {
-                        let (Some(pin_name), Some(at)) = (p.arg(0), at_of(p)) else { continue };
+                        let (Some(pin_name), Some(at)) = (p.arg(0), at_of(p)) else {
+                            object_facts.push(malformed_item(format!("a pin of the sheet {name} with no name or no position"), line, head, node));
+                            continue;
+                        };
                         let n = self.g.node();
                         points.push((at, n));
                         joiners.push((at, n));
@@ -803,6 +830,8 @@ impl Reader<'_> {
                 self.g.join(w, *n);
             }
         }
+        // Rule 5: the instance's local names meet its global names.
+        scope.meet(&mut self.g);
         for rec in &mut self.g.pins[first_pin..] {
             if no_connects.contains(&rec.pin.at_nm) {
                 rec.pin.no_connect = true;
@@ -824,13 +853,13 @@ impl Reader<'_> {
         depth: usize,
         root_uuid: &str,
         points: &mut Vec<(Pt, usize)>,
-        locals: &mut HashMap<String, usize>,
+        scope: &mut Scope,
     ) -> Result<(), Box<Fact>> {
         let file = sheet.name.as_str();
         let lib_id = node.child("lib_id").and_then(|l| l.arg(0)).unwrap_or_default().to_string();
         let key = node.child("lib_name").and_then(|l| l.arg(0)).map(str::to_string).unwrap_or_else(|| lib_id.clone());
         let uuid = node.child("uuid").and_then(|u| u.arg(0)).unwrap_or_default().to_string();
-        let mut reference = property(node, "Reference").unwrap_or_default().to_string();
+        let mut reference = property(node, "Reference").map(str::to_string);
         let mut unit: u32 = node.child("unit").and_then(|u| u.arg(0)).and_then(|u| u.parse().ok()).unwrap_or(1);
         let instance = node
             .child("instances")
@@ -841,21 +870,26 @@ impl Reader<'_> {
         let legacy_key = format!("{}/{uuid}", uuid_path.strip_prefix(&format!("/{root_uuid}")).unwrap_or(uuid_path));
         if let Some(p) = instance {
             if let Some(r) = p.child("reference").and_then(|r| r.arg(0)) {
-                reference = r.to_string();
+                reference = Some(r.to_string());
             }
             if let Some(u) = p.child("unit").and_then(|u| u.arg(0)).and_then(|u| u.parse().ok()) {
                 unit = u;
             }
         } else if let Some((r, u)) = self.symbol_instances.get(&legacy_key) {
-            reference = r.clone();
+            reference = Some(r.clone());
             unit = *u;
         }
+        let Some(reference) = reference else {
+            return Err(Box::new(
+                Fact::error("kicad.malformed", format!("{file}: a symbol of {lib_id} with no reference: it is not read"))
+                    .place(sheet.place(line, "symbol".into(), node)),
+            ));
+        };
         let loc = sheet.place(line, format!("Symbol {reference}"), node);
         let refuse = |code: &str, what: String| Box::new(Fact::error(code, format!("{file}: {reference}: {what}: it is not read")).place(loc.clone()));
         let entry = match sheet.lib.get(&key) {
-            Some(Some(e)) => e,
-            // The library symbol extends another: its fact is the sheet's.
-            Some(None) => return Ok(()),
+            Some(Ok(e)) => e,
+            Some(Err(reason)) => return Err(refuse("sch.unmapped", reason.clone())),
             None => return Err(refuse("sch.no_symbol", format!("the sheet's lib_symbols holds no {key}"))),
         };
         let rot = match node.child("at").and_then(|a| a.items().get(3)) {
@@ -867,7 +901,7 @@ impl Reader<'_> {
             None => Mirror::None,
             Some("x") => Mirror::X,
             Some("y") => Mirror::Y,
-            Some(m) => return Err(refuse("sch.unmapped", format!("mirrored {m:?}"))),
+            Some(m) => return Err(refuse("kicad.malformed", format!("mirrored {m:?}, which KiCad does not write"))),
         };
         let style: u32 = node.child("body_style").or_else(|| node.child("convert")).and_then(|s| s.arg(0)).and_then(|s| s.parse().ok()).unwrap_or(1);
         if style != 1 && entry.de_morgan {
@@ -894,29 +928,32 @@ impl Reader<'_> {
         for lp in unit_pins {
             let d = place_offset((lib_nm(lp.at.0), lib_nm(lp.at.1)), turns, mirror);
             let at = (origin.0 + d.0, origin.1 + d.1);
-            let n = self.g.node();
-            points.push((at, n));
-            let power_in = lp.etype == "power_in";
-            match (entry.power, power_in, lp.hidden) {
-                (Some(PowerScope::Global), true, _) => {
-                    self.g.name(n, NetBy::GlobalPower, 0, value.clone(), true);
-                    self.g.global(&value, n);
-                }
-                (Some(PowerScope::Local), true, _) => {
-                    self.g.name(n, NetBy::LocalPower, depth, format!("{name_path}{value}"), true);
-                    local(&mut self.g, locals, value.clone(), n);
-                }
-                (None, true, true) => {
-                    self.g.name(n, NetBy::GlobalPower, 0, lp.name.clone(), false);
-                    self.g.global(&lp.name, n);
-                }
-                _ => {}
-            }
             let function = chosen.get(lp.number.as_str()).map(|f| f.to_string());
             let etype = function
                 .as_deref()
                 .and_then(|f| lp.alternates.iter().find(|a| a.name == f))
                 .map_or_else(|| lp.etype.clone(), |a| a.etype.clone());
+            let n = self.g.node();
+            // Rule 2: a no_connect pin joins nothing.
+            if etype != "no_connect" {
+                points.push((at, n));
+            }
+            let power_in = lp.etype == "power_in";
+            match (entry.power, power_in, lp.hidden) {
+                (Some(PowerScope::Global), true, _) => {
+                    self.g.name(n, NetBy::GlobalPower, 0, value.clone(), true);
+                    scope.global(&mut self.g, &value, n);
+                }
+                (Some(PowerScope::Local), true, _) => {
+                    self.g.name(n, NetBy::LocalPower, depth, format!("{name_path}{value}"), true);
+                    scope.local(&mut self.g, &value, n);
+                }
+                (None, true, true) => {
+                    self.g.name(n, NetBy::GlobalPower, 0, lp.name.clone(), false);
+                    scope.global(&mut self.g, &lp.name, n);
+                }
+                _ => {}
+            }
             let repeated = repeated_name(unit_pins, lp);
             self.g.pins.push(PinRec {
                 node: n,
@@ -934,8 +971,8 @@ impl Reader<'_> {
                     net: String::new(),
                 },
                 repeated,
-                names: entry.power.is_none() && !reference.starts_with('#') && on_board,
-                part: !reference.starts_with('#'),
+                names: entry.power.is_none() && on_board,
+                part: is_part(&reference),
             });
         }
         let fields = node
@@ -963,15 +1000,44 @@ impl Reader<'_> {
     }
 }
 
-/// A name of a sheet instance's own scope (a local label or local power symbol, or a hierarchical label): the first
-/// item of a name stands for it; the others join it.
-fn local(g: &mut Graph, scope: &mut HashMap<String, usize>, name: String, node: usize) {
-    match scope.get(&name) {
-        Some(&o) => g.join(o, node),
-        None => {
-            scope.insert(name, node);
+/// The names on one sheet instance (rule 5): its local names (local labels, local power, hierarchical labels), one net
+/// per text, and its global names (global labels, global power, hidden power inputs), which also join every one of
+/// their text on every sheet.
+#[derive(Default)]
+struct Scope {
+    locals: HashMap<String, usize>,
+    globals: HashMap<String, usize>,
+}
+
+impl Scope {
+    /// The first item of a local name stands for it; the others join it.
+    fn local(&mut self, g: &mut Graph, name: &str, node: usize) {
+        match self.locals.get(name) {
+            Some(&o) => g.join(o, node),
+            None => {
+                self.locals.insert(name.to_string(), node);
+            }
         }
     }
+
+    fn global(&mut self, g: &mut Graph, name: &str, node: usize) {
+        g.global(name, node);
+        self.globals.entry(name.to_string()).or_insert(node);
+    }
+
+    /// Each local name joins the instance's global name of its text.
+    fn meet(&self, g: &mut Graph) {
+        for (name, &l) in &self.locals {
+            if let Some(&n) = self.globals.get(name) {
+                g.join(l, n);
+            }
+        }
+    }
+}
+
+/// A placed symbol's reference makes a part: not a power symbol's or a flag's (`#…`), and annotated (no `…?`).
+fn is_part(reference: &str) -> bool {
+    !reference.starts_with('#') && !reference.ends_with('?')
 }
 
 /// The parts and the mechanical symbols, from the placed symbols: a part's units merged, its pins on their nets.

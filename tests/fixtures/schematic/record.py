@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Record KiCad's netlist of every sheet the schematic reader is held to (docs/rust-architecture.md §32.17): the
-known-answer sheets (`kat/<name>/kicad.net`), the real projects (`projects/<name>/kicad.net`) and the h2h corpus's twelve
-projects (`corpus/<circuit>-<arm>.net`; the corpus itself is pinned by its MANIFEST and is not written to).
+known-answer sheets (`kat/<name>/kicad.net`), the independent check's probe sheets (`probes/<name>/kicad.net`), the real
+projects (`projects/<name>/kicad.net`) and the h2h corpus's twelve projects (`corpus/<circuit>-<arm>.net`; the corpus
+itself is pinned by its MANIFEST and is not written to). Every recording is kicad-cli 10.0.6's: a run of another
+version is refused, since its rules differ (10.99 joins a pin end on a wire's interior, for one).
 
-usage: record.py <run directory>
+usage: record.py <run directory> [name …]   (the names given, else every one)
 
 Each project is copied into the run directory and exported there by `kicad-cli sch export netlist --format kicadsexpr`,
 as the arbiter runs KiCad: the environment cleared, HOME and KICAD_CONFIG_HOME inside the run directory, so no user
@@ -31,6 +33,9 @@ def cases():
     for name in sorted(os.listdir(os.path.join(HERE, "kat"))):
         d = os.path.join(HERE, "kat", name)
         yield name, d, os.path.join(d, "kicad.net")
+    for name in sorted(os.listdir(os.path.join(HERE, "probes"))):
+        d = os.path.join(HERE, "probes", name)
+        yield name, d, os.path.join(d, "kicad.net")
     for name in sorted(os.listdir(os.path.join(HERE, "projects"))):
         d = os.path.join(HERE, "projects", name)
         yield name, d, os.path.join(d, "kicad.net")
@@ -56,6 +61,8 @@ def record(run, name, src, dest):
     if out.returncode != 0 or not os.path.exists(net):
         sys.exit(f"{name}: kicad-cli failed ({out.returncode}): {out.stderr}")
     text = open(net).read()
+    if '(tool "Eeschema 10.0.6")' not in text:
+        sys.exit(f"{name}: not kicad-cli 10.0.6's netlist: {re.search(r'[(]tool [^)]*[)]', text).group(0)}")
     text, n = re.subn(r'^(\t\t\(source )"[^"]*"\)$', lambda m: f'{m.group(1)}"{sheet}")', text, count=1, flags=re.M)
     assert n == 1, f"{name}: no (source …) line"
     text, n = re.subn(r'^(\t\t\(date )"[^"]*"\)$', r'\1"")', text, count=1, flags=re.M)
@@ -69,6 +76,8 @@ def record(run, name, src, dest):
 
 if __name__ == "__main__":
     run = os.path.abspath(sys.argv[1])
+    names = set(sys.argv[2:])
     os.makedirs(run, exist_ok=True)
     for case in cases():
-        record(run, *case)
+        if not names or case[0] in names:
+            record(run, *case)

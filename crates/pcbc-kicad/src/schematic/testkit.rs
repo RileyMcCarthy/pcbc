@@ -195,8 +195,10 @@ impl Sheet {
                             NetBy::Auto | NetBy::Unconnected => Vec::new(),
                             by => vec![Driver { name: net.clone(), by }],
                         },
+                        no_connect: false,
                     });
                     entry.pins.insert((p.reference.clone(), lp.number.clone()));
+                    entry.no_connect |= no_connect;
                     pins.push(SchPin {
                         number: lp.number.clone(),
                         name: lp.name.clone(),
@@ -278,6 +280,7 @@ mod tests {
         let u1 = &s.parts["U1"];
         assert_eq!((u1.fields["MPN"].as_str(), u1.fields["LCSC"].as_str(), u1.footprint.as_str()), ("AP2112K-3.3TRG1", "C51118", "pcbc:SOT-23-5"));
         assert!(u1.pins[2].no_connect && u1.pins[2].etype == "no_connect");
+        assert!(s.net("unconnected-(U1-NC-Pad3)").unwrap().no_connect && !s.net("VIN").unwrap().no_connect);
         assert!(s.parts["R1"].dnp && !s.parts["R2"].in_bom);
         assert_eq!(s.net_of("R2", "1"), Some("/OUT"));
         assert_eq!(s.mechanical.iter().map(|m| (m.reference.as_str(), m.on_board)).collect::<Vec<_>>(), [("H1", false)]);

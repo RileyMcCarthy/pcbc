@@ -3,6 +3,7 @@
 
 use crate::sexp::{parse, Sexp};
 use pcbc_model::{Bounds, Pin, PinAlternate, PowerScope, SymbolDef, SymbolField, SymbolPin, SymbolUnit};
+use std::collections::HashSet;
 use std::fmt;
 
 #[derive(Debug)]
@@ -109,13 +110,18 @@ pub fn read_symbol_def(text: &str) -> Result<SymbolDef, SymbolError> {
     Ok(def)
 }
 
-/// One `(symbol …)` node as the sheet draws it (a library file's, or a sheet's `lib_symbols` entry).
+/// One `(symbol …)` node as the sheet draws it (a library file's, or a sheet's `lib_symbols` entry). A pin number a
+/// unit draws twice is its first pin.
 pub fn symbol_def(main: &Sexp) -> Result<SymbolDef, SymbolError> {
     let name = main.arg(0).unwrap_or_default().to_string();
     if main.child("extends").is_some() {
         return Err(SymbolError(format!("symbol {name:?} extends another symbol, whose drawing is not in this file")));
     }
-    let units = symbol_units(main);
+    let mut units = symbol_units(main);
+    for u in &mut units {
+        let mut seen = HashSet::new();
+        u.pins.retain(|p| seen.insert(p.number.clone()));
+    }
     let hidden = |node: Option<&Sexp>| {
         node.is_some_and(|n| {
             n.items().iter().any(|i| i.text() == Some("hide"))
@@ -167,8 +173,8 @@ pub fn symbol_def(main: &Sexp) -> Result<SymbolDef, SymbolError> {
     })
 }
 
-/// What each unit of a `(symbol …)` draws: its pins (the shared unit 0's on each) and the box of its graphics, body
-/// style 1. A symbol that `extends` another draws nothing here: its drawing is in the symbol it extends.
+/// What each unit of a `(symbol …)` draws: every pin it draws (the shared unit 0's on each), a number drawn twice
+/// included, and the box of its graphics, body style 1. A symbol that `extends` another draws nothing here: its drawing is in the symbol it extends.
 pub fn symbol_units(main: &Sexp) -> Vec<SymbolUnit> {
     let name = main.arg(0).unwrap_or_default();
     // Sub-symbols NAME_<unit>_<style>: unit 0 is drawn on every unit, style 0 in both body styles; style 2 (De Morgan)
@@ -195,13 +201,7 @@ pub fn symbol_units(main: &Sexp) -> Vec<SymbolUnit> {
             }
             for item in node.items() {
                 match item.head() {
-                    Some("pin") => {
-                        if let Some(p) = symbol_pin(item) {
-                            if !pins.iter().any(|q| q.number == p.number) {
-                                pins.push(p);
-                            }
-                        }
-                    }
+                    Some("pin") => pins.extend(symbol_pin(item)),
                     Some(_) => {
                         if let Some(b) = graphic_bounds(item) {
                             graphics = Some(graphics.map_or(b, |g| g.union(b)));

@@ -103,9 +103,10 @@ fn differences(s: &Schematic, k: &Netlist) -> Vec<String> {
     for net in &k.nets {
         for n in &net.nodes {
             let Some(pin) = s.parts.get(&n.reference).and_then(|p| p.pins.iter().find(|q| q.number == n.pin)) else { continue };
-            let flagged = pin.no_connect && pin.etype != "no_connect" && net.nodes.len() == 1;
+            let on_flagged_net = s.net(&pin.net).is_some_and(|x| x.no_connect);
+            let flagged = on_flagged_net && pin.etype != "no_connect" && net.nodes.len() == 1;
             if (pin.etype.as_str(), flagged) != (n.etype.as_str(), n.no_connect) {
-                out.push(format!("{}.{}: KiCad (type, no-connect) {:?}, the reader {:?}", n.reference, n.pin, (&n.etype, n.no_connect), (&pin.etype, pin.no_connect)));
+                out.push(format!("{}.{}: KiCad (type, no-connect) {:?}, the reader {:?}", n.reference, n.pin, (&n.etype, n.no_connect), (&pin.etype, flagged)));
             }
         }
     }
@@ -130,6 +131,18 @@ fn kat(name: &str) -> (Schematic, Netlist) {
 /// The nets as `name: REF.PIN …`, sorted: how a known answer below is written.
 fn nets(s: &Schematic) -> Vec<String> {
     s.nets.iter().map(|n| format!("{}: {}", n.name, n.pins.iter().map(|(r, p)| format!("{r}.{p}")).collect::<Vec<_>>().join(" "))).collect()
+}
+
+/// The nets as KiCad's netlist holds them: only the pins of parts on the board, and a net only when it has one.
+fn board_nets(s: &Schematic) -> Vec<String> {
+    let on_board = |r: &String| s.parts[r].on_board;
+    s.nets
+        .iter()
+        .filter_map(|n| {
+            let pins: Vec<String> = n.pins.iter().filter(|(r, _)| on_board(r)).map(|(r, p)| format!("{r}.{p}")).collect();
+            (!pins.is_empty()).then(|| format!("{}: {}", n.name, pins.join(" ")))
+        })
+        .collect()
 }
 
 macro_rules! kats {
@@ -184,6 +197,102 @@ kats! {
         "X: U1.5", "Y: R1.1 U2.5", "Z: R2.1 U2.5", "unconnected-(R1-Pad2): R1.2", "unconnected-(R2-Pad2): R2.2",
         "unconnected-(U1A-A-Pad1): U1.1", "unconnected-(U1B-B-Pad2): U1.2", "unconnected-(U1B-V-Pad5): U1.5",
         "unconnected-(U2A-A-Pad1): U2.1", "unconnected-(U2B-B-Pad2): U2.2"];
+}
+
+fn probe(name: &str) -> (Schematic, Netlist) {
+    let dir = fixtures().join("probes").join(name);
+    agrees(&dir, &dir.join("kicad.net"))
+}
+
+macro_rules! probes {
+    ($($test:ident: $name:literal => [$($net:literal),* $(,)?];)*) => {$(
+        /// KiCad's answer on one of the independent check's probe sheets, as its netlist names the nets (written here
+        /// from the recording).
+        #[test]
+        fn $test() {
+            let (s, _) = probe($name);
+            assert_eq!(board_nets(&s), [$($net),*]);
+        }
+    )*};
+}
+
+// The independent check's probe sheets (`probes/`), each recorded by kicad-cli 10.0.6. Rule 5: a local name meets the
+// global names of its text on its sheet instance (`local_label_vs_*`, `lp2`–`lp5`, `hier4`, `hier_probe`), and only
+// there (`hier3`: the sub-sheet's local power VL stays apart from the root's global label VL; `lp1`: a lone local power
+// GND is `/GND`). Rule 2: a pin of type no_connect joins nothing (`nc_type_coincident`; `flat_probe`'s U1.2 wired to
+// R4.1). Rule 6: a no-connect flag on a net of several pins names it `unconnected-(…)` (`nc_flag_three`; `flat_probe`'s
+// R16.1 and R17.1) unless a label names it (`nc_flag_and_label`), and a `#` reference that is no power symbol names its
+// net (`flat_probe`'s `Net-(#X1-Pad1)`).
+probes! {
+    probe_hier3: "hier3" => [
+        "/S1/P: R31.1", "/S1/VL: R32.1", "VL: R2.1", "unconnected-(R1-Pad1): R1.1", "unconnected-(R1-Pad2): R1.2", "unconnected-(R2-Pad2): R2.2",
+        "unconnected-(R31-Pad2): R31.2", "unconnected-(R32-Pad2): R32.2"];
+    probe_hier4: "hier4" => [
+        "GG: R1.2 R2.1 R33.1 R34.1", "VCC: R31.1 R32.1", "unconnected-(R1-Pad1): R1.1", "unconnected-(R2-Pad2): R2.2", "unconnected-(R31-Pad2): R31.2",
+        "unconnected-(R32-Pad2): R32.2", "unconnected-(R33-Pad2): R33.2", "unconnected-(R34-Pad2): R34.2"];
+    probe_hier_probe: "hier_probe" => [
+        "/M: R5.1", "/S1/M: R36.1", "/S1/VLOC: R2.2 R33.1", "/S1/X: R1.2 R31.1 R32.1", "GG: R35.1 R4.1", "GND: R3.2 R34.1", "SUBG: R37.1 R6.2",
+        "unconnected-(R1-Pad1): R1.1", "unconnected-(R2-Pad1): R2.1", "unconnected-(R3-Pad1): R3.1", "unconnected-(R31-Pad2): R31.2",
+        "unconnected-(R32-Pad2): R32.2", "unconnected-(R33-Pad2): R33.2", "unconnected-(R34-Pad2): R34.2", "unconnected-(R35-Pad2): R35.2",
+        "unconnected-(R36-Pad2): R36.2", "unconnected-(R37-Pad2): R37.2", "unconnected-(R4-Pad2): R4.2", "unconnected-(R5-Pad2): R5.2",
+        "unconnected-(R6-Pad1): R6.1"];
+    probe_local_label_vs_global: "local_label_vs_global" => ["VL: R1.1 R2.1", "unconnected-(R1-Pad2): R1.2", "unconnected-(R2-Pad2): R2.2"];
+    probe_local_label_vs_gpower: "local_label_vs_gpower" => ["VCC: R1.1 R2.1", "unconnected-(R1-Pad2): R1.2", "unconnected-(R2-Pad2): R2.2"];
+    probe_lp1_local_gnd_alone: "lp1_local_gnd_alone" => ["/GND: R1.1", "unconnected-(R1-Pad2): R1.2"];
+    probe_lp2_local_gnd_glabel: "lp2_local_gnd_glabel" => ["GND: R1.1 R2.1", "unconnected-(R1-Pad2): R1.2", "unconnected-(R2-Pad2): R2.2"];
+    probe_lp3_local_vl_gpower: "lp3_local_vl_gpower" => ["VL: R1.1 R2.1", "unconnected-(R1-Pad2): R1.2", "unconnected-(R2-Pad2): R2.2"];
+    probe_lp4_local_vl_glabel: "lp4_local_vl_glabel" => ["VL: R1.1 R2.1", "unconnected-(R1-Pad2): R1.2", "unconnected-(R2-Pad2): R2.2"];
+    probe_lp5_local_gnd_gpower_gnd: "lp5_local_gnd_gpower_gnd" => ["GND: R1.1 R2.1", "unconnected-(R1-Pad2): R1.2", "unconnected-(R2-Pad2): R2.2"];
+    probe_nc_flag_and_label: "nc_flag_and_label" => ["/NL: R1.1 R2.1", "unconnected-(R1-Pad2): R1.2", "unconnected-(R2-Pad2): R2.2"];
+    probe_nc_flag_three: "nc_flag_three" => [
+        "unconnected-(R3-Pad1): R3.1", "unconnected-(R3-Pad2): R3.2", "unconnected-(R4-Pad1): R4.1 R5.1", "unconnected-(R4-Pad2): R4.2",
+        "unconnected-(R5-Pad2): R5.2"];
+    probe_nc_type_coincident: "nc_type_coincident" => [
+        "unconnected-(R4-Pad1): R4.1", "unconnected-(R4-Pad2): R4.2", "unconnected-(U1-A-Pad1): U1.1", "unconnected-(U1-NC-Pad2): U1.2"];
+    probe_tee_through_label: "tee_through_label" => [
+        "/TL: R1.1 R2.1 R3.2", "unconnected-(R1-Pad2): R1.2", "unconnected-(R2-Pad2): R2.2", "unconnected-(R3-Pad1): R3.1"];
+    probe_flat_probe: "flat_probe" => [
+        "/DG: R13.2 R14.1", "/H: R18.1", "/HL: R20.1 R21.1", "/SOLO: R15.1", "AAA: R3.1", "GND: R1.1 R19.1 R2.1", "Net-(#X1-Pad1): R12.2",
+        "Net-(R10-Pad1): R10.1 R11.1", "Net-(R9-Pad1): R9.1", "VX: R5.1 R6.1", "unconnected-(R1-Pad2): R1.2", "unconnected-(R10-Pad2): R10.2",
+        "unconnected-(R11-Pad2): R11.2", "unconnected-(R12-Pad1): R12.1", "unconnected-(R13-Pad1): R13.1", "unconnected-(R14-Pad2): R14.2",
+        "unconnected-(R15-Pad2): R15.2", "unconnected-(R16-Pad1): R16.1 R17.1", "unconnected-(R16-Pad2): R16.2", "unconnected-(R17-Pad2): R17.2",
+        "unconnected-(R18-Pad2): R18.2", "unconnected-(R19-Pad2): R19.2", "unconnected-(R2-Pad2): R2.2", "unconnected-(R20-Pad2): R20.2",
+        "unconnected-(R21-Pad2): R21.2", "unconnected-(R3-Pad2): R3.2", "unconnected-(R4-Pad1): R4.1", "unconnected-(R4-Pad2): R4.2",
+        "unconnected-(R5-Pad2): R5.2", "unconnected-(R6-Pad2): R6.2", "unconnected-(R9-Pad2): R9.2", "unconnected-(U1-A-Pad1): U1.1",
+        "unconnected-(U1-NC-Pad2): U1.2", "unconnected-(U2-B-Pad2): U2.2", "unconnected-(U2-Pad1): U2.1"];
+}
+
+/// A no-connect flag marks its net, wherever on the net it stands: `nc_flag_three`'s on R4.1's end flags {R4.1, R5.1},
+/// and so does `flat_probe`'s on R16.1's; `nc_flag_and_label`'s net is flagged and named by its label all the same. A
+/// pin of type no_connect is a net of its own (U1.2), and its node is typed so.
+#[test]
+fn a_no_connect_flag_marks_its_net() {
+    let (s, _) = probe("nc_flag_three");
+    let flagged: Vec<(&str, NetBy)> = s.nets.iter().filter(|n| n.no_connect).map(|n| (n.name.as_str(), n.by)).collect();
+    assert_eq!(flagged, [("unconnected-(R4-Pad1)", NetBy::Unconnected)]);
+    assert!(s.parts["R4"].pins[0].no_connect && !s.parts["R5"].pins[0].no_connect);
+    let (f, _) = probe("flat_probe");
+    assert!(f.net("unconnected-(R16-Pad1)").unwrap().no_connect);
+    let u1 = &f.parts["U1"].pins[1];
+    assert_eq!((u1.etype.as_str(), u1.net.as_str()), ("no_connect", "unconnected-(U1-NC-Pad2)"));
+    let (l, _) = probe("nc_flag_and_label");
+    let nl = l.net("/NL").unwrap();
+    assert_eq!((nl.by, nl.no_connect), (NetBy::LocalLabel, true));
+}
+
+/// One pin number drawn at two points of a unit (`dup_pin_number`): KiCad's netlist lists U1.1 on two nets, the second
+/// named with a `_1` (KiCad's own answer, recorded); a pin keyed (reference, number) cannot be on both, so the reader
+/// refuses the library symbol, `sch.unmapped`, and reads no U1.
+#[test]
+fn a_pin_number_kicad_puts_on_two_nets_is_refused() {
+    let dir = fixtures().join("probes/dup_pin_number");
+    let k = recording(&dir.join("kicad.net"));
+    let u1: Vec<&str> = k.nets.iter().filter(|n| n.nodes.iter().any(|d| (d.reference.as_str(), d.pin.as_str()) == ("U1", "1"))).map(|n| n.name.as_str()).collect();
+    assert_eq!(u1, ["Net-(U1-G)", "Net-(U1-G)_1"]);
+    let s = read(&dir);
+    let f: Vec<(&str, &str, bool)> = s.facts.iter().map(|f| (f.code.as_str(), f.places[0].item.as_str(), f.message.contains("p:DUPN draws pin 1 at two points"))).collect();
+    assert_eq!(f, [("sch.unmapped", "Symbol U1", true)]);
+    assert!(!s.parts.contains_key("U1"));
 }
 
 /// A pin set to an alternate function: KiCad names the net by the library pin's own name and types the node by the
@@ -272,12 +381,12 @@ fn the_flags_are_read() {
     assert_eq!(ds2.parts["C1"].fields.get("LCSC").map(String::as_str), Some(""));
 }
 
-/// The netlist reader on every recording: each `(comp` and `(node` of the text is read once, and one recording's
-/// values are as its text writes them.
+/// The netlist reader on every recording: each `(comp`, `(node` and `(net` of the text is read once, and one
+/// recording's values are as its text writes them.
 #[test]
-fn kicads_netlist_reads_as_the_reader_reads_the_sheet() {
+fn kicads_netlist_reads_every_component_node_and_net() {
     let mut paths: Vec<PathBuf> = Vec::new();
-    for sub in ["kat", "projects"] {
+    for sub in ["kat", "probes", "projects"] {
         for e in std::fs::read_dir(fixtures().join(sub)).unwrap().flatten() {
             paths.push(e.path().join("kicad.net"));
         }
@@ -285,7 +394,7 @@ fn kicads_netlist_reads_as_the_reader_reads_the_sheet() {
     for e in std::fs::read_dir(fixtures().join("corpus")).unwrap().flatten() {
         paths.push(e.path());
     }
-    assert_eq!(paths.len(), 20 + 7 + 12);
+    assert_eq!(paths.len(), 20 + 16 + 7 + 12);
     for p in &paths {
         let text = std::fs::read_to_string(p).unwrap();
         let n = recording(p);
@@ -339,15 +448,24 @@ fn an_unannotated_sheet_is_refused() {
     assert_eq!(unannotated.len(), 119);
     assert!(unannotated.iter().all(|f| f.is_error() && f.places.len() == 1));
     assert!(s.parts.keys().all(|r| !r.ends_with('?')));
+    // The nets hold parts' pins only: no `?` reference's.
+    assert!(s.nets.iter().all(|n| n.pins.iter().all(|(r, _)| s.parts.contains_key(r))), "a net holds a pin of no part");
     assert!(s.facts.iter().all(|f| f.code == "sch.unannotated"), "{:#?}", s.facts.iter().filter(|f| f.code != "sch.unannotated").collect::<Vec<_>>());
 }
 
-/// A sheet stated as text, as a one-file project.
+const DEVICE_R: &str = r#"(symbol "Device:R" (symbol "R_1_1" (pin passive line (at 0 3.81 270) (length 2.54) (name "~") (number "1"))
+  (pin passive line (at 0 -3.81 90) (length 2.54) (name "~") (number "2"))))"#;
+
+/// A sheet stated as text, as a one-file project, its cache holding `Device:R`.
 fn sheet(items: &str) -> Schematic {
+    sheet_with(DEVICE_R, items)
+}
+
+/// A sheet stated as text, its cache holding `lib`.
+fn sheet_with(lib: &str, items: &str) -> Schematic {
     let text = format!(
         r#"(kicad_sch (version 20260306) (generator "eeschema") (uuid "00000000-0000-0000-0000-000000000001") (paper "A4")
-(lib_symbols (symbol "Device:R" (symbol "R_1_1" (pin passive line (at 0 3.81 270) (length 2.54) (name "~") (number "1"))
-  (pin passive line (at 0 -3.81 90) (length 2.54) (name "~") (number "2")))))
+(lib_symbols {lib})
 {items})"#
     );
     let f = |name: &str, bytes: &[u8]| ProjectFile { name: name.into(), bytes: bytes.to_vec(), sha: String::new() };
@@ -357,16 +475,6 @@ fn sheet(items: &str) -> Schematic {
 
 fn r(reference: &str, x: f64, y: f64, extra: &str) -> String {
     format!(r#"(symbol (lib_id "Device:R") (at {x} {y} 0) (unit 1) (in_bom yes) (on_board yes) (dnp no) (uuid "u-{reference}-{x}") (property "Reference" "{reference}") (property "Value" "1k") {extra})"#)
-}
-
-/// A symbol whose reference starts with `#` is a power symbol's or a flag's: never a part, never a pin that names
-/// a net; its pin still counts on the net, so R1.2 with it is no lone pin. The answer is KiCad's rule 6 by hand.
-#[test]
-fn a_hash_reference_is_no_part() {
-    let s = sheet(&format!("{}\n{}", r("R1", 50.8, 50.8, ""), r("#X1", 50.8, 58.42, "")));
-    assert_eq!(s.parts.keys().collect::<Vec<_>>(), ["R1"]);
-    assert_eq!(nets(&s), ["Net-(R1-Pad2): R1.2", "unconnected-(R1-Pad1): R1.1"]);
-    assert!(s.facts.is_empty(), "{:#?}", s.facts);
 }
 
 /// Buses are not read: each bus item is `sch.unmapped`, at its line, and so is an item on no list.
@@ -381,14 +489,53 @@ fn a_bus_is_unmapped() {
     assert_eq!(f, [("sch.unmapped", "bus", Some(4)), ("sch.unmapped", "bus_entry", Some(5)), ("sch.unmapped", "frobnicate", Some(6))]);
 }
 
-/// An item KiCad never writes so (a wire of one point, a junction with no position) is `kicad.malformed` at its line,
-/// and the rest of the sheet is still read.
+/// An item KiCad never writes so is `kicad.malformed` at its line, and the rest of the sheet is still read: a wire of
+/// one point, a junction with no position, a sheet pin with no name, a symbol with no reference, a mirror other than
+/// `x` or `y`.
 #[test]
 fn a_malformed_item_is_a_fact_at_its_line() {
-    let s = sheet(&format!("(wire (pts (xy 10 10)) (uuid \"w\"))\n(junction (uuid \"j\"))\n{}", r("R1", 50.8, 50.8, "")));
-    let f: Vec<(&str, &str, Option<usize>)> = s.facts.iter().map(|f| (f.code.as_str(), f.places[0].item.as_str(), f.places[0].line)).collect();
-    assert_eq!(f, [("kicad.malformed", "wire", Some(4)), ("kicad.malformed", "junction", Some(5))]);
+    let items = [
+        "(wire (pts (xy 10 10)) (uuid \"w\"))".to_string(),
+        "(junction (uuid \"j\"))".to_string(),
+        r#"(sheet (at 100 100) (size 10 10) (uuid "s") (property "Sheetname" "S") (property "Sheetfile" "s.kicad_sch") (pin (at 100 102 180)))"#.to_string(),
+        r#"(symbol (lib_id "Device:R") (at 20 20 0) (unit 1) (uuid "n"))"#.to_string(),
+        r("R2", 76.2, 50.8, "(mirror xy)"),
+        r("R1", 50.8, 50.8, ""),
+    ];
+    let s = sheet(&items.join("\n"));
+    let (malformed, other): (Vec<_>, Vec<_>) = s.facts.iter().partition(|f| f.code == "kicad.malformed");
+    // The sheet's file is not in the one-file project.
+    assert_eq!(other.iter().map(|f| f.code.as_str()).collect::<Vec<_>>(), ["project.sheet_missing"]);
+    let f: Vec<(&str, &str, Option<usize>)> = malformed.iter().map(|f| (f.code.as_str(), f.places[0].item.as_str(), f.places[0].line)).collect();
+    assert_eq!(
+        f,
+        [
+            ("kicad.malformed", "wire", Some(4)),
+            ("kicad.malformed", "junction", Some(5)),
+            ("kicad.malformed", "sheet", Some(6)),
+            ("kicad.malformed", "symbol", Some(7)),
+            ("kicad.malformed", "Symbol R2", Some(8))
+        ]
+    );
     assert_eq!(s.parts.keys().collect::<Vec<_>>(), ["R1"]);
+}
+
+/// One pin number drawn twice at one point of a unit is one pin; drawn at two points it is `sch.unmapped` (the
+/// probe test above), and the sheet's other symbols are still read.
+#[test]
+fn a_pin_number_drawn_twice_at_one_point_is_one_pin() {
+    let split = r#"(symbol "kat:SPLIT" (symbol "SPLIT_1_1" (pin passive line (at -5.08 0 0) (length 2.54) (name "G") (number "1"))
+        (pin passive line (at 5.08 0 180) (length 2.54) (name "G") (number "1"))))"#;
+    let stacked = r#"(symbol "kat:STACK" (symbol "STACK_1_1" (pin passive line (at -5.08 0 0) (length 2.54) (name "G") (number "1"))
+        (pin passive line (at -5.08 0 0) (length 2.54) (name "G") (number "1")) (pin passive line (at 5.08 0 180) (length 2.54) (name "H") (number "2"))))"#;
+    let placed = |lib: &str, reference: &str| {
+        format!(r#"(symbol (lib_id "{lib}") (at 50.8 50.8 0) (unit 1) (uuid "u-{reference}") (property "Reference" "{reference}") (property "Value" "X"))"#)
+    };
+    let s = sheet_with(&format!("{split} {stacked}"), &format!("{}\n{}", placed("kat:SPLIT", "U1"), placed("kat:STACK", "U2")));
+    let f: Vec<(&str, &str)> = s.facts.iter().map(|f| (f.code.as_str(), f.places[0].item.as_str())).collect();
+    assert_eq!(f, [("sch.unmapped", "Symbol U1")]);
+    assert_eq!(s.parts.keys().collect::<Vec<_>>(), ["U2"]);
+    assert_eq!(s.parts["U2"].pins.iter().map(|p| p.number.as_str()).collect::<Vec<_>>(), ["1", "2"]);
 }
 
 /// The closed lists of a placed symbol: one the cache lacks, one turned off a right angle, two of one reference.

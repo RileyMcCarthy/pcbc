@@ -9,6 +9,14 @@ use pcbc_model::{Design, Device, Fact, NetKind, PartDef};
 /// The outline's stroke on Edge.Cuts: the model's (one number for both stages).
 pub use pcbc_model::layout::OUTLINE_STROKE;
 
+/// How far ink keeps from a routed edge's centre line: the edge's dimension tolerance (`tolerance_mm`, the fab's)
+/// from the outline's drawn stroke, where KiCad's `silk_clearance` rule against an Edge.Cuts item measures it (KiCad
+/// 10.0.6 reads ink 0.2 mm from the centre line of a 0.05 mm outline as "actual 0.1750 mm"). Every keep of ink from the
+/// edge is this one distance.
+pub fn ink_to_edge_line(tolerance_mm: f64) -> Nm {
+    nm(tolerance_mm) + OUTLINE_STROKE / 2
+}
+
 /// The clearances a part's keep and edge box are grown by, from the fab profile (each cited there), nm.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Clearances {
@@ -18,10 +26,8 @@ pub struct Clearances {
     pub silk_half: Nm,
     /// Copper to a routed edge's line (its centre line, where the fab cuts): the fab's edge clearance.
     pub edge: Nm,
-    /// Ink to a routed edge: the edge's dimension tolerance from the outline's drawn stroke, where KiCad's
-    /// `silk_clearance` rule against an Edge.Cuts item measures it (KiCad 10.0.6 reads ink 0.2 mm from the centre line
-    /// of a 0.05 mm outline as "actual 0.1750 mm"); copper is measured from the centre line, where the fab cuts
-    /// (`edge`).
+    /// Ink to a routed edge's centre line (`ink_to_edge_line`); copper is measured from the centre line, where the
+    /// fab cuts (`edge`).
     pub tolerance: Nm,
     /// The fab's thinnest silk line, mm: a thinner library line prints widened to it (the silk pass).
     pub line: f64,
@@ -46,7 +52,7 @@ impl Clearances {
             pad_half: half(l.smd_pad_clearance.value),
             silk_half: half(l.silk_clearance.value),
             edge: nm(l.edge_clearance.value),
-            tolerance: nm(l.outline_tolerance.value) + OUTLINE_STROKE / 2,
+            tolerance: ink_to_edge_line(l.outline_tolerance.value),
             line: l.silk_line.value,
         }
     }

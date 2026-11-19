@@ -123,7 +123,7 @@ impl<'a> Field<'a> {
         let mut f = Field {
             scene,
             rules,
-            inner: outline.map(|o| o.grown(-(nm(rules.edge) + crate::foot::OUTLINE_STROKE / 2))),
+            inner: outline.map(|o| o.grown(-crate::foot::ink_to_edge_line(rules.edge))),
             pads: Vec::new(),
             pad_bins: Bins::default(),
             bodies: Vec::new(),

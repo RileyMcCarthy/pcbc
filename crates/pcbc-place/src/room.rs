@@ -9,10 +9,10 @@
 //! Everything it reads is earlier in the schedule (the placed parts, their reserved spots, the declared outline and
 //! the sides fixed so far), so gen's lines pasted into the core reserve the same spots and the pass stays a fixed point.
 
-use crate::foot::{Clearances, Foot, OUTLINE_STROKE};
+use crate::foot::{Clearances, Foot};
 use crate::index::Bins;
 use crate::scene::Scene;
-use pcbc_model::layout::{grid_nearest, grid_toward, nm, Nm, Pose, Rect, Side, GRID_NM};
+use pcbc_model::layout::{grid_nearest, grid_toward, Nm, Pose, Rect, Side, GRID_NM};
 use pcbc_model::Design;
 
 /// One part's reference as text boxes, and what of the part must keep clear of other text.
@@ -61,7 +61,7 @@ impl RefRoom {
             text,
             reserved: Bins::default(),
             half: cl.silk_half,
-            edge: nm(rules.edge) + OUTLINE_STROKE / 2,
+            edge: cl.tolerance,
         })
     }
 

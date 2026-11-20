@@ -5967,6 +5967,13 @@ The budget stays ≤ 200 ms per corpus board on a cache hit, which adds 0.2–0.
 
 **The record: `pcbc.verify/2`.**
 - `"spec"` becomes `"physics"`: the physics file.
+- New `"closure"` (stage P1): the physics closure's sha-256 (`pcbc_check::closure`, as `spec show` and the canary
+  give it), null when the physics file did not load; a reader tells a verdict judged against other physics as stale
+  by it (§34.3.3).
+- New `"board"` (stage P1): the board judged, `{"file", "sha"}`: the file read, relative to the project's directory
+  where it stands inside it (`buck.kicad_pcb`, or the `--board` file `.pcbc/live/buck.kicad_pcb`), and its sha-256;
+  null when no board was read. The stamp's reads name a `--board` file `board/<file>` in place of
+  `project/<stem>.kicad_pcb`.
 - New `"rules_outside"` (stage R): the names of the owner's rules outside pcbc's block of the project's `.kicad_dru`,
   his and never compared (§34.5).
 - New `"circuit"`: `{"sheets": [{"file", "sha"}], "parts", "nets", "record": "equal" | "changed" | "absent",
@@ -6025,11 +6032,17 @@ pcbc spec init   <project> [--physics F] [--fab NAME | FILE:SYMBOL] [--json]
 pcbc spec record <project> [--physics F] [--json]
 pcbc check       <project> [--physics F] [--json]
 pcbc compile     <project> [--physics F] [--write-rules] [--json]
-pcbc verify      <project> [--physics F] [--fast] [--baseline <rev|file>] [--keep-run <dir>] [--kicad-timeout <s>] [--json]
+pcbc verify      <project> [--physics F] [--board F] [--record-dir D] [--fast] [--baseline <rev|file>] [--keep-run <dir>] [--kicad-timeout <s>] [--json]
 pcbc lang [--json] | std [path] | explain [code] | part pins <part dir>
 ```
 
 - **A board** is read by `verify` and `compile --write-rules` only. The others run on a project with none.
+- **`verify --board F`** (stage P1, §34.6) judges the board file `F` in place of the project's saved board, in either
+  mode; the project, its rules and the circuit stay the saved files', and every place and fact names the board by the
+  project's board name (the board KiCad has open). A relative `F` is taken from the project's directory, as the
+  plugin writes it (`.pcbc/live/<stem>.kicad_pcb`). A file that cannot be read is `load.read` (E), and nothing is
+  judged. A baseline revision is verified on its own saved board. **`--record-dir D`** (default `.pcbc/verify`) is where
+  `<mode>.json` and `board.lines` go: a relative path inside the project's directory, else a usage error (exit 2).
 - **Every command that reads the circuit** (all but `lang`) runs KiCad's export on a cache miss (§32.6.3), so each needs
   kicad-cli: none is `sch.no_kicad` (E).
 - **`pcbc lang`** describes the physics table from M3: `--json` gives it as `physics` (its statements, and where GAP
@@ -8121,7 +8134,7 @@ The fields come from the physics statement table, which carries what a form need
 | the field's source | its citation by ra §32.2.5: its last own segment of the statement's evaluated `source=` (`from: own`), else the statement's part (`from: statement`), else none; its earlier segments listed as superseded. The statement's part also shows once for the row. A field with a value and no citation shows `spec.no_source` (W), as check reports it |
 | where it is stated | `file:line`; a requirement merged from several statements lists each (`Requirement.merges`, `spec.rs:345-356`) |
 | editable | per field, by §34.3.4's rule. A read-only field names why: the helper or loaded file (`Requirement.trace`), or the expression |
-| verdict | from the last verify record, marked **live** (the window's Verify physics on the unsaved board, `.pcbc/verify/live/`) or **saved** (the model's run, `.pcbc/verify/`). A verdict whose physics hash is not the current one is greyed as stale. Not in E's `spec show`: a verify record does not yet carry the closure it judged, so a verdict's staleness cannot be told; P1, which writes the live records, adds the closure to `pcbc.verify/2` and this column |
+| verdict | from the last verify record, marked **live** (the window's Verify physics on the unsaved board, `.pcbc/verify/live/`) or **saved** (the model's run, `.pcbc/verify/`). A verdict whose physics hash is not the current one is greyed as stale. Built at P1: `spec show` reads the last written of `.pcbc/verify/live/{fast,full}.json` and `.pcbc/verify/{fast,full}.json` that is a `pcbc.verify/2` record of the physics file's name, gives each row its requirements' verdicts (`req`, `property`, `status`, `reason`) with `record` (`live` or `saved`), `mode` and `stale` (the record's `closure` is not the current one), and names the record at the top (`verdicts`: its file, record, mode, closure, `stale` and `board`) |
 
 `spec show` also returns:
 - `closure`: one sha256 over every file the physics file's load and its part library read (the top file, every file it
@@ -8539,8 +8552,14 @@ fails; MaD_Edge's copy flags no clearance before or after.
    window shows a parse failure at once. The response carries no `#` line, so the block's `# pcbc begin <sha12>` check
    reads the file's text, not the response.
 2. **When compile reported `project.open_in_kicad`**, the window lists what a live push would change, from
-   `project_writes`, and says that Board Setup changes cannot be undone with Ctrl+Z; the owner presses **Apply**. Then:
-   - `SetNetClasses` with `MMM_MERGE`, the `pcbc:*` classes only;
+   `project_writes` held against what KiCad holds now (`GetBoardDesignRules`, `GetNetClasses`,
+   `GetNetClassAssignments`: compile compared the file, and KiCad may hold an earlier, unsaved push), so a class or
+   pattern KiCad holds as compiled, and a minimum or severity KiCad holds no laxer, is not listed and not sent; with
+   nothing to change it asks nothing. The list says that Board Setup changes cannot be undone with Ctrl+Z; the owner
+   presses **Apply**. Then:
+   - `SetNetClasses` with `MMM_MERGE`, the `pcbc:*` classes only (a merge replaces a class by name and cannot delete
+     one: a `pcbc:*` class no longer compiled loses its pattern, so it governs no net, and stays defined until compile
+     writes the project file with KiCad closed; Sync lists it as not pushed);
    - `SetNetClassAssignments` with `MMM_MERGE`, the `pcbc:*` patterns only;
    - on this pin both go out with the project check's workaround (§34.1: an empty spec for classes, a non-matching name
      for assignments), and the window shows `AS_BAD_REQUEST` as a refusal, never as success; a re-pin that fixes
@@ -8584,7 +8603,9 @@ constraint compile cannot write as text.
    `ki/refuter-owner-ai/src/10.0.6_pcbnew_pcbnew_config.cpp:191-192`), and the nightly's `rv/0ef_pcbnew_pcbnew_config.cpp:187` still
    calls `SaveProject()`.
 3. It runs `pcbc verify <project> --board .pcbc/live/<stem>.kicad_pcb --fast --record-dir .pcbc/verify/live --json`.
-   `--board` takes only the board from that file; the project, the rules and the circuit come from the saved files.
+   `--board` takes only the board from that file (relative to the project's directory); the project, the rules and
+   the circuit come from the saved files. Places and facts name the board by the project's board name; their file
+   lines are the string's, which are not the saved file's (§34.1), so a jump goes by uuid, never by line.
    `--record-dir` (default `.pcbc/verify/`) puts the record, stamped with the board's sha256 and the physics hash, where
    it never overwrites the model's `.pcbc/verify/{fast,full}.json` or `board.lines`, which the model may be using as a
    `--baseline <file>` (ra §25.10).
@@ -8614,11 +8635,12 @@ makes `BeginCommit` refuse the client, §34.1), and the window shows a pending c
 net-class pushes of §34.5; each refusal is shown in the window, and nothing is half-written. Verify physics itself works
 while the owner routes, since `SaveDocumentToString` has no busy check.
 
-**Full check** is a window button that runs full `pcbc verify` on the saved project (ra §25.9) with
-`--record-dir .pcbc/verify/live`, so it too leaves the model's records alone. The commit gate and CI call the binary;
+**Full check** is a PCB-editor action (from P1) and a window button (P2) that runs full `pcbc verify` on the saved
+project (ra §25.9) with `--record-dir .pcbc/verify/live`, so it too leaves the model's records alone. The commit gate and CI call the binary;
 nothing the model, the gate or CI needs is in the plugin.
 
-`verify --board` and `--record-dir` are new (stage P1).
+`verify --board` and `--record-dir` are new (stage P1, ra §32.10), and the record names the board it judged and the
+physics closure (ra §32.8).
 
 ### 34.7 The plugin
 
@@ -8627,6 +8649,7 @@ nothing the model, the gate or CI needs is in the plugin.
 | Editor | Action | Entrypoint | What it does |
 |---|---|---|---|
 | PCB | **Verify physics** | `verify.py` | §34.6, steps 1-5, in the window |
+| PCB | **Full check** | `full.py` | §34.6's Full check, in the window |
 | PCB | **Physics window** | `window_pcb.py` | opens or raises the window, scoped to the board selection (§34.3.2) |
 | PCB | **Sync rules** | `sync.py` | §34.5 |
 | Schematic | **Physics window** | `window_sch.py` | the same, scoped to the schematic selection |
@@ -8738,7 +8761,11 @@ so the default toolbars apply (`~/Library/Preferences/kicad/10.99/{pcbnew,eesche
 pcbc-kicad/                  (in the pcbc repo; licence: question 2)
   plugin.json                identifier org.pcbc.physics; runtime python; the four actions with scopes, show-button, icons
   requirements.txt           §34.7.3's pins
-  verify.py window_pcb.py window_sch.py sync.py   one entrypoint per action: stdout and stderr to a log, then hand off to the window
+  verify.py full.py sync.py window_pcb.py window_sch.py   one entrypoint per action, each two lines calling entry.main
+  entry.py                   stdout and stderr to $TMPDIR/pcbc-kicad/<action>.log first, then the action, its result in the window
+  flows.py                   the actions as steps (API calls, the pcbc binary, shim's decisions), with no window: what the live tests drive
+  ui.py                      P1's findings list (rows, Jump) and Sync's approval; P2's window.py takes its rows
+  kicad_keys.json            each .kicad_pro severity and minimum key's API field, measured on the pin
   kiapi/                     the generated classes (from the pin's protos) and the client (~70 lines, on pynng)
   actions.py                 every KiCad call
   shim.py                    pure functions, stdlib only: selection (+ GetSchematicNetlist) → scope, pcbc's JSON → rows, project_writes → Sync's list, AS_BUSY → message
@@ -8911,7 +8938,7 @@ and **X**; **CI** whenever question 16 is answered. M7 is cut.
 | **M4** | as ra §32.18 | as ra §32.18, on the pin, with N's reader |
 | **R** | compile names every rule with its requirement, value and source, and the canary as §34.4.2, with the closure hash, the Under areas found at their poses, and the unjudged classes; verify's canary detection matches `pcbc canary:`. `under.area` (W). The owner-project namespace of §34.5: the `.kicad_dru` block with `.pcbc/rules.last` and `rules.block_changed` (W); `pcbc:*` classes and patterns only; floors and severities only where laxer, listed in `project_writes`; drift narrowed to match. `project.open_in_kicad` (W) on a held project, board or sheet lock (`try_lock` probe). `.pcbc/.gitignore`. Full verify's arbiter takes `KicadCli::find_pinned`, so an unpinned kicad-cli makes the arbiter's verdicts not checked, with `arbiter.no_kicad` carrying `ext.unpinned`'s message | 1. On the 12 corpus copies, the pin's DRC under the written rules reproduces §34.4.2: V2 12/12, angles 12/12, the antenna area on every board where verify judges it (6/6 when written; 4 since M4 left U1 unbound on the two pcbc arms), with the area drawn from `under.area`'s corners. 2. A seeded Rail whose voltage needs more than 0.127 mm gets its clearance rule, and a seeded gap under it is caught with no false alarm elsewhere. 3. No pcbc-named rule raises a marker on a requirement verify passes. 4. Every pcbc rule's DRC message contains its source text. 5. The canary's message carries the right counts and hash on all 12, and changes when the closure does. 6. With `~<stem>.kicad_pro.lck` held by another process, and again with only the board lock held, compile leaves `.kicad_pro` byte-equal and reports `project.open_in_kicad`; with a lock file that no process holds (a crash), compile writes `.kicad_pro` with no warning. 7. A kicad-cli that reports another version gives `arbiter.no_kicad` in full mode. 8. On a copy of `MaD_Edge.kicad_pro` (project closed), after `compile --write-rules`: the `Power` class, all 23 patterns, `Default`, a seeded DRC exclusion, a seeded ERC exclusion, every severity the owner set no laxer than ra §25.9.3, and the five minimums compile does not own are value-equal to before, and every other change is listed in `project_writes`. 9. A rule hand-added outside the block survives compile byte-equal; a block reverted to an older one, and a hand edit inside the block, each give `rules.block_changed` and are rewritten. 10. Canary cases: the Under region with its area drawn at the pose is counted; with the area deleted, and with the part moved 1 mm, the canary names it unchecked; the canary names part proving, ratings and circuit needs. 11. A `pcbc:<net>` class and an owner class matching the same net (the composition is measured headless, §34.5): which width the router and DRC take is recorded, a `pcbc:*` priority below every owner class's makes its width win, and on an owner pattern that is the bare net name compile's own pattern text matches only that net and leaves his pattern pointing at his class. 12. A fresh run on a project in a git repo leaves `git status --porcelain` empty apart from files the owner wrote. |
 | **E** | `spec show --json` (with `closure`, `editable`, `kicad_rules`, `circuit`), `spec set`, `spec add`, `spec remove`; `edit.conflict`, `edit.not_literal`, `edit.invalid`, `edit.unknown_id`; §34.3.4's citation rule; ra §32.1 amended | 1. On appendix A.1-A.4, every Required or GAP field can be set with a citation, including A.1's `tol_pct = GAP` under an expression `source=`. 2. `set` to a new value and back, with the same citation, gives the original bytes. 3. Every write is byte-equal outside its extent. 4. `show` after `set` returns the value and the new citation. 5. A value changed without `--cite` loses its segment and shows `spec.no_source` in `show` and in `pcbc check`. 6. On the corpus's helper-form files, every field is read-only with its helper named, and `editable` is 0. 7. One test per refusal: a stale `--expect`, a stale `--expect` from an edit to a loaded file only, a helper-built statement, a loaded file, an expression value, a citation inside `_S`, a value giving `lang.type`, a station on another net, and a verb whose `--expect` predates an owner window write. 8. Each verb ≤ 50 ms per corpus file, release, with the circuit cache warm; ≤ 1.5 s cold. |
-| **P1** | The plugin package (§34.7.5) with Verify physics, Sync rules and Full check, its generated classes and client; `verify --board` and `--record-dir`. No markers, no commits | Automated, on `kicad-cli api-server` with copies of buck kicad-r1, c3 limits-r1 and `MaD_Edge`: 1. the generated classes match the pin's protos (a test regenerates and compares). 2. `GetCustomDesignRules` answers `CRS_VALID` on compile's file, and `CRS_INVALID` with KiCad's message on a seeded bad rule. 3. pcbc's reader gives the same verify result on the `SaveDocumentToString` string as on a file save of the same board, and `board.lines` of the string equals that of the saved file when nothing changed. 4. `shim.py`'s unit tests pass. 5. Live Sync on the `MaD_Edge` copy, project open on api-server: `GetBoardDesignRules` and the project's net settings before and after are value-equal in the `Power` class, all 23 patterns, `Default`, an exclusion seeded in the copy's `.kicad_pro` (one pushed through `SetBoardDesignRules` is dropped by the next DRC run, §34.1) and every severity compared as a set, apart from the listed `project_writes`; the `pcbc:*` classes and patterns are present. 6. A Sync with no floor or severity due makes no `SetBoardDesignRules` call. Owner-run checklist in the GUI, results recorded: 7. Sync rules shows its list of changes before Apply, and Apply changes Board Setup only as listed. 8. Whether the router takes a changed class width at once is recorded. 9. Verify physics press to window rows ≤ 2 s with the circuit cache warm; the cold time and the DRC task's time are recorded. 10. A Verify physics press, and a Full check press, leave the sha256 of `.kicad_pcb`, `.kicad_pro`, `.kicad_prl`, `.kicad_dru` and `.kicad_sch` unchanged, and `.pcbc/verify/{fast,full}.json` and `board.lines` unchanged. 11. During an interactive route, Verify physics lists pcbc's findings and shows "KiCad DRC not run: finish the route"; a jump shows the busy message. 12. After Verify physics, the undo and redo lists are as before and the board is not marked modified (the DRC task pushes with `SKIP_UNDO \| SKIP_SET_DIRTY`). |
+| **P1** | The plugin package (§34.7.5) with Verify physics, Sync rules and Full check, its generated classes and client; `verify --board` and `--record-dir`. No markers, no commits | Automated, on `kicad-cli api-server` with copies of buck kicad-r1, c3 limits-r1 and `MaD_Edge`: 1. the generated classes match the pin's protos (a test regenerates and compares). 2. `GetCustomDesignRules` answers `CRS_VALID` on compile's file, and `CRS_INVALID` with KiCad's message on a seeded bad rule. 3. pcbc's reader gives the same verify result on the `SaveDocumentToString` string as on a file save of the same board (the record but for the board read, the stamp and each board place's line, since the string's lines are not the file's), and `board.lines` of the string equals that of the saved file when nothing changed. 4. `shim.py`'s unit tests pass. 5. Live Sync on the `MaD_Edge` copy, project open on api-server: `GetBoardDesignRules` and the project's net settings before and after are value-equal in the `Power` class, all 23 patterns, `Default`, an exclusion seeded in the copy's `.kicad_pro` (one pushed through `SetBoardDesignRules` is dropped by the next DRC run, §34.1) and every severity compared as a set, apart from the listed `project_writes`; the `pcbc:*` classes and patterns are present where compile writes any (on buck kicad-r1 and c3 limits-r1; MaD_Edge's copy has none, since its parts bind no entry and so no Path is sized). 6. A Sync with no floor or severity due makes no `SetBoardDesignRules` call. Owner-run checklist in the GUI, results recorded: 7. Sync rules shows its list of changes before Apply, and Apply changes Board Setup only as listed. 8. Whether the router takes a changed class width at once is recorded. 9. Verify physics press to window rows ≤ 2 s with the circuit cache warm; the cold time and the DRC task's time are recorded. 10. A Verify physics press, and a Full check press, leave the sha256 of `.kicad_pcb`, `.kicad_pro`, `.kicad_prl`, `.kicad_dru` and `.kicad_sch` unchanged, and `.pcbc/verify/{fast,full}.json` and `board.lines` unchanged. 11. During an interactive route, Verify physics lists pcbc's findings and shows "KiCad DRC not run: finish the route"; a jump shows the busy message. 12. After Verify physics, the undo and redo lists are as before and the board is not marked modified (the DRC task pushes with `SKIP_UNDO \| SKIP_SET_DIRTY`). |
 | **P2** | The window (§34.3) in both editors | 1. The environment builds from §34.7.3's pins alone (the owner's approval given); wx opens the window from an action on macOS, it comes to the front and takes keyboard focus, and whether a System Events prompt appeared is recorded. 2. Which item kinds schematic `GetSelection` returns is recorded; selecting U1's SW pin scopes the window to SW; a local label in a sub-sheet, and a bare wire, each scope to KiCad's net name for them; a label added and not saved shows "unsaved schematic change". 3. On a copy of buck kicad-r1, selecting SW's copper shows `Net("SW")` and its Paths with verify's verdicts, marked live or saved. 4. Pick in order appends pads in click order. 5. Adding a Path from three shift-clicked pads writes one statement, and `pcbc check` then reports only that statement's owed facts as new. 6. A box selection over copper and pads, and a footprint selection, give §34.3.2's scope. 7. A model edit to the top file, and one to a loaded file, show within 1 s. 8. A write against a stale closure is refused with `edit.conflict`. 9. A row's jump focuses its items in the board and in the schematic. 10. After a window write, the project's `.kicad_dru` block carries the new closure hash within 2 s with no Sync press; after a model text edit with no rules write, the window shows "KiCad's rules are stale". 11. A second Physics window press raises the running window and applies the new scope. 12. 1 MB written to stdout by the window does not block it. 13. With both editors open, a Physics window press in each scopes from that editor's selection. 14. With no pcbc at the searched paths, the window shows Locate pcbc, and the chosen path is used after a KiCad restart. 15. Whether the window process outlives closing the project is recorded. |
 | **CI** | CI's route to the pin (§34.11.4), by question 16's choice | the chosen runner reports `kicad-cli version --format about` equal to `PINNED_KICAD` and runs full verify on the 12 corpus copies with the recorded results; until then the workflow runs `cargo test` and states in its log that full verify ran on no pin |
 | **K** | `verify --package`, the five `package.*` codes, the recipe in `pcbc lang --json` and in the pcba-jlc-fab skill | 1. Two recipe exports on the pin are equal without date lines, file by file. 2. On the 12 corpus boards, packages remade by the recipe give no `package.*` fact. 3. Seeds, one per code, each caught: a moved track after export, a removed layer, a package from another KiCad, a BOM row dropped, a DNP part listed, a wrong LCSC, a CPL rotation off by 90°, a CPL position off by 0.1 mm. 4. Two runs byte-identical apart from `timing_ms`. |
@@ -9911,3 +9938,118 @@ After the fixes: `cargo test --workspace` 943 passed, 0 failed, 49 ignored; `car
 -D warnings` clean; `every_emitted_code_is_explained` holds both ways (`edit.unknown_id` new). Of the slow tier, the
 CLI's `a_boardless_project_inits_and_checks_on_the_pinned_kicad` was rerun on the pin and passes; the rest reads no
 code the fixes changed (edit.rs and spec.rs serve only `pcbc spec`, and `spec record`'s `put_call` is untouched).
+
+## 37. Stage P1 as built: the plugin's actions, and verify on the live board
+
+Written 2026-11-20 at the end of stage P1 (§34.11.1 row P1; §34.5, §34.6, §34.7), on the pinned nightly
+`10.99.0-6353-g0ef63a79e8`, every cargo, kicad-cli and api-server run under `heavy.py`, every KiCad run on a scratch
+copy (`verify-scratch/physics-build/p1/`; MaD_Edge copied there, the owner's own read only). The gate (G) did not run
+(§32.19 question 1 is the owner's); no design arm and no model-driven board design was started. The plugin was not
+installed into the owner's KiCad, KiCad's preferences were not changed and its GUI was not started: the GUI items are
+the owner's checklist, `pcbc-kicad/CHECKLIST.md`.
+
+### 37.1 What was built
+
+- **pcbc-verify.** `Options::board`: the board a run judges in place of the project's saved one (`live_board`: the
+  file's bytes under the project's board name, so every place and fact names the board KiCad has open; a file that
+  cannot be read is `load.read` and nothing is judged); a baseline revision is verified on its own board. The record
+  gains `closure` (the physics closure's sha-256) and `board` (`BoardRecord`: the file read and its sha-256); the
+  stamp's reads name a `--board` file `board/<file>`. `record::write` takes the record directory (`RECORD_DIR`
+  `.pcbc/verify`, `LIVE_DIR` `.pcbc/verify/live`, `record_dir`: a relative path inside the project's directory).
+- **pcbc-cli.** `pcbc verify … --board F --record-dir D` (ra §32.10; a record directory outside the project is a usage
+  error, exit 2). `spec show`'s verdict column (§34.3.3): the last record, live or saved, its verdicts per row, and
+  whether it judged another closure.
+- **pcbc-kicad/** (GPL-3.0-or-later, §34.13 question 2's default; `LICENSE` is the GPL's text, every source file says
+  so):
+  - `kiapi/`: the pin's 27 protos (`proto/`, each sha-256 in `PIN.json`), protoc 29.3's classes from them (`gen/`,
+    put on `sys.path` for their absolute imports), and `client.py` (a REQ0 socket on pynng, §34.13 question 17's
+    default; a reply other than `AS_OK` is `Refused` with KiCad's status and message; every call's name recorded);
+  - `actions.py`: every API call, nothing else; the net-class calls carry the `validateProject` workaround (§34.1);
+  - `shim.py`: every decision, standard library only (the project and board KiCad has open, the pcbc commands, rows
+    from the record and from KiCad's DRC task, the words for each refusal, Sync's plan and list, what the board rules
+    sent hold);
+  - `flows.py`: Verify physics, Full check and Sync rules as steps with no window (the live tests drive them);
+  - `ui.py`: P1's findings list (rows, Jump through `FocusOnItems`, each refusal in the status bar) and Sync's
+    approval dialog; `entry.py`: the log first (`$TMPDIR/pcbc-kicad/<action>.log`), then the pcbc binary (the
+    saved path, `$PCBC_BIN`, `~/.cargo/bin/pcbc`, `/usr/local/bin/pcbc`, else Locate pcbc, saved in `pcbc.json` under
+    `GetPluginSettingsPath`), then the action; `verify.py`, `full.py`, `sync.py`: one entrypoint per action;
+  - `plugin.json` (identifier `org.pcbc.physics`, three PCB actions with `show-button` and light and dark icons, no
+    `args`), `requirements.txt` (§34.7.3's six pins), `icons/` (drawn by `tools/icons.py`, standard library);
+  - `kicad_keys.json`: each `.kicad_pro` severity and minimum key's API field, measured on the pin (§37.3);
+  - `tests/`: `test_shim.py`, `test_package.py` (standard library), `test_live.py` (api-server), `record.py` (the
+    shim fixtures, from the pin), `prepare.py` (the checklist's projects), `gui_steps.py` (the checklist's API
+    halves, refusing any board outside the checklist's directory), `server.py`; and `CHECKLIST.md`.
+
+No call commits, injects a marker, saves a document or writes a project file; the plugin writes only
+`.pcbc/live/<stem>.kicad_pcb` (atomically, `.pcbc/.gitignore` made as pcbc makes it) and pcbc writes its records.
+
+### 37.2 Acceptance (§34.11.1 row P1)
+
+Automated on `kicad-cli api-server` with scratch copies of buck kicad-r1, c3_usb limits-r1 and MaD_Edge
+(`pcbc-kicad/tests/test_live.py`, `PCBC_LIVE=1`, the release pcbc, the approved environment
+`verify-scratch/plugin-env/venv`); results in `physics-build/p1/results/`.
+
+| Item | Result |
+|---|---|
+| 1. The generated classes match the pin's protos | `the_classes_are_protocs_output_from_the_protos`: protoc 29.3 run again on `kiapi/proto/` gives the 27 files of `kiapi/gen/` byte for byte; `the_protos_are_the_pins`: each proto's sha-256 is `PIN.json`'s (taken from the copy fetched at `0ef63a79e8`). All 27 modules import on protobuf 5.29.6 (the venv) |
+| 2. `GetCustomDesignRules` answers `CRS_VALID` on compile's file and `CRS_INVALID` with KiCad's message on a seeded bad rule | on all three copies, open on api-server: after Sync's compile, `CRS_VALID` and the file's begin line carries compile's block sha; a rule `(constraint no_such_constraint …)` appended outside the block gives `CRS_INVALID` with "ERROR: Unrecognized item 'no_such_constraint'. Expected assertion, clearance, … or bridged_mask. in 'File', line N, offset 14." (N 381 buck, 730 c3_usb, 93 MaD_Edge), shown as "KiCad cannot read <stem>.kicad_dru: …" |
+| 3. The `SaveDocumentToString` string gives the verify result of a file save of the same board; `board.lines` equal | on all three: the board saved through the API's `SaveDocument` (a scratch copy), the string written to `.pcbc/live/`; `verify --fast` on the saved board and `verify --fast --board .pcbc/live/<stem>.kicad_pcb` give equal records but for the board read (the string's sha is not the file's), the stamp, the timings, the cache flag and each board place's line (the string's lines are not the file's, §34.1); `board.lines` byte-equal |
+| 4. `shim.py`'s unit tests pass | `test_shim.py` 22 of 22, on the recorded buck kicad-r1 answers (`fixtures/`, `record.py`) and hand-made values, each expected value read off the fixture or written from §34.5-§34.6; teeth: 8 of 8 mutations of shim caught (`physics-build/p1/mutate/`) |
+| 5. Live Sync, project open: the owner's values equal but for the listed writes; the `pcbc:*` classes and patterns present | MaD_Edge: `Power` and `Default` value-equal, all 23 patterns, the seeded exclusion, every constraint and every severity (as a set) equal but the listed 7 minimums and 23 severities, each raised exactly as compile listed; no `pcbc:*` class (its parts bind no entry, so no Path is sized; §34.11.1 now says so). buck kicad-r1: `Analog`, `Default`, `Power`, `Switch` and 5 patterns equal; `pcbc:5V`, `pcbc:SW`, `pcbc:VIN` and `^5V$`, `^SW$`, `^VIN$` as compiled; 24 severities raised. c3_usb limits-r1: `Default`, `Power`, `USB` and 11 patterns equal; `pcbc:3V3`, `pcbc:USB_DN`, `pcbc:USB_DP`, `pcbc:VBUS` and their patterns; 18 severities. On each the `.kicad_pro`, `.kicad_pcb` and `.kicad_sch` are byte-equal (compile said `project.open_in_kicad`: api-server holds the lock) |
+| 6. A Sync with no floor or severity due makes no `SetBoardDesignRules` call | the second Sync on each copy sends no `Set…` call at all, lists nothing and asks nothing (its calls: `GetOpenDocuments`, `GetCustomDesignRules`, `GetBoardDesignRules`, `GetNetClasses`, `GetNetClassAssignments`); `with_nothing_laxer_no_board_rules_go_out` holds the decision |
+| 7-12 | the owner's checklist, `pcbc-kicad/CHECKLIST.md` steps 7-12, with the setup (step 0: the binary, the folder, KiCad's API and interpreter, the environment KiCad builds, the buttons) and the live probe's GUI items (13: `ap/probe/gui.py`; 14: exclusions in the GUI). Headless halves measured: item 9, Verify physics on buck kicad-r1 with the circuit cache cold 0.50-0.52 s and warm 0.10 s from `GetOpenDocuments` to the rows (pcbc 0.43-0.44 s and 0.04 s, the DRC task 29-52 ms), Full check 2.0-2.1 s (two runs); item 10, after Verify physics twice and Full check the sha-256 of `buck.kicad_pcb`, `.kicad_pro`, `.kicad_prl`, `.kicad_sch`, `.pcbc/verify/fast.json` and `board.lines` are unchanged, no `.kicad_dru` appears, and no commit, marker, save or item call was sent; item 12, `GetDocumentModifiedState` `DMS_UNMODIFIED` after them |
+
+### 37.3 What differs from §34 and §32, and why (each text fixed in this stage's docs)
+
+- **Full check is a PCB-editor action from P1** (§34.7.1 listed it only as a window button): P1's row names it and
+  the window is P2's. §34.6, §34.7.1 fixed.
+- **P1's window is a findings list** (`ui.py`): rows with Jump and Sync's approval; P2's physics window replaces it
+  and keeps its rows (§34.7.5 fixed). Each entrypoint runs its action itself until P2's window exists to hand it to.
+- **`--board` is taken from the project's directory, and `--record-dir` must stand inside it** (§34.6 wrote both as
+  relative paths without saying from where; ra §32.10 now says). Places name the board by the project's board name;
+  their lines are the string's, so a jump goes by uuid (§34.6 step 3, P1 item 3's wording).
+- **The record names the board it judged and the physics closure** (ra §32.8): `board` and `closure`, so a live
+  record is stamped as §34.6 asks and `spec show` tells a stale verdict (§34.3.3's column, now built).
+- **Sync compares compile's writes with what KiCad holds now**, classes and patterns as well as minimums and
+  severities (§34.5 named only the floors): compile compared the file, and KiCad may hold an earlier, unsaved push.
+  So a second Sync sends nothing and asks nothing. §34.5 step 2 fixed.
+- **A `pcbc:*` class no longer compiled cannot be deleted live**: `MMM_MERGE` replaces by name and deletes nothing
+  (§34.5 assumed the push mirrors compile's writes). Its pattern goes, so it governs no net; the class stays until
+  compile writes the project file with KiCad closed, and Sync lists it as not pushed. §34.5 fixed.
+- **The keys of `.kicad_pro` are not the API's names**, so `kicad_keys.json` maps them, measured on the pin: each of
+  the 74 severity keys of the pin's default project set to a distinct ternary code of error, warning and ignore over
+  five api-server runs, each minimum to a distinct value, `GetBoardDesignRules` read back
+  (`the_project_keys_are_kicads_api_fields` measures it again). 73 keys have a `DrcErrorType` (e.g.
+  `footprint_symbol_mismatch` is `DRCET_SCHEMATIC_PARITY`, `copper_edge_clearance` `DRCET_EDGE_CLEARANCE`);
+  `via_stitch_overlap` has none (it is the response's one entry with no `rule_type`), so its severity cannot be
+  pushed live and Sync lists it as not pushed. `min_through_hole_diameter` is `min_through_drill`, `min_text_height`
+  `min_silk_text_height`, and so on for the 16 minimums.
+- **The pin writes a DRC exclusion as an object** (`{marker: {error_type, items, marker_type, position}, comment}`,
+  §34.15's `ap/check/outB/pro_after_save_2.kicad_pro`), not 10.0's `key|x|y|uuid|uuid` string. A string-form
+  exclusion seeded in a copy's `.kicad_pro` loads as none (`GetBoardDesignRules` gave 0 exclusions), so the tests seed
+  one in the pin's form on a marker KiCad's own DRC gives the board, and KiCad loads it. R's item 8 (§36.2) seeded the
+  string form: its check that compile keeps the bytes still holds, but that exclusion was not one KiCad loads.
+- **The DRC task runs with the message's defaults** (`report_all_track_errors` and `test_schematic_parity` false):
+  verify's parity is pcbc's own, held to KiCad's in full mode (§32.7).
+
+### 37.4 Tests
+
+Rust, new: pcbc-cli `tests/live.rs` (3: `the_live_board_is_judged_as_if_saved_and_its_record_kept_apart`, buck
+kicad-r1 with one SW segment cut given as `.pcbc/live/buck.kicad_pcb`: the record a copy whose saved board is that
+file gives, but for the board's name, its sha (the system's `shasum`) and the stamp, the cut board's verdicts not the
+saved one's, the model's records byte-equal; `a_missing_live_board_or_an_outside_record_dir_is_refused`;
+`spec_show_gives_each_row_the_last_records_verdicts`: none, live and current, saved after the model's later run, stale
+after a comment in the physics file). Python (`pcbc-kicad/tests/`, unittest): `test_shim.py` 22 and `test_package.py`
+6 with the standard library alone; `test_live.py` 5 on api-server. The plugin's tests need the approved venv and the
+pin, so CI does not run them (the repository's pytest collects `tests/` only).
+
+### 37.5 Open
+
+- **CHECKLIST.md steps 0-14**: whether KiCad builds the environment itself under
+  `~/Library/Caches/kicad/10.99/python-environments/org.pcbc.physics`, the buttons, the System Events prompt, Sync's
+  list in the GUI (7), the router's width (8), the GUI times (9), files untouched in the GUI (10), routing and busy
+  (11), undo, redo and the modified flag (12), the probe's GUI items (13), exclusions in the GUI (14).
+- **The window (P2)**: the physics rows, the writes and the rules write after each.
+- **`validateProject`** stays worked around in `actions.py` until the upstream fix (§34.1).
+- **A stale `pcbc:*` class** stays defined in an open project until compile writes the file with KiCad closed.
+- **MaD_Edge** gets no `pcbc:*` class until its parts bind entries.

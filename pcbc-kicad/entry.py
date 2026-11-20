@@ -6,6 +6,7 @@ the last line of stderr."""
 import os
 import sys
 import tempfile
+import traceback
 
 LOG_DIR = os.path.join(tempfile.gettempdir(), "pcbc-kicad")
 
@@ -41,17 +42,16 @@ def pcbc_binary(client, ui):
         return chosen
 
 
-def main(action):
-    log = _log(action)
+def run(action, ui, connect):
+    """The action, its findings shown: (exit code, the line KiCad's status bar shows). A fact that stops it (`Stop`, a
+    refusal, no reply from KiCad's API) is shown to the owner in its own words; any other failure is the plugin's, its
+    traceback in the log and its type and message shown."""
     import flows
     import shim
-    import ui
-    from kiapi.client import Client, Refused
+    from kiapi.client import Refused, Unanswered
 
-    app = ui.app()
-    code = 0
     try:
-        with Client() as client:
+        with connect() as client:
             pcbc = pcbc_binary(client, ui)
             if action == "verify":
                 result = flows.verify_physics(client, pcbc)
@@ -59,11 +59,24 @@ def main(action):
                 result = flows.full_check(client, pcbc)
             else:
                 result = flows.sync_rules(client, pcbc, ui.approve)
-            ui.show(app, client, result)
-    except (shim.Stop, Refused) as e:
-        print(e)
-        ui.message(str(e))
-        code = 1
+            ui.show(client, result)
+        return 0, "done"
+    except (shim.Stop, Refused, Unanswered) as e:
+        said = str(e)
+    except Exception as e:  # noqa: BLE001 - the plugin's own failure, reported, never swallowed
+        traceback.print_exc()
+        said = f"the plugin failed: {type(e).__name__}: {e}"
+    print(said)
+    ui.message(said)
+    return 1, said
+
+
+def main(action):
+    log = _log(action)
+    import ui
+    from kiapi.client import Client
+
+    code, said = run(action, ui.Window(), Client)
     log.flush()
-    sys.__stderr__.write(f"pcbc {action}: {'done' if code == 0 else 'stopped'} (log {log.name})\n")
+    sys.__stderr__.write(f"pcbc {action}: {said} (log {log.name})\n")
     sys.exit(code)

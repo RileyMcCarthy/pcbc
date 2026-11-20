@@ -11,10 +11,6 @@ from kiapi.client import Refused
 COLUMNS = [("who", 60), ("severity", 70), ("code", 190), ("text", 520), ("measure", 200), ("source", 360)]
 
 
-def app():
-    return wx.App(False)
-
-
 def message(text):
     wx.MessageBox(text, "pcbc", wx.OK | wx.ICON_INFORMATION)
 
@@ -85,8 +81,18 @@ class Findings(wx.Frame):
             self.status.SetStatusText(shim.refusal("FocusOnItems", e.status, e.message))
 
 
-def show(application, client, result):
-    frame = Findings(client, result)
-    frame.Show()
-    frame.Raise()
-    application.MainLoop()
+class Window:
+    """What `entry.run` asks of the window: the wx application, made once, and its dialogs."""
+
+    def __init__(self):
+        self.application = wx.App(False)
+
+    approve = staticmethod(approve)
+    locate_pcbc = staticmethod(locate_pcbc)
+    message = staticmethod(message)
+
+    def show(self, client, result):
+        frame = Findings(client, result)
+        frame.Show()
+        frame.Raise()
+        self.application.MainLoop()

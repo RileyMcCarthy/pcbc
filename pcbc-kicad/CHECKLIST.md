@@ -51,11 +51,14 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
       `^SW$`, `^VIN$` patterns), and every value of step 1 not listed is unchanged, `Power`, `Default`, all 23
       patterns and the Violation Severity rows not listed included. Then Ctrl+Z: **Record** whether it undoes any of it
       (the design says it does not).
-   5. Repeat 2-4 on `OWNER/buck` (close MaD_Edge first: one project at a time).
+   5. Repeat 2-4 on `OWNER/buck` (close MaD_Edge first: one project at a time). On buck the list names each net whose
+      router width moves (headless it read "the router's width on VIN goes from 1 mm (Power) to 0.541 mm", SW from
+      0.8 mm (Switch) and 5V from 1 mm (Power) to 1.09 mm). **Record:** the three lines as the GUI shows them.
 8. **Whether the router takes a changed class width at once.** On `OWNER/buck` after step 7.4's Apply: in the PCB
    editor set the track width box (top toolbar) to "use net class width", press X on a pad of net SW and draw a short
    track. **Record:** the width the router draws (pcbc:SW states 1.09 mm at priority -1; buck's own `Switch` class
-   states 0.8 mm), and whether it took a reload to get it. Undo the track (Ctrl+Z) afterwards.
+   states 0.8 mm), and whether it took a reload to get it. Do the same from a pad of net VIN (pcbc:VIN states 0.541 mm,
+   under `Power`'s 1 mm: the list of step 7.5 said so). Undo the tracks (Ctrl+Z) afterwards.
 9. **Verify physics press to window rows ≤ 2 s, circuit cache warm; the cold time and the DRC task's time.** On
    `OWNER/buck`: press **Verify physics** and time from the press to the rows showing (a stopwatch). Press it again
    (cache warm) and time it. Then delete `OWNER/buck/.pcbc/circuit.net` and press once more (cold).
@@ -74,6 +77,13 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
     a pcbc row and press **Jump**. **Record:** the status bar's message (expected "KiCad is busy (finish the route or
     the dialog): FocusOnItems was not done"). Finish or cancel the route, press Jump again, **Record** whether the view
     zooms to the item.
+    Then **while KiCad's own DRC runs**: close buck, open `OWNER/MaD_Edge` (the larger board), open Inspect > Design
+    Rules Checker, tick "Refill all zones before performing DRC", press **Run DRC** and at once press **Verify
+    physics**. **Record:** whether the press reached the plugin while the DRC ran (if KiCad held it until the DRC
+    ended, say so), and the window's note: the design expects "KiCad DRC not run: a DRC is already running" (KiCad
+    ends the API's task with "another DRC run is already in progress", api_handler_pcb_tasks.cpp:234-238; headless,
+    `kicad-cli api-server` accepted a second `StartDrcTask` sent at once, 5 of 5 on buck and MaD_Edge, so no
+    headless run reaches either busy path).
 12. **After Verify physics the undo and redo lists are as before and the board is not marked modified.** On a freshly
     opened `OWNER/buck`: move one footprint (M), then Ctrl+Z, so Redo holds that move. Note the Edit menu's Undo and
     Redo entries, and whether the title shows the board modified (`*`). Press **Verify physics** and let it finish.

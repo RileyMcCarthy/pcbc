@@ -10,9 +10,10 @@ import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 IDENTIFIER = "org.pcbc.physics"
 KICAD_CLI = "/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli"
-# Where the plugin keeps its files in the project, relative to its directory (§34.6).
-LIVE_DIR = ".pcbc/live"
-RECORD_DIR = ".pcbc/verify/live"
+# Where the plugin's files go in the project, relative to its directory (§34.6): KiCad's live board, and the records of
+# the plugin's runs (pcbc_verify::record::LIVE_RECORD_DIR, beside the model's under `.pcbc/verify`).
+LIVE_BOARD_DIR = ".pcbc/live"
+LIVE_RECORD_DIR = ".pcbc/verify/live"
 
 with open(os.path.join(HERE, "kicad_keys.json"), encoding="utf-8") as _f:
     KEYS = json.load(_f)
@@ -25,6 +26,9 @@ COUNTS = {"min_resolved_spokes"}
 COUNT_FIELDS = {MINIMUM_FIELDS[k] for k in COUNTS}
 
 STRICTNESS = {"ignore": 0, "warning": 1, "error": 2}
+# The prefix of every class pcbc writes (pcbc_verify::project::CLASS_PREFIX), and where a severity sits in the project.
+CLASS_PREFIX = "pcbc:"
+SEVERITY_KEY = "/board/design_settings/rule_severities"
 RS = {"ignore": "RS_IGNORE", "warning": "RS_WARNING", "error": "RS_ERROR"}
 RS_WORD = {v: k for k, v in RS.items()}
 
@@ -54,7 +58,7 @@ def project_of(documents):
 
 def live_board(stem):
     """Where Verify physics writes KiCad's live board, relative to the project's directory."""
-    return f"{LIVE_DIR}/{stem}.kicad_pcb"
+    return f"{LIVE_BOARD_DIR}/{stem}.kicad_pcb"
 
 
 # The pcbc commands.
@@ -62,12 +66,12 @@ def live_board(stem):
 
 def verify_live(pcbc, project, stem):
     """Verify physics: fast verify of the live board, the project, rules and circuit the saved files' (§34.6 step 3)."""
-    return [pcbc, "verify", project, "--board", live_board(stem), "--fast", "--record-dir", RECORD_DIR, "--json"]
+    return [pcbc, "verify", project, "--board", live_board(stem), "--fast", "--record-dir", LIVE_RECORD_DIR, "--json"]
 
 
 def full_check(pcbc, project):
     """Full check: full verify of the saved project, its record beside the live one (§34.6)."""
-    return [pcbc, "verify", project, "--record-dir", RECORD_DIR, "--json"]
+    return [pcbc, "verify", project, "--record-dir", LIVE_RECORD_DIR, "--json"]
 
 
 def compile_rules(pcbc, project):
@@ -210,17 +214,27 @@ def kicad_rows(result):
     return rows
 
 
+# KiCad's words at the pin (api_handler_pcb_tasks.cpp): the scheduler refusing a task while another runs (a DRC or a
+# zone fill, any client's), and the DRC task ending because the owner's own DRC is running.
+TASK_RUNNING = "another task is already running"
+DRC_RUNNING = "another DRC run is already in progress"
+
+
 def drc_not_run(status, message):
-    """Why KiCad's DRC task did not run, from its refusal (§34.1, §34.6 step 4): routing, a DRC already running, or
-    KiCad's own words."""
-    if "already in progress" in message or "already running" in message:
-        return "KiCad DRC not run: a DRC is already running"
+    """Why `StartDrcTask` was refused (§34.1, §34.6 step 4): KiCad busy with an interactive tool (routing), another
+    task running, or KiCad's own words."""
+    if status == "AS_BUSY" and message == TASK_RUNNING:
+        return "KiCad DRC not run: KiCad is running another task"
     if status == "AS_BUSY":
         return "KiCad DRC not run: finish the route"
     return f"KiCad DRC not run: {status} {message}".strip()
 
 
 def drc_failed(state, message):
+    """Why a started DRC task ended without a result: the owner's own DRC running (§34.6 step 4), or the task's state
+    and KiCad's message."""
+    if state == "TS_FAILED" and message == DRC_RUNNING:
+        return "KiCad DRC not run: a DRC is already running"
     return f"KiCad DRC did not complete: {state} {message}".strip()
 
 
@@ -252,15 +266,6 @@ def _nm(mm):
     return int(round(float(mm) * 1e6))
 
 
-def _key(write, prefix):
-    k = write["key"]
-    if k.startswith(prefix + "[") and k.endswith("]"):
-        return k[len(prefix) + 1:-1]
-    if k.startswith(prefix + "/"):
-        return k[len(prefix) + 1:]
-    return None
-
-
 def _live_severity(live, error_type):
     for s in live.get("severities") or []:
         if s.get("rule_type", "DRCET_UNKNOWN") == error_type:
@@ -274,65 +279,81 @@ def _live_class(c):
     return c.get("priority"), int(width) if width is not None else None
 
 
-def sync_plan(compile_doc, live, classes=None, patterns=None):
-    """What a live Sync pushes (§34.5 step 2), from compile's `project_writes` against what KiCad holds now: the board
-    rules (`GetBoardDesignRules` as JSON), the classes by name (`GetNetClasses`) and the patterns by text
-    (`GetNetClassAssignments`). compile compared the project file, and KiCad may hold an unsaved push, so only what
-    would change goes in: each `pcbc:*` class and pattern KiCad does not hold as compiled (a class no longer compiled
-    loses its pattern; the API's merge cannot delete a class, so it stays, governing no net, until compile writes the
-    project file with KiCad closed); each minimum and severity compile raised, where KiCad's value is laxer; and the
-    list the owner approves."""
-    classes = classes or {}
-    patterns = patterns or {}
+def _router_width(effective, net):
+    """The router's track width on `net` as KiCad holds it now (`GetNetClassForNets`): (nm, the classes it comes
+    from), or None for a net KiCad does not name."""
+    c = effective.get(net)
+    if c is None:
+        return None
+    width = ((c.get("board") or {}).get("track_width") or {}).get("value_nm")
+    return (int(width) if width is not None else None), ", ".join(c.get("constituents") or [c.get("name", "")])
+
+
+def class_nets(compile_doc):
+    """The net of each `pcbc:<net>` class compile states (its name without the prefix)."""
+    return [c["name"][len(CLASS_PREFIX):] for c in compile_doc["namespace"]["classes"]]
+
+
+def sync_plan(compile_doc, live, classes, patterns, effective):
+    """What a live Sync pushes (§34.5 step 2): compile's `namespace` (pcbc's classes, patterns, minimums and severities
+    for the project, stated whole) against what KiCad holds now: the board rules (`GetBoardDesignRules` as JSON), the
+    classes by name (`GetNetClasses`), the patterns by text (`GetNetClassAssignments`) and each class's net's router
+    width (`GetNetClassForNets`). KiCad may hold an earlier, unsaved push the project file never had, so only what
+    would change goes in: each `pcbc:*` class and pattern KiCad does not hold as compiled; a removal of each `pcbc:*`
+    pattern KiCad holds that compile no longer states (the API's merge cannot delete a class, so a class no longer
+    compiled stays, governing no net, until compile writes the project file with KiCad closed); each minimum and
+    severity KiCad holds laxer; and the list the owner approves, naming each net whose router width moves."""
+    ns = compile_doc["namespace"]
     plan = {"classes": [], "patterns": [], "minimums": {}, "severities": {}, "lines": [], "kept": []}
-    for w in compile_doc.get("project_writes", []):
-        name = _key(w, "/net_settings/classes")
-        if name is not None:
-            new = w.get("new")
-            if new is None:
-                plan["kept"].append(f"net class {name} is no longer compiled: its pattern is removed, and the class stays defined until compile writes the project file with KiCad closed")
-                continue
-            width = _nm(new["track_width"])
-            if name in classes and _live_class(classes[name]) == (int(new["priority"]), width):
-                continue
-            plan["classes"].append({"name": name, "priority": int(new["priority"]), "track_width_nm": width})
-            plan["lines"].append(f"net class {name}: track width {_mm(width)}, priority {int(new['priority'])}")
+    compiled = {c["name"]: c for c in ns["classes"]}
+    for name, c in compiled.items():
+        width = _nm(c["track_width"])
+        if name in classes and _live_class(classes[name]) == (int(c["priority"]), width):
             continue
-        text = _key(w, "/net_settings/netclass_patterns")
-        if text is not None:
-            new = w.get("new")
-            netclass = new["netclass"] if new else ""
-            if patterns.get(text, "") == netclass:
-                continue
+        plan["classes"].append({"name": name, "priority": int(c["priority"]), "track_width_nm": width})
+        line = f"net class {name}: track width {_mm(width)}, priority {int(c['priority'])}"
+        net = name[len(CLASS_PREFIX):]
+        router = _router_width(effective, net)
+        if router and router[0] is not None and router[0] != width:
+            line += f"; the router's width on {net} goes from {_mm(router[0])} ({router[1]}) to {_mm(width)}"
+        plan["lines"].append(line)
+    for name in sorted(classes):
+        if name.startswith(CLASS_PREFIX) and name not in compiled:
+            plan["kept"].append(f"net class {name} is no longer compiled: its pattern is removed, and the class stays defined until compile writes the project file with KiCad closed")
+    stated = {p["pattern"]: p["netclass"] for p in ns["patterns"]}
+    for text, netclass in stated.items():
+        if patterns.get(text) != netclass:
             plan["patterns"].append({"pattern": text, "netclass": netclass})
-            plan["lines"].append(f"pattern {text} -> {netclass}" if netclass else f"pattern {text} removed")
+            plan["lines"].append(f"pattern {text} -> {netclass}")
+    for text, netclass in sorted(patterns.items()):
+        if netclass.startswith(CLASS_PREFIX) and text not in stated:
+            plan["patterns"].append({"pattern": text, "netclass": ""})
+            plan["lines"].append(f"pattern {text} removed")
+    for key, value in ns["minimums"].items():
+        field = MINIMUM_FIELDS.get(key)
+        if field is None:
+            plan["kept"].append(f"minimum {key}: KiCad's API names no field for it")
             continue
-        key = _key(w, "/board/design_settings/rules")
-        if key is not None:
-            field = MINIMUM_FIELDS.get(key)
-            if field is None:
-                plan["kept"].append(f"minimum {key}: KiCad's API names no field for it")
-                continue
-            held = (live.get("constraints") or {}).get(field)
-            if key in COUNTS:
-                want, have, shown = int(w["new"]), int(held or 0), str
-            else:
-                want, have, shown = _nm(w["new"]), int((held or {}).get("value_nm", 0)), _mm
-            if have < want:
-                plan["minimums"][field] = want
-                plan["lines"].append(f"Board Setup minimum {key}: {shown(have)} -> {shown(want)}")
-            continue
-        key = _key(w, "/board/design_settings/rule_severities")
-        if key is not None:
-            error_type = SEVERITY_TYPES.get(key)
-            if error_type is None:
+        held = (live.get("constraints") or {}).get(field)
+        if key in COUNTS:
+            want, have, shown = int(value), int(held or 0), str
+        else:
+            want, have, shown = _nm(value), int((held or {}).get("value_nm", 0)), _mm
+        if have < want:
+            plan["minimums"][field] = want
+            plan["lines"].append(f"Board Setup minimum {key}: {shown(have)} -> {shown(want)}")
+    unsaved = {w["key"] for w in compile_doc.get("project_writes", [])}
+    for key, want in ns["severities"].items():
+        error_type = SEVERITY_TYPES.get(key)
+        if error_type is None:
+            # KiCad's value cannot be read or set; the project file holding it laxer is all that is known.
+            if f"{SEVERITY_KEY}/{key}" in unsaved:
                 plan["kept"].append(f"severity of {key}: KiCad's API names no check for it")
-                continue
-            have = _live_severity(live, error_type)
-            want = w["new"]
-            if have is None or STRICTNESS[have] < STRICTNESS[want]:
-                plan["severities"][error_type] = RS[want]
-                plan["lines"].append(f"Board Setup severity of {key}: {have or 'absent'} -> {want}")
+            continue
+        have = _live_severity(live, error_type)
+        if have is None or STRICTNESS[have] < STRICTNESS[want]:
+            plan["severities"][error_type] = RS[want]
+            plan["lines"].append(f"Board Setup severity of {key}: {have or 'absent'} -> {want}")
     return plan
 
 

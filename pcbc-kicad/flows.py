@@ -45,17 +45,23 @@ def own_dir(project):
 
 
 def write_atomic(path, text):
-    """`text` at `path`, through a file beside it renamed over it."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".live-")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, path)
+    """`text` at `path`, through a file beside it renamed over it; a write the system refuses stops the action."""
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".live-")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except OSError as e:
+        raise shim.Stop(f"the live board was not written to {path}: {e}") from None
 
 
 def run_pcbc(argv, command, env=None):
-    """pcbc's JSON document (`shim.pcbc_result`)."""
-    p = subprocess.run(argv, capture_output=True, text=True, env=shim.pcbc_env(env if env is not None else os.environ))
+    """pcbc's JSON document (`shim.pcbc_result`); a binary the system cannot run stops the action."""
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, env=shim.pcbc_env(env if env is not None else os.environ))
+    except OSError as e:
+        raise shim.Stop(f"pcbc at {argv[0]} could not be run: {e}") from None
     return shim.pcbc_result(p.returncode, p.stdout, p.stderr, command)
 
 
@@ -71,7 +77,10 @@ def verify_physics(client, pcbc, env=None):
     t0 = time.perf_counter()
     path, stem, board = project(client)
     r = Result("Verify physics", path, board)
-    own_dir(path)
+    try:
+        own_dir(path)
+    except OSError as e:
+        raise shim.Stop(f"{os.path.join(path, '.pcbc')} was not made: {e}") from None
     write_atomic(os.path.join(path, shim.live_board(stem)), actions.board_text(client, board))
     r.timed("board", t0)
     t = time.perf_counter()
@@ -134,7 +143,8 @@ def sync_rules(client, pcbc, approve, env=None):
         live = actions.board_rules(client, board)
         classes = {c["name"]: c for c in actions.net_classes(client)}
         held = actions.net_class_assignments(client, (path, stem)).get("pattern_assignments", [])
-        r.plan = shim.sync_plan(r.doc, live, classes, {p["pattern"]: p["netclass"] for p in held})
+        effective = actions.net_classes_for_nets(client, shim.class_nets(r.doc))
+        r.plan = shim.sync_plan(r.doc, live, classes, {p["pattern"]: p["netclass"] for p in held}, effective)
         lines = shim.sync_list(r.plan)
         if r.plan["lines"] and not approve(lines):
             r.notes.append("the live changes were not applied")

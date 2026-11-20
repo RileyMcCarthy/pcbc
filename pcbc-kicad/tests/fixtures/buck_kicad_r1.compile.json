@@ -4907,6 +4907,137 @@
    "trace": []
   }
  ],
+ "namespace": {
+  "classes": [
+   {
+    "name": "pcbc:5V",
+    "pcb_color": "rgba(0, 0, 0, 0.000)",
+    "priority": -1,
+    "schematic_color": "rgba(0, 0, 0, 0.000)",
+    "track_width": 1.09,
+    "tuning_profile": ""
+   },
+   {
+    "name": "pcbc:SW",
+    "pcb_color": "rgba(0, 0, 0, 0.000)",
+    "priority": -1,
+    "schematic_color": "rgba(0, 0, 0, 0.000)",
+    "track_width": 1.09,
+    "tuning_profile": ""
+   },
+   {
+    "name": "pcbc:VIN",
+    "pcb_color": "rgba(0, 0, 0, 0.000)",
+    "priority": -1,
+    "schematic_color": "rgba(0, 0, 0, 0.000)",
+    "track_width": 0.541,
+    "tuning_profile": ""
+   }
+  ],
+  "minimums": {
+   "min_clearance": 0.127,
+   "min_copper_edge_clearance": 0.3,
+   "min_hole_clearance": 0.25,
+   "min_hole_to_hole": 0.5,
+   "min_silk_clearance": 0.15,
+   "min_text_height": 1,
+   "min_text_thickness": 0.15,
+   "min_through_hole_diameter": 0.3,
+   "min_track_width": 0.127,
+   "min_via_annular_width": 0.1,
+   "min_via_diameter": 0.5
+  },
+  "patterns": [
+   {
+    "netclass": "pcbc:5V",
+    "pattern": "^5V$"
+   },
+   {
+    "netclass": "pcbc:SW",
+    "pattern": "^SW$"
+   },
+   {
+    "netclass": "pcbc:VIN",
+    "pattern": "^VIN$"
+   }
+  ],
+  "severities": {
+   "annular_width": "error",
+   "assertion_failure": "error",
+   "clearance": "error",
+   "connection_width": "error",
+   "copper_edge_clearance": "error",
+   "copper_outside_board": "error",
+   "copper_sliver": "error",
+   "courtyards_overlap": "error",
+   "creepage": "error",
+   "diff_pair_gap_out_of_range": "error",
+   "diff_pair_uncoupled_length_too_long": "error",
+   "drill_out_of_range": "error",
+   "duplicate_footprints": "error",
+   "extra_footprint": "error",
+   "footprint": "error",
+   "footprint_filters_mismatch": "ignore",
+   "footprint_scaled_with_pads": "error",
+   "footprint_symbol_field_mismatch": "warning",
+   "footprint_symbol_mismatch": "error",
+   "footprint_type_mismatch": "error",
+   "hole_aspect_ratio": "error",
+   "hole_clearance": "error",
+   "hole_to_hole": "error",
+   "holes_co_located": "error",
+   "invalid_outline": "error",
+   "isolated_copper": "warning",
+   "item_on_disabled_layer": "error",
+   "items_not_allowed": "error",
+   "length_out_of_range": "error",
+   "lib_footprint_issues": "ignore",
+   "lib_footprint_mismatch": "ignore",
+   "malformed_courtyard": "error",
+   "malformed_microvia_stack_span": "error",
+   "microvia_crosses_core": "error",
+   "microvia_drill_out_of_range": "error",
+   "microvia_stack_depth": "error",
+   "microvia_stack_not_filled": "error",
+   "mirrored_text_on_front_layer": "error",
+   "missing_courtyard": "error",
+   "missing_footprint": "error",
+   "missing_tuning_profile": "ignore",
+   "net_chain_return_path": "ignore",
+   "net_chain_stub_length": "ignore",
+   "net_chain_tuning_profiles": "ignore",
+   "net_conflict": "error",
+   "nonmirrored_text_on_back_layer": "error",
+   "npth_inside_courtyard": "error",
+   "padstack": "error",
+   "pth_inside_courtyard": "error",
+   "shorting_items": "error",
+   "silk_edge_clearance": "error",
+   "silk_over_copper": "error",
+   "silk_overlap": "error",
+   "skew_out_of_range": "error",
+   "solder_mask_bridge": "error",
+   "starved_thermal": "error",
+   "text_height": "error",
+   "text_on_edge_cuts": "error",
+   "text_thickness": "error",
+   "through_hole_pad_without_hole": "error",
+   "too_many_vias": "error",
+   "track_angle": "error",
+   "track_dangling": "warning",
+   "track_not_centered_on_via": "ignore",
+   "track_on_post_machined_layer": "error",
+   "track_segment_length": "error",
+   "track_width": "error",
+   "tracks_crossing": "error",
+   "tuning_profile_track_geometries": "ignore",
+   "unconnected_items": "error",
+   "unresolved_variable": "error",
+   "via_dangling": "error",
+   "via_diameter": "error",
+   "via_stitch_overlap": "error"
+  }
+ },
  "ok": false,
  "physics": "<work>/buck/buck.physics.star",
  "project": "<work>/buck",
@@ -5876,7 +6007,7 @@
  "rules_outside": [],
  "schema": "pcbc.compile/2",
  "stamp": {
-  "build": "61af056596385488",
+  "build": "8a7685eb496de0d8",
   "inputs": {},
   "options": {},
   "pcbc_version": "0.1.0",
@@ -6014,7 +6145,7 @@
    "project/buck.kicad_pro": "82f757025c85876b3be159ed4da033118a604b34130bdf95c21f57f4c3313418",
    "project/buck.kicad_sch": "fecd9a40a736ef57b88e00fd2b59b794a5f93da56c9cf64a5c2d470cf99b8121"
   },
-  "sha": "905b7648ad4d118278db257fa83077771ad28ad46b29b5d3b86ca8cdd4852685",
+  "sha": "fd49461326846e03de108c139dabc3dc3536921a323bd91a33cace7119fd25e2",
   "stage": "compile",
   "tools": {
    "kicad-cli": "10.99.0-6353-g0ef63a79e8"

@@ -3313,7 +3313,7 @@
  "rules_outside": [],
  "schema": "pcbc.verify/2",
  "stamp": {
-  "build": "61af056596385488",
+  "build": "8a7685eb496de0d8",
   "inputs": {},
   "options": {
    "mode": "fast"
@@ -3454,7 +3454,7 @@
    "project/buck.kicad_pro": "82f757025c85876b3be159ed4da033118a604b34130bdf95c21f57f4c3313418",
    "project/buck.kicad_sch": "fecd9a40a736ef57b88e00fd2b59b794a5f93da56c9cf64a5c2d470cf99b8121"
   },
-  "sha": "f8ca48461dceea804f64351ae5895540eecb45dedae9aeea787b34760c4bb091",
+  "sha": "064063dc3cbf3f49c22db08e6383fc38fd150f5c0283f2a037cb59bd67834943",
   "stage": "verify",
   "tools": {
    "kicad-cli": "10.99.0-6353-g0ef63a79e8"
@@ -3472,12 +3472,12 @@
   "warnings": 59
  },
  "timing_ms": {
-  "circuit": 2.327,
-  "fast": 15.592,
-  "load": 13.005,
-  "read": 2.355,
-  "total": 35.333,
-  "verdicts": 1.618
+  "circuit": 2.755,
+  "fast": 16.158,
+  "load": 14.337,
+  "read": 2.493,
+  "total": 37.942,
+  "verdicts": 1.758
  },
  "unchecked": [
   {

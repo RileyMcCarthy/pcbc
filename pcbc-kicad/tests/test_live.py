@@ -147,7 +147,7 @@ class Live(unittest.TestCase):
                 flows.own_dir(d)
                 flows.write_atomic(os.path.join(d, shim.live_board(stem)), actions.board_text(s.client, f"{stem}.kicad_pcb"))
             _, saved, err = pcbc("verify", d, "--fast", "--json")
-            _, live, err2 = pcbc("verify", d, "--fast", "--board", shim.live_board(stem), "--record-dir", shim.RECORD_DIR, "--json")
+            _, live, err2 = pcbc("verify", d, "--fast", "--board", shim.live_board(stem), "--record-dir", shim.LIVE_RECORD_DIR, "--json")
             saved, live = json.loads(saved), json.loads(live)
             self.assertNotEqual(saved["board"]["sha"], live["board"]["sha"], f"{stem}: the string is not the file's bytes (§34.1)")
             for doc in (saved, live):
@@ -243,6 +243,42 @@ class Live(unittest.TestCase):
         self.assertTrue({"Power", "Default"} <= set(measured["MaD_Edge"]["his_classes"]))
         self.assertEqual(measured["buck"]["classes_added"], ["pcbc:5V", "pcbc:SW", "pcbc:VIN"])
         note("item5_item6", measured)
+
+    def test_a_class_pushed_live_and_no_longer_compiled_governs_no_net(self):
+        """§34.5 step 2: a `pcbc:*` class pushed live and never saved, whose requirement then leaves the physics file,
+        loses its pattern at the next Sync (KiCad held it, the file never did), and the list says the class stays
+        defined; SW's effective class is the owner's `Switch` alone again."""
+        d = project("buck", self.work)
+        board = "buck.kicad_pcb"
+        with Server(d, "buck") as s:
+            s.open_board()
+            flows.sync_rules(s.client, server.PCBC, lambda lines: True)
+            self.assertEqual(self.held_patterns(s.client, d).get("^SW$"), "pcbc:SW")
+            reqs = os.path.join(d, "buck_reqs.star")
+            with open(reqs, encoding="utf-8") as f:
+                text = f.read()
+            line = next(x for x in text.splitlines() if x.lstrip().startswith('current("SW"'))
+            with open(reqs, "w", encoding="utf-8") as f:
+                f.write(text.replace(line + "\n", ""))
+            listed = []
+            r = flows.sync_rules(s.client, server.PCBC, lambda lines: listed.extend(lines) or True)
+            self.assertNotIn("^SW$", self.held_patterns(s.client, d))
+            self.assertIn("pattern ^SW$ removed", listed)
+            self.assertTrue(any(k.startswith("net class pcbc:SW is no longer compiled") for k in r.plan["kept"]), r.plan["kept"])
+            self.assertEqual(self.effective(s.client, board)["SW"]["constituents"], ["Switch"])
+            self.assertEqual(self.held_patterns(s.client, d).get("^VIN$"), "pcbc:VIN")
+
+    @staticmethod
+    def held_patterns(client, d):
+        return {p["pattern"]: p["netclass"] for p in actions.net_class_assignments(client, (d, "buck")).get("pattern_assignments", [])}
+
+    @staticmethod
+    def effective(client, board):
+        """Each net's effective class as KiCad holds it now (`GetNets`, `GetNetClassForNets`)."""
+        bc = PB["board.board_commands_pb2"]
+        ty = PB["common.types.base_types_pb2"]
+        nets = list(client.call(bc.GetNets(board=ty.DocumentSpecifier(type=ty.DOCTYPE_PCB, board_filename=board))).nets)
+        return {n: actions.as_dict(c) for n, c in client.call(bc.GetNetClassForNets(net=nets)).classes.items()}
 
     def test_verify_physics_and_full_check_write_no_project_file(self):
         """§34.6 and the headless half of item 10: Verify physics and Full check leave the sha-256 of every project file,

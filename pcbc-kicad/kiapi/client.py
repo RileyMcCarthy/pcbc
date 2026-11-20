@@ -3,7 +3,8 @@
 `ApiRequest{header{kicad_token, client_name}, Any(command)}` and a reply `ApiResponse{status, Any}`
 (`kiapi/proto/common/envelope.proto`). Written on the model of kipy's KiCadClient (MIT).
 
-A reply other than AS_OK is a `Refused`, carrying KiCad's status name and message; nothing is retried here."""
+A reply other than AS_OK is a `Refused`, carrying KiCad's status name and message; no reply at all (no server on the
+socket, or none within the timeout) is `Unanswered`; nothing is retried here."""
 import os
 import sys
 
@@ -34,6 +35,9 @@ envelope_pb2 = PB["common.envelope_pb2"]
 
 # The socket KiCad opens on macOS when KICAD_API_SOCKET names none (`api_server.cpp`).
 DEFAULT_SOCKET = "/tmp/kicad/api.sock"
+# How long one call waits for KiCad's reply: an owner preference (§37.3), headroom over the slowest call measured on
+# the pin (`OpenDocument` of a board, 0.16-1.13 s, §34.15).
+TIMEOUT_MS = 30000
 CLIENT_NAME = "org.pcbc.physics"
 
 
@@ -47,6 +51,14 @@ class Refused(Exception):
         self.message = message
 
 
+class Unanswered(Exception):
+    """KiCad's API gave no reply: no server on the socket, or none within the client's timeout."""
+
+    def __init__(self, command, url, error):
+        super().__init__(f"KiCad's API at {url} did not answer {command}: {error}")
+        self.command = command
+
+
 def status_name(code):
     return envelope_pb2.ApiStatusCode.Name(code)
 
@@ -54,7 +66,7 @@ def status_name(code):
 class Client:
     """One connection to a KiCad instance's API server."""
 
-    def __init__(self, socket_path=None, token=None, timeout_ms=30000):
+    def __init__(self, socket_path=None, token=None, timeout_ms=TIMEOUT_MS):
         path = socket_path or os.environ.get("KICAD_API_SOCKET") or DEFAULT_SOCKET
         self.url = path if "://" in path else "ipc://" + path
         self.token = os.environ.get("KICAD_API_TOKEN", "") if token is None else token
@@ -87,13 +99,13 @@ class Client:
         req.message.Pack(command)
         name = command.DESCRIPTOR.name
         self.calls.append(name)
-        sock = self._socket()
         try:
+            sock = self._socket()
             sock.send(req.SerializeToString())
             data = sock.recv()
-        except pynng.NNGException:
+        except pynng.NNGException as e:
             self.close()
-            raise
+            raise Unanswered(name, self.url, e) from None
         rep = envelope_pb2.ApiResponse()
         rep.ParseFromString(data)
         status = status_name(rep.status.status)

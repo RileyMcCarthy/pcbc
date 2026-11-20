@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Records what `test_shim.py` reads (`fixtures/`), from the pinned KiCad and pcbc on a scratch copy of buck kicad-r1:
-`GetOpenDocuments`, compile's `--write-rules` document and `GetBoardDesignRules` with the project open, then pcbc's
+`GetOpenDocuments`, compile's `--write-rules` document, and with the project open `GetBoardDesignRules`,
+`GetNetClasses`, the patterns of `GetNetClassAssignments` and `GetNetClassForNets` on the nets compile sizes; then pcbc's
 live record (`pcbc verify --board … --fast`) and KiCad's DRC task result under the rules compile wrote. Run it by hand, under heavy.py, with
 PCBC_LIVE=1; it refuses another kicad-cli than the pin's."""
 import json
@@ -36,11 +37,15 @@ def main():
             path, stem, board = shim.project_of(docs)
             compiled = flows.run_pcbc(shim.compile_rules(server.PCBC, path), "compile")
             live = actions.board_rules(s.client, board)
+            classes = actions.net_classes(s.client)
+            patterns = actions.net_class_assignments(s.client, (path, stem)).get("pattern_assignments", [])
+            effective = actions.net_classes_for_nets(s.client, shim.class_nets(compiled))
             flows.own_dir(path)
             flows.write_atomic(os.path.join(path, shim.live_board(stem)), actions.board_text(s.client, board))
             record = flows.run_pcbc(shim.verify_live(server.PCBC, path, stem), "verify")
             drc = actions.run_drc(s.client, board)
-        for name, value in [("open_documents", docs), ("verify_live", record), ("drc_result", drc), ("compile", compiled), ("board_rules", live)]:
+        for name, value in [("open_documents", docs), ("verify_live", record), ("drc_result", drc), ("compile", compiled), ("board_rules", live),
+                            ("net_classes", classes), ("patterns", patterns), ("effective", effective)]:
             text = json.dumps(value, indent=1, sort_keys=True).replace(work, "<work>")
             with open(os.path.join(out, f"buck_kicad_r1.{name}.json"), "w", encoding="utf-8") as f:
                 f.write(text + "\n")

@@ -21,10 +21,11 @@ _tasks = PB["common.tasks_pb2"]
 _board = PB["board.board_commands_pb2"]
 _board_tasks = PB["board.board_tasks_pb2"]
 _rules = PB["board.board_rules_pb2"]
+_board_types = PB["board.board_types_pb2"]
 _settings = PB["common.types.project_settings_pb2"]
 
-# How often the DRC task's status is asked, and for how long (headroom, not physics: §34.15 measured the task done at
-# the first poll, 0.04-0.07 s, on buck).
+# How often the DRC task's status is asked, and how long the plugin waits for the task: owner preferences (§37.3),
+# headroom over the task §34.15 measured, done at the first poll in 0.04-0.07 s on buck.
 POLL_S = 0.05
 TASK_LIMIT_S = 300
 
@@ -114,6 +115,13 @@ def merge_net_classes(client, classes):
         m.board.track_width.value_nm = c["track_width_nm"]
         msgs.append(m)
     client.call(_project.SetNetClasses(net_classes=msgs, merge_mode=_types.MMM_MERGE))
+
+
+def net_classes_for_nets(client, nets):
+    """`GetNetClassForNets`: each named net's effective class as KiCad holds it now (the router's width among its
+    fields), by net name; a net the board does not have is left out."""
+    r = client.call(_board.GetNetClassForNets(net=[_board_types.Net(name=n) for n in nets]))
+    return {name: as_dict(c) for name, c in r.classes.items()}
 
 
 def _assignments_project(project):

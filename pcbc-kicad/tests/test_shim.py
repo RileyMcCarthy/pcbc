@@ -100,11 +100,15 @@ class TheRows(unittest.TestCase):
         self.assertEqual(len(shim.kicad_rows(excluded)), 2)
 
     def test_a_drc_kicad_will_not_run_says_why(self):
+        """KiCad's own words at the pin: `checkForBusy` (api_handler_editor.cpp:223-228) and the task scheduler's refusal
+        of `StartDrcTask` (api_handler_pcb_tasks.cpp:598-604), both AS_BUSY; a DRC the owner already runs is not a
+        refusal but the task ending TS_FAILED (api_handler_pcb_tasks.cpp:234-238)."""
         self.assertEqual(shim.drc_not_run("AS_BUSY", "KiCad is busy and cannot respond to API requests right now"), "KiCad DRC not run: finish the route")
-        self.assertEqual(shim.drc_not_run("AS_BUSY", "another task is already running"), "KiCad DRC not run: a DRC is already running")
-        self.assertEqual(shim.drc_not_run("AS_BAD_REQUEST", "another DRC run is already in progress"), "KiCad DRC not run: a DRC is already running")
+        self.assertEqual(shim.drc_not_run("AS_BUSY", "another task is already running"), "KiCad DRC not run: KiCad is running another task")
         self.assertEqual(shim.drc_not_run("AS_UNHANDLED", "no handler"), "KiCad DRC not run: AS_UNHANDLED no handler")
-        self.assertEqual(shim.drc_failed("TS_FAILED", "zones need refilling"), "KiCad DRC did not complete: TS_FAILED zones need refilling")
+        self.assertEqual(shim.drc_failed("TS_FAILED", "another DRC run is already in progress"), "KiCad DRC not run: a DRC is already running")
+        self.assertEqual(shim.drc_failed("TS_FAILED", "DRC tool is not available"), "KiCad DRC did not complete: TS_FAILED DRC tool is not available")
+        self.assertEqual(shim.drc_failed("TS_RUNNING", "still running after 300 s"), "KiCad DRC did not complete: TS_RUNNING still running after 300 s")
 
     def test_a_refusal_is_never_success(self):
         self.assertEqual(shim.refusal("FocusOnItems", "AS_BUSY", ""), "KiCad is busy (finish the route or the dialog): FocusOnItems was not done")
@@ -124,9 +128,29 @@ def live_rules(severities=None, constraints=None, exclusions=None):
     return out
 
 
+def compiled(classes=(), patterns=(), minimums=None, severities=None, writes=()):
+    """A compile document stating pcbc's namespace, and the project writes it lists."""
+    return {"namespace": {"classes": list(classes), "patterns": list(patterns), "minimums": minimums or {}, "severities": severities or {}}, "project_writes": list(writes)}
+
+
+def held(name, priority, width_nm):
+    """A class as `GetNetClasses` gives it."""
+    return {"name": name, "priority": priority, "board": {"track_width": {"value_nm": str(width_nm)}}}
+
+
+def buck_live():
+    """What KiCad held of buck kicad-r1's classes, patterns and nets' classes with the project open (fixtures)."""
+    return (
+        fixture("board_rules"),
+        {c["name"]: c for c in fixture("net_classes")},
+        {p["pattern"]: p["netclass"] for p in fixture("patterns")},
+        fixture("effective"),
+    )
+
+
 class TheSync(unittest.TestCase):
     def test_buck_kicad_r1s_compile_pushes_three_classes_three_patterns_and_24_severities(self):
-        plan = shim.sync_plan(fixture("compile"), fixture("board_rules"))
+        plan = shim.sync_plan(fixture("compile"), *buck_live())
         self.assertEqual(plan["classes"], [
             {"name": "pcbc:5V", "priority": -1, "track_width_nm": 1090000},
             {"name": "pcbc:SW", "priority": -1, "track_width_nm": 1090000},
@@ -141,25 +165,37 @@ class TheSync(unittest.TestCase):
         self.assertTrue(shim.board_rules_due(plan))
         self.assertIn("Board Setup severity of missing_courtyard: ignore -> error", plan["lines"])
         self.assertTrue(shim.open_in_kicad(fixture("compile")))
+        self.assertEqual(shim.class_nets(fixture("compile")), ["5V", "SW", "VIN"])
+
+    def test_the_list_names_each_net_whose_router_width_moves(self):
+        """The owner's Power gives VIN 1 mm and Switch gives SW 0.8 mm (fixtures: `GetNetClassForNets`); the pcbc
+        classes, ahead of his, give the router the physics' widths, lower on VIN and higher on SW and 5V."""
+        lines = shim.sync_plan(fixture("compile"), *buck_live())["lines"]
+        self.assertEqual(lines[:3], [
+            "net class pcbc:5V: track width 1.09 mm, priority -1; the router's width on 5V goes from 1 mm (Power) to 1.09 mm",
+            "net class pcbc:SW: track width 1.09 mm, priority -1; the router's width on SW goes from 0.8 mm (Switch) to 1.09 mm",
+            "net class pcbc:VIN: track width 0.541 mm, priority -1; the router's width on VIN goes from 1 mm (Power) to 0.541 mm",
+        ])
+        same = {"VIN": {"name": "Effective for net: VIN", "constituents": ["pcbc:VIN", "Power"], "board": {"track_width": {"value_nm": "541000"}}}}
+        doc = compiled(classes=[{"name": "pcbc:VIN", "priority": -1, "track_width": 0.541}])
+        self.assertEqual(shim.sync_plan(doc, {}, {}, {}, same)["lines"], ["net class pcbc:VIN: track width 0.541 mm, priority -1"])
+        self.assertEqual(shim.sync_plan(doc, {}, {}, {}, {})["lines"], ["net class pcbc:VIN: track width 0.541 mm, priority -1"])
 
     def test_a_minimum_or_severity_is_due_only_where_kicad_holds_it_laxer(self):
-        doc = {"project_writes": [
-            {"key": "/board/design_settings/rules/min_clearance", "old": 0.0, "new": 0.127},
-            {"key": "/board/design_settings/rules/min_hole_to_hole", "old": 0.25, "new": 0.5},
-            {"key": "/board/design_settings/rules/min_resolved_spokes", "old": 1, "new": 2},
-            {"key": "/board/design_settings/rule_severities/clearance", "old": "warning", "new": "error"},
-            {"key": "/board/design_settings/rule_severities/track_dangling", "old": "ignore", "new": "warning"},
-            {"key": "/board/design_settings/rule_severities/copper_sliver", "old": None, "new": "error"},
-        ]}
+        doc = compiled(
+            minimums={"min_clearance": 0.127, "min_hole_to_hole": 0.5, "min_resolved_spokes": 2},
+            severities={"clearance": "error", "track_dangling": "warning", "copper_sliver": "error", "lib_footprint_issues": "ignore"},
+        )
         live = live_rules(
-            severities=[{"rule_type": "DRCET_CLEARANCE", "severity": "RS_ERROR"}, {"rule_type": "DRCET_DANGLING_TRACK", "severity": "RS_IGNORE"}],
+            severities=[{"rule_type": "DRCET_CLEARANCE", "severity": "RS_ERROR"}, {"rule_type": "DRCET_DANGLING_TRACK", "severity": "RS_IGNORE"},
+                        {"rule_type": "DRCET_LIB_FOOTPRINT_ISSUES", "severity": "RS_WARNING"}],
             constraints={"min_clearance": {"value_nm": "127000"}, "hole_to_hole_min": {"value_nm": "250000"}, "min_resolved_spokes": 1},
         )
-        plan = shim.sync_plan(doc, live)
+        plan = shim.sync_plan(doc, live, {}, {}, {})
         # min_clearance: KiCad holds 0.127 mm already (an earlier push); hole to hole 0.25 < 0.5; spokes 1 < 2.
         self.assertEqual(plan["minimums"], {"hole_to_hole_min": 500000, "min_resolved_spokes": 2})
         # clearance is an error in KiCad already; track_dangling ignore < warning; copper_sliver absent from the
-        # response, so raised.
+        # response, so raised; lib_footprint_issues a warning KiCad holds stricter than the policy's ignore, left.
         self.assertEqual(plan["severities"], {"DRCET_DANGLING_TRACK": "RS_WARNING", "DRCET_COPPER_SLIVER": "RS_ERROR"})
         self.assertEqual(plan["lines"], [
             "Board Setup minimum min_hole_to_hole: 0.25 mm -> 0.5 mm",
@@ -169,45 +205,51 @@ class TheSync(unittest.TestCase):
         ])
 
     def test_with_nothing_laxer_no_board_rules_go_out(self):
-        doc = {"project_writes": [
-            {"key": "/net_settings/classes[pcbc:SW]", "old": None, "new": {"name": "pcbc:SW", "priority": -1, "track_width": 1.09}},
-            {"key": "/board/design_settings/rule_severities/clearance", "old": "warning", "new": "error"},
-        ]}
-        plan = shim.sync_plan(doc, live_rules(severities=[{"rule_type": "DRCET_CLEARANCE", "severity": "RS_ERROR"}]))
+        doc = compiled(classes=[{"name": "pcbc:SW", "priority": -1, "track_width": 1.09}], severities={"clearance": "error"}, minimums={"min_clearance": 0.127})
+        live = live_rules(severities=[{"rule_type": "DRCET_CLEARANCE", "severity": "RS_ERROR"}], constraints={"min_clearance": {"value_nm": "200000"}})
+        plan = shim.sync_plan(doc, live, {}, {}, {})
         self.assertFalse(shim.board_rules_due(plan))
         self.assertEqual(len(plan["classes"]), 1)
 
     def test_a_class_or_pattern_kicad_already_holds_as_compiled_is_not_pushed_again(self):
-        doc = fixture("compile")
-        classes = {
-            "pcbc:5V": {"name": "pcbc:5V", "priority": -1, "board": {"track_width": {"value_nm": "1090000"}}},
-            "pcbc:SW": {"name": "pcbc:SW", "priority": -1, "board": {"track_width": {"value_nm": "1000000"}}},
-            "pcbc:VIN": {"name": "pcbc:VIN", "priority": 0, "board": {"track_width": {"value_nm": "541000"}}},
-        }
+        rules, _, _, effective = buck_live()
+        classes = {"pcbc:5V": held("pcbc:5V", -1, 1090000), "pcbc:SW": held("pcbc:SW", -1, 1000000), "pcbc:VIN": held("pcbc:VIN", 0, 541000)}
         patterns = {"^5V$": "pcbc:5V", "^SW$": "pcbc:SW", "^VIN$": "Power"}
-        plan = shim.sync_plan(doc, fixture("board_rules"), classes, patterns)
+        plan = shim.sync_plan(fixture("compile"), rules, classes, patterns, effective)
         # pcbc:5V is held as compiled; pcbc:SW's width and pcbc:VIN's priority differ; ^VIN$ points elsewhere.
         self.assertEqual([c["name"] for c in plan["classes"]], ["pcbc:SW", "pcbc:VIN"])
         self.assertEqual(plan["patterns"], [{"pattern": "^VIN$", "netclass": "pcbc:VIN"}])
 
+    def test_a_class_kicad_holds_that_compile_no_longer_states_loses_its_pattern(self):
+        """The class pushed live and never saved: compile's writes, held against the file, do not name it, and the
+        namespace no longer does; KiCad's own classes and patterns say it is there."""
+        doc = compiled(classes=[{"name": "pcbc:5V", "priority": -1, "track_width": 1.09}], patterns=[{"netclass": "pcbc:5V", "pattern": "^5V$"}])
+        classes = {"Switch": held("Switch", 1, 800000), "pcbc:5V": held("pcbc:5V", -1, 1090000), "pcbc:SW": held("pcbc:SW", -1, 1090000)}
+        patterns = {"SW": "Switch", "^5V$": "pcbc:5V", "^SW$": "pcbc:SW"}
+        plan = shim.sync_plan(doc, live_rules(), classes, patterns, {})
+        self.assertEqual(plan["classes"], [])
+        self.assertEqual(plan["patterns"], [{"pattern": "^SW$", "netclass": ""}])
+        self.assertEqual(plan["lines"], ["pattern ^SW$ removed"])
+        self.assertEqual(plan["kept"], ["net class pcbc:SW is no longer compiled: its pattern is removed, and the class stays defined until compile writes the project file with KiCad closed"])
+        # Once the pattern is gone only the class's note is left, and nothing is asked.
+        again = shim.sync_plan(doc, live_rules(), classes, {"SW": "Switch", "^5V$": "pcbc:5V"}, {})
+        self.assertEqual((again["lines"], len(again["kept"])), ([], 1))
+
     def test_what_the_api_cannot_push_is_listed_not_dropped(self):
-        doc = {"project_writes": [
-            {"key": "/net_settings/classes[pcbc:OLD]", "old": {"name": "pcbc:OLD"}, "new": None},
-            {"key": "/net_settings/netclass_patterns[^OLD$]", "old": {"pattern": "^OLD$", "netclass": "pcbc:OLD"}, "new": None},
-            {"key": "/board/design_settings/rule_severities/via_stitch_overlap", "old": "warning", "new": "error"},
-        ]}
-        self.assertEqual(shim.sync_plan(doc, live_rules())["patterns"], [], "a pattern KiCad does not hold has nothing to remove")
-        plan = shim.sync_plan(doc, live_rules(), {}, {"^OLD$": "pcbc:OLD"})
+        doc = compiled(severities={"via_stitch_overlap": "error"}, writes=[{"key": "/board/design_settings/rule_severities/via_stitch_overlap", "old": "warning", "new": "error"}])
+        plan = shim.sync_plan(doc, live_rules(), {"pcbc:OLD": held("pcbc:OLD", -1, 1000000)}, {"^OLD$": "pcbc:OLD"}, {})
         self.assertEqual(plan["classes"], [])
         self.assertEqual(plan["patterns"], [{"pattern": "^OLD$", "netclass": ""}])
         self.assertEqual(plan["lines"], ["pattern ^OLD$ removed"])
         self.assertEqual(len(plan["kept"]), 2)
-        self.assertIn("via_stitch_overlap", plan["kept"][1])
+        self.assertEqual(plan["kept"][1], "severity of via_stitch_overlap: KiCad's API names no check for it")
         listed = shim.sync_list(plan)
         self.assertEqual(listed[0], "pattern ^OLD$ removed")
         self.assertTrue(listed[1].startswith("not pushed: net class pcbc:OLD is no longer compiled"))
         self.assertEqual(listed[-1], shim.APPLY_WARNING)
         self.assertEqual(shim.sync_list({"lines": [], "kept": []}), [])
+        # The project file holding it as the policy does, there is nothing to say: KiCad loaded it from there.
+        self.assertEqual(shim.sync_plan(compiled(severities={"via_stitch_overlap": "error"}), live_rules(), {}, {}, {})["kept"], [])
 
     def test_the_board_rules_sent_are_kicads_with_the_due_fields_alone_changed(self):
         live = live_rules(

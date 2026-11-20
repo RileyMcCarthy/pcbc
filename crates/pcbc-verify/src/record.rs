@@ -98,11 +98,15 @@ fn numbers_of(m: Option<&Measure>, source: Option<&str>) -> Value {
     }
 }
 
-/// A fact's numbers, and the limit it was held to where its source is known: a rating's number with the part entry's
-/// `ratings_source`, or the `required` number of a fact on a requirement with the requirement's citation.
+/// A fact's numbers, and the limit it was held to with its source: a rating's number with the part entry's
+/// `ratings_source`; a `required` number with the source the stage that held the fact to it set (the fab profile's
+/// cite, an owner's decision, a derivation's standard), else, on a fact about a requirement, the requirement's
+/// citation.
 fn fact_numbers(design: &Design, f: &Fact) -> Value {
     let mut out = json!(f.numbers);
-    let held = if f.code.starts_with("part.rating") {
+    let held = if let (Some(q), Some(source)) = (f.numbers.get("required"), &f.limit_source) {
+        Some((q, Some(source.as_str())))
+    } else if f.code.starts_with("part.rating") {
         let entry = match &f.subject {
             Some(Subject::Part { reference }) => design.instances.iter().find(|i| &i.reference == reference).and_then(|i| design.part(&i.part)),
             _ => None,

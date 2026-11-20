@@ -51,6 +51,9 @@ use std::collections::{BTreeMap, BTreeSet};
 /// `tau_lies_in_a_gap_of_the_corpus`).
 pub const TAU: Nm = 5_000;
 
+/// `TAU`'s source.
+pub const TAU_SOURCE: &str = "owner: docs/rust-architecture.md §25.20 question 1, KiCad's default arc approximation error, 0.005 mm";
+
 type P = (Nm, Nm);
 
 fn q_mm(v_nm: f64) -> Quantity {
@@ -559,7 +562,7 @@ pub fn infer(j: &Judge, net: &str, g: &Graph) -> Attribution {
         )
         .items(names(ks).into_iter().chain(keys.iter().cloned()).chain(bypass.map(|b| b.0.clone())));
         if let Some((_, d)) = bypass {
-            f = f.number("depth", q_mm(*d)).number("required", q_mm(TAU as f64));
+            f = f.number("depth", q_mm(*d)).number("required", q_mm(TAU as f64)).limit_source(TAU_SOURCE);
         }
         if let Some(l) = ls.first() {
             f = f.req(&n.paths[n.links[*l].path].req);

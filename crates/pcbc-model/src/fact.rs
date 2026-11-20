@@ -55,6 +55,11 @@ pub struct Fact {
     pub related: Vec<Span>,
     /// Where on the KiCad project it stands; empty for a fact about the spec alone.
     pub places: Vec<Place>,
+    /// The source of its `required` number where the stage that held it to that number set one: the fab profile's
+    /// cite, an owner's decision, the standard a derived number comes from. A requirement's citation and a part's
+    /// rating source are found through `req` and the subject (`pcbc.verify/2`'s `numbers.limit.source`).
+    #[serde(default)]
+    pub limit_source: Option<String>,
 }
 
 impl Fact {
@@ -71,6 +76,7 @@ impl Fact {
             items: Vec::new(),
             related: Vec::new(),
             places: Vec::new(),
+            limit_source: None,
         }
     }
 
@@ -98,6 +104,12 @@ impl Fact {
 
     pub fn number(mut self, name: &str, q: Quantity) -> Self {
         self.numbers.insert(name.to_string(), q);
+        self
+    }
+
+    /// Its `required` number's source.
+    pub fn limit_source(mut self, source: impl Into<String>) -> Self {
+        self.limit_source = Some(source.into());
         self
     }
 

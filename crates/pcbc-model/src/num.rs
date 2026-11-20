@@ -112,6 +112,15 @@ pub enum Source {
 }
 
 impl Source {
+    /// The source as a reader is shown it: `fab <profile>: <cite>`, `owner: <cite>`, or the statement's own cite.
+    pub fn text(&self) -> String {
+        match self {
+            Source::Owner { cite } => format!("owner: {cite}"),
+            Source::Fab { profile, cite } => format!("fab {profile}: {cite}"),
+            Source::Written { cite } => cite.clone().unwrap_or_default(),
+        }
+    }
+
     pub fn is_cited(&self) -> bool {
         !matches!(self, Source::Written { cite: None })
     }

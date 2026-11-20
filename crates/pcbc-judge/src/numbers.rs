@@ -32,7 +32,15 @@ pub struct Fab {
     pub via_in_pad: bool,
     /// The least angle between consecutive legs, degrees (a profile setting; the owner's 90 by default).
     pub min_bend: f64,
-    pub min_bend_source: String,
+    /// Each limit's source (`pcbc_model::Source::text`), by the field's name here.
+    pub sources: BTreeMap<&'static str, String>,
+}
+
+impl Fab {
+    /// The source of the limit named `field`.
+    pub fn source(&self, field: &str) -> String {
+        self.sources.get(field).cloned().unwrap_or_default()
+    }
 }
 
 /// One link's numbers on one layer: the least width (None: not derived, so a track must write one), and the most
@@ -138,6 +146,17 @@ pub struct Clear {
     pub why: String,
 }
 
+/// The clearance two items keep: the distance, why it stands (the derivation, the KeepAway, or the fab's floor),
+/// whether compile derived their class pair (else the verdict stays not_checked), and the source of the number (the
+/// derivation's standard, the KeepAway's citation, or the fab profile's cite).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Clearance {
+    pub mm: Nm,
+    pub why: String,
+    pub derived: bool,
+    pub source: String,
+}
+
 /// Everything the judge enforces.
 #[derive(Clone, Debug, Default)]
 pub struct Numbers {
@@ -148,7 +167,8 @@ pub struct Numbers {
     /// (class, class) → (inner, outer).
     pair: HashMap<(usize, usize), (Option<Clear>, Option<Clear>)>,
     /// (net, net), ordered → a KeepAway's mm and its requirement.
-    keep_away: HashMap<(String, String), (Nm, String)>,
+    /// Each KeepAway's pair: its clearance, its requirement and the requirement's citation.
+    keep_away: HashMap<(String, String), (Nm, String, String)>,
     pub links: Vec<LinkSpec>,
     pub paths: Vec<PathSpec>,
     pub tees: Vec<TeeSpec>,
@@ -183,11 +203,21 @@ impl Numbers {
         let Some(board) = &design.board else { return n };
         let fab = &board.fab;
         let l = &fab.limits;
-        let min_bend_source = match &fab.min_bend.source {
-            pcbc_model::Source::Owner { cite } => format!("owner: {cite}"),
-            pcbc_model::Source::Fab { profile, cite } => format!("fab {profile}: {cite}"),
-            pcbc_model::Source::Written { cite } => cite.clone().unwrap_or_default(),
-        };
+        let sources = [
+            ("track_min", &l.track_min),
+            ("clearance_min", &l.clearance_min),
+            ("pad_track", &l.pad_track_clearance),
+            ("via_hole", &l.via_hole_clearance),
+            ("pth_hole", &l.pth_hole_clearance),
+            ("npth_hole", &l.npth_hole_clearance),
+            ("via_hole_to_hole", &l.via_hole_to_hole),
+            ("pad_hole_to_hole", &l.pad_hole_to_hole),
+            ("edge", &l.edge_clearance),
+            ("min_bend", &fab.min_bend),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k, v.source.text()))
+        .collect();
         n.fab = Fab {
             track_min: nm(l.track_min.value),
             clearance_min: nm(l.clearance_min.value),
@@ -205,7 +235,7 @@ impl Numbers {
             via_diameter: nm(fab.via.diameter.value),
             via_in_pad: fab.via_fill.as_ref().is_some_and(|f| f.filled_and_capped()),
             min_bend: fab.min_bend.value,
-            min_bend_source,
+            sources,
         };
         n.copper = fab.copper_layers().into_iter().map(str::to_string).collect();
         let mut depth = 0.0;
@@ -224,9 +254,10 @@ impl Numbers {
             if let (Subject::NetToNet { victim, aggressor }, ReqBody::KeepAway { mm: Some(mm) }) = (&r.subject, &r.body) {
                 let k = order(victim, aggressor);
                 let v = nm(mm.value);
-                let e = n.keep_away.entry(k).or_insert((v, r.id.clone()));
+                let cite = r.cite.clone().unwrap_or_default();
+                let e = n.keep_away.entry(k).or_insert((v, r.id.clone(), cite.clone()));
                 if v > e.0 {
-                    *e = (v, r.id.clone());
+                    *e = (v, r.id.clone(), cite);
                 }
             }
         }
@@ -248,7 +279,7 @@ impl Numbers {
                 reach = reach.max(c.mm);
             }
         }
-        for (v, _) in n.keep_away.values() {
+        for (v, _, _) in n.keep_away.values() {
             reach = reach.max(*v);
         }
         n.reach = reach;
@@ -274,27 +305,33 @@ impl Numbers {
     }
 
     /// The clearance two nets keep on `layer` between two items, the larger of: their class pair's (compile, by the
-    /// layer's side), a KeepAway on the pair, and the fab's floor `floor` for the item kinds. Also why, and whether
-    /// compile derived the class pair (else the floor alone stands, and the verdict stays not_checked).
-    pub fn clearance(&self, a: &str, b: &str, layer: usize, floor: Nm) -> (Nm, String, bool) {
-        let mut best = (floor, "the fab's floor for these items".to_string(), false);
+    /// layer's side), a KeepAway on the pair, and the fab's floor for the item kinds, the fab limit named `floor`
+    /// (`pad_track` or `clearance_min`).
+    pub fn clearance(&self, a: &str, b: &str, layer: usize, floor: &str) -> Clearance {
+        let mut best = self.floor(floor, "the fab's floor for these items");
         if let (Some(ca), Some(cb)) = (self.class.get(a), self.class.get(b)) {
             if let Some((inner, outer)) = self.pair.get(&((*ca).min(*cb), (*ca).max(*cb))) {
                 let side = if self.outer(layer) { outer.as_ref() } else { inner.as_ref().or(outer.as_ref()) };
                 if let Some(c) = side {
-                    best.2 = true;
-                    if c.mm > best.0 {
-                        best = (c.mm, c.why.clone(), true);
+                    best.derived = true;
+                    if c.mm > best.mm {
+                        best = Clearance { mm: c.mm, why: c.why.clone(), derived: true, source: c.why.clone() };
                     }
                 }
             }
         }
-        if let Some((v, req)) = self.keep_away.get(&order(a, b)) {
-            if *v > best.0 {
-                best = (*v, req.clone(), best.2);
+        if let Some((v, req, cite)) = self.keep_away.get(&order(a, b)) {
+            if *v > best.mm {
+                best = Clearance { mm: *v, why: req.clone(), derived: best.derived, source: cite.clone() };
             }
         }
         best
+    }
+
+    /// The fab's floor `field` (`pad_track` or `clearance_min`) alone, `why` it stands.
+    pub fn floor(&self, field: &str, why: &str) -> Clearance {
+        let mm = if field == "pad_track" { self.fab.pad_track } else { self.fab.clearance_min };
+        Clearance { mm, why: why.to_string(), derived: false, source: self.fab.source(field) }
     }
 
     /// Every class pair compile derived: its two classes' nets and its inner and outer clearance.
@@ -315,7 +352,7 @@ impl Numbers {
 
     /// Every KeepAway: its two nets, its clearance and its requirement.
     pub fn keep_aways(&self) -> Vec<(String, String, Nm, String)> {
-        let mut v: Vec<(String, String, Nm, String)> = self.keep_away.iter().map(|((a, b), (mm, req))| (a.clone(), b.clone(), *mm, req.clone())).collect();
+        let mut v: Vec<(String, String, Nm, String)> = self.keep_away.iter().map(|((a, b), (mm, req, _))| (a.clone(), b.clone(), *mm, req.clone())).collect();
         v.sort();
         v
     }
@@ -501,7 +538,7 @@ pub fn finish_tees(n: &mut Numbers, centre: &dyn Fn(&str) -> Option<(Nm, Nm)>) {
             .max()
             .unwrap_or(n.fab.track_min);
         let net = n.tees[t].net.clone();
-        let (c, _, _) = n.clearance(&net, &net, 0, n.fab.clearance_min);
+        let c = n.clearance(&net, &net, 0, "clearance_min").mm;
         n.tees[t].clearance = c;
         n.tees[t].width = w;
         n.tees[t].radius = tee_radius(c, w);

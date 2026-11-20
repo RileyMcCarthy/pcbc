@@ -122,25 +122,30 @@ fn every_open_item_has_a_place_or_a_physics_line() {
     }
 }
 
-/// `every_open_item_with_a_limit_names_its_source` (§32.8): on every corpus board under each physics file, an open
-/// item whose numbers hold a limit names where the limit comes from: the requirement's citation for a verdict, the part
-/// entry's `ratings_source` for a rating.
+/// `every_open_item_with_a_limit_names_its_source` (§32.8): on every corpus board under each physics file, every open
+/// item held to a number has a limit, and the limit names where it comes from: the requirement's citation for a
+/// verdict, the part entry's `ratings_source` for a rating, the fab profile's cite for a fab limit (`judge.sliver`'s
+/// clearance), the owner's decision (`judge.tee`'s span), a derivation's standard. A fact held to a number is one whose
+/// numbers carry `required`, or a rating's.
 #[test]
 fn every_open_item_with_a_limit_names_its_source() {
-    let mut named = (0, 0);
+    let mut named: BTreeMap<String, usize> = BTreeMap::new();
     for (name, v) in all() {
         for o in v.doc["open"].as_array().unwrap() {
-            let Some(l) = o["numbers"].get("limit").filter(|l| !l.is_null()) else { continue };
+            let held = o["kind"] == "verdict" || o["numbers"].get("required").is_some() || o["code"].as_str().is_some_and(|c| c.starts_with("part.rating"));
+            let limit = o["numbers"].get("limit").filter(|l| !l.is_null());
+            if !held || (o["kind"] == "verdict" && limit.is_none()) {
+                continue;
+            }
+            let l = limit.unwrap_or_else(|| panic!("{name}: held to a number with no limit: {o}"));
             let source = l["source"].as_str().unwrap_or_else(|| panic!("{name}: a limit with no source: {o}"));
             assert!(!source.is_empty(), "{name}: {o}");
-            if o["kind"] == "verdict" {
-                named.0 += 1;
-            } else {
-                named.1 += 1;
-            }
+            *named.entry(o["code"].as_str().unwrap_or("verdict").to_string()).or_default() += 1;
         }
     }
-    assert!(named.0 > 20 && named.1 > 0, "{named:?}");
+    for code in ["verdict", "judge.sliver", "judge.tee"] {
+        assert!(named.get(code).copied().unwrap_or(0) > 0, "{code}: {named:?}");
+    }
 }
 
 /// The group an open item stands in (§25.11's order): the spec and project, the board's own findings, the

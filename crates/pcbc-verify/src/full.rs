@@ -322,9 +322,9 @@ pub fn local_clearances(n: &Numbers, k: &KicadBoard) -> Vec<Fact> {
             if let Some(net) = net {
                 for l in k.copper_of(&p.geom.layers).iter().filter_map(|c| n.layer(c)) {
                     for other in k.nets.iter().filter(|m| !m.is_empty() && m.as_str() != net) {
-                        let (c, why, _) = n.clearance(net, other, l, n.fab.pad_track);
-                        if c > compiled.0 {
-                            compiled = (c, why, other.clone());
+                        let c = n.clearance(net, other, l, "pad_track");
+                        if c.mm > compiled.0 {
+                            compiled = (c.mm, c.why, other.clone());
                         }
                     }
                 }

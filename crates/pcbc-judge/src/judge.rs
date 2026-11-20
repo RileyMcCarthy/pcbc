@@ -10,7 +10,7 @@
 
 use crate::board::Board;
 use crate::links::{self, Graph};
-use crate::numbers::{finish_tees, Numbers};
+use crate::numbers::{finish_tees, Clearance, Numbers};
 use crate::scene::{resolve, Copper, HoleKind, Item, ItemId, Links, RArc, RTrack, RVia, Scene, What};
 use crate::topology::{self, NetResult};
 use pcbc_geom::exact::runs_inside;
@@ -289,6 +289,7 @@ impl Judge {
                     )
                     .number("measured", q_mm(gap))
                     .number("required", q_mm(c as f64))
+                    .limit_source(self.numbers.fab.source("edge"))
                 } else {
                     Fact::error(
                         "judge.edge",
@@ -299,6 +300,7 @@ impl Judge {
                         ),
                     )
                     .number("required", q_mm(c as f64))
+                    .limit_source(self.numbers.fab.source("edge"))
                 };
                 found.push(("judge.edge", self.on(f, &[id])));
             }
@@ -428,11 +430,12 @@ impl Judge {
                     t.id,
                     mm_text(v.0),
                     mm_text(v.1),
-                    self.numbers.fab.min_bend_source
+                    self.numbers.fab.source("min_bend")
                 ),
             )
             .number("measured", deg(angle))
-            .number("required", deg(min));
+            .number("required", deg(min))
+            .limit_source(self.numbers.fab.source("min_bend"));
             let f = self.on(f, &[a, b]);
             self.pair.insert(("judge.bend", a, b), f);
         }
@@ -471,24 +474,24 @@ impl Judge {
         let lower = if x.exact && y.exact { "" } else { " (a lower bound: a pad's copper is drawn as a superset)" };
         if !same && x.has_copper() && y.has_copper() && common != 0 {
             // Copper to another net's copper, on each layer both are on.
-            let floor = if pad { n.fab.pad_track } else { n.fab.clearance_min };
-            let mut worst: Option<(f64, Nm, String, usize)> = None;
+            let floor = if pad { "pad_track" } else { "clearance_min" };
+            let mut worst: Option<(f64, Clearance, usize)> = None;
             for l in 0..n.copper.len() {
                 if common & (1 << l) == 0 {
                     continue;
                 }
-                let (c, why, _) = match (&x.net, &y.net) {
+                let k = match (&x.net, &y.net) {
                     (Some(p), Some(q)) => n.clearance(p, q, l, floor),
-                    _ => (floor, "the fab's floor for these items (a pad on no net)".to_string(), false),
+                    _ => n.floor(floor, "the fab's floor for these items (a pad on no net)"),
                 };
-                if x.closer(y, c) {
+                if x.closer(y, k.mm) {
                     let g = x.gap(y);
-                    if worst.as_ref().is_none_or(|w| g - (c as f64) < w.0 - (w.1 as f64)) {
-                        worst = Some((g, c, why, l));
+                    if worst.as_ref().is_none_or(|w| g - (k.mm as f64) < w.0 - (w.1.mm as f64)) {
+                        worst = Some((g, k, l));
                     }
                 }
             }
-            if let Some((g, c, why, l)) = worst {
+            if let Some((g, Clearance { mm: c, why, source, .. }, l)) = worst {
                 let f = Fact::error(
                     "judge.clearance",
                     format!(
@@ -503,7 +506,8 @@ impl Judge {
                     ),
                 )
                 .number("measured", q_mm(g))
-                .number("required", q_mm(c as f64));
+                .number("required", q_mm(c as f64))
+                .limit_source(source);
                 out.push(("judge.clearance", self.on(f, &[a, b])));
             }
         }
@@ -519,10 +523,10 @@ impl Judge {
             {
                 continue;
             }
-            let c = match h.kind {
-                HoleKind::Via => n.fab.via_hole,
-                HoleKind::Pth => n.fab.pth_hole,
-                HoleKind::Npth => n.fab.npth_hole,
+            let (c, field) = match h.kind {
+                HoleKind::Via => (n.fab.via_hole, "via_hole"),
+                HoleKind::Pth => (n.fab.pth_hole, "pth_hole"),
+                HoleKind::Npth => (n.fab.npth_hole, "npth_hole"),
             };
             if cu.closer_than(&h.shape, c) {
                 let g = cu.gap_to(&h.shape);
@@ -537,13 +541,18 @@ impl Judge {
                     ),
                 )
                 .number("measured", q_mm(g))
-                .number("required", q_mm(c as f64));
+                .number("required", q_mm(c as f64))
+                .limit_source(n.fab.source(field));
                 out.push(("judge.hole", self.on(f, &[hid, cid])));
             }
         }
         // Hole to hole, any net.
         if let (Some(p), Some(q)) = (&x.hole, &y.hole) {
-            let c = if p.kind == HoleKind::Via && q.kind == HoleKind::Via { n.fab.via_hole_to_hole } else { n.fab.pad_hole_to_hole };
+            let (c, field) = if p.kind == HoleKind::Via && q.kind == HoleKind::Via {
+                (n.fab.via_hole_to_hole, "via_hole_to_hole")
+            } else {
+                (n.fab.pad_hole_to_hole, "pad_hole_to_hole")
+            };
             if p.shape.gap_cmp(&q.shape, c) == Ordering::Less {
                 let g = p.shape.gap(&q.shape);
                 let f = Fact::error(
@@ -557,7 +566,8 @@ impl Judge {
                     ),
                 )
                 .number("measured", q_mm(g))
-                .number("required", q_mm(c as f64));
+                .number("required", q_mm(c as f64))
+                .limit_source(n.fab.source(field));
                 out.push(("judge.hole_to_hole", self.on(f, &[a, b])));
             }
         }

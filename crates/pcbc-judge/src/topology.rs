@@ -487,6 +487,9 @@ fn tees(j: &Judge, net: &Net<'_>, facts: &mut Vec<Fact>) -> BTreeMap<usize, Regi
     out
 }
 
+/// The source of the tee's span rule.
+pub const TEE_SPAN_SOURCE: &str = "owner, 2026-10-18 (docs/rust-architecture.md §25.6): the tee point stands within the station's span of every pad";
+
 /// The tee point stands within the station's span of every pad's centre (owner, 2026-10-18).
 fn span(j: &Judge, t: &crate::numbers::TeeSpec, p: (Nm, Nm), facts: &mut Vec<Fact>) {
     for pad in &t.pads {
@@ -508,6 +511,7 @@ fn span(j: &Judge, t: &crate::numbers::TeeSpec, p: (Nm, Nm), facts: &mut Vec<Fac
                         )
                         .number("measured", q_mm(d / 1e6))
                         .number("required", q_mm(mm(t.span)))
+                        .limit_source(TEE_SPAN_SOURCE)
                         .items([t.station.clone(), pad.clone()]),
                     );
             }
@@ -812,7 +816,8 @@ pub fn judge(j: &Judge, net_name: &str, g: &Graph, inferred: Option<&Attribution
                 .at(Some(tr.at.clone()))
                 .items([tr.id.clone()])
                 .number("measured", q_mm(mm(tr.width)))
-                .number("required", q_mm(mm(n.fab.track_min))),
+                .number("required", q_mm(mm(n.fab.track_min)))
+                .limit_source(n.fab.source("track_min")),
             );
         }
     }
@@ -1198,6 +1203,7 @@ fn slivers(j: &Judge, net: &Net<'_>, facts: &mut Vec<Fact>) {
                 )
                 .number("measured", q_mm(g / 1e6))
                 .number("required", q_mm(mm(c)))
+                .limit_source(j.numbers.fab.source("clearance_min"))
                 .items([j.scene.name(x), j.scene.name(y)]);
                 let lines: Vec<pcbc_model::Span> = [x, y].iter().filter_map(|i| j.scene.line(*i).map(|l| l.1)).collect();
                 if let Some(first) = lines.first() {

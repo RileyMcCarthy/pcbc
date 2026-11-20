@@ -39,14 +39,24 @@ struct Project {
 
 impl Project {
     fn given(stem: &'static str) -> Project {
+        Project::of(stem, &corpus().join(format!("given/{stem}")), &root().join(format!("tests/fixtures/circuit/corpus/given-{stem}.net")))
+    }
+
+    /// A circuit fixture's project (`tests/fixtures/circuit/<name>/`, its project `fx`) with its recorded export.
+    fn fixture(name: &str) -> Project {
+        let at = root().join("tests/fixtures/circuit").join(name);
+        Project::of("fx", &at, &at.join("kicad.net"))
+    }
+
+    /// The project `stem` copied from `from`, the stand-in kicad-cli answering with `answer`.
+    fn of(stem: &'static str, from: &Path, answer: &Path) -> Project {
         let base = std::env::temp_dir().join(format!("pcbc-cli-project-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
         let _ = std::fs::remove_dir_all(&base);
         let (dir, tools) = (base.join(stem), base.join("tools"));
         std::fs::create_dir_all(&dir).unwrap();
         for ext in ["kicad_pro", "kicad_sch"] {
-            std::fs::copy(corpus().join(format!("given/{stem}/{stem}.{ext}")), dir.join(format!("{stem}.{ext}"))).unwrap();
+            std::fs::copy(from.join(format!("{stem}.{ext}")), dir.join(format!("{stem}.{ext}"))).unwrap();
         }
-        let answer = root().join(format!("tests/fixtures/circuit/corpus/given-{stem}.net"));
         let calls = tools.join("calls");
         let script = format!(
             "#!/bin/sh\necho call >> '{}'\nwhile [ $# -gt 0 ]; do if [ \"$1\" = -o ]; then out=$2; fi; shift; done\ncat '{}' > \"$out\"\n",
@@ -180,7 +190,8 @@ fn init_refuses_an_existing_file() {
 }
 
 /// `--fab NAME` loads the standard library's profile by name, so the fab is no gap; a name the library lacks is a
-/// usage error naming the profiles it has; `--fab FILE:SYMBOL` loads a profile of the project's own.
+/// usage error naming the profiles it has; `--fab FILE:SYMBOL` loads a profile of the project's own, and one that is no
+/// file and name is a usage error.
 #[test]
 fn init_names_a_fab_profile() {
     let p = Project::given("buck").with_parts();
@@ -196,6 +207,15 @@ fn init_names_a_fab_profile() {
     assert_eq!((code, out.as_str()), (2, ""));
     assert!(err.contains("\"jlcpcb_9l\" is no fab profile") && err.contains("jlcpcb_2l_1oz"), "{err}");
     assert!(!p.physics().exists());
+
+    // FILE:SYMBOL is written as code, so it must name a file and a name a physics file can load: a SYMBOL that is
+    // empty, a number, two words or a keyword, or an empty FILE, is a usage error and nothing is written.
+    for bad in ["x.star:", "x.star:1.5", "a b:c d", "x.star:if", ":h2h_2026_11"] {
+        let (code, out, err) = p.run(&["spec", "init", p.dir.to_str().unwrap(), "--fab", bad]);
+        assert_eq!((code, out.as_str()), (2, ""), "{bad}: {err}");
+        assert!(err.contains("--fab FILE:SYMBOL"), "{bad}: {err}");
+        assert!(!p.physics().exists(), "{bad}");
+    }
 
     std::fs::copy(corpus().join("h2h_2026_11.star"), p.dir.join("h2h_2026_11.star")).unwrap();
     let (code, _) = p.json(&["spec", "init"], &["--fab", "h2h_2026_11.star:h2h_2026_11"]);
@@ -220,6 +240,52 @@ fn a_physics_file_that_cannot_be_written_is_a_fact() {
     assert_eq!(codes(&doc, "error"), ["stage.write"], "{doc:#}");
     assert_eq!(doc["written"], false);
     assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
+}
+
+/// A write that fails partway leaves nothing behind: with the file size limited to one block (and the signal that
+/// limit raises ignored, so the write returns its error), init's file is cut short; `stage.write` names it, and neither
+/// the physics file nor the file it was being written into is left. The circuit is cached first, so only init writes.
+#[test]
+fn a_write_that_fails_partway_leaves_nothing() {
+    let p = Project::given("buck");
+    let (code, check) = p.json(&["check"], &[]);
+    assert_eq!((code, codes(&check, "error")), (1, vec!["load.read".to_string()]));
+    let files = || {
+        let mut v: Vec<_> = std::fs::read_dir(&p.dir).unwrap().flatten().map(|e| e.file_name()).collect();
+        v.sort();
+        v
+    };
+    let before = files();
+    let script = format!("trap '' XFSZ; ulimit -f 1; exec '{}' spec init '{}' --json", env!("CARGO_BIN_EXE_pcbc"), p.dir.display());
+    let out = Command::new("/bin/sh").args(["-c", &script]).env("PCBC_KICAD_CLI", p.tools.join("MacOS/kicad-cli")).output().unwrap();
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stderr)));
+    assert_eq!(out.status.code(), Some(1), "{doc:#}");
+    assert_eq!(codes(&doc, "error"), ["stage.write"], "{doc:#}");
+    assert!(messages(&doc, "stage.write")[0].contains("File too large"), "{doc:#}");
+    assert_eq!(doc["written"], false);
+    assert_eq!(files(), before);
+    // Unlimited, the same file is longer than the limit's block, so the limit cut it short.
+    assert_eq!(p.json(&["spec", "init"], &[]).0, 0);
+    assert!(std::fs::metadata(p.physics()).unwrap().len() > 1024);
+}
+
+/// A circuit KiCad's export gives with an error is no circuit to accept: spec init and spec record write no record
+/// of it, and say why by the sheet's own facts (`duplicate_reference`: two symbols both R1, `sch.duplicate_reference`).
+/// A file already there is left as it was.
+#[test]
+fn a_circuit_with_errors_is_not_recorded() {
+    let p = Project::fixture("duplicate_reference");
+    let (code, init) = p.json(&["spec", "init"], &[]);
+    assert_eq!(code, 1);
+    assert_eq!(codes(&init, "error"), ["sch.duplicate_reference"], "{init:#}");
+    assert_ne!(init["written"], true);
+    assert!(!p.physics().exists());
+    std::fs::write(p.physics(), "Ground(\"GND\")\n").unwrap();
+    let (code, record) = p.json(&["spec", "record"], &[]);
+    assert_eq!(code, 1);
+    assert_eq!(codes(&record, "error"), ["sch.duplicate_reference"], "{record:#}");
+    assert_ne!(record["written"], true);
+    assert_eq!(std::fs::read_to_string(p.physics()).unwrap(), "Ground(\"GND\")\n");
 }
 
 /// The record follows a circuit change only by `spec record` (§32.5): the gate's physics recorded against the h2h
@@ -276,6 +342,29 @@ fn spec_record_appends_or_refuses() {
     assert_eq!(std::fs::read_to_string(p.physics()).unwrap(), "Netlist(");
 }
 
+/// A physics file that stops loading after its record is a prefix of itself: check compares no record (`record`
+/// null, said so in the text) and reports only what stopped it, though the record it read differs from the sheet (EN
+/// dropped from it); `spec record` on the same file absorbs that difference.
+#[test]
+fn check_compares_no_record_of_a_file_that_stops() {
+    let p = Project::given("buck").with_parts();
+    assert_eq!(p.json(&["spec", "init"], &[]).0, 0);
+    let text = std::fs::read_to_string(p.physics()).unwrap();
+    let en = "        \"EN\": [\"R_EN.2\", \"R_EN_BOT.1\", \"U1.5\"],\n";
+    assert!(text.contains(en), "{text}");
+    std::fs::write(p.physics(), format!("{}fail(\"stop\")\n", text.replace(en, ""))).unwrap();
+    let (code, check) = p.json(&["check"], &[]);
+    assert_eq!(code, 1);
+    let errors: Vec<String> = codes(&check, "error").into_iter().filter(|c| c != "spec.gap").collect();
+    assert_eq!(errors, ["load.eval"], "the gaps it read before the stop, and the stop: {:#?}", check["facts"]);
+    assert_eq!(check["circuit"]["record"], serde_json::Value::Null);
+    let (_, out, _) = p.run(&["check", p.dir.to_str().unwrap()]);
+    assert!(out.lines().last().unwrap().contains("; record not compared (the physics file stops loading); "), "{out}");
+    let (_, record) = p.json(&["spec", "record"], &[]);
+    let absorbed: Vec<&str> = record["absorbed"].as_array().unwrap().iter().map(|f| f["message"].as_str().unwrap()).collect();
+    assert_eq!(absorbed, ["net EN is new on the sheet: R_EN.2, R_EN_BOT.1, U1.5"]);
+}
+
 /// The twins of check's CLI tests on a project: the gate's physics on its own circuit is ok (exit 0, no error), every
 /// fact has one shape, the requirements carry their sources, the stamp names every file read (the sheet, the physics
 /// file and what it loads, the parts) and KiCad, and two runs print the same document.
@@ -286,7 +375,9 @@ fn check_on_a_project_speaks_as_check_does() {
     assert_eq!(code, 0, "{:#?}", doc["facts"]);
     assert_eq!(doc["ok"], true);
     assert!(codes(&doc, "error").is_empty());
-    assert_eq!(doc["summary"]["instances"], 13);
+    assert_eq!((doc["summary"]["entries"].as_u64(), doc["summary"]["instances"].as_u64()), (Some(22), Some(13)));
+    assert!(doc["summary"].get("parts").is_none(), "the summary counts the library's entries, the circuit the sheet's parts");
+    assert_eq!(doc["circuit"]["parts"], 13);
     for f in doc["facts"].as_array().unwrap() {
         for key in ["code", "severity", "subject", "req", "at", "trace", "message", "numbers", "items", "related", "places"] {
             assert!(f.get(key).is_some(), "{key} missing from {f}");
@@ -317,7 +408,7 @@ fn check_on_a_project_speaks_as_check_does() {
     // The text speaks the same facts.
     let (code, text, _) = p.run(&["check", p.dir.to_str().unwrap()]);
     assert_eq!(code, 0);
-    assert!(text.lines().last().unwrap().starts_with("ok: 22 part(s), 13 instance(s), 7 net(s), "), "{text}");
+    assert!(text.lines().last().unwrap().starts_with("ok: 22 library entries, 13 instance(s), 7 net(s), "), "{text}");
 }
 
 /// `--physics F` names another physics file, the library beside it; with a board.star it is a usage error.

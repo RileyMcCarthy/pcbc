@@ -2,7 +2,8 @@
 //! writes the first physics file from the sheet, `spec record` rewrites its record, and `check` holds the project to
 //! it. Each takes the project (a directory holding one `.kicad_pro`, or the `.kicad_pro`); none needs a board. The
 //! physics file is `<stem>.physics.star` beside the project file unless `--physics` names another, and the part library
-//! is the `components/` beside the physics file. The circuit is KiCad's export of the sheets (`pcbc_ext::circuit`).
+//! is the `components/` beside the physics file. The circuit is KiCad's export of the sheets (`pcbc_ext::circuit`);
+//! one the export gives with an error is no circuit to accept, so neither `spec` command writes a record of it.
 
 use crate::{print_facts, print_json, print_verdicts, BUILD, VERSION};
 use pcbc_check::init::{Fab, Init};
@@ -72,10 +73,16 @@ fn stopped(schema: &str, command: &str, facts: Vec<Fact>, json: bool) -> ExitCod
 }
 
 /// `--fab NAME | FILE:SYMBOL` as the profile `Board(fab=)` names: a NAME is a fab profile of pcbc's standard library;
-/// `FILE:SYMBOL` loads SYMBOL from FILE as written. None is GAP. Err is the usage error: a NAME the library lacks.
+/// `FILE:SYMBOL` loads SYMBOL from FILE as written. None is GAP. Err is the usage error: a NAME the library lacks, or a
+/// FILE:SYMBOL that is no file and name, since init writes SYMBOL as code.
 fn fab_of(arg: Option<&str>) -> Result<Fab, String> {
     let Some(arg) = arg else { return Ok(Fab::Gap) };
     if let Some((file, symbol)) = arg.rsplit_once(':') {
+        if file.is_empty() || !loadable_name(symbol) {
+            return Err(format!(
+                "--fab FILE:SYMBOL: {arg:?} is no file and name: SYMBOL is the name the file binds the profile to (a letter or _, then letters, digits or _; no Starlark keyword)"
+            ));
+        }
         return Ok(Fab::Profile { file: file.to_string(), symbol: symbol.to_string() });
     }
     let mut profiles = Vec::new();
@@ -94,14 +101,22 @@ fn fab_of(arg: Option<&str>) -> Result<Fab, String> {
     ))
 }
 
+/// Whether `name` is a name a physics file can `load` and then use: an identifier, and one Starlark's parser reads as
+/// a name where a value stands (so no keyword).
+fn loadable_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && pcbc_lang::edit::calls("--fab", &format!("Board(fab = {name})\n"), "Board").is_ok()
+}
+
 /// The physics file written whole: a file beside it, then linked (`new`: never over a file that exists, which is
 /// `spec.exists`) or renamed over it, so no reader sees half of one.
 fn write_physics(path: &Path, text: &str, new: bool) -> Result<(), Box<Fact>> {
     let shown = path.display();
     let not_written = |e: std::io::Error| Box::new(Fact::error("stage.write", format!("{shown} is not written: {e}")));
     let part = path.with_extension(format!("star.{}", std::process::id()));
-    std::fs::write(&part, text).map_err(not_written)?;
-    let put = if new { std::fs::hard_link(&part, path) } else { std::fs::rename(&part, path) };
+    let put = std::fs::write(&part, text).and_then(|()| if new { std::fs::hard_link(&part, path) } else { std::fs::rename(&part, path) });
     let _ = std::fs::remove_file(&part);
     put.map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { exists(path) } else { not_written(e) })
 }
@@ -117,7 +132,7 @@ fn exists(path: &Path) -> Box<Fact> {
 }
 
 /// `pcbc spec init`: the first physics file, from the circuit and the part library (§32.4). Each net's classification
-/// and its evidence is printed, never written into the file.
+/// and its evidence is printed, never written into the file. A circuit with an error stops it, nothing written.
 pub fn spec_init(at: &Path, physics: Option<&Path>, fab: Option<&str>, json: bool) -> ExitCode {
     let fab = match fab_of(fab) {
         Ok(f) => f,
@@ -143,6 +158,9 @@ pub fn spec_init(at: &Path, physics: Option<&Path>, fab: Option<&str>, json: boo
         }
     };
     facts.extend(read.circuit.facts.iter().cloned());
+    if errors(&read.circuit.facts) > 0 {
+        return stopped(SPEC_SCHEMA, "init", facts, json);
+    }
     let library = library(&opened.physics);
     facts.extend(library.facts.iter().cloned());
     let Init { text, nets } = pcbc_check::init::init(&read.circuit, &library, &fab);
@@ -182,7 +200,7 @@ pub fn spec_init(at: &Path, physics: Option<&Path>, fab: Option<&str>, json: boo
 
 /// `pcbc spec record`: the physics file's `Netlist(…)` rewritten from the sheet, or appended when it has none; every
 /// other byte kept (§32.5). The differences the new record absorbs are printed: they are what the sheet changed since
-/// the record was last written.
+/// the record was last written. A circuit with an error stops it, the file as it was.
 pub fn spec_record(at: &Path, physics: Option<&Path>, json: bool) -> ExitCode {
     let opened = match open(at, physics) {
         Ok(o) => o,
@@ -205,6 +223,9 @@ pub fn spec_record(at: &Path, physics: Option<&Path>, json: bool) -> ExitCode {
         }
     };
     facts.extend(read.circuit.facts.iter().cloned());
+    if errors(&read.circuit.facts) > 0 {
+        return stopped(SPEC_SCHEMA, "record", facts, json);
+    }
     let record = pcbc_check::record::text(&pcbc_check::record::of(&read.circuit));
     let (new, put) = match pcbc_lang::edit::put_call(&name, &text, "Netlist", &record) {
         Ok(x) => x,
@@ -305,13 +326,7 @@ pub fn check(at: &Path, physics: Option<&Path>, json: bool) -> ExitCode {
     reads.extend(design.reads.iter().map(|(k, v)| (k.clone(), v.clone())));
     let stamp = Stamp::new("check", VERSION, BUILD, &reads, BTreeMap::new(), BTreeMap::new())
         .with_tools(BTreeMap::from([("kicad-cli".to_string(), read.circuit.kicad.clone())]));
-    let drift = report.facts.iter().any(|f| f.code == "spec.netlist_changed" || f.code == "spec.net_renamed");
-    let record = match (&loaded.record, loaded.stopped) {
-        (Some(_), _) if drift => Some("changed"),
-        (Some(_), _) => Some("equal"),
-        (None, false) => Some("absent"),
-        (None, true) => None,
-    };
+    let record = pcbc_check::record::status(&loaded, &report.facts);
     if json {
         print_json(&serde_json::json!({
             "schema": CHECK_SCHEMA,
@@ -326,7 +341,15 @@ pub fn check(at: &Path, physics: Option<&Path>, json: bool) -> ExitCode {
                 "kicad": read.circuit.kicad,
                 "cached": read.cached,
             },
-            "summary": report.summary,
+            "summary": {
+                "entries": report.summary.parts,
+                "instances": report.summary.instances,
+                "nets": report.summary.nets,
+                "requirements": report.summary.requirements,
+                "errors": report.summary.errors,
+                "warnings": report.summary.warnings,
+                "notes": report.summary.notes,
+            },
             "facts": report.facts,
             "verdicts": report.verdicts,
             "requirements": design.spec,
@@ -338,13 +361,14 @@ pub fn check(at: &Path, physics: Option<&Path>, json: bool) -> ExitCode {
         print_verdicts(&report.verdicts);
         let s = &report.summary;
         println!(
-            "{}: {} part(s), {} instance(s), {} net(s), {} requirement(s); record {}; {} error(s), {} warning(s), {} note(s); stamp {}",
+            "{}: {} library entr{}, {} instance(s), {} net(s), {} requirement(s); record {}; {} error(s), {} warning(s), {} note(s); stamp {}",
             if report.ok { "ok" } else { "failed" },
             s.parts,
+            if s.parts == 1 { "y" } else { "ies" },
             s.instances,
             s.nets,
             s.requirements,
-            record.unwrap_or("not compared (the physics file stops before it)"),
+            record.map_or("not compared (the physics file stops loading)", pcbc_check::record::Status::word),
             s.errors,
             s.warnings,
             s.notes,

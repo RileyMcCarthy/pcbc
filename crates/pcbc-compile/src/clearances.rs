@@ -170,7 +170,7 @@ pub(crate) fn derive(design: &Design, stack: &Stack, v: &Voltages, facts: &mut V
                         if c.range.is_none() {
                             for n in &c.nets {
                                 // A rail's GAP tolerance owes its bound, and every bound that reads it.
-                                let m = v.owed.get(n).cloned().unwrap_or_else(|| format!("NetReq(\"{n}\", volts=)"));
+                                let m = v.owed.get(n).cloned().unwrap_or_else(|| format!("{}(\"{n}\", volts=)", v.net_statement()));
                                 if !missing.contains(&m) {
                                     missing.push(m);
                                 }

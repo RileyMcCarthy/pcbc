@@ -32,7 +32,7 @@ pub fn assemble(circuit: &Circuit, physics: &Physics, library: &Library) -> Desi
     facts.extend(physics.facts.iter().cloned());
     facts.extend(library.facts.iter().cloned());
     if physics.stopped {
-        return Design { source: physics.file.clone(), load_facts: facts, stopped: true, ..Design::default() };
+        return Design { source: physics.file.clone(), load_facts: facts, stopped: true, sheet: true, ..Design::default() };
     }
     let sheet = Sheet::of(circuit);
     let mut entries: BTreeMap<&str, &PartDef> = BTreeMap::new();
@@ -99,6 +99,7 @@ pub fn assemble(circuit: &Circuit, physics: &Physics, library: &Library) -> Desi
         reads,
         load_facts: facts,
         stopped: physics.stopped,
+        sheet: true,
     }
 }
 

@@ -208,12 +208,12 @@ pub(crate) fn check(design: &Design, v: &Voltages, paths: &[CompiledPath], facts
                     Outcome::missing(&[], "a pin of the part is not bound"),
                 ),
             };
-            let missing = "NetReq(volts=), or tol_pct= on a divider's resistors";
+            let missing = format!("{}(volts=), or tol_pct= on a divider's resistors", design.net_statement());
             if let Some(lim) = &ratings.volts_max {
                 push(
                     "volts_max".into(),
                     lim,
-                    judged(sure.clone(), bound.clone(), lim.value, missing),
+                    judged(sure.clone(), bound.clone(), lim.value, &missing),
                     |m| Fact::error("part.rating_volts", m),
                     "the voltage across it",
                 );
@@ -255,7 +255,7 @@ pub(crate) fn check(design: &Design, v: &Voltages, paths: &[CompiledPath], facts
                         Outcome::missing(&[], "the power a part dissipates is derived for a resistor of non-zero value")
                     }
                 };
-                let value = judged(power(&sure, 1.0), power(&bound, -1.0), w.value, missing);
+                let value = judged(power(&sure, 1.0), power(&bound, -1.0), w.value, &missing);
                 push("watts_max".into(), w, value, |m| Fact::error("part.rating_watts", m), "the power it dissipates");
             }
             if let Some(a) = &ratings.amps_max {
@@ -288,7 +288,7 @@ pub(crate) fn check(design: &Design, v: &Voltages, paths: &[CompiledPath], facts
                     ratings.pin_volts_max.iter().find(|(p, _)| p == pin).map(|(_, n)| n).or(ratings.volts_max.as_ref());
                 let Some(limit) = limit else { continue };
                 let (sure, bound) = at_pin(v, idx, net);
-                let value = judged(sure, bound, limit.value, &format!("NetReq(\"{net}\", volts=)"));
+                let value = judged(sure, bound, limit.value, &format!("{}(\"{net}\", volts=)", design.net_statement()));
                 let rating = if ratings.pin_volts_max.iter().any(|(p, _)| p == pin) {
                     format!("pin_volts_max[{pin}]")
                 } else {

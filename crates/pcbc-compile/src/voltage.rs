@@ -319,7 +319,7 @@ fn fixed_nets(design: &Design, merged: &[Requirement]) -> BTreeMap<String, Fixed
                         Fixed {
                             level: Level::exact(Range { lo: v.value.min(0.0), hi: v.value.max(0.0) }),
                             basis: VoltageBasis::Declared,
-                            how: format!("NetReq(volts={}) written on the net", v.value),
+                            how: format!("{}(volts={}) written on the net", design.net_statement(), v.value),
                             inputs: vec![Input::new("volts", v.value, Unit::V, cite(r))],
                         },
                     );
@@ -686,7 +686,8 @@ impl<'a> Voltages<'a> {
             match design.net(net).map(|n| n.kind) {
                 Some(NetKind::Power) => poison.push(format!("{net} is a Power() with no Rail(nominal=, tol_pct=)")),
                 Some(NetKind::Switch) => poison.push(format!(
-                    "{net} is declared kind=\"switch\": a switch node swings past its DC levels, so its peak is NetReq(\"{net}\", volts=)'s"
+                    "{net} is declared kind=\"switch\": a switch node swings past its DC levels, so its peak is {}(\"{net}\", volts=)'s",
+                    self.design.net_statement()
                 )),
                 _ => {}
             }
@@ -783,8 +784,9 @@ impl<'a> Voltages<'a> {
         }
         if sources.is_empty() {
             return Group::Unknown(vec![format!(
-                "nothing drives {}: no Rail, no NetReq(volts=), no part with a supply on it, and no part that conducts DC to a net with a voltage",
-                members.join(", ")
+                "nothing drives {}: no Rail, no {}(volts=), no part with a supply on it, and no part that conducts DC to a net with a voltage",
+                members.join(", "),
+                self.design.net_statement()
             )]);
         }
         because.sort();
@@ -927,7 +929,7 @@ impl<'a> Voltages<'a> {
     /// The voltage between two nets.
     pub(crate) fn between(&self, a: &str, b: &str) -> Between {
         let need = |n: &str, why: String| Between::NotKnown {
-            missing: vec![format!("NetReq(\"{n}\", volts=)")],
+            missing: vec![format!("{}(\"{n}\", volts=)", self.design.net_statement())],
             reason: format!("{n}'s voltage is not known: {why}"),
         };
         let (ra, _) = match self.view(a, None) {
@@ -1005,6 +1007,11 @@ impl<'a> Voltages<'a> {
     }
 
     /// The ground domain a net is measured from, by name.
+    /// The statement that writes a net's `volts=` (`Design::net_statement`).
+    pub(crate) fn net_statement(&self) -> &'static str {
+        self.design.net_statement()
+    }
+
     pub(crate) fn ground(&self, net: &str) -> Option<&str> {
         self.domain.get(net).copied().flatten().and_then(|d| self.domain_names.get(d)).map(String::as_str)
     }
@@ -1108,8 +1115,9 @@ impl<'a> Voltages<'a> {
                 Fact::error(
                     "net.volts_not_derived",
                     format!(
-                        "{} net(s) have no voltage, so no clearance to them is derived and the build stops; each needs NetReq(volts=): {}",
+                        "{} net(s) have no voltage, so no clearance to them is derived and the build stops; each needs {}(volts=): {}",
                         unknown.len(),
+                        self.design.net_statement(),
                         unknown.iter().map(|(n, w)| format!("{n} ({w})")).collect::<Vec<_>>().join("; ")
                     ),
                 )

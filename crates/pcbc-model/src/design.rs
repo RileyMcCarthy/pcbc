@@ -163,9 +163,22 @@ pub struct Design {
     /// Evaluation stopped before the end of the board file: the design is a prefix of the board, so only what stopped
     /// it (and what was recorded before) is reported.
     pub stopped: bool,
+    /// The design is a physics file's on a sheet (`pcbc_check::assemble`), not a board.star file's.
+    #[serde(default)]
+    pub sheet: bool,
 }
 
 impl Design {
+    /// The statement that writes a net's fields (its `volts=`, `rise_ps=`, …), as a fact names it: a physics file's
+    /// `Net`, a board.star file's `NetReq`.
+    pub fn net_statement(&self) -> &'static str {
+        if self.sheet {
+            "Net"
+        } else {
+            "NetReq"
+        }
+    }
+
     pub fn net(&self, name: &str) -> Option<&Net> {
         self.nets.iter().find(|n| n.name == name)
     }

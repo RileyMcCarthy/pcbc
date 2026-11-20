@@ -259,7 +259,7 @@ fn field_lock(row: &Row, text: &str, field: &pcbc_lang::table::Field) -> Option<
 }
 
 /// The last verify record of the project under this physics file (§34.3.3's verdict column): of the plugin's live
-/// records (`LIVE_DIR`) and the model's saved ones (`RECORD_DIR`), fast or full, the one written last that is a
+/// records (`LIVE_RECORD_DIR`) and the model's saved ones (`RECORD_DIR`), fast or full, the one written last that is a
 /// `pcbc.verify/2` record of the physics file's name; with where it came from, and whether it judged another closure.
 struct Judged {
     doc: serde_json::Value,
@@ -272,7 +272,7 @@ fn last_record(read: &Read) -> Option<Judged> {
     let dir = &read.opened.project.dir;
     let name = read.opened.physics.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut found: Vec<(std::time::SystemTime, Judged)> = Vec::new();
-    for (sub, record) in [(pcbc_verify::record::LIVE_DIR, "live"), (pcbc_verify::record::RECORD_DIR, "saved")] {
+    for (sub, record) in [(pcbc_verify::record::LIVE_RECORD_DIR, "live"), (pcbc_verify::record::RECORD_DIR, "saved")] {
         for mode in ["fast", "full"] {
             let file = format!("{sub}/{mode}.json");
             let path = dir.join(&file);

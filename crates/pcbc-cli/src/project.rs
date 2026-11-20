@@ -463,6 +463,7 @@ pub fn compile(at: &Path, physics: Option<&Path>, write_rules: bool, json: bool)
             "canary": wrote.canary,
             "block": wrote.block,
             "rules_outside": wrote.outside,
+            "namespace": wrote.namespace,
             "project_writes": wrote.project_writes,
             "written": wrote.paths,
             "stamp": stamp,
@@ -505,6 +506,8 @@ struct Wrote {
     block: Option<serde_json::Value>,
     /// The names of the owner's rules outside the block.
     outside: Vec<String>,
+    /// pcbc's namespace as compiled for the project: what Sync holds KiCad's open project to (§34.5).
+    namespace: Option<pcbc_verify::project::Namespace>,
     /// Every write into the `.kicad_pro`, made or (with the project open in KiCad) due.
     project_writes: Vec<pcbc_verify::project::Write>,
     /// The paths written.
@@ -531,7 +534,7 @@ fn rules_into(p: &KicadProject, spec: &pcbc_verify::Spec) -> Result<Wrote, Box<F
     let board = p.board()?;
     let k = pcbc_kicad::pcb::read(&board.text(), &board.name)?;
     let pro_text = String::from_utf8_lossy(&p.pro.bytes).into_owned();
-    let (pro, writes) = pcbc_verify::project::namespace(&pro_text, &spec.design, &spec.numbers)
+    let (pro, writes, ns) = pcbc_verify::project::namespace(&pro_text, &spec.design, &spec.numbers)
         .map_err(|e| Box::new(Fact::error("kicad.malformed", format!("{}: {e}", p.pro.name))))?;
     let locks = pcbc_ext::project::kicad_locks(&p.dir, &p.stem);
     let write_pro = !writes.is_empty() && locks.is_empty();
@@ -596,6 +599,7 @@ fn rules_into(p: &KicadProject, spec: &pcbc_verify::Spec) -> Result<Wrote, Box<F
     }
     files.push((".pcbc/compile/limits.md", limits.as_bytes()));
     wrote.project_writes = writes;
+    wrote.namespace = Some(ns);
     wrote.paths = pcbc_ext::record::replace_whole(&p.dir, "compile", &files)?.iter().map(|w| w.display().to_string()).collect();
     if dru.is_some() {
         let own = pcbc_ext::record::own_dir(&p.dir).map_err(|e| Box::new(Fact::error("stage.write", format!("{}: {e}", p.dir.join(".pcbc").display()))))?;

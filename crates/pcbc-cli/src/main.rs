@@ -201,7 +201,7 @@ enum Command {
         #[arg(long)]
         board: Option<PathBuf>,
         /// The directory the record and board.lines go to, relative to the project's directory and inside it.
-        #[arg(long, default_value = ".pcbc/verify")]
+        #[arg(long, default_value = pcbc_verify::record::RECORD_DIR)]
         record_dir: String,
         /// Start KiCad for the circuit alone, on a miss of the project's cache: the board on its saved fills, and
         /// drift.
@@ -1214,7 +1214,7 @@ struct VerifyCall {
 /// baseline that cannot be compared; 2 for a record directory outside the project's.
 fn verify(project: &Path, physics: Option<&Path>, call: VerifyCall, json: bool) -> ExitCode {
     let Some(record_dir) = pcbc_verify::record::record_dir(&call.record_dir) else {
-        eprintln!("--record-dir {}: the record directory is a relative path inside the project's directory", call.record_dir);
+        eprintln!("--record-dir {}: the record directory is a relative path inside the project's directory, in none of a stage's working directories (.pcbc/<stage>/lock, staging, prev, ok)", call.record_dir);
         return ExitCode::from(2);
     };
     let kicad = (!call.fast).then(|| pcbc_verify::Kicad::find(std::time::Duration::from_secs(call.timeout)));

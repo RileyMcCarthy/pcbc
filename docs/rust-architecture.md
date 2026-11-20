@@ -6042,7 +6042,9 @@ pcbc lang [--json] | std [path] | explain [code] | part pins <part dir>
   project's board name (the board KiCad has open). A relative `F` is taken from the project's directory, as the
   plugin writes it (`.pcbc/live/<stem>.kicad_pcb`). A file that cannot be read is `load.read` (E), and nothing is
   judged. A baseline revision is verified on its own saved board. **`--record-dir D`** (default `.pcbc/verify`) is where
-  `<mode>.json` and `board.lines` go: a relative path inside the project's directory, else a usage error (exit 2).
+  `<mode>.json` and `board.lines` go: a relative path inside the project's directory and in none of a stage's own
+  working directories (`.pcbc/<stage>/lock`, `staging`, `prev`, `ok`, which the stage's next run clears), else a
+  usage error (exit 2).
 - **Every command that reads the circuit** (all but `lang`) runs KiCad's export on a cache miss (§32.6.3), so each needs
   kicad-cli: none is `sch.no_kicad` (E).
 - **`pcbc lang`** describes the physics table from M3: `--json` gives it as `physics` (its statements, and where GAP
@@ -8445,7 +8447,9 @@ severity and exclusion on each call (§34.1). So, in the owner's project:
 
 Every write compile makes to the project is listed in its JSON as `project_writes: [{key, old, new}]`, a key a JSON
 pointer and an array element named in brackets (`/net_settings/classes[pcbc:SW]`,
-`/net_settings/netclass_patterns[^SW$]`, `/board/design_settings/rules/min_clearance`). A key the project does not write
+`/net_settings/netclass_patterns[^SW$]`, `/board/design_settings/rules/min_clearance`), and the namespace itself, stated
+whole whatever the file already holds, as `namespace: {classes, patterns, minimums, severities}` (the classes and
+patterns as the file writes them, each minimum and severity by its key: a floor the project holds or holds stricter). A key the project does not write
 holds the pin's own default (`tests/fixtures/kicad-default.kicad_pro`, compiled in), so a severity or minimum it leaves
 out is laxer when the pin's default is; a `pcbc:*` class or pattern no longer compiled is removed, listed with
 `new` null; `limits.md` goes to `.pcbc/compile/`, since the owner's directory holds only what he asked for. The arbiter's run

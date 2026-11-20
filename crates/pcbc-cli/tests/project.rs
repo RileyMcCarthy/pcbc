@@ -396,6 +396,11 @@ fn compile_writes_rules_that_leave_no_drift() {
     assert!(lens.starts_with("# board.lines - the review lens of buck.kicad_pcb") && lens.lines().any(|l| l.starts_with("Footprint(\"U1\"")), "{lens}");
     let (_, again) = p.json(&["compile"], &["--write-rules"]);
     assert_eq!((again["block"]["was"].as_str(), again["project_writes"].as_array().map(Vec::len)), (Some("intact"), Some(0)));
+    // The namespace is stated whole on every run, the file holding it or not (Sync holds an open project to it, §34.5).
+    let names = |doc: &serde_json::Value| doc["namespace"]["classes"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(names(&again), ["pcbc:5V", "pcbc:SW", "pcbc:VIN"]);
+    assert_eq!(names(&again), names(&out));
+    assert_eq!(again["namespace"]["patterns"][1], serde_json::json!({ "netclass": "pcbc:SW", "pattern": "^SW$" }));
     assert_eq!(again["written"].as_array().unwrap().len(), 1, "limits.md alone: {again:#}");
 }
 

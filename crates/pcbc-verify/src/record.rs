@@ -384,14 +384,17 @@ pub const RECORD_DIR: &str = ".pcbc/verify";
 
 /// Where the KiCad plugin's runs put their records (§34.6: Verify physics on the live board, Full check), so they never
 /// replace the model's, which it may be using as a `--baseline <file>`.
-pub const LIVE_DIR: &str = ".pcbc/verify/live";
+pub const LIVE_RECORD_DIR: &str = ".pcbc/verify/live";
 
 /// A record directory as `--record-dir` gives it: a relative path inside the project's directory, its components
-/// plain names (§34.6: the plugin's `.pcbc/verify/live`). None for an absolute path or one that climbs out.
+/// plain names (§34.6: the plugin's `.pcbc/verify/live`), and none of a stage's own working directories
+/// (`.pcbc/<stage>/staging`, `prev`, `ok`, `lock`: the stage's next run clears them, so a record there would be lost).
+/// None for an absolute path, one that climbs out, or one in a working directory.
 pub fn record_dir(given: &str) -> Option<String> {
     let parts: Vec<&str> = given.split('/').filter(|c| !c.is_empty() && *c != ".").collect();
     let plain = !given.starts_with('/') && !parts.is_empty() && parts.iter().all(|c| *c != "..");
-    plain.then(|| parts.join("/"))
+    let working = parts.len() > 2 && parts[0] == ".pcbc" && pcbc_ext::record::WORKING.contains(&parts[2]);
+    (plain && !working).then(|| parts.join("/"))
 }
 
 /// Write the record and the review lens into the project, replaced whole under the lock: `<dir>/<mode>.json` and

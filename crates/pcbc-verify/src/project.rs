@@ -319,25 +319,44 @@ fn pattern_text(net: &str, owner: &BTreeSet<String>) -> String {
     }
 }
 
-/// The owner's project with pcbc's namespace written (§34.5): its new text, and every write. With no write the text is
-/// the project's own, byte for byte.
-pub fn namespace(text: &str, design: &Design, n: &Numbers) -> Result<(String, Vec<Write>), ProjectError> {
-    let mut p = Project::parse(text)?;
-    let mut writes = Vec::new();
-    let array = |p: &Project, pointer: &str| -> Vec<Value> { p.get(pointer).and_then(Value::as_array).cloned().unwrap_or_default() };
-    let ours = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).is_some_and(|s| s.starts_with(CLASS_PREFIX));
-    // The classes: the owner's as they stand, then pcbc's.
-    const CLASSES: &str = "/net_settings/classes";
-    let classes = array(&p, CLASSES);
-    let (old_ours, owner): (Vec<Value>, Vec<Value>) = classes.into_iter().partition(|c| ours(c, "name"));
-    let least = owner
+/// pcbc's namespace as compiled for a project (§34.5): what compile writes into its `.kicad_pro` and what Sync holds
+/// KiCad's open project to. A minimum or a severity is a floor: the project holds it, or a stricter value of its own.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Namespace {
+    /// The `pcbc:<net>` classes, as the project writes them: a track width, at one below the least of 0 and every owner
+    /// class's priority (`Default`'s aside), and no other rule field.
+    pub classes: Vec<Value>,
+    /// One pattern per class (`{netclass, pattern}`), its text one no owner pattern uses.
+    pub patterns: Vec<Value>,
+    /// The fab minimums by their key under `/board/design_settings/rules`, in mm.
+    pub minimums: BTreeMap<String, Value>,
+    /// The DRC severities by their key under `/board/design_settings/rule_severities`.
+    pub severities: BTreeMap<String, String>,
+}
+
+const CLASSES: &str = "/net_settings/classes";
+const PATTERNS: &str = "/net_settings/netclass_patterns";
+const RULES: &str = "/board/design_settings/rules/";
+const SEVERITIES: &str = "/board/design_settings/rule_severities/";
+
+fn array(p: &Project, pointer: &str) -> Vec<Value> {
+    p.get(pointer).and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+fn ours(v: &Value, key: &str) -> bool {
+    v.get(key).and_then(Value::as_str).is_some_and(|s| s.starts_with(CLASS_PREFIX))
+}
+
+/// pcbc's namespace for the project `p` (its owner classes set the classes' priority, his pattern texts the patterns').
+fn target(p: &Project, design: &Design, n: &Numbers) -> Namespace {
+    let least = array(p, CLASSES)
         .iter()
-        .filter(|c| c.get("name").and_then(Value::as_str) != Some("Default"))
+        .filter(|c| !ours(c, "name") && c.get("name").and_then(Value::as_str) != Some("Default"))
         .filter_map(|c| c.get("priority").and_then(Value::as_i64))
         .fold(0, i64::min);
     let template = kicad_default_class();
     let widths = class_widths(n);
-    let new_ours: Vec<Value> = widths
+    let classes = widths
         .iter()
         .map(|(net, w)| {
             let mut c = serde_json::Map::new();
@@ -350,64 +369,69 @@ pub fn namespace(text: &str, design: &Design, n: &Numbers) -> Result<(String, Ve
             Value::Object(c)
         })
         .collect();
-    let by_name = |v: &[Value], key: &str| -> BTreeMap<String, Value> { v.iter().map(|x| (x[key].as_str().unwrap_or_default().to_string(), x.clone())).collect() };
-    let (old, new) = (by_name(&old_ours, "name"), by_name(&new_ours, "name"));
-    let mut changed = false;
-    for name in old.keys().chain(new.keys()).collect::<BTreeSet<_>>() {
-        if !same_opt(old.get(name), new.get(name)) {
-            writes.push(Write { key: format!("{CLASSES}[{name}]"), old: old.get(name).cloned(), new: new.get(name).cloned() });
-            changed = true;
-        }
-    }
-    if changed {
-        p.replace(CLASSES, Value::Array(owner.iter().cloned().chain(new_ours.iter().cloned()).collect()))?;
-    }
-    // The patterns: the owner's as they stand, then one per pcbc class.
-    const PATTERNS: &str = "/net_settings/netclass_patterns";
-    let patterns = array(&p, PATTERNS);
-    let (old_ours, owner): (Vec<Value>, Vec<Value>) = patterns.into_iter().partition(|c| ours(c, "netclass"));
-    let owner_texts: BTreeSet<String> = owner.iter().filter_map(|x| x.get("pattern").and_then(Value::as_str)).map(str::to_string).collect();
-    let new_ours: Vec<Value> = widths
+    let owner_texts: BTreeSet<String> =
+        array(p, PATTERNS).iter().filter(|x| !ours(x, "netclass")).filter_map(|x| x.get("pattern").and_then(Value::as_str)).map(str::to_string).collect();
+    let patterns = widths
         .keys()
         .map(|net| serde_json::json!({ "netclass": format!("{CLASS_PREFIX}{net}"), "pattern": pattern_text(net, &owner_texts) }))
         .collect();
-    let (old, new) = (by_name(&old_ours, "pattern"), by_name(&new_ours, "pattern"));
-    let mut changed = false;
-    for text in old.keys().chain(new.keys()).collect::<BTreeSet<_>>() {
-        if !same_opt(old.get(text), new.get(text)) {
-            writes.push(Write { key: format!("{PATTERNS}[{text}]"), old: old.get(text).cloned(), new: new.get(text).cloned() });
-            changed = true;
+    let minimums = compiled(design, n)
+        .into_iter()
+        .filter_map(|o| Some((o.pointer.strip_prefix(RULES)?.to_string(), o.value?)))
+        .collect();
+    let severities = severities::DRC.iter().map(|c| (c.key.to_string(), c.severity.to_string())).collect();
+    Namespace { classes, patterns, minimums, severities }
+}
+
+/// The owner's project with pcbc's namespace written (§34.5): its new text, every write, and the namespace. With no
+/// write the text is the project's own, byte for byte.
+pub fn namespace(text: &str, design: &Design, n: &Numbers) -> Result<(String, Vec<Write>, Namespace), ProjectError> {
+    let mut p = Project::parse(text)?;
+    let ns = target(&p, design, n);
+    let mut writes = Vec::new();
+    let by_name = |v: &[Value], key: &str| -> BTreeMap<String, Value> { v.iter().map(|x| (x[key].as_str().unwrap_or_default().to_string(), x.clone())).collect() };
+    // The classes and then the patterns: the owner's as they stand, then pcbc's.
+    for (pointer, key, new_ours) in [(CLASSES, "name", &ns.classes), (PATTERNS, "netclass", &ns.patterns)] {
+        let (old_ours, owner): (Vec<Value>, Vec<Value>) = array(&p, pointer).into_iter().partition(|c| ours(c, key));
+        let id = if pointer == CLASSES { "name" } else { "pattern" };
+        let (old, new) = (by_name(&old_ours, id), by_name(new_ours, id));
+        let mut changed = false;
+        for name in old.keys().chain(new.keys()).collect::<BTreeSet<_>>() {
+            if !same_opt(old.get(name), new.get(name)) {
+                writes.push(Write { key: format!("{pointer}[{name}]"), old: old.get(name).cloned(), new: new.get(name).cloned() });
+                changed = true;
+            }
+        }
+        if changed {
+            p.replace(pointer, Value::Array(owner.into_iter().chain(new_ours.iter().cloned()).collect()))?;
         }
     }
-    if changed {
-        p.replace(PATTERNS, Value::Array(owner.into_iter().chain(new_ours).collect()))?;
-    }
     // The fab minimums the project holds laxer than the profile, raised.
-    for o in compiled(design, n).iter().filter(|o| o.pointer.starts_with("/board/design_settings/rules/")) {
-        let Some(want) = &o.value else { continue };
-        let have = p.get(o.pointer).cloned();
-        let held = have.clone().or_else(|| pin_default().get(o.pointer).cloned());
+    for (key, want) in &ns.minimums {
+        let pointer = format!("{RULES}{key}");
+        let have = p.get(&pointer).cloned();
+        let held = have.clone().or_else(|| pin_default().get(&pointer).cloned());
         let laxer = match (held.as_ref().and_then(Value::as_f64), want.as_f64()) {
             (Some(h), Some(w)) => !same(&mm(h), &mm(w)) && h < w,
             _ => true,
         };
         if laxer {
-            p.replace(o.pointer, want.clone())?;
-            writes.push(Write { key: o.pointer.to_string(), old: have, new: Some(want.clone()) });
+            p.replace(&pointer, want.clone())?;
+            writes.push(Write { key: pointer, old: have, new: Some(want.clone()) });
         }
     }
     // The DRC severities the project holds laxer than the policy, raised.
-    for c in severities::DRC {
-        let pointer = format!("/board/design_settings/rule_severities/{}", c.key);
+    for (key, want) in &ns.severities {
+        let pointer = format!("{SEVERITIES}{key}");
         let have = p.get(&pointer).cloned();
         let held = have.as_ref().or_else(|| pin_default().get(&pointer)).and_then(Value::as_str).unwrap_or("ignore").to_string();
-        if strictness(&held) < strictness(c.severity) {
-            p.replace(&pointer, Value::from(c.severity))?;
-            writes.push(Write { key: pointer, old: have, new: Some(Value::from(c.severity)) });
+        if strictness(&held) < strictness(want) {
+            p.replace(&pointer, Value::from(want.as_str()))?;
+            writes.push(Write { key: pointer, old: have, new: Some(Value::from(want.as_str())) });
         }
     }
     let text = if writes.is_empty() { text.to_string() } else { p.text() };
-    Ok((text, writes))
+    Ok((text, writes, ns))
 }
 
 /// The value written, as a fact shows it.
@@ -419,7 +443,7 @@ fn shown_write(v: &Option<Value>) -> String {
 /// values; `arbiter.exclusion`, one per DRC or ERC exclusion the project writes.
 pub fn drift(project: &Project, text: &str, design: &Design, n: &Numbers, file: &str) -> Vec<Fact> {
     let mut out = Vec::new();
-    if let Ok((_, writes)) = namespace(text, design, n) {
+    if let Ok((_, writes, _)) = namespace(text, design, n) {
         for w in writes {
             out.push(
                 Fact::warning(

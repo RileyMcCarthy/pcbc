@@ -105,7 +105,8 @@ fn the_live_board_is_judged_as_if_saved_and_its_record_kept_apart() {
 }
 
 /// A board `--board` names that is not there is `load.read`, and nothing is judged; a record directory outside the
-/// project's, or absolute, is a usage error (exit 2).
+/// project's, absolute, or in a stage's working directory (which the stage's next run clears) is a usage error (exit
+/// 2), and nothing is written there.
 #[test]
 fn a_missing_live_board_or_an_outside_record_dir_is_refused() {
     let p = Project::arm("buck", "kicad-r1").with_parts().with_physics("buck.gate-h2h.physics.star");
@@ -114,11 +115,12 @@ fn a_missing_live_board_or_an_outside_record_dir_is_refused() {
     assert_eq!(codes(&doc, "error"), ["load.read"], "{doc:#}");
     assert!(doc["verdicts"].as_array().unwrap().is_empty() && doc["board"].is_null());
     let dir = p.dir.display().to_string();
-    for bad in ["../elsewhere", "/tmp/records", ".pcbc/../../x", ""] {
+    for bad in ["../elsewhere", "/tmp/records", ".pcbc/../../x", "", ".pcbc/verify/staging", "./.pcbc/verify/prev/x", ".pcbc/verify/ok", ".pcbc/compile/prev"] {
         let (code, _, err) = p.run(&["verify", &dir, "--fast", "--record-dir", bad]);
         assert_eq!(code, 2, "{bad}: {err}");
     }
     assert!(!p.dir.parent().unwrap().join("elsewhere").exists(), "nothing written outside the project");
+    assert!(!p.dir.join(".pcbc/verify/prev/x").exists() && !p.dir.join(".pcbc/verify/ok").exists());
 }
 
 fn show(p: &Project) -> Value {

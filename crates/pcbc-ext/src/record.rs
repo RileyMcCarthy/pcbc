@@ -55,6 +55,14 @@ pub fn own_dir(dir: &Path) -> std::io::Result<PathBuf> {
     Ok(own)
 }
 
+/// What a stage keeps under `.pcbc/<stage>/` for itself: its lock, the staged run, the result it replaced and the last
+/// result with no error. Each is cleared or replaced by the stage's next run, so nothing else is kept there.
+pub const LOCK: &str = "lock";
+pub const STAGING: &str = "staging";
+pub const PREV: &str = "prev";
+pub const OK: &str = "ok";
+pub const WORKING: &[&str] = &[LOCK, STAGING, PREV, OK];
+
 fn parent_of(p: &Path) -> Result<(), Box<Fact>> {
     match p.parent() {
         Some(d) => std::fs::create_dir_all(d).map_err(|e| io("creating", d, e)),
@@ -66,10 +74,10 @@ fn parent_of(p: &Path) -> Result<(), Box<Fact>> {
 /// written, in the order given.
 pub fn replace_whole(dir: &Path, stage: &str, files: &[(&str, &[u8])]) -> Result<Vec<PathBuf>, Box<Fact>> {
     let own = own_dir(dir).map_err(|e| io("creating", &dir.join(".pcbc"), e))?.join(stage);
-    let lock = own.join("lock");
+    let lock = own.join(LOCK);
     let _held = Lock::take(&lock).map_err(|e| io("locking", &lock, e))?;
-    let staging = own.join("staging");
-    let prev = own.join("prev");
+    let staging = own.join(STAGING);
+    let prev = own.join(PREV);
     for d in [&staging, &prev] {
         if d.exists() {
             std::fs::remove_dir_all(d).map_err(|e| io("clearing", d, e))?;
@@ -103,9 +111,9 @@ pub fn replace_whole(dir: &Path, stage: &str, files: &[(&str, &[u8])]) -> Result
 /// Keep a copy of `files` as the last result with no error, in `.pcbc/<stage>/ok/`.
 pub fn keep_ok(dir: &Path, stage: &str, files: &[(&str, &[u8])]) -> Result<(), Box<Fact>> {
     let own = own_dir(dir).map_err(|e| io("creating", &dir.join(".pcbc"), e))?.join(stage);
-    let lock = own.join("lock");
+    let lock = own.join(LOCK);
     let _held = Lock::take(&lock).map_err(|e| io("locking", &lock, e))?;
-    let ok = own.join("ok");
+    let ok = own.join(OK);
     if ok.exists() {
         std::fs::remove_dir_all(&ok).map_err(|e| io("clearing", &ok, e))?;
     }

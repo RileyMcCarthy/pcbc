@@ -60,7 +60,7 @@ fn compile_writes_only_its_namespace_into_an_owners_project() {
     let spec = spec("buck", "kicad-r2");
     let before = owners_project();
     let text = serde_json::to_string_pretty(&before).unwrap();
-    let (after_text, writes) = namespace(&text, &spec.design, &spec.numbers).unwrap();
+    let (after_text, writes, ns) = namespace(&text, &spec.design, &spec.numbers).unwrap();
     let after: Value = serde_json::from_str(&after_text).unwrap();
     for p in [
         "/net_settings/classes/0",
@@ -123,11 +123,25 @@ fn compile_writes_only_its_namespace_into_an_owners_project() {
     let class_writes = writes.iter().filter(|w| w.key.starts_with("/net_settings/")).count();
     assert_eq!(class_writes, 2 * nets.len());
     assert_eq!(writes.len(), raised.len() + 25 + 2 * nets.len(), "every change is a listed write");
-    let (again, none) = namespace(&after_text, &spec.design, &spec.numbers).unwrap();
+    // The namespace is stated whole, not as the writes: the project's pcbc classes and patterns, every floor raised.
+    assert_eq!(ns.classes, classes[2..].to_vec());
+    let ours: Vec<Value> = patterns.iter().filter(|p| p["netclass"].as_str().unwrap().starts_with("pcbc:")).cloned().collect();
+    assert_eq!(ns.patterns, ours);
+    assert_eq!(ns.minimums.len(), 11);
+    for (k, _, new) in &raised {
+        assert!(same(&ns.minimums[*k], &json!(new)), "{k}");
+    }
+    for k in &severities {
+        assert_eq!(Some(&Value::from(ns.severities[*k].as_str())), at(&after, &format!("/board/design_settings/rule_severities/{k}")).as_str().map(Value::from).as_ref(), "{k}");
+    }
+    // With the project holding all of it there is no write, and the namespace is the same: what Sync holds an open
+    // project to does not depend on what the file already holds.
+    let (again, none, ns_again) = namespace(&after_text, &spec.design, &spec.numbers).unwrap();
     assert!(none.is_empty(), "{none:?}");
+    assert_eq!(ns_again, ns);
     assert_eq!(again, after_text);
     // With no write the text is the project's own, byte for byte.
-    let (same_text, _) = namespace(&after_text, &spec.design, &spec.numbers).unwrap();
+    let (same_text, _, _) = namespace(&after_text, &spec.design, &spec.numbers).unwrap();
     assert_eq!(same_text.as_bytes(), after_text.as_bytes());
     let _ = Project::parse(&after_text).unwrap();
 }
@@ -141,7 +155,7 @@ fn pcbc_patterns_never_take_an_owners_text_and_stale_classes_go() {
     p["net_settings"]["netclass_patterns"].as_array_mut().unwrap().push(json!({ "netclass": "Power", "pattern": "^SW$" }));
     p["net_settings"]["classes"].as_array_mut().unwrap().push(json!({ "name": "pcbc:OLD", "priority": -1, "track_width": 1.0 }));
     p["net_settings"]["netclass_patterns"].as_array_mut().unwrap().push(json!({ "netclass": "pcbc:OLD", "pattern": "^OLD$" }));
-    let (text, writes) = namespace(&serde_json::to_string(&p).unwrap(), &spec.design, &spec.numbers).unwrap();
+    let (text, writes, _) = namespace(&serde_json::to_string(&p).unwrap(), &spec.design, &spec.numbers).unwrap();
     let after: Value = serde_json::from_str(&text).unwrap();
     let patterns = at(&after, "/net_settings/netclass_patterns").as_array().unwrap();
     assert!(patterns.contains(&json!({ "netclass": "pcbc:SW", "pattern": "^(SW)$" })), "{patterns:?}");

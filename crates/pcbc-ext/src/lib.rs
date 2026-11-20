@@ -5,11 +5,13 @@
 //! ran is recorded in its stamp (`ToolVersion`).
 //!
 //! `kicad-cli` reads a sheet (its netlist, ERC and drawing) and judges a board. pcbc is pinned to one KiCad
-//! (`PINNED_KICAD`); a kicad-cli of another version is `ext.unpinned`. Verify's arbiter (§25.9) runs its three calls in
-//! one `Workspace`: the netlist, the ERC, and the DRC with the zones refilled, schematic parity and the refilled board
+//! (`PINNED_KICAD`); a kicad-cli of another version is `ext.unpinned`. `circuit::read` gives a project's circuit, KiCad's
+//! netlist export of its sheets, cached by their content. Verify's arbiter (§25.9) runs its three calls in one
+//! `Workspace`: the netlist, the ERC, and the DRC with the zones refilled, schematic parity and the refilled board
 //! saved. `project::read` finds a KiCad project's files, `record` replaces a command's records whole, and
 //! `git::Git::archive` gives a revision's tree.
 
+pub mod circuit;
 pub mod git;
 pub mod project;
 pub mod record;

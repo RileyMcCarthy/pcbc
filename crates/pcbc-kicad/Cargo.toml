@@ -11,7 +11,7 @@ pcbc-model.workspace = true
 serde_json = { workspace = true, features = ["arbitrary_precision"] }
 
 [features]
-# `schematic::testkit`: a `Schematic` stated as parts and nets, for the tests of the crates that read one (§32.6.3).
+# `circuit::testkit`: a `Circuit` stated as parts and nets, for the tests of the crates that read one (§32.6.3).
 testkit = []
 
 [lints]

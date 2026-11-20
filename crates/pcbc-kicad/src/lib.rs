@@ -6,6 +6,7 @@
 
 pub mod board;
 mod call;
+pub mod circuit;
 pub mod dec;
 pub mod dru;
 pub mod files;

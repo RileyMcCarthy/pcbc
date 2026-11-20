@@ -6,10 +6,12 @@
 //! grounds (the netlist-only bridge rules). Then every requirement gets its verdicts: `not_checked` naming the stage
 //! that will judge each property, or the fact (a missing input, a subject that does not resolve) that blocks it.
 
+pub mod assemble;
 mod circuit;
 mod grounds;
 mod library;
 mod paths;
+pub mod record;
 mod spec;
 mod topology;
 mod verdicts;
@@ -58,6 +60,9 @@ pub(crate) struct Index<'d> {
     /// The spec with the statements of one kind on one subject merged (`pcbc_model::merged`): what completeness and
     /// verdicts judge.
     pub merged: Vec<Requirement>,
+    /// The design is the sheet's (`assemble`): its statements were resolved against the sheet there, so check does
+    /// not resolve them again, and every library entry is the project's.
+    pub sheet: bool,
 }
 
 impl<'d> Index<'d> {
@@ -100,7 +105,12 @@ impl<'d> Index<'d> {
             }
         }
         let merged = pcbc_model::merged(&design.spec);
-        Index { design, nets, parts, instances, pads_on, planes, netreqs, rails, merged }
+        Index { design, nets, parts, instances, pads_on, planes, netreqs, rails, merged, sheet: false }
+    }
+
+    /// The index of a design `assemble` made of the sheet.
+    pub fn of_sheet(design: &'d Design) -> Self {
+        Index { sheet: true, ..Index::new(design) }
     }
 
     pub fn net(&self, name: &str) -> Option<&'d Net> {
@@ -207,7 +217,28 @@ pub fn circuit_facts(design: &Design) -> Vec<Fact> {
     facts
 }
 
+/// Check a board.star design.
 pub fn check(design: &Design) -> Report {
+    run(design, false)
+}
+
+/// Check a project: its circuit (KiCad's export of the sheet), its physics file and its part library (§32.4).
+/// `assemble` builds the design of the fitted circuit and resolves every statement against the sheet; the record is
+/// compared; then the design is checked as any design is. The design is returned beside its report.
+pub fn check_project(
+    circuit: &pcbc_kicad::circuit::Circuit,
+    physics: &pcbc_model::Physics,
+    library: &pcbc_model::Library,
+) -> (Design, Report) {
+    let mut design = assemble::assemble(circuit, physics, library);
+    if !physics.stopped {
+        design.load_facts.extend(record::compare(physics, circuit));
+    }
+    let report = run(&design, true);
+    (design, report)
+}
+
+fn run(design: &Design, sheet: bool) -> Report {
     let mut facts: Vec<Fact> = design.load_facts.clone();
     let mut registrations = Vec::new();
     let mut unresolved = Vec::new();
@@ -216,8 +247,12 @@ pub fn check(design: &Design) -> Report {
     let verdicts = if design.stopped {
         Vec::new()
     } else {
-        let idx = Index::new(design);
-        circuit::check(&idx, &mut facts);
+        let idx = if sheet { Index::of_sheet(design) } else { Index::new(design) };
+        if sheet {
+            circuit::check_sheet(&idx, &mut facts);
+        } else {
+            circuit::check(&idx, &mut facts);
+        }
         library::check(&idx, &mut facts);
         spec::check(&idx, &mut facts);
         topology::check(&idx, &mut facts);

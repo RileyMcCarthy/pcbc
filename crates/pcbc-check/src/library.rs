@@ -129,7 +129,8 @@ pub(crate) fn orientation_matters(part: &PartDef) -> bool {
 pub(crate) fn registrations(idx: &Index, facts: &mut Vec<Fact>) -> Vec<Registration> {
     let mut out = Vec::new();
     for part in &idx.design.library {
-        if !idx.design.instances.iter().any(|i| i.part == part.key) {
+        // On the sheet every entry the library loads is the project's (§32.11.2); on a board, the parts it places.
+        if !idx.sheet && !idx.design.instances.iter().any(|i| i.part == part.key) {
             continue;
         }
         let matters = orientation_matters(part);

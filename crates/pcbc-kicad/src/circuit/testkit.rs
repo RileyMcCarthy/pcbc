@@ -123,9 +123,13 @@ impl Sheet {
         self
     }
 
-    /// A net by its name and its pins, each `REF.NUMBER`.
+    /// A net by its name and its pins, each `REF.NUMBER`; a name stated again gains the pins (a name is one net).
     pub fn net(mut self, name: &str, pins: &[&str]) -> Sheet {
-        self.nets.push((name.into(), pins.iter().map(|p| p.to_string()).collect()));
+        let pins = pins.iter().map(|p| p.to_string());
+        match self.nets.iter_mut().find(|(n, _)| n == name) {
+            Some((_, have)) => have.extend(pins),
+            None => self.nets.push((name.into(), pins.collect())),
+        }
         self
     }
 

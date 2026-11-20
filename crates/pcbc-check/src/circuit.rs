@@ -13,6 +13,54 @@ pub(crate) fn check(idx: &Index, facts: &mut Vec<Fact>) {
     unused_nets(idx, facts);
 }
 
+/// The circuit family of a design made of the sheet: the board and its planes, and the assembly numbers of each
+/// fitted part (binding, references and open pins are `assemble`'s).
+pub(crate) fn check_sheet(idx: &Index, facts: &mut Vec<Fact>) {
+    board(idx, facts);
+    let assembly = idx.design.board.as_ref().and_then(|b| b.fab.assembly.as_ref());
+    let mut reported: BTreeSet<&str> = BTreeSet::new();
+    for inst in &idx.design.instances {
+        let Some(part) = idx.part(&inst.part) else { continue };
+        if let Some(f) = assembly.and_then(|a| lcsc_note(idx, inst, part, a, &mut reported)) {
+            facts.push(f);
+        }
+    }
+}
+
+/// `part.lcsc`: a placed SMT part with no LCSC number, once per part, when the fab's assembly service needs one.
+fn lcsc_note<'d>(
+    idx: &Index<'d>,
+    inst: &pcbc_model::Instance,
+    part: &'d pcbc_model::PartDef,
+    a: &pcbc_model::Assembly,
+    reported: &mut BTreeSet<&'d str>,
+) -> Option<Fact> {
+    // A through-hole-only part is not an SMT line (read off its pads).
+    if !a.requires_lcsc || part.through_hole() || !part.lcsc.as_deref().is_none_or(str::is_empty) || !reported.insert(part.key.as_str()) {
+        return None;
+    }
+    let at = if part.kind == PartKind::Fetched { Some(part.defined_at.clone()) } else { Some(inst.at.clone()) };
+    // Every instance of the part: one lcsc= on one line would make two declarations of one MPN.
+    let refs: Vec<String> = idx.design.instances.iter().filter(|i| i.part == part.key).map(|i| i.reference.clone()).collect();
+    Some(
+        Fact::note(
+            "part.lcsc",
+            format!(
+                "{} ({}): no lcsc=, so {} does not place {} ({}); an LCSC number is optional per part (direction §0.7), and is given on every line that declares it",
+                refs.join(", "),
+                part.name,
+                a.service,
+                if refs.len() == 1 { "it" } else { "them" },
+                a.cite
+            ),
+        )
+        .items(refs.iter().cloned())
+        .at(at)
+        .trace(if part.kind == PartKind::Fetched { Vec::new() } else { inst.trace.clone() })
+        .subject(Subject::Library { part: part.key.clone() }),
+    )
+}
+
 fn board(idx: &Index, facts: &mut Vec<Fact>) {
     let design = idx.design;
     let Some(board) = &design.board else {
@@ -164,35 +212,8 @@ fn instances(idx: &Index, facts: &mut Vec<Fact>) {
                 .items(unbound.iter().map(|s| s.to_string())),
             );
         }
-        if let Some(a) = assembly {
-            // A through-hole-only part is not an SMT line (read off its pads).
-            if a.requires_lcsc
-                && !part.through_hole()
-                && part.lcsc.as_deref().is_none_or(str::is_empty)
-                && lcsc_reported.insert(part.key.as_str())
-            {
-                let at = if part.kind == PartKind::Fetched { Some(part.defined_at.clone()) } else { at.clone() };
-                // Every instance of the part: one lcsc= on one line would make two declarations of one MPN.
-                let refs: Vec<String> =
-                    idx.design.instances.iter().filter(|i| i.part == part.key).map(|i| i.reference.clone()).collect();
-                facts.push(
-                    Fact::note(
-                        "part.lcsc",
-                        format!(
-                            "{} ({}): no lcsc=, so {} does not place {} ({}); an LCSC number is optional per part (direction §0.7), and is given on every line that declares it",
-                            refs.join(", "),
-                            part.name,
-                            a.service,
-                            if refs.len() == 1 { "it" } else { "them" },
-                            a.cite
-                        ),
-                    )
-                    .items(refs.iter().cloned())
-                    .at(at)
-                    .trace(if part.kind == PartKind::Fetched { Vec::new() } else { inst.trace.clone() })
-                    .subject(Subject::Library { part: part.key.clone() }),
-                );
-            }
+        if let Some(f) = assembly.and_then(|a| lcsc_note(idx, inst, part, a, &mut lcsc_reported)) {
+            facts.push(f);
         }
     }
 }

@@ -124,6 +124,8 @@ pub(crate) const UNRESOLVED: &[&str] = &[
     "thermal.pin_of_many_pads",
     "keepaway.same_net",
     "spec.unknown_part",
+    "spec.auto_net",
+    "spec.not_fitted",
     "under.two_regions",
     "under.route",
     "isolation.overlap",

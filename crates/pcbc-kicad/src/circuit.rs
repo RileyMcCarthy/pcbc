@@ -11,6 +11,7 @@
 //! and one pin on two nets (`sch.pin_on_two_nets`).
 
 use crate::netlist::{Component, LibPart, Netlist};
+pub use crate::netlist::LibPin;
 use pcbc_model::{Fact, Place};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -58,6 +59,9 @@ pub struct Part {
     pub in_bom: bool,
     /// Each pin on each net KiCad puts it on, by number (one pin on two nets is two entries and a fact).
     pub pins: Vec<Pin>,
+    /// The sheet's embedded symbol, as the export's `libparts` lists it: every pin by number, with its name and
+    /// electrical type, placed or not. What binding holds equal to the part entry's symbol (§32.3.2).
+    pub symbol: BTreeMap<String, LibPin>,
     pub loc: Place,
 }
 
@@ -131,6 +135,11 @@ impl Circuit {
     pub fn nets_of(&self, reference: &str, number: &str) -> Vec<&str> {
         self.parts.get(reference).into_iter().flat_map(|p| p.pins.iter()).filter(|p| p.number == number).map(|p| p.net.as_str()).collect()
     }
+}
+
+/// Two names in their natural order: digit runs by value (`A2` before `A10`, `U1.2` before `U1.11`).
+pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    natural(a).cmp(&natural(b)).then_with(|| a.cmp(b))
 }
 
 /// A pin number's natural order: digit runs by value (`A2` before `A10`).
@@ -229,6 +238,7 @@ pub fn of_export(n: &Netlist) -> Circuit {
                 dnp: c.dnp,
                 in_bom: c.in_bom,
                 pins: Vec::new(),
+                symbol: n.libparts.get(&c.lib).map(|l| l.pins.clone()).unwrap_or_default(),
                 loc: place(c),
             },
         );

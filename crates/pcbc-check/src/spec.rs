@@ -49,15 +49,20 @@ pub(crate) fn check(idx: &Index, facts: &mut Vec<Fact>) {
     nets(idx, facts);
 }
 
+/// Whether a net a requirement names is the design's; on a board.star design, `spec.unknown_net` when not (a sheet's
+/// design resolved its statements in `assemble`).
 fn net_known(idx: &Index, req: &Requirement, net: &str, role: &str, facts: &mut Vec<Fact>) -> bool {
-    if idx.net(net).is_some() {
-        return true;
+    let known = idx.net(net).is_some();
+    if !known && !idx.sheet {
+        facts.push(on(req, Fact::error("spec.unknown_net", format!("{}: {role} {net:?} is not a declared net", req.id))));
     }
-    facts.push(on(req, Fact::error("spec.unknown_net", format!("{}: {role} {net:?} is not a declared net", req.id))));
-    false
+    known
 }
 
 fn pad_on(idx: &Index, req: &Requirement, pad: &PadRef, net: Option<&str>, facts: &mut Vec<Fact>) {
+    if idx.sheet {
+        return;
+    }
     match idx.resolve(pad) {
         Err(f) => {
             let mut f = *f;
@@ -156,7 +161,8 @@ fn subjects(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
             }
         }
         (Subject::Rail { net }, _) => {
-            if net_known(idx, req, net, "rail", facts) && idx.net(net).is_some_and(|n| n.kind != NetKind::Power) {
+            let not_power = idx.net(net).is_some_and(|n| n.kind != NetKind::Power);
+            if net_known(idx, req, net, "rail", facts) && !idx.sheet && not_power {
                 facts.push(on(
                     req,
                     Fact::error("rail.not_power", format!("Rail(\"{net}\"): {net} is not a Power() net")),
@@ -304,7 +310,7 @@ fn subjects(idx: &Index, req: &Requirement, facts: &mut Vec<Fact>) {
             }
         }
         (Subject::Part { reference }, ReqBody::Under { nets, routes, layers: given, body, region }) => {
-            if idx.instance(reference).is_none() {
+            if idx.instance(reference).is_none() && !idx.sheet {
                 facts.push(on(req, Fact::error("spec.unknown_part", format!("{}: no part is placed as {reference}", req.id))));
             }
             for net in nets.iter().flatten() {

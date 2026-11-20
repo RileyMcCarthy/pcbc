@@ -72,8 +72,8 @@ fn dir_of(path: &Path) -> &Path {
     path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."))
 }
 
-/// Load the physics file and the `components/` beside it, assemble them on the circuit, check and compile. A Pair's
-/// sizing facts are verify's warnings (`sizing_in_verify`).
+/// Load the physics file and the `components/` beside it, assemble them on the circuit, check and compile; the judge's
+/// numbers take the physics file's `Angles(extra=)`. A Pair's sizing facts are verify's warnings (`sizing_in_verify`).
 pub fn load(circuit: &Circuit, physics: &Path) -> Spec {
     let loaded = pcbc_lang::load_physics(physics);
     let library = pcbc_lang::load_library(dir_of(physics));
@@ -87,7 +87,8 @@ pub fn load(circuit: &Circuit, physics: &Path) -> Spec {
     }
     let facts = facts.into_iter().map(|f| sizing_in_verify(&design, f)).collect();
     let compiled = out.map(|o| o.compiled);
-    let numbers = Numbers::of(&design, compiled.as_ref(), &[]);
+    let directions = loaded.angles.as_ref().map(|a| a.reduced()).unwrap_or_default();
+    let numbers = Numbers::of(&design, compiled.as_ref(), &directions);
     Spec { loaded, library, design, compiled, verdicts, facts, numbers, registrations: report.registrations }
 }
 

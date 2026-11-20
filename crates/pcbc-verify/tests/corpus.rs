@@ -1012,3 +1012,26 @@ fn pair_h2h() {
         }
     }
 }
+
+/// The physics file's `Angles(extra=)` reaches the judge: buck's base physics file with `Angles(extra = [(4, 2)])`
+/// gives verify's numbers the direction (2, 1), reduced; without it they hold none (the judge on such numbers:
+/// `pcbc-judge`'s `sheet_tests::a_leg_off_45_degrees_is_refused_unless_declared`).
+#[test]
+fn the_physics_files_angles_reach_the_judge() {
+    let corpus = common::root().join("tests/corpus/h2h-2026-11");
+    let dir = std::env::temp_dir().join(format!("pcbc-verify-angles-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["buck.physics.star", "buck_reqs.star", "h2h_2026_11.star"] {
+        std::fs::copy(corpus.join(f), dir.join(f)).unwrap();
+    }
+    std::os::unix::fs::symlink(corpus.join("components"), dir.join("components")).unwrap();
+    let text = std::fs::read_to_string(dir.join("buck.physics.star")).unwrap();
+    std::fs::write(dir.join("angles.physics.star"), format!("{text}\nAngles(extra = [(4, 2)], source = \"a part at 26.6 degrees\")\n")).unwrap();
+    let c = common::circuit("buck", "kicad-r1");
+    let with = pcbc_verify::load(&c, &dir.join("angles.physics.star"));
+    let without = pcbc_verify::load(&c, &dir.join("buck.physics.star"));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(with.numbers.directions, [(2, 1)]);
+    assert!(without.numbers.directions.is_empty());
+}

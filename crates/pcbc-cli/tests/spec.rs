@@ -436,9 +436,35 @@ fn add_and_remove_change_one_statement() {
     assert_eq!(text(&p), format!("{before}\n").replacen(sense, "", 1));
 }
 
+/// P2 (§34.3.2): the window gives each pad as KiCad names it, `REF:NUMBER`, and `add` spells the station: `REF.NAME`
+/// when that pin's name is no other pin's name and no pin's number on the sheet's symbol, else `REF.NUMBER`. By hand
+/// from the corpus sheets' embedded symbols: buck's U1 (TPS54202) pad 1 is pin GND; J_IN's pin 2 is named `2`, a
+/// number; C_IN2's pins have no name. c3_usb's U3 (USBLC6-2SC6) pad 5 is pin VBUS and pads 1 and 6 are both I/O1;
+/// U2 (AP2112K) pad 1 is VIN. A positional that takes a net is never read as a pad.
+#[test]
+fn a_pad_as_kicad_names_it_is_spelled_by_pcbc() {
+    let p = with_appendix("A.2");
+    let before = text(&p);
+    let (code, out) = write(&p, "add", &["Path", "GND", "J_IN:2", "C_IN2:2", "U1:1", "amps=1", "--source", "P2 test: three pads picked in order"]);
+    assert_eq!(code, 0, "{out:#}");
+    let added = "\nPath(\"GND\", \"J_IN.2\", \"C_IN2.2\", \"U1.GND\", amps = 1, source = \"P2 test: three pads picked in order\")\n";
+    assert_eq!(text(&p), format!("{before}{added}"));
+    assert_eq!(out["ids"], serde_json::json!(["Path(GND:J_IN.2>C_IN2.2>U1.GND)"]));
+
+    let c = with_appendix("A.3");
+    let before = text(&c);
+    let (code, out) = write(&c, "add", &["Path", "VBUS", "U3:5", "C_VBUS:1", "U2:1", "--source", "P2 test"]);
+    assert_eq!(code, 0, "{out:#}");
+    assert_eq!(text(&c), format!("{before}\nPath(\"VBUS\", \"U3.VBUS\", \"C_VBUS.1\", \"U2.VIN\", source = \"P2 test\")\n"));
+    let before = text(&c);
+    let (code, out) = write(&c, "add", &["Loop", "U3:1", "U3:6", "U3:2", "--source", "P2 test"]);
+    assert_eq!(code, 0, "{out:#}");
+    assert_eq!(text(&c), format!("{before}\nLoop(\"U3.1\", \"U3.6\", \"U3.GND\", source = \"P2 test\")\n"));
+}
+
 /// show's rows: the ids, the closure, the circuit's record; KiCad's rules absent with no pcbc block, current when its
 /// canary carries the closure, stale when another; a scope of nets, pads (REF:NUMBER, U1.VIN being pad 3) or parts
-/// keeps the rows naming them.
+/// keeps the rows naming them; each row names its nets, pads and parts, and the scope lists what the saved circuit lacks.
 #[test]
 fn show_gives_the_rows_the_rules_and_the_scope() {
     let p = with_appendix("A.2");
@@ -479,4 +505,17 @@ fn show_gives_the_rows_the_rules_and_the_scope() {
     assert_eq!(scoped(&["--nets", "SW"]), ["Net(SW)", "Path(SW:U1.SW>L1.1)", "Under(U1)"]);
     assert_eq!(scoped(&["--pads", "U1:3"]), ["Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)", "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)"]);
     assert_eq!(scoped(&["--parts", "R_FB_TOP"]), ["Path(5V:C_OUT1.1>R_FB_TOP.1)"]);
+
+    // Each row names its nets, pads (REF.NUMBER) and parts, by hand from §32.A.2 (U1.SW is pad 2); and the scope says
+    // which of its names the saved sheet's circuit does not hold.
+    let (_, d) = p.json(&["spec", "show"], &["--nets", "SW,NOPE", "--pads", "U1:3,U1:99,L9:1", "--parts", "U1,X9"]);
+    assert_eq!(row(&d, "Path(SW:U1.SW>L1.1)")["names"], serde_json::json!({ "nets": ["SW"], "pads": ["U1.2", "L1.1"], "parts": ["U1", "L1"] }));
+    assert_eq!(row(&d, "Net(SW)")["names"], serde_json::json!({ "nets": ["SW"], "pads": [], "parts": [] }));
+    assert_eq!(
+        d["scope"],
+        serde_json::json!({
+            "nets": ["SW", "NOPE"], "pads": ["U1:3", "U1:99", "L9:1"], "parts": ["U1", "X9"],
+            "absent": { "nets": ["NOPE"], "pads": ["U1:99", "L9:1"], "parts": ["X9"] },
+        })
+    );
 }

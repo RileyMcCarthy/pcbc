@@ -322,12 +322,13 @@ enum SpecCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Add one statement after the last of the top physics file: its nets, pads or part, then <field>=<value>.
+    /// Add one statement after the last of the top physics file: its nets, pads or part, then <field>=<value>. A pad
+    /// given as KiCad names it, REF:NUMBER, is written REF.NAME when that names the one pad, else REF.NUMBER.
     Add {
         project: PathBuf,
         /// The statement (Path, Rail, Net, Under …).
         statement: String,
-        /// Its nets, pads or part, then its fields as <field>=<value>.
+        /// Its nets, pads (REF.PIN, or REF:NUMBER) or part, then its fields as <field>=<value>.
         args: Vec<String>,
         #[arg(long)]
         physics: Option<PathBuf>,

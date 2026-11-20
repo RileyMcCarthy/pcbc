@@ -125,6 +125,39 @@ impl Read {
         self.rows().into_iter().find(|r| r.ids.iter().any(|i| i == id))
     }
 
+    /// A pad as KiCad names it (`REF`, `NUMBER`) spelled as a station (§34.3.2, ra §32.2.4): `REF.NAME` when its
+    /// pin's name, on the sheet's symbol, is no other pin's name and no pin's number, so it names that one pad; else
+    /// `REF.NUMBER`.
+    fn station(&self, reference: &str, number: &str) -> String {
+        let named = self.circuit.circuit.parts.get(reference).and_then(|p| {
+            let name = &p.symbol.get(number)?.name;
+            let once = p.symbol.values().filter(|l| &l.name == name).count() == 1;
+            (!name.is_empty() && name != "~" && once && !p.symbol.contains_key(name)).then(|| name.clone())
+        });
+        format!("{reference}.{}", named.as_deref().unwrap_or(number))
+    }
+
+    /// The nets, pads (`REF.NUMBER`) and parts a row names: what a scope matches and what a jump shows.
+    fn names(&self, row: &Row) -> Names {
+        let mut n = Names { nets: row.nets.clone(), ..Names::default() };
+        for s in &row.subjects {
+            let (nets, parts) = subject_names(s);
+            n.nets.extend(nets);
+            n.parts.extend(parts);
+            n.pads.extend(self.pads(s));
+        }
+        for r in self.loaded.spec.iter().filter(|r| r.at == row.s.at && r.trace == row.s.trace) {
+            if let pcbc_model::ReqBody::Under { nets: Some(under), .. } = &r.body {
+                n.nets.extend(under.iter().cloned());
+            }
+        }
+        for v in [&mut n.nets, &mut n.pads, &mut n.parts] {
+            let mut seen = BTreeSet::new();
+            v.retain(|x| seen.insert(x.clone()));
+        }
+        n
+    }
+
     /// The pads a subject names, as `REF.NUMBER`.
     fn pads(&self, subject: &Subject) -> Vec<String> {
         let refs: Vec<&PadRef> = match subject {
@@ -185,6 +218,15 @@ fn subject_names(subject: &Subject) -> (Vec<String>, Vec<String>) {
     }
 }
 
+/// What a row names, each list in first-named order.
+#[derive(Default, serde::Serialize)]
+struct Names {
+    nets: Vec<String>,
+    /// `REF.NUMBER`.
+    pads: Vec<String>,
+    parts: Vec<String>,
+}
+
 /// The selection a row must touch to be shown (§34.3.2): nets, pads as `REF:NUMBER`, parts. Empty: every row.
 #[derive(Default)]
 pub struct Scope {
@@ -198,27 +240,30 @@ impl Scope {
         self.nets.is_empty() && self.pads.is_empty() && self.parts.is_empty()
     }
 
-    fn holds(&self, read: &Read, row: &Row) -> bool {
-        if self.all() {
-            return true;
-        }
-        let mut nets = row.nets.clone();
-        let mut parts = Vec::new();
-        let mut pads = Vec::new();
-        for s in &row.subjects {
-            let (n, p) = subject_names(s);
-            nets.extend(n);
-            parts.extend(p);
-            pads.extend(read.pads(s));
-        }
-        for r in read.loaded.spec.iter().filter(|r| r.at == row.s.at && r.trace == row.s.trace) {
-            if let pcbc_model::ReqBody::Under { nets: Some(under), .. } = &r.body {
-                nets.extend(under.iter().cloned());
-            }
-        }
-        self.nets.iter().any(|n| nets.contains(n))
-            || self.parts.iter().any(|p| parts.contains(p))
-            || self.pads.iter().any(|p| pads.contains(&p.replacen(':', ".", 1)))
+    fn holds(&self, names: &Names) -> bool {
+        self.all()
+            || self.nets.iter().any(|n| names.nets.contains(n))
+            || self.parts.iter().any(|p| names.parts.contains(p))
+            || self.pads.iter().any(|p| names.pads.contains(&p.replacen(':', ".", 1)))
+    }
+
+    /// The scope as given, with what of it the saved sheet's circuit does not hold (`absent`): a net it has no net of
+    /// that name, a part it has no part of that reference, a pad no pin of its part's symbol is numbered (§34.3.2: a
+    /// name the window read off KiCad's unsaved state).
+    fn json(&self, circuit: &pcbc_kicad::circuit::Circuit) -> serde_json::Value {
+        let pad_absent = |p: &&String| match p.split_once(':') {
+            Some((r, n)) => circuit.parts.get(r).is_none_or(|part| !part.symbol.contains_key(n)),
+            None => true,
+        };
+        let nets: Vec<&String> = self.nets.iter().filter(|n| !circuit.nets.iter().any(|x| &x.name == *n)).collect();
+        let parts: Vec<&String> = self.parts.iter().filter(|p| !circuit.parts.contains_key(*p)).collect();
+        let pads: Vec<&String> = self.pads.iter().filter(pad_absent).collect();
+        serde_json::json!({
+            "nets": self.nets,
+            "pads": self.pads,
+            "parts": self.parts,
+            "absent": { "nets": nets, "pads": pads, "parts": parts },
+        })
     }
 }
 
@@ -379,12 +424,14 @@ pub fn show(at: &Path, physics: Option<&Path>, scope: &Scope, json: bool) -> Exi
         Ok(r) => r,
         Err(facts) => return stopped(SPEC_SCHEMA, "show", facts, json),
     };
-    let rows: Vec<Row> = read.rows().into_iter().filter(|r| scope.holds(&read, r)).collect();
+    let rows: Vec<(Row, Names)> =
+        read.rows().into_iter().map(|r| (read.names(&r), r)).filter(|(n, _)| scope.holds(n)).map(|(n, r)| (r, n)).collect();
     let judged = last_record(&read);
     let (mut total, mut editable) = (0, 0);
     let mut out = Vec::new();
-    for r in &rows {
-        let (j, n, e) = row_json(&read, r, judged.as_ref());
+    for (r, names) in &rows {
+        let (mut j, n, e) = row_json(&read, r, judged.as_ref());
+        j["names"] = serde_json::json!(names);
         total += n;
         editable += e;
         out.push(j);
@@ -399,6 +446,7 @@ pub fn show(at: &Path, physics: Option<&Path>, scope: &Scope, json: bool) -> Exi
             "project": read.opened.project.dir.display().to_string(),
             "physics": read.opened.physics.display().to_string(),
             "closure": read.closure,
+            "scope": scope.json(&read.circuit.circuit),
             "editable": { "fields": editable, "of": total },
             "kicad_rules": rules,
             "circuit": circuit_json(&read.opened.project, &read.circuit, record),
@@ -644,12 +692,12 @@ pub fn add(at: &Path, physics: Option<&Path>, statement: &str, args: &[String], 
         eprintln!("--source is empty: a statement states where its numbers come from");
         return ExitCode::from(2);
     }
-    let mut parts: Vec<String> = Vec::new();
+    let mut given: Vec<&str> = Vec::new();
     let mut fields: Vec<(&pcbc_lang::table::Field, &str)> = Vec::new();
     for a in args {
         match a.split_once('=').and_then(|(k, v)| stmt.named.iter().find(|f| f.name == k.trim() && f.name != "source").map(|f| (f, v.trim()))) {
             Some(fv) => fields.push(fv),
-            None if fields.is_empty() => parts.push(edit::quoted(a)),
+            None if fields.is_empty() => given.push(a),
             None => {
                 eprintln!("{a:?} follows a named field: the nets, pads or part come first");
                 return ExitCode::from(2);
@@ -657,6 +705,18 @@ pub fn add(at: &Path, physics: Option<&Path>, statement: &str, args: &[String], 
         }
     }
     write(at, physics, "add", expect, json, |read| {
+        // A pad given as KiCad names it, REF:NUMBER, where the statement takes a pad: pcbc spells it (§34.3.2).
+        let mut parts: Vec<String> = given
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                let ty = stmt.positional.get(i).map(|f| f.ty).or(stmt.variadic.map(|(f, _)| f.ty));
+                match (ty, a.split_once(':')) {
+                    (Some(Ty::Pad), Some((r, n))) if !r.is_empty() && !n.is_empty() => edit::quoted(&read.station(r, n)),
+                    _ => edit::quoted(a),
+                }
+            })
+            .collect();
         for (f, v) in &fields {
             edit::value_to_write(f.name, v, f.ty == Ty::Fab).map_err(|n| vec![Fact::error("edit.not_literal", n.0)])?;
         }

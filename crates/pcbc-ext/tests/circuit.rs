@@ -175,7 +175,7 @@ fn a_circuit_that_cannot_be_cached_is_said_so() {
 fn the_recordings_are_the_pinned_kicads() {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(fixtures().join("corpus")).unwrap().flatten().map(|e| e.path()).collect();
     paths.extend(std::fs::read_dir(fixtures()).unwrap().flatten().map(|e| e.path().join("kicad.net")).filter(|p| p.is_file()));
-    assert_eq!(paths.len(), 12 + 10);
+    assert_eq!(paths.len(), 12 + 2 + 10, "the corpus's twelve projects and two given circuits, and the fixtures");
     for p in paths {
         let n = pcbc_kicad::netlist::read(&std::fs::read_to_string(&p).unwrap()).unwrap();
         assert_eq!(n.kicad(), PINNED_KICAD, "{}", p.display());
@@ -190,7 +190,7 @@ const ANNOTATION: &str = "Warning: schematic has annotation errors, please use t
 
 /// The slow tier: the pinned kicad-cli's export of every fixture project and corpus project, read live with no cache,
 /// equals its recording, but for `sch.kicad_said`, which is what KiCad said and no part of the export: `ANNOTATION`
-/// on the three fixtures and the twelve corpus projects, nothing on the others. A kicad-cli of another version is
+/// on the three fixtures, the twelve corpus projects and the two given circuits, nothing on the others. A kicad-cli of another version is
 /// refused with its `ext.unpinned` fact.
 #[test]
 #[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
@@ -207,6 +207,7 @@ fn the_recordings_are_kicads_exports_today() {
         for arm in ["kicad-r1", "kicad-r2", "limits-r1", "limits-r2", "pcbc-r1", "pcbc-r2"] {
             cases.push((corpus.join(c).join(arm), fixtures().join(format!("corpus/{c}-{arm}.net"))));
         }
+        cases.push((corpus.join("given").join(c), fixtures().join(format!("corpus/given-{c}.net"))));
     }
     for (dir, rec) in cases {
         let ws = Workspace::new("circuit-live").unwrap();

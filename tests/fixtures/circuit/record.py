@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Record KiCad's netlist export of the circuit fixtures (docs/rust-architecture.md §32.6, §32.17): each fixture project's
-`<name>/kicad.net`, and the h2h corpus's twelve projects as `corpus/<circuit>-<arm>.net` (the corpus itself is pinned by
-its MANIFEST and is not written to). Every recording is pcbc's pinned KiCad's: an export by any other kicad-cli is
+`<name>/kicad.net`, the h2h corpus's twelve projects as `corpus/<circuit>-<arm>.net`, and its two given circuits
+(`given/<circuit>`, the gate's) as `corpus/given-<circuit>.net` (the corpus itself is pinned by its MANIFEST and is not
+written to). Every recording is pcbc's pinned KiCad's: an export by any other kicad-cli is
 refused. `kicad-10.0.6/` holds two exports of KiCad 10.0.6, kept as netlist-parser fixtures of KiCad 10's files; they
 are never recorded again.
 
@@ -41,6 +42,7 @@ def cases():
             d = os.path.join(CORPUS, circuit, arm)
             if os.path.isdir(d):
                 yield f"{circuit}-{arm}", d, os.path.join(HERE, "corpus", f"{circuit}-{arm}.net")
+        yield f"given-{circuit}", os.path.join(CORPUS, "given", circuit), os.path.join(HERE, "corpus", f"given-{circuit}.net")
 
 
 def record(run, name, src, dest):

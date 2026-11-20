@@ -251,7 +251,7 @@ fn kicads_netlist_reads_every_component_libpart_node_and_net() {
         }
     }
     paths.sort();
-    assert_eq!(paths.len(), 10 + 12 + 2);
+    assert_eq!(paths.len(), 10 + 12 + 2 + 2, "the fixtures, the corpus's projects and given circuits, and KiCad 10.0.6's two");
     for p in &paths {
         let text = std::fs::read_to_string(p).unwrap();
         let n = recording(p);

@@ -42,7 +42,7 @@ const EW: &[Severity] = &[Severity::Error, Severity::Warning];
 
 pub const CODES: &[Code] = &[
     Code::new("cli.not_yet", E, "The command is not in the Rust tool yet; the fact names the migration step that brings it."),
-    Code::new("load.read", E, "A file a command reads could not be read: the board file, the physics file, or compile's record of the block it last wrote (`.pcbc/rules.last`, without which a block written back over it cannot be told)."),
+    Code::new("load.read", E, "A file a command reads could not be read: the board file (the project's, or the one `verify --board` names), the physics file, or compile's record of the block it last wrote (`.pcbc/rules.last`, without which a block written back over it cannot be told)."),
     Code::new("load.syntax", E, "The file is not valid Starlark; the fact names the line."),
     Code::new("load.eval", E, "Evaluation stopped: a Starlark error, a part directory that does not load, or a load() that fails."),
     Code::new("lang.dropped", E, "A statement the Python tree had and pcbc's language drops (no board used it, or it is another stage's); the fact names why and what says it instead."),

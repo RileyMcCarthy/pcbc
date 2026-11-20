@@ -1,8 +1,10 @@
 //! The record a model reads, `pcbc.verify/2` (docs/rust-architecture.md §25.11, §32.8), its text output, and where it
 //! is written.
 //!
-//! - `physics` names the physics file, and `circuit` the circuit it was judged on (the sheets, the counts, the record's
-//!   state against it, the KiCad that exported it, whether the project's cache gave it).
+//! - `physics` names the physics file and `closure` the sha-256 of every file its load and its part library read;
+//!   `board` the board judged (the file read and its sha-256: the project's board, or the file `--board` named);
+//!   `circuit` the circuit it was judged on (the sheets, the counts, the record's state against it, the KiCad that
+//!   exported it, whether the project's cache gave it).
 //! - `open` is the to-do list: every error fact and every failing verdict, an error fact with a requirement merged into
 //!   that requirement's failing verdicts. Each item names its `places` (on the board, or on the sheet) and its
 //!   `physics` line, and says what is wrong and where, never what to do. An item's `numbers.limit` carries its
@@ -27,7 +29,12 @@ pub struct Parts<'a> {
     pub mode: &'a str,
     /// The physics file's name.
     pub physics: &'a str,
+    /// The physics closure's sha-256 (`pcbc_check::closure`), null when the physics file was not loaded: what a
+    /// verdict was judged against, so a reader tells a verdict of other physics as stale (§34.3.3).
+    pub closure: Value,
     pub project: &'a str,
+    /// The board judged (`crate::full::BoardRecord`), null when none was read.
+    pub board: Value,
     /// The circuit (`crate::full::CircuitRecord`), null when none was read.
     pub circuit: Value,
     pub design: &'a Design,
@@ -264,7 +271,9 @@ pub fn document(p: &Parts<'_>) -> Value {
         "ok": p.ok,
         "mode": p.mode,
         "physics": p.physics,
+        "closure": p.closure,
         "project": p.project,
+        "board": p.board,
         "circuit": p.circuit,
         "summary": {
             "requirements": p.verdicts.iter().map(|v| v.req.as_str()).collect::<BTreeSet<_>>().len(),
@@ -370,14 +379,30 @@ pub fn json_text(doc: &Value) -> String {
     serde_json::to_string_pretty(doc).unwrap_or_default() + "\n"
 }
 
-/// Write the record and the review lens into the project, replaced whole under the lock:
-/// `<project>/.pcbc/verify/<mode>.json` and `<project>/.pcbc/verify/board.lines`.
-pub fn write(project_dir: &Path, mode: &str, doc: &Value, lens: Option<&str>) -> Result<Vec<PathBuf>, Box<Fact>> {
-    let name = format!(".pcbc/verify/{mode}.json");
+/// Where a record goes unless `--record-dir` says otherwise, relative to the project's directory: the model's runs.
+pub const RECORD_DIR: &str = ".pcbc/verify";
+
+/// Where the KiCad plugin's runs put their records (§34.6: Verify physics on the live board, Full check), so they never
+/// replace the model's, which it may be using as a `--baseline <file>`.
+pub const LIVE_DIR: &str = ".pcbc/verify/live";
+
+/// A record directory as `--record-dir` gives it: a relative path inside the project's directory, its components
+/// plain names (§34.6: the plugin's `.pcbc/verify/live`). None for an absolute path or one that climbs out.
+pub fn record_dir(given: &str) -> Option<String> {
+    let parts: Vec<&str> = given.split('/').filter(|c| !c.is_empty() && *c != ".").collect();
+    let plain = !given.starts_with('/') && !parts.is_empty() && parts.iter().all(|c| *c != "..");
+    plain.then(|| parts.join("/"))
+}
+
+/// Write the record and the review lens into the project, replaced whole under the lock: `<dir>/<mode>.json` and
+/// `<dir>/board.lines`, `dir` a record directory inside the project's (`record_dir`; `RECORD_DIR` by default).
+pub fn write(project_dir: &Path, dir: &str, mode: &str, doc: &Value, lens: Option<&str>) -> Result<Vec<PathBuf>, Box<Fact>> {
+    let name = format!("{dir}/{mode}.json");
+    let lines = format!("{dir}/board.lines");
     let text = json_text(doc);
     let mut files: Vec<(&str, &[u8])> = vec![(name.as_str(), text.as_bytes())];
     if let Some(l) = lens {
-        files.push((".pcbc/verify/board.lines", l.as_bytes()));
+        files.push((lines.as_str(), l.as_bytes()));
     }
     pcbc_ext::record::replace_whole(project_dir, "verify", &files)
 }

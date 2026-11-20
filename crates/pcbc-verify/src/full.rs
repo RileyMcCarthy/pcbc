@@ -172,6 +172,18 @@ pub struct Options {
     /// The kicad-cli that exports the circuit on a miss of the project's cache (§32.6.3), outside the arbiter; none is
     /// `sch.no_kicad`, since the circuit is KiCad's export.
     pub kicad: Result<pcbc_ext::KicadCli, Box<Fact>>,
+    /// The board to judge in place of the project's saved one (`--board`, §34.6): a file the plugin wrote from KiCad's
+    /// live board, relative to the project's directory unless absolute. The project, its rules and the circuit are the
+    /// saved files'.
+    pub board: Option<PathBuf>,
+}
+
+/// The board a run judged: the file read, relative to the project's directory where it stands inside it, and its
+/// sha-256 (§34.6: a live record is stamped with the board it judged).
+#[derive(Clone, Debug, Serialize)]
+pub struct BoardRecord {
+    pub file: String,
+    pub sha: String,
 }
 
 /// The circuit as the record names it (§32.8): the sheets read, its parts and nets, the record's state against it, the
@@ -388,6 +400,8 @@ struct Steps {
     reads: ReadLog,
     tools: BTreeMap<String, String>,
     project: String,
+    /// The board judged, once read.
+    board: Option<BoardRecord>,
     lens: Option<String>,
     rules_outside: Vec<String>,
 }
@@ -398,6 +412,21 @@ pub fn physics_of(p: &KicadProject, named: Option<&Path>) -> PathBuf {
         Some(f) => f.to_path_buf(),
         None => p.dir.join(format!("{}.physics.star", p.stem)),
     }
+}
+
+/// The board `--board` names (§34.6), as the project's board: its bytes, under the project's board name, so every place
+/// and fact names the board KiCad has open; and the file as the record names it, relative to the project's directory
+/// where it stands inside it. A file that cannot be read is `load.read`.
+fn live_board(p: &KicadProject, given: &Path) -> Result<(pcbc_kicad::files::ProjectFile, String), Box<Fact>> {
+    let path = if given.is_absolute() { given.to_path_buf() } else { p.dir.join(given) };
+    let bytes = std::fs::read(&path).map_err(|e| Box::new(Fact::error("load.read", format!("the board {} (--board): {e}", path.display())).items([given.display().to_string()])))?;
+    let name = p.pcb.as_ref().map_or_else(|| format!("{}.kicad_pcb", p.stem), |b| b.name.clone());
+    let shown = match (path.canonicalize(), p.dir.canonicalize()) {
+        (Ok(f), Ok(d)) => f.strip_prefix(&d).map(|r| r.display().to_string()).unwrap_or_else(|_| f.display().to_string()),
+        _ => path.display().to_string(),
+    };
+    let sha = pcbc_model::sha256(&bytes);
+    Ok((pcbc_kicad::files::ProjectFile { name, bytes, sha }, shown))
 }
 
 /// The project file with every key pcbc owns at KiCad's default (`owned::bare`) and the sheets, as the arbiter's
@@ -461,6 +490,7 @@ fn steps(project: &Path, physics: Option<&Path>, judged_by: &Judged<'_>, opts: &
         reads: ReadLog::new(),
         tools: BTreeMap::new(),
         project: String::new(),
+        board: None,
         lens: None,
         rules_outside: Vec::new(),
     };
@@ -473,7 +503,7 @@ fn steps(project: &Path, physics: Option<&Path>, judged_by: &Judged<'_>, opts: &
         Judged::Full(_) => {}
     }
     let t = Instant::now();
-    let (p, pfacts) = match pcbc_ext::project::read(project) {
+    let (mut p, pfacts) = match pcbc_ext::project::read(project) {
         Ok(x) => x,
         Err(f) => {
             out.facts.extend(f);
@@ -481,7 +511,27 @@ fn steps(project: &Path, physics: Option<&Path>, judged_by: &Judged<'_>, opts: &
         }
     };
     out.facts.extend(pfacts);
+    let mut shown = p.pcb.as_ref().map(|b| b.name.clone());
+    if let Some(given) = &opts.board {
+        match live_board(&p, given) {
+            Ok((file, name)) => {
+                p.pcb = Some(file);
+                shown = Some(name);
+            }
+            Err(f) => {
+                out.facts.push(*f);
+                return out;
+            }
+        }
+    }
     out.reads.extend(p.reads());
+    if let (Some(b), Some(name)) = (&p.pcb, &shown) {
+        if *name != b.name {
+            out.reads.remove(&format!("project/{}", b.name));
+            out.reads.insert(format!("board/{name}"), b.sha.clone());
+        }
+    }
+    out.board = p.pcb.as_ref().zip(shown).map(|(b, file)| BoardRecord { file, sha: b.sha.clone() });
     out.project = p.pro.name.clone();
     let physics = physics_of(&p, physics);
     out.physics = physics.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -677,11 +727,14 @@ pub fn verify(project: &Path, physics: Option<&Path>, judged_by: Judged<'_>, opt
     let ok = !r.facts.iter().any(Fact::is_error) && !failing;
     timing.insert("total".into(), ms(start));
     let empty = Design::default();
+    let closure = r.spec.as_ref().map_or(Value::Null, |s| Value::from(pcbc_check::closure::closure(&s.loaded, &s.library).sha));
     let doc = crate::record::document(&crate::record::Parts {
         ok,
         mode: mode.word(),
         physics: &r.physics,
+        closure,
         project: &r.project,
+        board: serde_json::to_value(&r.board).unwrap_or(Value::Null),
         circuit: serde_json::to_value(&r.circuit).unwrap_or(Value::Null),
         design: r.spec.as_ref().map_or(&empty, |s| &s.design),
         requirements: crate::baseline::requirements(r.spec.as_ref().map_or(&[], |s| &s.design.spec), r.sheet.as_ref()),

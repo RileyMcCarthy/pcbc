@@ -43,13 +43,13 @@ fn set(words: &[&str]) -> BTreeSet<String> {
     words.iter().map(|w| w.to_string()).collect()
 }
 
-/// `verify_json_has_one_shape`: the record's keys are §25.11's; every open item, unchecked item, fact, verdict and
+/// `verify_json_has_one_shape`: the record's keys are §25.11's and §32.8's (`closure` and `board`, P1); every open item, unchecked item, fact, verdict and
 /// measure has one set of keys, whatever it holds.
 #[test]
 fn verify_json_has_one_shape() {
     let top = set(&[
-        "schema", "ok", "mode", "physics", "project", "circuit", "summary", "open", "unchecked", "requirements", "verdicts", "facts", "arbiter",
-        "rules_outside", "fast_full", "baseline", "stamp", "timing_ms",
+        "schema", "ok", "mode", "physics", "closure", "project", "board", "circuit", "summary", "open", "unchecked", "requirements", "verdicts", "facts",
+        "arbiter", "rules_outside", "fast_full", "baseline", "stamp", "timing_ms",
     ]);
     let circuit = set(&["sheets", "parts", "nets", "record", "kicad", "cached"]);
     let open = set(&["rank", "kind", "code", "req", "property", "fact", "numbers", "places", "physics", "facts"]);
@@ -63,6 +63,8 @@ fn verify_json_has_one_shape() {
         assert_eq!(keys(d), top, "{name}");
         assert_eq!(d["schema"], "pcbc.verify/2");
         assert_eq!(keys(&d["circuit"]), circuit, "{name}");
+        assert_eq!(keys(&d["board"]), set(&["file", "sha"]), "{name}");
+        assert_eq!(d["closure"].as_str().map(str::len), Some(64), "{name}");
         assert_eq!(d["circuit"]["kicad"], pcbc_ext::PINNED_KICAD, "{name}");
         assert_eq!(keys(&d["summary"]), set(&["requirements", "pass", "fail", "not_checked", "errors", "warnings", "notes", "regressions", "improvements"]), "{name}");
         for o in d["open"].as_array().unwrap() {

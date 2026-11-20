@@ -5192,6 +5192,9 @@ embedded symbol, which binding holds equal to the part entry's symbol (§32.3.2)
 - **A station on another net than its Path's** is `spec.pad_net` (E).
 - **A part, pin or station of a part outside the fitted circuit** (DNP, out of the BOM, not on the board; §32.3.2) is
   `spec.not_fitted` (E).
+- **A pad as KiCad names it, `REF:NUMBER`** (what the window reads off a selection, §34.3.2), is taken by `spec add`
+  wherever a statement takes a pad, and written `REF.NAME` when that pad's pin name, on the sheet's symbol, is no
+  other pin's name and no pin's number (so the name names that one pad), else `REF.NUMBER` (stage P2).
 
 Pin names come from the export's `libparts` (the sheet's embedded symbol), never from a node's `pinfunction`: KiCad
 writes that as `NAME_NUMBER` (`BOOT_6`, `1_1`), and as the chosen function's name for a pin set to an alternate.
@@ -6033,6 +6036,7 @@ pcbc spec record <project> [--physics F] [--json]
 pcbc check       <project> [--physics F] [--json]
 pcbc compile     <project> [--physics F] [--write-rules] [--json]
 pcbc verify      <project> [--physics F] [--board F] [--record-dir D] [--fast] [--baseline <rev|file>] [--keep-run <dir>] [--kicad-timeout <s>] [--json]
+pcbc spec show|set|add|remove …   (§34.3.3, §34.3.4)
 pcbc lang [--json] | std [path] | explain [code] | part pins <part dir>
 ```
 
@@ -8045,11 +8049,20 @@ macOS first asks the owner to let KiCad control System Events.
 
 **One window per project, and it is the action process.** Each action is its own entrypoint file (§34.1: `args` reach
 the interpreter, and an action gets no identifier), so the PCB editor's Physics window is `window_pcb.py` and the
-schematic editor's is `window_sch.py`, each two lines calling `window.main(editor=…)`. An action process asks
-`GetOpenDocuments` for the project, then:
-- if `<project>/.pcbc/window.lock` names a live process, it writes its request (the action and the scope) to
-  `<project>/.pcbc/window.request` and exits 0; the window polls that file, handles the request and raises itself;
+schematic editor's is `window_sch.py`; every entrypoint, these two and P1's three, is two lines calling
+`entry.main(action, editor)`. An action process asks `GetOpenDocuments` of its editor for the project (an editor with
+no document open has no handler: `AS_UNHANDLED`, read as none open; a schematic's later calls carry the project as
+that answer gives it, since an empty one is refused, "the requested project  is not open") and, for the Physics window,
+the scope of that editor's selection (§34.3.2), then:
+- if another process holds `<project>/.pcbc/window.lock` (an exclusive `flock`, as KiCad's own lock files are held, so
+  a window that died leaves no live lock; the file names the holder's pid), it writes its request (the action, the
+  editor and the scope) as one file of `<project>/.pcbc/window.request/`, named by the time it was made, and exits 0;
+  the window takes the requests in order at its next poll, handles each and raises itself (wx raises a frame only
+  within its own application, so on macOS the window also asks AppKit to activate it,
+  `NSApp activateIgnoringOtherApps:`);
 - otherwise it takes the lock and becomes the window.
+A directory of requests, not one file: two presses between polls would otherwise lose the first. The window polls its
+requests and the files its rows read every 0.25 s, an owner preference (headroom under row P2's 1 s, items 7 and 11).
 
 **Its first line redirects stdout and stderr to a log file.** KiCad starts a python action with its output captured and
 no thread draining it until the process ends (`Execute(..., &env, true)`, `0ef_common_api_api_plugin_manager.cpp:549-561`;
@@ -8098,8 +8111,24 @@ each selected KIID under its sheet path, which gives KiCad's own net name. It th
 of the saved export (§34.8); a name absent from it shows **"unsaved schematic change"**, never a guess. Which item
 kinds schematic `GetSelection` returns, and with what fields, is *unverified* at runtime (P2 item 2).
 
-The window sends `{nets, pads: [[REF, number]], parts: [REF]}` to pcbc unchanged. pcbc picks the spelling: `REF.NAME`
-when the pin name is unique on the symbol and no other pin's number (ra §32.2.4), else `REF.NUMBER`.
+The window sends `{nets, pads: [[REF, number]], parts: [REF]}` to pcbc unchanged: `spec show --nets … --pads REF:NUMBER,…
+--parts …` for its rows, and a pad positional of `spec add` as `REF:NUMBER`. pcbc picks the spelling: `REF.NAME` when
+that pad's pin name, on the sheet's symbol, is no other pin's name and no pin's number, so the name names that one
+pad; else `REF.NUMBER` (ra §32.2.4; built at P2: buck's U1 pad 1 is `U1.GND`, c3_usb's U3 pads 1 and 6, both `I/O1`,
+are `U3.1` and `U3.6`). `spec show` returns the scope it was given with `absent`, the nets, pads and parts the saved
+sheet's circuit does not hold, which is how the window tells an unsaved schematic change; and each row's `names`, the
+nets, pads (`REF.NUMBER`) and parts it names, which is what a scope matches and a jump focuses.
+
+What the API gives a selection, measured headless on the pin (P2; `GetItems` serves the same messages
+`GetSelection` does, which is GUI-only): board items are `Track`, `Arc`, `Via`, `Zone` (its net under
+`copper_settings`), `Pad` (its `number`, `net` and `parent`, the footprint's KIID) and `FootprintInstance` (its
+reference field and its pads with their nets); schematic items are `SchematicSymbolInstance` (its reference field,
+sheet path, and its definition's `SchematicPin`s with their KIIDs and numbers), `LocalLabel`, `GlobalLabel`,
+`HierarchicalLabel`, `SchematicLine` and `Junction`. Every pin, label, wire and junction KIID of buck's sheet is in
+`GetSchematicNetlist`'s items, and on MaD_Edge's Sheet2 a local label IFG_INT is KiCad's net `/MaD_Edge_Sheet2/IFG_INT`
+while the label FG_RX is net `P2` (another driver outranks it). A KIID standing on a sheet used more than once is on
+one net per instance: the window takes the net of the editor's open sheet when the item stands there, else each
+instance's net, and says so. A symbol gives its reference only.
 
 **What a board selection can hold.** In 10.0.6's selection tool a box or lasso uses pads only "If we selected nothing
 but pads", and a pad cannot be selected while its footprint is (`ki/refuter-owner-ai/src/10.0.6_pcbnew_tools_pcb_selection_tool.cpp:1537-1555,
@@ -8111,7 +8140,7 @@ the window's scope line says so.
 | copper of one or more nets, or their labels | each net's statement (`Ground`, `Rail` or `Net`) and every requirement naming the net: Paths on it, Pairs with it, Loops through its pads, Under and KeepAway listing it | a missing net statement |
 | two or more pads of one net | the Paths whose stations include them | a `Path(net, stations…)`, in the order the owner sets |
 | copper of two nets that KiCad reads as a pair (`dp_member`, ra §32.9) | their `Pair` | a `Pair(p, n)` |
-| one footprint or symbol | its `Under`, `Thermal` and `KeepAway`, its pads' nets, and its ratings verdicts (read-only: those live in part.star) | an `Under(REF)` |
+| one footprint or symbol | its `Under`, `Thermal` and `KeepAway`, its pads' nets (a footprint's; a symbol gives its reference only), and its ratings verdicts (read-only: those live in part.star) | an `Under(REF)` |
 | nothing | every statement, grouped by kind | any statement |
 
 **Station order.** A Path's stations are in feed order, and `GetSelection` is not in pick order (§34.1). So the window
@@ -8160,8 +8189,17 @@ The window shows **"unsaved edits: pcbc reads the saved files"** while the sheet
   board the nightly itself saved on 1,435 lines with nothing changed (§34.1; `ap/check/outB/`).
 
 A field whose value is not a scalar (a Path's `amps` written as `{"REF.PIN": amps}` draws, or a `Points` polygon) is
-shown and edited as its Starlark text, and pcbc validates it. The window refreshes when any file in `closure`'s list
-changes mtime, polled once a second, and after each of its own writes.
+shown and edited as its Starlark text, and pcbc validates it. The window reads its rows again when any file `spec show`
+read changes modification time or size, polled every 0.25 s (§34.3.1), and after each of its own writes: `closure`'s
+files (a directory listing, `components/*/`, as its directory; pcbc's own library, `@pcbc//`, lives in the binary), the
+sheets, `<stem>.kicad_dru` (the rules' state) and the four verify records the verdict column reads.
+
+The board half of "unsaved edits" is computed when the rows are read: the live string is written to
+`.pcbc/live/<stem>.kicad_pcb` as Verify physics writes it, and `pcbc verify --fast --board …` judges it, and the saved
+board, into record directories of the window's own, `.pcbc/window/live` and `.pcbc/window/saved` (the saved board's
+only when its bytes changed); their `board.lines` are compared. The sheet half is `GetDocumentModifiedState`. Measured
+headless: the corpus's buck sheet (written by an older build, `version 20260306`) opens marked modified; once the
+nightly has saved it (`20261106`) it opens unmodified, and so does MaD_Edge's (`20250114`).
 
 When the project has no physics file, the window offers **Create physics file**, which runs `pcbc spec init` and then
 the rules write of §34.3.4, so a canary is in KiCad's DRC from its first run. So the owner never types a pcbc command:
@@ -8238,7 +8276,10 @@ Each verb refuses, writes nothing, and reports:
 | `edit.invalid` | E | The file, loaded and checked against the circuit after the splice, has an error it did not have before (`lang.type`, `lang.unknown_keyword`, `load.eval`, `spec.unknown_net`, `spec.pad_net`, `net.unstated` …), apart from what a file owes rather than gets wrong: a GAP's `spec.gap` and an absent field's own fact (`path.no_temp_rise` …), so a field may be set to GAP and a statement added with its owed fields. Or a `--cite` names another field's segment. One fact per new error, naming it. |
 | `edit.unknown_id` | E | No statement of the top file answers to the id given; the fact lists the ids `spec show` gives. |
 
-**The window requires `--cite` for any number it writes** (question 6).
+**The window requires `--cite` for any number it writes** (question 6): for a field whose schema (`pcbc lang --json`)
+holds a number (a number, an integer, a current or draws, points, a tuple, a dict, or a list of numbers). A word, a
+flag, a net or a layer list may go without one, and then shows `spec.no_source` as any uncited value does. GAP is
+offered only where `pcbc lang --json`'s `physics.gap` lets it stand.
 
 This makes `spec set|add|remove` the third writer of the physics file: ra §32.1 states the three, `spec init` (once),
 `spec record` (the record's bytes), and `spec set|add|remove` (one statement or one field), all through `edit.rs`.
@@ -8600,7 +8641,9 @@ fails; MaD_Edge's copy flags no clearance before or after.
    itself. Whether the window process outlives a closed project is *unverified* (P2).
 
 The rules write after each window write (§34.3.4) runs step 1 and step 2's two net-class calls with no prompt, since
-they touch only `pcbc:*`; a raised floor or severity always waits for the owner's Apply.
+they touch only `pcbc:*`; a raised floor or severity always waits for the owner's Apply, and the window says so. With
+no board of the project open (the window pressed in the schematic editor alone), compile still writes the rules file,
+and KiCad's parse and the live push wait for a Sync rules in the PCB editor, which the window says.
 
 **Sync rules does not call `SetCustomDesignRules`.** It rewrites the whole file as `(version 2)` from structured rules,
 keeping only each rule's `comments` (`0ef_pcbnew_api_api_handler_pcb.cpp:1186-1270`). Measured on a seeded file (an owner
@@ -8638,7 +8681,10 @@ constraint compile cannot write as text.
    `kicad-cli api-server` accepted a second `StartDrcTask` sent at once (5 of 5 on buck and MaD_Edge), so the busy
    paths are the GUI's (P1 item 11).
 5. The window lists both sets: each finding's code, measure against limit, source, and a jump. A pcbc finding's jump
-   calls `FocusOnItems` on its items (or `HighlightNets` for a net), in the board or the schematic as its place says;
+   calls `FocusOnItems` on its items (or `HighlightNets` for a net), in the board or the schematic as its place says.
+   A physics row's jump focuses, in the editor the window's scope came from, the pads the row names (`names`), else
+   its parts' footprints or symbols, else its nets' copper (`GetItemsByNet`) or netlist items, and highlights its nets;
+   in the schematic all on one sheet (`FocusOnItems` takes one sheet's items), the sheet holding most of them;
    neither makes an undo step or marks the board modified (§34.1), and both answer `AS_BUSY` while the owner routes,
    which the window shows. A finding with no board place (on the sheet, the physics file or a part) is listed the same
    way.
@@ -8672,16 +8718,16 @@ physics closure (ra §32.8).
 
 | Editor | Action | Entrypoint | What it does |
 |---|---|---|---|
+| PCB | **Physics window** (`window-pcb`) | `window_pcb.py` | opens or raises the window, scoped to the board selection (§34.3.2) |
 | PCB | **Verify physics** | `verify.py` | §34.6, steps 1-5, in the window |
 | PCB | **Full check** | `full.py` | §34.6's Full check, in the window |
-| PCB | **Physics window** | `window_pcb.py` | opens or raises the window, scoped to the board selection (§34.3.2) |
 | PCB | **Sync rules** | `sync.py` | §34.5 |
-| Schematic | **Physics window** | `window_sch.py` | the same, scoped to the schematic selection |
+| Schematic | **Physics window** (`window-sch`) | `window_sch.py` | the same, scoped to the schematic selection |
 
 Every action has `show-button: true` and light and dark PNG icons, so it shows on the toolbar (§34.1). Each also shows in
-Tools > External Plugins of its editor. From P2, every entrypoint hands its request to the project's window (§34.3.1)
-and exits; in P1, with no such window, each runs its action in its own process and shows its findings list until the
-owner closes it. Any call answered `AS_BUSY` is shown in the window, never dropped; so is every other stop (no reply
+Tools > External Plugins of its editor. Every entrypoint hands its request to the project's window (§34.3.1) and
+exits, or becomes the window; a check's findings show in the window's Findings tab, its physics rows in the Physics
+tab. Any call answered `AS_BUSY` is shown in the window, never dropped; so is every other stop (no reply
 from KiCad's API, a pcbc that cannot be run, a live board that cannot be written, the plugin's own failure), each
 also the last line of the action's stderr, which KiCad's status bar shows.
 
@@ -8785,20 +8831,20 @@ so the default toolbars apply (`~/Library/Preferences/kicad/10.99/{pcbnew,eesche
 #### 34.7.5 The package
 
 ```
-pcbc-kicad/                  (in the pcbc repo; licence: question 2)
-  plugin.json                identifier org.pcbc.physics; runtime python; the four actions with scopes, show-button, icons
+pcbc-kicad/                  (in the pcbc repo; GPL-3.0-or-later, question 2's default)
+  plugin.json                identifier org.pcbc.physics; runtime python; the five actions with scopes, show-button, icons
   requirements.txt           §34.7.3's pins
-  verify.py full.py sync.py window_pcb.py window_sch.py   one entrypoint per action, each two lines calling entry.main
-  entry.py                   stdout and stderr to $TMPDIR/pcbc-kicad/<action>.log first, then the action, its result in the window
-  flows.py                   the actions as steps (API calls, the pcbc binary, shim's decisions), with no window: what the live tests drive
-  ui.py                      P1's findings list (rows, Jump) and Sync's approval; P2's window.py takes its rows
+  window_pcb.py verify.py full.py sync.py window_sch.py   one entrypoint per action, each two lines calling entry.main(action, editor)
+  entry.py                   stdout and stderr to $TMPDIR/pcbc-kicad/<action>-<editor>.log first, then the request handed over or the window
+  flows.py                   the actions as steps (API calls, the pcbc binary, shim's decisions), with no window: a selection's scope, the checks, the rules write, a jump
+  session.py                 the window's state with no window: the lock and requests, the rows (spec show), the verbs and the rules write after each, the polled files, unsaved edits
+  window.py                  the wx window: scope line, banners, the Physics and Findings tabs, Set, Add, Remove, Jump, Pick in order, Sync's approval, Locate pcbc
   kicad_keys.json            each .kicad_pro severity and minimum key's API field, measured on the pin
-  kiapi/                     the generated classes (from the pin's protos) and the client (~70 lines, on pynng)
+  kiapi/                     the generated classes (from the pin's protos) and the client (on pynng)
   actions.py                 every KiCad call
-  shim.py                    pure functions, stdlib only: selection (+ GetSchematicNetlist) → scope, pcbc's JSON → rows, project_writes → Sync's list, AS_BUSY → message
-  window.py                  the wx window: rows, the pcbc verbs and the rules write after each, polling closure mtimes and window.request; pcbc.json under GetPluginSettingsPath
-  icons/                     light and dark PNGs
-  tests/                     unittest (stdlib): shim.py on recorded pcbc.verify/2 and spec show JSON; actions.py on kicad-cli api-server
+  shim.py                    pure functions, stdlib only: selection (+ GetSchematicNetlist) → scope, pcbc's JSON → rows and banners, the verbs' commands and the citation rule, what to watch, requests, jumps, project_writes → Sync's list, AS_BUSY → message
+  icons/                     light and dark PNGs (tools/icons.py draws them)
+  tests/                     unittest: shim.py on recorded KiCad and pcbc answers; the window with no KiCad; actions, flows and the window on kicad-cli api-server; CHECKLIST.md's API halves
 ```
 
 `shim.py` holds every decision a test can make, and `actions.py` holds only API calls, so most tests need no KiCad.
@@ -9966,7 +10012,10 @@ After the fixes: `cargo test --workspace` 943 passed, 0 failed, 49 ignored; `car
 CLI's `a_boardless_project_inits_and_checks_on_the_pinned_kicad` was rerun on the pin and passes; the rest reads no
 code the fixes changed (edit.rs and spec.rs serve only `pcbc spec`, and `spec record`'s `put_call` is untouched).
 
-## 37. Stage P1 as built: the plugin's actions, and verify on the live board
+## 37. Stages P1 and P2 as built
+
+§37.1-§37.5 are stage P1 (the plugin's actions, and verify on the live board); §37.6-§37.11 are stage P2 (the physics
+window in both editors).
 
 Written 2026-11-20 at the end of stage P1 (§34.11.1 row P1; §34.5, §34.6, §34.7), on the pinned nightly
 `10.99.0-6353-g0ef63a79e8`, every cargo, kicad-cli and api-server run under `heavy.py`, every KiCad run on a scratch
@@ -10112,3 +10161,155 @@ pin, so CI does not run them (the repository's pytest collects `tests/` only).
   bare-name patterns) is where pcbc's classes stand beside an owner's.
 - **The busy paths of Verify physics** (routing, another task, the owner's own DRC) are reachable only in the GUI
   (checklist step 11).
+
+### 37.6 Stage P2 as built: the physics window
+
+Written 2026-11-20 at the end of stage P2 (§34.11.1 row P2; §34.3, §34.6, §34.7), on the pinned nightly
+`10.99.0-6353-g0ef63a79e8`, every cargo, kicad-cli and api-server run under `heavy.py`, every KiCad run on a scratch
+copy (`verify-scratch/physics-build/p2/`; MaD_Edge copied there, the owner's own read only). The gate (G) did not run;
+no design arm and no model-driven board design was started. The plugin was not installed into the owner's KiCad,
+KiCad's preferences were not changed, and neither KiCad's GUI nor a shown wx window was started: the window's widgets
+are made and drawn hidden in the approved environment (`verify-scratch/plugin-env/venv`), and everything only the GUI
+can show is the owner's checklist, `pcbc-kicad/CHECKLIST.md` steps 15-27.
+
+What was built:
+- **pcbc-cli** (`0705dbb`). `spec add` takes a pad as KiCad names it, `REF:NUMBER`, wherever a statement takes a pad,
+  and spells it (§34.3.2, ra §32.2.4). `spec show --json` gives each row `names` (its nets, pads as `REF.NUMBER`,
+  parts: what a scope matches, now computed once, and what a jump focuses) and the document `scope`, the scope given
+  with `absent`, what the saved sheet's circuit lacks.
+- **pcbc-kicad/**:
+  - `window_pcb.py`, `window_sch.py`: the Physics window's two entrypoints; `plugin.json` gains `window-pcb` (scope
+    `pcb`) and `window-sch` (scope `schematic`), with a P tile drawn by `tools/icons.py`;
+  - `entry.py`: every action's log first, then its request (`flows.request`: the project from `GetOpenDocuments` of
+    its editor, and for the Physics window the scope of that editor's selection) handed to the running window, or
+    this process becomes the window; `ui.py` (P1's findings list) is gone, its rows now the window's Findings tab;
+  - `session.py`: the window's state with no window: the lock (`flock` on `.pcbc/window.lock`), requests
+    (`.pcbc/window.request/`, one file each, taken in order), the rows (`spec show` on the scope), `set_field`, `add`,
+    `remove`, `init` (Create physics file) and `accept` (`spec record`), each against the closure shown and followed
+    by the rules write, the polled files, unsaved edits, the checks, jumps, Pick in order, pcbc's path found and saved;
+  - `window.py`: the wx window: scope line, banners with their buttons (Sync rules, Accept, Create physics file,
+    Verify physics, Locate pcbc), the Physics tab (a row per statement with its ids, place, verdicts; a row per field
+    with its value, state and source, read-only fields naming why), the Findings tab, Set (value and source, GAP
+    where it may stand, Remove field), Add (what the scope offers first, stations with Up and Down), Remove, Jump,
+    Pick in order, Whole file; every handler guarded, each stop said in the window and on its status line;
+  - `flows.py`: `request`, `selection_scope`, `editor_project`, `documents` (`AS_UNHANDLED` read as none open),
+    `jump`, `rules_write` (compile, KiCad's parse, the `pcbc:*` classes and patterns pushed with no prompt), and
+    `board_lines`; `sync_rules` shares its steps with `rules_write`;
+  - `actions.py`: `selection`, `items`, `items_by_id`, `items_by_net`, `schematic_netlist`, `schematic_hierarchy`,
+    `document` (a schematic's calls need the project as `GetOpenDocuments` gives it: an empty one is refused, "the
+    requested project  is not open"), `focus` on any document;
+  - `shim.py`: the window's decisions (`board_scope`, `schematic_scope`, `pick`, `physics_rows`, `field_line`,
+    `banners`, `set_command` with the citation rule, `add_command`, `remove_command`, `show_command`, `add_offers`,
+    `diff_pair`, `watched`, `stamps`, `request_text`/`read_request`, `board_focus`, `sheet_focus`);
+  - `tests/`: `test_window.py`, `test_live_window.py`, `record.py`'s `record_window` (the new fixtures), `prepare.py`
+    (makes `flat/buck` too), `gui_steps.py selection pcb|sch`, and CHECKLIST.md steps 15-27.
+
+No call of the window commits, injects a marker, saves a document or writes a project file; the window writes only
+under the project's `.pcbc/` (its lock, its requests, `live/`, `window/`) and its plugin settings' `pcbc.json` (on
+Locate pcbc), and pcbc writes the physics file (the verbs), the rules (the rules write) and its records.
+
+### 37.7 Acceptance (§34.11.1 row P2)
+
+Automated on `kicad-cli api-server` with scratch copies of buck kicad-r1 with appendix A.2 as its physics file (flat,
+so every field is writable) and of MaD_Edge (`tests/test_live_window.py`, `PCBC_LIVE=1`, the release pcbc, the
+approved environment); with no KiCad in `tests/test_window.py` and `tests/test_shim.py`. `GetSelection` and
+`FocusOnItems` answer `AS_UNIMPLEMENTED` headless, so a selection is stood in for by the same messages `GetItems`
+serves, and a jump is held to the call it makes. Results in `physics-build/p2/results/`.
+
+| Item | Result |
+|---|---|
+| 1. The environment from the pins; wx opens the window at the front with focus; a System Events prompt recorded | the environment was built from §34.7.3's pins alone at §34.16 (approved); the window's widgets are made and drawn in it, hidden (`TheWxWindow`, 4 tests). The rest is the GUI's: checklist step 15 |
+| 2. Schematic `GetSelection`'s kinds; U1's SW pin scopes to SW; a sub-sheet local label and a bare wire scope to KiCad's net names; an unsaved label shows "unsaved schematic change" | headless: the item kinds `GetItems` serves (§34.3.2); on buck, U1's pin numbered 2 and the BOOT label, and the one wire under that label, scope by `GetSchematicNetlist` to SW and BOOT (`TheSchematicScope`, answers from A.1's record); on MaD_Edge's Sheet2 the local label IFG_INT scopes to `/MaD_Edge_Sheet2/IFG_INT`, the labels FG_RX, DOOR, GPO_2, GPO_1 and ESD_A to the nets that outrank them (P2, P21, P27, P26, P18), a bare wire to `+3.3V`, all held by the saved circuit (`absent` empty); a local label created on buck's sheet and not saved is net `/P2_UNSAVED`, which `spec show` lists as absent, and the window says "unsaved schematic change: /P2_UNSAVED not in the saved sheet" (`test_a_sub_sheet_label…`, `test_unsaved_edits…`). Which kinds the GUI's `GetSelection` gives: checklist step 16 |
+| 3. On buck kicad-r1, SW's copper shows `Net("SW")` and its Paths with verify's verdicts, live or saved | SW's tracks and vias scope to SW; the rows are Net(SW), Path(SW:U1.SW>L1.1) and Under(U1) (which names SW), every verdict marked live after Verify physics (Path's `current fail`), then saved after the model's `verify --fast` (`test_selecting_sw_copper…`) |
+| 4. Pick in order appends pads in click order | `shim.pick` on three polls of a growing selection gives J_IN:2, C_IN2:2, U1:1 in click order, pads arriving in one poll sorted (`PickInOrder`, `test_three_pads…`); the 300 ms poll in the GUI: checklist step 18 |
+| 5. A Path from three shift-clicked pads writes one statement; `pcbc check` reports only its owed facts as new | the window offers `Path(GND, J_IN:2, C_IN2:2, U1:1)`; added with `amps = 1`, the file gains exactly `Path("GND", "J_IN.2", "C_IN2.2", "U1.GND", amps = 1, source = "…")` on its own line; `pcbc check`'s one new fact is `path.no_temp_rise` on `Path(GND:J_IN.2>C_IN2.2>U1.GND)` (`test_three_pads…`) |
+| 6. A box over copper and pads, and a footprint, give §34.3.2's scope | 5V's tracks and C_OUT1's two pads: nets 5V and GND, pads C_OUT1:1 and C_OUT1:2, rows Ground(GND), Rail(5V) and the two 5V Paths; L1's footprint: part L1, nets 5V and SW, rows Rail(5V), Net(SW), the three Paths naming them and Under(U1) (`test_a_box_and_a_footprint…`; by hand from A.1's record) |
+| 7. A model edit to the top file, and to a loaded file, show within 1 s | each seen by the window's file check and its rows read again in 0.021-0.022 s; through the wx window's own poll, read and drawn in 0.109 s, polled every 0.25 s: at most 0.36 s (`test_a_model_edit…`, `test_the_window_takes_a_request…`) |
+| 8. A write against a stale closure is refused with `edit.conflict` | the model appends between the window's read and its write; `spec set` answers `edit.conflict` alone, no rules write, the file as the model left it (`test_a_write_against_a_stale_closure…`) |
+| 9. A row's jump focuses its items in the board and the schematic | the items are found (a Path's two pads on the board, its pins on the sheet, on one sheet; `TheJumps` on the recorded board and sheet) and `FocusOnItems` asked in each editor, which headless answers `AS_UNIMPLEMENTED` "FocusOnItems is not available in headless mode" (`test_a_jump…`). That KiCad zooms: checklist step 23 |
+| 10. After a window write the block carries the new closure within 2 s with no Sync press; after a model edit with no rules write, "KiCad's rules are stale" | `set` Net(SW) `volts = 13` with a citation: 0.201 s from the call to the canary carrying the new closure's 12 digits, `SetNetClasses` and `SetNetClassAssignments` sent with no prompt, no `SetBoardDesignRules` ("a raised minimum or severity waits for Sync rules"); a comment appended by the model: the banner "KiCad's rules are stale: Sync rules" (`test_a_window_write…`) |
+| 11. A second Physics window press raises the running window and applies the new scope | with the lock held, `window_pcb.py` run as KiCad runs it (its socket in the environment) hands its request over and exits 0 in 0.158 s; the wx window takes it at its next poll, its rows become SW's and it asks to be raised (`test_a_second_press…`, `test_the_window_takes_a_request…`); a dead holder's lock is free, requests are taken in order and a malformed one dropped (`TheHandOver`). The raise in the GUI: checklist step 25 |
+| 12. 1 MB written to stdout by the window does not block it | a window process writing 1 MiB to an undrained pipe ends at once and its log holds it; without the log the same write blocks (3 s timeout), so the test has teeth (`TheLog`) |
+| 13. With both editors open, each press scopes from that editor's selection | each editor's request asks `GetOpenDocuments` of its own kind and that editor's `GetSelection`, for the same project (`test_each_editor…`). In the GUI: checklist step 26 |
+| 14. With no pcbc found, Locate pcbc; the chosen path used after a KiCad restart | with none found the window opens, its banner names the paths tried with Locate pcbc, and every button that would run pcbc stops with those words, nothing sent to KiCad; the located path saved under `GetPluginSettingsPath` is found first by the next process, ahead of `$PCBC_BIN` (`test_with_no_pcbc…`, `test_a_located_pcbc…`). The restart: checklist step 27.1 |
+| 15. Whether the window outlives closing the project | the GUI's: checklist steps 27.2 and 27.3 |
+
+Mutations: 18 of 18 mutations of shim.py's window decisions are caught by `test_shim.py`
+(`physics-build/p2/mutate/run.py`, `result.txt`).
+
+### 37.8 What differs from §34 and §32, and why (each text fixed in this stage's docs)
+
+- **Every entrypoint calls `entry.main(action, editor)`** (§34.3.1 said `window.main(editor=…)` for the two window
+  entrypoints): one start for all five, so every press, a check's included, goes to the one window. §34.3.1, §34.7.1,
+  §34.7.5 fixed.
+- **The lock is an `flock`, and requests are a directory** (§34.3.1 said a lock that "names a live process" and one
+  request file): a pid can be reused, and a crashed window's `flock` is dropped by the kernel; two presses between
+  polls would lose the first request in one file. §34.3.1 fixed.
+- **The window polls every 0.25 s, not once a second** (§34.3.3): item 7 asks for 1 s, so a 1 s poll plus the read
+  would miss it. The interval is an owner preference. §34.3.1, §34.3.3 fixed.
+- **It watches every file `spec show` reads** (§34.3.3 named `closure`'s list only): the sheets, the rules file and the
+  verify records change the circuit banner, the rules banner and the verdict column; a directory listing is watched as
+  its directory, and `@pcbc//` lives in the binary. §34.3.3 fixed.
+- **The board's unsaved edits are judged in record directories of the window's own** (§34.3.3 said only "board.lines of
+  the string against board.lines of the saved file"): `.pcbc/window/live` and `.pcbc/window/saved`, apart from the
+  model's records and from Verify physics' live record, which `spec show` reads for its verdicts. §34.3.3 fixed.
+- **The schematic's modified flag says modified for a sheet an older build wrote** (measured headless: the corpus's
+  buck sheet, `version 20260306`, opens modified; nightly-saved and MaD_Edge's do not). The window shows what KiCad
+  says; the owner's sheets were saved by the nightly or open unmodified. §34.3.3 states it.
+- **pcbc spells a pad `REF.NAME` only when the name names that one pad** (§34.3.2: "when the pin name is unique on the
+  symbol and no other pin's number"): a name shared by several pins (c3_usb's U3 `I/O1` on pads 1 and 6) would name
+  more pads than the owner picked. Measured on the corpus (`a_pad_as_kicad_names_it_is_spelled_by_pcbc`). §34.3.2 and
+  ra §32.2.4 fixed.
+- **`spec show` says what of the scope the saved circuit lacks, and what each row names** (§34.3.2 had the window check
+  a name "against the circuit of the saved export" with no way to read it, and a jump had no row items): `scope.absent`
+  and `names`. §34.3.2, ra §32.10 fixed.
+- **A schematic's calls need its project** (§34.1 does not say): an empty `ProjectSpecifier` is refused; the window
+  passes the open schematic's as `GetOpenDocuments` gives it. An editor with no document open answers
+  `AS_UNHANDLED`, read as none open. §34.3.1 fixed.
+- **A sheet used more than once** puts one KIID on one net per instance (§34.3.2 did not say): the editor's open sheet
+  decides, else every instance's net, said in the scope line. §34.3.2 fixed.
+- **The window requires a citation for a field that holds a number** (§34.3.4 said "any number it writes"): read from
+  the field's schema, so a word, a flag or a net may go without one and shows `spec.no_source`. GAP is offered only
+  where `pcbc lang --json`'s `physics.gap` lets it stand. §34.3.4 fixed.
+- **The rules write with no board open** (§34.5 did not say): compile writes the rules file; KiCad's parse and the
+  live push wait for a Sync in the PCB editor, and the window says so. §34.5 fixed.
+- **A physics row's jump** (§34.6 had only a finding's): the row's pads, else its parts, else its nets' copper or
+  netlist items, its nets highlighted; on the schematic, the sheet holding most of them. §34.6 fixed.
+- **A footprint gives its pads' nets, a symbol only its reference** (§34.3.2's table said both give "its pads' nets"):
+  a symbol's pins carry no net in the API; its nets come from the netlist only by each pin. §34.3.2 fixed.
+
+### 37.9 Tests
+
+Rust: pcbc-cli `tests/spec.rs` gains `a_pad_as_kicad_names_it_is_spelled_by_pcbc` (buck's GND Path, c3_usb's VBUS Path
+and a Loop on U3, each answer read off the corpus sheets' symbols by hand) and `show_gives_the_rows_the_rules_and_the_scope`
+asserts `names` and `scope.absent` (by hand from §32.A.2). Python (`pcbc-kicad/tests/`, unittest): `test_shim.py` 52
+(24 at P1: board and schematic scope, Pick in order, rows, writes and the citation rule, banners, offers, watched files,
+requests, jumps; a P1 class shadowed by a new one of the same name was found by ruff and renamed, so P1's four row tests
+run again); `test_package.py` 6 (the five actions); `test_failures.py` 4; `test_window.py` 12 (hand-over, lock, requests,
+the log, Locate pcbc, no pcbc, the wx widgets hidden); `test_live.py` 6 (P1's, unchanged); `test_live_window.py` 12.
+92 in all, every one passing on the pin (`physics-build/p2/py-all.log`); ruff's F and E9 rules clean outside the
+generated classes. The new fixtures (`record.py`'s `record_window`: buck kicad-r1's pads, tracks, vias, three
+footprints, the sheet's netlist, global labels, wires and two symbols, and `spec show` after a Verify physics) are the
+pin's answers, recorded once.
+
+### 37.10 The owner's checklist
+
+`pcbc-kicad/CHECKLIST.md`: steps 0-14 as at P1 (the setup now shows the P tile and the window), and steps 15-27 for
+row P2: the window from an action at the front with focus (15), schematic selection kinds and scopes, a sub-sheet
+label, a wire and an unsaved label (16, with `tests/gui_steps.py selection pcb|sch`), SW's copper (17), Pick in order
+(18), adding the Path (19), a box and a footprint (20), a model edit (21), a stale write (22), jumps (23), a window
+write reaching KiCad's DRC (24), a second press (25), both editors (26), Locate pcbc after a restart and the window
+after the project closes (27). The projects are made by `tests/prepare.py` at `physics-build/p2/owner/`
+(`buck`, `MaD_Edge`, `flat/buck`).
+
+### 37.11 Open
+
+- **CHECKLIST.md steps 0-27**, all GUI: P1's (0-14, the probe's GUI items among them) and P2's (15-27). In particular,
+  which item kinds schematic `GetSelection` gives (a pin may come as its symbol), whether `NSApp
+  activateIgnoringOtherApps:` brings the running window to the front on a second press, how a box over a footprint's
+  pads selects (the footprint or its pads), and what the window does when its project closes or KiCad quits.
+- **The board's unsaved-edit check costs a fast verify of the live board each time the rows are read** (about 0.1 s
+  warm on buck); on a large board it may be felt. Measuring it on the owner's EdgeBoardV2 is open.
+- **Pick in order** reads the board's selection only; a Path's stations picked in the schematic are not offered.
+- **A symbol scope names no nets**: a selected symbol shows the rows naming it, not those of its pins' nets.
+- **The validateProject workaround and the stale `pcbc:*` class** stay as at P1 (§37.5).

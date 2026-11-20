@@ -449,20 +449,63 @@ fn record(ctx: &Ctx, b: &Bound, at: Span) -> Built {
             _ => Vec::new(),
         }
     };
-    let parts = dict("parts")
+    let parts: BTreeMap<String, pcbc_model::RecordedPart> = dict("parts")
         .into_iter()
         .map(|(r, row)| {
             let row = strs(&row);
             (r, pcbc_model::RecordedPart { value: row[0].clone(), mpn: row[1].clone(), footprint: row[2].clone() })
         })
         .collect();
-    state.record = Some(pcbc_model::Record {
-        nets: dict("nets").into_iter().map(|(n, pins)| (n, strs(&pins))).collect(),
-        parts,
-        flags: dict("flags").into_iter().map(|(r, f)| (r, strs(&f))).collect(),
-        at: Some(at),
-    });
+    let nets: BTreeMap<String, Vec<String>> = dict("nets").into_iter().map(|(n, pins)| (n, strs(&pins))).collect();
+    let flags: BTreeMap<String, Vec<String>> = dict("flags").into_iter().map(|(r, f)| (r, strs(&f))).collect();
+    recorded_as_written(&nets, &parts, &flags)?;
+    state.record = Some(pcbc_model::Record { nets, parts, flags, at: Some(at) });
     Ok(Ret::None)
+}
+
+/// A record as `spec record` writes it: each pin once in its net and each flag once on its part, and every pin and
+/// flag on a part the record holds. Anything else is a hand edit no circuit has, refused as `lang.type`.
+fn recorded_as_written(
+    nets: &BTreeMap<String, Vec<String>>,
+    parts: &BTreeMap<String, pcbc_model::RecordedPart>,
+    flags: &BTreeMap<String, Vec<String>>,
+) -> Result<(), BuildError> {
+    let twice =
+        |items: &[String]| items.iter().enumerate().find(|(i, x)| items[..*i].contains(x)).map(|(_, x)| x.clone());
+    for (net, pins) in nets {
+        if let Some(pin) = twice(pins) {
+            return Err(err(
+                "lang.type",
+                format!("Netlist(): net {net} holds {pin} twice; the record holds each pin once"),
+            ));
+        }
+        for pin in pins {
+            let reference = pin.split_once('.').map_or(pin.as_str(), |(r, _)| r);
+            if !parts.contains_key(reference) {
+                return Err(err(
+                    "lang.type",
+                    format!("Netlist(): net {net} holds {pin}, and parts= does not hold {reference}; the record's pins are its parts'"),
+                ));
+            }
+        }
+    }
+    for (reference, words) in flags {
+        if !parts.contains_key(reference) {
+            return Err(err(
+                "lang.type",
+                format!(
+                    "Netlist(): flags name {reference}, which parts= does not hold; the record flags only its parts"
+                ),
+            ));
+        }
+        if let Some(word) = twice(words) {
+            return Err(err(
+                "lang.type",
+                format!("Netlist(): flags of {reference} name {word} twice; the record names each flag once"),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// `Angles(extra=, source=)` in a physics file: the board's extra directions, declared once.

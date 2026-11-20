@@ -171,7 +171,11 @@ pub fn compare(physics: &Physics, circuit: &Circuit) -> Vec<Fact> {
                     .filter(|(_, x, y)| x != y)
                     .map(|(f, x, y)| format!("its {f} {x:?} is {y:?}"))
                     .collect();
-                if rec.flags.get(r) != now.flags.get(r) {
+                // Flags are a set: the binder refuses one written twice, and their order is no change.
+                let set = |f: &BTreeMap<String, Vec<String>>| -> BTreeSet<String> {
+                    f.get(r).map(|w| w.iter().cloned().collect()).unwrap_or_default()
+                };
+                if set(&rec.flags) != set(&now.flags) {
                     what.push(format!("its flags {} are {}", flags(&rec.flags), flags(&now.flags)));
                 }
                 if !what.is_empty() {

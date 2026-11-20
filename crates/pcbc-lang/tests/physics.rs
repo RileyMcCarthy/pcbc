@@ -182,7 +182,7 @@ fn a_board_statement_is_unknown_in_a_physics_file() {
     assert!(p.facts[0].message.contains("part.star's"), "{}", p.facts[0].message);
 }
 
-const RECORD: &str = "Netlist(nets = {\"VIN\": [\"C1.1\", \"U1.3\"]}, parts = {\"C1\": (\"1uF\", \"X\", \"C_0402_1005Metric\")}, flags = {\"C1\": [\"dnp\"]})\n";
+const RECORD: &str = "Netlist(nets = {\"VIN\": [\"C1.1\", \"U1.3\"]}, parts = {\"C1\": (\"1uF\", \"X\", \"C_0402_1005Metric\"), \"U1\": (\"LDO\", \"LDO1\", \"SOT\")}, flags = {\"C1\": [\"dnp\"]})\n";
 
 /// The record stands in the top file, once: a loaded file stating it, at its top level or in a function the top
 /// file calls, is `load.eval`, and so is a second record.
@@ -214,6 +214,36 @@ fn the_record_is_only_in_the_top_file() {
     ] {
         let p = one(&format!("{bad}\n"));
         assert!(matches!(codes(&p)[..], ["lang.type"] | ["lang.missing_argument"]), "{bad}: {:#?}", p.facts);
+    }
+}
+
+/// A record `spec record` would never write is refused, and stops the file as a refused record does: a pin written
+/// twice in one net, a flag written twice on one part, a flag or a net's pin on a part the record does not hold.
+#[test]
+fn a_record_spec_record_would_not_write_is_refused() {
+    let parts = "parts = {\"C1\": (\"1uF\", \"X\", \"C_0402_1005Metric\")}";
+    for (bad, said) in [
+        (
+            format!("Netlist(nets = {{\"VIN\": [\"C1.1\", \"C1.1\"]}}, {parts}, flags = {{}})"),
+            "Netlist(): net VIN holds C1.1 twice; the record holds each pin once",
+        ),
+        (
+            format!("Netlist(nets = {{}}, {parts}, flags = {{\"C1\": [\"dnp\", \"dnp\"]}})"),
+            "Netlist(): flags of C1 name dnp twice; the record names each flag once",
+        ),
+        (
+            format!("Netlist(nets = {{}}, {parts}, flags = {{\"ZZ9\": [\"dnp\"]}})"),
+            "Netlist(): flags name ZZ9, which parts= does not hold; the record flags only its parts",
+        ),
+        (
+            format!("Netlist(nets = {{\"VIN\": [\"C1.1\", \"U1.3\"]}}, {parts}, flags = {{}})"),
+            "Netlist(): net VIN holds U1.3, and parts= does not hold U1; the record's pins are its parts'",
+        ),
+    ] {
+        let p = one(&format!("{bad}\nGround(\"GND\")\n"));
+        assert_eq!(codes(&p), ["lang.type"], "{bad}");
+        assert_eq!(p.facts[0].message, said);
+        assert!(p.stopped && p.record.is_none(), "{bad}");
     }
 }
 

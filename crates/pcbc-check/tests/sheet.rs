@@ -1415,3 +1415,18 @@ fn a_two_terminal_part_with_an_open_pin_is_unbound_flag_or_not() {
         assert!(f.message.contains("C7 is a two-terminal capacitor"), "{}", f.message);
     }
 }
+
+// ---- what the independent check of M2 found --------------------------------------------------------------------
+
+/// Flags are a set: the same flags in another order are no drift.
+#[test]
+fn flags_in_another_order_are_no_drift() {
+    let p = Project::new(&[]);
+    let s = sheet(&p).part(p.part("C7", "X").dnp().out_of_bom()).net("3V3", &["C7.1"]).net("GND", &["C7.2"]).build();
+    let written = pcbc_check::record::text(&pcbc_check::record::of(&s));
+    assert!(written.contains("\"C7\": [\"dnp\", \"not_in_bom\"]"), "{written}");
+    let swapped = written.replace("[\"dnp\", \"not_in_bom\"]", "[\"not_in_bom\", \"dnp\"]");
+    let physics = p.physics_as_written(&format!("{HEAD}{swapped}"));
+    assert!(physics.facts.is_empty(), "{:#?}", physics.facts);
+    assert_eq!(pcbc_check::record::compare(&physics, &s), []);
+}

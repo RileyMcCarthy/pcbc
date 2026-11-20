@@ -3,6 +3,7 @@
 //! Exit codes: 0 no error fact, 1 an error fact, 2 a usage error or a command the Rust tool does not have yet.
 
 mod project;
+mod spec;
 
 use clap::{Parser, Subcommand};
 use pcbc_model::{Fact, Stamp};
@@ -55,7 +56,7 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// The physics file of a KiCad project: its first writing and its netlist record.
+    /// The physics file of a KiCad project: its first writing, its netlist record, and its rows and writes.
     Spec {
         #[command(subcommand)]
         action: SpecCommand,
@@ -273,6 +274,77 @@ enum SpecCommand {
         #[arg(long)]
         json: bool,
     },
+    /// The physics file as rows a form shows: each statement's ids, place and fields (state, value, citation, whether
+    /// editable), with the closure sha the writers take as --expect, the count of editable fields, the closure KiCad's
+    /// rules were written from, and the circuit's record.
+    Show {
+        /// The project: a directory holding one .kicad_pro, or the .kicad_pro.
+        project: PathBuf,
+        /// The physics file (default: <stem>.physics.star beside the project file).
+        #[arg(long)]
+        physics: Option<PathBuf>,
+        /// Only the statements naming these nets.
+        #[arg(long, value_delimiter = ',')]
+        nets: Vec<String>,
+        /// Only the statements naming these pads, each REF:NUMBER.
+        #[arg(long, value_delimiter = ',')]
+        pads: Vec<String>,
+        /// Only the statements naming these parts.
+        #[arg(long, value_delimiter = ',')]
+        parts: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Set one field of one statement of the top physics file: a value (Starlark text), GAP, or - for absent. With
+    /// --cite the field's citation becomes TEXT; without it, a changed value drops its citation (spec.no_source).
+    Set {
+        project: PathBuf,
+        /// The statement, by an id `spec show` lists (Rail(VIN), Path(5V:L1.2>C_OUT1.1), Board).
+        id: String,
+        /// <field>=<value|GAP|->.
+        assignment: String,
+        #[arg(long)]
+        physics: Option<PathBuf>,
+        /// The new value's citation.
+        #[arg(long)]
+        cite: Option<String>,
+        /// The closure sha the edit was made against (`spec show`'s closure.sha).
+        #[arg(long)]
+        expect: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Add one statement after the last of the top physics file: its nets, pads or part, then <field>=<value>.
+    Add {
+        project: PathBuf,
+        /// The statement (Path, Rail, Net, Under …).
+        statement: String,
+        /// Its nets, pads or part, then its fields as <field>=<value>.
+        args: Vec<String>,
+        #[arg(long)]
+        physics: Option<PathBuf>,
+        /// Where its numbers come from.
+        #[arg(long)]
+        source: String,
+        /// The closure sha the edit was made against.
+        #[arg(long)]
+        expect: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove one statement of the top physics file, with its lines.
+    Remove {
+        project: PathBuf,
+        /// The statement, by an id `spec show` lists.
+        id: String,
+        #[arg(long)]
+        physics: Option<PathBuf>,
+        /// The closure sha the edit was made against.
+        #[arg(long)]
+        expect: String,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -319,6 +391,18 @@ fn main() -> ExitCode {
         }
         Command::Spec { action: SpecCommand::Record { project, physics, json } } => {
             project::spec_record(&project, physics.as_deref(), json)
+        }
+        Command::Spec { action: SpecCommand::Show { project, physics, nets, pads, parts, json } } => {
+            spec::show(&project, physics.as_deref(), &spec::Scope { nets, pads, parts }, json)
+        }
+        Command::Spec { action: SpecCommand::Set { project, id, assignment, physics, cite, expect, json } } => {
+            spec::set(&project, physics.as_deref(), &id, &assignment, cite.as_deref(), &expect, json)
+        }
+        Command::Spec { action: SpecCommand::Add { project, statement, args, physics, source, expect, json } } => {
+            spec::add(&project, physics.as_deref(), &statement, &args, &source, &expect, json)
+        }
+        Command::Spec { action: SpecCommand::Remove { project, id, physics, expect, json } } => {
+            spec::remove(&project, physics.as_deref(), &id, &expect, json)
         }
         Command::Lang { json } => lang(json),
         Command::Std { path, json } => std_file(path.as_deref(), json),

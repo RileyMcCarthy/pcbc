@@ -18,20 +18,20 @@ use std::process::ExitCode;
 /// The version of `pcbc check <project> --json`'s shape (board.star's check stays `pcbc.check/1` until M8).
 const CHECK_SCHEMA: &str = "pcbc.check/2";
 /// The version of `pcbc spec init --json` and `pcbc spec record --json`.
-const SPEC_SCHEMA: &str = "pcbc.spec/1";
+pub(crate) const SPEC_SCHEMA: &str = "pcbc.spec/1";
 /// The version of `pcbc compile <project> --json`'s shape: check's document (`pcbc.check/2`) plus `compiled`, and
 /// `written` with `--write-rules`.
 const COMPILE_SCHEMA: &str = "pcbc.compile/2";
 
 /// A project as a command reads it: its files, the physics file's path, and the facts the walk gave.
-struct Opened {
-    project: KicadProject,
-    physics: PathBuf,
-    facts: Vec<Fact>,
+pub(crate) struct Opened {
+    pub(crate) project: KicadProject,
+    pub(crate) physics: PathBuf,
+    pub(crate) facts: Vec<Fact>,
 }
 
 /// The project at `at` and its physics file: `physics` when named, else `<stem>.physics.star` beside the project file.
-fn open(at: &Path, physics: Option<&Path>) -> Result<Opened, Vec<Fact>> {
+pub(crate) fn open(at: &Path, physics: Option<&Path>) -> Result<Opened, Vec<Fact>> {
     let (project, facts) = pcbc_ext::project::read(at)?;
     let physics = match physics {
         Some(p) => p.to_path_buf(),
@@ -41,13 +41,13 @@ fn open(at: &Path, physics: Option<&Path>) -> Result<Opened, Vec<Fact>> {
 }
 
 /// The project's circuit: KiCad's export of its sheets, from the cache while it holds.
-fn circuit(project: &KicadProject) -> Result<pcbc_ext::circuit::Read, Box<Fact>> {
+pub(crate) fn circuit(project: &KicadProject) -> Result<pcbc_ext::circuit::Read, Box<Fact>> {
     let cli = pcbc_ext::circuit::kicad()?;
     pcbc_ext::circuit::read(project, &cli)
 }
 
 /// The part library beside the physics file.
-fn library(physics: &Path) -> pcbc_model::Library {
+pub(crate) fn library(physics: &Path) -> pcbc_model::Library {
     pcbc_lang::load_library(physics.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")))
 }
 
@@ -55,7 +55,7 @@ fn errors(facts: &[Fact]) -> usize {
     facts.iter().filter(|f| f.is_error()).count()
 }
 
-fn exit(facts: &[Fact]) -> ExitCode {
+pub(crate) fn exit(facts: &[Fact]) -> ExitCode {
     if errors(facts) == 0 {
         ExitCode::SUCCESS
     } else {
@@ -64,7 +64,7 @@ fn exit(facts: &[Fact]) -> ExitCode {
 }
 
 /// A command that stopped on the facts it gives, in its shape.
-fn stopped(schema: &str, command: &str, facts: Vec<Fact>, json: bool) -> ExitCode {
+pub(crate) fn stopped(schema: &str, command: &str, facts: Vec<Fact>, json: bool) -> ExitCode {
     let mut facts = facts;
     pcbc_check::sort_facts(&mut facts);
     if json {
@@ -116,7 +116,7 @@ fn loadable_name(name: &str) -> bool {
 
 /// The physics file written whole: a file beside it, then linked (`new`: never over a file that exists, which is
 /// `spec.exists`) or renamed over it, so no reader sees half of one.
-fn write_physics(path: &Path, text: &str, new: bool) -> Result<(), Box<Fact>> {
+pub(crate) fn write_physics(path: &Path, text: &str, new: bool) -> Result<(), Box<Fact>> {
     let shown = path.display();
     let not_written = |e: std::io::Error| Box::new(Fact::error("stage.write", format!("{shown} is not written: {e}")));
     let part = path.with_extension(format!("star.{}", std::process::id()));
@@ -388,7 +388,7 @@ pub fn check(at: &Path, physics: Option<&Path>, json: bool) -> ExitCode {
 
 /// The circuit's part of a project command's record (§32.8): the sheets read, the counts, the record's state, KiCad's
 /// version, and whether the project's cache gave it.
-fn circuit_json(project: &KicadProject, read: &pcbc_ext::circuit::Read, record: Option<pcbc_check::record::Status>) -> serde_json::Value {
+pub(crate) fn circuit_json(project: &KicadProject, read: &pcbc_ext::circuit::Read, record: Option<pcbc_check::record::Status>) -> serde_json::Value {
     serde_json::json!({
         "sheets": project.sheet_files().map(|f| serde_json::json!({ "file": f.name, "sha": f.sha })).collect::<Vec<_>>(),
         "parts": read.circuit.parts.len(),

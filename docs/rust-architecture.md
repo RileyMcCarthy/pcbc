@@ -5080,7 +5080,10 @@ fields are in bold. The fields of the requirement statements are today's (`crate
 - **The physics table.** The physics file is evaluated against its own statement table, `pcbc_lang::physics`, with its
   own globals and loader (`load_physics`). Its roles are `Net` (Ground, Rail, Net), `Requirement`, `Board`, `Value`,
   `PartFile` and `Record`; it has no circuit, schematic or layout role. The requirement statements' entries are shared
-  `Stmt` constants. No file is evaluated against two tables, and `Net` has its physics meaning only in this one.
+  `Stmt` constants. No file is evaluated against two tables but a value file: one whose statements are only the value
+  builders `Fab`, `Copper` and `Dielectric`, one `Stmt` each in both tables, so it means the same under either
+  (`@pcbc//fab/*.star`, and the corpus's frozen `h2h_2026_11.star`, which its board.star files and its physics files
+  both load: `the_files_both_tables_read_are_value_files`). `Net` has its physics meaning only in this table.
 - **`Net`.** A `Net` that states only a kind is a net statement, not an empty requirement: it makes no requirement,
   so it raises no `spec.empty` and has no id. A `Net` that writes a number is one requirement per net it names, id
   `Net(X)`, its verdicts planned as `NetReq`'s are today: a property only when its field is written
@@ -5109,7 +5112,9 @@ Nets are named exactly as KiCad names them, with no rewriting (question 3).
 - This is the name KiCad's `.kicad_dru` conditions and net-class patterns match, so the compiled rules use it as it
   stands. The root-`/` mapping goes from all five places it is written today (§32.16 row 2).
 - **A KiCad-made name is no subject.** A statement naming a `Net-(…)` or `unconnected-(…)` net is `spec.auto_net` (E).
-  Such a name is made from a reference and a pin, so re-annotating the sheet renames the net.
+  Such a name is made from a reference and a pin, so re-annotating the sheet renames the net. "A statement" is every
+  one that names a net: the requirements, `Bridge` and `Plane` alike (`a_plane_names_its_net_as_kicad_does`), and a
+  statement `assemble` refuses is not judged again in board.star's words (`plane.unknown_net`, `bridge.no_part`).
 - **An unlabelled net is stated by nobody** (question 4).
   - `net.unstated` does not apply to it, and `spec init` writes no statement for it.
   - Its kind is `NetKind::Unlabelled`. It carries no requirement, and its voltage is derived from its parts as a signal
@@ -5163,7 +5168,19 @@ Sources are unchanged from §0.7:
 - **No operations.** Arithmetic on it is Starlark's own error, `load.eval`, at its line.
 - **Each GAP gives one `spec.gap` (E) per subject it leaves open** (`Net("BOOT", "EN", kind = GAP)` gives two),
   emitted by `load_physics`. The fact names the statement, the field, the line, and what it stops, and is its
-  requirement's own (a verdict on it names it).
+  requirement's own: each property it stops ends in a verdict not judged at stage `spec`, naming the `spec.gap`
+  (`pcbc_check::verdicts::stopped_by`; `a_gap_ends_each_verdict_it_stops_in_its_own_fact`). A property whose own field
+  is GAP has that verdict where an absent field would have none; a property the GAP does not reach is judged as ever.
+
+  | GAP | The properties it stops |
+  |---|---|
+  | Rail's `nominal` | every property of the rail: clearance, tolerance, ripple, transient |
+  | Rail's `tol_pct` | its clearance (sized from the bound) and its tolerance |
+  | Thermal's `watts` | its thermal |
+  | KeepAway's `mm` | its separation |
+  | Isolation's `volts`, `volts_rms`; `insulation` | its clearance, its creepage; both |
+  | Net's `kind` | none: it stops the derivation of the net's voltage, and a Net's clearance is the `volts=` it writes |
+  | Board's `fab` | none by verdict: compile does not run |
 - **What each GAP stops.**
   - `kind = GAP`: the net's voltage is not derived.
   - `nominal = GAP`: the rail has no voltage, and nothing that reads it is judged.
@@ -5284,7 +5301,7 @@ it: the same land is `buck:SOT-23-6_…` on one arm and `e:SOT-23-6_…` on anot
 | No entry matches (MPN, footprint), or the MPN or Footprint field is empty | `part.unbound` (E), naming what the symbol carries |
 | Two entries match | `part.ambiguous` (E) |
 | The sheet's embedded symbol pins (number, name, electrical type) differ from the entry's `.kicad_sym` | `part.symbol_differs` (E), one per part naming each pin that differs; a name `~` is no name, as the export writes it. The circuit's part carries the export's `libparts` pins (`circuit::Part::symbol`), placed or not. Measured equal for every bound part of the 8 global-label sheets and the 2 given circuits (M2). Once the symbol comes from the sheet, nothing else holds the pin→pad map: the arbiter ignores KiCad's `lib_symbol_mismatch`, having no library tables. |
-| The entry states `value=` and the sheet's Value differs (a resistor's or capacitor's entry is compared as a quantity, so `100n` equals `100nF`; any other as text) | `part.value_differs` (E) |
+| The entry states `value=` and the sheet's Value differs (a resistor's or capacitor's entry is compared as a quantity, so `100n` equals `100nF`; any other as text). Quantities are equal exactly: `passive_value` reads each decimal correctly rounded, so one quantity written two ways is one number, and no tolerance is applied (`a_passive_value_equal_only_as_the_same_quantity`) | `part.value_differs` (E) |
 | The sheet carries an `LCSC` field, not empty, that differs from the entry's `lcsc` (or the entry has none) | `part.lcsc_differs` (E). A sheet with no `LCSC` field (buck kicad-r1's `LCSC Part`) is not compared: the BOM takes LCSC from the entry |
 | A placed SMT part's entry has no `lcsc` | `part.lcsc` (N), unchanged |
 | A placed symbol spells a BOM field another way (`LCSC Part`, `Mpn`) | `sch.field_name` (W), one per symbol; the field is not read. The export's fields are the placed symbols' own; the `lib_symbols` cache is never read for fields. |
@@ -5302,7 +5319,11 @@ it: the same land is `buck:SOT-23-6_…` on one arm and `e:SOT-23-6_…` on anot
   either. So every part there is `part.unbound` until its sheet gains the fields (question 9).
 
 **On an unbound part,** everything that reads its entry is not checked, never passed: V2, its ratings, its needs, and
-its pin roles in voltage derivation.
+its pin roles in voltage derivation. A requirement naming a part with no entry (`part.unbound` or `part.ambiguous`) in
+a station, pad, draw, route or subject is unresolved: each of its verdicts is not judged, naming that fact, and nothing
+is derived for it, since only the entry maps its pins to pads (`a_requirement_on_an_unbound_part_is_not_judged`). The
+rules that read pads through the entry (`thermal.pin_of_many_pads`, `loop.station_many_pads`, …) judge it once it
+binds.
 
 #### 32.3.3 Proving
 
@@ -5484,6 +5505,10 @@ Netlist(
   - LCSC: binding holds it to the entry live (`part.lcsc_differs`).
 - **Top file only.** A loaded file stating it at its top level is `load.eval`, so `spec record` always finds the
   statement by its extent.
+- **Only as `spec record` writes it.** A pin written twice in one net, a flag written twice on one part, or a pin or
+  flag on a part `parts` does not hold is `lang.type`, which stops the file as any refused record does
+  (`a_record_spec_record_would_not_write_is_refused`). A part's flags are a set: their order is no change
+  (`flags_in_another_order_are_no_drift`).
 - **Inline**, as §0.9 words it (question 6). Size: 7 + 12 lines on buck, 11 + 19 on c3_usb, about 500 on edge-v2
   (268 nets).
 
@@ -6066,7 +6091,7 @@ Parked code is not kept compiling.
   `board::group`, so the writer moves into `pcb.rs`.
 - **pcbc-lang:** `sch.rs`, `layout.rs`; the board table and every `Stmt` only it lists; the circuit, schematic and
   layout roles; `NC`; `DROPPED`; `load_board`, `load_schematic`, `load_layout`, `layout_from_text`; `edit.rs`'s copper
-  functions; the generic-passive builder (its value parser moved to `assemble` at M2).
+  functions; the generic-passive builder (its value parser moved to `pcbc_model::num` at M2, which `assemble` reads).
 - **pcbc-model:**
   - `sch.rs`, `prim.rs` and `pairs.rs` go (`dp_member` moves to compile);
   - `layout.rs`, `placed.rs` and `copper.rs` are cut to what pcbc-judge and pcbc-verify import, measured at M8, not
@@ -6256,7 +6281,8 @@ new path in the stage named below. Its board.star original goes in M8's deletion
   - `the_library_loads_every_part_star_under_components` (`HRO/TYPE-C-31-M-12-KiCad` included).
   - As built besides: `a_loaded_physics_file_round_trips_through_json`, `the_physics_table_says_which_absence_is_which_fact`,
     `a_physics_file_loads_the_standard_library_and_helpers`, `angles_is_a_board_fact_declared_once`,
-    `the_librarys_listings_and_models_are_read`.
+    `the_librarys_listings_and_models_are_read`; from the independent check,
+    `a_record_spec_record_would_not_write_is_refused`.
 - **M2, pcbc-check** (`tests/sheet.rs` on the testkit, `tests/corpus.rs` on the corpus's recorded circuits):
   - Resolution: `a_requirement_naming_a_net_the_sheet_lacks_is_an_error`, `an_unstated_sheet_net_is_an_error`,
     `an_unlabelled_net_needs_no_statement`, `root_label_names_are_kicads_exactly` (the SW-against-/SW fact names /SW),
@@ -6277,6 +6303,11 @@ new path in the stage named below. Its board.star original goes in M8's deletion
     `part.ambiguous`), `the_corpus_physics_gives_section_32a_facts`, `the_corpus_records_are_their_circuits`,
     `the_kicad_r1_records_against_every_sheet` (§32.5's measurement), and `requirement_ids_map_from_board_star` on the
     corpus's six top files (the examples' at M6).
+  - From the independent check (§32.22): `a_gap_ends_each_verdict_it_stops_in_its_own_fact`,
+    `a_plane_names_its_net_as_kicad_does`, `a_bridge_at_a_part_outside_the_fitted_circuit_is_not_fitted_alone`,
+    `flags_in_another_order_are_no_drift`, `a_requirement_on_an_unbound_part_is_not_judged`,
+    `a_passive_value_equal_only_as_the_same_quantity`, `a_conflict_names_the_statement_written`,
+    `a_missing_net_input_names_the_physics_statement`; on the corpus, `the_files_both_tables_read_are_value_files`.
 - **M3, pcbc-lang:** `edit_replaces_only_the_named_call`.
 - **M3, pcbc-check (init and check):**
   - `init_on_the_corpus` (§32.4's rows, evidence per arm), `init_writes_no_number_outside_the_record`,
@@ -6334,8 +6365,8 @@ The order follows question 1's default. If the owner moves the gate after M4, G 
 **Every stage ends green:** `cargo test --workspace` passes and `cargo clippy --workspace --all-targets -- -D warnings`
 is clean. That holds because the physics language is a table of its own from M2. board.star's table, its loaders and
 their callers (check's and compile's tests, the judge, pcbc-place's tests, pcbc-stage, pcbc-sch, the CLI) stay as they
-are until M8 removes them whole, and no file is evaluated against both tables. Each stage also keeps
-`every_emitted_code_is_explained` holding both ways (§32.14).
+are until M8 removes them whole, and no file is evaluated against both tables but a value file (§32.2.2). Each stage
+also keeps `every_emitted_code_is_explained` holding both ways (§32.14).
 
 | Stage | Work | Measurable acceptance, besides green |
 |---|---|---|
@@ -6849,7 +6880,8 @@ reproduced first; each fix's test fails on `a17ff61` and passes after.
 
 Built 2026-11-20 on `b48d6bf`, the pinned KiCad nightly, every cargo and kicad-cli run under `heavy.py`. The gate (G)
 did not run: it waits for the owner's answer to question 1 and runs separately on `285faef`. board.star's table, its
-loaders and their callers are untouched, and no file is evaluated against both tables.
+loaders and their callers are untouched but for path-neutral wording in shared texts, and no file is evaluated against
+both tables but a value file (§32.2.2).
 
 **What was built.**
 - **The physics table** (`pcbc_lang::physics`): `Ground`, `Rail` and `Net` (role `Net`), `Board`, `Plane`, `Angles`,
@@ -6896,7 +6928,7 @@ loaders and their callers are untouched, and no file is evaluated against both t
 | The twins of check's and lang's tests | 51 of check's 58 in `pcbc-check/tests/sheet.rs` (the 7 others are of retired codes or syntax, or the code-table guard); the loader's in `pcbc-lang/tests/physics.rs` |
 | The 8 global-label boards bind every part | `the_global_label_boards_bind_every_part`: 12 instances on each buck board and 19 on each c3_usb board, each bound, with no binding fact, no `pin.unbound` and no `part.pin_split` |
 | The 4 pcbc-arm boards give `part.unbound` 12/12 and 19/19 | `the_pcbc_arms_bind_no_part`: 12 of 12 and 19 of 19, each "its MPN empty, footprint empty" |
-| `requirement_ids_map_from_board_star` | passes on the corpus's six top files against S0's `requirement_ids.json`: every id equal but `NetReq(X)`, which is `Rail(X)` or `Net(X)`; `NetReq(SW)` and `NetReq(SW)#2` are one `Net(SW)`; no other id |
+| `requirement_ids_map_from_board_star` | passes on the corpus's six top files against S0's `requirement_ids.json`, as a multiset: every id equal, its `#n` kept, but `NetReq(X)`, which is `Rail(X)` for the SPECs' power nets (VIN, 5V; VBUS, 3V3, stated in the test, never read from the physics file under test) and `Net(X)` otherwise; `NetReq(SW)` and `NetReq(SW)#2` are one `Net(SW)`; no other id |
 | Every new code in the codes table with its explanation | the 14, and `every_emitted_code_is_explained` both ways |
 | §32.A's facts | `the_corpus_physics_gives_section_32a_facts`: A.1's 4 `spec.gap` (in §32.2.6's words), 2 `rail.partial`, 3 `path.no_temp_rise`, `loop.no_budget`; A.3's 2 `spec.gap`, 2 `rail.partial`, 2 `path.no_temp_rise`, the Pair's three warnings and `thermal.no_rise`; the gate files on the 8 boards and the given circuits err only on c3_usb's `pair.no_gap`, which board.star's check gives too, and on buck kicad-r2's two Value changes |
 | §32.5's measurement | reproduced (`the_kicad_r1_records_against_every_sheet`), with the given circuit's drift as measured (below) |
@@ -6931,17 +6963,47 @@ loaders and their callers are untouched, and no file is evaluated against both t
   `copper.no_source` without its source).
 
 **Open.**
-- **Check's shared messages name board.star's statements**: `switch.no_input` and `analog.no_noise` say
-  `NetReq(rise_ps=)` and `NetReq(noise_mv=)` on the sheet path too. They change with the board path's goldens at M8.
+- **Shared texts that keep board.star's names**: the board table's `elsewhere` entries that only map a Python keyword
+  and `net.ground_volts`/`net.volts_on_rail` (which a physics file cannot reach: a net is stated once) go at M8 with
+  the board table (§32.2.7).
 - **Ten passive entries carry no rating or tolerance**: §32.3.2 asks for those their datasheets give; none was read
   here. Until they are, their ratings are not checked (M4 judges ratings on this design).
 - **An unbound fitted part** is an instance of no entry: its stations resolve against the sheet (`assemble`), and
-  paths, topology and grounds rules, which read pads through the entry, skip them silently; V2 and its ratings are
+  every requirement naming it is unresolved, its verdicts naming the binding fact (§32.3.2); V2 and its ratings are
   M4's to mark not checked.
 - **An instance's place** is its sheet file at line 0 (the export has no lines); facts on a part carry its `Place`.
   `Instance` gains the uuid, fields and flags at M8 (§32.14).
 - **The CLI** does not call `check_project` yet: `pcbc check <project>` is M3's, with `spec init` and `spec record`
   (`record::text` is the record's writer).
+
+**The independent check of M2, and what each finding became.** A separate check (a clean clone, its own live exports
+of the given circuits, its own Python reader of the 14 recordings, probe tests) found the acceptance met but for two
+claims, one major issue and eight minor ones. Each was reproduced by a test that failed before its fix and passes
+after, in four commits on `b9b4019`:
+- **Verdicts on a GAP field named no GAP** (major): `Rail(nominal = GAP)` lost its clearance verdict and left its
+  tolerance, ripple and transient "judged at verify", and `tol_pct = GAP` left its clearance "judged by KiCad DRC"
+  beside a `spec.gap` saying no clearance is sized; Thermal's `watts` and KeepAway's `mm` the same. Fixed in `43eed12`:
+  each property a GAP stops ends not judged at stage `spec`, naming the `spec.gap` (§32.2.6's table).
+- **An unbound fitted part's requirements claimed a later stage would judge them**: fixed in `43eed12`, such a
+  requirement is unresolved, each verdict naming `part.unbound` or `part.ambiguous` (§32.3.2). The rules that read
+  pads through the entry still wait for it to bind, which §32.3.2 now says.
+- **A Plane on a KiCad-made or unknown name** gave nothing, or `plane.unknown_net` in board.star's words; **a Bridge at
+  a DNP part** gave `bridge.no_part` beside `spec.not_fitted`. Fixed in `8f4dbab`: assemble resolves planes as every
+  statement, and check judges no plane net or bridge assemble already refused.
+- **Board.star wording on the physics path**: `spec.conflict`/`spec.repeated` printed `NetReq(X)`, `switch.no_input`
+  and `analog.no_noise` `NetReq(…=)`, and the shared table's `max_mm`, Thermal and `optional_pins` texts named
+  board.star constructs. Fixed in `8f4dbab` (the statement written; path-neutral shared texts). What remains is listed
+  under Open.
+- **An unsourced epsilon decided Value equality** (`1e-9` relative): fixed in `8f4dbab`, equal only as one number.
+- **The record accepted what `spec record` never writes** (a stray flag, a pin twice) and took a reordered flag list
+  for drift: fixed in `6118fd8` (§32.5).
+- **`requirement_ids_map_from_board_star` took Rail or Net from the file under test and dropped multiplicity**: fixed
+  in `b0107f8`. With `buck_reqs.star`'s VIN made a `Net`, the old test passed and the new one fails.
+- **"No file is evaluated against both tables" was literally false**: the frozen fab profile is loaded under both.
+  It is a value file, which §32.2.2 now names as the one exception, held by
+  `the_files_both_tables_read_are_value_files` (`b0107f8`).
+- **The untied-grounds twin dropped an assertion** of the original: restored in `8f4dbab`.
+- **§32.14 said the value parser moved to `assemble`**: it is `pcbc_model::num`, fixed here.
 
 ### 32.A The worked physics files
 

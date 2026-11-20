@@ -505,17 +505,101 @@ fn show_gives_the_rows_the_rules_and_the_scope() {
     assert_eq!(scoped(&["--nets", "SW"]), ["Net(SW)", "Path(SW:U1.SW>L1.1)", "Under(U1)"]);
     assert_eq!(scoped(&["--pads", "U1:3"]), ["Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)", "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)"]);
     assert_eq!(scoped(&["--parts", "R_FB_TOP"]), ["Path(5V:C_OUT1.1>R_FB_TOP.1)"]);
+    // A net's copper shows the Loops through its pads (§34.3.2's table): A.1's record puts U1.1 and C_IN1.2 on GND.
+    assert_eq!(scoped(&["--nets", "GND"]), ["Ground(GND)", "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)"]);
 
     // Each row names its nets, pads (REF.NUMBER) and parts, by hand from §32.A.2 (U1.SW is pad 2); and the scope says
     // which of its names the saved sheet's circuit does not hold.
     let (_, d) = p.json(&["spec", "show"], &["--nets", "SW,NOPE", "--pads", "U1:3,U1:99,L9:1", "--parts", "U1,X9"]);
     assert_eq!(row(&d, "Path(SW:U1.SW>L1.1)")["names"], serde_json::json!({ "nets": ["SW"], "pads": ["U1.2", "L1.1"], "parts": ["U1", "L1"] }));
     assert_eq!(row(&d, "Net(SW)")["names"], serde_json::json!({ "nets": ["SW"], "pads": [], "parts": [] }));
+    // A Loop names its pads' nets, in first-named order: C_IN1.1 and U1.3 on VIN, U1.1 and C_IN1.2 on GND (A.1's record).
+    let (_, all) = p.json(&["spec", "show"], &[]);
+    assert_eq!(
+        row(&all, "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)")["names"],
+        serde_json::json!({ "nets": ["VIN", "GND"], "pads": ["C_IN1.1", "U1.3", "U1.1", "C_IN1.2"], "parts": ["C_IN1", "U1"] })
+    );
     assert_eq!(
         d["scope"],
         serde_json::json!({
             "nets": ["SW", "NOPE"], "pads": ["U1:3", "U1:99", "L9:1"], "parts": ["U1", "X9"],
             "absent": { "nets": ["NOPE"], "pads": ["U1:99", "L9:1"], "parts": ["X9"] },
+            "pair": null,
         })
     );
+    // Two nets KiCad reads as one differential pair by name (`dp_member`'s own answers: CLK_P_1/CLK_N_1, TXP2/TXN2,
+    // D+/D-), positive first, whichever order they were given in; any other two nets are none.
+    let pair = |nets: &str| p.json(&["spec", "show"], &["--nets", nets]).1["scope"]["pair"].clone();
+    assert_eq!(pair("CLK_N_1,CLK_P_1"), serde_json::json!(["CLK_P_1", "CLK_N_1"]));
+    assert_eq!(pair("TXP2,TXN2"), serde_json::json!(["TXP2", "TXN2"]));
+    assert_eq!(pair("D-,D+"), serde_json::json!(["D+", "D-"]));
+    assert_eq!(pair("SW,5V"), Value::Null);
+    assert_eq!(pair("CLK_P_1,CLK_N_2"), Value::Null);
+    assert_eq!(pair("USB_DP,USB_DN,SW"), Value::Null);
+}
+
+#[test]
+fn show_names_every_file_its_answer_reads() {
+    let p = with_appendix("A.2");
+    let reads: Vec<String> = show(&p)["reads"].as_array().unwrap().iter().map(|r| r.as_str().unwrap().to_string()).collect();
+    let at = |name: &str| p.dir.join(name).display().to_string();
+    for name in [
+        "buck.physics.star",
+        "h2h_2026_11.star",
+        "buck.kicad_pro",
+        "buck.kicad_pcb",
+        "buck.kicad_sch",
+        "buck.kicad_dru",
+        ".pcbc/verify/live/fast.json",
+        ".pcbc/verify/live/full.json",
+        ".pcbc/verify/fast.json",
+        ".pcbc/verify/full.json",
+        "components",
+        "components/Changjiang",
+        "components/Changjiang/FXL0630-150-M/part.star",
+        "components/Changjiang/FXL0630-150-M/IND-SMD_L7.0-W6.6_FXL0630.step",
+    ] {
+        assert!(reads.contains(&at(name)), "{name} in {reads:#?}");
+    }
+    assert!(!reads.iter().any(|r| r.contains("@pcbc") || r.contains('*') || r.ends_with("?3d")), "{reads:#?}");
+    let mut sorted = reads.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(sorted, reads);
+}
+
+#[test]
+fn show_gives_each_error_its_row_or_says_it_above_them() {
+    let p = with_appendix("A.2");
+    let facts = |doc: &Value| -> Vec<(String, Vec<String>)> {
+        doc["statements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| !r["facts"].as_array().unwrap().is_empty())
+            .map(|r| (r["ids"][0].as_str().unwrap().to_string(), r["facts"].as_array().unwrap().iter().map(|f| f["code"].as_str().unwrap().to_string()).collect()))
+            .collect()
+    };
+    let codes = |v: &Value| -> Vec<String> { v.as_array().unwrap().iter().map(|f| f["code"].as_str().unwrap().to_string()).collect() };
+    // Check's facts on §32.A.2 standing on a statement's line (recorded by the plugin's fixture before rows carried
+    // them): SW's switch net names no input (line 16), FB's analog net no noise budget (line 24). Rail(VIN)'s and
+    // Rail(5V)'s rail.partial is shown on their owed fields, so not again on the row.
+    let doc = show(&p);
+    assert_eq!(facts(&doc), [("Net(SW)".to_string(), vec!["switch.no_input".to_string()]), ("Net(FB)".to_string(), vec!["analog.no_noise".to_string()])]);
+    assert!(codes(&doc["facts"]).iter().filter(|c| *c == "rail.partial").count() == 2);
+    assert_eq!(codes(&doc["unbound"]), Vec::<String>::new());
+
+    // A statement that does not bind is still a row, its error on it (§34.3.3).
+    let a2 = text(&p);
+    std::fs::write(p.physics(), format!("{a2}\nNet(\"NOPE\", kind = \"signal\", source = \"a test\")\n")).unwrap();
+    let doc = show(&p);
+    assert_eq!(facts(&doc).last().unwrap(), &("Net(NOPE)".to_string(), vec!["spec.unknown_net".to_string()]));
+    assert_eq!(codes(&doc["unbound"]), Vec::<String>::new());
+
+    // A file that does not parse has no rows: its error is said above them, at its line.
+    std::fs::write(p.physics(), format!("{a2}\nthis is not starlark (\n")).unwrap();
+    let doc = show(&p);
+    assert_eq!((doc["ok"].as_bool(), doc["statements"].as_array().unwrap().len()), (Some(true), 0));
+    assert_eq!(codes(&doc["unbound"]), ["load.syntax"]);
+    assert_eq!(doc["unbound"][0]["at"]["line"], a2.lines().count() + 2);
 }

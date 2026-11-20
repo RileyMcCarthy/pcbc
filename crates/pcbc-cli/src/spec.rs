@@ -5,7 +5,9 @@
 //!   each with the ids it answers to (`Rail(VIN)`, `Net(BOOT)`, `Board`), where it stands, and each named field's state,
 //!   value, citation (`pcbc_model::cite`) and whether it is editable: the statement stands at the top level of the top
 //!   file and the field's value is a literal or absent. A statement a function builds (in the top file or a loaded one)
-//!   is read-only, its builder named.
+//!   is read-only, its builder named. A row carries the facts about it no field shows; an error about no statement
+//!   (a file that does not parse) is `unbound`. With them, what a selection matches (each row's `names`, the scope's
+//!   `absent` and `pair`) and every file the answer reads (`reads`), which a window polls.
 //! - **Writes.** Each takes `--expect`, the closure sha the writer read (`pcbc_check::closure`); a closure that is not it
 //!   is `edit.conflict` and nothing is written. The new text is loaded and checked against the circuit before it is
 //!   written; an error the file did not have (other than a GAP's or an owed field's own fact) is `edit.invalid`. A
@@ -137,14 +139,19 @@ impl Read {
         format!("{reference}.{}", named.as_deref().unwrap_or(number))
     }
 
-    /// The nets, pads (`REF.NUMBER`) and parts a row names: what a scope matches and what a jump shows.
+    /// The nets, pads (`REF.NUMBER`) and parts a row names: what a scope matches and what a jump shows. A Loop names
+    /// the nets of its pads, so a net's copper shows the Loops through its pads (§34.3.2's table).
     fn names(&self, row: &Row) -> Names {
         let mut n = Names { nets: row.nets.clone(), ..Names::default() };
         for s in &row.subjects {
             let (nets, parts) = subject_names(s);
+            let pads = self.pads(s);
             n.nets.extend(nets);
+            if matches!(s, Subject::Loop { .. }) {
+                n.nets.extend(pads.iter().filter_map(|p| self.pad_net(p)));
+            }
             n.parts.extend(parts);
-            n.pads.extend(self.pads(s));
+            n.pads.extend(pads);
         }
         for r in self.loaded.spec.iter().filter(|r| r.at == row.s.at && r.trace == row.s.trace) {
             if let pcbc_model::ReqBody::Under { nets: Some(under), .. } = &r.body {
@@ -156,6 +163,12 @@ impl Read {
             v.retain(|x| seen.insert(x.clone()));
         }
         n
+    }
+
+    /// The net of a pad (`REF.NUMBER`) in the saved sheet's circuit.
+    fn pad_net(&self, pad: &str) -> Option<String> {
+        let (reference, number) = pad.split_once('.')?;
+        self.circuit.circuit.nets.iter().find(|n| n.pins.iter().any(|(r, p)| r == reference && p == number)).map(|n| n.name.clone())
     }
 
     /// The pads a subject names, as `REF.NUMBER`.
@@ -249,7 +262,8 @@ impl Scope {
 
     /// The scope as given, with what of it the saved sheet's circuit does not hold (`absent`): a net it has no net of
     /// that name, a part it has no part of that reference, a pad no pin of its part's symbol is numbered (§34.3.2: a
-    /// name the window read off KiCad's unsaved state).
+    /// name the window read off KiCad's unsaved state); and `pair`, its two nets as (positive, negative) when KiCad
+    /// reads them as one differential pair by name (`dp_member`, ra §32.9), else null.
     fn json(&self, circuit: &pcbc_kicad::circuit::Circuit) -> serde_json::Value {
         let pad_absent = |p: &&String| match p.split_once(':') {
             Some((r, n)) => circuit.parts.get(r).is_none_or(|part| !part.symbol.contains_key(n)),
@@ -258,11 +272,16 @@ impl Scope {
         let nets: Vec<&String> = self.nets.iter().filter(|n| !circuit.nets.iter().any(|x| &x.name == *n)).collect();
         let parts: Vec<&String> = self.parts.iter().filter(|p| !circuit.parts.contains_key(*p)).collect();
         let pads: Vec<&String> = self.pads.iter().filter(pad_absent).collect();
+        let pair = match self.nets.as_slice() {
+            [a, b] => [(a, b), (b, a)].into_iter().find(|(p, n)| pcbc_model::pairs::dp_member(p).is_some_and(|(pos, partner)| pos && &partner == *n)),
+            _ => None,
+        };
         serde_json::json!({
             "nets": self.nets,
             "pads": self.pads,
             "parts": self.parts,
             "absent": { "nets": nets, "pads": pads, "parts": parts },
+            "pair": pair.map(|(p, n)| [p, n]),
         })
     }
 }
@@ -313,25 +332,53 @@ struct Judged {
     stale: bool,
 }
 
+/// The verify records the verdict column reads, each with what it is: the plugin's live ones, then the model's.
+fn verdict_records() -> Vec<(String, &'static str)> {
+    [(pcbc_verify::record::LIVE_RECORD_DIR, "live"), (pcbc_verify::record::RECORD_DIR, "saved")]
+        .into_iter()
+        .flat_map(|(sub, record)| ["fast", "full"].map(|mode| (format!("{sub}/{mode}.json"), record)))
+        .collect()
+}
+
 fn last_record(read: &Read) -> Option<Judged> {
     let dir = &read.opened.project.dir;
     let name = read.opened.physics.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut found: Vec<(std::time::SystemTime, Judged)> = Vec::new();
-    for (sub, record) in [(pcbc_verify::record::LIVE_RECORD_DIR, "live"), (pcbc_verify::record::RECORD_DIR, "saved")] {
-        for mode in ["fast", "full"] {
-            let file = format!("{sub}/{mode}.json");
-            let path = dir.join(&file);
-            let Ok(when) = std::fs::metadata(&path).and_then(|m| m.modified()) else { continue };
-            let Some(doc) = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { continue };
-            if doc["schema"] != pcbc_verify::record::SCHEMA || doc["physics"].as_str() != Some(name.as_str()) {
-                continue;
-            }
-            let stale = doc["closure"].as_str() != Some(read.closure.sha.as_str());
-            found.push((when, Judged { doc, file, record, stale }));
+    for (file, record) in verdict_records() {
+        let path = dir.join(&file);
+        let Ok(when) = std::fs::metadata(&path).and_then(|m| m.modified()) else { continue };
+        let Some(doc) = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { continue };
+        if doc["schema"] != pcbc_verify::record::SCHEMA || doc["physics"].as_str() != Some(name.as_str()) {
+            continue;
         }
+        let stale = doc["closure"].as_str() != Some(read.closure.sha.as_str());
+        found.push((when, Judged { doc, file, record, stale }));
     }
     found.sort_by_key(|(when, _)| *when);
     found.pop().map(|(_, j)| j)
+}
+
+/// Every file `show`'s answer reads, as the paths a window polls for a change (§34.3.3): the project's (its project
+/// file, board, sheets and rules file, each whether or not it exists), the closure's (a directory listing,
+/// `components/*/`, as its directory; a 3D model, whose presence is read, as its file; pcbc's own library, `@pcbc//`,
+/// left out, since it lives in the binary), and the verify records the verdict column reads. Sorted, each once.
+fn reads(read: &Read) -> Vec<String> {
+    let project = &read.opened.project;
+    let base = read.opened.physics.parent().unwrap_or(Path::new("."));
+    let mut out: Vec<std::path::PathBuf> = [format!("{}.kicad_pro", project.stem), format!("{}.kicad_pcb", project.stem), format!("{}.kicad_dru", project.stem)]
+        .iter()
+        .map(|name| project.dir.join(name))
+        .collect();
+    out.extend(project.sheet_files().map(|f| project.dir.join(&f.name)));
+    out.extend(verdict_records().into_iter().map(|(file, _)| project.dir.join(file)));
+    for name in read.closure.files.iter().filter(|n| !n.starts_with("@pcbc//")) {
+        out.push(base.join(match name.find('*') {
+            Some(at) => name[..at].rfind('/').map_or("", |slash| &name[..slash]),
+            None => name.strip_suffix("?3d").unwrap_or(name),
+        }));
+    }
+    let paths: BTreeSet<String> = out.iter().map(|p| p.display().to_string()).collect();
+    paths.into_iter().collect()
 }
 
 /// A row's verdicts in the last record: each (property, status, reason) of a requirement the row states.
@@ -347,13 +394,30 @@ fn row_verdicts(judged: Option<&Judged>, row: &Row) -> serde_json::Value {
     serde_json::json!({ "record": j.record, "mode": j.doc["mode"], "stale": j.stale, "of": verdicts })
 }
 
-/// A row as `spec show` gives it, with the count of its fields and of its editable fields.
+/// Whether a fact is about a row's statement: about a requirement it states, about the board for `Board`, or standing
+/// on its line (§34.3.3: a statement that did not bind is still a row, its error at its line).
+fn about(row: &Row, f: &Fact) -> bool {
+    f.req.as_ref().is_some_and(|r| row.ids.contains(r))
+        || (row.s.statement == "Board" && f.subject == Some(Subject::Board))
+        || f.at.as_ref().is_some_and(|at| at.file == row.s.at.file && at.line == row.s.at.line)
+}
+
+/// The errors the physics file has that are about no statement of it (a file that does not parse, a load that failed
+/// before its statements ran): what the window says above its rows, since no row can show them.
+fn unbound<'a>(read: &'a Read, rows: &[Row]) -> Vec<&'a Fact> {
+    read.facts.iter().filter(|f| f.is_error() && !rows.iter().any(|r| about(r, f))).collect()
+}
+
+/// A row as `spec show` gives it, with the count of its fields and of its editable fields. Its `facts` are the errors
+/// and warnings about it that none of its fields shows (a GAP's `spec.gap`, an owed field's own fact and a
+/// citation's `spec.no_source` are each shown on the field).
 fn row_json(read: &Read, row: &Row, judged: Option<&Judged>) -> (serde_json::Value, usize, usize) {
     let s = row.s;
     let names = field_names(&s.statement);
     let cite = s.source.as_deref().map(|t| Cite::read(t, &names));
     let reqs: Vec<&pcbc_model::Requirement> = read.loaded.spec.iter().filter(|r| r.at == s.at && r.trace == s.trace).collect();
     let mine = |f: &&Fact| f.req.as_ref().is_some_and(|r| row.ids.contains(r)) || (s.statement == "Board" && f.subject == Some(Subject::Board));
+    let mut shown: BTreeSet<&str> = BTreeSet::new();
     let (mut n, mut editable) = (0, 0);
     let mut out = Vec::new();
     for field in fields(&s.statement) {
@@ -389,6 +453,18 @@ fn row_json(read: &Read, row: &Row, judged: Option<&Judged>) -> (serde_json::Val
             .iter()
             .filter(mine)
             .any(|f| (f.code == "spec.no_source" || f.code == "board.no_source") && f.items.iter().any(|i| i == field.name));
+        match (state, field.need) {
+            ("gap", _) => {
+                shown.insert("spec.gap");
+            }
+            ("owed", Need::Fact { code, .. }) => {
+                shown.insert(code);
+            }
+            _ => {}
+        }
+        if no_source {
+            shown.extend(["spec.no_source", "board.no_source"]);
+        }
         let lock = field_lock(row, &read.text, field);
         if lock.is_none() {
             editable += 1;
@@ -412,6 +488,7 @@ fn row_json(read: &Read, row: &Row, judged: Option<&Judged>) -> (serde_json::Val
         "read_only": row.call.as_ref().err(),
         "source": { "text": s.source, "statement": cite.as_ref().map(|c| c.statement.clone()) },
         "fields": out,
+        "facts": read.facts.iter().filter(|f| f.severity != pcbc_model::Severity::Note && about(row, f) && !shown.contains(f.code.as_str())).collect::<Vec<_>>(),
         "verdicts": row_verdicts(judged, row),
     });
     (row_json, n, editable)
@@ -424,8 +501,9 @@ pub fn show(at: &Path, physics: Option<&Path>, scope: &Scope, json: bool) -> Exi
         Ok(r) => r,
         Err(facts) => return stopped(SPEC_SCHEMA, "show", facts, json),
     };
-    let rows: Vec<(Row, Names)> =
-        read.rows().into_iter().map(|r| (read.names(&r), r)).filter(|(n, _)| scope.holds(n)).map(|(n, r)| (r, n)).collect();
+    let all = read.rows();
+    let unbound = unbound(&read, &all);
+    let rows: Vec<(Row, Names)> = all.into_iter().map(|r| (read.names(&r), r)).filter(|(n, _)| scope.holds(n)).map(|(n, r)| (r, n)).collect();
     let judged = last_record(&read);
     let (mut total, mut editable) = (0, 0);
     let mut out = Vec::new();
@@ -455,6 +533,8 @@ pub fn show(at: &Path, physics: Option<&Path>, scope: &Scope, json: bool) -> Exi
                 "board": j.doc["board"],
             })),
             "statements": out,
+            "unbound": unbound,
+            "reads": reads(&read),
             "summary": crate::summary(&read.facts),
             "facts": read.facts,
         }));
@@ -474,6 +554,9 @@ pub fn show(at: &Path, physics: Option<&Path>, scope: &Scope, json: bool) -> Exi
             for v in r["verdicts"]["of"].as_array().into_iter().flatten() {
                 println!("  {} {}: {}", v["req"].as_str().unwrap_or(""), v["property"].as_str().unwrap_or(""), v["status"].as_str().unwrap_or(""));
             }
+        }
+        for f in &unbound {
+            println!("{f}");
         }
         let verdicts = judged.as_ref().map_or_else(
             || "none".to_string(),

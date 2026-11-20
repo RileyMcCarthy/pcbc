@@ -2463,8 +2463,12 @@ KiCad writes once (`setup`, `layers`, `general`, …) written twice. Everything 
 - A pad's angle on the board is absolute. Its local angle is the board angle minus the footprint's angle; its
   position is already local. `KFootprint::to_board` moves a point of the written frame onto the board.
 - A footprint's pose is `(at x y a)`, or KiCad 11's `(transform (translate x y) (rotate a) (scale sx sy))`, never both
-  (both is `kicad.malformed`). A transform's absent rotate is 0 and absent scale 1, as KiCad reads them; an absent
-  translate is malformed. A scale other than 1 is a footprint whose copper KiCad scales: `kicad.unmapped` (E when it
+  (both is `kicad.malformed`). A transform reads as the pin reads it (`tests/fixtures/kicad11/transforms.txt`, 18
+  cases): its fields in any order, an absent translate the origin, an absent rotate 0 and an absent scale 1. KiCad
+  refuses the board on a word or any other field in a transform (`(shear …)`, `(mirror …)`), on a field with a number
+  more or fewer than it holds (translate 2, rotate 1, scale 2), and on a field's number that is no number, so each is
+  `kicad.malformed` (E) and the footprint is not read; a field written twice, which KiCad reads as its last, is
+  malformed as every field KiCad writes once is. A scale other than 1 is a footprint whose copper KiCad scales: `kicad.unmapped` (E when it
   holds copper) and the footprint is not read. A scale of 0 or less reads as 1 with `kicad.malformed` (W), as KiCad
   reads it; a scale that is no number (`inf`) is malformed, since KiCad refuses the board (§34.9, stage N).
 

@@ -217,7 +217,7 @@ pub static FOOTPRINT: Kind = Kind {
         ("layer", Use::Read),
         ("uuid", Use::Read),
         ("at", Use::Read),
-        ("transform", Use::Nested(&TRANSFORM)),
+        ("transform", Use::Read),
         ("locked", Use::Read),
         ("placed", Use::Read),
         ("property", Use::Read),
@@ -292,16 +292,6 @@ pub static FOOTPRINT: Kind = Kind {
         "barcode",
         "point",
     ],
-};
-
-/// A footprint's pose in KiCad 11 (file version 20261031), in place of `(at …)`: `(transform (translate x y) (rotate a)
-/// (scale sx sy))`.
-pub static TRANSFORM: Kind = Kind {
-    name: "transform",
-    positional: 0,
-    flags: &[],
-    fields: &[("translate", Use::Read), ("rotate", Use::Read), ("scale", Use::Read)],
-    repeats: &[],
 };
 
 /// The words `(attr …)` may hold that the reader maps.
@@ -613,7 +603,6 @@ pub const ALL: &[&Kind] = &[
     &STACKUP,
     &STACK_LAYER,
     &FOOTPRINT,
-    &TRANSFORM,
     &PAD,
     &DRILL,
     &PAD_OPTIONS,

@@ -1012,9 +1012,8 @@ fn a_non_component_pad_reads_as_such() {
     );
 }
 
-/// A pose is `(at …)` or `(transform …)`, never both (KiCad writes one); a transform with no translate is malformed,
-/// with no rotate is unturned and with no scale unscaled, as KiCad reads them; a field of a transform no list names is
-/// unmapped.
+/// A pose is `(at …)` or `(transform …)`, never both (KiCad writes one); a transform's pose puts the pads where the same
+/// `(at …)` does.
 #[test]
 fn a_footprint_pose_is_at_or_transform() {
     let fp = |pose: &str| {
@@ -1027,22 +1026,57 @@ fn a_footprint_pose_is_at_or_transform() {
     assert_eq!(facts(&b), []);
     assert_eq!((b.footprints[0].at, b.footprints[0].angle), ((10_000_000, 5_000_000), Angle::new(Dec::from_int(90))));
     assert_eq!(b.footprints[0].pads[0].board_at, fp("(at 10 5 90)").footprints[0].pads[0].board_at);
-    let b = fp("(transform (translate 10 5))");
-    assert_eq!((facts(&b), b.footprints[0].angle), (vec![], Angle::ZERO));
-    for (pose, field) in [
-        ("(at 10 5) (transform (translate 10 5) (rotate 0) (scale 1 1))", "(transform …) is written beside (at …)"),
-        ("(transform (rotate 90) (scale 1 1))", "(translate …) absent"),
-        ("(transform (translate 10 5) (rotate 0) (scale 2))", "(scale …) a number is missing"),
-        ("(transform (translate 10 5) (translate 1 1))", "(footprint/transform/translate …) is written 2 times"),
-    ] {
-        let b = fp(pose);
-        assert_eq!(facts(&b), one("kicad.malformed", Severity::Error), "{pose}");
-        assert!(b.facts[0].message.contains(field), "{pose}: {}", b.facts[0].message);
-        assert!(b.footprints.is_empty(), "{pose}");
+    let b = fp("(at 10 5) (transform (translate 10 5) (rotate 0) (scale 1 1))");
+    assert_eq!(facts(&b), one("kicad.malformed", Severity::Error));
+    assert!(b.facts[0].message.contains("(transform …) is written beside (at …)"), "{}", b.facts[0].message);
+    assert!(b.footprints.is_empty());
+}
+
+/// F1's transform in the nightly's flipped board, as `record.py` writes each case over it.
+const F1_TRANSFORM: &str = "(transform\n\t\t\t(translate 20 30)\n\t\t\t(rotate 90)\n\t\t\t(scale 1 1)\n\t\t)";
+
+/// A transform reads as the pinned KiCad reads it (`tests/fixtures/kicad11/transforms.txt`, `record.py`): each case
+/// KiCad refuses to load (a word or another field in the transform, a number more or fewer in a field, a field's
+/// number no number) is `kicad.malformed` (E) and F1 is not read, the board's other footprints read; each case KiCad
+/// loads (fields in another order, one absent) reads F1 where KiCad's own save of it puts F1, with no fact. A field
+/// written twice KiCad reads as its last, and the reader holds it malformed, as it holds any field KiCad writes once.
+#[test]
+fn a_transform_reads_as_kicad_reads_it() {
+    let base = std::fs::read_to_string(fixture("kicad11/flipped.kicad_pcb")).unwrap();
+    let with_f1 = |transform: &str| {
+        let (start, end) = (base.find("(footprint \"Flip\"").unwrap(), base.find(F1_TRANSFORM).unwrap());
+        assert!(base[start..end].matches("(footprint").count() == 1, "F1's transform is F1's");
+        read(&base.replacen(F1_TRANSFORM, transform, 1), "t.kicad_pcb").unwrap()
+    };
+    let others = |b: &KicadBoard| b.footprints.iter().filter(|f| f.reference != "F1").map(as_placed).collect::<Vec<_>>();
+    let outline_open = ("kicad.outline_open".to_string(), Severity::Error);
+    let answers = std::fs::read_to_string(fixture("kicad11/transforms.txt")).unwrap();
+    let (mut refused, mut read_as_kicad, mut twice) = (0, 0, 0);
+    for line in answers.lines() {
+        let (written, said) = line.split_once('\t').unwrap();
+        let b = with_f1(written);
+        assert_eq!(others(&b), others(&with_f1(F1_TRANSFORM)), "{written}");
+        let written_twice = ["(translate", "(rotate", "(scale"].iter().any(|f| written.matches(f).count() > 1);
+        if let Some(kept) = said.strip_prefix("saved: ").filter(|_| !written_twice) {
+            let kicad = with_f1(kept);
+            assert_eq!(facts(&b), std::slice::from_ref(&outline_open), "{written}");
+            let placed = |b: &KicadBoard| b.footprints.iter().map(as_placed).collect::<Vec<_>>();
+            assert_eq!(placed(&b), placed(&kicad), "{written}");
+            read_as_kicad += 1;
+        } else {
+            assert!(said.starts_with("refused: rc 3: Failed to load board: ") || written_twice, "{written}: {said}");
+            assert_eq!(facts(&b), [("kicad.malformed".to_string(), Severity::Error), outline_open.clone()], "{written}");
+            assert_eq!(b.facts[0].items[0], "footprint F1", "{written}");
+            assert!(b.footprints.iter().all(|f| f.reference != "F1"), "{written}");
+            if written_twice {
+                assert!(b.facts[0].message.contains("is written twice"), "{written}: {}", b.facts[0].message);
+                twice += 1;
+            } else {
+                refused += 1;
+            }
+        }
     }
-    let b = fp("(transform (translate 10 5) (rotate 0) (scale 1 1) (shear 1))");
-    assert_eq!(facts(&b), one("kicad.unmapped", Severity::Warning));
-    assert_eq!(b.footprints[0].unmapped, ["footprint/transform/shear"]);
+    assert_eq!((refused, read_as_kicad, twice), (12, 4, 2));
 }
 
 /// What KiCad 11's stackup adds to a dielectric layer is read: the frequency `epsilon_r` is stated at, and the model
@@ -1184,7 +1218,7 @@ fn every_kicad11_token_has_its_place() {
         ("tick_interval", At::Inside(&TOP, "grid_item")),
         ("totals", At::Inside(&TOP, "drill_chart")),
         ("transform", At::Field(&FOOTPRINT)),
-        ("translate", At::Field(&TRANSFORM)),
+        ("translate", At::Inside(&FOOTPRINT, "transform")),
     ];
     let words: Vec<&str> = places.iter().map(|(w, _)| *w).collect();
     assert_eq!(words.len(), 81);

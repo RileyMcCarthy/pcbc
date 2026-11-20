@@ -1,0 +1,18 @@
+(transform (scale 1 1) (rotate 90) (translate 20 30))	saved: (transform (translate 20 30) (rotate 90) (scale 1 1) )
+(transform (rotate 90) (scale 1 1))	saved: (transform (translate 0 0) (rotate 90) (scale 1 1) )
+(transform (translate 20 30))	saved: (transform (translate 20 30) (rotate 0) (scale 1 1) )
+(transform)	saved: (transform (translate 0 0) (rotate 0) (scale 1 1) )
+(transform (translate 1 1) (translate 20 30) (rotate 90) (scale 1 1))	saved: (transform (translate 20 30) (rotate 90) (scale 1 1) )
+(transform (translate 20 30) (rotate 0) (rotate 90) (scale 1 1))	saved: (transform (translate 20 30) (rotate 90) (scale 1 1) )
+(transform (translate 20 30 1) (rotate 90) (scale 1 1))	refused: rc 3: Failed to load board: Expecting '')'' in 'b.kicad_pcb', line 95, offset 31.
+(transform (translate 20) (rotate 90) (scale 1 1))	refused: rc 3: Failed to load board: need a number for 'translate Y' in 'b.kicad_pcb', line 95, offset 27.
+(transform (translate a 30) (rotate 90) (scale 1 1))	refused: rc 3: Failed to load board: need a number for 'translate X' in 'b.kicad_pcb', line 95, offset 25.
+(transform (translate 20 30) (rotate) (scale 1 1))	refused: rc 3: Failed to load board: need a number for 'rotate angle' in 'b.kicad_pcb', line 95, offset 39.
+(transform (translate 20 30) (rotate 90 45) (scale 1 1))	refused: rc 3: Failed to load board: Expecting '')'' in 'b.kicad_pcb', line 95, offset 43.
+(transform (translate 20 30) (rotate x) (scale 1 1))	refused: rc 3: Failed to load board: need a number for 'rotate angle' in 'b.kicad_pcb', line 95, offset 40.
+(transform (translate 20 30) (rotate 90) (scale))	refused: rc 3: Failed to load board: need a number for 'scale X' in 'b.kicad_pcb', line 95, offset 50.
+(transform (translate 20 30) (rotate 90) (scale 1 1 2))	refused: rc 3: Failed to load board: Expecting '')'' in 'b.kicad_pcb', line 95, offset 55.
+(transform (translate 20 30) (rotate 90) (scale 2))	refused: rc 3: Failed to load board: need a number for 'scale Y' in 'b.kicad_pcb', line 95, offset 52.
+(transform foo (translate 20 30) (rotate 90) (scale 1 1))	refused: rc 3: Failed to load board: Expecting ''('' in 'b.kicad_pcb', line 95, offset 14.
+(transform (translate 20 30) (rotate 90) (scale 1 1) (shear 1))	refused: rc 3: Failed to load board: Expecting translate, rotate, or scale. Got ''symbol'' in 'b.kicad_pcb', line 95, offset 57.
+(transform (translate 20 30) (rotate 90) (scale 1 1) (mirror x))	refused: rc 3: Failed to load board: Expecting translate, rotate, or scale. Got ''mirror'' in 'b.kicad_pcb', line 95, offset 57.

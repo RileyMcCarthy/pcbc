@@ -13,6 +13,9 @@ usage: record.py <run directory>
   refuses to load is its message; any other save is kept as `scale-<case>.saved.kicad_pcb`.
 - `scale-2_2.d356` and `flipped.d356`: `kicad-cli pcb export ipcd356` of the scaled board and of `flipped.kicad_pcb`:
   KiCad's own copper, pad by pad, where the scaled footprint's pads are KiCad's scaled ones.
+- `transforms.txt`: for each of `TRANSFORMS`, F1's `(transform …)` written so in `flipped.kicad_pcb`, and what the
+  nightly's `pcb upgrade --force` of it gives, one line each, the case and its answer parted by a tab: `refused: ` and
+  KiCad's message, or `saved: ` and F1's transform as KiCad saved it, on one line.
 - `non_component.kicad_pcb`: `flipped.kicad_pcb` with F1's pad 1 typed `non_component`, and in `scales.txt` what the
   nightly's save of it gives.
 
@@ -30,6 +33,27 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FLIPPED = os.path.normpath(os.path.join(HERE, "..", "flipped", "flipped.kicad_pcb"))
 KICAD_CLI = os.environ.get("PCBC_KICAD_CLI") or shutil.which("kicad-cli")
 SCALES = [("2_2", "2 2"), ("1.0_1.0", "1.0 1.0"), ("0_0", "0 0"), ("minus1_1", "-1 1"), ("inf_1", "inf 1")]
+F1_TRANSFORM = "(transform\n\t\t\t(translate 20 30)\n\t\t\t(rotate 90)\n\t\t\t(scale 1 1)\n\t\t)"
+TRANSFORMS = [
+    "(transform (scale 1 1) (rotate 90) (translate 20 30))",
+    "(transform (rotate 90) (scale 1 1))",
+    "(transform (translate 20 30))",
+    "(transform)",
+    "(transform (translate 1 1) (translate 20 30) (rotate 90) (scale 1 1))",
+    "(transform (translate 20 30) (rotate 0) (rotate 90) (scale 1 1))",
+    "(transform (translate 20 30 1) (rotate 90) (scale 1 1))",
+    "(transform (translate 20) (rotate 90) (scale 1 1))",
+    "(transform (translate a 30) (rotate 90) (scale 1 1))",
+    "(transform (translate 20 30) (rotate) (scale 1 1))",
+    "(transform (translate 20 30) (rotate 90 45) (scale 1 1))",
+    "(transform (translate 20 30) (rotate x) (scale 1 1))",
+    "(transform (translate 20 30) (rotate 90) (scale))",
+    "(transform (translate 20 30) (rotate 90) (scale 1 1 2))",
+    "(transform (translate 20 30) (rotate 90) (scale 2))",
+    "(transform foo (translate 20 30) (rotate 90) (scale 1 1))",
+    "(transform (translate 20 30) (rotate 90) (scale 1 1) (shear 1))",
+    "(transform (translate 20 30) (rotate 90) (scale 1 1) (mirror x))",
+]
 
 
 def kicad(run, name, args, board_text):
@@ -109,6 +133,17 @@ if __name__ == "__main__":
         after = case(f"scale-{name}", f"(scale {scale})", with_f1(base, "(scale 1 1)", f"(scale {scale})"))
         if name == "2_2":
             write("scale-2_2.d356", d356(run, "scale-2_2-d356", after))
+    answers = []
+    for i, written in enumerate(TRANSFORMS):
+        after, msg = saved(run, f"transform-{i}", with_f1(base, F1_TRANSFORM, written), True)
+        if after is None:
+            answers.append(f"{written}\trefused: {msg}")
+        else:
+            start = after.index("(transform", after.index('(footprint "Flip"'))
+            kept = " ".join(after[start:after.index("(property", start)].split())
+            answers.append(f"{written}\tsaved: {kept}")
+    write("transforms.txt", "\n".join(answers) + "\n")
+    print("\n".join(answers))
     case("non_component", "F1 pad 1 non_component", with_f1(base, '(pad "1" smd roundrect', '(pad "1" non_component roundrect'))
     write("scales.txt", "\n".join(lines) + "\n")
     print("\n".join(lines))

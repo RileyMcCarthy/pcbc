@@ -1481,12 +1481,18 @@ fn footprint(r: &mut Reader, node: &Sexp, idx: usize) -> Option<KFootprint> {
     Some(fp)
 }
 
+/// The fields of a footprint's `(transform …)`, each with the count of numbers it holds: all the pinned KiCad reads there.
+const TRANSFORM: [(&str, usize); 3] = [("translate", 2), ("rotate", 1), ("scale", 2)];
+
 /// A footprint's pose: `(at x y a)`, or KiCad 11's `(transform (translate x y) (rotate a) (scale sx sy))`, never both.
-/// A transform's absent rotate is 0, and its absent scale 1, as KiCad reads them. Each axis of the scale reads as the
-/// pinned KiCad reads it (`tests/fixtures/kicad11/scales.txt`): a number that is 0 or negative is 1, and the written
-/// text is given back to be reported; a word that is no number (`inf`) is malformed, since KiCad refuses the board. A
-/// scale other than 1 after that is a footprint whose copper KiCad scales, which the reader does not map: the
-/// footprint is not read.
+/// A transform is read as the pinned KiCad reads it (`tests/fixtures/kicad11/transforms.txt`): its fields in any order, an
+/// absent translate the origin, an absent rotate 0 and an absent scale 1. KiCad refuses the board on any other item in
+/// it (a word, another field), and on a field with a number more or fewer than it holds, so each is malformed and the
+/// footprint is not read. A field written twice is malformed, as a field KiCad writes once is everywhere (KiCad reads the
+/// last). Each axis of the scale reads as the pinned KiCad reads it (`tests/fixtures/kicad11/scales.txt`): a number that
+/// is 0 or negative is 1, and the written text is given back to be reported; a word that is no number (`inf`) is
+/// malformed, since KiCad refuses the board. A scale other than 1 after that is a footprint whose copper KiCad scales,
+/// which the reader does not map: the footprint is not read.
 fn pose(node: &Sexp) -> R<(Pt, Angle, Option<String>)> {
     let (at, transform) = (node.child("at"), node.child("transform"));
     let t = match (at, transform) {
@@ -1495,13 +1501,33 @@ fn pose(node: &Sexp) -> R<(Pt, Angle, Option<String>)> {
         (Some(_), Some(_)) => return Err(Bad::new("transform", "is written beside (at …); KiCad writes one pose")),
         (None, None) => return Err(Bad::new("at", "absent, and no (transform …)")),
     };
-    let at = pt(t, "translate")?;
-    let angle = t.child("rotate").map(|r| angle_item(r, 1, "rotate")).transpose()?.unwrap_or(Angle::ZERO);
+    let mut seen: Vec<&str> = Vec::new();
+    for item in t.items().iter().skip(1) {
+        let head = item.head().ok_or_else(|| {
+            let what = item.text().map_or_else(|| "a list with no name".to_string(), |w| format!("the word {w:?}"));
+            Bad::new("transform", format!("holds {what}; KiCad refuses the board, reading only a field there"))
+        })?;
+        let (field, n) = TRANSFORM.iter().find(|(f, _)| *f == head).ok_or_else(|| {
+            Bad::new(
+                "transform",
+                format!("holds ({head} …); KiCad refuses the board, reading only translate, rotate and scale there"),
+            )
+        })?;
+        if seen.contains(field) {
+            return Err(Bad::new(&format!("transform/{field}"), "is written twice; KiCad writes it once"));
+        }
+        seen.push(field);
+        let written = item.items().len() - 1;
+        if written != *n {
+            return Err(Bad::new(field, format!("holds {written} values, not {n}; KiCad refuses the board")));
+        }
+    }
+    let at = opt_pt(t, "translate")?.unwrap_or((0, 0));
+    let angle = t.child("rotate").map(|r| dec_item(r, 1, "rotate").map(Angle::new)).transpose()?.unwrap_or(Angle::ZERO);
     let Some(sc) = t.child("scale") else { return Ok((at, angle, None)) };
     let one = Dec::from_int(1);
     let axis = |i: usize| -> R<(Dec, bool)> {
-        let v = sc.items().get(i).ok_or_else(|| Bad::new("scale", "a number is missing"))?;
-        let d = v.dec().map_err(|e| Bad::dec("scale", e))?;
+        let d = dec_item(sc, i, "scale")?;
         Ok(if d <= Dec::ZERO { (one, true) } else { (d, false) })
     };
     let ((sx, dx), (sy, dy)) = (axis(1)?, axis(2)?);

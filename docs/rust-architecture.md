@@ -9213,3 +9213,27 @@ limits-r1 through the CLI).
 - **pcbc-stage's sheet and place KATs** stay red on the pin, as at M1b (§32.21): they go at M8.
 - **The format moves again before 11.0** (§34.9): at each re-pin, `kicad11/record.py`, `kicad-default.make.py`, the
   107-board comparison (`n/upgrade_all.sh`, `n/cmp_facts.py`, `n/cmp_corpus.py`) and the recordings are run again.
+
+### 35.8 The independent check of N, and what each finding became
+
+The check (scratch `n-check/`) re-ran the workspace and the slow tiers on the pin, re-recorded the fixtures and the
+default project byte-identically, upgraded the 107 boards and compared their facts, poses (`pcb export pos`) and pads
+(`pcb export ipcd356`) with the reader's, and probed the pin on transforms and scales outside the stage's cases. It
+found acceptance items 1-6 met, the slow tier not green (pcbc-stage, as at M1b), two major issues and six minor ones.
+Each fixed finding was reproduced first, and its test fails before the fix (scratch `n-fix/`).
+
+| Finding | What it became |
+|---|---|
+| **Major:** a transform the pin refuses to load (`(shear 1)`, `(mirror x)`, `(rotate 90 45)`, `(scale 1 1 2)`) read silently or with a warning, the footprint at a pose that may be wrong | Fixed (`81c501a`). `pose` reads the transform whole, as the pin reads it, measured on 18 cases now recorded by `record.py` (`kicad11/transforms.txt`): fields in any order, an absent translate the origin (it was malformed; the pin reads it so), absent rotate 0, absent scale 1; a word, any other field, or a number more or fewer than a field holds is `kicad.malformed` (E) and the footprint is not read; a field written twice stays malformed (the pin reads the last). `a_transform_reads_as_kicad_reads_it` (12 refused, 4 read as KiCad's save puts F1, 2 written twice); the old reader fails it. §25.3 says so |
+| **Major:** verify read KiCad's refilled board and dropped every reader fact, so a refilled zone the reader refuses kept no copper in silence, and "no `kicad.*` fact" on the refill could not fail | Fixed (`b37ce71`). `kicad::refilled` reads the board as `fills_only` reduces it (what a recording keeps, so live and replay read one text) and every reader fact there is verify's, said of KiCad's refilled board and naming the zone by uuid, but the open outline the reduction makes (`a_refilled_zone_the_reader_does_not_read_is_a_fact`; before: no fact). §25.9.5 says so; §35.7's item is closed |
+| The version table credited every 10.99 nightly with the pin's 20261031 | Fixed (`4062117`): release series keep their entries, and a nightly is known by its full version alone, the pin's; another makes no claim and KiCad is run (`each_kicad_reads_what_it_saves`). §25.9.5 says so |
+| The recordings require the pin's 28 parity conflicts ("Pad missing net given by schematic (unconnected-(…))") and one ERC `unannotated` error per board | Open, for M4 (§35.7). The recordings are KiCad's answers, so they are right to hold them. The ERC error is no false alarm in the pin's terms: the corpus sheets' references `C_BOOT` and `C_3V3_HF` end in no number, which the pin calls not annotated. The parity conflicts are §32.7's map's to take, which is M4's |
+| History comments | Fixed (`53a47fe`): the arbiter test, the severity test and `kicad-default.make.py` say what is |
+| `net_chain_return_path` and `net_chain_stub_length` errors under the copper reason, though pcbc compiles no net-chain rule | Fixed (`7a78c09`): ignored, because pcbc compiles no rule on what they check (candidates at R2, §34.4.4); the recordings recorded again with the pin in that commit, since the run copy's project changes with the table (every finding as before). §25.9.3 says so |
+| Item 4's test made "the pin's save" by string replacement | Fixed (`1006b24`): `record.py` records `kicad11/buck-limits-r1.kicad_pcb`, the pin's save of the corpus board, and the test reads it |
+| The recordings were recorded again in the re-pin's commit, and no commit but the last was tested | Not a defect: §35.5 states why the two land together. The reader's commit, `527a3e0`, tested from `git archive` in a clean directory: 785 passed, 0 failed, 44 ignored |
+
+After the fixes: `cargo test --workspace` 789 passed, 0 failed, 46 ignored (one the untracked `draw_scale.rs`);
+`cargo clippy --workspace --all-targets -- -D warnings` clean. On the pin, pcbc-verify's slow tier 13 of 13 and the
+mutations 2 of 2 pass. pcbc-stage's `pairs` (0 of 1), `place_kicad` (1 of 2) and `sheet_kicad` (2 of 4) are red as at
+M1b and for the same causes (28 "Pad missing net …" and "not annotated: C_BOOT?"); they go at M8.

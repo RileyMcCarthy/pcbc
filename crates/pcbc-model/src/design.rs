@@ -21,6 +21,13 @@ pub enum NetKind {
     Switch,
     /// A node whose noise budget matters (a sense line, an ADC input).
     Analog,
+    /// A net KiCad names itself, from a pin (`Net-(R1-Pad2)`, `unconnected-(U1-NC-Pad4)`): the physics file states
+    /// nothing about it, and its voltage is derived from its parts as a signal net's is (docs/rust-architecture.md
+    /// §32.2.3).
+    Unlabelled,
+    /// A net the sheet names whose kind is owed: `Net(kind = GAP)`, or no Ground, Rail or Net states it
+    /// (`net.unstated`). Its voltage is not derived (§32.2.6).
+    Owed,
 }
 
 impl NetKind {

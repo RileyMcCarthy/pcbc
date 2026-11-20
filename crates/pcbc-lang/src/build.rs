@@ -1,10 +1,10 @@
 //! Bound statements → the design model. Every number gets its unit from the language table and its source from the
 //! statement (`source=`), a standard, the fab profile, or an owner preference — never from a default here.
 
-use crate::ctx::{display_path, eval_part, Ctx, Mode, Ret, RECORDED};
+use crate::ctx::{display_path, eval_part, Ctx, Mode, Ret, Shared, Table, RECORDED};
 use crate::lit::{Bound, Lit};
 use crate::stdlib;
-use crate::table::{Ty, FAB_CITABLE, STATEMENTS};
+use crate::table::{Stmt, Ty, FAB_CITABLE};
 use crate::values::{ComponentSpec, FabValue, PartValue, StackValue};
 use pcbc_model::spec::Insulation;
 use pcbc_model::{
@@ -29,6 +29,9 @@ pub(crate) fn err(code: &'static str, message: impl Into<String>) -> BuildError 
 pub(crate) type Built = Result<Ret, BuildError>;
 
 pub(crate) fn statement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
+    if ctx.shared.table == Table::Physics {
+        return physics(ctx, b, at, trace);
+    }
     match b.stmt.name {
         "Net" | "Power" | "Ground" => net(ctx, b, at),
         "part" => Ok(part(ctx, b, at, trace)),
@@ -91,14 +94,14 @@ fn net(ctx: &Ctx, b: &Bound, at: Span) -> Built {
     Ok(Ret::Str(name))
 }
 
-fn unit_of(stmt: &str, field: &str) -> Unit {
-    STATEMENTS
+fn unit_of(stmt: &Stmt, field: &str) -> Unit {
+    stmt.named
         .iter()
-        .find(|s| s.name == stmt)
-        .and_then(|s| s.named.iter().chain(s.positional).find(|f| f.name == field))
+        .chain(stmt.positional)
+        .find(|f| f.name == field)
         .and_then(|f| match f.ty {
             Ty::Num(u) | Ty::NumZero(u) | Ty::Real(u) | Ty::Pair2(u) => Some(u),
-            Ty::Pct => Some(Unit::Pct),
+            Ty::Pct | Ty::PctZero => Some(Unit::Pct),
             Ty::Dk => Some(Unit::Dk),
             Ty::AmpsOrDraws => Some(Unit::A),
             _ => None,
@@ -114,7 +117,7 @@ struct Numbers<'a> {
 
 impl Numbers<'_> {
     fn get(&self, field: &str) -> Option<Num> {
-        let unit = unit_of(self.b.stmt.name, field);
+        let unit = unit_of(self.b.stmt, field);
         self.b.num(field).map(|v| Num::new(v, unit, self.written.clone()))
     }
 }
@@ -128,13 +131,20 @@ fn count(b: &Bound, field: &str, written: &Source) -> Option<Num> {
 }
 
 fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
+    requirements(ctx, b, at, trace).map(|_| Ret::None)
+}
+
+/// The requirements one statement states, one per subject, each id `Statement(subject key)` by the statement's own
+/// name (`Path(5V:L1.2>C1.1)`, a physics file's `Net(SW)`), with `#n` when a subject is named again: their ids and
+/// subjects.
+fn requirements(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Result<Vec<(String, Subject)>, BuildError> {
     let cite = b.str("source").map(|s| s.trim().to_string());
     let n = Numbers { b, written: Source::Written { cite: cite.clone() } };
     let rest = b.rest_strs();
     let one = |k: &str| text(b, k);
     let mut out: Vec<(Subject, ReqBody)> = Vec::new();
     match b.stmt.name {
-        "NetReq" => {
+        "NetReq" | "Net" => {
             for net in &rest {
                 out.push((
                     Subject::Net { net: net.clone() },
@@ -272,11 +282,13 @@ fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
     }
     let mut ids = ctx.shared.ids.borrow_mut();
     let mut design = ctx.shared.design.borrow_mut();
+    let mut made = Vec::new();
     for (subject, body) in out {
-        let base = format!("{}({})", body.statement(), subject.key());
+        let base = format!("{}({})", b.stmt.name, subject.key());
         let taken = ids.entry(base.clone()).or_insert(0);
         *taken += 1;
         let id = if *taken == 1 { base } else { format!("{base}#{taken}") };
+        made.push((id.clone(), subject.clone()));
         design.spec.push(Requirement {
             id,
             subject,
@@ -287,6 +299,201 @@ fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
             merges: Vec::new(),
         });
     }
+    Ok(made)
+}
+
+/// A physics file's statement (docs/rust-architecture.md §32.2.2): net statements, the record, the board with its fab
+/// owed or given, and the requirement statements the board table shares, each `GAP` it writes one `spec.gap` per
+/// subject it leaves open.
+fn physics(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
+    match b.stmt.name {
+        "Ground" | "Rail" | "Net" => stated(ctx, b, at, trace),
+        "Netlist" => record(ctx, b, at),
+        "Board" if b.lit("fab") == Some(&Lit::Gap) => {
+            owe(ctx, b, "fab", Subject::Board, &at, &trace, None);
+            Ok(Ret::None)
+        }
+        "Board" => board(ctx, b, at),
+        "Angles" => angles(ctx, b, at),
+        "Bridge" => bridge(ctx, b, at),
+        "Plane" => {
+            let plane = Plane { net: text(b, "net"), layer: text(b, "layer"), at };
+            ctx.shared.design.borrow_mut().planes.push(plane);
+            Ok(Ret::None)
+        }
+        "Fab" => fab(b, at).map(|f| Ret::Fab(FabValue(Box::new(f)))),
+        "Copper" | "Dielectric" => Ok(Ret::Stack(stack_layer(b))),
+        "Component" => component(ctx, b, at),
+        _ => {
+            let made = requirements(ctx, b, at.clone(), trace.clone())?;
+            for field in owed(b) {
+                for (id, subject) in &made {
+                    owe(ctx, b, field, subject.clone(), &at, &trace, Some(id));
+                }
+            }
+            Ok(Ret::None)
+        }
+    }
+}
+
+/// The fields a statement writes as `GAP`, in the table's order.
+fn owed(b: &Bound) -> Vec<&'static str> {
+    b.stmt.named.iter().filter(|f| b.lit(f.name) == Some(&Lit::Gap)).map(|f| f.name).collect()
+}
+
+/// One `spec.gap`: the statement, its subject, the field, and what the owed value stops (§32.2.6).
+fn owe(ctx: &Ctx, b: &Bound, field: &str, subject: Subject, at: &Span, trace: &[Span], req: Option<&str>) {
+    let key = subject.key();
+    let stops = match (b.stmt.name, field) {
+        ("Net", _) => format!("{key}'s voltage is not derived"),
+        ("Rail", "nominal") => format!("{key} has no voltage, and nothing that reads it is judged"),
+        ("Rail", _) => match b.num("nominal") {
+            Some(v) => format!(
+                "{key}'s highest voltage is not derived; ratings are judged at its nominal {v} V, and no clearance is sized from it"
+            ),
+            None => format!("{key}'s highest voltage is not derived"),
+        },
+        ("Board", _) => "the board has no fab profile, so compile does not run".to_string(),
+        ("Thermal", _) => "the land's heat is not judged".to_string(),
+        ("KeepAway", _) => "the separation is not judged".to_string(),
+        _ => "the barrier's clearance and creepage are not sized".to_string(),
+    };
+    let shown = if subject == Subject::Board { String::new() } else { format!("{key:?}") };
+    let mut f = Fact::error("spec.gap", format!("{}({shown}) {field} is GAP: {stops}", b.stmt.name))
+        .at(Some(at.clone()))
+        .trace(trace.to_vec())
+        .subject(subject.clone())
+        .items([field.to_string()]);
+    if let Some(id) = req {
+        f = f.req(id);
+    }
+    ctx.shared.fact(f);
+    ctx.shared.physics.borrow_mut().gaps.push(pcbc_model::Gap {
+        statement: b.stmt.name.to_string(),
+        field: field.to_string(),
+        subject,
+        at: at.clone(),
+    });
+}
+
+/// State nets as `statement` does (a refused statement too, so none is unstated a second time): each once, a second
+/// statement of one `net.duplicate`. A Net's kind is its word, else owed.
+pub(crate) fn state(ctx: &Ctx, statement: &str, nets: &[String], kind: Option<&str>, at: &Span, trace: &[Span]) {
+    let kind = match statement {
+        "Ground" => NetKind::Ground,
+        "Rail" => NetKind::Power,
+        _ => kind.and_then(NetKind::parse).unwrap_or(NetKind::Owed),
+    };
+    for net in nets.iter().filter(|n| !n.is_empty()) {
+        let mut state = ctx.shared.physics.borrow_mut();
+        if let Some(prev) = state.nets.iter().find(|n| &n.net == net) {
+            let f = Fact::error(
+                "net.duplicate",
+                format!("{net} is stated twice ({}() and {statement}()); each net the sheet names is stated once", prev.statement),
+            )
+            .at(Some(at.clone()))
+            .trace(trace.to_vec())
+            .subject(Subject::Net { net: net.clone() })
+            .related(prev.at.clone());
+            drop(state);
+            ctx.shared.fact(f);
+            continue;
+        }
+        state.nets.push(pcbc_model::StatedNet {
+            net: net.clone(),
+            statement: statement.to_string(),
+            kind,
+            at: at.clone(),
+            trace: trace.to_vec(),
+        });
+    }
+}
+
+/// `Ground(nets…)`, `Rail(net, …)`, `Net(nets…, kind=, …)`: each net stated once. A Rail is a requirement too, and so
+/// is a Net that writes a number; a Net that states only a kind is a statement, not an empty requirement.
+fn stated(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
+    let nets = if b.stmt.name == "Rail" { vec![text(b, "net")] } else { b.rest_strs() };
+    state(ctx, b.stmt.name, &nets, b.str("kind"), &at, &trace);
+    let writes_number = b.stmt.named.iter().any(|f| b.num(f.name).is_some());
+    let made = match b.stmt.name {
+        "Rail" => requirements(ctx, b, at.clone(), trace.clone())?,
+        "Net" if writes_number => requirements(ctx, b, at.clone(), trace.clone())?,
+        _ => Vec::new(),
+    };
+    for field in owed(b) {
+        for net in &nets {
+            let subject = if b.stmt.name == "Rail" { Subject::Rail { net: net.clone() } } else { Subject::Net { net: net.clone() } };
+            let id = made.iter().find(|(_, s)| *s == subject).map(|(id, _)| id.as_str());
+            owe(ctx, b, field, subject, &at, &trace, id);
+        }
+    }
+    Ok(Ret::None)
+}
+
+/// `Netlist(nets=, parts=, flags=)`: the record, once per physics file.
+fn record(ctx: &Ctx, b: &Bound, at: Span) -> Built {
+    let mut state = ctx.shared.physics.borrow_mut();
+    if let Some(prev) = &state.record {
+        let line = prev.at.as_ref().map_or(0, |s| s.line);
+        return Err(err("load.eval", format!("Netlist() is written twice (line {line} and line {}); a physics file holds one record", at.line)));
+    }
+    let strs = |l: &Lit| -> Vec<String> {
+        match l {
+            Lit::List(items) => items.iter().filter_map(|i| i.as_str().map(str::to_string)).collect(),
+            _ => Vec::new(),
+        }
+    };
+    let dict = |name: &str| -> Vec<(String, Lit)> {
+        match b.lit(name) {
+            Some(Lit::Dict(d)) => d.clone(),
+            _ => Vec::new(),
+        }
+    };
+    let parts = dict("parts")
+        .into_iter()
+        .map(|(r, row)| {
+            let row = strs(&row);
+            (r, pcbc_model::RecordedPart { value: row[0].clone(), mpn: row[1].clone(), footprint: row[2].clone() })
+        })
+        .collect();
+    state.record = Some(pcbc_model::Record {
+        nets: dict("nets").into_iter().map(|(n, pins)| (n, strs(&pins))).collect(),
+        parts,
+        flags: dict("flags").into_iter().map(|(r, f)| (r, strs(&f))).collect(),
+        at: Some(at),
+    });
+    Ok(Ret::None)
+}
+
+/// `Angles(extra=, source=)` in a physics file: the board's extra directions, declared once.
+fn angles(ctx: &Ctx, b: &Bound, at: Span) -> Built {
+    let mut state = ctx.shared.physics.borrow_mut();
+    if let Some(a) = &state.angles {
+        return Err(err("copper.duplicate", format!("Angles() is already written at {}:{}; declared once", a.at.file, a.at.line)));
+    }
+    let extra = match b.lit("extra") {
+        Some(Lit::List(items)) => items
+            .iter()
+            .filter_map(|p| match p {
+                Lit::List(ab) => match ab.as_slice() {
+                    [Lit::Int(a), Lit::Int(b)] => Some((*a, *b)),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let source = b.str("source").map(str::to_string);
+    if source.is_none() {
+        drop(state);
+        ctx.shared.fact(
+            Fact::warning("copper.no_source", "Angles(): the extra directions state no source= (why the board takes them)")
+                .at(Some(at.clone())),
+        );
+        state = ctx.shared.physics.borrow_mut();
+    }
+    state.angles = Some(pcbc_model::copper::Angles { extra, source, at });
     Ok(Ret::None)
 }
 
@@ -614,6 +821,13 @@ fn component(ctx: &Ctx, b: &Bound, at: Span) -> Built {
         roles_cite: b.str("pin_roles_source").map(|s| s.trim().to_string()),
         at: Some(at),
     };
+    let vendored = |f: &Option<String>| f.as_deref().is_some_and(|f| f.starts_with("@pcbc//"));
+    if vendored(&spec.symbol) != vendored(&spec.footprint) {
+        return Err(err(
+            "lang.type",
+            "Component(): symbol= and footprint= name the standard library's vendored files together (a generic passive's @pcbc//symbols/… and @pcbc//footprints/…), or the part directory's together; one of each is no proven pair",
+        ));
+    }
     let mut slot = ctx.component.borrow_mut();
     if slot.is_some() {
         return Err(err(
@@ -648,7 +862,7 @@ fn ratings(b: &Bound) -> Ratings {
 }
 
 /// Every file of this extension in a part directory, sorted; the listing is recorded (a file added changes the stamp).
-fn listing(ctx: &Ctx, dir: &Path, ext: &str) -> Vec<String> {
+fn listing(shared: &Shared, dir: &Path, ext: &str) -> Vec<String> {
     let mut found: Vec<String> = std::fs::read_dir(dir)
         .map(|rd| {
             rd.filter_map(|e| e.ok())
@@ -658,25 +872,22 @@ fn listing(ctx: &Ctx, dir: &Path, ext: &str) -> Vec<String> {
         })
         .unwrap_or_default();
     found.sort();
-    ctx.shared.record_listing(dir, ext, &found);
+    shared.record_listing(dir, ext, &found);
     found
 }
 
 /// The 3D models a footprint names, each resolved beside the footprint. A model path that names an environment
 /// variable (`${KICAD9_3DMODEL_DIR}/…`) resolves outside the part and is reported unresolved. Whether each is there
 /// is recorded, so a model added or removed changes the stamp.
-fn models_3d(ctx: &Ctx, dir: &Path, models: &[String]) -> Vec<Model3d> {
+fn models_3d(shared: &Shared, dir: &Path, models: &[String]) -> Vec<Model3d> {
     models
         .iter()
         .map(|m| {
             let local = (!m.contains("${") && !Path::new(m).is_absolute()).then(|| crate::ctx::normalize(&dir.join(m)));
             let found = local.filter(|p| p.is_file());
-            let shown = found.as_ref().map(|p| display_path(&ctx.shared.root, p));
-            let key = format!("{}/{m}?3d", display_path(&ctx.shared.root, dir));
-            ctx.shared
-                .reads
-                .borrow_mut()
-                .insert(key, crate::ctx::sha256(if shown.is_some() { b"found" } else { b"absent" }));
+            let shown = found.as_ref().map(|p| display_path(&shared.root, p));
+            let key = format!("{}/{m}?3d", display_path(&shared.root, dir));
+            shared.reads.borrow_mut().insert(key, crate::ctx::sha256(if shown.is_some() { b"found" } else { b"absent" }));
             Model3d { path: m.clone(), found: shown }
         })
         .collect()
@@ -689,10 +900,10 @@ const JLC_CATHODE: &[&str] = &["K", "KA", "CATHODE", "C", "-"];
 /// part's own directory, then anywhere under the board's `components/` (owner, 2026-10-31: the search covers both;
 /// `pcbc fetch C… --into components` writes JLC's pair there). Its cathode and `+` pads are the ones the `.kicad_sym`
 /// beside it with the same `LCSC Part` names. Every directory listed is recorded, so a land added changes the stamp.
-fn jlc_land(ctx: &Ctx, dir: &Path, board_footprint: Option<&str>, lcsc: &str) -> Option<JlcLand> {
+fn jlc_land(shared: &Shared, dir: &Path, board_footprint: Option<&str>, lcsc: &str) -> Option<JlcLand> {
     let lcsc = lcsc.trim().to_uppercase();
     let mut dirs = vec![dir.to_path_buf()];
-    let library = ctx.shared.root.join("components");
+    let library = shared.root.join("components");
     let mut todo = vec![library];
     while let Some(d) = todo.pop() {
         let Ok(rd) = std::fs::read_dir(&d) else { continue };
@@ -702,19 +913,18 @@ fn jlc_land(ctx: &Ctx, dir: &Path, board_footprint: Option<&str>, lcsc: &str) ->
         // The subdirectories are a listing too: a directory added under components/ changes the stamp.
         let names: Vec<String> =
             subs.iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
-        ctx.shared.record_listing(&d, "/", &names);
+        shared.record_listing(&d, "/", &names);
         // Depth first in name order, so the first land found is the same on every machine.
         todo.extend(subs.iter().rev().cloned());
         if crate::ctx::normalize(&d) != crate::ctx::normalize(dir) {
             dirs.push(d);
         }
     }
-    dirs.iter().find_map(|d| jlc_land_in(ctx, d, if d == dir { board_footprint } else { None }, &lcsc))
+    dirs.iter().find_map(|d| jlc_land_in(shared, d, if d == dir { board_footprint } else { None }, &lcsc))
 }
 
-fn jlc_land_in(ctx: &Ctx, dir: &Path, board_footprint: Option<&str>, lcsc: &str) -> Option<JlcLand> {
-    let shared = &ctx.shared;
-    let file = listing(ctx, dir, ".kicad_mod")
+fn jlc_land_in(shared: &Shared, dir: &Path, board_footprint: Option<&str>, lcsc: &str) -> Option<JlcLand> {
+    let file = listing(shared, dir, ".kicad_mod")
         .into_iter()
         .filter(|f| Some(f.as_str()) != board_footprint)
         .find(|f| shared.read(&dir.join(f)).ok().and_then(|t| pcbc_kicad::lcsc_part(&t)).as_deref() == Some(lcsc))?;
@@ -726,7 +936,7 @@ fn jlc_land_in(ctx: &Ctx, dir: &Path, board_footprint: Option<&str>, lcsc: &str)
         plus_pad: None,
         symbol: None,
     };
-    for sym in listing(ctx, dir, ".kicad_sym") {
+    for sym in listing(shared, dir, ".kicad_sym") {
         let Ok(text) = shared.read(&dir.join(&sym)) else { continue };
         if pcbc_kicad::lcsc_part(&text).as_deref() != Some(lcsc) {
             continue;
@@ -744,7 +954,7 @@ fn jlc_land_in(ctx: &Ctx, dir: &Path, board_footprint: Option<&str>, lcsc: &str)
 
 /// The one file of this extension in a part directory, when the part does not name it. The listing is a read: it is
 /// recorded, so adding a second file changes the stamp.
-fn only_file(ctx: &Ctx, dir: &Path, ext: &str) -> Result<String, String> {
+fn only_file(shared: &Shared, dir: &Path, ext: &str) -> Result<String, String> {
     let mut found: Vec<String> = std::fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
         .filter_map(|e| e.ok())
@@ -752,7 +962,7 @@ fn only_file(ctx: &Ctx, dir: &Path, ext: &str) -> Result<String, String> {
         .filter(|n| n.ends_with(ext))
         .collect();
     found.sort();
-    ctx.shared.record_listing(dir, ext, &found);
+    shared.record_listing(dir, ext, &found);
     match found.len() {
         1 => Ok(found.remove(0)),
         0 => Err(format!("no {ext} in the part directory")),
@@ -773,11 +983,8 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
     if let Some(p) = shared.part_def(&key) {
         return Ret::Part(PartValue { key, name: p.name });
     }
-    let file = dir.join("part.star");
-    let shown = display_path(&shared.root, &file);
-    let spec = shared.read(&file).and_then(|text| eval_part(shared, &shown, text).map_err(|e| e.to_string()));
-    let spec = match spec {
-        Ok(s) => s,
+    match entry(shared, &dir) {
+        Ok(name) => Ret::Part(PartValue { key, name }),
         Err(e) => {
             if !e.contains(RECORDED) {
                 shared.fact(
@@ -787,27 +994,63 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
                         .subject(Subject::Library { part: key.clone() }),
                 );
             }
-            return Ret::Part(PartValue { key, name: given });
+            Ret::Part(PartValue { key, name: given })
         }
+    }
+}
+
+/// The standard library's vendored file a part names (`@pcbc//symbols/Device_R.kicad_sym`), its read recorded.
+fn stdlib_file(shared: &Shared, named: &str) -> Result<String, String> {
+    let text = match named.strip_prefix("@pcbc//symbols/") {
+        Some(n) => stdlib::symbol(n),
+        None => named.strip_prefix("@pcbc//footprints/").and_then(stdlib::footprint),
+    }
+    .ok_or_else(|| format!("{named}: no such file in pcbc's standard library"))?;
+    shared.reads.borrow_mut().insert(named.to_string(), crate::ctx::sha256(text.as_bytes()));
+    Ok(text.to_string())
+}
+
+/// A part's symbol or footprint file, as reads and facts name it, and its text: the one `Component()` names (in the
+/// part directory, or the standard library's under `@pcbc//`), else the only one of its extension in the directory.
+fn part_file(shared: &Shared, dir: &Path, named: Option<&str>, ext: &str) -> Result<(String, String), String> {
+    if let Some(n) = named.filter(|n| n.starts_with("@pcbc//")) {
+        return stdlib_file(shared, n).map(|t| (n.to_string(), t));
+    }
+    let file = match named {
+        Some(n) => n.to_string(),
+        None => only_file(shared, dir, ext)?,
     };
+    let path = dir.join(&file);
+    let text = shared.read(&path)?;
+    Ok((display_path(&shared.root, &path), text))
+}
+
+/// Load one part directory's entry: evaluate its `part.star`, read and prove its symbol and footprint, and add the
+/// entry (its facts on its `Component()` line) to the library. The part's name; Err when `part.star` does not read
+/// or evaluate, which the caller reports.
+pub(crate) fn entry(shared: &std::rc::Rc<Shared>, dir: &Path) -> Result<String, String> {
+    let key = display_path(&shared.root, dir);
+    let file = dir.join("part.star");
+    let shown = display_path(&shared.root, &file);
+    let spec = shared.read(&file).and_then(|text| eval_part(shared, &shown, text).map_err(|e| e.to_string()))?;
     let defined_at = spec.at.clone().unwrap_or_else(|| Span::new(shown.clone(), 0, 0));
     let mut facts = Vec::new();
     // Every fact about the part file is on its Component() line; each call writes its own severity.
     let mut add = |f: Fact| facts.push(f.at(Some(defined_at.clone())).subject(Subject::Library { part: key.clone() }));
+    // Both files from the standard library is a generic passive on KiCad's vendored land (Component() refuses one
+    // from each); its 3D model is KiCad's library model, outside the part and its proof.
+    let vendored = spec.footprint.as_deref().is_some_and(|f| f.starts_with("@pcbc//"));
 
     let mut pins: Vec<Pin> = Vec::new();
     let mut symbol = None;
-    let symbol_file = spec.symbol.clone().map(Ok).unwrap_or_else(|| only_file(ctx, &dir, ".kicad_sym"));
+    let symbol_file = part_file(shared, dir, spec.symbol.as_deref(), ".kicad_sym");
     match &symbol_file {
-        Ok(f) => {
-            let read = shared.read(&dir.join(f));
-            if let Ok(text) = &read {
-                match pcbc_kicad::read_symbol_def(text) {
-                    Ok(d) => symbol = Some(d),
-                    Err(e) => add(Fact::error("part.symbol", format!("{}: symbol {f}: {e}", spec.name))),
-                }
+        Ok((f, text)) => {
+            match pcbc_kicad::read_symbol_def(text) {
+                Ok(d) => symbol = Some(d),
+                Err(e) => add(Fact::error("part.symbol", format!("{}: symbol {f}: {e}", spec.name))),
             }
-            match read.and_then(|t| pcbc_kicad::read_symbol_pins(&t).map_err(|e| e.to_string())) {
+            match pcbc_kicad::read_symbol_pins(text) {
                 Ok(s) => {
                     if !s.split_names.is_empty() {
                         let names = s.split_names.join(", ");
@@ -827,34 +1070,31 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
     let mut footprint_lcsc = None;
     let mut models = Vec::new();
     let mut geom = None;
-    let footprint_file = spec.footprint.clone().map(Ok).unwrap_or_else(|| only_file(ctx, &dir, ".kicad_mod"));
+    let footprint_file = part_file(shared, dir, spec.footprint.as_deref(), ".kicad_mod");
     match &footprint_file {
-        Ok(f) => {
-            match shared
-                .read(&dir.join(f))
-                .and_then(|t| pcbc_kicad::read_footprint(&t).map(|fp| (fp, t)).map_err(|e| e.to_string()))
-            {
-                Ok((fp, text)) => {
-                    geom = Some(pcbc_model::FootprintGeom {
-                        name: fp.name.clone(),
-                        text,
-                        courtyard: fp.courtyard,
-                        body: fp.body,
-                        exclude_from_bom: fp.exclude_from_bom,
-                    });
-                    pads = fp.pads;
-                    footprint_lcsc = fp.lcsc_part;
-                    models = models_3d(ctx, &dir, &fp.models);
+        Ok((f, text)) => match pcbc_kicad::read_footprint(text) {
+            Ok(fp) => {
+                geom = Some(pcbc_model::FootprintGeom {
+                    name: fp.name.clone(),
+                    text: text.clone(),
+                    courtyard: fp.courtyard,
+                    body: fp.body,
+                    exclude_from_bom: fp.exclude_from_bom,
+                });
+                pads = fp.pads;
+                footprint_lcsc = fp.lcsc_part;
+                if !vendored {
+                    models = models_3d(shared, dir, &fp.models);
                 }
-                Err(e) => add(Fact::error("part.footprint", format!("{}: footprint {f}: {e}", spec.name))),
             }
-        }
+            Err(e) => add(Fact::error("part.footprint", format!("{}: footprint {f}: {e}", spec.name))),
+        },
         Err(e) => add(Fact::error("part.footprint", format!("{}: {e}", spec.name))),
     }
     let lcsc = spec.lcsc.as_deref().map(str::trim).filter(|l| !l.is_empty());
     let jlc = match lcsc {
         Some(l) if footprint_lcsc.as_deref() != Some(l.to_uppercase().as_str()) => {
-            jlc_land(ctx, &dir, footprint_file.as_ref().ok().map(String::as_str), l)
+            jlc_land(shared, dir, footprint_file.as_ref().ok().map(|(f, _)| f.rsplit('/').next().unwrap_or(f)), l)
         }
         _ => None,
     };
@@ -911,10 +1151,10 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
             ));
         }
     }
-    let rel = |r: &Result<String, String>| r.as_ref().ok().map(|f| display_path(&shared.root, &dir.join(f)));
+    let rel = |r: &Result<(String, String), String>| r.as_ref().ok().map(|(f, _)| f.clone());
     let def = PartDef {
         key: key.clone(),
-        kind: PartKind::Fetched,
+        kind: if vendored { PartKind::Passive } else { PartKind::Fetched },
         name: spec.name.clone(),
         prefix: spec.prefix.clone(),
         device: spec.device.unwrap_or(pcbc_model::Device::Other),
@@ -942,7 +1182,7 @@ fn part(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Ret {
     let mut design = shared.design.borrow_mut();
     design.load_facts.extend(facts);
     shared.add_part(&mut design, def);
-    Ret::Part(PartValue { key, name: spec.name })
+    Ok(spec.name)
 }
 
 /// What a land itself gets wrong: a pad with no size, and pads of different pins that overlap (one copper island, so
@@ -995,69 +1235,6 @@ fn reference_fault(reference: &str) -> Option<String> {
     None
 }
 
-/// A passive's printed value as a number: ohms for `R` (`10k`, `4k7`, `100R`, `0R`, `1M`, `2.2 ohm`), farads for `C`
-/// (`100nF`, `4u7`, `22pF`, `1 µF`). A capacitance needs its multiplier: a bare `100` is no capacitance. Words after
-/// the quantity describe the part and are not read (`10k NTC`, `100nF X7R 50V`).
-pub(crate) fn passive_value(prefix: &str, text: &str) -> Option<f64> {
-    quantity(prefix, text).or_else(|| quantity(prefix, text.split_whitespace().next()?))
-}
-
-fn quantity(prefix: &str, text: &str) -> Option<f64> {
-    let mut s: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-    s = s.replace(['µ', 'μ'], "u");
-    let lower = s.to_lowercase();
-    if prefix == "R" {
-        for unit in ["ohms", "ohm", "Ω"] {
-            if lower.ends_with(unit) {
-                s.truncate(s.len() - unit.len());
-                break;
-            }
-        }
-    } else if s.ends_with(['F', 'f']) {
-        s.pop();
-    }
-    // The multiplier as a power of ten, so `4u7` is read as the decimal 4.7e-6 (correctly rounded), never 4.7 * 1e-6.
-    let exp = |c: char| -> Option<i32> {
-        match (prefix, c) {
-            ("R", 'R' | 'r') => Some(0),
-            ("R", 'k' | 'K') => Some(3),
-            ("R", 'M') => Some(6),
-            ("R", 'G') => Some(9),
-            ("R", 'm') => Some(-3),
-            ("C", 'p') => Some(-12),
-            ("C", 'n') => Some(-9),
-            ("C", 'u') => Some(-6),
-            ("C", 'm') => Some(-3),
-            _ => None,
-        }
-    };
-    let decimal =
-        |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit() || c == '.') && s.matches('.').count() <= 1;
-    let letters: Vec<(usize, char)> = s.char_indices().filter(|(_, c)| c.is_alphabetic()).collect();
-    let value = match letters.as_slice() {
-        [] if prefix == "R" && decimal(&s) => s.parse::<f64>().ok()?,
-        [(i, c)] => {
-            let e = exp(*c)?;
-            let (head, tail) = (&s[..*i], &s[i + c.len_utf8()..]);
-            if !decimal(head) {
-                return None;
-            }
-            let number = if tail.is_empty() {
-                head.to_string()
-            } else {
-                // `4k7`: the multiplier is the decimal point.
-                if head.contains('.') || !tail.chars().all(|c| c.is_ascii_digit()) {
-                    return None;
-                }
-                format!("{head}.{tail}")
-            };
-            format!("{number}e{e}").parse::<f64>().ok()?
-        }
-        _ => return None,
-    };
-    (value.is_finite() && value >= 0.0).then_some(value)
-}
-
 fn passive(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
     let prefix = if b.stmt.name == "Resistor" { "R" } else { "C" };
     let package = text(b, "package");
@@ -1071,7 +1248,7 @@ fn passive(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
     let value = text(b, "value");
     let what =
         if prefix == "R" { "a resistance (10k, 4k7, 100R, 2.2 ohm)" } else { "a capacitance (100nF, 4u7, 10 µF)" };
-    let quantity = passive_value(prefix, &value)
+    let quantity = pcbc_model::num::passive_value(prefix, &value)
         .ok_or_else(|| err("part.value", format!("{}(\"{reference}\"): value {value:?} is not {what}", b.stmt.name)))?;
     // One library entry per distinct declaration: two lines that give one MPN different sourcing are two entries,
     // and `pcbc check` says they disagree; nothing is taken from whichever line came first.
@@ -1259,33 +1436,4 @@ pub(crate) fn instance(
         at,
         trace,
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::passive_value;
-
-    #[test]
-    fn passive_values_read_as_numbers() {
-        let r = |t| passive_value("R", t);
-        let c = |t| passive_value("C", t);
-        assert_eq!(r("10k"), Some(10e3));
-        assert_eq!(r("4k7"), Some(4.7e3));
-        assert_eq!(r("100R"), Some(100.0));
-        assert_eq!(r("0R"), Some(0.0));
-        assert_eq!(r("1M"), Some(1e6));
-        assert_eq!(r("2.2 ohm"), Some(2.2));
-        assert_eq!(r("47"), Some(47.0));
-        assert_eq!(c("100nF"), Some(100e-9));
-        assert_eq!(c("4u7"), Some(4.7e-6));
-        assert_eq!(c("10 µF"), Some(10e-6), "read as a decimal, so 10 µF is exactly 1e-5");
-        assert_eq!(c("22pF"), Some(22e-12));
-        assert_eq!(r("1e3"), None, "an exponent is not a multiplier");
-        assert_eq!(c("100"), None, "a capacitance needs its multiplier");
-        assert_eq!(r("10k NTC"), Some(10e3), "words after the quantity describe the part");
-        assert_eq!(c("100nF X7R 50V"), Some(100e-9));
-        assert_eq!(c("banana"), None);
-        assert_eq!(r("10kk"), None);
-        assert_eq!(r("4.7k7"), None);
-    }
 }

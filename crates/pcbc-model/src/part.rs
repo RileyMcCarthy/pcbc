@@ -116,6 +116,12 @@ impl Device {
         matches!(self, Device::Capacitor | Device::Crystal)
     }
 
+    /// A part that does its work between two pins (§32.3.4): with one of them open it does nothing, whatever flag
+    /// stands on it.
+    pub fn two_terminal(self) -> bool {
+        self.conducts_dc() || self.couples_ac()
+    }
+
     /// A diode or LED: polarised, with a cathode.
     pub fn polar(self) -> bool {
         matches!(self, Device::Diode | Device::Led)

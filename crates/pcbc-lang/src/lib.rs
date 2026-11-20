@@ -9,12 +9,13 @@ mod ctx;
 pub mod edit;
 mod layout;
 pub mod lit;
+pub mod physics;
 mod sch;
 mod stdlib;
 pub mod table;
 mod values;
 
-use ctx::{display_path, evaluate, normalize, span_of, Loader, Mode, Shared, RECORDED};
+use ctx::{display_path, evaluate, normalize, span_of, Loader, Mode, Shared, Table, RECORDED};
 use pcbc_model::{Design, Fact, Span};
 use starlark::environment::GlobalsBuilder;
 use starlark::eval::FileLoader;
@@ -31,6 +32,11 @@ pub use stdlib::{fiducial_land, footprint as stdlib_footprint};
 pub use stdlib::names as stdlib_names;
 
 pub(crate) fn shared(root: &Path, source: String) -> Rc<Shared> {
+    shared_in(root, source, Table::Board)
+}
+
+/// A load's shared state, its files evaluated against `table`.
+pub(crate) fn shared_in(root: &Path, source: String, table: Table) -> Rc<Shared> {
     Rc::new(Shared {
         root: root.to_path_buf(),
         reads: RefCell::new(Default::default()),
@@ -40,8 +46,11 @@ pub(crate) fn shared(root: &Path, source: String) -> Rc<Shared> {
         ids: RefCell::new(Default::default()),
         net_index: RefCell::new(Default::default()),
         part_index: RefCell::new(Default::default()),
+        table,
         board_globals: GlobalsBuilder::standard().with(builtins::board_builtins).with(builtins::board_values).build(),
+        physics_globals: GlobalsBuilder::standard().with(builtins::physics_builtins).build(),
         part_globals: GlobalsBuilder::standard().with(builtins::part_builtins).build(),
+        physics: RefCell::new(Default::default()),
         sch: RefCell::new(Default::default()),
         layout: RefCell::new(Default::default()),
     })
@@ -76,6 +85,93 @@ pub fn load_board(path: &Path) -> Design {
     let mut design = shared.design.replace(Design::default());
     design.reads = shared.reads.borrow().clone();
     design
+}
+
+/// Load a physics file (`<stem>.physics.star`, docs/rust-architecture.md §32.2) and every file it loads, against the
+/// physics table. Like `load_board` it never fails: what stops evaluation is a fact at its line, and the physics holds
+/// everything recorded up to it.
+pub fn load_physics(path: &Path) -> pcbc_model::Physics {
+    let full = normalize(&absolute(path));
+    let root = full.parent().map(Path::to_path_buf).unwrap_or_default();
+    let shared = shared_in(&root, path.display().to_string(), Table::Physics);
+    let name = display_path(&root, &full);
+    match shared.read(&full) {
+        Err(e) => {
+            shared.fact(Fact::error("load.read", e).subject(pcbc_model::Subject::File { path: name.clone() }));
+            shared.design.borrow_mut().stopped = true;
+        }
+        Ok(text) => {
+            if let Err(e) = evaluate(&shared, &name, text, Mode::Physics(name.clone()), |_, _| Ok(())) {
+                if !e.to_string().contains(RECORDED) {
+                    shared.fact(starlark_fact(&e, &name));
+                }
+                shared.design.borrow_mut().stopped = true;
+            }
+        }
+    }
+    let design = shared.design.replace(Design::default());
+    let state = shared.physics.replace(Default::default());
+    let reads = shared.reads.borrow().clone();
+    pcbc_model::Physics {
+        file: name,
+        nets: state.nets,
+        board: design.board,
+        planes: design.planes,
+        bridges: design.bridges,
+        spec: design.spec,
+        angles: state.angles,
+        record: state.record,
+        gaps: state.gaps,
+        facts: design.load_facts,
+        reads,
+        stopped: design.stopped,
+    }
+}
+
+/// Load the part library beside a physics file (§32.3.2): every `components/**/part.star` under `dir`, in path
+/// order, each evaluated and proven as `part()` does. An entry is found by its key, never by its directory's name; a
+/// `part.star` that does not evaluate is `part.load` on its file.
+pub fn load_library(dir: &Path) -> pcbc_model::Library {
+    let root = normalize(&absolute(dir));
+    let shared = shared(&root, root.display().to_string());
+    let mut found = Vec::new();
+    let mut todo = vec![root.join("components")];
+    while let Some(d) = todo.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                todo.push(p);
+            } else if p.file_name().is_some_and(|n| n == "part.star") {
+                found.push(d.clone());
+            }
+        }
+    }
+    found.sort();
+    for d in found {
+        if let Err(e) = build::entry(&shared, &d) {
+            if !e.contains(RECORDED) {
+                let key = display_path(&root, &d);
+                let file = format!("{key}/part.star");
+                shared.fact(
+                    Fact::error("part.load", format!("{file}: {}", e.trim()))
+                        .at(Some(Span::new(file, 1, 1)))
+                        .subject(pcbc_model::Subject::Library { part: key }),
+                );
+            }
+        }
+    }
+    let design = shared.design.replace(Design::default());
+    let reads = shared.reads.borrow().clone();
+    pcbc_model::Library { parts: design.library, facts: design.load_facts, reads }
+}
+
+fn absolute(path: &Path) -> std::path::PathBuf {
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir().map(|d| d.join(path)).unwrap_or_else(|_| path.to_path_buf())
+    }
 }
 
 /// Load one part directory on its own (`pcbc part pins <dir>`): a design holding only that part's library entry, the

@@ -154,3 +154,95 @@ impl From<&Num> for Quantity {
         Quantity { value: n.value, unit: n.unit }
     }
 }
+
+/// A passive's printed value as a number: ohms for `R` (`10k`, `4k7`, `100R`, `0R`, `1M`, `2.2 ohm`), farads for `C`
+/// (`100nF`, `4u7`, `22pF`, `1 µF`). A capacitance needs its multiplier: a bare `100` is no capacitance. Words after
+/// the quantity describe the part and are not read (`10k NTC`, `100nF X7R 50V`).
+pub fn passive_value(prefix: &str, text: &str) -> Option<f64> {
+    quantity(prefix, text).or_else(|| quantity(prefix, text.split_whitespace().next()?))
+}
+
+fn quantity(prefix: &str, text: &str) -> Option<f64> {
+    let mut s: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    s = s.replace(['µ', 'μ'], "u");
+    let lower = s.to_lowercase();
+    if prefix == "R" {
+        for unit in ["ohms", "ohm", "Ω"] {
+            if lower.ends_with(unit) {
+                s.truncate(s.len() - unit.len());
+                break;
+            }
+        }
+    } else if s.ends_with(['F', 'f']) {
+        s.pop();
+    }
+    // The multiplier as a power of ten, so `4u7` is read as the decimal 4.7e-6 (correctly rounded), never 4.7 * 1e-6.
+    let exp = |c: char| -> Option<i32> {
+        match (prefix, c) {
+            ("R", 'R' | 'r') => Some(0),
+            ("R", 'k' | 'K') => Some(3),
+            ("R", 'M') => Some(6),
+            ("R", 'G') => Some(9),
+            ("R", 'm') => Some(-3),
+            ("C", 'p') => Some(-12),
+            ("C", 'n') => Some(-9),
+            ("C", 'u') => Some(-6),
+            ("C", 'm') => Some(-3),
+            _ => None,
+        }
+    };
+    let decimal =
+        |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit() || c == '.') && s.matches('.').count() <= 1;
+    let letters: Vec<(usize, char)> = s.char_indices().filter(|(_, c)| c.is_alphabetic()).collect();
+    let value = match letters.as_slice() {
+        [] if prefix == "R" && decimal(&s) => s.parse::<f64>().ok()?,
+        [(i, c)] => {
+            let e = exp(*c)?;
+            let (head, tail) = (&s[..*i], &s[i + c.len_utf8()..]);
+            if !decimal(head) {
+                return None;
+            }
+            let number = if tail.is_empty() {
+                head.to_string()
+            } else {
+                // `4k7`: the multiplier is the decimal point.
+                if head.contains('.') || !tail.chars().all(|c| c.is_ascii_digit()) {
+                    return None;
+                }
+                format!("{head}.{tail}")
+            };
+            format!("{number}e{e}").parse::<f64>().ok()?
+        }
+        _ => return None,
+    };
+    (value.is_finite() && value >= 0.0).then_some(value)
+}
+
+#[cfg(test)]
+mod passive_tests {
+    use super::passive_value;
+
+    #[test]
+    fn passive_values_read_as_numbers() {
+        let r = |t| passive_value("R", t);
+        let c = |t| passive_value("C", t);
+        assert_eq!(r("10k"), Some(10e3));
+        assert_eq!(r("4k7"), Some(4.7e3));
+        assert_eq!(r("100R"), Some(100.0));
+        assert_eq!(r("0R"), Some(0.0));
+        assert_eq!(r("1M"), Some(1e6));
+        assert_eq!(r("2.2 ohm"), Some(2.2));
+        assert_eq!(r("47"), Some(47.0));
+        assert_eq!(c("100nF"), Some(100e-9));
+        assert_eq!(c("4u7"), Some(4.7e-6));
+        assert_eq!(c("10 µF"), Some(10e-6), "read as a decimal, so 10 µF is exactly 1e-5");
+        assert_eq!(c("22pF"), Some(22e-12));
+        assert_eq!(r("1e3"), None, "an exponent is not a multiplier");
+        assert_eq!(c("100"), None, "a capacitance needs its multiplier");
+        assert_eq!(r("10k NTC"), Some(10e3), "words after the quantity describe the part");
+        assert_eq!(c("100nF X7R 50V"), Some(100e-9));
+        assert_eq!(c("banana"), None);
+        assert_eq!(r("10kk"), None);
+        assert_eq!(r("4.7k7"), None);
+    }
+}

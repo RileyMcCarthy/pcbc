@@ -11,9 +11,11 @@ pub mod fab;
 pub mod fact;
 pub mod geom;
 pub mod layout;
+pub mod library;
 pub mod num;
 pub mod orient;
 pub mod pairs;
+pub mod physics;
 pub mod placed;
 pub mod part;
 pub mod prim;
@@ -27,6 +29,8 @@ pub use codes::{explain, CODES};
 pub use design::{Board, Bridge, BridgeKind, Design, Environment, Instance, Net, NetKind, Plane};
 pub use fab::{Assembly, FabLimits, FiducialRule, FabProfile, ImpedanceRow, StackItem, Structure, Via, ViaFill, WidthStandard};
 pub use fact::{Fact, Place, Severity};
+pub use library::Library;
+pub use physics::{Gap, Physics, Record, RecordedPart, StatedNet};
 pub use num::{Num, Source, Unit};
 pub use part::{
     Device, Drill, FootprintGeom, JlcLand, Model3d, Pad, PartDef, PartKind, Pin, PinRole, Ratings, Registration, RegistrationStatus,

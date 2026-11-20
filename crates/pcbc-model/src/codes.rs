@@ -246,7 +246,7 @@ pub const CODES: &[Code] = &[
     Code::new("plane.unknown_net", E, "Plane() names a net nobody declared."),
     Code::new("plane.layer", E, "Plane() names a copper layer the fab profile does not have."),
     Code::new("plane.layer_taken", E, "Two Plane()s pour one layer."),
-    Code::new("net.duplicate", E, "A net is declared twice."),
+    Code::new("net.duplicate", E, "A net is declared twice (board.star), or stated twice by Ground, Rail or Net (the physics file)."),
     Code::new("net.undeclared", E, "A pin is bound to a name no Net()/Power()/Ground() declares."),
     Code::new("net.unused", W, "A net is declared and no pin is bound to it."),
     Code::new("net.volts_on_rail", E, "NetReq(volts=) on a Power(): a supply's voltage is its Rail(nominal=, tol_pct=), and peak= where it reaches higher (direction §0.7)."),
@@ -286,6 +286,7 @@ pub const CODES: &[Code] = &[
     Code::new("instance.pin_twice", E, "One pin is bound twice in one placement."),
     Code::new("instance.pin_spelling", E, "A pin named by a bare number is bound as p<number>=, the one spelling for it."),
     Code::new("instance.prefix", E, "A reference does not start with its part's prefix (then nothing, a digit or an underscore)."),
+    Code::new("spec.gap", E, "A required value of the physics file is GAP: owed, not yet decided. One fact per subject it leaves open, naming the statement, the field, the line and what it stops (a Net's kind: its voltage is not derived; a Rail's nominal: it has no voltage; a Rail's tol_pct: its highest voltage is not derived, so ratings are judged at its nominal and no clearance is sized from it; Board's fab: compile does not run)."),
     Code::new("spec.no_source", W, "A requirement's numbers carry no source= (direction §0.1: every number states its source)."),
     Code::new("spec.unknown_net", E, "A requirement names a net nobody declared."),
     Code::new("spec.unknown_pad", E, "A requirement names a REF.PIN that does not exist."),
@@ -436,7 +437,7 @@ mod tests {
 
     /// Every (code, severity) a source file emits: a call whose name states the severity (`Fact::error(`, `error(`,
     /// `warning(`, `err(`, `refuse(`) on a code literal; a `code:` field (a binding refusal, always an error); and
-    /// the language table's `fact(name, ty, "code", "severity", …)`.
+    /// the language tables' `fact(name, ty, "code", "severity", …)` (the board's and the physics file's).
     fn emitted(name: &str, text: &str) -> Vec<(String, Severity)> {
         let mut out = Vec::new();
         let b = text.as_bytes();
@@ -451,7 +452,7 @@ mod tests {
             }
             let call = &text[k..open];
             let at = skip_ws(text, open + 1);
-            if call == "fact" && name == "table.rs" {
+            if call == "fact" && (name == "table.rs" || name == "physics.rs") {
                 // fact("name", Ty::…, "code", "severity", …)
                 let Some((_, after)) = literal(text, at) else { continue };
                 let rest = &text[after..];

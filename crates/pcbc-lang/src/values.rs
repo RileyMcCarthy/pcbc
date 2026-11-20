@@ -91,6 +91,21 @@ impl fmt::Display for NoConnectValue {
 #[starlark_value(type = "NoConnect")]
 impl<'v> StarlarkValue<'v> for NoConnectValue {}
 
+/// `GAP`: a required value owed, not yet decided (docs/rust-architecture.md §32.2.6). It has no operations: arithmetic
+/// on it is Starlark's own error.
+#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]
+pub struct GapValue;
+starlark_simple_value!(GapValue);
+
+impl fmt::Display for GapValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("GAP")
+    }
+}
+
+#[starlark_value(type = "GAP")]
+impl<'v> StarlarkValue<'v> for GapValue {}
+
 #[starlark_value(type = "StackLayer")]
 impl<'v> StarlarkValue<'v> for StackValue {}
 

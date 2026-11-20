@@ -1,16 +1,19 @@
-//! The evaluation context: what a running board file records into, the loader for `load()`, and the reads log.
+//! The evaluation context: what a running board or physics file records into, the loader for `load()`, and the reads
+//! log.
 //!
-//! Three modes. **Board**: the board file; statements record into the design. **Library**: a `load()`ed file; it may
-//! define values and functions (and call value builders such as `Fab()`), and a statement at its top level is refused,
-//! because the board file states the design and its lines are what facts cite. **Part**: a `part.star`; only
-//! `Component()` is in scope.
+//! Two tables: the board file's, and the physics file's (`physics.rs`); one load evaluates every file against one of
+//! them. Modes: **Board** or **Physics**, the top file; statements record into the design. **Library**: a `load()`ed
+//! file; it may define values and functions (and call value builders such as `Fab()`), and a statement at its top
+//! level is refused, because the top file states the design and its lines are what facts cite. **Part**: a
+//! `part.star`; only `Component()` is in scope.
 
 use crate::build;
 use crate::lit::{bind, Lit};
 use crate::stdlib;
-use crate::table::{statement, Role};
-use crate::values::{ComponentSpec, FabValue, NoConnectValue, PartValue, StackValue};
-use pcbc_model::{Design, Fact, NetKind, ReadLog, Span, Subject};
+use crate::table::{Role, Stmt};
+use crate::values::{ComponentSpec, FabValue, GapValue, NoConnectValue, PartValue, StackValue};
+use pcbc_model::copper::Angles;
+use pcbc_model::{Design, Fact, Gap, NetKind, ReadLog, Record, Span, StatedNet, Subject};
 use starlark::any::ProvidesStaticType;
 use starlark::codemap::FileSpan;
 use starlark::environment::{FrozenModule, Globals, Module};
@@ -22,6 +25,31 @@ use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
+
+/// Which language a load evaluates its files against.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Table {
+    Board,
+    Physics,
+}
+
+impl Table {
+    pub fn statement(self, name: &str) -> &'static Stmt {
+        match self {
+            Table::Board => crate::table::statement(name),
+            Table::Physics => crate::physics::statement(name),
+        }
+    }
+}
+
+/// What a physics file records beside the design's requirements, board, planes and bridges.
+#[derive(Default)]
+pub(crate) struct PhysicsState {
+    pub nets: Vec<StatedNet>,
+    pub gaps: Vec<Gap>,
+    pub record: Option<Record>,
+    pub angles: Option<Angles>,
+}
 
 pub(crate) struct Shared {
     /// The board file's directory: every relative path is resolved from it, and every read is recorded relative to it.
@@ -36,8 +64,12 @@ pub(crate) struct Shared {
     /// the board.
     pub net_index: RefCell<BTreeMap<String, usize>>,
     pub part_index: RefCell<BTreeMap<String, usize>>,
+    pub table: Table,
     pub board_globals: Globals,
+    pub physics_globals: Globals,
     pub part_globals: Globals,
+    /// What a physics file records (`Table::Physics`).
+    pub physics: RefCell<PhysicsState>,
     /// What `schematic.core.star` records (`Mode::SchCore`).
     pub sch: RefCell<pcbc_model::sch::SchCore>,
     /// What `layout.core.star` records (`Mode::LayoutCore`).
@@ -56,6 +88,8 @@ pub(crate) fn span_of(loc: &FileSpan) -> Span {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
     Board,
+    /// The top physics file, by its name as facts cite it.
+    Physics(String),
     Library(String),
     Part,
     /// `schematic.core.star`: only the schematic's decisions (docs/rust-architecture.md §15).
@@ -183,8 +217,30 @@ impl Ctx {
         positional: &[Value<'v>],
         named: &[(String, Value<'v>)],
     ) -> starlark::Result<Value<'v>> {
-        let stmt = statement(name);
+        let stmt = self.shared.table.statement(name);
         let (at, trace) = site(eval);
+        if self.shared.table == Table::Physics {
+            match (&self.mode, stmt.role) {
+                (Mode::Part, _) => {}
+                (_, Role::PartFile) => {
+                    return Err(other(format!(
+                        "{name}() is part.star's; the part library is every components/**/part.star beside the physics file"
+                    )));
+                }
+                (Mode::Library(file), Role::Net | Role::Requirement | Role::Board | Role::Record) => {
+                    return Err(other(format!(
+                        "{file}: {name}() at the top level of a loaded file; a loaded file defines values and functions, and the physics file states the requirements"
+                    )));
+                }
+                (Mode::Physics(top), Role::Record) if at.file != *top => {
+                    return Err(other(format!(
+                        "{}:{}: {name}() is the top physics file's own statement, written by `pcbc spec record` at the top of {top}; a loaded file's function may not state it",
+                        at.file, at.line
+                    )));
+                }
+                _ => {}
+            }
+        }
         match (&self.mode, stmt.role) {
             (Mode::Library(file), Role::Circuit | Role::Requirement | Role::Board) if name != "part" => {
                 return Err(other(format!(
@@ -272,13 +328,13 @@ impl Ctx {
             _ => {}
         }
         let positional: Vec<Lit> = positional.iter().map(|v| lit(*v)).collect();
-        let named = named.iter().map(|(k, v)| (k.clone(), lit(*v))).collect();
-        let stops = matches!(stmt.role, Role::Value | Role::PartFile);
+        let named: Vec<(String, Lit)> = named.iter().map(|(k, v)| (k.clone(), lit(*v))).collect();
+        let stops = matches!(stmt.role, Role::Value | Role::PartFile | Role::Record);
         let refuse = |code: &str, message: String| -> starlark::Result<()> {
             let mut f = Fact::error(code, message).at(Some(at.clone())).trace(trace.clone());
             if stmt.role == Role::Board {
                 f = f.subject(Subject::Board);
-            } else if stmt.role == Role::Requirement {
+            } else if matches!(stmt.role, Role::Requirement | Role::Net) {
                 f = f.subject(Subject::Spec { statement: stmt.name.to_string() });
             }
             self.shared.fact(f);
@@ -289,10 +345,19 @@ impl Ctx {
             }
         };
         let first = positional.first().and_then(Lit::as_str).map(|s| s.trim().to_string());
+        let written: Vec<String> = positional.iter().filter_map(Lit::as_str).map(|s| s.trim().to_string()).collect();
+        let kind_word = named.iter().find(|(k, _)| k == "kind").and_then(|(_, v)| v.as_str().map(str::to_string));
         let bound = match bind(stmt, positional, named) {
             Ok(b) => b,
             Err(e) => {
                 refuse(e.code, e.message)?;
+                // A net statement that does not bind still states its nets, so none is unstated a second time.
+                if self.shared.table == Table::Physics {
+                    if stmt.role == Role::Net {
+                        build::state(self, stmt.name, &written, kind_word.as_deref(), &at, &trace);
+                    }
+                    return Ok(Value::new_none());
+                }
                 // A net declaration that does not bind still names its net, so every use of it is not refused again.
                 if let (Some(net), Some(kind)) = (first.filter(|n| !n.is_empty()), declared_kind(name)) {
                     build::declare(self, &net, kind, at.clone());
@@ -385,6 +450,9 @@ pub(crate) fn lit(v: Value<'_>) -> Lit {
     if v.downcast_ref::<NoConnectValue>().is_some() {
         return Lit::NoConnect;
     }
+    if v.downcast_ref::<GapValue>().is_some() {
+        return Lit::Gap;
+    }
     if let Some(list) = starlark::values::list::ListRef::from_value(v) {
         return Lit::List(list.iter().map(lit).collect());
     }
@@ -454,7 +522,11 @@ pub(crate) fn evaluate<R>(
     let ast = AstModule::parse(name, text, &dialect())?;
     let loader = Loader { shared: shared.clone() };
     let ctx = Ctx { shared: shared.clone(), mode: mode.clone(), component: RefCell::new(None) };
-    let globals = if mode == Mode::Part { &shared.part_globals } else { &shared.board_globals };
+    let globals = match (&mode, shared.table) {
+        (Mode::Part, _) => &shared.part_globals,
+        (_, Table::Board) => &shared.board_globals,
+        (_, Table::Physics) => &shared.physics_globals,
+    };
     Module::with_temp_heap(|module| {
         {
             let mut eval = Evaluator::new(&module);

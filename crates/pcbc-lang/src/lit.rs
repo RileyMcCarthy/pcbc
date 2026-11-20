@@ -20,6 +20,8 @@ pub enum Lit {
     Part(String),
     /// `NC`: a pin left unconnected on purpose.
     NoConnect,
+    /// `GAP`: a required value owed, not yet decided (the physics file's).
+    Gap,
     /// Anything else (a function, a component outside part.star): its Starlark type.
     Other(String),
 }
@@ -38,6 +40,7 @@ impl Lit {
             Lit::Stack(_) => "Copper/Dielectric".into(),
             Lit::Part(_) => "part".into(),
             Lit::NoConnect => "NC".into(),
+            Lit::Gap => "GAP".into(),
             Lit::Other(t) => t.clone(),
         }
     }
@@ -160,6 +163,7 @@ fn check_as(call: &str, f: &Field, v: &Lit) -> Result<(), BindError> {
         Ty::NumZero(_) => finite(&|x| x >= 0.0),
         Ty::Real(_) => finite(&|_| true),
         Ty::Pct => finite(&|x| x > 0.0 && x <= 100.0),
+        Ty::PctZero => finite(&|x| (0.0..=100.0).contains(&x)),
         Ty::Dk => finite(&|x| x >= 1.0),
         Ty::Count => matches!(v, Lit::Int(i) if u32::try_from(*i).is_ok()),
         Ty::Level(lo, hi) => matches!(v, Lit::Int(i) if (lo..=hi).contains(i)),
@@ -270,6 +274,26 @@ fn check_as(call: &str, f: &Field, v: &Lit) -> Result<(), BindError> {
             }
             _ => false,
         },
+        Ty::NetPins => match v {
+            Lit::Dict(d) => d.iter().all(|(k, pins)| {
+                !k.trim().is_empty()
+                    && matches!(pins, Lit::List(items) if items.iter().all(|p| p.as_str().is_some_and(|s| pcbc_model::PadRef::parse(s).is_some())))
+            }),
+            _ => false,
+        },
+        Ty::PartRows => match v {
+            Lit::Dict(d) => d.iter().all(|(k, row)| {
+                !k.trim().is_empty() && matches!(row, Lit::List(items) if items.len() == 3 && items.iter().all(|i| matches!(i, Lit::Str(_))))
+            }),
+            _ => false,
+        },
+        Ty::Flags(words) => match v {
+            Lit::Dict(d) => d.iter().all(|(k, flags)| {
+                !k.trim().is_empty()
+                    && matches!(flags, Lit::List(items) if !items.is_empty() && items.iter().all(|i| i.as_str().is_some_and(|w| words.contains(&w))))
+            }),
+            _ => false,
+        },
         Ty::Layers => match v {
             Lit::Str(s) => s == "all",
             Lit::List(items) => !items.is_empty() && items.iter().all(|i| matches!(i, Lit::Str(s) if !s.trim().is_empty())),
@@ -336,6 +360,7 @@ pub fn bind(stmt: &'static Stmt, positional: Vec<Lit>, named: Vec<(String, Lit)>
     for f in stmt.positional {
         match pos.next() {
             Some(Lit::None) | None => {}
+            Some(Lit::Gap) => return Err(gap_refused(stmt, f)),
             Some(v) => {
                 check(stmt, f, &v)?;
                 vals.insert(f.name, v);
@@ -354,6 +379,9 @@ pub fn bind(stmt: &'static Stmt, positional: Vec<Lit>, named: Vec<(String, Lit)>
                 ),
             });
         };
+        if v == Lit::Gap {
+            return Err(gap_refused(stmt, var));
+        }
         check(stmt, var, &v)?;
         rest.push(v);
     }
@@ -379,7 +407,13 @@ pub fn bind(stmt: &'static Stmt, positional: Vec<Lit>, named: Vec<(String, Lit)>
         if v == Lit::None {
             continue;
         }
-        check(stmt, f, &v)?;
+        if v == Lit::Gap {
+            if !crate::physics::gap_allowed(stmt, f) {
+                return Err(gap_refused(stmt, f));
+            }
+        } else {
+            check(stmt, f, &v)?;
+        }
         vals.insert(f.name, v);
     }
     let mut missing: Vec<String> = stmt
@@ -401,6 +435,22 @@ pub fn bind(stmt: &'static Stmt, positional: Vec<Lit>, named: Vec<(String, Lit)>
         });
     }
     Ok(Bound { stmt, vals, rest })
+}
+
+/// GAP written where it may not stand (§32.2.6): only a required field of a net, requirement or board statement whose
+/// value is a number, a word or a fab profile owes a value; GAP never stands for a net, a pin or a part.
+fn gap_refused(stmt: &Stmt, f: &Field) -> BindError {
+    let why = if !f.required() {
+        "an optional field is owed by leaving it out"
+    } else if !f.ty.admits_gap() {
+        "GAP never stands for a net, a pin or a part"
+    } else {
+        "only a net, requirement or board statement owes a value"
+    };
+    BindError {
+        code: "lang.type",
+        message: format!("{}(): {}= is GAP, and {why}; GAP stands only in a required field of a net, requirement or board statement", stmt.name, f.name),
+    }
 }
 
 fn names(fields: &[Field]) -> String {

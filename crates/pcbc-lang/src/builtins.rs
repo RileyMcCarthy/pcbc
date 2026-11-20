@@ -4,7 +4,7 @@
 
 use crate::ctx::Ctx;
 use crate::table::{Role, DROPPED, STATEMENTS};
-use crate::values::NoConnectValue;
+use crate::values::{GapValue, NoConnectValue};
 use allocative::Allocative;
 use starlark::any::ProvidesStaticType;
 use starlark::environment::GlobalsBuilder;
@@ -101,4 +101,12 @@ pub(crate) fn part_builtins(builder: &mut GlobalsBuilder) {
     for s in STATEMENTS.iter().filter(|s| s.role == Role::PartFile) {
         builder.set(s.name, Statement { name: s.name });
     }
+}
+
+/// The physics file's (and its helpers') globals: every statement of the physics table, and `GAP`.
+pub(crate) fn physics_builtins(builder: &mut GlobalsBuilder) {
+    for s in crate::physics::STATEMENTS {
+        builder.set(s.name, Statement { name: s.name });
+    }
+    builder.set("GAP", GapValue);
 }

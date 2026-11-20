@@ -18,6 +18,8 @@ pub enum Ty {
     Real(Unit),
     /// A percentage, greater than zero and at most 100.
     Pct,
+    /// A percentage, zero to 100 (a physics file's rail tolerance: 0 reads a voltage as its own top).
+    PctZero,
     /// A relative permittivity, 1 or more (vacuum is 1).
     Dk,
     /// A whole number, zero to 4294967295.
@@ -71,6 +73,12 @@ pub enum Ty {
     Polyline,
     /// A list of pairs of whole numbers `(a, b)`, neither pair (0, 0): directions.
     Directions,
+    /// A dict of net name → its pins, each `"REF.NUMBER"`.
+    NetPins,
+    /// A dict of reference → `(Value, MPN, footprint name)`.
+    PartRows,
+    /// A dict of reference → a list of these words.
+    Flags(&'static [&'static str]),
 }
 
 impl Ty {
@@ -81,6 +89,7 @@ impl Ty {
             Ty::NumZero(u) => format!("number ({}) >= 0", u.symbol()),
             Ty::Real(u) => format!("number ({})", u.symbol()),
             Ty::Pct => "number (%) > 0 and <= 100".into(),
+            Ty::PctZero => "number (%) >= 0 and <= 100".into(),
             Ty::Dk => "number >= 1".into(),
             Ty::Count => "whole number >= 0".into(),
             Ty::Level(lo, hi) => format!("whole number {lo} to {hi}"),
@@ -108,6 +117,9 @@ impl Ty {
             Ty::Points => "list of three or more (x, y) in mm".into(),
             Ty::Polyline => "list of two or more (x, y) in mm".into(),
             Ty::Directions => "list of (a, b) whole-number directions, not (0, 0)".into(),
+            Ty::NetPins => "dict of net name → list of \"REF.NUMBER\"".into(),
+            Ty::PartRows => "dict of reference → (Value, MPN, footprint name)".into(),
+            Ty::Flags(w) => format!("dict of reference → list of {}", w.join(", ")),
         }
     }
 
@@ -122,6 +134,7 @@ impl Ty {
             Ty::NumZero(u) => num(u, Some(0.0), false, None),
             Ty::Real(u) => num(u, None, false, None),
             Ty::Pct => num(Unit::Pct, Some(0.0), true, Some(100.0)),
+            Ty::PctZero => num(Unit::Pct, Some(0.0), false, Some(100.0)),
             Ty::Dk => num(Unit::Dk, Some(1.0), false, None),
             Ty::Count => json!({ "kind": "integer", "min": 0, "max": u32::MAX }),
             Ty::Level(lo, hi) => json!({ "kind": "integer", "min": lo, "max": hi }),
@@ -153,7 +166,16 @@ impl Ty {
             Ty::Points => json!({ "kind": "list", "min_len": 3, "of": { "kind": "tuple", "len": 2, "of": { "kind": "number", "unit": "mm" } } }),
             Ty::Polyline => json!({ "kind": "list", "min_len": 2, "of": { "kind": "tuple", "len": 2, "of": { "kind": "number", "unit": "mm" } } }),
             Ty::Directions => json!({ "kind": "list", "min_len": 1, "of": { "kind": "tuple", "len": 2, "of": { "kind": "integer" } } }),
+            Ty::NetPins => json!({ "kind": "dict", "keys": { "kind": "net" }, "values": { "kind": "list", "of": { "kind": "pin_ref" } } }),
+            Ty::PartRows => json!({ "kind": "dict", "keys": { "kind": "reference" }, "values": { "kind": "tuple", "len": 3, "of": { "kind": "string" } } }),
+            Ty::Flags(w) => json!({ "kind": "dict", "keys": { "kind": "reference" }, "values": { "kind": "list", "of": { "kind": "string", "enum": w } } }),
         }
+    }
+
+    /// Whether `GAP` may stand for a value of this type (§32.2.6): a number, a word or a fab profile, never a name of a
+    /// net, a pin or a part.
+    pub fn admits_gap(self) -> bool {
+        matches!(self, Ty::Num(_) | Ty::NumZero(_) | Ty::Real(_) | Ty::Pct | Ty::PctZero | Ty::Word(_) | Ty::Fab)
     }
 }
 
@@ -203,16 +225,16 @@ impl Field {
     }
 }
 
-const fn opt(name: &'static str, ty: Ty, doc: &'static str) -> Field {
+pub(crate) const fn opt(name: &'static str, ty: Ty, doc: &'static str) -> Field {
     Field { name, ty, need: Need::Optional, doc }
 }
 
-const fn req(name: &'static str, ty: Ty, doc: &'static str) -> Field {
+pub(crate) const fn req(name: &'static str, ty: Ty, doc: &'static str) -> Field {
     Field { name, ty, need: Need::Required, doc }
 }
 
 /// Required in fact: absent, it is the fact `code` (`severity`) when `when` holds.
-const fn fact(
+pub(crate) const fn fact(
     name: &'static str,
     ty: Ty,
     code: &'static str,
@@ -232,6 +254,10 @@ pub enum Role {
     Board,
     Value,
     PartFile,
+    /// The physics file's statement of a net the sheet names: Ground, Rail or Net (docs/rust-architecture.md §32.2.2).
+    Net,
+    /// The physics file's netlist record, Netlist() (§32.5): the top file only.
+    Record,
     /// A decision of `schematic.core.star` (docs/rust-architecture.md §15): only that file states it.
     Schematic,
     /// A decision of `layout.core.star` (docs/rust-architecture.md §18.2): only that file states it.
@@ -254,8 +280,8 @@ pub struct Stmt {
     pub elsewhere: &'static [(&'static str, &'static str)],
 }
 
-const SOURCE: Field = opt("source", Ty::Text, "where this statement's numbers come from (datasheet, standard, owner)");
-const NET_KINDS: &[&str] = &["signal", "switch", "analog"];
+pub(crate) const SOURCE: Field = opt("source", Ty::Text, "where this statement's numbers come from (datasheet, standard, owner)");
+pub const NET_KINDS: &[&str] = &["signal", "switch", "analog"];
 /// `none`, or an IPC-4761 via protection type.
 pub const VIA_FILL: &[&str] = &["none", "I", "II", "III", "IV", "V", "VI", "VII"];
 pub const PASSIVE_PACKAGES: &[&str] = &["0402", "0603", "0805", "1206"];
@@ -323,7 +349,7 @@ pub const FAB_CITABLE: &[&str] = &[
 
 /// A part's ratings, as `Component()`, `Resistor()` and `Capacitor()` take them (direction §0.7: a part's ratings
 /// are checked against the circuit).
-const RATINGS: [Field; 5] = [
+pub(crate) const RATINGS: [Field; 5] = [
     opt(
         "volts_max",
         Ty::Num(Unit::V),
@@ -367,6 +393,333 @@ pub const DROPPED: &[(&str, &str)] = &[
     ("Table", "a board drawing, and no board drew one"),
     ("Dimension", "a board drawing, and no board drew one"),
 ];
+
+pub const PLANE: Stmt = Stmt {
+    name: "Plane",
+    role: Role::Board,
+    subject: "net",
+    doc: "A net poured on a copper layer (its reference plane for impedance).",
+    positional: &[req("net", Ty::Net, "the net"), req("layer", Ty::Text, "a copper layer of the fab profile")],
+    variadic: None,
+    named: &[],
+    elsewhere: &[],
+};
+
+pub const PATH: Stmt = Stmt {
+    name: "Path",
+    role: Role::Requirement,
+    subject: "path",
+    doc: "The copper between named pads of one net, stations in feed order.",
+    positional: &[req("net", Ty::Net, "the net")],
+    variadic: Some((req("stations", Ty::Pad, "two or more \"REF.PIN\" in feed order"), 2)),
+    named: &[
+        opt("amps", Ty::AmpsOrDraws, "current through the path, or each station's draw (not the first station's)"),
+        fact(
+            "temp_rise_c",
+            Ty::Num(Unit::C),
+            "path.no_temp_rise",
+            "error",
+            "amps= is given",
+            "copper temperature rise the current may cause",
+        ),
+        opt("vias", Ty::Bool, "whether the copper may change layer"),
+        opt("vias_max", Ty::Count, "via budget"),
+        opt("layers", Ty::Strs, "copper layers it may run on"),
+        opt("em_layers", Ty::Strs, "with z_se_ohm=: layers it may also run on whose impedance pcbc has no closed form for; each requires the openEMS check at validation (without it, such a layer is refused: impedance.no_form)"),
+        opt("reference", Ty::Net, "the plane net it is referenced to"),
+        opt("z_se_ohm", Ty::Num(Unit::Ohm), "single-ended impedance"),
+        fact("z_tol_pct", Ty::Pct, "path.no_tolerance", "warning", "z_se_ohm= is given", "impedance tolerance"),
+        opt("length_mm", Ty::Num(Unit::Mm), "routed length budget"),
+        opt("sense", Ty::Bool, "Kelvin: meets its net only inside its first station's pad"),
+        SOURCE,
+    ],
+    elsewhere: &[
+        ("kind", "a Kelvin path is sense=True; a length budget is length_mm="),
+        ("max_mm", "a node's span is NetReq(span_mm=); a path's own length budget is length_mm="),
+        ("keep_clear_of", "KeepAway(victim, aggressor, mm=) is between nets"),
+    ],
+};
+
+pub const PAIR: Stmt = Stmt {
+    name: "Pair",
+    role: Role::Requirement,
+    subject: "pair",
+    doc: "Two nets routed as one coupled object. A member with more than two pads needs exactly one Path naming its stations (timing.member_path). Its gap is judged against the clearance its nets need on every layer it may run on.",
+    positional: &[req("p", Ty::Net, "positive net"), req("n", Ty::Net, "negative net")],
+    variadic: None,
+    named: &[
+        fact("z_diff_ohm", Ty::Num(Unit::Ohm), "pair.no_impedance", "error", "always", "differential impedance"),
+        fact("z_tol_pct", Ty::Pct, "pair.no_tolerance", "warning", "z_diff_ohm is known", "impedance tolerance"),
+        fact("skew_ps", Ty::NumZero(Unit::Ps), "pair.no_skew", "warning", "always", "intra-pair skew budget"),
+        fact(
+            "uncoupled_mm",
+            Ty::NumZero(Unit::Mm),
+            "pair.no_uncoupled",
+            "warning",
+            "always",
+            "uncoupled length budget",
+        ),
+        fact(
+            "gap_mm",
+            Ty::Num(Unit::Mm),
+            "pair.no_gap",
+            "error",
+            "the fab profile publishes no differential row at z_diff_ohm=",
+            "the gap between the members: the width is solved for the impedance at it; absent, the profile's published row at the impedance gives width and gap",
+        ),
+        opt("layers", Ty::Strs, "copper layers it may run on (absent: every layer whose impedance pcbc can derive)"),
+        opt("em_layers", Ty::Strs, "layers it may also run on whose impedance pcbc has no closed form for (an inner coupled pair); each requires the openEMS check at validation (without it, such a layer is refused: impedance.no_form)"),
+        opt("reference", Ty::Net, "reference plane net"),
+        opt("length_mm", Ty::Num(Unit::Mm), "length budget of each member"),
+        opt("vias_max", Ty::Count, "via budget"),
+        SOURCE,
+    ],
+    elsewhere: &[
+        ("kind", "the language states physics, not interfaces: write the numbers, or splice a library dict (Pair(p, n, **usb2_hs))"),
+        ("standard", "the language states physics, not interfaces: write the numbers, or splice a library dict (Pair(p, n, **usb2_hs))"),
+        ("match_mm", "a pair's skew is time: skew_ps="),
+        ("vias", "vias_max="),
+    ],
+};
+
+pub const BUS: Stmt = Stmt {
+    name: "Bus",
+    role: Role::Requirement,
+    subject: "bus",
+    doc: "Two or more nets timed together. A member with more than two pads needs exactly one Path naming its stations (timing.member_path), so its length is one route. Its members may run on different layers or widths, so its skew is judged as time at verify; the compiled length budget holds for members of one velocity.",
+    positional: &[],
+    variadic: Some((req("nets", Ty::Net, "two or more nets"), 2)),
+    named: &[
+        opt("clock_hz", Ty::Num(Unit::Hz), "the bus clock"),
+        fact("skew_ps", Ty::NumZero(Unit::Ps), "bus.no_skew", "warning", "always", "skew budget between members"),
+        opt("length_mm", Ty::Num(Unit::Mm), "length budget of each member"),
+        SOURCE,
+    ],
+    elsewhere: &[
+        ("kind", "the language states physics, not interfaces: write the numbers"),
+        ("standard", "the language states physics, not interfaces: write the numbers, or splice a library dict (Bus(..., **spec))"),
+        ("match_mm", "skew is time: skew_ps="),
+        ("clock", "clock_hz="),
+    ],
+};
+
+pub const LOOP: Stmt = Stmt {
+    name: "Loop",
+    role: Role::Requirement,
+    subject: "loop",
+    doc: "A current loop closed through named pads, in the order the current flows.",
+    positional: &[],
+    variadic: Some((req("pads", Ty::Pad, "three or more \"REF.PIN\""), 3)),
+    named: &[
+        fact("max_nh", Ty::Num(Unit::NH), "loop.no_budget", "warning", "always", "loop inductance budget"),
+        SOURCE,
+    ],
+    elsewhere: &[("mm2", "a loop's budget is its inductance: max_nh=")],
+};
+
+pub const THERMAL: Stmt = Stmt {
+    name: "Thermal",
+    role: Role::Requirement,
+    subject: "pad",
+    doc: "Heat that must leave one land: the watts and the limit, a rise or a junction temperature. How the heat leaves (a via array, a pour) is layout's choice.",
+    positional: &[req("pad", Ty::Pad, "\"REF.PIN\": the pin (of one pad) or the pad number whose land carries the heat")],
+    variadic: None,
+    named: &[
+        req("watts", Ty::Num(Unit::W), "power the land carries"),
+        fact(
+            "rise_c",
+            Ty::Num(Unit::C),
+            "thermal.no_rise",
+            "warning",
+            "neither rise_c= nor tj_max_c= is given",
+            "the land's temperature rise allowed over Board(ambient_c=)",
+        ),
+        opt("tj_max_c", Ty::Real(Unit::C), "the junction temperature allowed (the datasheet's), judged with Board(ambient_c=); one of rise_c= and tj_max_c="),
+        SOURCE,
+    ],
+    elsewhere: &[
+        ("across_planes", "consent to antipads is a layout decision (layout.core.star)"),
+        ("fill", "filling every via site is a layout decision (layout.core.star)"),
+        ("vias", "the heat path's vias are a layout choice (layout.core.star); Thermal() states the requirement"),
+    ],
+};
+
+pub const KEEP_AWAY: Stmt = Stmt {
+    name: "KeepAway",
+    role: Role::Requirement,
+    subject: "net_to_net",
+    doc: "Separation a victim net keeps from an aggressor.",
+    positional: &[req("victim", Ty::Net, "the net that must stay quiet"), req("aggressor", Ty::Net, "the net it keeps away from")],
+    variadic: None,
+    named: &[req("mm", Ty::Num(Unit::Mm), "separation"), SOURCE],
+    elsewhere: &[],
+};
+
+pub const UNDER: Stmt = Stmt {
+    name: "Under",
+    role: Role::Requirement,
+    subject: "part",
+    doc: "A datasheet layout rule on one part: the copper that may not run under it. The region is the part's body (body=, the package outline from its datasheet) less the part's own pads, or a region of its own (region=, an antenna's keep-out), in the part's footprint frame; the statement's source= cites the clause and the drawing. Judged exactly at verify: each named net's track centre line, its vias and its fills inside the region, and each named route's centre line, must be none.",
+    positional: &[req("part", Ty::Text, "the part's reference")],
+    variadic: None,
+    named: &[
+        opt("nets", Ty::Strs, "the nets whose copper may not run there (absent: every net)"),
+        opt("routes", Ty::Strs, "declared Loops whose routes may not run there, each by its pads in order joined by > (the Loop's key: \"C_IN1.1>U1.VIN>U1.GND>C_IN1.2\")"),
+        opt("layers", Ty::Layers, "\"all\", or the copper layers it holds on (absent: every copper layer)"),
+        fact("body", Ty::Points, "under.no_body", "warning", "region= is not given", "the part's package outline at the datasheet's maximum dimensions, its corners in the footprint frame mm, in order"),
+        opt("region", Ty::Points, "a region of the part's own (an antenna's keep-out), its corners in the footprint frame mm, in order"),
+        SOURCE,
+    ],
+    elsewhere: &[("box", "body= or region=, corners in the footprint frame mm"), ("courtyard", "the body is the datasheet's package outline, body=: a courtyard holds a placement margin")],
+};
+
+pub const ISOLATION: Stmt = Stmt {
+    name: "Isolation",
+    role: Role::Requirement,
+    subject: "domains",
+    doc: "A safety barrier between two groups of nets.",
+    positional: &[],
+    variadic: None,
+    named: &[
+        req("a", Ty::Strs, "nets on one side"),
+        req("b", Ty::Strs, "nets on the other"),
+        req("volts", Ty::Num(Unit::V), "peak working voltage across the barrier (clearance, IEC 60664-1)"),
+        req("volts_rms", Ty::Num(Unit::V), "rms working voltage across the barrier (creepage, IEC 60664-1)"),
+        req("insulation", Ty::Word(&["functional", "basic", "supplementary", "reinforced"]), "insulation class"),
+        SOURCE,
+    ],
+    elsewhere: &[("reinforced", "insulation=\"reinforced\""), ("slot", "a slot is a layout decision")],
+};
+
+pub const FAB: Stmt = Stmt {
+    name: "Fab",
+    role: Role::Value,
+    subject: "fab",
+    doc: "A fab profile: the stack and the manufacturer's limits, each cited.",
+    positional: &[],
+    variadic: None,
+    named: &[
+        req("name", Ty::Text, "profile name"),
+        req("manufacturer", Ty::Text, "the fab"),
+        req("source", Ty::Text, "where the limits come from"),
+        req("stack", Ty::Stack, "copper and dielectric, top to bottom"),
+        req("track_min_mm", Ty::Num(Unit::Mm), "narrowest track"),
+        req("clearance_min_mm", Ty::Num(Unit::Mm), "narrowest gap between tracks of different nets"),
+        req("pad_track_clearance_mm", Ty::Num(Unit::Mm), "narrowest gap between a pad and a track of another net"),
+        req("smd_pad_clearance_mm", Ty::Num(Unit::Mm), "narrowest gap between SMD pads of different nets"),
+        req("via_drill_min_mm", Ty::Num(Unit::Mm), "smallest via hole"),
+        req("via_diameter_min_mm", Ty::Num(Unit::Mm), "smallest via pad"),
+        req("via_annular_min_mm", Ty::Num(Unit::Mm), "narrowest via ring"),
+        req("pth_annular_min_mm", Ty::Num(Unit::Mm), "narrowest plated through-hole ring"),
+        req("via_hole_clearance_mm", Ty::Num(Unit::Mm), "copper of another net to a via's hole"),
+        req("pth_hole_clearance_mm", Ty::Num(Unit::Mm), "copper of another net to a plated through-hole's hole"),
+        req("via_hole_to_hole_mm", Ty::Num(Unit::Mm), "via hole to via hole"),
+        req("pad_hole_to_hole_mm", Ty::Num(Unit::Mm), "pad hole to pad hole"),
+        req("edge_clearance_mm", Ty::Num(Unit::Mm), "copper to a routed board edge"),
+        req("mask_bridge_min_mm", Ty::NumZero(Unit::Mm), "narrowest solder-mask dam"),
+        req("pour_min_mm", Ty::Num(Unit::Mm), "thinnest pour"),
+        req("silk_text_mm", Ty::Num(Unit::Mm), "smallest silk character height"),
+        req("silk_line_mm", Ty::Num(Unit::Mm), "thinnest silk line"),
+        req("silk_clearance_mm", Ty::NumZero(Unit::Mm), "silk to a mask opening"),
+        req("silk_stroke_ratio", Ty::Num(Unit::Ratio), "a silk character's stroke over its height (the fab's preferred ratio)"),
+        req("outline_tolerance_mm", Ty::NumZero(Unit::Mm), "how far a routed edge may land from where it is drawn"),
+        req("via_plating_mm", Ty::Num(Unit::Mm), "average hole plating thickness"),
+        req("npth_hole_clearance_mm", Ty::Num(Unit::Mm), "copper of another net to a non-plated hole"),
+        req("via_drill_mm", Ty::Num(Unit::Mm), "the via this profile places: its drill (at least via_drill_min_mm)"),
+        req("via_diameter_mm", Ty::Num(Unit::Mm), "the via this profile places: its pad (at least via_diameter_min_mm)"),
+        req(
+            "width_standard",
+            Ty::Word(&["ipc2221", "ipc2152", "max"]),
+            "what sizes a current's width: IPC-2221, IPC-2152, or the larger of the two (direction §0.4b, §0.7)",
+        ),
+        opt("z_bias_se", Ty::Num(Unit::Ratio), "closed-form single-ended impedance calibration (absent: uncalibrated)"),
+        opt("z_bias_diff", Ty::Num(Unit::Ratio), "closed-form differential impedance calibration (absent: uncalibrated)"),
+        opt("code", Ty::Text, "the fab's code for this stack"),
+        opt("rows", Ty::Records(ROW_KEYS), "calibrated impedance rows"),
+        opt("via_fill", Ty::Word(VIA_FILL), "what the fab offers inside a via barrel, as an IPC-4761 type (VII: filled and capped)"),
+        opt("assembly", Ty::Record(ASSEMBLY_KEYS), "the assembly service's rules"),
+        opt("min_bend_deg", Ty::Num(Unit::Deg), "the least angle between consecutive legs of one track (absent: the owner's 90 degrees, direction §0.7)"),
+        opt("cite", Ty::Cites(FAB_CITABLE), "{field: citation} for numbers whose source differs from source="),
+    ],
+    elsewhere: &[
+        ("annular_min_mm", "a via's ring and a plated through-hole's are two limits: via_annular_min_mm=, pth_annular_min_mm="),
+        ("hole_clearance_mm", "via_hole_clearance_mm=, pth_hole_clearance_mm="),
+        ("hole_to_hole_mm", "via_hole_to_hole_mm=, pad_hole_to_hole_mm="),
+    ],
+};
+
+pub const COPPER: Stmt = Stmt {
+    name: "Copper",
+    role: Role::Value,
+    subject: "fab",
+    doc: "A copper layer of a stack.",
+    positional: &[req("layer", Ty::Text, "F.Cu, In1.Cu, ..., B.Cu"), req("thickness_mm", Ty::Num(Unit::Mm), "finished thickness")],
+    variadic: None,
+    named: &[opt("source", Ty::Text, "where the thickness comes from (absent: the Fab's source=)")],
+    elsewhere: &[],
+};
+
+pub const DIELECTRIC: Stmt = Stmt {
+    name: "Dielectric",
+    role: Role::Value,
+    subject: "fab",
+    doc: "A dielectric layer of a stack.",
+    positional: &[req("material", Ty::Text, "prepreg or core name"), req("thickness_mm", Ty::Num(Unit::Mm), "thickness")],
+    variadic: None,
+    named: &[
+        req("dk", Ty::Dk, "relative permittivity"),
+        opt("source", Ty::Text, "where the thickness and dk come from (absent: the Fab's source=)"),
+    ],
+    elsewhere: &[],
+};
+
+pub const COMPONENT: Stmt = Stmt {
+    name: "Component",
+    role: Role::PartFile,
+    subject: "library",
+    doc: "part.star only: what a part is. Pins come from its .kicad_sym, pads from its .kicad_mod: both the part directory's own, or both the standard library's vendored KiCad files (@pcbc//symbols/…, @pcbc//footprints/…), a generic passive's.",
+    positional: &[],
+    variadic: None,
+    named: &[
+        req("name", Ty::Text, "part name"),
+        req("prefix", Ty::Text, "reference prefix (U, J, D): a naming convention, checked as one"),
+        req("device", Ty::Word(pcbc_model::Device::WORDS), "what the part does between its pins: what compile derives voltages through (an ic's pins drive at its other pins' supplies; a connector's are driven from off the board; other: nothing is derived through it)"),
+        req("mpn", Ty::Text, "manufacturer part number"),
+        req("manufacturer", Ty::Text, "manufacturer"),
+        opt("lcsc", Ty::Text, "LCSC part number"),
+        opt("value", Ty::Text, "the value printed on the sheet (\"15uH\")"),
+        opt("symbol", Ty::Text, "the .kicad_sym file in the directory (absent: the only one there), or a vendored symbol @pcbc//symbols/NAME"),
+        opt("footprint", Ty::Text, "the .kicad_mod file in the directory (absent: the only one there), or a vendored land @pcbc//footprints/NAME (with symbol= from @pcbc// too)"),
+        opt("body_mm", Ty::Pair2(Unit::Mm), "body size"),
+        opt("optional_pins", Ty::Strs, "pins every board may leave unbound (a board leaves one unbound with NC)"),
+        opt("symmetric", Ty::Counts, "quarter turns (90, 180, 270) at which the part is its own turned self"),
+        opt("spice_model", Ty::Text, "vendor SPICE model file in the directory"),
+        opt(
+            "pin_roles",
+            Ty::PinWords(pcbc_model::PinRole::WORDS),
+            "each pin's role from the datasheet (power_in, power_out, driver, input, open_drain, passive): compile derives a net's voltage from it, before the symbol's electrical type; a pin with neither is bounded by its part's supplies (part.pin_roles)",
+        ),
+        fact(
+            "pin_roles_source",
+            Ty::Text,
+            "part.no_source",
+            "warning",
+            "pin_roles= is given",
+            "the datasheet the pin roles come from (its pin-function table)",
+        ),
+        RATINGS[0],
+        RATINGS[1],
+        RATINGS[2],
+        RATINGS[3],
+        opt(
+            "tol_pct",
+            Ty::Num(Unit::Pct),
+            "the value's tolerance from its datasheet (cited by ratings_source=): with it compile bounds a resistive divider at the tolerance's corners; without it, by the divider's sources",
+        ),
+        RATINGS[4],
+    ],
+    elsewhere: &[("kind", "through-hole is read off the footprint's pads")],
+};
 
 pub const STATEMENTS: &[Stmt] = &[
     Stmt {
@@ -506,16 +859,7 @@ pub const STATEMENTS: &[Stmt] = &[
             ("height", "the outline is geometry: Outline() in layout.core.star"),
         ],
     },
-    Stmt {
-        name: "Plane",
-        role: Role::Board,
-        subject: "net",
-        doc: "A net poured on a copper layer (its reference plane for impedance).",
-        positional: &[req("net", Ty::Net, "the net"), req("layer", Ty::Text, "a copper layer of the fab profile")],
-        variadic: None,
-        named: &[],
-        elsewhere: &[],
-    },
+    PLANE,
     Stmt {
         name: "NetReq",
         role: Role::Requirement,
@@ -570,305 +914,18 @@ pub const STATEMENTS: &[Stmt] = &[
         ],
         elsewhere: &[("volts", "a rail's voltage is nominal= (with tol_pct=, and peak= where it reaches higher)")],
     },
-    Stmt {
-        name: "Path",
-        role: Role::Requirement,
-        subject: "path",
-        doc: "The copper between named pads of one net, stations in feed order.",
-        positional: &[req("net", Ty::Net, "the net")],
-        variadic: Some((req("stations", Ty::Pad, "two or more \"REF.PIN\" in feed order"), 2)),
-        named: &[
-            opt("amps", Ty::AmpsOrDraws, "current through the path, or each station's draw (not the first station's)"),
-            fact(
-                "temp_rise_c",
-                Ty::Num(Unit::C),
-                "path.no_temp_rise",
-                "error",
-                "amps= is given",
-                "copper temperature rise the current may cause",
-            ),
-            opt("vias", Ty::Bool, "whether the copper may change layer"),
-            opt("vias_max", Ty::Count, "via budget"),
-            opt("layers", Ty::Strs, "copper layers it may run on"),
-            opt("em_layers", Ty::Strs, "with z_se_ohm=: layers it may also run on whose impedance pcbc has no closed form for; each requires the openEMS check at validation (without it, such a layer is refused: impedance.no_form)"),
-            opt("reference", Ty::Net, "the plane net it is referenced to"),
-            opt("z_se_ohm", Ty::Num(Unit::Ohm), "single-ended impedance"),
-            fact("z_tol_pct", Ty::Pct, "path.no_tolerance", "warning", "z_se_ohm= is given", "impedance tolerance"),
-            opt("length_mm", Ty::Num(Unit::Mm), "routed length budget"),
-            opt("sense", Ty::Bool, "Kelvin: meets its net only inside its first station's pad"),
-            SOURCE,
-        ],
-        elsewhere: &[
-            ("kind", "a Kelvin path is sense=True; a length budget is length_mm="),
-            ("max_mm", "a node's span is NetReq(span_mm=); a path's own length budget is length_mm="),
-            ("keep_clear_of", "KeepAway(victim, aggressor, mm=) is between nets"),
-        ],
-    },
-    Stmt {
-        name: "Pair",
-        role: Role::Requirement,
-        subject: "pair",
-        doc: "Two nets routed as one coupled object. A member with more than two pads needs exactly one Path naming its stations (timing.member_path). Its gap is judged against the clearance its nets need on every layer it may run on.",
-        positional: &[req("p", Ty::Net, "positive net"), req("n", Ty::Net, "negative net")],
-        variadic: None,
-        named: &[
-            fact("z_diff_ohm", Ty::Num(Unit::Ohm), "pair.no_impedance", "error", "always", "differential impedance"),
-            fact("z_tol_pct", Ty::Pct, "pair.no_tolerance", "warning", "z_diff_ohm is known", "impedance tolerance"),
-            fact("skew_ps", Ty::NumZero(Unit::Ps), "pair.no_skew", "warning", "always", "intra-pair skew budget"),
-            fact(
-                "uncoupled_mm",
-                Ty::NumZero(Unit::Mm),
-                "pair.no_uncoupled",
-                "warning",
-                "always",
-                "uncoupled length budget",
-            ),
-            fact(
-                "gap_mm",
-                Ty::Num(Unit::Mm),
-                "pair.no_gap",
-                "error",
-                "the fab profile publishes no differential row at z_diff_ohm=",
-                "the gap between the members: the width is solved for the impedance at it; absent, the profile's published row at the impedance gives width and gap",
-            ),
-            opt("layers", Ty::Strs, "copper layers it may run on (absent: every layer whose impedance pcbc can derive)"),
-            opt("em_layers", Ty::Strs, "layers it may also run on whose impedance pcbc has no closed form for (an inner coupled pair); each requires the openEMS check at validation (without it, such a layer is refused: impedance.no_form)"),
-            opt("reference", Ty::Net, "reference plane net"),
-            opt("length_mm", Ty::Num(Unit::Mm), "length budget of each member"),
-            opt("vias_max", Ty::Count, "via budget"),
-            SOURCE,
-        ],
-        elsewhere: &[
-            ("kind", "the language states physics, not interfaces: write the numbers, or splice a library dict (Pair(p, n, **usb2_hs))"),
-            ("standard", "the language states physics, not interfaces: write the numbers, or splice a library dict (Pair(p, n, **usb2_hs))"),
-            ("match_mm", "a pair's skew is time: skew_ps="),
-            ("vias", "vias_max="),
-        ],
-    },
-    Stmt {
-        name: "Bus",
-        role: Role::Requirement,
-        subject: "bus",
-        doc: "Two or more nets timed together. A member with more than two pads needs exactly one Path naming its stations (timing.member_path), so its length is one route. Its members may run on different layers or widths, so its skew is judged as time at verify; the compiled length budget holds for members of one velocity.",
-        positional: &[],
-        variadic: Some((req("nets", Ty::Net, "two or more nets"), 2)),
-        named: &[
-            opt("clock_hz", Ty::Num(Unit::Hz), "the bus clock"),
-            fact("skew_ps", Ty::NumZero(Unit::Ps), "bus.no_skew", "warning", "always", "skew budget between members"),
-            opt("length_mm", Ty::Num(Unit::Mm), "length budget of each member"),
-            SOURCE,
-        ],
-        elsewhere: &[
-            ("kind", "the language states physics, not interfaces: write the numbers"),
-            ("standard", "the language states physics, not interfaces: write the numbers, or splice a library dict (Bus(..., **spec))"),
-            ("match_mm", "skew is time: skew_ps="),
-            ("clock", "clock_hz="),
-        ],
-    },
-    Stmt {
-        name: "Loop",
-        role: Role::Requirement,
-        subject: "loop",
-        doc: "A current loop closed through named pads, in the order the current flows.",
-        positional: &[],
-        variadic: Some((req("pads", Ty::Pad, "three or more \"REF.PIN\""), 3)),
-        named: &[
-            fact("max_nh", Ty::Num(Unit::NH), "loop.no_budget", "warning", "always", "loop inductance budget"),
-            SOURCE,
-        ],
-        elsewhere: &[("mm2", "a loop's budget is its inductance: max_nh=")],
-    },
-    Stmt {
-        name: "Thermal",
-        role: Role::Requirement,
-        subject: "pad",
-        doc: "Heat that must leave one land: the watts and the limit, a rise or a junction temperature. How the heat leaves (a via array, a pour) is layout's choice.",
-        positional: &[req("pad", Ty::Pad, "\"REF.PIN\": the pin (of one pad) or the pad number whose land carries the heat")],
-        variadic: None,
-        named: &[
-            req("watts", Ty::Num(Unit::W), "power the land carries"),
-            fact(
-                "rise_c",
-                Ty::Num(Unit::C),
-                "thermal.no_rise",
-                "warning",
-                "neither rise_c= nor tj_max_c= is given",
-                "the land's temperature rise allowed over Board(ambient_c=)",
-            ),
-            opt("tj_max_c", Ty::Real(Unit::C), "the junction temperature allowed (the datasheet's), judged with Board(ambient_c=); one of rise_c= and tj_max_c="),
-            SOURCE,
-        ],
-        elsewhere: &[
-            ("across_planes", "consent to antipads is a layout decision (layout.core.star)"),
-            ("fill", "filling every via site is a layout decision (layout.core.star)"),
-            ("vias", "the heat path's vias are a layout choice (layout.core.star); Thermal() states the requirement"),
-        ],
-    },
-    Stmt {
-        name: "KeepAway",
-        role: Role::Requirement,
-        subject: "net_to_net",
-        doc: "Separation a victim net keeps from an aggressor.",
-        positional: &[req("victim", Ty::Net, "the net that must stay quiet"), req("aggressor", Ty::Net, "the net it keeps away from")],
-        variadic: None,
-        named: &[req("mm", Ty::Num(Unit::Mm), "separation"), SOURCE],
-        elsewhere: &[],
-    },
-    Stmt {
-        name: "Under",
-        role: Role::Requirement,
-        subject: "part",
-        doc: "A datasheet layout rule on one part: the copper that may not run under it. The region is the part's body (body=, the package outline from its datasheet) less the part's own pads, or a region of its own (region=, an antenna's keep-out), in the part's footprint frame; the statement's source= cites the clause and the drawing. Judged exactly at verify: each named net's track centre line, its vias and its fills inside the region, and each named route's centre line, must be none.",
-        positional: &[req("part", Ty::Text, "the part's reference")],
-        variadic: None,
-        named: &[
-            opt("nets", Ty::Strs, "the nets whose copper may not run there (absent: every net)"),
-            opt("routes", Ty::Strs, "declared Loops whose routes may not run there, each by its pads in order joined by > (the Loop's key: \"C_IN1.1>U1.VIN>U1.GND>C_IN1.2\")"),
-            opt("layers", Ty::Layers, "\"all\", or the copper layers it holds on (absent: every copper layer)"),
-            fact("body", Ty::Points, "under.no_body", "warning", "region= is not given", "the part's package outline at the datasheet's maximum dimensions, its corners in the footprint frame mm, in order"),
-            opt("region", Ty::Points, "a region of the part's own (an antenna's keep-out), its corners in the footprint frame mm, in order"),
-            SOURCE,
-        ],
-        elsewhere: &[("box", "body= or region=, corners in the footprint frame mm"), ("courtyard", "the body is the datasheet's package outline, body=: a courtyard holds a placement margin")],
-    },
-    Stmt {
-        name: "Isolation",
-        role: Role::Requirement,
-        subject: "domains",
-        doc: "A safety barrier between two groups of nets.",
-        positional: &[],
-        variadic: None,
-        named: &[
-            req("a", Ty::Strs, "nets on one side"),
-            req("b", Ty::Strs, "nets on the other"),
-            req("volts", Ty::Num(Unit::V), "peak working voltage across the barrier (clearance, IEC 60664-1)"),
-            req("volts_rms", Ty::Num(Unit::V), "rms working voltage across the barrier (creepage, IEC 60664-1)"),
-            req("insulation", Ty::Word(&["functional", "basic", "supplementary", "reinforced"]), "insulation class"),
-            SOURCE,
-        ],
-        elsewhere: &[("reinforced", "insulation=\"reinforced\""), ("slot", "a slot is a layout decision")],
-    },
-    Stmt {
-        name: "Fab",
-        role: Role::Value,
-        subject: "fab",
-        doc: "A fab profile: the stack and the manufacturer's limits, each cited.",
-        positional: &[],
-        variadic: None,
-        named: &[
-            req("name", Ty::Text, "profile name"),
-            req("manufacturer", Ty::Text, "the fab"),
-            req("source", Ty::Text, "where the limits come from"),
-            req("stack", Ty::Stack, "copper and dielectric, top to bottom"),
-            req("track_min_mm", Ty::Num(Unit::Mm), "narrowest track"),
-            req("clearance_min_mm", Ty::Num(Unit::Mm), "narrowest gap between tracks of different nets"),
-            req("pad_track_clearance_mm", Ty::Num(Unit::Mm), "narrowest gap between a pad and a track of another net"),
-            req("smd_pad_clearance_mm", Ty::Num(Unit::Mm), "narrowest gap between SMD pads of different nets"),
-            req("via_drill_min_mm", Ty::Num(Unit::Mm), "smallest via hole"),
-            req("via_diameter_min_mm", Ty::Num(Unit::Mm), "smallest via pad"),
-            req("via_annular_min_mm", Ty::Num(Unit::Mm), "narrowest via ring"),
-            req("pth_annular_min_mm", Ty::Num(Unit::Mm), "narrowest plated through-hole ring"),
-            req("via_hole_clearance_mm", Ty::Num(Unit::Mm), "copper of another net to a via's hole"),
-            req("pth_hole_clearance_mm", Ty::Num(Unit::Mm), "copper of another net to a plated through-hole's hole"),
-            req("via_hole_to_hole_mm", Ty::Num(Unit::Mm), "via hole to via hole"),
-            req("pad_hole_to_hole_mm", Ty::Num(Unit::Mm), "pad hole to pad hole"),
-            req("edge_clearance_mm", Ty::Num(Unit::Mm), "copper to a routed board edge"),
-            req("mask_bridge_min_mm", Ty::NumZero(Unit::Mm), "narrowest solder-mask dam"),
-            req("pour_min_mm", Ty::Num(Unit::Mm), "thinnest pour"),
-            req("silk_text_mm", Ty::Num(Unit::Mm), "smallest silk character height"),
-            req("silk_line_mm", Ty::Num(Unit::Mm), "thinnest silk line"),
-            req("silk_clearance_mm", Ty::NumZero(Unit::Mm), "silk to a mask opening"),
-            req("silk_stroke_ratio", Ty::Num(Unit::Ratio), "a silk character's stroke over its height (the fab's preferred ratio)"),
-            req("outline_tolerance_mm", Ty::NumZero(Unit::Mm), "how far a routed edge may land from where it is drawn"),
-            req("via_plating_mm", Ty::Num(Unit::Mm), "average hole plating thickness"),
-            req("npth_hole_clearance_mm", Ty::Num(Unit::Mm), "copper of another net to a non-plated hole"),
-            req("via_drill_mm", Ty::Num(Unit::Mm), "the via this profile places: its drill (at least via_drill_min_mm)"),
-            req("via_diameter_mm", Ty::Num(Unit::Mm), "the via this profile places: its pad (at least via_diameter_min_mm)"),
-            req(
-                "width_standard",
-                Ty::Word(&["ipc2221", "ipc2152", "max"]),
-                "what sizes a current's width: IPC-2221, IPC-2152, or the larger of the two (direction §0.4b, §0.7)",
-            ),
-            opt("z_bias_se", Ty::Num(Unit::Ratio), "closed-form single-ended impedance calibration (absent: uncalibrated)"),
-            opt("z_bias_diff", Ty::Num(Unit::Ratio), "closed-form differential impedance calibration (absent: uncalibrated)"),
-            opt("code", Ty::Text, "the fab's code for this stack"),
-            opt("rows", Ty::Records(ROW_KEYS), "calibrated impedance rows"),
-            opt("via_fill", Ty::Word(VIA_FILL), "what the fab offers inside a via barrel, as an IPC-4761 type (VII: filled and capped)"),
-            opt("assembly", Ty::Record(ASSEMBLY_KEYS), "the assembly service's rules"),
-            opt("min_bend_deg", Ty::Num(Unit::Deg), "the least angle between consecutive legs of one track (absent: the owner's 90 degrees, direction §0.7)"),
-            opt("cite", Ty::Cites(FAB_CITABLE), "{field: citation} for numbers whose source differs from source="),
-        ],
-        elsewhere: &[
-            ("annular_min_mm", "a via's ring and a plated through-hole's are two limits: via_annular_min_mm=, pth_annular_min_mm="),
-            ("hole_clearance_mm", "via_hole_clearance_mm=, pth_hole_clearance_mm="),
-            ("hole_to_hole_mm", "via_hole_to_hole_mm=, pad_hole_to_hole_mm="),
-        ],
-    },
-    Stmt {
-        name: "Copper",
-        role: Role::Value,
-        subject: "fab",
-        doc: "A copper layer of a stack.",
-        positional: &[req("layer", Ty::Text, "F.Cu, In1.Cu, ..., B.Cu"), req("thickness_mm", Ty::Num(Unit::Mm), "finished thickness")],
-        variadic: None,
-        named: &[opt("source", Ty::Text, "where the thickness comes from (absent: the Fab's source=)")],
-        elsewhere: &[],
-    },
-    Stmt {
-        name: "Dielectric",
-        role: Role::Value,
-        subject: "fab",
-        doc: "A dielectric layer of a stack.",
-        positional: &[req("material", Ty::Text, "prepreg or core name"), req("thickness_mm", Ty::Num(Unit::Mm), "thickness")],
-        variadic: None,
-        named: &[
-            req("dk", Ty::Dk, "relative permittivity"),
-            opt("source", Ty::Text, "where the thickness and dk come from (absent: the Fab's source=)"),
-        ],
-        elsewhere: &[],
-    },
-    Stmt {
-        name: "Component",
-        role: Role::PartFile,
-        subject: "library",
-        doc: "part.star only: what a fetched part is. Pins come from its .kicad_sym, pads from its .kicad_mod.",
-        positional: &[],
-        variadic: None,
-        named: &[
-            req("name", Ty::Text, "part name"),
-            req("prefix", Ty::Text, "reference prefix (U, J, D): a naming convention, checked as one"),
-            req("device", Ty::Word(pcbc_model::Device::WORDS), "what the part does between its pins: what compile derives voltages through (an ic's pins drive at its other pins' supplies; a connector's are driven from off the board; other: nothing is derived through it)"),
-            req("mpn", Ty::Text, "manufacturer part number"),
-            req("manufacturer", Ty::Text, "manufacturer"),
-            opt("lcsc", Ty::Text, "LCSC part number"),
-            opt("value", Ty::Text, "the value printed on the sheet (\"15uH\")"),
-            opt("symbol", Ty::Text, "the .kicad_sym file (absent: the only one in the directory)"),
-            opt("footprint", Ty::Text, "the .kicad_mod file (absent: the only one in the directory)"),
-            opt("body_mm", Ty::Pair2(Unit::Mm), "body size"),
-            opt("optional_pins", Ty::Strs, "pins every board may leave unbound (a board leaves one unbound with NC)"),
-            opt("symmetric", Ty::Counts, "quarter turns (90, 180, 270) at which the part is its own turned self"),
-            opt("spice_model", Ty::Text, "vendor SPICE model file in the directory"),
-            opt(
-                "pin_roles",
-                Ty::PinWords(pcbc_model::PinRole::WORDS),
-                "each pin's role from the datasheet (power_in, power_out, driver, input, open_drain, passive): compile derives a net's voltage from it, before the symbol's electrical type; a pin with neither is bounded by its part's supplies (part.pin_roles)",
-            ),
-            fact(
-                "pin_roles_source",
-                Ty::Text,
-                "part.no_source",
-                "warning",
-                "pin_roles= is given",
-                "the datasheet the pin roles come from (its pin-function table)",
-            ),
-            RATINGS[0],
-            RATINGS[1],
-            RATINGS[2],
-            RATINGS[3],
-            RATINGS[4],
-        ],
-        elsewhere: &[("kind", "through-hole is read off the footprint's pads")],
-    },
+    PATH,
+    PAIR,
+    BUS,
+    LOOP,
+    THERMAL,
+    KEEP_AWAY,
+    UNDER,
+    ISOLATION,
+    FAB,
+    COPPER,
+    DIELECTRIC,
+    COMPONENT,
     Stmt {
         name: "SchSheet",
         role: Role::Schematic,
@@ -1181,9 +1238,14 @@ pub fn dropped() -> serde_json::Value {
 }
 
 pub fn describe() -> serde_json::Value {
+    describe_statements(STATEMENTS)
+}
+
+/// A statement table as data: each statement's role, subject, doc and fields with their types and absences.
+pub fn describe_statements(statements: &[Stmt]) -> serde_json::Value {
     let field = Field::schema;
     serde_json::Value::Array(
-        STATEMENTS
+        statements
             .iter()
             .map(|s| {
                 serde_json::json!({

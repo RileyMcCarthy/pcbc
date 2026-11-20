@@ -27,16 +27,24 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-/// The newest board-file version each kicad-cli release series (major.minor) reads: the version its own saves write
-/// (9.0: the `kicad9_net_numbers_resolve` fixture; 10.0: the corpus and every board kicad-cli 10.0.6 saves; 10.99, the
-/// nightlies before 11.0, of which the pin is one: `tests/fixtures/kicad11/`, the boards the pin saved).
-const NEWEST_READ: &[((u32, u32), u32)] = &[((9, 0), 20241229), ((10, 0), 20260206), ((10, 99), 20261031)];
+/// The newest board-file version a kicad-cli reads: the version its own saves write. A release series (major.minor)
+/// writes one version through its point releases: 9.0 20241229 (the `kicad9_net_numbers_resolve` fixture), 10.0
+/// 20260206 (the corpus and every board kicad-cli 10.0.6 saves).
+const RELEASES: &[((u32, u32), u32)] = &[((9, 0), 20241229), ((10, 0), 20260206)];
 
-/// The newest board-file version a kicad-cli of this version reads, when its series is known.
+/// A nightly's format moves from build to build (§34.9: 24 times between 10.0 and the pin), so a nightly is known by
+/// its full version alone: the pin writes 20261031 (`tests/fixtures/kicad11/`, the boards the pin saved).
+const NIGHTLIES: &[(&str, u32)] = &[(pcbc_ext::PINNED_KICAD, 20261031)];
+
+/// The newest board-file version a kicad-cli of this version reads, when it is known; any other version makes no
+/// claim, and KiCad is run.
 fn newest_read(version: &str) -> Option<u32> {
+    if let Some((_, v)) = NIGHTLIES.iter().find(|(n, _)| *n == version) {
+        return Some(*v);
+    }
     let mut parts = version.split(['.', '-']).map(|p| p.trim().parse::<u32>().ok());
     let series = (parts.next()??, parts.next()??);
-    NEWEST_READ.iter().find(|(s, _)| *s == series).map(|(_, v)| *v)
+    RELEASES.iter().find(|(s, _)| *s == series).map(|(_, v)| *v)
 }
 
 /// The spec: board.star loaded, checked and compiled, and the numbers the judge enforces.
@@ -734,9 +742,10 @@ fn read_back(
 mod tests {
     use super::*;
 
-    /// Each kicad-cli series reads what its own saves write: KiCad 9.0 20241229, 10.0 20260206, and the 10.99 nightlies
-    /// (the pin, `10.99.0-6353-g0ef63a79e8`) 20261031, the version of every board in `tests/fixtures/kicad11/`; a
-    /// series it does not know makes no claim, so KiCad is run.
+    /// Each kicad-cli reads what its own saves write: the KiCad 9.0 and 10.0 series 20241229 and 20260206, and the pin
+    /// (`10.99.0-6353-g0ef63a79e8`) 20261031, the version of every board in `tests/fixtures/kicad11/`. Another nightly,
+    /// whose format may be older or newer than the pin's, makes no claim, nor does a series it does not know: KiCad is
+    /// run.
     #[test]
     fn each_kicad_reads_what_it_saves() {
         assert_eq!(newest_read(pcbc_ext::PINNED_KICAD), Some(20261031));
@@ -747,7 +756,9 @@ mod tests {
         assert_eq!(pcbc_kicad::pcb::read(&saved, "flipped.kicad_pcb").unwrap().version, 20261031);
         assert_eq!(newest_read("10.0.6"), Some(20260206));
         assert_eq!(newest_read("9.0.3"), Some(20241229));
-        assert_eq!((newest_read("11.0.0"), newest_read("10.99")), (None, Some(20261031)));
+        assert_eq!(newest_read("10.0.0"), Some(20260206));
+        assert_eq!((newest_read("11.0.0"), newest_read("10.99")), (None, None));
+        assert_eq!((newest_read("10.99.0-6000-g0123456789"), newest_read("10.99.0-6400-gabcdef0123")), (None, None));
         assert_eq!(newest_read("nightly"), None);
     }
 }

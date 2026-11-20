@@ -3197,10 +3197,11 @@ and `TMPDIR` inside the run directory, stdin null, no `--define-var`.
 
 **Finding kicad-cli.** `PCBC_KICAD_CLI`, else `PATH`.
 - Missing in full mode is `arbiter.no_kicad` (E), and every verdict the run would have produced is not checked.
-- A file newer than the kicad-cli in use can read is `arbiter.tool_older` (E): the newest board version each kicad-cli
-  release series (major.minor) reads is the one its own saves write (9.0: 20241229; 10.0: 20260206; 10.99, the
-  nightlies before 11.0 of which the pin is one: 20261031, stage N), and KiCad is not run on a newer file. A series
-  the table does not know makes no claim.
+- A file newer than the kicad-cli in use can read is `arbiter.tool_older` (E): the newest board version a kicad-cli
+  reads is the one its own saves write, known for a release series (major.minor: 9.0, 20241229; 10.0, 20260206) and
+  for a nightly by its full version alone, since a nightly's format moves from build to build (the pin,
+  `10.99.0-6353-g0ef63a79e8`: 20261031, stage N), and KiCad is not run on a newer file. A version the table does not
+  know (another nightly, a series it does not hold) makes no claim.
 - Fast mode never looks for kicad-cli.
 
 **Timeout.** 120 s per call (today's `KicadCli` value), changeable with `--kicad-timeout`.

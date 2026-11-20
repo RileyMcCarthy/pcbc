@@ -229,9 +229,14 @@ fn the_corpus_flags_raise_no_unbound_pin() {
     }
 }
 
+/// The nets the h2h SPECs call "a power net", which §32.A.1 and §32.A.3 state as `Rail` (the corpus's board.star files
+/// declare them as signal nets with `NetReq(volts=)`, since the SPECs give no tolerance).
+const SUPPLIES: [(&str, [&str; 2]); 2] = [("buck", ["VIN", "5V"]), ("c3_usb", ["VBUS", "3V3"])];
+
 /// Requirement ids survive the move to the physics file (§32.8): every id S0 recorded of the six corpus top files is
-/// the physics file's id, but `NetReq(X)`, which is `Net(X)` or `Rail(X)` (two NetReqs on one net are one Net, since a
-/// net is stated once); and the physics files state no other requirement.
+/// the physics file's id, as many times, but `NetReq(X)`: a net is stated once, so every NetReq on X is one
+/// requirement, `Rail(X)` where X is one of the SPEC's power nets (`SUPPLIES`, never read from the physics file under
+/// test) and `Net(X)` otherwise; and the physics files state no other requirement.
 #[test]
 fn requirement_ids_map_from_board_star() {
     let fixture: serde_json::Value = serde_json::from_str(
@@ -246,22 +251,65 @@ fn requirement_ids_map_from_board_star() {
         ("c3_usb.gate-h2h-land.star", "c3_usb.gate-h2h-land.physics.star"),
         ("c3_usb.gate.star", "c3_usb.gate.physics.star"),
     ] {
-        let p = physics(file);
-        let now: std::collections::BTreeSet<String> = p.spec.iter().map(|r| r.id.clone()).collect();
-        let was: std::collections::BTreeSet<String> = fixture[format!("tests/corpus/h2h-2026-11/{board}")]
-            .as_array()
-            .unwrap_or_else(|| panic!("{board}"))
-            .iter()
-            .map(|id| {
-                let id = id.as_str().unwrap();
-                let id = id.split('#').next().unwrap();
-                match id.strip_prefix("NetReq(").and_then(|r| r.strip_suffix(')')) {
-                    Some(net) if p.stated(net).is_some_and(|s| s.statement == "Rail") => format!("Rail({net})"),
-                    Some(net) => format!("Net({net})"),
-                    None => id.to_string(),
+        let circuit = board.split('.').next().unwrap();
+        let supplies = SUPPLIES.iter().find(|(c, _)| *c == circuit).map(|(_, n)| n).unwrap();
+        let supply = |net: &str| supplies.contains(&net);
+        let mut nets = std::collections::BTreeSet::new();
+        let mut was: Vec<String> = Vec::new();
+        for id in fixture[format!("tests/corpus/h2h-2026-11/{board}")].as_array().unwrap_or_else(|| panic!("{board}")) {
+            let id = id.as_str().unwrap();
+            let (statement, rest) = id.split_once('(').unwrap();
+            match statement {
+                "NetReq" | "Rail" => {
+                    let net = &rest[..rest.rfind(')').unwrap()];
+                    nets.insert(format!("{}({net})", if supply(net) { "Rail" } else { "Net" }));
                 }
-            })
-            .collect();
+                _ => was.push(id.to_string()),
+            }
+        }
+        was.extend(nets);
+        was.sort();
+        let mut now: Vec<String> = physics(file).spec.iter().map(|r| r.id.clone()).collect();
+        now.sort();
         assert_eq!(now, was, "{board} -> {file}");
     }
+}
+
+/// No file is evaluated against both tables but a value file (§32.2.2): the one file the corpus's board.star files and
+/// its physics files both read is the frozen fab profile, whose statements, `Fab`, `Copper` and `Dielectric`, are one
+/// `Stmt` in both tables.
+#[test]
+fn the_files_both_tables_read_are_value_files() {
+    for (board, file) in [
+        ("buck.star", "buck.physics.star"),
+        ("buck.gate-h2h.star", "buck.gate-h2h.physics.star"),
+        ("buck.gate.star", "buck.gate.physics.star"),
+        ("c3_usb.star", "c3_usb.physics.star"),
+        ("c3_usb.gate-h2h-land.star", "c3_usb.gate-h2h-land.physics.star"),
+        ("c3_usb.gate.star", "c3_usb.gate.physics.star"),
+    ] {
+        let declared = pcbc_lang::load_board(&root().join("tests/corpus/h2h-2026-11").join(board));
+        let p = physics(file);
+        let file_of = |k: &String| k.rsplit('/').next().unwrap_or(k).to_string();
+        let board_reads: std::collections::BTreeSet<String> =
+            declared.reads.keys().filter(|k| k.ends_with(".star")).map(file_of).collect();
+        let both: Vec<String> =
+            p.reads.keys().filter(|k| k.ends_with(".star")).map(file_of).filter(|k| board_reads.contains(k)).collect();
+        assert_eq!(
+            both,
+            ["h2h_2026_11.star"],
+            "{board} and {file}: {:?} / {:?}",
+            declared.reads.keys(),
+            p.reads.keys()
+        );
+    }
+    let text = std::fs::read_to_string(root().join("tests/corpus/h2h-2026-11/h2h_2026_11.star")).unwrap();
+    let mut calls: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+    for (i, _) in text.match_indices('(') {
+        let name = text[..i].rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_').next().unwrap_or("");
+        if name.starts_with(|c: char| c.is_ascii_uppercase()) {
+            calls.insert(name);
+        }
+    }
+    assert_eq!(calls.into_iter().collect::<Vec<_>>(), ["Copper", "Dielectric", "Fab"]);
 }

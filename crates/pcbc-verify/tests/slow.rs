@@ -203,8 +203,9 @@ fn kat_refill_replaces_a_stale_fill() {
 /// computation (§26.4: `tests/independent/fills.py` on the project's board and on KiCad's refill of its own files).
 const KNOWN_REFILL: [(&str, f64, f64); 2] = [("B.Cu", 548.922, 563.060), ("F.Cu", 398.391, 414.090)];
 
-/// KiCad's `--save-board` changes only the fills: every footprint, pad, track, via and zone outline reads back equal,
-/// by uuid, on all twelve boards (evidence for reading only the fills back; the design does not depend on it).
+/// KiCad's `--save-board` changes only the fills: the pin's save, in its own format, reads with no fact, and every
+/// footprint, pad, track, via and zone outline reads back equal, by uuid, on all twelve boards (evidence for reading
+/// only the fills back; the design does not depend on it).
 #[test]
 #[ignore]
 fn kat_save_board_changes_only_fills() {
@@ -222,6 +223,8 @@ fn kat_save_board_changes_only_fills() {
             cli.drc_in(&run, &format!("{board}.kicad_pcb")).unwrap();
             let a = read_board(&String::from_utf8(ws.read(&format!("{board}.kicad_pcb")).unwrap()).unwrap());
             let b = read_board(&String::from_utf8(run.read(&format!("{board}.kicad_pcb")).unwrap()).unwrap());
+            // The pin saves the refilled board in its own format (20261031), and the reader reads it with no fact.
+            assert_eq!((a.facts.as_slice(), b.version, b.facts.as_slice()), (&[][..], 20261031, &[][..]), "{board}/{arm}");
             let fp = |k: &pcbc_kicad::KicadBoard| -> BTreeMap<String, String> {
                 k.footprints.iter().map(|f| (f.uuid.clone().unwrap_or_default(), format!("{:?} {:?} {:?}", f.at, f.angle, f.pads.iter().map(|p| (&p.geom, p.board_at, &p.net)).collect::<Vec<_>>()))).collect()
             };

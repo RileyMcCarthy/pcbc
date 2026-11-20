@@ -216,10 +216,6 @@ fn area_inside(region: &Polygon, island: &Polygon, holes: &[Shape]) -> f64 {
     n as f64 * (mm(cell) * mm(cell))
 }
 
-/// How far a drawn `pcbc Under <REF>` rule area may stand off its region at the part's pose and still count as KiCad
-/// checking the region (§34.4.2): owner preference, a drawing tolerance well under any copper feature.
-pub const AREA_TOLERANCE_MM: f64 = 0.05;
-
 /// The name of the rule area that carries an `Under` region into KiCad's DRC.
 pub fn area_name(reference: &str) -> String {
     format!("pcbc Under {reference}")
@@ -250,12 +246,23 @@ pub struct Area {
     pub off: Option<String>,
 }
 
-/// The farthest any corner of one list stands from the nearest corner of the other, both ways, mm.
-fn corner_distance(a: &[(f64, f64)], b: &[(f64, f64)]) -> f64 {
-    let one_way = |p: &[(f64, f64)], q: &[(f64, f64)]| {
-        p.iter().map(|&(x, y)| q.iter().map(|&(u, v)| (x - u).hypot(y - v)).fold(f64::INFINITY, f64::min)).fold(0.0, f64::max)
+/// The farthest any corner of one list stands from the nearest corner of the other, both ways, mm (what the fact says
+/// of an area that is not the region).
+fn corner_distance(a: &[(Nm, Nm)], b: &[(Nm, Nm)]) -> f64 {
+    let one_way = |p: &[(Nm, Nm)], q: &[(Nm, Nm)]| {
+        p.iter().map(|&(x, y)| q.iter().map(|&(u, v)| mm(x - u).hypot(mm(y - v))).fold(f64::INFINITY, f64::min)).fold(0.0, f64::max)
     };
     one_way(a, b).max(one_way(b, a))
+}
+
+/// The same corners, whatever the corner a ring starts at and whichever way it runs.
+fn same_corners(a: &[(Nm, Nm)], b: &[(Nm, Nm)]) -> bool {
+    let sorted = |v: &[(Nm, Nm)]| {
+        let mut v = v.to_vec();
+        v.sort_unstable();
+        v
+    };
+    sorted(a) == sorted(b)
 }
 
 /// Every `Under` KiCad can hold as a rule area, and whether the board's area named for it holds it.
@@ -266,7 +273,7 @@ pub fn areas(design: &Design, k: &KicadBoard) -> Vec<Area> {
         let ReqBody::Under { layers, .. } = &r.body else { continue };
         let layers: Vec<String> = layers.clone().unwrap_or_else(|| k.copper.clone());
         let name = area_name(reference);
-        let Some(expected) = board_corners(k, reference, region).map(|c| c.iter().map(|&(x, y)| (mm(x), mm(y))).collect::<Vec<_>>()) else {
+        let Some(expected) = board_corners(k, reference, region) else {
             out.push(Area { req: r.id.clone(), reference: reference.into(), corners: None, layers, off: Some(format!("{reference} is not on {}", k.file)) });
             continue;
         };
@@ -275,7 +282,7 @@ pub fn areas(design: &Design, k: &KicadBoard) -> Vec<Area> {
             [] => Some(format!("{} has no rule area named {name:?}", k.file)),
             [z] => {
                 let ra = z.rule_area.as_ref().expect("a rule area");
-                let drawn: Vec<(f64, f64)> = z.outline.first().map(|o| o.iter().map(|&(x, y)| (mm(x), mm(y))).collect()).unwrap_or_default();
+                let drawn: Vec<(Nm, Nm)> = z.outline.first().cloned().unwrap_or_default();
                 let on = k.copper_of(&z.layers);
                 let missing: Vec<&String> = layers.iter().filter(|l| !on.contains(l)).collect();
                 let keeps: Vec<&str> = [("tracks", ra.tracks), ("vias", ra.vias), ("pads", ra.pads), ("copperpour", ra.copperpour)]
@@ -283,9 +290,13 @@ pub fn areas(design: &Design, k: &KicadBoard) -> Vec<Area> {
                     .filter(|(_, k)| !k)
                     .map(|(w, _)| w)
                     .collect();
-                let d = corner_distance(&drawn, &expected);
-                if z.outline.len() != 1 || drawn.len() != expected.len() || d > AREA_TOLERANCE_MM {
-                    Some(format!("the rule area {name:?} stands {d:.3} mm off the region at {reference}'s pose ({} corners drawn, {} in the region; at most {AREA_TOLERANCE_MM} mm)", drawn.len(), expected.len()))
+                if z.outline.len() != 1 || !same_corners(&drawn, &expected) {
+                    Some(format!(
+                        "the rule area {name:?} is not the region at {reference}'s pose: {} corners drawn against the region's {}, the farthest {:.6} mm off (KiCad holds the region only when the area's corners are its corners, on KiCad's integer nanometres)",
+                        drawn.len(),
+                        expected.len(),
+                        corner_distance(&drawn, &expected)
+                    ))
                 } else if !missing.is_empty() {
                     Some(format!("the rule area {name:?} is not on {}", missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")))
                 } else if !keeps.is_empty() {
@@ -296,7 +307,7 @@ pub fn areas(design: &Design, k: &KicadBoard) -> Vec<Area> {
             }
             many => Some(format!("{} has {} rule areas named {name:?}", k.file, many.len())),
         };
-        out.push(Area { req: r.id.clone(), reference: reference.into(), corners: Some(expected), layers, off });
+        out.push(Area { req: r.id.clone(), reference: reference.into(), corners: Some(expected.iter().map(|&(x, y)| (mm(x), mm(y))).collect()), layers, off });
     }
     out
 }

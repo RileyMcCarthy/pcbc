@@ -213,31 +213,63 @@ fn shown(v: Option<&Value>) -> String {
     }
 }
 
-/// One of the owner's own net classes and its clearance: what a compiled clearance rule must not lower.
+/// One of the owner's own net classes as KiCad's DRC holds a net to it: what a compiled clearance rule must not lower.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OwnerClass {
     pub name: String,
     pub clearance_mm: f64,
+    /// Its differential pair gap, where it is under the clearance: KiCad then holds the two nets of a coupled pair of
+    /// the class to the gap, not the clearance (`drc_engine.cpp` on the pin, "A narrower diffpair gap overrides the
+    /// netclass min clearance").
+    pub pair_gap_mm: Option<f64>,
+    /// KiCad's priority: of the classes a net takes, the least priority that states a clearance governs it, a tie by
+    /// name (`NET_SETTINGS::makeEffectiveNetclass`).
+    pub priority: i64,
 }
 
 /// The owner's classes in a project's text that state a clearance (every class but pcbc's), `Default` at the pin's own
-/// when the project states none; nothing when the text is no project.
+/// when the project states none; nothing when the text is no project. A class written without a priority takes the one
+/// KiCad's schema migration gives it: `Default` the greatest, every other its place among the others.
 pub fn owner_classes(text: &str) -> Vec<OwnerClass> {
     let Ok(p) = Project::parse(text) else { return Vec::new() };
     let classes = p.get("/net_settings/classes").and_then(Value::as_array).cloned().unwrap_or_default();
-    let mut out: Vec<OwnerClass> = classes
-        .iter()
-        .filter_map(|c| {
-            let name = c.get("name").and_then(Value::as_str)?;
-            let clearance_mm = c.get("clearance").and_then(Value::as_f64)?;
-            (!name.starts_with(CLASS_PREFIX)).then(|| OwnerClass { name: name.to_string(), clearance_mm })
-        })
-        .collect();
+    let class = |c: &Value, place: i64| -> Option<OwnerClass> {
+        let name = c.get("name").and_then(Value::as_str)?;
+        let clearance_mm = c.get("clearance").and_then(Value::as_f64)?;
+        let priority = c.get("priority").and_then(Value::as_i64).unwrap_or(if name == "Default" { i64::from(i32::MAX) } else { place });
+        let pair_gap_mm = c.get("diff_pair_gap").and_then(Value::as_f64).filter(|g| *g < clearance_mm);
+        Some(OwnerClass { name: name.to_string(), clearance_mm, pair_gap_mm, priority })
+    };
+    let mut place = 0;
+    let mut out = Vec::new();
+    for c in &classes {
+        let name = c.get("name").and_then(Value::as_str).unwrap_or_default();
+        if name.starts_with(CLASS_PREFIX) {
+            continue;
+        }
+        if let Some(oc) = class(c, place) {
+            out.push(oc);
+        }
+        if name != "Default" {
+            place += 1;
+        }
+    }
     if !out.iter().any(|c| c.name == "Default") {
-        let d = kicad_default_class();
-        out.push(OwnerClass { name: "Default".into(), clearance_mm: d["clearance"].as_f64().expect("the pin's Default states a clearance") });
+        out.extend(class(&Value::Object(kicad_default_class()), 0));
     }
     out
+}
+
+/// The owner's board minimum clearance where he holds it above the fab profile's floor (the pin's default where the
+/// project states none): his own number, which a compiled rule must not lower (KiCad's custom rule replaces the board
+/// minimum, measured on the pin, §34.5). At or under the floor it is none: compile raises a laxer one to the floor,
+/// and the block states the floor itself. None too when the text is no project or the design has no fab profile.
+pub fn owner_minimum(text: &str, design: &Design) -> Option<f64> {
+    let floor = design.board.as_ref()?.fab.limits.clearance_min.value;
+    let p = Project::parse(text).ok()?;
+    let pointer = "/board/design_settings/rules/min_clearance";
+    let held = p.get(pointer).or_else(|| pin_default().get(pointer)).and_then(Value::as_f64)?;
+    (held > floor && !same(&mm(held), &mm(floor))).then_some(held)
 }
 
 /// The prefix of every class pcbc writes into the owner's project.
@@ -431,6 +463,26 @@ mod tests {
     fn the_default_class_is_kicads() {
         assert_eq!(kicad_default_class()["name"], "Default");
         assert_eq!(kicad_default_class()["priority"], 2147483647);
+    }
+
+    /// The owner's classes as KiCad holds nets to them: pcbc's own left out; a priority written is his, one not written
+    /// the schema migration's (`Default` the greatest, every other its place among the others); a pair gap only where it
+    /// is under the clearance. Known answers by hand.
+    #[test]
+    fn the_owners_classes_are_read_as_kicad_holds_them() {
+        let text = r#"{ "net_settings": { "classes": [
+            { "name": "Default", "clearance": 0.2, "diff_pair_gap": 0.25 },
+            { "name": "Power", "clearance": 0.3 },
+            { "name": "pcbc:SW", "priority": -1, "track_width": 1.0 },
+            { "name": "USB", "clearance": 0.155, "diff_pair_gap": 0.127 }
+        ] } }"#;
+        let c = owner_classes(text);
+        assert_eq!(
+            c.iter().map(|c| (c.name.as_str(), c.clearance_mm, c.pair_gap_mm, c.priority)).collect::<Vec<_>>(),
+            [("Default", 0.2, None, i64::from(i32::MAX)), ("Power", 0.3, None, 0), ("USB", 0.155, Some(0.127), 1)]
+        );
+        let written = owner_classes(r#"{ "net_settings": { "classes": [ { "name": "USB", "priority": 7, "clearance": 0.155 } ] } }"#);
+        assert_eq!((written[0].priority, written[1].name.as_str()), (7, "Default"), "the pin's Default when the project states none");
     }
 
     #[test]

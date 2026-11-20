@@ -52,6 +52,11 @@ pub fn copper_to_pad(v: Nm, source: &str) -> Rule {
     rule("copper_to_pad".into(), format!("clearance (min {})", mmn(v)), None, format!("{WITH_A_PAD} && {NOT_TWO_PADS}"), source.into())
 }
 
+/// Copper to copper, no pad on either side, at the fab's floor.
+pub fn copper_to_copper(v: Nm, source: &str) -> Rule {
+    rule("copper_to_copper".into(), format!("clearance (min {})", mmn(v)), None, NO_PAD.into(), source.into())
+}
+
 /// The clearance between nets of `a` and nets of `b` (KiCad's names; one set for a class with itself) on `side`
 /// (`outer`, `inner`, or None for every layer): `pads` false for copper and copper, true for copper and a pad.
 pub fn clearance(name: &str, a: &[String], b: &[String], v: Nm, side: Option<&str>, pads: bool, source: &str) -> Rule {

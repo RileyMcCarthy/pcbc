@@ -516,7 +516,9 @@ struct Wrote {
 const RULES_LAST: &str = ".pcbc/rules.last";
 
 /// pcbc's namespace written into the owner's project (§34.5): the `.kicad_dru` block, last in the file and every byte
-/// outside it kept (a block changed outside pcbc since the last write is `rules.block_changed`, and rewritten); the
+/// outside it kept, compiled so that it lowers none of his classes and rules (`pcbc_verify::rules::Owner`; a block
+/// changed outside pcbc since the last write is `rules.block_changed`, and rewritten; a block with no end line is
+/// `rules.block_open`, and the file is not written); the
 /// `pcbc:*` classes and patterns, and each fab minimum and DRC severity the project holds laxer, in the `.kicad_pro`,
 /// unless KiCad has the project open (`project.open_in_kicad`: its next settings save would revert them); and
 /// `.pcbc/compile/limits.md`. Each file is written only when it changes, whole, the one it replaces kept under
@@ -528,13 +530,23 @@ fn rules_into(p: &KicadProject, spec: &pcbc_verify::Spec) -> Result<Wrote, Box<F
     }
     let board = p.board()?;
     let k = pcbc_kicad::pcb::read(&board.text(), &board.name)?;
-    let owner = pcbc_verify::project::owner_classes(&String::from_utf8_lossy(&p.pro.bytes));
+    let pro_text = String::from_utf8_lossy(&p.pro.bytes).into_owned();
+    let (pro, writes) = pcbc_verify::project::namespace(&pro_text, &spec.design, &spec.numbers)
+        .map_err(|e| Box::new(Fact::error("kicad.malformed", format!("{}: {e}", p.pro.name))))?;
+    let locks = pcbc_ext::project::kicad_locks(&p.dir, &p.stem);
+    let write_pro = !writes.is_empty() && locks.is_empty();
+    let dru_name = format!("{}.kicad_dru", p.stem);
+    let old_dru = p.dru.as_ref().map(|d| String::from_utf8_lossy(&d.bytes).into_owned());
+    let owner = pcbc_verify::rules::Owner::of(&pro_text, old_dru.as_deref(), &spec.design);
     let rules = pcbc_verify::rules::compiled(spec, &k, pcbc_verify::rules::RulesFor::Project(&owner));
     let block = pcbc_verify::rules::block(&rules);
     let sha = block[pcbc_verify::rules::BEGIN.len()..pcbc_verify::rules::BEGIN.len() + 12].to_string();
-    let dru_name = format!("{}.kicad_dru", p.stem);
-    let old_dru = p.dru.as_ref().map(|d| String::from_utf8_lossy(&d.bytes).into_owned());
-    let last = std::fs::read_to_string(p.dir.join(RULES_LAST)).ok().map(|s| s.trim().to_string());
+    let last_path = p.dir.join(RULES_LAST);
+    let last = match std::fs::read_to_string(&last_path) {
+        Ok(s) => Some(s.trim().to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(Box::new(Fact::error("load.read", format!("{}: {e}; without compile's record of its last write a block written back over it cannot be told", last_path.display())))),
+    };
     let mut wrote = Wrote { canary: rules.first().map(|r| r.name.clone()), ..Wrote::default() };
     let state = match old_dru.as_deref().map(|t| pcbc_verify::rules::state(t, last.as_deref())) {
         None | Some(pcbc_verify::rules::BlockState::Absent) => "absent",
@@ -543,40 +555,51 @@ fn rules_into(p: &KicadProject, spec: &pcbc_verify::Spec) -> Result<Wrote, Box<F
             wrote.facts.push(Fact::warning("rules.block_changed", format!("{dru_name}'s pcbc block changed outside pcbc: {why}; compile wrote it again")).items([dru_name.clone()]));
             "changed"
         }
+        Some(pcbc_verify::rules::BlockState::Open) => {
+            wrote.facts.push(
+                Fact::error(
+                    "rules.block_open",
+                    format!(
+                        "{dru_name} has a `{}<sha>` line and no `{}` line after it, so where pcbc's block ends is not known; compile left {dru_name} as it is, since writing it would delete every rule of the owner's after the begin line",
+                        pcbc_verify::rules::BEGIN,
+                        pcbc_verify::rules::END
+                    ),
+                )
+                .items([dru_name.clone()]),
+            );
+            "open"
+        }
     };
     wrote.block = Some(serde_json::json!({ "sha": sha, "was": state }));
     wrote.outside = old_dru.as_deref().map(pcbc_verify::rules::outside).unwrap_or_default();
     let dru = pcbc_verify::rules::into_file(old_dru.as_deref(), &block);
-    let (pro, writes) = pcbc_verify::project::namespace(&String::from_utf8_lossy(&p.pro.bytes), &spec.design, &spec.numbers)
-        .map_err(|e| Box::new(Fact::error("kicad.malformed", format!("{}: {e}", p.pro.name))))?;
-    let locks = pcbc_ext::project::kicad_locks(&p.dir, &p.stem);
     let limits = pcbc_verify::limits::markdown(spec);
     let mut files: Vec<(&str, &[u8])> = Vec::new();
-    if old_dru.as_deref() != Some(dru.as_str()) {
+    if let Some(dru) = dru.as_deref().filter(|d| old_dru.as_deref() != Some(*d)) {
         files.push((dru_name.as_str(), dru.as_bytes()));
     }
-    if !writes.is_empty() {
-        if locks.is_empty() {
-            files.push((p.pro.name.as_str(), pro.as_bytes()));
-        } else {
-            wrote.facts.push(
-                Fact::warning(
-                    "project.open_in_kicad",
-                    format!(
-                        "KiCad holds {} (the project is open in KiCad), so {} was not written, since KiCad's next settings save would revert it; the writes not made: {}",
-                        locks.join(", "),
-                        p.pro.name,
-                        writes.iter().map(|w| w.key.as_str()).collect::<Vec<_>>().join(", ")
-                    ),
-                )
-                .items(locks.clone()),
-            );
-        }
+    if write_pro {
+        files.push((p.pro.name.as_str(), pro.as_bytes()));
+    } else if !writes.is_empty() {
+        wrote.facts.push(
+            Fact::warning(
+                "project.open_in_kicad",
+                format!(
+                    "KiCad holds {} (the project is open in KiCad), so {} was not written, since KiCad's next settings save would revert it; the writes not made: {}",
+                    locks.join(", "),
+                    p.pro.name,
+                    writes.iter().map(|w| w.key.as_str()).collect::<Vec<_>>().join(", ")
+                ),
+            )
+            .items(locks.clone()),
+        );
     }
     files.push((".pcbc/compile/limits.md", limits.as_bytes()));
     wrote.project_writes = writes;
     wrote.paths = pcbc_ext::record::replace_whole(&p.dir, "compile", &files)?.iter().map(|w| w.display().to_string()).collect();
-    let own = pcbc_ext::record::own_dir(&p.dir).map_err(|e| Box::new(Fact::error("stage.write", format!("{}: {e}", p.dir.join(".pcbc").display()))))?;
-    std::fs::write(own.join("rules.last"), format!("{sha}\n")).map_err(|e| Box::new(Fact::error("stage.write", format!("{}: {e}", own.join("rules.last").display()))))?;
+    if dru.is_some() {
+        let own = pcbc_ext::record::own_dir(&p.dir).map_err(|e| Box::new(Fact::error("stage.write", format!("{}: {e}", p.dir.join(".pcbc").display()))))?;
+        std::fs::write(own.join("rules.last"), format!("{sha}\n")).map_err(|e| Box::new(Fact::error("stage.write", format!("{}: {e}", own.join("rules.last").display()))))?;
+    }
     Ok(wrote)
 }

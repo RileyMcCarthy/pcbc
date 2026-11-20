@@ -13,8 +13,10 @@
 //! The rules live in one delimited block of the project's `.kicad_dru` (§34.5): `# pcbc begin <sha12>` … `# pcbc end`,
 //! last in the file, `<sha12>` the first 12 hex digits of the sha-256 of the text between the two lines. Every byte
 //! outside the block is the owner's and is kept. Two variants: `RulesFor::Project` needs no group and is what
-//! `pcbc compile --write-rules` writes into the project; `RulesFor::Run` adds the group rules for the groups the run
-//! copy holds, whose `.kicad_dru` is `(version 1)` and the block alone.
+//! `pcbc compile --write-rules` writes into the project, each rule followed by what keeps it from lowering anything
+//! the owner's project holds (`Owner`: his classes, his board minimum, his own rules), with the fab's copper floor as a
+//! rule of its own; `RulesFor::Run` adds the group rules for the groups the run copy holds, whose `.kicad_dru` is
+//! `(version 1)` and the block alone, and whose classes and minimums are pcbc's.
 
 use crate::canary::Canary;
 use crate::full::Spec;
@@ -27,46 +29,257 @@ use std::collections::BTreeSet;
 /// Which rules file.
 #[derive(Clone, Copy, Debug)]
 pub enum RulesFor<'a> {
-    /// The rules that need no group, for the owner's project with its own net classes (`project::owner_classes`).
-    Project(&'a [crate::project::OwnerClass]),
-    /// The Project rules and the rules on the run copy's groups (their names). The run copy states every class whole,
-    /// so no owner class stands in it.
+    /// The rules that need no group, for the owner's project with what it holds of its own (`Owner`).
+    Project(&'a Owner),
+    /// The Project rules and the rules on the run copy's groups (their names). The run copy states every class, every
+    /// minimum and every rule whole, so nothing of the owner's stands in it.
     Run(&'a BTreeSet<String>),
 }
 
-/// A `clearance` rule in the owner's project, with what keeps it from lowering his own classes. KiCad holds two items
-/// to the larger of their classes' clearances, but a custom rule that matches them replaces that number, lower or
-/// higher (measured on the pin, §34.5: a rule at 0.13 mm left a 0.14 mm gap unflagged on a net whose class asks
-/// 0.15 mm). So after the rule comes one rule for each of his classes that asks more, in ascending order, holding the
-/// items of that class (`hasNetclass`, which reads every class a net takes, measured on the pin) at his number: the last
-/// matching rule wins, so each item is held to the larger of the physics and his class. A rule of 0 mm, which only
-/// relaxes, is not written into his project. Leaving his items out of the rule instead would let a laxer rule of his
-/// own govern them (measured: c3_usb limits-r1's J1 pads at 0.1 mm passed).
-fn with_owner_classes(r: Rule, owner: &[crate::project::OwnerClass]) -> Vec<Rule> {
-    let Some(min) = r.constraint.strip_prefix("clearance (min ").and_then(|t| t.strip_suffix("mm)")).and_then(|t| t.parse::<f64>().ok()) else {
-        return vec![r];
-    };
-    if min <= 0.0 {
+/// What the owner's project holds that a compiled rule must not lower (§34.5): his net classes' clearances, his board
+/// minimum clearance where he set it above the fab's floor, and his own rules outside the block.
+#[derive(Clone, Debug, Default)]
+pub struct Owner {
+    pub classes: Vec<crate::project::OwnerClass>,
+    /// `crate::project::owner_minimum`.
+    pub minimum: Option<f64>,
+    pub rules: Vec<OwnerRule>,
+}
+
+impl Owner {
+    /// What a project holds: its `.kicad_pro`'s text and its `.kicad_dru`'s (None: it has none), for `design`'s fab.
+    pub fn of(pro: &str, dru: Option<&str>, design: &pcbc_model::Design) -> Owner {
+        Owner {
+            classes: crate::project::owner_classes(pro),
+            minimum: crate::project::owner_minimum(pro, design),
+            rules: dru.map(owner_rules).unwrap_or_default(),
+        }
+    }
+}
+
+/// One constraint of a rule the owner wrote outside the block, as KiCad reads it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwnerRule {
+    pub name: String,
+    /// The constraint's keyword (`clearance`, `edge_clearance`, …).
+    pub keyword: String,
+    /// The constraint as he wrote it, its numbers in their exact decimals (`clearance (min 0.6mm)`).
+    pub constraint: String,
+    /// Its `(min …)` in mm: KiCad reads a length in mm, mil or in and refuses the file for any other unit or none
+    /// (measured on the pin, §34.5). None when it states no minimum.
+    pub min_mm: Option<f64>,
+    /// `(layer …)`: None for every layer.
+    pub layer: Option<String>,
+    /// The condition as KiCad's expression parser reads it; empty for every item.
+    pub condition: String,
+    /// `(severity …)`: None for KiCad's default, an error.
+    pub severity: Option<String>,
+}
+
+impl OwnerRule {
+    /// A violation of it is an error, KiCad's default.
+    fn is_error(&self) -> bool {
+        self.severity.as_deref().is_none_or(|s| s == "error")
+    }
+}
+
+/// A length of a rule in mm: KiCad's three units (measured on the pin: `600um`, `600000nm`, `0.06cm` and a bare `0.6`
+/// each fail the file).
+fn length_mm(s: &str) -> Option<f64> {
+    let (v, per) = [("mm", 1.0), ("mil", 0.0254), ("in", 25.4)].into_iter().find_map(|(u, f)| s.strip_suffix(u).map(|v| (v, f)))?;
+    Dec::parse(v).ok().map(|d| d.to_string().parse::<f64>().unwrap_or(f64::NAN) * per).filter(|x| x.is_finite())
+}
+
+/// The owner's rules in a rules file: every constraint of every rule outside the block, in file order. Text that is not
+/// rules (KiCad then drops the whole file, which the canary's absence reports) holds none pcbc can read.
+pub fn owner_rules(text: &str) -> Vec<OwnerRule> {
+    // KiCad's reader keeps a backslash before a character it gives no escape meaning, so a condition's `\'` reaches
+    // its expression parser as written; pcbc's s-expression reader drops that backslash. The pair is held aside while
+    // the text is read and put back in the condition.
+    const HELD: &str = "\u{E000}";
+    let owner = split(text).owner();
+    let body: String = owner.lines().filter(|l| !l.trim_start().starts_with('#')).collect::<Vec<_>>().join("\n").replace("\\'", HELD);
+    let Ok(tree) = pcbc_kicad::parse(&format!("(rules\n{body}\n)")) else { return Vec::new() };
+    let mut out = Vec::new();
+    for r in tree.children("rule") {
+        let text = |head: &str| r.child(head).and_then(|c| c.arg(0)).map(|t| t.replace(HELD, "\\'"));
+        for c in r.children("constraint") {
+            let items = &c.items()[1..];
+            out.push(OwnerRule {
+                name: r.arg(0).unwrap_or_default().replace(HELD, "\\'"),
+                keyword: c.arg(0).unwrap_or_default().to_string(),
+                constraint: items.iter().map(flat).collect::<Vec<_>>().join(" "),
+                min_mm: c.child("min").and_then(|m| m.arg(0)).and_then(length_mm),
+                layer: text("layer"),
+                condition: text("condition").unwrap_or_default(),
+                severity: text("severity"),
+            });
+        }
+    }
+    out
+}
+
+/// A condition with its items `A` and `B` swapped: `A.` and `B.` outside a quoted literal exchanged.
+fn swapped(c: &str) -> String {
+    let chars: Vec<char> = c.chars().collect();
+    let mut out = String::with_capacity(c.len());
+    let mut literal = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        if literal {
+            out.push(ch);
+            if ch == '\\' {
+                if let Some(&next) = chars.get(i + 1) {
+                    out.push(next);
+                    i += 1;
+                }
+            } else if ch == '\'' {
+                literal = false;
+            }
+        } else if (ch == 'A' || ch == 'B') && chars.get(i + 1) == Some(&'.') && (i == 0 || !(chars[i - 1].is_alphanumeric() || chars[i - 1] == '_' || chars[i - 1] == '.')) {
+            out.push(if ch == 'A' { 'B' } else { 'A' });
+        } else {
+            literal = ch == '\'';
+            out.push(ch);
+        }
+        i += 1;
+    }
+    out
+}
+
+/// A condition as KiCad matches a rule on two items: either way round (measured on the pin, §34.5:
+/// `A.NetName == 'VIN' && B.NetName == 'GND'` and its swap flag the same 21 pairs). A conjunction of two conditions
+/// matches both only when each is stated both ways.
+fn either_way(c: &str) -> String {
+    let s = swapped(c);
+    if s == c {
+        format!("({c})")
+    } else {
+        format!("(({c}) || ({s}))")
+    }
+}
+
+/// The terms that hold where none of `rules` matches; None when one matches every item (it has no condition). A rule on
+/// one layer is left out: KiCad's layer clause is no expression term, so where it governs is not stated, and the rule
+/// restated after it holds there too (never lower than his, perhaps above).
+fn where_none(rules: &[&OwnerRule]) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    for o in rules.iter().filter(|o| o.layer.is_none()) {
+        if o.condition.is_empty() {
+            return None;
+        }
+        out.push(format!("!{}", either_way(&o.condition)));
+    }
+    Some(out)
+}
+
+/// What the owner's project holds two items to where no rule matches them, as KiCad's implicit rules state it (the pin's
+/// `DRC_ENGINE::loadImplicitRules`): each (clearance, what, the terms on the items it holds), ascending, so that among
+/// those matching a pair the last, the greatest, is KiCad's. His board minimum holds every item. A class holds the items
+/// of the nets it governs: a net takes every class its patterns and assignments give it (KiCad's `hasNetclass`), and of
+/// those the one of least priority that states a clearance governs it, so no class of less priority holds the net. A
+/// class whose differential pair gap is under its clearance holds a coupled pair of its nets at the gap.
+fn held_by_project(owner: &Owner) -> Vec<(f64, String, Vec<String>)> {
+    let quoted = |n: &str| n.replace('\\', "\\\\").replace('\'', "\\'");
+    let mut by_priority: Vec<&crate::project::OwnerClass> = owner.classes.iter().collect();
+    by_priority.sort_by(|a, b| a.priority.cmp(&b.priority).then_with(|| a.name.cmp(&b.name)));
+    let mut out: Vec<(f64, String, Vec<String>)> = owner.minimum.into_iter().map(|m| (m, "board minimum clearance".to_string(), Vec::new())).collect();
+    for (i, c) in by_priority.iter().enumerate() {
+        let governs = |side: &str| {
+            let mut t = vec![format!("{side}.hasNetclass('{}')", quoted(&c.name))];
+            t.extend(by_priority[..i].iter().map(|b| format!("!{side}.hasNetclass('{}')", quoted(&b.name))));
+            t.join(" && ")
+        };
+        let held = format!("(({}) || ({}))", governs("A"), governs("B"));
+        match c.pair_gap_mm {
+            None => out.push((c.clearance_mm, format!("net class {}", c.name), vec![held])),
+            Some(gap) => {
+                out.push((c.clearance_mm, format!("net class {}", c.name), vec![held.clone(), "!AB.isCoupledDiffPair()".into()]));
+                out.push((gap, format!("net class {}'s differential pair gap", c.name), vec![held, "AB.isCoupledDiffPair()".into()]));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    out
+}
+
+/// The minimum of a compiled rule's constraint, mm (pcbc writes every length in mm).
+fn min_of(constraint: &str) -> Option<f64> {
+    let rest = &constraint[constraint.find("(min ")? + 5..];
+    rest[..rest.find("mm)")?].parse().ok()
+}
+
+/// A rule in the owner's project, with what keeps it from lowering what his project holds (§34.5). KiCad holds two items
+/// to the last matching rule of a constraint and, where none matches, to the larger of their classes' clearances; a
+/// rule that matches replaces both, lower or higher (measured on the pin: a rule at 0.13 mm left a 0.14 mm gap
+/// unflagged on a net whose class asks 0.15 mm, and the block's 0.127 mm pad rule unflagged 15 pad gaps under the
+/// owner's own 0.6 mm rule on VIN). So after the rule come, each matching only items the rule matches:
+///
+/// - for `clearance`, one rule per number his project holds items to that asks more (`held_by_project`: his board
+///   minimum, which a rule replaces too, measured; his classes, each on the nets it governs; a class's pair gap), in
+///   ascending order, each only where no rule of his of the constraint matches;
+/// - one rule per rule of his of the constraint that asks more and is an error, in his order, holding the items it
+///   matches at his constraint where no later rule of his of the constraint matches.
+///
+/// The last matching rule wins, so each item is held to the larger of the physics and what his project held it to. A
+/// rule of his at warning or ignore is not restated: KiCad takes one rule per pair, and the physics' error comes first.
+/// A clearance of 0 mm, which only relaxes, is not written into his project.
+fn with_owner(r: Rule, owner: &Owner) -> Vec<Rule> {
+    let keyword = r.constraint.split_whitespace().next().unwrap_or_default().to_string();
+    let Some(min) = min_of(&r.constraint) else { return vec![r] };
+    if keyword == "clearance" && min <= 0.0 {
         return Vec::new();
     }
-    let mut stricter: Vec<&crate::project::OwnerClass> = owner.iter().filter(|c| c.clearance_mm > min + 1e-9).collect();
-    stricter.sort_by(|a, b| a.clearance_mm.total_cmp(&b.clearance_mm).then_with(|| a.name.cmp(&b.name)));
-    let mut out = Vec::new();
-    for c in stricter {
-        let n = c.name.replace('\\', "\\\\").replace('\'', "\\'");
-        let theirs = format!("(A.hasNetclass('{n}') || B.hasNetclass('{n}'))");
-        let condition = if r.condition.is_empty() { theirs } else { format!("{} && {theirs}", r.condition) };
-        let base = r.name.split_once(':').map_or(r.name.as_str(), |(w, _)| w);
+    let his: Vec<&OwnerRule> = owner.rules.iter().filter(|o| o.keyword == keyword).collect();
+    let base = r.name.split_once(':').map_or(r.name.as_str(), |(w, _)| w).to_string();
+    let within = |terms: Vec<String>| -> String {
+        let mut all = if r.condition.is_empty() { Vec::new() } else { vec![format!("({})", r.condition)] };
+        all.extend(terms);
+        all.join(" && ")
+    };
+    let mut out = vec![r.clone()];
+    if keyword == "clearance" {
+        if let Some(none) = where_none(&his) {
+            for (mm, what, mut terms) in held_by_project(owner).into_iter().filter(|(mm, _, _)| *mm > min + 1e-9) {
+                terms.extend(none.iter().cloned());
+                out.push(Rule {
+                    name: format!("{base} in the owner's {what}: clearance>={mm}mm [the owner's {what}, which this rule would otherwise lower]"),
+                    constraint: format!("clearance (min {mm}mm)"),
+                    layer: r.layer.clone(),
+                    condition: within(terms),
+                    source: format!("the owner's {what}"),
+                    severity: None,
+                });
+            }
+        }
+    }
+    for (i, o) in his.iter().enumerate() {
+        if !o.is_error() || o.min_mm.is_none_or(|m| m <= min + 1e-9) {
+            continue;
+        }
+        let Some(none) = where_none(&his[i + 1..]) else { continue };
+        let mut terms = Vec::new();
+        if !o.condition.is_empty() {
+            terms.push(either_way(&o.condition));
+        }
+        terms.extend(none);
         out.push(Rule {
-            name: format!("{base} in the owner's class {}: clearance>={}mm [the owner's net class {}, which this rule would otherwise lower]", c.name, c.clearance_mm, c.name),
-            constraint: format!("clearance (min {}mm)", c.clearance_mm),
-            condition,
-            source: format!("the owner's net class {}", c.name),
-            ..r.clone()
+            name: format!("{base} in the owner's rule {}: {} [the owner's rule {}, which this rule would otherwise lower]", o.name, constraint_words(&o.constraint), o.name),
+            constraint: o.constraint.clone(),
+            layer: r.layer.clone().or_else(|| o.layer.clone()),
+            condition: within(terms),
+            source: format!("the owner's rule {}", o.name),
+            severity: None,
         });
     }
-    out.insert(0, r);
     out
+}
+
+/// Rules as the owner's project takes them: each followed by what keeps it from lowering his classes, his board
+/// minimum and his rules (`with_owner`), in order.
+pub fn for_owner(rules: Vec<Rule>, owner: &Owner) -> Vec<Rule> {
+    rules.into_iter().flat_map(|r| with_owner(r, owner)).collect()
 }
 
 /// A constraint as a name states it: its keyword, then each `(min X)` as `>=X` and `(max X)` as `<=X`; an assertion's
@@ -117,6 +330,11 @@ pub fn compiled(spec: &Spec, k: &KicadBoard, which: RulesFor<'_>) -> Vec<Rule> {
     let n = &spec.numbers;
     let f = &n.fab;
     out.push(named(&format!("{fab} pad to track"), dru::copper_to_pad(f.pad_track, &f.source("pad_track"))));
+    // In the owner's project neither the board minimum nor the classes are pcbc's, and a rule of his replaces both
+    // (measured on the pin, §34.5), so the block states the fab's copper floor itself; the run copy states both.
+    if let RulesFor::Project(_) = which {
+        out.push(named(&format!("{fab} copper to copper"), dru::copper_to_copper(f.clearance_min, &f.source("clearance_min"))));
+    }
     let multi = n.copper.len() > 2;
     for (a, b, inner, outer) in n.class_pairs() {
         let sides: Vec<(&str, &Option<pcbc_judge::numbers::Clear>)> = if multi { vec![("outer", &outer), ("inner", &inner)] } else { vec![("outer", &outer)] };
@@ -152,7 +370,7 @@ pub fn compiled(spec: &Spec, k: &KicadBoard, which: RulesFor<'_>) -> Vec<Rule> {
             let what = r.name.clone();
             named(&what, r)
         })),
-        RulesFor::Project(owner) => out = out.into_iter().flat_map(|r| with_owner_classes(r, owner)).collect(),
+        RulesFor::Project(owner) => out = for_owner(out, owner),
     }
     out
 }
@@ -221,14 +439,28 @@ pub fn run_file(rules: &[Rule]) -> String {
     format!("(version 1)\n{}", block(rules))
 }
 
-/// A rules file split at pcbc's block: the owner's bytes before and after it, and the block (its begin line's sha, its
-/// inner text). The block runs from the first `# pcbc begin <sha12>` line to the first `# pcbc end` line after it, or to
-/// the file's end when none follows.
+/// A rules file split at pcbc's block. The block runs from the first `# pcbc begin <sha12>` line to the first
+/// `# pcbc end` line after it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Split<'a> {
-    pub before: &'a str,
-    pub block: Option<(&'a str, &'a str)>,
-    pub after: &'a str,
+pub enum Split<'a> {
+    /// No block: the text is the owner's whole.
+    None(&'a str),
+    /// The block (its begin line's sha, its inner text) and the owner's bytes before and after it.
+    Block { before: &'a str, sha: &'a str, body: &'a str, after: &'a str },
+    /// A begin line with no end line after it: where the block ends, and so where the owner's text resumes, is not
+    /// known. The owner's bytes before it.
+    Open { before: &'a str },
+}
+
+impl Split<'_> {
+    /// The owner's text that is known: all of it but the block (only what stands before an open block).
+    pub fn owner(&self) -> String {
+        match self {
+            Split::None(t) => (*t).to_string(),
+            Split::Block { before, after, .. } => format!("{before}{after}"),
+            Split::Open { before } => (*before).to_string(),
+        }
+    }
 }
 
 /// Split a rules file at its block.
@@ -241,15 +473,15 @@ pub fn split(text: &str) -> Split<'_> {
             let mut end = 0;
             for l2 in body.split_inclusive('\n') {
                 if l2.trim_end_matches(['\n', '\r']) == END {
-                    return Split { before: &text[..at], block: Some((sha, &body[..end])), after: &body[end + l2.len()..] };
+                    return Split::Block { before: &text[..at], sha, body: &body[..end], after: &body[end + l2.len()..] };
                 }
                 end += l2.len();
             }
-            return Split { before: &text[..at], block: Some((sha, body)), after: "" };
+            return Split::Open { before: &text[..at] };
         }
         at += line.len();
     }
-    Split { before: text, block: None, after: "" }
+    Split::None(text)
 }
 
 /// What a project's block is, against its own sha and the sha compile last wrote (`.pcbc/rules.last`, None when
@@ -263,11 +495,18 @@ pub enum BlockState {
     /// Changed outside pcbc: its text is not its own sha's (a hand edit), or its sha is not the last write's (a Board
     /// Setup OK that wrote back an older block).
     Changed(String),
+    /// Its end line is gone, so its extent is not known: writing the file would take every owner rule after its begin
+    /// line with it.
+    Open,
 }
 
 /// The state of `text`'s block.
 pub fn state(text: &str, last: Option<&str>) -> BlockState {
-    let Some((sha, body)) = split(text).block else { return BlockState::Absent };
+    let (sha, body) = match split(text) {
+        Split::None(_) => return BlockState::Absent,
+        Split::Open { .. } => return BlockState::Open,
+        Split::Block { sha, body, .. } => (sha, body),
+    };
     if short(body) != sha {
         return BlockState::Changed(format!("the text inside it is not the text its begin line's sha {sha} was written for (an edit inside the block)"));
     }
@@ -278,23 +517,24 @@ pub fn state(text: &str, last: Option<&str>) -> BlockState {
 }
 
 /// The rules file with `block` in place of its own, every byte outside the old block kept and the block last; a file
-/// with no block gains it at its end, and no file is `(version 1)` and the block.
-pub fn into_file(text: Option<&str>, block: &str) -> String {
-    let Some(text) = text else { return format!("(version 1)\n{block}") };
-    let s = split(text);
-    let mut out = format!("{}{}", s.before, s.after);
+/// with no block gains it at its end, and no file is `(version 1)` and the block. None for a file whose block is open
+/// (`BlockState::Open`): its owner's bytes after the begin line are not known, so no file keeps them.
+pub fn into_file(text: Option<&str>, block: &str) -> Option<String> {
+    let Some(text) = text else { return Some(format!("(version 1)\n{block}")) };
+    let mut out = match split(text) {
+        Split::Open { .. } => return None,
+        s => s.owner(),
+    };
     if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
     }
     out.push_str(block);
-    out
+    Some(out)
 }
 
 /// The names of the rules outside the block: the owner's own, which pcbc never edits.
 pub fn outside(text: &str) -> Vec<String> {
-    let s = split(text);
-    let owner = format!("{}{}", s.before, s.after);
-    rules_of(&owner).map(|v| v.into_iter().map(|t| t.0).collect()).unwrap_or_default()
+    rules_of(&split(text).owner()).map(|v| v.into_iter().map(|t| t.0).collect()).unwrap_or_default()
 }
 
 /// One rule as drift compares it: (name, constraint, layer, condition, severity), each in a normal form.
@@ -358,7 +598,14 @@ fn show(t: &Tuple) -> String {
 /// his, and no difference (`outside` lists them).
 pub fn drift(project: Option<&str>, compiled: &[Rule], file: &str) -> Option<Fact> {
     let ours: BTreeSet<Tuple> = rules_of(&inner(compiled)).expect("pcbc's own rules parse").into_iter().collect();
-    let Some((_, body)) = project.and_then(|t| split(t).block) else {
+    let found = project.map(split);
+    if let Some(Split::Open { .. }) = found {
+        return Some(
+            Fact::warning("arbiter.rules_differ", format!("{file}'s pcbc block has a begin line and no `{END}` line after it: where the block ends is not known"))
+                .items([file.to_string()]),
+        );
+    }
+    let Some(Split::Block { body, .. }) = found else {
         return Some(
             Fact::warning(
                 "arbiter.rules_differ",
@@ -436,16 +683,16 @@ mod tests {
         let b = block(&rules);
         let body = rule_text(&rules[0]);
         assert_eq!(b, format!("# pcbc begin {}\n{body}# pcbc end\n", &sha256(body.as_bytes())[..12]));
-        assert_eq!(into_file(None, &b), format!("(version 1)\n{b}"));
+        assert_eq!(into_file(None, &b).unwrap(), format!("(version 1)\n{b}"));
         let owner = "(version 1)\n# mine\n(rule \"owner\" (constraint clearance (min 1mm)))";
-        let once = into_file(Some(owner), &b);
+        let once = into_file(Some(owner), &b).unwrap();
         assert_eq!(once, format!("{owner}\n{b}"));
         assert_eq!(state(&once, None), BlockState::Intact);
         let b2 = block(&[rule("pcbc a", "0.3mm")]);
-        assert_eq!(into_file(Some(&once), &b2), format!("{owner}\n{b2}"));
+        assert_eq!(into_file(Some(&once), &b2).unwrap(), format!("{owner}\n{b2}"));
         // A rule the owner adds after the block stays his, byte for byte, and the block moves last again.
         let after = format!("{once}(rule \"later\" (constraint clearance (min 2mm)))\n");
-        assert_eq!(into_file(Some(&after), &b2), format!("{owner}\n(rule \"later\" (constraint clearance (min 2mm)))\n{b2}"));
+        assert_eq!(into_file(Some(&after), &b2).unwrap(), format!("{owner}\n(rule \"later\" (constraint clearance (min 2mm)))\n{b2}"));
         assert_eq!(outside(&after), ["owner", "later"]);
     }
 
@@ -456,10 +703,10 @@ mod tests {
         let old = block(&[rule("pcbc a", "0.2mm")]);
         let new = block(&[rule("pcbc a", "0.3mm")]);
         let sha = |b: &str| b[BEGIN.len()..BEGIN.len() + 12].to_string();
-        let file = into_file(None, &new);
+        let file = into_file(None, &new).unwrap();
         assert_eq!(state(&file, Some(&sha(&new))), BlockState::Intact);
         assert_eq!(state(&file, None), BlockState::Intact);
-        assert!(matches!(state(&into_file(None, &old), Some(&sha(&new))), BlockState::Changed(_)));
+        assert!(matches!(state(&into_file(None, &old).unwrap(), Some(&sha(&new))), BlockState::Changed(_)));
         let edited = file.replace("0.3mm", "0.1mm");
         assert!(matches!(state(&edited, Some(&sha(&new))), BlockState::Changed(_)));
         assert!(matches!(state(&edited, None), BlockState::Changed(_)));
@@ -471,29 +718,140 @@ mod tests {
     fn drift_compares_the_block_alone() {
         let rules = [rule("pcbc a", "0.2mm")];
         let owner = "(version 1)\n(rule \"owner\" (constraint clearance (min 1mm)))\n";
-        assert!(drift(Some(&into_file(Some(owner), &block(&rules))), &rules, "x.kicad_dru").is_none());
+        assert!(drift(Some(&into_file(Some(owner), &block(&rules)).unwrap()), &rules, "x.kicad_dru").is_none());
         let f = drift(Some(owner), &rules, "x.kicad_dru").unwrap();
         assert!(f.message.contains("holds no pcbc block"), "{}", f.message);
         let more = [rule("pcbc a", "0.2mm"), rule("pcbc b", "0.5mm")];
-        let f = drift(Some(&into_file(Some(owner), &block(&rules))), &more, "x.kicad_dru").unwrap();
+        let f = drift(Some(&into_file(Some(owner), &block(&rules)).unwrap()), &more, "x.kicad_dru").unwrap();
         assert!(f.message.contains("0 only in the block") && f.message.contains("1 only compiled"), "{}", f.message);
     }
 
-    /// In the owner's project a clearance rule is followed by one rule per class of his that asks more, ascending, so
-    /// each item is held to the larger of the two; a 0 mm rule, which only relaxes, is not written; other constraints,
-    /// and a rule as strict as every class, stand as compiled.
+    fn class(name: &str, clearance_mm: f64, priority: i64) -> crate::project::OwnerClass {
+        crate::project::OwnerClass { name: name.into(), clearance_mm, pair_gap_mm: None, priority }
+    }
+
+    /// In the owner's project a clearance rule is followed by one rule per number his project holds items to that asks
+    /// more, ascending: his board minimum on every item, each class on the nets it governs (no class of less priority
+    /// taken), a class's pair gap on its coupled pairs; so each item is held to the largest of the rule and what his
+    /// project held it to. A 0 mm rule, which only relaxes, is not written; other constraints, and a rule as strict as
+    /// every class, stand as compiled. Known answers by hand.
     #[test]
     fn a_clearance_rule_never_lowers_an_owner_class() {
-        use crate::project::OwnerClass;
-        let owner = [OwnerClass { name: "Power".into(), clearance_mm: 0.2 }, OwnerClass { name: "USB".into(), clearance_mm: 0.155 }, OwnerClass { name: "Default".into(), clearance_mm: 0.1 }];
-        let r = with_owner_classes(named("x", rule("", "0.13mm")), &owner);
+        let owner = Owner { classes: vec![class("Power", 0.2, 0), class("USB", 0.155, 1), class("Default", 0.1, i64::from(i32::MAX))], minimum: None, rules: Vec::new() };
+        let r = with_owner(named("x", rule("", "0.13mm")), &owner);
         assert_eq!(r.len(), 3);
-        assert_eq!((r[1].constraint.as_str(), r[1].condition.as_str()), ("clearance (min 0.155mm)", "A.NetName == 'SW' && (A.hasNetclass('USB') || B.hasNetclass('USB'))"));
-        assert_eq!((r[2].constraint.as_str(), r[2].condition.as_str()), ("clearance (min 0.2mm)", "A.NetName == 'SW' && (A.hasNetclass('Power') || B.hasNetclass('Power'))"));
-        assert_eq!(r[2].name, "pcbc x in the owner's class Power: clearance>=0.2mm [the owner's net class Power, which this rule would otherwise lower]");
-        assert!(with_owner_classes(rule("z", "0mm"), &owner).is_empty());
-        assert_eq!(with_owner_classes(rule("y", "0.2mm"), &owner).len(), 1);
+        assert_eq!(
+            (r[1].constraint.as_str(), r[1].condition.as_str()),
+            ("clearance (min 0.155mm)", "(A.NetName == 'SW') && ((A.hasNetclass('USB') && !A.hasNetclass('Power')) || (B.hasNetclass('USB') && !B.hasNetclass('Power')))")
+        );
+        assert_eq!((r[2].constraint.as_str(), r[2].condition.as_str()), ("clearance (min 0.2mm)", "(A.NetName == 'SW') && ((A.hasNetclass('Power')) || (B.hasNetclass('Power')))"));
+        assert_eq!(r[2].name, "pcbc x in the owner's net class Power: clearance>=0.2mm [the owner's net class Power, which this rule would otherwise lower]");
+        // Default, of the greatest priority, governs only a net that takes no other class.
+        let low = with_owner(named("x", rule("", "0.05mm")), &owner);
+        assert_eq!(
+            low[1].condition,
+            "(A.NetName == 'SW') && ((A.hasNetclass('Default') && !A.hasNetclass('Power') && !A.hasNetclass('USB')) || (B.hasNetclass('Default') && !B.hasNetclass('Power') && !B.hasNetclass('USB')))"
+        );
+        let with_minimum = Owner { minimum: Some(0.18), ..owner.clone() };
+        let r = with_owner(named("x", rule("", "0.13mm")), &with_minimum);
+        assert_eq!(r.iter().map(|x| x.constraint.as_str()).collect::<Vec<_>>(), ["clearance (min 0.13mm)", "clearance (min 0.155mm)", "clearance (min 0.18mm)", "clearance (min 0.2mm)"]);
+        assert_eq!((r[2].name.as_str(), r[2].condition.as_str()), ("pcbc x in the owner's board minimum clearance: clearance>=0.18mm [the owner's board minimum clearance, which this rule would otherwise lower]", "(A.NetName == 'SW')"));
+        // A pair gap under the class's clearance holds the class's coupled pairs at the gap, the rest at the clearance.
+        let paired = Owner { classes: vec![crate::project::OwnerClass { pair_gap_mm: Some(0.127), ..class("USB", 0.155, 1) }], minimum: None, rules: Vec::new() };
+        let r = with_owner(named("x", rule("", "0.1mm")), &paired);
+        let usb = "((A.hasNetclass('USB')) || (B.hasNetclass('USB')))";
+        assert_eq!(
+            r[1..].iter().map(|x| (x.constraint.as_str(), x.condition.clone())).collect::<Vec<_>>(),
+            [
+                ("clearance (min 0.127mm)", format!("(A.NetName == 'SW') && {usb} && AB.isCoupledDiffPair()")),
+                ("clearance (min 0.155mm)", format!("(A.NetName == 'SW') && {usb} && !AB.isCoupledDiffPair()")),
+            ]
+        );
+        assert_eq!(with_owner(named("x", rule("", "0.13mm")), &paired).len(), 2, "the gap asks less than the rule");
+        assert!(with_owner(rule("z", "0mm"), &owner).is_empty());
+        assert_eq!(with_owner(rule("y", "0.2mm"), &owner).len(), 1);
         let edge = Rule { constraint: "edge_clearance (min 0.3mm)".into(), ..rule("e", "0") };
-        assert_eq!(with_owner_classes(edge.clone(), &owner), [edge]);
+        assert_eq!(with_owner(edge.clone(), &owner), [edge]);
+    }
+
+    /// The owner's own rules: each constraint read with its minimum in mm (KiCad's mm, mil and in); one of his that asks
+    /// more and is an error is restated after the compiled rule on the items both match, where no later rule of his of
+    /// that constraint matches; one that asks less, or warns, is not, but still stands in the way of his classes and
+    /// earlier rules on the items it matches; one with no condition matches every item. Known answers by hand.
+    #[test]
+    fn a_compiled_rule_never_lowers_an_owner_rule() {
+        let text = "(version 1)\n\
+            (rule \"owner VIN wide\" (constraint clearance (min 0.6mm)) (condition \"A.NetName == 'VIN' && B.Type == 'Pad'\"))\n\
+            (rule \"owner J1 pads\" (constraint clearance (min 0.1mm)) (condition \"A.Reference == 'J1'\"))\n\
+            (rule \"owner warn\" (severity warning) (constraint clearance (min 1mm)) (condition \"A.NetName == 'X'\"))\n\
+            (rule \"owner edge\" (constraint edge_clearance (min 24mil)))\n\
+            (rule \"owner top\" (layer \"F.Cu\") (constraint clearance (min 0.5in)) (condition \"A.NetName == 'Y'\"))\n";
+        let rules = owner_rules(text);
+        assert_eq!(rules.iter().map(|o| (o.name.as_str(), o.keyword.as_str(), o.min_mm)).collect::<Vec<_>>(), [
+            ("owner VIN wide", "clearance", Some(0.6)),
+            ("owner J1 pads", "clearance", Some(0.1)),
+            ("owner warn", "clearance", Some(1.0)),
+            ("owner edge", "edge_clearance", Some(24.0 * 0.0254)),
+            ("owner top", "clearance", Some(12.7)),
+        ]);
+        assert_eq!(rules[4].layer.as_deref(), Some("F.Cu"));
+        let owner = Owner { classes: vec![class("Power", 0.2, 0)], minimum: None, rules };
+        let pads = Rule { condition: "A.Type == 'Pad' || B.Type == 'Pad'".into(), ..rule("", "0.127mm") };
+        let r = with_owner(named("pad to track", pads), &owner);
+        let not_later = "!((A.Reference == 'J1') || (B.Reference == 'J1')) && !((A.NetName == 'X') || (B.NetName == 'X'))";
+        assert_eq!(r.len(), 4, "{r:#?}");
+        assert_eq!(
+            r[1].condition,
+            format!("(A.Type == 'Pad' || B.Type == 'Pad') && ((A.hasNetclass('Power')) || (B.hasNetclass('Power'))) && !((A.NetName == 'VIN' && B.Type == 'Pad') || (B.NetName == 'VIN' && A.Type == 'Pad')) && {not_later}")
+        );
+        assert_eq!(
+            (r[2].name.as_str(), r[2].constraint.as_str(), r[2].condition.clone()),
+            (
+                "pcbc pad to track in the owner's rule owner VIN wide: clearance>=0.6mm [the owner's rule owner VIN wide, which this rule would otherwise lower]",
+                "clearance (min 0.6mm)",
+                format!("(A.Type == 'Pad' || B.Type == 'Pad') && ((A.NetName == 'VIN' && B.Type == 'Pad') || (B.NetName == 'VIN' && A.Type == 'Pad')) && {not_later}")
+            )
+        );
+        assert_eq!((r[3].layer.as_deref(), r[3].constraint.as_str()), (Some("F.Cu"), "clearance (min 0.5in)"));
+        let edge = Rule { constraint: "edge_clearance (min 0.5mm)".into(), condition: String::new(), ..rule("", "0") };
+        let e = with_owner(named("edge", edge.clone()), &owner);
+        assert_eq!((e.len(), e[1].constraint.as_str(), e[1].condition.as_str()), (2, "edge_clearance (min 24mil)", ""));
+        assert_eq!(e[1].name, "pcbc edge in the owner's rule owner edge: edge_clearance>=24mil [the owner's rule owner edge, which this rule would otherwise lower]");
+        assert_eq!(with_owner(Rule { constraint: "edge_clearance (min 0.7mm)".into(), ..edge }, &owner).len(), 1);
+        // A later rule of his with no condition governs every item: nothing before it is restated.
+        let every = Owner { rules: owner_rules(&format!("{text}(rule \"owner all\" (constraint clearance (min 0.01mm)))\n")), ..owner };
+        assert_eq!(with_owner(named("x", rule("", "0.13mm")), &every).len(), 1);
+    }
+
+    /// KiCad matches a rule on two items either way round, so a condition joined to another is stated both ways; `A.`
+    /// and `B.` inside a quoted literal stay, and a condition the same both ways is stated once.
+    #[test]
+    fn a_condition_is_matched_either_way_round() {
+        assert_eq!(swapped("A.NetName == 'A.B' && B.Type == 'Pad'"), "B.NetName == 'A.B' && A.Type == 'Pad'");
+        assert_eq!(swapped("A.NetName == 'x\\'A.y' || DATA.x"), "B.NetName == 'x\\'A.y' || DATA.x");
+        assert_eq!(either_way("A.NetName == 'VIN'"), "((A.NetName == 'VIN') || (B.NetName == 'VIN'))");
+        assert_eq!(either_way("A.Reference == B.Reference"), "((A.Reference == B.Reference) || (B.Reference == A.Reference))");
+        assert_eq!(either_way("x == 1"), "(x == 1)");
+    }
+
+    /// A condition's `\'` reaches KiCad's expression parser as written, so the owner's is restated as written.
+    #[test]
+    fn an_owner_condition_is_restated_as_written() {
+        let o = owner_rules("(version 1)\n(rule \"o\" (constraint clearance (min 1mm)) (condition \"A.NetName == 'O\\'Brien'\"))\n");
+        assert_eq!(o[0].condition, "A.NetName == 'O\\'Brien'");
+        let r = with_owner(named("x", rule("", "0.13mm")), &Owner { rules: o, ..Owner::default() });
+        assert!(rule_text(&r[1]).contains("(A.NetName == 'O\\'Brien') || (B.NetName == 'O\\'Brien')"), "{}", rule_text(&r[1]));
+    }
+
+    /// A begin line with no end line: where the block ends is not known, so no file is written over it and only the
+    /// owner's rules before it are known his.
+    #[test]
+    fn a_block_with_no_end_line_is_open() {
+        let text = "(version 1)\n(rule \"a\" (constraint clearance (min 1mm)))\n# pcbc begin 0123456789ab\n(rule \"pcbc x\" (constraint clearance (min 0.2mm)))\n(rule \"mine\" (constraint clearance (min 2mm)))\n";
+        assert_eq!(state(text, None), BlockState::Open);
+        assert_eq!(into_file(Some(text), &block(&[rule("pcbc a", "0.2mm")])), None);
+        assert_eq!(outside(text), ["a"]);
+        let f = drift(Some(text), &[rule("pcbc a", "0.2mm")], "x.kicad_dru").unwrap();
+        assert!(f.message.contains("no `# pcbc end` line"), "{}", f.message);
     }
 }

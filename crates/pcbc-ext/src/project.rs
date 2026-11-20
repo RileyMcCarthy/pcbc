@@ -180,18 +180,22 @@ pub fn kicad_locks(dir: &Path, stem: &str) -> Vec<String> {
     ["kicad_pro", "kicad_pcb", "kicad_sch"]
         .iter()
         .map(|ext| format!("~{stem}.{ext}.lck"))
-        .filter(|name| match std::fs::File::open(dir.join(name)) {
-            Ok(f) => match f.try_lock() {
-                Ok(()) => {
-                    let _ = f.unlock();
-                    false
-                }
-                Err(std::fs::TryLockError::WouldBlock) => true,
-                Err(std::fs::TryLockError::Error(_)) => false,
-            },
-            Err(_) => false,
-        })
+        .filter(|name| std::fs::File::open(dir.join(name)).is_ok_and(|f| held(f.try_lock().map(|()| f))))
         .collect()
+}
+
+/// Whether a lock file that exists is held, from the probe's `try_lock`: held by another when it would block; free when
+/// the probe took it (and released at once). Where the filesystem takes no lock at all, KiCad decides by exclusive
+/// creation (`LOCKFILE`: "Exclusive creation decides only where the filesystem cannot lock at all"), so there the
+/// file's existence is the lock.
+fn held(probe: Result<std::fs::File, std::fs::TryLockError>) -> bool {
+    match probe {
+        Ok(f) => {
+            let _ = f.unlock();
+            false
+        }
+        Err(std::fs::TryLockError::WouldBlock | std::fs::TryLockError::Error(_)) => true,
+    }
 }
 
 #[cfg(test)]
@@ -380,5 +384,13 @@ mod tests {
         assert_eq!(kicad_locks(dir, "p"), ["~p.kicad_pro.lck"], "the probe released what it took");
         held.unlock().unwrap();
         assert!(kicad_locks(dir, "p").is_empty());
+    }
+
+    /// A filesystem that takes no lock: KiCad decides by exclusive creation there, so a lock file that exists is held.
+    #[test]
+    fn a_lock_file_on_a_filesystem_that_cannot_lock_is_held() {
+        let unsupported = std::io::Error::from(std::io::ErrorKind::Unsupported);
+        assert!(held(Err(std::fs::TryLockError::Error(unsupported))));
+        assert!(held(Err(std::fs::TryLockError::WouldBlock)));
     }
 }

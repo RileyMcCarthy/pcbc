@@ -95,7 +95,7 @@ fn the_canary_heads_every_compiled_rules_file() {
             let canary = pcbc_verify::full::canary_reference(&k);
             assert!(k.footprints.iter().any(|f| f.reference == canary));
             let groups = BTreeSet::from(["pcbc:link:x".to_string()]);
-            for which in [RulesFor::Project(&[]), RulesFor::Run(&groups)] {
+            for which in [RulesFor::Project(&rules::Owner::default()), RulesFor::Run(&groups)] {
                 let r = rules::compiled(&spec, &k, which);
                 assert!(r[0].name.starts_with(pcbc_verify::canary::PREFIX), "{board}/{arm}: {}", r[0].name);
                 for rule in &r[1..] {

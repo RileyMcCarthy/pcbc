@@ -111,12 +111,18 @@ const PROJECT: &str = r#"{
 "#;
 
 fn drc(board: &Board, rules: &[Rule]) -> Vec<DrcItem> {
+    drc_in(board, PROJECT, "", rules)
+}
+
+/// DRC of `board` under `project`, with the owner's rules text `owner` above `rules` in the rules file.
+fn drc_in(board: &Board, project: &str, owner: &str, rules: &[Rule]) -> Vec<DrcItem> {
     let cli = KicadCli::find_pinned().unwrap_or_else(|f| panic!("[{}] {}", f.code, f.message));
     let dru = dru_text("kat", &{
         let mut v = vec![Rule::canary("CANARY")];
         v.extend(rules.iter().cloned());
         v
-    });
+    })
+    .replacen("(version 1)\n", &format!("(version 1)\n{owner}"), 1);
     let mut b = board.text();
     // The canary's footprint.
     b = b.replacen(
@@ -128,7 +134,7 @@ fn drc(board: &Board, rules: &[Rule]) -> Vec<DrcItem> {
         ),
         1,
     );
-    let files = [("kat.kicad_pcb", b.into_bytes()), ("kat.kicad_pro", PROJECT.as_bytes().to_vec()), ("kat.kicad_dru", dru.into_bytes())];
+    let files = [("kat.kicad_pcb", b.into_bytes()), ("kat.kicad_pro", project.as_bytes().to_vec()), ("kat.kicad_dru", dru.into_bytes())];
     let report = cli
         .pcb_drc(&BoardFiles { board: "kat.kicad_pcb", files: files.iter().map(|(n, b)| Input { name: n, bytes: b }).collect() }, false)
         .expect("drc");
@@ -194,6 +200,70 @@ fn kat_clearance_by_item_kind() {
     assert_eq!((fired(&r, "no_pad"), fired(&r, "with_pad")), (0, 1), "{r:#?}");
     let r = drc(&b, &[dru::copper_to_pad(400_000, "kat")]);
     assert_eq!(fired(&r, "copper_to_pad"), 1, "the pad and the track, not the two pads: {r:#?}");
+}
+
+/// Clearance findings naming `text` in their rule.
+fn clearance_naming(items: &[DrcItem], text: &str) -> usize {
+    items.iter().filter(|v| v.kind == "clearance" && v.description.contains(text)).count()
+}
+
+/// A compiled rule lowers nothing the owner's project holds (§34.5): a VIN and a GND track `gap` apart, edge to edge.
+/// Each case first shows KiCad's answer under his project alone, then that pcbc's floor rule written after it replaces
+/// his number (KiCad takes the last matching rule, over his classes and his board minimum too), then that the rule as
+/// his project takes it (`rules::for_owner`) holds his number again. His own laxer rule on the items still governs his
+/// class there, as it did before.
+#[test]
+#[ignore = "slow tier (kicad-cli)"]
+fn kat_a_compiled_rule_lowers_nothing_of_the_owners() {
+    use pcbc_verify::rules::{for_owner, owner_rules, Owner};
+    let board = |gap: f64| {
+        let mut b = Board::new(false);
+        b.track((5.0, 5.0), (25.0, 5.0), 0.2, "F.Cu", "VIN");
+        b.track((5.0, 5.2 + gap), (25.0, 5.2 + gap), 0.2, "F.Cu", "GND");
+        b
+    };
+    let floor = || vec![dru::copper_to_copper(127_000, "kat")];
+    let owner = |text: &str, classes: Vec<pcbc_verify::project::OwnerClass>, minimum: Option<f64>| Owner { classes, minimum, rules: owner_rules(&format!("(version 1)\n{text}")) };
+    // His rule holding VIN at 0.6 mm, against a 0.3 mm gap.
+    let wide = "(rule \"owner VIN wide\" (constraint clearance (min 0.6mm)) (condition \"A.NetName == 'VIN'\"))\n";
+    let b = board(0.3);
+    assert_eq!(clearance_naming(&drc_in(&b, PROJECT, wide, &[]), "rule 'owner VIN wide'"), 1);
+    assert_eq!(clearance_naming(&drc_in(&b, PROJECT, wide, &floor()), ""), 0, "the floor written after his rule replaces it");
+    let r = drc_in(&b, PROJECT, wide, &for_owner(floor(), &owner(wide, vec![], None)));
+    assert_eq!((clearance_naming(&r, ""), clearance_naming(&r, "in the owner's rule owner VIN wide")), (1, 1), "{r:#?}");
+    // His class Power at 0.2 mm on VIN, against a 0.15 mm gap.
+    let powered = PROJECT
+        .replace(r#""netclass_patterns": []"#, r#""netclass_patterns": [ { "netclass": "Power", "pattern": "VIN" } ]"#)
+        .replace(r#""classes": [ "#, r#""classes": [ { "name": "Power", "priority": 0, "clearance": 0.2, "track_width": 0.1, "via_diameter": 0.6, "via_drill": 0.3 }, "#);
+    let b = board(0.15);
+    assert_eq!(clearance_naming(&drc_in(&b, &powered, "", &[]), "netclass 'Power'"), 1);
+    assert_eq!(clearance_naming(&drc_in(&b, &powered, "", &floor()), ""), 0, "the floor replaces his class's number");
+    let power = || pcbc_verify::project::owner_classes(&powered);
+    let r = drc_in(&b, &powered, "", &for_owner(floor(), &owner("", power(), None)));
+    assert_eq!((clearance_naming(&r, ""), clearance_naming(&r, "in the owner's net class Power")), (1, 1), "{r:#?}");
+    // His own rule relaxing VIN to 0.1 mm governs his class there: no finding before, none after.
+    let lax = "(rule \"owner VIN lax\" (constraint clearance (min 0.1mm)) (condition \"A.NetName == 'VIN'\"))\n";
+    assert_eq!(clearance_naming(&drc_in(&b, &powered, lax, &[]), ""), 0);
+    assert_eq!(clearance_naming(&drc_in(&b, &powered, lax, &for_owner(floor(), &owner(lax, power(), None))), ""), 0);
+    // VIN in two of his classes, Lo (priority 0, 0.15 mm) and Hi (priority 1, 0.3 mm): Lo governs it, so a 0.2 mm gap
+    // passes his DRC, and passes under the rule as his project takes it (Hi, which VIN also takes, holds it nowhere).
+    let two = PROJECT
+        .replace(r#""netclass_patterns": []"#, r#""netclass_patterns": [ { "netclass": "Lo", "pattern": "VIN" }, { "netclass": "Hi", "pattern": "V*" } ]"#)
+        .replace(
+            r#""classes": [ "#,
+            r#""classes": [ { "name": "Lo", "priority": 0, "clearance": 0.15, "track_width": 0.1, "via_diameter": 0.6, "via_drill": 0.3 }, { "name": "Hi", "priority": 1, "clearance": 0.3, "track_width": 0.1, "via_diameter": 0.6, "via_drill": 0.3 }, "#,
+        );
+    let b2 = board(0.2);
+    assert_eq!(clearance_naming(&drc_in(&b2, &two, "", &[]), ""), 0, "Lo governs VIN");
+    let classes = pcbc_verify::project::owner_classes(&two);
+    assert_eq!(clearance_naming(&drc_in(&b2, &two, "", &for_owner(floor(), &owner("", classes.clone(), None))), ""), 0);
+    assert_eq!(clearance_naming(&drc_in(&board(0.14), &two, "", &for_owner(floor(), &owner("", classes, None))), "in the owner's net class Lo"), 1);
+    // His board minimum at 0.2 mm, against the 0.15 mm gap.
+    let minimum = PROJECT.replace(r#""min_clearance": 0.01"#, r#""min_clearance": 0.2"#);
+    assert_eq!(clearance_naming(&drc_in(&b, &minimum, "", &[]), "board minimum"), 1);
+    assert_eq!(clearance_naming(&drc_in(&b, &minimum, "", &floor()), ""), 0, "the floor replaces his board minimum");
+    let r = drc_in(&b, &minimum, "", &for_owner(floor(), &owner("", vec![], Some(0.2))));
+    assert_eq!((clearance_naming(&r, ""), clearance_naming(&r, "in the owner's board minimum clearance")), (1, 1), "{r:#?}");
 }
 
 /// A link's width per layer through its group: only its group's tracks on that layer; the band's max too.

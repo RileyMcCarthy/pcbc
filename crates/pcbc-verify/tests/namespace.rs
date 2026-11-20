@@ -178,8 +178,9 @@ fn c3_board(extra: &str, u1: &str) -> pcbc_kicad::KicadBoard {
 const AT_POSE: [(f64, f64); 4] = [(105.9, 80.0), (119.1, 80.0), (119.1, 85.4), (105.9, 85.4)];
 
 /// Acceptance R 10: the Under region with its area drawn at the pose is counted in the canary and gives no
-/// `under.area`; with no area, with the part moved 1 mm, and with an area that lets pads in, the canary names U1 not
-/// drawn and `under.area` gives the corners to draw. The canary names part proving, ratings and circuit needs. On
+/// `under.area`; with no area, with the part moved 1 mm, with an area that lets pads in, and with an area 1 mm or
+/// 0.01 mm off (KiCad would pass copper in the band verify fails), the canary names U1 not drawn and `under.area` gives
+/// the corners to draw. The canary names part proving, ratings and circuit needs. On
 /// c3_usb's gate file the 16 requirements are 2 Rails (clearance and an IR-drop tolerance KiCad does not check), 7
 /// Nets (clearance alone), the Pair, 4 Paths, the Thermal and the Under: KiCad checks the 7 Nets, and the Under once
 /// its area is drawn.
@@ -193,11 +194,13 @@ fn the_canary_counts_an_under_region_only_with_its_area_at_the_pose() {
     assert!(pcbc_verify::under::area_facts(&pcbc_verify::under::areas(&spec.design, &drawn)).is_empty());
     assert!(c.name().contains("part proving, ratings and circuit needs, are judged only by Verify physics"));
     let moved_area: Vec<(f64, f64)> = AT_POSE.iter().map(|(x, y)| (x + 1.0, *y)).collect();
+    let near_area: Vec<(f64, f64)> = AT_POSE.iter().map(|(x, y)| (x + 0.01, *y)).collect();
     for (case, k) in [
         ("no area", c3_board("", "112.5 91")),
         ("the part moved 1 mm", c3_board(&rule_area("pcbc Under U1", &AT_POSE, "not_allowed"), "113.5 91")),
         ("an area that lets pads in", c3_board(&rule_area("pcbc Under U1", &AT_POSE, "allowed"), "112.5 91")),
         ("an area 1 mm off", c3_board(&rule_area("pcbc Under U1", &moved_area, "not_allowed"), "112.5 91")),
+        ("an area 0.01 mm off", c3_board(&rule_area("pcbc Under U1", &near_area, "not_allowed"), "112.5 91")),
     ] {
         let c = canary(&k);
         assert_eq!((c.checked, c.not_drawn.clone()), (7, vec!["U1".to_string()]), "{case}");
@@ -208,6 +211,34 @@ fn the_canary_counts_an_under_region_only_with_its_area_at_the_pose() {
         let want = if case == "the part moved 1 mm" { "(106.9, 80), (120.1, 80), (120.1, 85.4), (106.9, 85.4)" } else { "(105.9, 80), (119.1, 80), (119.1, 85.4), (105.9, 85.4)" };
         assert!(f[0].message.contains(want), "{case}: {}", f[0].message);
     }
+}
+
+/// The physics closures of the two gate files on the corpus, recomputed outside pcbc
+/// (`verify-scratch/physics-build/r-fix/closure/recompute.py`: each file's sha-256 from its own bytes, 49 of the 129
+/// names; the 80 directory listings and models from the read log; sha-256 over the name-ordered lines).
+const BUCK_CLOSURE: &str = "79a84e220dcb";
+const C3_CLOSURE: &str = "4772e9232306";
+
+/// Acceptance R 5: each canary as KiCad prints it, its counts by hand. buck's gate file states 10 requirements: 2
+/// Rails (each with an IR-drop tolerance, not KiCad's), Net(SW) (with a span, not KiCad's), Net(BOOT) (a clearance
+/// alone, derived), 4 Paths (topology and current), the Loop and the body-form Under (no rule area holds it): KiCad
+/// checks BOOT alone. c3_usb's: 8 of 16 with the antenna area drawn (the counts of
+/// `the_canary_counts_an_under_region_only_with_its_area_at_the_pose`).
+#[test]
+fn the_canary_states_its_counts_and_the_closure() {
+    let k = |board: &str| read_board(&std::fs::read_to_string(corpus(board, "kicad-r1").join(format!("{board}.kicad_pcb"))).unwrap());
+    let buck = spec("buck", "kicad-r1");
+    let name = pcbc_verify::canary::Canary::of(&buck, &pcbc_verify::under::areas(&buck.design, &k("buck"))).name();
+    assert_eq!(
+        name,
+        format!("pcbc canary: KiCad checks 1 of 10 physics requirements here (0 are GAP); 9, and part proving, ratings and circuit needs, are judged only by Verify physics [physics {BUCK_CLOSURE}]")
+    );
+    let c3 = spec("c3_usb", "kicad-r1");
+    let drawn = c3_board(&rule_area("pcbc Under U1", &AT_POSE, "not_allowed"), "112.5 91");
+    assert_eq!(
+        pcbc_verify::canary::Canary::of(&c3, &pcbc_verify::under::areas(&c3.design, &drawn)).name(),
+        format!("pcbc canary: KiCad checks 8 of 16 physics requirements here (0 are GAP); 8, and part proving, ratings and circuit needs, are judged only by Verify physics [physics {C3_CLOSURE}]")
+    );
 }
 
 /// Acceptance R 5: the canary carries the physics closure's first 12 digits, and a byte added to one file of the
@@ -226,7 +257,7 @@ fn the_canary_changes_when_the_closure_does() {
         (c.clone(), pcbc_check::closure::closure(&s.loaded, &s.library))
     };
     let (a, closure) = canary();
-    assert_eq!(a.closure, closure.sha[..12]);
+    assert_eq!(a.closure, C3_CLOSURE);
     assert!(closure.files.iter().any(|f| f.ends_with("c3_usb_reqs.star")) && closure.files.iter().any(|f| f.contains("Espressif")), "{:?}", closure.files);
     let entry = std::fs::read_dir(ws.path().join("components/Espressif")).unwrap().next().unwrap().unwrap().path().join("part.star");
     let text = std::fs::read_to_string(&entry).unwrap();

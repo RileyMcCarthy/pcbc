@@ -548,10 +548,9 @@ fn steps(project: &Path, physics: Option<&Path>, judged_by: &Judged<'_>, opts: &
         Ok(pro) => facts.extend(owned::drift(&pro, &pro_text, &spec.design, &spec.numbers, &p.pro.name)),
         Err(e) => facts.push(Fact::error("kicad.malformed", format!("{}: {e}", p.pro.name)).items([p.pro.name.clone()])),
     }
-    let owner = owned::owner_classes(&pro_text);
-    let project_rules = rules::compiled(spec, &k, RulesFor::Project(&owner));
     let dru_name = format!("{}.kicad_dru", p.stem);
     let dru_text = p.dru.as_ref().map(|d| String::from_utf8_lossy(&d.bytes).into_owned());
+    let project_rules = rules::compiled(spec, &k, RulesFor::Project(&rules::Owner::of(&pro_text, dru_text.as_deref(), &spec.design)));
     facts.extend(rules::drift(dru_text.as_deref(), &project_rules, &dru_name));
     out.rules_outside = dru_text.as_deref().map(rules::outside).unwrap_or_default();
     facts.extend(crate::under::area_facts(&crate::under::areas(&spec.design, &k)));

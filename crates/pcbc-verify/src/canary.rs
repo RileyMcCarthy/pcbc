@@ -35,9 +35,9 @@ pub struct Canary {
 }
 
 /// Whether KiCad's DRC holds a property of a requirement under the written rules: a net's or rail's clearance when
-/// compile derived it (its verdict carries the limit: a class pair's rule, or the fab floor every project minimum is
-/// raised to), a KeepAway's separation when the judge's numbers hold its two nets apart (its rule), an Under region
-/// when its rule area is at the pose.
+/// compile derived it (its verdict carries the limit: a class pair's rule, or the fab's floor, which the block states as
+/// rules of its own), a KeepAway's separation when the judge's numbers hold its two nets apart (its rule), an Under
+/// region when its rule area is at the pose.
 fn kicad_checks(spec: &Spec, r: &Requirement, v: &Verdict, areas: &[Area]) -> bool {
     match (v.property, &r.body, &r.subject) {
         (Property::Clearance, ReqBody::NetReq { .. } | ReqBody::Rail { .. }, _) => v.evidence.iter().any(|e| e.limit.is_some()),

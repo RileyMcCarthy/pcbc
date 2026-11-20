@@ -578,11 +578,18 @@ fn pro_bytes(p: &Project) -> Vec<u8> {
 /// again with only the board's lock held, `compile --write-rules` leaves the `.kicad_pro` byte-equal, says
 /// `project.open_in_kicad` (W) naming the lock and the writes it did not make, and still writes the `.kicad_dru` block
 /// (KiCad reads it again at each DRC). A lock file no process holds (left by a crash) changes nothing: the project file
-/// is written, with no warning.
+/// is written, with no warning. The project's minimum clearance is set to 0 first, so the write held back would have
+/// raised it: the block, and so the canary's count, are the same either way, since the block states the fab's copper
+/// floor as rules of its own (a rule of the owner's replaces the board minimum, §34.5).
 #[test]
 fn an_open_projects_settings_are_left_alone() {
     let p = Project::arm("buck", "kicad-r2").with_parts().with_physics("buck.gate-h2h.physics.star");
+    let pro_path = p.dir.join("buck.kicad_pro");
+    let mut pro: serde_json::Value = serde_json::from_slice(&std::fs::read(&pro_path).unwrap()).unwrap();
+    pro["board"]["design_settings"]["rules"]["min_clearance"] = serde_json::json!(0.0);
+    std::fs::write(&pro_path, serde_json::to_string_pretty(&pro).unwrap()).unwrap();
     let before = pro_bytes(&p);
+    let mut blocks = Vec::new();
     for lock in ["~buck.kicad_pro.lck", "~buck.kicad_pcb.lck"] {
         let path = p.dir.join(lock);
         std::fs::write(&path, b"").unwrap();
@@ -595,6 +602,8 @@ fn an_open_projects_settings_are_left_alone() {
         assert!(open[0].contains(lock) && open[0].contains("/net_settings/classes[pcbc:SW]"), "{}", open[0]);
         assert!(codes(&out, "warning").contains(&"project.open_in_kicad".to_string()));
         assert!(std::fs::read_to_string(p.dir.join("buck.kicad_dru")).unwrap().contains("# pcbc begin "), "{lock}: the block is written");
+        assert!(open[0].contains("/board/design_settings/rules/min_clearance"), "{}", open[0]);
+        blocks.push(block_of(&std::fs::read_to_string(p.dir.join("buck.kicad_dru")).unwrap()));
         held.unlock().unwrap();
         std::fs::remove_file(&path).unwrap();
     }
@@ -603,6 +612,23 @@ fn an_open_projects_settings_are_left_alone() {
     assert!(messages(&out, "project.open_in_kicad").is_empty(), "{out:#}");
     assert_ne!(pro_bytes(&p), before);
     assert!(!out["project_writes"].as_array().unwrap().is_empty());
+    let written = block_of(&std::fs::read_to_string(p.dir.join("buck.kicad_dru")).unwrap());
+    assert!(blocks.iter().all(|b| *b == written), "the block does not hang on the .kicad_pro write");
+    assert!(written.contains("pcbc fab h2h_2026_11 copper to copper: clearance>=0.127mm") && out["canary"].as_str().unwrap().contains("checks 1 of 10"), "{written}");
+}
+
+/// A record of the last write compile cannot read (here a directory where the file stands) is `load.read` (E), and no
+/// rules are written: without it a block written back over the last write cannot be told.
+#[test]
+fn an_unreadable_record_of_the_last_write_is_a_fact() {
+    let p = Project::arm("buck", "kicad-r2").with_parts().with_physics("buck.gate-h2h.physics.star");
+    std::fs::create_dir_all(p.dir.join(".pcbc/rules.last")).unwrap();
+    let before = std::fs::read(p.dir.join("buck.kicad_dru")).ok();
+    let (code, out) = p.json(&["compile"], &["--write-rules"]);
+    let read = messages(&out, "load.read");
+    assert_eq!((code, read.len()), (1, 1), "{out:#}");
+    assert!(read[0].contains("rules.last"), "{}", read[0]);
+    assert_eq!(std::fs::read(p.dir.join("buck.kicad_dru")).ok(), before);
 }
 
 /// The block between its delimiters, from a rules file.
@@ -623,12 +649,17 @@ fn rules_outside_the_block_survive_and_a_changed_block_is_rewritten() {
     let first = std::fs::read_to_string(&dru).unwrap();
     let mine_before = "(rule \"owner before\"\n\t(constraint clearance (min 0.3mm))\n\t(condition \"A.NetName == 'FB'\"))\n";
     let mine_after = "# the owner's own\n(rule \"owner after\"\n\t(constraint track_width (min 0.2mm)))\n";
-    let block = block_of(&first);
-    let owner = &first[..first.len() - block.len()];
-    std::fs::write(&dru, format!("{owner}{mine_before}{block}{mine_after}")).unwrap();
+    let old_block = block_of(&first);
+    let owner = &first[..first.len() - old_block.len()];
+    std::fs::write(&dru, format!("{owner}{mine_before}{old_block}{mine_after}")).unwrap();
     let (_, out) = p.json(&["compile"], &["--write-rules"]);
     assert!(messages(&out, "rules.block_changed").is_empty(), "{out:#}");
-    assert_eq!(std::fs::read_to_string(&dru).unwrap(), format!("{owner}{mine_before}{mine_after}{block}"));
+    // His bytes kept, the block last, and compiled again: his rule on FB asks more than the physics, so the block
+    // restates it after each rule that would lower it.
+    let now = std::fs::read_to_string(&dru).unwrap();
+    let block = block_of(&now);
+    assert_eq!(now, format!("{owner}{mine_before}{mine_after}{block}"));
+    assert!(block.contains("in the owner's rule owner before: clearance>=0.3mm") && !old_block.contains("owner before"), "{block}");
     assert_eq!(out["rules_outside"].as_array().unwrap().iter().filter(|n| n.as_str().unwrap().starts_with("owner ")).count(), 2);
     // A later block (the physics file changed: its closure, so the canary), then the older one written back.
     let physics = std::fs::read_to_string(p.physics()).unwrap();
@@ -653,6 +684,15 @@ fn rules_outside_the_block_survive_and_a_changed_block_is_rewritten() {
     assert_eq!(changed.len(), 1, "{out:#}");
     assert!(changed[0].contains("an edit inside the block"), "{}", changed[0]);
     assert_eq!(std::fs::read_to_string(&dru).unwrap(), later);
+    // The block's end line deleted and a rule of his after it: where the block ends is not known, so the file is left
+    // as it is (`rules.block_open`, E) and the record of the last write stays.
+    let open = format!("{}(rule \"owner last\"\n\t(constraint clearance (min 0.4mm)))\n", later.replace(pcbc_verify::rules::END, "# not the end"));
+    std::fs::write(&dru, &open).unwrap();
+    let last = std::fs::read_to_string(p.dir.join(".pcbc/rules.last")).unwrap();
+    let (code, out) = p.json(&["compile"], &["--write-rules"]);
+    assert_eq!((code, messages(&out, "rules.block_open").len()), (1, 1), "{out:#}");
+    assert_eq!(std::fs::read_to_string(&dru).unwrap(), open, "every byte kept");
+    assert_eq!(std::fs::read_to_string(p.dir.join(".pcbc/rules.last")).unwrap(), last);
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {

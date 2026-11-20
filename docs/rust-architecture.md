@@ -5063,7 +5063,7 @@ Nothing below needs it.
 | File | Source of | Written by | What pcbc does with it |
 |---|---|---|---|
 | `<stem>.kicad_sch` and its sub-sheets | the circuit: each part's Reference, Value, Footprint, `MPN`, `LCSC`, Manufacturer, DNP and BOM flags; the nets and their names; the no-connect flags. Also the drawing. | the model | exported by KiCad (`kicad-cli sch export netlist`) and read from that export by every command (§32.6); pcbc reads a sheet itself only for the sub-sheets it names |
-| `<stem>.physics.star` and what it loads | the requirements, the fab profile and stackup, the environment; the netlist record | `pcbc spec init` once, then the model and the owner; `pcbc spec record` rewrites the record only | loaded, resolved against the sheet, checked, compiled |
+| `<stem>.physics.star` and what it loads | the requirements, the fab profile and stackup, the environment; the netlist record | `pcbc spec init` once, then the model and the owner, through `pcbc spec set`, `add` and `remove` in the top file (§34.3.4); `pcbc spec record` rewrites the record only | loaded, resolved against the sheet, checked, compiled |
 | `components/**/part.star` beside the physics file | the parts: the proven symbol, footprint and 3D model, pin roles, ratings, the needs of their pins, each with its source; the LCSC registration | the model (pcba-parts skill) or the owner | loaded by `pcbc_lang::load_library`; bound to the sheet's symbols by (MPN, footprint name) |
 | `<stem>.kicad_pcb` | placement, copper, zones, outline, rule areas | the model | judged (§25.8); read by `verify` only |
 | `<stem>.kicad_pro`, `<stem>.kicad_dru` | nothing: derived rules, net classes, severities | the owner; `pcbc compile --write-rules` writes only pcbc's namespace in them (§34.5): one delimited block of the `.kicad_dru`, the `pcbc:*` classes and patterns, and each fab minimum and DRC severity the project holds laxer | read to report drift (of the namespace alone) and to keep compiled rules from lowering the owner's classes, board minimum and rules |
@@ -5084,8 +5084,10 @@ components/**/part.star ─ load_library ─► Library (entries, each proven at
   full: run copy → kicad-cli netlist (the arbiter's own circuit), ERC, DRC with parity and refill → judged again
 ```
 
-Only two writes ever touch the physics file: `spec init` (once, when it does not exist) and `spec record` (the record
-statement's bytes). `compile --write-rules` stays pcbc's only write into the KiCad project.
+Three writers touch the physics file, all through `edit.rs` (§32.2.7): `spec init` (once, when it does not exist),
+`spec record` (the record statement's bytes), and `spec set|add|remove` (one field or one statement, each against the
+closure it read, §34.3.4), the window's writes among them. `compile --write-rules` stays pcbc's only write into the
+KiCad project.
 
 ### 32.2 The physics file
 
@@ -5196,9 +5198,15 @@ writes that as `NAME_NUMBER` (`BOOT_6`, `1_1`), and as the chosen function's nam
 
 #### 32.2.5 Sources
 
-Sources are unchanged from §0.7:
-- one `source=` per statement, with per-field citations inside it (`"…; tol_pct: …"`);
-- a number with no source is `spec.no_source` (W);
+Sources are §0.7's, with the per-field citation made exact (`pcbc_model::cite`, stage E):
+- one `source=` per statement: the statement's part, then a segment per field it cites on its own,
+  `"<statement part>; <field>: <text>"`. A segment starts at the text's start or after a `;`, at one of the statement's
+  named fields and a colon, and runs to the next segment or the end; a `;` inside a citation that no field name follows
+  stays in it (§32.A.2's `max_nh`);
+- a field's number is cited by its last segment (an earlier one is superseded), else by the statement's part; a
+  segment with no text (`"…; nominal:"`) cites nothing, and the statement's part no longer covers the field (`spec set`
+  writes one, §34.3.4);
+- a number no segment and no statement part cites is `spec.no_source` (W), which names each such field;
 - the fab profile keeps its `cite={}`.
 
 #### 32.2.6 GAP
@@ -5262,10 +5270,14 @@ every stage builds and tests green.
   `width` and `height` now say the outline is the board's Edge.Cuts.
 - **Loaders:** `load_board`, `load_schematic`, `load_layout`, `layout_from_text`, and `load_part`'s evaluation of a
   board line (`load_library` replaces it, §32.3.2).
-- **`edit.rs` stays, generalized** (M3). It finds a named top-level call's extent with Starlark's own parser
-  (`edit::calls`) and splices bytes (`edit::splice`, `edit::put_call`), keeping every other byte. `spec record` uses it
-  to find `Netlist(…)`. Its copper-only parts (`CopperStatement`, the `id=` and `link=` reading, `remove_statements`,
-  `append_lines`) go with draw and rip; they read the same walk of the top-level calls.
+- **`edit.rs` stays, generalized** (M3, E). It finds each top-level call's extent with Starlark's own parser
+  (`edit::all_calls`, `edit::calls`), with its line and column as the loader's spans count them and each argument's
+  extent, its value's extent (parentheses included), its form (a literal, a name, an expression) and, for a `+` chain,
+  its operands and each string literal's text; and splices bytes (`edit::splice`, `splice_all`, `put_call`), keeping
+  every other byte. `spec record` uses it to find `Netlist(…)`; `spec set` sets one field with §34.3.4's citation rule
+  (`set_field`), `spec add` appends one statement (`append_statement`), `spec remove` cuts one with its line (`cut`).
+  Its copper-only parts (`CopperStatement`, `remove_statements`, `append_lines`) go with draw and rip; they read the same
+  walk of the top-level calls.
 - **`Component` stays**, for part.star only, with three changes:
   - it gains `tol_pct`. `PartDef.ratings.tol_pct` already exists; today only `Resistor()` sets it;
   - it gains the pin needs (§32.3.4): `pin_reaches_v`, `pin_regulates_v`, `driven_pins`, with `needs_source`;
@@ -8094,24 +8106,30 @@ routes; whether polling while he clicks is smooth is *unverified* (P2 item 4).
 
 #### 34.3.3 What a row shows: values, GAP, sources
 
-Rows come from `pcbc spec show <project> --json [--nets …] [--pads …] [--parts …]`. The fields come from the physics
-statement table, which carries what a form needs: `Field{name, ty, need, doc}`, where `ty` holds the unit and `need` is
+Rows come from `pcbc spec show <project> --json [--nets …] [--pads …] [--parts …]`, one per net, requirement or board
+statement the file calls, as the load records each call (`Physics::statements`: its place, the calls that built it, the
+fields it wrote, its evaluated `source=`), matched to what it states by that place; a statement that did not bind is
+still a row, its error at its line. A scope keeps the rows whose subject or stated nets name a selected net, whose
+stations, loop pads or thermal pad resolve to a selected pad (`REF:NUMBER`), or whose subject names a selected part.
+The fields come from the physics statement table, which carries what a form needs: `Field{name, ty, need, doc}`, where `ty` holds the unit and `need` is
 `Optional`, `Required` or `Fact{code, severity, when}` (`crates/pcbc-lang/src/table.rs:12-40, :162-180`).
 
 | Column | From |
 |---|---|
-| statement and subject | the requirement id, `Statement(Subject::key)`, e.g. `Path(5V:L1.2>C_OUT1.1)` (`crates/pcbc-model/src/spec.rs:103-121`) |
+| statement and subject | its ids, the names the writers take: each requirement id, `Statement(Subject::key)`, e.g. `Path(5V:L1.2>C_OUT1.1)` (`crates/pcbc-model/src/spec.rs:103-121`); a net statement's `Ground(GND)` or `Net(BOOT)`, one per net it states (`Net("BOOT", "EN", kind = GAP)` answers to both); `Board`, `Angles`, `Plane(net/layer)`, `Bridge(a/b)` |
 | each field: value, unit, state | `set`; **`GAP`**, shown as GAP with its fact `spec.gap` (E) and an empty input; **owed**, an absent field whose `need` is `Fact` and whose `when` holds (`path.no_temp_rise` E, `loop.no_budget` W, `pair.no_impedance` E); or absent |
-| the field's source | the last `field: …` segment of the statement's evaluated `source=` (ra §32.2.5); the statement-level part shows once. A field with a value and no segment shows `spec.no_source` (W) |
+| the field's source | its citation by ra §32.2.5: its last own segment of the statement's evaluated `source=` (`from: own`), else the statement's part (`from: statement`), else none; its earlier segments listed as superseded. The statement's part also shows once for the row. A field with a value and no citation shows `spec.no_source` (W), as check reports it |
 | where it is stated | `file:line`; a requirement merged from several statements lists each (`Requirement.merges`, `spec.rs:345-356`) |
 | editable | per field, by §34.3.4's rule. A read-only field names why: the helper or loaded file (`Requirement.trace`), or the expression |
-| verdict | from the last verify record, marked **live** (the window's Verify physics on the unsaved board, `.pcbc/verify/live/`) or **saved** (the model's run, `.pcbc/verify/`). A verdict whose physics hash is not the current one is greyed as stale |
+| verdict | from the last verify record, marked **live** (the window's Verify physics on the unsaved board, `.pcbc/verify/live/`) or **saved** (the model's run, `.pcbc/verify/`). A verdict whose physics hash is not the current one is greyed as stale. Not in E's `spec show`: a verify record does not yet carry the closure it judged, so a verdict's staleness cannot be told; P1, which writes the live records, adds the closure to `pcbc.verify/2` and this column |
 
 `spec show` also returns:
-- `closure`: one sha256 over the top physics file, every file it loads, and the part.star files whose verdicts it shows,
-  with the list of those files;
-- `editable`: the count of editable fields out of all fields;
-- `kicad_rules`: the physics hash in the project's `.kicad_dru` canary (§34.4.2), so the window shows **"KiCad's rules
+- `closure`: one sha256 over every file the physics file's load and its part library read (the top file, every file it
+  loads, pcbc's standard library files, every `part.star` and the symbol and land each names), with the list of those
+  files (`pcbc_check::closure`, R); the writers take its sha as `--expect`;
+- `editable`: the count of editable fields out of all fields of the rows in scope (`{fields, of}`);
+- `kicad_rules`: the physics hash in the project's `.kicad_dru` canary (§34.4.2) and its state (`current`, `stale`,
+  `absent` with no file, block or canary, `open` with a block whose end line is gone), so the window shows **"KiCad's rules
   are stale: Sync rules"** when it differs from `closure`, and **"KiCad has no pcbc rules yet"** when the file has no
   pcbc block. After the window's own writes this cannot stay true for long, since each write is followed by a rules
   write (§34.3.4); it catches a model edit made without one, and a block reverted by a Board Setup OK (§34.5);
@@ -8147,27 +8165,41 @@ pcbc spec remove <project> [--physics F] <id> --expect <closure sha256>
 ```
 
 **What is editable.** A field is editable when its statement is a top-level call in the top physics file and its
-current value is a literal or absent. The `source=` argument may be a literal or an expression: appendix A's files write
+current value is a literal (a number, a string, `True`, `False`, `None`, `GAP`, or a list, tuple or dict of them; a fab
+profile's name, which is how a profile is written) or absent. The `source=` argument may be a literal or an expression: appendix A's files write
 it as `_S + "…"`, and 40 of their 43 `source=` values are expressions (ra §32.A, counted). A statement built in a helper
 or a loaded file is read-only in the window. **So the model writes an owner project's physics file flat,** one top-level
 statement per requirement (question 13); helpers stay legal, and `editable` shows their cost.
 
 **The verbs.**
-- **`set`** replaces one keyword argument's value bytes, adds the argument before the call's closing parenthesis, or
-  removes it (`-`). Its citation rule is one rule for the window and the model:
-  - **with `--cite`**, the field's `field: …` segment gets the new text: replaced in place in a literal `source=`, or
-    appended as `; field: TEXT`; in an expression `source=`, one literal operand `+ "; field: TEXT"` is appended. The
-    last segment for a field wins, so an older one no longer counts, and `spec show` lists it as superseded;
-  - **without `--cite`**, a changed value **drops** the field's citation from a literal `source=` or a literal operand.
-    The field then shows `spec.no_source` (W) to the window and to `pcbc check`. If the segment sits in a name or a call
-    (a shared `_S`), the verb refuses with `edit.not_literal` and asks for `--cite`. A citation never stays on a number
-    it did not support;
-  - **setting a field to `GAP`** writes the identifier `GAP` and drops its citation the same way.
-- **`add`** appends one statement after the last top-level statement.
-- **`remove`** cuts one statement's extent. A judged requirement removed while its subject stays is
+- **`set`** replaces one keyword argument's value bytes, adds the argument (before `source=`, else before the call's
+  closing parenthesis, in the call's own layout: one argument per line where it writes them so), or removes it (`-`).
+  The value is Starlark text and must be one value (`edit.invalid` otherwise). Its citation rule is one rule for the
+  window and the model:
+  - **with `--cite`**, the field's citation becomes the new text: its last segment is replaced in place where it stands
+    in literal text, else `; field: TEXT` is appended at the end of `source=` (inside its last string literal when the
+    expression ends in one, else as one more operand `+ "; field: TEXT"`, the expression parenthesised first when it is
+    a conditional; a call with no `source=` gains `source = "field: TEXT"`). The last segment for a field wins, so an
+    older one no longer counts, and `spec show` lists it as superseded;
+  - **without `--cite`**, a changed value **drops** the field's citation: each of its segments is cut from the literal
+    text holding it, and where the statement's part would then cite the new value (ra §32.2.5), an empty segment
+    `; field:` is written, so it cites nothing. The field then shows `spec.no_source` (W) to the window and to `pcbc
+    check`. If a segment to cut sits in a name or a call (a shared `_S`, `_GATE_V`), the verb refuses with
+    `edit.not_literal` and asks for `--cite`. A value set to what it holds keeps its citation. A citation never stays
+    on a number it did not support;
+  - **setting a field to `GAP`, or removing it,** writes the identifier `GAP` (or takes the argument out) and cuts its
+    segments the same way, with no empty segment: a GAP or an absent field has no number to cite, so `--cite` with
+    either is a usage error;
+  - **a `--cite` naming another field's segment** (`x; volts: y`) is `edit.invalid`: it would cite that field.
+- **`add`** appends one statement on its own line after the last top-level statement, a blank line before it: its
+  nets, pads or part written as string literals, then its fields as Starlark text, then `source = "TEXT"`.
+- **`remove`** cuts one statement's extent, with its line when it stands alone on it. A judged requirement removed while its subject stays is
   `baseline.requirement_removed` (W) under `--baseline` (ra §32.8).
 - **Every verb writes atomically** (a temporary file, then a rename) and prints the new closure sha256 and the
-  statement's new `file:line`.
+  statement's `file:line` and ids (none for `remove`).
+- **A statement is named by an id `spec show` lists** (§34.3.3): a requirement's, a net statement's (`Net(BOOT)`),
+  `Board`. One call answers to each id it states, so setting `kind` through `Net(BOOT)` on `Net("BOOT", "EN", …)`
+  sets both nets' kind, as the row shows.
 - **No verb touches `.kicad_dru`.** It keeps one writer, `compile --write-rules` (§34.5). But **every successful
   write is followed by one**: after `spec init`, `set`, `add` or `remove`, the window runs `pcbc compile --write-rules
   --json` and the live net-class push of §34.5 (only the `pcbc:*` classes and patterns; a raised floor waits for the
@@ -8179,14 +8211,13 @@ Each verb refuses, writes nothing, and reports:
 | Code | Severity | When |
 |---|---|---|
 | `edit.conflict` | E | The closure's sha256 is not `--expect`: the model or the owner changed the top file, a loaded file or a shown part.star since the window read it. The window reloads and shows the changed rows. |
-| `edit.not_literal` | E | The statement is not a top-level call in the top file, the field's value is an expression, or a citation to drop sits in a name or call. The fact names the line and the helper, file or expression. |
-| `edit.invalid` | E | The file, re-evaluated after the splice, has an error it did not have before (`lang.type`, `load.eval`, `spec.unknown_net`, `spec.pad_net` …). The fact is that error. |
+| `edit.not_literal` | E | The statement is not a top-level call in the top file (a function builds it, in the top file or a loaded one), the field's value is an expression or a name (a fab profile's name aside), or a citation to drop sits in a name or call. The fact names the line and the helper and where the top file calls it, or the expression. |
+| `edit.invalid` | E | The file, loaded and checked against the circuit after the splice, has an error it did not have before (`lang.type`, `load.eval`, `spec.unknown_net`, `spec.pad_net`, `net.unstated` …), apart from what a file owes rather than gets wrong: a GAP's `spec.gap` and an absent field's own fact (`path.no_temp_rise` …), so a field may be set to GAP and a statement added with its owed fields. Or the value is not one Starlark value, or a `--cite` names another field's segment. One fact per new error, naming it. |
 
 **The window requires `--cite` for any number it writes** (question 6).
 
-This makes `spec set|add|remove` the third writer of the physics file. ra §32.1's "Only two writes ever touch the physics
-file" becomes: `spec init` (once), `spec record` (the record's bytes), and `spec set|add|remove` (one statement or one
-field), all through `edit.rs`.
+This makes `spec set|add|remove` the third writer of the physics file: ra §32.1 states the three, `spec init` (once),
+`spec record` (the record's bytes), and `spec set|add|remove` (one statement or one field), all through `edit.rs`.
 
 **The model writes the top physics file through the verbs only, each with `--expect`.** A whole-file text rewrite from
 a stale read would drop an owner's window write with no closure check, and verify would report a removed requirement
@@ -9592,7 +9623,10 @@ did not run.
 (§34.11.3); `en_gnd` and `fb_out` wait for M5's needs; the examples' netless open-pin pads wait for M6; the pin's ERC
 `unannotated` on C_BOOT and C_3V3_HF (KiCad's own save too) stops `tools/emit_projects.py`, which goes at M8.
 
-## 36. Stage R as built: KiCad's rules from the physics file, in the owner's namespace
+## 36. Stages R and E as built
+
+§36.1-§36.7 are stage R, KiCad's rules from the physics file in the owner's namespace; §36.8-§36.13 are stage E, the
+physics file's rows and its writers.
 
 Written 2026-11-20 at the end of stage R (§34.11.1 row R; §34.4.2, §34.5, §34.6; code `4db1bf4`), on the pinned nightly
 `10.99.0-6353-g0ef63a79e8`, every cargo and kicad-cli run under `heavy.py`, every KiCad run on a scratch copy
@@ -9740,3 +9774,99 @@ fixed with a test that fails before and passes after:
 | Item 1's antenna area 4/4, not 6/6 | the builder disclosed it | Not R's: since M4 verify does not judge U1 on the two pcbc arms (`part.unbound`), so there is no verdict to agree with; KiCad's answers there are verify's S0 answers. §34.11.1's item now says "every board where verify judges it" |
 
 After the fixes: `cargo test --workspace` 915 passed, 0 failed, 49 ignored; `cargo clippy --workspace --all-targets -- -D warnings` clean; `every_emitted_code_is_explained` holds both ways (`rules.block_open` new); slow tier on the pin (`cargo test -p pcbc-verify -p pcbc-ext -p pcbc-cli -p pcbc-kicad -- --ignored`, 505 s): `slow.rs` 15 of 15 (the tampers with the composed block), mutations 2 of 2, `kat_rules.rs` 10 of 10 (the new `kat_a_compiled_rule_lowers_nothing_of_the_owners` among them), the circuit recordings 2 of 2, the CLI's two. The arbiter's recordings and `expected.verify.json` are unchanged: the run copy's rules are not composed. Item 8 again on a fresh MaD_Edge copy (`r-fix/edge/`): every check as §36.2, 30 writes; its own DRC flags no clearance before or after compile.
+
+### 36.8 Stage E as built: the physics file's rows and its writers
+
+Written 2026-11-20 at the end of stage E (§34.11.1 row E; §34.3.3, §34.3.4, ra §32.1, §32.2.5, §32.2.7), on the pinned
+nightly `10.99.0-6353-g0ef63a79e8`, every cargo and kicad-cli run under `heavy.py`, every run on a scratch copy
+(`verify-scratch/physics-build/stage-e/`). The gate (G) did not run; no design arm and no model-driven board design was
+started. E makes no KiCad API call: it is the CLI the window (P2) will run.
+
+What was built:
+- **pcbc-model.** `cite`: a `source=` text taken apart as ra §32.2.5 now states it (`Cite::read`, `Cite::field`,
+  `superseded`): the statement's part, then one segment per field, a segment starting at the text's start or after a
+  `;` at one of the statement's named fields and a colon and running to the next; a field is cited by its last segment,
+  else by the statement's part, and an empty segment cites nothing. `Physics::statements`: every net, requirement and
+  board statement call as evaluated (its place, the calls that built it, the fields it wrote, its evaluated `source=`),
+  whether or not it bound. The three `edit.*` codes; `spec.no_source` restated per field.
+- **pcbc-lang.** The load records each statement call (`ctx`); a number's source is its field's citation
+  (`build::written`), so `spec.no_source` names each field `source=` does not cite, a Board field's `board.no_source`
+  the same. `load_physics_text`: a text loaded as the file at a path would load, without reading or writing it.
+  `edit` (ra §32.2.7): each top-level call with its arguments (extent, value extent with its parentheses, form,
+  operands, each string literal's text and whether its bytes are its text); `set_field` (a field's value and §34.3.4's
+  citation rule, in place where the citation stands in literal text); `append_statement`; `cut` (the statement and its
+  line; draw and rip's `remove_statements` is it); `one_value`; `quoted`; `splice_all`.
+- **pcbc-cli.** `pcbc spec show`, `set`, `add` and `remove` (`src/spec.rs`), as §34.3.3 and §34.3.4 now state them:
+  rows from `Physics::statements`, each with its ids, place, fields (the table's schema for each, its state, the text
+  written, the model's number, its citation, `no_source` as check reports it, whether it is editable and why not),
+  the scope (`--nets`, `--pads REF:NUMBER`, `--parts`), `closure`, `editable`, `kicad_rules` and `circuit`; every
+  write against `--expect`, loaded and checked against the circuit before it is written, written whole, its new closure,
+  place and ids printed. The CLI tests' harness moved to `tests/common/` for `project.rs` and `spec.rs`.
+
+### 36.9 Acceptance (§34.11.1 row E)
+
+| Item | Result |
+|---|---|
+| 1. On appendix A.1-A.4, every Required or GAP field can be set with a citation, including A.1's `tol_pct = GAP` under an expression `source=` | `every_required_or_gap_field_of_appendix_a_is_set_with_a_citation`, on the four files as §32.A writes them (read from this document), each on its kicad-r1 sheet: 35 fields (8, 9, 8 and 10, counted by hand from §32.A), each set to another value with its own citation, one write after another; all 35 written. A.1's VIN `tol_pct = GAP` under `_S + "item 2 …"` becomes `tol_pct = 5`, its citation `; tol_pct: …` at the end of the expression's last literal |
+| 2. `set` to a new value and back, with the same citation, gives the original bytes | `a_value_set_away_and_back_with_its_citation_gives_the_original_bytes`: holds for every field whose citation is its own segment in literal text, 9 in all (A.2's SW volts, max_nh and the Under's body; A.4's volts of the BOOT, CC and USB Nets and the pair's z_tol_pct, uncoupled_mm and skew_ps). A.1 and A.3 cite no field on its own. The Rails' `tol_pct` and the Paths' `temp_rise_c` in A.2 and A.4 are cited by `_GATE_V` and `_RISE`, names: their old segment cannot be written in place, so a set appends the new one and the old is superseded, and set and back leaves that one segment more (§36.10) |
+| 3. Every write is byte-equal outside its extent | each of item 1's 35 writes against the call's extent before it (the bytes before it equal, the bytes after it equal); `add_and_remove_change_one_statement` (an add is the old file and the new statement on its own line after a blank, a remove is the old file without the statement's line); the edit unit tests, each answer written out by hand |
+| 4. `show` after `set` returns the value and the new citation | item 1's test, after each of the 35: the field's state `set`, its text the value written, its citation `own` with the new text, and the closure the write printed |
+| 5. A value changed without `--cite` loses its segment and shows `spec.no_source` in `show` and in `pcbc check` | `a_value_changed_without_a_citation_shows_no_source`: A.2's SW `volts` (its own literal segment, cut, an empty `; volts:` in its place) and A.1's VIN `nominal` (cited by the statement's part, an empty `; nominal:` appended): each the one `spec.no_source` in show and in check, on its id with that field alone |
+| 6. On the corpus's helper-form files every field is read-only with its helper named, and `editable` is 0 | `a_helper_form_file_is_read_only` on all six: 0 of 84, 95 and 95 (the three buck files), 0 of 90, 107 and 107 (c3_usb), every row naming `buck()` or `c3_usb()` at line 4 of the top file. The counts equal the flat files' (A.1 84, A.2 95, A.3 90, A.4 107), which state the same |
+| 7. One test per refusal | stale `--expect` (`a_stale_expect_is_a_conflict`); a stale `--expect` from an edit to a loaded file only (`an_edit_to_a_loaded_file_makes_the_expect_stale`: a comment added to `h2h_2026_11.star`); a helper-built statement and a loaded file (`a_built_statement_is_not_literal`: `grounds()` in the top file, `buck()` from `buck_reqs.star`); an expression value and a citation inside `_S` (`an_expression_value_or_a_citation_in_a_name_is_not_literal`; with `--cite` the value is set and the old one superseded); a value giving `lang.type` and a station on another net (`an_edit_that_adds_an_error_is_invalid`, with a removed net statement's `net.unstated`, a value that is two, a citation naming another field); a verb whose `--expect` predates an owner window write (`a_write_predating_an_owner_write_is_refused`: the owner's write stands). Each leaves the file byte-equal |
+| 8. Each verb ≤ 50 ms per corpus file, release, cache warm; ≤ 1.5 s cold | `stage-e/timing.py` (release, the pinned kicad-cli, median of 11, load average 5-9) on the four appendix files and the six helper-form files: show 17.9-20.2 ms, set 18.3-20.2, add 18.4-20.3, remove 18.4-20.2, a refused set 16.9-18.8. Cold (the project's `.pcbc/` removed, so KiCad exports the sheet): 0.40-0.45 s in 21 of 22 runs (show, and a set refused on its closure, after the export); the first run of the session took 2.6 s, KiCad's own first launch (its frameworks read from disk), not pcbc's work, which the 21 others bound |
+| Green | `cargo test --workspace` 937 passed, 0 failed, 49 ignored; `cargo clippy --workspace --all-targets -- -D warnings` clean; `every_emitted_code_is_explained` holds both ways (`edit.conflict`, `edit.not_literal`, `edit.invalid` new). Slow tier on the pin (`cargo test -p pcbc-verify -p pcbc-ext -p pcbc-cli -p pcbc-kicad -- --ignored`, the app's kicad-cli): `slow.rs` 15 of 15, mutations 2 of 2, `kat_rules.rs` 10 of 10, the circuit recordings 2 of 2, the CLI's two; the per-field citation changes no record. Teeth (`stage-e/mutate.py`): each of eight mutations caught (no segment cut, no empty segment, no closure check, owed facts refused, a built statement editable, the statement's citation for every field, no check after the splice, a citation appended where it could be replaced) |
+
+### 36.10 What differs from §34 and §32, and why (each text fixed in this commit)
+
+- **A field's citation is defined exactly** (ra §32.2.5, §34.3.3): §34.3.3 said "a field with a value and no segment
+  shows `spec.no_source`", which, read as written, would flag almost every number of appendix A, each cited by its
+  statement's part. The rule is the last own segment, else the statement's part; `spec.no_source` names each field
+  neither cites. No corpus record changed: every corpus number is cited by one or the other.
+- **Dropping a citation writes an empty segment** (§34.3.4): cutting a field's segment cannot uncite a value its
+  statement's part also cites (A.1's `nominal`), and the part cannot be cut (it cites the other fields). So the drop
+  cuts the field's segments and, where the part would still cite the new value, writes `; field:`, which cites nothing.
+  A GAP or a removed field gets no empty segment: it has no number.
+- **A new citation goes at the end of the expression's last literal** where the expression ends in one (`_S + "item
+  2 …; tol_pct: …"`), else as one more operand, parenthesising a conditional first; §34.3.4 named only the operand.
+- **A segment to cut is found by placing each literal operand in the evaluated text**, in order, one after a name
+  placed where its text occurs once; a segment reaching into a name or a call is `edit.not_literal`, as designed.
+- **A new argument goes before `source=`**, else before the closing parenthesis, in the call's own layout.
+- **`edit.invalid` does not refuse what a file owes**: a GAP's `spec.gap` and an absent field's own fact, so a field
+  may be set to GAP and P2's added Path may lack its rise; it refuses a value that is not one Starlark value and a
+  `--cite` that names another field's segment. A net statement removed is `net.unstated`, so refused.
+- **The rows are the load's statement calls** (`Physics::statements`, new): requirements alone would miss the net
+  statements, `Board` and a statement that did not bind. Ids are the requirements', the net statements' (`Net(FB)`),
+  `Board`, `Angles`, `Plane(net/layer)`, `Bridge(a/b)`; a call answers to each it states.
+- **The verdict column is P1's** (§34.3.3): a verify record carries no closure, so a verdict's staleness cannot be
+  told; P1 writes the live records and adds it.
+- **The closure covers every library read**, as R built it (§34.3.3 still named the shown part.star files).
+- **`--cite` with GAP or `-`, and an empty `--cite`, are usage errors** (exit 2), as an argument error is elsewhere.
+- **ra §32.1's writers are three**, the window's writes among the third.
+
+### 36.11 Tests
+
+New: pcbc-model `cite` (3: `a_source_is_a_statement_part_and_field_segments`,
+`a_segment_runs_to_the_next_field_name`, `the_last_segment_wins_and_an_empty_one_cites_nothing`, offsets counted by
+hand); pcbc-lang `edit` (7: `a_literal_citation_is_replaced_in_place_or_dropped`,
+`an_expression_citation_is_appended_at_its_end`, `only_a_literal_value_is_set`,
+`a_field_is_added_and_removed_in_the_calls_layout`, `an_escaped_literal_is_written_again`, `a_value_is_one_value`,
+`a_statement_is_appended_after_the_last`, every answer the file text written out by hand); pcbc-cli `tests/spec.rs`
+(12: items 1-7 above, `add_and_remove_change_one_statement`, `show_gives_the_rows_the_rules_and_the_scope`: the 14
+ids of A.2 in order, `kicad_rules` absent, current and stale against a hand-written block, and three scopes whose rows
+were read off §32.A.2 by hand, U1.VIN being pad 3). Workspace 915 → 937 passed, 49 ignored.
+
+### 36.12 Measurements
+
+`stage-e/timing.json` (§36.9 item 8). A write is a show's work twice (the load, the library, check on the circuit,
+before and after the splice) and the write; the library's load (about 9 ms) is read once.
+
+### 36.13 Open
+
+- **The verdict column** and the live records: P1.
+- **The window** (P2) runs these verbs, the rules write after each, and requires `--cite` for a number.
+- **A citation in a name** (the gate files' `_GATE_V`, `_RISE`) is superseded, never rewritten: set and back leaves
+  one segment more. Writing the owner's files flat (question 13) puts every citation in literal text.
+- **`add` writes after the last top-level statement**, so after the record in every file `spec init` wrote; where a
+  new statement stands is the writer's to change by hand if the owner wants it grouped.
+- **A first KiCad launch** (2.6 s once in the session) exceeds the cold budget; a cache-cold run after it is 0.4 s.

@@ -1197,6 +1197,104 @@
  "ok": true,
  "physics": "<work>/flat/buck/buck.physics.star",
  "project": "<work>/flat/buck",
+ "reads": [
+  "<work>/flat/buck/.pcbc/verify/fast.json",
+  "<work>/flat/buck/.pcbc/verify/full.json",
+  "<work>/flat/buck/.pcbc/verify/live/fast.json",
+  "<work>/flat/buck/.pcbc/verify/live/full.json",
+  "<work>/flat/buck/buck.kicad_dru",
+  "<work>/flat/buck/buck.kicad_pcb",
+  "<work>/flat/buck/buck.kicad_pro",
+  "<work>/flat/buck/buck.kicad_sch",
+  "<work>/flat/buck/buck.physics.star",
+  "<work>/flat/buck/components",
+  "<work>/flat/buck/components/Changjiang",
+  "<work>/flat/buck/components/Changjiang/FXL0630-150-M",
+  "<work>/flat/buck/components/Changjiang/FXL0630-150-M/FXL0630-150-M.kicad_sym",
+  "<work>/flat/buck/components/Changjiang/FXL0630-150-M/IND-SMD_L7.0-W6.6_FXL0630.kicad_mod",
+  "<work>/flat/buck/components/Changjiang/FXL0630-150-M/IND-SMD_L7.0-W6.6_FXL0630.step",
+  "<work>/flat/buck/components/Changjiang/FXL0630-150-M/part.star",
+  "<work>/flat/buck/components/DIODES",
+  "<work>/flat/buck/components/DIODES/AP2112K-3.3TRG1",
+  "<work>/flat/buck/components/DIODES/AP2112K-3.3TRG1/AP2112K-3.3TRG1.kicad_sym",
+  "<work>/flat/buck/components/DIODES/AP2112K-3.3TRG1/SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod",
+  "<work>/flat/buck/components/DIODES/AP2112K-3.3TRG1/SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.step",
+  "<work>/flat/buck/components/DIODES/AP2112K-3.3TRG1/part.star",
+  "<work>/flat/buck/components/Espressif",
+  "<work>/flat/buck/components/Espressif/ESP32-C3-MINI-1-N4",
+  "<work>/flat/buck/components/Espressif/ESP32-C3-MINI-1-N4/ESP32-C3-MINI-1-N4.kicad_sym",
+  "<work>/flat/buck/components/Espressif/ESP32-C3-MINI-1-N4/WIFIM-SMD_ESP32-C3-MINI-1.kicad_mod",
+  "<work>/flat/buck/components/Espressif/ESP32-C3-MINI-1-N4/WIFIM-SMD_ESP32-C3-MINI-1.step",
+  "<work>/flat/buck/components/Espressif/ESP32-C3-MINI-1-N4/part.star",
+  "<work>/flat/buck/components/HRO",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12-KiCad",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12-KiCad/${KICAD10_3DMODEL_DIR}/Connector_USB.3dshapes/USB_C_Receptacle_HRO_TYPE-C-31-M-12.step",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12-KiCad/USB_C_Receptacle_HRO_TYPE-C-31-M-12.kicad_mod",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12-KiCad/USB_C_Receptacle_USB2.0_16P.kicad_sym",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12-KiCad/part.star",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12/TYPE-C-31-M-12.kicad_sym",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12/USB-C_SMD-TYPE-C-31-M-12_1.kicad_mod",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12/USB-C_SMD-TYPE-C-31-M-12_1.step",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12/part.star",
+  "<work>/flat/buck/components/JST",
+  "<work>/flat/buck/components/JST/B2B-XH-A",
+  "<work>/flat/buck/components/JST/B2B-XH-A/B2B-XH-A.kicad_sym",
+  "<work>/flat/buck/components/JST/B2B-XH-A/CONN-TH_B2B-XH-A-LF-SN.kicad_mod",
+  "<work>/flat/buck/components/JST/B2B-XH-A/CONN-TH_B2B-XH-A-LF-SN.step",
+  "<work>/flat/buck/components/JST/B2B-XH-A/part.star",
+  "<work>/flat/buck/components/KENTO",
+  "<work>/flat/buck/components/KENTO/KT-0603R",
+  "<work>/flat/buck/components/KENTO/KT-0603R/KT-0603R.kicad_sym",
+  "<work>/flat/buck/components/KENTO/KT-0603R/LED-SMD_L1.6-W0.8-R-RD.kicad_mod",
+  "<work>/flat/buck/components/KENTO/KT-0603R/LED-SMD_L1.6-W0.8-R-RD.step",
+  "<work>/flat/buck/components/KENTO/KT-0603R/part.star",
+  "<work>/flat/buck/components/Omron",
+  "<work>/flat/buck/components/Omron/B3U-1000P",
+  "<work>/flat/buck/components/Omron/B3U-1000P/${KICAD10_3DMODEL_DIR}/Button_Switch_SMD.3dshapes/SW_SPST_B3U-1000P.step",
+  "<work>/flat/buck/components/Omron/B3U-1000P/B3U-1000P.kicad_sym",
+  "<work>/flat/buck/components/Omron/B3U-1000P/SW_SPST_B3U-1000P.kicad_mod",
+  "<work>/flat/buck/components/Omron/B3U-1000P/part.star",
+  "<work>/flat/buck/components/Samsung",
+  "<work>/flat/buck/components/Samsung/CL05A105KA5NQNC",
+  "<work>/flat/buck/components/Samsung/CL05A105KA5NQNC/part.star",
+  "<work>/flat/buck/components/Samsung/CL05B104KO5NNNC",
+  "<work>/flat/buck/components/Samsung/CL05B104KO5NNNC/part.star",
+  "<work>/flat/buck/components/Samsung/CL10A106KO8NQNC",
+  "<work>/flat/buck/components/Samsung/CL10A106KO8NQNC/part.star",
+  "<work>/flat/buck/components/Samsung/CL10A106KP8NNNC",
+  "<work>/flat/buck/components/Samsung/CL10A106KP8NNNC/part.star",
+  "<work>/flat/buck/components/Samsung/CL21A226MAQNNNE",
+  "<work>/flat/buck/components/Samsung/CL21A226MAQNNNE/part.star",
+  "<work>/flat/buck/components/TI",
+  "<work>/flat/buck/components/TI/TPS54202DDCR",
+  "<work>/flat/buck/components/TI/TPS54202DDCR/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod",
+  "<work>/flat/buck/components/TI/TPS54202DDCR/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step",
+  "<work>/flat/buck/components/TI/TPS54202DDCR/TPS54202DDCR.kicad_sym",
+  "<work>/flat/buck/components/TI/TPS54202DDCR/part.star",
+  "<work>/flat/buck/components/UMW",
+  "<work>/flat/buck/components/UMW/USBLC6-2SC6",
+  "<work>/flat/buck/components/UMW/USBLC6-2SC6/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod",
+  "<work>/flat/buck/components/UMW/USBLC6-2SC6/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step",
+  "<work>/flat/buck/components/UMW/USBLC6-2SC6/USBLC6-2SC6.kicad_sym",
+  "<work>/flat/buck/components/UMW/USBLC6-2SC6/part.star",
+  "<work>/flat/buck/components/UniOhm",
+  "<work>/flat/buck/components/UniOhm/0402WGF1001TCE",
+  "<work>/flat/buck/components/UniOhm/0402WGF1001TCE/part.star",
+  "<work>/flat/buck/components/UniOhm/0402WGF1002TCE",
+  "<work>/flat/buck/components/UniOhm/0402WGF1002TCE/part.star",
+  "<work>/flat/buck/components/UniOhm/0402WGF1003TCE",
+  "<work>/flat/buck/components/UniOhm/0402WGF1003TCE/part.star",
+  "<work>/flat/buck/components/UniOhm/0402WGF1053TCE",
+  "<work>/flat/buck/components/UniOhm/0402WGF1053TCE/part.star",
+  "<work>/flat/buck/components/UniOhm/0402WGF1332TCE",
+  "<work>/flat/buck/components/UniOhm/0402WGF1332TCE/part.star",
+  "<work>/flat/buck/components/UniOhm/0402WGF5101TCE",
+  "<work>/flat/buck/components/UniOhm/0402WGF5101TCE/part.star",
+  "<work>/flat/buck/components/UniOhm/0402WGF5113TCE",
+  "<work>/flat/buck/components/UniOhm/0402WGF5113TCE/part.star",
+  "<work>/flat/buck/h2h_2026_11.star"
+ ],
  "schema": "pcbc.spec/1",
  "scope": {
   "absent": {
@@ -1206,12 +1304,14 @@
   },
   "nets": [],
   "pads": [],
+  "pair": null,
   "parts": []
  },
  "statements": [
   {
    "at": "buck.physics.star:11",
    "editable": true,
+   "facts": [],
    "fields": [
     {
      "absent": null,
@@ -1403,6 +1503,7 @@
   {
    "at": "buck.physics.star:13",
    "editable": true,
+   "facts": [],
    "fields": [],
    "ids": [
     "Ground(GND)"
@@ -1431,6 +1532,7 @@
   {
    "at": "buck.physics.star:14",
    "editable": true,
+   "facts": [],
    "fields": [
     {
      "absent": null,
@@ -1670,6 +1772,7 @@
   {
    "at": "buck.physics.star:15",
    "editable": true,
+   "facts": [],
    "fields": [
     {
      "absent": null,
@@ -1909,6 +2012,31 @@
   {
    "at": "buck.physics.star:16",
    "editable": true,
+   "facts": [
+    {
+     "at": {
+      "col": 1,
+      "file": "buck.physics.star",
+      "line": 16
+     },
+     "code": "switch.no_input",
+     "items": [
+      "rise_ps"
+     ],
+     "limit_source": null,
+     "message": "switch node SW: no Net(rise_ps=); its hot-loop and coupling budgets need its edge and are not checked",
+     "numbers": {},
+     "places": [],
+     "related": [],
+     "req": null,
+     "severity": "warning",
+     "subject": {
+      "kind": "net",
+      "net": "SW"
+     },
+     "trace": []
+    }
+   ],
    "fields": [
     {
      "absent": null,
@@ -2108,6 +2236,29 @@
   {
    "at": "buck.physics.star:24",
    "editable": true,
+   "facts": [
+    {
+     "at": {
+      "col": 1,
+      "file": "buck.physics.star",
+      "line": 24
+     },
+     "code": "analog.no_noise",
+     "items": [],
+     "limit_source": null,
+     "message": "analog net FB: no Net(noise_mv=); its pickup and keep-away budgets are not checked",
+     "numbers": {},
+     "places": [],
+     "related": [],
+     "req": null,
+     "severity": "warning",
+     "subject": {
+      "kind": "net",
+      "net": "FB"
+     },
+     "trace": []
+    }
+   ],
    "fields": [
     {
      "absent": null,
@@ -2288,6 +2439,7 @@
   {
    "at": "buck.physics.star:25",
    "editable": true,
+   "facts": [],
    "fields": [
     {
      "absent": null,
@@ -2478,6 +2630,7 @@
   {
    "at": "buck.physics.star:26",
    "editable": true,
+   "facts": [],
    "fields": [
     {
      "absent": null,
@@ -2658,6 +2811,7 @@
   {
    "at": "buck.physics.star:28",
    "editable": true,
+   "facts": [],
    "fields": [
     {
      "absent": null,
@@ -2978,6 +3132,7 @@
   {
    "at": "buck.physics.star:29",
    "editable": true,
+   "facts": [],
    "fields": [
     {
      "absent": null,
@@ -3300,6 +3455,7 @@
   {
    "at": "buck.physics.star:30",
    "editable": true,
+   "facts": [],
    "fields": [
     {
      "absent": null,
@@ -3608,6 +3764,7 @@
   {
    "at": "buck.physics.star:31",
    "editable": true,
+   "facts": [],
    "fields": [
     {
      "absent": null,
@@ -3932,6 +4089,7 @@
   {
    "at": "buck.physics.star:33",
    "editable": true,
+   "facts": [],
    "fields": [
     {
      "absent": {
@@ -3970,7 +4128,10 @@
     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)"
    ],
    "names": {
-    "nets": [],
+    "nets": [
+     "VIN",
+     "GND"
+    ],
     "pads": [
      "C_IN1.1",
      "U1.3",
@@ -4006,6 +4167,7 @@
   {
    "at": "buck.physics.star:40",
    "editable": true,
+   "facts": [],
    "fields": [
     {
      "absent": null,
@@ -4189,6 +4351,7 @@
   "notes": 16,
   "warnings": 27
  },
+ "unbound": [],
  "verdicts": {
   "board": {
    "file": ".pcbc/live/buck.kicad_pcb",

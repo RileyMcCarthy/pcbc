@@ -360,6 +360,13 @@ class TheSchematicScope(unittest.TestCase):
         scope = shim.schematic_scope([sw_pin] + boot, fixture("netlist"))
         self.assertEqual((scope["nets"], scope["parts"], scope["notes"]), (["BOOT", "SW"], [], []))
 
+    def test_a_label_another_driver_outranks_takes_kicads_net_not_its_text(self):
+        """MaD_Edge's Sheet2 on the pin (the live test): the local label FG_RX stands on KiCad's net P2, which another
+        driver names. Its KIID in KiCad's netlist, never its text, gives the net."""
+        label = {"type": "LocalLabel", "item": {"id": {"value": "k-fg-rx"}, "text": {"text": "FG_RX"}}}
+        netlist = {"nets": [{"name": "P2", "sheets": [{"path": {"path": [{"value": "root"}, {"value": "sheet2"}]}, "items": [{"value": "k-fg-rx"}, {"value": "k-pin"}]}]}]}
+        self.assertEqual(shim.schematic_scope([label], netlist)["nets"], ["P2"])
+
     def test_a_wire_takes_the_net_of_the_label_standing_on_it(self):
         boot = [x["item"] for x in fixture("labels") if x["item"]["text"]["text"] == "BOOT"][0]
         x0, y0 = int(boot["position"].get("x_nm", "0")), int(boot["position"].get("y_nm", "0"))
@@ -417,6 +424,19 @@ class ThePhysicsRows(unittest.TestCase):
         self.assertEqual(sw["rise_ps"]["state"], "absent")
         self.assertEqual(self.rows["Net(SW)"]["at"], "buck.physics.star:16")
 
+    def test_a_row_carries_the_facts_no_field_shows(self):
+        """Check's facts on A.2 by its line (the recorded show): SW is a switch net naming no input, FB an analog net
+        with no noise budget; Rail(VIN)'s rail.partial is shown on its owed fields, not again on the row."""
+        sw = self.rows["Net(SW)"]["facts"]
+        self.assertEqual(len(sw), 1)
+        self.assertTrue(sw[0]["line"].startswith("switch.no_input (warning) at buck.physics.star:16: "), sw)
+        self.assertFalse(sw[0]["error"])
+        self.assertTrue(self.rows["Net(FB)"]["facts"][0]["line"].startswith("analog.no_noise (warning) at buck.physics.star:24: "))
+        self.assertEqual(self.rows["Rail(VIN)"]["facts"], [])
+        self.assertEqual({f["state"] for f in self.rows["Rail(VIN)"]["fields"] if f["name"] in ("ripple_mv", "transient_mv", "step_a")}, {"owed"})
+        unbound = shim.physics_rows({"statements": [{**self.show["statements"][4], "facts": [{"code": "spec.unknown_net", "severity": "error", "message": "no net NOPE", "at": {"file": "buck.physics.star", "line": 75, "col": 1}}]}]}, set())
+        self.assertEqual(unbound[0]["facts"], [{"line": "spec.unknown_net (error) at buck.physics.star:75: no net NOPE", "error": True}])
+
     def test_a_row_carries_its_verdicts_live_or_saved(self):
         path = self.rows["Path(SW:U1.SW>L1.1)"]
         self.assertEqual(path["verdict_state"], "live")
@@ -455,11 +475,30 @@ class TheWrites(unittest.TestCase):
             shim.set_command("pcbc", "/p", "Net(SW)", self.NUMBER, "  ", "a source", "abc")
 
     def test_which_fields_hold_a_number(self):
-        for kind in ("number", "integer", "amps_or_draws", "points", "tuple", "dict"):
-            self.assertTrue(shim.holds_number({"kind": kind}), kind)
-        for schema in ({"kind": "string"}, {"kind": "bool"}, {"kind": "net"}, {"kind": "fab"}, {"kind": "layers"}, {"kind": "list", "of": {"kind": "string"}}):
-            self.assertFalse(shim.holds_number(schema), schema)
-        self.assertTrue(shim.holds_number({"kind": "list", "of": {"kind": "number"}}))
+        """By each field's schema as `pcbc lang --json` gives it (copied from its output on the pin's build)."""
+        number = {"kind": "number", "max": None, "min": 0.0, "min_exclusive": True, "unit": "mm"}
+        holds = {
+            "Rail.nominal": {"kind": "number", "unit": "V"},
+            "Board.layers": {"kind": "integer"},
+            "Path.amps": {"kind": "amps_or_draws", "min": 0.0, "min_exclusive": True, "unit": "A"},
+            "Angles.extra": {"kind": "list", "min_len": 1, "of": {"kind": "tuple", "len": 2, "of": {"kind": "integer"}}},
+            "Under.body": {"kind": "list", "min_len": 3, "of": {"kind": "tuple", "len": 2, "of": number}},
+            "Component.pin_volts_max": {"keys": {"kind": "pin_name"}, "kind": "dict", "values": {"kind": "number", "unit": "V"}},
+            "Fab.assembly": {"kind": "dict", "keys": [{"name": "service", "schema": {"kind": "string"}}, {"name": "fiducials", "schema": {"kind": "dict", "keys": [{"name": "copper_mm", "schema": number}]}}]},
+        }
+        words = {
+            "Net.kind": {"kind": "string"},
+            "Board.flag": {"kind": "bool"},
+            "Bridge.at": {"kind": "list", "of": {"kind": "string"}},
+            "Fab.cite": {"key_enum": ["track_min_mm"], "kind": "dict", "values": {"kind": "string", "non_empty": True}},
+            "Netlist.parts": {"keys": {"kind": "reference"}, "kind": "dict", "values": {"kind": "tuple", "len": 3, "of": {"kind": "string"}}},
+            "Netlist.nets": {"keys": {"kind": "net"}, "kind": "dict", "values": {"kind": "list", "of": {"kind": "pin_ref"}}},
+            "Fab.stack": {"kind": "list", "of": {"kind": "stack_layer"}},
+        }
+        for name, schema in holds.items():
+            self.assertTrue(shim.holds_number(schema), name)
+        for name, schema in words.items():
+            self.assertFalse(shim.holds_number(schema), name)
 
     def test_add_and_remove(self):
         self.assertEqual(
@@ -477,6 +516,17 @@ class TheWrites(unittest.TestCase):
 
 
 class WhatTheWindowSays(unittest.TestCase):
+    def test_an_error_no_row_shows_is_said_first(self):
+        """A physics file that does not parse: `spec show` answers ok with no rows and the error unbound."""
+        show = {"ok": True, "unbound": [{"code": "load.syntax", "severity": "error", "message": "Parse error: unexpected new line", "at": {"file": "buck.physics.star", "line": 75, "col": 6}}], "kicad_rules": {"state": "current"}}
+        self.assertEqual(shim.banners(show, "pcb", {}), [("The physics file has an error: load.syntax (error) at buck.physics.star:75: Parse error: unexpected new line", None)])
+
+    def test_another_kicad_build_is_said(self):
+        self.assertIsNone(shim.kicad_build("/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli"))
+        self.assertIsNone(shim.kicad_build(None))
+        self.assertEqual(shim.kicad_build("/Applications/KiCad 10/KiCad.app/Contents/MacOS/kicad-cli"), (
+            "KiCad runs from another build (/Applications/KiCad 10/KiCad.app/Contents/MacOS/kicad-cli); pcbc reads the circuit with /Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli", None))
+
     def test_the_banners(self):
         show = {"kicad_rules": {"state": "stale"}, "circuit": {"record": "changed"}, "scope": {"absent": {"nets": ["NEW"], "pads": [], "parts": []}}, "verdicts": {"stale": True, "record": "live", "mode": "fast"}}
         self.assertEqual(shim.banners(show, "sch", {"sheet": True, "board": False}), [
@@ -496,23 +546,19 @@ class WhatTheWindowSays(unittest.TestCase):
     def test_what_is_offered_for_a_scope(self):
         rows = [{"ids": ["Net(SW)"]}, {"ids": ["Rail(5V)"]}]
         scope = {**shim.empty_scope(), "nets": ["SW", "EN"]}
-        self.assertEqual(shim.add_offers(scope, rows), [("Net", ["EN"]), ("Rail", ["EN"]), ("Ground", ["EN"])])
+        self.assertEqual(shim.add_offers(scope, rows, None), [("Net", ["EN"]), ("Rail", ["EN"]), ("Ground", ["EN"])])
         pads = {**shim.empty_scope(), "nets": ["5V"], "pads": [["L1", "2"], ["C_OUT1", "1"], ["J_OUT", "1"]], "pad_nets": {"L1:2": "5V", "C_OUT1:1": "5V", "J_OUT:1": "5V"}}
-        self.assertEqual(shim.add_offers(pads, rows), [("Path", ["5V", "L1:2", "C_OUT1:1", "J_OUT:1"])])
+        self.assertEqual(shim.add_offers(pads, rows, None), [("Path", ["5V", "L1:2", "C_OUT1:1", "J_OUT:1"])])
         mixed = {**pads, "pad_nets": {**pads["pad_nets"], "J_OUT:1": "GND"}}
-        self.assertEqual(shim.add_offers(mixed, rows), [])
-        pair = {**shim.empty_scope(), "nets": ["USB_DN", "USB_DP"]}
-        self.assertEqual(shim.add_offers(pair, [{"ids": ["Net(USB_DN)", "Net(USB_DP)"]}]), [("Pair", ["USB_DP", "USB_DN"])])
-        self.assertEqual(shim.add_offers({**shim.empty_scope(), "nets": ["SW", "5V"]}, [{"ids": ["Net(SW)", "Rail(5V)"]}]), [])
-        dp = {**shim.empty_scope(), "nets": ["D-", "D+"]}
-        self.assertEqual(shim.add_offers(dp, [{"ids": ["Net(D-)", "Net(D+)"]}]), [("Pair", ["D+", "D-"])])
-        self.assertEqual(shim.add_offers({**shim.empty_scope(), "parts": ["U1"]}, rows), [("Under", ["U1"])])
+        self.assertEqual(shim.add_offers(mixed, rows, None), [])
+        self.assertEqual(shim.add_offers({**shim.empty_scope(), "nets": ["SW", "5V"]}, [{"ids": ["Net(SW)", "Rail(5V)"]}], None), [])
+        self.assertEqual(shim.add_offers({**shim.empty_scope(), "parts": ["U1"]}, rows, None), [("Under", ["U1"])])
 
-    def test_a_differential_pair_by_name(self):
-        self.assertEqual(shim.diff_pair("USB_N", "USB_P"), ("USB_P", "USB_N"))
-        self.assertEqual(shim.diff_pair("A+", "A-"), ("A+", "A-"))
-        self.assertIsNone(shim.diff_pair("SW", "5V"))
-        self.assertIsNone(shim.diff_pair("P", "N"))
+    def test_a_pair_is_offered_as_pcbc_reads_the_scope(self):
+        """`spec show`'s `scope.pair` (KiCad's `dp_member`): CLK_N_1 and CLK_P_1 are one pair, positive first, which a
+        reading of the last character alone missed."""
+        clk = {**shim.empty_scope(), "nets": ["CLK_N_1", "CLK_P_1"]}
+        self.assertEqual(shim.add_offers(clk, [{"ids": ["Net(CLK_N_1)", "Net(CLK_P_1)"]}], ["CLK_P_1", "CLK_N_1"]), [("Pair", ["CLK_P_1", "CLK_N_1"])])
 
     def test_the_scope_line(self):
         self.assertEqual(shim.scope_line(shim.empty_scope()), "Scope: the whole physics file (nothing selected). A Path's pads come by shift-click or Pick in order.")
@@ -520,24 +566,29 @@ class WhatTheWindowSays(unittest.TestCase):
 
 
 class WhatTheWindowWatches(unittest.TestCase):
-    def test_every_file_the_rows_read_and_none_in_the_binary(self):
-        show = fixture("show")
-        paths = shim.watched(show, "<work>/flat/buck", "buck")
-        self.assertIn("<work>/flat/buck/buck.physics.star", paths)
-        self.assertIn("<work>/flat/buck/h2h_2026_11.star", paths)
-        self.assertIn("<work>/flat/buck/buck.kicad_sch", paths)
-        self.assertIn("<work>/flat/buck/buck.kicad_dru", paths)
-        self.assertIn("<work>/flat/buck/components/Changjiang", paths, "a directory listing is watched as its directory")
-        for r in (".pcbc/verify/live/fast.json", ".pcbc/verify/live/full.json", ".pcbc/verify/fast.json", ".pcbc/verify/full.json"):
-            self.assertIn(f"<work>/flat/buck/{r}", paths)
-        self.assertFalse(any("@pcbc" in p or "*" in p for p in paths))
-
-    def test_a_change_is_a_new_time_or_size(self):
+    def test_a_change_is_a_new_time_or_size_or_a_file_come_or_gone(self):
         import types
+
         st = types.SimpleNamespace
-        times = {"a": st(st_mtime_ns=1, st_size=5)}
-        before = shim.stamps(["a", "b"], lambda p: times[p] if p in times else (_ for _ in ()).throw(OSError()))
+        files = {}
+
+        def stat(p):
+            if p not in files:
+                raise OSError(p)
+            return files[p]
+
+        def look():
+            return shim.stamps(["a", "b"], stat)
+
+        files["a"] = st(st_mtime_ns=1, st_size=5)
+        before = look()
         self.assertEqual(before, {"a": (1, 5), "b": None})
+        self.assertEqual(look(), before, "nothing changed")
+        for change in (lambda: files.update(a=st(st_mtime_ns=2, st_size=5)), lambda: files.update(a=st(st_mtime_ns=2, st_size=6)),
+                       lambda: files.update(b=st(st_mtime_ns=1, st_size=1)), lambda: files.pop("a")):
+            seen = look()
+            change()
+            self.assertNotEqual(look(), seen)
 
 
 class TheHandOver(unittest.TestCase):

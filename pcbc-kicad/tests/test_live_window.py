@@ -17,6 +17,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import prepare  # noqa: E402
 import server  # noqa: E402
 from server import Server  # noqa: E402
 
@@ -67,6 +68,26 @@ def canary_sha(path):
     return None
 
 
+def said(w):
+    """The banners a wx window shows, as text."""
+    import wx
+
+    return [c.GetWindow().GetLabel() for line in w.banner_box.GetChildren() for c in line.GetSizer().GetChildren() if isinstance(c.GetWindow(), wx.StaticText)]
+
+
+def widen_a_track(client, delta_nm):
+    """Changes the width of the board's first track in KiCad, as an owner's edit does, saving nothing."""
+    ed = server.PB["common.commands.editor_commands_pb2"]
+    ty = server.PB["common.types.base_types_pb2"]
+    bt = server.PB["board.board_types_pb2"]
+    doc = ty.DocumentSpecifier(type=ty.DOCTYPE_PCB, board_filename="buck.kicad_pcb")
+    track = client.call(ed.GetItems(header=ty.ItemHeader(document=doc), types=[server.PB["common.types.enums_pb2"].KOT_PCB_TRACE])).items[0]
+    t = bt.Track()
+    track.Unpack(t)
+    t.width.value_nm += delta_nm
+    client.call(ed.UpdateItems(header=ty.ItemHeader(document=doc), items=[_any(t)]))
+
+
 def check_facts(d):
     p = subprocess.run([server.PCBC, "check", d, "--json"], capture_output=True, text=True, env=shim.pcbc_env(os.environ))
     return json.loads(p.stdout)["facts"]
@@ -109,7 +130,8 @@ class LiveWindow(unittest.TestCase):
     def test_a_box_and_a_footprint_scope_as_designed(self):
         """Item 6: a box over 5V's tracks and C_OUT1's pads scopes to nets 5V and GND and the two pads (A.1's record:
         C_OUT1.1 on 5V, C_OUT1.2 on GND); L1's footprint to part L1 and its pads' nets 5V and SW. Each scope's rows are
-        the statements naming them (§34.3.2's table)."""
+        §34.3.2's table's: each net's statement, the Paths on it, the Loops through its pads (A.1's record puts the
+        Loop's U1.1 and C_IN1.2 on GND) and the Under listing it."""
         with Server(self.d, "buck") as s:
             s.open("pcb")
             box = [x for x in board_items(s.client, ["KOT_PCB_TRACE"]) if (x["item"].get("net") or {}).get("name") == "5V"] + pad_items(s.client, [["C_OUT1", "1"], ["C_OUT1", "2"]])
@@ -118,7 +140,7 @@ class LiveWindow(unittest.TestCase):
             ses = self.session(s)
             ses.scope = scope
             ses.refresh()
-            self.assertEqual(ids(ses.show), ["Ground(GND)", "Rail(5V)", "Path(5V:L1.2>C_OUT1.1>J_OUT.1)", "Path(5V:C_OUT1.1>R_FB_TOP.1)"])
+            self.assertEqual(ids(ses.show), ["Ground(GND)", "Rail(5V)", "Path(5V:L1.2>C_OUT1.1>J_OUT.1)", "Path(5V:C_OUT1.1>R_FB_TOP.1)", "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)"])
             l1 = [f for f in board_items(s.client, ["KOT_PCB_FOOTPRINT"]) if shim.reference(f["item"]["reference_field"]) == "L1"]
             ses.scope = shim.board_scope(l1, {})
             self.assertEqual((ses.scope["parts"], ses.scope["nets"]), (["L1"], ["5V", "SW"]))
@@ -141,12 +163,12 @@ class LiveWindow(unittest.TestCase):
             ses = self.session(s)
             ses.scope = scope
             ses.refresh()
-            (statement, positionals), = shim.add_offers(scope, ses.rows())
+            (statement, positionals), = ses.offers()
             self.assertEqual((statement, positionals), ("Path", ["GND", "J_IN:2", "C_IN2:2", "U1:1"]))
             with open(ses.physics(), encoding="utf-8") as f:
                 before = f.read()
             facts0 = check_facts(self.d)
-            doc, rules = ses.add(statement, positionals, [("amps", "1")], "P2 test: the return of the input current (a test value)")
+            doc, rules = ses.add(statement, positionals, [("amps", "1")], "P2 test: the return of the input current (a test value)", ses.expect())
             self.assertTrue(doc["ok"], doc)
             with open(ses.physics(), encoding="utf-8") as f:
                 self.assertEqual(f.read(), before + '\nPath("GND", "J_IN.2", "C_IN2.2", "U1.GND", amps = 1, source = "P2 test: the return of the input current (a test value)")\n')
@@ -156,7 +178,8 @@ class LiveWindow(unittest.TestCase):
 
     def test_a_model_edit_shows_within_a_second(self):
         """Item 7: an edit to the top file, and one to a file it loads, are seen at the window's next poll and its rows
-        read again, within 1 s of the write."""
+        read again, within 1 s of the write. Measured at the worst case: the next poll a whole interval after the
+        write, then the read."""
         measured = {}
         with Server(self.d, "buck") as s:
             s.open("pcb")
@@ -172,9 +195,8 @@ class LiveWindow(unittest.TestCase):
                 t0 = time.perf_counter()
                 with open(path, "w", encoding="utf-8") as f:
                     f.write(text)
-                while not ses.changed():
-                    self.assertLess(time.perf_counter() - t0, 1.0, name)
-                    time.sleep(session.POLL_S)
+                time.sleep(session.POLL_S)
+                self.assertTrue(ses.changed(), name)
                 ses.refresh()
                 measured[name] = round(time.perf_counter() - t0, 3)
                 self.assertLessEqual(measured[name], 1.0, name)
@@ -189,12 +211,13 @@ class LiveWindow(unittest.TestCase):
             s.open("pcb")
             ses = self.session(s)
             ses.refresh()
+            expect = ses.expect()
             with open(ses.physics(), "a", encoding="utf-8") as f:
                 f.write("\n# the model was here\n")
             with open(ses.physics(), encoding="utf-8") as f:
                 theirs = f.read()
             sw = {f["name"]: f for f in {r["id"]: r for r in ses.rows()}["Net(SW)"]["fields"]}
-            doc, rules = ses.set_field("Net(SW)", sw["volts"], "13", "a test value")
+            doc, rules = ses.set_field("Net(SW)", sw["volts"], "13", "a test value", expect)
             self.assertFalse(doc["ok"])
             self.assertEqual([f["code"] for f in doc["facts"]], ["edit.conflict"])
             self.assertIsNone(rules)
@@ -214,7 +237,7 @@ class LiveWindow(unittest.TestCase):
             sw = {f["name"]: f for f in {r["id"]: r for r in ses.rows()}["Net(SW)"]["fields"]}
             s.client.calls.clear()
             t0 = time.perf_counter()
-            doc, rules = ses.set_field("Net(SW)", sw["volts"], "13", "P2 test: a test value")
+            doc, rules = ses.set_field("Net(SW)", sw["volts"], "13", "P2 test: a test value", ses.expect())
             took = time.perf_counter() - t0
             self.assertTrue(doc["ok"], doc)
             self.assertEqual(canary_sha(dru), doc["closure"]["sha"][:12])
@@ -289,7 +312,7 @@ class LiveWindow(unittest.TestCase):
                 session.hand_over(self.d, {"action": "window", "editor": "pcb", "scope": {**shim.empty_scope(), "nets": ["SW"]}})
                 w.on_poll()
                 self.assertEqual(raised, [w])
-                self.assertEqual([r["id"] for r, f in w.entries if f is None], ["Net(SW)", "Path(SW:U1.SW>L1.1)", "Under(U1)"])
+                self.assertEqual(list(dict.fromkeys(r["id"] for r, _ in w.entries)), ["Net(SW)", "Path(SW:U1.SW>L1.1)", "Under(U1)"])
                 with open(w.s.physics(), "a", encoding="utf-8") as f:
                     f.write("\n# a model's comment\n")
                 before = w.s.show["closure"]["sha"]
@@ -304,6 +327,139 @@ class LiveWindow(unittest.TestCase):
         finally:
             window.bring_to_front = real
             app.Destroy()
+
+    def test_a_model_edit_made_while_a_dialog_is_open_is_not_written_over(self):
+        """Item 8 through the window: the owner opens Set… on Net(SW)'s volts; while its dialog is open the model
+        appends to the physics file and the window's poll reads the rows again (wx's timers fire under a modal loop);
+        the owner's Set is then refused with `edit.conflict`, said to him, and the file is the model's."""
+        import wx
+
+        import window
+
+        app = wx.App(False)
+        told = []
+        real = (window.SetDialog, wx.MessageBox)
+        try:
+            with Server(self.d, "buck") as s:
+                s.open("pcb")
+                w = window.PhysicsWindow(self.session(s))
+                w.reload()
+                at = [i for i, (r, f) in enumerate(w.entries) if r["id"] == "Net(SW)" and f and f["name"] == "volts"][0]
+                w.physics.Select(at)
+                theirs = []
+
+                class Typing:
+                    """The Set dialog while the owner types: the model writes and the window polls meanwhile."""
+
+                    def __init__(self, parent, row, field):
+                        self.answer = None
+
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *exc):
+                        return False
+
+                    def ShowModal(self):
+                        with open(w.s.physics(), "a", encoding="utf-8") as f:
+                            f.write("\n# the model wrote this while the dialog was open\n")
+                        with open(w.s.physics(), encoding="utf-8") as f:
+                            theirs.append(f.read())
+                        w.on_poll()
+                        self.answer = ("13", "P2 test: a test value")
+                        return wx.ID_OK
+
+                window.SetDialog = Typing
+                window.wx.MessageBox = lambda text, *a, **k: told.append(text)
+                w.on_set()
+                self.assertEqual(len(told), 1)
+                self.assertTrue(told[0].startswith("edit.conflict: "), told)
+                with open(w.s.physics(), encoding="utf-8") as f:
+                    self.assertEqual(f.read(), theirs[0])
+                w.Destroy()
+        finally:
+            window.SetDialog, window.wx.MessageBox = real
+            app.Destroy()
+
+    def test_the_window_says_unsaved_board_edits_at_its_poll(self):
+        """§34.3.3's "unsaved edits" while KiCad holds them: with no file changed, a track widened in KiCad shows
+        "unsaved edits (board)" at the window's next poll, since KiCad's modified flag of the board changed."""
+        import wx
+
+        import window
+
+        server.save_sheet(self.d, "buck")
+        app = wx.App(False)
+        try:
+            with Server(self.d, "buck") as s:
+                s.open("sch")
+                s.open("pcb")
+                w = window.PhysicsWindow(self.session(s))
+                w.reload()
+                self.assertFalse(any(t.startswith("unsaved edits") for t in said(w)), said(w))
+                widen_a_track(s.client, 100000)
+                w.on_poll()
+                self.assertIn("unsaved edits (board): pcbc reads the saved files", said(w))
+                w.Destroy()
+        finally:
+            app.Destroy()
+
+    def test_a_physics_file_that_does_not_load_is_said_and_judges_no_board(self):
+        """A physics file that does not parse: `spec show` answers with no rows and its error unbound, which the window
+        says above them; the board's edits are not judged under it (no earlier run's lines are read), and once the file
+        loads again they are judged afresh."""
+        server.save_sheet(self.d, "buck")
+        with Server(self.d, "buck") as s:
+            s.open("sch")
+            s.open("pcb")
+            ses = self.session(s)
+            ses.refresh()
+            self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": False})
+            widen_a_track(s.client, 100000)
+            self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": True})
+            with open(ses.physics(), encoding="utf-8") as f:
+                good = f.read()
+            with open(ses.physics(), "w", encoding="utf-8") as f:
+                f.write(good + "\nthis is not starlark (\n")
+            ses.refresh()
+            self.assertEqual((ses.show["ok"], ses.rows()), (True, []))
+            line = len(good.splitlines()) + 2
+            self.assertTrue(ses.banners()[0][0].startswith(f"The physics file has an error: load.syntax (error) at buck.physics.star:{line}: "), ses.banners())
+            widen_a_track(s.client, -100000)
+            self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": False})
+            with open(ses.physics(), "w", encoding="utf-8") as f:
+                f.write(good)
+            ses.refresh()
+            self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": False}, "the live board is the saved one again")
+            widen_a_track(s.client, 100000)
+            self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": True})
+
+    def test_the_running_kicad_is_the_pinned_build(self):
+        """§34.3.1: the window asks `GetKiCadBinaryPath` for kicad-cli once; on the pin it is the kicad-cli pcbc reads
+        circuits with, so no banner says otherwise."""
+        with Server(self.d, "buck") as s:
+            s.open("pcb")
+            ses = self.session(s)
+            ses.refresh()
+            self.assertEqual(ses.build, shim.KICAD_CLI)
+            self.assertFalse(any(t.startswith("KiCad runs from another build") for t, _ in ses.banners()))
+
+    def test_the_checklist_project_opens_with_no_edits(self):
+        """CHECKLIST.md steps 15-27's project (`prepare.flat`): its sheet, saved by the pinned KiCad, opens unmodified
+        and its board equal to the file, so the window shows no "unsaved edits" with nothing edited; the circuit is
+        the one the physics file recorded."""
+        into = tempfile.mkdtemp(prefix="pcbc-kicad-p2-owner-", dir=os.environ.get("PCBC_SCRATCH"))
+        try:
+            d = prepare.flat(into)
+            with Server(d, "buck") as s:
+                s.open("sch")
+                s.open("pcb")
+                ses = session.Session(s.client, d, "buck", server.PCBC)
+                ses.refresh()
+                self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": False})
+                self.assertEqual(ses.show["circuit"]["record"], "equal")
+        finally:
+            shutil.rmtree(into, ignore_errors=True)
 
     def test_each_editor_scopes_from_its_own_selection(self):
         """Item 13's headless half: with both editors' documents open, the PCB editor's action asks the board's
@@ -325,11 +481,8 @@ class LiveWindow(unittest.TestCase):
         saved makes the board's `board.lines` differ from the saved file's; a label added to the sheet and not saved
         marks the sheet, and the window, scoped to it, says its net is an unsaved schematic change."""
         ed = server.PB["common.commands.editor_commands_pb2"]
-        pj = server.PB["common.commands.project_commands_pb2"]
         ty = server.PB["common.types.base_types_pb2"]
-        with Server(self.d, "buck") as s:
-            s.open("sch")
-            s.client.call(pj.SaveDocument(document=flows.sheet_doc(flows.sheet_open(s.client))))
+        server.save_sheet(self.d, "buck")
         with Server(self.d, "buck") as s:
             s.open("sch")
             s.open("pcb")
@@ -339,13 +492,7 @@ class LiveWindow(unittest.TestCase):
             ses.sync(lambda lines: True)
             self.assertEqual(actions.modified(s.client, "buck.kicad_pcb"), "DMS_MODIFIED")
             self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": False})
-            bt = server.PB["board.board_types_pb2"]
-            doc = ty.DocumentSpecifier(type=ty.DOCTYPE_PCB, board_filename="buck.kicad_pcb")
-            track = s.client.call(ed.GetItems(header=ty.ItemHeader(document=doc), types=[server.PB["common.types.enums_pb2"].KOT_PCB_TRACE])).items[0]
-            t = bt.Track()
-            track.Unpack(t)
-            t.width.value_nm += 100000
-            s.client.call(ed.UpdateItems(header=ty.ItemHeader(document=doc), items=[_any(t)]))
+            widen_a_track(s.client, 100000)
             self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": True})
             self.assertIn(("unsaved edits (board): pcbc reads the saved files", None), ses.banners())
             sheet = flows.sheet_doc(flows.sheet_open(s.client))
@@ -396,15 +543,22 @@ class LiveWindow(unittest.TestCase):
                 self.assertEqual(ifg, ["/MaD_Edge_Sheet2/IFG_INT"])
                 outranked = [(t, shim.schematic_scope([x], netlist)["nets"]) for t, x in labels.items()]
                 differ = [(t, n) for t, n in outranked if n != [f"/MaD_Edge_Sheet2/{t}"]]
-                self.assertTrue(differ, "some label on Sheet2 is outranked by another driver")
-                self.assertTrue(all(n and n[0] != t for t, n in differ))
+                # Every label of Sheet2 but IFG_INT, as recorded on the pin and held against `kicad-cli sch export
+                # netlist` of the same copy: each net named here is a net of its export, and none is named by the
+                # label's text, bare or under the sheet.
+                self.assertEqual(dict(differ), {
+                    "FG_RX": ["P2"], "DOOR": ["P21"], "GPO_2": ["P27"], "GPO_1": ["P26"], "ESD_A": ["P18"], "GPI_2": ["P25"],
+                    "GPI_1": ["P24"], "FG_TX": ["P0"], "FG_INT": ["P1"], "NAV_GND": ["GND"], "NAV_3V3": ["+3.3V"], "END_U": ["P19"],
+                    "ESD_U": ["P16"], "NAV_INT": ["P13"], "NAV_SCL": ["P14"], "GPI_3": ["P22"], "GPI_4": ["P23"], "END_L": ["P20"],
+                    "ESD_L": ["P17"], "NAV_SDA": ["P15"],
+                })
                 wire = [x for x in items if x["type"] == "SchematicLine" and x["item"].get("type") == "SLT_WIRE"][0]
                 wire_net = shim.schematic_scope([wire], netlist)["nets"]
-                self.assertEqual(len(wire_net), 1)
+                self.assertEqual(wire_net, ["+3.3V"])
             ses_scope = {**shim.empty_scope(), "nets": ifg + [differ[0][1][0]] + wire_net}
             show = flows.run_pcbc(shim.show_command(server.PCBC, d, ses_scope), "spec show")
             self.assertEqual(show["scope"]["absent"], {"nets": [], "pads": [], "parts": []})
-            note("item2_headless", {"label": ifg, "outranked": differ[:5], "wire": wire_net})
+            note("item2_headless", {"label": ifg, "outranked": differ, "wire": wire_net})
         finally:
             shutil.rmtree(work, ignore_errors=True)
 

@@ -10,7 +10,7 @@ half) and `tests/test_shim.py`. Their results are in docs/rust-architecture.md �
 Write each result in the **Record** line of its step (or beside this file, in `CHECKLIST.results.md`), with the date.
 Work only on the scratch copies of step 0.4. Nothing here touches your own projects.
 
-Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-build/p2/owner`, `VENV` is
+Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-build/p2-fix/owner`, `VENV` is
 `~/pcbc-wt/verify-scratch/plugin-env/venv`.
 
 ## 0. Set up (once)
@@ -31,7 +31,9 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
    (c) roughly how long it took.
 4. **The checklist projects.** `OWNER/buck` and `OWNER/MaD_Edge` (P1's: a copy of buck kicad-r1 and a copy of your
    MaD_Edge, each with a physics file and one DRC exclusion seeded in its `.kicad_pro`), and `OWNER/flat/buck` (P2's: buck
-   kicad-r1 with appendix A.2 as its physics file, every field of which the window can write). To make them again:
+   kicad-r1 with appendix A.2 as its physics file, every field of which the window can write). The buck sheets are
+   saved by the pinned KiCad, so they open with no edits (the corpus's own, written by an older build, opens marked
+   modified and would show "unsaved edits (sheet)" with nothing edited). To make them again:
    remove `OWNER`, then in `RUST/pcbc-kicad`:
    `~/pcbc-wt/bin/heavy.py env PCBC_LIVE=1 VENV/bin/python tests/prepare.py OWNER`.
 5. **The buttons.** Open `OWNER/buck/buck.kicad_pro` in KiCad, then its PCB editor.
@@ -128,7 +130,9 @@ schematic editor. The window's status line gives the closure's first 12 digits; 
     **Record:** the time from the press to the window; whether it came to the front of KiCad; whether typing goes
     into it at once (click a field row, press Return: the Set dialog should open and take typing); whether a System
     Events prompt appeared (step 0.5 may have answered it already). Its scope line should read "Scope: the whole
-    physics file (nothing selected)" and its rows should start with Board, Ground(GND), Rail(VIN), Rail(5V).
+    physics file (nothing selected)" and its rows should start with Board, Ground(GND), Rail(VIN), Rail(5V); under
+    Net(SW) a line `switch.no_input (warning) at buck.physics.star:16: …` in amber. With nothing edited no banner
+    says "unsaved edits", and none says "KiCad runs from another build" (KiCad runs from `/Applications/KiCad`).
 16. **What schematic GetSelection returns, and the schematic scope.** (Item 2.) In the schematic editor:
     1. Select U1's SW pin alone (click the pin's end), press the schematic's **Physics window**.
        **Record:** the scope line (expected "nets SW"), and run `VENV/bin/python RUST/pcbc-kicad/tests/gui_steps.py OWNER selection sch`
@@ -157,16 +161,26 @@ schematic editor. The window's status line gives the closure's first 12 digits; 
     `temp_rise_c` as owed. Headless the same add gave `pcbc check` exactly one new fact, `path.no_temp_rise`.
 20. **A box and a footprint.** (Item 6.) Drag a box over a 5V track and C_OUT1's two pads, press **Physics
     window**: expected scope "nets 5V, GND; pads C_OUT1:1, C_OUT1:2" (a box over a footprint's pads and its body
-    selects the footprint, §34.3.2; if so, record that instead). Select L1's footprint alone: expected "nets 5V, SW;
-    parts L1". **Record** both scope lines.
+    selects the footprint, §34.3.2; if so, record that instead) and rows Ground(GND), Rail(5V), the two 5V Paths and
+    Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2), which runs through two GND pads. Select L1's footprint alone: expected "nets
+    5V, SW; parts L1". **Record** both scope lines and the first one's rows.
 21. **A model edit shows within a second.** (Item 7.) With the window open on the whole file, in Terminal append a
     comment to `OWNER/flat/buck/buck.physics.star`, then to `OWNER/flat/buck/h2h_2026_11.star`.
     **Record:** whether the window redraws within about a second each time (the status line's closure changes), and
     that the banner "KiCad's rules are stale: Sync rules" appears (item 10's second half). Headless, the window polls
-    every 0.25 s and read and drew a change in 0.11 s.
+    every 0.25 s and read and drew a change in 0.11 s. Then:
+    1. Append the line `this is not starlark (` to `buck.physics.star`. **Record:** the banner (expected "The physics
+       file has an error: load.syntax (error) at buck.physics.star:N: …") and that the Physics tab is empty. Take the
+       line out again: the rows come back.
+    2. In the PCB editor widen any track (Properties, do not save). **Record:** whether "unsaved edits (board): pcbc
+       reads the saved files" shows within about a second with no button pressed, and whether it goes after Edit >
+       Undo (KiCad may keep the board marked modified; it goes at the latest when a file changes or a button is
+       pressed). Save nothing.
 22. **A stale write is refused.** (Item 8.) Select Net(SW)'s `volts` row, press **Set…**, type `13` and a source,
-    but before pressing **Set** append a comment to `buck.physics.star` in Terminal. Press **Set**.
-    **Record:** the message (expected `edit.conflict`) and that the rows were read again.
+    but before pressing **Set** append a comment to `buck.physics.star` in Terminal (the window reads its rows again
+    behind the dialog; the write still goes against the rows the dialog was opened on). Press **Set**.
+    **Record:** the message (expected `edit.conflict`), that the file holds your comment and no `volts = 13`, and
+    that the rows were read again.
 23. **Jumps.** (Item 9.) Select the row Path(SW:U1.SW>L1.1), press **Jump** with the scope taken from the PCB editor:
     **Record** whether the PCB editor zooms to U1 pad 2 and L1 pad 1 and highlights SW. Press the schematic's
     **Physics window** (nothing selected), select the same row, press **Jump**: **Record** whether the schematic zooms

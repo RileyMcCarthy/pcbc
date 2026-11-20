@@ -79,6 +79,16 @@ def copy_flat(into):
     return d
 
 
+def save_sheet(d, stem):
+    """The project's root sheet saved by the pinned KiCad, as an owner's sheet is: a sheet an older build wrote (the
+    corpus's buck, `version 20260306`) opens marked modified, and would show "unsaved edits (sheet)" with no edit made
+    (§34.3.3)."""
+    with Server(d, stem) as s:
+        s.open("sch")
+        docs = s.client.call(PB["common.commands.editor_commands_pb2"].GetOpenDocuments(type=PB["common.types.base_types_pb2"].DOCTYPE_SCHEMATIC)).documents
+        s.client.call(PB["common.commands.project_commands_pb2"].SaveDocument(document=docs[0]))
+
+
 def copy_edge(into):
     """A copy of the owner's MaD_Edge project (never the original)."""
     dst = os.path.join(into, "MaD_Edge")
@@ -141,4 +151,4 @@ class Server:
         shutil.rmtree(self.sock_dir, ignore_errors=True)
 
 
-__all__ = ["PIN", "kicad_version", "Server", "Refused", "PB", "copy_arm", "copy_flat", "copy_edge", "appendix", "available", "PCBC", "KICAD_CLI", "REPO", "CORPUS"]
+__all__ = ["PIN", "kicad_version", "Server", "Refused", "PB", "copy_arm", "copy_flat", "copy_edge", "save_sheet", "appendix", "available", "PCBC", "KICAD_CLI", "REPO", "CORPUS"]

@@ -147,7 +147,7 @@ class TheHandOver(unittest.TestCase):
         s = session.Session(kicad, self.project, "buck", found, why=why)
         self.assertIsNone(s.refresh())
         self.assertEqual(s.banners(), [(f"{why}: Locate pcbc", "locate")])
-        for press in (s.verify, s.full, lambda: s.sync(lambda lines: True), s.init, s.accept, lambda: s.remove("Net(SW)")):
+        for press in (s.verify, s.full, lambda: s.sync(lambda lines: True), s.init, s.accept, s.expect):
             with self.assertRaises(shim.Stop) as e:
                 press()
             self.assertEqual(str(e.exception), f"{why}: Locate pcbc")
@@ -222,6 +222,10 @@ class FakeSession:
         return shim.banners(self.show, self.editor, self.unsaved)
 
 
+def banner_texts(w, wx):
+    return [c.GetWindow().GetLabel() for line in w.banner_box.GetChildren() for c in line.GetSizer().GetChildren() if isinstance(c.GetWindow(), wx.StaticText)]
+
+
 class TheWxWindow(unittest.TestCase):
     """The window's widgets, made and drawn but never shown."""
 
@@ -232,17 +236,22 @@ class TheWxWindow(unittest.TestCase):
         cls.wx = wx
         cls.app = wx.App(False)
 
-    def window(self):
+    def window(self, show=None):
         import window
 
-        w = window.PhysicsWindow(FakeSession())
+        s = FakeSession()
+        if show is not None:
+            s.show = show
+        w = window.PhysicsWindow(s)
         w.draw()
         return w
 
-    def test_it_draws_a_row_per_statement_and_per_field(self):
+    def test_it_draws_a_row_per_statement_per_fact_and_per_field(self):
         w = self.window()
         rows = shim.physics_rows(fixture("show"), set())
-        self.assertEqual(w.physics.GetItemCount(), len(rows) + sum(len(r["fields"]) for r in rows))
+        self.assertEqual(w.physics.GetItemCount(), len(rows) + sum(len(r["facts"]) + len(r["fields"]) for r in rows))
+        net_sw = [i for i, (r, f) in enumerate(w.entries) if r["id"] == "Net(SW)" and f is None][0]
+        self.assertTrue(w.physics.GetItemText(net_sw + 1, 1).startswith("switch.no_input (warning) at buck.physics.star:16: "))
         self.assertEqual(w.physics.GetItemText(0, 0), "Board")
         net_sw = [i for i, (r, f) in enumerate(w.entries) if r["id"] == "Net(SW)" and f is None][0]
         self.assertEqual(w.physics.GetItemText(net_sw, 3), "buck.physics.star:16")
@@ -257,9 +266,17 @@ class TheWxWindow(unittest.TestCase):
 
     def test_it_says_its_banners_and_never_shows_itself(self):
         w = self.window()
-        said = [c.GetWindow().GetLabel() for line in w.banner_box.GetChildren() for c in line.GetSizer().GetChildren() if isinstance(c.GetWindow(), self.wx.StaticText)]
-        self.assertEqual(said, ["KiCad has no pcbc rules yet", "unsaved edits (board): pcbc reads the saved files"])
+        self.assertEqual(banner_texts(w, self.wx), ["KiCad has no pcbc rules yet", "unsaved edits (board): pcbc reads the saved files"])
         self.assertFalse(w.IsShown())
+        w.Destroy()
+
+    def test_a_physics_file_that_does_not_parse_is_said_above_no_rows(self):
+        """`spec show` on a file that does not parse answers ok, with no rows and its error unbound (as pcbc answered
+        for A.2 with a line of text appended): the window says the error first and draws no row."""
+        error = {"code": "load.syntax", "severity": "error", "message": "Parse error: unexpected new line", "at": {"file": "buck.physics.star", "line": 75, "col": 6}}
+        w = self.window({**fixture("show"), "statements": [], "unbound": [error], "facts": [error]})
+        self.assertEqual(banner_texts(w, self.wx)[0], "The physics file has an error: load.syntax (error) at buck.physics.star:75: Parse error: unexpected new line")
+        self.assertEqual(w.physics.GetItemCount(), 0)
         w.Destroy()
 
     def test_a_stop_is_said_in_the_window_and_on_its_status_line(self):

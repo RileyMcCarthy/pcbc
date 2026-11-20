@@ -2,7 +2,7 @@
 """Every decision the plugin makes, as pure functions on plain values (docs/rust-architecture.md §34.3, §34.5-§34.7):
 which project and board KiCad has open, the pcbc commands each action runs, pcbc's records and KiCad's DRC markers as
 the rows the owner reads, what a live Sync pushes and the list he approves first, the words for every refusal, and the
-physics window's scope, rows, banners, writes, watched files, requests and jumps.
+physics window's scope, rows, banners, writes, requests and jumps.
 Standard library only, so every test of a decision runs with no KiCad; `actions.py` makes the API calls and
 `flows.py` puts the two together."""
 import json
@@ -86,6 +86,15 @@ def pcbc_env(env):
     out = dict(env)
     out["PCBC_KICAD_CLI"] = KICAD_CLI
     return out
+
+
+def kicad_build(binary):
+    """What the window says when the KiCad running it is another build than the kicad-cli pcbc reads circuits with
+    (§34.3.1): `binary` is `GetKiCadBinaryPath`'s answer for kicad-cli, the one beside the running KiCad. None when it
+    is the pinned kicad-cli (or not asked yet)."""
+    if binary is None or os.path.normpath(binary) == os.path.normpath(KICAD_CLI):
+        return None
+    return (f"KiCad runs from another build ({binary}); pcbc reads the circuit with {KICAD_CLI}", None)
 
 
 def pcbc_candidates(saved, env, home):
@@ -456,9 +465,6 @@ WINDOW_LOCK = ".pcbc/window.lock"
 WINDOW_REQUESTS = ".pcbc/window.request"
 COMPARE_LIVE = ".pcbc/window/live"
 COMPARE_SAVED = ".pcbc/window/saved"
-# The verify records spec show reads for its verdict column (§34.3.3): the plugin's live ones, then the model's.
-VERDICT_RECORDS = [f"{LIVE_RECORD_DIR}/fast.json", f"{LIVE_RECORD_DIR}/full.json", ".pcbc/verify/fast.json", ".pcbc/verify/full.json"]
-STD_PREFIX = "@pcbc//"
 
 
 def natural(text):
@@ -609,15 +615,19 @@ def record_command(pcbc, project):
     return [pcbc, "spec", "record", project, "--json"]
 
 
-# A field's schema kinds that hold a number (`pcbc lang --json`): the window writes these only with a citation.
-NUMBER_KINDS = {"number", "integer", "amps_or_draws", "points", "tuple", "dict"}
+# The schema kinds of `pcbc lang --json` that are a number: a value, a count, a current or a table of draws.
+NUMBER_KINDS = {"number", "integer", "amps_or_draws"}
 
 
 def holds_number(schema):
-    kind = (schema or {}).get("kind")
-    if kind in NUMBER_KINDS:
+    """Whether a field's schema (`pcbc lang --json`) holds a number anywhere: a number kind, or a list, tuple or dict
+    whose items, values or keys' schemas do. The window writes such a field only with a citation (§34.3.4)."""
+    schema = schema or {}
+    if schema.get("kind") in NUMBER_KINDS:
         return True
-    return kind == "list" and holds_number((schema or {}).get("of"))
+    keys = schema.get("keys")
+    inner = [schema.get("of"), schema.get("values")] + ([k.get("schema") for k in keys] if isinstance(keys, list) else [keys])
+    return any(holds_number(x) for x in inner if isinstance(x, dict))
 
 
 def set_command(pcbc, project, row_id, field, value, cite, expect):
@@ -684,10 +694,18 @@ def _verdict(row):
     return f"{said} ({v.get('record')} {v.get('mode')}{', stale' if v.get('stale') else ''})", state
 
 
+def fact_line(f):
+    """One of pcbc's facts as the window says it: its code, severity, place and message."""
+    at = f.get("at")
+    where = f" at {at['file']}:{at['line']}" if at else ""
+    return f"{f['code']} ({f['severity']}){where}: {f['message']}"
+
+
 def physics_rows(show, gaps):
     """`spec show`'s statements as the window's rows: each statement with its ids, place, names, why it is read-only,
-    its verdicts (and whether they are live, saved or stale), and each field's value as written, state, unit, source
-    and whether the window can set it, GAP it or needs a citation for it."""
+    its verdicts (and whether they are live, saved or stale), the facts about it no field shows (a statement that did
+    not bind keeps its row, its error on it), and each field's value as written, state, unit, source and whether the
+    window can set it, GAP it or needs a citation for it."""
     out = []
     for r in show.get("statements", []):
         verdict, state = _verdict(r)
@@ -720,6 +738,7 @@ def physics_rows(show, gaps):
             "names": r.get("names") or {"nets": [], "pads": [], "parts": []},
             "verdict": verdict,
             "verdict_state": state,
+            "facts": [{"line": fact_line(f), "error": f["severity"] == "error"} for f in r.get("facts", [])],
             "fields": fields,
         })
     return out
@@ -736,10 +755,11 @@ def field_line(f):
 
 
 def banners(show, editor, unsaved):
-    """What the window says above its rows (§34.3.3), each (text, the button it offers or None): KiCad's rules absent,
-    stale or open; the circuit changed or unrecorded; scope names the saved sheet does not hold; unsaved edits pcbc
-    does not see; verdicts of another closure."""
-    out = []
+    """What the window says above its rows (§34.3.3), each (text, the button it offers or None): the physics file's
+    errors no row can show (a file that does not parse); KiCad's rules absent, stale or open; the circuit changed or
+    unrecorded; scope names the saved sheet does not hold; unsaved edits pcbc does not see; verdicts of another
+    closure."""
+    out = [(f"The physics file has an error: {fact_line(f)}", None) for f in show.get("unbound", [])]
     rules = (show.get("kicad_rules") or {}).get("state")
     if rules == "absent":
         out.append(("KiCad has no pcbc rules yet", "sync"))
@@ -766,23 +786,6 @@ def banners(show, editor, unsaved):
     if verdicts.get("stale"):
         out.append((f"the verdicts ({verdicts.get('record')} {verdicts.get('mode')}) judged another physics file: Verify physics", "verify"))
     return out
-
-
-def watched(show, project, stem):
-    """Every file the window's rows read, to poll for changes (§34.3.3): the closure's files (the physics file, every
-    file it loads, the part library's files; a directory listing as its directory; pcbc's own library, which lives in
-    the binary, left out), the sheets, the rules file and the verify records."""
-    base = os.path.dirname(show["physics"])
-    out = set()
-    for name in (show.get("closure") or {}).get("files", []):
-        if name.startswith(STD_PREFIX):
-            continue
-        out.add(os.path.join(base, os.path.dirname(name[: name.index("*")]) if "*" in name else name))
-    for s in (show.get("circuit") or {}).get("sheets", []):
-        out.add(os.path.join(project, s["file"]))
-    out.add(os.path.join(project, f"{stem}.kicad_dru"))
-    out.update(os.path.join(project, r) for r in VERDICT_RECORDS)
-    return sorted(os.path.normpath(p) for p in out)
 
 
 def stamps(paths, stat):
@@ -866,20 +869,11 @@ def sheet_focus(names, netlist, symbols):
     return best, by_sheet[best]
 
 
-def diff_pair(a, b):
-    """The two nets as (positive, negative) when KiCad reads them as a differential pair by name (`dp_member`, ra
-    §32.9: the same name but a last `+`/`-` or `P`/`N`), else None."""
-    for pos, neg in (("+", "-"), ("P", "N")):
-        for p, n in ((a, b), (b, a)):
-            if len(p) > 1 and p[:-1] == n[:-1] and p.endswith(pos) and n.endswith(neg):
-                return p, n
-    return None
-
-
-def add_offers(scope, rows):
+def add_offers(scope, rows, pair):
     """What the window offers to add for a scope (§34.3.2's table), each (statement, its positionals): a net statement
     for each scoped net none states; a Path through two or more pads of one net, in station order; a Pair for the two
-    nets of a differential pair; an Under for one part. Any statement can be added from an empty form."""
+    nets of a differential pair (`pair`, `spec show`'s reading of the scope by KiCad's `dp_member`, ra §32.9); an Under
+    for one part. Any statement can be added from an empty form."""
     stated = {i for r in rows for i in r["ids"]}
     out = []
     for net in scope["nets"]:
@@ -889,8 +883,8 @@ def add_offers(scope, rows):
     on = {scope["pad_nets"].get(p) for p in pads}
     if len(pads) >= 2 and len(on) == 1 and None not in on:
         out.append(("Path", [on.pop(), *pads]))
-    if len(scope["nets"]) == 2 and diff_pair(*scope["nets"]):
-        out.append(("Pair", list(diff_pair(*scope["nets"]))))
+    if pair:
+        out.append(("Pair", list(pair)))
     if len(scope["parts"]) == 1:
         out.append(("Under", [scope["parts"][0]]))
     return out

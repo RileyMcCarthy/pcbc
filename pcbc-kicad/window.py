@@ -18,6 +18,8 @@ STOPS = (shim.Stop, Refused, Unanswered)
 FINDING_COLUMNS = [("who", 60), ("severity", 70), ("code", 190), ("text", 520), ("measure", 200), ("source", 360)]
 PHYSICS_COLUMNS = [("statement", 280), ("field", 230), ("source", 480), ("where", 170), ("verdict", 300)]
 GREY = wx.Colour(130, 130, 130)
+RED = wx.Colour(190, 30, 30)
+AMBER = wx.Colour(160, 100, 0)
 
 
 def bring_to_front(frame):
@@ -264,6 +266,12 @@ class PhysicsWindow(wx.Frame):
             if r["verdict_state"] == "stale":
                 self.physics.SetItemTextColour(at, GREY)
             self.entries.append((r, None))
+            for fact in r["facts"]:
+                at = self.physics.GetItemCount()
+                self.physics.InsertItem(at, "")
+                self.physics.SetItem(at, 1, fact["line"])
+                self.physics.SetItemTextColour(at, RED if fact["error"] else AMBER)
+                self.entries.append((r, None))
             for f in r["fields"]:
                 at = self.physics.GetItemCount()
                 field, source, flock = shim.field_line(f)
@@ -313,10 +321,18 @@ class PhysicsWindow(wx.Frame):
     # Polling: requests, and the files the rows read (§34.3.1, §34.3.3).
 
     def on_poll(self):
+        """Requests first; then a file the rows read changed (the rows read again, the edits judged again), or else a
+        modified flag of KiCad's changed (the edits judged again): §34.3.3's "unsaved edits" while KiCad holds them."""
         for request in sessions.take_requests(self.s.project):
             self.handle(request)
-        if self.s.pcbc and self.s.changed():
+        if not self.s.pcbc:
+            return
+        if self.s.changed():
             self.reload()
+        elif self.s.edits_changed():
+            with wx.BusyCursor():
+                self.s.check_unsaved()
+            self.draw()
 
     # The selection.
 
@@ -348,25 +364,27 @@ class PhysicsWindow(wx.Frame):
             raise shim.Stop("select one of the statement's fields to set it")
         if not field["editable"]:
             raise shim.Stop(f"{row['id']} {field['name']} is read-only: {field['read_only']}")
+        expect = self.s.expect()
         with SetDialog(self, row, field) as d:
             if d.ShowModal() != wx.ID_OK:
                 return
             value, cite = d.answer
-        self.written(*self.s.set_field(row["id"], field, value, cite))
+        self.written(*self.s.set_field(row["id"], field, value, cite, expect))
 
     def on_add(self):
-        offers = shim.add_offers(self.s.scope, self.s.rows())
-        with AddDialog(self, offers, shim.statements(self.s.lang)) as d:
+        expect = self.s.expect()
+        with AddDialog(self, self.s.offers(), shim.statements(self.s.lang)) as d:
             if d.ShowModal() != wx.ID_OK:
                 return
             statement, positionals, fields, source = d.answer
-        self.written(*self.s.add(statement, positionals, fields, source))
+        self.written(*self.s.add(statement, positionals, fields, source, expect))
 
     def on_remove(self):
         row, _ = self.selected()
+        expect = self.s.expect()
         ask = f"Remove {row['id']} ({row['at']}) from the physics file? Under the commit gate a requirement removed is baseline.requirement_removed (W)."
         if wx.MessageBox(ask, "pcbc: remove", wx.YES_NO | wx.ICON_QUESTION, self) == wx.YES:
-            self.written(*self.s.remove(row["id"]))
+            self.written(*self.s.remove(row["id"], expect))
 
     def on_init(self):
         self.written(*self.s.init())

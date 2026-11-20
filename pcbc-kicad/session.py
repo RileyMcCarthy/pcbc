@@ -2,8 +2,8 @@
 """The physics window's state, with no window (docs/rust-architecture.md §34.3): one per project, held by an `flock`
 on `.pcbc/window.lock`; a pressed action that finds the lock held hands its request to `.pcbc/window.request/` and
 exits. The window's rows are `pcbc spec show`'s, every edit is a `pcbc spec` verb against the closure it showed,
-each successful write is followed by the rules write, and the files the rows read are polled for changes. `window.py`
-draws it; the tests drive it directly."""
+each successful write is followed by the rules write, and the files the rows read (`spec show`'s `reads`) and KiCad's
+modified flags are polled for changes. `window.py` draws it; the tests drive it directly."""
 import fcntl
 import hashlib
 import os
@@ -14,9 +14,9 @@ import actions
 import flows
 import shim
 
-# How often the window looks at its requests and at the files its rows read, and how often Pick in order reads the
-# board's selection: owner preferences, headroom under §34.11.1 row P2's 1 s for a model edit to show (items 7, 11)
-# and the 300 ms §34.3.2 states for Pick in order.
+# How often the window looks at its requests, at the files its rows read and at KiCad's modified flags: a quarter of
+# §34.11.1 row P2's 1 s for a model edit to show (items 7, 11), so a poll and a read of the rows fit in it. How often
+# Pick in order reads the board's selection: the 300 ms §34.3.2 states.
 POLL_S = 0.25
 PICK_S = 0.3
 
@@ -120,6 +120,8 @@ class Session:
         self.watch = {}
         self.unsaved = {}
         self.findings = None
+        self.flags = None
+        self.build = None
         self.saved_lines = (None, None)
 
     # Reading.
@@ -135,6 +137,8 @@ class Session:
             return None
         if self.lang is None:
             self.lang = flows.run_pcbc([self.pcbc, "lang", "--json"], "lang", self.env)
+        if self.build is None:
+            self.build = actions.kicad_binary_path(self.client, "kicad-cli")
         self.missing = not os.path.exists(self.physics())
         if self.missing:
             self.show = None
@@ -146,7 +150,7 @@ class Session:
             self.watch = shim.stamps([self.physics()], os.stat)
             return doc
         self.show = doc
-        self.watch = shim.stamps(shim.watched(doc, self.project, self.stem), os.stat)
+        self.watch = shim.stamps(doc["reads"], os.stat)
         return doc
 
     def changed(self):
@@ -158,6 +162,10 @@ class Session:
             return []
         return shim.physics_rows(self.show, shim.gap_fields(self.lang))
 
+    def offers(self):
+        """What the window offers to add for its scope (§34.3.2's table)."""
+        return shim.add_offers(self.scope, self.rows(), ((self.show or {}).get("scope") or {}).get("pair"))
+
     def apply(self, request):
         """A request handed over by a pressed action: the editor and scope it brings (an action other than the Physics
         window keeps the scope)."""
@@ -167,25 +175,36 @@ class Session:
 
     # What pcbc does not see.
 
+    def _flags(self, sheet, board):
+        return (
+            None if sheet is None else actions.modified(self.client, doc=flows.sheet_doc(sheet)),
+            None if board is None else actions.modified(self.client, board),
+        )
+
+    def edits_changed(self):
+        """Whether KiCad's modified flag of the open sheet or board changed since the edits were last judged (an edit
+        after a save, an undo back to it): a few cheap calls the window makes at every poll, after which
+        `check_unsaved` judges the edits again."""
+        return self._flags(flows.sheet_open(self.client), flows.board_open(self.client, self.stem)) != self.flags
+
     def check_unsaved(self):
         """Edits pcbc would not see (§34.3.3): the schematic's modified flag; for the board, pcbc's `board.lines` of
         KiCad's live board against those of the saved file, never the modified flag (a Sync's push sets it with
-        nothing changed). The saved file's lines are kept while its bytes are unchanged."""
+        nothing changed). Both boards are judged under the physics file shown, so neither is judged while it does not
+        load (then the window says that instead); the saved file's lines are kept while its bytes and the closure are
+        unchanged."""
         out = {"sheet": False, "board": False}
         if self.pcbc is None:
             return out
-        sheet = flows.sheet_open(self.client)
-        if sheet is not None:
-            out["sheet"] = actions.modified(self.client, doc=flows.sheet_doc(sheet)) == "DMS_MODIFIED"
-        board = flows.board_open(self.client, self.stem)
-        if board is not None and not self.missing:
-            saved = os.path.join(self.project, board)
-            with open(saved, "rb") as f:
-                key = hashlib.sha256(f.read()).hexdigest()
+        name = flows.board_open(self.client, self.stem)
+        self.flags = self._flags(flows.sheet_open(self.client), name)
+        out["sheet"] = self.flags[0] == "DMS_MODIFIED"
+        if name is not None and self.show and self.show.get("ok") and not self.show.get("unbound"):
+            with open(os.path.join(self.project, name), "rb") as f:
+                key = (hashlib.sha256(f.read()).hexdigest(), self.show["closure"]["sha"])
             if self.saved_lines[0] != key:
-                self.saved_lines = (key, flows.board_lines(self.pcbc, self.project, board, shim.COMPARE_SAVED, self.env))
-            live = os.path.join(self.project, shim.live_board(self.stem))
-            flows.write_atomic(live, actions.board_text(self.client, board))
+                self.saved_lines = (key, flows.board_lines(self.pcbc, self.project, name, shim.COMPARE_SAVED, self.env))
+            flows.write_atomic(os.path.join(self.project, shim.live_board(self.stem)), actions.board_text(self.client, name))
             lines = flows.board_lines(self.pcbc, self.project, shim.live_board(self.stem), shim.COMPARE_LIVE, self.env)
             out["board"] = lines is not None and self.saved_lines[1] is not None and lines != self.saved_lines[1]
         self.unsaved = out
@@ -196,9 +215,10 @@ class Session:
             return [(f"{self.why}: Locate pcbc", "locate")]
         if self.missing:
             return [("This project has no physics file: Create physics file", "init")]
+        build = [b for b in [shim.kicad_build(self.build)] if b]
         if self.show is not None and not self.show.get("ok"):
-            return [("The physics file does not load: " + "; ".join(f"{f['code']}: {f['message']}" for f in self.show.get("facts", []) if f.get("severity") == "error"), None)]
-        return shim.banners(self.show, self.editor, self.unsaved)
+            return build + [("pcbc could not read the project: " + "; ".join(shim.fact_line(f) for f in self.show.get("facts", []) if f.get("severity") == "error"), None)]
+        return build + shim.banners(self.show, self.editor, self.unsaved)
 
     # Writing: one pcbc verb against the closure shown, then the rules write (§34.3.4).
 
@@ -219,20 +239,22 @@ class Session:
         return doc, rules
 
     def expect(self):
-        """The closure the rows were read from: what every write is made against."""
+        """The closure of the rows shown now. The window takes it when the owner opens an edit, before its dialog,
+        and writes against it: a file changed while he types (the poll reads the rows again under the dialog) is then
+        `edit.conflict`, never written over (§34.3.4)."""
         self.located()
         if not self.show or not self.show.get("ok"):
             raise shim.Stop("the physics file's rows are not read: nothing to write against")
         return self.show["closure"]["sha"]
 
-    def set_field(self, row_id, field, value, cite):
-        return self._write(shim.set_command(self.pcbc, self.project, row_id, field, value, cite, self.expect()), "spec set")
+    def set_field(self, row_id, field, value, cite, expect):
+        return self._write(shim.set_command(self.pcbc, self.project, row_id, field, value, cite, expect), "spec set")
 
-    def add(self, statement, positionals, fields, source):
-        return self._write(shim.add_command(self.pcbc, self.project, statement, positionals, fields, source, self.expect()), "spec add")
+    def add(self, statement, positionals, fields, source, expect):
+        return self._write(shim.add_command(self.pcbc, self.project, statement, positionals, fields, source, expect), "spec add")
 
-    def remove(self, row_id):
-        return self._write(shim.remove_command(self.pcbc, self.project, row_id, self.expect()), "spec remove")
+    def remove(self, row_id, expect):
+        return self._write(shim.remove_command(self.pcbc, self.project, row_id, expect), "spec remove")
 
     def init(self):
         return self._write(shim.init_command(self.located(), self.project), "spec init")

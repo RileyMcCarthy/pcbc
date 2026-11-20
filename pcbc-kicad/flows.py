@@ -332,9 +332,11 @@ def rules_write(client, pcbc, path, stem, env=None):
 
 def board_lines(pcbc, path, board_file, record_dir, env=None):
     """pcbc's `board.lines` of one board file judged on the saved project (fast verify into a record directory of the
-    window's own); None when pcbc wrote none (a physics file that does not load)."""
-    run_pcbc([pcbc, "verify", path, "--board", board_file, "--fast", "--record-dir", record_dir, "--json"], "verify", env)
+    window's own); None when this run wrote none (a physics file that does not load), never an earlier run's."""
     lines = os.path.join(path, record_dir, "board.lines")
+    if os.path.exists(lines):
+        os.remove(lines)
+    run_pcbc([pcbc, "verify", path, "--board", board_file, "--fast", "--record-dir", record_dir, "--json"], "verify", env)
     if not os.path.exists(lines):
         return None
     with open(lines, encoding="utf-8") as f:

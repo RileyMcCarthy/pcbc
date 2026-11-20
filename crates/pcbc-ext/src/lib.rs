@@ -215,14 +215,24 @@ impl KicadCli {
                 ))
             })?,
         };
-        if !path.is_file() {
-            return Err(Box::new(Fact::warning(
+        KicadCli::at(&path)
+    }
+
+    /// kicad-cli at `path`, named by the file it is (a symlink resolved), so one KiCad is one tool however it was
+    /// reached (`/opt/homebrew/bin/kicad-cli` is the app's own binary).
+    pub fn at(path: &Path) -> Result<KicadCli, Box<Fact>> {
+        let missing = || {
+            Box::new(Fact::warning(
                 "ext.missing",
                 format!(
                     "kicad-cli: {} is not a file: the sheet's netlist, ERC and drawing are not checked",
                     path.display()
                 ),
-            )));
+            ))
+        };
+        let path = std::fs::canonicalize(path).map_err(|_| missing())?;
+        if !path.is_file() {
+            return Err(missing());
         }
         Ok(KicadCli { path, timeout: Duration::from_secs(120) })
     }
@@ -493,6 +503,24 @@ pub fn parse_erc(bytes: &[u8]) -> Result<Vec<ErcItem>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// kicad-cli reached through a symlink (as `/opt/homebrew/bin/kicad-cli` reaches the app's binary) is named by
+    /// the file it is, so a recording of the tool's path holds whichever way it was found; a path to no file is
+    /// `ext.missing`.
+    #[test]
+    fn kicad_cli_is_named_by_the_file_it_is() {
+        let dir = std::env::temp_dir().join(format!("pcbc-ext-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("app")).unwrap();
+        std::fs::write(dir.join("app/kicad-cli"), "#!/bin/sh\n").unwrap();
+        std::os::unix::fs::symlink(dir.join("app/kicad-cli"), dir.join("kicad-cli")).unwrap();
+        let by_link = KicadCli::at(&dir.join("kicad-cli")).unwrap();
+        let by_file = KicadCli::at(&dir.join("app/kicad-cli")).unwrap();
+        assert_eq!(by_link.path, by_file.path);
+        assert!(by_link.path.ends_with("app/kicad-cli"), "{}", by_link.path.display());
+        assert_eq!(KicadCli::at(&dir.join("none")).unwrap_err().code, "ext.missing");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn an_erc_report_reads_each_finding() {

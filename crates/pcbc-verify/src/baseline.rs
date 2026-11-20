@@ -314,6 +314,13 @@ fn q(m: &Measure) -> Option<f64> {
 /// A measure that moved: its name, its value at the baseline and now.
 type Moved = (String, f64, f64);
 
+/// A moved measure as the text says it: its name, its value now and at the baseline, each with its unit.
+fn said(v: &Verdict, (name, then, now): &Moved) -> String {
+    let unit = unit_of(v, name).map_or("", |q| q.unit.symbol());
+    let u = if unit.is_empty() { String::new() } else { format!(" {unit}") };
+    format!("{name} {now}{u} now ({then}{u} at the baseline)")
+}
+
 /// The measures of a failing verdict that moved further past their limit (`worse`) and nearer it (`better`).
 fn moved(then: &Verdict, now: &Verdict) -> (Vec<Moved>, Vec<Moved>) {
     let (mut worse, mut better) = (Vec::new(), Vec::new());
@@ -430,7 +437,7 @@ pub fn compare(then: &[Verdict], then_facts: &[Fact], now: &[Verdict], now_facts
                         v,
                         format!(
                             "fails at both, and further now: {}; now: {}",
-                            worse.iter().map(|(n, a, b)| format!("{n} {b} now ({a} at the baseline)")).collect::<Vec<_>>().join("; "),
+                            worse.iter().map(|m| said(v, m)).collect::<Vec<_>>().join("; "),
                             v.reason
                         ),
                     );
@@ -444,7 +451,7 @@ pub fn compare(then: &[Verdict], then_facts: &[Fact], now: &[Verdict], now_facts
                         v,
                         format!(
                             "fails at both, and nearer its limit now: {}",
-                            better.iter().map(|(n, a, b)| format!("{n} {b} now ({a} at the baseline)")).collect::<Vec<_>>().join("; ")
+                            better.iter().map(|m| said(v, m)).collect::<Vec<_>>().join("; ")
                         ),
                     ));
                 }

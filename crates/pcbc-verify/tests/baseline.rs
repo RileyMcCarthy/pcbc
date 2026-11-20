@@ -88,13 +88,13 @@ fn a_failing_number_that_grows_is_a_regression() {
 }
 
 /// A regression quotes the board as it is now, never the baseline's measure alone: a 0.8 mm neck narrowed to 0.3 mm,
-/// failing at both against 0.78 mm, reads "m 0.3 now (0.8 at the baseline)" and ends with the verdict's reason now; a
+/// failing at both against 0.78 mm, reads "m 0.3 mm now (0.8 mm at the baseline)", each with its unit, and ends with the verdict's reason now; a
 /// pass that fails now quotes the reason now.
 #[test]
 fn a_regression_quotes_the_measure_now() {
     let with = |status: Status, w: f64, reason: &str| Verdict { reason: reason.into(), ..verdict(SPAN, Property::Current, status, vec![measure("m", w, 0.78, Keep::AtLeast)]) };
     let f = compare(&[with(Status::Fail, 0.8, "0.8 mm narrowest")], &[], &[with(Status::Fail, 0.3, "0.3 mm narrowest")], &[]);
-    assert_eq!(f[0].message, format!("{SPAN} current: fails at both, and further now: m 0.3 now (0.8 at the baseline); now: 0.3 mm narrowest"));
+    assert_eq!(f[0].message, format!("{SPAN} current: fails at both, and further now: m 0.3 mm now (0.8 mm at the baseline); now: 0.3 mm narrowest"));
     let f = compare(&[with(Status::Pass, 0.8, "0.8 mm narrowest")], &[], &[with(Status::Fail, 0.3, "0.3 mm narrowest")], &[]);
     assert_eq!(f[0].message, format!("{SPAN} current: passed at the baseline, fails now: 0.3 mm narrowest"));
 }

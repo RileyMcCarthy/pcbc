@@ -1,0 +1,13 @@
+[
+ {
+  "type": "footprint_symbol_mismatch",
+  "severity": "warning",
+  "description": "Value (M2) doesn't match symbol value (M3 NPTH)",
+  "items": [
+   {
+    "description": "Footprint H1",
+    "uuid": "34019a72-fe14-4d62-a5f9-05fd57de12f8"
+   }
+  ]
+ }
+]

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Record KiCad's netlist export of the circuit fixtures (docs/rust-architecture.md §32.6, §32.17): each fixture project's
-`<name>/kicad.net`, the h2h corpus's twelve projects as `corpus/<circuit>-<arm>.net`, and its two given circuits
+`<name>/kicad.net`, the h2h corpus's twelve projects as `corpus/<circuit>-<arm>.net`, its two given circuits
 (`given/<circuit>`, the gate's) as `corpus/given-<circuit>.net` (the corpus itself is pinned by its MANIFEST and is not
-written to). Every recording is pcbc's pinned KiCad's: an export by any other kicad-cli is
+written to), and the buck and c3_usb examples' sheets (`examples/<b>/`) as `examples/<b>.net`. Every recording is pcbc's pinned KiCad's: an export by any other kicad-cli is
 refused. `kicad-10.0.6/` holds two exports of KiCad 10.0.6, kept as netlist-parser fixtures of KiCad 10's files; they
 are never recorded again.
 
@@ -23,6 +23,7 @@ import sys
 PINNED = "10.99.0-6353-g0ef63a79e8"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORPUS = os.path.normpath(os.path.join(HERE, "..", "..", "corpus", "h2h-2026-11"))
+EXAMPLES = os.path.normpath(os.path.join(HERE, "..", "..", "..", "examples"))
 KICAD_CLI = os.environ.get("PCBC_KICAD_CLI") or shutil.which("kicad-cli")
 
 
@@ -43,6 +44,7 @@ def cases():
             if os.path.isdir(d):
                 yield f"{circuit}-{arm}", d, os.path.join(HERE, "corpus", f"{circuit}-{arm}.net")
         yield f"given-{circuit}", os.path.join(CORPUS, "given", circuit), os.path.join(HERE, "corpus", f"given-{circuit}.net")
+        yield f"example-{circuit}", os.path.join(EXAMPLES, circuit), os.path.join(HERE, "examples", f"{circuit}.net")
 
 
 def record(run, name, src, dest):

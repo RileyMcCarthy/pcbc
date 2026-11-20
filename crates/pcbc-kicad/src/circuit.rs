@@ -80,11 +80,16 @@ pub struct Pin {
     pub net: String,
 }
 
+/// A component whose symbol draws no pin: no part, but a symbol whose footprint parity matches (§32.3.2), its Value,
+/// Footprint, fields and flags as a part's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mechanical {
     pub reference: String,
     pub uuid_path: String,
+    pub value: String,
     pub footprint: String,
+    pub fields: BTreeMap<String, String>,
+    pub dnp: bool,
     pub in_bom: bool,
     pub loc: Place,
 }
@@ -222,8 +227,18 @@ pub fn of_export(n: &Netlist) -> Circuit {
             );
         }
         let uuid_path = format!("{}{}", c.sheet_uuids, c.uuids.first().map(String::as_str).unwrap_or_default());
+        let fields: BTreeMap<String, String> = c.fields.iter().filter(|(k, _)| k.as_str() != "Footprint").map(|(k, v)| (k.clone(), v.clone())).collect();
         if c.units.iter().all(|u| u.pins.is_empty()) {
-            mechanical.push(Mechanical { reference: c.reference.clone(), uuid_path, footprint: c.footprint.clone(), in_bom: c.in_bom, loc: place(c) });
+            mechanical.push(Mechanical {
+                reference: c.reference.clone(),
+                uuid_path,
+                value: c.value.clone(),
+                footprint: c.footprint.clone(),
+                fields,
+                dnp: c.dnp,
+                in_bom: c.in_bom,
+                loc: place(c),
+            });
             continue;
         }
         parts.insert(
@@ -234,7 +249,7 @@ pub fn of_export(n: &Netlist) -> Circuit {
                 lib_id: if c.lib.0.is_empty() { c.lib.1.clone() } else { format!("{}:{}", c.lib.0, c.lib.1) },
                 value: c.value.clone(),
                 footprint: c.footprint.clone(),
-                fields: c.fields.iter().filter(|(k, _)| k.as_str() != "Footprint").map(|(k, v)| (k.clone(), v.clone())).collect(),
+                fields,
                 dnp: c.dnp,
                 in_bom: c.in_bom,
                 pins: Vec::new(),

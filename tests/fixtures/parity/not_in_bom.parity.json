@@ -1,0 +1,13 @@
+[
+ {
+  "type": "footprint_symbol_mismatch",
+  "severity": "warning",
+  "description": "Footprint attributes don't match symbol: 'Exclude from bill of materials' settings differ",
+  "items": [
+   {
+    "description": "Footprint R_EN",
+    "uuid": "2785a193-0287-4b93-9202-fa150256f3ad"
+   }
+  ]
+ }
+]

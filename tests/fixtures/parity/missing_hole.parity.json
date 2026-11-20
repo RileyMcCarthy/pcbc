@@ -1,0 +1,8 @@
+[
+ {
+  "type": "missing_footprint",
+  "severity": "warning",
+  "description": "Missing footprint H1 (M3 NPTH)",
+  "items": []
+ }
+]

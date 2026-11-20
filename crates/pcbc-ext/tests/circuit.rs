@@ -190,8 +190,8 @@ const ANNOTATION: &str = "Warning: schematic has annotation errors, please use t
 
 /// The slow tier: the pinned kicad-cli's export of every fixture project and corpus project, read live with no cache,
 /// equals its recording, but for `sch.kicad_said`, which is what KiCad said and no part of the export: `ANNOTATION`
-/// on the three fixtures, the twelve corpus projects and the two given circuits, nothing on the others. A kicad-cli of another version is
-/// refused with its `ext.unpinned` fact.
+/// on the three fixtures, the twelve corpus projects, the two given circuits and the two examples, nothing on the others. A
+/// kicad-cli of another version is refused with its `ext.unpinned` fact.
 #[test]
 #[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
 fn the_recordings_are_kicads_exports_today() {
@@ -208,6 +208,7 @@ fn the_recordings_are_kicads_exports_today() {
             cases.push((corpus.join(c).join(arm), fixtures().join(format!("corpus/{c}-{arm}.net"))));
         }
         cases.push((corpus.join("given").join(c), fixtures().join(format!("corpus/given-{c}.net"))));
+        cases.push((Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples").join(c), fixtures().join(format!("examples/{c}.net"))));
     }
     for (dir, rec) in cases {
         let ws = Workspace::new("circuit-live").unwrap();
@@ -222,7 +223,9 @@ fn the_recordings_are_kicads_exports_today() {
         let said: Vec<String> = live.circuit.facts.iter().filter(|f| f.code == "sch.kicad_said").flat_map(|f| f.items.clone()).collect();
         live.circuit.facts.retain(|f| f.code != "sch.kicad_said");
         let name = dir.file_name().unwrap().to_string_lossy().into_owned();
-        let annotation = ["duplicate_reference", "unannotated", "unit_placed_twice"].contains(&name.as_str()) || rec.parent().unwrap().ends_with("corpus");
+        let annotation = ["duplicate_reference", "unannotated", "unit_placed_twice"].contains(&name.as_str())
+            || rec.parent().unwrap().ends_with("corpus")
+            || rec.parent().unwrap().ends_with("examples");
         assert_eq!(said, if annotation { vec![ANNOTATION.to_string()] } else { vec![] }, "{}", dir.display());
         let recorded = pcbc_kicad::circuit::of_export(&pcbc_kicad::netlist::read(&std::fs::read_to_string(&rec).unwrap()).unwrap());
         assert_eq!(live.circuit, recorded, "{}", dir.display());

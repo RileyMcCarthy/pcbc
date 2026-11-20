@@ -1,0 +1,13 @@
+[
+ {
+  "type": "footprint_symbol_mismatch",
+  "severity": "warning",
+  "description": "Value (99nF) doesn't match symbol value (100nF)",
+  "items": [
+   {
+    "description": "Footprint C_BOOT",
+    "uuid": "ed3225cc-1f7a-427a-aaab-3cce58941306"
+   }
+  ]
+ }
+]

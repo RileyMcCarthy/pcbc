@@ -1,0 +1,188 @@
+{
+ "clean": {
+  "project": "buck/kicad-r1",
+  "start": 132907,
+  "end": 132907,
+  "text": ""
+ },
+ "value": {
+  "project": "buck/kicad-r1",
+  "start": 48941,
+  "end": 48944,
+  "text": "99"
+ },
+ "dnp": {
+  "project": "buck/kicad-r1",
+  "start": 8012,
+  "end": 8012,
+  "text": " dnp"
+ },
+ "not_in_bom": {
+  "project": "buck/kicad-r1",
+  "start": 8012,
+  "end": 8012,
+  "text": " exclude_from_bom"
+ },
+ "mpn_differs": {
+  "project": "buck/kicad-r1",
+  "start": 31197,
+  "end": 31201,
+  "text": "X"
+ },
+ "description_differs": {
+  "project": "buck/kicad-r1",
+  "start": 6858,
+  "end": 6870,
+  "text": "other"
+ },
+ "datasheet_differs": {
+  "project": "buck/kicad-r1",
+  "start": 6672,
+  "end": 6672,
+  "text": "http://x"
+ },
+ "field_missing": {
+  "project": "buck/kicad-r1",
+  "start": 31186,
+  "end": 31186,
+  "text": "X"
+ },
+ "lib_id": {
+  "project": "buck/kicad-r1",
+  "start": 29974,
+  "end": 29998,
+  "text": "other"
+ },
+ "path": {
+  "project": "buck/kicad-r1",
+  "start": 31616,
+  "end": 31652,
+  "text": "00000000-0000-4000-8000-000000000001"
+ },
+ "pad_net": {
+  "project": "buck/kicad-r1",
+  "start": 34365,
+  "end": 34367,
+  "text": "GND"
+ },
+ "pad_no_net": {
+  "project": "buck/kicad-r1",
+  "start": 34360,
+  "end": 34374,
+  "text": ""
+ },
+ "pad_unconnected_name": {
+  "project": "buck/kicad-r1",
+  "start": 34365,
+  "end": 34367,
+  "text": "unconnected-(U1-EN-Pad5)"
+ },
+ "pad_removed": {
+  "project": "buck/kicad-r1",
+  "start": 34426,
+  "end": 34598,
+  "text": ""
+ },
+ "pad_renumbered": {
+  "project": "buck/kicad-r1",
+  "start": 34431,
+  "end": 34432,
+  "text": "99"
+ },
+ "pad_renumbered_no_net": {
+  "project": "buck/kicad-r1",
+  "start": 34431,
+  "end": 34539,
+  "text": "99\" smd rect\n\t\t\t(at -0.95 -1.15 90)\n\t\t\t(size 0.532 1.072)\n\t\t\t(layers \"F.Cu\" \"F.Mask\" \"F.Paste"
+ },
+ "missing_fp": {
+  "project": "buck/kicad-r1",
+  "start": 40843,
+  "end": 44545,
+  "text": ""
+ },
+ "missing_hole": {
+  "project": "buck/kicad-r1",
+  "start": 9610,
+  "end": 11822,
+  "text": ""
+ },
+ "hole_value": {
+  "project": "buck/kicad-r1",
+  "start": 10069,
+  "end": 10075,
+  "text": "2"
+ },
+ "extra_fp": {
+  "project": "buck/kicad-r1",
+  "start": 9610,
+  "end": 9610,
+  "text": "Resistor_SMD:R_0402_1005Metric\"\n\t\t(layer \"F.Cu\")\n\t\t(uuid \"5eed0109-0000-4000-8000-000000000001\")\n\t\t(at 137.5 107.6 -90)\n\t\t(descr \"Resistor SMD 0402 (1005 Metric), square (rectangular) end terminal, IPC-7351 nominal, (Body size source: IPC-SM-782 page 72, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf)\")\n\t\t(tags \"resistor\")\n\t\t(property \"Reference\" \"R_X\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(uuid \"5eed0109-0000-4000-8000-000000000002\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 0.4 0.4)\n\t\t\t\t\t(thickness 0.06)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"Value\" \"100k\"\n\t\t\t(at 0 1.17 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed0109-0000-4000-8000-000000000003\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1 1)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"Datasheet\" \"\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed0109-0000-4000-8000-000000000004\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"Description\" \"100k 1% 0402\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed0109-0000-4000-8000-000000000005\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"KiLib_Generator\" \"SMD_2terminal_chip_molded\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.SilkS\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed0109-0000-4000-8000-000000000006\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1 1)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"MPN\" \"0402WGF1003TCE\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed0109-0000-4000-8000-000000000007\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"Manufacturer\" \"UniOhm\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed0109-0000-4000-8000-000000000008\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"LCSC Part\" \"C25741\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed0109-0000-4000-8000-000000000009\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(sheetname \"/\")\n\t\t(sheetfile \"buck.kicad_sch\")\n\t\t(attr smd)\n\t\t(duplicate_pad_numbers_are_jumpers no)\n\t\t(fp_line\n\t\t\t(start -0.153641 0.38)\n\t\t\t(end 0.153641 0.38)\n\t\t\t(stroke\n\t\t\t\t(width 0.12)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(layer \"F.SilkS\")\n\t\t\t(uuid \"5eed0109-0000-4000-8000-00000000000a\")\n\t\t)\n\t\t(fp_line\n\t\t\t(start -0.153641 -0.38)\n\t\t\t(end 0.153641 -0.38)\n\t\t\t(stroke\n\t\t\t\t(width 0.12)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(layer \"F.SilkS\")\n\t\t\t(uuid \"5eed0109-0000-4000-8000-00000000000b\")\n\t\t)\n\t\t(fp_rect\n\t\t\t(start -0.93 -0.47)\n\t\t\t(end 0.93 0.47)\n\t\t\t(stroke\n\t\t\t\t(width 0.05)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(fill no)\n\t\t\t(layer \"F.CrtYd\")\n\t\t\t(uuid \"5eed0109-0000-4000-8000-00000000000c\")\n\t\t)\n\t\t(fp_rect\n\t\t\t(start -0.525 -0.27)\n\t\t\t(end 0.525 0.27)\n\t\t\t(stroke\n\t\t\t\t(width 0.1)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(fill no)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(uuid \"5eed0109-0000-4000-8000-00000000000d\")\n\t\t)\n\t\t(fp_text user \"${REFERENCE}\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(uuid \"5eed0109-0000-4000-8000-00000000000e\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 0.26 0.26)\n\t\t\t\t\t(thickness 0.04)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(pad \"1\" smd roundrect\n\t\t\t(at -0.51 0 270)\n\t\t\t(size 0.54 0.64)\n\t\t\t(layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n\t\t\t(roundrect_rratio 0.25)\n\t\t\t(net \"VIN\")\n\t\t\t(uuid \"5eed0109-0000-4000-8000-00000000000f\")\n\t\t)\n\t\t(pad \"2\" smd roundrect\n\t\t\t(at 0.51 0 270)\n\t\t\t(size 0.54 0.64)\n\t\t\t(layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n\t\t\t(roundrect_rratio 0.25)\n\t\t\t(net \"EN\")\n\t\t\t(uuid \"5eed0109-0000-4000-8000-000000000010\")\n\t\t)\n\t\t(embedded_fonts no)\n\t\t(model \"${KICAD10_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_0402_1005Metric.step\"\n\t\t\t(offset\n\t\t\t\t(xyz 0 0 0)\n\t\t\t)\n\t\t\t(scale\n\t\t\t\t(xyz 1 1 1)\n\t\t\t)\n\t\t\t(rotate\n\t\t\t\t(xyz 0 0 0)\n\t\t\t)\n\t\t)\n\t)\n\t(footprint \""
+ },
+ "extra_fp_no_net": {
+  "project": "buck/kicad-r1",
+  "start": 9610,
+  "end": 9610,
+  "text": "Resistor_SMD:R_0402_1005Metric\"\n\t\t(layer \"F.Cu\")\n\t\t(uuid \"5eed010a-0000-4000-8000-000000000001\")\n\t\t(at 137.5 107.6 -90)\n\t\t(descr \"Resistor SMD 0402 (1005 Metric), square (rectangular) end terminal, IPC-7351 nominal, (Body size source: IPC-SM-782 page 72, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf)\")\n\t\t(tags \"resistor\")\n\t\t(property \"Reference\" \"R_Y\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(uuid \"5eed010a-0000-4000-8000-000000000002\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 0.4 0.4)\n\t\t\t\t\t(thickness 0.06)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"Value\" \"100k\"\n\t\t\t(at 0 1.17 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed010a-0000-4000-8000-000000000003\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1 1)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"Datasheet\" \"\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed010a-0000-4000-8000-000000000004\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"Description\" \"100k 1% 0402\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed010a-0000-4000-8000-000000000005\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"KiLib_Generator\" \"SMD_2terminal_chip_molded\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.SilkS\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed010a-0000-4000-8000-000000000006\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1 1)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"MPN\" \"0402WGF1003TCE\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed010a-0000-4000-8000-000000000007\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"Manufacturer\" \"UniOhm\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed010a-0000-4000-8000-000000000008\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"LCSC Part\" \"C25741\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed010a-0000-4000-8000-000000000009\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(sheetname \"/\")\n\t\t(sheetfile \"buck.kicad_sch\")\n\t\t(attr smd)\n\t\t(duplicate_pad_numbers_are_jumpers no)\n\t\t(fp_line\n\t\t\t(start -0.153641 0.38)\n\t\t\t(end 0.153641 0.38)\n\t\t\t(stroke\n\t\t\t\t(width 0.12)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(layer \"F.SilkS\")\n\t\t\t(uuid \"5eed010a-0000-4000-8000-00000000000a\")\n\t\t)\n\t\t(fp_line\n\t\t\t(start -0.153641 -0.38)\n\t\t\t(end 0.153641 -0.38)\n\t\t\t(stroke\n\t\t\t\t(width 0.12)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(layer \"F.SilkS\")\n\t\t\t(uuid \"5eed010a-0000-4000-8000-00000000000b\")\n\t\t)\n\t\t(fp_rect\n\t\t\t(start -0.93 -0.47)\n\t\t\t(end 0.93 0.47)\n\t\t\t(stroke\n\t\t\t\t(width 0.05)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(fill no)\n\t\t\t(layer \"F.CrtYd\")\n\t\t\t(uuid \"5eed010a-0000-4000-8000-00000000000c\")\n\t\t)\n\t\t(fp_rect\n\t\t\t(start -0.525 -0.27)\n\t\t\t(end 0.525 0.27)\n\t\t\t(stroke\n\t\t\t\t(width 0.1)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(fill no)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(uuid \"5eed010a-0000-4000-8000-00000000000d\")\n\t\t)\n\t\t(fp_text user \"${REFERENCE}\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(uuid \"5eed010a-0000-4000-8000-00000000000e\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 0.26 0.26)\n\t\t\t\t\t(thickness 0.04)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(pad \"1\" smd roundrect\n\t\t\t(at -0.51 0 270)\n\t\t\t(size 0.54 0.64)\n\t\t\t(layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n\t\t\t(roundrect_rratio 0.25)\n\t\t\t(uuid \"5eed010a-0000-4000-8000-00000000000f\")\n\t\t)\n\t\t(pad \"2\" smd roundrect\n\t\t\t(at 0.51 0 270)\n\t\t\t(size 0.54 0.64)\n\t\t\t(layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n\t\t\t(roundrect_rratio 0.25)\n\t\t\t(uuid \"5eed010a-0000-4000-8000-000000000010\")\n\t\t)\n\t\t(embedded_fonts no)\n\t\t(model \"${KICAD10_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_0402_1005Metric.step\"\n\t\t\t(offset\n\t\t\t\t(xyz 0 0 0)\n\t\t\t)\n\t\t\t(scale\n\t\t\t\t(xyz 1 1 1)\n\t\t\t)\n\t\t\t(rotate\n\t\t\t\t(xyz 0 0 0)\n\t\t\t)\n\t\t)\n\t)\n\t(footprint \""
+ },
+ "extra_board_only": {
+  "project": "buck/kicad-r1",
+  "start": 9610,
+  "end": 9610,
+  "text": "Resistor_SMD:R_0402_1005Metric\"\n\t\t(layer \"F.Cu\")\n\t\t(uuid \"5eed010b-0000-4000-8000-000000000001\")\n\t\t(at 137.5 107.6 -90)\n\t\t(descr \"Resistor SMD 0402 (1005 Metric), square (rectangular) end terminal, IPC-7351 nominal, (Body size source: IPC-SM-782 page 72, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf)\")\n\t\t(tags \"resistor\")\n\t\t(property \"Reference\" \"R_Z\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(uuid \"5eed010b-0000-4000-8000-000000000002\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 0.4 0.4)\n\t\t\t\t\t(thickness 0.06)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"Value\" \"100k\"\n\t\t\t(at 0 1.17 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed010b-0000-4000-8000-000000000003\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1 1)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"Datasheet\" \"\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed010b-0000-4000-8000-000000000004\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"Description\" \"100k 1% 0402\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed010b-0000-4000-8000-000000000005\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"KiLib_Generator\" \"SMD_2terminal_chip_molded\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.SilkS\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed010b-0000-4000-8000-000000000006\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1 1)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"MPN\" \"0402WGF1003TCE\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed010b-0000-4000-8000-000000000007\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"Manufacturer\" \"UniOhm\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed010b-0000-4000-8000-000000000008\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"LCSC Part\" \"C25741\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed010b-0000-4000-8000-000000000009\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(sheetname \"/\")\n\t\t(sheetfile \"buck.kicad_sch\")\n\t\t(attr smd board_only)\n\t\t(duplicate_pad_numbers_are_jumpers no)\n\t\t(fp_line\n\t\t\t(start -0.153641 0.38)\n\t\t\t(end 0.153641 0.38)\n\t\t\t(stroke\n\t\t\t\t(width 0.12)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(layer \"F.SilkS\")\n\t\t\t(uuid \"5eed010b-0000-4000-8000-00000000000a\")\n\t\t)\n\t\t(fp_line\n\t\t\t(start -0.153641 -0.38)\n\t\t\t(end 0.153641 -0.38)\n\t\t\t(stroke\n\t\t\t\t(width 0.12)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(layer \"F.SilkS\")\n\t\t\t(uuid \"5eed010b-0000-4000-8000-00000000000b\")\n\t\t)\n\t\t(fp_rect\n\t\t\t(start -0.93 -0.47)\n\t\t\t(end 0.93 0.47)\n\t\t\t(stroke\n\t\t\t\t(width 0.05)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(fill no)\n\t\t\t(layer \"F.CrtYd\")\n\t\t\t(uuid \"5eed010b-0000-4000-8000-00000000000c\")\n\t\t)\n\t\t(fp_rect\n\t\t\t(start -0.525 -0.27)\n\t\t\t(end 0.525 0.27)\n\t\t\t(stroke\n\t\t\t\t(width 0.1)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(fill no)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(uuid \"5eed010b-0000-4000-8000-00000000000d\")\n\t\t)\n\t\t(fp_text user \"${REFERENCE}\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(uuid \"5eed010b-0000-4000-8000-00000000000e\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 0.26 0.26)\n\t\t\t\t\t(thickness 0.04)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(pad \"1\" smd roundrect\n\t\t\t(at -0.51 0 270)\n\t\t\t(size 0.54 0.64)\n\t\t\t(layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n\t\t\t(roundrect_rratio 0.25)\n\t\t\t(net \"VIN\")\n\t\t\t(uuid \"5eed010b-0000-4000-8000-00000000000f\")\n\t\t)\n\t\t(pad \"2\" smd roundrect\n\t\t\t(at 0.51 0 270)\n\t\t\t(size 0.54 0.64)\n\t\t\t(layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n\t\t\t(roundrect_rratio 0.25)\n\t\t\t(net \"EN\")\n\t\t\t(uuid \"5eed010b-0000-4000-8000-000000000010\")\n\t\t)\n\t\t(embedded_fonts no)\n\t\t(model \"${KICAD10_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_0402_1005Metric.step\"\n\t\t\t(offset\n\t\t\t\t(xyz 0 0 0)\n\t\t\t)\n\t\t\t(scale\n\t\t\t\t(xyz 1 1 1)\n\t\t\t)\n\t\t\t(rotate\n\t\t\t\t(xyz 0 0 0)\n\t\t\t)\n\t\t)\n\t)\n\t(footprint \""
+ },
+ "duplicate_ref": {
+  "project": "buck/kicad-r1",
+  "start": 9610,
+  "end": 9610,
+  "text": "Resistor_SMD:R_0402_1005Metric\"\n\t\t(layer \"F.Cu\")\n\t\t(uuid \"5eed0144-0000-4000-8000-000000000001\")\n\t\t(at 137.5 107.6 -90)\n\t\t(descr \"Resistor SMD 0402 (1005 Metric), square (rectangular) end terminal, IPC-7351 nominal, (Body size source: IPC-SM-782 page 72, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf)\")\n\t\t(tags \"resistor\")\n\t\t(property \"Reference\" \"R_EN\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(uuid \"5eed0144-0000-4000-8000-000000000002\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 0.4 0.4)\n\t\t\t\t\t(thickness 0.06)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"Value\" \"100k\"\n\t\t\t(at 0 1.17 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed0144-0000-4000-8000-000000000003\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1 1)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"Datasheet\" \"\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed0144-0000-4000-8000-000000000004\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"Description\" \"100k 1% 0402\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed0144-0000-4000-8000-000000000005\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"KiLib_Generator\" \"SMD_2terminal_chip_molded\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.SilkS\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed0144-0000-4000-8000-000000000006\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1 1)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"MPN\" \"0402WGF1003TCE\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed0144-0000-4000-8000-000000000007\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"Manufacturer\" \"UniOhm\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed0144-0000-4000-8000-000000000008\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"LCSC Part\" \"C25741\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"5eed0144-0000-4000-8000-000000000009\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(sheetname \"/\")\n\t\t(sheetfile \"buck.kicad_sch\")\n\t\t(attr smd)\n\t\t(duplicate_pad_numbers_are_jumpers no)\n\t\t(fp_line\n\t\t\t(start -0.153641 0.38)\n\t\t\t(end 0.153641 0.38)\n\t\t\t(stroke\n\t\t\t\t(width 0.12)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(layer \"F.SilkS\")\n\t\t\t(uuid \"5eed0144-0000-4000-8000-00000000000a\")\n\t\t)\n\t\t(fp_line\n\t\t\t(start -0.153641 -0.38)\n\t\t\t(end 0.153641 -0.38)\n\t\t\t(stroke\n\t\t\t\t(width 0.12)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(layer \"F.SilkS\")\n\t\t\t(uuid \"5eed0144-0000-4000-8000-00000000000b\")\n\t\t)\n\t\t(fp_rect\n\t\t\t(start -0.93 -0.47)\n\t\t\t(end 0.93 0.47)\n\t\t\t(stroke\n\t\t\t\t(width 0.05)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(fill no)\n\t\t\t(layer \"F.CrtYd\")\n\t\t\t(uuid \"5eed0144-0000-4000-8000-00000000000c\")\n\t\t)\n\t\t(fp_rect\n\t\t\t(start -0.525 -0.27)\n\t\t\t(end 0.525 0.27)\n\t\t\t(stroke\n\t\t\t\t(width 0.1)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(fill no)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(uuid \"5eed0144-0000-4000-8000-00000000000d\")\n\t\t)\n\t\t(fp_text user \"${REFERENCE}\"\n\t\t\t(at 0 0 270)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(uuid \"5eed0144-0000-4000-8000-00000000000e\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 0.26 0.26)\n\t\t\t\t\t(thickness 0.04)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(pad \"1\" smd roundrect\n\t\t\t(at -0.51 0 270)\n\t\t\t(size 0.54 0.64)\n\t\t\t(layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n\t\t\t(roundrect_rratio 0.25)\n\t\t\t(net \"VIN\")\n\t\t\t(uuid \"5eed0144-0000-4000-8000-00000000000f\")\n\t\t)\n\t\t(pad \"2\" smd roundrect\n\t\t\t(at 0.51 0 270)\n\t\t\t(size 0.54 0.64)\n\t\t\t(layers \"F.Cu\" \"F.Mask\" \"F.Paste\")\n\t\t\t(roundrect_rratio 0.25)\n\t\t\t(net \"EN\")\n\t\t\t(uuid \"5eed0144-0000-4000-8000-000000000010\")\n\t\t)\n\t\t(embedded_fonts no)\n\t\t(model \"${KICAD10_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_0402_1005Metric.step\"\n\t\t\t(offset\n\t\t\t\t(xyz 0 0 0)\n\t\t\t)\n\t\t\t(scale\n\t\t\t\t(xyz 1 1 1)\n\t\t\t)\n\t\t\t(rotate\n\t\t\t\t(xyz 0 0 0)\n\t\t\t)\n\t\t)\n\t)\n\t(footprint \""
+ },
+ "two_fields": {
+  "project": "buck/kicad-r1",
+  "start": 30985,
+  "end": 31201,
+  "text": "\"\n\t\t\t(at 0 0 90)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"d70ebc73-a55c-49b6-8202-d62aa571afab\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"MPN\" \"TPS54202X"
+ },
+ "two_attributes": {
+  "project": "buck/kicad-r1",
+  "start": 8012,
+  "end": 8012,
+  "text": " exclude_from_bom dnp"
+ },
+ "value_and_lib_id": {
+  "project": "buck/kicad-r1",
+  "start": 29974,
+  "end": 30314,
+  "text": "other\"\n\t\t(layer \"F.Cu\")\n\t\t(uuid \"64961516-d820-43c9-839b-3b8f8ea27338\")\n\t\t(at 109.8 111.8 90)\n\t\t(property \"Reference\" \"U1\"\n\t\t\t(at -3.7 -1.8 0)\n\t\t\t(layer \"F.SilkS\")\n\t\t\t(uuid \"038cc0a8-8c6b-4aeb-9efb-21064813c06e\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1 1)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(property \"Value\" \"X"
+ },
+ "c3_clean": {
+  "project": "c3_usb/kicad-r1",
+  "start": 181544,
+  "end": 181544,
+  "text": ""
+ },
+ "c3_nc_pad_removed": {
+  "project": "c3_usb/kicad-r1",
+  "start": 19582,
+  "end": 19768,
+  "text": ""
+ },
+ "c3_nc_pad_no_net": {
+  "project": "c3_usb/kicad-r1",
+  "start": 19675,
+  "end": 19711,
+  "text": ""
+ },
+ "c3_nc_pad_other_unconnected": {
+  "project": "c3_usb/kicad-r1",
+  "start": 19702,
+  "end": 19703,
+  "text": "7"
+ },
+ "c3_nc_pad_on_a_net": {
+  "project": "c3_usb/kicad-r1",
+  "start": 19680,
+  "end": 19704,
+  "text": "GND"
+ }
+}

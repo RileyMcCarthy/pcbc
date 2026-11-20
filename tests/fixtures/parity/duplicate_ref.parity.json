@@ -1,0 +1,17 @@
+[
+ {
+  "type": "duplicate_footprints",
+  "severity": "warning",
+  "description": "Duplicate footprints",
+  "items": [
+   {
+    "description": "Footprint R_EN",
+    "uuid": "5eed0144-0000-4000-8000-000000000001"
+   },
+   {
+    "description": "Footprint R_EN",
+    "uuid": "2785a193-0287-4b93-9202-fa150256f3ad"
+   }
+  ]
+ }
+]

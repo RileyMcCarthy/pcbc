@@ -1,6 +1,7 @@
 //! A circuit stated as parts and nets (docs/rust-architecture.md §32.6): how the tests of the crates that read a circuit
-//! state one. The statement is written as KiCad's export would write it and read by `of_export`, so a stated circuit
-//! is exactly what a sheet KiCad exports gives, facts included.
+//! state one. The statement is written as KiCad's export would write it (`Sheet::export`, the text a stand-in kicad-cli
+//! gives a command that exports the circuit) and read by `netlist::read` and `of_export`, so a stated circuit is exactly
+//! what a sheet KiCad exports gives, facts included.
 //!
 //! A part takes its pins (number, name, type) from its symbol, the `SymbolDef` a library entry proves. A net is named
 //! as KiCad names it (a name with no `/` is a global label's, one starting `/` a root local label's, `Net-(…)` and
@@ -12,6 +13,7 @@
 
 use super::{of_export, Circuit};
 use crate::netlist::{Component, LibPart, LibPin, Net, Netlist, Node, Sheet as ExportSheet, Unit};
+use std::fmt::Write;
 use pcbc_model::symbol::unit_letter;
 use pcbc_model::{SymbolDef, SymbolPin};
 use std::collections::{BTreeMap, BTreeSet};
@@ -140,9 +142,15 @@ impl Sheet {
         self
     }
 
-    /// The circuit. A pin or part that is not stated, or a flag on a pin a net lists or on a pin of type `no_connect`,
-    /// is a mistake in the test: it panics.
+    /// The circuit, as `netlist::read` and `of_export` read the export.
     pub fn build(self) -> Circuit {
+        of_export(&crate::netlist::read(&self.export()).expect("the testkit writes an export netlist::read reads"))
+    }
+
+    /// The export KiCad would write of this circuit (`kicad-cli sch export netlist --format kicadsexpr`). A pin or part
+    /// that is not stated, or a flag on a pin a net lists or on a pin of type `no_connect`, is a mistake in the test: it
+    /// panics.
+    pub fn export(self) -> String {
         let split = |pin: &str| -> (String, String) {
             let (r, n) = pin.split_once('.').unwrap_or_else(|| panic!("testkit: {pin:?} is not REF.NUMBER"));
             assert!(self.parts.iter().any(|p| p.reference == r && p.pins().contains_key(n)), "testkit: {pin}: no part's pin");
@@ -222,7 +230,7 @@ impl Sheet {
                 (lib(p), LibPart { pins })
             })
             .collect();
-        of_export(&Netlist {
+        text(&Netlist {
             version: "E".into(),
             tool: "Eeschema testkit".into(),
             sheets: vec![ExportSheet { names: "/".into(), uuids: "/".into(), file: "testkit".into() }],
@@ -231,6 +239,70 @@ impl Sheet {
             nets,
         })
     }
+}
+
+/// A string as KiCad's export quotes it.
+fn q(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// The export's text, in the form KiCad writes it and `netlist::read` reads (each net numbered in order).
+fn text(n: &Netlist) -> String {
+    let mut out = format!("(export (version {})\n  (design (tool {})", q(&n.version), q(&n.tool));
+    for (i, s) in n.sheets.iter().enumerate() {
+        let _ = write!(out, "\n    (sheet (number \"{}\") (name {}) (tstamps {}) (title_block (source {})))", i + 1, q(&s.names), q(&s.uuids), q(&s.file));
+    }
+    out.push_str(")\n  (components");
+    for c in &n.components {
+        let _ = write!(out, "\n    (comp (ref {}) (value {}) (footprint {})", q(&c.reference), q(&c.value), q(&c.footprint));
+        out.push_str(" (fields");
+        for (k, v) in &c.fields {
+            let _ = write!(out, " (field (name {}) {})", q(k), q(v));
+        }
+        let _ = write!(out, ") (libsource (lib {}) (part {}))", q(&c.lib.0), q(&c.lib.1));
+        if c.dnp {
+            out.push_str(" (property (name \"dnp\"))");
+        }
+        if !c.in_bom {
+            out.push_str(" (property (name \"exclude_from_bom\"))");
+        }
+        let _ = write!(out, " (property (name \"Sheetfile\") (value {}))", q(&c.sheet_file));
+        let _ = write!(out, " (sheetpath (names {}) (tstamps {})) (tstamps", q(&c.sheet_names), q(&c.sheet_uuids));
+        for u in &c.uuids {
+            let _ = write!(out, " {}", q(u));
+        }
+        out.push_str(") (units");
+        for u in &c.units {
+            let _ = write!(out, " (unit (name {}) (pins", q(&u.name));
+            for p in &u.pins {
+                let _ = write!(out, " (pin (num {}))", q(p));
+            }
+            out.push_str("))");
+        }
+        out.push_str("))");
+    }
+    out.push_str(")\n  (libparts");
+    for ((lib, part), l) in &n.libparts {
+        let _ = write!(out, "\n    (libpart (lib {}) (part {}) (pins", q(lib), q(part));
+        for (num, p) in &l.pins {
+            let _ = write!(out, " (pin (num {}) (name {}) (type {}))", q(num), q(&p.name), q(&p.etype));
+        }
+        out.push_str("))");
+    }
+    out.push_str(")\n  (nets");
+    for (i, net) in n.nets.iter().enumerate() {
+        let _ = write!(out, "\n    (net (code \"{}\") (name {}) (class {})", i + 1, q(&net.name), q(&net.class));
+        for d in &net.nodes {
+            let _ = write!(out, " (node (ref {}) (pin {})", q(&d.reference), q(&d.pin));
+            if let Some(f) = &d.function {
+                let _ = write!(out, " (pinfunction {})", q(f));
+            }
+            let _ = write!(out, " (pintype {}))", q(&format!("{}{}", d.etype, if d.no_connect { "+no_connect" } else { "" })));
+        }
+        out.push(')');
+    }
+    out.push_str("))\n");
+    out
 }
 
 #[cfg(test)]

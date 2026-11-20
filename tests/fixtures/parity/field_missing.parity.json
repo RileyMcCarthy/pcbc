@@ -1,0 +1,13 @@
+[
+ {
+  "type": "footprint_symbol_field_mismatch",
+  "severity": "warning",
+  "description": "Missing symbol field 'MPN' in footprint",
+  "items": [
+   {
+    "description": "Footprint U1",
+    "uuid": "64961516-d820-43c9-839b-3b8f8ea27338"
+   }
+  ]
+ }
+]

@@ -1,0 +1,13 @@
+[
+ {
+  "type": "net_conflict",
+  "severity": "warning",
+  "description": "No pad found for pin 6 (BOOT) in schematic",
+  "items": [
+   {
+    "description": "Footprint U1",
+    "uuid": "64961516-d820-43c9-839b-3b8f8ea27338"
+   }
+  ]
+ }
+]

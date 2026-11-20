@@ -1,0 +1,13 @@
+[
+ {
+  "type": "extra_footprint",
+  "severity": "warning",
+  "description": "Extra footprint",
+  "items": [
+   {
+    "description": "Footprint R_Y",
+    "uuid": "5eed010a-0000-4000-8000-000000000001"
+   }
+  ]
+ }
+]

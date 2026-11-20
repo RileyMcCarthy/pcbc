@@ -1,0 +1,8 @@
+[
+ {
+  "type": "missing_footprint",
+  "severity": "warning",
+  "description": "Missing footprint R_FB_BOT (13.3k)",
+  "items": []
+ }
+]

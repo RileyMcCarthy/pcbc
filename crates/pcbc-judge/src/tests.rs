@@ -12,28 +12,28 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 static N: AtomicUsize = AtomicUsize::new(0);
 
 /// A two-pin part: pin A on pad 1 at (-1, 0), pin B on pad 2 at (1, 0), each 0.6 mm square.
-const P2_SYM: &str = r#"(kicad_symbol_lib (version 20251024)
+pub(crate) const P2_SYM: &str = r#"(kicad_symbol_lib (version 20251024)
   (symbol "P2" (symbol "P2_1_1"
     (pin passive line (at 0 0 0) (name "A") (number "1"))
     (pin passive line (at 0 0 0) (name "B") (number "2")))))"#;
-const P2_MOD: &str = r#"(footprint "P2" (property "LCSC Part" "C11")
+pub(crate) const P2_MOD: &str = r#"(footprint "P2" (property "LCSC Part" "C11")
   (fp_rect (start -1.5 -0.5) (end 1.5 0.5) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
   (pad "1" smd rect (at -1 0) (size 0.6 0.6) (layers "F.Cu" "F.Mask"))
   (pad "2" smd rect (at 1 0) (size 0.6 0.6) (layers "F.Cu" "F.Mask")))"#;
-const P2_PART: &str = r#"part = Component(name = "P2", prefix = "U", device = "connector", mpn = "P2", manufacturer = "Acme", lcsc = "C11")"#;
+pub(crate) const P2_PART: &str = r#"part = Component(name = "P2", prefix = "U", device = "connector", mpn = "P2", manufacturer = "Acme", lcsc = "C11")"#;
 
 /// A connector whose pin V lands on two pads (1 at (-2, 0) and 3 at (2, 0)) and pin G on pad 2 at (0, 0): a tee station.
-const TEE_SYM: &str = r#"(kicad_symbol_lib (version 20251024)
+pub(crate) const TEE_SYM: &str = r#"(kicad_symbol_lib (version 20251024)
   (symbol "T3" (symbol "T3_1_1"
     (pin passive line (at 0 0 0) (name "V") (number "1"))
     (pin passive line (at 0 0 0) (name "V") (number "3"))
     (pin passive line (at 0 0 0) (name "G") (number "2")))))"#;
-const TEE_MOD: &str = r#"(footprint "T3" (property "LCSC Part" "C12")
+pub(crate) const TEE_MOD: &str = r#"(footprint "T3" (property "LCSC Part" "C12")
   (fp_rect (start -3 -1) (end 3 1) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
   (pad "1" smd rect (at -2 0) (size 0.8 1.2) (layers "F.Cu" "F.Mask"))
   (pad "2" smd rect (at 0 0) (size 0.8 1.2) (layers "F.Cu" "F.Mask"))
   (pad "3" smd rect (at 2 0) (size 0.8 1.2) (layers "F.Cu" "F.Mask")))"#;
-const TEE_PART: &str = r#"part = Component(name = "T3", prefix = "J", device = "connector", mpn = "T3", manufacturer = "Acme", lcsc = "C12")"#;
+pub(crate) const TEE_PART: &str = r#"part = Component(name = "T3", prefix = "J", device = "connector", mpn = "T3", manufacturer = "Acme", lcsc = "C12")"#;
 
 /// The board: U1, U2, U3 two-pin parts in a row at y = 10; J1 the tee connector at (10, 20); a 2-layer JLC profile, a
 /// GND plane on B.Cu, a 40 x 30 mm outline.

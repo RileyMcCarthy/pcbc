@@ -31,4 +31,8 @@ mod links_tests;
 #[cfg(test)]
 mod read_tests;
 #[cfg(test)]
+mod sheet_kit;
+#[cfg(test)]
+mod sheet_tests;
+#[cfg(test)]
 mod tests;

@@ -2,7 +2,8 @@
 //! loops and polygon rule areas, each on a small board written by hand with its answer computed from its coordinates.
 
 use crate::links::Graph;
-use crate::links_tests::{cap, carried, judged_in, keys, of, seg, via, RECT};
+use crate::links_tests::sheet::judged_in;
+use crate::links_tests::{cap, carried, keys, of, seg, via, RECT};
 
 /// Segments are split at the points of their net on their centre lines (another segment's end, a via's centre) and
 /// chained through a plain bend of one width; a width change, a branch and a via each end a track. m runs (20, 10) →
@@ -143,7 +144,7 @@ fn a_saved_fill_outside_its_zone_is_not_read() {
         zone("in", &sq(20.0, 20.0, 30.0, 30.0), &sq(20.0, 20.0, 30.0, 25.0)),
     );
     let k = pcbc_kicad::pcb::read(&text, "t.kicad_pcb").unwrap();
-    let n = crate::links_tests::numbers("");
+    let n = crate::links_tests::numbers_on_the_sheet("");
     let r = crate::read::read(&k, &n.copper);
     let f = of(&r.facts, "kicad.fill_outside");
     assert_eq!(f.len(), 1, "{:#?}", r.facts);

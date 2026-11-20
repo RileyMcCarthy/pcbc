@@ -3229,7 +3229,11 @@ the first, cold call); DRC with refill and parity 0.83–1.00 s. About 1.6–1.9
   back only when KiCad's save gave it a later time: a board KiCad did not save is `ext.failed`, never read as a refill
   (`a_board_the_drc_did_not_save_is_no_refill`; a recording without `refilled.fills` likewise,
   `a_missing_refill_is_a_fact_never_the_saved_fill`). Every run with no refill carries the fact that says why, and is
-  not ok. Only its `filled_polygon` nodes are read, matched to the project's zones by uuid. They replace
+  not ok. It is read as `fills_only` reduces it (what a recording keeps as `refilled.fills`, so a live run and its
+  replay read one text), and only its zones' `filled_polygon` nodes are taken, matched to the project's zones by uuid.
+  Every fact the reader gives on that text is verify's, said of KiCad's refilled board and naming the zone by uuid (a
+  zone it does not read would otherwise keep no copper in silence), but the open outline the reduction makes on every
+  board (`a_refilled_zone_the_reader_does_not_read_is_a_fact`). They replace
   the saved fills in the board read from the project's own file. Everything else comes from the project's file,
   because KiCad's saved board also changes formatting and item order. The judge and the physics then run again on that
   board.
@@ -9201,8 +9205,6 @@ limits-r1 through the CLI).
 - **ERC keys** were not re-pinned: the default project holds no `erc` section, so `ERC_IGNORED`'s three library checks
   are not held to the pin's ERC key list; the run copy writes them ignored, and whether the pin still has each key was
   not measured.
-- **The refilled board's own facts are not surfaced**: `kicad::refilled` reads only the fills; item 3 is held by
-  the slow tier's reads, not by verify.
 - **`zones_intersect`** is gone from the pin: whether its check moved under another key was not measured.
 - **pcbc-stage's sheet and place KATs** stay red on the pin, as at M1b (§32.21): they go at M8.
 - **The format moves again before 11.0** (§34.9): at each re-pin, `kicad11/record.py`, `kicad-default.make.py`, the

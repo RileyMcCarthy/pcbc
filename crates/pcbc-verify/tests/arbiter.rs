@@ -390,6 +390,38 @@ fn a_missing_refill_is_a_fact_never_the_saved_fill() {
     assert!(v.facts.iter().all(|f| f.code != "arbiter.fill_stale"));
 }
 
+/// A zone of KiCad's refilled board that the reader does not read is a fact, never a zone with no copper in silence:
+/// buck kicad-r2's recording with the first point of the GND_top fill written as no number gives `kicad.malformed` (E),
+/// said of the refilled board and naming the zone by its uuid, and the run is not ok; the recording as made gives no `kicad.*`
+/// fact.
+#[test]
+fn a_refilled_zone_the_reader_does_not_read_is_a_fact() {
+    let (board, arm) = ("buck", "kicad-r2");
+    let ws = pcbc_ext::Workspace::new("recording").unwrap();
+    for e in std::fs::read_dir(recording(board, arm)).unwrap().flatten() {
+        let mut bytes = std::fs::read(e.path()).unwrap();
+        if e.file_name() == "refilled.fills" {
+            let text = String::from_utf8(bytes).unwrap();
+            let (zone, point) = (text.find("ea168608-3897-4d5e-88a5-f398a4625bce").unwrap(), text.find("(xy 123.804843 85.300977)").unwrap());
+            assert!(zone < point && !text[zone..point].contains("(zone"), "the point is GND_top's");
+            bytes = text.replacen("(xy 123.804843 85.300977)", "(xy 123.804843 a)", 1).into_bytes();
+        }
+        ws.write(&e.file_name().to_string_lossy(), &bytes).unwrap();
+    }
+    let kicad_facts = |v: &pcbc_verify::Verified| -> Vec<pcbc_model::Fact> {
+        v.facts.iter().filter(|f| f.code.starts_with("kicad.")).cloned().collect()
+    };
+    assert_eq!(kicad_facts(&verify(board, &corpus(board, arm), &recorded(board, arm))), []);
+    let v = pcbc_verify::verify(&spec(board), &corpus(board, arm), pcbc_verify::Judged::Full(&pcbc_verify::Recorded { dir: ws.path().to_path_buf() }), &opts());
+    let read = kicad_facts(&v);
+    assert_eq!(read.iter().map(|f| (f.code.as_str(), f.severity)).collect::<Vec<_>>(), [("kicad.malformed", pcbc_model::Severity::Error)], "{read:#?}");
+    assert!(read[0].message.starts_with("KiCad's refilled board: "), "{}", read[0].message);
+    assert!(read[0].message.ends_with("(zone ea168608-3897-4d5e-88a5-f398a4625bce)"), "{}", read[0].message);
+    assert_eq!(read[0].items.last().map(String::as_str), Some("ea168608-3897-4d5e-88a5-f398a4625bce"));
+    assert!(read[0].at.is_none());
+    assert!(!v.ok);
+}
+
 /// Verdicts differ between fast and full only with their cause listed (§25.10): on each corpus board's recording,
 /// every verdict whose status differs from fast's is in `fast_full`, by KiCad's answers on the saved fills (`kicad`)
 /// or by KiCad's refill (`fill`, with every fill the refill changed), and no other verdict is.

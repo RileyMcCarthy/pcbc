@@ -187,7 +187,8 @@ fn kat_refill_replaces_a_stale_fill() {
     }
     cli.drc_in(&run, &format!("{board}.kicad_pcb")).unwrap();
     let saved = read_board(&String::from_utf8(ws.read(&format!("{board}.kicad_pcb")).unwrap()).unwrap());
-    let fills = pcbc_verify::kicad::refilled(&String::from_utf8(run.read(&format!("{board}.kicad_pcb")).unwrap()).unwrap(), "r").unwrap();
+    let (fills, read) = pcbc_verify::kicad::refilled(&String::from_utf8(run.read(&format!("{board}.kicad_pcb")).unwrap()).unwrap()).unwrap();
+    assert!(read.is_empty(), "{read:#?}");
     let (records, facts) = pcbc_verify::kicad::fills(&saved, &fills);
     let got: BTreeMap<String, (f64, f64)> = records.iter().map(|r| (r.layer.clone(), (r.saved_mm2, r.refilled_mm2))).collect();
     eprintln!("{got:?}");

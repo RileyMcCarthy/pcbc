@@ -280,11 +280,41 @@ pub fn fills_only(text: &str) -> Result<String, String> {
     pcbc_kicad::patch::apply(text, &edits).map_err(|e| e.to_string())
 }
 
-/// The refilled board's fills, by zone uuid: only its `filled_polygon` nodes are read (everything else comes from the
-/// project's own file, since KiCad's save also changes formatting and order).
-pub fn refilled(text: &str, file: &str) -> Result<Fills, Box<Fact>> {
-    let k = pcbc_kicad::pcb::read(text, file)?;
-    Ok(k.zones.into_iter().filter(|z| z.rule_area.is_none()).filter_map(|z| Some((z.uuid?, z.fills))).collect())
+/// The refilled board's fills, by zone uuid, and what the reader says of them. The board is read as `fills_only`
+/// gives it, what a recording keeps, so a live run and its replay read one text, and only the zones' fills are taken
+/// (everything else comes from the project's own file, since KiCad's save also changes formatting and order). Each
+/// fact the reader gives there is the refill's (a zone it does not read keeps no copper in `with_fills`), so each is
+/// given back, said of KiCad's refilled board, with the uuid of the zone it stands in and no span (a line its message
+/// names is of the reduced text, a recording's `refilled.fills`); but the open outline, which `fills_only`, keeping no drawing, makes on every board (the outline is
+/// the project's board's).
+pub fn refilled(text: &str) -> Result<(Fills, Vec<Fact>), Box<Fact>> {
+    let of_refill = |f: Fact| Fact { message: format!("KiCad's refilled board: {}", f.message), at: None, ..f };
+    let reduced = fills_only(text).map_err(|e| Box::new(Fact::error("kicad.malformed", format!("KiCad's refilled board: {e}"))))?;
+    let k = pcbc_kicad::pcb::read(&reduced, "refilled.kicad_pcb").map_err(|f| Box::new(of_refill(*f)))?;
+    let tree = pcbc_kicad::parse(&reduced).map_err(|e| Box::new(Fact::error("kicad.malformed", e.to_string())))?;
+    let spans = pcbc_kicad::sexp::spans(&reduced).map_err(|e| Box::new(Fact::error("kicad.malformed", e.to_string())))?;
+    let line = |at: usize| 1 + reduced[..at].matches('\n').count() as u32;
+    let zones: Vec<(u32, u32, String)> = tree
+        .indexed_children(0)
+        .into_iter()
+        .filter(|(_, c)| c.head() == Some("zone"))
+        .map(|(i, z)| (line(spans[i].start), line(spans[i].end), z.child("uuid").and_then(|u| u.arg(0)).unwrap_or_default().to_string()))
+        .collect();
+    let facts = k
+        .facts
+        .into_iter()
+        .filter(|f| f.code != "kicad.outline_open")
+        .map(|mut f| {
+            let at = f.at.as_ref().map_or(0, |s| s.line);
+            if let Some((_, _, uuid)) = zones.iter().find(|(a, b, _)| (*a..=*b).contains(&at)) {
+                f.message = format!("{} (zone {uuid})", f.message);
+                f.items.push(uuid.clone());
+            }
+            of_refill(f)
+        })
+        .collect();
+    let fills = k.zones.into_iter().filter(|z| z.rule_area.is_none()).filter_map(|z| Some((z.uuid?, z.fills))).collect();
+    Ok((fills, facts))
 }
 
 /// The board with its zones' fills replaced by the refilled ones (a zone KiCad's board does not name keeps nothing:

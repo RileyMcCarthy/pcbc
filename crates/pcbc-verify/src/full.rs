@@ -715,8 +715,11 @@ fn read_back(
         match &a.refilled {
             Ok(b) => {
                 output("refilled.kicad_pcb", b, &mut facts);
-                match kicad::refilled(&String::from_utf8_lossy(b), &k.file) {
-                    Ok(f) => fills = Some(f),
+                match kicad::refilled(&String::from_utf8_lossy(b)) {
+                    Ok((f, read)) => {
+                        facts.extend(read);
+                        fills = Some(f);
+                    }
                     Err(f) => facts.push(*f),
                 }
             }

@@ -24,7 +24,7 @@ impl Options {
 }
 
 /// A sheet's nets as the stage compares them with the board's: net name (a root-sheet label's leading `/` dropped) →
-/// its `(reference, pin)` nodes, power and flag symbols left out.
+/// its `(reference, pin)` nodes.
 pub type Netlist = BTreeMap<String, BTreeSet<(String, String)>>;
 
 /// What judges a drawn sheet: KiCad, or a stand-in in a test.
@@ -40,7 +40,9 @@ impl SheetJudge for KicadCli {
         self.version()
     }
     fn netlist(&self, files: &SheetFiles<'_>) -> Result<Netlist, Box<Fact>> {
-        Ok(self.sch_netlist(files)?.nodes_by_name().into_iter().map(|(n, nodes)| (n.strip_prefix('/').map(str::to_string).unwrap_or(n), nodes)).collect())
+        let export = pcbc_ext::circuit::export(self, files)?;
+        let netlist = pcbc_kicad::netlist::read(&export.text).map_err(|e| Box::new(Fact::error("sch.export_failed", format!("KiCad's netlist export of {} does not read: {e}", files.sheet))))?;
+        Ok(netlist.nodes_by_name().into_iter().map(|(n, nodes)| (n.strip_prefix('/').map(str::to_string).unwrap_or(n), nodes)).collect())
     }
     fn erc(&self, files: &SheetFiles<'_>) -> Result<Vec<ErcItem>, Box<Fact>> {
         self.sch_erc(files)

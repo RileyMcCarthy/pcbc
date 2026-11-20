@@ -6,7 +6,7 @@
 //!
 //! `kicad-cli` reads a sheet (its netlist, ERC and drawing) and judges a board. pcbc is pinned to one KiCad
 //! (`PINNED_KICAD`); a kicad-cli of another version is `ext.unpinned`. `circuit::read` gives a project's circuit, KiCad's
-//! netlist export of its sheets, cached by their content. Verify's arbiter (§25.9) runs its three calls in one
+//! netlist export of its sheets (`circuit::export`), cached by their content. Verify's arbiter (§25.9) runs its three calls in one
 //! `Workspace`: the netlist, the ERC, and the DRC with the zones refilled, schematic parity and the refilled board
 //! saved. `project::read` finds a KiCad project's files, `record` replaces a command's records whole, and
 //! `git::Git::archive` gives a revision's tree.
@@ -19,7 +19,6 @@ mod workspace;
 
 pub use workspace::Workspace;
 
-use pcbc_kicad::netlist::Netlist;
 use pcbc_model::Fact;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -242,21 +241,6 @@ impl KicadCli {
         run(self.id(), &self.path, args, &sheet.files, outputs, self.timeout)
     }
 
-    /// The netlist KiCad reads from the sheet (`pcbc_kicad::netlist`).
-    pub fn sch_netlist(&self, sheet: &SheetFiles<'_>) -> Result<Netlist, Box<Fact>> {
-        let out = self.sheet_run(
-            sheet,
-            &["sch", "export", "netlist", "--format", "kicadsexpr", "-o", "netlist.net", sheet.sheet],
-            &["netlist.net"],
-        )?;
-        let text = out
-            .files
-            .get("netlist.net")
-            .map(|b| String::from_utf8_lossy(b).into_owned())
-            .ok_or_else(|| failed(self.id(), format!("sch export netlist wrote nothing: {}", out.stderr.trim())))?;
-        pcbc_kicad::netlist::read(&text).map_err(|e| failed(self.id(), format!("netlist: {e}")))
-    }
-
     /// KiCad's ERC of the sheet, every severity.
     pub fn sch_erc(&self, sheet: &SheetFiles<'_>) -> Result<Vec<ErcItem>, Box<Fact>> {
         let out = self.sheet_run(
@@ -403,7 +387,9 @@ impl KicadCli {
         Ok(Answer { bytes, ms: call.ms })
     }
 
-    /// The sheet's netlist (`kicad-cli sch export netlist --format kicadsexpr`), written to `netlist.net` in `ws`.
+    /// The sheet's netlist (`kicad-cli sch export netlist --format kicadsexpr`), written to `netlist.net` in `ws`: the
+    /// arbiter's own export of its run copy, recorded and replayed with its other answers, of which full verify makes
+    /// its circuit and never of the cache (docs/rust-architecture.md §32.8).
     pub fn netlist_in(&self, ws: &Workspace, sheet: &str) -> Result<Answer, Box<Fact>> {
         self.call_in(ws, &["sch", "export", "netlist", "--format", "kicadsexpr", "-o", "netlist.net", sheet], "netlist.net")
     }

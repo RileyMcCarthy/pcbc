@@ -24,8 +24,8 @@ fn copy(name: &str) -> Workspace {
     ws
 }
 
-/// A stand-in kicad-cli in `tools`: it writes `answer` where `-o` says, says `said` on stderr, exits `exit`, and
-/// appends a line to `tools/calls` for each call.
+/// A stand-in kicad-cli at `tools/MacOS/kicad-cli`, where KiCad's bundle has it: it writes `answer` where `-o` says,
+/// says `said` on stderr, exits `exit`, and appends a line to `tools/calls` for each call.
 fn stand_in(tools: &Workspace, answer: &Path, said: &str, exit: i32) -> KicadCli {
     let calls = tools.path().join("calls");
     let body = format!(
@@ -33,8 +33,8 @@ fn stand_in(tools: &Workspace, answer: &Path, said: &str, exit: i32) -> KicadCli
         calls.display(),
         answer.display()
     );
-    tools.write("kicad-cli", body.as_bytes()).unwrap();
-    let p = tools.path().join("kicad-cli");
+    tools.write("MacOS/kicad-cli", body.as_bytes()).unwrap();
+    let p = tools.path().join("MacOS/kicad-cli");
     std::fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     KicadCli { path: p, timeout: Duration::from_secs(20) }
 }
@@ -81,6 +81,54 @@ fn a_change_to_any_file_the_export_reads_exports_again() {
     assert_eq!((read(&cli).cached, calls(&tools)), (true, 4), "a board edited");
     let other = stand_in(&tools, &answer, "", 0);
     assert_eq!((read(&other).cached, calls(&tools)), (false, 5), "kicad-cli replaced");
+}
+
+/// KiCad is its launcher and Eeschema's kiface, which joins the pins: a kiface replaced beside an unchanged launcher
+/// exports again.
+#[test]
+fn a_kiface_replaced_exports_again() {
+    let ws = copy("alternate_pin_function");
+    let tools = Workspace::new("kicad-stand-in").unwrap();
+    tools.write("PlugIns/_eeschema.kiface", b"eeschema 1").unwrap();
+    let cli = stand_in(&tools, &fixtures().join("alternate_pin_function/kicad.net"), "", 0);
+    let read = || circuit::read(&project::read(ws.path()).unwrap().0, &cli).unwrap().cached;
+    assert_eq!((read(), read(), calls(&tools)), (false, true, 1));
+    tools.write("PlugIns/_eeschema.kiface", b"eeschema 2").unwrap();
+    assert_eq!((read(), read(), calls(&tools)), (false, true, 2));
+}
+
+/// The cache is held to its digest: an export edited in the cache file, its key line kept, is no cache, and the
+/// circuit is KiCad's again. Here U1's Value `ALT` is made `ALX`.
+#[test]
+fn a_cache_edited_by_hand_is_exported_again() {
+    let ws = copy("alternate_pin_function");
+    let tools = Workspace::new("kicad-stand-in").unwrap();
+    let cli = stand_in(&tools, &fixtures().join("alternate_pin_function/kicad.net"), "", 0);
+    let read = || circuit::read(&project::read(ws.path()).unwrap().0, &cli).unwrap();
+    let first = read();
+    assert_eq!(first.circuit.parts["U1"].value, "ALT");
+    let file = ws.path().join(CACHE);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(text.matches("(value \"ALT\")").count(), 1);
+    std::fs::write(&file, text.replace("(value \"ALT\")", "(value \"ALX\")")).unwrap();
+    let again = read();
+    assert_eq!((again.cached, calls(&tools)), (false, 2));
+    assert_eq!(again.circuit, first.circuit);
+}
+
+/// What KiCad says on an export that succeeds is `sch.kicad_said`, on the export and on every read of its cache.
+#[test]
+fn what_kicad_says_on_a_good_export_is_a_fact() {
+    let ws = copy("alternate_pin_function");
+    let tools = Workspace::new("kicad-stand-in").unwrap();
+    let cli = stand_in(&tools, &fixtures().join("alternate_pin_function/kicad.net"), "Warning: schematic has annotation errors", 0);
+    let read = || circuit::read(&project::read(ws.path()).unwrap().0, &cli).unwrap();
+    for (cached, r) in [(false, read()), (true, read())] {
+        assert_eq!(r.cached, cached);
+        let f: Vec<(&str, bool, Vec<String>)> = r.circuit.facts.iter().map(|f| (f.code.as_str(), f.is_error(), f.items.clone())).collect();
+        assert_eq!(f, [("sch.kicad_said", false, vec!["Warning: schematic has annotation errors".to_string()])]);
+    }
+    assert_eq!(calls(&tools), 1);
 }
 
 /// An export that fails is `sch.export_failed`, carrying what KiCad said, and nothing is cached.
@@ -134,8 +182,16 @@ fn the_recordings_are_the_pinned_kicads() {
     }
 }
 
-/// The slow tier: the pinned kicad-cli's export of every fixture project and corpus project, read live through the
-/// cache-free path, equals its recording; a kicad-cli of another version is refused with its `ext.unpinned` fact.
+/// What the pinned KiCad says exporting a sheet it reads as not annotated, as `record.py` printed recording them: the
+/// three fixtures that carry such a reference (`R?`, a duplicate, a unit drawn twice) and every corpus sheet, whose
+/// references end in no number (the nightly's ERC: `Item not annotated: C_BOOT?` on buck kicad-r1, `C_3V3_HF?` on
+/// c3_usb kicad-r1).
+const ANNOTATION: &str = "Warning: schematic has annotation errors, please use the schematic editor to fix them";
+
+/// The slow tier: the pinned kicad-cli's export of every fixture project and corpus project, read live with no cache,
+/// equals its recording, but for `sch.kicad_said`, which is what KiCad said and no part of the export: `ANNOTATION`
+/// on the three fixtures and the twelve corpus projects, nothing on the others. A kicad-cli of another version is
+/// refused with its `ext.unpinned` fact.
 #[test]
 #[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
 fn the_recordings_are_kicads_exports_today() {
@@ -160,8 +216,13 @@ fn the_recordings_are_kicads_exports_today() {
                 ws.write(&f, &std::fs::read(e.path()).unwrap()).unwrap();
             }
         }
-        let live = circuit::read(&project::read(ws.path()).unwrap().0, &cli).unwrap_or_else(|f| panic!("{}: {f:?}", dir.display()));
+        let mut live = circuit::read(&project::read(ws.path()).unwrap().0, &cli).unwrap_or_else(|f| panic!("{}: {f:?}", dir.display()));
         assert!(!live.cached);
+        let said: Vec<String> = live.circuit.facts.iter().filter(|f| f.code == "sch.kicad_said").flat_map(|f| f.items.clone()).collect();
+        live.circuit.facts.retain(|f| f.code != "sch.kicad_said");
+        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+        let annotation = ["duplicate_reference", "unannotated", "unit_placed_twice"].contains(&name.as_str()) || rec.parent().unwrap().ends_with("corpus");
+        assert_eq!(said, if annotation { vec![ANNOTATION.to_string()] } else { vec![] }, "{}", dir.display());
         let recorded = pcbc_kicad::circuit::of_export(&pcbc_kicad::netlist::read(&std::fs::read_to_string(&rec).unwrap()).unwrap());
         assert_eq!(live.circuit, recorded, "{}", dir.display());
     }
@@ -188,14 +249,16 @@ fn a_project_library_is_no_input_of_the_circuit() {
             pcbc_ext::Input { name: "sym-lib-table", bytes: &table },
             pcbc_ext::Input { name: "buck.kicad_sym", bytes: library },
         ];
-        let n = cli.sch_netlist(&pcbc_ext::SheetFiles { sheet: "buck.kicad_sch", files }).unwrap_or_else(|f| panic!("{f:?}"));
-        pcbc_kicad::circuit::of_export(&n)
+        let e = circuit::export(&cli, &pcbc_ext::SheetFiles { sheet: "buck.kicad_sch", files }).unwrap_or_else(|f| panic!("{f:?}"));
+        pcbc_kicad::circuit::of_export(&pcbc_kicad::netlist::read(&e.text).unwrap())
     };
     let ws = Workspace::new("circuit-library").unwrap();
     ws.write("buck.kicad_pro", &pro).unwrap();
     ws.write("buck.kicad_sch", &sch).unwrap();
-    let alone = circuit::read(&project::read(ws.path()).unwrap().0, &cli).unwrap().circuit;
-    assert!(alone.facts.is_empty(), "{:?}", alone.facts);
+    let mut alone = circuit::read(&project::read(ws.path()).unwrap().0, &cli).unwrap().circuit;
+    let said: Vec<(&str, Vec<String>)> = alone.facts.iter().map(|f| (f.code.as_str(), f.items.clone())).collect();
+    assert_eq!(said, [("sch.kicad_said", vec![ANNOTATION.to_string()])], "the corpus's references, as on every corpus sheet");
+    alone.facts.clear();
     assert_eq!(export(&lib), alone, "with the project library");
     assert_eq!(export(&renamed), alone, "with a pin of the project library renamed");
     assert_eq!(alone.parts["U1"].pins.iter().find(|p| p.number == "5").map(|p| p.name.as_str()), Some("EN"));

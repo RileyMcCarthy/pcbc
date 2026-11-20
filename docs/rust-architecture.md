@@ -5821,8 +5821,11 @@ with, so the two differ only where the comparisons do.
     (`sch-reader/proto/src/bin/schpcb.rs:55`), as today's parity does against the spec.
   - **`parity.attributes` (E):** DNP or BOM flags differ, one fact per flag that differs, as the pin reports.
   - **`parity.field` (W):** any symbol field other than Reference, Value and Footprint (Description and Datasheet
-    included) is missing on the footprint or differs; a field only the footprint has is not compared. A sheet `~`
-    reads as empty, as KiCad reads it; one fact per footprint, as KiCad reports.
+    included) is missing on the footprint or differs; a field only the footprint has is not compared. A footprint
+    always has a Datasheet and a Description, empty where the board writes none, and its Datasheet written `~` is
+    empty; any other footprint field is its text, `~` included (the probes `datasheet_absent`, `description_absent`,
+    `datasheet_tilde`, `description_tilde`, `mpn_tilde`). A sheet `~` reads as empty, as KiCad's export writes it; one
+    fact per footprint, as KiCad reports.
   - **`parity.footprint_path` (W):** the footprint's `path` is not its part's uuid path. KiCad does not report this; the
     next "update from schematic" relinks or replaces such a footprint (question 20).
   - **Kept:** `parity.part_missing`, `part_extra`, `board_only`, `board_only_attr`, `duplicate_reference`,
@@ -5837,7 +5840,7 @@ with, so the two differ only where the comparisons do.
   `footprint_symbol_field_mismatch` a warning, §25.9.3, the rest errors). Each KiCad finding maps to a fast code by its
   type and message:
 
-  | KiCad 10.0.6 type | Message | Fast code |
+  | The pin's type | Message | Fast code |
   |---|---|---|
   | `net_conflict` | `Pad net (A) doesn't match net given by schematic (B)` | `parity.pad_net` |
   | `net_conflict` | `No pad found for pin N (NAME) in schematic` | `parity.pin_without_pad` |
@@ -5850,23 +5853,26 @@ with, so the two differ only where the comparisons do.
   | `duplicate_footprints` | | `parity.duplicate_reference` |
   | none | | `parity.footprint_path`, `footprint`, `pad_gap`, `pad_override`, `stackup`, `no_stackup` (fast only) |
 
-  - Every row but the Value row was seen in the recorded runs (`sch-reader/iso/*/drc.json`). The Value row is KiCad's
-    message text, so M4 adds a known-answer test on kicad-cli for it (`a_value_difference_is_parity_value`).
-  - Where KiCad's findings and fast's differ for one (reference, fast code), that is `verify.parity_differs` (E),
-    naming both. `verify.methods_disagree` keeps its one meaning: two methods on one requirement property.
+  - Every row is a recorded answer of the pin: the 42 parity probes (`tests/fixtures/parity/`, the corpus's kicad-r1
+    boards edited and the buck and c3_usb examples) and the corpus's arbiter recordings. A pad finding names its pad
+    as `Pad 5 [EN] of U1 on F.Cu`, a through-hole one as `PTH pad 1 [VIN] of J_IN` (`pth_pad_net`); both map to
+    `parity.pad_net` on that pad.
+  - The two are held to each other finding by finding: for each pad (`parity.pad_net`, `parity.pin_without_pad`) or
+    Reference under each fast code, a different count is `verify.parity_differs` (E), naming what each said, and so
+    is a KiCad finding the map holds no code for. `verify.methods_disagree` keeps its one meaning: two methods on one
+    requirement property.
 - **Cost:** 0.04–1.4 ms, on top of the board read verify already does and the circuit (§32.6.4).
 
-Fast parity agreed with KiCad on every project where both ran (`sch-reader/proto/src/bin/schpcb.rs` against
-`iso/*/drc.json`):
+Fast parity equals the pin's on every project where both ran, finding by finding (M4's check, §35.10):
 
-| Project | KiCad's DRC parity | Fast parity |
+| Project | KiCad's parity on the pin | `verify.parity_differs` |
 |---|---|---|
-| buck pcbc-r1, pcbc-r2 | extra 3 / 2, footprint_symbol 12, net_conflict 10 | the same; `footprint_path` 12 (W) besides |
-| c3_usb pcbc-r1, pcbc-r2 | extra 2 / 1, footprint_symbol 19, net_conflict 25 | the same; `footprint_path` 19 (W) besides |
-| ds2-kicad | attributes 15, field on 29 footprints, net 20, extra 3, duplicate 1 | the same; the duplicate is `parity.duplicate_reference` |
-| edge-v1 | field on 101 footprints, "no pad for pin 7" 1 | the same |
-| edge-v2 | attributes 4, net 6 | the same |
-| the 8 global-label corpus boards | 0 | 0 |
+| the 12 corpus boards (recorded) | 0 on the 8 global-label boards; the pcbc arms' Footprint fields, pads and extra footprints | 0 |
+| the 42 parity probes (recorded) | each its edit's (`each_probe_is_the_parity_fact_its_edit_makes`) | 0 |
+| ds2-kicad (a copy) | 68: attributes 15, fields 29, nets 20 (3 on through-hole pads), extra 3, duplicate 1 | 0 |
+| edge-v1 (a copy) | 60: fields 59, one "no pad for pin" | 0 |
+| edge-v2 (a copy) | 10: attributes 4, nets 6 (through-hole pads) | 0 |
+| examples buck and c3_usb (recorded) | 0 and 28 (a netless pad on each open pin, §32.11.1) | 0 |
 
 Two projects are out of scope. stepperservo's board is KiCad 6, outside the versions `pcb::read` accepts. p2ctl's board
 is empty.
@@ -5931,7 +5937,7 @@ The budget stays ≤ 200 ms per corpus board on a cache hit, which adds 0.2–0.
   is a physics file that does not load at either revision (a `load.*` or `lang.*` error): a gate cannot compare what
   it cannot read (`a_physics_file_that_does_not_load_at_either_revision_fails_the_gate`).
 - A regression's text leads with the measure now and ends with the verdict's reason now: "fails at both, and further
-  now: {now} {unit} now ({then} at the baseline); now: {reason}" (`a_regression_quotes_the_measure_now`).
+  now: {measure} {now} {unit} now ({then} {unit} at the baseline); now: {reason}" (`a_regression_quotes_the_measure_now`).
 - A `pcbc.verify/1` file is refused the same way ("schema pcbc.verify/1 is not this build's"). No reader for the old
   shape is kept.
 
@@ -5940,10 +5946,15 @@ The budget stays ≤ 200 ms per corpus board on a cache hit, which adds 0.2–0.
 - New `"circuit"`: `{"sheets": [{"file", "sha"}], "parts", "nets", "record": "equal" | "changed" | "absent",
   "kicad": "<the version that exported it>", "cached": true | false}`.
 - An open item's `spec` becomes `physics` (`{file, line, col}`).
-- `numbers.limit` gains `source`: the requirement's citation, the entry's `ratings_source` or `needs_source`, or the
-  fab profile's `cite` (`every_open_item_with_a_limit_names_its_source`). This closes the skills eval's gap of a finding
-  without its limit's source.
-- A place may be on the sheet: `{"file": "buck.kicad_sch", "item": "Symbol U1 pin 5 (EN)", "uuid", "at_mm", "line"}`.
+- `numbers.limit` gains `source`: the requirement's citation, the entry's `ratings_source` or `needs_source`, the fab
+  profile's cite of the limit, the owner's decision (the tee's span, the contact resolution), or the derivation's
+  standard (a clearance's IPC-2221C row). A fact carries the source of its `required` number where the stage that
+  held it set one (`Fact::limit_source`, the judge for every number of its own), and the requirement's citation
+  otherwise. Every open item held to a number has its limit and the limit's source
+  (`every_open_item_with_a_limit_names_its_source`). This closes the skills eval's gap of a finding without its
+  limit's source.
+- A place may be on the sheet: `{"file": "buck.kicad_sch", "item": "Symbol U1", "uuid": "<the symbol's>", "at_mm":
+  null, "line": null}`. The circuit is KiCad's export, which carries no position.
 - Exit codes are unchanged.
 
 ### 32.9 pcbc compile
@@ -5972,6 +5983,9 @@ The budget stays ≤ 200 ms per corpus board on a cache hit, which adds 0.2–0.
     it.
   - No `inDiffPair` rule is written today (§32.16 row 13), so no rule depends on the names.
 - **`limits.md`** names the physics file, and states every net by its sheet name.
+- **The names of missing inputs** are the physics file's statements: a net's voltage lacks `Net("S", volts=)`, never
+  board.star's `NetReq` (`Design::net_statement`; board.star's names stay until M8).
+- **The judge's numbers** take the physics file's `Angles(extra=)` (verify's `load`, `the_physics_files_angles_reach_the_judge`).
 - **`--write-rules`** writes into the project the command names. The owned keys, the Project variant and the banner are
   unchanged; the banner says "from the physics file". Net-class patterns are the sheet's names exactly.
 
@@ -5994,7 +6008,8 @@ pcbc lang [--json] | std [path] | explain [code] | part pins <part dir>
 - **Until M8** `check` also takes a board.star file (by its `.star` extension) and checks it as today; `check
   board.star --physics F` is a usage error (exit 2). From M4 `verify` takes a project only; `compile` takes a project,
   and a board.star file (by its extension) until the examples move (§32.14). `spec
-  init` and `spec record` print `pcbc.spec/1`; `check <project>` prints `pcbc.check/2` (§32.4).
+  init` and `spec record` print `pcbc.spec/1`; `check <project>` prints `pcbc.check/2` (§32.4); `compile <project>`
+  prints `pcbc.compile/2`, `pcbc.check/2` with `compiled` beside it, and `written` with `--write-rules`.
 - **`place --draft` and `fab` are cut** (direction §0.9, the owner on 2026-11-18): pcbc is a physics validation tool.
   The model places, routes and makes the fab package in KiCad; pcbc checks a package (full `verify`), and never makes
   one.
@@ -6032,6 +6047,15 @@ Stage S0, while `pcbc sch` still exists (as built: §32.20):
    `compile --write-rules` writes it. Measured (§32.20): on all six projects ERC 0 errors (only `pin_to_pin` warnings)
    and every net named as its board.star names it; on the four examples KiCad parity 0 and every footprint found in
    the project's library.
+
+   Every placed symbol carries its instance (`(instances (project "<b>" (path "/<sheet uuid>" (reference …) (unit
+   …))))`, as KiCad saves one; the sheet writer writes it and `decompile` requires it). Without it the pin's DRC parity
+   names an open pin's net by the symbol's uuid. The six sheets were written again so at M4's check, each equal to the
+   one before with its instance blocks taken out, their exports byte-identical. On the pin (§35.10): the examples'
+   KiCad parity is blinky 0, buck 0, c3_usb 28, node 24, each finding a netless pad on an open pin's lone
+   `unconnected-(…)` net, which the pin reports (§32.7) and 10.0.6 did not; and ERC flags `unannotated` on C_BOOT and
+   C_3V3_HF, on these sheets and on KiCad's own kicad-r1 save alike, so `tools/emit_projects.py` stops at buck on the
+   pin. M6 updates the examples' boards from their sheets (each such pad takes its net).
 
 Stage M6:
 1. **Passive entries.** Each example's `components/` gains one entry per distinct passive MPN: blinky 1, buck 6,
@@ -6075,7 +6099,9 @@ Acceptance:
 - **At M5,** TI/TPS54202DDCR and Espressif/ESP32-C3-MINI-1-N4 gain their pin needs (§32.3.4).
 - **Unchanged:** `h2h_2026_11.star`, `known.json` and `MANIFEST` (re-pinned).
 - **`expected.verify.json`** is keyed by physics file and regenerated by running (`PCBC_EXPECT=1`). Its diff is reviewed,
-  and every changed count must fall in one of these classes. One outside them fails M4.
+  and every changed count must fall in one of these classes. One outside them fails M4. As built, items 2, 3, 7, 8
+  and 9 were widened after the regeneration showed what they had not predicted (each explained in §35.9.5); M4's
+  check found the data agree with each widening, and records that the widenings were not predicted (§35.10).
   1. The retired parity codes go (`parity.net_split`, `net_merged`, `net_name`, `open_pin`). `NetReq(X)` ids become
      `Net(X)` or `Rail(X)`.
   2. `rail.partial` (W), twice per file per board: VIN and 5V, or VBUS and 3V3, are `Rail`s now; today they are
@@ -6166,19 +6192,24 @@ seeds measure the new path to a wrong board (§32.3.5).
   - The footprints' paths then differ from that sheet's uuids: `parity.footprint_path` (W), which decides no verdict.
 - Any change an arm makes to its record fails that run. The sheet seeds rewrite the record themselves, as above.
 
-**The given sheets carry no symbol instances** (found by M4's sheet seeds, §35.9.4): S0's emit writes each placed
-symbol without its `(instances …)` block. KiCad's export names an open pin's net by the symbol's Reference
-(`unconnected-(U1-IO0-Pad12)`), but the pin's DRC parity, building its own netlist of the same sheet, names it by the
-symbol's uuid (`unconnected-(c8b83ec7-…-Pad12)`), so every open pin's pad is a `net_conflict` no board can clear and
-`verify.parity_differs` against fast. With the 58 instance blocks written into `given/c3_usb`'s copy, both go (47
-`verify.sch_pcb` findings to 21). Before G, `given/{buck,c3_usb}` are written again with their instances (KiCad's own
-save, or the emit fixed), and their exports, records and MANIFEST re-pinned.
+**The given sheets carry their symbols' instances** (found missing by M4's sheet seeds, fixed at M4's check,
+§35.10): S0's emit wrote each placed symbol without its `(instances …)` block, and the pin's DRC parity, building its
+own netlist of the sheet, then named an open pin's net by the symbol's uuid (`unconnected-(c8b83ec7-…-Pad12)`) where
+the export names it by the Reference (`unconnected-(U1-IO0-Pad12)`): every open pin's pad a `net_conflict` no board
+could clear. The emit writes the instances (§32.11.1), and `given/{buck,c3_usb}` were written again by it; their
+exports are byte-identical and MANIFEST is re-pinned. The c3_usb stand-in's KiCad parity is 21 findings (its J1 and
+Values), none an open pin's.
+
+**Scoring a sheet seed:** a method disagreement (`verify.parity_differs`) is a fault of the tool, never a catch
+(`gate/sheet_seeds.py`'s `DISAGREEMENTS`).
 
 **M4's dry-run acceptance:**
 - Every target on the 8 global-label boards and the controls gets the answer it got in §30.5's dry run (whose totals
   were 29 of 30 caught paired, 0 false passes, 0 false alarms).
 - On the 4 pcbc-arm boards, each target the new model leaves unchecked (unresolved names, unbound parts) is listed from
-  `runs.json` before the run. None may become a false pass.
+  `runs.json` before the run, by construction only (`dry-run-m4/predict_unchecked.py`: S0's targets, the arms'
+  recorded exports, the gate's physics files and the entries; nothing the stage under test wrote), and the listing's
+  time kept (`predicted_at.txt`). None may become a false pass.
 - The four sheet seeds run, and their catches are recorded against the prediction.
 
 ### 32.13 The skills (`~/pcbc-wt/kicad-skills/`)
@@ -6377,8 +6408,8 @@ new path in the stage named below. Its board.star original goes in M8's deletion
 |---|---|---|
 | `pcbc-check/src/tests.rs` | 58 | M2: binding, resolution, spec consistency, paths, topology, grounds. M3: those that run through the CLI. Built: 51 twins in `pcbc-check/tests/sheet.rs`; none of them runs through the CLI, so M3's CLI twins are of check's CLI tests in `pcbc-cli/tests/examples.rs` (determinism, the fact shape and sources, the stamp, the exit codes), in `pcbc-cli/tests/project.rs`; the rest of `examples.rs` is M6's. No twin for the 7 of retired codes or retired syntax (`net.ground_volts`, `rail.missing`, `net.undeclared`, `pin.unknown`, `instance.*`, a part placed by a helper) or the code-table guard, which covers both paths. |
 | `pcbc-lang/tests/lang.rs` | 13 | M2: `load()`, `@pcbc//`, sources, `lang.type`, `load.eval` on physics files. Built in `pcbc-lang/tests/physics.rs`: the loader's (round trip, the table's absences, listings and models, helpers and `@pcbc//`); the sheet and layout files' tests have no twin (§32.2.7) |
-| `pcbc-compile/tests/compile.rs` | 33 | M4. Built: none; open (§35.9.7). Each states its circuit in board.star beside its requirements, so its twin is a testkit sheet and a physics text written anew, not a move. M4's four new compile tests run on the recorded sheets (`pcbc-compile/tests/sheet.rs`) |
-| `pcbc-judge`: `src/tests.rs` 26, `src/links_tests.rs` 19, `tests/h2h.rs` 7 | 52 | M4: scenes from testkit sheets and board text; `h2h.rs` on the corpus physics files. `draw_tests.rs` goes with `draw.rs` at M8. Built: `tests/h2h_physics.rs`, `h2h.rs`'s 7 on each circuit's base physics file and kicad-r1's recorded export, every known answer unchanged. Open (§35.9.7): `src/tests.rs` and `src/links_tests.rs` draw their boards with board.star's `Place`/`Outline` (pcbc-place's layout), which has no physics counterpart; their twins need each scene as KiCad board text |
+| `pcbc-compile/tests/compile.rs` | 33 | M4. Built: all 33 in `pcbc-compile/tests/physics.rs`, each circuit a testkit sheet and each passive a `components/` entry (its value, tolerance and ratings the entry's), each requirement physics text written anew; every known answer compile.rs's, the missing inputs named `Net("S", volts=)`. M4's four new compile tests run on the recorded sheets (`pcbc-compile/tests/sheet.rs`) |
+| `pcbc-judge`: `src/tests.rs` 26, `src/links_tests.rs` 19, `tests/h2h.rs` 7 | 52 | M4: scenes from testkit sheets and board text; `h2h.rs` on the corpus physics files. `draw_tests.rs` goes with `draw.rs` at M8. Built: `tests/h2h_physics.rs`, `h2h.rs`'s 7 on each circuit's base physics file and kicad-r1's recorded export, every known answer unchanged; `links_tests.rs`'s 19 cases (`links_cases.rs`) run on both circuit sources with one set of answers (`sheet_kit` the sheet path's); `src/sheet_tests.rs`, 19 twins of `tests.rs` on KiCad board text judged with links inferred, three answers derived again where the inferred judge holds the rule otherwise (a branch is three segments at a point; one junction 0.241421 mm past the pad; the tee point found at the trunk's start). Of `tests.rs`'s other 7, a link's width and necks and a layer change's vias are V4's and V5's (`pcbc-verify/tests/width.rs`), and 5 test board.star's layout language and placer (no twin) |
 | `pcbc-verify/tests/`: arbiter 17, baseline 14, corpus 30, edits 5, mutations 7, record 13, slow 11, width 12 | 109 | M4, moved in place: `common::spec` names the corpus physics file and the project, not `examples/<b>/<b>.star` |
 | `pcbc-place/tests/examples.rs` | 3 | none: parked at M8 with pcbc-place (`place --draft` is cut) |
 | `pcbc-cli/tests/`: `baseline.rs` 2, `examples.rs` 23 | 25 | M4 (`baseline.rs`), M6 (`examples.rs`) |
@@ -9353,11 +9384,11 @@ no open pin's name (`c3_path_nc`), and a pad named by the symbol's uuid is a con
 
 | Criterion | Result |
 |---|---|
-| §32.17's M4 tests | the verify, baseline, CLI and slow tests as listed (`10f46b6`); compile's four (`pcbc-compile/tests/sheet.rs`); the judge's `h2h.rs` twin. Compile's 33 and the judge's 45 board.star twins are open (§35.9.7) |
+| §32.17's M4 tests | the verify, baseline, CLI and slow tests as listed (`10f46b6`); compile's four (`pcbc-compile/tests/sheet.rs`); the judge's `h2h.rs` twin. Compile's 33 and the judge's 45 board.star twins were open; built at the check (§35.10) |
 | `expected.verify.json` regenerated, its diff reviewed, every changed count in §32.11.2's classes | regenerated at `10f46b6` and again for the rating change; the class review (`m4/expected_diff.txt`) put every changed count in a class once five class texts were widened (§35.9.5), the widening made in §32.11.2 |
 | Fast ≤ 200 ms per corpus board | 70.7 ms at most, wall, cache warm (§35.9.2) |
 | Slow tier 13 of 13, plus tamper kind 8 on 12 boards | 15 of 15: the 13 and the mutations 2 of 2 (`mutations_are_caught_full` 80 runs, `pair_geometry_mutations_are_caught_full` on the real sheet) on `10f46b6` with the pair sheet; tamper kind 8 (no verdict changed on 12 boards, once its assertion read KiCad's class list), `the_parity_probes_are_kicads_answers_today` (33) and the 17 KATs (`kat_rules.rs` 9, `slow.rs` 8) again at `ffa80ea`. The 13 were not re-run at `ffa80ea`, whose changes reach no physics file they run (a rating on an owed bound; the gate files' tolerances are 0) |
-| Fast parity equals KiCad's on every recorded project, case by case | `fast_parity_equals_kicads_on_every_recorded_project`: 0 differences on the 12 corpus boards and the 33 probes, more than 200 findings compared |
+| Fast parity equals KiCad's on every recorded project, case by case | `fast_parity_equals_kicads_on_every_recorded_project`: 0 differences on the 12 corpus boards and the 33 probes, more than 200 findings compared; not on real projects (empty and `~` fields, through-hole pads), and compared by (Reference, code) only: fixed at the check (§35.10) |
 | Two runs byte-identical apart from `timing_ms` | holds, fast (12 boards × 5) and full (12 recordings) |
 | The dry run as §32.12 states | every target on the 8 global-label boards and the controls gets S0's answer (199 of 199, the pair control on a real sheet, the gate-J1 controls with `given/c3_usb`'s sheet); on the 4 pcbc-arm boards the 88 targets listed before the run (`dry-run-m4/predicted_unchecked.json`) are unchecked, none other changes, and no false pass. Totals: 23 of 30 caught paired (S0: 29; the 6 mutants seeded on pcbc arms are unchecked), 0 false passes, 0 false alarms, 87 unchecked (S0: 2) |
 | The sheet seeds recorded | 2 of 4 caught, as predicted: `strap_dnp` by `part.rating_volts` on U1.EN (12 V against 7 V), `decoupling_open` by `pin.unbound` on C_MCU_HF; `en_gnd` and `fb_out` missed (§35.9.4) |
@@ -9426,11 +9457,48 @@ fails; with KiCad's class compared whole, tamper kind 8 fails on buck (FB is `An
 
 #### 35.9.7 Open
 
-- **The given sheets need their symbol instances before G** (§32.12, §35.9.4): written again, their exports, records
-  and MANIFEST re-pinned; until then any board on `given/c3_usb` holds parity errors it cannot clear.
-- **Compile's 33 board.star tests have no twin**: each states its circuit in board.star with its requirements; a twin
-  is a testkit sheet and physics text written anew per test. M4's four compile tests are on real sheets.
-- **The judge's `src/tests.rs` (26) and `src/links_tests.rs` (19) have no twin**: their boards are drawn by board.star's
-  layout (`Place`, `Outline`), which the physics file does not have; each twin needs its scene as KiCad board text.
+- The given sheets' symbol instances, compile's 33 twins and the judge's: closed at the check (§35.10).
 - **The oracle's dump on the pin** (§34.11.3): G's arm boards need KiCad 10.0.6's Python or an API-server dump.
 - **`en_gnd` and `fb_out`** are caught only by M5's needs (`circuit.strap`, `circuit.setpoint`), as predicted.
+
+### 35.10 The independent check of M4, and what each finding became
+
+Written 2026-11-20 after the independent check of M4 (`3c5ab9e`..`3a62d86`), on the pin, every cargo and kicad-cli run
+under `heavy.py`, every KiCad run on a copy (`verify-scratch/physics-build/m4-fix/`). The gate (G) and the design arms
+did not run.
+
+| Finding (the check's) | Became |
+|---|---|
+| Fast parity is not KiCad's on real projects: a through-hole pad's finding (`PTH pad 3 [..] of J1`, no layer) mapped to no code; an empty symbol Datasheet or Description against none on the footprint, and a footprint Datasheet `~` against an empty one, were fast-only `parity.field` (major) | Fixed (`85f7033`). A footprint has a Datasheet and a Description, empty where the board writes none; its Datasheet `~` is empty, any other field `~` is text; §32.7's map reads any pad item. Five probes recorded with the pin are the known answers (`datasheet_absent`, `description_absent`, `datasheet_tilde` report nothing; `description_tilde`, `mpn_tilde` a field), two through-hole ones (`pth_pad_net`, `pth_pad_no_net`) and the buck and c3_usb examples; 42 probes. On copies: ds2-kicad, edge-v1, edge-v2 and the two examples give 0 `verify.parity_differs` in full verify (68, 60, 10, 0 and 28 KiCad findings; §32.7's table) |
+| Compile's 33 and the judge's 45 tests have no twin; §32.17 was edited to record it (major; acceptance unmet) | Fixed. Compile: `pcbc-compile/tests/physics.rs`, all 33 (`9cad4ef`). Judge (`3c011f6`): `links_tests.rs`'s 19 cases run on both circuit sources (`links_cases.rs`, `sheet_kit`); `sheet_tests.rs` 19 twins of `tests.rs` on KiCad board text with links inferred; of `tests.rs`'s other 7, two are V4's and V5's on the sheet path (`pcbc-verify/tests/width.rs`) and five test board.star's layout language. Three answers the inferred judge holds otherwise are derived again by hand (§32.17's row). The twins found two defects, fixed: verify gave the judge no `Angles(extra=)` of the physics file (`e15ba79`), and compile named board.star's `NetReq(…)` in every missing input on the sheet path (`9cad4ef`, `Design::net_statement`) |
+| The missing symbol instances are wider than `given/`: S0's emit wrote the examples' sheets without them too (major) | Fixed at the emit (`975695e`): the sheet writer writes each symbol's instance and `decompile` requires it; the six S0 sheets written again, each equal to the old with its instance blocks removed, their exports byte-identical, MANIFEST re-pinned. On the pin the examples' parity is blinky 0, buck 0, c3_usb 28, node 24, each a netless pad on an open pin's lone `unconnected-(…)` net (§32.7: the pin reports it, 10.0.6 did not), for M6 (§32.11.1). The corpus's pcbc-arm sheets are the h2h arms' recorded output, pinned by MANIFEST, and are not edited: their KiCad parity is recorded as the pin answers it, and fast's equals it (0 differences) |
+| `numbers.limit.source` covers only a requirement's citation and an entry's ratings_source: 81 `judge.sliver`, 3 `judge.tee`, 1 `judge.bend` on the corpus had a required number and no limit (major) | Fixed (`0ed5870`): a Fact carries `limit_source`, set by the judge on every number of its own (each fab limit's cite, the bend's, the owner's tee span and contact resolution, a clearance's source); `every_open_item_with_a_limit_names_its_source` now holds every open item held to a number (§32.8) |
+| `full_verify_on_the_corpus_matches_its_recording` fails when kicad-cli is found through PATH's symlink (minor) | Fixed (`68090a3`): `KicadCli::at` names the tool by the file it is (`kicad_cli_is_named_by_the_file_it_is`) |
+| `each_probe_is_the_parity_fact_its_edit_makes` skips 5 of 33 probes (minor) | Fixed (`85f7033`): every probe has its answer, a missing one fails |
+| The two parities are held by (Reference, code) presence, not by pad or count (minor) | Fixed (`85f7033`): by pad or Reference under each code, by count (`a_disagreement_on_one_pad_is_not_masked_by_another`) |
+| §32.11.2's five classes were widened after the regeneration (minor) | Stands as recorded: the widenings were not predicted, and the data agree with each (the check's own reading); §32.11.2 says so. Nothing in the code to change |
+| The dry run's "listed before the run" was derived partly from M4's own `expected.verify.json` (minor) | Fixed: `dry-run-m4/predict_unchecked.py` lists the 88 by construction from S0's runs, the arms' recorded exports, the gate files and the entries (a pcbc arm names `/SW` where the gate states `SW`; its parts carry no MPN or footprint), run at 16:39:39Z, `predicted_at.txt`, before the dry run started at 16:39:45Z |
+| `decoupling_open`'s catch list counted a `verify.parity_differs` the missing instances made (minor) | Fixed: the instances are written (the c3_usb control's and the seed's runs hold no `verify.parity_differs`), and a method disagreement is no catch in the scoring (`gate/sheet_seeds.py`'s `DISAGREEMENTS`) |
+| Divergences from §32 not written back: `pcbc.compile/2`; the regression text's unit; the sheet place's shape; §32.7's map header and its recordings (minor) | `pcbc.compile/2` named in §32.10; the regression text now carries its units (`68090a3`, as §32.8 stated); §32.8's sheet place corrected to what the export allows (`"Symbol U1"`, no position); §32.7's header is the pin's and its rows the probes' |
+
+**Measured after the fixes** (the workspace at this commit, release build of `0fb5a24`):
+- `cargo test --workspace`: 891 passed, 0 failed, 48 ignored (814 before: the twins 71, parity 2, the instances 2,
+  the tool's path 1, the angles 1); `cargo clippy --workspace --all-targets -- -D warnings` clean;
+  `every_emitted_code_is_explained` holds both ways.
+- Fast verify, cache warm, the 12 corpus boards under their gate and base physics files: 25.9–70.5 ms median, 70.7 ms
+  at most, wall, process start included; every warm record `cached: true` and the five equal apart from `timing_ms`
+  (the check's `timing.py`).
+- Slow tier on the pin (`cargo test -p pcbc-verify -p pcbc-ext -p pcbc-cli -p pcbc-kicad -- --ignored`, PCBC_KICAD_CLI
+  the app's binary): `slow.rs` 15 of 15 (the 13, tamper kind 8, the 42 probes live), mutations 2 of 2, `kat_rules.rs`
+  9 of 9, the circuit recordings 2 of 2, the boardless project 1 of 1.
+- The dry run again on `0fb5a24`'s binary (`gate-2026-11/dry-run-m4/`, S0's dumps reused): 199 of 199 targets S0's
+  answer, the 88 predicted targets unchecked and no other, 0 unpredicted, 0 false passes; 23 of 30 caught paired, 0
+  false alarms, 87 unchecked. The gate-J1 control on kicad-r1 has 351 errors where it had 379: the 28 open-pin
+  conflicts the instances removed.
+- The sheet seeds again: 2 of 4 as predicted (`strap_dnp` by `part.rating_volts` on U1.EN, `decoupling_open` by
+  `pin.unbound` on C_MCU_HF alone); `en_gnd` and `fb_out` for M5.
+- The harness's own tests (`test_spec`, `test_mutate`, `judge/test_fixes`) pass.
+
+**Open** (unchanged by the check): G's arm boards need KiCad 10.0.6's Python or an API-server dump for the oracle
+(§34.11.3); `en_gnd` and `fb_out` wait for M5's needs; the examples' netless open-pin pads wait for M6; the pin's ERC
+`unannotated` on C_BOOT and C_3V3_HF (KiCad's own save too) stops `tools/emit_projects.py`, which goes at M8.

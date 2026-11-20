@@ -2,6 +2,8 @@
 //!
 //! Exit codes: 0 no error fact, 1 an error fact, 2 a usage error or a command the Rust tool does not have yet.
 
+mod project;
+
 use clap::{Parser, Subcommand};
 use pcbc_model::{Fact, Stamp};
 use std::collections::BTreeMap;
@@ -11,7 +13,7 @@ use std::process::ExitCode;
 /// The build of the rules this binary runs (`build.rs`: a hash over the workspace's sources and standard library).
 const BUILD: &str = env!("PCBC_BUILD");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// The version of `pcbc check --json`'s shape.
+/// The version of `pcbc check <board.star> --json`'s shape.
 const CHECK_SCHEMA: &str = "pcbc.check/1";
 /// The version of `pcbc compile --json`'s shape: check's document plus `compiled` and `registrations`.
 const COMPILE_SCHEMA: &str = "pcbc.compile/1";
@@ -39,11 +41,23 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Load a board and report every fact and every requirement's verdict.
+    /// Check a KiCad project against its physics file (a directory holding one .kicad_pro, or the .kicad_pro): the
+    /// circuit KiCad exports from the sheet, the physics file resolved against it and its record compared, the part
+    /// library bound and proven, every fact and every requirement's verdict. A board.star file is checked as board.star
+    /// (until board.star retires, docs/rust-architecture.md §32.14).
     Check {
-        board: PathBuf,
+        /// The project, or a board.star file.
+        target: PathBuf,
+        /// The physics file (default: <stem>.physics.star beside the project file).
+        #[arg(long)]
+        physics: Option<PathBuf>,
         #[arg(long)]
         json: bool,
+    },
+    /// The physics file of a KiCad project: its first writing and its netlist record.
+    Spec {
+        #[command(subcommand)]
+        action: SpecCommand,
     },
     /// The board language: every statement, its fields, the part-call protocol and the standard library's exports.
     Lang {
@@ -220,6 +234,37 @@ enum Command {
 }
 
 #[derive(Subcommand)]
+enum SpecCommand {
+    /// Write the project's first physics file from its sheet: each net the sheet names stated once (Ground, Rail or
+    /// Net, every value it cannot read off the sheet GAP), Board(fab=), and the netlist record. Never overwrites one;
+    /// prints the evidence for each net's statement.
+    Init {
+        /// The project: a directory holding one .kicad_pro, or the .kicad_pro.
+        project: PathBuf,
+        /// The physics file to write (default: <stem>.physics.star beside the project file).
+        #[arg(long)]
+        physics: Option<PathBuf>,
+        /// The fab profile: a profile of pcbc's standard library by name (`pcbc std` lists them), or FILE:SYMBOL
+        /// (default: GAP).
+        #[arg(long)]
+        fab: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Rewrite the physics file's Netlist() record from the sheet (or append it), every other byte kept; print the
+    /// differences it absorbs.
+    Record {
+        /// The project: a directory holding one .kicad_pro, or the .kicad_pro.
+        project: PathBuf,
+        /// The physics file (default: <stem>.physics.star beside the project file).
+        #[arg(long)]
+        physics: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum PartCommand {
     /// Every pin of a part: its name, the pads it lands on, its electrical type, its unit, whether it may stay unbound.
     Pins {
@@ -247,7 +292,23 @@ fn not_yet(what: &str, step: &str) -> ExitCode {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
-        Command::Check { board, json } => check(&board, json),
+        Command::Check { target, physics, json } => {
+            if target.extension().is_some_and(|e| e == "star") {
+                if physics.is_some() {
+                    eprintln!("--physics names a project's physics file; {} is a board.star file", target.display());
+                    return ExitCode::from(2);
+                }
+                check(&target, json)
+            } else {
+                project::check(&target, physics.as_deref(), json)
+            }
+        }
+        Command::Spec { action: SpecCommand::Init { project, physics, fab, json } } => {
+            project::spec_init(&project, physics.as_deref(), fab.as_deref(), json)
+        }
+        Command::Spec { action: SpecCommand::Record { project, physics, json } } => {
+            project::spec_record(&project, physics.as_deref(), json)
+        }
         Command::Lang { json } => lang(json),
         Command::Std { path, json } => std_file(path.as_deref(), json),
         Command::Explain { code, json } => explain(code.as_deref(), json),
@@ -277,6 +338,7 @@ fn main() -> ExitCode {
 
 fn lang(json: bool) -> ExitCode {
     let statements = pcbc_lang::table::describe();
+    let physics = pcbc_lang::physics::describe();
     if json {
         print_json(&serde_json::json!({
             "schema": pcbc_lang::table::SCHEMA,
@@ -286,10 +348,48 @@ fn lang(json: bool) -> ExitCode {
             "part_call": pcbc_lang::table::part_call(),
             "draw_call": pcbc_lang::table::draw_call(),
             "values": [{ "name": "NC", "doc": "a pin left unconnected on purpose: U1(\"U1\", IO18=NC)" }],
+            "physics": physics,
             "stdlib": pcbc_lang::stdlib_exports(),
         }));
         return ExitCode::SUCCESS;
     }
+    print_statements(&statements);
+    println!("\ndropped (calling one is lang.dropped):");
+    for (n, why) in pcbc_lang::table::DROPPED {
+        println!("  {n}(): {why}");
+    }
+    println!("\nplacing a part:");
+    for (k, v) in pcbc_lang::table::part_call().as_object().into_iter().flatten() {
+        println!("  {k}: {}", v.as_str().unwrap_or(""));
+    }
+    println!("\ndrawing copper (docs/ai-routing.md):");
+    for (k, v) in pcbc_lang::table::draw_call().as_object().into_iter().flatten() {
+        println!("  {k}: {}", v.as_str().unwrap_or(""));
+    }
+    println!("\nthe physics file (<stem>.physics.star beside the KiCad project; `pcbc spec init` writes the first):");
+    print_statements(&physics["statements"]);
+    let gap: Vec<String> = physics["gap"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|g| format!("{}.{}", g["statement"].as_str().unwrap_or(""), g["field"].as_str().unwrap_or("")))
+        .collect();
+    println!("  GAP (a required value not yet decided, spec.gap until it is) stands only in: {}", gap.join(", "));
+    println!("\nstandard library (`pcbc std <path>` prints a file):");
+    for f in pcbc_lang::stdlib_exports() {
+        let names: Vec<String> = f["exports"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|e| format!("{} ({})", e["name"].as_str().unwrap_or(""), e["type"].as_str().unwrap_or("")))
+            .collect();
+        println!("  {}: {}", f["path"].as_str().unwrap_or(""), names.join(", "));
+    }
+    ExitCode::SUCCESS
+}
+
+/// A statement table in words: each statement, its role and subject, and each field with what its absence raises.
+fn print_statements(statements: &serde_json::Value) {
     for s in statements.as_array().into_iter().flatten() {
         println!(
             "{}  [{}; subject {}]\n    {}",
@@ -328,29 +428,6 @@ fn lang(json: bool) -> ExitCode {
             line(f, "");
         }
     }
-    println!("\ndropped (calling one is lang.dropped):");
-    for (n, why) in pcbc_lang::table::DROPPED {
-        println!("  {n}(): {why}");
-    }
-    println!("\nplacing a part:");
-    for (k, v) in pcbc_lang::table::part_call().as_object().into_iter().flatten() {
-        println!("  {k}: {}", v.as_str().unwrap_or(""));
-    }
-    println!("\ndrawing copper (docs/ai-routing.md):");
-    for (k, v) in pcbc_lang::table::draw_call().as_object().into_iter().flatten() {
-        println!("  {k}: {}", v.as_str().unwrap_or(""));
-    }
-    println!("\nstandard library (`pcbc std <path>` prints a file):");
-    for f in pcbc_lang::stdlib_exports() {
-        let names: Vec<String> = f["exports"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|e| format!("{} ({})", e["name"].as_str().unwrap_or(""), e["type"].as_str().unwrap_or("")))
-            .collect();
-        println!("  {}: {}", f["path"].as_str().unwrap_or(""), names.join(", "));
-    }
-    ExitCode::SUCCESS
 }
 
 fn std_file(path: Option<&str>, json: bool) -> ExitCode {

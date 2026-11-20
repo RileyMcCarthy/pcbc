@@ -42,7 +42,7 @@ const EW: &[Severity] = &[Severity::Error, Severity::Warning];
 
 pub const CODES: &[Code] = &[
     Code::new("cli.not_yet", E, "The command is not in the Rust tool yet; the fact names the migration step that brings it."),
-    Code::new("load.read", E, "The board file could not be read."),
+    Code::new("load.read", E, "The board file or physics file could not be read."),
     Code::new("load.syntax", E, "The file is not valid Starlark; the fact names the line."),
     Code::new("load.eval", E, "Evaluation stopped: a Starlark error, a part directory that does not load, or a load() that fails."),
     Code::new("lang.dropped", E, "A statement the Python tree had and pcbc's language drops (no board used it, or it is another stage's); the fact names why and what says it instead."),
@@ -227,7 +227,7 @@ pub const CODES: &[Code] = &[
     Code::new("sch.lock_unmet", W, "A schematic.core.star line the drawing cannot honour: a relation whose part found no clean spot on a wire from its node (drawn apart, named at both ends), or a pose, field, label or power symbol that is not clean where the line puts it (the layout's own choice stands). The fact is at the line."),
     Code::new("sch.stacked_nets", E, "Pins a part's symbol stacks on one point are bound to different nets (or some to none); KiCad joins stacked pins into one net, so the sheet would join the board's nets."),
     Code::new("sch.symbol_text", W, "A symbol's library drawing puts its own pin numbers or names over one another (KiCad prints them overlapped); the layout cannot move them, since the library symbol is the part's input."),
-    Code::new("stage.write", E, "A stage could not write its files (the path and the system's error): the previous result stands."),
+    Code::new("stage.write", E, "A stage or command could not write its files (the path and the system's error): the previous result stands, and spec init and spec record leave no file half written."),
     Code::new("sch.drawn_apart", W, "The layout found no clean spot on a wire from the node a part hangs off; the part is drawn apart and both ends carry the net's name."),
     Code::new("sch.supply_as_signal", N, "A supply net a part's output (or tri-state, open-collector, open-emitter) pin drives, with no power output: KiCad's ERC refuses a PWR_FLAG beside such a pin, so the sheet names the net with labels."),
     Code::new("sch.text_crowded", W, "A symbol's Reference and Value have no clean spot; they are drawn where they collide, and the score counts it."),
@@ -292,6 +292,7 @@ pub const CODES: &[Code] = &[
     Code::new("spec.no_record", E, "The top physics file has no Netlist() record: `pcbc spec record` writes it from the sheet, so a circuit change lands in the reviewed diff."),
     Code::new("spec.netlist_changed", E, "The sheet's circuit differs from the physics file's Netlist() record: a net gained or lost pins, a net is new or gone, a part is added or removed, or its Value, MPN, footprint or flags changed. The fact names each change; `pcbc spec record` accepts it."),
     Code::new("spec.net_renamed", E, "A recorded net's exact pins now carry another name on the sheet: the fact names both. `pcbc spec record` accepts it, and a statement naming the old name is spec.unknown_net."),
+    Code::new("spec.exists", E, "pcbc spec init was asked for a physics file that exists: init writes a project's first physics file and never overwrites one; `pcbc spec record` rewrites its record."),
     Code::new("net.unstated", E, "A net the sheet names (a label or a power symbol) that no Ground, Rail or Net statement of the physics file states. A net KiCad names itself needs no statement."),
     Code::new("part.unbound", E, "A BOM part of the sheet binds no library entry: no entry under components/ has its (MPN, footprint name), or its MPN or Footprint field is empty. The fact names what the symbol carries; everything that reads the entry is not checked."),
     Code::new("part.ambiguous", E, "Two library entries have one (MPN, footprint name), so a sheet part binds neither."),

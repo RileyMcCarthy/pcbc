@@ -1,0 +1,395 @@
+//! `pcbc spec init`, `pcbc spec record` and `pcbc check` on a KiCad project (docs/rust-architecture.md §32.4, §32.5,
+//! §32.10, §32.17 M3): the binary on copies of the corpus's given circuits, which have no board. KiCad is a stand-in
+//! kicad-cli that writes the pinned KiCad's recorded export of the sheet (`tests/fixtures/circuit/corpus/`) and counts
+//! its calls; the slow tier runs the pinned kicad-cli itself.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static N: AtomicUsize = AtomicUsize::new(0);
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn corpus() -> PathBuf {
+    root().join("tests/corpus/h2h-2026-11")
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            copy_tree(&p, &to.join(e.file_name()));
+        } else {
+            std::fs::copy(&p, to.join(e.file_name())).unwrap();
+        }
+    }
+}
+
+/// A copy of a given circuit's project (its project file and sheet; no board) where the commands may write, with a
+/// stand-in kicad-cli that writes the circuit's recorded export.
+struct Project {
+    dir: PathBuf,
+    tools: PathBuf,
+    stem: &'static str,
+}
+
+impl Project {
+    fn given(stem: &'static str) -> Project {
+        let base = std::env::temp_dir().join(format!("pcbc-cli-project-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+        let _ = std::fs::remove_dir_all(&base);
+        let (dir, tools) = (base.join(stem), base.join("tools"));
+        std::fs::create_dir_all(&dir).unwrap();
+        for ext in ["kicad_pro", "kicad_sch"] {
+            std::fs::copy(corpus().join(format!("given/{stem}/{stem}.{ext}")), dir.join(format!("{stem}.{ext}"))).unwrap();
+        }
+        let answer = root().join(format!("tests/fixtures/circuit/corpus/given-{stem}.net"));
+        let calls = tools.join("calls");
+        let script = format!(
+            "#!/bin/sh\necho call >> '{}'\nwhile [ $# -gt 0 ]; do if [ \"$1\" = -o ]; then out=$2; fi; shift; done\ncat '{}' > \"$out\"\n",
+            calls.display(),
+            answer.display()
+        );
+        std::fs::create_dir_all(tools.join("MacOS")).unwrap();
+        std::fs::write(tools.join("MacOS/kicad-cli"), script).unwrap();
+        std::fs::set_permissions(tools.join("MacOS/kicad-cli"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        Project { dir, tools, stem }
+    }
+
+    /// The corpus's part library, as `components/` beside the physics file.
+    fn with_parts(self) -> Project {
+        copy_tree(&corpus().join("components"), &self.dir.join("components"));
+        self
+    }
+
+    /// The gate's physics file (`tests/fixtures/physics/h2h-2026-11/<file>`) as this project's, with the requirements
+    /// it loads and the fab profile they load beside it.
+    fn with_physics(self, file: &str) -> Project {
+        let fixtures = root().join("tests/fixtures/physics/h2h-2026-11");
+        let reqs = format!("{}_reqs.star", self.stem);
+        let text = std::fs::read_to_string(fixtures.join(&reqs)).unwrap();
+        let text = text.replace("load(\"../../../corpus/h2h-2026-11/h2h_2026_11.star\"", "load(\"h2h_2026_11.star\"");
+        std::fs::write(self.dir.join(&reqs), text).unwrap();
+        std::fs::copy(corpus().join("h2h_2026_11.star"), self.dir.join("h2h_2026_11.star")).unwrap();
+        std::fs::copy(fixtures.join(file), self.physics()).unwrap();
+        self
+    }
+
+    fn physics(&self) -> PathBuf {
+        self.dir.join(format!("{}.physics.star", self.stem))
+    }
+
+    fn calls(&self) -> usize {
+        std::fs::read_to_string(self.tools.join("calls")).map_or(0, |s| s.lines().count())
+    }
+
+    /// `pcbc ARGS` with the stand-in kicad-cli: its exit code, stdout and stderr.
+    fn run(&self, args: &[&str]) -> (i32, String, String) {
+        let out = Command::new(env!("CARGO_BIN_EXE_pcbc"))
+            .args(args)
+            .env("PCBC_KICAD_CLI", self.tools.join("MacOS/kicad-cli"))
+            .output()
+            .expect("run pcbc");
+        (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+    }
+
+    /// `pcbc COMMAND <project> ARGS --json`: the exit code and the one JSON document.
+    fn json(&self, command: &[&str], args: &[&str]) -> (i32, serde_json::Value) {
+        let dir = self.dir.display().to_string();
+        let mut all: Vec<&str> = command.to_vec();
+        all.push(&dir);
+        all.extend(args);
+        all.push("--json");
+        let (code, out, err) = self.run(&all);
+        (code, serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}{err}")))
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        if let Some(base) = self.dir.parent() {
+            let _ = std::fs::remove_dir_all(base);
+        }
+    }
+}
+
+fn codes(doc: &serde_json::Value, severity: &str) -> Vec<String> {
+    let mut v: Vec<String> = doc["facts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["severity"] == severity)
+        .map(|f| f["code"].as_str().unwrap().to_string())
+        .collect();
+    v.sort();
+    v
+}
+
+fn messages(doc: &serde_json::Value, code: &str) -> Vec<String> {
+    doc["facts"].as_array().unwrap().iter().filter(|f| f["code"] == code).map(|f| f["message"].as_str().unwrap().to_string()).collect()
+}
+
+/// A project with no board inits and checks (§32.4): init writes the physics file with every net of `given/buck`
+/// stated (GND Ground, VIN a Rail by U1.VIN's role, five Nets) and its record; check on it, with the corpus's parts
+/// beside it, errs only on init's 8 gaps, and its record equals the sheet. The circuit is exported once and cached.
+#[test]
+fn a_boardless_project_inits_and_checks() {
+    let p = Project::given("buck").with_parts();
+    assert!(!p.dir.join("buck.kicad_pcb").exists());
+    let (code, init) = p.json(&["spec", "init"], &[]);
+    assert_eq!(code, 0, "{init:#}");
+    assert_eq!((init["schema"].as_str(), init["command"].as_str(), init["written"].as_bool()), (Some("pcbc.spec/1"), Some("init"), Some(true)));
+    let statements: Vec<(String, String)> = init["nets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| (n["net"].as_str().unwrap().to_string(), n["statement"].as_str().unwrap_or("none").to_string()))
+        .collect();
+    let want: Vec<(String, String)> =
+        [("5V", "Net"), ("BOOT", "Net"), ("EN", "Net"), ("FB", "Net"), ("GND", "Ground"), ("SW", "Net"), ("VIN", "Rail")]
+            .iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect();
+    assert_eq!(statements, want);
+    let vin = init["nets"].as_array().unwrap().iter().find(|n| n["net"] == "VIN").unwrap();
+    assert_eq!(vin["power_pins"], serde_json::json!([{ "pin": "U1.3", "name": "VIN", "role": "power_in", "by": "entry" }]));
+    let text = std::fs::read_to_string(p.physics()).unwrap();
+    assert!(text.contains("\nBoard(fab = GAP)\n") && text.contains("\nRail(\"VIN\", nominal = GAP, tol_pct = GAP)\n") && text.contains("\nNetlist(\n"), "{text}");
+    let (code, check) = p.json(&["check"], &[]);
+    assert_eq!(code, 1);
+    assert_eq!(check["schema"], "pcbc.check/2");
+    assert_eq!(codes(&check, "error"), vec!["spec.gap"; 8], "{:#?}", check["facts"]);
+    assert_eq!(check["circuit"]["record"], "equal");
+    assert_eq!((check["circuit"]["parts"].as_u64(), check["circuit"]["cached"].as_bool()), (Some(13), Some(true)));
+    assert_eq!(p.calls(), 1, "init exported the circuit; check read the cache");
+}
+
+/// Init never overwrites a physics file (`spec.exists`, E): the file stays as it was, and KiCad is not asked.
+#[test]
+fn init_refuses_an_existing_file() {
+    let p = Project::given("buck");
+    std::fs::write(p.physics(), "# the owner's\n").unwrap();
+    let (code, doc) = p.json(&["spec", "init"], &[]);
+    assert_eq!(code, 1);
+    assert_eq!(codes(&doc, "error"), ["spec.exists"]);
+    assert_eq!(std::fs::read_to_string(p.physics()).unwrap(), "# the owner's\n");
+    assert_eq!(p.calls(), 0);
+}
+
+/// `--fab NAME` loads the standard library's profile by name, so the fab is no gap; a name the library lacks is a
+/// usage error naming the profiles it has; `--fab FILE:SYMBOL` loads a profile of the project's own.
+#[test]
+fn init_names_a_fab_profile() {
+    let p = Project::given("buck").with_parts();
+    let (code, _) = p.json(&["spec", "init"], &["--fab", "jlcpcb_2l_1oz"]);
+    assert_eq!(code, 0);
+    let text = std::fs::read_to_string(p.physics()).unwrap();
+    assert!(text.contains("\nload(\"@pcbc//fab/jlcpcb.star\", \"jlcpcb_2l_1oz\")\n\nBoard(fab = jlcpcb_2l_1oz)\n"), "{text}");
+    let (_, check) = p.json(&["check"], &[]);
+    assert_eq!(codes(&check, "error"), vec!["spec.gap"; 7], "{:#?}", check["facts"]);
+
+    std::fs::remove_file(p.physics()).unwrap();
+    let (code, out, err) = p.run(&["spec", "init", p.dir.to_str().unwrap(), "--fab", "jlcpcb_9l"]);
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert!(err.contains("\"jlcpcb_9l\" is no fab profile") && err.contains("jlcpcb_2l_1oz"), "{err}");
+    assert!(!p.physics().exists());
+
+    std::fs::copy(corpus().join("h2h_2026_11.star"), p.dir.join("h2h_2026_11.star")).unwrap();
+    let (code, _) = p.json(&["spec", "init"], &["--fab", "h2h_2026_11.star:h2h_2026_11"]);
+    assert_eq!(code, 0);
+    let text = std::fs::read_to_string(p.physics()).unwrap();
+    assert!(text.contains("\nload(\"h2h_2026_11.star\", \"h2h_2026_11\")\n\nBoard(fab = h2h_2026_11)\n"), "{text}");
+    let (_, check) = p.json(&["check"], &[]);
+    assert_eq!(codes(&check, "error"), vec!["spec.gap"; 7], "{:#?}", check["facts"]);
+}
+
+/// A physics file that cannot be written is the system's error (`stage.write`), and nothing is left half written.
+#[test]
+fn a_physics_file_that_cannot_be_written_is_a_fact() {
+    let p = Project::given("buck");
+    let elsewhere = p.dir.parent().unwrap().join("locked");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::set_permissions(&elsewhere, std::os::unix::fs::PermissionsExt::from_mode(0o555)).unwrap();
+    let target = elsewhere.join("buck.physics.star");
+    let (code, doc) = p.json(&["spec", "init"], &["--physics", target.to_str().unwrap()]);
+    std::fs::set_permissions(&elsewhere, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    assert_eq!(code, 1);
+    assert_eq!(codes(&doc, "error"), ["stage.write"], "{doc:#}");
+    assert_eq!(doc["written"], false);
+    assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
+}
+
+/// The record follows a circuit change only by `spec record` (§32.5): the gate's physics recorded against the h2h
+/// circuit, on `given/buck`, is drift (R_EN_BOT new, R_EN's Value and MPN, EN and GND gaining its pins); `spec record`
+/// rewrites the record and prints those differences as absorbed; check then finds no drift and no error; a second
+/// `spec record` writes nothing.
+#[test]
+fn spec_record_absorbs_the_sheets_change() {
+    let p = Project::given("buck").with_parts().with_physics("buck.gate-h2h.physics.star");
+    let before = std::fs::read_to_string(p.physics()).unwrap();
+    let (code, check) = p.json(&["check"], &[]);
+    assert_eq!(code, 1);
+    assert_eq!(check["circuit"]["record"], "changed");
+    let drift = messages(&check, "spec.netlist_changed");
+    assert_eq!(drift.len(), 6, "{drift:#?}");
+    assert!(drift.iter().any(|m| m.starts_with("part R_EN_BOT is new")) && drift.iter().any(|m| m.starts_with("part R_EN:")), "{drift:#?}");
+    let (code, record) = p.json(&["spec", "record"], &[]);
+    assert_eq!(code, 0, "{record:#}");
+    assert_eq!((record["written"].as_bool(), record["put"].as_str()), (Some(true), Some("replaced")));
+    let absorbed: Vec<&str> = record["absorbed"].as_array().unwrap().iter().map(|f| f["message"].as_str().unwrap()).collect();
+    assert_eq!(absorbed.len(), 6);
+    assert!(drift.iter().all(|m| absorbed.contains(&m.as_str())), "{absorbed:#?}");
+    let after = std::fs::read_to_string(p.physics()).unwrap();
+    let head = before.find("Netlist(").unwrap();
+    assert_eq!(after[..head], before[..head], "the statements before the record");
+    assert!(after.contains("\"R_EN_BOT\": (\"105k\", \"0402WGF1053TCE\", \"R_0402_1005Metric\"),"), "{after}");
+    let (code, check) = p.json(&["check"], &[]);
+    assert_eq!((code, check["circuit"]["record"].as_str()), (0, Some("equal")), "{:#?}", check["facts"]);
+    let (code, again) = p.json(&["spec", "record"], &[]);
+    assert_eq!((code, again["written"].as_bool(), again["absorbed"].as_array().map(Vec::len)), (0, Some(false), Some(0)));
+    assert_eq!(std::fs::read_to_string(p.physics()).unwrap(), after);
+}
+
+/// A physics file with no record gets one appended, absorbing `spec.no_record`; one with two top-level records, or
+/// that does not parse, is not rewritten; a project with no physics file has none to rewrite.
+#[test]
+fn spec_record_appends_or_refuses() {
+    let p = Project::given("buck");
+    let (code, doc) = p.json(&["spec", "record"], &[]);
+    assert_eq!((code, codes(&doc, "error")), (1, vec!["load.read".to_string()]));
+    std::fs::write(p.physics(), "Ground(\"GND\")").unwrap();
+    let (code, doc) = p.json(&["spec", "record"], &[]);
+    assert_eq!((code, doc["put"].as_str()), (0, Some("appended")));
+    assert_eq!(doc["absorbed"].as_array().unwrap().iter().map(|f| f["code"].as_str().unwrap()).collect::<Vec<_>>(), ["spec.no_record"]);
+    let text = std::fs::read_to_string(p.physics()).unwrap();
+    assert!(text.starts_with("Ground(\"GND\")\n\nNetlist(\n    nets = {\n"), "{text}");
+    std::fs::write(p.physics(), format!("{text}\n{text}")).unwrap();
+    let (code, doc) = p.json(&["spec", "record"], &[]);
+    assert_eq!((code, codes(&doc, "error")), (1, vec!["load.eval".to_string()]));
+    assert!(messages(&doc, "load.eval")[0].contains("lines 3 and "), "{doc:#}");
+    std::fs::write(p.physics(), "Netlist(").unwrap();
+    let (code, doc) = p.json(&["spec", "record"], &[]);
+    assert_eq!((code, codes(&doc, "error")), (1, vec!["load.syntax".to_string()]));
+    assert_eq!(std::fs::read_to_string(p.physics()).unwrap(), "Netlist(");
+}
+
+/// The twins of check's CLI tests on a project: the gate's physics on its own circuit is ok (exit 0, no error), every
+/// fact has one shape, the requirements carry their sources, the stamp names every file read (the sheet, the physics
+/// file and what it loads, the parts) and KiCad, and two runs print the same document.
+#[test]
+fn check_on_a_project_speaks_as_check_does() {
+    let p = Project::given("buck").with_parts().with_physics("buck.gate.physics.star");
+    let (code, doc) = p.json(&["check"], &[]);
+    assert_eq!(code, 0, "{:#?}", doc["facts"]);
+    assert_eq!(doc["ok"], true);
+    assert!(codes(&doc, "error").is_empty());
+    assert_eq!(doc["summary"]["instances"], 13);
+    for f in doc["facts"].as_array().unwrap() {
+        for key in ["code", "severity", "subject", "req", "at", "trace", "message", "numbers", "items", "related", "places"] {
+            assert!(f.get(key).is_some(), "{key} missing from {f}");
+        }
+    }
+    let reqs = doc["requirements"].as_array().unwrap();
+    let path = reqs.iter().find(|r| r["id"] == "Path(SW:U1.SW>L1.1)").unwrap_or_else(|| panic!("{reqs:#?}"));
+    assert!(path["body"]["Path"]["amps"]["source"]["cite"].as_str().unwrap().contains("SPEC-buck item 7"), "{path:#}");
+    let reads = doc["stamp"]["reads"].as_object().unwrap();
+    for f in [
+        "project/buck.kicad_pro",
+        "project/buck.kicad_sch",
+        "buck.physics.star",
+        "buck_reqs.star",
+        "h2h_2026_11.star",
+        "components/TI/TPS54202DDCR/part.star",
+        "components/UniOhm/0402WGF1053TCE/part.star",
+    ] {
+        assert!(reads.contains_key(f), "{f} not in {reads:?}");
+    }
+    assert_eq!(doc["stamp"]["tools"]["kicad-cli"], "10.99.0-6353-g0ef63a79e8");
+    assert_eq!(doc["circuit"]["sheets"][0]["file"], "buck.kicad_sch");
+    assert_eq!(doc["circuit"]["cached"], false, "the first command exports");
+    let (_, a) = p.json(&["check"], &[]);
+    let (_, b) = p.json(&["check"], &[]);
+    assert_eq!(a["circuit"]["cached"], true);
+    assert_eq!(a.to_string(), b.to_string());
+    // The text speaks the same facts.
+    let (code, text, _) = p.run(&["check", p.dir.to_str().unwrap()]);
+    assert_eq!(code, 0);
+    assert!(text.lines().last().unwrap().starts_with("ok: 22 part(s), 13 instance(s), 7 net(s), "), "{text}");
+}
+
+/// `--physics F` names another physics file, the library beside it; with a board.star it is a usage error.
+#[test]
+fn a_physics_file_named_elsewhere_is_read() {
+    let p = Project::given("buck").with_parts().with_physics("buck.gate.physics.star");
+    let other = p.dir.join("other.physics.star");
+    std::fs::rename(p.physics(), &other).unwrap();
+    let (code, doc) = p.json(&["check"], &["--physics", other.to_str().unwrap()]);
+    assert_eq!(code, 0, "{:#?}", doc["facts"]);
+    assert_eq!(doc["physics"], other.display().to_string());
+    let (code, doc) = p.json(&["check"], &[]);
+    assert_eq!(code, 1);
+    assert_eq!(codes(&doc, "error"), ["load.read"], "{:#?}", doc["facts"]);
+    let board = root().join("examples/blinky/blinky.star");
+    let (code, out, err) = p.run(&["check", board.to_str().unwrap(), "--physics", other.to_str().unwrap()]);
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert!(err.contains("is a board.star file"), "{err}");
+}
+
+/// With no kicad-cli there is no circuit: `sch.no_kicad` (E) on each command that reads it.
+#[test]
+fn no_kicad_is_an_error() {
+    let p = Project::given("buck");
+    for command in [&["check"][..], &["spec", "init"], &["spec", "record"]] {
+        if command == ["spec", "record"] {
+            std::fs::write(p.physics(), "").unwrap();
+        }
+        let dir = p.dir.display().to_string();
+        let mut args: Vec<&str> = command.to_vec();
+        args.extend([dir.as_str(), "--json"]);
+        let out = Command::new(env!("CARGO_BIN_EXE_pcbc")).args(&args).env("PCBC_KICAD_CLI", "/nonexistent/kicad-cli").output().unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!((out.status.code(), codes(&doc, "error")), (Some(1), vec!["sch.no_kicad".to_string()]), "{command:?}: {doc:#}");
+    }
+}
+
+/// `pcbc lang` describes the physics file's table beside board.star's (§32.10): its statements, and where GAP stands.
+#[test]
+fn lang_describes_the_physics_table() {
+    let out = Command::new(env!("CARGO_BIN_EXE_pcbc")).args(["lang", "--json"]).output().unwrap();
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let names: Vec<&str> = doc["physics"]["statements"].as_array().unwrap().iter().map(|s| s["statement"].as_str().unwrap()).collect();
+    for s in ["Ground", "Rail", "Net", "Board", "Bridge", "Netlist", "Component"] {
+        assert!(names.contains(&s), "{s}: {names:?}");
+    }
+    assert!(!names.contains(&"Place") && !names.contains(&"NetReq"), "{names:?}");
+    assert!(doc["physics"]["gap"].as_array().unwrap().contains(&serde_json::json!({ "statement": "Rail", "field": "tol_pct" })));
+    let out = Command::new(env!("CARGO_BIN_EXE_pcbc")).arg("lang").output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("the physics file (<stem>.physics.star") && text.contains("stands only in: Rail.nominal, Rail.tol_pct, Net.kind"), "{text}");
+}
+
+/// The slow tier: on the pinned kicad-cli, `given/buck` inits and checks as with the recorded export, but for what
+/// KiCad says on exporting it (`sch.kicad_said`, a warning).
+#[test]
+#[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
+fn a_boardless_project_inits_and_checks_on_the_pinned_kicad() {
+    let cli = pcbc_ext::KicadCli::find_pinned().unwrap_or_else(|f| panic!("{}: {}", f.code, f.message));
+    let p = Project::given("buck").with_parts();
+    let run = |args: &[&str]| {
+        let mut all: Vec<&str> = args.to_vec();
+        let dir = p.dir.display().to_string();
+        all.extend([dir.as_str(), "--json"]);
+        let out = Command::new(env!("CARGO_BIN_EXE_pcbc")).args(&all).env("PCBC_KICAD_CLI", &cli.path).output().unwrap();
+        (out.status.code(), serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap())
+    };
+    let (code, init) = run(&["spec", "init"]);
+    assert_eq!(code, Some(0), "{init:#}");
+    assert_eq!(codes(&init, "warning"), ["sch.kicad_said"]);
+    let (code, check) = run(&["check"]);
+    assert_eq!(code, Some(1));
+    assert_eq!(codes(&check, "error"), vec!["spec.gap"; 8]);
+    assert_eq!((check["circuit"]["record"].as_str(), check["circuit"]["cached"].as_bool()), (Some("equal"), Some(true)));
+}

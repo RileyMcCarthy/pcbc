@@ -4,7 +4,7 @@
 //! binds both grounds is what makes the split matter, not what closes it.
 
 use crate::Index;
-use pcbc_model::{BridgeKind, Fact, NetKind, Subject};
+use pcbc_model::{BridgeKind, Fact, NetKind, Severity, Subject};
 
 fn two_pin_ties(idx: &Index, a: &str, b: &str) -> Vec<String> {
     let mut out: Vec<String> = idx
@@ -25,6 +25,13 @@ pub(crate) fn check(idx: &Index, facts: &mut Vec<Fact>) {
         design.nets.iter().filter(|n| n.kind == NetKind::Ground).map(|n| n.name.as_str()).collect();
     for br in &design.bridges {
         let subject = Subject::Grounds { a: br.a.clone(), b: br.b.clone() };
+        // A bridge whose grounds or part `assemble` could not resolve against the sheet is judged no further.
+        let refused = |f: &Fact| {
+            f.severity == Severity::Error && f.subject.as_ref() == Some(&subject) && f.at.as_ref() == Some(&br.at)
+        };
+        if idx.sheet && design.load_facts.iter().any(refused) {
+            continue;
+        }
         let who = format!("Bridge(\"{}\", \"{}\")", br.a, br.b);
         let mut error = |code: &str, msg: String| {
             facts.push(Fact::error(code, msg).at(Some(br.at.clone())).subject(subject.clone()))

@@ -871,6 +871,7 @@ fn untied_grounds_name_the_parts_that_bind_both() {
     let f = fact(&r, "grounds.untied");
     assert!(f.message.contains("U3 binds both"), "{}", f.message);
     assert_eq!(f.items, ["U3"]);
+    assert_eq!(f.related.len(), 1);
 }
 
 const D_SYM: &str = r#"(kicad_symbol_lib (symbol "D" (symbol "D_1_1" (pin passive line (at 0 0 0) (name "A") (number "1")) (pin passive line (at 0 0 0) (name "K") (number "2")))))"#;
@@ -1463,6 +1464,40 @@ fn a_gap_ends_each_verdict_it_stops_in_its_own_fact() {
     );
 }
 
+/// A Plane names a net as every statement does (§32.2.3): KiCad's own name is `spec.auto_net`, a name the sheet lacks
+/// `spec.unknown_net` with the names ending in it, and neither is said again in board.star's words.
+#[test]
+fn a_plane_names_its_net_as_kicad_does() {
+    let more = |p: &Project, s: Sheet| {
+        s.part(p.part("R1", "RX"))
+            .part(p.part("R2", "RX"))
+            .net("3V3", &["R1.1"])
+            .net("Net-(R1-Pad2)", &["R1.2", "R2.1"])
+            .net("GND", &["R2.2"])
+    };
+    let r = run_with(more, "Plane(\"Net-(R1-Pad2)\", \"B.Cu\")\nPlane(\"V3\", \"F.Cu\")\n");
+    let said: Vec<(&str, &str)> = r
+        .facts
+        .iter()
+        .filter(|f| f.code.starts_with("spec.") || f.code.starts_with("plane."))
+        .map(|f| (f.code.as_str(), f.message.as_str()))
+        .collect();
+    assert_eq!(said, [
+        ("spec.auto_net", "Plane(\"Net-(R1-Pad2)\"): Net-(R1-Pad2) is a name KiCad made from a reference and a pin, which re-annotating the sheet changes; label the net on the sheet to state it"),
+        ("spec.unknown_net", "Plane(\"V3\"): the sheet has no net V3; its nets ending in V3: 3V3"),
+    ]);
+}
+
+/// A Bridge at a part outside the fitted circuit is `spec.not_fitted` alone: a bridge assemble refused is not judged
+/// again in board.star's words.
+#[test]
+fn a_bridge_at_a_part_outside_the_fitted_circuit_is_not_fitted_alone() {
+    let more = |p: &Project, s: Sheet| s.part(p.part("R1", "RX").dnp()).net("GND", &["R1.1"]).net("AGND", &["R1.2"]);
+    let r = run_with(more, "Ground(\"AGND\")\nBridge(\"GND\", \"AGND\", at = [\"R1\"])\n");
+    let errors: Vec<&str> = r.facts.iter().filter(|f| f.severity == Severity::Error).map(|f| f.code.as_str()).collect();
+    assert_eq!(errors, ["spec.not_fitted"]);
+}
+
 /// Flags are a set: the same flags in another order are no drift.
 #[test]
 fn flags_in_another_order_are_no_drift() {
@@ -1510,4 +1545,45 @@ fn a_requirement_on_an_unbound_part_is_not_judged() {
     assert!(r.unresolved.iter().filter(|id| id.contains("U2.")).count() == 3, "{:?}", r.unresolved);
     let bound = r.verdicts.iter().find(|v| v.req == "Path(3V3:U1.VOUT>C1.1)").unwrap();
     assert_eq!(bound.stage, Stage::Verify, "a part that binds is judged as ever");
+}
+
+/// A resistor's or capacitor's Value is the entry's when it is the same quantity, exactly: `passive_value` reads each
+/// decimal correctly rounded, so one quantity written two ways is one number, and any other differs.
+#[test]
+fn a_passive_value_equal_only_as_the_same_quantity() {
+    let p = Project::new(&[]);
+    let s = sheet(&p)
+        .part(p.part("C7", "X").value("1000nF"))
+        .part(p.part("C8", "X").value("0.001mF"))
+        .part(p.part("C9", "X").value("1.0000000001uF"))
+        .net("3V3", &["C7.1", "C8.1", "C9.1"])
+        .net("GND", &["C7.2", "C8.2", "C9.2"]);
+    let r = p.check(HEAD, &s.build()).1;
+    let f: Vec<&str> = r.facts.iter().filter(|f| f.code == "part.value_differs").map(|f| f.message.as_str()).collect();
+    assert_eq!(f, ["C9: the sheet's Value \"1.0000000001uF\" is not entry components/Samsung/X's value \"1uF\""]);
+}
+
+/// A net stated twice makes two requirements on it, and the conflict between them names the physics file's statement.
+#[test]
+fn a_conflict_names_the_statement_written() {
+    let r = run_with(
+        pair_nets,
+        "Net(\"DP\", \"DN\", kind = \"signal\", rise_ps = 100, source = \"x\")\nNet(\"DP\", kind = \"signal\", rise_ps = 200, source = \"x\")\n",
+    );
+    assert!(has(&r, "net.duplicate"));
+    assert_eq!(fact(&r, "spec.conflict").message, "rise_ps= is written twice on Net(DP): 100 and 200");
+}
+
+/// A switch node and an analog net missing their inputs name the statement a physics file writes them in.
+#[test]
+fn a_missing_net_input_names_the_physics_statement() {
+    let r = run_with(
+        pair_nets,
+        "Net(\"DP\", kind = \"switch\", volts = 5, source = \"x\")\nNet(\"DN\", kind = \"analog\")\n",
+    );
+    assert_eq!(
+        fact(&r, "switch.no_input").message,
+        "switch node DP: no Net(rise_ps=); its hot-loop and coupling budgets need its edge and are not checked"
+    );
+    assert!(fact(&r, "analog.no_noise").message.starts_with("analog net DN: no Net(noise_mv=);"));
 }

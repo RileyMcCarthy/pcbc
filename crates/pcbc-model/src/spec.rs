@@ -351,6 +351,11 @@ pub struct Requirement {
 }
 
 impl Requirement {
+    /// The statement as written, the name its id starts with: `Net` in a physics file where the body is a NetReq's.
+    pub fn statement(&self) -> &str {
+        self.id.split_once('(').map_or(self.id.as_str(), |(s, _)| s)
+    }
+
     /// Every id this requirement answers for: its own and those merged into it.
     pub fn ids(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.id.as_str()).chain(self.merges.iter().map(|(id, _)| id.as_str()))

@@ -576,7 +576,7 @@ fn one_home(design: &pcbc_model::Design, facts: &mut Vec<Fact>) {
                         "spec.conflict",
                         format!(
                             "{field}= is written twice on {}({}): {} and {}",
-                            r.body.statement(),
+                            r.statement(),
                             r.subject.key(),
                             a.value,
                             b.value
@@ -587,7 +587,7 @@ fn one_home(design: &pcbc_model::Design, facts: &mut Vec<Fact>) {
                 } else {
                     Fact::note(
                         "spec.repeated",
-                        format!("{field}={} is written twice on {}({})", a.value, r.body.statement(), r.subject.key()),
+                        format!("{field}={} is written twice on {}({})", a.value, r.statement(), r.subject.key()),
                     )
                     .number(field, q(b))
                 };
@@ -600,12 +600,14 @@ fn one_home(design: &pcbc_model::Design, facts: &mut Vec<Fact>) {
 /// Per-net inputs: a supply's voltage, a switch node's edge and voltage, a supply's rail budget.
 fn nets(idx: &Index, facts: &mut Vec<Fact>) {
     let design = idx.design;
+    // The statement that writes a net's fields: a physics file's Net, a board's NetReq.
+    let written = if idx.sheet { "Net" } else { "NetReq" };
     for net in &design.nets {
         let at = Some(net.at.clone());
         let subject = Subject::Net { net: net.name.clone() };
         if net.kind == NetKind::Switch && netreq_field(idx, &net.name, "rise_ps").is_none() {
             facts.push(
-                Fact::warning("switch.no_input", format!("switch node {}: no NetReq(rise_ps=); its hot-loop and coupling budgets need its edge and are not checked", net.name))
+                Fact::warning("switch.no_input", format!("switch node {}: no {written}(rise_ps=); its hot-loop and coupling budgets need its edge and are not checked", net.name))
                     .at(at.clone())
                     .subject(subject.clone())
                     .items(["rise_ps".to_string()]),
@@ -616,7 +618,7 @@ fn nets(idx: &Index, facts: &mut Vec<Fact>) {
                 Fact::warning(
                     "analog.no_noise",
                     format!(
-                        "analog net {}: no NetReq(noise_mv=); its pickup and keep-away budgets are not checked",
+                        "analog net {}: no {written}(noise_mv=); its pickup and keep-away budgets are not checked",
                         net.name
                     ),
                 )

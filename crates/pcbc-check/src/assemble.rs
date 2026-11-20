@@ -6,7 +6,8 @@
 //!   of the BOM binds none. The sheet's embedded symbol, Value and LCSC are held to the entry's.
 //! - **The fitted circuit** is the BOM parts that are not DNP: the design's instances. A requirement naming a part
 //!   outside it is `spec.not_fitted`; that part's pins still sit on their nets, as pins of no device.
-//! - **Resolution.** Every statement's nets, pins and parts against the sheet; every net the sheet names stated once.
+//! - **Resolution.** Every statement's nets, pins and parts against the sheet (requirements, bridges and planes);
+//!   every net the sheet names stated once.
 //! - **Open pins.** `pin.unbound`, read from the sheet's no-connect flags and the entry.
 
 use crate::circuit::prefix_fits;
@@ -65,6 +66,9 @@ pub fn assemble(circuit: &Circuit, physics: &Physics, library: &Library) -> Desi
     }
     for br in &physics.bridges {
         facts.extend(resolver.bridge(br));
+    }
+    for plane in &physics.planes {
+        facts.extend(resolver.plane(plane));
     }
     let nets = circuit
         .nets
@@ -295,7 +299,8 @@ fn held_to_entry(part: &Part, def: &PartDef) -> Vec<Fact> {
         let same = match prefix {
             Some(p) => {
                 match (pcbc_model::num::passive_value(p, &part.value), pcbc_model::num::passive_value(p, want)) {
-                    (Some(a), Some(b)) => (a - b).abs() <= 1e-9 * a.abs().max(b.abs()),
+                    // Each read correctly rounded from its decimal: one quantity written two ways is one number.
+                    (Some(a), Some(b)) => a == b,
                     _ => part.value.trim() == want.trim(),
                 }
             }
@@ -661,6 +666,12 @@ impl Resolver<'_> {
             _ => {}
         }
         out.into_iter().flatten().map(|f| crate::on(req, f)).collect()
+    }
+
+    /// A Plane's net.
+    fn plane(&self, plane: &pcbc_model::Plane) -> Option<Fact> {
+        let f = self.net(&format!("Plane({:?})", plane.net), &plane.net)?;
+        Some(f.at(Some(plane.at.clone())).subject(Subject::Net { net: plane.net.clone() }))
     }
 
     /// A Bridge's grounds and the part (or, off the board, the pads) that ties them.

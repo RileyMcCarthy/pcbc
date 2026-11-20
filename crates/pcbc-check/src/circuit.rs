@@ -86,7 +86,8 @@ fn board(idx: &Index, facts: &mut Vec<Fact>) {
     let mut seen: BTreeMap<&str, &pcbc_model::Plane> = BTreeMap::new();
     for plane in &design.planes {
         let subject = Subject::Net { net: plane.net.clone() };
-        if idx.net(&plane.net).is_none() {
+        // A sheet's design resolved its planes' nets in `assemble`.
+        if !idx.sheet && idx.net(&plane.net).is_none() {
             facts.push(
                 Fact::error("plane.unknown_net", format!("Plane(\"{}\"): no net {} is declared", plane.net, plane.net))
                     .at(Some(plane.at.clone()))

@@ -435,7 +435,7 @@ pub const PATH: Stmt = Stmt {
     ],
     elsewhere: &[
         ("kind", "a Kelvin path is sense=True; a length budget is length_mm="),
-        ("max_mm", "a node's span is NetReq(span_mm=); a path's own length budget is length_mm="),
+        ("max_mm", "a node's span is span_mm= on its net's statement; a path's own length budget is length_mm="),
         ("keep_clear_of", "KeepAway(victim, aggressor, mm=) is between nets"),
     ],
 };
@@ -538,9 +538,9 @@ pub const THERMAL: Stmt = Stmt {
         SOURCE,
     ],
     elsewhere: &[
-        ("across_planes", "consent to antipads is a layout decision (layout.core.star)"),
-        ("fill", "filling every via site is a layout decision (layout.core.star)"),
-        ("vias", "the heat path's vias are a layout choice (layout.core.star); Thermal() states the requirement"),
+        ("across_planes", "consent to antipads is a layout decision, not a requirement"),
+        ("fill", "filling every via site is a layout decision, not a requirement"),
+        ("vias", "the heat path's vias are a layout choice; Thermal() states the requirement"),
     ],
 };
 
@@ -691,7 +691,7 @@ pub const COMPONENT: Stmt = Stmt {
         opt("symbol", Ty::Text, "the .kicad_sym file in the directory (absent: the only one there), or a vendored symbol @pcbc//symbols/NAME"),
         opt("footprint", Ty::Text, "the .kicad_mod file in the directory (absent: the only one there), or a vendored land @pcbc//footprints/NAME (with symbol= from @pcbc// too)"),
         opt("body_mm", Ty::Pair2(Unit::Mm), "body size"),
-        opt("optional_pins", Ty::Strs, "pins every board may leave unbound (a board leaves one unbound with NC)"),
+        opt("optional_pins", Ty::Strs, "pins a board may leave on no net, with no no-connect flag"),
         opt("symmetric", Ty::Counts, "quarter turns (90, 180, 270) at which the part is its own turned self"),
         opt("spice_model", Ty::Text, "vendor SPICE model file in the directory"),
         opt(

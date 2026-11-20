@@ -167,9 +167,9 @@ fn a_lying_link_group_is_reported_not_trusted() {
 
 /// KiCad's recorded answers read back as facts on every board: the canary in every run, c3_usb pcbc-r1's schematic
 /// parity 53 net conflicts, 19 footprint-symbol mismatches and 2 extra footprints, every DRC, ERC, parity and
-/// unconnected finding a fact of its code, and nothing else of KiCad's. Of the 53, 28 are the pinned KiCad's own
-/// (KiCad 10.0.6 gave 25): "Pad missing net given by schematic (unconnected-(…))", a pad with no net whose sheet pin
-/// is on no net.
+/// unconnected finding a fact of its code, and nothing else of KiCad's. 28 of the 53 are "Pad missing net given by
+/// schematic (unconnected-(…))", a pad with no net whose sheet pin is on no net, which the parity map does not yet take
+/// (§35.7).
 #[test]
 fn recorded_kicad_answers_become_facts() {
     for board in BOARDS {

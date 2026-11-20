@@ -148,7 +148,7 @@ mod tests {
 
     /// The table names exactly the checks the pinned KiCad writes in a project it creates (74), each once, in key
     /// order, each with a severity KiCad reads and a reason. A project KiCad 10.0.6 saved (the corpus's buck kicad-r1,
-    /// 62) names the pin's checks but 13, and one the pin no longer has, `zones_intersect`.
+    /// 62) names the pin's checks but 13, and one the pin does not have, `zones_intersect`.
     #[test]
     fn every_kicad_check_has_a_severity_and_a_reason() {
         let ours: Vec<&str> = DRC.iter().map(|c| c.key).collect();

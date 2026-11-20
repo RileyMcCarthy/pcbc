@@ -5,8 +5,8 @@ fixture `pcbc_verify::severities` and `pcbc_verify::project`'s `Default` class a
 
     kicad-default.make.py <run directory> && cp <run directory>/p/new.kicad_pro kicad-default.kicad_pro
 
-The nightly has no bundled Python and no pcbnew module, so `NewBoard` and `SaveBoard` (how KiCad 10.0.6's fixture was
-made) are gone, and `kicad-cli pcb upgrade` and `pcb drc` write no project file. `kicad-cli api-server` does: a board
+The nightly has no bundled Python and no pcbnew module, so no board script can make the project (`NewBoard`,
+`SaveBoard`), and `kicad-cli pcb upgrade` and `pcb drc` write no project file. `kicad-cli api-server` does: a board
 with no project is opened with every project setting at KiCad's default, and the API's `SaveDocument` saves the board
 and its project. So the run writes the smallest board KiCad reads (its version and generator), starts `kicad-cli
 api-server` on it with the environment cleared and an empty configuration home (no user setting reaches the defaults),

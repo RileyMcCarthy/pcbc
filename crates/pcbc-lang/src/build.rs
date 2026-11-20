@@ -906,15 +906,10 @@ fn ratings(b: &Bound) -> Ratings {
 
 /// Every file of this extension in a part directory, sorted; the listing is recorded (a file added changes the stamp).
 fn listing(shared: &Shared, dir: &Path, ext: &str) -> Vec<String> {
-    let mut found: Vec<String> = std::fs::read_dir(dir)
-        .map(|rd| {
-            rd.filter_map(|e| e.ok())
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .filter(|n| n.ends_with(ext))
-                .collect()
-        })
+    let found: Vec<String> = shared
+        .list(dir)
+        .map(|l| l.iter().filter(|e| e.name.ends_with(ext)).map(|e| e.name.clone()).collect())
         .unwrap_or_default();
-    found.sort();
     shared.record_listing(dir, ext, &found);
     found
 }
@@ -949,13 +944,10 @@ fn jlc_land(shared: &Shared, dir: &Path, board_footprint: Option<&str>, lcsc: &s
     let library = shared.root.join("components");
     let mut todo = vec![library];
     while let Some(d) = todo.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
-        let mut subs: Vec<std::path::PathBuf> =
-            rd.filter_map(|e| e.ok()).filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect();
-        subs.sort();
+        let Ok(listed) = shared.list(&d) else { continue };
+        let names: Vec<String> = listed.iter().filter(|e| e.dir).map(|e| e.name.clone()).collect();
+        let subs: Vec<std::path::PathBuf> = names.iter().map(|n| d.join(n)).collect();
         // The subdirectories are a listing too: a directory added under components/ changes the stamp.
-        let names: Vec<String> =
-            subs.iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
         shared.record_listing(&d, "/", &names);
         // Depth first in name order, so the first land found is the same on every machine.
         todo.extend(subs.iter().rev().cloned());
@@ -970,7 +962,7 @@ fn jlc_land_in(shared: &Shared, dir: &Path, board_footprint: Option<&str>, lcsc:
     let file = listing(shared, dir, ".kicad_mod")
         .into_iter()
         .filter(|f| Some(f.as_str()) != board_footprint)
-        .find(|f| shared.read(&dir.join(f)).ok().and_then(|t| pcbc_kicad::lcsc_part(&t)).as_deref() == Some(lcsc))?;
+        .find(|f| shared.lcsc_part(&dir.join(f)).as_deref() == Some(lcsc))?;
     let pads = shared.read(&dir.join(&file)).ok().and_then(|t| pcbc_kicad::read_footprint_pads(&t).ok())?;
     let mut land = JlcLand {
         file: display_path(&shared.root, &dir.join(&file)),
@@ -980,10 +972,10 @@ fn jlc_land_in(shared: &Shared, dir: &Path, board_footprint: Option<&str>, lcsc:
         symbol: None,
     };
     for sym in listing(shared, dir, ".kicad_sym") {
-        let Ok(text) = shared.read(&dir.join(&sym)) else { continue };
-        if pcbc_kicad::lcsc_part(&text).as_deref() != Some(lcsc) {
+        if shared.lcsc_part(&dir.join(&sym)).as_deref() != Some(lcsc) {
             continue;
         }
+        let Ok(text) = shared.read(&dir.join(&sym)) else { continue };
         let Ok(pins) = pcbc_kicad::read_symbol_pins(&text) else { continue };
         let one = |p: &Pin| (p.pads.len() == 1).then(|| p.pads[0].clone());
         land.cathode_pad =
@@ -998,13 +990,8 @@ fn jlc_land_in(shared: &Shared, dir: &Path, board_footprint: Option<&str>, lcsc:
 /// The one file of this extension in a part directory, when the part does not name it. The listing is a read: it is
 /// recorded, so adding a second file changes the stamp.
 fn only_file(shared: &Shared, dir: &Path, ext: &str) -> Result<String, String> {
-    let mut found: Vec<String> = std::fs::read_dir(dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .filter_map(|e| e.ok())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.ends_with(ext))
-        .collect();
-    found.sort();
+    let mut found: Vec<String> =
+        shared.list(dir)?.iter().filter(|e| e.name.ends_with(ext)).map(|e| e.name.clone()).collect();
     shared.record_listing(dir, ext, &found);
     match found.len() {
         1 => Ok(found.remove(0)),

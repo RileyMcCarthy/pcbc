@@ -53,6 +53,8 @@ pub(crate) fn shared_in(root: &Path, source: String, table: Table) -> Rc<Shared>
         physics: RefCell::new(Default::default()),
         sch: RefCell::new(Default::default()),
         layout: RefCell::new(Default::default()),
+        lcsc_parts: RefCell::new(HashMap::new()),
+        dirs: RefCell::new(HashMap::new()),
     })
 }
 

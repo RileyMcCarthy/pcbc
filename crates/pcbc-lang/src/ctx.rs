@@ -74,6 +74,18 @@ pub(crate) struct Shared {
     pub sch: RefCell<pcbc_model::sch::SchCore>,
     /// What `layout.core.star` records (`Mode::LayoutCore`).
     pub layout: RefCell<pcbc_model::layout::LayoutCore>,
+    /// Each file's `LCSC Part`, by path, once read: the search for a part's JLC land reads every land under
+    /// `components/`, so a library of n entries would otherwise parse each land n times.
+    pub lcsc_parts: RefCell<HashMap<PathBuf, Option<String>>>,
+    /// Each directory's entries, by path, once listed: the same search lists every directory under `components/` for
+    /// each entry.
+    pub dirs: RefCell<HashMap<PathBuf, Rc<Vec<Listed>>>>,
+}
+
+/// One name a directory lists, and whether it is a directory itself (not following a symlink).
+pub(crate) struct Listed {
+    pub name: String,
+    pub dir: bool,
 }
 
 /// The message of an error whose fact is already recorded: whoever catches it records nothing more.
@@ -165,6 +177,32 @@ impl Shared {
         let bytes = std::fs::read(path).map_err(|e| format!("{shown}: {e}"))?;
         self.reads.borrow_mut().insert(shown.clone(), sha256(&bytes));
         String::from_utf8(bytes).map_err(|_| format!("{shown}: not UTF-8 text"))
+    }
+
+    /// A directory's entries in name order, listed once per load; Err with the system's message.
+    pub fn list(&self, dir: &Path) -> Result<Rc<Vec<Listed>>, String> {
+        if let Some(known) = self.dirs.borrow().get(dir) {
+            return Ok(known.clone());
+        }
+        let mut found: Vec<Listed> = std::fs::read_dir(dir)
+            .map_err(|e| format!("{}: {e}", dir.display()))?
+            .filter_map(|e| e.ok())
+            .map(|e| Listed { name: e.file_name().to_string_lossy().into_owned(), dir: e.file_type().is_ok_and(|t| t.is_dir()) })
+            .collect();
+        found.sort_by(|a, b| a.name.cmp(&b.name));
+        let found = Rc::new(found);
+        self.dirs.borrow_mut().insert(dir.to_path_buf(), found.clone());
+        Ok(found)
+    }
+
+    /// A land's or symbol's `LCSC Part`, read once per load (the read recorded as any read is).
+    pub fn lcsc_part(&self, path: &Path) -> Option<String> {
+        if let Some(known) = self.lcsc_parts.borrow().get(path) {
+            return known.clone();
+        }
+        let found = self.read(path).ok().and_then(|t| pcbc_kicad::lcsc_part(&t));
+        self.lcsc_parts.borrow_mut().insert(path.to_path_buf(), found.clone());
+        found
     }
 
     pub fn resolve(&self, rel: &str) -> PathBuf {

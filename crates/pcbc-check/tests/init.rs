@@ -136,6 +136,34 @@ fn init_on_the_corpus() {
     }
 }
 
+/// Init says which parts it read by their types alone because they bind no entry: on the corpus's pcbc arms, whose
+/// parts bind none (M2: check gives part.unbound for each), each power net lists the parts on it as the export does
+/// (VIN: C_IN1, C_IN2, J_IN, R_EN, U1; 3V3: C_3V3, C_3V3_HF, C_MCU, C_MCU_HF, R_BOOT, R_EN, U1, U2), so a regulator's
+/// rail owed a kind says why; on the global-label arms every part binds and no net lists one.
+#[test]
+fn init_names_the_parts_it_reads_by_their_types() {
+    let unbound = |i: &pcbc_check::init::Init, net: &str| i.nets.iter().find(|c| c.net == net).unwrap().unbound.clone();
+    for arm in ["pcbc-r1", "pcbc-r2"] {
+        let buck = init(&recorded(&format!("corpus/buck-{arm}.net")), corpus_library(), &Fab::Gap);
+        assert_eq!(unbound(&buck, "VIN"), ["C_IN1", "C_IN2", "J_IN", "R_EN", "U1"], "buck {arm}");
+        assert_eq!(unbound(&buck, "5V"), ["C_OUT1", "C_OUT2", "J_OUT", "L1", "R_FB_TOP"], "buck {arm}");
+        let vin = buck.nets.iter().find(|c| c.net == "VIN").unwrap();
+        assert_eq!(
+            vin.evidence(),
+            "Net, kind owed: no pin on it is power_in or power_out; C_IN1, C_IN2, J_IN, R_EN, U1 bind no entry, so their pins are read by their types on the sheet"
+        );
+        let c3 = init(&recorded(&format!("corpus/c3_usb-{arm}.net")), corpus_library(), &Fab::Gap);
+        assert_eq!(unbound(&c3, "VBUS"), ["C_VBUS", "C_VBUS_HF", "J1", "U2", "U3"], "c3_usb {arm}");
+        assert_eq!(unbound(&c3, "3V3"), ["C_3V3", "C_3V3_HF", "C_MCU", "C_MCU_HF", "R_BOOT", "R_EN", "U1", "U2"], "c3_usb {arm}");
+    }
+    for c in ["buck", "c3_usb"] {
+        for arm in ["kicad-r1", "kicad-r2", "limits-r1", "limits-r2"] {
+            let i = init(&recorded(&format!("corpus/{c}-{arm}.net")), corpus_library(), &Fab::Gap);
+            assert!(i.nets.iter().all(|n| n.unbound.is_empty()), "{c} {arm}");
+        }
+    }
+}
+
 /// Init writes no number outside the record: no voltage read out of a name (`5V`, `3V3`), no tolerance, no fab
 /// number. Read on the 14 corpus circuits with the fab owed and with a profile named: every numeric literal of the
 /// text outside the `Netlist(…)` statement, its strings and its comments, is none.
@@ -268,7 +296,7 @@ fn bound(library: &Library, reference: &str, name: &str) -> Part {
 /// The rail rule, one net per case: a pin power_in by its entry's `pin_roles` though its symbol types it unspecified
 /// (VA: U1.VIN); a pin typed power_out on the sheet with no role declared (VB: U2.OUT); a pin typed power_in whose
 /// entry declares it an input, which the datasheet's word overrules (SENSE: U3.VREF, so a Net); a part that binds no
-/// entry, by its type alone (VC: U4.VCC); and a name ngspice does not read as ground stays a rail by its pins
+/// entry, by its type alone, which the evidence says (VC: U4.VCC); and a name ngspice does not read as ground stays a rail by its pins
 /// (`/GND`: U4.GND), while `gnd` is Ground whatever its pins.
 #[test]
 fn init_rail_evidence_from_roles_and_pin_types() {
@@ -315,15 +343,51 @@ fn init_rail_evidence_from_roles_and_pin_types() {
     assert_eq!(
         words,
         [
-            "/GND: Rail: U4.GND (pin 2) power_in by its type on the sheet",
+            "/GND: Rail: U4.GND (pin 2) power_in by its type on the sheet; U4 binds no entry, so its pins are read by their types on the sheet",
             "SENSE: Net, kind owed: no pin on it is power_in or power_out",
             "VA: Rail: U1.VIN (pin 1) power_in by its entry's pin_roles",
             "VB: Rail: U2.OUT (pin 2) power_out by its type on the sheet",
-            "VC: Rail: U4.VCC (pin 1) power_in by its type on the sheet",
+            "VC: Rail: U4.VCC (pin 1) power_in by its type on the sheet; U4 binds no entry, so its pins are read by their types on the sheet",
             "gnd: Ground: ngspice reads gnd as its node 0",
         ]
     );
     assert!(i.text.contains("\nRail(\"VA\", nominal = GAP, tol_pct = GAP)\n") && i.text.contains("\nGround(\"gnd\")\n"), "{}", i.text);
+}
+
+/// A part out of the BOM binds no entry (as assemble binds none), so only its types on the sheet count: PWR1's VIN,
+/// power_in by its entry but typed unspecified, is no evidence (VA a Net), and SNS1's VS, an input by its entry but
+/// typed power_in, is (VS a Rail by its type). A DNP part is in the BOM and binds as assemble binds it: its entry's
+/// roles count (VD a Rail by PWR1's entry), for a part left unfitted is still drawn on the rail.
+#[test]
+fn init_reads_a_part_out_of_the_bom_by_its_types() {
+    let (_dir, library) = rule_library();
+    let circuit = Sheet::new()
+        .part(bound(&library, "U1", "PWR1").out_of_bom())
+        .part(bound(&library, "U3", "SNS1").out_of_bom())
+        .part(bound(&library, "U5", "PWR1").dnp())
+        .net("VA", &["U1.1"])
+        .net("VS", &["U3.1"])
+        .net("VD", &["U5.1"])
+        .net("GND", &["U1.2", "U3.2", "U5.2"])
+        .net("REF", &["U3.3"])
+        .build();
+    assert!(circuit.facts.is_empty(), "{:?}", circuit.facts);
+    let i = init(&circuit, &library, &Fab::Gap);
+    use pcbc_check::init::Statement::{Ground, Net, Rail};
+    assert_eq!(
+        statements(&i),
+        [
+            ("GND".to_string(), Some(Ground)),
+            ("REF".to_string(), Some(Rail)),
+            ("VA".to_string(), Some(Net)),
+            ("VD".to_string(), Some(Rail)),
+            ("VS".to_string(), Some(Rail)),
+        ]
+    );
+    assert_eq!(evidence(&i, "VA"), []);
+    assert_eq!(evidence(&i, "VS"), [("U3.1", "VS", PinRole::PowerIn, By::Type)]);
+    assert_eq!(evidence(&i, "REF"), [("U3.3", "VREF", PinRole::PowerIn, By::Type)]);
+    assert_eq!(evidence(&i, "VD"), [("U5.1", "VIN", PinRole::PowerIn, By::Entry)]);
 }
 
 /// Ground is what ngspice reads as its node 0, recorded with ngspice-47 (`tests/fixtures/ngspice/record.py`):

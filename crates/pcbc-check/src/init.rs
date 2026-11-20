@@ -7,8 +7,9 @@
 //! - **Ground** when ngspice reads its name as node 0: `0`, or `GND` in any case (KiCad's SPICE export writes a net's
 //!   name as it stands, so the name is the node ngspice reads; `/GND` and `AGND` are not ground to it).
 //! - **Rail** when a pin on it is `power_in` or `power_out`: by its entry's `pin_roles` when the entry declares the
-//!   pin's role (the datasheet's word over the symbol's), else by its type in the export. KiCad's export holds no power
-//!   or flag symbol, so neither a power symbol naming the net nor a `PWR_FLAG` on it is evidence (direction §0.9).
+//!   pin's role (the datasheet's word over the symbol's), else by its type in the export. A part out of the BOM binds
+//!   no entry, as assemble binds none, so only its types count. KiCad's export holds no power or flag symbol, so
+//!   neither a power symbol naming the net nor a `PWR_FLAG` on it is evidence (direction §0.9).
 //! - **Net** otherwise, its kind owed.
 //!
 //! A net KiCad names (`Net-(…)`, `unconnected-(…)`) gets no statement: re-annotation renames it. The record holds its
@@ -79,18 +80,25 @@ pub struct Classified {
     pub statement: Option<Statement>,
     /// Every pin on the net that is `power_in` or `power_out`, the rail's evidence (listed for every net).
     pub power_pins: Vec<PowerPin>,
+    /// The BOM parts on the net that bind no entry: their pins were read by their types alone.
+    pub unbound: Vec<String>,
 }
 
 impl Classified {
     /// The classification and its evidence, in words, as `pcbc spec init` prints it.
     pub fn evidence(&self) -> String {
         let pins = || self.power_pins.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+        let by_type = match self.unbound.as_slice() {
+            [] => String::new(),
+            [one] => format!("; {one} binds no entry, so its pins are read by their types on the sheet"),
+            many => format!("; {} bind no entry, so their pins are read by their types on the sheet", many.join(", ")),
+        };
         match self.statement {
             Some(Statement::Ground) => format!("Ground: ngspice reads {} as its node 0", self.net),
-            Some(Statement::Rail) => format!("Rail: {}", pins()),
-            Some(Statement::Net) => "Net, kind owed: no pin on it is power_in or power_out".to_string(),
-            None if self.power_pins.is_empty() => "not stated: KiCad names it; label it to state it".to_string(),
-            None => format!("not stated: KiCad names it; label it to state it (rail evidence: {})", pins()),
+            Some(Statement::Rail) => format!("Rail: {}{by_type}", pins()),
+            Some(Statement::Net) => format!("Net, kind owed: no pin on it is power_in or power_out{by_type}"),
+            None if self.power_pins.is_empty() => format!("not stated: KiCad names it; label it to state it{by_type}"),
+            None => format!("not stated: KiCad names it; label it to state it (rail evidence: {}){by_type}", pins()),
         }
     }
 }
@@ -107,12 +115,25 @@ pub fn is_ground(name: &str) -> bool {
     name == "0" || name.eq_ignore_ascii_case("GND")
 }
 
-/// The pins on each net that are `power_in` or `power_out`, by net name.
-fn power_pins<'c>(circuit: &'c Circuit, library: &Library) -> BTreeMap<&'c str, Vec<PowerPin>> {
-    let mut out: BTreeMap<&str, Vec<PowerPin>> = BTreeMap::new();
+/// What init reads of a net's pins: those `power_in` or `power_out`, and the BOM parts on it that bind no entry.
+#[derive(Default)]
+struct Pins {
+    power: Vec<PowerPin>,
+    unbound: Vec<String>,
+}
+
+/// Each net's pins as init reads them, by net name. A part binds as assemble binds it: one in the BOM to its entry,
+/// one out of it to none.
+fn pins<'c>(circuit: &'c Circuit, library: &Library) -> BTreeMap<&'c str, Pins> {
+    let mut out: BTreeMap<&str, Pins> = BTreeMap::new();
     for part in circuit.parts.values() {
         let entry = if part.in_bom { bind(part, library).ok() } else { None };
+        let unbound = part.in_bom && entry.is_none();
         for pin in &part.pins {
+            let on = out.entry(pin.net.as_str()).or_default();
+            if unbound && on.unbound.last() != Some(&part.reference) {
+                on.unbound.push(part.reference.clone());
+            }
             let declared =
                 entry.and_then(|e| e.pins.iter().find(|p| p.pads.iter().any(|n| n == &pin.number))).and_then(|p| p.role);
             let (role, by) = match declared {
@@ -120,7 +141,7 @@ fn power_pins<'c>(circuit: &'c Circuit, library: &Library) -> BTreeMap<&'c str, 
                 None => (PinRole::of_etype(&pin.etype), By::Type),
             };
             if let Some(role @ (PinRole::PowerIn | PinRole::PowerOut)) = role {
-                out.entry(pin.net.as_str()).or_default().push(PowerPin {
+                on.power.push(PowerPin {
                     pin: format!("{}.{}", part.reference, pin.number),
                     name: pin.name.clone(),
                     role,
@@ -139,12 +160,12 @@ fn quoted(s: &str) -> String {
 /// The first physics file of a circuit: its fab profile, each net the sheet names stated once, and its record
 /// (§32.5). The text holds no number outside the record.
 pub fn init(circuit: &Circuit, library: &Library, fab: &Fab) -> Init {
-    let mut power = power_pins(circuit, library);
+    let mut read = pins(circuit, library);
     let recorded = crate::record::of(circuit);
     let mut nets = Vec::new();
     // The record's nets are every net but KiCad's lone pins: what init classifies, in name order.
     for name in recorded.nets.keys() {
-        let power_pins = power.remove(name.as_str()).unwrap_or_default();
+        let Pins { power: power_pins, unbound } = read.remove(name.as_str()).unwrap_or_default();
         let statement = (NetBy::of(name) == NetBy::Sheet).then(|| {
             if is_ground(name) {
                 Statement::Ground
@@ -154,7 +175,7 @@ pub fn init(circuit: &Circuit, library: &Library, fab: &Fab) -> Init {
                 Statement::Net
             }
         });
-        nets.push(Classified { net: name.clone(), statement, power_pins });
+        nets.push(Classified { net: name.clone(), statement, power_pins, unbound });
     }
     let sheet = circuit.instances.first().map_or("the sheet", |i| i.file.as_str());
     let mut text = format!(

@@ -4,6 +4,7 @@
 
 use pcbc_kicad::circuit::{natural_cmp, Circuit, NetBy};
 use pcbc_model::{Fact, Physics, Record, RecordedPart, Span, Subject};
+use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
@@ -79,6 +80,47 @@ fn list(items: &BTreeSet<&str>) -> String {
     let mut v: Vec<&str> = items.iter().copied().collect();
     v.sort_by(|a, b| natural_cmp(a, b));
     v.join(", ")
+}
+
+/// The record beside the sheet, as check reports it (`pcbc.check/2`'s `circuit.record`, §32.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    /// The record holds the sheet's circuit.
+    Equal,
+    /// The sheet differs from it: a `spec.netlist_changed` or `spec.net_renamed` fact.
+    Changed,
+    /// The physics file states no record: `spec.no_record`.
+    Absent,
+}
+
+impl Status {
+    pub fn word(self) -> &'static str {
+        match self {
+            Status::Equal => "equal",
+            Status::Changed => "changed",
+            Status::Absent => "absent",
+        }
+    }
+}
+
+/// Whether check compares the physics file's record with the sheet: not when the file stopped loading, which is a
+/// prefix of itself and reports only what stopped it, even when its `Netlist()` was read before the stop.
+pub fn compared(physics: &Physics) -> bool {
+    !physics.stopped
+}
+
+/// The record's status among check's facts; None when it was not compared.
+pub fn status(physics: &Physics, facts: &[Fact]) -> Option<Status> {
+    if !compared(physics) {
+        return None;
+    }
+    let drift = facts.iter().any(|f| f.code == "spec.netlist_changed" || f.code == "spec.net_renamed");
+    Some(match &physics.record {
+        None => Status::Absent,
+        Some(_) if drift => Status::Changed,
+        Some(_) => Status::Equal,
+    })
 }
 
 /// The sheet held to the physics file's record: `spec.no_record` when it has none, else one `spec.net_renamed` per

@@ -233,7 +233,7 @@ pub fn check_project(
     library: &pcbc_model::Library,
 ) -> (Design, Report) {
     let mut design = assemble::assemble(circuit, physics, library);
-    if !physics.stopped {
+    if record::compared(physics) {
         design.load_facts.extend(record::compare(physics, circuit));
     }
     let report = run(&design, true);

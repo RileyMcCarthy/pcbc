@@ -2293,8 +2293,9 @@ judgement shared with place (`place::judge_files`); `pcbc judge` (`pcbc.judge/1`
   (`track_angle`) removed every rule of the file, the canary included. Every `.kicad_dru` pcbc writes (place's too) now
   starts with a canary (`pcbc_canary`: an assertion that fails on one footprint, at warning); a report without it is
   `place.rules_dropped`/`route.rules_dropped` and KiCad's judgement counts as not run. **KiCad 10.0.6 has no
-  `track_angle`** (`kat_track_angle_is_no_kicad_10_constraint`), so the bend is pcbc's alone; it has
-  `track_segment_length`, which pcbc writes only if the owner gives a minimum leg (question 3).
+  `track_angle`** written in degrees (`100deg`), so the bend is pcbc's alone (the pinned KiCad 11 nightly reads it:
+  `kat_track_angle_reads_in_degrees`, §32.21); it has `track_segment_length`, which pcbc writes only if the owner
+  gives a minimum leg (question 3).
 - **`via_dangling` needs `(severity error)`**: without the clause KiCad keeps its built-in warning (measured; KAT 4's
   rule carried the clause). The rule writes it.
 - **KiCad's length counts each via's barrel**, top of the upper copper to the bottom of the lower (30 mm of track and two
@@ -3246,7 +3247,7 @@ project's `.gitignore`.
 
 ### 25.10 Two speeds, and the baseline gate
 
-**`--fast` never starts KiCad:**
+**`--fast` never starts KiCad** (§32.8 changes this: fast runs KiCad's netlist export when the circuit's cache misses):
 1. load and compile board.star (5–87 ms on the examples);
 2. `project::read`, then the reader, with the saved fills;
 3. parity: pads, parts, stackup, and board-only parts (the sheet's references are read directly);
@@ -3946,7 +3947,7 @@ Phase 1 is all of verify v1: DECISION items 1–4, and every verdict the six see
 
 | # | Claim | Finding |
 |---|---|---|
-| 1 | §24.10: "KiCad 10.0.6 has no `track_angle`" | **Wrong as stated; settled by `kat_track_angle_reads_without_a_unit`.** KiCad 10.0.6 reads `(constraint track_angle (min 135))` and reports a 90° corner as "min angle 135.000°; actual 90.000°", once from each of the two tracks; with `135deg` it reads no such rule. `kat_track_angle_judges_a_junctions_branches`: where three tracks meet it judges every pair, so a 90° tee branch is a finding and KiCad's rule cannot be the bend rule's second method at a tee. `kat_track_angle_is_no_kicad_10_constraint` (which wrote `100deg`) stays true of the `deg` suffix only. |
+| 1 | §24.10: "KiCad 10.0.6 has no `track_angle`" | **Wrong as stated; settled by `kat_track_angle_reads_without_a_unit`.** KiCad 10.0.6 reads `(constraint track_angle (min 135))` and reports a 90° corner as "min angle 135.000°; actual 90.000°", once from each of the two tracks; with `135deg` it reads no such rule. `kat_track_angle_judges_a_junctions_branches`: where three tracks meet it judges every pair, so a 90° tee branch is a finding and KiCad's rule cannot be the bend rule's second method at a tee. `kat_track_angle_is_no_kicad_10_constraint` (which wrote `100deg`) stays true of the `deg` suffix only; on the pinned KiCad 11 nightly the suffix reads too, and that KAT is `kat_track_angle_reads_in_degrees` (§32.21). |
 | 2 | DECISION: `decompile` "board.rs:509-517" accepts only pcbc's footprints | Confirmed in substance. The function is at `board.rs:513`; the body comparison is the `footprint_sexp` check at about line 639. |
 | 3 | The meeting rule (`topology.rs:248-279`) misses the three real bypasses and reports three false ones | **Not confirmed on the judge itself**, which cannot read these boards: measured on the reader design's port of `end_in`/`meets_at`. The code's behaviour behind it is confirmed: the first end found inside the region sets the direction. |
 | 4 | `pads_of_one_part` clearance 0 (`pcbc-place/src/lib.rs` about 301) | Confirmed (lib.rs:301-306), with its reason text. |
@@ -4159,7 +4160,8 @@ verdicts compile and the judge give today (`pcbc_judge::verdicts::refine`), and 
   candidate marker points and KiCad marks the seeded finding excluded in the project's own run).
 - **`track_angle`** (§25.19 item 1, settled): read without a unit; reported once from each track of a corner; at a
   junction every pair is judged, so the KAT is `kat_track_angle_judges_a_junctions_branches`, not "skips".
-  `pcbc-stage`'s `kat_track_angle_is_no_kicad_10_constraint` stays true of the `deg` suffix only.
+  `pcbc-stage`'s `kat_track_angle_is_no_kicad_10_constraint` stays true of the `deg` suffix only (on 10.0.6; the
+  pinned nightly reads the suffix, §32.21).
 - **`Git::archive`** pipes `git archive` into the system's `tar` (separate processes): the `tar` crate is not in the
   offline registry.
 - **The lock** is `flock(2)` through `libc` (MIT/Apache, already in the lock file): `std::fs::File::lock` is newer than
@@ -4993,7 +4995,8 @@ Their prototypes, scripts and outputs are in `~/pcbc-wt/verify-scratch/physics-d
 measured supports it:
 - The circuit is KiCad's own netlist export of the sheets (direction §0.9), run by `kicad-cli` and cached by the
   content of the files it reads (§32.6): an export takes 0.7–1.1 s on a corpus sheet and 1.6 s on edge-v2, and every
-  command after it reads the cache in under 1 ms on the corpus.
+  command after it reads the cache in 0.2–0.9 ms on a corpus sheet, 1.0–3.1 ms with the project walk every command
+  makes (§32.6.4).
 - Every KiCad call verify makes already runs `kicad-cli` as a separate process (`pcbc_ext::run`, called from
   `pcbc-verify/src/arbiter.rs`). That is how the project's licence rule holds: GPL tools run only as separate processes.
   pcbc running inside KiCad's process would break it.
@@ -5018,7 +5021,7 @@ Nothing below needs it.
 | `<stem>.kicad_pcb` | placement, copper, zones, outline, rule areas | the model | judged (§25.8); read by `verify` only |
 | `<stem>.kicad_pro`, `<stem>.kicad_dru` | nothing: derived rules, net classes, severities | `pcbc compile --write-rules` | read only to report drift |
 | `<project>/.pcbc/verify/` | nothing: records | `pcbc verify` | read back only as a `--baseline` file |
-| `<project>/.pcbc/circuit.net` | nothing: KiCad's export, cached | any command that reads the circuit | read back only while its key is the files' and KiCad's now (§32.6.3) |
+| `<project>/.pcbc/circuit.net` | nothing: KiCad's export, cached | any command that reads the circuit | read back by fast commands only, while its key is the files' and KiCad's now and its digest holds; the arbiter never reads it (§32.6.3, §32.8) |
 
 ```
 <stem>.kicad_sch ─ kicad-cli sch export netlist (cached) ─ circuit::read ─► Circuit (parts and their flags, pins,
@@ -5030,7 +5033,7 @@ components/**/part.star ─ load_library ─► Library (entries, each proven at
   check(Design), compile(Design) ─► facts, verdicts (ratings, circuit needs), Compiled
 <stem>.kicad_pcb ─ pcb::read ─► KicadBoard                                      (verify)
   parity: circuit ↔ board (§32.7) → scene → links::infer → V1–V10              (§25.5–§25.8, unchanged)
-  full: run copy → kicad-cli ERC, DRC with parity and refill → judged again
+  full: run copy → kicad-cli netlist (the arbiter's own circuit), ERC, DRC with parity and refill → judged again
 ```
 
 Only two writes ever touch the physics file: `spec init` (once, when it does not exist) and `spec record` (the record
@@ -5391,7 +5394,9 @@ Init never writes:
 - a per-net pin comment. The pins are in the record, which check compares on every run; a comment would go stale
   silently.
 
-**Measured** with the prototype (`physics-file/proto/spec_init.py`) on the 12 sheets, the evidence re-read per arm:
+**Measured** with the prototype (`physics-file/proto/spec_init.py`) on the 12 sheets, the evidence re-read per arm.
+The two pcbc rows are not measured: they are the prototype's rules applied by hand to the export, which holds no power
+symbol (below); init itself is built and measured at M3.
 
 | Sheets | Ground | Rail (its evidence) | `Net(kind = GAP)` | spec.gap |
 |---|---|---|---|---|
@@ -5526,17 +5531,20 @@ What the pinned KiCad's export holds, measured on its exports of the circuit fix
 - **Nets:** a net only when it has a node; each by KiCad's name, with its net class and its nodes (reference, pin, the
   `pinfunction` as `NAME_NUMBER` or the chosen alternate's name, the pin type, the chosen function's when it has one).
 - **What it drops:**
-  - power and flag symbols (`#…`), as components and as nodes: no power symbol or `PWR_FLAG` is evidence for anything
-    (§32.4);
+  - every symbol whose reference starts `#` (power and flag symbols, and any other so named), as components and as
+    nodes: no power symbol or `PWR_FLAG` is evidence for anything (§32.4);
   - a symbol marked not on board: the part is absent from the circuit (§32.3.2);
   - a no-connect flag, except on a pin alone on its net (`+no_connect` on its node's type) or on a net it names
     `unconnected-(…)` because no label names it: a flag on a pin whose type is `no_connect` is never marked, and one
     on a labelled net of several pins cannot be (TEC's `+3V3`, which ERC reports);
   - the drawing: positions, wires, labels, and which label or power symbol gave a net its name.
-- **What it keeps that no part can have:** an unannotated reference (`R?`) once per symbol, and one (reference,
-  number) on two nets (a shared unit's pin wired apart in two units, `shared_unit_pins`; one number drawn at two points
-  of a unit, `dup_pin_number`, the second net named with `_1`). Two symbols of one reference that are not one part's
-  units are merged into one component with two uuids (`duplicate_reference`).
+- **What it keeps that no part can have:** an unannotated reference (`R?`), as one component per `?` reference on
+  each sheet instance carrying every such symbol's uuid (p2ctl's 119 are 14 components, so 14 `sch.unannotated`); one
+  (reference, number) on two nets (a shared unit's pin wired apart in two units, `shared_unit_pins`; one number drawn
+  at two points of a unit, `dup_pin_number`, the second net named with `_1`). Two symbols of one reference that are
+  not one part's units, or one unit drawn twice, are merged into one component with a uuid each (`duplicate_reference`;
+  `unit_placed_twice`, whose unit A is drawn twice and unit B never, so B's own pin is in no net). The export does not
+  say which unit each uuid draws: every pin of a placed unit is on a net, and no pin of a unit not placed.
 
 #### 32.6.3 Design
 
@@ -5555,7 +5563,9 @@ What the pinned KiCad's export holds, measured on its exports of the circuit fix
     the export marks.
   - A component whose symbol draws no pin is mechanical (a hole, a fiducial).
   - **Facts:** `sch.unannotated` (E) on a reference ending in `?`, which is no part and whose pins are in no net;
-    `sch.duplicate_reference` (E) on a component of more uuids than its symbol has units; `sch.pin_on_two_nets` (E) on
+    `sch.duplicate_reference` (E) on a component of more uuids than the units the export shows placed (a unit with a
+    pin no other unit draws is placed when that pin is on a net; a unit with none counts as placed, since no export can
+    show it); `sch.pin_on_two_nets` (E) on
     each (reference, number) the export puts on two nets (not repeated on a duplicate reference); `kicad.malformed` (E)
     on a node whose pin its library symbol lacks.
 - **`pcbc_ext::circuit::read(&KicadProject, &KicadCli) -> Result<Read { circuit, cached }, Box<Fact>>`**: the export and
@@ -5568,16 +5578,30 @@ What the pinned KiCad's export holds, measured on its exports of the circuit fix
     with the nightly: exported with its `sym-lib-table` and `buck.kicad_sym` beside it, and with the library's EN pin
     renamed, the export differs from one with no library only in its `(libraries)` block
     (`a_project_library_is_no_input_of_the_circuit`). So the export runs without it, and the key leaves it out.
-  - **The cache** is `<project>/.pcbc/circuit.net`: the export as KiCad wrote it, after one line holding its key,
-    written to a file beside it and renamed over it. The key is the sha-256 of the project file's and every sheet's
-    name and sha-256 (`project::read`'s walk, every sheet the export reaches), and of the kicad-cli that ran: its
-    canonical path, size, and modification and status-change times, which any reinstall changes. Asking kicad-cli its
-    version takes 0.30 s, sixty times a hit's budget, so the binary's identity stands for it; the version it reports
-    is the export's own `(tool …)`, carried in the circuit. A change to any byte of those files, or another kicad-cli,
-    is another key, so a stale circuit is never read; a board edit changes no key.
+  - **`pcbc_ext::circuit::export(&KicadCli, &SheetFiles) -> Result<Export { text, said }, Box<Fact>>`** is the one
+    place pcbc asks KiCad for a circuit (`read`'s miss, and the sheet stage until M8); `said` is what KiCad wrote on
+    its output streams. The arbiter's own call 1 (`KicadCli::netlist_in`) runs the same command in its run copy, its
+    answer recorded and replayed with ERC and DRC (§32.8).
+  - **The cache** is `<project>/.pcbc/circuit.net`: one line holding its key and the sha-256 of the rest, then what
+    KiCad said (each line after `; `), then the export as KiCad wrote it; written to a file beside it and renamed over
+    it. The key is the sha-256 of the project file's and every sheet's name and sha-256 (`project::read`'s walk, every
+    sheet the export reaches), and of KiCad's identity: the canonical path, size, and modification and status-change
+    times of the kicad-cli launcher and of Eeschema's kiface beside it (`../PlugIns/_eeschema.kiface` in KiCad's macOS
+    bundle, `../lib/kicad/plugins/_eeschema.kiface` in a Unix prefix), where the joining of pins lives, so an update
+    of either is another key (`a_kiface_replaced_exports_again`). Asking kicad-cli its version takes 0.30–0.38 s, far
+    over a hit's budget, so these identities stand for it; the version it reports is the export's own `(tool …)`,
+    carried in the circuit. A change to any byte of those files, or another KiCad, is another key, so a stale circuit
+    is never read; a board edit changes no key. A cache whose rest is not what its digest says, an export edited by
+    hand, is no cache and is exported again (`a_cache_edited_by_hand_is_exported_again`).
+  - **The cache is the editor's state.** The model editing the project can write it, and a writer who recomputes the
+    digest can make fast commands read any circuit. Fast commands are the model's own loop and trust it; the arbiter
+    never reads it: full verify's circuit is of its own export of the run copy (§32.8), as §32.0 has the arbiter trust
+    no editor state.
   - **Facts:** `sch.no_kicad` (E) when no kicad-cli is found (`PCBC_KICAD_CLI`, else `PATH`): the circuit is KiCad's
     export, so there is none. `sch.export_failed` (E) when the export fails or what it wrote does not read, carrying
-    what KiCad said (its exit status and messages). `ext.unpinned` (W) when the export's KiCad is not
+    what KiCad said (its exit status and messages). `sch.kicad_said` (W) when an export that succeeds says something
+    (`schematic has annotation errors` on a unit drawn twice), carrying it, on the export and on every read of its
+    cache. `ext.unpinned` (W) when the export's KiCad is not
     `pcbc_ext::PINNED_KICAD`. `sch.not_cached` (W) when the cache cannot be written: the circuit is given, and the next
     command exports again.
 - **Test support: `pcbc_kicad::circuit::testkit`**, behind the crate feature `testkit`, which the testing crates turn
@@ -5588,7 +5612,8 @@ What the pinned KiCad's export holds, measured on its exports of the circuit fix
   - The statement is written as KiCad's export would write it and read by `of_export`, so a stated circuit is exactly
     what an exported one is, facts included. A pin no net lists is a net of its own, named as KiCad names a lone pin; a
     pin stated on two nets reads as the export of a shared unit's pin wired apart (`sch.pin_on_two_nets`). A part
-    marked not on board is in no export, so a test leaves it out.
+    marked not on board is in no export, so a test leaves it out. A no-connect flag on a pin a net lists, or on a pin
+    of type `no_connect`, is a mistake in the test (it panics): the export marks neither.
   - It has no geometry. It is how the check, compile, judge and verify tests state a circuit (§32.17), as they state
     one in inline board.star today.
 
@@ -5603,8 +5628,11 @@ sheets copied into a fresh workspace, one miss then 21 hits, under `heavy.py`:
 | c3_usb, 6 arms | 19 / 39 | 660–939 | 0.66–0.89 | 2.3–3.1 |
 | edge-v2 (8 sheet instances, 1.0 MB of sheets) | 313 / 268 | 1,557 | 8.0 (5.9 at load average 3) | 25.9 (18.6 at load average 3) |
 
-Measured at load average 13 (other sessions' runs); the edge-v2 split below at load average 3. The hit's budget, 5 ms,
-holds on the corpus with the walk and without it; on edge-v2 it does not (§32.21, M1b, Open).
+Measured at load average 13 (other sessions' runs); the edge-v2 split below at load average 3. Measured again after
+the M1b check put the digest of the cache's rest in its head line (load average 8.5): buck 0.26–0.40 ms (0.89–1.18
+with the walk), c3_usb 0.68–0.85 ms (2.17–2.39), edge-v2 8.1 ms (21.0), misses 505–640 ms on the corpus and 1,033 ms
+on edge-v2. The hit's budget, 5 ms, holds on the corpus with the walk and without it; on edge-v2 it does not (§32.21,
+M1b, Open).
 
 - A hit's circuit read on edge-v2, split (median of 5): the cache file read 0.1 ms, the S-expression parse 2.6 ms and
   freeing it 1.0 ms, `netlist::read`'s values 0.9 ms, `of_export` 1.1 ms. `project::read` (every sheet parsed for the
@@ -5697,7 +5725,8 @@ symbol binds to the entry by (MPN, footprint name) (§32.3.2).
   `sizing_in_verify`, `Numbers::of`.
 
 **Fast** starts KiCad only for the circuit, and only when its cache misses (§32.6.3): never ERC, DRC or parity. This
-changes §25.10, under which fast never started KiCad. No kicad-cli is `sch.no_kicad` (E) in fast mode too.
+changes §25.10, under which fast never started KiCad. No kicad-cli is `sch.no_kicad` (E) in fast mode too. Fast's
+circuit is the cache's, the editor's state (§32.6.3).
 1. `project::read`; the circuit; the physics file; the parts; assemble, check, compile.
 2. `pcb::read` with the saved fills.
 3. Parity (§32.7).
@@ -5708,8 +5737,9 @@ The budget stays ≤ 200 ms per corpus board on a cache hit, which adds 0.2–0.
 0.7–1.1 s.
 
 **Full** is §25.9 with these changes:
-- the circuit is fast's, from the cache; §25.9.5's call 1 (the netlist) goes, since the circuit already is KiCad's
-  export of the same files;
+- the circuit is the arbiter's own: §25.9.5's call 1, KiCad's netlist export of the run copy, read by `of_export`
+  and never the cache, which the editor can write (§32.6.3); a cached circuit that differs from it changes no verdict
+  (`the_arbiter_judges_its_own_export_not_the_cache`);
 - KiCad's parity is held to fast's through §32.7's map (`verify.parity_differs`);
 - a new tamper kind 8, a net-class directive label on the sheet. Acceptance: no verdict changes; if KiCad applies the
   directive in the run, a drift fact appears.
@@ -6131,7 +6161,7 @@ adds each new code together with its emitter, and removes each retired code with
 | 24 | The Rust emitter's sheets match the h2h names | **Corrected:** `pcbc_sch::emit` writes local labels (`(label "SW")` in the emitted buck), which KiCad names `/SW`. Hence S0's change to global labels. |
 | 25 | `cli.not_yet` covers only `fetch` | It covers `fab`, `build`, `tool`, `fetch` and `migrate-board` (`main.rs:270-274`). |
 | 26 | A `Net` with only a kind is harmless | Today `spec.empty` (W) fires on a requirement with no number (`pcbc-check/src/spec.rs:356`). §32.2.2 exempts a net statement. |
-| 27 | Full mode's `parity.sheet` compares KiCad's netlist with the spec | **No such code:** `codes.rs` has none. Full mode parses KiCad's netlist only to report `ext.failed` (`full.rs:672-674`). `sch.reader_differs` is new. |
+| 27 | Full mode's `parity.sheet` compares KiCad's netlist with the spec | **No such code:** `codes.rs` has none. Full mode parses KiCad's netlist only to report `ext.failed` (`full.rs:672-674`). `sch.reader_differs` was to be new; it is not built (question 13). |
 | 28 | The schematic reader can take a `ProjectFiles` | **No such type.** `ProjectFile` and `KicadProject` are pcbc-ext's (`project.rs:16-34`), and pcbc-ext depends on pcbc-kicad. Hence their move (§32.6.3). |
 | 29 | `project::read` reads a project without a board | **Corrected:** it requires `<stem>.kicad_pcb` (`project.rs:173-188`). The board becomes optional (§32.6.3). |
 | 30 | A new guard `every_code_is_emitted` is needed | **Exists:** `every_emitted_code_is_explained` asserts both ways (`codes.rs`, test body). |
@@ -6169,21 +6199,25 @@ new path in the stage named below. Its board.star original goes in M8's deletion
     KiCad reads them), `a_pins_name_is_its_library_symbols_and_its_function_the_chosen_one`,
     `each_sheet_instance_is_kicads` (one sub-sheet placed twice), `a_shared_pin_wired_apart_is_on_two_nets`,
     `one_number_drawn_at_two_points_is_on_two_nets`, `two_symbols_of_one_reference_are_refused`,
-    `an_unannotated_reference_is_refused`, `a_no_connect_flag_marks_its_net`, `the_corpus_circuits_are_kicads` (the 12),
-    and `kicads_netlist_reads_every_component_libpart_node_and_net` (`netlist::read` on every recording, KiCad 10.0.6's
-    two parser fixtures among them).
+    `a_unit_drawn_twice_is_refused`, `an_unannotated_reference_is_refused`, `a_no_connect_flag_marks_its_net`,
+    `the_corpus_circuits_are_kicads` (the 12), `each_uuid_path_is_its_footprints_path` (the 8 boards KiCad's update
+    wrote), and `kicads_netlist_reads_every_component_libpart_node_and_net` (`netlist::read` on every recording,
+    KiCad 10.0.6's two parser fixtures among them).
   - pcbc-kicad's unit tests: `a_netlist_reads_its_sheets_components_libparts_and_nets`,
-    `text_that_is_no_netlist_is_refused`, `kicads_own_names_are_known_by_their_form`, `pin_numbers_sort_naturally`. -
-    The testkit: `a_stated_circuit_reads_as_its_parts_and_nets`,
+    `text_that_is_no_netlist_is_refused`, `kicads_own_names_are_known_by_their_form`, `pin_numbers_sort_naturally`.
+  - The testkit: `a_stated_circuit_reads_as_its_parts_and_nets`,
     `a_pin_stated_on_two_nets_reads_as_kicads_export_of_it`, `a_flag_on_a_wired_pin_is_a_mistake_in_the_test`,
-    `a_pin_no_part_has_is_a_mistake_in_the_test`.
+    `a_flag_on_a_no_connect_pin_is_a_mistake_in_the_test`, `a_pin_no_part_has_is_a_mistake_in_the_test`.
   - pcbc-ext, with a stand-in kicad-cli (a script that writes a recorded export and counts its calls):
     `a_change_to_any_file_the_export_reads_exports_again` (the cache: a byte added to the root sheet, the sub-sheet or
     the project file exports again, another kicad-cli exports again, a board added or edited does not),
-    `an_export_that_fails_is_a_fact_with_kicads_message`, `an_export_by_another_kicad_is_unpinned`,
-    `a_circuit_that_cannot_be_cached_is_said_so`, `the_recordings_are_the_pinned_kicads`, `no_kicad_is_an_error`.
+    `a_kiface_replaced_exports_again`, `a_cache_edited_by_hand_is_exported_again`,
+    `what_kicad_says_on_a_good_export_is_a_fact`, `an_export_that_fails_is_a_fact_with_kicads_message`,
+    `an_export_by_another_kicad_is_unpinned`, `a_circuit_that_cannot_be_cached_is_said_so`,
+    `the_recordings_are_the_pinned_kicads`, `no_kicad_is_an_error`.
   - The slow tier, on the pinned kicad-cli: `the_recordings_are_kicads_exports_today` (every fixture and corpus
-    project exported live equals its recording) and `a_project_library_is_no_input_of_the_circuit`.
+    project exported live equals its recording, and says what `record.py` heard) and
+    `a_project_library_is_no_input_of_the_circuit`.
 - **M2, pcbc-lang:**
   - `gap_is_accepted_only_in_required_fields`, `gap_has_no_operations`.
   - `the_physics_table_has_no_circuit_schematic_or_layout_role`, `a_board_statement_is_unknown_in_a_physics_file`.
@@ -6225,8 +6259,9 @@ new path in the stage named below. Its board.star original goes in M8's deletion
   - The corpus: `c3_usb_example_record_equals_h2h_record`, `buck_gate_record_differs_from_h2h_by_r_en_bot`,
     `c3_gate_requirements_resolve_on_both_j1_lands`, `the_gate_physics_holds_no_error_of_its_own`,
     `gate_physics_reproduces_the_corpus_expected_verdicts` (the 8 global-label boards).
-  - The process: `requirement_ids_map_from_board_star`,
-    `a_verify1_baseline_is_refused`, `every_open_item_with_a_limit_names_its_source`,
+  - The process: `requirement_ids_map_from_board_star`, `the_arbiter_judges_its_own_export_not_the_cache` (a cache
+    edited with its digest recomputed changes no full verdict), `a_verify1_baseline_is_refused`,
+    `every_open_item_with_a_limit_names_its_source`,
     `a_requirement_gone_with_its_subject_is_a_regression`, `a_renamed_net_keeps_its_requirement_ids`.
   - The slow tier: tamper kind 8 on 12 boards.
 - **M5, pcbc-compile (the needs).** Each KAT gives its expected facts. They hold for any EN or high-input threshold
@@ -6653,7 +6688,7 @@ on any outside the four classes; it found none outside them.
 | Projects | Parts / nets | Differences | Class |
 |---|---|---|---|
 | the 12 corpus sheets, ds2-pcbc | 12 or 19 or 28 / 7 or 39 or 25 | 0 | |
-| ds2-kicad, edge-v2, stepperservo | 32 / 25, 313 / 268, 133 / 83 | 32, 313, 133 | `description`: the export gives every component KiCad's mandatory `Description`, empty, where these sheets (older than KiCad 8's format) have none |
+| ds2-kicad, edge-v2, stepperservo | 32 / 25, 313 / 268, 133 / 83 | 32, 313, 133 | `description`: the export gives every component KiCad's mandatory `Description`, empty, where the placed symbol carries none: ds2-kicad's and stepperservo's sheets are older than KiCad 8's format (20230121, 20211123), and edge-v2's, KiCad 9's (20250114), were written without one |
 | edge-v1, stepperservo | 168 / 243, 133 / 83 | 8, 3 | `lib_name`: the export names a symbol the sheet holds under its own name so (`NSI50010YT1G_1`, `Conn_01x04_1`); the reader gave its `lib_id`. Nothing binds by it (§32.3.2). |
 | edge-v1, edge-v2 | | 2, 2 | `nc_type_pin`: a flag on a connector's pin of type `no_connect` (`NC@1`, `NC@2`), which the export never marks. Such a pin may float by its type (§32.3.4). |
 | TEC | 108 / 105 | 4 | `flag_on_labelled_net`: a flag on A1's three stacked `3V3` pins, on `+3V3` with 11 pins, which the export cannot mark. KiCad's ERC reports a flag on a connected pin; `pin.unbound` reads only a pin alone on its net, so no verdict changes. |
@@ -6701,21 +6736,74 @@ Decided: each class is KiCad's view (§32.6.2), not a fault of either, and the c
   (scale …))` in place of `(at …)` (`kicad.unmapped` on `footprint/transform`); on 10 of them `kicad.unmapped` warnings
   on the stackup's `dielectric_model` and `spec_frequency`; and `kicad.version` (W). Not fixed in this stage. Until it
   is, full verify cannot read the refilled board the nightly saves, and the fast tier's recorded runs
-  (`pcbc-verify/tests/recorded/`, KiCad 10.0.6's) cannot be recorded again with the pinned KiCad: they stay 10.0.6's,
-  and the slow tier that compares them with a live run fails on the nightly as it must: on buck kicad-r1 the
+  (`pcbc-verify/tests/recorded/`, KiCad 10.0.6's) cannot be recorded again with the pinned KiCad: recorded now, each
+  would hold a board pcbc reads as no footprint. They stay 10.0.6's, and the two slow tests that read the nightly's
+  saved board fail on it as they must: `full_verify_on_the_corpus_matches_its_recording` (on buck kicad-r1 the
   nightly's DRC gives 37 `silk_over_copper` errors to 10.0.6's 20, its ERC an `unannotated` error 10.0.6 did not give,
-  and its netlist and refilled board other bytes (`full_verify_on_the_corpus_matches_its_recording`).
+  and its netlist and refilled board other bytes) and `kat_save_board_changes_only_fills` (the saved board reads as
+  no footprint).
 - **The edge-v2 hit misses 5 ms.** Its circuit read takes 5.9 ms, mostly the S-expression parse of a 594 kB export,
   and the walk every command makes (`project::read`, which parses each sheet for the sub-sheets it names) 12.7 ms more.
   A hit could skip the walk: if the cache listed the sheets its export reached, hashing those files would decide a hit
   without parsing one, since a sheet whose bytes are unchanged names the same sub-sheets. Not built.
-- **The slow tiers on the nightly.** Run here: pcbc-stage's `kat` (9), `sheet_kicad`, `place_kicad`, `pairs` and `route`,
-  pcbc-sch's `emitted_sheet_names_nets_without_a_sheet_path` and pcbc-cli's `sch`. All pass but one:
-  `kat_track_angle_is_no_kicad_10_constraint`. KiCad 11 has a `track_angle` constraint: the nightly reads the probe
-  rule and reports "Track angle (rule 'ang' min angle 100.000°; actual 45.000°)", where 10.0.6 dropped the file. So
-  the bend pcbc judges itself because KiCad could not (§24.5) is a rule KiCad 11 can check; that KAT moves at M4
-  (§32.17) and is to be decided there, with the owner. pcbc-verify's other slow tests and `mutations` were not run:
-  each runs full verify, which reads the nightly's refilled board (above).
+- **The slow tiers on the nightly** (run at the M1b check's fix, below). Green: pcbc-ext's `circuit` (2), pcbc-stage's
+  `kat` (9) and `route` (2), pcbc-sch's `sheet` (4), pcbc-cli's `sch`, pcbc-verify's `mutations` (2) and 9 of its 11
+  `slow`. Red, each red at `a17ff61` too, and none of the circuit's:
+  - pcbc-verify's two that read the nightly's saved board (above);
+  - pcbc-stage's `sheet_kicad` (2 of 4): the nightly's ERC reports `Item not annotated: C_BOOT?` on the buck example
+    sheet, whose references end in no number, as it does on every corpus sheet (the check, below);
+  - pcbc-stage's `place_kicad` (1 of 2) and `pairs`: the nightly's DRC parity names the USB-C land's unwired pins'
+    nets `unconnected-(<uuid>-PadA8)` and finds the placed board's pads without them (`place.parity`).
+  The sheet and place stages go at M8 (§32.14); their KATs are not moved to the nightly. KiCad 11 also judges a
+  `track_angle` written in degrees, which 10.0.6 dropped with its file; `kat_track_angle_reads_in_degrees` and
+  `kat_track_angle_reads_without_a_unit` now state the nightly's answer. So the bend pcbc judges itself because KiCad
+  could not (§24.5) is a rule KiCad 11 can check; whether it becomes a second method is decided at M4 (§32.17), with
+  the owner.
+
+**The independent check of M1b, and what each finding became** (2026-11-19, on `a17ff61`). Each finding was
+reproduced first; each fix's test fails on `a17ff61` and passes after.
+- **The cache was trusted without checking its content** (major). An export edited in `circuit.net` with its key line
+  kept was read as a hit, and §32.8 had full verify take the cached circuit. Now the head line holds the sha-256 of
+  the rest, so an edited cache is exported again (`a_cache_edited_by_hand_is_exported_again`), and the arbiter never
+  reads the cache: full verify's circuit is its own call 1 (§32.6.3, §32.8, §32.1). A writer who recomputes the digest
+  can still feed fast commands a circuit; fast is the model's own loop, and the verdict the gate trusts is full's.
+- **The slow tier was red on the pinned KiCad** (major). The two `track_angle` KATs now state the nightly's answer: it
+  reads the `deg` suffix (`kat_track_angle_reads_in_degrees` in pcbc-stage, `kat_track_angle_reads_without_a_unit` in
+  pcbc-verify, which the check had not run and which was red too). Open: the recordings full verify replays, and the
+  two slow tests that read the nightly's saved board, wait for `pcb::read` to read KiCad 11's boards, which this
+  stage does not touch (Open, above). Running every slow tier also found pcbc-stage's sheet and place KATs red on the
+  nightly, at `a17ff61` as now, though M1b's report said they passed (Open, above).
+- **The testkit flagged a pin of type `no_connect`** (minor), which no export does. A flag on such a pin is now a
+  mistake in the test (`a_flag_on_a_no_connect_pin_is_a_mistake_in_the_test`), and the stated circuit flags a passive
+  pin instead.
+- **A unit drawn twice escaped `sch.duplicate_reference`** (minor) when the uuids still fit the unit count (unit A
+  twice, B never). The export does not say which unit a uuid draws, but every pin of a placed unit is on a net and
+  none of a unit not placed, so a unit is shown placed by a pin only it draws; a component of more uuids than that
+  is refused (§32.6.3). Fixture `unit_placed_twice`, test `a_unit_drawn_twice_is_refused`.
+- **What KiCad said on an export that succeeded was dropped** (minor). It is `sch.kicad_said` (W) now, kept in the
+  cache so every read reports it (`what_kicad_says_on_a_good_export_is_a_fact`). Recording every fixture showed the
+  nightly says `Warning: schematic has annotation errors, …` on all 12 corpus sheets, and its ERC names one reference
+  of each that ends in no number (`C_BOOT?` on buck, `C_3V3_HF?` on c3_usb). So every corpus
+  circuit carries that warning on the pinned KiCad; `the_recordings_are_kicads_exports_today` holds each sheet to what
+  `record.py` heard.
+- **The key stood for KiCad by the launcher alone** (minor), while the joining of pins lives in Eeschema's kiface. The
+  key now holds the kiface's identity too (`a_kiface_replaced_exports_again`).
+- **Statements that were wrong** (minor): the `description` class's reason (edge-v2's sheets are KiCad 9's, written
+  without the field: the table above); an unannotated reference is one component per `?` reference on each sheet
+  instance, not one per symbol (§32.6.2, `netlist.rs`); §32.0's "under 1 ms" is 0.2–0.9 ms, 1.0–3.1 ms with the walk;
+  §32.4's pcbc rows are applied by hand, not measured.
+- **Two places ran the export** (minor). `KicadCli::sch_netlist` is gone; `circuit::export` is the one place pcbc asks
+  KiCad for a circuit, the sheet stage's netlist included. The arbiter's call 1 (`netlist_in`) stays its own, recorded
+  with ERC and DRC. `Netlist::nodes_by_name` no longer filters `#` references: none of the nightly's 55 exports of
+  the M1 sheets (flat_probe's `#X1` among them) holds one.
+- **The comparison never compared `uuid_path`, `loc` or the net class** (minor). `uuid_path` is now held to KiCad's
+  own boards rather than to the deleted reader: on the 8 corpus boards KiCad's update wrote, every footprint's path
+  is its part's and every part has one (`each_uuid_path_is_its_footprints_path`; the pcbc arms' boards name no path).
+  The rule for a symbol of several units (the first uuid) has no board to be held to: no kicad-cli command writes a
+  board from a sheet, and none of the 18 projects places such a symbol. The reader had no net class, and `loc` is
+  the export's sheet file and first uuid, which the uuid_path test covers.
+- **§25.10 and §32.B item 8** still described fast never starting KiCad and `sch.reader_differs`; both now point at
+  what replaced them.
 
 ### 32.A The worked physics files
 
@@ -7079,8 +7167,9 @@ minors are fixed except where noted. Each line names the finding, then what it b
    geometry, and real sheets already cover the reader.
 3. *Net-naming rule 6.* `-Pad` names now rank last, TEC is added, and `kat_repeated_pin_name` is added (M1; the reader
    and its rules went at M1b, §32.21).
-   The optional narrowing of `sch.reader_differs` to user names is not taken: fast parity compares board pads by name,
-   and boards carry KiCad's auto names, so the reader must name them as KiCad does.
+   The optional narrowing of `sch.reader_differs` to user names was not taken: fast parity compares board pads by name,
+   and boards carry KiCad's auto names, so the reader had to name them as KiCad does. Both went at M1b: the circuit is
+   KiCad's export, which names every net as KiCad does, and there is no cross-check (question 13).
 4. *`net.unstated` against `spec.auto_net`.* Option (a): an unlabelled net is stated by nobody and has
    `NetKind::Unlabelled`, and the record holds its pins (§32.2.3, question 4).
 5. *`ProjectFiles`.* `ProjectFile` and `KicadProject` move into pcbc-kicad (§32.6.3).

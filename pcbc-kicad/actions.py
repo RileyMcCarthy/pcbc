@@ -8,7 +8,7 @@ workaround: an empty project for the classes, a project of another name for the 
 changes only this file."""
 import time
 
-from google.protobuf import json_format
+from google.protobuf import descriptor_pool, json_format, message_factory
 
 from kiapi.client import PB
 
@@ -23,6 +23,8 @@ _board_tasks = PB["board.board_tasks_pb2"]
 _rules = PB["board.board_rules_pb2"]
 _board_types = PB["board.board_types_pb2"]
 _settings = PB["common.types.project_settings_pb2"]
+_enums = PB["common.types.enums_pb2"]
+_sch = PB["schematic.schematic_commands_pb2"]
 
 # How often the DRC task's status is asked, and how long the plugin waits for the task: owner preferences (§37.3),
 # headroom over the task §34.15 measured, done at the first poll in 0.04-0.07 s on buck.
@@ -32,6 +34,32 @@ TASK_LIMIT_S = 300
 
 def as_dict(message):
     return json_format.MessageToDict(message, preserving_proto_field_name=True)
+
+
+def _items(anys):
+    """Items packed as `Any`, each as `{type, item}`: its message name (`Track`, `Pad`, `SchematicSymbolInstance` …) and
+    its JSON."""
+    out = []
+    for a in anys:
+        name = a.type_url.split("/")[-1]
+        m = message_factory.GetMessageClass(descriptor_pool.Default().FindMessageTypeByName(name))()
+        a.Unpack(m)
+        out.append({"type": name.rsplit(".", 1)[-1], "item": as_dict(m)})
+    return out
+
+
+def document(kind, board_filename=None, sheet_path=None, project=None):
+    """A DocumentSpecifier: the board by its file name, or the schematic of `project` (a document's project as
+    `GetOpenDocuments` gives it, which the schematic's calls require), at one sheet when `sheet_path` (KIID values)
+    names one."""
+    if kind == "pcb":
+        return _types.DocumentSpecifier(type=_types.DOCTYPE_PCB, board_filename=board_filename)
+    doc = _types.DocumentSpecifier(type=_types.DOCTYPE_SCHEMATIC)
+    if project is not None:
+        json_format.ParseDict(project, doc.project)
+    if sheet_path is not None:
+        doc.sheet_path.path.extend(_types.KIID(value=v) for v in sheet_path)
+    return doc
 
 
 def _board_doc(board_filename, project=None):
@@ -60,9 +88,45 @@ def board_text(client, board_filename):
     return client.call(_editor.SaveDocumentToString(document=_board_doc(board_filename))).contents
 
 
-def modified(client, board_filename):
-    state = client.call(_editor.GetDocumentModifiedState(document=_board_doc(board_filename))).state
+def modified(client, board_filename=None, doc=None):
+    """`GetDocumentModifiedState` of the board (or of `doc`): its state's name."""
+    doc = doc if doc is not None else _board_doc(board_filename)
+    state = client.call(_editor.GetDocumentModifiedState(document=doc)).state
     return _editor.DocumentModifiedState.Name(state)
+
+
+def selection(client, doc):
+    """`GetSelection` in the editor `doc` names: each selected item as `{type, item}` (§34.3.2; not in pick order,
+    §34.1)."""
+    return _items(client.call(_editor.GetSelection(header=_types.ItemHeader(document=doc))).items)
+
+
+def items_by_id(client, doc, kiids):
+    """`GetItemsById`: each item as `{type, item}`."""
+    r = client.call(_editor.GetItemsById(header=_types.ItemHeader(document=doc), items=[_types.KIID(value=k) for k in kiids]))
+    return _items(r.items)
+
+
+def items(client, doc, kinds):
+    """`GetItems` of the given `KiCadObjectType` names (`KOT_PCB_PAD` …): each as `{type, item}`."""
+    r = client.call(_editor.GetItems(header=_types.ItemHeader(document=doc), types=[_enums.KiCadObjectType.Value(k) for k in kinds]))
+    return _items(r.items)
+
+
+def items_by_net(client, board_filename, nets):
+    """`GetItemsByNet`: the copper (pads, vias, tracks, zones) of the named nets, each as `{type, item}`."""
+    r = client.call(_board.GetItemsByNet(header=_types.ItemHeader(document=_board_doc(board_filename)), nets=[_board_types.Net(name=n) for n in nets]))
+    return _items(r.items)
+
+
+def schematic_netlist(client, doc):
+    """`GetSchematicNetlist`: KiCad's own nets of the open schematic, each with its items' KIIDs by sheet path."""
+    return as_dict(client.call(_sch.GetSchematicNetlist(document=doc)))
+
+
+def schematic_hierarchy(client, doc):
+    """`GetSchematicHierarchy`: the schematic's sheets, each with its path."""
+    return as_dict(client.call(_sch.GetSchematicHierarchy(document=doc)))
 
 
 def run_drc(client, board_filename):
@@ -142,12 +206,14 @@ def merge_patterns(client, project, patterns):
     client.call(_project.SetNetClassAssignments(project=_assignments_project(project), merge_mode=_types.MMM_MERGE, pattern_assignments=msgs))
 
 
-def focus(client, board_filename, uuids):
-    """`FocusOnItems` on the board: no commit, no undo step, no modified flag (§34.1)."""
-    client.call(_editor.FocusOnItems(document=_board_doc(board_filename), items=[_types.KIID(value=u) for u in uuids]))
+def focus(client, doc, uuids):
+    """`FocusOnItems` in the editor `doc` names (a schematic's items all on the sheet it names): no commit, no undo
+    step, no modified flag (§34.1)."""
+    client.call(_editor.FocusOnItems(document=doc, items=[_types.KIID(value=u) for u in uuids]))
 
 
 def highlight(client, nets):
+    """`HighlightNets`: the named nets highlighted in both editors."""
     client.call(_probe.HighlightNets(net_name=list(nets)))
 
 

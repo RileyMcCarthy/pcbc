@@ -1,14 +1,16 @@
-# pcbc-kicad: the owner's checklist (stage P1, GUI items)
+# pcbc-kicad: the owner's checklist (stages P1 and P2, GUI items)
 
-These steps need KiCad's GUI, which no test starts. They are §34.11.1 row P1 items 7-12 and the live-probe items
-§34.15 left open (§34.14 "The API in the GUI"). Everything `kicad-cli api-server` can serve is automated in
-`tests/test_live.py` (items 2, 3, 5 and 6, and the headless halves of 9 and 10); its results are in
-docs/rust-architecture.md §37.
+These steps need KiCad's GUI, which no test starts. They are §34.11.1 row P1 items 7-12, the live-probe items §34.15
+left open (§34.14 "The API in the GUI"), and row P2's items or halves of items only the GUI can show (steps 15-27).
+Everything `kicad-cli api-server` can serve is automated in `tests/test_live.py` (P1: items 2, 3, 5 and 6, and the
+headless halves of 9 and 10) and `tests/test_live_window.py` (P2: items 3, 5, 6, 7, 8 and 10, and the headless halves
+of 2, 4, 9, 11 and 13); the window's own logic with no KiCad is in `tests/test_window.py` (items 11, 12 and 14's stored
+half) and `tests/test_shim.py`. Their results are in docs/rust-architecture.md §37.
 
 Write each result in the **Record** line of its step (or beside this file, in `CHECKLIST.results.md`), with the date.
 Work only on the scratch copies of step 0.4. Nothing here touches your own projects.
 
-Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-build/p1/owner`, `VENV` is
+Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-build/p2/owner`, `VENV` is
 `~/pcbc-wt/verify-scratch/plugin-env/venv`.
 
 ## 0. Set up (once)
@@ -27,15 +29,18 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
    `~/Library/Caches/kicad/10.99/python-environments/org.pcbc.physics/` now exists, and the output of
    `~/Library/Caches/kicad/10.99/python-environments/org.pcbc.physics/bin/python -c "import wx, google.protobuf, pynng; print(wx.version(), google.protobuf.__version__, pynng.__version__)"`;
    (c) roughly how long it took.
-4. **The checklist projects.** I made them (a copy of buck kicad-r1 and a copy of your MaD_Edge, each with a physics
-   file and one DRC exclusion seeded in its `.kicad_pro`) at `OWNER/buck` and `OWNER/MaD_Edge`. To make them again:
+4. **The checklist projects.** `OWNER/buck` and `OWNER/MaD_Edge` (P1's: a copy of buck kicad-r1 and a copy of your
+   MaD_Edge, each with a physics file and one DRC exclusion seeded in its `.kicad_pro`), and `OWNER/flat/buck` (P2's: buck
+   kicad-r1 with appendix A.2 as its physics file, every field of which the window can write). To make them again:
    remove `OWNER`, then in `RUST/pcbc-kicad`:
    `~/pcbc-wt/bin/heavy.py env PCBC_LIVE=1 VENV/bin/python tests/prepare.py OWNER`.
 5. **The buttons.** Open `OWNER/buck/buck.kicad_pro` in KiCad, then its PCB editor.
-   **Record:** whether three buttons (V, F and S tiles) show at the right end of the top toolbar, and whether Tools >
-   External Plugins lists Verify physics, Full check and Sync rules. Press **Verify physics** once: if the plugin
-   cannot find pcbc it asks you to locate it; pick the binary of step 0.1. **Record:** whether macOS asked if KiCad may
-   control System Events, and whether the findings window came to the front.
+   **Record:** whether four buttons (P, V, F and S tiles) show at the right end of the PCB editor's top toolbar, and
+   one (P) at the right end of the schematic editor's, and whether Tools > External Plugins lists Physics window,
+   Verify physics, Full check and Sync rules in the PCB editor and Physics window in the schematic editor. Press
+   **Verify physics** once: if the plugin cannot find pcbc, the physics window opens with "no pcbc binary at …: Locate
+   pcbc"; press **Locate pcbc** and pick the binary of step 0.1. **Record:** whether macOS asked if KiCad may control
+   System Events, and whether the physics window came to the front with its Findings tab showing.
 
 ## Items of §34.11.1 row P1
 
@@ -44,8 +49,8 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
       Net Classes (`Power`, `Default` and the 23 patterns), Constraints, and Violation Severity. Close it with Cancel.
    2. Press **Sync rules**. A window "pcbc: Sync rules" lists the changes. **Record:** that it appeared before anything
       changed, and its text (copy it).
-   3. Press **Cancel**. Open Board Setup: **Record** that nothing changed (the findings window says "the live changes
-      were not applied").
+   3. Press **Cancel**. Open Board Setup: **Record** that nothing changed (the physics window's Findings tab says "the
+      live changes were not applied").
    4. Press **Sync rules** again, then **Apply**. Open Board Setup. **Record:** each listed change is there (the
       minimums and severities named; on buck, the `pcbc:5V`, `pcbc:SW` and `pcbc:VIN` classes and their `^5V$`,
       `^SW$`, `^VIN$` patterns), and every value of step 1 not listed is unchanged, `Power`, `Default`, all 23
@@ -111,6 +116,80 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
        `VENV/bin/python RUST/pcbc-kicad/tests/gui_steps.py OWNER exclusions`. **Record:** whether the pushed exclusion
        survives the dialog's DRC (headless, the API's DRC task dropped it, §34.1), and whether the seeded one does.
     3. Close the project without saving.
+
+## Items of §34.11.1 row P2: the physics window
+
+Work on `OWNER/flat/buck` unless a step says otherwise. Open `OWNER/flat/buck/buck.kicad_pro`, then both its PCB editor and its
+schematic editor. The window's status line gives the closure's first 12 digits; the log of every press is
+`$TMPDIR/pcbc-kicad/<action>-<editor>.log`.
+
+15. **The window opens from an action, at the front, with the keyboard.** (Item 1.) With nothing selected, press the
+    PCB editor's **Physics window** (P tile).
+    **Record:** the time from the press to the window; whether it came to the front of KiCad; whether typing goes
+    into it at once (click a field row, press Return: the Set dialog should open and take typing); whether a System
+    Events prompt appeared (step 0.5 may have answered it already). Its scope line should read "Scope: the whole
+    physics file (nothing selected)" and its rows should start with Board, Ground(GND), Rail(VIN), Rail(5V).
+16. **What schematic GetSelection returns, and the schematic scope.** (Item 2.) In the schematic editor:
+    1. Select U1's SW pin alone (click the pin's end), press the schematic's **Physics window**.
+       **Record:** the scope line (expected "nets SW"), and run `VENV/bin/python RUST/pcbc-kicad/tests/gui_steps.py OWNER selection sch`
+       with the same selection: it prints each selected item's type. **Record** the types for: a pin, a symbol, a global
+       label, a wire, a junction, a box selection over all of them.
+    2. Close `flat/buck`; open `OWNER/MaD_Edge/MaD_Edge.kicad_pro` and its schematic editor. Enter sheet MaD_Edge_Sheet2,
+       select the local label IFG_INT, press **Physics window**. **Record:** the scope (expected
+       "nets /MaD_Edge_Sheet2/IFG_INT"; headless, KiCad's netlist gave that name). Select the label FG_RX: expected
+       net P2 (another driver outranks the label), not FG_RX. Select a bare wire: **Record** its net.
+    3. Still on Sheet2, add a local label "P2_UNSAVED" on a free wire end (do not save), select it, press
+       **Physics window**. **Record:** the banner (expected "unsaved schematic change: /MaD_Edge_Sheet2/P2_UNSAVED not in
+       the saved sheet"; headless, a local label added to buck's root sheet took KiCad's name `/P2_UNSAVED`). Close
+       MaD_Edge without saving.
+17. **Selecting SW's copper.** (Item 3.) Back on `OWNER/flat/buck` in the PCB editor, press **Verify physics** (the
+    window's verdicts become live). Select one SW track and the SW via (shift-click), press **Physics window**.
+    **Record:** the rows (expected Net(SW), Path(SW:U1.SW>L1.1), Under(U1)) and their verdict column (expected
+    "(live fast)").
+18. **Pick in order.** (Item 4.) Press **Pick in order** in the window. In the PCB editor click, one at a time, pad 2
+    of J_IN, pad 2 of C_IN2, pad 1 of U1 (each click selecting that pad alone). Press **Pick in order** again.
+    **Record:** the scope line (expected "pads J_IN:2, C_IN2:2, U1:1", in that order) and whether polling while you
+    clicked was smooth.
+19. **Adding a Path from those pads.** (Item 5.) Press **Add…**. The first offer should be
+    `Path(GND, J_IN:2, C_IN2:2, U1:1)`. Type `amps = 1` in the fields box and a source, press **Add**.
+    **Record:** the status line (`wrote buck.physics.star:N`), the new last line of `OWNER/flat/buck/buck.physics.star`
+    (expected `Path("GND", "J_IN.2", "C_IN2.2", "U1.GND", amps = 1, source = "…")`), and that the new row shows
+    `temp_rise_c` as owed. Headless the same add gave `pcbc check` exactly one new fact, `path.no_temp_rise`.
+20. **A box and a footprint.** (Item 6.) Drag a box over a 5V track and C_OUT1's two pads, press **Physics
+    window**: expected scope "nets 5V, GND; pads C_OUT1:1, C_OUT1:2" (a box over a footprint's pads and its body
+    selects the footprint, §34.3.2; if so, record that instead). Select L1's footprint alone: expected "nets 5V, SW;
+    parts L1". **Record** both scope lines.
+21. **A model edit shows within a second.** (Item 7.) With the window open on the whole file, in Terminal append a
+    comment to `OWNER/flat/buck/buck.physics.star`, then to `OWNER/flat/buck/h2h_2026_11.star`.
+    **Record:** whether the window redraws within about a second each time (the status line's closure changes), and
+    that the banner "KiCad's rules are stale: Sync rules" appears (item 10's second half). Headless, the window polls
+    every 0.25 s and read and drew a change in 0.11 s.
+22. **A stale write is refused.** (Item 8.) Select Net(SW)'s `volts` row, press **Set…**, type `13` and a source,
+    but before pressing **Set** append a comment to `buck.physics.star` in Terminal. Press **Set**.
+    **Record:** the message (expected `edit.conflict`) and that the rows were read again.
+23. **Jumps.** (Item 9.) Select the row Path(SW:U1.SW>L1.1), press **Jump** with the scope taken from the PCB editor:
+    **Record** whether the PCB editor zooms to U1 pad 2 and L1 pad 1 and highlights SW. Press the schematic's
+    **Physics window** (nothing selected), select the same row, press **Jump**: **Record** whether the schematic zooms
+    to U1's SW pin. In the Findings tab (after Verify physics) select a pcbc row with a place and press **Jump**.
+    Headless every jump's items were found and `FocusOnItems` refused only because there is no GUI.
+24. **A window write reaches KiCad's DRC.** (Item 10.) Set Net(SW)'s `volts` to 13 with a source. Within 2 s,
+    `OWNER/flat/buck/buck.kicad_dru`'s canary line should carry the closure's 12 digits the status line shows.
+    **Record:** that, and Inspect > Design Rules Checker > Run DRC: the canary message names the new physics hash.
+    Then set it back to 12 with its old source (the Set dialog shows it).
+25. **A second press raises the window and applies its scope.** (Item 11.) With the window behind KiCad, select SW's
+    copper and press **Physics window** again. **Record:** whether no second window opened, the window came to the
+    front, and its scope became SW's within about a second.
+26. **Both editors.** (Item 13.) Select L1 in the schematic editor and U1 in the PCB editor. Press the schematic's
+    **Physics window**: **Record** the scope (expected "parts L1"); press the PCB editor's: expected "nets …; parts U1".
+27. **Locate pcbc after a restart; the window after the project closes.** (Items 14, 15.)
+    1. If step 0.5 found pcbc without asking, rename `~/.cargo/bin/pcbc` aside for this step (or skip it). Press
+       **Physics window**: the banner "no pcbc binary at …: Locate pcbc" shows; locate the binary. Quit KiCad, start it,
+       open `OWNER/flat/buck`, press **Physics window**. **Record:** that it opened its rows with no question (the path is
+       in `pcbc.json` under KiCad's plugin settings). Put the binary back.
+    2. With the window open, close the project in KiCad (File > Close, or open another project). **Record:** whether
+       the window stays open, and what pressing **Verify physics** in it says then (expected a stop naming no open
+       board, never a traceback).
+    3. Quit KiCad with the window open. **Record:** whether the window stays, and what any button says.
 
 When you are done, remove `~/Documents/KiCad/10.99/plugins/pcbc-kicad` if you do not want the buttons, and untick
 Enable KiCad API if you want it off again; pcbc changes neither.

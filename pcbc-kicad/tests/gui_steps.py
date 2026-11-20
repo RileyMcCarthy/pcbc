@@ -7,6 +7,8 @@ never acts on one of the owner's own projects. It makes no commit and saves noth
   gui_steps.py <checklist dir> push-exclusion   one exclusion through SetBoardDesignRules (on the first marker of a
                                                 DRC task), for step 14: does the DRC dialog keep it?
   gui_steps.py <checklist dir> exclusions       the exclusions KiCad holds now
+  gui_steps.py <checklist dir> selection pcb|sch  each item selected in that editor (its API type), and the scope the
+                                                physics window takes from them, for step 16
 """
 import json
 import os
@@ -15,14 +17,24 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import actions  # noqa: E402
+import flows  # noqa: E402
 import shim  # noqa: E402
 from kiapi.client import Client  # noqa: E402
 
 
 def main():
-    if len(sys.argv) not in (3, 4):
+    if len(sys.argv) < 3:
         sys.exit(__doc__)
     root, step = os.path.realpath(sys.argv[1]), sys.argv[2]
+    if step == "selection":
+        if len(sys.argv) != 4 or sys.argv[3] not in shim.EDITORS:
+            sys.exit(__doc__)
+        with Client() as c:
+            path, _, doc = flows.editor_project(c, sys.argv[3])
+            if not os.path.realpath(path).startswith(root + os.sep):
+                sys.exit(f"REFUSED: the open project {path} is not under {root}")
+            print(json.dumps({"types": [x["type"] for x in actions.selection(c, doc)], "scope": flows.selection_scope(c, sys.argv[3], doc)}, indent=1))
+        return
     with Client(sys.argv[3] if len(sys.argv) == 4 else None) as c:
         path, stem, board = shim.project_of(actions.open_documents(c))
         if not os.path.realpath(path).startswith(root + os.sep):

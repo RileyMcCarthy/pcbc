@@ -1,0 +1,812 @@
+[
+ {
+  "item": {
+   "end": {
+    "x_nm": "123500000",
+    "y_nm": "116399999"
+   },
+   "id": {
+    "value": "0c6480af-f12d-4ccd-8199-1ffe99492889"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "5V"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "123500000",
+    "y_nm": "111800000"
+   },
+   "width": {
+    "value_nm": "200000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "106500000",
+    "y_nm": "116399999"
+   },
+   "id": {
+    "value": "10e3558f-f253-435e-bf83-3030f5c7cd54"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "5V"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "123500000",
+    "y_nm": "116399999"
+   },
+   "width": {
+    "value_nm": "200000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "107000000",
+    "y_nm": "107600000"
+   },
+   "id": {
+    "value": "202cc8e3-3097-44dc-8101-7ea22423a1fe"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "5V"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "106500000",
+    "y_nm": "108100000"
+   },
+   "width": {
+    "value_nm": "200000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "123500000",
+    "y_nm": "111800000"
+   },
+   "id": {
+    "value": "22d8b564-c94e-4924-8c13-85e73c407c90"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "5V"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "121146999",
+    "y_nm": "111800000"
+   },
+   "width": {
+    "value_nm": "1000000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "106500000",
+    "y_nm": "108100000"
+   },
+   "id": {
+    "value": "4d7753e1-863b-483b-ae2a-5421f18ec61b"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "5V"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "106500000",
+    "y_nm": "116399999"
+   },
+   "width": {
+    "value_nm": "200000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "108649999",
+    "y_nm": "107600000"
+   },
+   "id": {
+    "value": "7059ac02-fe1b-48c9-98a4-e53e5fb397a5"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "5V"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "107000000",
+    "y_nm": "107600000"
+   },
+   "width": {
+    "value_nm": "150000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "129100000",
+    "y_nm": "111800000"
+   },
+   "id": {
+    "value": "8f93f3f0-4144-4749-9cf1-965b748b1f9d"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "5V"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "125600000",
+    "y_nm": "111800000"
+   },
+   "width": {
+    "value_nm": "1000000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "125600000",
+    "y_nm": "111800000"
+   },
+   "id": {
+    "value": "9efc9aaf-4336-4c35-8f35-c0de2591d81d"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "5V"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "123500000",
+    "y_nm": "111800000"
+   },
+   "width": {
+    "value_nm": "1000000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "112550000",
+    "y_nm": "112750000"
+   },
+   "id": {
+    "value": "6225dbcf-58f6-4a5a-be48-991d0af70fc2"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "110950000",
+    "y_nm": "112750000"
+   },
+   "width": {
+    "value_nm": "500000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "109670000",
+    "y_nm": "108450000"
+   },
+   "id": {
+    "value": "cf4c34e8-e6e4-45ff-ab10-0bbf2f02e541"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "109670000",
+    "y_nm": "109550000"
+   },
+   "width": {
+    "value_nm": "300000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "110800000",
+    "y_nm": "106300000"
+   },
+   "id": {
+    "value": "00ae47d1-8833-49b6-80e1-40e6bd61a5af"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "VIN"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "110300000",
+    "y_nm": "105800000"
+   },
+   "width": {
+    "value_nm": "1000000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "105250000",
+    "y_nm": "111100000"
+   },
+   "id": {
+    "value": "0b3c946f-a513-409f-8b2b-4a04beb4f3db"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "VIN"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "104600000",
+    "y_nm": "111750000"
+   },
+   "width": {
+    "value_nm": "1000000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "104600000",
+    "y_nm": "111750000"
+   },
+   "id": {
+    "value": "2177950c-d418-4496-a7af-f39008963690"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "VIN"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "102850000",
+    "y_nm": "111750000"
+   },
+   "width": {
+    "value_nm": "1000000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "105950000",
+    "y_nm": "105800000"
+   },
+   "id": {
+    "value": "285bfa84-ca7a-4b65-8db7-69b87e02885a"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "VIN"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "105250000",
+    "y_nm": "106500000"
+   },
+   "width": {
+    "value_nm": "1000000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "107500000",
+    "y_nm": "105800000"
+   },
+   "id": {
+    "value": "3ebf4486-c486-4fa7-bee2-a580fd00f05f"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "VIN"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "107500000",
+    "y_nm": "107090000"
+   },
+   "width": {
+    "value_nm": "200000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "110300000",
+    "y_nm": "105800000"
+   },
+   "id": {
+    "value": "4a6bbeac-05bc-467e-8b5b-628fd393f288"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "VIN"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "107500000",
+    "y_nm": "105800000"
+   },
+   "width": {
+    "value_nm": "1000000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "110800000",
+    "y_nm": "109300000"
+   },
+   "id": {
+    "value": "570cf273-52a5-4942-b3a4-05da9b68b13f"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "VIN"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "110800000",
+    "y_nm": "106300000"
+   },
+   "width": {
+    "value_nm": "1000000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "110950000",
+    "y_nm": "110850000"
+   },
+   "id": {
+    "value": "69e54203-1b0f-43e7-8f39-e354887ceb80"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "VIN"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "112550000",
+    "y_nm": "110850000"
+   },
+   "width": {
+    "value_nm": "500000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "112550000",
+    "y_nm": "109300000"
+   },
+   "id": {
+    "value": "73719b7e-bad1-4016-afec-3bc8cbad4c99"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "VIN"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "110800000",
+    "y_nm": "109300000"
+   },
+   "width": {
+    "value_nm": "1000000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "105250000",
+    "y_nm": "106500000"
+   },
+   "id": {
+    "value": "b83f1832-e5f0-4bf2-9636-c5f7f642998b"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "VIN"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "105250000",
+    "y_nm": "111100000"
+   },
+   "width": {
+    "value_nm": "1000000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "112550000",
+    "y_nm": "110850000"
+   },
+   "id": {
+    "value": "e931dfcd-6145-41b3-95bf-e5e745b90c06"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "VIN"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "112550000",
+    "y_nm": "109300000"
+   },
+   "width": {
+    "value_nm": "1000000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "107500000",
+    "y_nm": "105800000"
+   },
+   "id": {
+    "value": "ee1eb82a-f4a6-4fb0-8f31-b40cb0899493"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "VIN"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "105950000",
+    "y_nm": "105800000"
+   },
+   "width": {
+    "value_nm": "1000000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "107500000",
+    "y_nm": "111800000"
+   },
+   "id": {
+    "value": "22bdac7c-4a9e-4275-9f38-2d4d74e3ab7f"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "EN"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "108649999",
+    "y_nm": "111800000"
+   },
+   "width": {
+    "value_nm": "200000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "107500000",
+    "y_nm": "108110000"
+   },
+   "id": {
+    "value": "9593a346-c8b4-457d-b7c9-20768b6ce802"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "EN"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "107500000",
+    "y_nm": "111800000"
+   },
+   "width": {
+    "value_nm": "200000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "110050000",
+    "y_nm": "111800000"
+   },
+   "id": {
+    "value": "08af27fc-cff4-46cb-bcaf-61e0a6f877d1"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "SW"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "110950000",
+    "y_nm": "111800000"
+   },
+   "width": {
+    "value_nm": "200000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "114887000",
+    "y_nm": "111800000"
+   },
+   "id": {
+    "value": "4b45e822-76ff-4cf4-8b32-7f3ae30630c4"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "SW"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "110950000",
+    "y_nm": "111800000"
+   },
+   "width": {
+    "value_nm": "500000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "109730000",
+    "y_nm": "114100000"
+   },
+   "id": {
+    "value": "9e2e8fc3-5006-4ea8-816a-66b822f7f3cb"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "SW"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "110050000",
+    "y_nm": "113700000"
+   },
+   "width": {
+    "value_nm": "200000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "110050000",
+    "y_nm": "113700000"
+   },
+   "id": {
+    "value": "b6f80b63-e4f7-42fa-9f21-9c94ef330af9"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "SW"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "110050000",
+    "y_nm": "111800000"
+   },
+   "width": {
+    "value_nm": "200000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "108649999",
+    "y_nm": "108619999"
+   },
+   "id": {
+    "value": "1efcf80c-e3c9-4f03-813e-bd751c0aa1a4"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "FB"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "108649999",
+    "y_nm": "110850000"
+   },
+   "width": {
+    "value_nm": "200000"
+   }
+  },
+  "type": "Track"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "108649999",
+    "y_nm": "114100000"
+   },
+   "id": {
+    "value": "42b62af3-2eb6-4e4c-8906-4a26ba732332"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "BOOT"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "start": {
+    "x_nm": "108649999",
+    "y_nm": "112750000"
+   },
+   "width": {
+    "value_nm": "250000"
+   }
+  },
+  "type": "Track"
+ }
+]

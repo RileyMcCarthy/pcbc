@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Every decision the plugin makes, as pure functions on plain values (docs/rust-architecture.md §34.5-§34.7): which
-project and board KiCad has open, the pcbc commands each action runs, pcbc's records and KiCad's DRC markers as the
-rows the owner reads, what a live Sync pushes and the list he approves first, and the words for every refusal.
+"""Every decision the plugin makes, as pure functions on plain values (docs/rust-architecture.md §34.3, §34.5-§34.7):
+which project and board KiCad has open, the pcbc commands each action runs, pcbc's records and KiCad's DRC markers as
+the rows the owner reads, what a live Sync pushes and the list he approves first, the words for every refusal, and the
+physics window's scope, rows, banners, writes, watched files, requests and jumps.
 Standard library only, so every test of a decision runs with no KiCad; `actions.py` makes the API calls and
 `flows.py` puts the two together."""
 import json
@@ -441,3 +442,460 @@ def facts_of(doc, code):
 def open_in_kicad(compile_doc):
     """Whether compile left the project file to KiCad (`project.open_in_kicad`): then Sync pushes it live."""
     return bool(facts_of(compile_doc, "project.open_in_kicad"))
+
+
+# The physics window (§34.3): its scope from a selection, its rows from `pcbc spec show`, the pcbc verbs behind each
+# edit and the citation rule, what it watches, how an action hands its request to the running window, and where a
+# row's jump goes.
+
+# The document type of each editor an action can be pressed in (§34.1: an action knows its editor only by its file).
+EDITORS = {"pcb": "DOCTYPE_PCB", "sch": "DOCTYPE_SCHEMATIC"}
+# Where the window keeps its lock and takes requests, and where it judges the boards it compares, under the project's
+# `.pcbc/` (§34.3.1, §34.3.3): directories of pcbc's own, apart from the model's and the live records spec show reads.
+WINDOW_LOCK = ".pcbc/window.lock"
+WINDOW_REQUESTS = ".pcbc/window.request"
+COMPARE_LIVE = ".pcbc/window/live"
+COMPARE_SAVED = ".pcbc/window/saved"
+# The verify records spec show reads for its verdict column (§34.3.3): the plugin's live ones, then the model's.
+VERDICT_RECORDS = [f"{LIVE_RECORD_DIR}/fast.json", f"{LIVE_RECORD_DIR}/full.json", ".pcbc/verify/fast.json", ".pcbc/verify/full.json"]
+STD_PREFIX = "@pcbc//"
+
+
+def natural(text):
+    """A sort key that orders `C2` before `C10` and pad `2` before `10`."""
+    out, digits = [], ""
+    for c in str(text) + "\0":
+        if c.isdigit():
+            digits += c
+            continue
+        if digits:
+            out.append((0, int(digits), ""))
+            digits = ""
+        if c != "\0":
+            out.append((1, 0, c))
+    return out
+
+
+def _pad_key(pad):
+    return natural(pad[0]), natural(pad[1])
+
+
+def empty_scope():
+    return {"nets": [], "pads": [], "parts": [], "pad_nets": {}, "notes": []}
+
+
+def _net(item):
+    net = item.get("net") or ((item.get("copper_settings") or {}).get("net")) or {}
+    return net.get("name") or None
+
+
+def reference(field):
+    """A reference as the API writes a footprint's or a symbol's reference field."""
+    text = (field or {}).get("text") or {}
+    inner = text.get("text")
+    return inner.get("text") if isinstance(inner, dict) else inner
+
+
+def board_scope(items, parents):
+    """The scope of a PCB editor selection (§34.3.2): each item as `{type, item}` (the API's message name and its
+    JSON), `parents` a pad's footprint KIID to its reference (`GetItemsById`). Tracks, arcs, vias and zones give their
+    nets; a pad gives `[REF, NUMBER]` and its net; a footprint gives its reference and its pads' nets. Nets and parts
+    sorted; pads sorted by reference and number, the order Pick in order replaces with the owner's clicks."""
+    nets, pads, parts, pad_nets, notes = set(), set(), set(), {}, []
+    for x in items:
+        kind, item = x["type"], x["item"]
+        if kind in ("Track", "Arc", "Via", "Zone"):
+            if _net(item):
+                nets.add(_net(item))
+        elif kind == "Pad":
+            ref = parents.get((item.get("parent") or {}).get("value"))
+            if ref is None:
+                notes.append(f"a pad whose footprint KiCad did not name ({item.get('id', {}).get('value')})")
+                continue
+            pads.add((ref, item.get("number", "")))
+            if _net(item):
+                nets.add(_net(item))
+                pad_nets[f"{ref}:{item.get('number', '')}"] = _net(item)
+        elif kind == "FootprintInstance":
+            ref = reference(item.get("reference_field"))
+            if ref:
+                parts.add(ref)
+            for sub in (item.get("definition") or {}).get("items", []):
+                if sub.get("@type", "").endswith(".Pad") and _net(sub):
+                    nets.add(_net(sub))
+        else:
+            notes.append(f"a {kind} names no net, pad or part")
+    return {
+        "nets": sorted(nets, key=natural),
+        "pads": [list(p) for p in sorted(pads, key=_pad_key)],
+        "parts": sorted(parts, key=natural),
+        "pad_nets": pad_nets,
+        "notes": notes,
+    }
+
+
+def sheet_key(p):
+    return tuple(x.get("value") for x in (p or {}).get("path", []))
+
+
+def schematic_scope(items, netlist, sheet=None):
+    """The scope of a schematic editor selection (§34.3.2): a symbol gives its reference; a pin, label, wire or
+    junction is looked up by its KIID in KiCad's own netlist (`GetSchematicNetlist`), which gives KiCad's net name,
+    never the item's text. An item on a sheet used more than once takes the net of the editor's sheet (`sheet`, the
+    open document's sheet path) when it stands there, else every net it stands on, and says so."""
+    where = {}
+    for n in netlist.get("nets", []):
+        for s in n.get("sheets", []):
+            for it in s.get("items", []):
+                where.setdefault(it.get("value"), []).append((n.get("name"), sheet_key(s.get("path"))))
+    nets, parts, notes = set(), set(), []
+    here = sheet_key(sheet) if sheet else None
+    for x in items:
+        kind, item = x["type"], x["item"]
+        if kind == "SchematicSymbolInstance":
+            ref = reference(item.get("reference_field"))
+            if ref:
+                parts.add(ref)
+            continue
+        kiid = (item.get("id") or {}).get("value")
+        on = where.get(kiid, [])
+        if not on:
+            notes.append(f"a {kind} on no net of KiCad's netlist")
+            continue
+        if len(on) > 1 and here is not None and any(p == here for _, p in on):
+            on = [(n, p) for n, p in on if p == here]
+        if len({n for n, _ in on}) > 1:
+            notes.append(f"a {kind} on a sheet used {len(on)} times: each sheet's net is in scope")
+        nets.update(n for n, _ in on)
+    return {"nets": sorted(nets, key=natural), "pads": [], "parts": sorted(parts, key=natural), "pad_nets": {}, "notes": notes}
+
+
+def pick(order, selected):
+    """Pick in order (§34.3.2): the pads picked so far, then each selected pad not among them; pads selected together
+    in one poll come sorted, since the selection is not in click order (§34.1)."""
+    have = [list(p) for p in order]
+    for p in sorted((list(p) for p in selected), key=_pad_key):
+        if p not in have:
+            have.append(p)
+    return have
+
+
+def scope_line(scope):
+    """The scope as the window's first line says it."""
+    parts = []
+    if scope["nets"]:
+        parts.append("nets " + ", ".join(scope["nets"]))
+    if scope["pads"]:
+        parts.append("pads " + ", ".join(f"{r}:{n}" for r, n in scope["pads"]))
+    if scope["parts"]:
+        parts.append("parts " + ", ".join(scope["parts"]))
+    said = "; ".join(parts) if parts else "the whole physics file (nothing selected)"
+    return f"Scope: {said}. A Path's pads come by shift-click or Pick in order."
+
+
+def show_command(pcbc, project, scope):
+    argv = [pcbc, "spec", "show", project, "--json"]
+    for flag, values in (("--nets", scope["nets"]), ("--pads", [f"{r}:{n}" for r, n in scope["pads"]]), ("--parts", scope["parts"])):
+        if values:
+            argv += [flag, ",".join(values)]
+    return argv
+
+
+def init_command(pcbc, project):
+    return [pcbc, "spec", "init", project, "--json"]
+
+
+def record_command(pcbc, project):
+    return [pcbc, "spec", "record", project, "--json"]
+
+
+# A field's schema kinds that hold a number (`pcbc lang --json`): the window writes these only with a citation.
+NUMBER_KINDS = {"number", "integer", "amps_or_draws", "points", "tuple", "dict"}
+
+
+def holds_number(schema):
+    kind = (schema or {}).get("kind")
+    if kind in NUMBER_KINDS:
+        return True
+    return kind == "list" and holds_number((schema or {}).get("of"))
+
+
+def set_command(pcbc, project, row_id, field, value, cite, expect):
+    """`pcbc spec set` for one field (§34.3.4), or a Stop when the window would break its rule: a value written with
+    no citation where the field holds a number (question 6's default), a citation given with GAP or a removal (which
+    cite nothing), or an empty value."""
+    name = field["name"]
+    value, cite = value.strip(), (cite or "").strip()
+    if not value:
+        raise Stop(f"{row_id} {name}: no value given: write a value, GAP, or Remove the field")
+    if value in ("GAP", "-") and cite:
+        raise Stop(f"{row_id} {name}: {'GAP' if value == 'GAP' else 'an absent field'} has no number to cite")
+    if value not in ("GAP", "-") and not cite and holds_number(field.get("schema")):
+        raise Stop(f"{row_id} {name}: the window writes a number only with its source (§34.3.4): fill in Source")
+    argv = [pcbc, "spec", "set", project, row_id, f"{name}={value}", "--expect", expect, "--json"]
+    if cite:
+        argv += ["--cite", cite]
+    return argv
+
+
+def add_command(pcbc, project, statement, positionals, fields, source, expect):
+    """`pcbc spec add`: the statement, its positionals (a pad as `REF:NUMBER`, spelled by pcbc), its fields as
+    `name=value`, and its source, which every statement states."""
+    if not source.strip():
+        raise Stop(f"{statement}: no source given: a statement states where its numbers come from")
+    given = [p.strip() for p in positionals if p.strip()]
+    named = [f"{k}={v.strip()}" for k, v in fields if v.strip()]
+    return [pcbc, "spec", "add", project, statement, *given, *named, "--source", source.strip(), "--expect", expect, "--json"]
+
+
+def remove_command(pcbc, project, row_id, expect):
+    return [pcbc, "spec", "remove", project, row_id, "--expect", expect, "--json"]
+
+
+def gap_fields(lang):
+    """(statement, field) pairs where GAP may stand (`pcbc lang --json`'s `physics.gap`)."""
+    return {(g["statement"], g["field"]) for g in lang["physics"]["gap"]}
+
+
+def statements(lang):
+    """The statements the window can add (net, requirement and board statements), by name, as `pcbc lang --json`
+    describes each."""
+    return {s["statement"]: s for s in lang["physics"]["statements"] if s.get("role") in ("net", "requirement", "board")}
+
+
+def _value_text(f):
+    if f["state"] == "gap":
+        return "GAP"
+    if f.get("text") is not None:
+        return f["text"]
+    v = f.get("value")
+    if isinstance(v, dict) and v.get("value") is not None:
+        return _quantity(v)
+    return ""
+
+
+def _verdict(row):
+    v = row.get("verdicts")
+    if not v:
+        return "", None
+    of = v.get("of") or []
+    said = "; ".join(f"{x['property']} {x['status']}" for x in of) or "no verdict"
+    state = "stale" if v.get("stale") else v.get("record")
+    return f"{said} ({v.get('record')} {v.get('mode')}{', stale' if v.get('stale') else ''})", state
+
+
+def physics_rows(show, gaps):
+    """`spec show`'s statements as the window's rows: each statement with its ids, place, names, why it is read-only,
+    its verdicts (and whether they are live, saved or stale), and each field's value as written, state, unit, source
+    and whether the window can set it, GAP it or needs a citation for it."""
+    out = []
+    for r in show.get("statements", []):
+        verdict, state = _verdict(r)
+        fields = []
+        for f in r.get("fields", []):
+            src = f.get("source") or {}
+            fields.append({
+                "name": f["name"],
+                "value": _value_text(f),
+                "state": f["state"],
+                "type": f.get("type", ""),
+                "doc": f.get("doc", ""),
+                "source": src.get("text") or "",
+                "source_from": src.get("from"),
+                "superseded": src.get("superseded") or [],
+                "no_source": bool(f.get("no_source")),
+                "editable": bool(f.get("editable")),
+                "read_only": f.get("read_only"),
+                "schema": f.get("schema") or {},
+                "cite": holds_number(f.get("schema")),
+                "gap": (r["statement"], f["name"]) in gaps,
+            })
+        out.append({
+            "id": r["ids"][0] if r.get("ids") else r["statement"],
+            "ids": r.get("ids") or [],
+            "statement": r["statement"],
+            "at": r.get("at", ""),
+            "editable": bool(r.get("editable")),
+            "read_only": r.get("read_only"),
+            "names": r.get("names") or {"nets": [], "pads": [], "parts": []},
+            "verdict": verdict,
+            "verdict_state": state,
+            "fields": fields,
+        })
+    return out
+
+
+def field_line(f):
+    """One field as the window lists it: name, value, state, source."""
+    state = {"set": "", "gap": " (GAP: spec.gap)", "owed": " (owed)", "absent": " (absent)"}[f["state"]]
+    src = f["source"] if f["source"] else ("no source: spec.no_source" if f["no_source"] else "")
+    if f["source_from"] == "statement" and f["source"]:
+        src = f"by the statement: {src}"
+    lock = "" if f["editable"] else f"  [read-only: {f['read_only']}]"
+    return f"{f['name']} = {f['value']}{state}", src, lock
+
+
+def banners(show, editor, unsaved):
+    """What the window says above its rows (§34.3.3), each (text, the button it offers or None): KiCad's rules absent,
+    stale or open; the circuit changed or unrecorded; scope names the saved sheet does not hold; unsaved edits pcbc
+    does not see; verdicts of another closure."""
+    out = []
+    rules = (show.get("kicad_rules") or {}).get("state")
+    if rules == "absent":
+        out.append(("KiCad has no pcbc rules yet", "sync"))
+    elif rules == "stale":
+        out.append(("KiCad's rules are stale: Sync rules", "sync"))
+    elif rules == "open":
+        out.append(("KiCad's rules file holds a pcbc block with no end line (rules.block_open): pcbc writes no rules until it has one", None))
+    record = (show.get("circuit") or {}).get("record")
+    if record == "changed":
+        out.append(("The circuit changed: Accept", "accept"))
+    elif record == "absent":
+        out.append(("The physics file holds no record of the circuit: Accept", "accept"))
+    absent = (show.get("scope") or {}).get("absent") or {}
+    names = absent.get("nets", []) + absent.get("parts", []) + absent.get("pads", [])
+    if names:
+        if editor == "sch":
+            out.append((f"unsaved schematic change: {', '.join(names)} not in the saved sheet", None))
+        else:
+            out.append((f"not in the saved sheet's circuit: {', '.join(names)}", None))
+    edits = [k for k in ("sheet", "board") if unsaved.get(k)]
+    if edits:
+        out.append((f"unsaved edits ({' and '.join(edits)}): pcbc reads the saved files", None))
+    verdicts = show.get("verdicts") or {}
+    if verdicts.get("stale"):
+        out.append((f"the verdicts ({verdicts.get('record')} {verdicts.get('mode')}) judged another physics file: Verify physics", "verify"))
+    return out
+
+
+def watched(show, project, stem):
+    """Every file the window's rows read, to poll for changes (§34.3.3): the closure's files (the physics file, every
+    file it loads, the part library's files; a directory listing as its directory; pcbc's own library, which lives in
+    the binary, left out), the sheets, the rules file and the verify records."""
+    base = os.path.dirname(show["physics"])
+    out = set()
+    for name in (show.get("closure") or {}).get("files", []):
+        if name.startswith(STD_PREFIX):
+            continue
+        out.add(os.path.join(base, os.path.dirname(name[: name.index("*")]) if "*" in name else name))
+    for s in (show.get("circuit") or {}).get("sheets", []):
+        out.add(os.path.join(project, s["file"]))
+    out.add(os.path.join(project, f"{stem}.kicad_dru"))
+    out.update(os.path.join(project, r) for r in VERDICT_RECORDS)
+    return sorted(os.path.normpath(p) for p in out)
+
+
+def stamps(paths, stat):
+    """Each path's modification time and size, or None when absent (`stat` is `os.stat`)."""
+    out = {}
+    for p in paths:
+        try:
+            st = stat(p)
+            out[p] = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            out[p] = None
+    return out
+
+
+def request_text(action, editor, scope):
+    """What an action hands the running window (§34.3.1): the action, the editor it was pressed in and its scope."""
+    return json.dumps({"action": action, "editor": editor, "scope": scope}, sort_keys=True) + "\n"
+
+
+def read_request(text):
+    try:
+        r = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(r, dict) or r.get("action") not in ("window", "verify", "full", "sync") or r.get("editor") not in EDITORS:
+        return None
+    scope = r.get("scope") or {}
+    out = empty_scope()
+    for k in out:
+        if k in scope:
+            out[k] = scope[k]
+    return {"action": r["action"], "editor": r["editor"], "scope": out}
+
+
+def board_focus(names, pads, footprints, copper):
+    """The board items a physics row's jump focuses (§34.6): the pads it names (`pads`: each `{ref, number, uuid}`),
+    else the footprints of the parts it names (`footprints`: each `{ref, uuid}`), else its nets' copper (`copper`:
+    `GetItemsByNet`'s uuids)."""
+    want = {tuple(p.split(".", 1)) for p in names.get("pads", [])}
+    hit = [p["uuid"] for p in pads if (p["ref"], p["number"]) in want]
+    if hit:
+        return hit
+    parts = set(names.get("parts", []))
+    hit = [f["uuid"] for f in footprints if f["ref"] in parts]
+    return hit or list(copper)
+
+
+def sheet_focus(names, netlist, symbols):
+    """Where a physics row's jump goes in the schematic: (the sheet path, the KIIDs on it). FocusOnItems takes items of
+    one sheet, so the sheet holding most of the row's items is chosen, the first in KiCad's order on a tie. The items:
+    the pins of the pads it names (each symbol's pin by number), else the symbols of the parts it names, else its
+    nets' items in KiCad's netlist. `symbols`: each `{ref, uuid, path, pins: {number: uuid}}`."""
+    by_sheet = {}
+    order = []
+
+    def put(path, kiid):
+        if path not in by_sheet:
+            by_sheet[path] = []
+            order.append(path)
+        by_sheet[path].append(kiid)
+
+    for p in names.get("pads", []):
+        ref, number = p.split(".", 1)
+        for s in symbols:
+            if s["ref"] == ref and number in s["pins"]:
+                put(s["path"], s["pins"][number])
+    if not by_sheet:
+        for s in symbols:
+            if s["ref"] in names.get("parts", []):
+                put(s["path"], s["uuid"])
+    if not by_sheet:
+        wanted = set(names.get("nets", []))
+        for n in netlist.get("nets", []):
+            if n.get("name") in wanted:
+                for s in n.get("sheets", []):
+                    for it in s.get("items", []):
+                        put(sheet_key(s.get("path")), it.get("value"))
+    if not by_sheet:
+        return None, []
+    best = max(order, key=lambda p: (len(by_sheet[p]), -order.index(p)))
+    return best, by_sheet[best]
+
+
+def diff_pair(a, b):
+    """The two nets as (positive, negative) when KiCad reads them as a differential pair by name (`dp_member`, ra
+    §32.9: the same name but a last `+`/`-` or `P`/`N`), else None."""
+    for pos, neg in (("+", "-"), ("P", "N")):
+        for p, n in ((a, b), (b, a)):
+            if len(p) > 1 and p[:-1] == n[:-1] and p.endswith(pos) and n.endswith(neg):
+                return p, n
+    return None
+
+
+def add_offers(scope, rows):
+    """What the window offers to add for a scope (§34.3.2's table), each (statement, its positionals): a net statement
+    for each scoped net none states; a Path through two or more pads of one net, in station order; a Pair for the two
+    nets of a differential pair; an Under for one part. Any statement can be added from an empty form."""
+    stated = {i for r in rows for i in r["ids"]}
+    out = []
+    for net in scope["nets"]:
+        if not any(f"{k}({net})" in stated for k in ("Ground", "Rail", "Net")):
+            out += [("Net", [net]), ("Rail", [net]), ("Ground", [net])]
+    pads = [f"{r}:{n}" for r, n in scope["pads"]]
+    on = {scope["pad_nets"].get(p) for p in pads}
+    if len(pads) >= 2 and len(on) == 1 and None not in on:
+        out.append(("Path", [on.pop(), *pads]))
+    if len(scope["nets"]) == 2 and diff_pair(*scope["nets"]):
+        out.append(("Pair", list(diff_pair(*scope["nets"]))))
+    if len(scope["parts"]) == 1:
+        out.append(("Under", [scope["parts"][0]]))
+    return out
+
+
+def facts_said(doc):
+    """A refused write's facts as the window says them: each code and message, errors first (pcbc's order)."""
+    return [f"{f['code']}: {f['message']}" for f in doc.get("facts", []) if f.get("severity") in ("error", "warning")]

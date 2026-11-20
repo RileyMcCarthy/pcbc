@@ -61,6 +61,24 @@ def copy_arm(stem, arm, into):
     return dst
 
 
+def appendix(n):
+    """Appendix A's physics file `n` (`"A.2"`) as docs/rust-architecture.md §32.A writes it: the flat files every
+    field of which the window can edit."""
+    with open(os.path.join(REPO, "docs", "rust-architecture.md"), encoding="utf-8") as f:
+        doc = f.read()
+    at = doc.index(f"#### {n} ")
+    start = doc.index("```python\n", at) + len("```python\n")
+    return doc[start:doc.index("```\n", start)]
+
+
+def copy_flat(into):
+    """buck kicad-r1 with appendix A.2 as its physics file (and the fab profile it loads)."""
+    d = copy_arm("buck", "kicad-r1", into)
+    with open(os.path.join(d, "buck.physics.star"), "w", encoding="utf-8") as f:
+        f.write(appendix("A.2"))
+    return d
+
+
 def copy_edge(into):
     """A copy of the owner's MaD_Edge project (never the original)."""
     dst = os.path.join(into, "MaD_Edge")
@@ -100,9 +118,14 @@ class Server:
 
     def open_board(self):
         """Open the project's board, as the PCB editor holds it."""
+        self.open("pcb")
+
+    def open(self, kind):
+        """Open the project's board (`pcb`) or schematic (`sch`), as its editor holds it."""
         p = PB["common.commands.project_commands_pb2"]
         t = PB["common.types.base_types_pb2"]
-        self.client.call(p.OpenDocument(type=t.DOCTYPE_PCB, path=os.path.join(self.dir, f"{self.stem}.kicad_pcb")))
+        doc_type, ext = (t.DOCTYPE_PCB, "kicad_pcb") if kind == "pcb" else (t.DOCTYPE_SCHEMATIC, "kicad_sch")
+        self.client.call(p.OpenDocument(type=doc_type, path=os.path.join(self.dir, f"{self.stem}.{ext}")))
         self.client.calls.clear()
 
     def __exit__(self, *exc):
@@ -118,4 +141,4 @@ class Server:
         shutil.rmtree(self.sock_dir, ignore_errors=True)
 
 
-__all__ = ["PIN", "kicad_version", "Server", "Refused", "PB", "copy_arm", "copy_edge", "available", "PCBC", "KICAD_CLI", "REPO", "CORPUS"]
+__all__ = ["PIN", "kicad_version", "Server", "Refused", "PB", "copy_arm", "copy_flat", "copy_edge", "appendix", "available", "PCBC", "KICAD_CLI", "REPO", "CORPUS"]

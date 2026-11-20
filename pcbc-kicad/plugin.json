@@ -2,12 +2,30 @@
   "$schema": "https://go.kicad.org/api/schemas/v1",
   "identifier": "org.pcbc.physics",
   "name": "pcbc physics",
-  "description": "pcbc's physics checks in KiCad: Verify physics judges the live board against the project's physics file and runs KiCad's DRC; Full check runs pcbc's full verify on the saved project; Sync rules writes KiCad's rules from the physics file and pushes pcbc's net classes live.",
+  "description": "pcbc's physics in KiCad: the Physics window shows and edits the project's physics file for what is selected; Verify physics judges the live board against it and runs KiCad's DRC; Full check runs pcbc's full verify on the saved project; Sync rules writes KiCad's rules from the physics file and pushes pcbc's net classes live.",
   "runtime": {
     "type": "python",
     "min_version": "3.13"
   },
   "actions": [
+    {
+      "identifier": "window-pcb",
+      "name": "Physics window",
+      "description": "Open the project's physics window (or bring it to the front), scoped to what is selected in the PCB editor: each requirement with its values, GAPs, sources and verdicts, edited through pcbc.",
+      "show-button": true,
+      "scopes": [
+        "pcb"
+      ],
+      "entrypoint": "window_pcb.py",
+      "icons-light": [
+        "icons/physics-light-24.png",
+        "icons/physics-light-48.png"
+      ],
+      "icons-dark": [
+        "icons/physics-dark-24.png",
+        "icons/physics-dark-48.png"
+      ]
+    },
     {
       "identifier": "verify",
       "name": "Verify physics",
@@ -60,6 +78,24 @@
       "icons-dark": [
         "icons/sync-dark-24.png",
         "icons/sync-dark-48.png"
+      ]
+    },
+    {
+      "identifier": "window-sch",
+      "name": "Physics window",
+      "description": "Open the project's physics window (or bring it to the front), scoped to what is selected in the schematic editor: each requirement with its values, GAPs, sources and verdicts, edited through pcbc.",
+      "show-button": true,
+      "scopes": [
+        "schematic"
+      ],
+      "entrypoint": "window_sch.py",
+      "icons-light": [
+        "icons/physics-light-24.png",
+        "icons/physics-light-48.png"
+      ],
+      "icons-dark": [
+        "icons/physics-dark-24.png",
+        "icons/physics-dark-48.png"
       ]
     }
   ]

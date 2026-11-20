@@ -1,0 +1,1369 @@
+[
+ {
+  "item": {
+   "attributes": {},
+   "datasheet_field": {
+    "allow_auto_place": true,
+    "name": "Datasheet",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "172720000",
+      "y_nm": "98900000"
+     },
+     "text": "https://lcsc.com/product-detail/Power-Inductors_15uH-20_C177243.html"
+    }
+   },
+   "definition": {
+    "attributes": {},
+    "body_style": [
+     {
+      "name": "?"
+     }
+    ],
+    "datasheet_field": {
+     "allow_auto_place": true,
+     "name": "Datasheet",
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "y_nm": "10160000"
+      },
+      "text": "https://lcsc.com/product-detail/Power-Inductors_15uH-20_C177243.html"
+     }
+    },
+    "description_field": {
+     "allow_auto_place": true,
+     "name": "Description",
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {}
+     }
+    },
+    "footprint_field": {
+     "allow_auto_place": true,
+     "name": "Footprint",
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "y_nm": "7620000"
+      },
+      "text": "buck:IND-SMD_L7.0-W6.6_FXL0630"
+     }
+    },
+    "id": {
+     "entry_name": "FXL0630-150-M",
+     "library_nickname": "buck"
+    },
+    "items": [
+     {
+      "body_style": {
+       "style": 1
+      },
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicGraphicShape",
+       "id": {
+        "value": "d3bf5525-1de5-4318-ba70-d3c1da27340b"
+       },
+       "locked": "LS_UNLOCKED",
+       "shape": {
+        "arc": {
+         "end": {
+          "x_nm": "-2270000",
+          "y_nm": "-20000"
+         },
+         "mid": {
+          "x_nm": "-3280000",
+          "y_nm": "-964700"
+         },
+         "start": {
+          "x_nm": "-4290000",
+          "y_nm": "-20000"
+         }
+        },
+        "attributes": {
+         "fill": {
+          "fill_type": "GFT_UNFILLED"
+         },
+         "stroke": {
+          "style": "SLS_DEFAULT",
+          "width": {}
+         }
+        }
+       }
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {
+       "style": 1
+      },
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicGraphicShape",
+       "id": {
+        "value": "5ac82461-adec-4fee-af68-568008f544d8"
+       },
+       "locked": "LS_UNLOCKED",
+       "shape": {
+        "arc": {
+         "end": {
+          "x_nm": "-110000",
+          "y_nm": "-20000"
+         },
+         "mid": {
+          "x_nm": "-1120000",
+          "y_nm": "-964700"
+         },
+         "start": {
+          "x_nm": "-2130000",
+          "y_nm": "-20000"
+         }
+        },
+        "attributes": {
+         "fill": {
+          "fill_type": "GFT_UNFILLED"
+         },
+         "stroke": {
+          "style": "SLS_DEFAULT",
+          "width": {}
+         }
+        }
+       }
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {
+       "style": 1
+      },
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicGraphicShape",
+       "id": {
+        "value": "04516ee8-e540-41a7-8e12-2689bb238575"
+       },
+       "locked": "LS_UNLOCKED",
+       "shape": {
+        "arc": {
+         "end": {
+          "x_nm": "2040000",
+          "y_nm": "-20000"
+         },
+         "mid": {
+          "x_nm": "1030000",
+          "y_nm": "-964700"
+         },
+         "start": {
+          "x_nm": "20000",
+          "y_nm": "-20000"
+         }
+        },
+        "attributes": {
+         "fill": {
+          "fill_type": "GFT_UNFILLED"
+         },
+         "stroke": {
+          "style": "SLS_DEFAULT",
+          "width": {}
+         }
+        }
+       }
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {
+       "style": 1
+      },
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicGraphicShape",
+       "id": {
+        "value": "2b0a204c-65c6-422f-a6fc-2b81e44a1e73"
+       },
+       "locked": "LS_UNLOCKED",
+       "shape": {
+        "arc": {
+         "end": {
+          "x_nm": "4230000",
+          "y_nm": "-20000"
+         },
+         "mid": {
+          "x_nm": "3220000",
+          "y_nm": "-964700"
+         },
+         "start": {
+          "x_nm": "2210000",
+          "y_nm": "-20000"
+         }
+        },
+        "attributes": {
+         "fill": {
+          "fill_type": "GFT_UNFILLED"
+         },
+         "stroke": {
+          "style": "SLS_DEFAULT",
+          "width": {}
+         }
+        }
+       }
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {},
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicField",
+       "allow_auto_place": true,
+       "name": "LCSC Part",
+       "text": {
+        "attributes": {
+         "angle": {},
+         "horizontal_alignment": "HA_CENTER",
+         "line_spacing": 1.0,
+         "multiline": true,
+         "size": {
+          "x_nm": "1270000",
+          "y_nm": "1270000"
+         },
+         "stroke_width": {},
+         "vertical_alignment": "VA_CENTER",
+         "visible": true
+        },
+        "position": {
+         "y_nm": "17780000"
+        },
+        "text": "C177243"
+       }
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {},
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicField",
+       "allow_auto_place": true,
+       "name": "MPN",
+       "text": {
+        "attributes": {
+         "angle": {},
+         "horizontal_alignment": "HA_CENTER",
+         "line_spacing": 1.0,
+         "multiline": true,
+         "size": {
+          "x_nm": "1270000",
+          "y_nm": "1270000"
+         },
+         "stroke_width": {},
+         "vertical_alignment": "VA_CENTER",
+         "visible": true
+        },
+        "position": {
+         "y_nm": "15240000"
+        },
+        "text": "FXL0630-150-M"
+       }
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {},
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicField",
+       "allow_auto_place": true,
+       "name": "Manufacturer",
+       "text": {
+        "attributes": {
+         "angle": {},
+         "horizontal_alignment": "HA_CENTER",
+         "line_spacing": 1.0,
+         "multiline": true,
+         "size": {
+          "x_nm": "1270000",
+          "y_nm": "1270000"
+         },
+         "stroke_width": {},
+         "vertical_alignment": "VA_CENTER",
+         "visible": true
+        },
+        "position": {
+         "y_nm": "12700000"
+        },
+        "text": "cjiang(\u957f\u6c5f\u5fae\u7535)"
+       }
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {
+       "style": 1
+      },
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicPin",
+       "electrical_type": "EPT_UNSPECIFIED",
+       "id": {
+        "value": "22467e8c-3436-525f-9851-98267706e7e9"
+       },
+       "length": {
+        "value_nm": "1270000"
+       },
+       "name": "1",
+       "name_text_size": {
+        "value_nm": "1270000"
+       },
+       "number": "1",
+       "number_text_size": {
+        "value_nm": "1270000"
+       },
+       "orientation": "SPO_RIGHT",
+       "position": {
+        "x_nm": "-5080000"
+       },
+       "shape": "SPS_LINE",
+       "visible": true
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {
+       "style": 1
+      },
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicPin",
+       "electrical_type": "EPT_UNSPECIFIED",
+       "id": {
+        "value": "71923157-7feb-559a-b08f-d14d7ef1a3af"
+       },
+       "length": {
+        "value_nm": "1270000"
+       },
+       "name": "2",
+       "name_text_size": {
+        "value_nm": "1270000"
+       },
+       "number": "2",
+       "number_text_size": {
+        "value_nm": "1270000"
+       },
+       "orientation": "SPO_LEFT",
+       "position": {
+        "x_nm": "5080000"
+       },
+       "shape": "SPS_LINE",
+       "visible": true
+      },
+      "unit": {}
+     }
+    ],
+    "jumpers": {},
+    "keywords": "Power Inductors",
+    "pin_maps": {},
+    "pin_name_offset": {
+     "value_nm": "508000"
+    },
+    "reference_field": {
+     "allow_auto_place": true,
+     "name": "Reference",
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "y_nm": "-5080000"
+      },
+      "text": "L"
+     },
+     "visible": true
+    },
+    "show_pin_names": true,
+    "show_pin_numbers": true,
+    "type": "SST_NORMAL",
+    "unit_count": 1,
+    "value_field": {
+     "allow_auto_place": true,
+     "name": "Value",
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "y_nm": "5080000"
+      },
+      "text": "FXL0630-150-M"
+     },
+     "visible": true
+    }
+   },
+   "description_field": {
+    "allow_auto_place": true,
+    "name": "Description",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "172720000",
+      "y_nm": "98900000"
+     },
+     "text": "15uH 20% shielded power inductor 7x6.6 mm"
+    }
+   },
+   "footprint_field": {
+    "allow_auto_place": true,
+    "name": "Footprint",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "172720000",
+      "y_nm": "98900000"
+     },
+     "text": "buck:IND-SMD_L7.0-W6.6_FXL0630"
+    }
+   },
+   "id": {
+    "value": "3a24df8a-83fb-5568-abd4-aa56bb4f831e"
+   },
+   "locked": "LS_UNLOCKED",
+   "passthrough": "SPM_DEFAULT",
+   "path": {
+    "path": [
+     {
+      "value": "31bd662c-aea4-5ac7-adae-fff32c4e6eab"
+     }
+    ],
+    "path_human_readable": "/"
+   },
+   "pin_name_offset": {},
+   "position": {
+    "x_nm": "172720000",
+    "y_nm": "88900000"
+   },
+   "reference_field": {
+    "allow_auto_place": true,
+    "name": "Reference",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "172720000",
+      "y_nm": "83820000"
+     },
+     "text": "L1"
+    },
+    "visible": true
+   },
+   "show_pin_names": true,
+   "show_pin_numbers": true,
+   "transform": {
+    "orientation": "SSO_0"
+   },
+   "unit": {
+    "unit": 1
+   },
+   "user_fields": [
+    {
+     "allow_auto_place": true,
+     "name": "MPN",
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "172720000",
+       "y_nm": "98900000"
+      },
+      "text": "FXL0630-150-M"
+     }
+    },
+    {
+     "allow_auto_place": true,
+     "name": "Manufacturer",
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "172720000",
+       "y_nm": "98900000"
+      },
+      "text": "Changjiang Microelectronics"
+     }
+    },
+    {
+     "allow_auto_place": true,
+     "name": "LCSC Part",
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "172720000",
+       "y_nm": "98900000"
+      },
+      "text": "C177243"
+     }
+    }
+   ],
+   "value_field": {
+    "allow_auto_place": true,
+    "name": "Value",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "172720000",
+      "y_nm": "92710000"
+     },
+     "text": "15uH"
+    },
+    "visible": true
+   },
+   "variants": {}
+  },
+  "type": "SchematicSymbolInstance"
+ },
+ {
+  "item": {
+   "attributes": {},
+   "datasheet_field": {
+    "allow_auto_place": true,
+    "name": "Datasheet",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "129540000",
+      "y_nm": "83660000"
+     },
+     "text": "https://www.ti.com/lit/ds/symlink/tps54202.pdf"
+    }
+   },
+   "definition": {
+    "attributes": {},
+    "body_style": [
+     {
+      "name": "?"
+     }
+    ],
+    "datasheet_field": {
+     "allow_auto_place": true,
+     "name": "Datasheet",
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "y_nm": "12700000"
+      },
+      "text": "https://lcsc.com/product-detail/Others_Texas-Instruments_TPS54202DDCR_Texas-Instruments-TI-TPS54202DDCR_C191884.html"
+     }
+    },
+    "description_field": {
+     "allow_auto_place": true,
+     "name": "Description",
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {}
+     }
+    },
+    "footprint_field": {
+     "allow_auto_place": true,
+     "name": "Footprint",
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "y_nm": "10160000"
+      },
+      "text": "buck:SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL"
+     }
+    },
+    "id": {
+     "entry_name": "TPS54202DDCR",
+     "library_nickname": "buck"
+    },
+    "items": [
+     {
+      "body_style": {
+       "style": 1
+      },
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicGraphicShape",
+       "id": {
+        "value": "f99b55c5-0c6a-4b99-8470-95ecb4e6a084"
+       },
+       "locked": "LS_UNLOCKED",
+       "shape": {
+        "attributes": {
+         "fill": {
+          "fill_type": "GFT_FILLED_WITH_BACKGROUND_BODY_COLOR"
+         },
+         "stroke": {
+          "style": "SLS_DEFAULT",
+          "width": {}
+         }
+        },
+        "rectangle": {
+         "bottom_right": {
+          "x_nm": "10160000",
+          "y_nm": "5080000"
+         },
+         "corner_radius": {},
+         "top_left": {
+          "x_nm": "-10160000",
+          "y_nm": "-5080000"
+         }
+        }
+       }
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {
+       "style": 1
+      },
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicGraphicShape",
+       "id": {
+        "value": "8c66ae72-8e62-4a47-99f0-32f90f15901b"
+       },
+       "locked": "LS_UNLOCKED",
+       "shape": {
+        "attributes": {
+         "fill": {
+          "fill_type": "GFT_UNFILLED"
+         },
+         "stroke": {
+          "style": "SLS_DEFAULT",
+          "width": {}
+         }
+        },
+        "circle": {
+         "center": {
+          "x_nm": "-8890000",
+          "y_nm": "-3810000"
+         },
+         "radius_point": {
+          "x_nm": "-8510000",
+          "y_nm": "-3810000"
+         }
+        }
+       }
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {},
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicField",
+       "allow_auto_place": true,
+       "name": "LCSC Part",
+       "text": {
+        "attributes": {
+         "angle": {},
+         "horizontal_alignment": "HA_CENTER",
+         "line_spacing": 1.0,
+         "multiline": true,
+         "size": {
+          "x_nm": "1270000",
+          "y_nm": "1270000"
+         },
+         "stroke_width": {},
+         "vertical_alignment": "VA_CENTER",
+         "visible": true
+        },
+        "position": {
+         "y_nm": "20320000"
+        },
+        "text": "C191884"
+       }
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {},
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicField",
+       "allow_auto_place": true,
+       "name": "Manufacturer",
+       "text": {
+        "attributes": {
+         "angle": {},
+         "horizontal_alignment": "HA_CENTER",
+         "line_spacing": 1.0,
+         "multiline": true,
+         "size": {
+          "x_nm": "1270000",
+          "y_nm": "1270000"
+         },
+         "stroke_width": {},
+         "vertical_alignment": "VA_CENTER",
+         "visible": true
+        },
+        "position": {
+         "y_nm": "15240000"
+        },
+        "text": "TI(\u5fb7\u5dde\u4eea\u5668)"
+       }
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {},
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicField",
+       "allow_auto_place": true,
+       "name": "MPN",
+       "text": {
+        "attributes": {
+         "angle": {},
+         "horizontal_alignment": "HA_CENTER",
+         "line_spacing": 1.0,
+         "multiline": true,
+         "size": {
+          "x_nm": "1270000",
+          "y_nm": "1270000"
+         },
+         "stroke_width": {},
+         "vertical_alignment": "VA_CENTER",
+         "visible": true
+        },
+        "position": {
+         "y_nm": "17780000"
+        },
+        "text": "TPS54202DDCR"
+       }
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {
+       "style": 1
+      },
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicPin",
+       "electrical_type": "EPT_UNSPECIFIED",
+       "id": {
+        "value": "114bc8d6-ba6c-5f71-a975-912d9d3524cf"
+       },
+       "length": {
+        "value_nm": "2540000"
+       },
+       "name": "EN",
+       "name_text_size": {
+        "value_nm": "1270000"
+       },
+       "number": "5",
+       "number_text_size": {
+        "value_nm": "1270000"
+       },
+       "orientation": "SPO_LEFT",
+       "position": {
+        "x_nm": "12700000"
+       },
+       "shape": "SPS_LINE",
+       "visible": true
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {
+       "style": 1
+      },
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicPin",
+       "electrical_type": "EPT_UNSPECIFIED",
+       "id": {
+        "value": "786b4666-93e5-5357-92a8-fd0be556f94d"
+       },
+       "length": {
+        "value_nm": "2540000"
+       },
+       "name": "VIN",
+       "name_text_size": {
+        "value_nm": "1270000"
+       },
+       "number": "3",
+       "number_text_size": {
+        "value_nm": "1270000"
+       },
+       "orientation": "SPO_RIGHT",
+       "position": {
+        "x_nm": "-12700000",
+        "y_nm": "2540000"
+       },
+       "shape": "SPS_LINE",
+       "visible": true
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {
+       "style": 1
+      },
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicPin",
+       "electrical_type": "EPT_UNSPECIFIED",
+       "id": {
+        "value": "9a87de62-de0d-5687-bd99-7efc05971484"
+       },
+       "length": {
+        "value_nm": "2540000"
+       },
+       "name": "BOOT",
+       "name_text_size": {
+        "value_nm": "1270000"
+       },
+       "number": "6",
+       "number_text_size": {
+        "value_nm": "1270000"
+       },
+       "orientation": "SPO_LEFT",
+       "position": {
+        "x_nm": "12700000",
+        "y_nm": "-2540000"
+       },
+       "shape": "SPS_LINE",
+       "visible": true
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {
+       "style": 1
+      },
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicPin",
+       "electrical_type": "EPT_UNSPECIFIED",
+       "id": {
+        "value": "be9c4488-19d0-58a2-82fa-706b202d69ce"
+       },
+       "length": {
+        "value_nm": "2540000"
+       },
+       "name": "GND",
+       "name_text_size": {
+        "value_nm": "1270000"
+       },
+       "number": "1",
+       "number_text_size": {
+        "value_nm": "1270000"
+       },
+       "orientation": "SPO_RIGHT",
+       "position": {
+        "x_nm": "-12700000",
+        "y_nm": "-2540000"
+       },
+       "shape": "SPS_LINE",
+       "visible": true
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {
+       "style": 1
+      },
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicPin",
+       "electrical_type": "EPT_UNSPECIFIED",
+       "id": {
+        "value": "cccc84c7-89a4-5f3d-9267-958db43eec84"
+       },
+       "length": {
+        "value_nm": "2540000"
+       },
+       "name": "SW",
+       "name_text_size": {
+        "value_nm": "1270000"
+       },
+       "number": "2",
+       "number_text_size": {
+        "value_nm": "1270000"
+       },
+       "orientation": "SPO_RIGHT",
+       "position": {
+        "x_nm": "-12700000"
+       },
+       "shape": "SPS_LINE",
+       "visible": true
+      },
+      "unit": {}
+     },
+     {
+      "body_style": {
+       "style": 1
+      },
+      "item": {
+       "@type": "type.googleapis.com/kiapi.schematic.types.SchematicPin",
+       "electrical_type": "EPT_UNSPECIFIED",
+       "id": {
+        "value": "efe5917e-f36e-5dda-9946-1cce8a845022"
+       },
+       "length": {
+        "value_nm": "2540000"
+       },
+       "name": "FB",
+       "name_text_size": {
+        "value_nm": "1270000"
+       },
+       "number": "4",
+       "number_text_size": {
+        "value_nm": "1270000"
+       },
+       "orientation": "SPO_LEFT",
+       "position": {
+        "x_nm": "12700000",
+        "y_nm": "2540000"
+       },
+       "shape": "SPS_LINE",
+       "visible": true
+      },
+      "unit": {}
+     }
+    ],
+    "jumpers": {},
+    "keywords": "DC-DC Converters",
+    "pin_maps": {},
+    "pin_name_offset": {
+     "value_nm": "508000"
+    },
+    "reference_field": {
+     "allow_auto_place": true,
+     "name": "Reference",
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "y_nm": "-7620000"
+      },
+      "text": "U"
+     },
+     "visible": true
+    },
+    "show_pin_names": true,
+    "show_pin_numbers": true,
+    "type": "SST_NORMAL",
+    "unit_count": 1,
+    "value_field": {
+     "allow_auto_place": true,
+     "name": "Value",
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "y_nm": "7620000"
+      },
+      "text": "TPS54202DDCR"
+     },
+     "visible": true
+    }
+   },
+   "description_field": {
+    "allow_auto_place": true,
+    "name": "Description",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "129540000",
+      "y_nm": "83660000"
+     },
+     "text": "4.5-28 V in, 2 A synchronous buck, 500 kHz, SOT-23-6"
+    }
+   },
+   "footprint_field": {
+    "allow_auto_place": true,
+    "name": "Footprint",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "129540000",
+      "y_nm": "83660000"
+     },
+     "text": "buck:SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL"
+    }
+   },
+   "id": {
+    "value": "b021b9d6-78bf-5f25-9cee-efa45e1c57ba"
+   },
+   "locked": "LS_UNLOCKED",
+   "passthrough": "SPM_DEFAULT",
+   "path": {
+    "path": [
+     {
+      "value": "31bd662c-aea4-5ac7-adae-fff32c4e6eab"
+     }
+    ],
+    "path_human_readable": "/"
+   },
+   "pin_name_offset": {},
+   "position": {
+    "x_nm": "129540000",
+    "y_nm": "73660000"
+   },
+   "reference_field": {
+    "allow_auto_place": true,
+    "name": "Reference",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "129540000",
+      "y_nm": "66040000"
+     },
+     "text": "U1"
+    },
+    "visible": true
+   },
+   "show_pin_names": true,
+   "show_pin_numbers": true,
+   "transform": {
+    "orientation": "SSO_0"
+   },
+   "unit": {
+    "unit": 1
+   },
+   "user_fields": [
+    {
+     "allow_auto_place": true,
+     "name": "MPN",
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "129540000",
+       "y_nm": "83660000"
+      },
+      "text": "TPS54202DDCR"
+     }
+    },
+    {
+     "allow_auto_place": true,
+     "name": "Manufacturer",
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "129540000",
+       "y_nm": "83660000"
+      },
+      "text": "Texas Instruments"
+     }
+    },
+    {
+     "allow_auto_place": true,
+     "name": "LCSC Part",
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "129540000",
+       "y_nm": "83660000"
+      },
+      "text": "C191884"
+     }
+    }
+   ],
+   "value_field": {
+    "allow_auto_place": true,
+    "name": "Value",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "129540000",
+      "y_nm": "81280000"
+     },
+     "text": "TPS54202DDCR"
+    },
+    "visible": true
+   },
+   "variants": {}
+  },
+  "type": "SchematicSymbolInstance"
+ }
+]

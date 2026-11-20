@@ -1,0 +1,948 @@
+[
+ {
+  "item": {
+   "end": {
+    "x_nm": "109220000",
+    "y_nm": "71120000"
+   },
+   "id": {
+    "value": "8ee31c9e-3933-50f9-a48b-1d61659a9331"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "116840000",
+    "y_nm": "71120000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "160020000",
+    "y_nm": "88900000"
+   },
+   "id": {
+    "value": "f660bbda-a6bf-506f-9574-21fb75e2a636"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "152400000",
+    "y_nm": "88900000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "71120000",
+    "y_nm": "127000000"
+   },
+   "id": {
+    "value": "02442cdd-d04c-5af7-88a8-fceb6bf005e8"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "71120000",
+    "y_nm": "105410000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "190500000",
+    "y_nm": "127000000"
+   },
+   "id": {
+    "value": "285aecc5-3f0e-5129-b3ca-d86ea0c76e45"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "83820000",
+    "y_nm": "127000000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "83820000",
+    "y_nm": "127000000"
+   },
+   "id": {
+    "value": "29d55d05-9235-5baf-bdae-8f2419fed34a"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "71120000",
+    "y_nm": "127000000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "83820000",
+    "y_nm": "127000000"
+   },
+   "id": {
+    "value": "cc3ee216-7181-5563-8bff-9758d0e79868"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "83820000",
+    "y_nm": "105410000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "52070000",
+    "y_nm": "127000000"
+   },
+   "id": {
+    "value": "e54be6ee-e339-53da-9ca3-f3f781dc7b1b"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "52070000",
+    "y_nm": "78740000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "96520000",
+    "y_nm": "97790000"
+   },
+   "id": {
+    "value": "502e3590-fc6d-5c08-94a7-a07c542593e9"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "96520000",
+    "y_nm": "92710000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "71120000",
+    "y_nm": "127000000"
+   },
+   "id": {
+    "value": "3cf7b5f7-fe35-5641-a838-4de06cef8cc2"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "52070000",
+    "y_nm": "127000000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "190500000",
+    "y_nm": "99060000"
+   },
+   "id": {
+    "value": "744c34dc-2735-5310-be51-85704db849b7"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "190500000",
+    "y_nm": "88900000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "190500000",
+    "y_nm": "127000000"
+   },
+   "id": {
+    "value": "12dd7276-dc92-5b25-a6e5-3642f44e991c"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "190500000",
+    "y_nm": "111760000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "203200000",
+    "y_nm": "99060000"
+   },
+   "id": {
+    "value": "8586569e-6ce7-5a34-947f-60e89894d28f"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "190500000",
+    "y_nm": "99060000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "203200000",
+    "y_nm": "127000000"
+   },
+   "id": {
+    "value": "42179a44-98cc-5a1f-97bd-5ff2670368fe"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "190500000",
+    "y_nm": "127000000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "190500000",
+    "y_nm": "104140000"
+   },
+   "id": {
+    "value": "edd4baad-aa62-56dd-b255-f57a27f0f229"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "190500000",
+    "y_nm": "99060000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "203200000",
+    "y_nm": "100330000"
+   },
+   "id": {
+    "value": "f8c0a957-d2bf-518c-a6af-5eb9ff225bed"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "203200000",
+    "y_nm": "99060000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "147320000",
+    "y_nm": "73660000"
+   },
+   "id": {
+    "value": "2d8bc5bf-c580-5371-ad6b-82cb71b83a57"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "142240000",
+    "y_nm": "73660000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "147320000",
+    "y_nm": "76200000"
+   },
+   "id": {
+    "value": "dd743279-5b5b-5af9-89e4-5c1c39ff746f"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "142240000",
+    "y_nm": "76200000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "147320000",
+    "y_nm": "78740000"
+   },
+   "id": {
+    "value": "8bd93149-3355-5adf-8c8d-6903e8f2c3d4"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "147320000",
+    "y_nm": "76200000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "160020000",
+    "y_nm": "73660000"
+   },
+   "id": {
+    "value": "1dcd8113-a376-51ab-aba0-7344ef891b9f"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "160020000",
+    "y_nm": "71120000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "160020000",
+    "y_nm": "88900000"
+   },
+   "id": {
+    "value": "992c580b-7011-5a03-9c92-77c541ac6567"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "160020000",
+    "y_nm": "81280000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "167640000",
+    "y_nm": "88900000"
+   },
+   "id": {
+    "value": "558d83c0-e7e3-57e0-9b2a-d5bc238c7d68"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "160020000",
+    "y_nm": "88900000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "160020000",
+    "y_nm": "71120000"
+   },
+   "id": {
+    "value": "69f47d06-43ef-5344-9829-bc89b5eaf41e"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "142240000",
+    "y_nm": "71120000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "203200000",
+    "y_nm": "110490000"
+   },
+   "id": {
+    "value": "88f0679a-0d7d-512d-8306-cd0f87529f45"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "203200000",
+    "y_nm": "107950000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "203200000",
+    "y_nm": "113030000"
+   },
+   "id": {
+    "value": "1ad3bb95-22b3-5966-9301-3f1c2bf66b2d"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "203200000",
+    "y_nm": "110490000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "203200000",
+    "y_nm": "127000000"
+   },
+   "id": {
+    "value": "3a400a76-d574-54cc-b6de-33213ad7e41b"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "203200000",
+    "y_nm": "120650000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "218440000",
+    "y_nm": "127000000"
+   },
+   "id": {
+    "value": "5db06052-6b8d-55d6-9738-2eec34b6e266"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "203200000",
+    "y_nm": "127000000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "218440000",
+    "y_nm": "104140000"
+   },
+   "id": {
+    "value": "65cc7f1d-d86f-508a-8666-7feae04a417d"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "218440000",
+    "y_nm": "88900000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "218440000",
+    "y_nm": "127000000"
+   },
+   "id": {
+    "value": "5e09abbb-217b-59c1-a980-62ff26384160"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "218440000",
+    "y_nm": "111760000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "236220000",
+    "y_nm": "127000000"
+   },
+   "id": {
+    "value": "3d2238c2-f8f4-569a-a769-83cf2ed227bc"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "218440000",
+    "y_nm": "127000000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "236220000",
+    "y_nm": "127000000"
+   },
+   "id": {
+    "value": "0a0d5df6-bdd6-54a3-9b0a-d2e022924a5d"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "236220000",
+    "y_nm": "91440000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "208280000",
+    "y_nm": "110490000"
+   },
+   "id": {
+    "value": "e3e3a14e-4d08-5f2d-a251-65c557fcabf6"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "203200000",
+    "y_nm": "110490000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "96520000",
+    "y_nm": "76200000"
+   },
+   "id": {
+    "value": "ab665fad-6d2f-50d1-bd6d-750f5bfd38c2"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "83820000",
+    "y_nm": "76200000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "83820000",
+    "y_nm": "97790000"
+   },
+   "id": {
+    "value": "72566f52-d18b-5d1d-9056-ee9cb9bd8da6"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "83820000",
+    "y_nm": "76200000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "71120000",
+    "y_nm": "97790000"
+   },
+   "id": {
+    "value": "84cfede9-7d4d-572f-be90-1d31c1a403fe"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "71120000",
+    "y_nm": "76200000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "83820000",
+    "y_nm": "76200000"
+   },
+   "id": {
+    "value": "a0d74381-e5b8-5f20-8bad-c13f3ca73c8b"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "71120000",
+    "y_nm": "76200000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "190500000",
+    "y_nm": "88900000"
+   },
+   "id": {
+    "value": "19ff810b-fd04-5fca-96fd-c513d6cbea00"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "177800000",
+    "y_nm": "88900000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "218440000",
+    "y_nm": "88900000"
+   },
+   "id": {
+    "value": "964a561d-0502-555f-abe4-28600c6d2dce"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "190500000",
+    "y_nm": "88900000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "236220000",
+    "y_nm": "88900000"
+   },
+   "id": {
+    "value": "3b9b4996-9c9f-50d5-b538-e8aff6ee1118"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "218440000",
+    "y_nm": "88900000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "71120000",
+    "y_nm": "76200000"
+   },
+   "id": {
+    "value": "c8338c4a-81c9-53fa-8cb4-3a017865da1e"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "52070000",
+    "y_nm": "76200000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "111760000",
+    "y_nm": "73660000"
+   },
+   "id": {
+    "value": "74017f24-eb53-5d44-9ac4-6d20eadfb08f"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "116840000",
+    "y_nm": "73660000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "116840000",
+    "y_nm": "76200000"
+   },
+   "id": {
+    "value": "c3104695-fe99-5664-a19e-b6a330a263a7"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "96520000",
+    "y_nm": "76200000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "96520000",
+    "y_nm": "85090000"
+   },
+   "id": {
+    "value": "5d296532-e3a2-5b5d-b427-f51bc705b541"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "96520000",
+    "y_nm": "76200000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ },
+ {
+  "item": {
+   "end": {
+    "x_nm": "101600000",
+    "y_nm": "97790000"
+   },
+   "id": {
+    "value": "f831c9d9-5279-57e3-ae8b-77d94ca02010"
+   },
+   "locked": "LS_UNLOCKED",
+   "start": {
+    "x_nm": "96520000",
+    "y_nm": "97790000"
+   },
+   "stroke": {
+    "style": "SLS_DEFAULT",
+    "width": {}
+   },
+   "type": "SLT_WIRE"
+  },
+  "type": "SchematicLine"
+ }
+]

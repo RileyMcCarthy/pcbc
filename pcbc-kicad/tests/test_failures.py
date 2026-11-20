@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Every way an action can stop reaches the owner (§34.6, §34.7.1): no reply from KiCad's API, a pcbc the system
-cannot run, a live board that cannot be written, and the plugin's own failure, each shown in the window and named in
+cannot run, a live board that cannot be written, and the plugin's own failure, each shown to the owner and named in
 the line KiCad's status bar shows; none ends as a traceback in the log alone. Runs in the plugin's environment (pynng,
 protobuf), with no KiCad and no window."""
 import os
@@ -18,32 +18,23 @@ from kiapi.client import Client  # noqa: E402
 
 
 class Owner:
-    """The window as `entry.run` uses it: what it was shown."""
+    """What `entry.run` shows the owner: its messages, and the windows it opened."""
 
     def __init__(self):
         self.messages = []
-        self.shown = []
+        self.opened = []
 
     def message(self, text):
         self.messages.append(text)
 
-    def show(self, client, result):
-        self.shown.append(result)
-
-    def approve(self, lines):
-        return False
-
-    def locate_pcbc(self, why):
-        return None
+    def open_window(self, session, lock, request):
+        self.opened.append((session, request))
 
 
 class Broken:
     """A client whose call raises what no KiCad answer raises: a fault of the plugin's own."""
 
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
+    def close(self):
         pass
 
     def call(self, command):
@@ -60,15 +51,15 @@ class Failures(unittest.TestCase):
     def test_no_reply_from_kicads_api_is_shown(self):
         socket = os.path.join(self.work, "none.sock")
         owner = Owner()
-        code, said = entry.run("verify", owner, lambda: Client(socket, token="", timeout_ms=500))
+        code, said = entry.run("verify", "pcb", lambda: Client(socket, token="", timeout_ms=500), owner.open_window, owner.message)
         self.assertEqual(code, 1)
-        self.assertTrue(said.startswith(f"KiCad's API at ipc://{socket} did not answer GetPluginSettingsPath: "), said)
+        self.assertTrue(said.startswith(f"KiCad's API at ipc://{socket} did not answer GetOpenDocuments: "), said)
         self.assertEqual(owner.messages, [said])
-        self.assertEqual(owner.shown, [])
+        self.assertEqual(owner.opened, [])
 
     def test_the_plugins_own_failure_is_shown_with_its_type(self):
         owner = Owner()
-        code, said = entry.run("sync", owner, Broken)
+        code, said = entry.run("sync", "pcb", Broken, owner.open_window, owner.message)
         self.assertEqual((code, said), (1, "the plugin failed: KeyError: 'response'"))
         self.assertEqual(owner.messages, [said])
 

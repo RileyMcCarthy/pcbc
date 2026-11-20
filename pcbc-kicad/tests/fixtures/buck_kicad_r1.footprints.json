@@ -1,0 +1,2786 @@
+[
+ {
+  "item": {
+   "attributes": {
+    "mounting_style": "FMS_SMD"
+   },
+   "datasheet_field": {
+    "id": {
+     "id": 4
+    },
+    "name": "Datasheet",
+    "text": {
+     "id": {
+      "value": "ce788428-b56e-4d32-990c-0de21525ecb6"
+     },
+     "layer": "BL_F_Fab",
+     "locked": "LS_UNLOCKED",
+     "parent": {
+      "value": "0d56d5cc-afb0-4bef-90a1-72922468caad"
+     },
+     "text": {
+      "attributes": {
+       "angle": {
+        "value_degrees": 90.0
+       },
+       "horizontal_alignment": "HA_CENTER",
+       "keep_upright": true,
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "123500000",
+       "y_nm": "110850000"
+      }
+     }
+    }
+   },
+   "definition": {
+    "attributes": {
+     "description": "Capacitor SMD 0805 (2012 Metric), square (rectangular) end terminal, IPC-7351 nominal, (Body size source: IPC-SM-782 page 76, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf, https://docs.google.com/spreadsheets/d/1BsfQQcO9C6DZCsRaXUlFlo91Tg2WpOkGARC1WS5S8t0/edit?usp=sharing)",
+     "keywords": "capacitor"
+    },
+    "id": {
+     "entry_name": "C_0805_2012Metric",
+     "library_nickname": "Capacitor_SMD"
+    },
+    "items": [
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Field",
+      "id": {},
+      "name": "KiLib_Generator",
+      "text": {
+       "id": {
+        "value": "7870a077-59e0-4407-af3d-0754236e1ba9"
+       },
+       "layer": "BL_F_SilkS",
+       "locked": "LS_UNLOCKED",
+       "parent": {
+        "value": "0d56d5cc-afb0-4bef-90a1-72922468caad"
+       },
+       "text": {
+        "attributes": {
+         "angle": {
+          "value_degrees": 90.0
+         },
+         "horizontal_alignment": "HA_CENTER",
+         "keep_upright": true,
+         "line_spacing": 1.0,
+         "multiline": true,
+         "size": {
+          "x_nm": "1000000",
+          "y_nm": "1000000"
+         },
+         "stroke_width": {
+          "value_nm": "150000"
+         },
+         "vertical_alignment": "VA_CENTER",
+         "visible": true
+        },
+        "position": {
+         "x_nm": "123500000",
+         "y_nm": "110850000"
+        },
+        "text": "SMD_2terminal_chip_molded"
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Field",
+      "id": {},
+      "name": "MPN",
+      "text": {
+       "id": {
+        "value": "9b7615ab-54a5-477f-b123-217f97925af0"
+       },
+       "layer": "BL_F_Fab",
+       "locked": "LS_UNLOCKED",
+       "parent": {
+        "value": "0d56d5cc-afb0-4bef-90a1-72922468caad"
+       },
+       "text": {
+        "attributes": {
+         "angle": {
+          "value_degrees": 90.0
+         },
+         "horizontal_alignment": "HA_CENTER",
+         "keep_upright": true,
+         "line_spacing": 1.0,
+         "multiline": true,
+         "size": {
+          "x_nm": "1270000",
+          "y_nm": "1270000"
+         },
+         "stroke_width": {
+          "value_nm": "150000"
+         },
+         "vertical_alignment": "VA_CENTER",
+         "visible": true
+        },
+        "position": {
+         "x_nm": "123500000",
+         "y_nm": "110850000"
+        },
+        "text": "CL21A226MAQNNNE"
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Field",
+      "id": {},
+      "name": "Manufacturer",
+      "text": {
+       "id": {
+        "value": "b62c96ea-d5d9-4adb-af2f-91f035289d08"
+       },
+       "layer": "BL_F_Fab",
+       "locked": "LS_UNLOCKED",
+       "parent": {
+        "value": "0d56d5cc-afb0-4bef-90a1-72922468caad"
+       },
+       "text": {
+        "attributes": {
+         "angle": {
+          "value_degrees": 90.0
+         },
+         "horizontal_alignment": "HA_CENTER",
+         "keep_upright": true,
+         "line_spacing": 1.0,
+         "multiline": true,
+         "size": {
+          "x_nm": "1270000",
+          "y_nm": "1270000"
+         },
+         "stroke_width": {
+          "value_nm": "150000"
+         },
+         "vertical_alignment": "VA_CENTER",
+         "visible": true
+        },
+        "position": {
+         "x_nm": "123500000",
+         "y_nm": "110850000"
+        },
+        "text": "Samsung"
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Field",
+      "id": {},
+      "name": "LCSC Part",
+      "text": {
+       "id": {
+        "value": "12f28f27-2020-4c90-af57-6c4ada40bf82"
+       },
+       "layer": "BL_F_Fab",
+       "locked": "LS_UNLOCKED",
+       "parent": {
+        "value": "0d56d5cc-afb0-4bef-90a1-72922468caad"
+       },
+       "text": {
+        "attributes": {
+         "angle": {
+          "value_degrees": 90.0
+         },
+         "horizontal_alignment": "HA_CENTER",
+         "keep_upright": true,
+         "line_spacing": 1.0,
+         "multiline": true,
+         "size": {
+          "x_nm": "1270000",
+          "y_nm": "1270000"
+         },
+         "stroke_width": {
+          "value_nm": "150000"
+         },
+         "vertical_alignment": "VA_CENTER",
+         "visible": true
+        },
+        "position": {
+         "x_nm": "123500000",
+         "y_nm": "110850000"
+        },
+        "text": "C45783"
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Pad",
+      "fab_property": "PFP_NONE",
+      "id": {
+       "value": "dc7e03ab-c925-41a4-932c-0bc1927ef5c3"
+      },
+      "locked": "LS_UNLOCKED",
+      "net": {
+       "name": "5V"
+      },
+      "number": "1",
+      "pad_stack": {
+       "angle": {
+        "value_degrees": 90.0
+       },
+       "copper_layers": [
+        {
+         "chamfer_ratio": 0.2,
+         "corner_rounding_ratio": 0.25,
+         "custom_anchor_shape": "PSS_CIRCLE",
+         "layer": "BL_F_Cu",
+         "offset": {},
+         "shape": "PSS_ROUNDRECT",
+         "size": {
+          "x_nm": "1000000",
+          "y_nm": "1450000"
+         }
+        }
+       ],
+       "drill": {
+        "diameter": {},
+        "end_layer": "BL_UNDEFINED",
+        "shape": "DS_UNDEFINED",
+        "start_layer": "BL_UNDEFINED"
+       },
+       "layers": [
+        "BL_F_Cu",
+        "BL_F_Mask",
+        "BL_F_Paste"
+       ],
+       "type": "PST_NORMAL",
+       "unconnected_layer_removal": "ULR_KEEP",
+       "zone_settings": {
+        "thermal_spokes": {
+         "angle": {
+          "value_degrees": 90.0
+         }
+        },
+        "zone_connection": "ZCS_INHERITED"
+       }
+      },
+      "pad_to_die_delay": {},
+      "pad_to_die_length": {},
+      "parent": {
+       "value": "0d56d5cc-afb0-4bef-90a1-72922468caad"
+      },
+      "position": {
+       "x_nm": "123500000",
+       "y_nm": "111800000"
+      },
+      "symbol_pin": {},
+      "teardrop": {
+       "allow_multiple_track_segments": true,
+       "best_length_ratio": 0.5,
+       "best_width_ratio": 1.0,
+       "max_length": {
+        "value_nm": "1000000"
+       },
+       "max_track_width_ratio": 0.9,
+       "max_width": {
+        "value_nm": "2000000"
+       },
+       "mode": "PTM_DISABLED",
+       "prefer_zone_connection": true
+      },
+      "type": "PT_SMD"
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Pad",
+      "fab_property": "PFP_NONE",
+      "id": {
+       "value": "61f88def-caf7-4954-ab94-caa58560b22c"
+      },
+      "locked": "LS_UNLOCKED",
+      "net": {
+       "name": "GND"
+      },
+      "number": "2",
+      "pad_stack": {
+       "angle": {
+        "value_degrees": 90.0
+       },
+       "copper_layers": [
+        {
+         "chamfer_ratio": 0.2,
+         "corner_rounding_ratio": 0.25,
+         "custom_anchor_shape": "PSS_CIRCLE",
+         "layer": "BL_F_Cu",
+         "offset": {},
+         "shape": "PSS_ROUNDRECT",
+         "size": {
+          "x_nm": "1000000",
+          "y_nm": "1450000"
+         }
+        }
+       ],
+       "drill": {
+        "diameter": {},
+        "end_layer": "BL_UNDEFINED",
+        "shape": "DS_UNDEFINED",
+        "start_layer": "BL_UNDEFINED"
+       },
+       "layers": [
+        "BL_F_Cu",
+        "BL_F_Mask",
+        "BL_F_Paste"
+       ],
+       "type": "PST_NORMAL",
+       "unconnected_layer_removal": "ULR_KEEP",
+       "zone_settings": {
+        "thermal_spokes": {
+         "angle": {
+          "value_degrees": 90.0
+         }
+        },
+        "zone_connection": "ZCS_INHERITED"
+       }
+      },
+      "pad_to_die_delay": {},
+      "pad_to_die_length": {},
+      "parent": {
+       "value": "0d56d5cc-afb0-4bef-90a1-72922468caad"
+      },
+      "position": {
+       "x_nm": "123500000",
+       "y_nm": "109900000"
+      },
+      "symbol_pin": {},
+      "teardrop": {
+       "allow_multiple_track_segments": true,
+       "best_length_ratio": 0.5,
+       "best_width_ratio": 1.0,
+       "max_length": {
+        "value_nm": "1000000"
+       },
+       "max_track_width_ratio": 0.9,
+       "max_width": {
+        "value_nm": "2000000"
+       },
+       "mode": "PTM_DISABLED",
+       "prefer_zone_connection": true
+      },
+      "type": "PT_SMD"
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "41550753-7b17-4c9b-a4f6-1432b4d0c0eb"
+      },
+      "layer": "BL_F_SilkS",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "0d56d5cc-afb0-4bef-90a1-72922468caad"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "120000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "122765000",
+         "y_nm": "110588748"
+        },
+        "start": {
+         "x_nm": "122765000",
+         "y_nm": "111111252"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "515c3a4d-5114-43b3-a8de-4e633c14ad90"
+      },
+      "layer": "BL_F_SilkS",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "0d56d5cc-afb0-4bef-90a1-72922468caad"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "120000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "124235000",
+         "y_nm": "110588748"
+        },
+        "start": {
+         "x_nm": "124235000",
+         "y_nm": "111111252"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "21091b66-2f18-4cad-bd71-39a7f39427a8"
+      },
+      "layer": "BL_F_CrtYd",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "0d56d5cc-afb0-4bef-90a1-72922468caad"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "50000"
+         }
+        }
+       },
+       "rectangle": {
+        "bottom_right": {
+         "x_nm": "124480000",
+         "y_nm": "112550000"
+        },
+        "corner_radius": {},
+        "top_left": {
+         "x_nm": "122520000",
+         "y_nm": "109150000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "7428efa3-4921-4013-bdf5-d5d1a06d560a"
+      },
+      "layer": "BL_F_Fab",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "0d56d5cc-afb0-4bef-90a1-72922468caad"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "100000"
+         }
+        }
+       },
+       "rectangle": {
+        "bottom_right": {
+         "x_nm": "124125000",
+         "y_nm": "111850000"
+        },
+        "corner_radius": {},
+        "top_left": {
+         "x_nm": "122875000",
+         "y_nm": "109850000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardText",
+      "id": {
+       "value": "67edc0ee-c790-4370-a789-47745d8e9ddd"
+      },
+      "layer": "BL_F_Fab",
+      "locked": "LS_UNLOCKED",
+      "parent": {
+       "value": "0d56d5cc-afb0-4bef-90a1-72922468caad"
+      },
+      "text": {
+       "attributes": {
+        "angle": {
+         "value_degrees": 90.0
+        },
+        "horizontal_alignment": "HA_CENTER",
+        "keep_upright": true,
+        "line_spacing": 1.0,
+        "multiline": true,
+        "size": {
+         "x_nm": "500000",
+         "y_nm": "500000"
+        },
+        "stroke_width": {
+         "value_nm": "80000"
+        },
+        "vertical_alignment": "VA_CENTER",
+        "visible": true
+       },
+       "position": {
+        "x_nm": "123500000",
+        "y_nm": "110850000"
+       },
+       "text": "${REFERENCE}"
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Footprint3DModel",
+      "filename": "${KICAD10_3DMODEL_DIR}/Capacitor_SMD.3dshapes/C_0805_2012Metric.step",
+      "offset": {},
+      "opacity": 1.0,
+      "rotation": {},
+      "scale": {
+       "x_nm": 1.0,
+       "y_nm": 1.0,
+       "z_nm": 1.0
+      },
+      "visible": true
+     }
+    ],
+    "jumpers": {}
+   },
+   "description_field": {
+    "id": {
+     "id": 5
+    },
+    "name": "Description",
+    "text": {
+     "id": {
+      "value": "d7c54e20-e543-41be-ad9a-8cb2907592b3"
+     },
+     "layer": "BL_F_Fab",
+     "locked": "LS_UNLOCKED",
+     "parent": {
+      "value": "0d56d5cc-afb0-4bef-90a1-72922468caad"
+     },
+     "text": {
+      "attributes": {
+       "angle": {
+        "value_degrees": 90.0
+       },
+       "horizontal_alignment": "HA_CENTER",
+       "keep_upright": true,
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "123500000",
+       "y_nm": "110850000"
+      },
+      "text": "22uF 25V X5R 0805"
+     }
+    }
+   },
+   "embedded_files": {},
+   "id": {
+    "value": "0d56d5cc-afb0-4bef-90a1-72922468caad"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "orientation": {
+    "value_degrees": 90.0
+   },
+   "overrides": {
+    "zone_connection": "ZCS_INHERITED"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "123500000",
+    "y_nm": "110850000"
+   },
+   "reference_field": {
+    "id": {
+     "id": 1
+    },
+    "name": "Reference",
+    "text": {
+     "id": {
+      "value": "0f6b902b-6209-4a04-a3de-90f1530422f3"
+     },
+     "layer": "BL_F_SilkS",
+     "locked": "LS_UNLOCKED",
+     "parent": {
+      "value": "0d56d5cc-afb0-4bef-90a1-72922468caad"
+     },
+     "text": {
+      "attributes": {
+       "angle": {
+        "value_degrees": 90.0
+       },
+       "horizontal_alignment": "HA_CENTER",
+       "keep_upright": true,
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1000000",
+        "y_nm": "1000000"
+       },
+       "stroke_width": {
+        "value_nm": "150000"
+       },
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "123399999",
+       "y_nm": "104800000"
+      },
+      "text": "C_OUT1"
+     }
+    },
+    "visible": true
+   },
+   "symbol_path": {
+    "path": [
+     {
+      "value": "14895d57-2a79-5ead-a326-98435253d135"
+     }
+    ]
+   },
+   "symbol_sheet_filename": "buck.kicad_sch",
+   "symbol_sheet_name": "/",
+   "value_field": {
+    "id": {
+     "id": 2
+    },
+    "name": "Value",
+    "text": {
+     "id": {
+      "value": "f34c450b-893c-4e20-baad-03cbde909f19"
+     },
+     "layer": "BL_F_Fab",
+     "locked": "LS_UNLOCKED",
+     "parent": {
+      "value": "0d56d5cc-afb0-4bef-90a1-72922468caad"
+     },
+     "text": {
+      "attributes": {
+       "angle": {
+        "value_degrees": 90.0
+       },
+       "horizontal_alignment": "HA_CENTER",
+       "keep_upright": true,
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1000000",
+        "y_nm": "1000000"
+       },
+       "stroke_width": {
+        "value_nm": "150000"
+       },
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "125180000",
+       "y_nm": "110850000"
+      },
+      "text": "22uF"
+     }
+    }
+   }
+  },
+  "type": "FootprintInstance"
+ },
+ {
+  "item": {
+   "attributes": {
+    "mounting_style": "FMS_SMD"
+   },
+   "datasheet_field": {
+    "id": {
+     "id": 4
+    },
+    "name": "Datasheet",
+    "text": {
+     "id": {
+      "value": "a44130a2-2a00-4b89-b313-fe001420fcde"
+     },
+     "layer": "BL_F_Fab",
+     "locked": "LS_UNLOCKED",
+     "parent": {
+      "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+     },
+     "text": {
+      "attributes": {
+       "angle": {
+        "value_degrees": 180.0
+       },
+       "horizontal_alignment": "HA_CENTER",
+       "keep_upright": true,
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "118017000",
+       "y_nm": "111800000"
+      },
+      "text": "https://lcsc.com/product-detail/Power-Inductors_15uH-20_C177243.html"
+     }
+    }
+   },
+   "definition": {
+    "attributes": {},
+    "id": {
+     "entry_name": "IND-SMD_L7.0-W6.6_FXL0630",
+     "library_nickname": "buck"
+    },
+    "items": [
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Field",
+      "id": {},
+      "name": "LCSC Part",
+      "text": {
+       "id": {
+        "value": "c1e05f63-f1f9-417b-a0ab-ffaff1b19272"
+       },
+       "layer": "BL_F_Fab",
+       "locked": "LS_UNLOCKED",
+       "parent": {
+        "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+       },
+       "text": {
+        "attributes": {
+         "angle": {
+          "value_degrees": 180.0
+         },
+         "horizontal_alignment": "HA_CENTER",
+         "keep_upright": true,
+         "line_spacing": 1.0,
+         "multiline": true,
+         "size": {
+          "x_nm": "1270000",
+          "y_nm": "1270000"
+         },
+         "stroke_width": {
+          "value_nm": "150000"
+         },
+         "vertical_alignment": "VA_CENTER",
+         "visible": true
+        },
+        "position": {
+         "x_nm": "118017000",
+         "y_nm": "111800000"
+        },
+        "text": "C177243"
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Field",
+      "id": {},
+      "name": "MPN",
+      "text": {
+       "id": {
+        "value": "c63e6bb2-7d69-42db-8b91-5b844153747d"
+       },
+       "layer": "BL_F_Fab",
+       "locked": "LS_UNLOCKED",
+       "parent": {
+        "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+       },
+       "text": {
+        "attributes": {
+         "angle": {
+          "value_degrees": 180.0
+         },
+         "horizontal_alignment": "HA_CENTER",
+         "keep_upright": true,
+         "line_spacing": 1.0,
+         "multiline": true,
+         "size": {
+          "x_nm": "1270000",
+          "y_nm": "1270000"
+         },
+         "stroke_width": {
+          "value_nm": "150000"
+         },
+         "vertical_alignment": "VA_CENTER",
+         "visible": true
+        },
+        "position": {
+         "x_nm": "118017000",
+         "y_nm": "111800000"
+        },
+        "text": "FXL0630-150-M"
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Field",
+      "id": {},
+      "name": "Manufacturer",
+      "text": {
+       "id": {
+        "value": "d9f6fc3f-bac3-4b2b-946b-6a935237e027"
+       },
+       "layer": "BL_F_Fab",
+       "locked": "LS_UNLOCKED",
+       "parent": {
+        "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+       },
+       "text": {
+        "attributes": {
+         "angle": {
+          "value_degrees": 180.0
+         },
+         "horizontal_alignment": "HA_CENTER",
+         "keep_upright": true,
+         "line_spacing": 1.0,
+         "multiline": true,
+         "size": {
+          "x_nm": "1270000",
+          "y_nm": "1270000"
+         },
+         "stroke_width": {
+          "value_nm": "150000"
+         },
+         "vertical_alignment": "VA_CENTER",
+         "visible": true
+        },
+        "position": {
+         "x_nm": "118017000",
+         "y_nm": "111800000"
+        },
+        "text": "Changjiang Microelectronics"
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Pad",
+      "fab_property": "PFP_NONE",
+      "id": {
+       "value": "ac1b21f1-16bb-48a2-8f88-65d46e9e0845"
+      },
+      "locked": "LS_UNLOCKED",
+      "net": {
+       "name": "SW"
+      },
+      "number": "1",
+      "pad_stack": {
+       "angle": {
+        "value_degrees": 180.0
+       },
+       "copper_layers": [
+        {
+         "chamfer_ratio": 0.2,
+         "corner_rounding_ratio": 0.25,
+         "custom_anchor_shape": "PSS_CIRCLE",
+         "layer": "BL_F_Cu",
+         "offset": {},
+         "shape": "PSS_RECTANGLE",
+         "size": {
+          "x_nm": "2424000",
+          "y_nm": "3620000"
+         }
+        }
+       ],
+       "drill": {
+        "diameter": {},
+        "end_layer": "BL_UNDEFINED",
+        "shape": "DS_UNDEFINED",
+        "start_layer": "BL_UNDEFINED"
+       },
+       "layers": [
+        "BL_F_Cu",
+        "BL_F_Mask",
+        "BL_F_Paste"
+       ],
+       "type": "PST_NORMAL",
+       "unconnected_layer_removal": "ULR_KEEP",
+       "zone_settings": {
+        "thermal_spokes": {
+         "angle": {
+          "value_degrees": 90.0
+         }
+        },
+        "zone_connection": "ZCS_INHERITED"
+       }
+      },
+      "pad_to_die_delay": {},
+      "pad_to_die_length": {},
+      "parent": {
+       "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+      },
+      "position": {
+       "x_nm": "114887000",
+       "y_nm": "111800000"
+      },
+      "symbol_pin": {},
+      "teardrop": {
+       "allow_multiple_track_segments": true,
+       "best_length_ratio": 0.5,
+       "best_width_ratio": 1.0,
+       "max_length": {
+        "value_nm": "1000000"
+       },
+       "max_track_width_ratio": 0.9,
+       "max_width": {
+        "value_nm": "2000000"
+       },
+       "mode": "PTM_DISABLED",
+       "prefer_zone_connection": true
+      },
+      "type": "PT_SMD"
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Pad",
+      "fab_property": "PFP_NONE",
+      "id": {
+       "value": "c8565190-459a-47d3-afb7-acc715337956"
+      },
+      "locked": "LS_UNLOCKED",
+      "net": {
+       "name": "5V"
+      },
+      "number": "2",
+      "pad_stack": {
+       "angle": {
+        "value_degrees": 180.0
+       },
+       "copper_layers": [
+        {
+         "chamfer_ratio": 0.2,
+         "corner_rounding_ratio": 0.25,
+         "custom_anchor_shape": "PSS_CIRCLE",
+         "layer": "BL_F_Cu",
+         "offset": {},
+         "shape": "PSS_RECTANGLE",
+         "size": {
+          "x_nm": "2424000",
+          "y_nm": "3620000"
+         }
+        }
+       ],
+       "drill": {
+        "diameter": {},
+        "end_layer": "BL_UNDEFINED",
+        "shape": "DS_UNDEFINED",
+        "start_layer": "BL_UNDEFINED"
+       },
+       "layers": [
+        "BL_F_Cu",
+        "BL_F_Mask",
+        "BL_F_Paste"
+       ],
+       "type": "PST_NORMAL",
+       "unconnected_layer_removal": "ULR_KEEP",
+       "zone_settings": {
+        "thermal_spokes": {
+         "angle": {
+          "value_degrees": 90.0
+         }
+        },
+        "zone_connection": "ZCS_INHERITED"
+       }
+      },
+      "pad_to_die_delay": {},
+      "pad_to_die_length": {},
+      "parent": {
+       "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+      },
+      "position": {
+       "x_nm": "121147000",
+       "y_nm": "111800000"
+      },
+      "symbol_pin": {},
+      "teardrop": {
+       "allow_multiple_track_segments": true,
+       "best_length_ratio": 0.5,
+       "best_width_ratio": 1.0,
+       "max_length": {
+        "value_nm": "1000000"
+       },
+       "max_track_width_ratio": 0.9,
+       "max_width": {
+        "value_nm": "2000000"
+       },
+       "mode": "PTM_DISABLED",
+       "prefer_zone_connection": true
+      },
+      "type": "PT_SMD"
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "5d4c0aac-d508-4b1e-9382-0370153dbec3"
+      },
+      "layer": "BL_F_SilkS",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "150000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "114437000",
+         "y_nm": "109840000"
+        },
+        "start": {
+         "x_nm": "114437000",
+         "y_nm": "108420000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "eb1ee3c7-b27f-4a4b-85e8-a6b90a888a6c"
+      },
+      "layer": "BL_F_SilkS",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "150000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "114437000",
+         "y_nm": "113760000"
+        },
+        "start": {
+         "x_nm": "114437000",
+         "y_nm": "115180000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "36637716-40c7-45c6-b6ec-79844ef08f88"
+      },
+      "layer": "BL_F_SilkS",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "150000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "114437000",
+         "y_nm": "108420000"
+        },
+        "start": {
+         "x_nm": "121597000",
+         "y_nm": "108420000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "5a003503-a5e6-4b4d-b65d-f6965489513e"
+      },
+      "layer": "BL_F_SilkS",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "150000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "121597000",
+         "y_nm": "108420000"
+        },
+        "start": {
+         "x_nm": "121597000",
+         "y_nm": "109840000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "dd30636c-60c0-4ad8-8985-342b88afbd4c"
+      },
+      "layer": "BL_F_SilkS",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "150000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "121597000",
+         "y_nm": "115180000"
+        },
+        "start": {
+         "x_nm": "121597000",
+         "y_nm": "113760000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "c24b7a2d-edf8-40ab-b032-d29a0e5b78bb"
+      },
+      "layer": "BL_F_SilkS",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "150000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "114437000",
+         "y_nm": "115180000"
+        },
+        "start": {
+         "x_nm": "121597000",
+         "y_nm": "115180000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "88274d11-8e68-4cd6-96f4-02d125a647b5"
+      },
+      "layer": "BL_F_SilkS",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "60000"
+         }
+        }
+       },
+       "circle": {
+        "center": {
+         "x_nm": "114517000",
+         "y_nm": "115100000"
+        },
+        "radius_point": {
+         "x_nm": "114487000",
+         "y_nm": "115100000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "ab645f0e-1480-45f1-8edf-8bd950d75d87"
+      },
+      "layer": "BL_F_CrtYd",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "50000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "121517000",
+         "y_nm": "108500000"
+        },
+        "start": {
+         "x_nm": "114517000",
+         "y_nm": "108500000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "97862818-ed0b-48c4-858d-e842bd4a3a77"
+      },
+      "layer": "BL_F_CrtYd",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "50000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "114517000",
+         "y_nm": "108500000"
+        },
+        "start": {
+         "x_nm": "114517000",
+         "y_nm": "115100000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "e514abe1-7b75-4e1b-a1e3-aa7311c8ff84"
+      },
+      "layer": "BL_F_CrtYd",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "50000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "121517000",
+         "y_nm": "115100000"
+        },
+        "start": {
+         "x_nm": "121517000",
+         "y_nm": "108500000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "30ad441b-6b6a-47b0-ae09-024305242caf"
+      },
+      "layer": "BL_F_CrtYd",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "50000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "114517000",
+         "y_nm": "115100000"
+        },
+        "start": {
+         "x_nm": "121517000",
+         "y_nm": "115100000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardText",
+      "id": {
+       "value": "0241d425-9ab9-4bdc-b27f-7f578436bfeb"
+      },
+      "layer": "BL_F_Fab",
+      "locked": "LS_UNLOCKED",
+      "parent": {
+       "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+      },
+      "text": {
+       "attributes": {
+        "angle": {
+         "value_degrees": 180.0
+        },
+        "horizontal_alignment": "HA_CENTER",
+        "keep_upright": true,
+        "line_spacing": 1.0,
+        "multiline": true,
+        "size": {
+         "x_nm": "1000000",
+         "y_nm": "1000000"
+        },
+        "stroke_width": {
+         "value_nm": "150000"
+        },
+        "vertical_alignment": "VA_CENTER",
+        "visible": true
+       },
+       "position": {
+        "x_nm": "118017000",
+        "y_nm": "111800000"
+       },
+       "text": "${REFERENCE}"
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Footprint3DModel",
+      "filename": "${KIPRJMOD}/3d/IND-SMD_L7.0-W6.6_FXL0630.step",
+      "offset": {
+       "z_nm": 0.01
+      },
+      "opacity": 1.0,
+      "rotation": {},
+      "scale": {
+       "x_nm": 1.0,
+       "y_nm": 1.0,
+       "z_nm": 1.0
+      },
+      "visible": true
+     }
+    ],
+    "jumpers": {}
+   },
+   "description_field": {
+    "id": {
+     "id": 5
+    },
+    "name": "Description",
+    "text": {
+     "id": {
+      "value": "121270ff-1598-4488-a5c7-ab7c2aec7ff6"
+     },
+     "layer": "BL_F_Fab",
+     "locked": "LS_UNLOCKED",
+     "parent": {
+      "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+     },
+     "text": {
+      "attributes": {
+       "angle": {
+        "value_degrees": 180.0
+       },
+       "horizontal_alignment": "HA_CENTER",
+       "keep_upright": true,
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "118017000",
+       "y_nm": "111800000"
+      },
+      "text": "15uH 20% shielded power inductor 7x6.6 mm"
+     }
+    }
+   },
+   "embedded_files": {},
+   "id": {
+    "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "orientation": {
+    "value_degrees": 180.0
+   },
+   "overrides": {
+    "zone_connection": "ZCS_INHERITED"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "118017000",
+    "y_nm": "111800000"
+   },
+   "reference_field": {
+    "id": {
+     "id": 1
+    },
+    "name": "Reference",
+    "text": {
+     "id": {
+      "value": "b8f30555-20fb-48fe-8191-8a38f19760f7"
+     },
+     "layer": "BL_F_SilkS",
+     "locked": "LS_UNLOCKED",
+     "parent": {
+      "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+     },
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "keep_upright": true,
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1000000",
+        "y_nm": "1000000"
+       },
+       "stroke_width": {
+        "value_nm": "150000"
+       },
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "118000000",
+       "y_nm": "107300000"
+      },
+      "text": "L1"
+     }
+    },
+    "visible": true
+   },
+   "symbol_path": {
+    "path": [
+     {
+      "value": "3a24df8a-83fb-5568-abd4-aa56bb4f831e"
+     }
+    ]
+   },
+   "symbol_sheet_filename": "buck.kicad_sch",
+   "symbol_sheet_name": "/",
+   "value_field": {
+    "id": {
+     "id": 2
+    },
+    "name": "Value",
+    "text": {
+     "id": {
+      "value": "5203e78e-9b84-4b68-9cff-7a0d923836f0"
+     },
+     "layer": "BL_F_Fab",
+     "locked": "LS_UNLOCKED",
+     "parent": {
+      "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+     },
+     "text": {
+      "attributes": {
+       "angle": {
+        "value_degrees": 180.0
+       },
+       "horizontal_alignment": "HA_CENTER",
+       "keep_upright": true,
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1000000",
+        "y_nm": "1000000"
+       },
+       "stroke_width": {
+        "value_nm": "150000"
+       },
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "118017000",
+       "y_nm": "107800000"
+      },
+      "text": "15uH"
+     }
+    }
+   }
+  },
+  "type": "FootprintInstance"
+ },
+ {
+  "item": {
+   "attributes": {
+    "mounting_style": "FMS_SMD"
+   },
+   "datasheet_field": {
+    "id": {
+     "id": 4
+    },
+    "name": "Datasheet",
+    "text": {
+     "id": {
+      "value": "d4c68906-e256-4e1c-b053-9fbc96817723"
+     },
+     "layer": "BL_F_Fab",
+     "locked": "LS_UNLOCKED",
+     "parent": {
+      "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+     },
+     "text": {
+      "attributes": {
+       "angle": {
+        "value_degrees": 90.0
+       },
+       "horizontal_alignment": "HA_CENTER",
+       "keep_upright": true,
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "109800000",
+       "y_nm": "111800000"
+      },
+      "text": "https://www.ti.com/lit/ds/symlink/tps54202.pdf"
+     }
+    }
+   },
+   "definition": {
+    "attributes": {},
+    "id": {
+     "entry_name": "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL",
+     "library_nickname": "buck"
+    },
+    "items": [
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Field",
+      "id": {},
+      "name": "LCSC Part",
+      "text": {
+       "id": {
+        "value": "d70ebc73-a55c-49b6-8202-d62aa571afab"
+       },
+       "layer": "BL_F_Fab",
+       "locked": "LS_UNLOCKED",
+       "parent": {
+        "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+       },
+       "text": {
+        "attributes": {
+         "angle": {
+          "value_degrees": 90.0
+         },
+         "horizontal_alignment": "HA_CENTER",
+         "keep_upright": true,
+         "line_spacing": 1.0,
+         "multiline": true,
+         "size": {
+          "x_nm": "1270000",
+          "y_nm": "1270000"
+         },
+         "stroke_width": {
+          "value_nm": "150000"
+         },
+         "vertical_alignment": "VA_CENTER",
+         "visible": true
+        },
+        "position": {
+         "x_nm": "109800000",
+         "y_nm": "111800000"
+        },
+        "text": "C191884"
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Field",
+      "id": {},
+      "name": "MPN",
+      "text": {
+       "id": {
+        "value": "9a241f00-4593-4b22-9169-fe56d4ea097c"
+       },
+       "layer": "BL_F_Fab",
+       "locked": "LS_UNLOCKED",
+       "parent": {
+        "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+       },
+       "text": {
+        "attributes": {
+         "angle": {
+          "value_degrees": 90.0
+         },
+         "horizontal_alignment": "HA_CENTER",
+         "keep_upright": true,
+         "line_spacing": 1.0,
+         "multiline": true,
+         "size": {
+          "x_nm": "1270000",
+          "y_nm": "1270000"
+         },
+         "stroke_width": {
+          "value_nm": "150000"
+         },
+         "vertical_alignment": "VA_CENTER",
+         "visible": true
+        },
+        "position": {
+         "x_nm": "109800000",
+         "y_nm": "111800000"
+        },
+        "text": "TPS54202DDCR"
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Field",
+      "id": {},
+      "name": "Manufacturer",
+      "text": {
+       "id": {
+        "value": "a6f095c7-e559-4c0b-9095-163fa8550135"
+       },
+       "layer": "BL_F_Fab",
+       "locked": "LS_UNLOCKED",
+       "parent": {
+        "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+       },
+       "text": {
+        "attributes": {
+         "angle": {
+          "value_degrees": 90.0
+         },
+         "horizontal_alignment": "HA_CENTER",
+         "keep_upright": true,
+         "line_spacing": 1.0,
+         "multiline": true,
+         "size": {
+          "x_nm": "1270000",
+          "y_nm": "1270000"
+         },
+         "stroke_width": {
+          "value_nm": "150000"
+         },
+         "vertical_alignment": "VA_CENTER",
+         "visible": true
+        },
+        "position": {
+         "x_nm": "109800000",
+         "y_nm": "111800000"
+        },
+        "text": "Texas Instruments"
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Pad",
+      "fab_property": "PFP_NONE",
+      "id": {
+       "value": "ae76c340-1bec-4d81-bafd-cd3254a45672"
+      },
+      "locked": "LS_UNLOCKED",
+      "net": {
+       "name": "GND"
+      },
+      "number": "1",
+      "pad_stack": {
+       "angle": {
+        "value_degrees": 90.0
+       },
+       "copper_layers": [
+        {
+         "chamfer_ratio": 0.2,
+         "corner_rounding_ratio": 0.25,
+         "custom_anchor_shape": "PSS_CIRCLE",
+         "layer": "BL_F_Cu",
+         "offset": {},
+         "shape": "PSS_RECTANGLE",
+         "size": {
+          "x_nm": "532000",
+          "y_nm": "1072000"
+         }
+        }
+       ],
+       "drill": {
+        "diameter": {},
+        "end_layer": "BL_UNDEFINED",
+        "shape": "DS_UNDEFINED",
+        "start_layer": "BL_UNDEFINED"
+       },
+       "layers": [
+        "BL_F_Cu",
+        "BL_F_Mask",
+        "BL_F_Paste"
+       ],
+       "type": "PST_NORMAL",
+       "unconnected_layer_removal": "ULR_KEEP",
+       "zone_settings": {
+        "thermal_spokes": {
+         "angle": {
+          "value_degrees": 90.0
+         }
+        },
+        "zone_connection": "ZCS_INHERITED"
+       }
+      },
+      "pad_to_die_delay": {},
+      "pad_to_die_length": {},
+      "parent": {
+       "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+      },
+      "position": {
+       "x_nm": "110950000",
+       "y_nm": "112750000"
+      },
+      "symbol_pin": {},
+      "teardrop": {
+       "allow_multiple_track_segments": true,
+       "best_length_ratio": 0.5,
+       "best_width_ratio": 1.0,
+       "max_length": {
+        "value_nm": "1000000"
+       },
+       "max_track_width_ratio": 0.9,
+       "max_width": {
+        "value_nm": "2000000"
+       },
+       "mode": "PTM_DISABLED",
+       "prefer_zone_connection": true
+      },
+      "type": "PT_SMD"
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Pad",
+      "fab_property": "PFP_NONE",
+      "id": {
+       "value": "7bcbce89-2e01-4b02-9cbf-11a704f390a5"
+      },
+      "locked": "LS_UNLOCKED",
+      "net": {
+       "name": "SW"
+      },
+      "number": "2",
+      "pad_stack": {
+       "angle": {
+        "value_degrees": 90.0
+       },
+       "copper_layers": [
+        {
+         "chamfer_ratio": 0.2,
+         "corner_rounding_ratio": 0.25,
+         "custom_anchor_shape": "PSS_CIRCLE",
+         "layer": "BL_F_Cu",
+         "offset": {},
+         "shape": "PSS_RECTANGLE",
+         "size": {
+          "x_nm": "532000",
+          "y_nm": "1072000"
+         }
+        }
+       ],
+       "drill": {
+        "diameter": {},
+        "end_layer": "BL_UNDEFINED",
+        "shape": "DS_UNDEFINED",
+        "start_layer": "BL_UNDEFINED"
+       },
+       "layers": [
+        "BL_F_Cu",
+        "BL_F_Mask",
+        "BL_F_Paste"
+       ],
+       "type": "PST_NORMAL",
+       "unconnected_layer_removal": "ULR_KEEP",
+       "zone_settings": {
+        "thermal_spokes": {
+         "angle": {
+          "value_degrees": 90.0
+         }
+        },
+        "zone_connection": "ZCS_INHERITED"
+       }
+      },
+      "pad_to_die_delay": {},
+      "pad_to_die_length": {},
+      "parent": {
+       "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+      },
+      "position": {
+       "x_nm": "110950000",
+       "y_nm": "111800000"
+      },
+      "symbol_pin": {},
+      "teardrop": {
+       "allow_multiple_track_segments": true,
+       "best_length_ratio": 0.5,
+       "best_width_ratio": 1.0,
+       "max_length": {
+        "value_nm": "1000000"
+       },
+       "max_track_width_ratio": 0.9,
+       "max_width": {
+        "value_nm": "2000000"
+       },
+       "mode": "PTM_DISABLED",
+       "prefer_zone_connection": true
+      },
+      "type": "PT_SMD"
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Pad",
+      "fab_property": "PFP_NONE",
+      "id": {
+       "value": "d2a4bdd3-1624-4ea0-89b3-9477a5841082"
+      },
+      "locked": "LS_UNLOCKED",
+      "net": {
+       "name": "VIN"
+      },
+      "number": "3",
+      "pad_stack": {
+       "angle": {
+        "value_degrees": 90.0
+       },
+       "copper_layers": [
+        {
+         "chamfer_ratio": 0.2,
+         "corner_rounding_ratio": 0.25,
+         "custom_anchor_shape": "PSS_CIRCLE",
+         "layer": "BL_F_Cu",
+         "offset": {},
+         "shape": "PSS_RECTANGLE",
+         "size": {
+          "x_nm": "532000",
+          "y_nm": "1072000"
+         }
+        }
+       ],
+       "drill": {
+        "diameter": {},
+        "end_layer": "BL_UNDEFINED",
+        "shape": "DS_UNDEFINED",
+        "start_layer": "BL_UNDEFINED"
+       },
+       "layers": [
+        "BL_F_Cu",
+        "BL_F_Mask",
+        "BL_F_Paste"
+       ],
+       "type": "PST_NORMAL",
+       "unconnected_layer_removal": "ULR_KEEP",
+       "zone_settings": {
+        "thermal_spokes": {
+         "angle": {
+          "value_degrees": 90.0
+         }
+        },
+        "zone_connection": "ZCS_INHERITED"
+       }
+      },
+      "pad_to_die_delay": {},
+      "pad_to_die_length": {},
+      "parent": {
+       "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+      },
+      "position": {
+       "x_nm": "110950000",
+       "y_nm": "110850000"
+      },
+      "symbol_pin": {},
+      "teardrop": {
+       "allow_multiple_track_segments": true,
+       "best_length_ratio": 0.5,
+       "best_width_ratio": 1.0,
+       "max_length": {
+        "value_nm": "1000000"
+       },
+       "max_track_width_ratio": 0.9,
+       "max_width": {
+        "value_nm": "2000000"
+       },
+       "mode": "PTM_DISABLED",
+       "prefer_zone_connection": true
+      },
+      "type": "PT_SMD"
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Pad",
+      "fab_property": "PFP_NONE",
+      "id": {
+       "value": "e65f42bb-2ac3-43b0-ad9c-aa7a89848183"
+      },
+      "locked": "LS_UNLOCKED",
+      "net": {
+       "name": "FB"
+      },
+      "number": "4",
+      "pad_stack": {
+       "angle": {
+        "value_degrees": 90.0
+       },
+       "copper_layers": [
+        {
+         "chamfer_ratio": 0.2,
+         "corner_rounding_ratio": 0.25,
+         "custom_anchor_shape": "PSS_CIRCLE",
+         "layer": "BL_F_Cu",
+         "offset": {},
+         "shape": "PSS_RECTANGLE",
+         "size": {
+          "x_nm": "532000",
+          "y_nm": "1072000"
+         }
+        }
+       ],
+       "drill": {
+        "diameter": {},
+        "end_layer": "BL_UNDEFINED",
+        "shape": "DS_UNDEFINED",
+        "start_layer": "BL_UNDEFINED"
+       },
+       "layers": [
+        "BL_F_Cu",
+        "BL_F_Mask",
+        "BL_F_Paste"
+       ],
+       "type": "PST_NORMAL",
+       "unconnected_layer_removal": "ULR_KEEP",
+       "zone_settings": {
+        "thermal_spokes": {
+         "angle": {
+          "value_degrees": 90.0
+         }
+        },
+        "zone_connection": "ZCS_INHERITED"
+       }
+      },
+      "pad_to_die_delay": {},
+      "pad_to_die_length": {},
+      "parent": {
+       "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+      },
+      "position": {
+       "x_nm": "108650000",
+       "y_nm": "110850000"
+      },
+      "symbol_pin": {},
+      "teardrop": {
+       "allow_multiple_track_segments": true,
+       "best_length_ratio": 0.5,
+       "best_width_ratio": 1.0,
+       "max_length": {
+        "value_nm": "1000000"
+       },
+       "max_track_width_ratio": 0.9,
+       "max_width": {
+        "value_nm": "2000000"
+       },
+       "mode": "PTM_DISABLED",
+       "prefer_zone_connection": true
+      },
+      "type": "PT_SMD"
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Pad",
+      "fab_property": "PFP_NONE",
+      "id": {
+       "value": "8e226f04-736c-4d81-89dd-6c59cceebd0f"
+      },
+      "locked": "LS_UNLOCKED",
+      "net": {
+       "name": "EN"
+      },
+      "number": "5",
+      "pad_stack": {
+       "angle": {
+        "value_degrees": 90.0
+       },
+       "copper_layers": [
+        {
+         "chamfer_ratio": 0.2,
+         "corner_rounding_ratio": 0.25,
+         "custom_anchor_shape": "PSS_CIRCLE",
+         "layer": "BL_F_Cu",
+         "offset": {},
+         "shape": "PSS_RECTANGLE",
+         "size": {
+          "x_nm": "532000",
+          "y_nm": "1072000"
+         }
+        }
+       ],
+       "drill": {
+        "diameter": {},
+        "end_layer": "BL_UNDEFINED",
+        "shape": "DS_UNDEFINED",
+        "start_layer": "BL_UNDEFINED"
+       },
+       "layers": [
+        "BL_F_Cu",
+        "BL_F_Mask",
+        "BL_F_Paste"
+       ],
+       "type": "PST_NORMAL",
+       "unconnected_layer_removal": "ULR_KEEP",
+       "zone_settings": {
+        "thermal_spokes": {
+         "angle": {
+          "value_degrees": 90.0
+         }
+        },
+        "zone_connection": "ZCS_INHERITED"
+       }
+      },
+      "pad_to_die_delay": {},
+      "pad_to_die_length": {},
+      "parent": {
+       "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+      },
+      "position": {
+       "x_nm": "108650000",
+       "y_nm": "111800000"
+      },
+      "symbol_pin": {},
+      "teardrop": {
+       "allow_multiple_track_segments": true,
+       "best_length_ratio": 0.5,
+       "best_width_ratio": 1.0,
+       "max_length": {
+        "value_nm": "1000000"
+       },
+       "max_track_width_ratio": 0.9,
+       "max_width": {
+        "value_nm": "2000000"
+       },
+       "mode": "PTM_DISABLED",
+       "prefer_zone_connection": true
+      },
+      "type": "PT_SMD"
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Pad",
+      "fab_property": "PFP_NONE",
+      "id": {
+       "value": "f830e335-6dfa-46e8-b66e-80b2c5252c72"
+      },
+      "locked": "LS_UNLOCKED",
+      "net": {
+       "name": "BOOT"
+      },
+      "number": "6",
+      "pad_stack": {
+       "angle": {
+        "value_degrees": 90.0
+       },
+       "copper_layers": [
+        {
+         "chamfer_ratio": 0.2,
+         "corner_rounding_ratio": 0.25,
+         "custom_anchor_shape": "PSS_CIRCLE",
+         "layer": "BL_F_Cu",
+         "offset": {},
+         "shape": "PSS_RECTANGLE",
+         "size": {
+          "x_nm": "532000",
+          "y_nm": "1072000"
+         }
+        }
+       ],
+       "drill": {
+        "diameter": {},
+        "end_layer": "BL_UNDEFINED",
+        "shape": "DS_UNDEFINED",
+        "start_layer": "BL_UNDEFINED"
+       },
+       "layers": [
+        "BL_F_Cu",
+        "BL_F_Mask",
+        "BL_F_Paste"
+       ],
+       "type": "PST_NORMAL",
+       "unconnected_layer_removal": "ULR_KEEP",
+       "zone_settings": {
+        "thermal_spokes": {
+         "angle": {
+          "value_degrees": 90.0
+         }
+        },
+        "zone_connection": "ZCS_INHERITED"
+       }
+      },
+      "pad_to_die_delay": {},
+      "pad_to_die_length": {},
+      "parent": {
+       "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+      },
+      "position": {
+       "x_nm": "108650000",
+       "y_nm": "112750000"
+      },
+      "symbol_pin": {},
+      "teardrop": {
+       "allow_multiple_track_segments": true,
+       "best_length_ratio": 0.5,
+       "best_width_ratio": 1.0,
+       "max_length": {
+        "value_nm": "1000000"
+       },
+       "max_track_width_ratio": 0.9,
+       "max_width": {
+        "value_nm": "2000000"
+       },
+       "mode": "PTM_DISABLED",
+       "prefer_zone_connection": true
+      },
+      "type": "PT_SMD"
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "1dcb81af-0ccc-4c27-9342-a9130dde2789"
+      },
+      "layer": "BL_F_SilkS",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "150000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "108910000",
+         "y_nm": "110260000"
+        },
+        "start": {
+         "x_nm": "110690000",
+         "y_nm": "110260000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "7350224d-0c7e-480b-8e5b-d1742dae54fc"
+      },
+      "layer": "BL_F_SilkS",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "150000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "108910000",
+         "y_nm": "113340000"
+        },
+        "start": {
+         "x_nm": "110690000",
+         "y_nm": "113340000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "fadc8159-8d3e-4114-8156-dba5a9267d46"
+      },
+      "layer": "BL_F_SilkS",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "300000"
+         }
+        }
+       },
+       "circle": {
+        "center": {
+         "x_nm": "111100000",
+         "y_nm": "113470000"
+        },
+        "radius_point": {
+         "x_nm": "111100000",
+         "y_nm": "113320000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "6672b6fe-9ca0-43f5-aa35-4e5568fb8eef"
+      },
+      "layer": "BL_F_SilkS",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "60000"
+         }
+        }
+       },
+       "circle": {
+        "center": {
+         "x_nm": "111200000",
+         "y_nm": "113260000"
+        },
+        "radius_point": {
+         "x_nm": "111200000",
+         "y_nm": "113230000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "9e4c493f-60ac-4b34-b95e-06f1b6a1446c"
+      },
+      "layer": "BL_Cmts_User",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "200000"
+         }
+        }
+       },
+       "circle": {
+        "center": {
+         "x_nm": "111480000",
+         "y_nm": "112720000"
+        },
+        "radius_point": {
+         "x_nm": "111480000",
+         "y_nm": "112620000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "8b5ddd08-c6c1-4fe9-b2cf-8156e939217d"
+      },
+      "layer": "BL_F_CrtYd",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "50000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "110610000",
+         "y_nm": "110340000"
+        },
+        "start": {
+         "x_nm": "108990000",
+         "y_nm": "110340000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "95a8a0ea-0391-405d-8409-ff53ea79347a"
+      },
+      "layer": "BL_F_CrtYd",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "50000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "108990000",
+         "y_nm": "110340000"
+        },
+        "start": {
+         "x_nm": "108990000",
+         "y_nm": "113260000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "1401293e-7a56-4a85-986f-83029969ca63"
+      },
+      "layer": "BL_F_CrtYd",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "50000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "110610000",
+         "y_nm": "113260000"
+        },
+        "start": {
+         "x_nm": "110610000",
+         "y_nm": "110340000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardGraphicShape",
+      "id": {
+       "value": "cfa52556-9fc9-4448-ab64-684b69b8309e"
+      },
+      "layer": "BL_F_CrtYd",
+      "locked": "LS_UNLOCKED",
+      "net": {},
+      "parent": {
+       "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+      },
+      "shape": {
+       "attributes": {
+        "fill": {
+         "fill_type": "GFT_UNFILLED"
+        },
+        "stroke": {
+         "style": "SLS_SOLID",
+         "width": {
+          "value_nm": "50000"
+         }
+        }
+       },
+       "segment": {
+        "end": {
+         "x_nm": "108990000",
+         "y_nm": "113260000"
+        },
+        "start": {
+         "x_nm": "110610000",
+         "y_nm": "113260000"
+        }
+       }
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.BoardText",
+      "id": {
+       "value": "4c495407-aafe-4afd-8ae1-ebe9b3832dd9"
+      },
+      "layer": "BL_F_Fab",
+      "locked": "LS_UNLOCKED",
+      "parent": {
+       "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+      },
+      "text": {
+       "attributes": {
+        "angle": {
+         "value_degrees": 90.0
+        },
+        "horizontal_alignment": "HA_CENTER",
+        "keep_upright": true,
+        "line_spacing": 1.0,
+        "multiline": true,
+        "size": {
+         "x_nm": "1000000",
+         "y_nm": "1000000"
+        },
+        "stroke_width": {
+         "value_nm": "150000"
+        },
+        "vertical_alignment": "VA_CENTER",
+        "visible": true
+       },
+       "position": {
+        "x_nm": "109800000",
+        "y_nm": "111800000"
+       },
+       "text": "${REFERENCE}"
+      }
+     },
+     {
+      "@type": "type.googleapis.com/kiapi.board.types.Footprint3DModel",
+      "filename": "${KIPRJMOD}/3d/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step",
+      "offset": {
+       "z_nm": 0.049
+      },
+      "opacity": 1.0,
+      "rotation": {
+       "z_nm": 270.0
+      },
+      "scale": {
+       "x_nm": 1.0,
+       "y_nm": 1.0,
+       "z_nm": 1.0
+      },
+      "visible": true
+     }
+    ],
+    "jumpers": {}
+   },
+   "description_field": {
+    "id": {
+     "id": 5
+    },
+    "name": "Description",
+    "text": {
+     "id": {
+      "value": "a4c62070-35df-40e0-8824-d29cdbf4e9fe"
+     },
+     "layer": "BL_F_Fab",
+     "locked": "LS_UNLOCKED",
+     "parent": {
+      "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+     },
+     "text": {
+      "attributes": {
+       "angle": {
+        "value_degrees": 90.0
+       },
+       "horizontal_alignment": "HA_CENTER",
+       "keep_upright": true,
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1270000",
+        "y_nm": "1270000"
+       },
+       "stroke_width": {},
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "109800000",
+       "y_nm": "111800000"
+      },
+      "text": "4.5-28 V in, 2 A synchronous buck, 500 kHz, SOT-23-6"
+     }
+    }
+   },
+   "embedded_files": {},
+   "id": {
+    "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+   },
+   "layer": "BL_F_Cu",
+   "locked": "LS_UNLOCKED",
+   "orientation": {
+    "value_degrees": 90.0
+   },
+   "overrides": {
+    "zone_connection": "ZCS_INHERITED"
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "109800000",
+    "y_nm": "111800000"
+   },
+   "reference_field": {
+    "id": {
+     "id": 1
+    },
+    "name": "Reference",
+    "text": {
+     "id": {
+      "value": "038cc0a8-8c6b-4aeb-9efb-21064813c06e"
+     },
+     "layer": "BL_F_SilkS",
+     "locked": "LS_UNLOCKED",
+     "parent": {
+      "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+     },
+     "text": {
+      "attributes": {
+       "angle": {},
+       "horizontal_alignment": "HA_CENTER",
+       "keep_upright": true,
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1000000",
+        "y_nm": "1000000"
+       },
+       "stroke_width": {
+        "value_nm": "150000"
+       },
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "108000000",
+       "y_nm": "115500000"
+      },
+      "text": "U1"
+     }
+    },
+    "visible": true
+   },
+   "symbol_path": {
+    "path": [
+     {
+      "value": "b021b9d6-78bf-5f25-9cee-efa45e1c57ba"
+     }
+    ]
+   },
+   "symbol_sheet_filename": "buck.kicad_sch",
+   "symbol_sheet_name": "/",
+   "value_field": {
+    "id": {
+     "id": 2
+    },
+    "name": "Value",
+    "text": {
+     "id": {
+      "value": "c4b2d4c7-2ed0-45b7-ad50-ee4c2bae14b3"
+     },
+     "layer": "BL_F_Fab",
+     "locked": "LS_UNLOCKED",
+     "parent": {
+      "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+     },
+     "text": {
+      "attributes": {
+       "angle": {
+        "value_degrees": 90.0
+       },
+       "horizontal_alignment": "HA_CENTER",
+       "keep_upright": true,
+       "line_spacing": 1.0,
+       "multiline": true,
+       "size": {
+        "x_nm": "1000000",
+        "y_nm": "1000000"
+       },
+       "stroke_width": {
+        "value_nm": "150000"
+       },
+       "vertical_alignment": "VA_CENTER",
+       "visible": true
+      },
+      "position": {
+       "x_nm": "114949000",
+       "y_nm": "111800000"
+      },
+      "text": "TPS54202DDCR"
+     }
+    }
+   }
+  },
+  "type": "FootprintInstance"
+ }
+]

@@ -16,6 +16,9 @@ usage: record.py <run directory>
 - `transforms.txt`: for each of `TRANSFORMS`, F1's `(transform …)` written so in `flipped.kicad_pcb`, and what the
   nightly's `pcb upgrade --force` of it gives, one line each, the case and its answer parted by a tab: `refused: ` and
   KiCad's message, or `saved: ` and F1's transform as KiCad saved it, on one line.
+- `buck-limits-r1.kicad_pcb`: `kicad-cli pcb upgrade` of the corpus's buck limits-r1 board
+  (`tests/corpus/h2h-2026-11/buck/limits-r1/buck.kicad_pcb`), whose script wrote both solder masks' `epsilon_r` with
+  no material: the board as the pin saves it (§34.11.1 row N, item 4).
 - `non_component.kicad_pcb`: `flipped.kicad_pcb` with F1's pad 1 typed `non_component`, and in `scales.txt` what the
   nightly's save of it gives.
 
@@ -31,6 +34,7 @@ import sys
 PINNED = "10.99.0-6353-g0ef63a79e8"
 HERE = os.path.dirname(os.path.abspath(__file__))
 FLIPPED = os.path.normpath(os.path.join(HERE, "..", "flipped", "flipped.kicad_pcb"))
+LIMITS_R1 = os.path.normpath(os.path.join(HERE, "..", "..", "corpus", "h2h-2026-11", "buck", "limits-r1", "buck.kicad_pcb"))
 KICAD_CLI = os.environ.get("PCBC_KICAD_CLI") or shutil.which("kicad-cli")
 SCALES = [("2_2", "2 2"), ("1.0_1.0", "1.0 1.0"), ("0_0", "0 0"), ("minus1_1", "-1 1"), ("inf_1", "inf 1")]
 F1_TRANSFORM = "(transform\n\t\t\t(translate 20 30)\n\t\t\t(rotate 90)\n\t\t\t(scale 1 1)\n\t\t)"
@@ -113,6 +117,10 @@ if __name__ == "__main__":
     write("flipped.kicad_pcb", base)
     write("flipped.d356", d356(run, "flipped-d356", base))
     print(f"flipped: {msg}")
+    limits, msg = saved(run, "buck-limits-r1", open(LIMITS_R1).read(), False)
+    assert limits is not None, msg
+    write("buck-limits-r1.kicad_pcb", limits)
+    print(f"buck-limits-r1: {msg}")
     lines = []
 
     def case(name, label, text):

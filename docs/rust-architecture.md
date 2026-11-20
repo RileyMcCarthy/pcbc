@@ -3157,8 +3157,9 @@ which the pin no longer writes. The pin's `Default` class is 10.0.6's, field for
 
 **ERC library checks** are set to ignore: `lib_symbol_issues`, `lib_symbol_mismatch` and `footprint_link_issues`.
 
-**The compiled `.kicad_dru`** (`pcbc_verify::rules`), in this order:
-1. the canary;
+**The compiled `.kicad_dru`** (`pcbc_verify::rules`), in this order, each rule named `pcbc <what>: <constraint>
+[<source>]` (stage R, §34.4.2):
+1. the canary (§34.4.2: its name states what KiCad does not check, with the physics closure's hash);
 2. the fab and net rules: clearance per class pair and layer side, holes, edge, silk, angles, and pads of one part at
    the IPC-2221C A7 number per net pair (V2: `rules::pads_of_one_part`, one `pads_of_one_part:<a>:<b>` rule per net pair
    compile derived a spacing for, after placement's 0 mm rule for a part's own pads, so KiCad's last matching rule
@@ -3171,15 +3172,18 @@ which the pin no longer writes. The pin's `Default` class is 10.0.6's, field for
 4. the pair rules through `inDiffPair`, each with its KAT.
 
 There are two variants. `RulesFor::Project` has only the rules that need no groups; it is what `compile --write-rules`
-writes into the model's project. `RulesFor::Run(groups)` adds the group rules. Drift compares the project's file with
-the Project variant only.
+writes into the owner's project, as one delimited block last in his `.kicad_dru` (§34.5), and in it each `clearance`
+rule is followed by one rule per owner class that asks more, and the 0 mm rule for a part's own pads, which only
+relaxes, is left out (§34.5: a custom rule replaces a class's number, lower or higher). `RulesFor::Run(groups)` adds
+the group rules; the run copy's file is `(version 1)` and the block alone, since its classes are pcbc's. Drift compares
+the project's block with the Project variant only (§25.9.4).
 
 #### 25.9.4 Drift: every difference is a fact, and none changes a verdict
 
 | Code | Severity | When |
 |---|---|---|
-| `arbiter.rules_differ` | W | The project's `.kicad_dru` differs from the Project variant. Rules are compared as (constraint, layer, condition, severity) tuples, so names don't matter. The fact lists rules only in the project, rules only compiled, and changed severities. Corpus case: c3_usb limits-r1 writes `(severity warning)` on 8 rules, so its skew (−1.4685 against 0.5 mm), uncoupled length (10.01 against 2.0 mm) and 12 track-angle findings were all warnings, and "DRC 0 errors" there meant nothing. |
-| `arbiter.setting_differs` | W | One per owned `.kicad_pro` key whose value differs, with both values. |
+| `arbiter.rules_differ` | W | The project's `.kicad_dru` holds no pcbc block, or its block differs from the Project variant. Rules are compared as (name, constraint, layer, condition, severity) tuples, since a name now states the number and its source. The fact lists rules only in the block and rules only compiled. The owner's rules outside the block are his: the record lists them by name under `rules_outside`, with no fact (stage R, §34.5). Corpus case: c3_usb limits-r1's own file writes `(severity warning)` on 8 rules, so its skew, uncoupled length and 12 track-angle findings were all warnings in its own DRC, and "DRC 0 errors" there meant nothing; those rules are now `rules_outside`, and the missing block is the fact. |
+| `arbiter.setting_differs` | W | One per write `compile --write-rules` would make into the project's namespace (§34.5): a `pcbc:*` class or its pattern, a fab minimum or a DRC severity the project holds laxer than pcbc's, with both values. The owner's own classes, patterns, assignments and ERC settings are his and no difference. |
 | `arbiter.exclusion` | W | One per DRC or ERC exclusion in the project. The violation it hid comes back as its own fact. |
 | `arbiter.groups_replaced` | note | The names of the project's groups that were removed. Full mode only: it is about the run copy. |
 | `arbiter.fill_stale` | W | Per (net, layer), when the saved fill differs from KiCad's refill of the arbiter's copy (under the compiled rules), compared exactly as multisets of nm point lists, with both areas. |
@@ -3199,8 +3203,9 @@ still run.
 **Environment.** This is today's `run()`: the environment cleared, `PATH=/usr/bin:/bin`, `HOME`, `KICAD_CONFIG_HOME`
 and `TMPDIR` inside the run directory, stdin null, no `--define-var`.
 
-**Finding kicad-cli.** `PCBC_KICAD_CLI`, else `PATH`.
-- Missing in full mode is `arbiter.no_kicad` (E), and every verdict the run would have produced is not checked.
+**Finding kicad-cli.** `PCBC_KICAD_CLI`, else `PATH`, through `KicadCli::find_pinned` (stage R).
+- Missing in full mode, or a kicad-cli of another version than the pin (`ext.unpinned`'s message), is
+  `arbiter.no_kicad` (E), and every verdict the run would have produced is not checked.
 - A file newer than the kicad-cli in use can read is `arbiter.tool_older` (E): the newest board version a kicad-cli
   reads is the one its own saves write, known for a release series (major.minor: 9.0, 20241229; 10.0, 20260206) and
   for a nightly by its full version alone, since a nightly's format moves from build to build (the pin,
@@ -3218,9 +3223,11 @@ the first, cold call); DRC with refill and parity 0.83–1.00 s. About 1.6–1.9
 
 #### 25.9.6 Reading the reports back
 
-- **The canary.** The run's `.kicad_dru` starts with `pcbc_canary`, an assertion on the board's least footprint
-  reference. A DRC report without it means KiCad dropped the file: `verify.rules_dropped` (E), and KiCad's DRC counts
-  as not run. A board with no footprint has no canary to fire, so its DRC reads as dropped.
+- **The canary.** The run's `.kicad_dru` block starts with the canary, an assertion on the board's least footprint
+  reference named `pcbc canary: …` (§34.4.2). A DRC report with no violation of a rule whose name starts `pcbc canary:`
+  means KiCad dropped the file: `verify.rules_dropped` (E), and KiCad's DRC counts as not run. A board with no footprint
+  has no canary to fire, so its DRC reads as dropped. A clearance finding's numbers are read after the rule's name
+  (the last `clearance … mm` and `actual … mm`), since a name carries its source text.
 - **Reports are read closed.** A finding without KiCad's type, severity or description, or of a severity KiCad does not
   write (`error`, `warning`, `info`), means the report is not KiCad's form: `ext.failed`, and the report is not read
   (`a_report_not_in_kicads_form_is_not_read`). No finding is ever read at a milder severity than KiCad wrote.
@@ -3278,8 +3285,8 @@ Records go to `<project>/.pcbc/verify/{fast,full}.json`, plus `board.lines` (`pc
 line per footprint, pad, track, via, zone, rule area, drawing and group of the board the model wrote, every field verify
 reads written out with lengths as exact decimals of the file's nanometres and a fill as its area per layer to
 0.001 mm², the lines sorted, never read back). `prim_line` cannot write it: it holds pcbc's own primitives, not a model's
-board. Both are written in one `replace_whole` under an `flock` on `.pcbc/verify/lock`. `.pcbc/` belongs in the
-project's `.gitignore`.
+board. Both are written in one `replace_whole` under an `flock` on `.pcbc/verify/lock`. `.pcbc/` ignores
+itself: whoever makes it writes `.pcbc/.gitignore` holding `*` (§34.2, `pcbc_ext::record::own_dir`).
 
 ### 25.10 Two speeds, and the baseline gate
 
@@ -5055,8 +5062,9 @@ Nothing below needs it.
 | `<stem>.physics.star` and what it loads | the requirements, the fab profile and stackup, the environment; the netlist record | `pcbc spec init` once, then the model and the owner; `pcbc spec record` rewrites the record only | loaded, resolved against the sheet, checked, compiled |
 | `components/**/part.star` beside the physics file | the parts: the proven symbol, footprint and 3D model, pin roles, ratings, the needs of their pins, each with its source; the LCSC registration | the model (pcba-parts skill) or the owner | loaded by `pcbc_lang::load_library`; bound to the sheet's symbols by (MPN, footprint name) |
 | `<stem>.kicad_pcb` | placement, copper, zones, outline, rule areas | the model | judged (§25.8); read by `verify` only |
-| `<stem>.kicad_pro`, `<stem>.kicad_dru` | nothing: derived rules, net classes, severities | `pcbc compile --write-rules` | read only to report drift |
+| `<stem>.kicad_pro`, `<stem>.kicad_dru` | nothing: derived rules, net classes, severities | the owner; `pcbc compile --write-rules` writes only pcbc's namespace in them (§34.5): one delimited block of the `.kicad_dru`, the `pcbc:*` classes and patterns, and each fab minimum and DRC severity the project holds laxer | read to report drift (of the namespace alone) and to keep compiled clearance rules from lowering the owner's classes |
 | `<project>/.pcbc/verify/` | nothing: records | `pcbc verify` | read back only as a `--baseline` file |
+| `<project>/.pcbc/rules.last`, `.pcbc/compile/limits.md` | nothing: the sha of the block compile last wrote; what the physics compiled to | `pcbc compile --write-rules` | `rules.last` read by compile to know a block changed outside pcbc (`rules.block_changed`) |
 | `<project>/.pcbc/circuit.net` | nothing: KiCad's export, cached | any command that reads the circuit | read back by fast commands only, while its key is the files' and KiCad's now and its digest holds; the arbiter never reads it (§32.6.3, §32.8) |
 
 ```
@@ -5943,6 +5951,8 @@ The budget stays ≤ 200 ms per corpus board on a cache hit, which adds 0.2–0.
 
 **The record: `pcbc.verify/2`.**
 - `"spec"` becomes `"physics"`: the physics file.
+- New `"rules_outside"` (stage R): the names of the owner's rules outside pcbc's block of the project's `.kicad_dru`,
+  his and never compared (§34.5).
 - New `"circuit"`: `{"sheets": [{"file", "sha"}], "parts", "nets", "record": "equal" | "changed" | "absent",
   "kicad": "<the version that exported it>", "cached": true | false}`.
 - An open item's `spec` becomes `physics` (`{file, line, col}`).
@@ -5986,8 +5996,11 @@ The budget stays ≤ 200 ms per corpus board on a cache hit, which adds 0.2–0.
 - **The names of missing inputs** are the physics file's statements: a net's voltage lacks `Net("S", volts=)`, never
   board.star's `NetReq` (`Design::net_statement`; board.star's names stay until M8).
 - **The judge's numbers** take the physics file's `Angles(extra=)` (verify's `load`, `the_physics_files_angles_reach_the_judge`).
-- **`--write-rules`** writes into the project the command names. The owned keys, the Project variant and the banner are
-  unchanged; the banner says "from the physics file". Net-class patterns are the sheet's names exactly.
+- **`--write-rules`** writes pcbc's namespace into the project the command names (stage R, §34.5): the Project
+  variant as one delimited block, last in the `.kicad_dru`; the `pcbc:*` classes, each with one pattern matching the
+  sheet's name exactly (`^<name>$`); each fab minimum and DRC severity the project holds laxer, raised; and
+  `limits.md` under `.pcbc/compile/`. The arbiter's run copy states every owned key whole, as before. The JSON adds
+  `closure`, `canary`, `block` (`sha`, and `was`: absent, intact or changed), `rules_outside` and `project_writes`.
 
 ### 32.10 The CLI
 
@@ -8205,16 +8218,20 @@ re-run on the nightly reproduced the V2 markers (two `pads_of_one_part:GND:VBUS`
 on the pin.
 
 Each rule's name carries its requirement, value and source, because KiCad prints the name verbatim in the marker
-(§34.2). Example: `pcbc Rail VIN clearance>=0.127mm [SPEC-buck item 2 …]`.
+(§34.2): `pcbc <what>: <constraint> [<source>]`, `<what>` the requirement (`KeepAway(SW/FB)`), the statements of a
+class pair's nets (`EN, Rail(VIN) to GND`), the part pins (`pins of one part on GND and VBUS`) or the fab limit
+(`fab h2h_2026_11 edge clearance`), `<constraint>` the keyword with `>=`/`<=` its numbers (`clearance>=0.13mm`), and
+`<source>` the rule's source text on one line. Measured at R on the pin (12 corpus copies, 424 markers of pcbc rules):
+every marker prints its rule's whole name, the longest 411 characters.
 
 | Check | Rule, from which statement | Severity | Agreement with verify (false alarms / false passes) | On the nightly | Stage |
 |---|---|---|---|---|---|
-| V2 pad gaps at voltage | `pads_of_one_part:<a>:<b>` clearance at IPC-2221C A7, from the Rails' voltages and the part's pins (built, `crates/pcbc-verify/src/rules.rs`) | error | 12/12 (0 / 0) | sampled, equal | built |
-| Voltage clearance | class-pair `clearance` above the fab floor, from `Rail` nominal and tolerance (built) | error | 12/12, but it never binds: every corpus voltage needs at most the 0.127 mm floor | not re-run | built; R seeds a Rail that binds |
-| V10 angles | `track_angles` assertion from `Angles` (built) | error | 12/12, counts equal (1, 2, 0, 0, 0, 0 / 9, 3, 14, 8, 0, 0) | sampled, equal | built |
+| V2 pad gaps at voltage | `pcbc pins of one part on <a> and <b>` clearance at IPC-2221C A7, from the Rails' voltages and the part's pins (built, `crates/pcbc-verify/src/rules.rs`) | error | 12/12 (0 / 0) | R on the pin: 12/12, the two GND/VBUS pairs of J1 on each c3 board, none on buck; on c3 limits-r1 and r2 one more marker, CC2/VBUS, held at the owner's class Power's 0.2 mm (§34.5), which their own rules file relaxes | built |
+| Voltage clearance | class-pair `clearance` above the fab floor, from `Rail` nominal and tolerance (built) | error | 12/12, but it never binds: every corpus voltage needs at most the 0.127 mm floor | R on the pin, seeded: buck kicad-r1 with VIN at 48 V on a coated board (B5: 0.13 mm) and the owner's class Power at 0.1 mm: no marker of the Rail's rules on the board; a GND track 0.129 mm from a VIN track gives one marker, the rule's, and nothing else changes (58 → 59 findings); under the 12 V file the same seed gives none | built; R seeded |
+| V10 angles | `pcbc track angles` assertion from `Angles` (built) | error | 12/12, counts equal (1, 2, 0, 0, 0, 0 / 9, 3, 14, 8, 0, 0) | R on the pin: 12/12, the same counts | built |
 | The fab profile | edge, silk, courtyard, holes, pads of two parts, vias (built, `placement_rules`) | error | KiCad's own checks | — | built |
-| V9 Under, region form (the antenna keep-out) | a board **rule area** named `pcbc Under <REF>`, keep-out on tracks, vias, pads and copper pour, at the `region=` polygon moved by the part's pose. Counted as checked in KiCad only when compile finds that area within 0.05 mm of the region at the part's current pose (compile reads the board, ra §32.10) | KiCad's keep-out | 6/6 (0 / 0) on the saved fills, with both outcomes present (limits-r1 2 markers and pcbc-r2 1, verify's two failures; four passes) | not re-run | R |
-| The canary | one `assertion` rule that fires on every run, named for what KiCad does not check (below) | warning | fired on every run | measured on the nightly (`ki/refuter-owner-ai/sentinel/drc.json`) | R (rename) |
+| V9 Under, region form (the antenna keep-out) | a board **rule area** named `pcbc Under <REF>`, keep-out on tracks, vias, pads and copper pour on every layer the region holds on, at the `region=` polygon moved by the part's pose. Counted as checked in KiCad only when compile finds that area with every corner within 0.05 mm of the region's at the part's current pose (compile reads the board, ra §32.10). Only an Under with `region=`, no `nets=` and no `routes=` is one: a keep-out keeps every net out | KiCad's keep-out | 6/6 (0 / 0) on the saved fills, with both outcomes present (limits-r1 2 markers and pcbc-r2 1, verify's two failures; four passes) | R on the pin: 4/4 where verify judges (limits-r1 2 markers and fail; three passes, no marker); on the two pcbc arms verify leaves it not checked (U1 binds no entry, M4), and KiCad gives pcbc-r2 1 marker and pcbc-r1 none, verify's answers at S0 | R |
+| The canary | one `assertion` rule that fires on every run, named for what KiCad does not check (below) | warning | fired on every run | R on the pin: fired once on each of the 12 copies, its name printed whole and equal to compile's, its counts recounted from the record | R |
 | Net-class track width | `pcbc:<net>` classes at the no-plane width of the net's heaviest Path (built, `.kicad_pro`) | none: a router default, not a DRC minimum | — | — | built |
 
 **The canary states the blind spot.** compile writes a canary rule that KiCad reports on every run that read the file
@@ -8222,9 +8239,15 @@ Each rule's name carries its requirement, value and source, because KiCad prints
 
 `pcbc canary: KiCad checks <k> of <n> physics requirements here (<g> are GAP[; Under not drawn: <REF>…]); <n-k>, and part proving, ratings and circuit needs, are judged only by Verify physics [physics <sha12>]`
 
-where `<k>` counts the requirements compiled into rules (an Under region only when its area is at the pose, above),
-`<g>` the GAP fields, the bracketed list each Under region whose area is missing or off, and `<sha12>` the first 12 hex
-digits of `spec show`'s `closure`. Measured on the nightly with the shorter first form: a buck copy printed `warning
+where `<n>` counts the physics file's requirements and `<k>` those KiCad holds whole: every verdict compile gives the
+requirement is of a property KiCad's DRC checks under the written rules (a Net's or Rail's clearance once compile
+derived it, held by a class pair's rule or by the fab floor each project minimum is raised to; a KeepAway's
+separation; an Under region only when its area is at the pose, above). A Rail is never counted, since its IR-drop
+tolerance is not KiCad's. `<g>` counts the GAP fields, the bracketed list names each part whose Under region's area is
+missing or off, and `<sha12>` is the first 12 hex digits of the physics closure (`pcbc_check::closure`: sha-256 over
+`<name> <sha-256>` lines, in name order, of every file the physics file's load and its part library read, so `spec
+show` gives the same). On the corpus: c3_usb's 16 requirements give 8 (its 7 Nets and, drawn, the Under), buck's
+10 give 1. Measured on the nightly with the shorter first form: a buck copy printed `warning
 assertion_failure Assertion failure (rule 'pcbc: KiCad checks 5 of 31 physics requirements here (3 are GAP); 26 are
 judged only by Verify physics [physics sha 1a2b3c]')` (`ki/refuter-owner-ai/sentinel/drc.json`, 2.6 s); the longer form
 is *unverified* in print, though a 287-character name printed verbatim (§34.2). So every DRC run says what it did not
@@ -8242,8 +8265,10 @@ judge, and a stale hash tells the window the rules are out of date. Verify's can
 
 **The Under area is a board object, so pcbc does not write it.** The region is in the footprint frame
 (`crates/pcbc-lang/src/table.rs:721-729`), so its board polygon needs the part's pose, which only the board has:
-- `verify --fast` reports `under.area` (W) when no area named `pcbc Under <REF>` exists, or its outline is more than
-  0.05 mm off the region at the part's current pose; the fact gives the expected corners in board millimetres;
+- `verify --fast` reports `under.area` (W) when no area named `pcbc Under <REF>` exists, or a corner of it stands more
+  than 0.05 mm off the region's at the part's current pose (or it has another number of corners), or it misses a
+  layer, or keeps out less than tracks, vias, pads and copper pour; the fact gives the expected corners in board
+  millimetres (full verify too);
 - the owner draws the area from those corners, shown in the window; the model draws it only while the board's lock is
   free (§34.2; question 10);
 - the area's name survives a save (`ki/store/t_cli/buck.kicad_pcb:3770-3800`, 10.0.6).
@@ -8359,7 +8384,12 @@ severity and exclusion on each call (§34.1). So, in the owner's project:
 | `board.design_settings.rule_severities` | only a check the owner set laxer than ra §25.9.3 (ignore where pcbc wants warning or error, warning where it wants error), raised | any other severity; `drc_exclusions` |
 | `erc.*` | nothing | all of it |
 
-Every write compile makes to the project is listed in its JSON as `project_writes: [{key, old, new}]`. The arbiter's run
+Every write compile makes to the project is listed in its JSON as `project_writes: [{key, old, new}]`, a key a JSON
+pointer and an array element named in brackets (`/net_settings/classes[pcbc:SW]`,
+`/net_settings/netclass_patterns[^SW$]`, `/board/design_settings/rules/min_clearance`). A key the project does not write
+holds the pin's own default (`tests/fixtures/kicad-default.kicad_pro`, compiled in), so a severity or minimum it leaves
+out is laxer when the pin's default is; a `pcbc:*` class or pattern no longer compiled is removed, listed with
+`new` null; `limits.md` goes to `.pcbc/compile/`, since the owner's directory holds only what he asked for. The arbiter's run
 copy still takes ra §25.9.3 whole, so verify's verdicts do not change. Drift changes to match: `arbiter.setting_differs`
 compares only what compile writes into a project (the `pcbc:*` classes and patterns, and each owned floor and severity
 that is laxer in the project), and `arbiter.rules_differ` compares only the block; the owner's rules outside the block
@@ -8376,10 +8406,16 @@ class `pcbc:test`, track 1.5 mm, clearance unset):
 - A pattern with the same text as the owner's (`SW`) under `MMM_MERGE` **re-points his pattern**: `SW → Switch` was
   gone until restored. Patterns are keyed by their text.
 
-So compile writes every `pcbc:*` class at a priority below every owner class's, which is negative when the owner uses 0
-(buck's `Power` is 0), and gives each `pcbc:<net>` a pattern text that no owner pattern uses. When the owner's own
-pattern is the bare net name, compile needs another text matching only that net; which form KiCad accepts is for R to
-settle (R item 11). Whether the router and the DRC take the composed width is still R's and P1's, in the GUI.
+So compile writes every `pcbc:*` class at one below the least of 0 and every owner class's priority (`Default`'s
+aside), so -1 when the owner uses 0 (buck's `Power`), and gives each `pcbc:<net>` the pattern `^<net>$`, its regular
+expression metacharacters escaped, wrapped in a group until no owner pattern is that text. A `pcbc:*` class states
+its name, priority and track width (and the three fields KiCad always writes, at its defaults), no other rule field,
+so every other field comes from the owner's class. Measured at R on the pin (`kicad-cli pcb drc` on buck kicad-r1
+copies; `physics-build/r/nc/`): `^SW$` matches SW and `^S$` and `^S` match nothing (KiCad anchors a class pattern),
+so the owner's `SW` stays his and points at his `Switch`; a `pcbc:SW` at priority -1 with a 1 mm clearance holds SW to
+it (28 markers naming `netclass 'pcbc:SW'`), and at priority 100 `Switch`'s 0.15 mm governs (none); a `pcbc:SW` with
+no clearance leaves `Switch`'s. KiCad's DRC takes no class's track width (a 5 mm `pcbc:SW` width gave no marker): the
+width is the router's, whose GUI behaviour is P1's.
 
 A restore through `MMM_REPLACE` with the saved originals gave value-equal classes and assignments and left `.kicad_pro`
 unwritten, but the net then reported an implicit class `[Switch, Default]` where it had reported `Switch` itself, with
@@ -8387,13 +8423,16 @@ the same values. So any check of a net's class compares its effective values, no
 `GetNetClassForNets` reports.
 
 **The `.kicad_dru` block.**
-- compile keeps every byte outside the block. With no file, it writes `(version 1)` and the block. With a file of
-  compile's older whole-file form (its banner first), it replaces it once with the block.
+- compile keeps every byte outside the block. With no file, it writes `(version 1)` and the block. A file of
+  compile's older whole-file form exists in no project (none of the owner's has a `.kicad_dru`, below, and the
+  corpus's are the h2h arms' own), so every file is read alike: its rules are the owner's.
 - The block goes last, so KiCad's last-match rule keeps pcbc's constraints where an owner rule matches the same items,
   and `#` lines are comments to the rules parser (both measured, §34.4.1).
-- The begin line's `<sha12>` is of the block's text, and compile keeps the sha of the block it last wrote in
-  `.pcbc/rules.last`. A block that matches neither its own sha nor the last write was changed outside pcbc: a hand edit,
-  or a Board Setup OK. KiCad's Custom Rules panel reads the file when the dialog opens and, if the owner edited the
+- The begin line's `<sha12>` is the first 12 hex digits of the sha-256 of the text between the two lines, and compile
+  keeps the sha of the block it last wrote in `.pcbc/rules.last`. A block whose text is not its own sha's, or whose
+  sha is not the last write's, was changed outside pcbc: a hand edit, or a Board Setup OK that wrote back older text.
+  With no record of the last write (a fresh clone: `.pcbc/` is not committed) a block whose text is its own sha's is
+  taken as compile's. KiCad's Custom Rules panel reads the file when the dialog opens and, if the owner edited the
   rules text, writes that text back whole on OK (`ro/src/0ef_pcbnew_dialogs_panel_setup_rules.cpp:1077-1146`), which
   reverts a block compile wrote while the dialog was open. compile then rewrites the block and reports
   `rules.block_changed` (W), never silently. A rule the owner adds outside the block in that dialog survives every later
@@ -8401,9 +8440,24 @@ the same values. So any check of a net's class compares its effective values, no
 - None of the owner's projects has a `.kicad_dru` today (`find ~/Documents/MaD/Hardware`, per `ro/`).
 
 **`.kicad_pro` is written only when no KiCad window has the project loaded.** compile probes the locks of
-`~<stem>.kicad_pro.lck`, then `~<stem>.kicad_pcb.lck` and `~<stem>.kicad_sch.lck` (§34.2). When one is held, compile
-skips `.kicad_pro` and reports `project.open_in_kicad` (W), naming the lock and the writes it did not make, since the
-owner's next settings save would revert them. A lock file left by a crash holds no lock, so it changes nothing.
+`~<stem>.kicad_pro.lck`, then `~<stem>.kicad_pcb.lck` and `~<stem>.kicad_sch.lck` (§34.2). When one is held and a write
+is due, compile skips `.kicad_pro` and reports `project.open_in_kicad` (W), naming the lock and the writes it did not
+make, since the owner's next settings save would revert them. A lock file left by a crash holds no lock, so it changes
+nothing. The `.kicad_dru` is written either way: KiCad reads it again at each DRC run (§34.4.1).
+
+**A compiled clearance rule never lowers an owner class.** KiCad holds two items to the larger of their classes'
+clearances, but a custom rule that matches them replaces that number, lower or higher. Measured at R on the pin
+(`physics-build/r/rail/override.json`): on buck kicad-r1, whose `Power` class asks 0.15 mm, a GND track 0.14 mm from a
+VIN track was flagged by the class with no rules file, and passed under a block whose `EN, Rail(VIN) to GND` rule asks
+0.13 mm. So in the owner's project each `clearance` rule is followed by one rule per owner class that asks more, in
+ascending order, holding the items of that class (`A.hasNetclass('C') || B.hasNetclass('C')`; `hasNetclass` reads every
+class a net takes, measured) at his number, named `pcbc <what> in the owner's class C: …`; the last matching rule wins,
+so each item is held to the larger of the physics and his class. The 0 mm rule for a part's own pads, which only
+relaxes, is not written into his project (the run copy, whose classes are pcbc's, keeps it). Leaving his class's items
+out of the rule instead was measured and refused: a laxer rule of his own then governs them (c3_usb limits-r1's own
+file passes J1's 0.1 mm GND/VBUS pads). Because the block is last, a rule of his outside it that matches the same items
+gives way to the block, as designed above; so on c3_usb limits-r1 and r2 J1's CC2/VBUS pads, which their own file
+relaxes, are held at their class Power's 0.2 mm.
 
 **Sync rules** is a PCB-editor action and a window button. It runs `pcbc compile --write-rules --json`, then:
 1. **`GetCustomDesignRules`**: KiCad parses the file just written with its own parser and answers `CRS_VALID`, or
@@ -8863,7 +8917,7 @@ The routes (question 16):
 | Code | Severity | Stage | Meaning |
 |---|---|---|---|
 | `rules.block_changed` | W | R | The project's `.kicad_dru` block matched neither its own sha nor compile's last write (a hand edit, or a Board Setup OK that wrote back older text); compile rewrote it |
-| `under.area` | W | R | An `Under` with `region=` has no board rule area `pcbc Under <REF>`, or the area is off the region at the part's pose by more than 0.05 mm; gives the expected corners |
+| `under.area` | W | R | An `Under` with `region=` (every net, no route) has no board rule area `pcbc Under <REF>`, or a corner of the area is off the region's at the part's pose by more than 0.05 mm, or it misses a layer or keeps out less than tracks, vias, pads and copper pour; gives the expected corners |
 | `project.open_in_kicad` | W | R | A KiCad lock (`~<stem>.kicad_pro.lck`, `.kicad_pcb.lck` or `.kicad_sch.lck`) is held, so `--write-rules` did not write `.kicad_pro`; names the lock and the writes it skipped |
 | `edit.conflict` | E | E | The physics closure changed since the writer read it |
 | `edit.not_literal` | E | E | The statement or field is not a top-level literal in the top file, or a citation to drop sits in a name or call |
@@ -9502,3 +9556,126 @@ did not run.
 **Open** (unchanged by the check): G's arm boards need KiCad 10.0.6's Python or an API-server dump for the oracle
 (§34.11.3); `en_gnd` and `fb_out` wait for M5's needs; the examples' netless open-pin pads wait for M6; the pin's ERC
 `unannotated` on C_BOOT and C_3V3_HF (KiCad's own save too) stops `tools/emit_projects.py`, which goes at M8.
+
+## 36. Stage R as built: KiCad's rules from the physics file, in the owner's namespace
+
+Written 2026-11-20 at the end of stage R (§34.11.1 row R; §34.4.2, §34.5, §34.6; code `4db1bf4`), on the pinned nightly
+`10.99.0-6353-g0ef63a79e8`, every cargo and kicad-cli run under `heavy.py`, every KiCad run on a scratch copy
+(`verify-scratch/physics-build/r/`; MaD_Edge's project copied there, the owner's own read only). The gate (G) did not
+run (§32.19 question 1 is the owner's); no design arm and no model-driven board design was started. The live API probe's
+findings bind it (§34.15): no `SetCustomDesignRules`, no exclusion pushed through the API; R makes no API call at all.
+
+### 36.1 What was built
+
+- **pcbc-ext.** `record::own_dir` makes `<project>/.pcbc/` with `.gitignore` holding `*`, and every writer under it
+  takes it (the circuit's cache, `replace_whole`, `keep_ok`, `rules.last`). `project::kicad_locks` probes
+  `~<stem>.kicad_pro.lck`, `.kicad_pcb.lck` and `.kicad_sch.lck` as KiCad's `LOCKFILE::Inspect` does: open, `try_lock`
+  (std's, an `flock` with `LOCK_NB`), release.
+- **pcbc-check.** `closure::closure`: sha-256 over `<name> <sha-256>` lines, in name order, of every file the physics
+  file's load and its part library read, and the list. The canary carries its first 12 digits; E's `spec show` gives it.
+- **pcbc-kicad.** `dru::rule_text`, one rule's text, a double quote in a name escaped.
+- **pcbc-verify.**
+  - `rules`: every rule named `pcbc <what>: <constraint> [<source>]`; the composition of the net rules is verify's own
+    (`pcbc_judge::dru::net_rules` stays for pcbc-stage until M8); the block (`block`, `split`, `state`, `into_file`,
+    `outside`, `run_file`); `RulesFor::Project(owner classes)`, in which each clearance rule is followed by one rule per
+    stricter owner class and the 0 mm rule for a part's own pads is left out; drift on the block alone, by
+    (name, constraint, layer, condition, severity).
+  - `canary`: `Canary::of` (the counts, the regions not drawn, the closure) and its rule; detection by `pcbc canary:`.
+  - `under`: `areas` and `area_facts` (`under.area`, W) for each `Under` a rule area can hold.
+  - `project`: `namespace` (the `pcbc:*` classes and patterns, laxer minimums and severities raised, each a `Write`),
+    `owner_classes`, the pin's default project compiled in (`include_str!` of `tests/fixtures/kicad-default.kicad_pro`)
+    in place of a hand-copied `Default` class; `drift` is the writes compile would make, and the exclusions.
+  - `full`: drift narrowed; `under.area` in both modes; `rules_outside` in `pcbc.verify/2`; the arbiter's
+    `Kicad::find` takes `KicadCli::find_pinned`.
+  - `kicad`: a clearance finding's numbers read after the rule's name (the last `clearance … mm`).
+- **pcbc-cli.** `compile --write-rules` writes the block (and `.pcbc/rules.last`), the `.kicad_pro` namespace unless a
+  KiCad lock is held (`project.open_in_kicad`), `.pcbc/compile/limits.md`; only files that change, each through
+  `replace_whole`. Its JSON adds `closure`, `canary`, `block`, `rules_outside` and `project_writes`.
+- **Codes:** `rules.block_changed` (W), `under.area` (W), `project.open_in_kicad` (W); `arbiter.no_kicad`,
+  `arbiter.rules_differ` and `arbiter.setting_differs` restated.
+- **Recordings:** the fast tier's arbiter recordings recorded again with the pin (`PCBC_RECORD=1
+  full_verify_on_the_corpus_matches_its_recording`, 72 s), since the run copy's rules file changed (names, the canary,
+  the block); every DRC finding but the canary's name, every ERC finding, export and refill as before but for KiCad's
+  date and run directory. `expected.verify.json` regenerated and MANIFEST re-pinned (§36.3).
+
+### 36.2 Acceptance (§34.11.1 row R), on the pin
+
+| Item | Result |
+|---|---|
+| 1. On the 12 corpus copies the pin's DRC under the written rules reproduces §34.4.2: V2 12/12, angles 12/12, the antenna area 6/6 with the area drawn from `under.area`'s corners | `r/drc/measure.py` (compile, the area drawn from the fact's corners, compile again, fast verify, `kicad-cli pcb drc` of the project as the DRC button runs it). Angles 12/12, counts equal (1, 2, 0, 0, 0, 0 / 9, 3, 14, 8, 0, 0). V2: every pair verify fails is flagged on all 12 (J1's two GND/VBUS pairs on each c3 board, by `pcbc pins of one part on GND and VBUS`); on c3 limits-r1 and limits-r2 KiCad flags one pair more, CC2/VBUS, held at the owner class Power's 0.2 mm (§34.5), which their own rules file relaxes and the block supersedes. The antenna area: 4/4 where verify judges it (limits-r1: 2 markers, fail; kicad-r1, kicad-r2, limits-r2: pass, none); on the two pcbc arms verify leaves it not checked since M4 (U1 binds no entry) and KiCad gives pcbc-r2 1 marker and pcbc-r1 none, the answers verify gave at S0. So 4 of the 6 measure agreement, not 6 |
+| 2. A seeded Rail whose voltage needs more than 0.127 mm gets its clearance rule, and a seeded gap under it is caught with no false alarm elsewhere | `r/rail/seed.py`: buck kicad-r1, VIN at 48 V on a coated board (IPC-2221C B5, 31-50 V: 0.13 mm), the owner class Power at 0.1 mm. The block holds the Rail's class-pair rules at 0.13 mm (`pcbc EN, Rail(VIN) to GND: clearance>=0.13mm [… column B5 … row 30-50 V …]`, and to `Rail(5V), FB`, `Net(BOOT)`, `Net(SW)`, each with its pads rule); none raises a marker on the board; a GND track 0.129 mm edge to edge from a VIN track gives one new finding, that rule's (0.1300 mm; actual 0.1290 mm), on the two tracks, and nothing else changes (58 → 59 findings); under the gate's 12 V file the same seed gives none |
+| 3. No pcbc-named rule raises a marker on a requirement verify passes | holds on all 12: no marker of a requirement's rule (a Rail's or Net's class pair, a KeepAway, the Under) on a requirement fast verify passes. The pcbc rules that fire are the canary, the fab's silk rules, V2 and the angles, each on what verify also reports or a fab limit |
+| 4. Every pcbc rule's DRC message contains its source text | holds: 424 markers of pcbc rules on the 12 copies, each printing its rule's whole name, whose bracket is the rule's source; the longest name 411 characters |
+| 5. The canary's message carries the right counts and hash on all 12, and changes when the closure does | fired once on each copy, its printed name equal to compile's and to a count made again from the record in Python (buck 1 of 10, c3_usb 8 of 16 with the area drawn, 0 GAP, the closure's 12 digits); `the_canary_changes_when_the_closure_does` (a comment added to the ESP32 entry's part.star changes the hash and no count) |
+| 6. With `~<stem>.kicad_pro.lck` held by another process, and again with only the board lock held, compile leaves `.kicad_pro` byte-equal and reports `project.open_in_kicad`; a lock file no process holds changes nothing | `an_open_projects_settings_are_left_alone` (the test process holds each lock while the `pcbc` process runs: byte-equal, one `project.open_in_kicad` naming the lock and the 30 writes not made, the block written; the lock file released: written, no warning); `a_lock_counts_while_it_is_held`. Against KiCad itself (`r/lock/probe.py`): `kicad-cli api-server` started on a copy of buck kicad-r2's project holds `~buck.kicad_pro.lck` (an `flock`, probed from Python), and compile then writes the block and `limits.md`, leaves the `.kicad_pro` byte-equal and says `project.open_in_kicad` with its 30 writes; after SIGTERM (rc 0) the lock file is gone and compile writes the `.kicad_pro` |
+| 7. A kicad-cli that reports another version gives `arbiter.no_kicad` in full mode | `an_unpinned_kicad_is_no_arbiter`: a stand-in reporting 10.0.6 gives `arbiter.no_kicad` with `ext.unpinned`'s message, and the arbiter's verdicts not checked |
+| 8. On a copy of `MaD_Edge.kicad_pro` (closed), after `compile --write-rules`, his classes, patterns, exclusions, severities no laxer and the five unowned minimums value-equal, every other change in `project_writes` | `r/edge/measure.py` on a copy of `Hardware/EdgeBoard/KiCad` with a DRC and an ERC exclusion seeded and `spec init`'s physics file (jlcpcb_2l_1oz) plus a Path with current on +5V: `Power` and `Default` value-equal, all 23 patterns kept, both exclusions and the whole `erc` section equal, every severity not written equal and every one written laxer before, `min_connection`, `min_groove_width`, `min_microvia_diameter`, `min_microvia_drill` and `min_resolved_spokes` equal; the 30 writes (7 minimums, 23 severities) rebuild the file from the original exactly. No `pcbc:*` class is written there: init's physics leaves 181 nets without a voltage, so compile derives no width (`net.volts_not_derived`); the class beside an owner pattern that is the bare net name is held by item 11 and `compile_writes_only_its_namespace_into_an_owners_project` (`SW` and `5V` his, `^SW$` pcbc's) |
+| 9. A rule hand-added outside the block survives byte-equal; a reverted block and a hand edit inside each give `rules.block_changed` and are rewritten | `rules_outside_the_block_survive_and_a_changed_block_is_rewritten` (rules before and after the block kept byte for byte, the block moved last; the older block written back over a later one, and an edge clearance edited inside, each one `rules.block_changed` and the file the last write's again); the block's unit tests |
+| 10. Canary cases: the Under region drawn at the pose counted; deleted, and the part moved 1 mm, named unchecked; part proving, ratings and circuit needs named | `the_canary_counts_an_under_region_only_with_its_area_at_the_pose` on c3_usb kicad-r1 (corners by hand from U1 at (112.5, 91)): drawn, 8 of 16 and no `under.area`; no area, U1 moved 1 mm, an area letting pads in, an area 1 mm off: 7 of 16, `Under not drawn: U1`, and `under.area` with the corners to draw |
+| 11. A `pcbc:<net>` class and an owner class on one net: which width the router and DRC take recorded; a `pcbc:*` priority below every owner class's wins; on a bare-name owner pattern compile's own text matches only that net and leaves his | `r/nc/probe.py` on the pin (§34.5): priority -1 wins (28 markers at its 1 mm), 100 loses; `^SW$` matches SW, `^S$` and `^S` nothing; the owner's `SW → Switch` untouched. KiCad's DRC takes no class's track width; the router's is a GUI question, P1's checklist (not run: no GUI) |
+| 12. A fresh run on a project in a git repository leaves `git status --porcelain` empty apart from files the owner wrote | `pcbc_leaves_git_status_clean_but_for_what_it_was_asked_to_write`: after fast verify, check and compile, status empty (the cache and the record under the self-ignoring `.pcbc/`); after `compile --write-rules`, exactly ` M buck.kicad_dru` and ` M buck.kicad_pro`, the two project files the owner asked compile to write |
+| Green | `cargo test --workspace` 907 passed, 0 failed, 48 ignored (one the untracked `draw_scale.rs`); `cargo clippy --workspace --all-targets -- -D warnings` clean; `every_emitted_code_is_explained` holds both ways. Slow tier on the pin (`cargo test -p pcbc-verify -p pcbc-ext -p pcbc-cli -p pcbc-kicad -- --ignored`, the app's kicad-cli): `slow.rs` 15 of 15 (the tampers 80 of 80 with the narrowed drift, the 42 parity probes, tamper kind 8), mutations 2 of 2, `kat_rules.rs` 9 of 9, the circuit recordings 2 of 2, the CLI's two |
+
+### 36.3 What changed in the records
+
+`expected.verify.json` regenerated (`PCBC_EXPECT=1`) and its diff reviewed: no verdict changed on any board under any
+physics file. Two counts moved, each by stage R's design: `arbiter.setting_differs` went from one fact per owned key
+whose value differed (5-7 a board) to one per write compile would make (18-34: the `pcbc:*` classes and patterns,
+and each check the policy makes an error where the project holds it milder, at most 24 a board, one fact each);
+`under.area` is new, one on each c3_usb board under the two gate files, whose Under is the antenna region and whose
+boards draw no `pcbc Under U1` area. MANIFEST re-pinned for the 12 files.
+
+### 36.4 What differs from §34 and §32, and why (each text fixed in this commit)
+
+- **A compiled clearance rule restates every stricter owner class after it** (§34.5, new): KiCad lets a custom rule
+  replace a class's clearance, lower or higher, so the block lowered the owner's classes in his own DRC (measured);
+  leaving his class's items out of the rule was measured too and lets his own laxer rules govern. The 0 mm rule for a
+  part's own pads is not written into his project. §25.9.3 and §34.5 say so.
+- **The pattern text is `^<net>$`** (§34.5 left it to R): KiCad anchors a class pattern as a regular expression and as
+  a wildcard, measured.
+- **A `pcbc:*` class's priority is one below the least of 0 and his classes'**, and it states only its track width.
+- **No migration of an older whole-file `.kicad_dru`** (§34.5 had one): none exists in any project, so every file is
+  read alike, its rules the owner's.
+- **A changed block is one whose text is not its sha's, *or* whose sha is not the last write's** (§34.5 said "neither
+  … nor", which a block written back whole, self-consistent, would pass); with no record of the last write, a
+  self-consistent block is compile's.
+- **The canary's counts are defined** (§34.4.2): a requirement counts only when every verdict compile gives it is of a
+  property KiCad's DRC checks; a Rail never does (its IR-drop tolerance).
+- **The closure is the load's and the library's reads** (§34.3.3 named the window's shown part.star files): R needs it
+  before E's `spec show`, and every file a verdict can come from is read by the load or the library.
+- **`limits.md` moves to `.pcbc/compile/`** (§32.9, §25.12): the owner's directory holds only what he asked for.
+- **`project.open_in_kicad` only when a write was due**, and the `.kicad_dru` is written either way.
+- **The antenna area is 4/4 judged, not 6/6** (§34.4.2): the pcbc arms' U1 binds no entry since M4.
+- **The V2 rule is named `pcbc pins of one part on <a> and <b>`**, and the rules file's banner is gone: the block's
+  delimiters and the names say what each rule is.
+
+### 36.5 Tests
+
+New: pcbc-ext `a_lock_counts_while_it_is_held`; pcbc-check `the_closure_hashes_every_file_read_by_name`; pcbc-verify
+`the_canary_names_what_kicad_does_not_check`, `a_rule_reads_as_one_tuple_whatever_its_spelling`,
+`a_rule_is_named_for_what_it_holds_and_its_source`, `the_block_goes_last_and_keeps_every_byte_outside_it`,
+`a_changed_block_is_known_by_its_sha_and_the_last_write`, `drift_compares_the_block_alone`,
+`a_clearance_rule_never_lowers_an_owner_class`, `the_default_class_is_kicads` (on the compiled-in project), and
+`tests/namespace.rs` (`compile_writes_only_its_namespace_into_an_owners_project`,
+`pcbc_patterns_never_take_an_owners_text_and_stale_classes_go`,
+`the_canary_counts_an_under_region_only_with_its_area_at_the_pose`, `the_canary_changes_when_the_closure_does`);
+pcbc-cli `an_open_projects_settings_are_left_alone`, `rules_outside_the_block_survive_and_a_changed_block_is_rewritten`,
+`pcbc_leaves_git_status_clean_but_for_what_it_was_asked_to_write`, `an_unpinned_kicad_is_no_arbiter`. Changed:
+`compile_writes_rules_that_leave_no_drift` (the block after the arm's own rules, byte for byte; a second compile writes
+neither project file), `the_canary_heads_every_compiled_rules_file`, the DRC read-back tests (a name holding
+"clearance"), the tampers' facts (a rule outside the block is `rules_outside`; a shrunk owner class is his, no drift).
+Known answers by hand: the eight raised minimums from the corpus profile's numbers, the 25 severities from the
+severity table's own list of checks the pin holds milder, the antenna corners from U1's pose, the closure's sha from its
+lines.
+
+### 36.6 Open
+
+- **An owner class a net takes but which does not govern it**: `hasNetclass` is true for every class a net takes, so a
+  net in two of his classes, the stricter at the lower priority, is held to the stricter (a false alarm against his
+  own setup, never a weakening). No corpus or owner project has such a net.
+- **The block supersedes the owner's own rules on the items it holds**, at the physics or at his class's number (c3_usb
+  limits-r1 and r2's CC2/VBUS): by §34.5's design, the block last; whether the owner wants his own relaxations kept
+  above his class is his question.
+- **The router's width** from a `pcbc:*` class composed with his (item 11): GUI, P1.
+- **A `pcbc:*` class on MaD_Edge** waits for a physics file with its voltages (init leaves 181 nets owed).
+- **The Under area is drawn by hand or by the model** from `under.area`'s corners; pcbc writes no board object.

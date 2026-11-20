@@ -7,11 +7,14 @@ usage: record.py <run directory>
 Each case is the corpus's buck kicad-r1 project (`tests/corpus/h2h-2026-11/buck/kicad-r1/`), or its c3_usb kicad-r1
 for a case named `c3_…`, with its board edited as
 `CASES` says: one footprint's text, found by its Reference, has each `old` written as `new` (the old text must stand
-in it exactly once), or the footprint is removed, or a copy of it is added with another Reference and uuids. The sheet
-is never edited, so every case's circuit is the corpus's recorded export of that sheet.
+in it exactly once), or one of its properties or pads is removed, or the footprint is removed, or a copy of it is added
+with another Reference and uuids. A case named `example_<b>` is the example's project as committed (`examples/<b>/`),
+unedited. The sheet is never edited, so every case's circuit is the recorded export of that sheet
+(`tests/fixtures/circuit/`).
 
-`cases.json` holds each case's board as one splice of the corpus board's bytes (`project`, and the byte range `start`
-to `end` replaced by `text`), which a test applies to read the very board KiCad judged; `<case>.parity.json` the
+`cases.json` holds each case's board as one splice of its project's board's bytes (`project`, the project's directory
+from the repository's root, and the byte range `start` to `end` replaced by `text`), which a test applies to read the
+very board KiCad judged; `<case>.parity.json` the
 `schematic_parity` section of the pin's `pcb drc --schematic-parity` report on it, each finding's type, severity,
 description and its items' descriptions and uuids, in KiCad's order. Each run copies the project into its own directory of the run directory and
 runs kicad-cli there, as pcbc runs KiCad: the environment cleared, HOME and KICAD_CONFIG_HOME inside the run
@@ -26,13 +29,18 @@ import sys
 
 PINNED = "10.99.0-6353-g0ef63a79e8"
 HERE = os.path.dirname(os.path.abspath(__file__))
-CORPUS = os.path.normpath(os.path.join(HERE, "..", "..", "corpus", "h2h-2026-11"))
-# Each case's project: the corpus's buck kicad-r1, or c3_usb kicad-r1 for a case whose name starts `c3_`.
-PROJECTS = {"buck": "buck/kicad-r1", "c3_usb": "c3_usb/kicad-r1"}
+ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
+
+
+def project(name):
+    """A case's project directory, from the repository's root."""
+    if name.startswith("example_"):
+        return f"examples/{name[len('example_'):]}"
+    return "tests/corpus/h2h-2026-11/" + ("c3_usb/kicad-r1" if name.startswith("c3_") else "buck/kicad-r1")
 KICAD_CLI = os.environ.get("PCBC_KICAD_CLI") or shutil.which("kicad-cli")
 
-# Each case: a list of edits. ("edit", REF, old, new): in REF's footprint, `old` written as `new`. ("drop", REF): the
-# footprint removed. ("copy", REF, NEW_REF, attr): a copy of REF's footprint as NEW_REF, every uuid in it renewed, its
+# Each case: a list of edits. ("edit", REF, old, new): in REF's footprint, `old` written as `new`. ("dropprop", REF,
+# NAME): REF's property NAME removed. ("drop", REF): the footprint removed. ("copy", REF, NEW_REF, attr): a copy of REF's footprint as NEW_REF, every uuid in it renewed, its
 # path dropped, its (attr …) written as `attr` when one is given.
 CASES = {
     "clean": [],
@@ -61,6 +69,16 @@ CASES = {
     "two_fields": [("edit", "U1", '(property "MPN" "TPS54202DDCR"', '(property "MPN" "TPS54202X"'),
                    ("edit", "U1", '(property "LCSC Part" "C191884"', '(property "LCSC Part" "C1"')],
     "two_attributes": [("edit", "R_EN", "(attr smd)", "(attr smd exclude_from_bom dnp)")],
+    # The footprint's Datasheet and Description against a symbol's empty ones: written `~`, or not written at all.
+    "datasheet_tilde": [("edit", "R_EN", '(property "Datasheet" ""', '(property "Datasheet" "~"')],
+    "datasheet_absent": [("dropprop", "R_EN", "Datasheet")],
+    "description_tilde": [("edit", "J_IN", '(property "Description" ""', '(property "Description" "~"')],
+    "description_absent": [("dropprop", "J_IN", "Description")],
+    # A user field written `~` on the footprint where the symbol's is not empty.
+    "mpn_tilde": [("edit", "U1", '(property "MPN" "TPS54202DDCR"', '(property "MPN" "~"')],
+    # A through-hole pad (J_IN's, KiCad's "PTH pad"): on another net, and on none.
+    "pth_pad_net": [("pad", "J_IN", "1", '(net "5V")')],
+    "pth_pad_no_net": [("pad", "J_IN", "1", None)],
     "value_and_lib_id": [("edit", "U1", '(property "Value" "TPS54202DDCR"', '(property "Value" "X"'),
                          ("edit", "U1", '(footprint "buck:SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL"', '(footprint "buck:SOT-23-6_other"')],
     "c3_clean": [],
@@ -71,6 +89,8 @@ CASES = {
     "c3_path_nc": [("edit", "U2", '(path "/e265dd8d-ba87-5bee-90bc-805cbee8c2a4")', '(path "/00000000-0000-4000-8000-000000000002")')],
     "c3_path_nc_uuid_name": [("edit", "U2", '(path "/e265dd8d-ba87-5bee-90bc-805cbee8c2a4")', '(path "/00000000-0000-4000-8000-000000000002")'),
                              ("pad", "U2", "4", '(net "unconnected-(e265dd8d-ba87-5bee-90bc-805cbee8c2a4-Pad4)")')],
+    "example_buck": [],
+    "example_c3_usb": [],
 }
 
 
@@ -104,8 +124,13 @@ def footprints(text):
 
 def pad_span(block, number):
     """The byte span of the pad of `number` in a footprint's text."""
-    m = re.search(r'\n\t\t\(pad "' + re.escape(number) + r'" ', block)
-    assert m, f"no pad {number}"
+    return span(block, r'\n\t\t\(pad "' + re.escape(number) + r'" ', f"no pad {number}")
+
+
+def span(block, head, missing):
+    """The byte span of the one list of a footprint's text that starts where `head` matches."""
+    m = re.search(head, block)
+    assert m, missing
     start = m.start() + 1
     depth, i, quoted = 0, start, False
     while True:
@@ -170,6 +195,10 @@ def apply(text, edits):
             else:
                 pad = pad.replace("\n\t\t\t(uuid", f"\n\t\t\t{e[3]}\n\t\t\t(uuid", 1)
             block = block[:a] + pad + block[b:]
+        elif e[0] == "dropprop":
+            a, b = span(block, r'\n\t\t\(property "' + re.escape(e[2]) + r'" ', f"{ref}: no property {e[2]}")
+            line = block.rfind("\n", 0, a)
+            block = block[:line] + block[b:]
         elif e[0] == "droppad":
             a, b = pad_span(block, e[2])
             line = block.rfind("\n", 0, a)
@@ -208,16 +237,17 @@ def main():
         sys.exit(f"kicad-cli at {KICAD_CLI} is {version!r}, not the pin {PINNED}: nothing is recorded")
     splices = {}
     for name, edits in CASES.items():
-        stem = "c3_usb" if name.startswith("c3_") else "buck"
-        project = os.path.join(CORPUS, PROJECTS[stem])
-        board = open(os.path.join(project, f"{stem}.kicad_pcb")).read()
+        where = project(name)
+        src = os.path.join(ROOT, where)
+        stem = next(f for f in os.listdir(src) if f.endswith(".kicad_pro"))[: -len(".kicad_pro")]
+        board = open(os.path.join(src, f"{stem}.kicad_pcb")).read()
         edited = apply(board, edits)
-        splices[name] = {"project": PROJECTS[stem], **splice(board, edited)}
+        splices[name] = {"project": where, **splice(board, edited)}
         work = os.path.join(run, name)
         shutil.rmtree(work, ignore_errors=True)
         for d in ("home", "cfg", "tmp"):
             os.makedirs(os.path.join(work, d))
-        shutil.copytree(project, os.path.join(work, "p"), ignore=shutil.ignore_patterns("expected.verify.json", ".pcbc", "*.kicad_prl"))
+        shutil.copytree(src, os.path.join(work, "p"), ignore=shutil.ignore_patterns("expected.verify.json", ".pcbc", "*.kicad_prl"))
         with open(os.path.join(work, "p", f"{stem}.kicad_pcb"), "w") as f:
             f.write(edited)
         out = kicad(work, ["pcb", "drc", "--format", "json", "--severity-all", "--units", "mm", "--schematic-parity", "-o", "drc.json", f"{stem}.kicad_pcb"])

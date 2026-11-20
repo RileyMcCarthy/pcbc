@@ -29,6 +29,17 @@ use std::collections::{BTreeMap, BTreeSet};
 /// of their own.
 const NOT_FIELDS: [&str; 3] = ["Reference", "Value", "Footprint"];
 
+/// A footprint's field as KiCad's parity reads it (the pin's probes, `tests/fixtures/parity/`): every footprint has a
+/// Datasheet and a Description, empty where the board writes none (`datasheet_absent`, `description_absent`), and a
+/// Datasheet written `~` is empty (`datasheet_tilde`); any other field is its text, `~` included (`description_tilde`,
+/// `mpn_tilde`), and absent where the board writes none.
+fn footprint_field<'f>(f: &'f KFootprint, name: &str) -> Option<&'f str> {
+    match (name, f.properties.get(name).map(String::as_str)) {
+        ("Datasheet", Some("~")) | ("Datasheet" | "Description", None) => Some(""),
+        (_, v) => v,
+    }
+}
+
 /// A footprint KiCad's parity does not read: its `board_only` attribute says no sheet draws it.
 fn board_only(f: &KFootprint) -> bool {
     f.attrs.board_only
@@ -173,7 +184,7 @@ fn symbol(k: &KicadBoard, s: &Symbol<'_>, f: &KFootprint, out: &mut Vec<Fact>) {
         .fields
         .iter()
         .filter(|(name, _)| !NOT_FIELDS.contains(&name.as_str()))
-        .filter_map(|(name, sheet)| match f.properties.get(name) {
+        .filter_map(|(name, sheet)| match footprint_field(f, name) {
             None => Some(format!("{name} is missing from the footprint")),
             Some(board) if board != sheet => Some(format!("{name} is {board:?} on the footprint and {sheet:?} on the symbol")),
             Some(_) => None,
@@ -455,9 +466,26 @@ fn overrides(k: &KicadBoard, out: &mut Vec<Fact>) {
     }
 }
 
-/// The fast code a finding of KiCad's schematic parity is (§32.7's map), by its type and message, and the Reference it
-/// stands on; None for a finding the map does not hold. `parity.part_extra` and `parity.board_only_attr` are KiCad's one
-/// `extra_footprint` (the second is extra with no pad on a net), so both are the class `parity.part_extra` here.
+/// The pad a KiCad parity item names (`Pad 5 [EN] of U1 on F.Cu`, `PTH pad 1 [VIN] of J_IN`): its Reference and number.
+fn pad_item(item: &str) -> Option<(&str, &str)> {
+    let rest = item.strip_prefix("Pad ").or_else(|| item.split_once(" pad ").map(|(_, r)| r))?;
+    let (number, rest) = rest.split_once(" [")?;
+    let reference = rest.rsplit_once("] of ")?.1.split(' ').next()?;
+    Some((reference, number))
+}
+
+/// What one parity finding stands on: a pad (`U1.5`) for the pad codes, else a Reference.
+fn subject_reference(on: &str, code: &str) -> String {
+    match code {
+        "parity.pad_net" | "parity.pin_without_pad" => on.rsplit_once('.').map_or(on, |(r, _)| r).to_string(),
+        _ => on.to_string(),
+    }
+}
+
+/// The fast code a finding of KiCad's schematic parity is (§32.7's map), by its type and message, and what it stands
+/// on: the pad (`U1.5`) for `parity.pad_net` and `parity.pin_without_pad`, else the Reference; None for a finding the
+/// map does not hold. `parity.part_extra` and `parity.board_only_attr` are KiCad's one `extra_footprint` (the second is
+/// extra with no pad on a net), so both are the class `parity.part_extra` here.
 pub fn kicad_code(f: &crate::kicad::Finding) -> Option<(String, &'static str)> {
     let d = f.description.as_str();
     let code = match (f.kind.as_str(), d) {
@@ -474,18 +502,23 @@ pub fn kicad_code(f: &crate::kicad::Finding) -> Option<(String, &'static str)> {
         ("duplicate_footprints", _) => "parity.duplicate_reference",
         _ => return None,
     };
-    let reference = match f.kind.as_str() {
-        "missing_footprint" => d.strip_prefix("Missing footprint ").and_then(|r| r.split(' ').next()).map(str::to_string),
-        _ => f.items.iter().find_map(|(item, _, _)| {
-            item.strip_prefix("Footprint ").map(str::to_string).or_else(|| item.starts_with("Pad ").then(|| item.split(" of ").nth(1)?.split(" on ").next().map(str::to_string)).flatten())
-        }),
+    let footprint = || f.items.iter().find_map(|(item, _, _)| item.strip_prefix("Footprint ").map(str::to_string));
+    let on = match code {
+        "parity.part_missing" => d.strip_prefix("Missing footprint ").and_then(|r| r.split(' ').next()).map(str::to_string),
+        "parity.pad_net" => f.items.iter().find_map(|(item, _, _)| pad_item(item)).map(|(r, n)| format!("{r}.{n}")),
+        "parity.pin_without_pad" => {
+            let pin = d.strip_prefix("No pad found for pin ")?.split(' ').next()?;
+            footprint().map(|r| format!("{r}.{pin}"))
+        }
+        _ => footprint(),
     }?;
-    Some((reference, code))
+    Some((on, code))
 }
 
-/// The class a fast parity fact stands in, and its Reference, for the codes KiCad's parity also reports: the
-/// footprint-only codes (`parity.footprint_path`, `parity.footprint`, `parity.pad_gap`, the overrides, the stackup)
-/// and a board-only part KiCad does not read are not compared.
+/// The class a fast parity fact stands in, and what it stands on (its first item: a pad for the pad codes, else a
+/// Reference), for the codes KiCad's parity also reports: the footprint-only codes (`parity.footprint_path`,
+/// `parity.footprint`, `parity.pad_gap`, the overrides, the stackup) and a board-only part KiCad does not read are not
+/// compared.
 fn fast_class(f: &Fact) -> Option<(String, &'static str)> {
     let code = match f.code.as_str() {
         "parity.pad_net" => "parity.pad_net",
@@ -499,17 +532,13 @@ fn fast_class(f: &Fact) -> Option<(String, &'static str)> {
         "parity.duplicate_reference" => "parity.duplicate_reference",
         _ => return None,
     };
-    let reference = f.items.first()?;
-    let reference = match code {
-        "parity.pad_net" | "parity.pin_without_pad" => reference.rsplit_once('.').map_or(reference.as_str(), |(r, _)| r),
-        _ => reference.as_str(),
-    };
-    Some((reference.to_string(), code))
+    Some((f.items.first()?.clone(), code))
 }
 
-/// `verify.parity_differs` (E): KiCad's parity and fast's held to each other through §32.7's map, one fact for each
-/// (Reference, fast code) only one of them reports, naming what the other said; and one for each KiCad finding the
-/// map does not hold. Two methods disagreeing is never resolved for either: the run fails until they agree.
+/// `verify.parity_differs` (E): KiCad's parity and fast's held to each other through §32.7's map finding by finding:
+/// for each (pad or Reference, fast code) the two report a different number of times, one fact naming what each said;
+/// and one for each KiCad finding the map does not hold. Two methods disagreeing is never resolved for either: the run
+/// fails until they agree.
 pub fn differs(fast: &[Fact], kicad: &[crate::kicad::Finding]) -> Vec<Fact> {
     let mut theirs: BTreeMap<(String, &str), Vec<&crate::kicad::Finding>> = BTreeMap::new();
     let mut out = Vec::new();
@@ -528,29 +557,27 @@ pub fn differs(fast: &[Fact], kicad: &[crate::kicad::Finding]) -> Vec<Fact> {
             ours.entry(key).or_default().push(f);
         }
     }
-    for ((reference, code), fs) in &ours {
-        if !theirs.contains_key(&(reference.clone(), *code)) {
-            out.push(
-                Fact::error(
-                    "verify.parity_differs",
-                    format!("fast parity reports [{code}] on {reference} ({}) and KiCad's parity reports nothing of it", fs.iter().map(|f| f.message.as_str()).collect::<Vec<_>>().join("; ")),
-                )
-                .items([reference.clone(), code.to_string()])
-                .subject(pcbc_model::Subject::Part { reference: reference.clone() }),
-            );
+    let keys: BTreeSet<&(String, &str)> = theirs.keys().chain(ours.keys()).collect();
+    for key in keys {
+        let (on, code) = key;
+        let (fs, ks) = (ours.get(key).map_or(&[][..], Vec::as_slice), theirs.get(key).map_or(&[][..], Vec::as_slice));
+        if fs.len() == ks.len() {
+            continue;
         }
-    }
-    for ((reference, code), ks) in &theirs {
-        if !ours.contains_key(&(reference.clone(), *code)) {
-            out.push(
-                Fact::error(
-                    "verify.parity_differs",
-                    format!("KiCad's parity reports {} on {reference} ({}) and fast parity does not", code, ks.iter().map(|k| k.words()).collect::<Vec<_>>().join("; ")),
-                )
-                .items([reference.clone(), code.to_string()])
-                .subject(pcbc_model::Subject::Part { reference: reference.clone() }),
-            );
-        }
+        let said = |n: usize, what: String| if n == 0 { "nothing of it".to_string() } else { format!("{n} ({what})") };
+        let reference = subject_reference(on, code);
+        out.push(
+            Fact::error(
+                "verify.parity_differs",
+                format!(
+                    "on {on}, fast parity reports [{code}] {} and KiCad's parity reports {}",
+                    said(fs.len(), fs.iter().map(|f| f.message.as_str()).collect::<Vec<_>>().join("; ")),
+                    said(ks.len(), ks.iter().map(|k| k.words()).collect::<Vec<_>>().join("; "))
+                ),
+            )
+            .items([on.clone(), code.to_string()])
+            .subject(pcbc_model::Subject::Part { reference }),
+        );
     }
     out
 }

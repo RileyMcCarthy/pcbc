@@ -111,11 +111,15 @@ pub fn live(board: &str, arm: &str) -> Box<dyn Arbiter> {
 
 /// The project's KiCad files copied into a fresh workspace (what a tamper edits).
 pub fn project_copy(board: &str, arm: &str) -> Workspace {
+    copy_of(&corpus(board, arm), board)
+}
+
+/// The KiCad files of the project `stem` in `dir` copied into a fresh workspace.
+pub fn copy_of(dir: &Path, stem: &str) -> Workspace {
     let ws = Workspace::new("tamper").unwrap();
     for ext in ["kicad_pro", "kicad_pcb", "kicad_sch", "kicad_dru"] {
-        let p = corpus(board, arm).join(format!("{board}.{ext}"));
-        if let Ok(b) = std::fs::read(&p) {
-            ws.write(&format!("{board}.{ext}"), &b).unwrap();
+        if let Ok(b) = std::fs::read(dir.join(format!("{stem}.{ext}"))) {
+            ws.write(&format!("{stem}.{ext}"), &b).unwrap();
         }
     }
     ws

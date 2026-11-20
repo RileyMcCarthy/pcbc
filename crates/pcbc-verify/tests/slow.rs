@@ -466,7 +466,7 @@ fn kat_local_pad_clearance_against_a_rules_file() {
 }
 
 /// `the_parity_probes_are_kicads_answers_today` (the KAT on kicad-cli behind `a_value_difference_is_parity_value` and
-/// every parity probe, §32.7): each probe board (`tests/fixtures/parity/cases.json`, the corpus board spliced) in its
+/// every parity probe, §32.7): each probe board (`tests/fixtures/parity/cases.json`, its project's board spliced) in its
 /// project, judged live by the pinned kicad-cli's `pcb drc --schematic-parity`, gives exactly its recorded findings.
 #[test]
 #[ignore]
@@ -475,8 +475,13 @@ fn the_parity_probes_are_kicads_answers_today() {
     let dir = root().join("tests/fixtures/parity");
     let cases: BTreeMap<String, serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(dir.join("cases.json")).unwrap()).unwrap();
     for (name, c) in cases {
-        let (board, arm) = c["project"].as_str().unwrap().split_once('/').unwrap();
-        let ws = project_copy(board, arm);
+        let dir = root().join(c["project"].as_str().unwrap());
+        let board = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.unwrap().file_name().to_str()?.strip_suffix(".kicad_pro").map(str::to_string))
+            .next()
+            .unwrap();
+        let ws = common::copy_of(&dir, &board);
         let pcb = format!("{board}.kicad_pcb");
         let original = ws.read(&pcb).unwrap();
         let (start, end) = (c["start"].as_u64().unwrap() as usize, c["end"].as_u64().unwrap() as usize);

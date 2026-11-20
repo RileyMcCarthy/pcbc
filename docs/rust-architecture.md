@@ -2436,7 +2436,8 @@ project dir ── project::read ──► the files, each with its sha-256 ─�
 ### 25.3 The reader (`pcbc_kicad::pcb::read`)
 
 `decompile` reads back only footprints whose body equals pcbc's own library footprint, so it cannot read a model's
-board. It parks with the pipeline (§25.12). The new reader accepts any KiCad 9 or 10 board as placed:
+board. It parks with the pipeline (§25.12). The new reader accepts any KiCad 9 or 10 board, or one the pinned KiCad 11
+nightly saved (file version 20261031, §34.9), as placed:
 `pcb::read(text, file) -> Result<KicadBoard, Box<Fact>>`. Only text KiCad could not have written as a board is the `Err`
 (one `kicad.malformed`): not one `(kicad_pcb …)` S-expression, no whole-number `(version …)`, or a board-level field
 KiCad writes once (`setup`, `layers`, `general`, …) written twice. Everything else reads, with its facts on the board.
@@ -2461,6 +2462,11 @@ KiCad writes once (`setup`, `layers`, `general`, …) written twice. Everything 
   exact on a quarter turn, otherwise rounded to the nanometre KiCad itself stores.
 - A pad's angle on the board is absolute. Its local angle is the board angle minus the footprint's angle; its
   position is already local. `KFootprint::to_board` moves a point of the written frame onto the board.
+- A footprint's pose is `(at x y a)`, or KiCad 11's `(transform (translate x y) (rotate a) (scale sx sy))`, never both
+  (both is `kicad.malformed`). A transform's absent rotate is 0 and absent scale 1, as KiCad reads them; an absent
+  translate is malformed. A scale other than 1 is a footprint whose copper KiCad scales: `kicad.unmapped` (E when it
+  holds copper) and the footprint is not read. A scale of 0 or less reads as 1 with `kicad.malformed` (W), as KiCad
+  reads it; a scale that is no number (`inf`) is malformed, since KiCad refuses the board (§34.9, stage N).
 
 **What it holds (`KicadBoard`).**
 - the version, the generator, every declared layer, the copper layers in stack order, the thickness, the board-wide
@@ -2508,14 +2514,16 @@ table, or a written name that disagrees with it, is `kicad.malformed`.
   (pcbnew reads it as a round hole of two sizes), an oval drill without two sizes, a chamfer word that names no corner.
 - A custom pad written without `options` has KiCad's defaults: a circular anchor and an outline clearance (pcbnew
   10.0.6 saves such a pad with `(anchor circle)`).
-- An unknown field anywhere else is the same code as a warning.
+- An unknown field anywhere else is the same code as a warning. A drawing on Edge.Cuts is audited as a copper one is
+  (KiCad mills what it plots there): an unknown field on it is an error, and so is a field its kind lists as drawn
+  and not read (a line's `start_shape` or `end_shape`, KiCad 11's), which elsewhere is not read.
 - The twelve boards read with no fact at all. The 228-part waist board's `embedded_files` (on 203 footprints and the
   board) is a file embedded for 3D display, listed as ignored with that reason, so the waist board reads with no
   unmapped field either.
 
 **Version.** A file version with no reader known-answer test is `kicad.version` (warning). The known versions are
-20241229 (KiCad 9, the `kicad9_net_numbers_resolve` fixture and a real 280-footprint KiCad 9 board) and 20260206
-(KiCad 10, the corpus). The closed lists are what protects against an unknown format.
+20241229 (KiCad 9, the `kicad9_net_numbers_resolve` fixture and a real 280-footprint KiCad 9 board), 20260206
+(KiCad 10, the corpus) and 20261031 (the pinned KiCad 11 nightly, `tests/fixtures/kicad11/`, stage N). The closed lists are what protects against an unknown format.
 
 **Outline.** Edge.Cuts lines, arcs, rectangles, circles and polygons, including those inside footprints (moved onto the
 board), are chained into loops by exact endpoint equality, each with its stroke width; an arc given end first is
@@ -2540,7 +2548,9 @@ no outline at all is the same fact.
 **Back-side footprints** (none in the corpus). KiCad writes a flipped footprint's children mirrored in y within its
 frame: positions and offsets (`y → −y`), angles negated, chamfered corners top ↔ bottom, layers swapped for their
 counterparts, and an arc's ends traded. `PadGeom::flipped` undoes this, giving the pad as its library footprint draws
-it, and `PadGeom::differences` names each field in which two pads differ. One exception to exact equality: when KiCad
+it, and `PadGeom::differences` names each field in which two pads differ. Two primitives are compared as the shapes
+they draw: a rectangle is its box, whichever two opposite corners are written (the pinned KiCad 11 writes a flipped
+rectangle's corners in the other order, stage N). One exception to exact equality: when KiCad
 flips an arc it recomputes the arc's middle point from its centre, so two arcs are equal when their ends are equal and
 each middle lies within `ARC_MID_SLACK_NM` of the circle through the other's three points, on the same side of the
 chord. The bound is worked, not fitted: KiCad holds the centre as integer nm (rounded by ≤ √2/2 nm), the middle it
@@ -3094,9 +3104,9 @@ existing `BoardGroup` writer. `copy_is_the_project_byte_for_byte_but_its_groups`
 | `.kicad_pro` key | Compiled value |
 |---|---|
 | `board.design_settings.rules.min_*` | the fab profile's eleven minimums (clearance, copper to edge, hole clearance, hole to hole, silk clearance, text height and thickness, through-hole diameter, track width, via annular width, via diameter); the other `rules` keys (`max_error`, `min_connection`, …) are kept |
-| `board.design_settings.rule_severities` | every KiCad 10 DRC check key, error unless listed below |
+| `board.design_settings.rule_severities` | every DRC check key of the pinned KiCad (74), error unless listed below |
 | `board.design_settings.drc_exclusions` | `[]`; each project exclusion becomes `arbiter.exclusion` |
-| `erc.rule_severities` | the library checks below, ignored; no other key, so every other ERC check is at KiCad 10.0.6's own default. ERC is KiCad's electrical policy: pcbc compiles none, so the project may not relax it. |
+| `erc.rule_severities` | the library checks below, ignored; no other key, so every other ERC check is at the pinned KiCad's own default. ERC is KiCad's electrical policy: pcbc compiles none, so the project may not relax it. |
 | `erc.pin_map` | removed: KiCad reads its own default matrix. pcbnew writes no `erc` section in a project it creates, so a key's absence is how KiCad states its own ERC default, and pcbc does not restate it. |
 | `erc.erc_exclusions` | `[]` |
 | `net_settings.classes` | `Default` (the fab floor: `clearance_min`, `track_min`, the profile's via), plus `pcbc:<net>` for each net with a compiled width or impedance |
@@ -3107,23 +3117,35 @@ existing `BoardGroup` writer. `copy_is_the_project_byte_for_byte_but_its_groups`
 - **Ignored, because a pcbc check replaces it:**
   - `lib_footprint_issues` and `lib_footprint_mismatch`: part parity replaces them, and the run has no library tables;
   - `footprint_filters_mismatch`: library metadata;
-  - `missing_tuning_profile` and `tuning_profile_track_geometries`: lengths are the rules' Path rules.
+  - `missing_tuning_profile`, `tuning_profile_track_geometries` and `net_chain_tuning_profiles`: lengths are the
+    rules' Path rules.
 - **Reported at KiCad's default, never counted:** `isolated_copper`, `track_dangling`, `track_not_centered_on_via`.
-- **Errors where KiCad's default is milder** (21, against the fixture below):
-  - copper and holes: `connection_width`, `copper_sliver`, `hole_to_hole`, `holes_co_located`, `padstack`;
-  - parts: `duplicate_footprints`, `missing_courtyard`, and `footprint_type_mismatch` (the CPL takes the SMD or
-    through-hole type from it);
+- **Errors where KiCad's default is milder** (25, against the fixture below):
+  - copper and holes: `connection_width`, `copper_sliver`, `copper_outside_board`, `hole_to_hole`,
+    `holes_co_located`, `microvia_crosses_core`, `microvia_stack_not_filled`, `padstack`;
+  - parts: `duplicate_footprints`, `missing_courtyard`, `footprint_type_mismatch` (the CPL takes the SMD or
+    through-hole type from it), and `footprint_scaled_with_pads` (a footprint KiCad scales, which pcbc's reader does
+    not read, §34.9);
   - the seven silk and text checks (fab limits): `silk_edge_clearance`, `silk_over_copper`, `silk_overlap`,
     `text_height`, `text_thickness`, `mirrored_text_on_front_layer`, `nonmirrored_text_on_back_layer`;
   - `via_dangling` (KAT 4);
   - parity (§25.20 question 15): `extra_footprint`, `missing_footprint`, `net_conflict`, `footprint_symbol_mismatch`,
     `footprint_symbol_field_mismatch`.
 
-The table is pinned against a project file that KiCad 10.0.6 created itself, `tests/fixtures/kicad10-default.kicad_pro`
-(made by `kicad10-default.make.py`: pcbnew's `NewBoard` and `SaveBoard` under KiCad's bundled Python, with an empty
-configuration home).
-`every_kicad_check_has_a_severity_and_a_reason` reads its 62 keys. A KiCad-saved corpus project, buck kicad-r1, has the
-same 62.
+`assertion_failure` is an error, KiCad's own default; each assertion rule pcbc compiles states its own severity, which
+KiCad reports (the canary a warning, the angle rules errors).
+
+The table is pinned against the project file the pinned KiCad wrote itself for a new board,
+`tests/fixtures/kicad-default.kicad_pro`, made by `kicad-default.make.py` (stage N, §34.11.3): the nightly has no
+bundled Python and no `pcbnew` module, and `kicad-cli pcb upgrade` and `pcb drc` write no project file, so the script
+starts `kicad-cli api-server` on the smallest board KiCad reads (no project beside it, an empty configuration home) and
+sends `SaveDocument`, which saves the board and its project with every setting at KiCad's default; its client is
+Python's standard library and KiCad's own `libnng`. `every_kicad_check_has_a_severity_and_a_reason` reads its 74 keys.
+A project KiCad 10.0.6 saved (the corpus's buck kicad-r1) names 62: all the pin's but 13 (`assertion_failure`,
+`copper_outside_board`, `footprint_scaled_with_pads`, `hole_aspect_ratio`, `malformed_microvia_stack_span`,
+`microvia_crosses_core`, `microvia_stack_depth`, `microvia_stack_not_filled`, `net_chain_return_path`,
+`net_chain_stub_length`, `net_chain_tuning_profiles`, `via_diameter`, `via_stitch_overlap`), and `zones_intersect`,
+which the pin no longer writes. The pin's `Default` class is 10.0.6's, field for field.
 
 **ERC library checks** are set to ignore: `lib_symbol_issues`, `lib_symbol_mismatch` and `footprint_link_issues`.
 
@@ -3172,8 +3194,9 @@ and `TMPDIR` inside the run directory, stdin null, no `--define-var`.
 **Finding kicad-cli.** `PCBC_KICAD_CLI`, else `PATH`.
 - Missing in full mode is `arbiter.no_kicad` (E), and every verdict the run would have produced is not checked.
 - A file newer than the kicad-cli in use can read is `arbiter.tool_older` (E): the newest board version each kicad-cli
-  major version reads is the one its own saves write (9: 20241229; 10: 20260206), and KiCad is not run on a newer
-  file.
+  release series (major.minor) reads is the one its own saves write (9.0: 20241229; 10.0: 20260206; 10.99, the
+  nightlies before 11.0 of which the pin is one: 20261031, stage N), and KiCad is not run on a newer file. A series
+  the table does not know makes no claim.
 - Fast mode never looks for kicad-cli.
 
 **Timeout.** 120 s per call (today's `KicadCli` value), changeable with `--kicad-timeout`.
@@ -6899,7 +6922,7 @@ Decided: each class is KiCad's view (§32.6.2), not a fault of either, and the c
   saved board fail on it as they must: `full_verify_on_the_corpus_matches_its_recording` (on buck kicad-r1 the
   nightly's DRC gives 37 `silk_over_copper` errors to 10.0.6's 20, its ERC an `unannotated` error 10.0.6 did not give,
   and its netlist and refilled board other bytes) and `kat_save_board_changes_only_fills` (the saved board reads as
-  no footprint).
+  no footprint). Closed at stage N (§35): the reader reads 20261031, and the recordings are the pin's.
 - **The edge-v2 hit misses 5 ms.** Its circuit read takes 5.9 ms, mostly the S-expression parse of a 594 kB export,
   and the walk every command makes (`project::read`, which parses each sheet for the sub-sheets it names) 12.7 ms more.
   A hit could skip the walk: if the cache listed the sheets its export reached, hashing those files would decide a hit
@@ -7654,7 +7677,7 @@ judge's and verify's at M4; `examples.rs` at M6.
 
 - **pcbc's board reader refuses the nightly's boards** (§32.21, M1b, Open): every footprint `kicad.malformed` on KiCad
   11's `(transform …)` pose. Full verify cannot read the refilled board the pinned KiCad saves, and the fast tier's
-  recordings stay KiCad 10.0.6's. M4's full-mode acceptance waits on it.
+  recordings stay KiCad 10.0.6's. M4's full-mode acceptance waits on it. Closed at stage N (§35).
 - **The edge-v2 cache hit misses 5 ms** (8.1 ms, 21 ms with the walk; §32.6.4): the walk parses each sheet for the
   sub-sheets it names.
 - **Ten corpus passive entries carry no rating or tolerance** (§32.22, Open): their ratings will be not checked when M4
@@ -8562,23 +8585,31 @@ corpus boards, and that until it is fixed full verify cannot read the refilled b
 - stackup dielectric layers gain `dielectric_model` and `spec_frequency` (19);
 - `pcbplotparams` gains `pngdpi` and `pngantialias`; `table_cell` gains `knockout`;
 - matched by uuid, no pad, track, via or zone coordinate changed. Back-side footprints keep `scale 1 1` and mirrored
-  children, as in 10.0.
+  children, as in 10.0;
+- the save sorts footprints, a footprint's drawings and pads, tracks and zones its own way, and writes a flipped
+  footprint's rectangle primitive with its corners in the other order (measured at stage N, §35).
 
 **A 26-line change restores the reads** (`bi/reader_patch_probe.diff`): read `transform`'s `translate` and `rotate`,
 refuse a scale other than 1 1 (the probe compares the scale as a string, `sx.to_string() == "1"`; stage N compares it as
-a number, `== 1.0`, and mirrors KiCad for a scale ≤ 0 or non-finite, which the nightly's parser reads as 1.0,
-`bi/src-kicad/pcb_io_kicad_sexpr_parser.cpp:6407-6417`: read as 1 with a `kicad.malformed` warning), list `dielectric_model` and `spec_frequency`, and add 20261031 to `KNOWN_VERSIONS`. With it
-the nightly copies give exactly the 10.0 originals' facts, and 11 of the 12 corpus boards read identically to their
-originals (`bi/read2_nightly.txt`, `bi/cmp_dump.py`). The twelfth, buck limits-r1, loses its two solder-mask
-`epsilon_r` values: KiCad writes `epsilon_r` only for a layer with a material, in 10.0.6 and the nightly alike
-(`board_stackup.cpp:837-838` and `:874-875`), and the model's script wrote 3.8 with no material. So after any KiCad save,
-verify's `parity.stackup`, which compares `epsilon_r` per layer (`crates/pcbc-verify/src/parity.rs:555`), sees none
-there. Whether verify then reports it was not run (N item 4).
+an exact decimal and mirrors KiCad for a scale ≤ 0, which the nightly's parser reads as 1.0,
+`bi/src-kicad/pcb_io_kicad_sexpr_parser.cpp:6407-6417`: read as 1 with a `kicad.malformed` warning. The parser's
+non-finite branch is not reachable from the file: the nightly refuses `(scale inf 1)` whole, "need a number for 'scale
+X'", measured at stage N, so a scale that is no number is malformed), list `dielectric_model` and `spec_frequency`, and
+add 20261031 to `KNOWN_VERSIONS`. With it the nightly copies give exactly the 10.0 originals' facts, and 11 of the 12
+corpus boards read identically to their originals (`bi/read2_nightly.txt`, `bi/cmp_dump.py`; stage N holds it by uuid,
+in order, `the_pins_save_of_each_corpus_board_reads_as_its_original`). The twelfth, buck limits-r1, loses its two
+solder-mask `epsilon_r` values: KiCad writes `epsilon_r` only for a layer with a material, in 10.0.6 and the nightly
+alike (`board_stackup.cpp:837-838` and `:874-875`), and the model's script wrote 3.8 with no material. Verify's
+`parity.stackup` compares the fab profile's stack (copper layers and thicknesses, and the core and prepreg layers by
+thickness and Dk, `crates/pcbc-verify/src/parity.rs:548-556`), which holds no solder mask, so the lost values change
+no verdict: decided at N in parity, with nothing to fix (`a_solder_masks_epsilon_r_is_no_parity_input`).
 
-**The 11.0 features the corpus does not use.** The board grammar adds 88 keywords over 10.0.6 and removes none
+**The 11.0 features the corpus does not use.** The board grammar adds 81 keywords over 10.0.6 and removes none
 (`bi/src-kicad/kw10.txt`, `kw11.txt`). Reading `kinds.rs`, nothing is misread without a fact: tokens the reader does not
 know are `kicad.unmapped` or `kicad.malformed`, and anything inside subtrees it ignores is harmless (not measured; no
-corpus board uses them). Stage N lists each as read, ignored with a reason, or refused:
+corpus board uses them). Stage N lists each as read, ignored with a reason, or refused, and
+`every_kicad11_token_has_its_place` holds all 81 to their places (a field of a kind, a word inside a field read or
+ignored whole, a value the reader checks, or no board token):
 
 | Token | Use |
 |---|---|
@@ -8586,10 +8617,12 @@ corpus board uses them). Stage N lists each as read, ignored with a reason, or r
 | pad type `non_component` | read, as a new `PadKind`: copper with no solder joint |
 | pad `sim_electrical_type` | ignored: simulation only |
 | `custom_property` (on any object) | ignored, with its reason (§34.2) |
-| `net_chains`, `constraint`, `grid_item`, `drill_chart`, `drill_map`, `stackup_table`, attr `exclude_from_sim`, footprint `overall_height` | ignored, each with its reason |
+| `net_chains`, `constraint`, `grid_item`, attr `exclude_from_sim`, setup `drill_symbol_profile`, a footprint `model`'s `overall_height` and `body_pcb_gap` (an extruded body, read whole) | ignored, each with its reason |
+| `drill_chart`, `drill_map`, `stackup_table` | annotations: refused on copper and Edge.Cuts, where KiCad plots them, as a table is; not read elsewhere |
 | zone fill `thieving` | ignored: fast judges the saved fill |
 | `gr_ellipse`, `fp_ellipse` (and arcs), `start_shape`, `end_shape` | refused on copper and Edge.Cuts until Geom reads them; ignored elsewhere |
 | `dielectric_model`, `spec_frequency` | read: `spec_frequency` is the frequency `epsilon_r` is stated at, kept for impedance |
+| `kicad_footprint_lib` | no board token: the head KiCad 11 wraps a footprint library file (`.kicad_mod`) in (`FormatFootprintLibFile`); see §35's open list |
 
 `FIRST_FP_AFFINE_TRANSFORM` (20260616) moved footprint zone outlines into the footprint frame with no new token
 (`bi/src-kicad/pcb_io_kicad_sexpr.h:204-239`). The reader already refuses footprint zones (an error on copper, a warning
@@ -8716,12 +8749,13 @@ The build is at M1b (`65816cd`), going on to M2 and M3. What §34 means for it:
   uuids, which `FocusOnItems` needs. `--board` is P1's.
 - **The physics table** already carries unit, need and owed code per field (`table.rs:12-180`), so `pcbc lang --json`
   at M3 is the window's form description. No field is added for the window.
-- **The severity table** (ra §25.9.3) is pinned to `kicad10-default.kicad_pro`, made by `kicad10-default.make.py` with
-  KiCad's bundled Python and `pcbnew` module, which the nightly lacks (no bundled Python; SWIG gone). How N makes the
-  pin's default project is *unverified*; `GetBoardDesignRules` on a new project in `kicad-cli api-server` is the
-  candidate. It returns the full effective severity table, defaults included: 78 entries for buck, whose `.kicad_pro`
-  lists 62 (measured, §34.5). `kicad-cli pcb drc` is not: on a lone `.kicad_pcb` it writes a `.kicad_prl` and no `.kicad_pro`
-  (measured, `rf/defpro/b`).
+- **The severity table** (ra §25.9.3) was pinned to `kicad10-default.kicad_pro`, made with KiCad 10.0.6's bundled
+  Python and `pcbnew` module, which the nightly lacks (no bundled Python; SWIG gone). N made the pin's default project
+  with `kicad-cli api-server` (built, §35): opened on the smallest board KiCad reads with no project beside it, the
+  API's `SaveDocument` writes the board's project with every setting at KiCad's default (74 DRC keys), which is the
+  project file itself rather than `GetBoardDesignRules`' effective table (78 entries for buck, one with no rule type,
+  in the API's enum names, §34.5). `kicad-cli pcb drc` and `pcb upgrade` are not: on a lone `.kicad_pcb` each writes a
+  `.kicad_prl` and no `.kicad_pro` (measured, `rf/defpro/b`; `pcb upgrade --force` at N).
 - **ra §32.0's paragraph** calling a KiCad viewer "a later, optional extra" that KiCad 10.0.6 makes possible is
   superseded by direction §0.9 and this section, and is rewritten in the commit that adds §34.
 
@@ -8760,7 +8794,8 @@ The routes (question 16):
 | `package.bom` | E | K | A BOM row differs from the fitted BOM parts and their entries |
 | `package.cpl` | E | K | A CPL row differs from the board's poses or the registration |
 
-Stage N adds no code: a scaled footprint is `kicad.unmapped` (E), and an unknown file version stays `kicad.version`.
+Stage N adds no code: a scaled footprint is `kicad.unmapped` (E), a scale KiCad reads as 1 is `kicad.malformed` at a
+new severity, a warning, and an unknown file version stays `kicad.version`.
 Stage R's pin check reuses `arbiter.no_kicad` and `ext.unpinned`.
 
 ### 34.13 Questions for the owner, each with the default the build proceeds on
@@ -8983,3 +9018,188 @@ probes.
 | 31 | feasibility, minor | The model's `kicad-cli pcb drc` rewrites `.kicad_prl` on the project | True: `rf/defpro/b` (a lone board gains a `.kicad_prl`, no `.kicad_pro`) | §34.0's table: on a copy only; §34.11.3: kicad-cli DRC makes no default project |
 | 32 | feasibility, minor | pcbc is installed nowhere the window looks; `$PCBC_BIN` unlikely from the Finder | True: neither path exists; `GetPluginSettingsPath` registered (`api_handler_common.cpp:66-67`) | §34.7.4 step 0 (`cargo install --path crates/pcbc-cli`, bin `pcbc`); saved path and Locate pcbc (§34.3.1); P2 item 14 |
 | 33 | feasibility, minor | The probe's scale check compares strings; KiCad reads scale ≤ 0 or non-finite as 1 | True: `pcb_io_kicad_sexpr_parser.cpp:6407-6417` | §34.9 and N item 2: numeric compare, KiCad's reading with `kicad.malformed` |
+
+## 35. Stage N as built: the board reader on the pinned nightly
+
+Written 2026-11-20 at the end of stage N (§34.11.1 row N, §34.9), on the pinned KiCad nightly
+`10.99.0-6353-g0ef63a79e8`, every cargo and kicad-cli run under `heavy.py`, every KiCad run on a scratch copy
+(`verify-scratch/physics-build/n/`). The stage starts from `40a3e86` (M3 and §34). The gate (G) did not run: it waits for
+the owner's answer to §32.19 question 1 and runs separately on `285faef`; no design arm and no model-driven board design
+was started.
+
+### 35.1 What was built
+
+Six code commits and this text.
+- **Fixtures** (`08dabf7`, `tests/fixtures/kicad11/`): `record.py`, refusing any kicad-cli but the pin, records
+  `flipped.kicad_pcb` (the nightly's `pcb upgrade` of the KiCad 10.0.6 flipped fixture), the scale cases
+  `scale-{2_2,1.0_1.0,0_0,minus1_1,inf_1}.kicad_pcb` (footprint F1's scale written so) with `scales.txt`, what the
+  nightly's `pcb upgrade --force` made of each, KiCad's IPC-D-356 of the board unscaled and scaled
+  (`flipped.d356`, `scale-2_2.d356`), and `non_component.kicad_pcb` (F1's pad 1 retyped). The known answers are
+  KiCad's: `(scale 2 2)` is saved as written and its D-356 gives each of F1's pads twice its size; `(scale 1.0 1.0)`,
+  `(scale 0 0)` and `(scale -1 1)` are saved byte-equal to the unscaled board, so KiCad reads them as 1; `(scale inf 1)`
+  KiCad refuses to load ("need a number for 'scale X'"); the non-component pad is saved as written.
+- **The reader** (`527a3e0`, `pcbc_kicad::pcb`): a footprint's pose is `(at …)` or `(transform (translate) (rotate)
+  (scale))`, never both (`pose`); a scale other than 1 is `kicad.unmapped` and the footprint is not read; a scale of 0 or
+  less reads as 1 with `kicad.malformed` (W); a scale that is no number is malformed (E). `PadKind::NonComponent`.
+  `StackLayer` gains `spec_frequency` (Hz) and `dielectric_model` (`constant` or `djordjevic_sarkar`, else malformed).
+  20261031 joins `KNOWN_VERSIONS`. The closed lists place every keyword the 11 grammar adds (§35.4). A field a kind
+  lists as off-mapped (a line's `start_shape`, `end_shape`) is `kicad.unmapped` (E) on a drawing on copper or Edge.Cuts,
+  and a drawing on Edge.Cuts is audited as a copper one is. Two rectangle primitives are one when they span one box.
+  `read_board` writes each board's Debug read under `PCBC_DUMP_DIR`.
+- **Item 4** (`2211c8f`): `a_solder_masks_epsilon_r_is_no_parity_input`.
+- **The severity table and the recordings** (`49b6165`): `tests/fixtures/kicad-default.kicad_pro`, the pin's own
+  project for a new board, made by `kicad-default.make.py` (§25.9.3), replaces `kicad10-default.kicad_pro` and its
+  script; `severities::DRC` holds the pin's 74 keys; the fast tier's recordings recorded again with the pin, in the same
+  commit, since the run copy's project changes with the table and a recording is of one run copy.
+- **Item 3** (`95587bd`): `kat_save_board_changes_only_fills` holds that the pin's refilled save reads with no fact.
+- **The arbiter's version table** (`5e86780`): keyed by the release series, so the pin reads the boards it saves.
+
+### 35.2 Measurements
+
+**The 107 repo boards upgraded by the pin** (`n/upgrade_all.sh`, 66 s; `n/cmp_facts.py`, `n/cmp_corpus.py` on
+`read_board`'s output and dumps): all 107 rc 0 at version 20261031; every one reads with exactly its 10.0 original's
+facts (107 of 107, by code, severity, field and count). The 12 corpus boards read equal to their originals by uuid,
+but for the stackup fields the save states (`spec_frequency` 1 GHz, `dielectric_model` `constant`, on each dielectric
+with a material) and buck limits-r1's two mask `epsilon_r`. The other 95 differ from their originals only where KiCad
+states what a board it did not write left out: the hand-written KAT fixtures gain the default via tenting; pcbc's
+emitted examples gain `loss_tangent` 0.02, `copper_finish` "None", uuids on drawings and the mandatory `Datasheet` and
+`Description` properties, and their nets in KiCad's order; node's one `fp_poly` on F.SilkS with no area (three points
+on a line, as pcbc's emitter drew it) the save drops. The save also sorts footprints, pads, drawings, tracks and
+zones its own way and writes a flipped rectangle primitive's corners in the other order; no coordinate moved.
+
+**Full verify on the pin** (`full_verify_runs_kicad_on_the_board_the_pin_saved`; the CLI on `n/limits/`): before
+`5e86780` a board the pin saved was `arbiter.tool_older` and KiCad was not run (buck limits-r1: 22 errors, 4 pass, 13
+not checked, against the original's 42, 8, 9); after it, on all 12 corpus projects with their boards upgraded by the
+pin, KiCad runs, the refilled board is read, no `kicad.*` fact, and every verdict equals the original's on its recorded
+answers. On buck limits-r1 upgraded, the CLI's record equals the original's in every fact count and verdict (42
+errors, 1 fail, 8 pass, 9 not checked; 1.67 s against 1.75 s): the two lost mask values change nothing.
+
+**The pin's answers against KiCad 10.0.6's** (the recordings, `49b6165`): DRC 37 and 38 `silk_over_copper` on buck
+kicad-r1 and kicad-r2 (20, 21); ERC one `unannotated` error on every board (the `C_BOOT?` and `C_3V3_HF?` references,
+§32.21); schematic parity 53 net conflicts on c3_usb pcbc-r1 and pcbc-r2 (25), the 28 new each "Pad missing net given
+by schematic (unconnected-(…))", a pad with no net whose sheet pin is on no net; every other count equal. None of the 13
+new checks fires on the corpus. The refilled fills equal 10.0.6's to 0.001 mm² (`a_stale_fill_is_reported_with_both_areas`
+passes on the new recordings unchanged).
+
+**The pin's default project** (`kicad-default.make.py`, 1.5 s): 74 DRC keys; against 10.0.6's 62, `zones_intersect`
+gone and 13 new (`assertion_failure`, `copper_outside_board`, `footprint_scaled_with_pads`, `hole_aspect_ratio`,
+`malformed_microvia_stack_span`, `microvia_crosses_core`, `microvia_stack_depth`, `microvia_stack_not_filled`,
+`net_chain_return_path`, `net_chain_stub_length`, `net_chain_tuning_profiles`, `via_diameter`, `via_stitch_overlap`); no
+default severity of a shared key changed; the `Default` class equal field for field; `meta.version` 4 (10.0.6: 3); no
+`erc` section, as before.
+
+**Read time** (`read_board`, release, median of 21 reads of the text in memory): 1.14–3.48 ms on the pin's saves of the 12 corpus boards
+(buck 1.14–2.11, c3_usb 2.56–3.48), each within 0.5–2 % of its 10.0 original's (1.11–3.45 ms); three rounds agree to
+0.02 ms (load average 11–14). An earlier round run beside a build gave up to 4.64 ms on both the save and its
+original: the format costs nothing measurable.
+
+### 35.3 Acceptance (§34.11.1 row N)
+
+| Criterion | Result |
+|---|---|
+| 1. The 107 boards upgraded by the pin read with the 10.0 originals' facts; the 12 corpus boards equal but for limits-r1's mask `epsilon_r` | 107 of 107 with the originals' facts; the 12 corpus boards equal by uuid but for the save's stated stackup defaults and limits-r1's two mask values (§35.2); held in the slow tier by `the_pins_save_of_each_corpus_board_reads_as_its_original` |
+| 2. `(scale 2 2)` is `kicad.unmapped` (E) on it and the others read; `(scale 1.0 1.0)` unscaled; `(scale 0 0)` and `(scale -1 1)` as 1 with `kicad.malformed` (W); a non-component pad as such | all hold on boards the nightly saved, each answer KiCad's own (`scales.txt`, the D-356): `a_scaled_footprint_is_not_read`, `a_scale_kicad_reads_as_one_reads_as_one`, `a_non_component_pad_reads_as_such`; and `(scale inf 1)`, which KiCad refuses, is malformed (E) |
+| 3. Full verify on a corpus copy reads the pin's refilled board with no `kicad.*` fact | holds on all 12 corpus projects, their boards as the corpus has them (`kat_save_board_changes_only_fills`, `full_verify_on_the_corpus_matches_its_recording`) and as the pin saved them (`full_verify_runs_kicad_on_the_board_the_pin_saved`), after fixing the arbiter's version table, which refused to run the pin on its own saves |
+| 4. Verify's result on the upgraded limits-r1 recorded; `parity.stackup` on its mask decided | recorded: equal to the original's in every fact count and verdict (§35.2). Decided in parity, nothing to fix: parity compares no solder mask (`a_solder_masks_epsilon_r_is_no_parity_input`) |
+| 5. Read time ≤ 4 ms per corpus board, release | 1.14–3.48 ms (§35.2): holds |
+| 6. The default project's DRC keys are the pin's, each with a severity and a reason | `every_kicad_check_has_a_severity_and_a_reason` on `kicad-default.kicad_pro`, the pin's own: 74 keys |
+| Green, and the slow tier on the pin | `cargo test --workspace` passes and `cargo clippy --workspace --all-targets -- -D warnings` is clean at the reader's commit (785 / 0 / 45 here), at the re-pin's and at the last (§35.6); the fixtures' and the slow test's commits change no fast test. The slow tier on the pin: pcbc-verify's 13 slow and 2 mutation tests pass (the tampers 84 of 84, each full run
+within 10 s), pcbc-ext's `circuit` (2), pcbc-cli's `project` and `sch`, pcbc-sch's `sheet` (4), pcbc-stage's `kat` (9),
+`route` (2), `judge_scale` and `place_big`, and pcbc-place's `examples` (1). Red as at M1b and for the
+same reasons, none of the reader's (§32.21): pcbc-stage's `sheet_kicad` (2 of 4, the pin's ERC "not annotated:
+C_BOOT?"), `place_kicad` (1 of 2) and `pairs` (the pin's parity "Pad missing net given by schematic
+(unconnected-(…))"); the sheet and place stages go at M8. pcbc-physics' `coupled_cpwg_against_openems` (openEMS, no
+KiCad) was not run to its end |
+
+### 35.4 Every 11.0 token placed
+
+The 11 grammar adds 81 keywords over 10.0.6 (`pcb.keywords` at `0ef63a79e8`, 485 against 404; §34.9 said 88, now
+fixed), and removes none. `every_kicad11_token_has_its_place` holds each to its place:
+- **read:** `transform`, `translate` (and its `rotate` and `scale`, keywords already), `non_component` (a pad type),
+  `spec_frequency`, `dielectric_model` (`constant`, `djordjevic_sarkar` its values);
+- **ignored, each with its reason:** `constraint` (board and footprint), `grid_item`, `net_chains`,
+  `drill_symbol_profile` (setup), `custom_property` (every kind that carries it), `sim_electrical_type` (pad;
+  `source`, `sink`), `thieving` (zone fill), attr `exclude_from_sim` (`kinds::IGNORED_ATTRS`);
+- **off-mapped** (refused on copper and Edge.Cuts, not read elsewhere): `gr_ellipse`, `gr_ellipse_arc`, `fp_ellipse`,
+  `fp_ellipse_arc`, `drill_chart`, `stackup_table`, `drill_map`, and the drawing fields `start_shape`, `end_shape`;
+- **inside a field read or ignored whole:** the line ending's `arrow`, `arrow_open`, `square`, `length`; the
+  ellipses' `major_radius`, `minor_radius`, `rotation_angle`, `start_angle`, `end_angle`; an extruded body's
+  `extruded`, `overall_height`, `body_pcb_gap` (a footprint `model`); the drill profile's `assignment`,
+  `default_marks`, `freeze_assignments`, `group_by`, `key`, `mark`; the drill chart's and stackup table's
+  `castellated`, `column`, `filter`, `npth`, `plated`, `row_keys`, `row_shapes`, `slots`, `totals`; the drill map's
+  `all`, `guide_cross`, `outline_slots`; the grid item's `affects`, `cursor`, `extent`, `polar`, `routing`, `spacing`,
+  `tick_interval`; the rule area's `connected_routing`, `group_items`, `link`, `locked_items`, `other_items`; the
+  thieving fill's `dots`, `gap`, `squares`, `stagger`; the generator's `ij`, `template`, `templates`; the constraint's
+  `driving`, `member`; the net chain's `net_chain`, `terminal_pad`;
+- **no board token:** `kicad_footprint_lib`, the head of a KiCad 11 footprint library file; `background`, which the
+  formatter writes nowhere.
+
+`FIRST_FP_AFFINE_TRANSFORM` (20260616) is the one version-gated change with no new token that the reader meets: footprint
+text is now stored in the footprint's frame (the reader does not read text geometry) and footprint zones too (the
+reader refuses them). A pad's angle is still written absolute, as the parser's comment says and the flipped fixture's
+answers show.
+
+### 35.5 What differs from §34 and §32, and why (each text fixed in the stage's docs commit)
+
+- **81 keywords, not 88** (§34.9): counted again from the two keyword files.
+- **A scale that is no number is malformed, not read as 1** (§34.9, §25.3): the parser's non-finite branch cannot be
+  reached from the file, since the nightly refuses `(scale inf 1)` whole; stage N measured it (`scales.txt`).
+- **`drill_chart`, `drill_map` and `stackup_table` are off-mapped, not ignored** (§34.9's table): each is drawn on a
+  layer, as a table is, and a table is already off-mapped.
+- **A drawing on Edge.Cuts is audited as a copper one** (§25.3): §34.9 refuses `start_shape` and `end_shape` on Edge.Cuts,
+  and the same rule makes an unknown field there an error (a rounded `gr_rect`'s `radius`, KiCad 10's, read as a sharp
+  rectangle until now with only a warning, is one).
+- **`parity.stackup` reads no solder mask** (§34.9 said it compares `epsilon_r` per layer): it compares the fab
+  profile's copper and core and prepreg layers, so item 4 needs no fix, and its test pins that.
+- **The recordings are recorded again in the re-pin's commit** (§34.11.1, the brief's "each in its own commit"): a
+  recording is of one run copy, and the run copy's project changes with the severity table, so the fast tier is red
+  between the two unless they land together. `kat_save_board_changes_only_fills` needed no recording: the reader alone
+  made it green; its own commit adds what item 3 asks of it.
+- **The arbiter's version table** (§25.9.5): not in §34; a board the pin saves was refused by the arbiter, which read
+  the pin's major version (10) as KiCad 10.0. Found by recording item 4.
+- **The default project from the API's `SaveDocument`**, not `GetBoardDesignRules` (§34.11.3's candidate): the
+  fixture is a project file KiCad wrote, so the test reads KiCad's keys rather than the API's enum names, and holds 74
+  where the API's effective table for buck gave 78 (one with no rule type).
+- **Rectangle primitives compared as boxes** (§25.3): the nightly writes a flipped rectangle's corners in the other
+  order, measured on the flipped fixture's save.
+
+### 35.6 Tests
+
+At the stage's last code commit, `cargo test --workspace` gives 787 passed, 0 failed, 46 ignored (the slow tiers; one
+is the worktree's untracked `draw_scale.rs`, so a clean clone gives 787 / 0 / 45); `cargo clippy --workspace --all-targets -- -D warnings` is clean. Against §33.6: pcbc-kicad 99 passed
+(91), pcbc-verify 118 passed and 15 ignored (116, 13); every other crate unchanged.
+
+New at N: pcbc-kicad 8 (`the_pins_save_is_where_kicad_put_it`, `a_scaled_footprint_is_not_read`,
+`a_scale_kicad_reads_as_one_reads_as_one`, `a_non_component_pad_reads_as_such`, `a_footprint_pose_is_at_or_transform`,
+`a_stackup_states_the_frequency_of_its_epsilon_r`, `every_kicad11_token_has_its_place`,
+`what_kicad11_draws_on_a_mapped_layer_is_refused_there`); pcbc-verify 2 (`a_solder_masks_epsilon_r_is_no_parity_input`,
+`each_kicad_reads_what_it_saves`) and 2 slow (`the_pins_save_of_each_corpus_board_reads_as_its_original`,
+`full_verify_runs_kicad_on_the_board_the_pin_saved`). Changed to the pin's answers: `every_kicad_check_has_a_severity_and_a_reason`,
+`the_default_class_is_kicads` (the new fixture), `recorded_kicad_answers_become_facts` (53 net conflicts),
+`the_stamp_names_every_input_and_changes_with_each` (the pin's version), `kat_save_board_changes_only_fills` (no fact).
+`every_emitted_code_is_explained` holds both ways: `kicad.malformed` is now error and warning.
+
+Teeth: with rectangles compared corner for corner, `the_pins_save_is_where_kicad_put_it` fails (F2's custom pad 5);
+with the old version table, `full_verify_runs_kicad_on_the_board_the_pin_saved` fails (`arbiter.tool_older`, seen on
+limits-r1 through the CLI).
+
+### 35.7 Open
+
+- **M4 inherits a parity difference:** on the pin, KiCad's DRC parity reports "Pad missing net given by schematic
+  (unconnected-(…))" (28 on each c3_usb pcbc arm), where §32.7's fast parity counts a pad with no net on an
+  `unconnected-(…)` net as open. §32.7's map and `verify.parity_differs` must take the pin's message.
+- **KiCad 11 footprint library files.** The nightly wraps a `.kicad_mod` in `(kicad_footprint_lib (version …) …
+  (footprint …))` (`FormatFootprintLibFile`), and `pcbc_kicad::footprint::read_footprint` and `pcb::library_pads` take
+  a `(footprint …)` head only, so a land the owner saves in the nightly's footprint editor is refused by the part
+  library (not measured on a saved file: read from the source).
+- **The pin writes project format 4** (`meta.version`); `pcbc_kicad::project::PROJECT_VERSION` (3) is what the sheet and
+  place stages write, and they go at M8.
+- **ERC keys** were not re-pinned: the default project holds no `erc` section, so `ERC_IGNORED`'s three library checks
+  are not held to the pin's ERC key list; the run copy writes them ignored, and whether the pin still has each key was
+  not measured.
+- **The refilled board's own facts are not surfaced**: `kicad::refilled` reads only the fills; item 3 is held by
+  the slow tier's reads, not by verify.
+- **`zones_intersect`** is gone from the pin: whether its check moved under another key was not measured.
+- **pcbc-stage's sheet and place KATs** stay red on the pin, as at M1b (§32.21): they go at M8.
+- **The format moves again before 11.0** (§34.9): at each re-pin, `kicad11/record.py`, `kicad-default.make.py`, the
+  107-board comparison (`n/upgrade_all.sh`, `n/cmp_facts.py`, `n/cmp_corpus.py`) and the recordings are run again.

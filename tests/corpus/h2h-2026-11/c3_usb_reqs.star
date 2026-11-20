@@ -4,7 +4,7 @@
 # the pair's tolerance and budgets, the ESD stations by pin, the module's antenna keep-out and the voltages SPEC-c3_usb
 # leaves unwritten (§25.14.1, §25.16). J1.A6, J1.A7 and J1.VBUS name pins of both J1 symbols, so the statements hold on
 # either land. The circuit is the sheet's; each top file records the circuit it is accepted against.
-load("../../../corpus/h2h-2026-11/h2h_2026_11.star", "h2h_2026_11")
+load("h2h_2026_11.star", "h2h_2026_11")
 
 _S = "SPEC-c3_usb "
 _RISE = "temp_rise_c: owner preference for the gate (docs/rust-architecture.md §25.20 question 4): a 10 °C rise over ambient"

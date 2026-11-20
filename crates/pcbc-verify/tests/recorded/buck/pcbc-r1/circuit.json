@@ -1,0 +1,7 @@
+{
+  "files": {
+    "buck.kicad_pro": "842c58e72d8a54a920122881013d6010bdb96c3e64eb8de6c95059e306ac8671",
+    "buck.kicad_sch": "df06bb1f722f3a616da2d942115933ee4eaabb0399397d89c03b5da99c03ea71"
+  },
+  "said": "Warning: schematic has annotation errors, please use the schematic editor to fix them"
+}

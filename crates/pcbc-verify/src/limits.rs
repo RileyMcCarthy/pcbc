@@ -1,4 +1,4 @@
-//! `limits.md` (docs/rust-architecture.md §25.12): what the spec compiles to, written into the model's project by
+//! `limits.md` (docs/rust-architecture.md §25.12, §32.9): what the physics file compiles to, written into the model's project by
 //! `pcbc compile --write-rules` beside the Project-variant `.kicad_dru`. It states numbers and their sources, never what
 //! to do: the fab profile's limits, every requirement with its numbers, the clearance each pair of net classes needs,
 //! each link's width per layer, each pair line's width and gap, and the pair's candidate geometries. A number compile does not derive is stated with
@@ -9,7 +9,7 @@ use pcbc_model::compiled::Outcome;
 use std::fmt::Write;
 
 /// The banner every file pcbc writes into a model's project carries.
-pub const BANNER: &str = "BUILD OUTPUT: written by `pcbc compile --write-rules` from board.star; edit board.star, never this file.";
+pub const BANNER: &str = "BUILD OUTPUT: written by `pcbc compile --write-rules` from the physics file; edit the physics file, never this file.";
 
 fn outcome(o: &Outcome) -> String {
     match o {
@@ -32,12 +32,12 @@ fn source(s: &pcbc_model::Source) -> String {
     }
 }
 
-/// The text of `limits.md` for a loaded, compiled spec.
+/// The text of `limits.md` for a loaded, compiled physics file.
 pub fn markdown(spec: &Spec) -> String {
     let mut s = String::new();
     let _ = writeln!(s, "<!-- {BANNER} -->\n");
     let Some(b) = &spec.design.board else {
-        let _ = writeln!(s, "# Limits\n\nThe spec has no Board(): nothing is compiled.");
+        let _ = writeln!(s, "# Limits\n\nThe physics file has no Board(): nothing is compiled.");
         return s;
     };
     let fab = &b.fab;
@@ -61,7 +61,7 @@ pub fn markdown(spec: &Spec) -> String {
         let _ = writeln!(s, "| {} | {} | {} |", r.id, nums.join(", "), r.cite.clone().unwrap_or_default().replace('|', "/"));
     }
     let Some(c) = &spec.compiled else {
-        let _ = writeln!(s, "\nThe spec did not compile: no derived limit.");
+        let _ = writeln!(s, "\nThe physics file did not compile: no derived limit.");
         return s;
     };
     let _ = writeln!(s, "\n## Clearance between net classes\n");

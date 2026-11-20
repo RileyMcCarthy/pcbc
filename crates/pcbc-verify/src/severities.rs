@@ -55,7 +55,11 @@ pub const DRC: &[Check] = &[
         "error",
         "a footprint KiCad scales, whose land is not its part's (pcbc's reader does not read it, docs/rust-architecture.md §34.9)",
     ),
-    c("footprint_symbol_field_mismatch", "error", PARITY),
+    c(
+        "footprint_symbol_field_mismatch",
+        "warning",
+        "a symbol field the footprint carries otherwise decides no verdict: the BOM takes a part's fields from its entry (§32.3.2), so fast parity's parity.field is a warning, and KiCad's is held to it (§32.7)",
+    ),
     c("footprint_symbol_mismatch", "error", PARITY),
     c("footprint_type_mismatch", "error", "the CPL takes a part's SMD or through-hole type from its footprint's attribute"),
     c("hole_aspect_ratio", "error", COPPER),
@@ -197,7 +201,6 @@ mod tests {
                 "duplicate_footprints",
                 "extra_footprint",
                 "footprint_scaled_with_pads",
-                "footprint_symbol_field_mismatch",
                 "footprint_symbol_mismatch",
                 "footprint_type_mismatch",
                 "hole_to_hole",
@@ -218,7 +221,7 @@ mod tests {
                 "via_dangling"
             ]
         );
-        assert_eq!(at("warning"), ["isolated_copper", "track_dangling"]);
+        assert_eq!(at("warning"), ["footprint_symbol_field_mismatch", "isolated_copper", "track_dangling"]);
         let never: Vec<&str> = DRC.iter().map(|c| c.key).filter(|k| never_counted(k)).collect();
         assert_eq!(never, ["isolated_copper", "track_dangling", "track_not_centered_on_via"]);
     }

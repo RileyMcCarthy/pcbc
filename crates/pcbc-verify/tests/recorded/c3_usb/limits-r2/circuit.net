@@ -1,8 +1,8 @@
 (export
 	(version "E")
 	(design
-		(source "/private/var/folders/l7/683xwn4n203_0vjfbqtwqb180000gn/T/pcbc-verify-32702-86-1795179082146583000/c3_usb.kicad_sch")
-		(date "2026-11-20T04:51:22")
+		(source "/private/var/folders/l7/683xwn4n203_0vjfbqtwqb180000gn/T/pcbc-circuit-42895-96-1795182729314850000/c3_usb.kicad_sch")
+		(date "2026-11-20T05:52:09")
 		(tool "Eeschema 10.99.0-6353-g0ef63a79e8")
 		(sheet
 			(number "1")
@@ -11,12 +11,12 @@
 			(title_block
 				(title "c3_usb")
 				(company)
-				(rev)
-				(date)
+				(rev "1")
+				(date "2026-11-12")
 				(source "c3_usb.kicad_sch")
 				(comment
 					(number "1")
-					(value "")
+					(value "USB-C 5 V -> AP2112 3.3 V -> ESP32-C3-MINI-1-N4, USB data, reset/boot buttons, status LED")
 				)
 				(comment
 					(number "2")
@@ -57,10 +57,16 @@
 		(comp
 			(ref "C_3V3")
 			(value "10uF")
+			(footprint "Capacitor_SMD:C_0603_1608Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "CL10A106KP8NNNC")
+				(field
+					(name "LCSC") "C19702")
+				(field
+					(name "Manufacturer") "Samsung")
+				(field
+					(name "Footprint") "Capacitor_SMD:C_0603_1608Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -69,9 +75,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "C")
-				(description "")
+				(description "Unpolarized capacitor")
+			)
+			(property
+				(name "MPN")
+				(value "CL10A106KP8NNNC")
+			)
+			(property
+				(name "LCSC")
+				(value "C19702")
+			)
+			(property
+				(name "Manufacturer")
+				(value "Samsung")
 			)
 			(property
 				(name "Sheetname")
@@ -81,11 +99,19 @@
 				(name "Sheetfile")
 				(value "c3_usb.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "cap capacitor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "C_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "620c3446-bc23-5c51-8892-b9f4f97f13e2")
+			(tstamps "813bcb39-5722-545c-a67b-2b9864f13a64")
 			(units
 				(unit
 					(name "A")
@@ -103,10 +129,16 @@
 		(comp
 			(ref "C_3V3_HF")
 			(value "100nF")
+			(footprint "Capacitor_SMD:C_0402_1005Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "CL05B104KO5NNNC")
+				(field
+					(name "LCSC") "C1525")
+				(field
+					(name "Manufacturer") "Samsung")
+				(field
+					(name "Footprint") "Capacitor_SMD:C_0402_1005Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -115,9 +147,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "C")
-				(description "")
+				(description "Unpolarized capacitor")
+			)
+			(property
+				(name "MPN")
+				(value "CL05B104KO5NNNC")
+			)
+			(property
+				(name "LCSC")
+				(value "C1525")
+			)
+			(property
+				(name "Manufacturer")
+				(value "Samsung")
 			)
 			(property
 				(name "Sheetname")
@@ -127,11 +171,19 @@
 				(name "Sheetfile")
 				(value "c3_usb.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "cap capacitor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "C_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "49916538-cd46-5d52-8419-687d1fb3c23e")
+			(tstamps "ec7c19d5-9c62-54c5-8fd4-ce50eca343dc")
 			(units
 				(unit
 					(name "A")
@@ -149,10 +201,16 @@
 		(comp
 			(ref "C_EN")
 			(value "1uF")
+			(footprint "Capacitor_SMD:C_0402_1005Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "CL05A105KA5NQNC")
+				(field
+					(name "LCSC") "C52923")
+				(field
+					(name "Manufacturer") "Samsung")
+				(field
+					(name "Footprint") "Capacitor_SMD:C_0402_1005Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -161,9 +219,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "C")
-				(description "")
+				(description "Unpolarized capacitor")
+			)
+			(property
+				(name "MPN")
+				(value "CL05A105KA5NQNC")
+			)
+			(property
+				(name "LCSC")
+				(value "C52923")
+			)
+			(property
+				(name "Manufacturer")
+				(value "Samsung")
 			)
 			(property
 				(name "Sheetname")
@@ -173,11 +243,19 @@
 				(name "Sheetfile")
 				(value "c3_usb.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "cap capacitor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "C_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "e49179b8-2342-54d2-9600-5553a9bea0c1")
+			(tstamps "b7df78a5-79f0-5c21-8628-6f596fcd4ff3")
 			(units
 				(unit
 					(name "A")
@@ -195,10 +273,16 @@
 		(comp
 			(ref "C_MCU")
 			(value "10uF")
+			(footprint "Capacitor_SMD:C_0603_1608Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "CL10A106KP8NNNC")
+				(field
+					(name "LCSC") "C19702")
+				(field
+					(name "Manufacturer") "Samsung")
+				(field
+					(name "Footprint") "Capacitor_SMD:C_0603_1608Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -207,9 +291,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "C")
-				(description "")
+				(description "Unpolarized capacitor")
+			)
+			(property
+				(name "MPN")
+				(value "CL10A106KP8NNNC")
+			)
+			(property
+				(name "LCSC")
+				(value "C19702")
+			)
+			(property
+				(name "Manufacturer")
+				(value "Samsung")
 			)
 			(property
 				(name "Sheetname")
@@ -219,11 +315,19 @@
 				(name "Sheetfile")
 				(value "c3_usb.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "cap capacitor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "C_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "f0b8c6a5-959b-536e-8512-2b88a6e9ae24")
+			(tstamps "88f41988-f040-5a28-8447-9817d3473233")
 			(units
 				(unit
 					(name "A")
@@ -241,10 +345,16 @@
 		(comp
 			(ref "C_MCU_HF")
 			(value "100nF")
+			(footprint "Capacitor_SMD:C_0402_1005Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "CL05B104KO5NNNC")
+				(field
+					(name "LCSC") "C1525")
+				(field
+					(name "Manufacturer") "Samsung")
+				(field
+					(name "Footprint") "Capacitor_SMD:C_0402_1005Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -253,9 +363,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "C")
-				(description "")
+				(description "Unpolarized capacitor")
+			)
+			(property
+				(name "MPN")
+				(value "CL05B104KO5NNNC")
+			)
+			(property
+				(name "LCSC")
+				(value "C1525")
+			)
+			(property
+				(name "Manufacturer")
+				(value "Samsung")
 			)
 			(property
 				(name "Sheetname")
@@ -265,11 +387,19 @@
 				(name "Sheetfile")
 				(value "c3_usb.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "cap capacitor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "C_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "3561d6ea-6721-53a6-847a-d0ae4b7c1286")
+			(tstamps "55834cf8-caf5-5c1e-8790-773ee9d18f2b")
 			(units
 				(unit
 					(name "A")
@@ -287,10 +417,16 @@
 		(comp
 			(ref "C_VBUS")
 			(value "10uF")
+			(footprint "Capacitor_SMD:C_0603_1608Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "CL10A106KO8NQNC")
+				(field
+					(name "LCSC") "C962136")
+				(field
+					(name "Manufacturer") "Samsung")
+				(field
+					(name "Footprint") "Capacitor_SMD:C_0603_1608Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -299,9 +435,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "C")
-				(description "")
+				(description "Unpolarized capacitor")
+			)
+			(property
+				(name "MPN")
+				(value "CL10A106KO8NQNC")
+			)
+			(property
+				(name "LCSC")
+				(value "C962136")
+			)
+			(property
+				(name "Manufacturer")
+				(value "Samsung")
 			)
 			(property
 				(name "Sheetname")
@@ -311,11 +459,19 @@
 				(name "Sheetfile")
 				(value "c3_usb.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "cap capacitor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "C_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "79070c44-be07-5eaf-b8b9-54e432b5ca39")
+			(tstamps "cac37316-8413-5fc6-bf6b-c83acfb2a29f")
 			(units
 				(unit
 					(name "A")
@@ -333,10 +489,16 @@
 		(comp
 			(ref "C_VBUS_HF")
 			(value "100nF")
+			(footprint "Capacitor_SMD:C_0402_1005Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "CL05B104KO5NNNC")
+				(field
+					(name "LCSC") "C1525")
+				(field
+					(name "Manufacturer") "Samsung")
+				(field
+					(name "Footprint") "Capacitor_SMD:C_0402_1005Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -345,9 +507,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "C")
-				(description "")
+				(description "Unpolarized capacitor")
+			)
+			(property
+				(name "MPN")
+				(value "CL05B104KO5NNNC")
+			)
+			(property
+				(name "LCSC")
+				(value "C1525")
+			)
+			(property
+				(name "Manufacturer")
+				(value "Samsung")
 			)
 			(property
 				(name "Sheetname")
@@ -357,11 +531,19 @@
 				(name "Sheetfile")
 				(value "c3_usb.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "cap capacitor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "C_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "6a712375-89da-519d-984f-76ee5b5a6411")
+			(tstamps "aa81b519-b9f7-599a-acae-337a7dc412a1")
 			(units
 				(unit
 					(name "A")
@@ -379,10 +561,16 @@
 		(comp
 			(ref "D1")
 			(value "KT-0603R")
+			(footprint "c3_usb:LED-SMD_L1.6-W0.8-R-RD")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "KT-0603R")
+				(field
+					(name "LCSC") "C2286")
+				(field
+					(name "Manufacturer") "KENTO")
+				(field
+					(name "Footprint") "c3_usb:LED-SMD_L1.6-W0.8-R-RD")
 				(field
 					(name "Datasheet")
 				)
@@ -391,9 +579,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "c3_usb")
 				(part "KT-0603R")
 				(description "0603")
+			)
+			(property
+				(name "MPN")
+				(value "KT-0603R")
+			)
+			(property
+				(name "LCSC")
+				(value "C2286")
+			)
+			(property
+				(name "Manufacturer")
+				(value "KENTO")
 			)
 			(property
 				(name "Sheetname")
@@ -411,7 +611,7 @@
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "61abad0c-f230-5312-a66b-b6e56718b640")
+			(tstamps "b69ba2d2-1b65-537c-83f2-63559c928ffd")
 			(units
 				(unit
 					(name "A")
@@ -429,10 +629,16 @@
 		(comp
 			(ref "J1")
 			(value "TYPE-C-31-M-12")
+			(footprint "c3_usb:USB-C_SMD-TYPE-C-31-M-12_1")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "TYPE-C-31-M-12")
+				(field
+					(name "LCSC") "C165948")
+				(field
+					(name "Manufacturer") "HRO")
+				(field
+					(name "Footprint") "c3_usb:USB-C_SMD-TYPE-C-31-M-12_1")
 				(field
 					(name "Datasheet")
 				)
@@ -441,9 +647,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "c3_usb")
 				(part "TYPE-C-31-M-12")
 				(description "")
+			)
+			(property
+				(name "MPN")
+				(value "TYPE-C-31-M-12")
+			)
+			(property
+				(name "LCSC")
+				(value "C165948")
+			)
+			(property
+				(name "Manufacturer")
+				(value "HRO")
 			)
 			(property
 				(name "Sheetname")
@@ -461,7 +679,7 @@
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "48c79ec6-dfcc-5667-90d0-af6365cea803")
+			(tstamps "2828e852-e897-5548-8831-8d05deca18e9")
 			(units
 				(unit
 					(name "A")
@@ -521,10 +739,16 @@
 		(comp
 			(ref "R_BOOT")
 			(value "10k")
+			(footprint "Resistor_SMD:R_0402_1005Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "0402WGF1002TCE")
+				(field
+					(name "LCSC") "C25744")
+				(field
+					(name "Manufacturer") "UniOhm")
+				(field
+					(name "Footprint") "Resistor_SMD:R_0402_1005Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -533,9 +757,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "R")
-				(description "")
+				(description "Resistor")
+			)
+			(property
+				(name "MPN")
+				(value "0402WGF1002TCE")
+			)
+			(property
+				(name "LCSC")
+				(value "C25744")
+			)
+			(property
+				(name "Manufacturer")
+				(value "UniOhm")
 			)
 			(property
 				(name "Sheetname")
@@ -545,11 +781,19 @@
 				(name "Sheetfile")
 				(value "c3_usb.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "R res resistor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "R_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "0c9b4d3c-8016-5dca-ad57-bf1db0076dc1")
+			(tstamps "81b81fee-5be1-5e7b-8947-992da3b18928")
 			(units
 				(unit
 					(name "A")
@@ -567,10 +811,16 @@
 		(comp
 			(ref "R_CC1")
 			(value "5.1k")
+			(footprint "Resistor_SMD:R_0402_1005Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "0402WGF5101TCE")
+				(field
+					(name "LCSC") "C25905")
+				(field
+					(name "Manufacturer") "UniOhm")
+				(field
+					(name "Footprint") "Resistor_SMD:R_0402_1005Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -579,9 +829,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "R")
-				(description "")
+				(description "Resistor")
+			)
+			(property
+				(name "MPN")
+				(value "0402WGF5101TCE")
+			)
+			(property
+				(name "LCSC")
+				(value "C25905")
+			)
+			(property
+				(name "Manufacturer")
+				(value "UniOhm")
 			)
 			(property
 				(name "Sheetname")
@@ -591,11 +853,19 @@
 				(name "Sheetfile")
 				(value "c3_usb.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "R res resistor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "R_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "136c49e5-fd03-5ace-84f3-77d4d6579f62")
+			(tstamps "f95738b3-e247-555a-93f3-747aeef0eedd")
 			(units
 				(unit
 					(name "A")
@@ -613,10 +883,16 @@
 		(comp
 			(ref "R_CC2")
 			(value "5.1k")
+			(footprint "Resistor_SMD:R_0402_1005Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "0402WGF5101TCE")
+				(field
+					(name "LCSC") "C25905")
+				(field
+					(name "Manufacturer") "UniOhm")
+				(field
+					(name "Footprint") "Resistor_SMD:R_0402_1005Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -625,9 +901,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "R")
-				(description "")
+				(description "Resistor")
+			)
+			(property
+				(name "MPN")
+				(value "0402WGF5101TCE")
+			)
+			(property
+				(name "LCSC")
+				(value "C25905")
+			)
+			(property
+				(name "Manufacturer")
+				(value "UniOhm")
 			)
 			(property
 				(name "Sheetname")
@@ -637,11 +925,19 @@
 				(name "Sheetfile")
 				(value "c3_usb.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "R res resistor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "R_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "406f211c-e661-5ed9-b755-f1bb0bc52fa0")
+			(tstamps "991e9249-16ff-5672-8ce8-33838d9a431e")
 			(units
 				(unit
 					(name "A")
@@ -659,10 +955,16 @@
 		(comp
 			(ref "R_EN")
 			(value "10k")
+			(footprint "Resistor_SMD:R_0402_1005Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "0402WGF1002TCE")
+				(field
+					(name "LCSC") "C25744")
+				(field
+					(name "Manufacturer") "UniOhm")
+				(field
+					(name "Footprint") "Resistor_SMD:R_0402_1005Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -671,9 +973,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "R")
-				(description "")
+				(description "Resistor")
+			)
+			(property
+				(name "MPN")
+				(value "0402WGF1002TCE")
+			)
+			(property
+				(name "LCSC")
+				(value "C25744")
+			)
+			(property
+				(name "Manufacturer")
+				(value "UniOhm")
 			)
 			(property
 				(name "Sheetname")
@@ -683,11 +997,19 @@
 				(name "Sheetfile")
 				(value "c3_usb.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "R res resistor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "R_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "d5442ea7-cad6-5a43-92de-d94866f0d937")
+			(tstamps "ebd3ec92-d777-513a-9d64-df545d4a1f37")
 			(units
 				(unit
 					(name "A")
@@ -705,10 +1027,16 @@
 		(comp
 			(ref "R_LED")
 			(value "1k")
+			(footprint "Resistor_SMD:R_0402_1005Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "0402WGF1001TCE")
+				(field
+					(name "LCSC") "C11702")
+				(field
+					(name "Manufacturer") "UniOhm")
+				(field
+					(name "Footprint") "Resistor_SMD:R_0402_1005Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -717,9 +1045,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "R")
-				(description "")
+				(description "Resistor")
+			)
+			(property
+				(name "MPN")
+				(value "0402WGF1001TCE")
+			)
+			(property
+				(name "LCSC")
+				(value "C11702")
+			)
+			(property
+				(name "Manufacturer")
+				(value "UniOhm")
 			)
 			(property
 				(name "Sheetname")
@@ -729,11 +1069,19 @@
 				(name "Sheetfile")
 				(value "c3_usb.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "R res resistor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "R_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "906b523f-cbfe-56f8-8150-7354360fe6b9")
+			(tstamps "a4fb7c37-2ccd-58b0-bdeb-4f079f5a6258")
 			(units
 				(unit
 					(name "A")
@@ -751,10 +1099,16 @@
 		(comp
 			(ref "SW_BOOT")
 			(value "B3U-1000P")
+			(footprint "c3_usb:SW_SPST_B3U-1000P")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "B3U-1000P")
+				(field
+					(name "LCSC") "C231329")
+				(field
+					(name "Manufacturer") "Omron")
+				(field
+					(name "Footprint") "c3_usb:SW_SPST_B3U-1000P")
 				(field
 					(name "Datasheet")
 				)
@@ -763,9 +1117,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "c3_usb")
 				(part "B3U-1000P")
 				(description "")
+			)
+			(property
+				(name "MPN")
+				(value "B3U-1000P")
+			)
+			(property
+				(name "LCSC")
+				(value "C231329")
+			)
+			(property
+				(name "Manufacturer")
+				(value "Omron")
 			)
 			(property
 				(name "Sheetname")
@@ -783,7 +1149,7 @@
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "69e1d681-1517-5164-8373-8e19082e8299")
+			(tstamps "fcffdfcc-5943-59f7-a1c9-ceec0909d280")
 			(units
 				(unit
 					(name "A")
@@ -801,10 +1167,16 @@
 		(comp
 			(ref "SW_RST")
 			(value "B3U-1000P")
+			(footprint "c3_usb:SW_SPST_B3U-1000P")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "B3U-1000P")
+				(field
+					(name "LCSC") "C231329")
+				(field
+					(name "Manufacturer") "Omron")
+				(field
+					(name "Footprint") "c3_usb:SW_SPST_B3U-1000P")
 				(field
 					(name "Datasheet")
 				)
@@ -813,9 +1185,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "c3_usb")
 				(part "B3U-1000P")
 				(description "")
+			)
+			(property
+				(name "MPN")
+				(value "B3U-1000P")
+			)
+			(property
+				(name "LCSC")
+				(value "C231329")
+			)
+			(property
+				(name "Manufacturer")
+				(value "Omron")
 			)
 			(property
 				(name "Sheetname")
@@ -833,7 +1217,7 @@
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "d1b52ce9-d873-56ee-b223-95e7bb5abebd")
+			(tstamps "3ed7db2b-79e4-5d04-86c5-9724364b9fa0")
 			(units
 				(unit
 					(name "A")
@@ -851,10 +1235,16 @@
 		(comp
 			(ref "U1")
 			(value "ESP32-C3-MINI-1-N4")
+			(footprint "c3_usb:WIFIM-SMD_ESP32-C3-MINI-1")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "ESP32-C3-MINI-1-N4")
+				(field
+					(name "LCSC") "C2838502")
+				(field
+					(name "Manufacturer") "ESPRESSIF")
+				(field
+					(name "Footprint") "c3_usb:WIFIM-SMD_ESP32-C3-MINI-1")
 				(field
 					(name "Datasheet")
 				)
@@ -863,9 +1253,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "c3_usb")
 				(part "ESP32-C3-MINI-1-N4")
 				(description "")
+			)
+			(property
+				(name "MPN")
+				(value "ESP32-C3-MINI-1-N4")
+			)
+			(property
+				(name "LCSC")
+				(value "C2838502")
+			)
+			(property
+				(name "Manufacturer")
+				(value "ESPRESSIF")
 			)
 			(property
 				(name "Sheetname")
@@ -883,7 +1285,7 @@
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "f4203e60-fd2d-5be5-b6cb-bad3de8cea39")
+			(tstamps "f104dcf5-0308-5011-9dac-5725ad05635f")
 			(units
 				(unit
 					(name "A")
@@ -1054,10 +1456,16 @@
 		(comp
 			(ref "U2")
 			(value "AP2112K-3.3TRG1")
+			(footprint "c3_usb:SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "AP2112K-3.3TRG1")
+				(field
+					(name "LCSC") "C51118")
+				(field
+					(name "Manufacturer") "DIODES")
+				(field
+					(name "Footprint") "c3_usb:SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL")
 				(field
 					(name "Datasheet")
 				)
@@ -1066,9 +1474,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "c3_usb")
 				(part "AP2112K-3.3TRG1")
 				(description "")
+			)
+			(property
+				(name "MPN")
+				(value "AP2112K-3.3TRG1")
+			)
+			(property
+				(name "LCSC")
+				(value "C51118")
+			)
+			(property
+				(name "Manufacturer")
+				(value "DIODES")
 			)
 			(property
 				(name "Sheetname")
@@ -1086,7 +1506,7 @@
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "19fab64d-8432-5644-b28c-1a514be96482")
+			(tstamps "5c6dab82-d778-558c-ab09-a4932d8c10ce")
 			(units
 				(unit
 					(name "A")
@@ -1113,10 +1533,16 @@
 		(comp
 			(ref "U3")
 			(value "USBLC6-2SC6")
+			(footprint "c3_usb:SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "MPN") "USBLC6-2SC6")
+				(field
+					(name "LCSC") "C2687116")
+				(field
+					(name "Manufacturer") "UMW")
+				(field
+					(name "Footprint") "c3_usb:SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL")
 				(field
 					(name "Datasheet")
 				)
@@ -1125,9 +1551,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "c3_usb")
 				(part "USBLC6-2SC6_C2687116")
 				(description "")
+			)
+			(property
+				(name "MPN")
+				(value "USBLC6-2SC6")
+			)
+			(property
+				(name "LCSC")
+				(value "C2687116")
+			)
+			(property
+				(name "Manufacturer")
+				(value "UMW")
 			)
 			(property
 				(name "Sheetname")
@@ -1145,7 +1583,7 @@
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "2336ba13-1314-5aa9-b40e-fbfe5e6315df")
+			(tstamps "1e9f1d0a-03cf-5ca2-bbce-c529094ba4dd")
 			(units
 				(unit
 					(name "A")
@@ -1177,7 +1615,75 @@
 	(variants)
 	(libparts
 		(libpart
-			(lib "")
+			(lib "Device")
+			(part "C")
+			(description "Unpolarized capacitor")
+			(footprints
+				(fp "C_*")
+			)
+			(fields
+				(field
+					(name "Reference") "C")
+				(field
+					(name "Value") "C")
+				(field
+					(name "Footprint")
+				)
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description") "Unpolarized capacitor")
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "")
+					(type "passive")
+				)
+				(pin
+					(num "2")
+					(name "")
+					(type "passive")
+				)
+			)
+		)
+		(libpart
+			(lib "Device")
+			(part "R")
+			(description "Resistor")
+			(footprints
+				(fp "R_*")
+			)
+			(fields
+				(field
+					(name "Reference") "R")
+				(field
+					(name "Value") "R")
+				(field
+					(name "Footprint")
+				)
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description") "Resistor")
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "")
+					(type "passive")
+				)
+				(pin
+					(num "2")
+					(name "")
+					(type "passive")
+				)
+			)
+		)
+		(libpart
+			(lib "c3_usb")
 			(part "AP2112K-3.3TRG1")
 			(docs "https://lcsc.com/product-detail/Low-Dropout-Regulators-LDO_DIODES_AP2112K-3-3TRG1_AP2112K-3-3TRG1_C51118.html")
 			(fields
@@ -1228,7 +1734,7 @@
 			)
 		)
 		(libpart
-			(lib "")
+			(lib "c3_usb")
 			(part "B3U-1000P")
 			(docs "https://lcsc.com/product-detail/Others_Omron-Electronics_B3U-1000P_Omron-Electronics-B3U-1000P_C231329.html")
 			(fields
@@ -1264,38 +1770,7 @@
 			)
 		)
 		(libpart
-			(lib "")
-			(part "C")
-			(fields
-				(field
-					(name "Reference") "C")
-				(field
-					(name "Value") "C")
-				(field
-					(name "Footprint")
-				)
-				(field
-					(name "Datasheet")
-				)
-				(field
-					(name "Description")
-				)
-			)
-			(pins
-				(pin
-					(num "1")
-					(name "1")
-					(type "passive")
-				)
-				(pin
-					(num "2")
-					(name "2")
-					(type "passive")
-				)
-			)
-		)
-		(libpart
-			(lib "")
+			(lib "c3_usb")
 			(part "ESP32-C3-MINI-1-N4")
 			(docs "https://www.lcsc.com/datasheet/C2838502.pdf")
 			(fields
@@ -1586,7 +2061,7 @@
 			)
 		)
 		(libpart
-			(lib "")
+			(lib "c3_usb")
 			(part "KT-0603R")
 			(description "0603")
 			(docs "https://lcsc.com/product-detail/Light-Emitting-Diodes-LED_Red-LED-0603_C2286.html")
@@ -1622,38 +2097,7 @@
 			)
 		)
 		(libpart
-			(lib "")
-			(part "R")
-			(fields
-				(field
-					(name "Reference") "R")
-				(field
-					(name "Value") "R")
-				(field
-					(name "Footprint")
-				)
-				(field
-					(name "Datasheet")
-				)
-				(field
-					(name "Description")
-				)
-			)
-			(pins
-				(pin
-					(num "1")
-					(name "1")
-					(type "passive")
-				)
-				(pin
-					(num "2")
-					(name "2")
-					(type "passive")
-				)
-			)
-		)
-		(libpart
-			(lib "")
+			(lib "c3_usb")
 			(part "TYPE-C-31-M-12")
 			(docs "https://lcsc.com/product-detail/USB-Type-C_Korean-Hroparts-Elec-TYPE-C-31-M-12_C165948.html")
 			(fields
@@ -1759,7 +2203,7 @@
 			)
 		)
 		(libpart
-			(lib "")
+			(lib "c3_usb")
 			(part "USBLC6-2SC6_C2687116")
 			(docs "https://www.lcsc.com/datasheet/C2687116.pdf")
 			(fields
@@ -1819,232 +2263,36 @@
 	(nets
 		(net
 			(code "1")
-			(name "/BOOT")
-			(class "Default")
-			(node
-				(ref "R_BOOT")
-				(pin "2")
-				(pinfunction "2_2")
-				(pintype "passive")
-			)
-			(node
-				(ref "SW_BOOT")
-				(pin "1")
-				(pinfunction "1_1")
-				(pintype "unspecified")
-			)
-			(node
-				(ref "U1")
-				(pin "23")
-				(pinfunction "IO9_23")
-				(pintype "unspecified")
-			)
-		)
-		(net
-			(code "2")
-			(name "/CC1")
-			(class "Default")
-			(node
-				(ref "J1")
-				(pin "A5")
-				(pinfunction "CC1_A5")
-				(pintype "unspecified")
-			)
-			(node
-				(ref "R_CC1")
-				(pin "1")
-				(pinfunction "1_1")
-				(pintype "passive")
-			)
-		)
-		(net
-			(code "3")
-			(name "/CC2")
-			(class "Default")
-			(node
-				(ref "J1")
-				(pin "B5")
-				(pinfunction "CC2_B5")
-				(pintype "unspecified")
-			)
-			(node
-				(ref "R_CC2")
-				(pin "1")
-				(pinfunction "1_1")
-				(pintype "passive")
-			)
-		)
-		(net
-			(code "4")
-			(name "/EN")
-			(class "Default")
-			(node
-				(ref "C_EN")
-				(pin "1")
-				(pinfunction "1_1")
-				(pintype "passive")
-			)
-			(node
-				(ref "R_EN")
-				(pin "2")
-				(pinfunction "2_2")
-				(pintype "passive")
-			)
-			(node
-				(ref "SW_RST")
-				(pin "1")
-				(pinfunction "1_1")
-				(pintype "unspecified")
-			)
-			(node
-				(ref "U1")
-				(pin "8")
-				(pinfunction "EN_8")
-				(pintype "unspecified")
-			)
-		)
-		(net
-			(code "5")
-			(name "/LED")
-			(class "Default")
-			(node
-				(ref "R_LED")
-				(pin "1")
-				(pinfunction "1_1")
-				(pintype "passive")
-			)
-			(node
-				(ref "U1")
-				(pin "16")
-				(pinfunction "IO10_16")
-				(pintype "unspecified")
-			)
-		)
-		(net
-			(code "6")
-			(name "/LED_A")
-			(class "Default")
-			(node
-				(ref "D1")
-				(pin "1")
-				(pinfunction "A_1")
-				(pintype "unspecified")
-			)
-			(node
-				(ref "R_LED")
-				(pin "2")
-				(pinfunction "2_2")
-				(pintype "passive")
-			)
-		)
-		(net
-			(code "7")
-			(name "/USB_DN")
-			(class "Default")
-			(node
-				(ref "J1")
-				(pin "A7")
-				(pinfunction "DN1_A7")
-				(pintype "unspecified")
-			)
-			(node
-				(ref "J1")
-				(pin "B7")
-				(pinfunction "DN2_B7")
-				(pintype "unspecified")
-			)
-			(node
-				(ref "U1")
-				(pin "26")
-				(pinfunction "IO18_26")
-				(pintype "unspecified")
-			)
-			(node
-				(ref "U3")
-				(pin "3")
-				(pinfunction "I/O2_3")
-				(pintype "unspecified")
-			)
-			(node
-				(ref "U3")
-				(pin "4")
-				(pinfunction "I/O2_4")
-				(pintype "unspecified")
-			)
-		)
-		(net
-			(code "8")
-			(name "/USB_DP")
-			(class "Default")
-			(node
-				(ref "J1")
-				(pin "A6")
-				(pinfunction "DP1_A6")
-				(pintype "unspecified")
-			)
-			(node
-				(ref "J1")
-				(pin "B6")
-				(pinfunction "DP2_B6")
-				(pintype "unspecified")
-			)
-			(node
-				(ref "U1")
-				(pin "27")
-				(pinfunction "IO19_27")
-				(pintype "unspecified")
-			)
-			(node
-				(ref "U3")
-				(pin "1")
-				(pinfunction "I/O1_1")
-				(pintype "unspecified")
-			)
-			(node
-				(ref "U3")
-				(pin "6")
-				(pinfunction "I/O1_6")
-				(pintype "unspecified")
-			)
-		)
-		(net
-			(code "9")
 			(name "3V3")
 			(class "Default")
 			(node
 				(ref "C_3V3")
 				(pin "1")
-				(pinfunction "1_1")
 				(pintype "passive")
 			)
 			(node
 				(ref "C_3V3_HF")
 				(pin "1")
-				(pinfunction "1_1")
 				(pintype "passive")
 			)
 			(node
 				(ref "C_MCU")
 				(pin "1")
-				(pinfunction "1_1")
 				(pintype "passive")
 			)
 			(node
 				(ref "C_MCU_HF")
 				(pin "1")
-				(pinfunction "1_1")
 				(pintype "passive")
 			)
 			(node
 				(ref "R_BOOT")
 				(pin "1")
-				(pinfunction "1_1")
 				(pintype "passive")
 			)
 			(node
 				(ref "R_EN")
 				(pin "1")
-				(pinfunction "1_1")
 				(pintype "passive")
 			)
 			(node
@@ -2061,49 +2309,123 @@
 			)
 		)
 		(net
-			(code "10")
+			(code "2")
+			(name "BOOT")
+			(class "Default")
+			(node
+				(ref "R_BOOT")
+				(pin "2")
+				(pintype "passive")
+			)
+			(node
+				(ref "SW_BOOT")
+				(pin "1")
+				(pinfunction "1_1")
+				(pintype "unspecified")
+			)
+			(node
+				(ref "U1")
+				(pin "23")
+				(pinfunction "IO9_23")
+				(pintype "unspecified")
+			)
+		)
+		(net
+			(code "3")
+			(name "CC1")
+			(class "Default")
+			(node
+				(ref "J1")
+				(pin "A5")
+				(pinfunction "CC1_A5")
+				(pintype "unspecified")
+			)
+			(node
+				(ref "R_CC1")
+				(pin "1")
+				(pintype "passive")
+			)
+		)
+		(net
+			(code "4")
+			(name "CC2")
+			(class "Default")
+			(node
+				(ref "J1")
+				(pin "B5")
+				(pinfunction "CC2_B5")
+				(pintype "unspecified")
+			)
+			(node
+				(ref "R_CC2")
+				(pin "1")
+				(pintype "passive")
+			)
+		)
+		(net
+			(code "5")
+			(name "EN")
+			(class "Default")
+			(node
+				(ref "C_EN")
+				(pin "1")
+				(pintype "passive")
+			)
+			(node
+				(ref "R_EN")
+				(pin "2")
+				(pintype "passive")
+			)
+			(node
+				(ref "SW_RST")
+				(pin "1")
+				(pinfunction "1_1")
+				(pintype "unspecified")
+			)
+			(node
+				(ref "U1")
+				(pin "8")
+				(pinfunction "EN_8")
+				(pintype "unspecified")
+			)
+		)
+		(net
+			(code "6")
 			(name "GND")
 			(class "Default")
 			(node
 				(ref "C_3V3")
 				(pin "2")
-				(pinfunction "2_2")
 				(pintype "passive")
 			)
 			(node
 				(ref "C_3V3_HF")
 				(pin "2")
-				(pinfunction "2_2")
 				(pintype "passive")
 			)
 			(node
 				(ref "C_EN")
 				(pin "2")
-				(pinfunction "2_2")
 				(pintype "passive")
 			)
 			(node
 				(ref "C_MCU")
 				(pin "2")
-				(pinfunction "2_2")
 				(pintype "passive")
 			)
 			(node
 				(ref "C_MCU_HF")
 				(pin "2")
-				(pinfunction "2_2")
 				(pintype "passive")
 			)
 			(node
 				(ref "C_VBUS")
 				(pin "2")
-				(pinfunction "2_2")
 				(pintype "passive")
 			)
 			(node
 				(ref "C_VBUS_HF")
 				(pin "2")
-				(pinfunction "2_2")
 				(pintype "passive")
 			)
 			(node
@@ -2151,13 +2473,11 @@
 			(node
 				(ref "R_CC1")
 				(pin "2")
-				(pinfunction "2_2")
 				(pintype "passive")
 			)
 			(node
 				(ref "R_CC2")
 				(pin "2")
-				(pinfunction "2_2")
 				(pintype "passive")
 			)
 			(node
@@ -2318,19 +2638,119 @@
 			)
 		)
 		(net
+			(code "7")
+			(name "LED")
+			(class "Default")
+			(node
+				(ref "R_LED")
+				(pin "1")
+				(pintype "passive")
+			)
+			(node
+				(ref "U1")
+				(pin "16")
+				(pinfunction "IO10_16")
+				(pintype "unspecified")
+			)
+		)
+		(net
+			(code "8")
+			(name "LED_A")
+			(class "Default")
+			(node
+				(ref "D1")
+				(pin "1")
+				(pinfunction "A_1")
+				(pintype "unspecified")
+			)
+			(node
+				(ref "R_LED")
+				(pin "2")
+				(pintype "passive")
+			)
+		)
+		(net
+			(code "9")
+			(name "USB_DN")
+			(class "Default")
+			(node
+				(ref "J1")
+				(pin "A7")
+				(pinfunction "DN1_A7")
+				(pintype "unspecified")
+			)
+			(node
+				(ref "J1")
+				(pin "B7")
+				(pinfunction "DN2_B7")
+				(pintype "unspecified")
+			)
+			(node
+				(ref "U1")
+				(pin "26")
+				(pinfunction "IO18_26")
+				(pintype "unspecified")
+			)
+			(node
+				(ref "U3")
+				(pin "3")
+				(pinfunction "I/O2_3")
+				(pintype "unspecified")
+			)
+			(node
+				(ref "U3")
+				(pin "4")
+				(pinfunction "I/O2_4")
+				(pintype "unspecified")
+			)
+		)
+		(net
+			(code "10")
+			(name "USB_DP")
+			(class "Default")
+			(node
+				(ref "J1")
+				(pin "A6")
+				(pinfunction "DP1_A6")
+				(pintype "unspecified")
+			)
+			(node
+				(ref "J1")
+				(pin "B6")
+				(pinfunction "DP2_B6")
+				(pintype "unspecified")
+			)
+			(node
+				(ref "U1")
+				(pin "27")
+				(pinfunction "IO19_27")
+				(pintype "unspecified")
+			)
+			(node
+				(ref "U3")
+				(pin "1")
+				(pinfunction "I/O1_1")
+				(pintype "unspecified")
+			)
+			(node
+				(ref "U3")
+				(pin "6")
+				(pinfunction "I/O1_6")
+				(pintype "unspecified")
+			)
+		)
+		(net
 			(code "11")
 			(name "VBUS")
 			(class "Default")
 			(node
 				(ref "C_VBUS")
 				(pin "1")
-				(pinfunction "1_1")
 				(pintype "passive")
 			)
 			(node
 				(ref "C_VBUS_HF")
 				(pin "1")
-				(pinfunction "1_1")
 				(pintype "passive")
 			)
 			(node

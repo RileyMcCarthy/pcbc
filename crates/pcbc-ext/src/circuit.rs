@@ -17,7 +17,7 @@
 //! whose rest is not what its digest says is no cache: it is exported again.
 //!
 //! The cache is the editor's state: fast commands read it. The arbiter never does; full verify makes its circuit of
-//! its own export of the run copy (§32.8).
+//! its own export (`export`, in the arbiter's run, §32.8).
 
 use crate::{run_in, unpinned, Input, KicadCli, SheetFiles, Workspace};
 use pcbc_kicad::circuit::{of_export, Circuit};
@@ -100,23 +100,30 @@ pub fn read(project: &KicadProject, cli: &KicadCli) -> Result<Read, Box<Fact>> {
             (export(cli, &SheetFiles { sheet: &project.sch.name, files })?, false)
         }
     };
-    let netlist =
-        pcbc_kicad::netlist::read(&exported.text).map_err(|e| failed(format!("KiCad's netlist export of {} does not read: {e}", project.sch.name)))?;
-    let mut circuit = of_export(&netlist);
-    if !exported.said.is_empty() {
-        circuit.facts.push(
-            Fact::warning("sch.kicad_said", format!("KiCad's netlist export of {} succeeded and said: {}", project.sch.name, exported.said)).items([exported.said.clone()]),
-        );
-    }
-    if let Some(f) = unpinned(&circuit.kicad) {
-        circuit.facts.push(f);
-    }
+    let mut circuit = of(&exported, &project.sch.name)?;
     if !cached {
         if let Err(e) = store(&cache, &key, &exported) {
             circuit.facts.push(Fact::warning("sch.not_cached", format!("the circuit was exported but not cached in {}: {e}; the next command exports it again", cache.display())));
         }
     }
     Ok(Read { circuit, cached })
+}
+
+/// The circuit of an export of the root sheet `sheet`: read by `of_export`, with what KiCad said while exporting
+/// (`sch.kicad_said`) and a KiCad other than the pin (`ext.unpinned`) among its facts. An export that does not read is
+/// `sch.export_failed`.
+pub fn of(exported: &Export, sheet: &str) -> Result<Circuit, Box<Fact>> {
+    let netlist = pcbc_kicad::netlist::read(&exported.text).map_err(|e| failed(format!("KiCad's netlist export of {sheet} does not read: {e}")))?;
+    let mut circuit = of_export(&netlist);
+    if !exported.said.is_empty() {
+        circuit.facts.push(
+            Fact::warning("sch.kicad_said", format!("KiCad's netlist export of {sheet} succeeded and said: {}", exported.said)).items([exported.said.clone()]),
+        );
+    }
+    if let Some(f) = unpinned(&circuit.kicad) {
+        circuit.facts.push(f);
+    }
+    Ok(circuit)
 }
 
 /// The cached export, when the cache holds one under `key` and its rest is what its digest says.

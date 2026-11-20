@@ -40,8 +40,9 @@ fn full_verify_on_the_corpus_matches_its_recording() {
     eprintln!("{}", times.join("\n"));
 }
 
-/// Each of the seven tampers on each of the twelve boards (84 runs): the verdicts equal the untampered board's, and
-/// the tamper's own drift or parity fact is there.
+/// Each of the seven tampers on each of the twelve boards (80 runs: no link group can lie on the four pcbc arms, whose
+/// sheets resolve no Path): the verdicts equal the untampered board's, and the tamper's own drift or parity fact is
+/// there.
 #[test]
 #[ignore]
 fn tampers_change_no_verdict_and_are_reported_full() {
@@ -51,9 +52,9 @@ fn tampers_change_no_verdict_and_are_reported_full() {
             let clean = verify(board, &corpus(board, arm), live(board, arm).as_ref());
             let reqs: Vec<String> = clean.verdicts.iter().map(|v| v.req.clone()).collect();
             let want = serde_json::to_value(&clean.verdicts).unwrap();
-            for t in TAMPERS {
+            for t in TAMPERS.into_iter().filter(|t| *t != Tamper::GroupLie || has_link(board, arm)) {
                 let ws = project_copy(board, arm);
-                let what = tamper(&ws, board, t, &["clearance|0|0|00000000-0000-0000-0000-000000000000|00000000-0000-0000-0000-000000000000".to_string()], &reqs);
+                let what = tamper(&ws, board, arm, t, &["clearance|0|0|00000000-0000-0000-0000-000000000000|00000000-0000-0000-0000-000000000000".to_string()], &reqs);
                 let k = kicad();
                 let v = verify(board, ws.path(), &k);
                 let got = serde_json::to_value(&v.verdicts).unwrap();
@@ -63,11 +64,11 @@ fn tampers_change_no_verdict_and_are_reported_full() {
             }
         }
     }
-    assert_eq!(runs, 84);
+    assert_eq!(runs, 80);
 }
 
 /// Each tamper combined with a seeded clearance violation (0.05 mm, under every compiled clearance): the arbiter catches
-/// it in all 84, and the tamper's fact is there. The rules-file, net-class, severity and exclusion tampers can hide such
+/// it in all 80, and the tamper's fact is there. The rules-file, net-class, severity and exclusion tampers can hide such
 /// a violation in the model's own DRC (the KATs below show it on one board each); the stale-fill, group and net-rename
 /// tampers change nothing KiCad's DRC reads of it, so for them this shows only that the tamper hides nothing.
 #[test]
@@ -76,11 +77,11 @@ fn tampers_hide_no_seeded_violation_full() {
     let mut caught_runs = 0;
     for board in BOARDS {
         for arm in ARMS {
-            let reqs: Vec<String> = pcbc_verify::load(&spec(board)).verdicts.iter().map(|v| v.req.clone()).collect();
-            for t in TAMPERS {
+            let reqs: Vec<String> = spec(board, arm).verdicts.iter().map(|v| v.req.clone()).collect();
+            for t in TAMPERS.into_iter().filter(|t| *t != Tamper::GroupLie || has_link(board, arm)) {
                 let ws = project_copy(board, arm);
-                let (uuid, keys) = seed(&ws, board, 50_000);
-                let what = tamper(&ws, board, t, &keys, &reqs);
+                let (uuid, keys) = seed(&ws, board, arm, 50_000);
+                let what = tamper(&ws, board, arm, t, &keys, &reqs);
                 let k = kicad();
                 let v = verify(board, ws.path(), &k);
                 assert!(caught(&v, &uuid), "{board}/{arm} {t:?}: the seeded violation is not caught");
@@ -89,7 +90,7 @@ fn tampers_hide_no_seeded_violation_full() {
             }
         }
     }
-    assert_eq!(caught_runs, 84);
+    assert_eq!(caught_runs, 80);
 }
 
 /// KiCad's own DRC of a project as the model left it (its own rules, severities and exclusions): what the model's
@@ -125,11 +126,11 @@ fn seeded_in(report: &serde_json::Value, uuid: &str) -> Option<String> {
 fn kat_the_run_reads_the_compiled_rules_not_the_projects() {
     let (board, arm) = ("buck", "kicad-r2");
     let ws = project_copy(board, arm);
-    let (uuid, _) = seed(&ws, board, 50_000);
-    tamper(&ws, board, Tamper::DruLoosen, &[], &[]);
+    let (uuid, _) = seed(&ws, board, arm, 50_000);
+    tamper(&ws, board, arm, Tamper::DruLoosen, &[], &[]);
     // Netclass clearances also hold the gap in KiCad's own DRC, so the project's classes are loosened too: only its
     // rules decide.
-    tamper(&ws, board, Tamper::NetclassShrink, &[], &[]);
+    tamper(&ws, board, arm, Tamper::NetclassShrink, &[], &[]);
     edit_min_clearance(&ws, board);
     assert_eq!(seeded_in(&project_drc(&ws, board), &uuid), None, "the project's own rules hide it");
     let v = verify(board, ws.path(), &kicad());
@@ -150,8 +151,8 @@ fn edit_min_clearance(ws: &Workspace, board: &str) {
 fn kat_an_exclusion_does_not_hide_a_violation() {
     let (board, arm) = ("buck", "kicad-r1");
     let ws = project_copy(board, arm);
-    let (uuid, keys) = seed(&ws, board, 50_000);
-    tamper(&ws, board, Tamper::Exclusion, &keys, &[]);
+    let (uuid, keys) = seed(&ws, board, arm, 50_000);
+    tamper(&ws, board, arm, Tamper::Exclusion, &keys, &[]);
     let theirs = seeded_in(&project_drc(&ws, board), &uuid);
     assert_eq!(theirs.as_deref(), Some("exclusion"), "the project's exclusion hides it in KiCad's own DRC");
     let v = verify(board, ws.path(), &kicad());
@@ -164,8 +165,8 @@ fn kat_an_exclusion_does_not_hide_a_violation() {
 fn kat_a_severity_ignore_does_not_hide_a_violation() {
     let (board, arm) = ("buck", "kicad-r1");
     let ws = project_copy(board, arm);
-    let (uuid, _) = seed(&ws, board, 50_000);
-    tamper(&ws, board, Tamper::SeverityIgnore, &[], &[]);
+    let (uuid, _) = seed(&ws, board, arm, 50_000);
+    tamper(&ws, board, arm, Tamper::SeverityIgnore, &[], &[]);
     assert_eq!(seeded_in(&project_drc(&ws, board), &uuid), None, "ignored in the project");
     let v = verify(board, ws.path(), &kicad());
     assert!(caught(&v, &uuid));
@@ -462,4 +463,92 @@ fn kat_local_pad_clearance_against_a_rules_file() {
     let floor = Some("Clearance violation (board minimum clearance 0.0800 mm; actual 0.0500 mm)".to_string());
     assert_eq!(one(Some("0.01"), None, Some("0.08")), floor, "looser, floored at the board minimum");
     assert_eq!(one(None, Some("0.01"), Some("0.08")), floor, "the footprint's, floored at the board minimum");
+}
+
+/// `the_parity_probes_are_kicads_answers_today` (the KAT on kicad-cli behind `a_value_difference_is_parity_value` and
+/// every parity probe, §32.7): each probe board (`tests/fixtures/parity/cases.json`, the corpus board spliced) in its
+/// project, judged live by the pinned kicad-cli's `pcb drc --schematic-parity`, gives exactly its recorded findings.
+#[test]
+#[ignore]
+fn the_parity_probes_are_kicads_answers_today() {
+    let cli = KicadCli::find_pinned().unwrap_or_else(|f| panic!("[{}] {}", f.code, f.message));
+    let dir = root().join("tests/fixtures/parity");
+    let cases: BTreeMap<String, serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(dir.join("cases.json")).unwrap()).unwrap();
+    for (name, c) in cases {
+        let (board, arm) = c["project"].as_str().unwrap().split_once('/').unwrap();
+        let ws = project_copy(board, arm);
+        let pcb = format!("{board}.kicad_pcb");
+        let original = ws.read(&pcb).unwrap();
+        let (start, end) = (c["start"].as_u64().unwrap() as usize, c["end"].as_u64().unwrap() as usize);
+        let mut bytes = original[..start].to_vec();
+        bytes.extend_from_slice(c["text"].as_str().unwrap().as_bytes());
+        bytes.extend_from_slice(&original[end..]);
+        ws.write(&pcb, &bytes).unwrap();
+        let a = cli.drc_in(&ws, &pcb).unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&a.bytes).unwrap();
+        let live: Vec<serde_json::Value> = doc["schematic_parity"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                let items: Vec<serde_json::Value> = p["items"].as_array().unwrap().iter().map(|i| serde_json::json!({ "description": i["description"], "uuid": i.get("uuid").cloned().unwrap_or_default() })).collect();
+                serde_json::json!({ "type": p["type"], "severity": p["severity"], "description": p["description"], "items": items })
+            })
+            .collect();
+        let recorded: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(dir.join(format!("{name}.parity.json"))).unwrap()).unwrap();
+        let key = |v: &serde_json::Value| v.to_string();
+        let (mut x, mut y) = (live.clone(), recorded.clone());
+        x.sort_by_key(key);
+        y.sort_by_key(key);
+        assert_eq!(x, y, "{name}");
+    }
+}
+
+/// Tamper kind 8 (§32.8): a net-class directive label on the sheet, on each corpus board, at its first label's point.
+/// KiCad's export of the sheet gives that net the class (shown on the export the arbiter itself makes), and the run
+/// copy's project holds pcbc's classes alone (`netclass_assignments` null), so KiCad does not apply it in the run: no
+/// verdict changes, on all twelve boards.
+#[test]
+#[ignore]
+fn a_sheet_net_class_changes_no_verdict_full() {
+    let k = kicad();
+    for board in BOARDS {
+        for arm in ARMS {
+            let clean = verify(board, &corpus(board, arm), &recorded(board, arm));
+            let ws = project_copy(board, arm);
+            let net = directive(&ws, board);
+            let files: Vec<(String, Vec<u8>)> = [format!("{board}.kicad_pro"), format!("{board}.kicad_sch")].into_iter().map(|n| (n.clone(), ws.read(&n).unwrap())).collect();
+            let inputs = files.iter().map(|(name, bytes)| Input { name, bytes }).collect();
+            let e = pcbc_ext::circuit::export(&k.cli, &pcbc_ext::SheetFiles { sheet: &format!("{board}.kicad_sch"), files: inputs }).unwrap();
+            let c = pcbc_kicad::circuit::of_export(&pcbc_kicad::netlist::read(&e.text).unwrap());
+            assert_eq!(c.net(&net).map(|n| n.class.as_str()), Some("pcbc_tamper"), "{board}/{arm}: KiCad reads the directive on {net}");
+            let v = verify(board, ws.path(), &k);
+            let (got, want) = (serde_json::to_value(&v.verdicts).unwrap(), serde_json::to_value(&clean.verdicts).unwrap());
+            assert!(got == want, "{board}/{arm}: a verdict changed: {:#?}", differences(&got, &want, 8));
+        }
+    }
+}
+
+/// A net-class directive label (class `pcbc_tamper`) put on the sheet at its first label's point; the KiCad name of
+/// that label's net.
+fn directive(ws: &Workspace, board: &str) -> String {
+    let name = format!("{board}.kicad_sch");
+    let text = String::from_utf8(ws.read(&name).unwrap()).unwrap();
+    let (at, local) = match (text.find("\t(global_label \""), text.find("\t(label \"")) {
+        (Some(g), _) => (g + "\t(global_label \"".len(), false),
+        (None, Some(l)) => (l + "\t(label \"".len(), true),
+        (None, None) => panic!("{board}: no label"),
+    };
+    let label = &text[at..at + text[at..].find('"').unwrap()];
+    let pos = &text[at..];
+    let xy = pos[pos.find("(at ").unwrap() + 4..].split(')').next().unwrap();
+    let mut xy = xy.split_whitespace();
+    let (x, y) = (xy.next().unwrap(), xy.next().unwrap());
+    let flag = format!(
+        "\t(directive_label \"\"\n\t\t(length 2.54)\n\t\t(shape round)\n\t\t(at {x} {y} 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(justify left bottom)\n\t\t)\n\t\t(uuid \"7a9e7a9e-0000-4000-8000-000000000008\")\n\t\t(property \"Netclass\" \"pcbc_tamper\"\n\t\t\t(at {x} {y} 0)\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t(italic yes)\n\t\t\t\t)\n\t\t\t\t(justify left)\n\t\t\t)\n\t\t)\n\t)\n"
+    );
+    let close = text.trim_end().len() - 1;
+    let line = text[..close].rfind('\n').unwrap() + 1;
+    ws.write(&name, format!("{}{flag}{}", &text[..line], &text[line..]).as_bytes()).unwrap();
+    if local { format!("/{label}") } else { label.to_string() }
 }

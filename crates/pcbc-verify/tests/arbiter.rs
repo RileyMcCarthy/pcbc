@@ -14,12 +14,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The copy is the project's board byte for byte but its groups, on all twelve boards: the two texts with their
 /// top-level groups taken out are equal, the project's own groups are gone, and the copy's groups are pcbc's inferred
-/// link and neck groups, each member carrying its one link, with a link group on every board.
+/// link and neck groups, each member carrying its one link, with a link group on every board whose Paths resolve.
 #[test]
 fn copy_is_the_project_byte_for_byte_but_its_groups() {
     for board in BOARDS {
-        let spec = pcbc_verify::load(&spec(board));
         for arm in ARMS {
+            let spec = spec(board, arm);
             let text = std::fs::read_to_string(corpus(board, arm).join(format!("{board}.kicad_pcb"))).unwrap();
             let k = read_board(&text);
             let (j, r) = pcbc_verify::full::judged(&spec.numbers, &k);
@@ -30,7 +30,9 @@ fn copy_is_the_project_byte_for_byte_but_its_groups() {
             let names: Vec<&str> = kc.groups.iter().map(|g| g.name.as_str()).collect();
             assert_eq!(names, groups.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), "{board}/{arm}");
             assert!(names.iter().all(|n| n.starts_with("pcbc:link:") || n.starts_with("pcbc:neck:")), "{board}/{arm}: {names:?}");
-            assert!(names.iter().any(|n| n.starts_with("pcbc:link:")), "{board}/{arm}: no link group");
+            // A link group on every board whose Paths resolve on its sheet; a pcbc arm's sheet names SW `/SW`, so none
+            // resolves there and nothing is linked.
+            assert_eq!(names.iter().any(|n| n.starts_with("pcbc:link:")), !arm.starts_with("pcbc"), "{board}/{arm}: {names:?}");
             let members: BTreeSet<&String> = kc.groups.iter().flat_map(|g| g.members.iter()).collect();
             assert_eq!(members.len(), kc.groups.iter().map(|g| g.members.len()).sum::<usize>(), "{board}/{arm}: an item in two groups");
             // No group differs from its inferred link: the hints read the copy's groups as agreeing.
@@ -54,12 +56,11 @@ fn owned_keys_are_replaced_and_nothing_else() {
         }
     }
     for board in BOARDS {
-        let spec = pcbc_verify::load(&spec(board));
         for arm in ARMS {
+            let spec = spec(board, arm);
             let dir = corpus(board, arm);
             let text = std::fs::read_to_string(dir.join(format!("{board}.kicad_pro"))).unwrap();
-            let k = read_board(&std::fs::read_to_string(dir.join(format!("{board}.kicad_pcb"))).unwrap());
-            let owned = pcbc_verify::project::compiled(&spec.design, &spec.numbers, &pcbc_verify::full::kicad_namer(&k));
+            let owned = pcbc_verify::project::compiled(&spec.design, &spec.numbers);
             let (merged, _) = pcbc_verify::project::merge(&text, &owned).unwrap();
             let m = Project::parse(&merged).unwrap();
             for o in &owned {
@@ -86,14 +87,14 @@ fn owned_keys_are_replaced_and_nothing_else() {
 #[test]
 fn the_canary_heads_every_compiled_rules_file() {
     for board in BOARDS {
-        let spec = pcbc_verify::load(&spec(board));
         for arm in ARMS {
+            let spec = spec(board, arm);
             let k = read_board(&std::fs::read_to_string(corpus(board, arm).join(format!("{board}.kicad_pcb"))).unwrap());
             let canary = pcbc_verify::full::canary_reference(&k);
             assert!(k.footprints.iter().any(|f| f.reference == canary));
             let groups = BTreeSet::from(["pcbc:link:x".to_string()]);
             for which in [RulesFor::Project, RulesFor::Run(&groups)] {
-                let r = rules::compiled(&spec, &canary, &pcbc_verify::full::kicad_namer(&k), which);
+                let r = rules::compiled(&spec, &canary, which);
                 assert_eq!(r[0].name, pcbc_kicad::dru::CANARY);
                 let text = rules::text(&r);
                 let first = text.find("(rule ").unwrap();
@@ -104,8 +105,8 @@ fn the_canary_heads_every_compiled_rules_file() {
     }
 }
 
-fn reqs(board: &str) -> Vec<String> {
-    pcbc_verify::load(&spec(board)).verdicts.iter().map(|v| v.req.clone()).collect()
+fn reqs(board: &str, arm: &str) -> Vec<String> {
+    spec(board, arm).verdicts.iter().map(|v| v.req.clone()).collect()
 }
 
 /// Full verify of a tampered project on KiCad's recorded answers to the untampered one: the replay itself proves the
@@ -113,7 +114,7 @@ fn reqs(board: &str) -> Vec<String> {
 fn tamper_replays(board: &str, arm: &str, t: Tamper, exclusions: &[String]) -> pcbc_verify::Verified {
     let clean = verify(board, &corpus(board, arm), &recorded(board, arm));
     let ws = project_copy(board, arm);
-    let what = tamper(&ws, board, t, exclusions, &reqs(board));
+    let what = tamper(&ws, board, arm, t, exclusions, &reqs(board, arm));
     let v = verify(board, ws.path(), &recorded(board, arm));
     assert!(v.facts.iter().all(|f| f.code != "ext.failed"), "{board}/{arm} {t:?}: the run copy changed: {:#?}", v.facts.iter().filter(|f| f.code == "ext.failed").collect::<Vec<_>>());
     let (a, b) = (serde_json::to_value(&v.verdicts).unwrap(), serde_json::to_value(&clean.verdicts).unwrap());
@@ -159,7 +160,7 @@ fn a_shrunk_net_class_is_replaced_and_reported() {
 #[test]
 fn a_lying_link_group_is_reported_not_trusted() {
     for board in BOARDS {
-        for arm in ARMS {
+        for arm in ARMS.into_iter().filter(|a| has_link(board, a)) {
             tamper_replays(board, arm, Tamper::GroupLie, &[]);
         }
     }
@@ -168,8 +169,8 @@ fn a_lying_link_group_is_reported_not_trusted() {
 /// KiCad's recorded answers read back as facts on every board: the canary in every run, c3_usb pcbc-r1's schematic
 /// parity 53 net conflicts, 19 footprint-symbol mismatches and 2 extra footprints, every DRC, ERC, parity and
 /// unconnected finding a fact of its code, and nothing else of KiCad's. 28 of the 53 are "Pad missing net given by
-/// schematic (unconnected-(…))", a pad with no net whose sheet pin is on no net, which the parity map does not yet take
-/// (§35.7).
+/// schematic (unconnected-(…))": a pad with no net whose sheet pin is KiCad's lone `unconnected-(…)` net, which the pin
+/// reports and fast parity reports with it (§32.7).
 #[test]
 fn recorded_kicad_answers_become_facts() {
     for board in BOARDS {
@@ -183,7 +184,7 @@ fn recorded_kicad_answers_become_facts() {
             assert_eq!(count("verify.erc"), a.kicad.erc.values().sum::<usize>(), "{board}/{arm}");
             assert_eq!(count("verify.unconnected"), a.kicad.unconnected, "{board}/{arm}");
             assert_eq!(count("verify.rules_dropped") + count("ext.failed") + count("ext.timeout"), 0, "{board}/{arm}");
-            assert_eq!(a.outputs.keys().collect::<Vec<_>>(), ["drc.json", "erc.json", "netlist.net", "refilled.kicad_pcb"]);
+            assert_eq!(a.outputs.keys().collect::<Vec<_>>(), ["drc.json", "erc.json", "refilled.kicad_pcb"]);
             if (board, arm) == ("c3_usb", "pcbc-r1") {
                 let want: BTreeMap<String, usize> =
                     [("extra_footprint", 2), ("footprint_symbol_mismatch", 19), ("net_conflict", 53)].into_iter().map(|(k, n)| (k.to_string(), n)).collect();
@@ -212,29 +213,32 @@ fn a_stale_fill_is_reported_with_both_areas() {
 }
 
 /// (board, arm, net, layer, saved mm², refilled mm²): the independent computation's answers (§26.4:
-/// `tests/independent/fills.py` on each corpus board and on its recording's `refilled.fills`), to 0.001 mm².
+/// `tests/independent/fills.py` on each corpus board and on its recording's `refilled.fills`, as it prints them), held to
+/// 0.001 mm². KiCad
+/// refills the run copy under the compiled rules of the gate's physics on the h2h profile (0.127 mm), so a fill that
+/// stood clear of that already is not stale.
 const KNOWN_FILLS: &[(&str, &str, &str, &str, f64, f64)] = &[
-    ("buck", "kicad-r1", "GND", "B.Cu", 626.187, 641.082),
-    ("buck", "kicad-r1", "GND", "F.Cu", 509.584, 531.394),
-    ("buck", "kicad-r2", "GND", "B.Cu", 322.496, 332.443),
-    ("buck", "kicad-r2", "GND", "F.Cu", 196.858, 208.595),
-    ("buck", "limits-r1", "GND", "B.Cu", 359.409, 361.339),
-    ("buck", "limits-r1", "GND", "F.Cu", 271.958, 282.810),
-    ("buck", "limits-r2", "GND", "B.Cu", 439.389, 449.919),
-    ("buck", "limits-r2", "GND", "F.Cu", 343.848, 363.635),
-    ("buck", "pcbc-r1", "GND", "B.Cu", 516.404, 519.484),
-    ("buck", "pcbc-r1", "GND", "F.Cu", 453.527, 459.640),
-    ("buck", "pcbc-r2", "GND", "B.Cu", 343.747, 346.126),
-    ("c3_usb", "kicad-r1", "GND", "B.Cu", 659.380, 670.112),
-    ("c3_usb", "kicad-r1", "GND", "F.Cu", 543.469, 571.111),
-    ("c3_usb", "kicad-r2", "GND", "B.Cu", 584.553, 592.965),
-    ("c3_usb", "kicad-r2", "GND", "F.Cu", 461.951, 487.838),
-    ("c3_usb", "limits-r1", "GND", "B.Cu", 548.922, 570.557),
-    ("c3_usb", "limits-r1", "GND", "F.Cu", 398.391, 437.790),
-    ("c3_usb", "limits-r2", "GND", "B.Cu", 580.304, 588.656),
-    ("c3_usb", "limits-r2", "GND", "F.Cu", 428.993, 455.620),
-    ("c3_usb", "pcbc-r1", "GND", "B.Cu", 594.626, 598.997),
-    ("c3_usb", "pcbc-r2", "GND", "B.Cu", 629.304, 633.862),
+    ("buck", "kicad-r1", "GND", "B.Cu", 626.1868, 627.7891),
+    ("buck", "kicad-r1", "GND", "F.Cu", 509.5842, 515.8399),
+    ("buck", "kicad-r2", "GND", "B.Cu", 322.4963, 324.8072),
+    ("buck", "kicad-r2", "GND", "F.Cu", 196.8580, 202.7535),
+    ("buck", "limits-r1", "GND", "B.Cu", 359.4087, 361.0109),
+    ("buck", "limits-r1", "GND", "F.Cu", 271.9577, 277.3838),
+    ("buck", "limits-r2", "GND", "B.Cu", 439.3886, 440.9909),
+    ("buck", "limits-r2", "GND", "F.Cu", 343.8475, 353.0064),
+    ("buck", "pcbc-r1", "GND", "B.Cu", 516.4043, 519.1216),
+    ("buck", "pcbc-r1", "GND", "F.Cu", 453.5273, 457.9077),
+    ("buck", "pcbc-r2", "GND", "B.Cu", 343.7471, 345.7762),
+    ("c3_usb", "kicad-r1", "GND", "B.Cu", 659.3800, 659.3800),
+    ("c3_usb", "kicad-r1", "GND", "F.Cu", 543.4690, 553.5836),
+    ("c3_usb", "kicad-r2", "GND", "B.Cu", 584.5527, 584.5527),
+    ("c3_usb", "kicad-r2", "GND", "F.Cu", 461.9509, 472.3145),
+    ("c3_usb", "limits-r1", "GND", "B.Cu", 548.9222, 563.0597),
+    ("c3_usb", "limits-r1", "GND", "F.Cu", 398.3911, 422.8622),
+    ("c3_usb", "limits-r2", "GND", "B.Cu", 580.3041, 580.3041),
+    ("c3_usb", "limits-r2", "GND", "F.Cu", 428.9925, 439.6054),
+    ("c3_usb", "pcbc-r1", "GND", "B.Cu", 594.6259, 598.6459),
+    ("c3_usb", "pcbc-r2", "GND", "B.Cu", 629.3042, 633.4884),
 ];
 
 /// Two runs give one record, byte for byte, but for `timing_ms`; the record names every input it read.
@@ -248,7 +252,7 @@ fn verify_is_deterministic() {
     }
 }
 
-/// The stamp names board.star's reads, every project file read (`project/…`) and every file KiCad was given
+/// The stamp names the physics file's reads, every project file read (`project/…`) and every file KiCad was given
 /// (`run/…`), and changes when any of them does.
 #[test]
 fn the_stamp_names_every_input_and_changes_with_each() {
@@ -258,7 +262,7 @@ fn the_stamp_names_every_input_and_changes_with_each() {
     for want in ["project/buck.kicad_pro", "project/buck.kicad_pcb", "project/buck.kicad_sch", "project/buck.kicad_dru", "run/buck.kicad_pcb", "run/buck.kicad_dru", "run/buck.kicad_pro", "run/buck.kicad_sch"] {
         assert!(reads.iter().any(|r| *r == want), "{want}: {reads:?}");
     }
-    assert!(reads.iter().any(|r| r.ends_with("buck.star")), "{reads:?}");
+    assert!(reads.iter().any(|r| r.ends_with("buck.gate-h2h.physics.star")) && reads.iter().any(|r| r.ends_with("buck_reqs.star")), "{reads:?}");
     assert_eq!(v.stamp.tools["kicad-cli"], pcbc_ext::PINNED_KICAD);
     // A changed project file (a comment in the rules file, which changes nothing else) changes the stamp.
     let ws = project_copy(board, arm);
@@ -266,26 +270,30 @@ fn the_stamp_names_every_input_and_changes_with_each() {
     let mut t = ws.read(&dru).unwrap();
     t.extend_from_slice(b"\n# a comment\n");
     ws.write(&dru, &t).unwrap();
-    let w = pcbc_verify::verify(&spec(board), ws.path(), pcbc_verify::Judged::Fast, &opts());
-    let fast = pcbc_verify::verify(&spec(board), &corpus(board, arm), pcbc_verify::Judged::Fast, &opts());
+    let w = fast(board, arm, ws.path());
+    let fast = fast(board, arm, project_copy(board, arm).path());
     assert_ne!(w.stamp.sha, fast.stamp.sha);
     assert_ne!(fast.stamp.sha, v.stamp.sha, "the mode and the run's files are in the stamp");
 }
 
-/// Fast mode never starts KiCad; full mode without kicad-cli is `arbiter.no_kicad`, an error, so the run is not ok.
+/// Fast mode starts KiCad for the circuit alone, which the project's cache keeps; full mode without kicad-cli is
+/// `arbiter.no_kicad`, an error, so the run is not ok; and with no kicad-cli at all no circuit is read
+/// (`sch.no_kicad`) and nothing is judged.
 #[test]
 fn full_without_kicad_is_a_fact_and_fast_runs_no_kicad() {
-    let v = pcbc_verify::verify(
-        &spec("buck"),
-        &corpus("buck", "kicad-r1"),
-        pcbc_verify::Judged::NoKicad(Box::new(pcbc_model::Fact::error("arbiter.no_kicad", "none"))),
-        &opts(),
-    );
+    let ws = project_copy("buck", "kicad-r1");
+    let no_kicad = || pcbc_verify::Judged::NoKicad(Box::new(pcbc_model::Fact::error("arbiter.no_kicad", "none")));
+    let v = pcbc_verify::verify(ws.path(), Some(&physics("buck")), no_kicad(), &fast_opts("buck", "kicad-r1"));
     assert!(v.facts.iter().any(|f| f.code == "arbiter.no_kicad"));
     assert!(!v.ok);
-    let fast = pcbc_verify::verify(&spec("buck"), &corpus("buck", "kicad-r1"), pcbc_verify::Judged::Fast, &opts());
+    let fast = fast("buck", "kicad-r1", ws.path());
     assert!(fast.arbiter.is_none() && fast.doc["mode"] == "fast");
     assert!(fast.facts.iter().all(|f| !f.code.starts_with("verify.")));
+    assert_eq!(fast.doc["circuit"]["cached"], true, "the first run exported and cached the circuit");
+    let none = pcbc_verify::verify(ws.path(), Some(&physics("buck")), no_kicad(), &opts());
+    let codes: Vec<&str> = none.facts.iter().filter(|f| f.is_error()).map(|f| f.code.as_str()).collect();
+    assert_eq!(codes, ["arbiter.no_kicad", "sch.no_kicad"]);
+    assert!(none.verdicts.is_empty() && none.doc["circuit"].is_null() && !none.ok);
 }
 
 /// A project whose board cannot be read (a dangling symlink) is a fact in both modes, and the run is not ok: verify
@@ -296,7 +304,7 @@ fn a_board_that_cannot_be_read_fails_the_run() {
     std::fs::remove_file(ws.path().join("buck.kicad_pcb")).unwrap();
     std::os::unix::fs::symlink(ws.path().join("gone.kicad_pcb"), ws.path().join("buck.kicad_pcb")).unwrap();
     for judged in [pcbc_verify::Judged::Fast, pcbc_verify::Judged::Full(&recorded("buck", "kicad-r2"))] {
-        let v = pcbc_verify::verify(&spec("buck"), ws.path(), judged, &opts());
+        let v = pcbc_verify::verify(ws.path(), Some(&physics("buck")), judged, &fast_opts("buck", "kicad-r2"));
         let missing: Vec<&pcbc_model::Fact> = v.facts.iter().filter(|f| f.code == "project.missing").collect();
         assert_eq!(missing.len(), 1, "{:#?}", v.facts);
         assert!(missing[0].is_error() && missing[0].items == ["buck.kicad_pcb"]);
@@ -306,8 +314,8 @@ fn a_board_that_cannot_be_read_fails_the_run() {
 }
 
 
-/// examples/buck in a workspace, its board.star with `extra` appended.
-fn buck_spec_with(extra: &str) -> pcbc_ext::Workspace {
+/// buck's physics file in a workspace with what it loads and the corpus's part library, `extra` appended.
+fn buck_physics_with(extra: &str) -> pcbc_ext::Workspace {
     fn copy(from: &std::path::Path, to: &std::path::Path, ws: &pcbc_ext::Workspace) {
         for e in std::fs::read_dir(from).unwrap().flatten() {
             let rel = to.join(e.file_name());
@@ -318,24 +326,29 @@ fn buck_spec_with(extra: &str) -> pcbc_ext::Workspace {
             }
         }
     }
-    let ws = pcbc_ext::Workspace::new("spec").unwrap();
-    copy(&root().join("examples/buck"), std::path::Path::new(""), &ws);
-    let mut text = std::fs::read_to_string(ws.path().join("buck.star")).unwrap();
+    let ws = pcbc_ext::Workspace::new("physics").unwrap();
+    let corpus = root().join("tests/corpus/h2h-2026-11");
+    copy(&corpus.join("components"), std::path::Path::new("components"), &ws);
+    for f in ["buck_reqs.star", "h2h_2026_11.star"] {
+        ws.write(f, &std::fs::read(corpus.join(f)).unwrap()).unwrap();
+    }
+    let mut text = std::fs::read_to_string(physics("buck")).unwrap();
     text.push_str(extra);
-    ws.write("buck.star", text.as_bytes()).unwrap();
+    ws.write("buck.physics.star", text.as_bytes()).unwrap();
     ws
 }
 
 /// KiCad applies a pad's local clearance (its own, else its footprint's) before any rule, floored only at the board
 /// minimum (`kat_local_pad_clearance_against_a_rules_file`), so an override can hold a pad below a compiled clearance in
 /// KiCad's DRC: that is `arbiter.local_clearance`, with the three numbers. Hand-computed: a 0.3 mm KeepAway of FB from
-/// SW; R_FB_TOP.2 (FB) set to 0.01 mm is held by KiCad at the board minimum, the fab's 0.1 mm, below 0.3 mm; its footprint
-/// set to 0.2 mm holds both its pads at 0.2 mm, below 0.3 mm for the FB pad and above the 0.1 mm compiled for the 5V
-/// pad; 0.5 mm is above every compiled clearance (KiCad then is the stricter method), and 0 is KiCad's "no override".
+/// SW; R_FB_TOP.2 (FB) set to 0.01 mm is held by KiCad at the board minimum, the h2h profile's 0.127 mm, below 0.3 mm;
+/// its footprint set to 0.2 mm holds both its pads at 0.2 mm, below 0.3 mm for the FB pad and above the fab's floor
+/// compiled for the 5V pad; 0.5 mm is above every compiled clearance (KiCad then is the stricter method), and 0 is
+/// KiCad's "no override".
 #[test]
 fn a_local_clearance_below_the_compiled_rules_is_reported() {
-    let spec = buck_spec_with("\nKeepAway(\"FB\", \"SW\", mm = 0.3, source = \"test: a keep-away above the fab's floor\")\n");
-    let numbers = pcbc_verify::load(&spec.path().join("buck.star")).numbers;
+    let spec = buck_physics_with("\nKeepAway(\"FB\", \"SW\", mm = 0.3, source = \"test: a keep-away above the fab's floor\")\n");
+    let numbers = pcbc_verify::load(&circuit("buck", "kicad-r2"), &spec.path().join("buck.physics.star")).numbers;
     let text = std::fs::read_to_string(corpus("buck", "kicad-r2").join("buck.kicad_pcb")).unwrap();
     let k = read_board(&text);
     let r1 = k.footprints.iter().position(|f| f.reference == "R_FB_TOP").unwrap();
@@ -354,7 +367,7 @@ fn a_local_clearance_below_the_compiled_rules_is_reported() {
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(with(Some(10_000), None), [("R_FB_TOP.2".to_string(), 0.01, 0.1, 0.3)]);
+    assert_eq!(with(Some(10_000), None), [("R_FB_TOP.2".to_string(), 0.01, 0.127, 0.3)]);
     assert_eq!(with(None, Some(200_000)), [("R_FB_TOP.2".to_string(), 0.2, 0.2, 0.3)]);
     assert_eq!(with(Some(500_000), None), []);
     assert_eq!(with(Some(0), None), []);
@@ -364,7 +377,7 @@ fn a_local_clearance_below_the_compiled_rules_is_reported() {
     let pad = "(net \"FB\")\n\t\t\t(uuid \"9332f0dc-75cc-4be4-a391-c0c68b2c6da7\")";
     assert_eq!(text.matches(pad).count(), 1);
     ws.write("buck.kicad_pcb", text.replace(pad, &pad.replace("(uuid", "(clearance 0.01)\n\t\t\t(uuid")).as_bytes()).unwrap();
-    let v = pcbc_verify::verify(&spec.path().join("buck.star"), ws.path(), pcbc_verify::Judged::Fast, &opts());
+    let v = pcbc_verify::verify(ws.path(), Some(&spec.path().join("buck.physics.star")), pcbc_verify::Judged::Fast, &fast_opts("buck", "kicad-r2"));
     let facts: Vec<&pcbc_model::Fact> = v.facts.iter().filter(|f| f.code == "arbiter.local_clearance").collect();
     assert_eq!(facts.len(), 1, "{:#?}", v.facts.iter().map(|f| &f.code).collect::<Vec<_>>());
     assert_eq!(facts[0].items, ["R_FB_TOP.2"]);
@@ -380,7 +393,7 @@ fn a_missing_refill_is_a_fact_never_the_saved_fill() {
             ws.write(&e.file_name().to_string_lossy(), &std::fs::read(e.path()).unwrap()).unwrap();
         }
     }
-    let v = pcbc_verify::verify(&spec(board), &corpus(board, arm), pcbc_verify::Judged::Full(&pcbc_verify::Recorded { dir: ws.path().to_path_buf() }), &opts());
+    let v = pcbc_verify::verify(&corpus(board, arm), Some(&physics(board)), pcbc_verify::Judged::Full(&pcbc_verify::Recorded { dir: ws.path().to_path_buf() }), &opts());
     let missing: Vec<&pcbc_model::Fact> = v.facts.iter().filter(|f| f.code == "ext.failed").collect();
     assert_eq!(missing.len(), 1, "{:#?}", v.facts.iter().map(|f| &f.code).collect::<Vec<_>>());
     assert!(missing[0].message.contains("refilled.fills"), "{}", missing[0].message);
@@ -402,9 +415,9 @@ fn a_refilled_zone_the_reader_does_not_read_is_a_fact() {
         let mut bytes = std::fs::read(e.path()).unwrap();
         if e.file_name() == "refilled.fills" {
             let text = String::from_utf8(bytes).unwrap();
-            let (zone, point) = (text.find("ea168608-3897-4d5e-88a5-f398a4625bce").unwrap(), text.find("(xy 123.804843 85.300977)").unwrap());
+            let (zone, point) = (text.find("ea168608-3897-4d5e-88a5-f398a4625bce").unwrap(), text.find("(xy 123.804842 85.400976)").unwrap());
             assert!(zone < point && !text[zone..point].contains("(zone"), "the point is GND_top's");
-            bytes = text.replacen("(xy 123.804843 85.300977)", "(xy 123.804843 a)", 1).into_bytes();
+            bytes = text.replacen("(xy 123.804842 85.400976)", "(xy 123.804842 a)", 1).into_bytes();
         }
         ws.write(&e.file_name().to_string_lossy(), &bytes).unwrap();
     }
@@ -412,7 +425,7 @@ fn a_refilled_zone_the_reader_does_not_read_is_a_fact() {
         v.facts.iter().filter(|f| f.code.starts_with("kicad.")).cloned().collect()
     };
     assert_eq!(kicad_facts(&verify(board, &corpus(board, arm), &recorded(board, arm))), []);
-    let v = pcbc_verify::verify(&spec(board), &corpus(board, arm), pcbc_verify::Judged::Full(&pcbc_verify::Recorded { dir: ws.path().to_path_buf() }), &opts());
+    let v = pcbc_verify::verify(&corpus(board, arm), Some(&physics(board)), pcbc_verify::Judged::Full(&pcbc_verify::Recorded { dir: ws.path().to_path_buf() }), &opts());
     let read = kicad_facts(&v);
     assert_eq!(read.iter().map(|f| (f.code.as_str(), f.severity)).collect::<Vec<_>>(), [("kicad.malformed", pcbc_model::Severity::Error)], "{read:#?}");
     assert!(read[0].message.starts_with("KiCad's refilled board: "), "{}", read[0].message);
@@ -431,7 +444,7 @@ fn fast_and_full_differ_only_with_their_cause() {
     for board in BOARDS {
         for arm in ARMS {
             let full = verify(board, &corpus(board, arm), &recorded(board, arm));
-            let fast = pcbc_verify::verify(&spec(board), &corpus(board, arm), pcbc_verify::Judged::Fast, &opts());
+            let fast = fast(board, arm, project_copy(board, arm).path());
             assert_eq!(full.verdicts.len(), fast.verdicts.len());
             let mut listed = full.fast_full.iter();
             for (f, u) in fast.verdicts.iter().zip(&full.verdicts) {
@@ -451,4 +464,29 @@ fn fast_and_full_differ_only_with_their_cause() {
         }
     }
     eprintln!("verdicts that differ between fast and full on the twelve recordings: {flips:?}");
+}
+
+/// `the_arbiter_judges_its_own_export_not_the_cache` (§32.8): the project's circuit cache is the editor's state, and a
+/// writer can put any circuit there with its digest made right. buck kicad-r1's copy, its fast run given an export with
+/// EN renamed ENX (so fast reads EN's statement unresolved and the record changed, and caches that circuit), is judged in
+/// full on the arbiter's own export: every verdict and the record's circuit equal the clean copy's full run.
+#[test]
+fn the_arbiter_judges_its_own_export_not_the_cache() {
+    let (board, arm) = ("buck", "kicad-r1");
+    let ws = project_copy(board, arm);
+    let lie = pcbc_ext::Workspace::new("lying-export").unwrap();
+    let text = std::fs::read_to_string(export(board, arm)).unwrap().replace("(name \"EN\")", "(name \"ENX\")");
+    lie.write("lie.net", text.as_bytes()).unwrap();
+    let opts = pcbc_verify::Options { kicad: Ok(exporter(&lie.path().join("lie.net"))), ..opts() };
+    let fast = pcbc_verify::verify(ws.path(), Some(&physics(board)), pcbc_verify::Judged::Fast, &opts);
+    assert_eq!(fast.doc["circuit"]["record"], "changed", "the cached circuit is the lie");
+    assert!(fast.facts.iter().any(|f| f.code == "spec.unknown_net" && f.message.contains("EN")), "{:#?}", fast.facts);
+    assert!(ws.path().join(".pcbc/circuit.net").is_file());
+    let lied = verify(board, ws.path(), &recorded(board, arm));
+    let clean = verify(board, &corpus(board, arm), &recorded(board, arm));
+    let (a, b) = (serde_json::to_value(&lied.verdicts).unwrap(), serde_json::to_value(&clean.verdicts).unwrap());
+    assert!(a == b, "{:#?}", differences(&a, &b, 8));
+    assert_eq!(lied.doc["circuit"]["record"], "equal");
+    assert_eq!(lied.doc["circuit"]["cached"], false);
+    assert!(lied.facts.iter().all(|f| f.code != "spec.unknown_net"));
 }

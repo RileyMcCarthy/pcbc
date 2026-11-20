@@ -54,8 +54,8 @@ pub struct Owned {
     pub value: Option<Value>,
 }
 
-/// The compiled values of every owned key. `kicad` gives the board's own spelling of a net (`/SW` or `SW`).
-pub fn compiled(design: &Design, n: &Numbers, kicad: &dyn Fn(&str) -> String) -> Vec<Owned> {
+/// The compiled values of every owned key. A net is named as KiCad names it, which is the sheet's name (§32.2.3).
+pub fn compiled(design: &Design, n: &Numbers) -> Vec<Owned> {
     let mut v: Vec<(&'static str, Option<Value>)> = Vec::new();
     if let Some(b) = &design.board {
         let l = &b.fab.limits;
@@ -81,7 +81,7 @@ pub fn compiled(design: &Design, n: &Numbers, kicad: &dyn Fn(&str) -> String) ->
     v.push(("/erc/rule_severities", Some(severities::erc_json())));
     v.push(("/erc/pin_map", None));
     v.push(("/erc/erc_exclusions", Some(Value::Array(Vec::new()))));
-    let (classes, patterns) = net_classes(design, n, kicad);
+    let (classes, patterns) = net_classes(design, n);
     v.push(("/net_settings/classes", Some(classes)));
     v.push(("/net_settings/netclass_patterns", Some(patterns)));
     v.push(("/net_settings/netclass_assignments", Some(Value::Null)));
@@ -89,8 +89,8 @@ pub fn compiled(design: &Design, n: &Numbers, kicad: &dyn Fn(&str) -> String) ->
 }
 
 /// `Default` at the fab's floor, and `pcbc:<net>` for each net with a compiled width: its widest link's least width,
-/// with one exact pattern per class in the board's spelling of the net.
-fn net_classes(design: &Design, n: &Numbers, kicad: &dyn Fn(&str) -> String) -> (Value, Value) {
+/// with one exact pattern per class, the net's name.
+fn net_classes(design: &Design, n: &Numbers) -> (Value, Value) {
     let base: serde_json::Map<String, Value> = serde_json::from_str(KICAD_DEFAULT_CLASS).expect("KiCad's class");
     let mut default = base.clone();
     if let Some(b) = &design.board {
@@ -117,7 +117,7 @@ fn net_classes(design: &Design, n: &Numbers, kicad: &dyn Fn(&str) -> String) -> 
         c.insert("priority".into(), Value::from(i as i64));
         c.insert("track_width".into(), mm(*w as f64 / 1e6));
         classes.push(Value::Object(c));
-        patterns.push(serde_json::json!({ "netclass": name, "pattern": kicad(net) }));
+        patterns.push(serde_json::json!({ "netclass": name, "pattern": net }));
     }
     (Value::Array(classes), Value::Array(patterns))
 }
@@ -142,6 +142,14 @@ pub fn merge(text: &str, owned: &[Owned]) -> Result<(String, Vec<&'static str>),
         }
     }
     Ok((p.text(), replaced))
+}
+
+/// The project's text with every key pcbc owns removed (KiCad's default): the project file the arbiter's circuit is
+/// exported with. Those keys shape no net, and pcbc compiles them only once the circuit is known, so the arbiter's
+/// circuit reads the sheets and the owner's own settings (text variables among them), and no key a tamper can reach.
+pub fn bare(text: &str) -> Result<String, ProjectError> {
+    let none: Vec<Owned> = OWNED.iter().map(|pointer| Owned { pointer, value: None }).collect();
+    merge(text, &none).map(|(t, _)| t)
 }
 
 /// Two JSON values equal, numbers compared as exact decimals (`0.1` and `0.10` are one length).

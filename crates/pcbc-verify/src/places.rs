@@ -158,11 +158,6 @@ impl Places {
                 }
             }
         }
-        let aliases: Vec<(String, Vec<String>)> = by_net
-            .iter()
-            .filter_map(|(n, pads)| n.strip_prefix('/').filter(|b| !by_net.contains_key(*b)).map(|b| (b.to_string(), pads.clone())))
-            .collect();
-        by_net.extend(aliases);
         let mut by_line = BTreeMap::new();
         for ps in by_name.values() {
             for p in ps {

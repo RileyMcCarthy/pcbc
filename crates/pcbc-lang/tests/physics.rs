@@ -291,7 +291,7 @@ fn a_net_with_only_a_kind_is_not_empty() {
 /// will), the corpus's six files with their GAPs and records among them.
 #[test]
 fn a_loaded_physics_file_round_trips_through_json() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/physics/h2h-2026-11");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/h2h-2026-11");
     for f in ["buck.physics.star", "buck.gate.physics.star", "c3_usb.gate-h2h-land.physics.star"] {
         let p = pcbc_lang::load_physics(&root.join(f));
         assert!(!p.stopped && p.record.is_some() && p.board.is_some(), "{f}: {:#?}", p.facts);

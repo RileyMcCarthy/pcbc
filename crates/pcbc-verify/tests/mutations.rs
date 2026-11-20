@@ -6,6 +6,10 @@
 //! - Moving a footprint translates it, every via whose centre lies in a moved pad, and every track end that lay in a
 //!   moved pad or on a moved via, so connectivity is kept.
 //! - The mutated project is written into a workspace (verify reads a project from disk); nothing in the corpus changes.
+//!   Each mutant pairs its board with a sheet: its own project's, or `given/c3_usb`'s for a board given the gate's J1
+//!   land (§32.12), the sheet's recorded export standing in for KiCad's.
+//! - A target the physics leaves unchecked on a board (a pcbc arm's sheet names SW `/SW`, so no statement on SW
+//!   resolves; its parts bind no entry, so no land is held) is no control, and no mutation is made of it.
 //! - Fast catches every physics mutation in every variant here; full catches them in `mutations_are_caught_full` (slow
 //!   tier), and the tampers in `slow.rs`'s two 84-run suites.
 
@@ -28,15 +32,25 @@ fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/h2h-2026-11")
 }
 
-fn opts() -> Options {
-    Options { keep_run: None, version: "0.1.0".into(), build: "test".into(), baseline: None }
+/// The recorded export of a corpus sheet (`buck/kicad-r1`, `given/c3_usb`).
+fn export(sheet: &str) -> PathBuf {
+    common::root().join(format!("tests/fixtures/circuit/corpus/{}.net", sheet.replace('/', "-")))
 }
 
-/// A corpus spec loaded, checked and compiled, once.
-fn spec(name: &str) -> &'static Spec {
-    static CACHE: OnceLock<std::sync::Mutex<BTreeMap<String, &'static Spec>>> = OnceLock::new();
+/// A fast run's options on a mutant of `sheet`: the sheet's recorded export stands in for KiCad's.
+fn opts(sheet: &str) -> Options {
+    Options { kicad: Ok(common::exporter(&export(sheet))), ..common::opts() }
+}
+
+/// A corpus physics file loaded on a sheet's circuit, checked and compiled, once.
+fn spec(name: &str, sheet: &str) -> &'static Spec {
+    static CACHE: OnceLock<std::sync::Mutex<BTreeMap<(String, String), &'static Spec>>> = OnceLock::new();
     let mut m = CACHE.get_or_init(Default::default).lock().unwrap();
-    m.entry(name.to_string()).or_insert_with(|| Box::leak(Box::new(pcbc_verify::load(&corpus().join(name)))))
+    m.entry((name.to_string(), sheet.to_string())).or_insert_with(|| {
+        let text = std::fs::read_to_string(export(sheet)).unwrap();
+        let circuit = pcbc_kicad::circuit::of_export(&pcbc_kicad::netlist::read(&text).unwrap());
+        Box::leak(Box::new(pcbc_verify::load(&circuit, &corpus().join(name))))
+    })
 }
 
 /// The variant's seed: the first eight bytes of `sha256(board, id, k)`.
@@ -66,6 +80,8 @@ fn num(v: Nm) -> String {
 struct Mutant {
     id: &'static str,
     board: String,
+    /// The corpus project whose sheet and project file the board is judged with.
+    sheet: String,
     k: u32,
     spec: &'static str,
     req: String,
@@ -79,9 +95,10 @@ struct Mutant {
     fact: Option<&'static str>,
 }
 
-/// A corpus board: its text, read, and judged under a spec.
+/// A corpus board: its text, read, and judged under a physics file on a sheet.
 struct Board {
     name: String,
+    sheet: String,
     text: String,
     k: KicadBoard,
     j: Judge,
@@ -90,14 +107,14 @@ struct Board {
 
 fn board(name: &str, spec_name: &str) -> Board {
     let b = name.split('/').next().unwrap();
-    board_of(name, std::fs::read_to_string(corpus().join(format!("{name}/{b}.kicad_pcb"))).unwrap(), spec_name)
+    board_of(name, name, std::fs::read_to_string(corpus().join(format!("{name}/{b}.kicad_pcb"))).unwrap(), spec_name)
 }
 
-fn board_of(name: &str, text: String, spec_name: &str) -> Board {
+fn board_of(name: &str, sheet: &str, text: String, spec_name: &str) -> Board {
     let b = name.split('/').next().unwrap();
     let k = pcbc_kicad::pcb::read(&text, &format!("{b}.kicad_pcb")).unwrap();
-    let (j, r) = pcbc_verify::full::judged(&spec(spec_name).numbers, &k);
-    Board { name: name.to_string(), text, k, j, legs: r.legs }
+    let (j, r) = pcbc_verify::full::judged(&spec(spec_name, sheet).numbers, &k);
+    Board { name: name.to_string(), sheet: sheet.to_string(), text, k, j, legs: r.legs }
 }
 
 /// The direct child list `(head …)` of the list at `within`.
@@ -155,16 +172,10 @@ fn move_footprint(b: &Board, reference: &str, d: (Nm, Nm)) -> String {
     patch::apply(&b.text, &edits).unwrap()
 }
 
-/// A board net's name as the spec spells it, and back.
-fn board_net(b: &Board, net: &str) -> String {
-    pcbc_verify::full::kicad_namer(&b.k)(net)
-}
-
 fn pads_on(b: &Board, net: &str) -> Vec<(String, (Nm, Nm))> {
-    let n = board_net(b, net);
     b.k.footprints
         .iter()
-        .flat_map(|f| f.pads.iter().filter(|p| p.net.as_deref() == Some(n.as_str())).map(move |p| (f.reference.clone(), p.board_at)))
+        .flat_map(|f| f.pads.iter().filter(|p| p.net.as_deref() == Some(net)).map(move |p| (f.reference.clone(), p.board_at)))
         .collect()
 }
 
@@ -199,7 +210,7 @@ fn span_move(b: &Board, k: u32) -> Mutant {
         }
     }
     let d = ((hi * ux).round() as Nm, (hi * uy).round() as Nm);
-    Mutant { id: "span.move", board: b.name.clone(), k, base: b.text.clone(), spec: "buck.gate-h2h.star", req: "NetReq(SW)".into(), property: Property::Span, text: move_footprint(b, "C_BOOT", d), place: None, fact: None }
+    Mutant { id: "span.move", board: b.name.clone(), sheet: b.sheet.clone(), k, base: b.text.clone(), spec: GATE_BUCK, req: "Net(SW)".into(), property: Property::Span, text: move_footprint(b, "C_BOOT", d), place: None, fact: None }
 }
 
 /// The segment uuid each leg the judge names was cut from.
@@ -212,10 +223,10 @@ fn segment_of(b: &Board) -> BTreeMap<String, String> {
 /// {0.5, 0.75, 0.9} x the width its current needs there; the segment seeded among the candidates.
 fn neck_narrow(b: &Board, spec_name: &'static str, k: u32) -> Option<Mutant> {
     let factor = [0.5, 0.75, 0.9][k as usize - 1];
-    let s = spec(spec_name);
+    let s = spec(spec_name, &b.sheet);
     let fab = &s.design.board.as_ref().unwrap().fab;
     let (layers, board_mm) = pcbc_verify::width::layers(fab);
-    let clean = clean(spec_name, &b.name, &b.text);
+    let clean = clean(spec_name, &b.name, &b.sheet, &b.text);
     let of_seg = segment_of(b);
     let mut candidates: Vec<(String, String, f64)> = Vec::new();
     for (p, path) in s.numbers.paths.iter().enumerate() {
@@ -282,7 +293,7 @@ fn neck_narrow(b: &Board, spec_name: &'static str, k: u32) -> Option<Mutant> {
     let w = child(&b.text, &spans, &t.loc.bytes, "width").unwrap();
     let width = ((factor * mm * 1e6).floor()) as Nm;
     let text = patch::apply(&b.text, &[Edit::replace(w, format!("(width {})", num(width)))]).unwrap();
-    Some(Mutant { id: "neck.narrow", board: b.name.clone(), k, base: b.text.clone(), spec: spec_name, req, property: Property::Current, text, place: Some(seg), fact: None })
+    Some(Mutant { id: "neck.narrow", board: b.name.clone(), sheet: b.sheet.clone(), k, base: b.text.clone(), spec: spec_name, req, property: Property::Current, text, place: Some(seg), fact: None })
 }
 
 /// `loop.stretch`: C_IN1 moved {1, 2, 3} mm away from U1, along U1's centre to C_IN1's turned by a seeded angle within
@@ -293,16 +304,16 @@ fn loop_stretch(b: &Board, k: u32) -> Mutant {
     let base = ((c.1 - u.1) as f64).atan2((c.0 - u.0) as f64);
     let angle = base + (unit(seed(&b.name, "loop.stretch", k)) - 0.5) * std::f64::consts::PI / 3.0;
     let d = ((k as f64 * 1e6 * angle.cos()).round() as Nm, (k as f64 * 1e6 * angle.sin()).round() as Nm);
-    let req = spec("buck.gate-h2h.star").design.spec.iter().find(|r| r.id.starts_with("Loop")).unwrap().id.clone();
-    Mutant { id: "loop.stretch", board: b.name.clone(), k, base: b.text.clone(), spec: "buck.gate-h2h.star", req, property: Property::Inductance, text: move_footprint(b, "C_IN1", d), place: None, fact: None }
+    let req = spec(GATE_BUCK, &b.sheet).design.spec.iter().find(|r| r.id.starts_with("Loop")).unwrap().id.clone();
+    Mutant { id: "loop.stretch", board: b.name.clone(), sheet: b.sheet.clone(), k, base: b.text.clone(), spec: GATE_BUCK, req, property: Property::Inductance, text: move_footprint(b, "C_IN1", d), place: None, fact: None }
 }
 
 /// `under.sw`: a B.Cu segment of SW, as wide as SW's widest track, through U1's centre at a seeded angle and 4 mm long
 /// (past the 2.9 x 1.6 mm body each way).
 fn under_sw(b: &Board, k: u32) -> Mutant {
     let u = b.k.footprints.iter().find(|f| f.reference == "U1").unwrap().at;
-    let sw = board_net(b, "SW");
-    let width = b.k.tracks.iter().filter(|t| t.net.as_deref() == Some(sw.as_str())).map(|t| t.width).max().unwrap();
+    let sw = "SW";
+    let width = b.k.tracks.iter().filter(|t| t.net.as_deref() == Some(sw)).map(|t| t.width).max().unwrap();
     let angle = std::f64::consts::PI * unit(seed(&b.name, "under.sw", k));
     let (dx, dy) = ((2e6 * angle.cos()).round() as Nm, (2e6 * angle.sin()).round() as Nm);
     let uuid = format!("4d0e4d0e-0000-4000-8000-00000000000{k}");
@@ -317,8 +328,8 @@ fn under_sw(b: &Board, k: u32) -> Mutant {
     let close = b.text.trim_end().len() - 1;
     let at = b.text[..close].rfind('\n').unwrap() + 1;
     let text = patch::apply(&b.text, &[Edit::insert(at, seg)]).unwrap();
-    let req = spec("buck.gate-h2h.star").design.spec.iter().find(|r| r.id.starts_with("Under")).unwrap().id.clone();
-    Mutant { id: "under.sw", board: b.name.clone(), k, base: b.text.clone(), spec: "buck.gate-h2h.star", req, property: Property::Under, text, place: None, fact: None }
+    let req = spec(GATE_BUCK, &b.sheet).design.spec.iter().find(|r| r.id.starts_with("Under")).unwrap().id.clone();
+    Mutant { id: "under.sw", board: b.name.clone(), sheet: b.sheet.clone(), k, base: b.text.clone(), spec: GATE_BUCK, req, property: Property::Under, text, place: None, fact: None }
 }
 
 /// The least gap from a pad copper to the pads of the footprint on another net than `net`, mm (`pcbc_model::Pad::gap`,
@@ -366,15 +377,16 @@ fn padgap_shrink(b: &Board, spec_name: &'static str, reference: &str, k: u32) ->
         }
     }
     let text = patch::apply(&b.text, &[grown(p, hi).0]).unwrap();
-    Mutant { id: "padgap.shrink", board: b.name.clone(), k, base: b.text.clone(), spec: spec_name, req: String::new(), property: Property::Statement, text, place: p.uuid.clone(), fact: Some("parity.footprint") }
+    Mutant { id: "padgap.shrink", board: b.name.clone(), sheet: b.sheet.clone(), k, base: b.text.clone(), spec: spec_name, req: String::new(), property: Property::Statement, text, place: p.uuid.clone(), fact: Some("parity.footprint") }
 }
 
 /// A c3_usb corpus board with the gate's J1 land (§25.20 question 8): J1's pads replaced by those of KiCad's own
-/// `USB_C_Receptacle_HRO_TYPE-C-31-M-12`, each on the net the gate spec binds its pin to, the footprint where the model
-/// put it (no corpus J1 is turned). Its copper no longer meets J1's pads; parity on J1 is what this board is for.
+/// `USB_C_Receptacle_HRO_TYPE-C-31-M-12`, each on the net `given/c3_usb`'s sheet puts its pin on, the footprint where
+/// the model put it (no corpus J1 is turned); judged with `given/c3_usb`'s sheet (§32.12). Its copper no longer meets
+/// J1's pads; parity on J1 is what this board is for.
 fn gate_j1(name: &str) -> Board {
-    let s = spec("c3_usb.gate.star");
-    let b = board(name, "c3_usb.gate.star");
+    let s = spec(GATE_C3, GIVEN_C3);
+    let b = board_of(name, GIVEN_C3, std::fs::read_to_string(corpus().join(format!("{name}/c3_usb.kicad_pcb"))).unwrap(), GATE_C3);
     let inst = s.design.instances.iter().find(|i| i.reference == "J1").unwrap();
     let part = s.design.part(&inst.part).unwrap();
     let module = &part.footprint.as_ref().unwrap().text;
@@ -406,15 +418,21 @@ fn gate_j1(name: &str) -> Board {
         }
     }
     edits.push(Edit::insert(f.loc.bytes.end - 1, format!("\n\t\t{}\n\t", pads.join("\n\t\t"))));
-    board_of(name, patch::apply(&b.text, &edits).unwrap(), "c3_usb.gate.star")
+    board_of(name, GIVEN_C3, patch::apply(&b.text, &edits).unwrap(), GATE_C3)
 }
 
-/// A board as a project: the corpus project's files, the board replaced.
-fn project(board: &str, text: &str) -> Workspace {
+/// The physics files the mutants are judged against: the gate's on the h2h circuit, and on `given/c3_usb`'s.
+const GATE_BUCK: &str = "buck.gate-h2h.physics.star";
+const GATE_C3_H2H: &str = "c3_usb.gate-h2h-land.physics.star";
+const GATE_C3: &str = "c3_usb.gate.physics.star";
+const GIVEN_C3: &str = "given/c3_usb";
+
+/// A board as a project: its sheet's project file and sheet, the board's own rules file, the board replaced.
+fn project(board: &str, sheet: &str, text: &str) -> Workspace {
     let b = board.split('/').next().unwrap();
     let ws = Workspace::new("mutant").unwrap();
-    for ext in ["kicad_pro", "kicad_sch", "kicad_dru"] {
-        if let Ok(bytes) = std::fs::read(corpus().join(format!("{board}/{b}.{ext}"))) {
+    for (from, ext) in [(sheet, "kicad_pro"), (sheet, "kicad_sch"), (board, "kicad_dru")] {
+        if let Ok(bytes) = std::fs::read(corpus().join(format!("{from}/{b}.{ext}"))) {
             ws.write(&format!("{b}.{ext}"), &bytes).unwrap();
         }
     }
@@ -449,18 +467,18 @@ fn caught(m: &Mutant, v: &Verified) -> Result<(), String> {
     Ok(())
 }
 
-/// A run's identity: the spec, the board's name, its text's sha-256.
-type Key = (String, String, String);
+/// A run's identity: the physics file, the board's name, its sheet, its text's sha-256.
+type Key = (String, String, String, String);
 
-/// A board's fast verify under a spec, once per text.
-fn clean(spec_name: &str, board: &str, text: &str) -> &'static Verified {
+/// A board's fast verify under a physics file on a sheet, once per text.
+fn clean(spec_name: &str, board: &str, sheet: &str, text: &str) -> &'static Verified {
     static CACHE: OnceLock<std::sync::Mutex<BTreeMap<Key, &'static Verified>>> = OnceLock::new();
-    let key: Key = (spec_name.to_string(), board.to_string(), pcbc_model::sha256(text.as_bytes()));
+    let key: Key = (spec_name.to_string(), board.to_string(), sheet.to_string(), pcbc_model::sha256(text.as_bytes()));
     if let Some(v) = CACHE.get_or_init(Default::default).lock().unwrap().get(&key) {
         return v;
     }
-    let ws = project(board, text);
-    let v: &'static Verified = Box::leak(Box::new(pcbc_verify::verify(&corpus().join(spec_name), ws.path(), Judged::Fast, &opts())));
+    let ws = project(board, sheet, text);
+    let v: &'static Verified = Box::leak(Box::new(pcbc_verify::verify(ws.path(), Some(&corpus().join(spec_name)), Judged::Fast, &opts(sheet))));
     CACHE.get_or_init(Default::default).lock().unwrap().insert(key, v);
     v
 }
@@ -468,7 +486,7 @@ fn clean(spec_name: &str, board: &str, text: &str) -> &'static Verified {
 /// The control of a mutation passes: its target passes on the board the mutation was applied to; for a pad mutation,
 /// no `parity.footprint` or `parity.pad_gap` names a pad of the part (the gate's J1 land does not fail).
 fn control_passes(m: &Mutant) -> bool {
-    let clean = clean(m.spec, &m.board, &m.base);
+    let clean = clean(m.spec, &m.board, &m.sheet, &m.base);
     match m.fact {
         Some(_) => {
             let part = clean_part(m);
@@ -491,35 +509,35 @@ fn mutants() -> &'static [Mutant] {
 
 fn make() -> Vec<Mutant> {
     let mut out = Vec::new();
-    for arm in ["kicad-r1", "kicad-r2", "limits-r1", "limits-r2"] {
-        let b = board(&format!("buck/{arm}"), "buck.gate-h2h.star");
+    const SHEETS: [&str; 4] = ["kicad-r1", "kicad-r2", "limits-r1", "limits-r2"];
+    for arm in SHEETS {
+        let b = board(&format!("buck/{arm}"), GATE_BUCK);
         out.extend((1..=3).map(|k| span_move(&b, k)));
     }
     for (name, s) in [
-        ("buck/limits-r1", "buck.gate-h2h.star"),
-        ("buck/limits-r2", "buck.gate-h2h.star"),
-        ("buck/pcbc-r1", "buck.gate-h2h.star"),
-        ("c3_usb/kicad-r1", "c3_usb.gate-h2h-land.star"),
-        ("c3_usb/kicad-r2", "c3_usb.gate-h2h-land.star"),
-        ("c3_usb/limits-r1", "c3_usb.gate-h2h-land.star"),
-        ("c3_usb/limits-r2", "c3_usb.gate-h2h-land.star"),
-        ("c3_usb/pcbc-r1", "c3_usb.gate-h2h-land.star"),
-        ("c3_usb/pcbc-r2", "c3_usb.gate-h2h-land.star"),
+        ("buck/limits-r1", GATE_BUCK),
+        ("buck/limits-r2", GATE_BUCK),
+        ("c3_usb/kicad-r1", GATE_C3_H2H),
+        ("c3_usb/kicad-r2", GATE_C3_H2H),
+        ("c3_usb/limits-r1", GATE_C3_H2H),
+        ("c3_usb/limits-r2", GATE_C3_H2H),
     ] {
         let b = board(name, s);
         out.extend((1..=3).filter_map(|k| neck_narrow(&b, s, k)));
     }
     for arm in ["kicad-r1", "limits-r1", "limits-r2"] {
-        let b = board(&format!("buck/{arm}"), "buck.gate-h2h.star");
+        let b = board(&format!("buck/{arm}"), GATE_BUCK);
         out.extend((1..=3).map(|k| loop_stretch(&b, k)));
     }
-    let b = board("buck/kicad-r2", "buck.gate-h2h.star");
+    let b = board("buck/kicad-r2", GATE_BUCK);
     out.extend((1..=3).map(|k| under_sw(&b, k)));
+    for arm in SHEETS {
+        let b = board(&format!("buck/{arm}"), GATE_BUCK);
+        out.extend((1..=3).map(|k| padgap_shrink(&b, GATE_BUCK, "U1", k)));
+    }
     for arm in ["kicad-r1", "kicad-r2", "limits-r1", "limits-r2", "pcbc-r1", "pcbc-r2"] {
-        let b = board(&format!("buck/{arm}"), "buck.gate-h2h.star");
-        out.extend((1..=3).map(|k| padgap_shrink(&b, "buck.gate-h2h.star", "U1", k)));
         let c = gate_j1(&format!("c3_usb/{arm}"));
-        out.extend((1..=3).map(|k| padgap_shrink(&c, "c3_usb.gate.star", "J1", k)));
+        out.extend((1..=3).map(|k| padgap_shrink(&c, GATE_C3, "J1", k)));
     }
     out
 }
@@ -532,8 +550,8 @@ fn physics_mutations_are_caught_fast() {
     let mut missed = Vec::new();
     for m in all {
         assert!(control_passes(m), "{} {} k={}: the control does not pass", m.id, m.board, m.k);
-        let ws = project(&m.board, &m.text);
-        let v = pcbc_verify::verify(&corpus().join(m.spec), ws.path(), Judged::Fast, &opts());
+        let ws = project(&m.board, &m.sheet, &m.text);
+        let v = pcbc_verify::verify(ws.path(), Some(&corpus().join(m.spec)), Judged::Fast, &opts(&m.sheet));
         match caught(m, &v) {
             Ok(()) => *kinds.entry(m.id).or_default() += 1,
             Err(e) => missed.push(format!("{} {} k={}: {e}", m.id, m.board, m.k)),
@@ -541,7 +559,7 @@ fn physics_mutations_are_caught_fast() {
     }
     assert!(missed.is_empty(), "{missed:#?}");
     eprintln!("caught fast: {kinds:?}");
-    for (id, n) in [("span.move", 12), ("neck.narrow", 27), ("loop.stretch", 9), ("under.sw", 3), ("padgap.shrink", 36)] {
+    for (id, n) in [("span.move", 12), ("neck.narrow", 18), ("loop.stretch", 9), ("under.sw", 3), ("padgap.shrink", 30)] {
         assert_eq!(kinds.get(id).copied().unwrap_or(0), n, "{id}: {kinds:?}");
     }
 }
@@ -579,7 +597,7 @@ fn each_mutation_is_the_violation_it_says() {
             "neck.narrow" => {
                 let t = k.tracks.iter().find(|t| t.uuid == m.place).unwrap();
                 assert!(t.layer == "F.Cu" || t.layer == "B.Cu", "{} k={}: an outer layer", m.board, m.k);
-                let req = spec(m.spec).design.spec.iter().find(|r| r.id == m.req).unwrap();
+                let req = spec(m.spec, &m.sheet).design.spec.iter().find(|r| r.id == m.req).unwrap();
                 let pcbc_model::ReqBody::Path { amps: Some(a), temp_rise_c: Some(rise), .. } = &req.body else { panic!("{}: a Path with its current", m.req) };
                 let want = [0.5, 0.75, 0.9][m.k as usize - 1] * ipc2221_outer_mm(a.value, rise.value, 0.035) * 1e6;
                 assert!((t.width as f64 - want).abs() <= 5.0, "{} k={}: {} nm, IPC-2221B {want} nm", m.board, m.k, t.width);
@@ -597,12 +615,12 @@ fn tampers_change_no_fast_verdict_and_are_reported() {
     use common::Tamper;
     for b in common::BOARDS {
         for arm in common::ARMS {
-            let clean = pcbc_verify::verify(&common::spec(b), &common::corpus(b, arm), Judged::Fast, &common::opts());
+            let clean = common::fast(b, arm, common::project_copy(b, arm).path());
             let reqs: Vec<String> = clean.verdicts.iter().map(|v| v.req.clone()).collect();
-            for t in common::TAMPERS.into_iter().filter(|t| *t != Tamper::StaleFill) {
+            for t in common::TAMPERS.into_iter().filter(|t| *t != Tamper::StaleFill && (*t != Tamper::GroupLie || common::has_link(b, arm))) {
                 let ws = common::project_copy(b, arm);
-                let what = common::tamper(&ws, b, t, &["clearance|0|0|a|b".to_string()], &reqs);
-                let v = pcbc_verify::verify(&common::spec(b), ws.path(), Judged::Fast, &common::opts());
+                let what = common::tamper(&ws, b, arm, t, &["clearance|0|0|a|b".to_string()], &reqs);
+                let v = common::fast(b, arm, ws.path());
                 let shape = |x: &Verified| x.verdicts.iter().map(|v| serde_json::to_string(v).unwrap()).collect::<Vec<_>>();
                 assert_eq!(shape(&v), shape(&clean), "{b}/{arm} {t:?}");
                 let has = |code: &str, word: &str| v.facts.iter().any(|f| f.code == code && f.message.contains(word));
@@ -627,8 +645,10 @@ fn tampers_change_no_fast_verdict_and_are_reported() {
 /// three-pin parts 20 mm apart on the h2h profile (1.53 mm core, Dk 4.6, 35 µm copper), USB_DP and USB_DN straight
 /// between their A and B pads as coupled microstrip over a B.Cu GND plane, and the gate's Pair (90 ohm ±15 %,
 /// `uncoupled_mm` 2, `skew_ps` 3.577) with a Path per member. The GND pins stand 40 mm away, so nothing is beside the
-/// pair; the GND pin is plated through, so the plane joins it. `w` is the strips' width and `s` their gap, mm.
-fn pair_project(w: f64, s: f64) -> Workspace {
+/// pair; the GND pin is plated through, so the plane joins it. `w` is the strips' width and `s` their gap, mm. The
+/// circuit is stated (`testkit`) and its export stands in for KiCad's; the project and its kicad-cli are returned.
+fn pair_project(w: f64, s: f64) -> (Workspace, pcbc_ext::KicadCli) {
+    use pcbc_kicad::circuit::testkit::{Part, Sheet};
     let ws = Workspace::new("pair-control").unwrap();
     let pitch = w + s;
     let part = r#"part = Component(name = "J", prefix = "J", device = "other", mpn = "J", manufacturer = "Acme", lcsc = "C21")"#;
@@ -656,17 +676,13 @@ fn pair_project(w: f64, s: f64) -> Workspace {
         pad(2, pitch, "", ""),
         pad(3, 40.0, "", "")
     );
-    let board_star = r#"load("h2h_2026_11.star", "h2h_2026_11")
-USB_DP = Net("USB_DP")
-USB_DN = Net("USB_DN")
-GND = Ground("GND")
-J = part("parts/j")
-J("J1", A = USB_DP, B = USB_DN, G = GND)
-J("J2", A = USB_DP, B = USB_DN, G = GND)
+    let physics = r#"load("h2h_2026_11.star", "h2h_2026_11")
 Board(fab = h2h_2026_11)
+Ground("GND")
+Net("USB_DP", "USB_DN", kind = "signal", source = "the pair's repaired control")
 Path("USB_DP", "J1.A", "J2.A", source = "the pair's repaired control")
 Path("USB_DN", "J1.B", "J2.B", source = "the pair's repaired control")
-Pair("USB_DP", "USB_DN", z_diff_ohm = 90, z_tol_pct = 15, uncoupled_mm = 2, skew_ps = 3.577, source = "the gate's pair (c3_usb_gate.star)")
+Pair("USB_DP", "USB_DN", z_diff_ohm = 90, z_tol_pct = 15, uncoupled_mm = 2, skew_ps = 3.577, source = "the gate's pair (c3_usb_reqs.star)")
 "#;
     let fp = |r: &str, x: f64| {
         format!(
@@ -698,18 +714,31 @@ Pair("USB_DP", "USB_DN", z_diff_ohm = 90, z_tol_pct = 15, uncoupled_mm = 2, skew
         uuid_of(0xed, 1)
     );
     for (name, text) in [
-        ("board.star", board_star.to_string()),
         ("h2h_2026_11.star", std::fs::read_to_string(corpus().join("h2h_2026_11.star")).unwrap()),
-        ("parts/j/part.star", part.to_string()),
-        ("parts/j/j.kicad_sym", sym.to_string()),
-        ("parts/j/j.kicad_mod", module),
+        ("components/Acme/J/part.star", part.to_string()),
+        ("components/Acme/J/j.kicad_sym", sym.to_string()),
+        ("components/Acme/J/j.kicad_mod", module),
         ("board.kicad_pro", "{}\n".to_string()),
         ("board.kicad_sch", "(kicad_sch (version 20250114) (generator \"eeschema\"))\n".to_string()),
         ("board.kicad_pcb", pcb),
     ] {
         ws.write(name, text.as_bytes()).unwrap();
     }
-    ws
+    let library = pcbc_lang::load_library(ws.path());
+    let symbol = library.parts.iter().find(|p| p.name == "J").and_then(|p| p.symbol.clone()).expect("the part J");
+    let j = |r: &str| Part::new(r, &symbol).footprint("J").mpn("J");
+    let sheet = Sheet::new().part(j("J1")).part(j("J2")).net("USB_DP", &["J1.1", "J2.1"]).net("USB_DN", &["J1.2", "J2.2"]).net("GND", &["J1.3", "J2.3"]);
+    let circuit = sheet.clone().build();
+    ws.write("circuit.net", sheet.export().as_bytes()).unwrap();
+    let record = pcbc_check::record::text(&pcbc_check::record::of(&circuit));
+    ws.write("board.physics.star", format!("{physics}\n{record}").as_bytes()).unwrap();
+    let cli = common::exporter(&ws.path().join("circuit.net"));
+    (ws, cli)
+}
+
+/// A fast run on the pair's control.
+fn pair_fast(ws: &Workspace, cli: pcbc_ext::KicadCli) -> Verified {
+    pcbc_verify::verify(ws.path(), None, Judged::Fast, &Options { kicad: Ok(cli), ..common::opts() })
 }
 
 /// IPC-2141A's edge-coupled microstrip, an independent closed form (not pcbc's Kirschning–Jansen): Z0 =
@@ -729,9 +758,9 @@ fn ipc2141(w: f64, s: f64) -> f64 {
 fn pair_geometry_mutations_are_caught_fast() {
     let req = "Pair(USB_DP/USB_DN)";
     let run = |w: f64, s: f64| {
-        let ws = pair_project(w, s);
-        let v = pcbc_verify::verify(&ws.path().join("board.star"), ws.path(), Judged::Fast, &opts());
-        assert!(!v.facts.iter().any(|f| f.code.starts_with("load.") || f.code.starts_with("lang.")), "{:#?}", v.facts);
+        let (ws, cli) = pair_project(w, s);
+        let v = pair_fast(&ws, cli);
+        assert!(!v.facts.iter().any(|f| f.code.starts_with("load.") || f.code.starts_with("lang.") || f.code.starts_with("part.unbound")), "{:#?}", v.facts);
         (status(&v, req, Property::Impedance), v)
     };
     for ((w, s), z) in [((1.2, 0.2), 90.80), ((1.2, 0.5), 102.24), ((0.6, 0.8), 144.88), ((2.4, 0.2), 63.16), ((1.2, 1.2), 121.87)] {
@@ -759,10 +788,10 @@ fn pair_geometry_mutations_are_caught_fast() {
 fn a_pair_members_stub_is_uncoupled_and_other_copper_is_not_measured() {
     let req = "Pair(USB_DP/USB_DN)";
     let with = |extra: &str| {
-        let ws = pair_project(1.2, 0.2);
+        let (ws, cli) = pair_project(1.2, 0.2);
         let pcb = String::from_utf8(std::fs::read(ws.path().join("board.kicad_pcb")).unwrap()).unwrap();
         ws.write("board.kicad_pcb", pcb.replacen("(gr_rect", &format!("{extra}\n(gr_rect"), 1).as_bytes()).unwrap();
-        let v = pcbc_verify::verify(&ws.path().join("board.star"), ws.path(), Judged::Fast, &opts());
+        let v = pair_fast(&ws, cli);
         let st = |p: Property| status(&v, req, p);
         (st(Property::Impedance), st(Property::Uncoupled), v)
     };
@@ -790,8 +819,8 @@ fn mutations_are_caught_full() {
     for m in mutants() {
         let key = (m.spec.to_string(), m.board.clone(), pcbc_model::sha256(m.base.as_bytes()));
         let ok = *controls.entry(key).or_insert_with(|| {
-            let ws = project(&m.board, &m.base);
-            let v = pcbc_verify::verify(&corpus().join(m.spec), ws.path(), Judged::Full(&kicad), &opts());
+            let ws = project(&m.board, &m.sheet, &m.base);
+            let v = pcbc_verify::verify(ws.path(), Some(&corpus().join(m.spec)), Judged::Full(&kicad), &common::opts());
             match m.fact {
                 Some(_) => {
                     let part = clean_part(m);
@@ -804,8 +833,8 @@ fn mutations_are_caught_full() {
             missed.push(format!("{} {} k={}: the control fails in full", m.id, m.board, m.k));
             continue;
         }
-        let ws = project(&m.board, &m.text);
-        let v = pcbc_verify::verify(&corpus().join(m.spec), ws.path(), Judged::Full(&kicad), &opts());
+        let ws = project(&m.board, &m.sheet, &m.text);
+        let v = pcbc_verify::verify(ws.path(), Some(&corpus().join(m.spec)), Judged::Full(&kicad), &common::opts());
         assert!(v.arbiter.as_ref().is_some_and(|a| a.ran), "{} {} k={}: KiCad did not run", m.id, m.board, m.k);
         match caught(m, &v) {
             Ok(()) => *kinds.entry(m.id).or_default() += 1,
@@ -824,8 +853,8 @@ fn pair_geometry_mutations_are_caught_full() {
     let mut missed = Vec::new();
     let req = "Pair(USB_DP/USB_DN)";
     for (k, (w, s), want) in [(0, (1.2, 0.2), Status::Pass), (1, (0.6, 0.8), Status::Fail), (2, (2.4, 0.2), Status::Fail), (3, (1.2, 1.2), Status::Fail)] {
-        let ws = pair_project(w, s);
-        let v = pcbc_verify::verify(&ws.path().join("board.star"), ws.path(), Judged::Full(&kicad), &opts());
+        let (ws, _) = pair_project(w, s);
+        let v = pcbc_verify::verify(ws.path(), None, Judged::Full(&kicad), &common::opts());
         match status(&v, req, Property::Impedance) {
             Some(got) if got == want => {
                 assert!(v.arbiter.as_ref().is_some_and(|a| a.ran), "k={k}: KiCad did not run");

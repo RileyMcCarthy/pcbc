@@ -79,8 +79,8 @@ fn route_lines(design: &Design, loops: &crate::loops::Loops<'_>, route: &[PadRef
     )
 }
 
-/// Measure one Under on the board. `namer` gives the board's spelling of a spec net.
-pub fn measure(design: &Design, j: &Judge, k: &KicadBoard, loops: &crate::loops::Loops<'_>, reference: &str, body: &ReqBody, namer: &dyn Fn(&str) -> String) -> Measured {
+/// Measure one Under on the board.
+pub fn measure(design: &Design, j: &Judge, k: &KicadBoard, loops: &crate::loops::Loops<'_>, reference: &str, body: &ReqBody) -> Measured {
     let ReqBody::Under { nets, routes, layers, body: outline, region: own } = body else { return Measured::default() };
     let mut out = Measured::default();
     let Some(pts) = outline.as_ref().or(own.as_ref()) else { return out };
@@ -109,7 +109,7 @@ pub fn measure(design: &Design, j: &Judge, k: &KicadBoard, loops: &crate::loops:
     };
     let holes: Vec<Shape> = own.iter().map(|(_, s)| s.clone()).collect();
     let on_layer = |l: &str| layers.as_ref().is_none_or(|ls| ls.iter().any(|x| x == l));
-    let nets: Option<Vec<String>> = nets.as_ref().map(|ns| ns.iter().map(|n| namer(n)).collect());
+    let nets: Option<&Vec<String>> = nets.as_ref();
     // No nets= is every net, and copper on none with them.
     let named = |n: &Option<String>| match (n.as_deref().filter(|s| !s.is_empty()), &nets) {
         (_, None) => true,

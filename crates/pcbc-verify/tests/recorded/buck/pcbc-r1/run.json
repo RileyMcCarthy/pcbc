@@ -1,12 +1,12 @@
 {
   "files": {
-    "buck.kicad_dru": "641d4ad7a113fd250de3e448a84f7ff7e020dfbfc47689c558ac85b7b6b7f2f2",
-    "buck.kicad_pcb": "4b792a6ceaba3d6e8f6b2df5ca5920698912bba0235283db7f03b68557a9bd92",
-    "buck.kicad_pro": "c0435ddd7056211cd19f1f62d91ad7c5563adcd5fb16a392da7b98fe47ba298b",
+    "buck.kicad_dru": "50ad96eeb1d72a3d19f5950501d117169b278550045af32ff4f5ad3ef92f56b6",
+    "buck.kicad_pcb": "34d3c0e4a181dfe245d54f84a0a18d0cd6be04a1e012929786b1850852e4ab14",
+    "buck.kicad_pro": "cd92a8b79624a21963c87f3876ff58ff3924c4985d0c76d22718f38dfcbc0047",
     "buck.kicad_sch": "df06bb1f722f3a616da2d942115933ee4eaabb0399397d89c03b5da99c03ea71"
   },
   "tool": {
-    "path": "/opt/homebrew/bin/kicad-cli",
+    "path": "/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli",
     "tool": "kicad-cli",
     "version": "10.99.0-6353-g0ef63a79e8"
   }

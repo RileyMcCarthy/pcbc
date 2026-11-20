@@ -15,7 +15,8 @@ const BUILD: &str = env!("PCBC_BUILD");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The version of `pcbc check <board.star> --json`'s shape.
 const CHECK_SCHEMA: &str = "pcbc.check/1";
-/// The version of `pcbc compile --json`'s shape: check's document plus `compiled` and `registrations`.
+/// The version of `pcbc compile <board.star> --json`'s shape: check's document plus `compiled` and `registrations`
+/// (a project's is `pcbc.compile/2`, `project::compile`).
 const COMPILE_SCHEMA: &str = "pcbc.compile/1";
 /// The version of `pcbc part pins --json`'s shape.
 const PART_SCHEMA: &str = "pcbc.part/1";
@@ -76,16 +77,22 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Check, then derive every number the later stages need from the declared physics, each with its derivation.
+    /// Check a KiCad project against its physics file, then derive every number the later stages need from the
+    /// physics, each with its derivation. A board.star file is compiled as board.star (until board.star retires,
+    /// docs/rust-architecture.md §32.14).
     Compile {
-        board: PathBuf,
+        /// The project (a directory holding one .kicad_pro, or the .kicad_pro), or a board.star file.
+        target: PathBuf,
+        /// The physics file (default: <stem>.physics.star beside the project file).
+        #[arg(long)]
+        physics: Option<PathBuf>,
         #[arg(long)]
         json: bool,
-        /// Also write the compiled rules into a KiCad project (a directory or its .kicad_pro; default: the
-        /// <stem>.kicad_pro beside the board): the Project-variant .kicad_dru whole, and the .kicad_pro keys pcbc
-        /// owns, the files they replace kept under .pcbc/compile/prev/.
-        #[arg(long, value_name = "PROJECT", num_args = 0..=1, default_missing_value = "")]
-        write_rules: Option<PathBuf>,
+        /// Also write the compiled rules into the project: the Project-variant .kicad_dru whole, the .kicad_pro keys
+        /// pcbc owns and limits.md, the files they replace kept under .pcbc/compile/prev/. It reads the board for the
+        /// canary's footprint.
+        #[arg(long)]
+        write_rules: bool,
     },
     /// Lay out the schematic around schematic.core.star's decisions, write it under layout/<board>/, and check it
     /// with KiCad: its netlist must be the board's, its ERC clean, its readability numbers hard 0.
@@ -176,15 +183,18 @@ enum Command {
         #[arg(long)]
         no_kicad: bool,
     },
-    /// Verify the KiCad project a model edited against board.star (docs/rust-architecture.md §25): the board read and
-    /// judged with its links inferred; in full mode (the default) KiCad's DRC, ERC and parity on a copy under the
-    /// compiled rules, and the board judged again on KiCad's refill. The record goes to <project>/.pcbc/verify/.
+    /// Verify a KiCad project a model edited against its physics file (docs/rust-architecture.md §25, §32.8): the
+    /// circuit KiCad exports from the sheet, the board held to it and judged with its links inferred; in full mode
+    /// (the default) the circuit KiCad's own export, KiCad's DRC, ERC and parity on a copy under the compiled rules,
+    /// and the board judged again on KiCad's refill. The record goes to <project>/.pcbc/verify/.
     Verify {
-        board: PathBuf,
-        /// The project: a directory or its .kicad_pro (default: the <stem>.kicad_pro beside the board).
+        /// The project: a directory holding one .kicad_pro, or the .kicad_pro.
+        project: PathBuf,
+        /// The physics file (default: <stem>.physics.star beside the project file).
         #[arg(long)]
-        project: Option<PathBuf>,
-        /// Never start KiCad: the board on its saved fills, and drift.
+        physics: Option<PathBuf>,
+        /// Start KiCad for the circuit alone, on a miss of the project's cache: the board on its saved fills, and
+        /// drift.
         #[arg(long)]
         fast: bool,
         /// Copy the arbiter's run directory here before it is removed.
@@ -312,10 +322,17 @@ fn main() -> ExitCode {
         Command::Lang { json } => lang(json),
         Command::Std { path, json } => std_file(path.as_deref(), json),
         Command::Explain { code, json } => explain(code.as_deref(), json),
-        Command::Compile { board, json, write_rules } => match write_rules {
-            Some(project) => write_rules_into(&board, &project, json),
-            None => compile(&board, json),
-        },
+        Command::Compile { target, physics, json, write_rules } => {
+            if target.extension().is_some_and(|e| e == "star") {
+                if physics.is_some() || write_rules {
+                    eprintln!("--physics and --write-rules take a project; {} is a board.star file", target.display());
+                    return ExitCode::from(2);
+                }
+                compile(&target, json)
+            } else {
+                project::compile(&target, physics.as_deref(), write_rules, json)
+            }
+        }
         Command::Part { action: PartCommand::Pins { part, json } } => part_pins(&part, json),
         Command::Sch { board, json, no_kicad } => sch(&board, json, no_kicad),
         Command::Place { board, json, no_kicad } => place(&board, json, no_kicad),
@@ -325,8 +342,8 @@ fn main() -> ExitCode {
             draw(&board, DrawCall { net, pts, layer, width, link, via_drill, via_diameter, dry }, json)
         }
         Command::Rip { board, targets, dry, json } => rip(&board, &targets, dry, json),
-        Command::Verify { board, project, fast, keep_run, kicad_timeout, baseline, json } => {
-            verify(&board, project.as_deref(), VerifyCall { fast, keep_run, timeout: kicad_timeout, baseline }, json)
+        Command::Verify { project, physics, fast, keep_run, kicad_timeout, baseline, json } => {
+            verify(&project, physics.as_deref(), VerifyCall { fast, keep_run, timeout: kicad_timeout, baseline }, json)
         }
         Command::Fab { .. } => not_yet("fab", "7"),
         Command::Build { .. } => not_yet("build", "2-7"),
@@ -491,7 +508,7 @@ fn explain(code: Option<&str>, json: bool) -> ExitCode {
 }
 
 /// Every verdict in words: the requirement, the property, its status and stage, the reason and the evidence.
-fn print_verdicts(verdicts: &[pcbc_model::Verdict]) {
+pub(crate) fn print_verdicts(verdicts: &[pcbc_model::Verdict]) {
     if verdicts.is_empty() {
         return;
     }
@@ -594,7 +611,7 @@ fn outcome(o: &pcbc_model::compiled::Outcome) -> String {
 }
 
 /// The compiled record in words, one line per number.
-fn print_compiled(c: &pcbc_model::compiled::Compiled) {
+pub(crate) fn print_compiled(c: &pcbc_model::compiled::Compiled) {
     println!("compiled:");
     for n in &c.nets {
         match (n.lo, n.hi) {
@@ -1089,14 +1106,6 @@ fn rip(board: &Path, targets: &[String], dry: bool, json: bool) -> ExitCode {
     exit(ok)
 }
 
-/// The project a command reads: the one named, else the `<stem>.kicad_pro` beside board.star.
-fn project_of(board: &Path, named: Option<&Path>) -> PathBuf {
-    match named {
-        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
-        _ => board.with_extension("kicad_pro"),
-    }
-}
-
 /// How `pcbc verify` was asked to run.
 struct VerifyCall {
     fast: bool,
@@ -1105,10 +1114,10 @@ struct VerifyCall {
     baseline: Option<String>,
 }
 
-/// `pcbc verify` (§25.10): the record and the review lens written into the project, the text output or the record
-/// printed. Exit 0 when ok, else 1; with `--baseline`, 1 only on a regression or a baseline that cannot be read.
-fn verify(board: &Path, project: Option<&Path>, call: VerifyCall, json: bool) -> ExitCode {
-    let project = project_of(board, project);
+/// `pcbc verify` (§25.10, §32.8): the record and the review lens written into the project, the text output or the
+/// record printed. Exit 0 when ok, else 1; with `--baseline`, 1 only on a regression or a baseline that cannot be
+/// compared.
+fn verify(project: &Path, physics: Option<&Path>, call: VerifyCall, json: bool) -> ExitCode {
     let kicad = (!call.fast).then(|| pcbc_verify::Kicad::find(std::time::Duration::from_secs(call.timeout)));
     let judged = match &kicad {
         None => pcbc_verify::Judged::Fast,
@@ -1116,9 +1125,9 @@ fn verify(board: &Path, project: Option<&Path>, call: VerifyCall, json: bool) ->
         Some(Err(f)) => pcbc_verify::Judged::NoKicad(f.clone()),
     };
     let baseline = call.baseline.as_deref().map(pcbc_verify::Baseline::named);
-    let opts = pcbc_verify::Options { keep_run: call.keep_run, version: VERSION.into(), build: BUILD.into(), baseline };
-    let v = pcbc_verify::verify(board, &project, judged, &opts);
-    let dir = if project.is_dir() { project.clone() } else { project.parent().map(Path::to_path_buf).unwrap_or_default() };
+    let opts = pcbc_verify::Options { keep_run: call.keep_run, version: VERSION.into(), build: BUILD.into(), baseline, kicad: pcbc_ext::circuit::kicad() };
+    let v = pcbc_verify::verify(project, physics, judged, &opts);
+    let dir = if project.is_dir() { project.to_path_buf() } else { project.parent().map(Path::to_path_buf).unwrap_or_default() };
     let mut write_fact = None;
     if dir.join(".").is_dir() && v.doc["project"].as_str().is_some_and(|p| !p.is_empty()) {
         if let Err(f) = pcbc_verify::record::write(&dir, v.mode.word(), &v.doc, v.lens.as_deref()) {
@@ -1141,74 +1150,3 @@ fn verify(board: &Path, project: Option<&Path>, call: VerifyCall, json: bool) ->
     }
 }
 
-/// `pcbc compile --write-rules`: the Project-variant rules, the owned project keys and `limits.md`, written into the
-/// project.
-fn write_rules_into(board: &Path, project: &Path, json: bool) -> ExitCode {
-    let project = project_of(board, Some(project));
-    let spec = pcbc_verify::load(board);
-    let mut facts = spec.facts.clone();
-    let mut written: Vec<String> = Vec::new();
-    'write: {
-        if spec.design.stopped || spec.design.board.is_none() {
-            facts.push(Fact::error("rules.no_profile", "the board does not load clean with a Board() and its fab profile, so no rules are compiled for it"));
-            break 'write;
-        }
-        let (p, pfacts) = match pcbc_ext::project::read(&project) {
-            Ok(x) => x,
-            Err(f) => {
-                facts.extend(f);
-                break 'write;
-            }
-        };
-        facts.extend(pfacts);
-        let board = match p.board() {
-            Ok(b) => b,
-            Err(f) => {
-                facts.push(*f);
-                break 'write;
-            }
-        };
-        let k = match pcbc_kicad::pcb::read(&board.text(), &board.name) {
-            Ok(k) => k,
-            Err(f) => {
-                facts.push(*f);
-                break 'write;
-            }
-        };
-        let namer = pcbc_verify::full::kicad_namer(&k);
-        let canary = pcbc_verify::full::canary_reference(&k);
-        let rules = pcbc_verify::rules::compiled(&spec, &canary, &namer, pcbc_verify::rules::RulesFor::Project);
-        let dru = pcbc_verify::rules::text(&rules);
-        let owned = pcbc_verify::project::compiled(&spec.design, &spec.numbers, &namer);
-        let pro = match pcbc_verify::project::merge(&String::from_utf8_lossy(&p.pro.bytes), &owned) {
-            Ok((text, _)) => text,
-            Err(e) => {
-                facts.push(Fact::error("kicad.malformed", format!("{}: {e}", p.pro.name)));
-                break 'write;
-            }
-        };
-        let dru_name = format!("{}.kicad_dru", p.stem);
-        let limits = pcbc_verify::limits::markdown(&spec);
-        let files: [(&str, &[u8]); 3] =
-            [(dru_name.as_str(), dru.as_bytes()), (p.pro.name.as_str(), pro.as_bytes()), ("limits.md", limits.as_bytes())];
-        match pcbc_ext::record::replace_whole(&p.dir, "compile", &files) {
-            Ok(paths) => written = paths.iter().map(|p| p.display().to_string()).collect(),
-            Err(f) => facts.push(*f),
-        }
-    }
-    pcbc_check::sort_facts(&mut facts);
-    let errors = facts.iter().filter(|f| f.is_error()).count();
-    if json {
-        print_json(&serde_json::json!({ "ok": errors == 0, "written": written, "facts": facts }));
-    } else {
-        print_facts(&facts);
-        for w in &written {
-            println!("wrote {w}");
-        }
-    }
-    if errors == 0 {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
-    }
-}

@@ -1,6 +1,7 @@
-//! The commands on a KiCad project and its physics file (docs/rust-architecture.md §32.4, §32.5, §32.10): `spec init`
-//! writes the first physics file from the sheet, `spec record` rewrites its record, and `check` holds the project to
-//! it. Each takes the project (a directory holding one `.kicad_pro`, or the `.kicad_pro`); none needs a board. The
+//! The commands on a KiCad project and its physics file (docs/rust-architecture.md §32.4, §32.5, §32.9, §32.10): `spec
+//! init` writes the first physics file from the sheet, `spec record` rewrites its record, `check` holds the project to
+//! it, and `compile` derives its numbers and writes its rules. Each takes the project (a directory holding one
+//! `.kicad_pro`, or the `.kicad_pro`); only `compile --write-rules` reads a board (the canary's footprint). The
 //! physics file is `<stem>.physics.star` beside the project file unless `--physics` names another, and the part library
 //! is the `components/` beside the physics file. The circuit is KiCad's export of the sheets (`pcbc_ext::circuit`);
 //! one the export gives with an error is no circuit to accept, so neither `spec` command writes a record of it.
@@ -18,6 +19,9 @@ use std::process::ExitCode;
 const CHECK_SCHEMA: &str = "pcbc.check/2";
 /// The version of `pcbc spec init --json` and `pcbc spec record --json`.
 const SPEC_SCHEMA: &str = "pcbc.spec/1";
+/// The version of `pcbc compile <project> --json`'s shape: check's document (`pcbc.check/2`) plus `compiled`, and
+/// `written` with `--write-rules`.
+const COMPILE_SCHEMA: &str = "pcbc.compile/2";
 
 /// A project as a command reads it: its files, the physics file's path, and the facts the walk gave.
 struct Opened {
@@ -380,4 +384,118 @@ pub fn check(at: &Path, physics: Option<&Path>, json: bool) -> ExitCode {
     } else {
         ExitCode::from(1)
     }
+}
+
+/// The circuit's part of a project command's record (§32.8): the sheets read, the counts, the record's state, KiCad's
+/// version, and whether the project's cache gave it.
+fn circuit_json(project: &KicadProject, read: &pcbc_ext::circuit::Read, record: Option<pcbc_check::record::Status>) -> serde_json::Value {
+    serde_json::json!({
+        "sheets": project.sheet_files().map(|f| serde_json::json!({ "file": f.name, "sha": f.sha })).collect::<Vec<_>>(),
+        "parts": read.circuit.parts.len(),
+        "nets": read.circuit.nets.len(),
+        "record": record.map(pcbc_check::record::Status::word),
+        "kicad": read.circuit.kicad,
+        "cached": read.cached,
+    })
+}
+
+/// `pcbc compile <project>` (§32.9): the project checked against its physics file and compiled; with
+/// `--write-rules`, the Project-variant rules, the owned project keys and `limits.md` written into the project, the
+/// files they replace kept under `.pcbc/compile/prev/`.
+pub fn compile(at: &Path, physics: Option<&Path>, write_rules: bool, json: bool) -> ExitCode {
+    let opened = match open(at, physics) {
+        Ok(o) => o,
+        Err(facts) => return stopped(COMPILE_SCHEMA, "compile", facts, json),
+    };
+    let read = match circuit(&opened.project) {
+        Ok(r) => r,
+        Err(f) => {
+            let mut facts = opened.facts.clone();
+            facts.push(*f);
+            return stopped(COMPILE_SCHEMA, "compile", facts, json);
+        }
+    };
+    let spec = pcbc_verify::load(&read.circuit, &opened.physics);
+    let mut facts = spec.facts.clone();
+    facts.extend(opened.facts.iter().cloned());
+    let mut written: Vec<String> = Vec::new();
+    if write_rules {
+        match rules_into(&opened.project, &spec) {
+            Ok(paths) => written = paths,
+            Err(f) => facts.push(*f),
+        }
+    }
+    pcbc_check::sort_facts(&mut facts);
+    let count = |s: Severity| facts.iter().filter(|f| f.severity == s).count();
+    let errors = count(Severity::Error);
+    let project = &opened.project;
+    let mut reads: pcbc_model::ReadLog = project.reads();
+    reads.extend(spec.design.reads.iter().map(|(k, v)| (k.clone(), v.clone())));
+    let stamp = Stamp::new("compile", VERSION, BUILD, &reads, BTreeMap::new(), BTreeMap::new())
+        .with_tools(BTreeMap::from([("kicad-cli".to_string(), read.circuit.kicad.clone())]));
+    let record = pcbc_check::record::status(&spec.loaded, &spec.facts);
+    let d = &spec.design;
+    if json {
+        print_json(&serde_json::json!({
+            "schema": COMPILE_SCHEMA,
+            "ok": errors == 0,
+            "project": project.dir.display().to_string(),
+            "physics": opened.physics.display().to_string(),
+            "circuit": circuit_json(project, &read, record),
+            "summary": {
+                "entries": d.library.len(),
+                "instances": d.instances.len(),
+                "nets": d.nets.len(),
+                "requirements": d.spec.len(),
+                "errors": errors,
+                "warnings": count(Severity::Warning),
+                "notes": count(Severity::Note),
+            },
+            "facts": facts,
+            "verdicts": spec.verdicts,
+            "requirements": d.spec,
+            "registrations": spec.registrations,
+            "compiled": spec.compiled,
+            "written": written,
+            "stamp": stamp,
+        }));
+    } else {
+        print_facts(&facts);
+        print_verdicts(&spec.verdicts);
+        if let Some(c) = &spec.compiled {
+            crate::print_compiled(c);
+        }
+        for w in &written {
+            println!("wrote {w}");
+        }
+        println!(
+            "{}: {} error(s), {} warning(s), {} note(s); stamp {}",
+            if errors == 0 { "ok" } else { "failed" },
+            errors,
+            count(Severity::Warning),
+            count(Severity::Note),
+            &stamp.sha[..12]
+        );
+    }
+    exit(&facts)
+}
+
+/// The compiled rules written into the project: the Project-variant `.kicad_dru` whole, the owned `.kicad_pro` keys and
+/// `limits.md`. A physics file that does not load clean with its fab profile compiles no rules (`rules.no_profile`).
+fn rules_into(p: &KicadProject, spec: &pcbc_verify::Spec) -> Result<Vec<String>, Box<Fact>> {
+    if spec.design.stopped || spec.design.board.is_none() {
+        return Err(Box::new(Fact::error("rules.no_profile", "the physics file does not load clean with a Board() and its fab profile, so no rules are compiled for it")));
+    }
+    let board = p.board()?;
+    let k = pcbc_kicad::pcb::read(&board.text(), &board.name)?;
+    let canary = pcbc_verify::full::canary_reference(&k);
+    let dru = pcbc_verify::rules::text(&pcbc_verify::rules::compiled(spec, &canary, pcbc_verify::rules::RulesFor::Project));
+    let owned = pcbc_verify::project::compiled(&spec.design, &spec.numbers);
+    let pro = pcbc_verify::project::merge(&String::from_utf8_lossy(&p.pro.bytes), &owned)
+        .map_err(|e| Box::new(Fact::error("kicad.malformed", format!("{}: {e}", p.pro.name))))?
+        .0;
+    let dru_name = format!("{}.kicad_dru", p.stem);
+    let limits = pcbc_verify::limits::markdown(spec);
+    let files: [(&str, &[u8]); 3] = [(dru_name.as_str(), dru.as_bytes()), (p.pro.name.as_str(), pro.as_bytes()), ("limits.md", limits.as_bytes())];
+    pcbc_ext::record::replace_whole(&p.dir, "compile", &files).map(|paths| paths.iter().map(|w| w.display().to_string()).collect())
 }

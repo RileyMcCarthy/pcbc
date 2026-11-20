@@ -33,29 +33,34 @@ const C_MOD: &str = r#"(footprint "C" (property "LCSC Part" "C21")
   (pad "2" smd rect (at 0 -2) (size 1 1) (layers "F.Cu" "F.Mask")))"#;
 const C_PART: &str = r#"part = Component(name = "C", prefix = "C", device = "other", mpn = "C", manufacturer = "Acme", lcsc = "C21")"#;
 
-/// The circuit: C1 and C2 with A on N and B on GND, and the one Path, loaded, checked and compiled once.
+/// The circuit: C1 and C2 with A on N and B on GND, stated (`testkit`), and the physics file of the one Path, loaded,
+/// checked and compiled once.
 fn spec() -> &'static Spec {
     static SPEC: OnceLock<Spec> = OnceLock::new();
     SPEC.get_or_init(|| {
+        use pcbc_kicad::circuit::testkit::{Part, Sheet};
         static N: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!("pcbc-width-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
         let _ = std::fs::remove_dir_all(&dir);
-        let board = r#"load("@pcbc//fab/jlcpcb.star", "jlcpcb_2l_1oz")
-N = Power("N")
-GND = Ground("GND")
-C = part("parts/c")
-C("C1", A = N, B = GND)
-C("C2", A = N, B = GND)
-Board(fab = jlcpcb_2l_1oz)
-Rail("N", nominal = 5, tol_pct = 5, source = "t")
-Path("N", "C1.A", "C2.A", amps = 2, temp_rise_c = 10)
-"#;
-        for (name, text) in [("board.star", board), ("parts/c/part.star", C_PART), ("parts/c/c.kicad_sym", C_SYM), ("parts/c/c.kicad_mod", C_MOD)] {
+        for (name, text) in [("components/Acme/C/part.star", C_PART), ("components/Acme/C/c.kicad_sym", C_SYM), ("components/Acme/C/c.kicad_mod", C_MOD)] {
             let path: PathBuf = dir.join(name);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, text).unwrap();
         }
-        let s = full::load(&dir.join("board.star"));
+        let library = pcbc_lang::load_library(&dir);
+        let symbol = library.parts.iter().find(|p| p.name == "C").and_then(|p| p.symbol.clone()).expect("the part C");
+        let c = |r: &str| Part::new(r, &symbol).footprint("lib:C").mpn("C");
+        let circuit = Sheet::new().part(c("C1")).part(c("C2")).net("N", &["C1.1", "C2.1"]).net("GND", &["C1.2", "C2.2"]).build();
+        let physics = r#"load("@pcbc//fab/jlcpcb.star", "jlcpcb_2l_1oz")
+Board(fab = jlcpcb_2l_1oz)
+Ground("GND")
+Rail("N", nominal = 5, tol_pct = 5, source = "t")
+Path("N", "C1.A", "C2.A", amps = 2, temp_rise_c = 10)
+"#;
+        let record = pcbc_check::record::text(&pcbc_check::record::of(&circuit));
+        std::fs::write(dir.join("board.physics.star"), format!("{physics}\n{record}")).unwrap();
+        let s = full::load(&circuit, &dir.join("board.physics.star"));
+        let _ = std::fs::remove_dir_all(&dir);
         assert!(!s.design.stopped && s.compiled.is_some(), "{:#?}", s.facts);
         s
     })

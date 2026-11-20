@@ -84,65 +84,6 @@ fn a_command_not_yet_ported_says_which_step_brings_it() {
     assert!(doc["facts"][0]["message"].as_str().unwrap().contains("step 7"));
 }
 
-/// A corpus project copied where the commands may write.
-fn project_copy(board: &str, arm: &str) -> std::path::PathBuf {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../tests/corpus/h2h-2026-11/{board}/{arm}"));
-    let dir = std::env::temp_dir().join(format!("pcbc-cli-{board}-{arm}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    for e in ["kicad_pro", "kicad_pcb", "kicad_sch", "kicad_dru"] {
-        let f = src.join(format!("{board}.{e}"));
-        if f.exists() {
-            std::fs::copy(&f, dir.join(format!("{board}.{e}"))).unwrap();
-        }
-    }
-    dir
-}
-
-/// `pcbc compile --write-rules <project>` writes the Project-variant rules (the canary first), the owned project
-/// keys and `limits.md` (its banner, every requirement with its numbers), keeping the files it replaced; a fast verify of the project then finds no drift, and writes its record into
-/// the project under the lock.
-#[test]
-fn write_rules_leaves_no_drift() {
-    let dir = project_copy("buck", "kicad-r2");
-    let spec = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/buck/buck.star");
-    let before = run(&["verify", spec.to_str().unwrap(), "--project", dir.to_str().unwrap(), "--fast", "--json"]).1;
-    let before: serde_json::Value = serde_json::from_str(&before).unwrap();
-    let drift = |d: &serde_json::Value| {
-        d["facts"].as_array().unwrap().iter().filter(|f| matches!(f["code"].as_str(), Some("arbiter.rules_differ") | Some("arbiter.setting_differs"))).count()
-    };
-    assert!(drift(&before) > 0);
-    // The example's spec has error facts of its own (an unstated rise), so the exit code is 1; the rules are written.
-    let (_, out) = run(&["compile", spec.to_str().unwrap(), "--write-rules", dir.to_str().unwrap(), "--json"]);
-    let out: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(out["written"].as_array().unwrap().len(), 3, "{out:#}");
-    let limits = std::fs::read_to_string(dir.join("limits.md")).unwrap();
-    assert!(limits.starts_with("<!-- BUILD OUTPUT") && limits.contains("| NetReq(SW) |") && limits.contains("span_mm = 6 mm"), "{limits}");
-    let dru = std::fs::read_to_string(dir.join("buck.kicad_dru")).unwrap();
-    assert!(dru[dru.find("(rule ").unwrap()..].starts_with("(rule \"pcbc_canary\""));
-    assert!(dir.join(".pcbc/compile/prev/buck.kicad_dru").exists() && dir.join(".pcbc/compile/prev/buck.kicad_pro").exists());
-    let (code, after) = run(&["verify", spec.to_str().unwrap(), "--project", dir.to_str().unwrap(), "--fast", "--json"]);
-    let after: serde_json::Value = serde_json::from_str(&after).unwrap();
-    assert_eq!(drift(&after), 0, "{:#?}", after["facts"]);
-    assert_eq!(code, if after["ok"] == true { 0 } else { 1 });
-    let record: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join(".pcbc/verify/fast.json")).unwrap()).unwrap();
-    assert_eq!(record["schema"], "pcbc.verify/1");
-    assert_eq!(record["stamp"], after["stamp"]);
-    let lens = std::fs::read_to_string(dir.join(".pcbc/verify/board.lines")).unwrap();
-    assert!(lens.starts_with("# board.lines - the review lens of buck.kicad_pcb") && lens.lines().any(|l| l.starts_with("Footprint(\"U1\"")), "{lens}");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// A project that is not there is `project.missing`, and the run is not ok.
-#[test]
-fn verify_without_a_project_is_a_fact() {
-    let spec = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/buck/buck.star");
-    let (code, out) = run(&["verify", spec.to_str().unwrap(), "--project", "/nonexistent/x.kicad_pro", "--fast", "--json"]);
-    assert_eq!(code, 1);
-    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert!(doc["facts"].as_array().unwrap().iter().any(|f| f["code"] == "project.missing"));
-}
-
 #[test]
 fn check_is_deterministic() {
     let (_, a) = check("node/node.star");

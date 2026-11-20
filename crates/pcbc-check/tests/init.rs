@@ -479,11 +479,11 @@ fn init_states_no_kicad_made_name() {
 /// no drift; the h2h circuit's drift from it is the record's change (R_EN_BOT, R_EN).
 #[test]
 fn record_rewrites_only_its_statement() {
-    let fixtures = root().join("tests/fixtures/physics/h2h-2026-11");
+    let fixtures = root().join("tests/corpus/h2h-2026-11");
     let gate = std::fs::read_to_string(fixtures.join("buck.gate-h2h.physics.star")).unwrap();
     let original = format!("# owner's note, kept\n{gate}\n# a tail comment\nNet(\"X\", kind = \"signal\")  # not the record\n");
     let dir = Dir::new(&[
-        ("tests/fixtures/physics/h2h-2026-11/buck_reqs.star", &std::fs::read_to_string(fixtures.join("buck_reqs.star")).unwrap()),
+        ("tests/corpus/h2h-2026-11/buck_reqs.star", &std::fs::read_to_string(fixtures.join("buck_reqs.star")).unwrap()),
         ("tests/corpus/h2h-2026-11/h2h_2026_11.star", &std::fs::read_to_string(root().join("tests/corpus/h2h-2026-11/h2h_2026_11.star")).unwrap()),
     ]);
     let given = recorded("corpus/given-buck.net");
@@ -499,7 +499,7 @@ fn record_rewrites_only_its_statement() {
     assert_eq!(&rewritten[start..start + body.len()], body, "the record");
     assert_eq!(rewritten.as_bytes()[start + body.len()..], original.as_bytes()[end..], "after the record");
     assert_ne!(rewritten, original);
-    let p = dir.physics("tests/fixtures/physics/h2h-2026-11/buck.physics.star", &rewritten);
+    let p = dir.physics("tests/corpus/h2h-2026-11/buck.physics.star", &rewritten);
     assert!(!p.stopped, "{:#?}", p.facts);
     let mut want = pcbc_check::record::of(&given);
     want.at = p.record.as_ref().and_then(|r| r.at.clone());

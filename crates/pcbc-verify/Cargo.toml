@@ -18,5 +18,8 @@ pcbc-place.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+pcbc-kicad = { workspace = true, features = ["testkit"] }
+
 [lints]
 workspace = true

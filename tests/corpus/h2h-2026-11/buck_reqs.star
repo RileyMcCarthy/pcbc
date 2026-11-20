@@ -3,7 +3,7 @@
 # required value the SPEC does not give is GAP. The gate's statements are this function with gate = True: its rise,
 # its hot-loop budget, the voltages SPEC-buck leaves unwritten, and TI's layout rule under the converter (§25.14.1,
 # §25.16). The circuit is the sheet's; each top file records the circuit it is accepted against.
-load("../../../corpus/h2h-2026-11/h2h_2026_11.star", "h2h_2026_11")
+load("h2h_2026_11.star", "h2h_2026_11")
 
 _S = "SPEC-buck "
 _RISE = "temp_rise_c: owner preference for the gate (docs/rust-architecture.md §25.20 question 4): a 10 °C rise over ambient"

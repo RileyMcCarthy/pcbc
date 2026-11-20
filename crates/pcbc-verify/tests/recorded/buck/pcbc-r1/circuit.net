@@ -1,8 +1,8 @@
 (export
 	(version "E")
 	(design
-		(source "/private/var/folders/l7/683xwn4n203_0vjfbqtwqb180000gn/T/pcbc-verify-32702-38-1795179044135452000/buck.kicad_sch")
-		(date "2026-11-20T04:50:44")
+		(source "/private/var/folders/l7/683xwn4n203_0vjfbqtwqb180000gn/T/pcbc-circuit-42895-46-1795182700218026000/buck.kicad_sch")
+		(date "2026-11-20T05:51:40")
 		(tool "Eeschema 10.99.0-6353-g0ef63a79e8")
 		(sheet
 			(number "1")
@@ -905,7 +905,7 @@
 		(net
 			(code "5")
 			(name "5V")
-			(class "pcbc:5V")
+			(class "Default")
 			(node
 				(ref "C_OUT1")
 				(pin "1")

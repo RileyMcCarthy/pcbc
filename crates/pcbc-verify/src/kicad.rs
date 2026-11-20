@@ -66,7 +66,7 @@ impl Finding {
         Ok(Finding { kind, severity, description, items })
     }
 
-    fn words(&self) -> String {
+    pub fn words(&self) -> String {
         let items: Vec<String> = self
             .items
             .iter()
@@ -98,6 +98,8 @@ pub struct Counts {
 /// The DRC report read back: the canary, the violations at the compiled severity, parity, unconnected items.
 pub struct Drc {
     pub facts: Vec<Fact>,
+    /// KiCad's schematic parity findings, which fast parity is held to (`crate::parity::differs`).
+    pub parity: Vec<Finding>,
     pub counts: Counts,
     /// The nets (KiCad's names) a clearance or short names: what the clearance verdicts read.
     pub clearance_nets: BTreeSet<String>,
@@ -203,15 +205,18 @@ pub fn drc(bytes: &[u8], file: &str) -> Result<Drc, Box<Fact>> {
         };
         facts.push(f.items(v.uuids()));
     }
-    for p in read("schematic_parity")? {
+    let parity = read("schematic_parity")?;
+    for p in &parity {
         *counts.sch_pcb.entry(p.kind.clone()).or_default() += 1;
-        facts.push(Fact::error("verify.sch_pcb", format!("KiCad schematic parity {}", p.words())).items(p.uuids()));
+        let m = format!("KiCad schematic parity {}", p.words());
+        let f = if p.severity == "error" { Fact::error("verify.sch_pcb", m) } else { Fact::warning("verify.sch_pcb", m) };
+        facts.push(f.items(p.uuids()));
     }
     for u in read("unconnected_items")? {
         counts.unconnected += 1;
         facts.push(Fact::error("verify.unconnected", format!("KiCad {}", u.words())).items(u.uuids()));
     }
-    Ok(Drc { facts, counts: counts.clone(), clearance_nets, clearances, judged: counts.canary })
+    Ok(Drc { facts, parity, counts: counts.clone(), clearance_nets, clearances, judged: counts.canary })
 }
 
 /// The ERC report as facts, at KiCad's severity.

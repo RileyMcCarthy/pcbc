@@ -99,9 +99,8 @@ pub fn judge(design: &Design, verdicts: &[Verdict], j: &Judge, k: &KicadBoard, k
                     reference: reference.as_deref(),
                 };
                 let m = pairs.entry(v.req.clone()).or_insert_with(|| {
-                    let namer = crate::full::kicad_namer(k);
-                    let reference = crate::pair::reference_nets(design, stated.reference, &namer);
-                    let m = crate::pair::measure(design, j, &namer(p), &namer(n), &reference, stated.tol.map(|t| t / 100.0));
+                    let reference = crate::pair::reference_nets(design, stated.reference);
+                    let m = crate::pair::measure(design, j, p, n, &reference, stated.tol.map(|t| t / 100.0));
                     if !m.unmeasured.is_empty() {
                         facts.push(
                             Fact::error(
@@ -136,18 +135,12 @@ fn judged(v: &Verdict, status: Status, checker: &str, evidence: Vec<Measure>, re
     Verdict { status, stage: Stage::Verify, checker: Some(checker.into()), evidence, reason, ..v.clone() }
 }
 
-/// The board's name of a spec net: itself, or KiCad's root-sheet `/NAME`.
-fn board_net(k: &KicadBoard, net: &str) -> String {
-    crate::full::kicad_namer(k)(net)
-}
-
 /// V3: the farthest two pad centres of the net.
 fn span(v: &Verdict, net: &str, limit: f64, j: &Judge, k: &KicadBoard) -> Verdict {
-    let name = board_net(k, net);
     let pads: Vec<(String, (Nm, Nm))> = k
         .footprints
         .iter()
-        .flat_map(|f| f.pads.iter().filter(|p| p.net.as_deref() == Some(name.as_str())).map(move |p| (format!("{}.{}", f.reference, p.geom.number), p.board_at)))
+        .flat_map(|f| f.pads.iter().filter(|p| p.net.as_deref() == Some(net)).map(move |p| (format!("{}.{}", f.reference, p.geom.number), p.board_at)))
         .collect();
     let pts: Vec<(Nm, Nm)> = pads.iter().map(|p| p.1).collect();
     let Some(f) = pcbc_geom::span::farthest(&pts) else {
@@ -157,7 +150,7 @@ fn span(v: &Verdict, net: &str, limit: f64, j: &Judge, k: &KicadBoard) -> Verdic
     let (a, b) = (&pads[f.a].0, &pads[f.b].0);
     // The pad centres are whole nanometres and the limit is one, so the comparison is exact and never undecided.
     let mut evidence = vec![Measure::new(format!("the farthest two pad centres of {net}: {a} and {b}"), Some(q_mm(d)), Some(q_mm(limit))).within(d, d).keeps(Keep::AtMost).on([a.clone(), b.clone()])];
-    evidence.extend(extent(j, &name));
+    evidence.extend(extent(j, net));
     let status = if f.within((limit * 1e6).round() as Nm) { Status::Pass } else { Status::Fail };
     let reason = format!("{net}'s pads {a} and {b} are {d:.3} mm apart, centre to centre; {net}'s span is {limit} mm");
     judged(v, status, SPAN, evidence, reason)
@@ -241,13 +234,12 @@ const UNDER: &str = "pcbc_geom::clip: centre lines, vias and fills inside the re
 /// V9: what runs under a part.
 #[allow(clippy::too_many_arguments)]
 fn under(v: &Verdict, design: &Design, j: &Judge, k: &KicadBoard, loops: &crate::loops::Loops<'_>, reference: &str, body: &ReqBody, fill: &Fill, facts: &mut Vec<Fact>) -> Verdict {
-    let namer = crate::full::kicad_namer(k);
     if let ReqBody::Under { body: Some(b), .. } = body {
         if let Some(words) = crate::under::body_check(design, reference, b) {
             facts.push(Fact::warning("under.body_check", format!("{}: {words}", v.req)).req(&v.req));
         }
     }
-    let m = crate::under::measure(design, j, k, loops, reference, body, &namer);
+    let m = crate::under::measure(design, j, k, loops, reference, body);
     let checker = format!("{UNDER}; fills {}", fill.words());
     if !m.missing.is_empty() {
         return judged(v, Status::NotChecked, &checker, vec![], m.missing.join("; "));

@@ -435,11 +435,11 @@ pub fn call(s: &Section, band: (f64, f64), req: &str, place: &str) -> (pcbc_mode
     (status, fact, said)
 }
 
-/// The board's reference nets of a Pair: its `reference=`, else the spec's grounds, in the board's spelling.
-pub fn reference_nets(design: &Design, reference: Option<&str>, namer: &dyn Fn(&str) -> String) -> Vec<String> {
+/// The reference nets of a Pair: its `reference=`, else the design's grounds.
+pub fn reference_nets(design: &Design, reference: Option<&str>) -> Vec<String> {
     match reference {
-        Some(r) => vec![namer(r)],
-        None => design.nets.iter().filter(|n| n.kind == NetKind::Ground).map(|n| namer(&n.name)).collect(),
+        Some(r) => vec![r.to_string()],
+        None => design.nets.iter().filter(|n| n.kind == NetKind::Ground).map(|n| n.name.clone()).collect(),
     }
 }
 

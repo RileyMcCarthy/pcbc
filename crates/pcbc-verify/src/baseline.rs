@@ -2,12 +2,17 @@
 //!
 //! - **A revision:** its tree (`Git::archive`) verified in the same mode by this same binary, in process, so a
 //!   difference is the design's, never the tool's.
-//! - **A file:** a prior `fast.json` or `full.json`; another pcbc build or KiCad version is `baseline.other_build`.
+//! - **A file:** a prior `fast.json` or `full.json` of this record's shape (`pcbc.verify/2`); another pcbc build or
+//!   KiCad version is `baseline.other_build`.
 //! - Either way the gate fails closed: `baseline.unavailable` when the baseline cannot be compared
-//!   (`crate::Verified::fails`).
+//!   (`crate::Verified::fails`): a revision with no physics file, a record of another shape, or a physics file that
+//!   does not load, at the baseline or now.
 //!
-//! Verdicts are keyed by (requirement id, property), and requirement ids are subject keys, so editing board.star
-//! elsewhere moves nothing. `baseline.regression` (an error) is: pass to fail; anything checked to not checked; fail to
+//! Verdicts are keyed by (requirement id, property), and requirement ids are subject keys, so editing the physics file
+//! elsewhere moves nothing. An id maps through a net the sheet renamed (the baseline's net gone, and a net of exactly
+//! its pins now named otherwise), so renaming a labelled net removes no requirement. A requirement the baseline judged
+//! that is gone now is `baseline.regression` when its subject (a net, a pin or a part) is gone from the sheet with it,
+//! else `baseline.requirement_removed` (a warning). `baseline.regression` (an error) is: pass to fail; anything checked to not checked; fail to
 //! fail where a measure moved further past its limit on the side it keeps (`Measure::worse`; the record is
 //! deterministic, so equal values are no change); and a new error fact, keyed by (code, subject, the uuids of the board
 //! items it stands on with their layers, else its items sorted with coordinates stripped), counted, so a fact that only
@@ -16,11 +21,131 @@
 //! as a new requirement that fails is: the baseline never judged it.
 
 use crate::full::{Baseline, Judged, Options};
+use pcbc_kicad::circuit::Circuit;
 use pcbc_model::num::Quantity;
-use pcbc_model::{Fact, Measure, Status, Verdict};
+use pcbc_model::{Fact, Measure, PadRef, Requirement, Status, Subject, Verdict};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+
+/// The sheet as the baseline reads it: each net's pins (`REF.NUMBER`), and each part's pin numbers and names.
+#[derive(Clone, Debug, Default)]
+pub struct Sheet {
+    pub nets: BTreeMap<String, BTreeSet<String>>,
+    pub pins: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Sheet {
+    pub fn of(c: &Circuit) -> Sheet {
+        let nets = c.nets.iter().map(|n| (n.name.clone(), n.pins.iter().map(|(r, p)| format!("{r}.{p}")).collect())).collect();
+        let pins = c
+            .parts
+            .values()
+            .map(|p| (p.reference.clone(), p.symbol.iter().flat_map(|(number, pin)| [number.clone(), pin.name.clone()]).filter(|s| !s.is_empty()).collect()))
+            .collect();
+        Sheet { nets, pins }
+    }
+
+    /// The names of a subject not on this sheet: its nets, its parts, its pins.
+    fn missing(&self, s: &Subject) -> Vec<String> {
+        let (nets, pads, parts) = names(s);
+        let mut out: Vec<String> = nets.into_iter().filter(|n| !self.nets.contains_key(n)).collect();
+        out.extend(parts.into_iter().filter(|r| !self.pins.contains_key(r)));
+        out.extend(pads.into_iter().filter(|p| self.pins.get(&p.part).is_none_or(|ps| !ps.contains(&p.pin))).map(|p| p.to_string()));
+        out
+    }
+}
+
+/// The nets, pins and parts a subject names.
+fn names(s: &Subject) -> (Vec<String>, Vec<PadRef>, Vec<String>) {
+    match s {
+        Subject::Net { net } | Subject::Rail { net } => (vec![net.clone()], vec![], vec![]),
+        Subject::Path { net, stations } => (vec![net.clone()], stations.clone(), vec![]),
+        Subject::Pair { p, n } => (vec![p.clone(), n.clone()], vec![], vec![]),
+        Subject::Bus { nets } => (nets.clone(), vec![], vec![]),
+        Subject::Loop { pads } => (vec![], pads.clone(), vec![]),
+        Subject::Pad { pad } => (vec![], vec![pad.clone()], vec![]),
+        Subject::NetToNet { victim, aggressor } => (vec![victim.clone(), aggressor.clone()], vec![], vec![]),
+        Subject::Domains { a, b } => (a.iter().chain(b).cloned().collect(), vec![], vec![]),
+        Subject::Grounds { a, b } => (vec![a.clone(), b.clone()], vec![], vec![]),
+        Subject::Part { reference } => (vec![], vec![], vec![reference.clone()]),
+        Subject::Board | Subject::Library { .. } | Subject::File { .. } | Subject::Spec { .. } => (vec![], vec![], vec![]),
+    }
+}
+
+/// The subject with each net renamed by `map`.
+fn renamed(s: &Subject, map: &BTreeMap<String, String>) -> Subject {
+    let r = |n: &String| map.get(n).cloned().unwrap_or_else(|| n.clone());
+    match s {
+        Subject::Net { net } => Subject::Net { net: r(net) },
+        Subject::Rail { net } => Subject::Rail { net: r(net) },
+        Subject::Path { net, stations } => Subject::Path { net: r(net), stations: stations.clone() },
+        Subject::Pair { p, n } => Subject::Pair { p: r(p), n: r(n) },
+        Subject::Bus { nets } => Subject::Bus { nets: nets.iter().map(r).collect() },
+        Subject::NetToNet { victim, aggressor } => Subject::NetToNet { victim: r(victim), aggressor: r(aggressor) },
+        Subject::Domains { a, b } => Subject::Domains { a: a.iter().map(r).collect(), b: b.iter().map(r).collect() },
+        Subject::Grounds { a, b } => Subject::Grounds { a: r(a), b: r(b) },
+        other => other.clone(),
+    }
+}
+
+/// Each requirement as the record carries it for a later baseline: its id, its subject, and the pins of each net the
+/// subject names, on the circuit it was judged on.
+pub fn requirements(spec: &[Requirement], circuit: Option<&Sheet>) -> Value {
+    let rows: Vec<Value> = spec
+        .iter()
+        .flat_map(|r| r.ids().map(move |id| (id, r)))
+        .map(|(id, r)| {
+            let nets: BTreeMap<String, Vec<String>> =
+                names(&r.subject).0.into_iter().map(|n| (n.clone(), circuit.and_then(|c| c.nets.get(&n)).map(|p| p.iter().cloned().collect()).unwrap_or_default())).collect();
+            json!({ "id": id, "subject": r.subject, "nets": nets })
+        })
+        .collect();
+    Value::Array(rows)
+}
+
+/// This run, as the baseline is compared with it.
+pub struct Now<'a> {
+    pub verdicts: &'a [Verdict],
+    pub facts: &'a [Fact],
+    pub tools: &'a BTreeMap<String, String>,
+    /// The sheet judged, when the physics file loaded on a circuit (None: it did not, and nothing is compared).
+    pub sheet: Option<&'a Sheet>,
+}
+
+/// The baseline, as read: its verdicts, its facts and its requirements.
+struct Then {
+    verdicts: Vec<Verdict>,
+    facts: Vec<Fact>,
+    requirements: Vec<Row>,
+}
+
+/// One requirement of the baseline's record.
+#[derive(serde::Deserialize)]
+struct Row {
+    id: String,
+    subject: Subject,
+    nets: BTreeMap<String, Vec<String>>,
+}
+
+/// Whether a record's physics file loaded on a circuit: its circuit was read and its record compared.
+fn loaded(doc: &Value) -> bool {
+    !doc["circuit"].is_null() && !doc["circuit"]["record"].is_null()
+}
+
+/// The baseline of a record, or why it cannot be compared.
+fn then_of(doc: &Value) -> Result<Then, String> {
+    if doc["schema"] != crate::record::SCHEMA {
+        return Err(format!("is a record of schema {}, not this build's {}", doc["schema"], crate::record::SCHEMA));
+    }
+    if !loaded(doc) {
+        return Err("judged no physics: its circuit or its physics file did not load".to_string());
+    }
+    let verdicts = serde_json::from_value(doc["verdicts"].clone()).map_err(|e| format!("holds verdicts pcbc does not read ({e})"))?;
+    let facts = serde_json::from_value(doc["facts"].clone()).map_err(|e| format!("holds facts pcbc does not read ({e})"))?;
+    let requirements = serde_json::from_value(doc["requirements"].clone()).map_err(|e| format!("holds requirements pcbc does not read ({e})"))?;
+    Ok(Then { verdicts, facts, requirements })
+}
 
 /// The record's `baseline` when nothing was compared: its shape, every field but `against` null.
 fn not_compared(b: &Baseline) -> Value {
@@ -40,23 +165,22 @@ fn inside(root: &Path, path: &Path) -> Result<PathBuf, String> {
     full.strip_prefix(root).map(Path::to_path_buf).map_err(|_| format!("{} is outside the repository {}", full.display(), root.display()))
 }
 
-/// Compare this run (its verdicts, facts and the tools it ran) with the baseline: the baseline facts, and the
-/// record's `baseline` part.
-#[allow(clippy::too_many_arguments)]
-pub fn against(
-    b: &Baseline,
-    board: &Path,
-    project: &Path,
-    judged: &Judged<'_>,
-    opts: &Options,
-    verdicts: &[Verdict],
-    facts: &[Fact],
-    tools: &BTreeMap<String, String>,
-) -> (Vec<Fact>, Value) {
+/// Compare this run with the baseline: the baseline facts, and the record's `baseline` part.
+pub fn against(b: &Baseline, project: &Path, physics: Option<&Path>, judged: &Judged<'_>, opts: &Options, now: &Now<'_>) -> (Vec<Fact>, Value) {
+    let Some(sheet) = now.sheet else {
+        return unavailable(b, "this run judged no physics: its circuit or its physics file did not load".to_string());
+    };
     match b {
         Baseline::Rev(rev) => {
-            let dir = board.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-            let git = match pcbc_ext::git::Git::of(dir) {
+            // The repository is the physics file's when one is named, else the project's: a project outside it is
+            // no revision of the physics.
+            let parent = |p: &Path| p.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf();
+            let dir = match physics {
+                Some(f) => parent(f),
+                None if project.is_dir() => project.to_path_buf(),
+                None => parent(project),
+            };
+            let git = match pcbc_ext::git::Git::of(&dir) {
                 Ok(g) => g,
                 Err(f) => return (vec![*f], not_compared(b)),
             };
@@ -64,9 +188,13 @@ pub fn against(
                 Ok(r) => r,
                 Err(e) => return unavailable(b, format!("the repository {} cannot be resolved ({e})", git.repo.display())),
             };
-            let (rel_board, rel_project) = match (inside(&root, board), inside(&root, project)) {
-                (Ok(x), Ok(y)) => (x, y),
-                (Err(e), _) | (_, Err(e)) => return unavailable(b, e),
+            let rel_project = match inside(&root, project) {
+                Ok(x) => x,
+                Err(e) => return unavailable(b, e),
+            };
+            let rel_physics = match physics.map(|f| inside(&root, f)).transpose() {
+                Ok(x) => x,
+                Err(e) => return unavailable(b, e),
             };
             let commit = match git.commit(rev) {
                 Ok(c) => c,
@@ -76,9 +204,22 @@ pub fn against(
                 Ok(w) => w,
                 Err(f) => return (vec![*f], not_compared(b)),
             };
-            let then_opts = Options { keep_run: None, version: opts.version.clone(), build: opts.build.clone(), baseline: None };
-            let then = crate::full::verify(&ws.path().join(&rel_board), &ws.path().join(&rel_project), judged.clone(), &then_opts);
-            let found = compare(&then.verdicts, &then.facts, verdicts, facts);
+            let then_project = ws.path().join(&rel_project);
+            let then_physics = rel_physics.map(|f| ws.path().join(f));
+            if let Ok((p, _)) = pcbc_ext::project::read(&then_project) {
+                let file = crate::full::physics_of(&p, then_physics.as_deref());
+                if !file.is_file() {
+                    let shown = file.strip_prefix(ws.path()).unwrap_or(&file).display().to_string();
+                    return unavailable(b, format!("holds no physics file {shown} at {commit}"));
+                }
+            }
+            let then_opts = Options { keep_run: None, baseline: None, ..opts.clone() };
+            let then = crate::full::verify(&then_project, then_physics.as_deref(), judged.clone(), &then_opts);
+            let t = match then_of(&then.doc) {
+                Ok(t) => t,
+                Err(why) => return unavailable(b, format!("at {commit} {why}")),
+            };
+            let found = regressions(&t, now, sheet);
             let record = json!({
                 "against": b.words(), "available": true, "commit": commit, "mode": then.mode.word(), "stamp": then.stamp.sha,
                 "ok": then.ok, "summary": then.doc["summary"],
@@ -94,20 +235,13 @@ pub fn against(
                 Ok(d) => d,
                 Err(e) => return unavailable(b, format!("is not JSON ({e})")),
             };
-            if doc["schema"] != crate::record::SCHEMA {
-                return unavailable(b, format!("is not a {} record (its schema is {})", crate::record::SCHEMA, doc["schema"]));
-            }
-            let then_v: Vec<Verdict> = match serde_json::from_value(doc["verdicts"].clone()) {
-                Ok(v) => v,
-                Err(e) => return unavailable(b, format!("holds verdicts pcbc does not read ({e})")),
-            };
-            let then_f: Vec<Fact> = match serde_json::from_value(doc["facts"].clone()) {
-                Ok(v) => v,
-                Err(e) => return unavailable(b, format!("holds facts pcbc does not read ({e})")),
+            let t = match then_of(&doc) {
+                Ok(t) => t,
+                Err(why) => return unavailable(b, why),
             };
             let mut found = Vec::new();
             let stamp = &doc["stamp"];
-            let mine = json!({ "pcbc_version": opts.version, "build": opts.build, "tools": tools });
+            let mine = json!({ "pcbc_version": opts.version, "build": opts.build, "tools": now.tools });
             for key in ["pcbc_version", "build", "tools"] {
                 let (then, now) = (&stamp[key], &mine[key]);
                 if then != now {
@@ -120,7 +254,7 @@ pub fn against(
                     );
                 }
             }
-            found.extend(compare(&then_v, &then_f, verdicts, facts));
+            found.extend(regressions(&t, now, sheet));
             let record = json!({
                 "against": b.words(), "available": true, "commit": Value::Null, "mode": doc["mode"], "stamp": stamp["sha"],
                 "ok": doc["ok"], "summary": doc["summary"],
@@ -207,7 +341,71 @@ fn unit_of(v: &Verdict, name: &str) -> Option<Quantity> {
     v.evidence.iter().find(|m| m.name == name).and_then(|m| m.measured)
 }
 
-/// The baseline facts of `now` against `then`.
+/// The nets of the baseline's requirements the sheet renamed: each gone from it, whose exact pins a net of another
+/// name holds now.
+fn renames(then: &[Row], sheet: &Sheet) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for (net, pins) in then.iter().flat_map(|r| r.nets.iter()) {
+        if sheet.nets.contains_key(net) || pins.is_empty() {
+            continue;
+        }
+        let pins: BTreeSet<&String> = pins.iter().collect();
+        if let Some((now, _)) = sheet.nets.iter().find(|(_, p)| p.iter().collect::<BTreeSet<_>>() == pins) {
+            out.insert(net.clone(), now.clone());
+        }
+    }
+    out
+}
+
+/// A baseline requirement id mapped through the renames: its statement over its subject renamed, its `#n` kept.
+fn mapped(id: &str, subject: &Subject, map: &BTreeMap<String, String>) -> String {
+    let (head, n) = match id.rsplit_once('#') {
+        Some((h, n)) if n.chars().all(|c| c.is_ascii_digit()) => (h, Some(n)),
+        _ => (id, None),
+    };
+    let statement = head.split('(').next().unwrap_or(head);
+    let new = renamed(subject, map).key();
+    match n {
+        Some(n) => format!("{statement}({new})#{n}"),
+        None => format!("{statement}({new})"),
+    }
+}
+
+/// The baseline facts of this run against a baseline record (`pcbc.verify/2`), or why it cannot be compared: a record
+/// of another shape, or one whose physics file did not load.
+pub fn against_record(doc: &Value, now: &Now<'_>) -> Result<Vec<Fact>, String> {
+    let sheet = now.sheet.ok_or("this run judged no physics: its circuit or its physics file did not load")?;
+    Ok(regressions(&then_of(doc)?, now, sheet))
+}
+
+/// The baseline facts of this run against the baseline.
+fn regressions(t: &Then, now: &Now<'_>, sheet: &Sheet) -> Vec<Fact> {
+    let map = renames(&t.requirements, sheet);
+    let ids: BTreeMap<&str, (String, &Subject)> = t.requirements.iter().map(|r| (r.id.as_str(), (mapped(&r.id, &r.subject, &map), &r.subject))).collect();
+    let then: Vec<Verdict> =
+        t.verdicts.iter().map(|v| Verdict { req: ids.get(v.req.as_str()).map_or_else(|| v.req.clone(), |(m, _)| m.clone()), ..v.clone() }).collect();
+    let mut out = compare(&then, &t.facts, now.verdicts, now.facts);
+    // A requirement gone with its subject.
+    let now_reqs: BTreeSet<&str> = now.verdicts.iter().map(|v| v.req.as_str()).collect();
+    for v in t.verdicts.iter().filter(|v| ids.get(v.req.as_str()).is_some_and(|(m, _)| !now_reqs.contains(m.as_str()))) {
+        let (m, subject) = &ids[v.req.as_str()];
+        let gone = sheet.missing(&renamed(subject, &map));
+        if gone.is_empty() || out.iter().any(|f| f.code == "baseline.regression" && f.items.first() == Some(m)) {
+            continue;
+        }
+        out.retain(|f| !(f.code == "baseline.requirement_removed" && f.items.first() == Some(m)));
+        out.push(
+            Fact::error(
+                "baseline.regression",
+                format!("{m} is judged at the baseline and is gone now with its subject: {} not on the sheet", gone.join(", ")),
+            )
+            .items([m.clone()]),
+        );
+    }
+    out
+}
+
+/// The verdicts and the error facts of `now` against `then`, their requirement ids already one key.
 pub fn compare(then: &[Verdict], then_facts: &[Fact], now: &[Verdict], now_facts: &[Fact]) -> Vec<Fact> {
     let mut out = Vec::new();
     let by = |vs: &[Verdict]| -> BTreeMap<(String, String), Verdict> {
@@ -231,8 +429,9 @@ pub fn compare(then: &[Verdict], then_facts: &[Fact], now: &[Verdict], now_facts
                     let mut f = regression(
                         v,
                         format!(
-                            "fails at both, and further now: {}",
-                            worse.iter().map(|(n, a, b)| format!("{n} {a} then, {b} now")).collect::<Vec<_>>().join("; ")
+                            "fails at both, and further now: {}; now: {}",
+                            worse.iter().map(|(n, a, b)| format!("{n} {b} now ({a} at the baseline)")).collect::<Vec<_>>().join("; "),
+                            v.reason
                         ),
                     );
                     let (name, a, b) = &worse[0];
@@ -245,7 +444,7 @@ pub fn compare(then: &[Verdict], then_facts: &[Fact], now: &[Verdict], now_facts
                         v,
                         format!(
                             "fails at both, and nearer its limit now: {}",
-                            better.iter().map(|(n, a, b)| format!("{n} {a} then, {b} now")).collect::<Vec<_>>().join("; ")
+                            better.iter().map(|(n, a, b)| format!("{n} {b} now ({a} at the baseline)")).collect::<Vec<_>>().join("; ")
                         ),
                     ));
                 }

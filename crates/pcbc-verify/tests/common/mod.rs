@@ -3,9 +3,10 @@
 #![allow(dead_code)]
 
 use pcbc_ext::Workspace;
+use pcbc_kicad::circuit::Circuit;
 use pcbc_kicad::project::Project;
 use pcbc_kicad::KicadBoard;
-use pcbc_verify::{Arbiter, Judged, Kicad, Options, Recorded, Recording, Verified};
+use pcbc_verify::{Arbiter, Judged, Kicad, Options, Recorded, Recording, Spec, Verified};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -16,9 +17,29 @@ pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The spec the corpus is judged against: the example that states the board's SPEC Paths (as `pcbc-judge/tests/h2h.rs`).
-pub fn spec(board: &str) -> PathBuf {
-    root().join(format!("examples/{board}/{board}.star"))
+/// The physics file the corpus is judged against: the gate's statements on the circuit and land the h2h supplied
+/// (§32.A.2, §32.A.4), recorded against the h2h circuit, beside the corpus's part library.
+pub fn physics(board: &str) -> PathBuf {
+    root().join("tests/corpus/h2h-2026-11").join(match board {
+        "buck" => "buck.gate-h2h.physics.star",
+        _ => "c3_usb.gate-h2h-land.physics.star",
+    })
+}
+
+/// The pinned KiCad's export of a corpus board's sheet, as recorded (`tests/fixtures/circuit/corpus/`).
+pub fn export(board: &str, arm: &str) -> PathBuf {
+    root().join(format!("tests/fixtures/circuit/corpus/{board}-{arm}.net"))
+}
+
+/// A corpus board's circuit, read from the pinned KiCad's recorded export.
+pub fn circuit(board: &str, arm: &str) -> Circuit {
+    let text = std::fs::read_to_string(export(board, arm)).unwrap();
+    pcbc_kicad::circuit::of_export(&pcbc_kicad::netlist::read(&text).unwrap())
+}
+
+/// The physics loaded on a corpus board's circuit, checked and compiled.
+pub fn spec(board: &str, arm: &str) -> Spec {
+    pcbc_verify::load(&circuit(board, arm), &physics(board))
 }
 
 pub fn corpus(board: &str, arm: &str) -> PathBuf {
@@ -29,8 +50,41 @@ pub fn recording(board: &str, arm: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/recorded/{board}/{arm}"))
 }
 
+/// A full run's options: the arbiter makes the circuit, so no kicad-cli exports one.
 pub fn opts() -> Options {
-    Options { keep_run: None, version: "0.1.0".into(), build: "test".into(), baseline: None }
+    Options {
+        keep_run: None,
+        version: "0.1.0".into(),
+        build: "test".into(),
+        baseline: None,
+        kicad: Err(Box::new(pcbc_model::Fact::error("sch.no_kicad", "a full run's circuit is the arbiter's"))),
+    }
+}
+
+/// A fast run's options on a corpus board: a stand-in kicad-cli that writes the board's recorded export, as KiCad's
+/// export on a miss of the project's cache.
+pub fn fast_opts(board: &str, arm: &str) -> Options {
+    Options { kicad: Ok(exporter(&export(board, arm))), ..opts() }
+}
+
+/// A stand-in kicad-cli that writes `recorded` wherever `-o` says, written once per recording (by a rename, so tests
+/// running beside each other never read half of one).
+pub fn exporter(recorded: &Path) -> pcbc_ext::KicadCli {
+    let dir = std::env::temp_dir().join(format!("pcbc-verify-exporter-{}", pcbc_model::sha256(recorded.display().to_string().as_bytes())));
+    let path = dir.join("kicad-cli");
+    let script = format!(
+        "#!/bin/sh\nwhile [ $# -gt 0 ]; do if [ \"$1\" = -o ]; then out=$2; fi; shift; done\ncat '{}' > \"$out\"\n",
+        recorded.display()
+    );
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(script.as_str()) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(&dir).unwrap();
+        let part = dir.join(format!("kicad-cli.{}", std::process::id()));
+        std::fs::write(&part, &script).unwrap();
+        std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::rename(&part, &path).unwrap();
+    }
+    pcbc_ext::KicadCli { path, timeout: std::time::Duration::from_secs(60) }
 }
 
 /// KiCad's recorded answers for a corpus board.
@@ -67,8 +121,15 @@ pub fn project_copy(board: &str, arm: &str) -> Workspace {
     ws
 }
 
+/// Full verify of a corpus board's project under its physics file.
 pub fn verify(board: &str, project: &Path, a: &dyn Arbiter) -> Verified {
-    pcbc_verify::verify(&spec(board), project, Judged::Full(a), &opts())
+    pcbc_verify::verify(project, Some(&physics(board)), Judged::Full(a), &opts())
+}
+
+/// Fast verify of a project copy of a corpus board (fast mode caches its circuit in the project, so never the corpus
+/// itself) under its physics file.
+pub fn fast(board: &str, arm: &str, project: &Path) -> Verified {
+    pcbc_verify::verify(project, Some(&physics(board)), Judged::Fast, &fast_opts(board, arm))
 }
 
 /// The record without `timing_ms`, the one field outside the determinism guarantee.
@@ -145,8 +206,15 @@ pub fn quiet_net(k: &KicadBoard, reqs: &[String]) -> String {
         .expect("a net no requirement names")
 }
 
-/// Apply a tamper to the project copy. `exclusions` are the DRC exclusion keys to write (Exclusion only).
-pub fn tamper(ws: &Workspace, board: &str, t: Tamper, exclusions: &[String], reqs: &[String]) -> Tampered {
+/// Whether a corpus board's physics links any copper: a group that lies about a link needs a link (a pcbc arm's sheet
+/// names SW `/SW`, so no Path resolves there and nothing is linked).
+pub fn has_link(board: &str, arm: &str) -> bool {
+    !spec(board, arm).numbers.links.is_empty()
+}
+
+/// Apply a tamper to the project copy of a corpus board. `exclusions` are the DRC exclusion keys to write (Exclusion
+/// only).
+pub fn tamper(ws: &Workspace, board: &str, arm: &str, t: Tamper, exclusions: &[String], reqs: &[String]) -> Tampered {
     let pcb = format!("{board}.kicad_pcb");
     let text = String::from_utf8(ws.read(&pcb).unwrap()).unwrap();
     let k = read_board(&text);
@@ -200,7 +268,7 @@ pub fn tamper(ws: &Workspace, board: &str, t: Tamper, exclusions: &[String], req
         }
         Tamper::GroupLie => {
             // A pcbc link group naming a segment of another net.
-            let n = pcbc_verify::load(&spec(board)).numbers;
+            let n = spec(board, arm).numbers;
             let l = &n.links[0];
             let other = k.tracks.iter().find(|t| t.net.as_deref() != Some(l.net.as_str())).and_then(|t| t.uuid.clone()).unwrap();
             let name = format!("pcbc:link:{}:{}>{}", l.net, l.key.from, l.key.to);
@@ -223,11 +291,11 @@ pub fn tamper(ws: &Workspace, board: &str, t: Tamper, exclusions: &[String], req
 /// side in turn; the judge confirms that S is the one item the seed comes nearer than any clearance (a saved fill
 /// apart: KiCad's refill clears the seed). Its uuid, and the
 /// candidate exclusion keys KiCad might serialise the violation as.
-pub fn seed(ws: &Workspace, board: &str, gap: i64) -> (String, Vec<String>) {
+pub fn seed(ws: &Workspace, board: &str, arm: &str, gap: i64) -> (String, Vec<String>) {
     let pcb = format!("{board}.kicad_pcb");
     let text = String::from_utf8(ws.read(&pcb).unwrap()).unwrap();
     let k = read_board(&text);
-    let numbers = pcbc_verify::load(&spec(board)).numbers;
+    let numbers = spec(board, arm).numbers;
     let uuid = "5eed5eed-0000-4000-8000-000000000001".to_string();
     let mm = |v: i64| format!("{}", v as f64 / 1e6);
     let mut straight: Vec<&pcbc_kicad::pcb::KTrack> = k

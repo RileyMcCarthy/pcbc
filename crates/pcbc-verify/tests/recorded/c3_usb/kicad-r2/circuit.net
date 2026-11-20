@@ -1,8 +1,8 @@
 (export
 	(version "E")
 	(design
-		(source "/private/var/folders/l7/683xwn4n203_0vjfbqtwqb180000gn/T/pcbc-verify-32702-54-1795179055134114000/c3_usb.kicad_sch")
-		(date "2026-11-20T04:50:55")
+		(source "/private/var/folders/l7/683xwn4n203_0vjfbqtwqb180000gn/T/pcbc-circuit-42895-76-1795182715752574000/c3_usb.kicad_sch")
+		(date "2026-11-20T05:51:56")
 		(tool "Eeschema 10.99.0-6353-g0ef63a79e8")
 		(sheet
 			(number "1")
@@ -10,13 +10,13 @@
 			(tstamps "/")
 			(title_block
 				(title "c3_usb")
-				(company)
-				(rev "r1")
+				(company "USB-C 5V -> AP2112 3V3 -> ESP32-C3-MINI-1-N4")
+				(rev "1")
 				(date)
 				(source "c3_usb.kicad_sch")
 				(comment
 					(number "1")
-					(value "USB-C 5 V -> AP2112 3.3 V -> ESP32-C3-MINI-1-N4")
+					(value "")
 				)
 				(comment
 					(number "2")
@@ -62,9 +62,9 @@
 				(field
 					(name "MPN") "CL10A106KP8NNNC")
 				(field
-					(name "LCSC") "C19702")
-				(field
 					(name "Manufacturer") "Samsung")
+				(field
+					(name "LCSC Part") "C19702")
 				(field
 					(name "Footprint") "Capacitor_SMD:C_0603_1608Metric")
 				(field
@@ -84,12 +84,12 @@
 				(value "CL10A106KP8NNNC")
 			)
 			(property
-				(name "LCSC")
-				(value "C19702")
-			)
-			(property
 				(name "Manufacturer")
 				(value "Samsung")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C19702")
 			)
 			(property
 				(name "Sheetname")
@@ -134,9 +134,9 @@
 				(field
 					(name "MPN") "CL05B104KO5NNNC")
 				(field
-					(name "LCSC") "C1525")
-				(field
 					(name "Manufacturer") "Samsung")
+				(field
+					(name "LCSC Part") "C1525")
 				(field
 					(name "Footprint") "Capacitor_SMD:C_0402_1005Metric")
 				(field
@@ -156,12 +156,12 @@
 				(value "CL05B104KO5NNNC")
 			)
 			(property
-				(name "LCSC")
-				(value "C1525")
-			)
-			(property
 				(name "Manufacturer")
 				(value "Samsung")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C1525")
 			)
 			(property
 				(name "Sheetname")
@@ -206,9 +206,9 @@
 				(field
 					(name "MPN") "CL05A105KA5NQNC")
 				(field
-					(name "LCSC") "C52923")
-				(field
 					(name "Manufacturer") "Samsung")
+				(field
+					(name "LCSC Part") "C52923")
 				(field
 					(name "Footprint") "Capacitor_SMD:C_0402_1005Metric")
 				(field
@@ -228,12 +228,12 @@
 				(value "CL05A105KA5NQNC")
 			)
 			(property
-				(name "LCSC")
-				(value "C52923")
-			)
-			(property
 				(name "Manufacturer")
 				(value "Samsung")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C52923")
 			)
 			(property
 				(name "Sheetname")
@@ -278,9 +278,9 @@
 				(field
 					(name "MPN") "CL10A106KP8NNNC")
 				(field
-					(name "LCSC") "C19702")
-				(field
 					(name "Manufacturer") "Samsung")
+				(field
+					(name "LCSC Part") "C19702")
 				(field
 					(name "Footprint") "Capacitor_SMD:C_0603_1608Metric")
 				(field
@@ -300,12 +300,12 @@
 				(value "CL10A106KP8NNNC")
 			)
 			(property
-				(name "LCSC")
-				(value "C19702")
-			)
-			(property
 				(name "Manufacturer")
 				(value "Samsung")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C19702")
 			)
 			(property
 				(name "Sheetname")
@@ -350,9 +350,9 @@
 				(field
 					(name "MPN") "CL05B104KO5NNNC")
 				(field
-					(name "LCSC") "C1525")
-				(field
 					(name "Manufacturer") "Samsung")
+				(field
+					(name "LCSC Part") "C1525")
 				(field
 					(name "Footprint") "Capacitor_SMD:C_0402_1005Metric")
 				(field
@@ -372,12 +372,12 @@
 				(value "CL05B104KO5NNNC")
 			)
 			(property
-				(name "LCSC")
-				(value "C1525")
-			)
-			(property
 				(name "Manufacturer")
 				(value "Samsung")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C1525")
 			)
 			(property
 				(name "Sheetname")
@@ -422,9 +422,9 @@
 				(field
 					(name "MPN") "CL10A106KO8NQNC")
 				(field
-					(name "LCSC") "C962136")
-				(field
 					(name "Manufacturer") "Samsung")
+				(field
+					(name "LCSC Part") "C962136")
 				(field
 					(name "Footprint") "Capacitor_SMD:C_0603_1608Metric")
 				(field
@@ -444,12 +444,12 @@
 				(value "CL10A106KO8NQNC")
 			)
 			(property
-				(name "LCSC")
-				(value "C962136")
-			)
-			(property
 				(name "Manufacturer")
 				(value "Samsung")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C962136")
 			)
 			(property
 				(name "Sheetname")
@@ -494,9 +494,9 @@
 				(field
 					(name "MPN") "CL05B104KO5NNNC")
 				(field
-					(name "LCSC") "C1525")
-				(field
 					(name "Manufacturer") "Samsung")
+				(field
+					(name "LCSC Part") "C1525")
 				(field
 					(name "Footprint") "Capacitor_SMD:C_0402_1005Metric")
 				(field
@@ -516,12 +516,12 @@
 				(value "CL05B104KO5NNNC")
 			)
 			(property
-				(name "LCSC")
-				(value "C1525")
-			)
-			(property
 				(name "Manufacturer")
 				(value "Samsung")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C1525")
 			)
 			(property
 				(name "Sheetname")
@@ -562,18 +562,18 @@
 			(ref "D1")
 			(value "KT-0603R")
 			(footprint "c3_usb:LED-SMD_L1.6-W0.8-R-RD")
+			(datasheet "https://lcsc.com/product-detail/Light-Emitting-Diodes-LED_Red-LED-0603_C2286.html")
 			(fields
 				(field
 					(name "MPN") "KT-0603R")
 				(field
-					(name "LCSC") "C2286")
-				(field
 					(name "Manufacturer") "KENTO")
+				(field
+					(name "LCSC Part") "C2286")
 				(field
 					(name "Footprint") "c3_usb:LED-SMD_L1.6-W0.8-R-RD")
 				(field
-					(name "Datasheet")
-				)
+					(name "Datasheet") "https://lcsc.com/product-detail/Light-Emitting-Diodes-LED_Red-LED-0603_C2286.html")
 				(field
 					(name "Description")
 				)
@@ -588,12 +588,12 @@
 				(value "KT-0603R")
 			)
 			(property
-				(name "LCSC")
-				(value "C2286")
-			)
-			(property
 				(name "Manufacturer")
 				(value "KENTO")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C2286")
 			)
 			(property
 				(name "Sheetname")
@@ -630,18 +630,18 @@
 			(ref "J1")
 			(value "TYPE-C-31-M-12")
 			(footprint "c3_usb:USB-C_SMD-TYPE-C-31-M-12_1")
+			(datasheet "https://lcsc.com/product-detail/USB-Type-C_Korean-Hroparts-Elec-TYPE-C-31-M-12_C165948.html")
 			(fields
 				(field
 					(name "MPN") "TYPE-C-31-M-12")
 				(field
-					(name "LCSC") "C165948")
-				(field
 					(name "Manufacturer") "HRO")
+				(field
+					(name "LCSC Part") "C165948")
 				(field
 					(name "Footprint") "c3_usb:USB-C_SMD-TYPE-C-31-M-12_1")
 				(field
-					(name "Datasheet")
-				)
+					(name "Datasheet") "https://lcsc.com/product-detail/USB-Type-C_Korean-Hroparts-Elec-TYPE-C-31-M-12_C165948.html")
 				(field
 					(name "Description")
 				)
@@ -656,12 +656,12 @@
 				(value "TYPE-C-31-M-12")
 			)
 			(property
-				(name "LCSC")
-				(value "C165948")
-			)
-			(property
 				(name "Manufacturer")
 				(value "HRO")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C165948")
 			)
 			(property
 				(name "Sheetname")
@@ -744,9 +744,9 @@
 				(field
 					(name "MPN") "0402WGF1002TCE")
 				(field
-					(name "LCSC") "C25744")
-				(field
 					(name "Manufacturer") "UniOhm")
+				(field
+					(name "LCSC Part") "C25744")
 				(field
 					(name "Footprint") "Resistor_SMD:R_0402_1005Metric")
 				(field
@@ -766,12 +766,12 @@
 				(value "0402WGF1002TCE")
 			)
 			(property
-				(name "LCSC")
-				(value "C25744")
-			)
-			(property
 				(name "Manufacturer")
 				(value "UniOhm")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C25744")
 			)
 			(property
 				(name "Sheetname")
@@ -816,9 +816,9 @@
 				(field
 					(name "MPN") "0402WGF5101TCE")
 				(field
-					(name "LCSC") "C25905")
-				(field
 					(name "Manufacturer") "UniOhm")
+				(field
+					(name "LCSC Part") "C25905")
 				(field
 					(name "Footprint") "Resistor_SMD:R_0402_1005Metric")
 				(field
@@ -838,12 +838,12 @@
 				(value "0402WGF5101TCE")
 			)
 			(property
-				(name "LCSC")
-				(value "C25905")
-			)
-			(property
 				(name "Manufacturer")
 				(value "UniOhm")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C25905")
 			)
 			(property
 				(name "Sheetname")
@@ -888,9 +888,9 @@
 				(field
 					(name "MPN") "0402WGF5101TCE")
 				(field
-					(name "LCSC") "C25905")
-				(field
 					(name "Manufacturer") "UniOhm")
+				(field
+					(name "LCSC Part") "C25905")
 				(field
 					(name "Footprint") "Resistor_SMD:R_0402_1005Metric")
 				(field
@@ -910,12 +910,12 @@
 				(value "0402WGF5101TCE")
 			)
 			(property
-				(name "LCSC")
-				(value "C25905")
-			)
-			(property
 				(name "Manufacturer")
 				(value "UniOhm")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C25905")
 			)
 			(property
 				(name "Sheetname")
@@ -960,9 +960,9 @@
 				(field
 					(name "MPN") "0402WGF1002TCE")
 				(field
-					(name "LCSC") "C25744")
-				(field
 					(name "Manufacturer") "UniOhm")
+				(field
+					(name "LCSC Part") "C25744")
 				(field
 					(name "Footprint") "Resistor_SMD:R_0402_1005Metric")
 				(field
@@ -982,12 +982,12 @@
 				(value "0402WGF1002TCE")
 			)
 			(property
-				(name "LCSC")
-				(value "C25744")
-			)
-			(property
 				(name "Manufacturer")
 				(value "UniOhm")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C25744")
 			)
 			(property
 				(name "Sheetname")
@@ -1032,9 +1032,9 @@
 				(field
 					(name "MPN") "0402WGF1001TCE")
 				(field
-					(name "LCSC") "C11702")
-				(field
 					(name "Manufacturer") "UniOhm")
+				(field
+					(name "LCSC Part") "C11702")
 				(field
 					(name "Footprint") "Resistor_SMD:R_0402_1005Metric")
 				(field
@@ -1054,12 +1054,12 @@
 				(value "0402WGF1001TCE")
 			)
 			(property
-				(name "LCSC")
-				(value "C11702")
-			)
-			(property
 				(name "Manufacturer")
 				(value "UniOhm")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C11702")
 			)
 			(property
 				(name "Sheetname")
@@ -1100,18 +1100,18 @@
 			(ref "SW_BOOT")
 			(value "B3U-1000P")
 			(footprint "c3_usb:SW_SPST_B3U-1000P")
+			(datasheet "https://lcsc.com/product-detail/Others_Omron-Electronics_B3U-1000P_Omron-Electronics-B3U-1000P_C231329.html")
 			(fields
 				(field
 					(name "MPN") "B3U-1000P")
 				(field
-					(name "LCSC") "C231329")
-				(field
 					(name "Manufacturer") "Omron")
+				(field
+					(name "LCSC Part") "C231329")
 				(field
 					(name "Footprint") "c3_usb:SW_SPST_B3U-1000P")
 				(field
-					(name "Datasheet")
-				)
+					(name "Datasheet") "https://lcsc.com/product-detail/Others_Omron-Electronics_B3U-1000P_Omron-Electronics-B3U-1000P_C231329.html")
 				(field
 					(name "Description")
 				)
@@ -1126,12 +1126,12 @@
 				(value "B3U-1000P")
 			)
 			(property
-				(name "LCSC")
-				(value "C231329")
-			)
-			(property
 				(name "Manufacturer")
 				(value "Omron")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C231329")
 			)
 			(property
 				(name "Sheetname")
@@ -1168,18 +1168,18 @@
 			(ref "SW_RST")
 			(value "B3U-1000P")
 			(footprint "c3_usb:SW_SPST_B3U-1000P")
+			(datasheet "https://lcsc.com/product-detail/Others_Omron-Electronics_B3U-1000P_Omron-Electronics-B3U-1000P_C231329.html")
 			(fields
 				(field
 					(name "MPN") "B3U-1000P")
 				(field
-					(name "LCSC") "C231329")
-				(field
 					(name "Manufacturer") "Omron")
+				(field
+					(name "LCSC Part") "C231329")
 				(field
 					(name "Footprint") "c3_usb:SW_SPST_B3U-1000P")
 				(field
-					(name "Datasheet")
-				)
+					(name "Datasheet") "https://lcsc.com/product-detail/Others_Omron-Electronics_B3U-1000P_Omron-Electronics-B3U-1000P_C231329.html")
 				(field
 					(name "Description")
 				)
@@ -1194,12 +1194,12 @@
 				(value "B3U-1000P")
 			)
 			(property
-				(name "LCSC")
-				(value "C231329")
-			)
-			(property
 				(name "Manufacturer")
 				(value "Omron")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C231329")
 			)
 			(property
 				(name "Sheetname")
@@ -1236,18 +1236,18 @@
 			(ref "U1")
 			(value "ESP32-C3-MINI-1-N4")
 			(footprint "c3_usb:WIFIM-SMD_ESP32-C3-MINI-1")
+			(datasheet "https://www.lcsc.com/datasheet/C2838502.pdf")
 			(fields
 				(field
 					(name "MPN") "ESP32-C3-MINI-1-N4")
 				(field
-					(name "LCSC") "C2838502")
-				(field
 					(name "Manufacturer") "ESPRESSIF")
+				(field
+					(name "LCSC Part") "C2838502")
 				(field
 					(name "Footprint") "c3_usb:WIFIM-SMD_ESP32-C3-MINI-1")
 				(field
-					(name "Datasheet")
-				)
+					(name "Datasheet") "https://www.lcsc.com/datasheet/C2838502.pdf")
 				(field
 					(name "Description")
 				)
@@ -1262,12 +1262,12 @@
 				(value "ESP32-C3-MINI-1-N4")
 			)
 			(property
-				(name "LCSC")
-				(value "C2838502")
-			)
-			(property
 				(name "Manufacturer")
 				(value "ESPRESSIF")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C2838502")
 			)
 			(property
 				(name "Sheetname")
@@ -1457,18 +1457,18 @@
 			(ref "U2")
 			(value "AP2112K-3.3TRG1")
 			(footprint "c3_usb:SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL")
+			(datasheet "https://lcsc.com/product-detail/Low-Dropout-Regulators-LDO_DIODES_AP2112K-3-3TRG1_AP2112K-3-3TRG1_C51118.html")
 			(fields
 				(field
 					(name "MPN") "AP2112K-3.3TRG1")
 				(field
-					(name "LCSC") "C51118")
-				(field
 					(name "Manufacturer") "DIODES")
+				(field
+					(name "LCSC Part") "C51118")
 				(field
 					(name "Footprint") "c3_usb:SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL")
 				(field
-					(name "Datasheet")
-				)
+					(name "Datasheet") "https://lcsc.com/product-detail/Low-Dropout-Regulators-LDO_DIODES_AP2112K-3-3TRG1_AP2112K-3-3TRG1_C51118.html")
 				(field
 					(name "Description")
 				)
@@ -1483,12 +1483,12 @@
 				(value "AP2112K-3.3TRG1")
 			)
 			(property
-				(name "LCSC")
-				(value "C51118")
-			)
-			(property
 				(name "Manufacturer")
 				(value "DIODES")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C51118")
 			)
 			(property
 				(name "Sheetname")
@@ -1534,18 +1534,18 @@
 			(ref "U3")
 			(value "USBLC6-2SC6")
 			(footprint "c3_usb:SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL")
+			(datasheet "https://www.lcsc.com/datasheet/C2687116.pdf")
 			(fields
 				(field
 					(name "MPN") "USBLC6-2SC6")
 				(field
-					(name "LCSC") "C2687116")
-				(field
 					(name "Manufacturer") "UMW")
+				(field
+					(name "LCSC Part") "C2687116")
 				(field
 					(name "Footprint") "c3_usb:SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL")
 				(field
-					(name "Datasheet")
-				)
+					(name "Datasheet") "https://www.lcsc.com/datasheet/C2687116.pdf")
 				(field
 					(name "Description")
 				)
@@ -1560,12 +1560,12 @@
 				(value "USBLC6-2SC6")
 			)
 			(property
-				(name "LCSC")
-				(value "C2687116")
-			)
-			(property
 				(name "Manufacturer")
 				(value "UMW")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C2687116")
 			)
 			(property
 				(name "Sheetname")
@@ -2672,7 +2672,7 @@
 		(net
 			(code "9")
 			(name "USB_DN")
-			(class "pcbc:USB_DN")
+			(class "Default")
 			(node
 				(ref "J1")
 				(pin "A7")
@@ -2707,7 +2707,7 @@
 		(net
 			(code "10")
 			(name "USB_DP")
-			(class "pcbc:USB_DP")
+			(class "Default")
 			(node
 				(ref "J1")
 				(pin "A6")

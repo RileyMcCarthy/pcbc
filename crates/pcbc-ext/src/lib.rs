@@ -180,6 +180,7 @@ fn on_path(name: &str) -> Option<PathBuf> {
 }
 
 /// `kicad-cli`: found at `PCBC_KICAD_CLI`, else on `PATH`.
+#[derive(Clone, Debug)]
 pub struct KicadCli {
     pub path: PathBuf,
     pub timeout: Duration,
@@ -385,13 +386,6 @@ impl KicadCli {
             failed(self.id(), format!("{} wrote no {output} (exit {:?}): {}", args[..2].join(" "), call.status, call.stderr.trim()))
         })?;
         Ok(Answer { bytes, ms: call.ms })
-    }
-
-    /// The sheet's netlist (`kicad-cli sch export netlist --format kicadsexpr`), written to `netlist.net` in `ws`: the
-    /// arbiter's own export of its run copy, recorded and replayed with its other answers, of which full verify makes
-    /// its circuit and never of the cache (docs/rust-architecture.md §32.8).
-    pub fn netlist_in(&self, ws: &Workspace, sheet: &str) -> Result<Answer, Box<Fact>> {
-        self.call_in(ws, &["sch", "export", "netlist", "--format", "kicadsexpr", "-o", "netlist.net", sheet], "netlist.net")
     }
 
     /// The sheet's ERC, every severity, in mm, written to `erc.json` in `ws`.

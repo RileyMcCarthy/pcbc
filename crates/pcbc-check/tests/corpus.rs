@@ -1,6 +1,6 @@
 //! The h2h corpus on the sheet path (docs/rust-architecture.md §32.18, M2): its twelve circuits as the pinned KiCad
 //! exported them (`tests/fixtures/circuit/corpus/`), its part library (`tests/corpus/h2h-2026-11/components/`) and the
-//! six physics files of §32.11.2 (`tests/fixtures/physics/h2h-2026-11/`).
+//! six physics files of §32.11.2 (`tests/corpus/h2h-2026-11/`).
 
 use pcbc_kicad::circuit::Circuit;
 use pcbc_model::{Fact, Library, Physics, Severity};
@@ -22,7 +22,7 @@ fn library() -> &'static Library {
 }
 
 fn physics(file: &str) -> Physics {
-    pcbc_lang::load_physics(&root().join("tests/fixtures/physics/h2h-2026-11").join(file))
+    pcbc_lang::load_physics(&root().join("tests/corpus/h2h-2026-11").join(file))
 }
 
 fn facts<'a>(r: &'a pcbc_check::Report, code: &str) -> Vec<&'a Fact> {
@@ -165,7 +165,7 @@ fn the_corpus_records_are_their_circuits() {
         let p = physics(file);
         let written = pcbc_check::record::of(&circuit(against));
         assert_eq!(pcbc_model::Record { at: None, ..p.record.clone().unwrap() }, written, "{file}");
-        let text = std::fs::read_to_string(root().join("tests/fixtures/physics/h2h-2026-11").join(file)).unwrap();
+        let text = std::fs::read_to_string(root().join("tests/corpus/h2h-2026-11").join(file)).unwrap();
         assert!(text.ends_with(&pcbc_check::record::text(&written)), "{file}: the record's bytes are spec record's");
     }
 }

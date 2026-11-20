@@ -1,11 +1,14 @@
-//! The record a model reads, `pcbc.verify/1` (docs/rust-architecture.md §25.11), its text output, and where it is
-//! written.
+//! The record a model reads, `pcbc.verify/2` (docs/rust-architecture.md §25.11, §32.8), its text output, and where it
+//! is written.
 //!
+//! - `physics` names the physics file, and `circuit` the circuit it was judged on (the sheets, the counts, the record's
+//!   state against it, the KiCad that exported it, whether the project's cache gave it).
 //! - `open` is the to-do list: every error fact and every failing verdict, an error fact with a requirement merged into
-//!   that requirement's failing verdicts. Each item names its `places` on the board and its `spec` line, and says what
-//!   is wrong and where, never what to do. Groups in order: the spec and the project (parity, the reader); the board's
-//!   own findings (the judge's rules, hygiene); the requirements; KiCad's answers; drift; the baseline. Within a group,
-//!   by file, then line, then the order the facts sort in.
+//!   that requirement's failing verdicts. Each item names its `places` (on the board, or on the sheet) and its
+//!   `physics` line, and says what is wrong and where, never what to do. An item's `numbers.limit` carries its
+//!   `source`: the requirement's citation, or the part entry's `ratings_source`. Groups in order: the physics and the
+//!   project (parity, the reader); the board's own findings (the judge's rules, hygiene); the requirements; KiCad's
+//!   answers; drift; the baseline. Within a group, by file, then line, then the order the facts sort in.
 //! - `unchecked` is every verdict not checked, with the fact that blocks it and what was measured all the same.
 //! - Two runs give one record byte for byte but for `timing_ms`.
 
@@ -16,15 +19,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// The record's shape.
-pub const SCHEMA: &str = "pcbc.verify/1";
+pub const SCHEMA: &str = "pcbc.verify/2";
 
 /// What the record is made of.
 pub struct Parts<'a> {
     pub ok: bool,
     pub mode: &'a str,
-    pub spec: &'a str,
+    /// The physics file's name.
+    pub physics: &'a str,
     pub project: &'a str,
+    /// The circuit (`crate::full::CircuitRecord`), null when none was read.
+    pub circuit: Value,
     pub design: &'a Design,
+    /// Each requirement's id, subject and its nets' pins, for a later baseline (`crate::baseline::requirements`).
+    pub requirements: Value,
     pub facts: &'a [Fact],
     pub verdicts: &'a [Verdict],
     /// The read board's items, when the board was read.
@@ -72,16 +80,42 @@ fn deciding(v: &Verdict) -> Option<&Measure> {
     v.evidence.iter().find(|m| m.breaks())
 }
 
-fn numbers_of(m: Option<&Measure>) -> Value {
+/// A limit as an item carries it: its number and unit, and where the number comes from.
+fn limit(q: &pcbc_model::num::Quantity, source: Option<&str>) -> Value {
+    json!({ "value": q.value, "unit": q.unit, "source": source })
+}
+
+/// A verdict's numbers: the deciding measure, its value and interval, and its limit with the requirement's citation.
+fn numbers_of(m: Option<&Measure>, source: Option<&str>) -> Value {
     match m {
         None => json!({}),
         Some(m) => json!({
             "measure": m.name,
             "measured": m.measured.as_ref().map(|q| json!({ "value": q.value, "lo": m.lo, "hi": m.hi, "unit": q.unit })),
-            "limit": m.limit,
+            "limit": m.limit.as_ref().map(|q| limit(q, source)),
             "keep": m.keep,
         }),
     }
+}
+
+/// A fact's numbers, and the limit it was held to where its source is known: a rating's number with the part entry's
+/// `ratings_source`, or the `required` number of a fact on a requirement with the requirement's citation.
+fn fact_numbers(design: &Design, f: &Fact) -> Value {
+    let mut out = json!(f.numbers);
+    let held = if f.code.starts_with("part.rating") {
+        let entry = match &f.subject {
+            Some(Subject::Part { reference }) => design.instances.iter().find(|i| &i.reference == reference).and_then(|i| design.part(&i.part)),
+            _ => None,
+        };
+        f.numbers.iter().find(|(k, _)| k.as_str() != "circuit").map(|(_, q)| (q, entry.and_then(|e| e.ratings.cite.as_deref())))
+    } else {
+        let req = f.req.as_deref().and_then(|r| requirement(design, r));
+        f.numbers.get("required").filter(|_| req.is_some()).map(|q| (q, req.and_then(|r| r.cite.as_deref())))
+    };
+    if let (Some((q, source)), Some(m)) = (held, out.as_object_mut()) {
+        m.insert("limit".into(), limit(q, source));
+    }
+    out
 }
 
 /// The board's pads a requirement's subject names, as places: a Path's or Loop's stations, a net's pads, a Pair's
@@ -151,13 +185,14 @@ fn open(p: &Parts<'_>) -> Vec<Value> {
                 }
             }
         }
-        let spec = requirement(p.design, &v.req).map(|r| r.at.clone());
+        let req = requirement(p.design, &v.req);
+        let at = req.map(|r| r.at.clone());
         out.push(Open {
             group: REQUIREMENT,
-            key: position(&[], spec.as_ref(), i),
+            key: position(&[], at.as_ref(), i),
             item: json!({
                 "kind": "verdict", "code": Value::Null, "req": v.req, "property": v.property, "fact": v.reason,
-                "numbers": numbers_of(m), "places": places, "spec": spec.as_ref().map(span_json), "facts": merged,
+                "numbers": numbers_of(m, req.and_then(|r| r.cite.as_deref())), "places": places, "physics": at.as_ref().map(span_json), "facts": merged,
             }),
         });
     }
@@ -168,19 +203,19 @@ fn open(p: &Parts<'_>) -> Vec<Value> {
         if own != BASELINE && f.req.as_deref().is_some_and(|r| failing.contains(r)) {
             continue;
         }
-        let spec = match (req, &f.at) {
+        let at = match (req, &f.at) {
             (Some(r), _) => Some(r.at.clone()),
             (None, Some(a)) if f.places.is_empty() => Some(a.clone()),
             _ => None,
         };
         let group = if req.is_some() && own != BASELINE { REQUIREMENT } else { own };
-        let key = if group == REQUIREMENT { position(&[], spec.as_ref(), base + i) } else { position(&f.places, spec.as_ref(), base + i) };
+        let key = if group == REQUIREMENT { position(&[], at.as_ref(), base + i) } else { position(&f.places, at.as_ref(), base + i) };
         out.push(Open {
             group,
             key,
             item: json!({
                 "kind": "fact", "code": f.code, "req": f.req, "property": Value::Null, "fact": f.message,
-                "numbers": f.numbers, "places": f.places, "spec": spec.as_ref().map(span_json), "facts": [i],
+                "numbers": fact_numbers(p.design, f), "places": f.places, "physics": at.as_ref().map(span_json), "facts": [i],
             }),
         });
     }
@@ -222,8 +257,9 @@ pub fn document(p: &Parts<'_>) -> Value {
         "schema": SCHEMA,
         "ok": p.ok,
         "mode": p.mode,
-        "spec": p.spec,
+        "physics": p.physics,
         "project": p.project,
+        "circuit": p.circuit,
         "summary": {
             "requirements": p.verdicts.iter().map(|v| v.req.as_str()).collect::<BTreeSet<_>>().len(),
             "pass": by(Status::Pass),
@@ -237,6 +273,7 @@ pub fn document(p: &Parts<'_>) -> Value {
         },
         "open": open(p),
         "unchecked": unchecked(p),
+        "requirements": p.requirements,
         "verdicts": p.verdicts,
         "facts": p.facts,
         "arbiter": p.arbiter,
@@ -297,7 +334,7 @@ pub fn text(doc: &Value) -> String {
         if let Some(first) = places.first() {
             line.push_str(&format!(" at {} {}", first["file"].as_str().unwrap_or(""), places.iter().map(|p| place_words(p)).collect::<Vec<_>>().join(", ")));
         }
-        if let Some(s) = item["spec"].as_object() {
+        if let Some(s) = item["physics"].as_object() {
             line.push_str(&format!(" [{}:{}]", s["file"].as_str().unwrap_or(""), s["line"]));
         }
         out.push_str(&line);

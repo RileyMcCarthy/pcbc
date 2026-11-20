@@ -42,6 +42,18 @@ impl Project {
         Project::of(stem, &corpus().join(format!("given/{stem}")), &root().join(format!("tests/fixtures/circuit/corpus/given-{stem}.net")))
     }
 
+    /// A corpus arm's project (its project file, sheet, board and rules file), with its recorded export.
+    fn arm(stem: &'static str, arm: &str) -> Project {
+        let p = Project::of(stem, &corpus().join(format!("{stem}/{arm}")), &root().join(format!("tests/fixtures/circuit/corpus/{stem}-{arm}.net")));
+        for ext in ["kicad_pcb", "kicad_dru"] {
+            let from = corpus().join(format!("{stem}/{arm}/{stem}.{ext}"));
+            if from.exists() {
+                std::fs::copy(from, p.dir.join(format!("{stem}.{ext}"))).unwrap();
+            }
+        }
+        p
+    }
+
     /// A circuit fixture's project (`tests/fixtures/circuit/<name>/`, its project `fx`) with its recorded export.
     fn fixture(name: &str) -> Project {
         let at = root().join("tests/fixtures/circuit").join(name);
@@ -75,16 +87,14 @@ impl Project {
         self
     }
 
-    /// The gate's physics file (`tests/fixtures/physics/h2h-2026-11/<file>`) as this project's, with the requirements
-    /// it loads and the fab profile they load beside it.
+    /// The corpus's physics file `file` as this project's, with the requirements it loads and the fab profile they
+    /// load beside it.
     fn with_physics(self, file: &str) -> Project {
-        let fixtures = root().join("tests/fixtures/physics/h2h-2026-11");
         let reqs = format!("{}_reqs.star", self.stem);
-        let text = std::fs::read_to_string(fixtures.join(&reqs)).unwrap();
-        let text = text.replace("load(\"../../../corpus/h2h-2026-11/h2h_2026_11.star\"", "load(\"h2h_2026_11.star\"");
-        std::fs::write(self.dir.join(&reqs), text).unwrap();
-        std::fs::copy(corpus().join("h2h_2026_11.star"), self.dir.join("h2h_2026_11.star")).unwrap();
-        std::fs::copy(fixtures.join(file), self.physics()).unwrap();
+        for f in [reqs.as_str(), "h2h_2026_11.star"] {
+            std::fs::copy(corpus().join(f), self.dir.join(f)).unwrap();
+        }
+        std::fs::copy(corpus().join(file), self.physics()).unwrap();
         self
     }
 
@@ -483,4 +493,64 @@ fn a_boardless_project_inits_and_checks_on_the_pinned_kicad() {
     assert_eq!(code, Some(1));
     assert_eq!(codes(&check, "error"), vec!["spec.gap"; 8]);
     assert_eq!((check["circuit"]["record"].as_str(), check["circuit"]["cached"].as_bool()), (Some("equal"), Some(true)));
+}
+
+/// `pcbc compile <project> --write-rules` (§32.9) writes the Project-variant rules (the canary first), the owned project
+/// keys and `limits.md` (its banner, every requirement with its numbers and source), keeping the files it replaced; a
+/// fast verify of the project then finds no drift, and writes its record (`pcbc.verify/2`) into the project under the
+/// lock. Its JSON is `pcbc.compile/2`, the circuit as the record names it.
+#[test]
+fn compile_writes_rules_that_leave_no_drift() {
+    let p = Project::arm("buck", "kicad-r2").with_parts().with_physics("buck.gate-h2h.physics.star");
+    let drift = |d: &serde_json::Value| {
+        d["facts"].as_array().unwrap().iter().filter(|f| matches!(f["code"].as_str(), Some("arbiter.rules_differ") | Some("arbiter.setting_differs"))).count()
+    };
+    let (_, before) = p.json(&["verify"], &["--fast"]);
+    assert!(drift(&before) > 0, "{before:#}");
+    let (_, out) = p.json(&["compile"], &["--write-rules"]);
+    assert_eq!(out["schema"], "pcbc.compile/2");
+    assert_eq!(out["circuit"]["record"], "changed", "buck kicad-r2's connectors' Value differs from the h2h record");
+    assert_eq!(out["written"].as_array().unwrap().len(), 3, "{out:#}");
+    let limits = std::fs::read_to_string(p.dir.join("limits.md")).unwrap();
+    assert!(limits.starts_with("<!-- BUILD OUTPUT: written by `pcbc compile --write-rules` from the physics file"), "{limits}");
+    assert!(limits.contains("| Net(SW) |") && limits.contains("span_mm = 6 mm") && limits.contains("SPEC-buck item 5"), "{limits}");
+    let dru = std::fs::read_to_string(p.dir.join("buck.kicad_dru")).unwrap();
+    assert!(dru.contains("written by pcbc from the physics file") && dru[dru.find("(rule ").unwrap()..].starts_with("(rule \"pcbc_canary\""));
+    assert!(p.dir.join(".pcbc/compile/prev/buck.kicad_dru").exists() && p.dir.join(".pcbc/compile/prev/buck.kicad_pro").exists());
+    let (code, after) = p.json(&["verify"], &["--fast"]);
+    assert_eq!(drift(&after), 0, "{:#?}", after["facts"]);
+    assert_eq!(code, if after["ok"] == true { 0 } else { 1 });
+    let record: serde_json::Value = serde_json::from_slice(&std::fs::read(p.dir.join(".pcbc/verify/fast.json")).unwrap()).unwrap();
+    assert_eq!(record["schema"], "pcbc.verify/2");
+    assert_eq!(record["physics"], "buck.physics.star");
+    assert_eq!(record["stamp"], after["stamp"]);
+    let lens = std::fs::read_to_string(p.dir.join(".pcbc/verify/board.lines")).unwrap();
+    assert!(lens.starts_with("# board.lines - the review lens of buck.kicad_pcb") && lens.lines().any(|l| l.starts_with("Footprint(\"U1\"")), "{lens}");
+}
+
+/// A project that is not there is `project.missing`, and the run is not ok; compile says so too.
+#[test]
+fn verify_without_a_project_is_a_fact() {
+    let p = Project::given("buck");
+    for command in ["verify", "compile"] {
+        let (code, out, _) = p.run(&[command, "/nonexistent/x.kicad_pro", "--json"]);
+        assert_eq!(code, 1, "{command}");
+        let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert!(doc["facts"].as_array().unwrap().iter().any(|f| f["code"] == "project.missing"), "{command}: {doc:#}");
+    }
+}
+
+/// `pcbc verify` takes the project and its physics file (§32.10): `<stem>.physics.star` beside the project file, or
+/// `--physics`; on a project with no board it says so (`project.missing`) after the physics file and the circuit
+/// load, so the record names both.
+#[test]
+fn verify_takes_the_project_and_its_physics_file() {
+    let p = Project::given("buck").with_parts().with_physics("buck.gate.physics.star");
+    let (code, doc) = p.json(&["verify"], &["--fast"]);
+    assert_eq!(code, 1);
+    assert_eq!((doc["schema"].as_str(), doc["physics"].as_str()), (Some("pcbc.verify/2"), Some("buck.physics.star")));
+    assert_eq!(doc["circuit"]["record"], "equal");
+    assert_eq!(doc["circuit"]["parts"], 13);
+    let codes: Vec<&str> = doc["facts"].as_array().unwrap().iter().filter(|f| f["severity"] == "error").map(|f| f["code"].as_str().unwrap()).collect();
+    assert_eq!(codes, ["project.missing"], "{doc:#}");
 }

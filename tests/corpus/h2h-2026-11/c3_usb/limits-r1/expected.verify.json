@@ -1,5 +1,5 @@
 {
-  "c3_usb.gate-h2h-land.star": {
+  "c3_usb.gate-h2h-land.physics.star": {
     "facts": {
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 6,
@@ -18,15 +18,71 @@
       "parity.no_stackup": 1,
       "parity.pad_override": 36,
       "part.mask_bridge": 1,
-      "part.no_3d": 6,
+      "part.no_3d": 10,
       "part.pad_gap_fab": 1,
       "part.pin_roles": 3,
       "part.pin_spacing": 1,
       "part.pin_spacing_bound": 1,
-      "part.registration": 8,
+      "part.registration": 13,
+      "rail.partial": 2,
       "thermal.no_rise": 1
     },
     "verdicts": [
+      [
+        "Rail(VBUS)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(VBUS)",
+        "tolerance",
+        "not_checked"
+      ],
+      [
+        "Rail(3V3)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(3V3)",
+        "tolerance",
+        "not_checked"
+      ],
+      [
+        "Net(BOOT)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(LED)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(LED_A)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(CC1)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(CC2)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(USB_DP)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(USB_DN)",
+        "clearance",
+        "not_checked"
+      ],
       [
         "Pair(USB_DP/USB_DN)",
         "impedance",
@@ -51,16 +107,6 @@
         "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
         "topology",
         "pass"
-      ],
-      [
-        "NetReq(VBUS)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(3V3)",
-        "clearance",
-        "not_checked"
       ],
       [
         "Path(VBUS:J1.VBUS>U2.VIN)",
@@ -91,45 +137,10 @@
         "Under(U1)",
         "under",
         "fail"
-      ],
-      [
-        "NetReq(USB_DP)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(USB_DN)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(CC1)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(CC2)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(BOOT)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(LED)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(LED_A)",
-        "clearance",
-        "not_checked"
       ]
     ]
   },
-  "c3_usb.gate.star": {
+  "c3_usb.gate.physics.star": {
     "facts": {
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 6,
@@ -138,24 +149,82 @@
       "impedance.no_layer": 1,
       "judge.angle": 14,
       "judge.entry": 28,
-      "judge.junction": 15,
-      "judge.open": 5,
+      "judge.junction": 17,
       "judge.sliver": 17,
+      "judge.tee": 1,
       "pair.asymmetric": 1,
       "pair.no_gap": 1,
       "pair.outside_validity": 5,
       "parity.board_only": 2,
-      "parity.footprint": 11,
       "parity.no_stackup": 1,
-      "parity.pad_gap": 3,
       "parity.pad_override": 36,
-      "part.lcsc": 1,
-      "part.no_3d": 6,
+      "part.mask_bridge": 1,
+      "part.no_3d": 10,
+      "part.pad_gap_fab": 1,
       "part.pin_roles": 3,
-      "part.registration": 8,
+      "part.pin_spacing": 1,
+      "part.pin_spacing_bound": 1,
+      "part.registration": 13,
+      "rail.partial": 2,
+      "spec.netlist_changed": 3,
       "thermal.no_rise": 1
     },
     "verdicts": [
+      [
+        "Rail(VBUS)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(VBUS)",
+        "tolerance",
+        "not_checked"
+      ],
+      [
+        "Rail(3V3)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(3V3)",
+        "tolerance",
+        "not_checked"
+      ],
+      [
+        "Net(BOOT)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(LED)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(LED_A)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(CC1)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(CC2)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(USB_DP)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(USB_DN)",
+        "clearance",
+        "not_checked"
+      ],
       [
         "Pair(USB_DP/USB_DN)",
         "impedance",
@@ -182,16 +251,6 @@
         "pass"
       ],
       [
-        "NetReq(VBUS)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(3V3)",
-        "clearance",
-        "not_checked"
-      ],
-      [
         "Path(VBUS:J1.VBUS>U2.VIN)",
         "topology",
         "fail"
@@ -199,7 +258,7 @@
       [
         "Path(VBUS:J1.VBUS>U2.VIN)",
         "current",
-        "not_checked"
+        "pass"
       ],
       [
         "Path(3V3:U2.VOUT>U1.3V3)",
@@ -220,45 +279,10 @@
         "Under(U1)",
         "under",
         "fail"
-      ],
-      [
-        "NetReq(USB_DP)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(USB_DN)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(CC1)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(CC2)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(BOOT)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(LED)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(LED_A)",
-        "clearance",
-        "not_checked"
       ]
     ]
   },
-  "c3_usb.star": {
+  "c3_usb.physics.star": {
     "facts": {
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 6,
@@ -278,16 +302,36 @@
       "parity.no_stackup": 1,
       "parity.pad_override": 36,
       "part.mask_bridge": 1,
-      "part.no_3d": 6,
+      "part.no_3d": 10,
       "part.pad_gap_fab": 1,
       "part.pin_roles": 3,
-      "part.pin_spacing": 1,
-      "part.pin_spacing_bound": 1,
-      "part.registration": 8,
+      "part.registration": 13,
       "path.no_temp_rise": 2,
+      "rail.partial": 2,
+      "spec.gap": 2,
       "thermal.no_rise": 1
     },
     "verdicts": [
+      [
+        "Rail(VBUS)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(VBUS)",
+        "tolerance",
+        "not_checked"
+      ],
+      [
+        "Rail(3V3)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(3V3)",
+        "tolerance",
+        "not_checked"
+      ],
       [
         "Pair(USB_DP/USB_DN)",
         "impedance",
@@ -312,16 +356,6 @@
         "Path(USB_DN:J1.A7>U3.3>U1.26)",
         "topology",
         "pass"
-      ],
-      [
-        "NetReq(VBUS)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(3V3)",
-        "clearance",
-        "not_checked"
       ],
       [
         "Path(VBUS:J1.VBUS>U2.VIN)",

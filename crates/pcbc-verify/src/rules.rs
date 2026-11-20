@@ -24,16 +24,16 @@ pub enum RulesFor<'a> {
 }
 
 /// The banner of every compiled rules file.
-pub const BANNER: &str = "BUILD OUTPUT: written by pcbc from board.star and the fab profile; an edit here changes only what KiCad's \
-editor shows, never what judges the board (pcbc verify replaces this file whole in its own copy)";
+pub const BANNER: &str = "BUILD OUTPUT: written by pcbc from the physics file and the fab profile; an edit here changes only what \
+KiCad's editor shows, never what judges the board (pcbc verify replaces this file whole in its own copy)";
 
-/// The compiled rules. `canary` is a reference on the board (the canary's footprint); `kicad` gives the board's own
-/// spelling of a net.
-pub fn compiled(spec: &crate::full::Spec, canary: &str, kicad: &dyn Fn(&str) -> String, which: RulesFor<'_>) -> Vec<Rule> {
+/// The compiled rules. `canary` is a reference on the board (the canary's footprint). A net is named as KiCad names it,
+/// which is the sheet's name (§32.2.3).
+pub fn compiled(spec: &crate::full::Spec, canary: &str, which: RulesFor<'_>) -> Vec<Rule> {
     let mut out = vec![Rule::canary(canary)];
     out.extend(pcbc_place::placement_rules(&spec.design));
-    out.extend(pads_of_one_part(spec, kicad));
-    out.extend(pcbc_judge::dru::net_rules(&spec.numbers, kicad));
+    out.extend(pads_of_one_part(spec));
+    out.extend(pcbc_judge::dru::net_rules(&spec.numbers, &str::to_string));
     if let RulesFor::Run(groups) = which {
         out.extend(pcbc_judge::dru::group_rules(&spec.numbers, &|g| groups.contains(g)));
     }
@@ -44,7 +44,7 @@ pub fn compiled(spec: &crate::full::Spec, canary: &str, kicad: &dyn Fn(&str) -> 
 /// (compile's `part.pin_spacing` numbers, §25.8 V2), one rule per net pair. They follow placement's rule for a part's
 /// own pads (no fab number, 0 mm), and KiCad's last matching rule wins, so a net pair with a derived spacing is held to
 /// it and KiCad's DRC flags the pads compile does.
-pub fn pads_of_one_part(spec: &crate::full::Spec, kicad: &dyn Fn(&str) -> String) -> Vec<Rule> {
+pub fn pads_of_one_part(spec: &crate::full::Spec) -> Vec<Rule> {
     let Some(c) = &spec.compiled else { return Vec::new() };
     let mut pairs: std::collections::BTreeMap<(String, String), &pcbc_model::compiled::Derived> = std::collections::BTreeMap::new();
     for p in &c.pin_spacing {
@@ -60,7 +60,7 @@ pub fn pads_of_one_part(spec: &crate::full::Spec, kicad: &dyn Fn(&str) -> String
         .into_iter()
         .filter(|(_, d)| d.value > 0.0)
         .map(|((a, b), d)| {
-            let (ka, kb) = (kicad(&a), kicad(&b));
+            let (ka, kb) = (&a, &b);
             Rule {
                 name: format!("pads_of_one_part:{a}:{b}"),
                 constraint: format!("clearance (min {}mm)", d.value),

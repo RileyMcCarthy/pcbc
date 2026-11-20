@@ -1,10 +1,13 @@
-//! The commit gate (docs/rust-architecture.md §25.10 `--baseline`): the regression rules on hand-made verdicts and
-//! facts, each answer by hand, and a baseline file on a corpus board.
+//! The commit gate (docs/rust-architecture.md §25.10 `--baseline`, §32.8): the regression rules on hand-made verdicts,
+//! facts and records, each answer by hand, and baselines (a file, a revision) on a corpus board.
+
+mod common;
 
 use pcbc_model::num::Quantity;
 use pcbc_model::{Fact, Keep, Measure, Property, Stage, Status, Subject, Unit, Verdict};
-use pcbc_verify::baseline::compare;
+use pcbc_verify::baseline::{against_record, compare, Now, Sheet};
 use pcbc_verify::{Baseline, Judged, Options};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 fn verdict(req: &str, property: Property, status: Status, evidence: Vec<Measure>) -> Verdict {
@@ -82,6 +85,18 @@ fn a_failing_number_that_grows_is_a_regression() {
     let now = [verdict(SPAN, Property::Span, Status::Fail, vec![measure("m", 7.5, 6.0, Keep::AtMost)])];
     let f = &compare(&then, &[], &now, &[])[0];
     assert_eq!((f.numbers["then"].value, f.numbers["now"].value), (7.296, 7.5));
+}
+
+/// A regression quotes the board as it is now, never the baseline's measure alone: a 0.8 mm neck narrowed to 0.3 mm,
+/// failing at both against 0.78 mm, reads "m 0.3 now (0.8 at the baseline)" and ends with the verdict's reason now; a
+/// pass that fails now quotes the reason now.
+#[test]
+fn a_regression_quotes_the_measure_now() {
+    let with = |status: Status, w: f64, reason: &str| Verdict { reason: reason.into(), ..verdict(SPAN, Property::Current, status, vec![measure("m", w, 0.78, Keep::AtLeast)]) };
+    let f = compare(&[with(Status::Fail, 0.8, "0.8 mm narrowest")], &[], &[with(Status::Fail, 0.3, "0.3 mm narrowest")], &[]);
+    assert_eq!(f[0].message, format!("{SPAN} current: fails at both, and further now: m 0.3 now (0.8 at the baseline); now: 0.3 mm narrowest"));
+    let f = compare(&[with(Status::Pass, 0.8, "0.8 mm narrowest")], &[], &[with(Status::Fail, 0.3, "0.3 mm narrowest")], &[]);
+    assert_eq!(f[0].message, format!("{SPAN} current: passed at the baseline, fails now: 0.3 mm narrowest"));
 }
 
 fn fact(code: &str, items: &[&str]) -> Fact {
@@ -199,8 +214,17 @@ fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/h2h-2026-11")
 }
 
+/// A fast run's options on buck limits-r1 (its recorded export stands in for KiCad's), with a baseline.
 fn opts(baseline: Option<Baseline>, build: &str) -> Options {
-    Options { keep_run: None, version: "0.1.0".into(), build: build.into(), baseline }
+    Options { build: build.into(), baseline, ..common::fast_opts("buck", "limits-r1") }
+}
+
+/// A project's copy, so fast mode's circuit cache is written into the copy, never the corpus.
+fn project_of(ws: &pcbc_ext::Workspace, from: &str) -> PathBuf {
+    let to = ws.path().join(from);
+    copy(&corpus().join(from), &to);
+    let _ = std::fs::remove_file(to.join("expected.verify.json"));
+    to
 }
 
 /// A baseline file: a corpus board against its own record has no regression and no improvement, and the gate passes;
@@ -210,20 +234,20 @@ fn opts(baseline: Option<Baseline>, build: &str) -> Options {
 #[test]
 fn a_baseline_file_is_compared_and_another_build_is_named() {
     let ws = pcbc_ext::Workspace::new("baseline-file").unwrap();
-    let spec = corpus().join("buck.gate-h2h.star");
-    let project = corpus().join("buck/limits-r1");
-    let first = pcbc_verify::verify(&spec, &project, Judged::Fast, &opts(None, "test"));
+    let physics = corpus().join("buck.gate-h2h.physics.star");
+    let project = project_of(&ws, "buck/limits-r1");
+    let first = pcbc_verify::verify(&project, Some(&physics), Judged::Fast, &opts(None, "test"));
     ws.write("fast.json", pcbc_verify::record::json_text(&first.doc).as_bytes()).unwrap();
     let file = ws.path().join("fast.json");
     assert_eq!(Baseline::named(file.to_str().unwrap()), Baseline::File(file.clone()));
     assert_eq!(Baseline::named("HEAD~1"), Baseline::Rev("HEAD~1".into()));
-    let same = pcbc_verify::verify(&spec, &project, Judged::Fast, &opts(Some(Baseline::File(file.clone())), "test"));
+    let same = pcbc_verify::verify(&project, Some(&physics), Judged::Fast, &opts(Some(Baseline::File(file.clone())), "test"));
     assert!(same.facts.iter().all(|f| !f.code.starts_with("baseline.")), "{:#?}", same.facts.iter().filter(|f| f.code.starts_with("baseline.")).collect::<Vec<_>>());
-    assert!(!same.ok && !same.fails(), "the board fails its spec, and nothing got worse");
+    assert!(!same.ok && !same.fails(), "the board fails its physics, and nothing got worse");
     assert_eq!(same.doc["baseline"]["stamp"], first.doc["stamp"]["sha"]);
     assert_eq!(same.doc["baseline"]["mode"], "fast");
     assert_eq!(same.doc["stamp"]["options"]["baseline"], format!("file {}", file.display()));
-    let other = pcbc_verify::verify(&spec, &project, Judged::Fast, &opts(Some(Baseline::File(file)), "another"));
+    let other = pcbc_verify::verify(&project, Some(&physics), Judged::Fast, &opts(Some(Baseline::File(file)), "another"));
     let named: Vec<&Fact> = other.facts.iter().filter(|f| f.code == "baseline.other_build").collect();
     assert_eq!(named.len(), 1);
     assert_eq!(named[0].items, ["build"]);
@@ -231,24 +255,39 @@ fn a_baseline_file_is_compared_and_another_build_is_named() {
     doc["stamp"]["tools"] = serde_json::json!({ "kicad-cli": "9.0.7" });
     doc["stamp"]["pcbc_version"] = serde_json::json!("0.0.9");
     ws.write("tools.json", pcbc_verify::record::json_text(&doc).as_bytes()).unwrap();
-    let tools = pcbc_verify::verify(&spec, &project, Judged::Fast, &opts(Some(Baseline::File(ws.path().join("tools.json"))), "test"));
+    let tools = pcbc_verify::verify(&project, Some(&physics), Judged::Fast, &opts(Some(Baseline::File(ws.path().join("tools.json"))), "test"));
     let named: Vec<&Vec<String>> = tools.facts.iter().filter(|f| f.code == "baseline.other_build").map(|f| &f.items).collect();
     assert_eq!(named, [&vec!["pcbc_version".to_string()], &vec!["tools".to_string()]]);
     ws.write("bad.json", b"{\"schema\": \"x\"}").unwrap();
-    let bad = pcbc_verify::verify(&spec, &project, Judged::Fast, &opts(Some(Baseline::File(ws.path().join("bad.json"))), "test"));
+    let bad = pcbc_verify::verify(&project, Some(&physics), Judged::Fast, &opts(Some(Baseline::File(ws.path().join("bad.json"))), "test"));
     assert!(bad.facts.iter().any(|f| f.code == "baseline.unavailable" && f.is_error()));
     assert!(!bad.ok && bad.fails());
     assert_eq!(bad.doc["baseline"], serde_json::json!({ "against": format!("file {}", ws.path().join("bad.json").display()), "available": false, "commit": null, "mode": null, "stamp": null, "ok": null, "summary": null }));
+}
+
+/// A `pcbc.verify/1` record is no baseline of this build (§32.8): no reader of the old shape is kept, so it is
+/// `baseline.unavailable`, naming the schema, and the gate fails closed once across the change.
+#[test]
+fn a_verify1_baseline_is_refused() {
+    let ws = pcbc_ext::Workspace::new("baseline-v1").unwrap();
+    let physics = corpus().join("buck.gate-h2h.physics.star");
+    let project = project_of(&ws, "buck/limits-r1");
+    let mut doc = pcbc_verify::verify(&project, Some(&physics), Judged::Fast, &opts(None, "test")).doc;
+    doc["schema"] = serde_json::json!("pcbc.verify/1");
+    ws.write("old.json", pcbc_verify::record::json_text(&doc).as_bytes()).unwrap();
+    let v = pcbc_verify::verify(&project, Some(&physics), Judged::Fast, &opts(Some(Baseline::File(ws.path().join("old.json"))), "test"));
+    let u: Vec<&Fact> = v.facts.iter().filter(|f| f.code == "baseline.unavailable").collect();
+    assert_eq!(u.len(), 1, "{:#?}", v.facts.iter().filter(|f| f.code.starts_with("baseline")).collect::<Vec<_>>());
+    assert!(u[0].message.contains("schema \"pcbc.verify/1\", not this build's pcbc.verify/2"), "{}", u[0].message);
+    assert!(v.fails());
 }
 
 /// A revision outside any repository is `baseline.unavailable`.
 #[test]
 fn a_revision_with_no_repository_is_unavailable() {
     let ws = pcbc_ext::Workspace::new("baseline-norepo").unwrap();
-    for name in ["buck.gate-h2h.star", "buck_gate.star", "buck_spec.star", "h2h_2026_11.star"] {
-        ws.write(name, &std::fs::read(corpus().join(name)).unwrap()).unwrap();
-    }
-    let v = pcbc_verify::verify(&ws.path().join("buck.gate-h2h.star"), &corpus().join("buck/limits-r1"), Judged::Fast, &opts(Some(Baseline::Rev("HEAD".into())), "test"));
+    let project = project_of(&ws, "buck/limits-r1");
+    let v = pcbc_verify::verify(&project, Some(&corpus().join("buck.gate-h2h.physics.star")), Judged::Fast, &opts(Some(Baseline::Rev("HEAD".into())), "test"));
     let u: Vec<&Fact> = v.facts.iter().filter(|f| f.code == "baseline.unavailable").collect();
     assert_eq!(u.len(), 1, "{:#?}", v.facts.iter().filter(|f| f.code.starts_with("baseline")).collect::<Vec<_>>());
     assert_eq!(v.doc["baseline"]["available"], false);
@@ -283,7 +322,7 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-/// A repository of one commit: the corpus specs, its parts and one project.
+/// A repository of one commit: the corpus's physics files, its parts and one project.
 fn repository(label: &str, project: &str) -> pcbc_ext::Workspace {
     let ws = pcbc_ext::Workspace::new(label).unwrap();
     for e in std::fs::read_dir(corpus()).unwrap() {
@@ -294,6 +333,7 @@ fn repository(label: &str, project: &str) -> pcbc_ext::Workspace {
     }
     copy(&corpus().join("components"), &ws.path().join("components"));
     copy(&corpus().join(project), &ws.path().join(project));
+    std::fs::write(ws.path().join(".gitignore"), ".pcbc/\n").unwrap();
     git(ws.path(), &["init", "-q"]);
     git(ws.path(), &["add", "-A"]);
     git(ws.path(), &["commit", "-qm", "baseline"]);
@@ -302,29 +342,149 @@ fn repository(label: &str, project: &str) -> pcbc_ext::Workspace {
 
 /// A revision is verified in the run's own mode (`baseline.mode`): fast against fast, and full without KiCad against
 /// full without KiCad; the unchanged tree has no regression and the gate passes. A project outside the repository
-/// holding the spec is `baseline.unavailable`, and the gate fails closed.
+/// holding the physics file is `baseline.unavailable`, and the gate fails closed.
 #[test]
 fn a_revision_is_verified_in_the_same_mode_and_inside_its_repository() {
     let repo = repository("baseline-mode", "buck/limits-r1");
-    let spec = repo.path().join("buck.gate-h2h.star");
+    let physics = repo.path().join("buck.gate-h2h.physics.star");
     let project = repo.path().join("buck/limits-r1");
     let no_kicad = || Judged::NoKicad(Box::new(Fact::error("arbiter.no_kicad", "no kicad-cli in this test")));
     for (judged, mode) in [(Judged::Fast, "fast"), (no_kicad(), "full")] {
-        let v = pcbc_verify::verify(&spec, &project, judged, &opts(Some(Baseline::Rev("HEAD".into())), "test"));
+        let v = pcbc_verify::verify(&project, Some(&physics), judged, &opts(Some(Baseline::Rev("HEAD".into())), "test"));
         assert_eq!((v.doc["mode"].as_str(), v.doc["baseline"]["mode"].as_str()), (Some(mode), Some(mode)));
         assert_eq!(v.doc["baseline"]["available"], true);
         assert_eq!(v.doc["baseline"]["commit"], git(repo.path(), &["rev-parse", "HEAD"]));
         assert!(v.facts.iter().all(|f| !f.code.starts_with("baseline.")), "{mode}: {:#?}", v.facts.iter().filter(|f| f.code.starts_with("baseline.")).collect::<Vec<_>>());
         assert!(!v.fails(), "{mode}");
     }
-    let outside = pcbc_verify::verify(&spec, &corpus().join("buck/limits-r1"), Judged::Fast, &opts(Some(Baseline::Rev("HEAD".into())), "test"));
+    let ws = pcbc_ext::Workspace::new("baseline-outside").unwrap();
+    let outside = pcbc_verify::verify(&project_of(&ws, "buck/limits-r1"), Some(&physics), Judged::Fast, &opts(Some(Baseline::Rev("HEAD".into())), "test"));
     let u: Vec<&Fact> = outside.facts.iter().filter(|f| f.code == "baseline.unavailable").collect();
     assert_eq!(u.len(), 1, "{:#?}", outside.facts.iter().filter(|f| f.code.starts_with("baseline")).collect::<Vec<_>>());
     assert!(u[0].message.contains("is outside the repository"), "{}", u[0].message);
     assert_eq!(outside.doc["baseline"]["available"], false);
     assert!(outside.fails());
-    let bad = pcbc_verify::verify(&spec, &project, Judged::Fast, &opts(Some(Baseline::Rev("no-such-rev".into())), "test"));
+    let bad = pcbc_verify::verify(&project, Some(&physics), Judged::Fast, &opts(Some(Baseline::Rev("no-such-rev".into())), "test"));
     assert!(bad.facts.iter().any(|f| f.code == "baseline.unavailable") && bad.fails());
+}
+
+/// A revision with no physics file is `baseline.unavailable` (§32.8): the gate fails closed once across the change to
+/// the physics file; and a physics file that does not load, at the revision or now, is too, never a pass on no
+/// requirement.
+#[test]
+fn a_physics_file_that_does_not_load_at_either_revision_fails_the_gate() {
+    let repo = repository("baseline-physics", "buck/limits-r1");
+    let physics = repo.path().join("buck.gate-h2h.physics.star");
+    let project = repo.path().join("buck/limits-r1");
+    let unavailable = |v: &pcbc_verify::Verified| -> Vec<String> {
+        v.facts.iter().filter(|f| f.code == "baseline.unavailable" && f.is_error()).map(|f| f.message.clone()).collect()
+    };
+    let rev = || opts(Some(Baseline::Rev("HEAD".into())), "test");
+    // No physics file at the revision: the file is new in the working tree.
+    let renamed = repo.path().join("buck.new.physics.star");
+    std::fs::copy(&physics, &renamed).unwrap();
+    let v = pcbc_verify::verify(&project, Some(&renamed), Judged::Fast, &rev());
+    let u = unavailable(&v);
+    assert!(u.len() == 1 && u[0].contains("holds no physics file buck.new.physics.star"), "{u:?}");
+    assert!(v.fails());
+    // A physics file that does not load now, its revision's loading.
+    let good = std::fs::read_to_string(&physics).unwrap();
+    std::fs::write(&physics, format!("{good}\nPath(\n")).unwrap();
+    let v = pcbc_verify::verify(&project, Some(&physics), Judged::Fast, &rev());
+    assert!(v.verdicts.is_empty() && v.facts.iter().any(|f| f.code == "load.syntax"), "{:#?}", v.facts);
+    let u = unavailable(&v);
+    assert!(u.len() == 1 && u[0].contains("this run judged no physics"), "{u:?}");
+    assert!(v.fails(), "a physics file that does not load fails the gate");
+    // The revision's does not load, the working tree's does.
+    git(repo.path(), &["commit", "-qam", "broken"]);
+    std::fs::write(&physics, &good).unwrap();
+    let v = pcbc_verify::verify(&project, Some(&physics), Judged::Fast, &rev());
+    let u = unavailable(&v);
+    assert!(u.len() == 1 && u[0].contains("judged no physics: its circuit or its physics file did not load"), "{u:?}");
+    assert!(v.fails());
+}
+
+/// A baseline record of hand-made requirements and verdicts, its circuit read and its record compared.
+fn record(requirements: serde_json::Value, verdicts: &[Verdict]) -> serde_json::Value {
+    serde_json::json!({
+        "schema": "pcbc.verify/2",
+        "circuit": { "record": "equal" },
+        "requirements": requirements,
+        "verdicts": verdicts,
+        "facts": [],
+    })
+}
+
+/// A sheet of these nets and parts, each part's pins the numbers its nets hold.
+fn sheet(nets: &[(&str, &[&str])]) -> Sheet {
+    let mut s = Sheet::default();
+    for (n, pins) in nets {
+        s.nets.insert(n.to_string(), pins.iter().map(|p| p.to_string()).collect());
+        for p in *pins {
+            let (r, n) = p.split_once('.').unwrap();
+            s.pins.entry(r.to_string()).or_default().insert(n.to_string());
+        }
+    }
+    s
+}
+
+/// A requirement gone with its subject is a regression (§32.8, §32.19 question 21): the baseline judged Net(SW)'s span
+/// and Path(SW:U1.2>L1.1)'s current; the sheet now has no net SW (its pins are on another net with another pin, so no
+/// rename) and the physics file states neither: both are `baseline.regression`, naming SW. Loop(…) was deleted while
+/// its pads stay on the sheet: `baseline.requirement_removed`, a warning, as before.
+#[test]
+fn a_requirement_gone_with_its_subject_is_a_regression() {
+    let then = record(
+        serde_json::json!([
+            { "id": "Net(SW)", "subject": { "kind": "net", "net": "SW" }, "nets": { "SW": ["L1.1", "U1.2"] } },
+            { "id": "Path(SW:U1.2>L1.1)", "subject": { "kind": "path", "net": "SW", "stations": ["U1.2", "L1.1"] }, "nets": { "SW": ["L1.1", "U1.2"] } },
+            { "id": "Loop(C1.1>U1.3)", "subject": { "kind": "loop", "pads": ["C1.1", "U1.3"] }, "nets": {} },
+        ]),
+        &[
+            verdict("Net(SW)", Property::Span, Status::Pass, vec![]),
+            verdict("Path(SW:U1.2>L1.1)", Property::Current, Status::Fail, vec![]),
+            verdict("Loop(C1.1>U1.3)", Property::Inductance, Status::Pass, vec![]),
+        ],
+    );
+    let now_sheet = sheet(&[("Net-(L1-Pad1)", &["L1.1", "U1.2", "C2.1"]), ("VIN", &["C1.1", "U1.3"])]);
+    let tools = BTreeMap::new();
+    let now = Now { verdicts: &[], facts: &[], tools: &tools, sheet: Some(&now_sheet) };
+    let f = against_record(&then, &now).unwrap();
+    let got: Vec<(&str, pcbc_model::Severity, &str)> = f.iter().map(|f| (f.code.as_str(), f.severity, f.items[0].as_str())).collect();
+    assert_eq!(
+        got,
+        [
+            ("baseline.requirement_removed", pcbc_model::Severity::Warning, "Loop(C1.1>U1.3)"),
+            ("baseline.regression", pcbc_model::Severity::Error, "Net(SW)"),
+            ("baseline.regression", pcbc_model::Severity::Error, "Path(SW:U1.2>L1.1)"),
+        ]
+    );
+    assert!(f[1].message.ends_with("is judged at the baseline and is gone now with its subject: SW not on the sheet"), "{}", f[1].message);
+}
+
+/// A renamed net keeps its requirement ids (§32.8): SW's exact pins now carry the name SWN and the physics file states
+/// Net(SWN) and Path(SWN:…): the baseline's ids map through the rename, so nothing is removed and an unchanged verdict
+/// is no change; a pass that fails now is a regression on the new id.
+#[test]
+fn a_renamed_net_keeps_its_requirement_ids() {
+    let then = record(
+        serde_json::json!([
+            { "id": "Net(SW)", "subject": { "kind": "net", "net": "SW" }, "nets": { "SW": ["L1.1", "U1.2"] } },
+            { "id": "Path(SW:U1.2>L1.1)", "subject": { "kind": "path", "net": "SW", "stations": ["U1.2", "L1.1"] }, "nets": { "SW": ["L1.1", "U1.2"] } },
+        ]),
+        &[verdict("Net(SW)", Property::Span, Status::Pass, vec![]), verdict("Path(SW:U1.2>L1.1)", Property::Current, Status::Pass, vec![])],
+    );
+    let now_sheet = sheet(&[("SWN", &["L1.1", "U1.2"])]);
+    let tools = BTreeMap::new();
+    let same = [verdict("Net(SWN)", Property::Span, Status::Pass, vec![]), verdict("Path(SWN:U1.2>L1.1)", Property::Current, Status::Pass, vec![])];
+    assert_eq!(against_record(&then, &Now { verdicts: &same, facts: &[], tools: &tools, sheet: Some(&now_sheet) }).unwrap(), []);
+    let worse = [verdict("Net(SWN)", Property::Span, Status::Pass, vec![]), verdict("Path(SWN:U1.2>L1.1)", Property::Current, Status::Fail, vec![])];
+    let f = against_record(&then, &Now { verdicts: &worse, facts: &[], tools: &tools, sheet: Some(&now_sheet) }).unwrap();
+    assert_eq!(codes(&f), one("baseline.regression", &["Path(SWN:U1.2>L1.1)", "current"]));
+    // The same pins with one more is no rename: SW is gone with its requirements.
+    let other = sheet(&[("SWN", &["L1.1", "U1.2", "C1.1"])]);
+    let f = against_record(&then, &Now { verdicts: &same, facts: &[], tools: &tools, sheet: Some(&other) }).unwrap();
+    assert_eq!(f.iter().filter(|f| f.code == "baseline.regression").count(), 2, "{f:#?}");
 }
 
 /// A fiducial added to a board short of them is no regression: the count fact stands on the board, not on the
@@ -341,13 +501,14 @@ fn a_fiducial_added_is_no_regression() {
     let k = pcbc_kicad::pcb::read(&text, "c3_usb.kicad_pcb").unwrap();
     let fid = k.footprints.iter().find(|f| f.reference == "FID1").unwrap();
     std::fs::write(&pcb, format!("{}{}", &text[..fid.loc.bytes.start], &text[fid.loc.bytes.end..])).unwrap();
-    let spec = corpus().join("c3_usb.gate.star");
-    let then = pcbc_verify::verify(&spec, &project, Judged::Fast, &opts(None, "test"));
+    let physics = corpus().join("c3_usb.gate.physics.star");
+    let fast = || Options { build: "test".into(), ..common::fast_opts("c3_usb", "pcbc-r2") };
+    let then = pcbc_verify::verify(&project, Some(&physics), Judged::Fast, &fast());
     let count = |v: &pcbc_verify::Verified| -> Vec<String> { v.facts.iter().filter(|f| f.code == "hygiene.fiducial" && f.items == ["c3_usb.kicad_pcb"]).map(|f| f.message.clone()).collect() };
     assert_eq!(count(&then).len(), 1);
     assert!(count(&then)[0].starts_with("c3_usb.kicad_pcb has 0 fiducial(s); "), "{:?}", count(&then));
     ws.write("fast.json", pcbc_verify::record::json_text(&then.doc).as_bytes()).unwrap();
-    let now = pcbc_verify::verify(&spec, &corpus().join("c3_usb/pcbc-r2"), Judged::Fast, &opts(Some(Baseline::File(ws.path().join("fast.json"))), "test"));
+    let now = pcbc_verify::verify(&project_of(&ws, "c3_usb/pcbc-r2"), Some(&physics), Judged::Fast, &Options { baseline: Some(Baseline::File(ws.path().join("fast.json"))), ..fast() });
     assert!(count(&now)[0].starts_with("c3_usb.kicad_pcb has 1 fiducial(s) (FID1); "), "{:?}", count(&now));
     let regressions: Vec<&Fact> = now.facts.iter().filter(|f| f.code == "baseline.regression").collect();
     assert_eq!(regressions.len(), 2, "{regressions:#?}");

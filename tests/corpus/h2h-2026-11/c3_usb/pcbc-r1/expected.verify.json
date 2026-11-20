@@ -1,84 +1,132 @@
 {
-  "c3_usb.gate-h2h-land.star": {
+  "c3_usb.gate-h2h-land.physics.star": {
     "facts": {
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 7,
       "hygiene.fiducial": 3,
-      "impedance.no_layer": 1,
       "judge.entry": 7,
-      "judge.junction": 2,
       "judge.sliver": 3,
       "judge.via_in_pad": 9,
       "link.hint_form": 52,
+      "net.unstated": 8,
+      "net.volts_not_derived": 1,
       "pair.no_gap": 1,
-      "pair.outside_validity": 9,
       "parity.board_only": 2,
       "parity.board_only_attr": 2,
+      "parity.footprint_field": 19,
+      "parity.footprint_path": 19,
+      "parity.pad_net": 53,
       "parity.pad_override": 7,
-      "part.mask_bridge": 1,
-      "part.no_3d": 6,
-      "part.pad_gap_fab": 1,
+      "part.no_3d": 10,
       "part.pin_roles": 3,
-      "part.pin_spacing": 1,
-      "part.pin_spacing_bound": 1,
-      "part.registration": 8,
+      "part.registration": 13,
+      "part.unbound": 19,
+      "rail.partial": 2,
+      "spec.net_renamed": 8,
+      "spec.netlist_changed": 19,
+      "spec.unknown_net": 12,
       "thermal.no_rise": 1
     },
     "verdicts": [
       [
+        "Rail(VBUS)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(VBUS)",
+        "tolerance",
+        "not_checked"
+      ],
+      [
+        "Rail(3V3)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(3V3)",
+        "tolerance",
+        "not_checked"
+      ],
+      [
+        "Net(BOOT)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(LED)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(LED_A)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(CC1)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(CC2)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(USB_DP)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(USB_DN)",
+        "clearance",
+        "not_checked"
+      ],
+      [
         "Pair(USB_DP/USB_DN)",
         "impedance",
-        "fail"
+        "not_checked"
       ],
       [
         "Pair(USB_DP/USB_DN)",
         "skew",
-        "fail"
+        "not_checked"
       ],
       [
         "Pair(USB_DP/USB_DN)",
         "uncoupled",
-        "fail"
+        "not_checked"
       ],
       [
         "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
         "topology",
-        "pass"
+        "not_checked"
       ],
       [
         "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
         "topology",
-        "fail"
-      ],
-      [
-        "NetReq(VBUS)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(3V3)",
-        "clearance",
         "not_checked"
       ],
       [
         "Path(VBUS:J1.VBUS>U2.VIN)",
         "topology",
-        "pass"
+        "not_checked"
       ],
       [
         "Path(VBUS:J1.VBUS>U2.VIN)",
         "current",
-        "pass"
+        "not_checked"
       ],
       [
         "Path(3V3:U2.VOUT>U1.3V3)",
         "topology",
-        "pass"
+        "not_checked"
       ],
       [
         "Path(3V3:U2.VOUT>U1.3V3)",
         "current",
-        "pass"
+        "not_checked"
       ],
       [
         "Thermal(U1.49)",
@@ -88,110 +136,123 @@
       [
         "Under(U1)",
         "under",
-        "pass"
-      ],
-      [
-        "NetReq(USB_DP)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(USB_DN)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(CC1)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(CC2)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(BOOT)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(LED)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(LED_A)",
-        "clearance",
         "not_checked"
       ]
     ]
   },
-  "c3_usb.gate.star": {
+  "c3_usb.gate.physics.star": {
     "facts": {
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 7,
       "hygiene.fiducial": 3,
-      "impedance.no_layer": 1,
       "judge.entry": 7,
-      "judge.junction": 2,
-      "judge.open": 5,
       "judge.sliver": 3,
       "judge.via_in_pad": 9,
       "link.hint_form": 52,
+      "net.unstated": 8,
+      "net.volts_not_derived": 1,
       "pair.no_gap": 1,
-      "pair.outside_validity": 9,
       "parity.board_only": 2,
       "parity.board_only_attr": 2,
-      "parity.footprint": 11,
-      "parity.pad_gap": 3,
+      "parity.footprint_field": 19,
+      "parity.footprint_path": 19,
+      "parity.pad_net": 53,
       "parity.pad_override": 7,
-      "part.lcsc": 1,
-      "part.no_3d": 6,
+      "part.no_3d": 10,
       "part.pin_roles": 3,
-      "part.registration": 8,
+      "part.registration": 13,
+      "part.unbound": 19,
+      "rail.partial": 2,
+      "spec.net_renamed": 8,
+      "spec.netlist_changed": 21,
+      "spec.unknown_net": 12,
       "thermal.no_rise": 1
     },
     "verdicts": [
       [
+        "Rail(VBUS)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(VBUS)",
+        "tolerance",
+        "not_checked"
+      ],
+      [
+        "Rail(3V3)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(3V3)",
+        "tolerance",
+        "not_checked"
+      ],
+      [
+        "Net(BOOT)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(LED)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(LED_A)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(CC1)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(CC2)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(USB_DP)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(USB_DN)",
+        "clearance",
+        "not_checked"
+      ],
+      [
         "Pair(USB_DP/USB_DN)",
         "impedance",
-        "fail"
+        "not_checked"
       ],
       [
         "Pair(USB_DP/USB_DN)",
         "skew",
-        "fail"
+        "not_checked"
       ],
       [
         "Pair(USB_DP/USB_DN)",
         "uncoupled",
-        "fail"
+        "not_checked"
       ],
       [
         "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
         "topology",
-        "pass"
+        "not_checked"
       ],
       [
         "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
         "topology",
-        "fail"
-      ],
-      [
-        "NetReq(VBUS)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(3V3)",
-        "clearance",
         "not_checked"
       ],
       [
         "Path(VBUS:J1.VBUS>U2.VIN)",
         "topology",
-        "fail"
+        "not_checked"
       ],
       [
         "Path(VBUS:J1.VBUS>U2.VIN)",
@@ -201,12 +262,12 @@
       [
         "Path(3V3:U2.VOUT>U1.3V3)",
         "topology",
-        "pass"
+        "not_checked"
       ],
       [
         "Path(3V3:U2.VOUT>U1.3V3)",
         "current",
-        "pass"
+        "not_checked"
       ],
       [
         "Thermal(U1.49)",
@@ -216,55 +277,20 @@
       [
         "Under(U1)",
         "under",
-        "pass"
-      ],
-      [
-        "NetReq(USB_DP)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(USB_DN)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(CC1)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(CC2)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(BOOT)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(LED)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(LED_A)",
-        "clearance",
         "not_checked"
       ]
     ]
   },
-  "c3_usb.star": {
+  "c3_usb.physics.star": {
     "facts": {
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 7,
       "hygiene.fiducial": 3,
       "judge.entry": 7,
-      "judge.junction": 2,
       "judge.sliver": 3,
       "judge.via_in_pad": 9,
       "link.hint_form": 52,
+      "net.unstated": 8,
       "net.volts_not_derived": 1,
       "pair.no_gap": 1,
       "pair.no_skew": 1,
@@ -272,18 +298,43 @@
       "pair.no_uncoupled": 1,
       "parity.board_only": 2,
       "parity.board_only_attr": 2,
+      "parity.footprint_field": 19,
+      "parity.footprint_path": 19,
+      "parity.pad_net": 53,
       "parity.pad_override": 7,
-      "part.mask_bridge": 1,
-      "part.no_3d": 6,
-      "part.pad_gap_fab": 1,
+      "part.no_3d": 10,
       "part.pin_roles": 3,
-      "part.pin_spacing": 1,
-      "part.pin_spacing_bound": 1,
-      "part.registration": 8,
+      "part.registration": 13,
+      "part.unbound": 19,
       "path.no_temp_rise": 2,
+      "rail.partial": 2,
+      "spec.gap": 2,
+      "spec.net_renamed": 8,
+      "spec.netlist_changed": 19,
+      "spec.unknown_net": 12,
       "thermal.no_rise": 1
     },
     "verdicts": [
+      [
+        "Rail(VBUS)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(VBUS)",
+        "tolerance",
+        "not_checked"
+      ],
+      [
+        "Rail(3V3)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(3V3)",
+        "tolerance",
+        "not_checked"
+      ],
       [
         "Pair(USB_DP/USB_DN)",
         "impedance",
@@ -302,27 +353,17 @@
       [
         "Path(USB_DP:J1.A6>U3.1>U1.27)",
         "topology",
-        "pass"
+        "not_checked"
       ],
       [
         "Path(USB_DN:J1.A7>U3.3>U1.26)",
         "topology",
-        "fail"
-      ],
-      [
-        "NetReq(VBUS)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "NetReq(3V3)",
-        "clearance",
         "not_checked"
       ],
       [
         "Path(VBUS:J1.VBUS>U2.VIN)",
         "topology",
-        "pass"
+        "not_checked"
       ],
       [
         "Path(VBUS:J1.VBUS>U2.VIN)",
@@ -332,7 +373,7 @@
       [
         "Path(3V3:U2.VOUT>U1.3V3)",
         "topology",
-        "pass"
+        "not_checked"
       ],
       [
         "Path(3V3:U2.VOUT>U1.3V3)",

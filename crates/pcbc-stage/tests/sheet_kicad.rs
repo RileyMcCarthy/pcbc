@@ -163,11 +163,8 @@ fn pcbcs_project_files_are_in_the_format_kicad_saves() {
 /// KiCad's own reading of a sheet: each net by the name KiCad writes (no `/` dropped), its pads; power and flag symbols
 /// (`#…`) are not pads.
 fn kicad_nets(cli: &pcbc_ext::KicadCli, files: &[(String, Vec<u8>)], sheet: &str) -> BTreeMap<String, BTreeSet<(String, String)>> {
-    let ws = pcbc_ext::Workspace::new("emitted").unwrap();
-    for (n, b) in files {
-        ws.write(n, b).unwrap();
-    }
-    let text = String::from_utf8(cli.netlist_in(&ws, sheet).unwrap().bytes).unwrap();
+    let files = files.iter().map(|(name, bytes)| pcbc_ext::Input { name, bytes }).collect();
+    let text = pcbc_ext::circuit::export(cli, &pcbc_ext::SheetFiles { sheet, files }).unwrap().text;
     pcbc_kicad::netlist::read(&text).unwrap().nodes_by_name()
 }
 

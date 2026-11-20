@@ -1,17 +1,17 @@
 (export
 	(version "E")
 	(design
-		(source "/private/var/folders/l7/683xwn4n203_0vjfbqtwqb180000gn/T/pcbc-verify-32702-46-1795179049445771000/buck.kicad_sch")
-		(date "2026-11-20T04:50:49")
+		(source "/private/var/folders/l7/683xwn4n203_0vjfbqtwqb180000gn/T/pcbc-circuit-42895-36-1795182695479300000/buck.kicad_sch")
+		(date "2026-11-20T05:51:35")
 		(tool "Eeschema 10.99.0-6353-g0ef63a79e8")
 		(sheet
 			(number "1")
 			(name "/")
 			(tstamps "/")
 			(title_block
-				(title "buck")
+				(title "buck: 12 V to 5 V / 2 A (TPS54202)")
 				(company)
-				(rev)
+				(rev "r2")
 				(date)
 				(source "buck.kicad_sch")
 				(comment
@@ -57,10 +57,16 @@
 		(comp
 			(ref "C_BOOT")
 			(value "100nF")
+			(footprint "Capacitor_SMD:C_0402_1005Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "Manufacturer") "Samsung")
+				(field
+					(name "MPN") "CL05B104KO5NNNC")
+				(field
+					(name "LCSC Part") "C1525")
+				(field
+					(name "Footprint") "Capacitor_SMD:C_0402_1005Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -69,9 +75,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "C")
-				(description "")
+				(description "Unpolarized capacitor")
+			)
+			(property
+				(name "Manufacturer")
+				(value "Samsung")
+			)
+			(property
+				(name "MPN")
+				(value "CL05B104KO5NNNC")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C1525")
 			)
 			(property
 				(name "Sheetname")
@@ -81,11 +99,19 @@
 				(name "Sheetfile")
 				(value "buck.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "cap capacitor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "C_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "c73ade0b-3c5d-5ca3-b709-1e8be3be6029")
+			(tstamps "0ddd5bbe-dcf5-50df-a2b1-2e6288527214")
 			(units
 				(unit
 					(name "A")
@@ -103,10 +129,16 @@
 		(comp
 			(ref "C_IN1")
 			(value "22uF")
+			(footprint "Capacitor_SMD:C_0805_2012Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "Manufacturer") "Samsung")
+				(field
+					(name "MPN") "CL21A226MAQNNNE")
+				(field
+					(name "LCSC Part") "C45783")
+				(field
+					(name "Footprint") "Capacitor_SMD:C_0805_2012Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -115,9 +147,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "C")
-				(description "")
+				(description "Unpolarized capacitor")
+			)
+			(property
+				(name "Manufacturer")
+				(value "Samsung")
+			)
+			(property
+				(name "MPN")
+				(value "CL21A226MAQNNNE")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C45783")
 			)
 			(property
 				(name "Sheetname")
@@ -127,11 +171,19 @@
 				(name "Sheetfile")
 				(value "buck.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "cap capacitor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "C_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "acffa862-d839-5376-b09f-d3d5b4816457")
+			(tstamps "519dc6e7-2a75-50f8-933b-118ed022253b")
 			(units
 				(unit
 					(name "A")
@@ -149,10 +201,16 @@
 		(comp
 			(ref "C_IN2")
 			(value "22uF")
+			(footprint "Capacitor_SMD:C_0805_2012Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "Manufacturer") "Samsung")
+				(field
+					(name "MPN") "CL21A226MAQNNNE")
+				(field
+					(name "LCSC Part") "C45783")
+				(field
+					(name "Footprint") "Capacitor_SMD:C_0805_2012Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -161,9 +219,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "C")
-				(description "")
+				(description "Unpolarized capacitor")
+			)
+			(property
+				(name "Manufacturer")
+				(value "Samsung")
+			)
+			(property
+				(name "MPN")
+				(value "CL21A226MAQNNNE")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C45783")
 			)
 			(property
 				(name "Sheetname")
@@ -173,11 +243,19 @@
 				(name "Sheetfile")
 				(value "buck.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "cap capacitor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "C_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "2be47c5a-bd42-545e-a970-5febbd47b9b4")
+			(tstamps "a360e4f5-5144-582b-9b23-0c081d2d9396")
 			(units
 				(unit
 					(name "A")
@@ -195,10 +273,16 @@
 		(comp
 			(ref "C_OUT1")
 			(value "22uF")
+			(footprint "Capacitor_SMD:C_0805_2012Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "Manufacturer") "Samsung")
+				(field
+					(name "MPN") "CL21A226MAQNNNE")
+				(field
+					(name "LCSC Part") "C45783")
+				(field
+					(name "Footprint") "Capacitor_SMD:C_0805_2012Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -207,9 +291,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "C")
-				(description "")
+				(description "Unpolarized capacitor")
+			)
+			(property
+				(name "Manufacturer")
+				(value "Samsung")
+			)
+			(property
+				(name "MPN")
+				(value "CL21A226MAQNNNE")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C45783")
 			)
 			(property
 				(name "Sheetname")
@@ -219,11 +315,19 @@
 				(name "Sheetfile")
 				(value "buck.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "cap capacitor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "C_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "b7fa4c0f-cb3e-5f53-ae42-d3548272f710")
+			(tstamps "623e5ff0-c21a-5887-9e8b-ec667e21b984")
 			(units
 				(unit
 					(name "A")
@@ -241,10 +345,16 @@
 		(comp
 			(ref "C_OUT2")
 			(value "22uF")
+			(footprint "Capacitor_SMD:C_0805_2012Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "Manufacturer") "Samsung")
+				(field
+					(name "MPN") "CL21A226MAQNNNE")
+				(field
+					(name "LCSC Part") "C45783")
+				(field
+					(name "Footprint") "Capacitor_SMD:C_0805_2012Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -253,9 +363,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "C")
-				(description "")
+				(description "Unpolarized capacitor")
+			)
+			(property
+				(name "Manufacturer")
+				(value "Samsung")
+			)
+			(property
+				(name "MPN")
+				(value "CL21A226MAQNNNE")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C45783")
 			)
 			(property
 				(name "Sheetname")
@@ -265,11 +387,19 @@
 				(name "Sheetfile")
 				(value "buck.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "cap capacitor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "C_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "ccf058e7-70e7-5f39-ba35-2acbeb1fdff0")
+			(tstamps "83545672-2ac8-51b3-adbf-606d85c06513")
 			(units
 				(unit
 					(name "A")
@@ -286,11 +416,17 @@
 		)
 		(comp
 			(ref "J_IN")
-			(value "B2B-XH-A(LF)(SN)")
+			(value "B2B-XH-A")
+			(footprint "e:CONN-TH_B2B-XH-A-LF-SN")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "Manufacturer") "JST")
+				(field
+					(name "MPN") "B2B-XH-A(LF)(SN)")
+				(field
+					(name "LCSC Part") "C158012")
+				(field
+					(name "Footprint") "e:CONN-TH_B2B-XH-A-LF-SN")
 				(field
 					(name "Datasheet")
 				)
@@ -299,9 +435,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "e")
 				(part "B2B-XH-A")
 				(description "")
+			)
+			(property
+				(name "Manufacturer")
+				(value "JST")
+			)
+			(property
+				(name "MPN")
+				(value "B2B-XH-A(LF)(SN)")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C158012")
 			)
 			(property
 				(name "Sheetname")
@@ -319,7 +467,7 @@
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "2469acb8-f3ed-5d17-ad6e-2f87618554ff")
+			(tstamps "8986a19d-a905-5012-82c6-e0a8484f3d8a")
 			(units
 				(unit
 					(name "A")
@@ -336,11 +484,17 @@
 		)
 		(comp
 			(ref "J_OUT")
-			(value "B2B-XH-A(LF)(SN)")
+			(value "B2B-XH-A")
+			(footprint "e:CONN-TH_B2B-XH-A-LF-SN")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "Manufacturer") "JST")
+				(field
+					(name "MPN") "B2B-XH-A(LF)(SN)")
+				(field
+					(name "LCSC Part") "C158012")
+				(field
+					(name "Footprint") "e:CONN-TH_B2B-XH-A-LF-SN")
 				(field
 					(name "Datasheet")
 				)
@@ -349,9 +503,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "e")
 				(part "B2B-XH-A")
 				(description "")
+			)
+			(property
+				(name "Manufacturer")
+				(value "JST")
+			)
+			(property
+				(name "MPN")
+				(value "B2B-XH-A(LF)(SN)")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C158012")
 			)
 			(property
 				(name "Sheetname")
@@ -369,7 +535,7 @@
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "702ae021-da30-59ea-867b-5e400278cafa")
+			(tstamps "106c585d-0016-5961-8424-585ef012e59e")
 			(units
 				(unit
 					(name "A")
@@ -387,10 +553,16 @@
 		(comp
 			(ref "L1")
 			(value "15uH")
+			(footprint "e:IND-SMD_L7.0-W6.6_FXL0630")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "Manufacturer") "Changjiang Microelectronics")
+				(field
+					(name "MPN") "FXL0630-150-M")
+				(field
+					(name "LCSC Part") "C177243")
+				(field
+					(name "Footprint") "e:IND-SMD_L7.0-W6.6_FXL0630")
 				(field
 					(name "Datasheet")
 				)
@@ -399,9 +571,21 @@
 				)
 			)
 			(libsource
-				(lib "")
-				(part "L")
+				(lib "e")
+				(part "FXL0630-150-M")
 				(description "")
+			)
+			(property
+				(name "Manufacturer")
+				(value "Changjiang Microelectronics")
+			)
+			(property
+				(name "MPN")
+				(value "FXL0630-150-M")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C177243")
 			)
 			(property
 				(name "Sheetname")
@@ -411,11 +595,15 @@
 				(name "Sheetfile")
 				(value "buck.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "Power Inductors")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "8e7c35df-ed2d-5ef1-92bd-ebc6e1c909a9")
+			(tstamps "b802392a-313f-53a0-a48f-97dd7a2d01c0")
 			(units
 				(unit
 					(name "A")
@@ -433,10 +621,16 @@
 		(comp
 			(ref "R_EN")
 			(value "100k")
+			(footprint "Resistor_SMD:R_0402_1005Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "Manufacturer") "UniOhm")
+				(field
+					(name "MPN") "0402WGF1003TCE")
+				(field
+					(name "LCSC Part") "C25741")
+				(field
+					(name "Footprint") "Resistor_SMD:R_0402_1005Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -445,9 +639,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "R")
-				(description "")
+				(description "Resistor")
+			)
+			(property
+				(name "Manufacturer")
+				(value "UniOhm")
+			)
+			(property
+				(name "MPN")
+				(value "0402WGF1003TCE")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C25741")
 			)
 			(property
 				(name "Sheetname")
@@ -457,11 +663,19 @@
 				(name "Sheetfile")
 				(value "buck.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "R res resistor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "R_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "272b5a50-28f1-501e-ba13-35aebce4b0f5")
+			(tstamps "3c6c535a-3e55-577a-8aad-8952a817966b")
 			(units
 				(unit
 					(name "A")
@@ -479,10 +693,16 @@
 		(comp
 			(ref "R_FB_BOT")
 			(value "13.3k")
+			(footprint "Resistor_SMD:R_0402_1005Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "Manufacturer") "UniOhm")
+				(field
+					(name "MPN") "0402WGF1332TCE")
+				(field
+					(name "LCSC Part") "C25879")
+				(field
+					(name "Footprint") "Resistor_SMD:R_0402_1005Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -491,9 +711,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "R")
-				(description "")
+				(description "Resistor")
+			)
+			(property
+				(name "Manufacturer")
+				(value "UniOhm")
+			)
+			(property
+				(name "MPN")
+				(value "0402WGF1332TCE")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C25879")
 			)
 			(property
 				(name "Sheetname")
@@ -503,11 +735,19 @@
 				(name "Sheetfile")
 				(value "buck.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "R res resistor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "R_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "d5d20bf0-f06f-52b6-b11c-e51cb7edeb59")
+			(tstamps "e8e7db24-27fa-5f82-ad53-dc866dea55b6")
 			(units
 				(unit
 					(name "A")
@@ -525,10 +765,16 @@
 		(comp
 			(ref "R_FB_TOP")
 			(value "100k")
+			(footprint "Resistor_SMD:R_0402_1005Metric")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "Manufacturer") "UniOhm")
+				(field
+					(name "MPN") "0402WGF1003TCE")
+				(field
+					(name "LCSC Part") "C25741")
+				(field
+					(name "Footprint") "Resistor_SMD:R_0402_1005Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -537,9 +783,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "Device")
 				(part "R")
-				(description "")
+				(description "Resistor")
+			)
+			(property
+				(name "Manufacturer")
+				(value "UniOhm")
+			)
+			(property
+				(name "MPN")
+				(value "0402WGF1003TCE")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C25741")
 			)
 			(property
 				(name "Sheetname")
@@ -549,11 +807,19 @@
 				(name "Sheetfile")
 				(value "buck.kicad_sch")
 			)
+			(property
+				(name "ki_keywords")
+				(value "R res resistor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "R_*")
+			)
 			(sheetpath
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "ebd6299b-c467-51d8-becf-e369555df7eb")
+			(tstamps "231c03bd-a0f4-56a2-b439-3b10c5cef4fd")
 			(units
 				(unit
 					(name "A")
@@ -571,10 +837,16 @@
 		(comp
 			(ref "U1")
 			(value "TPS54202DDCR")
+			(footprint "e:SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL")
 			(fields
 				(field
-					(name "Footprint")
-				)
+					(name "Manufacturer") "Texas Instruments")
+				(field
+					(name "MPN") "TPS54202DDCR")
+				(field
+					(name "LCSC Part") "C191884")
+				(field
+					(name "Footprint") "e:SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL")
 				(field
 					(name "Datasheet")
 				)
@@ -583,9 +855,21 @@
 				)
 			)
 			(libsource
-				(lib "")
+				(lib "e")
 				(part "TPS54202DDCR")
 				(description "")
+			)
+			(property
+				(name "Manufacturer")
+				(value "Texas Instruments")
+			)
+			(property
+				(name "MPN")
+				(value "TPS54202DDCR")
+			)
+			(property
+				(name "LCSC Part")
+				(value "C191884")
 			)
 			(property
 				(name "Sheetname")
@@ -603,7 +887,7 @@
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "14493d19-e0d4-56a7-a4ab-79f0a328c046")
+			(tstamps "a1d3f193-c761-51c9-b8b2-b753f839039e")
 			(units
 				(unit
 					(name "A")
@@ -635,7 +919,75 @@
 	(variants)
 	(libparts
 		(libpart
-			(lib "")
+			(lib "Device")
+			(part "C")
+			(description "Unpolarized capacitor")
+			(footprints
+				(fp "C_*")
+			)
+			(fields
+				(field
+					(name "Reference") "C")
+				(field
+					(name "Value") "C")
+				(field
+					(name "Footprint")
+				)
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description") "Unpolarized capacitor")
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "")
+					(type "passive")
+				)
+				(pin
+					(num "2")
+					(name "")
+					(type "passive")
+				)
+			)
+		)
+		(libpart
+			(lib "Device")
+			(part "R")
+			(description "Resistor")
+			(footprints
+				(fp "R_*")
+			)
+			(fields
+				(field
+					(name "Reference") "R")
+				(field
+					(name "Value") "R")
+				(field
+					(name "Footprint")
+				)
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description") "Resistor")
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "")
+					(type "passive")
+				)
+				(pin
+					(num "2")
+					(name "")
+					(type "passive")
+				)
+			)
+		)
+		(libpart
+			(lib "e")
 			(part "B2B-XH-A")
 			(docs "https://lcsc.com/product-detail/XH-Connectors_JST_B2B-XH-A-LF-SN_XHsocket-1-2P-pitch2-5mm_C158012.html")
 			(fields
@@ -671,100 +1023,43 @@
 			)
 		)
 		(libpart
-			(lib "")
-			(part "C")
-			(fields
-				(field
-					(name "Reference") "C")
-				(field
-					(name "Value") "C")
-				(field
-					(name "Footprint")
-				)
-				(field
-					(name "Datasheet")
-				)
-				(field
-					(name "Description")
-				)
-			)
-			(pins
-				(pin
-					(num "1")
-					(name "1")
-					(type "passive")
-				)
-				(pin
-					(num "2")
-					(name "2")
-					(type "passive")
-				)
-			)
-		)
-		(libpart
-			(lib "")
-			(part "L")
+			(lib "e")
+			(part "FXL0630-150-M")
+			(docs "https://lcsc.com/product-detail/Power-Inductors_15uH-20_C177243.html")
 			(fields
 				(field
 					(name "Reference") "L")
 				(field
-					(name "Value") "L")
+					(name "Value") "FXL0630-150-M")
 				(field
-					(name "Footprint")
-				)
+					(name "Footprint") "e:IND-SMD_L7.0-W6.6_FXL0630")
 				(field
-					(name "Datasheet")
-				)
+					(name "Datasheet") "https://lcsc.com/product-detail/Power-Inductors_15uH-20_C177243.html")
 				(field
 					(name "Description")
 				)
+				(field
+					(name "Manufacturer") "cjiang(长江微电)")
+				(field
+					(name "MPN") "FXL0630-150-M")
+				(field
+					(name "LCSC Part") "C177243")
 			)
 			(pins
 				(pin
 					(num "1")
 					(name "1")
-					(type "passive")
+					(type "unspecified")
 				)
 				(pin
 					(num "2")
 					(name "2")
-					(type "passive")
+					(type "unspecified")
 				)
 			)
 		)
 		(libpart
-			(lib "")
-			(part "R")
-			(fields
-				(field
-					(name "Reference") "R")
-				(field
-					(name "Value") "R")
-				(field
-					(name "Footprint")
-				)
-				(field
-					(name "Datasheet")
-				)
-				(field
-					(name "Description")
-				)
-			)
-			(pins
-				(pin
-					(num "1")
-					(name "1")
-					(type "passive")
-				)
-				(pin
-					(num "2")
-					(name "2")
-					(type "passive")
-				)
-			)
-		)
-		(libpart
-			(lib "")
+			(lib "e")
 			(part "TPS54202DDCR")
 			(docs "https://lcsc.com/product-detail/Others_Texas-Instruments_TPS54202DDCR_Texas-Instruments-TI-TPS54202DDCR_C191884.html")
 			(fields
@@ -824,12 +1119,43 @@
 	(nets
 		(net
 			(code "1")
-			(name "/BOOT")
+			(name "5V")
+			(class "Default")
+			(node
+				(ref "C_OUT1")
+				(pin "1")
+				(pintype "passive")
+			)
+			(node
+				(ref "C_OUT2")
+				(pin "1")
+				(pintype "passive")
+			)
+			(node
+				(ref "J_OUT")
+				(pin "1")
+				(pinfunction "1_1")
+				(pintype "unspecified")
+			)
+			(node
+				(ref "L1")
+				(pin "2")
+				(pinfunction "2_2")
+				(pintype "unspecified")
+			)
+			(node
+				(ref "R_FB_TOP")
+				(pin "1")
+				(pintype "passive")
+			)
+		)
+		(net
+			(code "2")
+			(name "BOOT")
 			(class "Default")
 			(node
 				(ref "C_BOOT")
 				(pin "1")
-				(pinfunction "1_1")
 				(pintype "passive")
 			)
 			(node
@@ -840,13 +1166,12 @@
 			)
 		)
 		(net
-			(code "2")
-			(name "/EN")
+			(code "3")
+			(name "EN")
 			(class "Default")
 			(node
 				(ref "R_EN")
 				(pin "2")
-				(pinfunction "2_2")
 				(pintype "passive")
 			)
 			(node
@@ -857,19 +1182,17 @@
 			)
 		)
 		(net
-			(code "3")
-			(name "/FB")
+			(code "4")
+			(name "FB")
 			(class "Default")
 			(node
 				(ref "R_FB_BOT")
 				(pin "1")
-				(pinfunction "1_1")
 				(pintype "passive")
 			)
 			(node
 				(ref "R_FB_TOP")
 				(pin "2")
-				(pinfunction "2_2")
 				(pintype "passive")
 			)
 			(node
@@ -880,89 +1203,27 @@
 			)
 		)
 		(net
-			(code "4")
-			(name "/SW")
-			(class "Default")
-			(node
-				(ref "C_BOOT")
-				(pin "2")
-				(pinfunction "2_2")
-				(pintype "passive")
-			)
-			(node
-				(ref "L1")
-				(pin "1")
-				(pinfunction "1_1")
-				(pintype "passive")
-			)
-			(node
-				(ref "U1")
-				(pin "2")
-				(pinfunction "SW_2")
-				(pintype "unspecified")
-			)
-		)
-		(net
 			(code "5")
-			(name "5V")
-			(class "pcbc:5V")
-			(node
-				(ref "C_OUT1")
-				(pin "1")
-				(pinfunction "1_1")
-				(pintype "passive")
-			)
-			(node
-				(ref "C_OUT2")
-				(pin "1")
-				(pinfunction "1_1")
-				(pintype "passive")
-			)
-			(node
-				(ref "J_OUT")
-				(pin "1")
-				(pinfunction "1_1")
-				(pintype "unspecified")
-			)
-			(node
-				(ref "L1")
-				(pin "2")
-				(pinfunction "2_2")
-				(pintype "passive")
-			)
-			(node
-				(ref "R_FB_TOP")
-				(pin "1")
-				(pinfunction "1_1")
-				(pintype "passive")
-			)
-		)
-		(net
-			(code "6")
 			(name "GND")
 			(class "Default")
 			(node
 				(ref "C_IN1")
 				(pin "2")
-				(pinfunction "2_2")
 				(pintype "passive")
 			)
 			(node
 				(ref "C_IN2")
 				(pin "2")
-				(pinfunction "2_2")
 				(pintype "passive")
 			)
 			(node
 				(ref "C_OUT1")
 				(pin "2")
-				(pinfunction "2_2")
 				(pintype "passive")
 			)
 			(node
 				(ref "C_OUT2")
 				(pin "2")
-				(pinfunction "2_2")
 				(pintype "passive")
 			)
 			(node
@@ -980,7 +1241,6 @@
 			(node
 				(ref "R_FB_BOT")
 				(pin "2")
-				(pinfunction "2_2")
 				(pintype "passive")
 			)
 			(node
@@ -991,19 +1251,39 @@
 			)
 		)
 		(net
+			(code "6")
+			(name "SW")
+			(class "Default")
+			(node
+				(ref "C_BOOT")
+				(pin "2")
+				(pintype "passive")
+			)
+			(node
+				(ref "L1")
+				(pin "1")
+				(pinfunction "1_1")
+				(pintype "unspecified")
+			)
+			(node
+				(ref "U1")
+				(pin "2")
+				(pinfunction "SW_2")
+				(pintype "unspecified")
+			)
+		)
+		(net
 			(code "7")
 			(name "VIN")
 			(class "Default")
 			(node
 				(ref "C_IN1")
 				(pin "1")
-				(pinfunction "1_1")
 				(pintype "passive")
 			)
 			(node
 				(ref "C_IN2")
 				(pin "1")
-				(pinfunction "1_1")
 				(pintype "passive")
 			)
 			(node
@@ -1015,7 +1295,6 @@
 			(node
 				(ref "R_EN")
 				(pin "1")
-				(pinfunction "1_1")
 				(pintype "passive")
 			)
 			(node

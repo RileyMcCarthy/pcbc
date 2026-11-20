@@ -212,7 +212,7 @@ pub const CODES: &[Code] = &[
     Code::new("sch.not_drawn", E, "The sheet is not drawn: the circuit it would draw has an error (load, bindings, references, nets, a part's symbol or footprint)."),
     Code::new("sch.no_symbol", E, "A part has no symbol the sheet can draw (part.symbol says why)."),
     Code::new("sch.unannotated", E, "A part's reference ends in `?`: KiCad keys a pin by (reference, number), so the sheet's nets cannot be told apart; the symbol is no part until the sheet is annotated."),
-    Code::new("sch.duplicate_reference", E, "Two placed symbols that are not the units of one part (another library symbol, or a unit drawn twice) carry one reference: KiCad's export merges them into one component of more symbols than its library symbol has units."),
+    Code::new("sch.duplicate_reference", E, "Two placed symbols that are not the units of one part (another library symbol, or a unit drawn twice) carry one reference: KiCad's export merges them into one component of more symbols than the units it shows placed (a unit is shown placed by a pin no other unit draws being on a net)."),
     Code::new("sch.no_kicad", E, "kicad-cli is not installed (or not where PCBC_KICAD_CLI names): the circuit is KiCad's netlist export of the sheets, so there is none to read (docs/rust-architecture.md §32.6)."),
     Code::new("sch.export_failed", E, "kicad-cli's netlist export of the sheets failed, or what it wrote does not read; the fact carries what KiCad said. There is no circuit."),
     Code::new("sch.not_cached", W, "The circuit was exported but could not be cached under <project>/.pcbc/ (the directory is not writable): the next command exports it again."),

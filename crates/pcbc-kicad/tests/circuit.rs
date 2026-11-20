@@ -137,6 +137,24 @@ fn two_symbols_of_one_reference_are_refused() {
     assert_eq!(c.nets_of("R1", "1"), ["unconnected-(R1-Pad1)", "unconnected-(R1-Pad1)_1"]);
 }
 
+/// `unit_placed_twice`: `shared_unit_pins` with U2's unit B drawn as a second unit A. KiCad's export merges the two
+/// into one component with two uuids and the symbol's two units, and does not say which unit each uuid draws; but U2.1,
+/// a pin only unit A draws, is on two nets, and U2.2, a pin only unit B draws, is on none, so one unit is placed and
+/// two symbols carry it: U2 is refused once, with no second fact for its pins. U1 is as in `shared_unit_pins`.
+#[test]
+fn a_unit_drawn_twice_is_refused() {
+    let c = circuit("unit_placed_twice");
+    assert_eq!(c.nets_of("U2", "1"), ["unconnected-(U2A-A-Pad1)", "unconnected-(U2A-A-Pad1)_1"]);
+    assert!(c.nets_of("U2", "2").is_empty());
+    assert_eq!(
+        codes(&c),
+        [
+            ("sch.duplicate_reference", vec!["U2".to_string()]),
+            ("sch.pin_on_two_nets", vec!["X".to_string(), "unconnected-(U1B-V-Pad5)".into(), "U1.5".into()])
+        ]
+    );
+}
+
 /// `unannotated`: R2 of `alternate_pin_function` renamed `R?`. It is refused, it is no part, and its pins are in no
 /// net: the net it shared with U1.2 holds U1.2 alone, and its lone pin's net is gone.
 #[test]
@@ -188,6 +206,35 @@ fn the_corpus_circuits_are_kicads() {
     assert!(mech.iter().all(|(r, bom)| (r.starts_with('H') || r.starts_with("FID")) && !bom), "{mech:?}");
 }
 
+/// The path a board footprint names its symbol by is the circuit's `uuid_path`, on the eight corpus boards KiCad's
+/// own update from the sheet wrote: every footprint's `(path …)` is its part's or mechanical part's, and every part and
+/// mechanical part has its footprint (parity matches them by it, §32.7). A board-only footprint (buck limits-r1's
+/// three fiducials) names no path, and the pcbc arms' boards, which pcbc wrote, name none.
+#[test]
+fn each_uuid_path_is_its_footprints_path() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/h2h-2026-11");
+    for (c, board) in [("buck", "buck.kicad_pcb"), ("c3_usb", "c3_usb.kicad_pcb")] {
+        for arm in ["kicad-r1", "kicad-r2", "limits-r1", "limits-r2", "pcbc-r1", "pcbc-r2"] {
+            let circuit = of_export(&recording(&fixtures().join(format!("corpus/{c}-{arm}.net"))));
+            let text = std::fs::read_to_string(corpus.join(c).join(arm).join(board)).unwrap();
+            let pcb = pcbc_kicad::pcb::read(&text, board).unwrap_or_else(|f| panic!("{c}/{arm}: {f:?}"));
+            let on_board: std::collections::BTreeMap<String, String> =
+                pcb.footprints.iter().filter_map(|f| Some((f.reference.clone(), f.path.clone()?))).collect();
+            let of_sheet: std::collections::BTreeMap<String, String> = circuit
+                .parts
+                .values()
+                .map(|p| (p.reference.clone(), p.uuid_path.clone()))
+                .chain(circuit.mechanical.iter().map(|m| (m.reference.clone(), m.uuid_path.clone())))
+                .collect();
+            if arm.starts_with("pcbc") {
+                assert!(on_board.is_empty(), "{c}/{arm}: {on_board:?}");
+            } else {
+                assert_eq!(on_board, of_sheet, "{c}/{arm}");
+            }
+        }
+    }
+}
+
 /// The netlist reader on every recording, the pinned KiCad's and the two of KiCad 10.0.6 kept as parser fixtures:
 /// each `(comp`, `(libpart`, `(node` and `(net` of the text is read once.
 #[test]
@@ -204,7 +251,7 @@ fn kicads_netlist_reads_every_component_libpart_node_and_net() {
         }
     }
     paths.sort();
-    assert_eq!(paths.len(), 9 + 12 + 2);
+    assert_eq!(paths.len(), 10 + 12 + 2);
     for p in &paths {
         let text = std::fs::read_to_string(p).unwrap();
         let n = recording(p);

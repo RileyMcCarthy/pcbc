@@ -5,7 +5,8 @@
 //! A part takes its pins (number, name, type) from its symbol, the `SymbolDef` a library entry proves. A net is named
 //! as KiCad names it (a name with no `/` is a global label's, one starting `/` a root local label's, `Net-(…)` and
 //! `unconnected-(…)` KiCad's own). A pin no net lists is a net of its own, named as KiCad names a lone pin; a
-//! no-connect flag stands on such a pin. A part marked not on board is in no export: a test leaves it out.
+//! no-connect flag stands on such a pin, unless its type is `no_connect`, whose flag KiCad's export never marks. A part
+//! marked not on board is in no export: a test leaves it out.
 //!
 //! Built behind the crate feature `testkit`, which the testing crates turn on as a dev-dependency.
 
@@ -128,14 +129,15 @@ impl Sheet {
         self
     }
 
-    /// A no-connect flag on a pin no net lists (`REF.NUMBER`).
+    /// A no-connect flag on a pin no net lists (`REF.NUMBER`), of any type but `no_connect`: KiCad's export marks a flag
+    /// only there.
     pub fn no_connect(mut self, pin: &str) -> Sheet {
         self.no_connects.push(pin.into());
         self
     }
 
-    /// The circuit. A pin or part that is not stated, or a flag on a pin a net lists, is a mistake in the test: it
-    /// panics.
+    /// The circuit. A pin or part that is not stated, or a flag on a pin a net lists or on a pin of type `no_connect`,
+    /// is a mistake in the test: it panics.
     pub fn build(self) -> Circuit {
         let split = |pin: &str| -> (String, String) {
             let (r, n) = pin.split_once('.').unwrap_or_else(|| panic!("testkit: {pin:?} is not REF.NUMBER"));
@@ -146,6 +148,10 @@ impl Sheet {
         let flagged: BTreeSet<(String, String)> = self.no_connects.iter().map(|p| split(p)).collect();
         if let Some((r, n)) = flagged.intersection(&stated).next() {
             panic!("testkit: {r}.{n} is flagged no-connect and on a stated net: KiCad's export marks a flag only on a pin alone on its net");
+        }
+        let part = |r: &str| self.parts.iter().find(|p| p.reference == r).expect("stated");
+        if let Some((r, n)) = flagged.iter().find(|(r, n)| part(r).pins()[n.as_str()].0.etype == "no_connect") {
+            panic!("testkit: {r}.{n} is flagged no-connect and its type is no_connect: KiCad's export never marks a flag on such a pin");
         }
         let node = |part: &Part, number: &str, no_connect: bool| -> Node {
             let (pin, _) = part.pins()[number];
@@ -158,7 +164,6 @@ impl Sheet {
                 no_connect,
             }
         };
-        let part = |r: &str| self.parts.iter().find(|p| p.reference == r).expect("stated");
         let mut nets: Vec<Net> = self
             .nets
             .iter()
@@ -236,8 +241,8 @@ mod tests {
     const R: &str = r#"(symbol "Device:R" (symbol "R_1_1" (pin passive line (at 0 3.81 270) (name "~") (number "1"))
         (pin passive line (at 0 -3.81 90) (name "~") (number "2"))))"#;
 
-    /// The answers are KiCad's naming rules applied by hand: R2's open pin 2 is `unconnected-(R2-Pad2)`, U1's flagged
-    /// pin is its own net and flagged, and a mounting hole is mechanical.
+    /// The answers are KiCad's naming rules applied by hand: R2's flagged pin 2 is `unconnected-(R2-Pad2)` and
+    /// flagged, U1's pin 3 of type no_connect is its own net and unflagged, and a mounting hole is mechanical.
     #[test]
     fn a_stated_circuit_reads_as_its_parts_and_nets() {
         let r = symbol(R);
@@ -253,7 +258,7 @@ mod tests {
             .part(Part::new("H1", &hole))
             .net("VIN", &["U1.1", "R1.1"])
             .net("/OUT", &["U1.2", "R1.2", "R2.1"])
-            .no_connect("U1.3")
+            .no_connect("R2.2")
             .build();
         assert!(c.facts.is_empty(), "{:?}", c.facts);
         let names: Vec<(&str, NetBy, bool)> = c.nets.iter().map(|n| (n.name.as_str(), n.by, n.no_connect)).collect();
@@ -262,15 +267,15 @@ mod tests {
             [
                 ("/OUT", NetBy::Sheet, false),
                 ("VIN", NetBy::Sheet, false),
-                ("unconnected-(R2-Pad2)", NetBy::Unconnected, false),
-                ("unconnected-(U1-NC-Pad3)", NetBy::Unconnected, true)
+                ("unconnected-(R2-Pad2)", NetBy::Unconnected, true),
+                ("unconnected-(U1-NC-Pad3)", NetBy::Unconnected, false)
             ]
         );
         let u1 = &c.parts["U1"];
         assert_eq!((u1.fields["MPN"].as_str(), u1.fields["LCSC"].as_str(), u1.footprint.as_str()), ("AP2112K-3.3TRG1", "C51118", "pcbc:SOT-23-5"));
         assert!(!u1.fields.contains_key("Footprint"));
         let pins: Vec<(&str, &str, &str, bool)> = u1.pins.iter().map(|p| (p.number.as_str(), p.name.as_str(), p.etype.as_str(), p.no_connect)).collect();
-        assert_eq!(pins, [("1", "VIN", "power_in", false), ("2", "VOUT", "power_out", false), ("3", "NC", "no_connect", true)]);
+        assert_eq!(pins, [("1", "VIN", "power_in", false), ("2", "VOUT", "power_out", false), ("3", "NC", "no_connect", false)]);
         assert_eq!(c.parts["R1"].pins[0].name, "", "a pin named ~ has no name");
         assert!(c.parts["R1"].dnp && !c.parts["R2"].in_bom);
         assert_eq!(c.nets_of("R2", "1"), ["/OUT"]);
@@ -296,6 +301,13 @@ mod tests {
     fn a_flag_on_a_wired_pin_is_a_mistake_in_the_test() {
         let r = symbol(R);
         Sheet::new().part(Part::new("R1", &r)).net("A", &["R1.1"]).no_connect("R1.1").build();
+    }
+
+    #[test]
+    #[should_panic(expected = "its type is no_connect")]
+    fn a_flag_on_a_no_connect_pin_is_a_mistake_in_the_test() {
+        let nc = symbol(r#"(symbol "NC1" (symbol "NC1_1_1" (pin no_connect line (at 0 0 0) (name "NC") (number "1"))))"#);
+        Sheet::new().part(Part::new("U1", &nc)).no_connect("U1.1").build();
     }
 
     #[test]

@@ -3,11 +3,12 @@
 //! (`libparts`: each pin's number, name and type), and its nets with their nodes. `circuit::of_export` makes the
 //! project's circuit of it.
 //!
-//! What the export holds, as pcbc's pinned KiCad writes it: no power or flag symbol (`#…`), as a component or a node;
-//! no symbol excluded from the board; a net only when it has a node; one component per reference, its units merged (a
-//! component carries one uuid per symbol placed); an unannotated reference (`R?`) once per symbol. A node's `pintype`
-//! carries `+no_connect` when it is its net's only node and a no-connect flag stands on it, unless the pin's own type is
-//! `no_connect`.
+//! What the export holds, as pcbc's pinned KiCad writes it: no symbol whose reference starts `#` (power, flag or any
+//! other), as a component or a node; no symbol excluded from the board; a net only when it has a node; one component
+//! per reference, its units merged (a component carries one uuid per symbol placed), an unannotated reference (`R?`)
+//! too: one component per `?` reference on each sheet instance, carrying every such symbol's uuid (p2ctl's 119 are 14
+//! components). A node's `pintype` carries `+no_connect` when it is its net's only node and a no-connect flag stands on
+//! it, unless the pin's own type is `no_connect`.
 
 use crate::sexp::{parse, Sexp};
 use std::collections::{BTreeMap, BTreeSet};
@@ -125,17 +126,9 @@ impl Netlist {
         self.tool.strip_prefix("Eeschema ").unwrap_or(&self.tool)
     }
 
-    /// Each net by its name → its `(reference, pin)` nodes, power and flag symbols' (`#…`) left out and a net left
-    /// with none dropped.
+    /// Each net by its name → its `(reference, pin)` nodes.
     pub fn nodes_by_name(&self) -> BTreeMap<String, BTreeSet<(String, String)>> {
-        self.nets
-            .iter()
-            .filter_map(|n| {
-                let nodes: BTreeSet<(String, String)> =
-                    n.nodes.iter().filter(|d| !d.reference.starts_with('#')).map(|d| (d.reference.clone(), d.pin.clone())).collect();
-                (!nodes.is_empty()).then(|| (n.name.clone(), nodes))
-            })
-            .collect()
+        self.nets.iter().map(|n| (n.name.clone(), n.nodes.iter().map(|d| (d.reference.clone(), d.pin.clone())).collect())).collect()
     }
 }
 
@@ -272,8 +265,7 @@ mod tests {
             (libparts (libpart (lib "Device") (part "R") (pins (pin (num "1") (name "") (type "passive")) (pin (num "2") (name "~") (type "passive")))))
             (nets
               (net (code "1") (name "/EN") (class "Power,Default") (node (ref "R1") (pin "2") (pintype "passive")) (node (ref "U1") (pin "3") (pinfunction "EN_3") (pintype "input")))
-              (net (code "2") (name "GND") (node (ref "#PWR01") (pin "1") (pintype "power_in")))
-              (net (code "3") (name "unconnected-(U1-NC-Pad4)") (node (ref "U1") (pin "4") (pintype "passive+no_connect")))))"##,
+              (net (code "2") (name "unconnected-(U1-NC-Pad4)") (node (ref "U1") (pin "4") (pintype "passive+no_connect")))))"##,
         )
         .unwrap();
         assert_eq!((n.version.as_str(), n.kicad()), ("E", "10.99.0-6353-g0ef63a79e8"));
@@ -296,9 +288,10 @@ mod tests {
         let r = &n.libparts[&("Device".to_string(), "R".to_string())];
         assert_eq!((r.pins["1"].name.as_str(), r.pins["2"].name.as_str(), r.pins["2"].etype.as_str()), ("", "~", "passive"));
         assert_eq!((n.nets[0].class.as_str(), n.nets[0].nodes[1].function.as_deref()), ("Power,Default", Some("EN_3")));
-        assert_eq!((n.nets[2].nodes[0].etype.as_str(), n.nets[2].nodes[0].no_connect), ("passive", true));
+        assert_eq!((n.nets[1].nodes[0].etype.as_str(), n.nets[1].nodes[0].no_connect), ("passive", true));
         let by = n.nodes_by_name();
-        assert_eq!(by.keys().collect::<Vec<_>>(), ["/EN", "unconnected-(U1-NC-Pad4)"], "names exact; a net of power symbols only is dropped");
+        assert_eq!(by.keys().collect::<Vec<_>>(), ["/EN", "unconnected-(U1-NC-Pad4)"], "names exact");
+        assert_eq!(by["/EN"].iter().map(|(r, p)| format!("{r}.{p}")).collect::<Vec<_>>(), ["R1.2", "U1.3"]);
     }
 
     #[test]

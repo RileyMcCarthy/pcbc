@@ -7,8 +7,8 @@
 //! What KiCad's view holds and drops is KiCad's: a symbol marked not on board is in no export, so a part so marked is
 //! absent from the circuit; power and flag symbols (`#…`) are in none either; a unit no symbol places has no pin in it.
 //! Of what the export does hold, three things are refused as facts: an unannotated reference (`sch.unannotated`), two
-//! symbols that are not the units of one part under one reference (`sch.duplicate_reference`), and one pin on two nets
-//! (`sch.pin_on_two_nets`).
+//! symbols that are not the units of one part under one reference, or one unit drawn twice (`sch.duplicate_reference`),
+//! and one pin on two nets (`sch.pin_on_two_nets`).
 
 use crate::netlist::{Component, LibPart, Netlist};
 use pcbc_model::{Fact, Place};
@@ -160,12 +160,29 @@ fn unannotated(reference: &str) -> bool {
     reference.ends_with('?')
 }
 
+/// How many placed symbols a component's units account for: each unit the export shows placed (a pin no other unit
+/// draws is on a net: KiCad puts every pin of a placed unit on one, and none of a unit not placed), and each unit with
+/// no pin of its own, which no export can show; at least one. A component carried by more symbols than this has a
+/// symbol that is no unit of it, or a unit drawn twice.
+fn units_placed(c: &Component, on_nets: &BTreeSet<(&str, &str)>) -> usize {
+    let placed = c
+        .units
+        .iter()
+        .filter(|u| {
+            let mut own = u.pins.iter().filter(|p| c.units.iter().filter(|v| v.pins.contains(p)).count() == 1).peekable();
+            own.peek().is_none() || own.any(|p| on_nets.contains(&(c.reference.as_str(), p.as_str())))
+        })
+        .count();
+    placed.max(1)
+}
+
 /// The circuit of a netlist export. Every finding is a fact in the result.
 pub fn of_export(n: &Netlist) -> Circuit {
     let mut facts = Vec::new();
     let mut parts: BTreeMap<String, Part> = BTreeMap::new();
     let mut mechanical = Vec::new();
     let mut duplicates: BTreeSet<&str> = BTreeSet::new();
+    let on_nets: BTreeSet<(&str, &str)> = n.nets.iter().flat_map(|net| &net.nodes).map(|d| (d.reference.as_str(), d.pin.as_str())).collect();
     for c in &n.components {
         if unannotated(&c.reference) {
             facts.push(
@@ -178,13 +195,14 @@ pub fn of_export(n: &Netlist) -> Circuit {
             );
             continue;
         }
-        if c.uuids.len() > c.units.len().max(1) {
+        let placed = units_placed(c, &on_nets);
+        if c.uuids.len() > placed {
             duplicates.insert(&c.reference);
             facts.push(
                 Fact::error(
                     "sch.duplicate_reference",
                     format!(
-                        "{} is carried by {} symbols and its library symbol has {} unit(s): symbols that are not the units of one part share the reference, and KiCad's export merges them into one",
+                        "{} is carried by {} symbols and the export shows {placed} of its library symbol's {} unit(s) placed: symbols that are not the units of one part share the reference (another symbol, or a unit drawn twice), and KiCad's export merges them into one",
                         c.reference,
                         c.uuids.len(),
                         c.units.len()

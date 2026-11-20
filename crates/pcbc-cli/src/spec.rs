@@ -9,7 +9,8 @@
 //! - **Writes.** Each takes `--expect`, the closure sha the writer read (`pcbc_check::closure`); a closure that is not it
 //!   is `edit.conflict` and nothing is written. The new text is loaded and checked against the circuit before it is
 //!   written; an error the file did not have (other than a GAP's or an owed field's own fact) is `edit.invalid`. A
-//!   statement or value that is not literal text of the top file is `edit.not_literal`. A write replaces the file whole
+//!   statement or value that is not literal text of the top file, or a value to write that is not one literal, is
+//!   `edit.not_literal`; an id no statement answers to, `edit.unknown_id`. A write replaces the file whole
 //!   (a file beside it, renamed over it) and prints the new closure and the statement's place.
 
 use crate::project::{circuit, circuit_json, exit, library, open, stopped, write_physics, Opened, SPEC_SCHEMA};
@@ -34,7 +35,8 @@ struct Read {
     design: pcbc_model::Design,
     facts: Vec<Fact>,
     closure: Closure,
-    calls: Vec<Call>,
+    /// The top file's top-level calls; Err with the parser's message when it does not parse.
+    calls: Result<Vec<Call>, String>,
 }
 
 fn read(at: &Path, physics: Option<&Path>) -> Result<Read, Vec<Fact>> {
@@ -60,7 +62,7 @@ fn read(at: &Path, physics: Option<&Path>) -> Result<Read, Vec<Fact>> {
     facts.extend(report.facts);
     pcbc_check::sort_facts(&mut facts);
     let closure = pcbc_check::closure::closure(&loaded, &library);
-    let calls = edit::all_calls(&loaded.file, &text).unwrap_or_default();
+    let calls = edit::all_calls(&loaded.file, &text);
     Ok(Read { opened, circuit, text, loaded, library, design, facts, closure, calls })
 }
 
@@ -103,7 +105,7 @@ impl Read {
     fn place<'a>(&'a self, s: &Statement) -> Result<&'a Call, String> {
         let top = &self.loaded.file;
         if let Some(outer) = s.trace.last() {
-            let by = self.calls.iter().find(|c| outer.file == *top && c.line == outer.line as usize).map(|c| format!("{}()", c.name));
+            let by = self.calls.iter().flatten().find(|c| outer.file == *top && c.line == outer.line as usize).map(|c| format!("{}()", c.name));
             return Err(format!(
                 "{} at {} is built by {} at {outer}: a statement a function builds is read-only; write it as a top-level statement of {top} to edit it",
                 s.statement,
@@ -113,6 +115,7 @@ impl Read {
         }
         self.calls
             .iter()
+            .flatten()
             .find(|c| c.line == s.at.line as usize && c.col == s.at.col as usize && c.name == s.statement)
             .ok_or_else(|| format!("{} at {} is not a call standing alone at the top level of {top}", s.statement, s.at))
     }
@@ -443,6 +446,9 @@ fn write(at: &Path, physics: Option<&Path>, command: &str, expect: &str, json: b
         )
         .items(read.closure.files.clone())]);
     }
+    if let Err(m) = &read.calls {
+        return refuse(vec![Fact::error("load.syntax", format!("{m}; nothing is written: an edit finds its statement by the parser"))]);
+    }
     let planned = match plan(&read) {
         Ok(p) => p,
         Err(facts) => return refuse(facts),
@@ -502,16 +508,16 @@ fn write(at: &Path, physics: Option<&Path>, command: &str, expect: &str, json: b
 /// A field's citation as `--cite` gives it: text that names no other field's segment (`; volts: …` would read as volts'
 /// own citation), on one line. Err is `edit.invalid`'s message.
 fn cite_ok(cite: &str, field: &str, names: &[&str]) -> Result<(), String> {
-    let segments = Cite::read(&format!("x; {field}: {cite}"), names).segments;
     if cite.contains(['\n', '\r']) {
         return Err(format!("--cite {cite:?} holds a line break; a citation is one line"));
     }
-    match segments.as_slice() {
-        [_] => Ok(()),
-        _ => Err(format!(
-            "--cite {cite:?} holds `; {}:`, which would read as {}'s own citation; cite one field per write",
-            segments[1].field, segments[1].field
-        )),
+    let mut names = names.to_vec();
+    if !names.contains(&field) {
+        names.push(field);
+    }
+    match Cite::read(&format!("x; {field}: {cite}"), &names).segments.get(1) {
+        None => Ok(()),
+        Some(other) => Err(format!("--cite {cite:?} holds `; {}:`, which would read as {}'s own citation; cite one field per write", other.field, other.field)),
     }
 }
 
@@ -525,7 +531,7 @@ fn invalid(why: String) -> Vec<Fact> {
 
 fn unknown(read: &Read, id: &str) -> Vec<Fact> {
     let ids: Vec<String> = read.rows().iter().flat_map(|r| r.ids.clone()).collect();
-    invalid(format!("{id} is no statement of {}: its statements are {}", read.loaded.file, ids.join(", ")))
+    vec![Fact::error("edit.unknown_id", format!("no statement of {} answers to {id}: its ids are {}", read.loaded.file, ids.join(", "))).items([id.to_string()])]
 }
 
 /// `pcbc spec set <id> <field>=<value|GAP|->`: one field of one statement, with §34.3.4's citation rule.
@@ -556,11 +562,6 @@ pub fn set(at: &Path, physics: Option<&Path>, id: &str, assignment: &str, cite: 
         let row = read.named(id).ok_or_else(|| unknown(read, id))?;
         let call = row.call.as_ref().map_err(|why| not_literal(&row, why.clone()))?;
         let names = field_names(&row.s.statement);
-        if let To::Value(v) = to {
-            if !edit::one_value(v) {
-                return Err(invalid(format!("{field}={v} is not one Starlark value (a number, a \"word\", GAP, a list or a dict)")));
-            }
-        }
         if let Some(c) = cite {
             cite_ok(c, field, &names).map_err(invalid)?;
         }
@@ -586,24 +587,23 @@ pub fn add(at: &Path, physics: Option<&Path>, statement: &str, args: &[String], 
         eprintln!("--source is empty: a statement states where its numbers come from");
         return ExitCode::from(2);
     }
-    let named: Vec<&str> = stmt.named.iter().map(|f| f.name).filter(|n| *n != "source").collect();
-    write(at, physics, "add", expect, json, |read| {
-        let mut parts: Vec<String> = Vec::new();
-        let mut fields: Vec<String> = Vec::new();
-        for a in args {
-            match a.split_once('=').filter(|(k, _)| named.contains(&k.trim())) {
-                Some((k, v)) => {
-                    let v = v.trim();
-                    if !edit::one_value(v) {
-                        return Err(invalid(format!("{k}={v} is not one Starlark value (a number, a \"word\", GAP, a list or a dict)")));
-                    }
-                    fields.push(format!("{} = {v}", k.trim()));
-                }
-                None if fields.is_empty() => parts.push(edit::quoted(a)),
-                None => return Err(invalid(format!("{a:?} follows a named field: the nets, pads or part come first"))),
+    let mut parts: Vec<String> = Vec::new();
+    let mut fields: Vec<(&pcbc_lang::table::Field, &str)> = Vec::new();
+    for a in args {
+        match a.split_once('=').and_then(|(k, v)| stmt.named.iter().find(|f| f.name == k.trim() && f.name != "source").map(|f| (f, v.trim()))) {
+            Some(fv) => fields.push(fv),
+            None if fields.is_empty() => parts.push(edit::quoted(a)),
+            None => {
+                eprintln!("{a:?} follows a named field: the nets, pads or part come first");
+                return ExitCode::from(2);
             }
         }
-        parts.extend(fields);
+    }
+    write(at, physics, "add", expect, json, |read| {
+        for (f, v) in &fields {
+            edit::value_to_write(f.name, v, f.ty == Ty::Fab).map_err(|n| vec![Fact::error("edit.not_literal", n.0)])?;
+        }
+        parts.extend(fields.iter().map(|(f, v)| format!("{} = {v}", f.name)));
         parts.push(format!("source = {}", edit::quoted(source)));
         let call = format!("{statement}({})", parts.join(", "));
         let (text, line) = edit::append_statement(&read.loaded.file, &read.text, &call).map_err(|m| vec![Fact::error("load.syntax", m)])?;

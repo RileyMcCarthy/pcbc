@@ -126,50 +126,77 @@ fn every_required_or_gap_field_of_appendix_a_is_set_with_a_citation() {
     assert_eq!(count, 35);
 }
 
-/// A field set away: the statement's id, the field, the value it is set to.
-type Away = (&'static str, &'static str, &'static str);
+/// A value the field may be set away to from what it holds, by its text: a number moved by one, a kind changed, a GAP
+/// given a number. None for any other text: a fab profile (the corpus has one), a list, a boolean.
+fn away(f: &Value) -> Option<String> {
+    let now = f["text"].as_str().unwrap_or("GAP");
+    match (f["name"].as_str().unwrap(), now) {
+        ("fab", _) => None,
+        ("kind", "\"signal\"") => Some("\"analog\"".to_string()),
+        ("kind", _) => Some("\"signal\"".to_string()),
+        (_, "GAP") => Some("5".to_string()),
+        (_, n) => n.parse::<f64>().ok().map(|v| format!("{}", v + 1.0)),
+    }
+}
 
-/// E item 2. A field whose citation is its own segment in literal text, set to another value and back with its own
-/// citation, gives the file's original bytes: §32.A.2's SW volts, the loop's max_nh and the Under's body; §32.A.4's
-/// volts of the BOOT, CC and USB Nets and the pair's three own segments.
+/// E item 2. Every field of appendix A's four files that holds a number, a kind or a GAP, set away with a citation and
+/// back with the citation `show` gave it before (its own segment's text, the statement's part, or none, which takes no
+/// --cite; a GAP takes none), gives the file's original bytes: whether its citation was its own segment in literal
+/// text, the statement's part (A.2's VIN nominal), or a segment standing in a name (A.2's VIN `tol_pct`, cited through
+/// `_GATE_V`). So do §32.A.2's Under body, a list, and EN's volts, absent, set with a citation and taken out again.
 #[test]
 fn a_value_set_away_and_back_with_its_citation_gives_the_original_bytes() {
-    let cases: [(&str, &[Away]); 2] = [
-        (
-            "A.2",
-            &[
-                ("Net(SW)", "volts", "13"),
-                ("Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)", "max_nh", "3"),
-                ("Under(U1)", "body", "[(-1.5, -0.8), (1.5, -0.8), (1.5, 0.8), (-1.5, 0.8)]"),
-            ],
-        ),
-        (
-            "A.4",
-            &[
-                ("Net(BOOT)", "volts", "3"),
-                ("Net(CC1)", "volts", "6"),
-                ("Net(USB_DP)", "volts", "3.3"),
-                ("Pair(USB_DP/USB_DN)", "z_tol_pct", "10"),
-                ("Pair(USB_DP/USB_DN)", "uncoupled_mm", "1"),
-                ("Pair(USB_DP/USB_DN)", "skew_ps", "4"),
-            ],
-        ),
-    ];
-    for (n, fields) in cases {
+    let mut count = 0;
+    let mut from = std::collections::BTreeSet::new();
+    for n in ["A.1", "A.2", "A.3", "A.4"] {
         let p = with_appendix(n);
         let original = text(&p);
-        for (id, name, away) in fields {
-            let f = field(row(&show(&p), id), name).clone();
-            assert_eq!(f["source"]["from"], "own", "{n} {id} {name}");
-            let (old_value, old_cite) = (f["text"].as_str().unwrap().to_string(), f["source"]["text"].as_str().unwrap().to_string());
-            let (code, out) = write(&p, "set", &[id, &format!("{name}={away}"), "--cite", "away"]);
-            assert_eq!(code, 0, "{out:#}");
-            assert_ne!(text(&p), original);
-            let (code, out) = write(&p, "set", &[id, &format!("{name}={old_value}"), "--cite", &old_cite]);
-            assert_eq!(code, 0, "{out:#}");
-            assert_eq!(text(&p), original, "{n} {id} {name}");
+        let doc = show(&p);
+        for r in doc["statements"].as_array().unwrap() {
+            let id = r["ids"][0].as_str().unwrap();
+            for f in r["fields"].as_array().unwrap().iter().filter(|f| f["state"] == "set" || f["state"] == "gap") {
+                let name = f["name"].as_str().unwrap();
+                let Some(to) = away(f) else { continue };
+                let (code, out) = write(&p, "set", &[id, &format!("{name}={to}"), "--cite", "away"]);
+                assert_eq!(code, 0, "{n} {id} {name}={to}: {out:#}");
+                assert_ne!(text(&p), original, "{n} {id} {name}");
+                let back = f["text"].as_str().unwrap_or("GAP");
+                let cite = f["source"]["text"].as_str().filter(|_| f["state"] == "set");
+                let mut args = vec![id.to_string(), format!("{name}={back}")];
+                if let Some(c) = cite {
+                    args.extend(["--cite".to_string(), c.to_string()]);
+                }
+                let (code, out) = write(&p, "set", &args.iter().map(String::as_str).collect::<Vec<_>>());
+                assert_eq!(code, 0, "{n} {id} {name}={back}: {out:#}");
+                assert_eq!(text(&p), original, "{n} {id} {name}: set away and back");
+                from.insert(f["source"]["from"].as_str().unwrap().to_string());
+                count += 1;
+            }
         }
     }
+    // By hand from §32.A, each field written as a number, a kind or a GAP (a statement naming several nets is one
+    // row): A.1 VIN's and 5V's nominal and tol_pct (4), SW's kind and span_mm, FB's kind, BOOT/EN's kind (4), the three
+    // current Paths' amps (3): 11. A.2 the Rails' four, SW's kind, span_mm and volts, FB's kind, BOOT's kind and volts,
+    // EN's kind (7), three Paths' amps and temp_rise_c (6), max_nh: 18. A.3 the Rails' four, the two Nets' kinds, the
+    // Pair's z_diff_ohm, two Paths' amps, the watts: 10. A.4 the Rails' four, four Nets' kinds and three volts (7), the
+    // Pair's four numbers, two Paths' amps and temp_rise_c (4), the watts: 20.
+    assert_eq!(count, 11 + 18 + 10 + 20);
+    assert_eq!(from, ["none", "own", "statement"].iter().map(|s| s.to_string()).collect(), "each kind of citation is among them");
+
+    let p = with_appendix("A.2");
+    let original = text(&p);
+    let body = "[(-1.5, -0.8), (1.5, -0.8), (1.5, 0.8), (-1.5, 0.8)]";
+    let f = field(row(&show(&p), "Under(U1)"), "body").clone();
+    assert_eq!(write(&p, "set", &["Under(U1)", &format!("body={body}"), "--cite", "away"]).0, 0);
+    let back = format!("body={}", f["text"].as_str().unwrap());
+    assert_eq!(write(&p, "set", &["Under(U1)", &back, "--cite", f["source"]["text"].as_str().unwrap()]).0, 0);
+    assert_eq!(text(&p), original, "Under(U1) body");
+    let (code, out) = write(&p, "set", &["Net(EN)", "volts=5", "--cite", "the owner's bench"]);
+    assert_eq!(code, 0, "{out:#}");
+    assert!(text(&p).contains("Net(\"EN\", kind = \"signal\", volts = 5, source = \"volts: the owner's bench\")"));
+    let (code, out) = write(&p, "set", &["Net(EN)", "volts=-"]);
+    assert_eq!(code, 0, "{out:#}");
+    assert_eq!(text(&p), original, "Net(EN) volts added and taken out");
 }
 
 /// E item 5. A value changed without --cite loses its citation: §32.A.2's SW volts, cited by its own literal
@@ -311,8 +338,9 @@ fn an_expression_value_or_a_citation_in_a_name_is_not_literal() {
     assert_eq!(f["source"]["superseded"].as_array().unwrap().len(), 1);
 }
 
-/// E item 7: a value the language refuses (`lang.type`), and a Path whose station is on another net (`spec.pad_net`),
-/// are `edit.invalid`, the error named; nothing is written.
+/// E item 7: a value the language refuses (`lang.type`), a field the statement does not take, with or without --cite
+/// (`lang.unknown_keyword`), and a Path whose station is on another net (`spec.pad_net`), are `edit.invalid`, the error
+/// named; nothing is written.
 #[test]
 fn an_edit_that_adds_an_error_is_invalid() {
     let p = with_appendix("A.2");
@@ -327,10 +355,57 @@ fn an_edit_that_adds_an_error_is_invalid() {
     // tol_pct= a word does not bind, so VIN is also left without its Rail (rail.missing).
     refused(write(&p, "set", &["Rail(VIN)", "tol_pct=\"high\"", "--cite", "x"]), "lang.type");
     refused(write(&p, "add", &["Path", "5V", "L1.2", "U1.SW", "amps=1", "temp_rise_c=10", "--source", "x"]), "spec.pad_net");
-    refused(write(&p, "set", &["Rail(VIN)", "tol_pct=5, 6", "--cite", "x"]), "");
+    refused(write(&p, "set", &["Rail(VIN)", "bogus=5", "--cite", "x"]), "lang.unknown_keyword");
+    refused(write(&p, "set", &["Rail(VIN)", "bogus=5"]), "lang.unknown_keyword");
     refused(write(&p, "set", &["Rail(VIN)", "tol_pct=5", "--cite", "x; nominal: y"]), "");
     refused(write(&p, "remove", &["Rail(VIN)"]), "net.unstated");
     assert_eq!(text(&p), before);
+}
+
+/// A value to write that is not one literal (a call, a name, an expression, two values) is `edit.not_literal`, by `set`
+/// and by `add`, so no requirement hides inside another's argument; nothing is written.
+#[test]
+fn a_value_to_write_must_be_a_literal() {
+    let p = with_appendix("A.2");
+    let before = text(&p);
+    let path = "Path(\"5V\", \"L1.2\", \"C_OUT2.1\", amps = 0.5, temp_rise_c = 10, source = \"x\")";
+    for (verb, args) in [
+        ("set", vec!["Net(FB)", &*format!("volts={path}"), "--cite", "y"]),
+        ("set", vec!["Rail(5V)", "nominal=len(_S)", "--cite", "y"]),
+        ("set", vec!["Rail(5V)", "nominal=_S"]),
+        ("set", vec!["Rail(VIN)", "tol_pct=5, 6", "--cite", "x"]),
+        ("add", vec!["Path", "5V", "L1.2", "C_OUT2.1", "amps=len(_S)", "temp_rise_c=10", "--source", "x"]),
+    ] {
+        let (code, doc) = write(&p, verb, &args);
+        assert_eq!((code, codes(&doc, "error")), (1, vec!["edit.not_literal".to_string()]), "{verb} {args:?}: {doc:#}");
+        assert!(messages(&doc, "edit.not_literal")[0].contains("is not one literal value"), "{doc:#}");
+        assert_eq!(text(&p), before);
+    }
+}
+
+/// An id no statement answers to is `edit.unknown_id`, listing the ids there are; a top file that does not parse is
+/// refused with the parser's `load.syntax`; a positional after a named field in `add` is a usage error. Nothing is
+/// written.
+#[test]
+fn an_unknown_id_or_a_file_that_does_not_parse_is_refused() {
+    let p = with_appendix("A.2");
+    let before = text(&p);
+    for (verb, args) in [("set", vec!["Rail(VCC)", "nominal=5", "--cite", "x"]), ("remove", vec!["Rail(VCC)"])] {
+        let (code, doc) = write(&p, verb, &args);
+        assert_eq!((code, codes(&doc, "error")), (1, vec!["edit.unknown_id".to_string()]), "{doc:#}");
+        assert!(messages(&doc, "edit.unknown_id")[0].contains("Rail(VIN), Rail(5V)"), "{doc:#}");
+    }
+    let (dir, expect) = (p.dir.display().to_string(), sha(&p));
+    let (code, _, err) = p.run(&["spec", "add", &dir, "Path", "5V", "amps=1", "L1.2", "--source", "x", "--expect", &expect]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("follows a named field"), "{err}");
+    assert_eq!(text(&p), before);
+
+    let broken = format!("{before}\nRail(\"X\",\n");
+    std::fs::write(p.physics(), &broken).unwrap();
+    let (code, doc) = write(&p, "set", &["Rail(VIN)", "nominal=13", "--cite", "x"]);
+    assert_eq!((code, codes(&doc, "error")), (1, vec!["load.syntax".to_string()]), "{doc:#}");
+    assert_eq!(text(&p), broken);
 }
 
 /// `add` writes one statement after the last, every other byte kept, and check then reports that statement's owed facts

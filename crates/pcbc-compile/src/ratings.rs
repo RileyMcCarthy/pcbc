@@ -74,6 +74,10 @@ fn across(v: &Voltages, a: &str, b: &str) -> (Outcome, Outcome) {
             let o = Outcome::NotDerived { missing, reason };
             (o.clone(), o)
         }
+        Between::Surely { certain, missing, how } => (
+            volts(certain, &format!("surely reached across it: {how}"), Vec::new()),
+            Outcome::NotDerived { reason: format!("the largest voltage across it is not derived: {} is owed", missing.join(", ")), missing },
+        ),
         Between::Known { bound, certain, how } => {
             let inputs = |x: &str| {
                 let r = v.ranges.get(x).cloned().unwrap_or(Range { lo: 0.0, hi: 0.0 });
@@ -117,14 +121,18 @@ fn at_pin(v: &Voltages, inst: usize, net: &str) -> (Outcome, Outcome) {
                 ),
                 None => Outcome::missing(&[], format!("nothing settles one voltage {net} surely reaches at this pin")),
             };
-            (
-                sure,
-                volts(
-                    bound.peak(),
+            let bound = match bound {
+                Ok(b) => volts(
+                    b.peak(),
                     "the largest voltage the rest of the circuit can put on the pin's net (the hull of its sources, its own part's pins left out)",
-                    inputs(&bound),
+                    inputs(&b),
                 ),
-            )
+                Err(missing) => Outcome::NotDerived {
+                    reason: format!("the largest voltage on {net} is not derived: {missing} is owed"),
+                    missing: vec![missing],
+                },
+            };
+            (sure, bound)
         }
     }
 }

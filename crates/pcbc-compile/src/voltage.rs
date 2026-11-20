@@ -21,6 +21,11 @@
 //!   resistive group's at the tolerance corners least in its favour; or a group with exactly one source and nothing
 //!   that sinks DC (no `power_in` pin, no pin that may drive, no diode, LED or switch between): the source's range.
 //!   Anything else has none, and a rating only its bound exceeds is `not_checked`.
+//! - **A fixed net carries its certain range apart from its bound** (§32.9). A rail with both numbers has the two equal;
+//!   a rail whose `tol_pct` is GAP surely stands at its nominal, so its certain range is [0, nominal], and it has no
+//!   bound: its highest voltage is owed. Every bound that reads it (a group it feeds, a pin it supplies, the voltage
+//!   across two nets) is then owed too, and its certain range follows the rules above; no clearance is sized from it,
+//!   and a net owed so is no `net.volts_not_derived` (the GAP's `spec.gap` names the cause).
 //!
 //! A group's voltage is **not derived** — the net needs `NetReq(volts=)` — where the derivation's premise fails, each
 //! named in the record:
@@ -86,10 +91,32 @@ fn cite(r: &Requirement) -> String {
 /// A net whose voltage is given: a ground, a rail, or a declared signal.
 #[derive(Clone, Debug)]
 struct Fixed {
-    range: Range,
+    level: Level,
     basis: VoltageBasis,
     how: String,
     inputs: Vec<Input>,
+}
+
+/// What is known of a voltage: its bound (none while a rail's tolerance is owed: the input that owes it, as `missing`
+/// names it), and a range it surely reaches.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Level {
+    pub bound: Result<Range, String>,
+    pub certain: Range,
+}
+
+impl Level {
+    fn exact(r: Range) -> Level {
+        Level { bound: Ok(r.clone()), certain: r }
+    }
+
+    fn union(&self, o: &Level) -> Level {
+        let bound = match (&self.bound, &o.bound) {
+            (Ok(a), Ok(b)) => Ok(a.union(b)),
+            (Err(e), _) | (_, Err(e)) => Err(e.clone()),
+        };
+        Level { bound, certain: self.certain.union(&o.certain) }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -132,8 +159,8 @@ enum Att {
     Dc { inst: usize, other: String, device: Device, ohms: Option<f64>, tol: Option<f64> },
     /// A capacitor or crystal to `other`.
     Couple { inst: usize, other: String },
-    /// A pin of an IC or transistor; its supply is the range of the fixed nets on its part's other pins.
-    Pin { inst: usize, pin: String, etype: String, drive: Drive, supply: Result<(Range, Vec<String>), String> },
+    /// A pin of an IC or transistor; its supply is the level of the fixed nets on its part's other pins.
+    Pin { inst: usize, pin: String, etype: String, drive: Drive, supply: Result<(Level, Vec<String>), String> },
     /// A connector's pin.
     Offboard { inst: usize },
     /// A part whose effect is not known.
@@ -152,10 +179,11 @@ impl Att {
     }
 }
 
-/// One net of a group, as analysed.
+/// One net of a group, as analysed: its bound (none while a source's is owed, naming the input that owes it), and the
+/// range it surely reaches when one is known.
 #[derive(Clone, Debug)]
 struct NetResult {
-    bound: Range,
+    bound: Result<Range, String>,
     certain: Option<Range>,
     how: String,
 }
@@ -181,6 +209,13 @@ pub(crate) enum Between {
         certain: Option<f64>,
         how: String,
     },
+    /// Only a voltage surely reached is known: a source's bound is owed (a rail's tolerance is GAP), named in
+    /// `missing`.
+    Surely {
+        certain: f64,
+        missing: Vec<String>,
+        how: String,
+    },
     NotKnown {
         missing: Vec<String>,
         reason: String,
@@ -191,6 +226,8 @@ pub(crate) struct Voltages<'a> {
     pub nets: Vec<NetVoltage>,
     /// The bound of each net with a voltage: what spacing is sized from.
     pub ranges: BTreeMap<String, Range>,
+    /// Each net whose bound is owed by a rail's GAP tolerance, and the input that owes it (`Rail("VIN", tol_pct=)`).
+    pub owed: BTreeMap<String, String>,
     design: &'a Design,
     fixed: BTreeMap<String, Fixed>,
     att: BTreeMap<String, Vec<Att>>,
@@ -211,6 +248,7 @@ pub(crate) fn derive<'a>(design: &'a Design, merged: &[Requirement], facts: &mut
     let mut v = Voltages {
         nets: Vec::new(),
         ranges: BTreeMap::new(),
+        owed: BTreeMap::new(),
         design,
         fixed,
         att,
@@ -231,7 +269,7 @@ fn fixed_nets(design: &Design, merged: &[Requirement]) -> BTreeMap<String, Fixed
         fixed.insert(
             net.name.clone(),
             Fixed {
-                range: Range::ZERO,
+                level: Level::exact(Range::ZERO),
                 basis: VoltageBasis::Ground,
                 how: "a Ground(): the 0 V its domain is measured from".into(),
                 inputs: Vec::new(),
@@ -258,7 +296,20 @@ fn fixed_nets(design: &Design, merged: &[Requirement]) -> BTreeMap<String, Fixed
                     inputs.push(Input::new("peak", p.value, Unit::V, cite(r)));
                     how.push_str(&format!(", peak {} V", p.value));
                 }
-                fixed.insert(net.clone(), Fixed { range, basis: VoltageBasis::Rail, how, inputs });
+                fixed.insert(net.clone(), Fixed { level: Level::exact(range), basis: VoltageBasis::Rail, how, inputs });
+            }
+            // A tolerance owed (GAP): the rail surely stands at its nominal, and its highest voltage is not derived.
+            (Subject::Rail { net }, ReqBody::Rail { nominal: Some(n), tol_pct: None, .. }) => {
+                let certain = if n.value >= 0.0 { Range { lo: 0.0, hi: n.value } } else { Range { lo: n.value, hi: 0.0 } };
+                fixed.insert(
+                    net.clone(),
+                    Fixed {
+                        level: Level { bound: Err(format!("Rail(\"{net}\", tol_pct=)")), certain },
+                        basis: VoltageBasis::Rail,
+                        how: format!("nominal {} V, tolerance owed (GAP): surely {} V, its highest voltage not derived", n.value, n.value),
+                        inputs: vec![Input::new("nominal", n.value, Unit::V, cite(r))],
+                    },
+                );
             }
             (Subject::Net { net }, ReqBody::NetReq { volts: Some(v), .. }) => {
                 let is_signal = design.net(net).is_some_and(|n| !matches!(n.kind, NetKind::Power | NetKind::Ground));
@@ -266,7 +317,7 @@ fn fixed_nets(design: &Design, merged: &[Requirement]) -> BTreeMap<String, Fixed
                     fixed.insert(
                         net.clone(),
                         Fixed {
-                            range: Range { lo: v.value.min(0.0), hi: v.value.max(0.0) },
+                            level: Level::exact(Range { lo: v.value.min(0.0), hi: v.value.max(0.0) }),
                             basis: VoltageBasis::Declared,
                             how: format!("NetReq(volts={}) written on the net", v.value),
                             inputs: vec![Input::new("volts", v.value, Unit::V, cite(r))],
@@ -291,7 +342,7 @@ fn attachments(design: &Design, fixed: &BTreeMap<String, Fixed>) -> BTreeMap<Str
             for (pin, net) in &inst.pins {
                 let etype = drive_words(part.pin(pin));
                 let dr = drive(part.pin(pin));
-                let mut supply: Option<Range> = None;
+                let mut supply: Option<Level> = None;
                 let mut names: Vec<String> = Vec::new();
                 for (p, n) in &inst.pins {
                     if p == pin || n == net {
@@ -304,7 +355,7 @@ fn attachments(design: &Design, fixed: &BTreeMap<String, Fixed>) -> BTreeMap<Str
                         _ => matches!(f.basis, VoltageBasis::Rail | VoltageBasis::Ground),
                     };
                     if counts {
-                        supply = Some(supply.map_or(f.range.clone(), |s| s.union(&f.range)));
+                        supply = Some(supply.map_or(f.level.clone(), |s| s.union(&f.level)));
                         if !names.contains(n) {
                             names.push(n.clone());
                         }
@@ -573,39 +624,44 @@ fn solve(members: &[String], edges: &[(usize, Result<usize, String>)], g: &[f64]
 }
 
 impl<'a> Voltages<'a> {
-    fn fixed_range(&self, net: &str) -> Range {
-        self.fixed.get(net).map(|f| f.range.clone()).unwrap_or(Range::ZERO)
+    /// A fixed net's range: its bound (owed while its tolerance is GAP), or with `certain` the range it surely reaches.
+    fn fixed_range(&self, net: &str, certain: bool) -> Result<Range, String> {
+        match self.fixed.get(net) {
+            Some(f) if certain => Ok(f.level.certain.clone()),
+            Some(f) => f.level.bound.clone(),
+            None => Ok(Range::ZERO),
+        }
     }
 
-    /// A form's range over its sources' ranges.
-    fn form_range(&self, form: &Form) -> Range {
+    /// A form's range over its sources' bounds, or with `certain` over the ranges they surely reach.
+    fn form_range(&self, form: &Form, certain: bool) -> Result<Range, String> {
         let mut r = Range::ZERO;
         let (mut lo, mut hi) = (0.0, 0.0);
         for (s, w) in form {
-            let f = self.fixed_range(s);
+            let f = self.fixed_range(s, certain)?;
             lo += (w * f.lo).min(w * f.hi);
             hi += (w * f.lo).max(w * f.hi);
         }
         r.lo = r.lo.min(lo);
         r.hi = r.hi.max(hi);
-        r
+        Ok(r)
     }
 
-    /// The largest value of `a - b` over the sources' ranges, either sign.
-    fn form_across(&self, a: &Form, b: &Form) -> f64 {
+    /// The largest value of `a - b` over the sources' bounds (or, with `certain`, the ranges they surely reach),
+    /// either sign.
+    fn form_across(&self, a: &Form, b: &Form, certain: bool) -> Result<f64, String> {
         let mut d: Form = a.clone();
         for (s, w) in b {
             *d.entry(s.clone()).or_default() -= w;
         }
-        let side = |sign: f64| -> f64 {
-            d.iter()
-                .map(|(s, w)| {
-                    let f = self.fixed_range(s);
-                    (sign * w * f.lo).max(sign * w * f.hi)
-                })
-                .sum()
-        };
-        side(1.0).max(side(-1.0))
+        let mut side = [0.0, 0.0];
+        for (s, w) in d.iter().filter(|(_, w)| **w != 0.0) {
+            let f = self.fixed_range(s, certain)?;
+            for (k, sign) in [1.0, -1.0].into_iter().enumerate() {
+                side[k] += (sign * w * f.lo).max(sign * w * f.hi);
+            }
+        }
+        Ok(side[0].max(side[1]))
     }
 
     /// Analyse one group; `exclude` leaves out one instance's pins as sources (a rating judges what the rest of the
@@ -615,7 +671,7 @@ impl<'a> Voltages<'a> {
         let members = &self.groups[g];
         let refname = |i: usize| design.instances[i].reference.clone();
         let mut poison: Vec<String> = Vec::new();
-        let mut sources: Vec<(String, Range, bool)> = Vec::new(); // (who, range, sets a level surely)
+        let mut sources: Vec<(String, Level, bool)> = Vec::new(); // (who, its level, sets a level surely)
         let mut fixed_sources: BTreeSet<&str> = BTreeSet::new();
         let mut may = false;
         let mut sinks = false;
@@ -682,7 +738,7 @@ impl<'a> Voltages<'a> {
                         }
                         if let Some(f) = self.fixed.get(other) {
                             if fixed_sources.insert(other.as_str()) {
-                                sources.push((other.clone(), f.range.clone(), true));
+                                sources.push((other.clone(), f.level.clone(), true));
                             }
                             edges.push((mi, Err(other.clone())));
                             edge_parts.push((*inst, *ohms, *tol));
@@ -702,10 +758,10 @@ impl<'a> Voltages<'a> {
                             Drive::PowerIn => sinks = true,
                             Drive::Sets | Drive::May => match supply {
                                 Err(why) => poison.push(why.clone()),
-                                Ok((range, rails)) => {
+                                Ok((level, rails)) => {
                                     let sure = *drive == Drive::Sets;
                                     may |= !sure;
-                                    sources.push((format!("{}.{pin}", refname(*inst)), range.clone(), sure));
+                                    sources.push((format!("{}.{pin}", refname(*inst)), level.clone(), sure));
                                     because.push(format!(
                                         "{}.{pin} ({}{}) at {}",
                                         refname(*inst),
@@ -733,7 +789,7 @@ impl<'a> Voltages<'a> {
         }
         because.sort();
         because.dedup();
-        let hull = sources.iter().fold(Range::ZERO, |acc, (_, r, _)| acc.union(r));
+        let hull = sources.iter().fold(Level::exact(Range::ZERO), |acc, (_, l, _)| acc.union(l)).bound;
         let pin_sources = sources.iter().any(|(w, _, _)| w.contains('.'));
         let mut nets: BTreeMap<String, NetResult> = BTreeMap::new();
         let mut corners: Option<Vec<BTreeMap<String, Form>>> = None;
@@ -773,19 +829,16 @@ impl<'a> Voltages<'a> {
                     terms.join(" + ")
                 });
                 let (bound, certain, how) = match &corners {
-                    Some(all) if fixed_sources.len() == 1 => {
-                        let r = self.form_range(&all[0][m]);
-                        (
-                            r.clone(),
-                            Some(r),
-                            "through resistors from one source and nothing else: no DC current flows, so it sits at the source".to_string(),
-                        )
-                    }
+                    Some(all) if fixed_sources.len() == 1 => (
+                        self.form_range(&all[0][m], false),
+                        self.form_range(&all[0][m], true).ok(),
+                        "through resistors from one source and nothing else: no DC current flows, so it sits at the source".to_string(),
+                    ),
                     Some(all) => {
-                        let ranges: Vec<Range> = all.iter().map(|c| self.form_range(&c[m])).collect();
-                        let bound = ranges.iter().fold(Range::ZERO, |a, r| a.union(r));
-                        let lo = ranges.iter().map(|r| r.lo).fold(f64::NEG_INFINITY, f64::max).min(0.0);
-                        let hi = ranges.iter().map(|r| r.hi).fold(f64::INFINITY, f64::min).max(0.0);
+                        let bound = all.iter().try_fold(Range::ZERO, |a, c| self.form_range(&c[m], false).map(|r| a.union(&r)));
+                        let sure: Vec<Range> = all.iter().filter_map(|c| self.form_range(&c[m], true).ok()).collect();
+                        let lo = sure.iter().map(|r| r.lo).fold(f64::NEG_INFINITY, f64::max).min(0.0);
+                        let hi = sure.iter().map(|r| r.hi).fold(f64::INFINITY, f64::min).max(0.0);
                         (
                             bound,
                             Some(Range { lo, hi }),
@@ -817,7 +870,7 @@ impl<'a> Voltages<'a> {
             return Group::Known { nets, corners };
         }
         let single = sources.len() == 1 && sources[0].2 && !may && !sinks && !blocking;
-        let certain = single.then(|| sources[0].1.clone());
+        let certain = single.then(|| sources[0].1.certain.clone());
         for m in members {
             nets.insert(
                 m.clone(),
@@ -840,10 +893,10 @@ impl<'a> Voltages<'a> {
         Group::Known { nets, corners: None }
     }
 
-    /// The bound and the certain range of a net, and why when unknown.
-    fn view(&self, net: &str, exclude: Option<usize>) -> Result<(Range, Option<Range>), String> {
+    /// The bound (owed while a source's tolerance is GAP) and the certain range of a net, and why when neither is known.
+    fn view(&self, net: &str, exclude: Option<usize>) -> Result<(Result<Range, String>, Option<Range>), String> {
         if let Some(f) = self.fixed.get(net) {
-            return Ok((f.range.clone(), Some(f.range.clone())));
+            return Ok((f.level.bound.clone(), Some(f.level.certain.clone())));
         }
         if self.domain_names.len() > 1 && self.domain.get(net).copied().flatten().is_none() {
             return Err(self.no_ground(net));
@@ -877,43 +930,47 @@ impl<'a> Voltages<'a> {
             missing: vec![format!("NetReq(\"{n}\", volts=)")],
             reason: format!("{n}'s voltage is not known: {why}"),
         };
-        let (ra, ca) = match self.view(a, None) {
+        let (ra, _) = match self.view(a, None) {
             Ok(x) => x,
             Err(why) => return need(a, why),
         };
-        let (rb, cb) = match self.view(b, None) {
+        let (rb, _) = match self.view(b, None) {
             Ok(x) => x,
             Err(why) => return need(b, why),
         };
         if let Some(why) = self.cross_domain(a, b) {
             return why;
         }
-        let _ = (ca, cb);
         match (self.form(a), self.form(b)) {
             (Some(fa), Some(fb)) => {
                 // One group's corners are one set of tolerances: its nets are paired corner by corner. Two groups'
                 // tolerances are independent: every pair of corners.
                 let same = self.group_of.contains_key(a) && self.group_of.get(a) == self.group_of.get(b);
-                let values: Vec<f64> = if same {
-                    fa.iter().zip(fb.iter()).map(|(x, y)| self.form_across(x, y)).collect()
-                } else {
-                    fa.iter()
-                        .flat_map(|x| fb.iter().map(move |y| (x, y)))
-                        .map(|(x, y)| self.form_across(x, y))
-                        .collect()
+                let pairs: Vec<(&Form, &Form)> =
+                    if same { fa.iter().zip(fb.iter()).collect() } else { fa.iter().flat_map(|x| fb.iter().map(move |y| (x, y))).collect() };
+                let across = |certain: bool| -> Result<(f64, f64), String> {
+                    let values = pairs.iter().map(|(x, y)| self.form_across(x, y, certain)).collect::<Result<Vec<f64>, String>>()?;
+                    Ok(values.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(*v), hi.max(*v))))
                 };
-                let (lo, hi) =
-                    values.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
-                Between::Known {
-                    bound: round(hi),
-                    certain: Some(round(lo)),
-                    how: "solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner".into(),
+                let how = "solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner";
+                match across(false) {
+                    Ok((lo, hi)) => Between::Known { bound: round(hi), certain: Some(round(lo)), how: how.into() },
+                    Err(missing) => match across(true) {
+                        Ok((lo, _)) => Between::Surely { certain: round(lo), missing: vec![missing], how: how.into() },
+                        Err(missing) => Between::NotKnown { missing: vec![missing.clone()], reason: format!("{missing} is owed") },
+                    },
                 }
             }
-            _ => Between::Known {
-                bound: round(ra.across(&rb)),
-                certain: None,
-                how: "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)".into(),
+            _ => match (ra, rb) {
+                (Ok(ra), Ok(rb)) => Between::Known {
+                    bound: round(ra.across(&rb)),
+                    certain: None,
+                    how: "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)".into(),
+                },
+                (Err(missing), _) | (_, Err(missing)) => Between::NotKnown {
+                    reason: format!("the voltage between {a} and {b} is bounded by their ranges, and {missing} is owed"),
+                    missing: vec![missing],
+                },
             },
         }
     }
@@ -952,8 +1009,9 @@ impl<'a> Voltages<'a> {
         self.domain.get(net).copied().flatten().and_then(|d| self.domain_names.get(d)).map(String::as_str)
     }
 
-    /// What the circuit outside instance `inst` applies to its pin's net: the bound, and the certain range.
-    pub(crate) fn at_pin(&self, inst: usize, net: &str) -> Result<(Range, Option<Range>), String> {
+    /// What the circuit outside instance `inst` applies to its pin's net: the bound (owed while a source's tolerance is
+    /// GAP), and the certain range.
+    pub(crate) fn at_pin(&self, inst: usize, net: &str) -> Result<(Result<Range, String>, Option<Range>), String> {
         self.view(net, Some(inst))
     }
 
@@ -963,13 +1021,22 @@ impl<'a> Voltages<'a> {
         for net in &design.nets {
             let ground = self.ground(&net.name).filter(|_| self.domain_names.len() > 1).map(str::to_string);
             if let Some(f) = self.fixed.get(&net.name) {
-                self.ranges.insert(net.name.clone(), f.range.clone());
+                let c = &f.level.certain;
+                match &f.level.bound {
+                    Ok(r) => {
+                        self.ranges.insert(net.name.clone(), r.clone());
+                    }
+                    Err(missing) => {
+                        self.owed.insert(net.name.clone(), missing.clone());
+                    }
+                }
+                let bound = f.level.bound.as_ref().ok();
                 self.nets.push(NetVoltage {
                     net: net.name.clone(),
                     basis: f.basis,
-                    lo: Some(round(f.range.lo)),
-                    hi: Some(round(f.range.hi)),
-                    certain: Some((round(f.range.lo), round(f.range.hi))),
+                    lo: bound.map(|r| round(r.lo)),
+                    hi: bound.map(|r| round(r.hi)),
+                    certain: Some((round(c.lo), round(c.hi))),
                     ground,
                     how: f.how.clone(),
                     inputs: f.inputs.clone(),
@@ -984,7 +1051,7 @@ impl<'a> Voltages<'a> {
                 (b, c, how)
             });
             match found {
-                Ok((bound, certain, how)) => {
+                Ok((Ok(bound), certain, how)) => {
                     self.ranges.insert(net.name.clone(), bound.clone());
                     self.nets.push(NetVoltage {
                         net: net.name.clone(),
@@ -994,6 +1061,21 @@ impl<'a> Voltages<'a> {
                         certain: certain.map(|c| (round(c.lo), round(c.hi))),
                         ground,
                         how,
+                        inputs: Vec::new(),
+                    });
+                }
+                // Its bound is owed by a rail's GAP tolerance, which that GAP's `spec.gap` names: no
+                // `net.volts_not_derived`.
+                Ok((Err(missing), certain, how)) => {
+                    self.owed.insert(net.name.clone(), missing.clone());
+                    self.nets.push(NetVoltage {
+                        net: net.name.clone(),
+                        basis: VoltageBasis::Derived,
+                        lo: None,
+                        hi: None,
+                        certain: certain.map(|c| (round(c.lo), round(c.hi))),
+                        ground,
+                        how: format!("{how}; its bound is owed: {missing}"),
                         inputs: Vec::new(),
                     });
                 }

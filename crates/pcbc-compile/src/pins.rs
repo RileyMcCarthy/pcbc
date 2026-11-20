@@ -72,6 +72,11 @@ pub(crate) fn check(design: &Design, volts: &Voltages, facts: &mut Vec<Fact>) ->
                         rec.not_judged.push(format!("{who}: {reason}"));
                         continue;
                     }
+                    // A spacing is sized from the bound, never from what is surely reached.
+                    Between::Surely { missing, .. } => {
+                        rec.not_judged.push(format!("{who}: the largest voltage between {net_a} and {net_b} is not derived: {} is owed", missing.join(", ")));
+                        continue;
+                    }
                 };
                 let (col, note, extra) = match column(env, v, Side::Lead) {
                     Ok(c) => c,

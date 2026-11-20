@@ -429,6 +429,10 @@ fn needs(
     let mut open: Vec<String> = Vec::new();
     match volts.between(a, b) {
         Between::NotKnown { missing, reason } => open.push(format!("{reason} (missing {})", missing.join(", "))),
+        // A gap is sized from the bound, never from what is surely reached.
+        Between::Surely { missing, .. } => {
+            open.push(format!("the largest voltage between {a} and {b} is not derived (missing {})", missing.join(", ")))
+        }
         Between::Known { bound, how, .. } => {
             let v = Derived::new(bound, Unit::V, how, Vec::new());
             let outer: Vec<bool> = {

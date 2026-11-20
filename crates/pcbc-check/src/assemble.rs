@@ -70,9 +70,12 @@ pub fn assemble(circuit: &Circuit, physics: &Physics, library: &Library) -> Desi
     for plane in &physics.planes {
         facts.extend(resolver.plane(plane));
     }
+    // KiCad's lone-pin `unconnected-(…)` nets are open pins, bound to no net (§32.3.2), so they are no nets of the
+    // design: nothing is derived of them and no rule names them.
     let nets = circuit
         .nets
         .iter()
+        .filter(|n| !(n.by == NetBy::Unconnected && n.pins.len() == 1))
         .map(|n| match physics.stated(&n.name) {
             Some(s) => Net { name: n.name.clone(), kind: s.kind, at: s.at.clone() },
             None => Net {
@@ -190,7 +193,7 @@ fn misspelt_fields(part: &Part) -> Option<Fact> {
 }
 
 /// The one entry a BOM part binds to, by (MPN, footprint name); `part.unbound` or `part.ambiguous` when not one.
-pub(crate) fn bind<'l>(part: &Part, library: &'l Library) -> Result<&'l PartDef, Box<Fact>> {
+pub fn bind<'l>(part: &Part, library: &'l Library) -> Result<&'l PartDef, Box<Fact>> {
     let mpn = part.fields.get(MPN).map(|s| s.trim()).unwrap_or_default();
     let footprint = footprint_name(part.footprint.trim());
     let carries = format!(

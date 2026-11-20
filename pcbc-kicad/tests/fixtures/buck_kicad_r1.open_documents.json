@@ -1,0 +1,10 @@
+[
+ {
+  "board_filename": "buck.kicad_pcb",
+  "project": {
+   "name": "buck",
+   "path": "<work>/buck"
+  },
+  "type": "DOCTYPE_PCB"
+ }
+]

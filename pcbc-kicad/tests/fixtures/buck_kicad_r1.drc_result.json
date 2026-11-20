@@ -1,0 +1,1025 @@
+{
+ "ignored_count": 5,
+ "violations": [
+  {
+   "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction \u00a70.7)]')",
+   "error_type": "DRCET_ASSERTION_FAILURE",
+   "items": [
+    {
+     "value": "9e2e8fc3-5006-4ea8-816a-66b822f7f3cb"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "110050000",
+    "y_nm": "113700000"
+   },
+   "severity": "RS_ERROR",
+   "violating_rule": "pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction \u00a70.7)]"
+  },
+  {
+   "description": "The footprint library 'Capacitor_SMD' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "0d56d5cc-afb0-4bef-90a1-72922468caad"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "123500000",
+    "y_nm": "110850000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'Resistor_SMD' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "2785a193-0287-4b93-9202-fa150256f3ad"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "107500000",
+    "y_nm": "107600000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'MountingHole' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "34019a72-fe14-4d62-a5f9-05fd57de12f8"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "103000000",
+    "y_nm": "103000000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'Fiducial' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "35370d20-b47e-45fc-949f-cd46095f3433"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "111300000",
+    "y_nm": "103500000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'Fiducial' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "3d9b9017-2efe-4f55-80b5-0b361c289f67"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "120800000",
+    "y_nm": "103500000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'buck' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "41829ee2-136c-462b-b7ff-1f77be902137"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "118017000",
+    "y_nm": "111800000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'Fiducial' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "51abeca0-25c7-440d-8b65-d29e5fd31b02"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "126000000",
+    "y_nm": "117000000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'buck' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "5312850d-f99a-4737-9ed0-34cc9c883103"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "103377500",
+    "y_nm": "110500000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'MountingHole' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "64759c15-6899-4ee6-aafc-8f82ca39672a"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "103000000",
+    "y_nm": "118000000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'buck' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "64961516-d820-43c9-839b-3b8f8ea27338"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "109800000",
+    "y_nm": "111977500"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'Capacitor_SMD' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "896a00db-e4f8-4c38-b02d-0ffc8b341d33"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "112550000",
+    "y_nm": "111800000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'MountingHole' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "9d9b0b60-cba4-44b4-9fc5-a1b8d33dd2e5"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "131000000",
+    "y_nm": "118000000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'Resistor_SMD' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "bf4e87fc-c901-4006-99df-2d0db266e317"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "109160000",
+    "y_nm": "109550000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'Capacitor_SMD' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "dfedfe0e-326d-46cd-9135-5d2374bb5665"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "125600000",
+    "y_nm": "110850000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'Capacitor_SMD' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "ed3225cc-1f7a-427a-aaab-3cce58941306"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "109250000",
+    "y_nm": "114100000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'MountingHole' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "f0875b36-2052-470e-b081-2f0f70e69d5e"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "131000000",
+    "y_nm": "103000000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'Capacitor_SMD' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "fa827002-4d45-437b-8910-4c72e4fc6c00"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "112550000",
+    "y_nm": "108350000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'buck' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "fd09e8c3-a800-43c9-b64d-cf331e031d4e"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "129627500",
+    "y_nm": "110550000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "The footprint library 'Resistor_SMD' is not enabled in the current configuration",
+   "error_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "items": [
+    {
+     "value": "ff0120bf-e7d2-4058-b6e2-0610beca8347"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "108649999",
+    "y_nm": "108110000"
+   },
+   "severity": "RS_WARNING"
+  },
+  {
+   "description": "Assertion failure (rule 'pcbc canary: KiCad checks 1 of 10 physics requirements here (0 are GAP); 9, and part proving, ratings and circuit needs, are judged only by Verify physics [physics 54a93ad6f1e4]')",
+   "error_type": "DRCET_ASSERTION_FAILURE",
+   "items": [
+    {
+     "value": "ed3225cc-1f7a-427a-aaab-3cce58941306"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "109250000",
+    "y_nm": "114100000"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc canary: KiCad checks 1 of 10 physics requirements here (0 are GAP); 9, and part proving, ratings and circuit needs, are judged only by Verify physics [physics 54a93ad6f1e4]"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0798 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "2f97ff91-ebf1-4a3e-9001-778826f2004d"
+    },
+    {
+     "value": "61597412-9692-4840-9c42-e875fe9f5630"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "111380953",
+    "y_nm": "104500000"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "f001cbbd-725d-4210-978e-331ab601767b"
+    },
+    {
+     "value": "e66d7967-32af-4aa0-9f12-528923a4270d"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "108968376",
+    "y_nm": "108351623"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "f001cbbd-725d-4210-978e-331ab601767b"
+    },
+    {
+     "value": "17c89e2d-5256-467c-8de9-2bf029ff302f"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "108968376",
+    "y_nm": "107868377"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "18db2ea1-d982-4356-8e58-72418a1151c0"
+    },
+    {
+     "value": "122ed071-d654-4435-9003-5160e2f3de17"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "111902522",
+    "y_nm": "107901787"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "18db2ea1-d982-4356-8e58-72418a1151c0"
+    },
+    {
+     "value": "735c4c03-e3cf-4ae9-b15b-c9b534585960"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "111902522",
+    "y_nm": "108798213"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "ddcaf6d4-3ce8-479e-bc53-b92f3727602c"
+    },
+    {
+     "value": "122ed071-d654-4435-9003-5160e2f3de17"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "113197478",
+    "y_nm": "107901787"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "ddcaf6d4-3ce8-479e-bc53-b92f3727602c"
+    },
+    {
+     "value": "735c4c03-e3cf-4ae9-b15b-c9b534585960"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "113197478",
+    "y_nm": "108798213"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0250 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "5d4c0aac-d508-4b1e-9382-0370153dbec3"
+    },
+    {
+     "value": "ac1b21f1-16bb-48a2-8f88-65d46e9e0845"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "114437000",
+    "y_nm": "109940000"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "e546ab42-d918-485f-9ce4-9797b7173c73"
+    },
+    {
+     "value": "6b5d1a60-8a8d-415d-a0d0-1013d669266f"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "108918377",
+    "y_nm": "109231623"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "e546ab42-d918-485f-9ce4-9797b7173c73"
+    },
+    {
+     "value": "d7534bb4-b171-419a-9a3f-96d7481e1317"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "109401623",
+    "y_nm": "109231623"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "3cd22864-307d-4948-a656-7130d8280fdf"
+    },
+    {
+     "value": "6b5d1a60-8a8d-415d-a0d0-1013d669266f"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "108918377",
+    "y_nm": "109868377"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "3cd22864-307d-4948-a656-7130d8280fdf"
+    },
+    {
+     "value": "d7534bb4-b171-419a-9a3f-96d7481e1317"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "109401623",
+    "y_nm": "109868377"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "e35fb1d8-83ed-44f5-8ab3-467c2b1d28fb"
+    },
+    {
+     "value": "e66d7967-32af-4aa0-9f12-528923a4270d"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "108331622",
+    "y_nm": "108351623"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "e35fb1d8-83ed-44f5-8ab3-467c2b1d28fb"
+    },
+    {
+     "value": "17c89e2d-5256-467c-8de9-2bf029ff302f"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "108331622",
+    "y_nm": "107868377"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "3cf33a47-f41d-4134-9c32-f649b2e044d6"
+    },
+    {
+     "value": "c797982b-8d8e-4cdb-ae2e-7fe247aaf8c1"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "107818377",
+    "y_nm": "107358377"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "3cf33a47-f41d-4134-9c32-f649b2e044d6"
+    },
+    {
+     "value": "79408a88-a84d-4bc9-a0aa-8409ce2b47fa"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "107818377",
+    "y_nm": "107841623"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "706924bc-6886-4701-a02a-e524fb903177"
+    },
+    {
+     "value": "c797982b-8d8e-4cdb-ae2e-7fe247aaf8c1"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "107181623",
+    "y_nm": "107358377"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "706924bc-6886-4701-a02a-e524fb903177"
+    },
+    {
+     "value": "79408a88-a84d-4bc9-a0aa-8409ce2b47fa"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "107181623",
+    "y_nm": "107841623"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0250 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "eb1ee3c7-b27f-4a4b-85e8-a6b90a888a6c"
+    },
+    {
+     "value": "ac1b21f1-16bb-48a2-8f88-65d46e9e0845"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "114437000",
+    "y_nm": "113660000"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0486 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "4132b9fb-21ea-4050-98dd-1e10b07e0e07"
+    },
+    {
+     "value": "60bf75cc-c5ba-4385-b878-5c81ae6b863c"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "109448130",
+    "y_nm": "114399667"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0486 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "4132b9fb-21ea-4050-98dd-1e10b07e0e07"
+    },
+    {
+     "value": "56d495f4-9b54-405e-9d42-c498597f4196"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "109051870",
+    "y_nm": "114399667"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0486 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "4bd93a10-3e56-4576-b92d-ff0aa63a5b2a"
+    },
+    {
+     "value": "60bf75cc-c5ba-4385-b878-5c81ae6b863c"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "109448130",
+    "y_nm": "113800333"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0486 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "4bd93a10-3e56-4576-b92d-ff0aa63a5b2a"
+    },
+    {
+     "value": "56d495f4-9b54-405e-9d42-c498597f4196"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "109051870",
+    "y_nm": "113800333"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "768677f0-671c-4eee-9e77-37e4dc7f3f43"
+    },
+    {
+     "value": "67574db0-4962-4672-8911-7e07a1c75aa1"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "111902522",
+    "y_nm": "112248213"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "768677f0-671c-4eee-9e77-37e4dc7f3f43"
+    },
+    {
+     "value": "19a9e146-25f5-4cbb-80ba-deb3570991d3"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "111902522",
+    "y_nm": "111351787"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "8b9eaa86-3c63-4205-a549-f7400272593f"
+    },
+    {
+     "value": "67574db0-4962-4672-8911-7e07a1c75aa1"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "113197478",
+    "y_nm": "112248213"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "8b9eaa86-3c63-4205-a549-f7400272593f"
+    },
+    {
+     "value": "19a9e146-25f5-4cbb-80ba-deb3570991d3"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "113197478",
+    "y_nm": "111351787"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0250 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "dd30636c-60c0-4ad8-8985-342b88afbd4c"
+    },
+    {
+     "value": "c8565190-459a-47d3-afb7-acc715337956"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "121597000",
+    "y_nm": "113660000"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "fdaac975-7395-49ea-b807-91bd9d23aa19"
+    },
+    {
+     "value": "c468441b-3170-4087-bdb7-5ee8dcfd9afa"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "126247478",
+    "y_nm": "111298213"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "fdaac975-7395-49ea-b807-91bd9d23aa19"
+    },
+    {
+     "value": "d4b51a66-6af6-49e3-aca5-ab529c8b60c8"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "126247478",
+    "y_nm": "110401787"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "a549d3e4-a85b-4a22-9993-967365c5d54f"
+    },
+    {
+     "value": "c468441b-3170-4087-bdb7-5ee8dcfd9afa"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "124952522",
+    "y_nm": "111298213"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "a549d3e4-a85b-4a22-9993-967365c5d54f"
+    },
+    {
+     "value": "d4b51a66-6af6-49e3-aca5-ab529c8b60c8"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "124952522",
+    "y_nm": "110401787"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "515c3a4d-5114-43b3-a8de-4e633c14ad90"
+    },
+    {
+     "value": "dc7e03ab-c925-41a4-932c-0bc1927ef5c3"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "124147478",
+    "y_nm": "111298213"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "515c3a4d-5114-43b3-a8de-4e633c14ad90"
+    },
+    {
+     "value": "61f88def-caf7-4954-ab94-caa58560b22c"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "124147478",
+    "y_nm": "110401787"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "41550753-7b17-4c9b-a4f6-1432b4d0c0eb"
+    },
+    {
+     "value": "dc7e03ab-c925-41a4-932c-0bc1927ef5c3"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "122852522",
+    "y_nm": "111298213"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "41550753-7b17-4c9b-a4f6-1432b4d0c0eb"
+    },
+    {
+     "value": "61f88def-caf7-4954-ab94-caa58560b22c"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "122852522",
+    "y_nm": "110401787"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  },
+  {
+   "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0250 mm)",
+   "error_type": "DRCET_SILK_MASK_CLEARANCE",
+   "items": [
+    {
+     "value": "5a003503-a5e6-4b4d-b65d-f6965489513e"
+    },
+    {
+     "value": "c8565190-459a-47d3-afb7-acc715337956"
+    }
+   ],
+   "marker_type": "MT_DRC",
+   "position": {
+    "x_nm": "121597000",
+    "y_nm": "109940000"
+   },
+   "severity": "RS_WARNING",
+   "violating_rule": "pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']"
+  }
+ ]
+}

@@ -8,7 +8,6 @@ use pcbc_kicad::KicadBoard;
 use pcbc_verify::{Arbiter, Judged, Kicad, Options, Recorded, Recording, Verified};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 pub const BOARDS: [&str; 2] = ["buck", "c3_usb"];
 pub const ARMS: [&str; 6] = ["kicad-r1", "kicad-r2", "limits-r1", "limits-r2", "pcbc-r1", "pcbc-r2"];
@@ -39,9 +38,16 @@ pub fn recorded(board: &str, arm: &str) -> Recorded {
     Recorded { dir: recording(board, arm) }
 }
 
+/// KiCad itself for the slow tier: the pinned kicad-cli (`pcbc_ext::PINNED_KICAD`), since its answers are held to the
+/// pinned KiCad's; another version, or none, fails the test with its fact.
+pub fn kicad() -> Kicad {
+    let cli = pcbc_ext::KicadCli::find_pinned().unwrap_or_else(|f| panic!("the slow tier needs the pinned kicad-cli: [{}] {}", f.code, f.message));
+    Kicad { cli }
+}
+
 /// KiCad itself, recording its answers for the corpus board when `PCBC_RECORD=1` (the explicit update switch).
 pub fn live(board: &str, arm: &str) -> Box<dyn Arbiter> {
-    let k = Kicad::find(Duration::from_secs(120)).expect("kicad-cli for the slow tier");
+    let k = kicad();
     if std::env::var("PCBC_RECORD").as_deref() == Ok("1") {
         Box::new(Recording { kicad: k, dir: recording(board, arm) })
     } else {

@@ -4,10 +4,11 @@
 //! and its inputs written in. A tool found on no path is a fact, never a silent skip. The version of every tool a stage
 //! ran is recorded in its stamp (`ToolVersion`).
 //!
-//! `kicad-cli` reads a sheet (its netlist, ERC and drawing) and judges a board. Verify's arbiter (§25.9) runs its three
-//! calls in one `Workspace`: the netlist, the ERC, and the DRC with the zones refilled, schematic parity and the
-//! refilled board saved. `project::read` finds a KiCad project's files, `record` replaces a command's records whole,
-//! and `git::Git::archive` gives a revision's tree.
+//! `kicad-cli` reads a sheet (its netlist, ERC and drawing) and judges a board. pcbc is pinned to one KiCad
+//! (`PINNED_KICAD`); a kicad-cli of another version is `ext.unpinned`. Verify's arbiter (§25.9) runs its three calls in
+//! one `Workspace`: the netlist, the ERC, and the DRC with the zones refilled, schematic parity and the refilled board
+//! saved. `project::read` finds a KiCad project's files, `record` replaces a command's records whole, and
+//! `git::Git::archive` gives a revision's tree.
 
 pub mod git;
 pub mod project;
@@ -23,6 +24,21 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+
+/// The KiCad pcbc is pinned to (direction §0.9): its circuits, recordings and known answers are this version's, since
+/// KiCad's connection rules change between versions (§32.6).
+pub const PINNED_KICAD: &str = "10.99.0-6353-g0ef63a79e8";
+
+/// `ext.unpinned` when `version` is not the pinned KiCad's.
+pub fn unpinned(version: &str) -> Option<Fact> {
+    (version != PINNED_KICAD).then(|| {
+        Fact::warning(
+            "ext.unpinned",
+            format!("kicad-cli is {version}, and pcbc is pinned to KiCad {PINNED_KICAD}: what KiCad answers here is {version}'s, whose rules may differ"),
+        )
+        .items([version.to_string()])
+    })
+}
 
 /// A tool and the version it reported, as a stamp records it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -207,6 +223,17 @@ impl KicadCli {
             )));
         }
         Ok(KicadCli { path, timeout: Duration::from_secs(120) })
+    }
+
+    /// kicad-cli, when it is the pinned KiCad: what a known-answer test runs, so an answer of another KiCad is never
+    /// taken for the pinned one's. Another version is its `ext.unpinned` fact.
+    pub fn find_pinned() -> Result<KicadCli, Box<Fact>> {
+        let cli = KicadCli::find()?;
+        let v = cli.version()?;
+        match unpinned(&v.version) {
+            Some(f) => Err(Box::new(f)),
+            None => Ok(cli),
+        }
     }
 
     fn sheet_run(&self, sheet: &SheetFiles<'_>, args: &[&str], outputs: &[&str]) -> Result<Outcome, Box<Fact>> {
@@ -434,13 +461,20 @@ impl Runner for KicadCli {
         "kicad-cli"
     }
 
+    /// The full version (`10.99.0-6353-g0ef63a79e8`), from `version --format about`: the plain format gives a
+    /// nightly as `10.99.0` alone.
     fn version(&self) -> Result<ToolVersion, Box<Fact>> {
-        let out = run(self.id(), &self.path, &["version"], &[], &[], self.timeout)?;
-        let v = out.stdout.trim().to_string();
-        if out.status != Some(0) || v.is_empty() {
-            return Err(failed(self.id(), format!("version: {}", out.stderr.trim())));
+        let out = run(self.id(), &self.path, &["version", "--format", "about"], &[], &[], self.timeout)?;
+        let v = out
+            .stdout
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("Version: "))
+            .map(|v| v.split(',').next().unwrap_or(v).trim().to_string())
+            .filter(|v| !v.is_empty());
+        match (out.status, v) {
+            (Some(0), Some(version)) => Ok(ToolVersion { tool: self.id().into(), version, path: self.path.display().to_string() }),
+            _ => Err(failed(self.id(), format!("version --format about gave no version: {} {}", out.stdout.trim(), out.stderr.trim()))),
         }
-        Ok(ToolVersion { tool: self.id().into(), version: v, path: self.path.display().to_string() })
     }
 }
 

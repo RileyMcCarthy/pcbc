@@ -111,7 +111,7 @@ const PROJECT: &str = r#"{
 "#;
 
 fn drc(board: &Board, rules: &[Rule]) -> Vec<DrcItem> {
-    let cli = KicadCli::find().expect("kicad-cli");
+    let cli = KicadCli::find_pinned().unwrap_or_else(|f| panic!("[{}] {}", f.code, f.message));
     let dru = dru_text("kat", &{
         let mut v = vec![Rule::canary("CANARY")];
         v.extend(rules.iter().cloned());
@@ -305,7 +305,7 @@ fn kat_vias_dangling_and_their_holes() {
 #[test]
 #[ignore = "slow tier (kicad-cli)"]
 fn kat_track_angle_is_no_kicad_10_constraint() {
-    let cli = KicadCli::find().expect("kicad-cli");
+    let cli = KicadCli::find_pinned().unwrap_or_else(|f| panic!("[{}] {}", f.code, f.message));
     let mut b = Board::new(false);
     b.track((5.0, 5.0), (10.0, 5.0), 0.2, "F.Cu", "A");
     b.track((10.0, 5.0), (6.0, 9.0), 0.2, "F.Cu", "A");

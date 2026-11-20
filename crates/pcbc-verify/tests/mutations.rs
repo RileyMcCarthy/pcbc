@@ -783,7 +783,7 @@ fn a_pair_members_stub_is_uncoupled_and_other_copper_is_not_measured() {
 #[test]
 #[ignore]
 fn mutations_are_caught_full() {
-    let kicad = pcbc_verify::Kicad::find(std::time::Duration::from_secs(120)).expect("kicad-cli for the slow tier");
+    let kicad = common::kicad();
     let mut controls: BTreeMap<(String, String, String), bool> = BTreeMap::new();
     let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
     let mut missed = Vec::new();
@@ -820,7 +820,7 @@ fn mutations_are_caught_full() {
 #[test]
 #[ignore]
 fn pair_geometry_mutations_are_caught_full() {
-    let kicad = pcbc_verify::Kicad::find(std::time::Duration::from_secs(120)).expect("kicad-cli for the slow tier");
+    let kicad = common::kicad();
     let mut missed = Vec::new();
     let req = "Pair(USB_DP/USB_DN)";
     for (k, (w, s), want) in [(0, (1.2, 0.2), Status::Pass), (1, (0.6, 0.8), Status::Fail), (2, (2.4, 0.2), Status::Fail), (3, (1.2, 1.2), Status::Fail)] {

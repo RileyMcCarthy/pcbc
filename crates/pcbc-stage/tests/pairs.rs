@@ -77,6 +77,7 @@ fn a_pairs_nets_print_kicad_pair_names() {
 #[test]
 #[ignore = "slow tier (kicad-cli)"]
 fn kicad_reads_the_pair_names_and_the_reports_name_the_design() {
+    pcbc_ext::KicadCli::find_pinned().unwrap_or_else(|f| panic!("the slow tier needs the pinned kicad-cli: [{}] {}", f.code, f.message));
     let board = renamed("DPLUS", "DMINUS");
     let s = pcbc_stage::sch::run(&board, &pcbc_stage::sch::Options { kicad: true }, "0", "pairs");
     assert_eq!(

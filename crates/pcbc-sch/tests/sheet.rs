@@ -76,15 +76,9 @@ fn emitted_symbols_carry_mpn_and_lcsc() {
 #[test]
 #[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
 fn emitted_sheet_names_nets_without_a_sheet_path() {
-    let cli = match std::env::var_os("PCBC_KICAD_CLI") {
-        Some(p) => std::path::PathBuf::from(p),
-        None => match std::env::var_os("PATH")
-            .and_then(|path| std::env::split_paths(&path).map(|d| d.join("kicad-cli")).find(|p| p.is_file()))
-        {
-            Some(p) => p,
-            None => panic!("the slow tier needs kicad-cli: none on PATH and no PCBC_KICAD_CLI"),
-        },
-    };
+    let cli = pcbc_ext::KicadCli::find_pinned()
+        .unwrap_or_else(|f| panic!("the slow tier needs the pinned kicad-cli: [{}] {}", f.code, f.message))
+        .path;
     let (s, board) = example("buck");
     let out = draw(&board);
     let dir = s.0.join("kicad");

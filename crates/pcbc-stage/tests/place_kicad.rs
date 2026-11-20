@@ -8,13 +8,15 @@ mod common;
 
 use common::example;
 
+/// The pinned kicad-cli; none installed skips the check, and another version fails it with its `ext.unpinned` fact.
 fn cli() -> Option<pcbc_ext::KicadCli> {
-    match pcbc_ext::KicadCli::find() {
+    match pcbc_ext::KicadCli::find_pinned() {
         Ok(c) => Some(c),
-        Err(f) => {
+        Err(f) if f.code == "ext.missing" => {
             eprintln!("skipped: {}", f.message);
             None
         }
+        Err(f) => panic!("[{}] {}", f.code, f.message),
     }
 }
 

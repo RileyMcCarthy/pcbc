@@ -11,6 +11,7 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+pcbc-ext.workspace = true
 pcbc-lang.workspace = true
 pcbc-check.workspace = true
 

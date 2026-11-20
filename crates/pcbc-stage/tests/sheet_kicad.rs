@@ -8,13 +8,15 @@ mod common;
 use common::{boxed_pin_board, draw, example, rc_board};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The pinned kicad-cli; none installed skips the check, and another version fails it with its `ext.unpinned` fact.
 fn cli() -> Option<pcbc_ext::KicadCli> {
-    match pcbc_ext::KicadCli::find() {
+    match pcbc_ext::KicadCli::find_pinned() {
         Ok(c) => Some(c),
-        Err(f) => {
+        Err(f) if f.code == "ext.missing" => {
             eprintln!("skipped: {}", f.message);
             None
         }
+        Err(f) => panic!("[{}] {}", f.code, f.message),
     }
 }
 
@@ -176,7 +178,7 @@ fn kicad_nets(cli: &pcbc_ext::KicadCli, files: &[(String, Vec<u8>)], sheet: &str
 #[test]
 #[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
 fn the_emitted_projects_read_as_their_board_stars() {
-    let cli = pcbc_ext::KicadCli::find().unwrap_or_else(|f| panic!("{}", f.message));
+    let cli = pcbc_ext::KicadCli::find_pinned().unwrap_or_else(|f| panic!("[{}] {}", f.code, f.message));
     for (dir, star, stem) in emitted_projects() {
         let design = pcbc_lang::load_board(&star);
         let load: Vec<&String> = design.load_facts.iter().filter(|f| f.is_error()).map(|f| &f.message).collect();

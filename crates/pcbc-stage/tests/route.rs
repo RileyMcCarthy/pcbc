@@ -106,6 +106,7 @@ fn the_placement_is_reused_until_a_placement_decision_changes() {
 #[test]
 #[ignore = "slow tier (kicad-cli)"]
 fn kicad_reads_the_rules_and_agrees_with_the_judge() {
+    pcbc_ext::KicadCli::find_pinned().unwrap_or_else(|f| panic!("the slow tier needs the pinned kicad-cli: [{}] {}", f.code, f.message));
     let board = example("buck");
     draw_sw(&board);
     // A second, deliberate clearance breach: SW copper beside U1's VIN pad.

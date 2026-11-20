@@ -153,6 +153,7 @@ pub const CODES: &[Code] = &[
     Code::new("sch.region_name", E, "A region named auto-… is the layout's region of that anchor; its anchor must be among its members."),
     Code::new("ext.missing", W, "An external tool pcbc validates with is not installed (or not where PCBC_<TOOL> names): what it would have checked is not checked, and the output says so."),
     Code::new("ext.failed", E, "An external tool ran and did not give the result pcbc asked for; the fact carries what it said."),
+    Code::new("ext.unpinned", W, "kicad-cli is not the KiCad pcbc is pinned to (pcbc_ext::PINNED_KICAD): the circuit and every KiCad answer are that version's, whose connection rules may differ (docs/rust-architecture.md §32.6). A known-answer test that runs KiCad refuses it."),
     Code::new("ext.timeout", E, "An external tool ran past its time limit and was stopped."),
     Code::new("kicad.malformed", E, "A KiCad file, or an object in it, is not KiCad's format: text that does not parse, a field KiCad always writes that is absent, a value not of its type, or a net number missing from the net table. The object is not read."),
     Code::new("kicad.unmapped", EW, "A field on no closed list of the board reader (docs/rust-architecture.md §25.3), or a coordinate finer than KiCad's nanometre: an error on a copper object (pad, track, via, copper zone, drawing or text on copper), whose verdicts are then not checked; a warning anywhere else."),

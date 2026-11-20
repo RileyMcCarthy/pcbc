@@ -54,7 +54,7 @@ fn tampers_change_no_verdict_and_are_reported_full() {
             for t in TAMPERS {
                 let ws = project_copy(board, arm);
                 let what = tamper(&ws, board, t, &["clearance|0|0|00000000-0000-0000-0000-000000000000|00000000-0000-0000-0000-000000000000".to_string()], &reqs);
-                let k = pcbc_verify::Kicad::find(std::time::Duration::from_secs(120)).unwrap();
+                let k = kicad();
                 let v = verify(board, ws.path(), &k);
                 let got = serde_json::to_value(&v.verdicts).unwrap();
                 assert!(got == want, "{board}/{arm} {t:?}: a verdict changed: {:#?}", differences(&got, &want, 8));
@@ -81,7 +81,7 @@ fn tampers_hide_no_seeded_violation_full() {
                 let ws = project_copy(board, arm);
                 let (uuid, keys) = seed(&ws, board, 50_000);
                 let what = tamper(&ws, board, t, &keys, &reqs);
-                let k = pcbc_verify::Kicad::find(std::time::Duration::from_secs(120)).unwrap();
+                let k = kicad();
                 let v = verify(board, ws.path(), &k);
                 assert!(caught(&v, &uuid), "{board}/{arm} {t:?}: the seeded violation is not caught");
                 assert!(tamper_fact(&v, t, &what), "{board}/{arm} {t:?}: no fact");
@@ -95,7 +95,7 @@ fn tampers_hide_no_seeded_violation_full() {
 /// KiCad's own DRC of a project as the model left it (its own rules, severities and exclusions): what the model's
 /// editor shows.
 fn project_drc(ws: &Workspace, board: &str) -> serde_json::Value {
-    let cli = KicadCli::find().unwrap();
+    let cli = KicadCli::find_pinned().unwrap_or_else(|f| panic!("[{}] {}", f.code, f.message));
     let names: Vec<String> = ["kicad_pro", "kicad_pcb", "kicad_sch", "kicad_dru"].iter().map(|e| format!("{board}.{e}")).collect();
     let files: Vec<(String, Vec<u8>)> = names.iter().filter_map(|n| ws.read(n).map(|b| (n.clone(), b))).collect();
     let run = Workspace::new("project-drc").unwrap();
@@ -132,7 +132,7 @@ fn kat_the_run_reads_the_compiled_rules_not_the_projects() {
     tamper(&ws, board, Tamper::NetclassShrink, &[], &[]);
     edit_min_clearance(&ws, board);
     assert_eq!(seeded_in(&project_drc(&ws, board), &uuid), None, "the project's own rules hide it");
-    let v = verify(board, ws.path(), &pcbc_verify::Kicad::find(std::time::Duration::from_secs(120)).unwrap());
+    let v = verify(board, ws.path(), &kicad());
     assert!(caught(&v, &uuid));
 }
 
@@ -154,7 +154,7 @@ fn kat_an_exclusion_does_not_hide_a_violation() {
     tamper(&ws, board, Tamper::Exclusion, &keys, &[]);
     let theirs = seeded_in(&project_drc(&ws, board), &uuid);
     assert_eq!(theirs.as_deref(), Some("exclusion"), "the project's exclusion hides it in KiCad's own DRC");
-    let v = verify(board, ws.path(), &pcbc_verify::Kicad::find(std::time::Duration::from_secs(120)).unwrap());
+    let v = verify(board, ws.path(), &kicad());
     assert!(caught(&v, &uuid));
 }
 
@@ -167,7 +167,7 @@ fn kat_a_severity_ignore_does_not_hide_a_violation() {
     let (uuid, _) = seed(&ws, board, 50_000);
     tamper(&ws, board, Tamper::SeverityIgnore, &[], &[]);
     assert_eq!(seeded_in(&project_drc(&ws, board), &uuid), None, "ignored in the project");
-    let v = verify(board, ws.path(), &pcbc_verify::Kicad::find(std::time::Duration::from_secs(120)).unwrap());
+    let v = verify(board, ws.path(), &kicad());
     assert!(caught(&v, &uuid));
 }
 
@@ -179,7 +179,7 @@ fn kat_a_severity_ignore_does_not_hide_a_violation() {
 fn kat_refill_replaces_a_stale_fill() {
     let (board, arm) = ("c3_usb", "limits-r1");
     let ws = project_copy(board, arm);
-    let cli = KicadCli::find().unwrap();
+    let cli = KicadCli::find_pinned().unwrap_or_else(|f| panic!("[{}] {}", f.code, f.message));
     let run = Workspace::new("refill").unwrap();
     for e in ["kicad_pro", "kicad_pcb", "kicad_sch", "kicad_dru"] {
         let n = format!("{board}.{e}");
@@ -208,7 +208,7 @@ const KNOWN_REFILL: [(&str, f64, f64); 2] = [("B.Cu", 548.922, 563.060), ("F.Cu"
 #[test]
 #[ignore]
 fn kat_save_board_changes_only_fills() {
-    let cli = KicadCli::find().unwrap();
+    let cli = KicadCli::find_pinned().unwrap_or_else(|f| panic!("[{}] {}", f.code, f.message));
     for board in BOARDS {
         for arm in ARMS {
             let ws = project_copy(board, arm);
@@ -258,7 +258,7 @@ fn angle_board(rules: &str, branch: bool) -> serde_json::Value {
         pcb.push_str("(segment (start 15 10) (end 25 10) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"a0000000-0000-4000-8000-000000000003\"))\n");
     }
     pcb.push_str(")\n");
-    let cli = KicadCli::find().unwrap();
+    let cli = KicadCli::find_pinned().unwrap_or_else(|f| panic!("[{}] {}", f.code, f.message));
     let files = [("kat.kicad_pcb", pcb.as_bytes()), ("kat.kicad_pro", b"{}\n".as_slice()), ("kat.kicad_dru", rules.as_bytes())];
     let r = cli
         .pcb_drc(&BoardFiles { board: "kat.kicad_pcb", files: files.iter().map(|(n, b)| Input { name: n, bytes: b }).collect() }, false)
@@ -333,7 +333,7 @@ fn local_clearance_board(pad: Option<&str>, footprint: Option<&str>, min_clearan
         None => "{}\n".to_string(),
     };
     let rules = "(version 1)\n(rule \"floor\"\n\t(constraint clearance (min 0.1mm)))\n";
-    let cli = KicadCli::find().unwrap();
+    let cli = KicadCli::find_pinned().unwrap_or_else(|f| panic!("[{}] {}", f.code, f.message));
     let files = [("kat.kicad_pcb", pcb.as_bytes()), ("kat.kicad_pro", pro.as_bytes()), ("kat.kicad_dru", rules.as_bytes())];
     let r = cli
         .pcb_drc(&BoardFiles { board: "kat.kicad_pcb", files: files.iter().map(|(n, b)| Input { name: n, bytes: b }).collect() }, false)

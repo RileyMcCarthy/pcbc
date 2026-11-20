@@ -67,6 +67,9 @@ fn sch_writes_the_sheet_and_answers_in_one_document() {
 #[test]
 #[ignore = "slow tier (kicad-cli): cargo test -- --ignored"]
 fn sch_has_kicad_judge_the_sheet_where_kicad_cli_is_installed() {
+    if let Err(f) = pcbc_ext::KicadCli::find_pinned() {
+        assert_eq!(f.code, "ext.missing", "a kicad-cli is installed and is not the pinned one: {}", f.message);
+    }
     let dir = scratch("blinky");
     let (code, doc) = sch(&dir.join("blinky.star"), &[]);
     let _ = std::fs::remove_dir_all(&dir);

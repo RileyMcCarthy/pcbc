@@ -88,9 +88,10 @@ enum Command {
         physics: Option<PathBuf>,
         #[arg(long)]
         json: bool,
-        /// Also write the compiled rules into the project: the Project-variant .kicad_dru whole, the .kicad_pro keys
-        /// pcbc owns and limits.md, the files they replace kept under .pcbc/compile/prev/. It reads the board for the
-        /// canary's footprint.
+        /// Also write pcbc's namespace into the project: the compiled rules as one delimited block, last in the
+        /// .kicad_dru (every byte outside it kept), the pcbc:* net classes and their patterns and each fab minimum and
+        /// DRC severity the .kicad_pro holds laxer (not while KiCad has the project open), and .pcbc/compile/limits.md;
+        /// the files they replace kept under .pcbc/compile/prev/. It reads the board for the canary.
         #[arg(long)]
         write_rules: bool,
     },

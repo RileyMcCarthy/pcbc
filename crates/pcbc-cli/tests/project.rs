@@ -495,30 +495,41 @@ fn a_boardless_project_inits_and_checks_on_the_pinned_kicad() {
     assert_eq!((check["circuit"]["record"].as_str(), check["circuit"]["cached"].as_bool()), (Some("equal"), Some(true)));
 }
 
-/// `pcbc compile <project> --write-rules` (§32.9) writes the Project-variant rules (the canary first), the owned project
-/// keys and `limits.md` (its banner, every requirement with its numbers and source), keeping the files it replaced; a
-/// fast verify of the project then finds no drift, and writes its record (`pcbc.verify/2`) into the project under the
-/// lock. Its JSON is `pcbc.compile/2`, the circuit as the record names it.
+/// `pcbc compile <project> --write-rules` (§32.9, §34.5) writes pcbc's block last in the project's `.kicad_dru` (the
+/// canary first, every byte of the arm's own rules kept above it), its namespace into the `.kicad_pro`, each write
+/// listed, and `limits.md` under `.pcbc/compile/` (its banner, every requirement with its numbers and source), keeping
+/// the files it replaced; a fast verify of the project then finds no drift, lists the arm's rules as the owner's, and
+/// writes its record (`pcbc.verify/2`) into the project under the lock. A second compile writes neither project file.
+/// Its JSON is `pcbc.compile/2`, the circuit as the record names it.
 #[test]
 fn compile_writes_rules_that_leave_no_drift() {
     let p = Project::arm("buck", "kicad-r2").with_parts().with_physics("buck.gate-h2h.physics.star");
     let drift = |d: &serde_json::Value| {
         d["facts"].as_array().unwrap().iter().filter(|f| matches!(f["code"].as_str(), Some("arbiter.rules_differ") | Some("arbiter.setting_differs"))).count()
     };
+    let own = std::fs::read_to_string(p.dir.join("buck.kicad_dru")).unwrap();
     let (_, before) = p.json(&["verify"], &["--fast"]);
     assert!(drift(&before) > 0, "{before:#}");
     let (_, out) = p.json(&["compile"], &["--write-rules"]);
     assert_eq!(out["schema"], "pcbc.compile/2");
     assert_eq!(out["circuit"]["record"], "changed", "buck kicad-r2's connectors' Value differs from the h2h record");
     assert_eq!(out["written"].as_array().unwrap().len(), 3, "{out:#}");
-    let limits = std::fs::read_to_string(p.dir.join("limits.md")).unwrap();
+    assert_eq!(out["block"]["was"], "absent");
+    assert!(!out["project_writes"].as_array().unwrap().is_empty());
+    let limits = std::fs::read_to_string(p.dir.join(".pcbc/compile/limits.md")).unwrap();
     assert!(limits.starts_with("<!-- BUILD OUTPUT: written by `pcbc compile --write-rules` from the physics file"), "{limits}");
     assert!(limits.contains("| Net(SW) |") && limits.contains("span_mm = 6 mm") && limits.contains("SPEC-buck item 5"), "{limits}");
     let dru = std::fs::read_to_string(p.dir.join("buck.kicad_dru")).unwrap();
-    assert!(dru.contains("written by pcbc from the physics file") && dru[dru.find("(rule ").unwrap()..].starts_with("(rule \"pcbc_canary\""));
+    let begin = dru.find(pcbc_verify::rules::BEGIN).unwrap();
+    assert_eq!(&dru[..begin], format!("{own}{}", if own.ends_with('\n') { "" } else { "\n" }), "the arm's own rules kept byte for byte");
+    assert!(dru[begin..].lines().nth(1).unwrap().starts_with("(rule \"pcbc canary: KiCad checks "), "{dru}");
+    assert!(dru.ends_with("# pcbc end\n"));
+    assert_eq!(out["canary"].as_str().unwrap(), pcbc_verify::rules::rules_of(&dru[begin..]).unwrap()[0].0);
+    assert_eq!(std::fs::read_to_string(p.dir.join(".pcbc/rules.last")).unwrap().trim(), out["block"]["sha"].as_str().unwrap());
     assert!(p.dir.join(".pcbc/compile/prev/buck.kicad_dru").exists() && p.dir.join(".pcbc/compile/prev/buck.kicad_pro").exists());
     let (code, after) = p.json(&["verify"], &["--fast"]);
     assert_eq!(drift(&after), 0, "{:#?}", after["facts"]);
+    assert!(!after["rules_outside"].as_array().unwrap().is_empty(), "the arm's own rules are listed as the owner's");
     assert_eq!(code, if after["ok"] == true { 0 } else { 1 });
     let record: serde_json::Value = serde_json::from_slice(&std::fs::read(p.dir.join(".pcbc/verify/fast.json")).unwrap()).unwrap();
     assert_eq!(record["schema"], "pcbc.verify/2");
@@ -526,6 +537,9 @@ fn compile_writes_rules_that_leave_no_drift() {
     assert_eq!(record["stamp"], after["stamp"]);
     let lens = std::fs::read_to_string(p.dir.join(".pcbc/verify/board.lines")).unwrap();
     assert!(lens.starts_with("# board.lines - the review lens of buck.kicad_pcb") && lens.lines().any(|l| l.starts_with("Footprint(\"U1\"")), "{lens}");
+    let (_, again) = p.json(&["compile"], &["--write-rules"]);
+    assert_eq!((again["block"]["was"].as_str(), again["project_writes"].as_array().map(Vec::len)), (Some("intact"), Some(0)));
+    assert_eq!(again["written"].as_array().unwrap().len(), 1, "limits.md alone: {again:#}");
 }
 
 /// A project that is not there is `project.missing`, and the run is not ok; compile says so too.
@@ -553,4 +567,139 @@ fn verify_takes_the_project_and_its_physics_file() {
     assert_eq!(doc["circuit"]["parts"], 13);
     let codes: Vec<&str> = doc["facts"].as_array().unwrap().iter().filter(|f| f["severity"] == "error").map(|f| f["code"].as_str().unwrap()).collect();
     assert_eq!(codes, ["project.missing"], "{doc:#}");
+}
+
+/// The project's `.kicad_pro` bytes.
+fn pro_bytes(p: &Project) -> Vec<u8> {
+    std::fs::read(p.dir.join(format!("{}.kicad_pro", p.stem))).unwrap()
+}
+
+/// Acceptance R 6: with `~buck.kicad_pro.lck` held by another process (this test's, while the `pcbc` process runs), and
+/// again with only the board's lock held, `compile --write-rules` leaves the `.kicad_pro` byte-equal, says
+/// `project.open_in_kicad` (W) naming the lock and the writes it did not make, and still writes the `.kicad_dru` block
+/// (KiCad reads it again at each DRC). A lock file no process holds (left by a crash) changes nothing: the project file
+/// is written, with no warning.
+#[test]
+fn an_open_projects_settings_are_left_alone() {
+    let p = Project::arm("buck", "kicad-r2").with_parts().with_physics("buck.gate-h2h.physics.star");
+    let before = pro_bytes(&p);
+    for lock in ["~buck.kicad_pro.lck", "~buck.kicad_pcb.lck"] {
+        let path = p.dir.join(lock);
+        std::fs::write(&path, b"").unwrap();
+        let held = std::fs::File::open(&path).unwrap();
+        held.lock().unwrap();
+        let (_, out) = p.json(&["compile"], &["--write-rules"]);
+        assert_eq!(pro_bytes(&p), before, "{lock}");
+        let open = messages(&out, "project.open_in_kicad");
+        assert_eq!(open.len(), 1, "{lock}: {out:#}");
+        assert!(open[0].contains(lock) && open[0].contains("/net_settings/classes[pcbc:SW]"), "{}", open[0]);
+        assert!(codes(&out, "warning").contains(&"project.open_in_kicad".to_string()));
+        assert!(std::fs::read_to_string(p.dir.join("buck.kicad_dru")).unwrap().contains("# pcbc begin "), "{lock}: the block is written");
+        held.unlock().unwrap();
+        std::fs::remove_file(&path).unwrap();
+    }
+    std::fs::write(p.dir.join("~buck.kicad_pro.lck"), b"").unwrap();
+    let (_, out) = p.json(&["compile"], &["--write-rules"]);
+    assert!(messages(&out, "project.open_in_kicad").is_empty(), "{out:#}");
+    assert_ne!(pro_bytes(&p), before);
+    assert!(!out["project_writes"].as_array().unwrap().is_empty());
+}
+
+/// The block between its delimiters, from a rules file.
+fn block_of(dru: &str) -> String {
+    let at = dru.find(pcbc_verify::rules::BEGIN).unwrap();
+    dru[at..].to_string()
+}
+
+/// Acceptance R 9: rules the owner adds outside the block, before it and after it, survive compile byte-equal (the
+/// block moves last again); a block written back over a later one (as a Board Setup OK writes the text it read), and a
+/// hand edit inside the block, each give `rules.block_changed` (W) and are written again; a block compile wrote last
+/// gives none.
+#[test]
+fn rules_outside_the_block_survive_and_a_changed_block_is_rewritten() {
+    let p = Project::arm("buck", "kicad-r2").with_parts().with_physics("buck.gate-h2h.physics.star");
+    let dru = p.dir.join("buck.kicad_dru");
+    p.json(&["compile"], &["--write-rules"]);
+    let first = std::fs::read_to_string(&dru).unwrap();
+    let mine_before = "(rule \"owner before\"\n\t(constraint clearance (min 0.3mm))\n\t(condition \"A.NetName == 'FB'\"))\n";
+    let mine_after = "# the owner's own\n(rule \"owner after\"\n\t(constraint track_width (min 0.2mm)))\n";
+    let block = block_of(&first);
+    let owner = &first[..first.len() - block.len()];
+    std::fs::write(&dru, format!("{owner}{mine_before}{block}{mine_after}")).unwrap();
+    let (_, out) = p.json(&["compile"], &["--write-rules"]);
+    assert!(messages(&out, "rules.block_changed").is_empty(), "{out:#}");
+    assert_eq!(std::fs::read_to_string(&dru).unwrap(), format!("{owner}{mine_before}{mine_after}{block}"));
+    assert_eq!(out["rules_outside"].as_array().unwrap().iter().filter(|n| n.as_str().unwrap().starts_with("owner ")).count(), 2);
+    // A later block (the physics file changed: its closure, so the canary), then the older one written back.
+    let physics = std::fs::read_to_string(p.physics()).unwrap();
+    std::fs::write(p.physics(), format!("{physics}\n# a later edit\n")).unwrap();
+    let (_, out) = p.json(&["compile"], &["--write-rules"]);
+    assert!(messages(&out, "rules.block_changed").is_empty());
+    let later = std::fs::read_to_string(&dru).unwrap();
+    assert_ne!(block_of(&later), block, "the closure moved the canary");
+    std::fs::write(&dru, later.replace(&block_of(&later), &block)).unwrap();
+    let (_, out) = p.json(&["compile"], &["--write-rules"]);
+    let changed = messages(&out, "rules.block_changed");
+    assert_eq!(changed.len(), 1, "{out:#}");
+    assert!(changed[0].contains("compile last wrote block"), "{}", changed[0]);
+    assert_eq!(std::fs::read_to_string(&dru).unwrap(), later, "written again, every outside byte kept");
+    // A hand edit inside the block.
+    let b = block_of(&later);
+    let hand = b.replacen("edge_clearance (min 0.3mm)", "edge_clearance (min 0.2mm)", 1);
+    assert_ne!(hand, b);
+    std::fs::write(&dru, later.replace(&b, &hand)).unwrap();
+    let (_, out) = p.json(&["compile"], &["--write-rules"]);
+    let changed = messages(&out, "rules.block_changed");
+    assert_eq!(changed.len(), 1, "{out:#}");
+    assert!(changed[0].contains("an edit inside the block"), "{}", changed[0]);
+    assert_eq!(std::fs::read_to_string(&dru).unwrap(), later);
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
+        .args(args)
+        .current_dir(dir)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .output()
+        .expect("git");
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// Acceptance R 12: on a project in a git repository, fast verify, check, compile and `compile --write-rules` leave
+/// `git status --porcelain` empty but for the two project files the owner asked compile to write: everything pcbc
+/// keeps (the circuit's cache, the records, `rules.last`, `limits.md`) is under `.pcbc/`, which ignores itself.
+#[test]
+fn pcbc_leaves_git_status_clean_but_for_what_it_was_asked_to_write() {
+    let p = Project::arm("buck", "kicad-r2").with_parts().with_physics("buck.gate-h2h.physics.star");
+    git(&p.dir, &["init", "-q"]);
+    git(&p.dir, &["add", "-A"]);
+    git(&p.dir, &["commit", "-q", "-m", "the owner's project"]);
+    p.json(&["verify"], &["--fast"]);
+    p.json(&["check"], &[]);
+    p.json(&["compile"], &[]);
+    assert_eq!(git(&p.dir, &["status", "--porcelain"]), "");
+    assert!(p.dir.join(".pcbc/circuit.net").exists() && p.dir.join(".pcbc/verify/fast.json").exists());
+    assert_eq!(std::fs::read_to_string(p.dir.join(".pcbc/.gitignore")).unwrap(), "*\n");
+    p.json(&["compile"], &["--write-rules"]);
+    assert_eq!(git(&p.dir, &["status", "--porcelain"]), " M buck.kicad_dru\n M buck.kicad_pro\n");
+    assert!(p.dir.join(".pcbc/rules.last").exists() && p.dir.join(".pcbc/compile/limits.md").exists());
+}
+
+/// Acceptance R 7: full verify with a kicad-cli that reports another version than the pin is `arbiter.no_kicad`
+/// carrying `ext.unpinned`'s message, and the arbiter's verdicts are not checked.
+#[test]
+fn an_unpinned_kicad_is_no_arbiter() {
+    let p = Project::arm("buck", "kicad-r2").with_parts().with_physics("buck.gate-h2h.physics.star");
+    let script = std::fs::read_to_string(p.tools.join("MacOS/kicad-cli")).unwrap();
+    let script = script.replacen("#!/bin/sh\n", "#!/bin/sh\nif [ \"$1\" = version ]; then echo 'Application: kicad-cli'; echo 'Version: 10.0.6, release build'; exit 0; fi\n", 1);
+    std::fs::write(p.tools.join("MacOS/kicad-cli"), script).unwrap();
+    let (code, out) = p.json(&["verify"], &[]);
+    assert_eq!(code, 1);
+    let m = messages(&out, "arbiter.no_kicad");
+    assert_eq!(m.len(), 1, "{out:#}");
+    assert!(m[0].contains("kicad-cli is 10.0.6, and pcbc is pinned to KiCad 10.99.0-6353-g0ef63a79e8"), "{}", m[0]);
+    assert!(out["arbiter"]["not_checked"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().contains("arbiter.no_kicad")), "{:#}", out["arbiter"]);
 }

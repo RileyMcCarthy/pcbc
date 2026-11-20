@@ -3,7 +3,7 @@
     "facts": {
       "analog.no_noise": 1,
       "arbiter.rules_differ": 1,
-      "arbiter.setting_differs": 5,
+      "arbiter.setting_differs": 30,
       "hygiene.fiducial": 1,
       "hygiene.grid": 4,
       "judge.angle": 2,
@@ -111,7 +111,7 @@
     "facts": {
       "analog.no_noise": 1,
       "arbiter.rules_differ": 1,
-      "arbiter.setting_differs": 5,
+      "arbiter.setting_differs": 30,
       "hygiene.fiducial": 1,
       "hygiene.grid": 4,
       "judge.angle": 2,
@@ -219,7 +219,7 @@
     "facts": {
       "analog.no_noise": 1,
       "arbiter.rules_differ": 1,
-      "arbiter.setting_differs": 5,
+      "arbiter.setting_differs": 26,
       "hygiene.fiducial": 1,
       "hygiene.grid": 4,
       "judge.angle": 2,

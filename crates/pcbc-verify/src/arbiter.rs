@@ -63,9 +63,10 @@ pub struct Kicad {
 }
 
 impl Kicad {
-    /// kicad-cli at `PCBC_KICAD_CLI`, else on `PATH`; none is `arbiter.no_kicad`.
+    /// The pinned kicad-cli (`KicadCli::find_pinned`: `PCBC_KICAD_CLI`, else on `PATH`): none, or one of another
+    /// version (`ext.unpinned`'s message), is `arbiter.no_kicad`, since the arbiter's answers are the pin's.
     pub fn find(timeout: Duration) -> Result<Kicad, Box<Fact>> {
-        let mut cli = KicadCli::find().map_err(|f| {
+        let mut cli = KicadCli::find_pinned().map_err(|f| {
             Box::new(Fact::error(
                 "arbiter.no_kicad",
                 format!("{}: full verify cannot run KiCad, so every verdict the arbiter gives is not checked", f.message),

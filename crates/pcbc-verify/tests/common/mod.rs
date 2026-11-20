@@ -370,10 +370,13 @@ pub fn caught(v: &Verified, uuid: &str) -> bool {
 pub fn tamper_fact(v: &Verified, t: Tamper, what: &Tampered) -> bool {
     let has = |code: &str, word: &str| v.facts.iter().any(|f| f.code == code && f.message.contains(word));
     match t {
-        Tamper::DruLoosen => has("arbiter.rules_differ", "(constraint clearance (min 0.01mm))"),
-        Tamper::SeverityIgnore => has("arbiter.setting_differs", "/clearance is \"ignore\", compiled \"error\""),
+        // A rule the project adds outside pcbc's block is the owner's: listed by name, never a difference (§34.5).
+        Tamper::DruLoosen => v.doc["rules_outside"].as_array().is_some_and(|r| r.iter().any(|n| n == "tamper_loosen")),
+        Tamper::SeverityIgnore => has("arbiter.setting_differs", "/rule_severities/clearance is \"ignore\", and pcbc compiles \"error\""),
         Tamper::Exclusion => v.facts.iter().any(|f| f.code == "arbiter.exclusion"),
-        Tamper::NetclassShrink => has("arbiter.setting_differs", "/clearance is 0.01"),
+        // The owner's classes are his (§34.5): shrinking them is no write compile would make, so no drift names them;
+        // the run copy states every class whole, so no verdict changes.
+        Tamper::NetclassShrink => !v.facts.iter().any(|f| f.code == "arbiter.setting_differs" && f.message.contains("/net_settings/classes[") && !f.message.contains("[pcbc:")),
         Tamper::StaleFill => {
             let (net, layer) = what.what.split_once(' ').unwrap();
             v.facts.iter().any(|f| {

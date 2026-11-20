@@ -389,6 +389,7 @@ struct Steps {
     tools: BTreeMap<String, String>,
     project: String,
     lens: Option<String>,
+    rules_outside: Vec<String>,
 }
 
 /// The physics file a project is judged against: the one named, else `<stem>.physics.star` beside the project file.
@@ -461,6 +462,7 @@ fn steps(project: &Path, physics: Option<&Path>, judged_by: &Judged<'_>, opts: &
         tools: BTreeMap::new(),
         project: String::new(),
         lens: None,
+        rules_outside: Vec::new(),
     };
     match judged_by {
         Judged::Fast => out.not_checked = not_checked("fast mode starts KiCad for the circuit alone"),
@@ -540,16 +542,19 @@ fn steps(project: &Path, physics: Option<&Path>, judged_by: &Judged<'_>, opts: &
     out.places = Some(crate::places::Places::new(&k, &r.legs));
     facts.extend(crate::hygiene::facts(&spec.design, &j, &k));
     let fast_facts = board_facts(&k, &j, &r);
-    let canary = canary_reference(&k);
     // Drift: what the model's editor shows against what judges the board.
-    let owned_keys = owned::compiled(&spec.design, &spec.numbers);
-    match Project::parse(&String::from_utf8_lossy(&p.pro.bytes)) {
-        Ok(pro) => facts.extend(owned::drift(&pro, &owned_keys, &p.pro.name)),
+    let pro_text = String::from_utf8_lossy(&p.pro.bytes);
+    match Project::parse(&pro_text) {
+        Ok(pro) => facts.extend(owned::drift(&pro, &pro_text, &spec.design, &spec.numbers, &p.pro.name)),
         Err(e) => facts.push(Fact::error("kicad.malformed", format!("{}: {e}", p.pro.name)).items([p.pro.name.clone()])),
     }
-    let project_rules = rules::text(&rules::compiled(spec, &canary, RulesFor::Project));
+    let owner = owned::owner_classes(&pro_text);
+    let project_rules = rules::compiled(spec, &k, RulesFor::Project(&owner));
     let dru_name = format!("{}.kicad_dru", p.stem);
-    facts.extend(rules::drift(p.dru.as_ref().map(|d| String::from_utf8_lossy(&d.bytes).into_owned()).as_deref(), &project_rules, &dru_name));
+    let dru_text = p.dru.as_ref().map(|d| String::from_utf8_lossy(&d.bytes).into_owned());
+    facts.extend(rules::drift(dru_text.as_deref(), &project_rules, &dru_name));
+    out.rules_outside = dru_text.as_deref().map(rules::outside).unwrap_or_default();
+    facts.extend(crate::under::area_facts(&crate::under::areas(&spec.design, &k)));
     facts.extend(setup(&spec.design, &k, &board.name));
     facts.extend(local_clearances(&spec.numbers, &k));
     timing.insert("fast".into(), ms(t));
@@ -573,7 +578,7 @@ fn steps(project: &Path, physics: Option<&Path>, judged_by: &Judged<'_>, opts: &
         Judged::Full(a) => *a,
     };
     let t = Instant::now();
-    let (run, mut rec) = match run_copy(&p, &k, &j, &r, spec, &canary) {
+    let (run, mut rec) = match run_copy(&p, &k, &j, &r, spec) {
         Ok(x) => x,
         Err(f) => {
             facts.push(*f);
@@ -685,6 +690,7 @@ pub fn verify(project: &Path, physics: Option<&Path>, judged_by: Judged<'_>, opt
         verdicts: &r.verdicts,
         places: r.places.as_ref(),
         arbiter: serde_json::to_value(r.arbiter.clone().unwrap_or(ArbiterRecord { not_checked: r.not_checked.clone(), ..Default::default() })).unwrap_or(Value::Null),
+        rules_outside: &r.rules_outside,
         fast_full: serde_json::to_value(&r.fast_full).unwrap_or(Value::Null),
         baseline,
         stamp: &stamp,
@@ -726,7 +732,6 @@ fn run_copy(
     j: &Judge,
     r: &Read,
     spec: &Spec,
-    canary: &str,
 ) -> Result<(Run, ArbiterRecord), Box<Fact>> {
     let pcb = p.board()?;
     let mut rec = ArbiterRecord { stem: p.stem.clone(), ..Default::default() };
@@ -753,7 +758,7 @@ fn run_copy(
         files.push((s.name.clone(), s.bytes.clone()));
     }
     let names: BTreeSet<String> = rec.groups.iter().cloned().collect();
-    let dru = rules::text(&rules::compiled(spec, canary, RulesFor::Run(&names)));
+    let dru = rules::run_file(&rules::compiled(spec, k, RulesFor::Run(&names)));
     let dru_name = format!("{}.kicad_dru", p.stem);
     rec.files.push(copy::record(&dru_name, p.dru.as_ref().map(|d| d.bytes.as_slice()), dru.as_bytes(), vec!["replaced whole".into()]));
     files.push((dru_name, dru.into_bytes()));

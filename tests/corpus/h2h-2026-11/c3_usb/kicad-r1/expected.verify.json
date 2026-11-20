@@ -2,7 +2,7 @@
   "c3_usb.gate-h2h-land.physics.star": {
     "facts": {
       "arbiter.rules_differ": 1,
-      "arbiter.setting_differs": 5,
+      "arbiter.setting_differs": 32,
       "arbiter.setup": 1,
       "hygiene.fiducial": 1,
       "hygiene.grid": 11,
@@ -24,6 +24,7 @@
       "part.registration": 13,
       "rail.partial": 2,
       "thermal.no_rise": 1,
+      "under.area": 1,
       "verify.within_uncertainty": 1
     },
     "verdicts": [
@@ -142,7 +143,7 @@
   "c3_usb.gate.physics.star": {
     "facts": {
       "arbiter.rules_differ": 1,
-      "arbiter.setting_differs": 5,
+      "arbiter.setting_differs": 32,
       "arbiter.setup": 1,
       "hygiene.fiducial": 1,
       "hygiene.grid": 11,
@@ -165,6 +166,7 @@
       "rail.partial": 2,
       "spec.netlist_changed": 3,
       "thermal.no_rise": 1,
+      "under.area": 1,
       "verify.within_uncertainty": 1
     },
     "verdicts": [
@@ -283,7 +285,7 @@
   "c3_usb.physics.star": {
     "facts": {
       "arbiter.rules_differ": 1,
-      "arbiter.setting_differs": 5,
+      "arbiter.setting_differs": 28,
       "arbiter.setup": 1,
       "hygiene.fiducial": 1,
       "hygiene.grid": 11,

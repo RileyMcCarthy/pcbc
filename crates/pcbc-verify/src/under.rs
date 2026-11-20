@@ -47,15 +47,20 @@ impl Measured {
 /// The outline (footprint frame, mm) on the board, as the footprint stands: a back-side footprint's children are written
 /// mirrored in y within its frame (§25.3).
 fn on_board(k: &KicadBoard, reference: &str, pts: &[(f64, f64)]) -> Option<Polygon> {
+    board_corners(k, reference, pts).map(|ring| Polygon::new(vec![ring]))
+}
+
+/// The outline's corners on the board, nm, as the footprint stands.
+fn board_corners(k: &KicadBoard, reference: &str, pts: &[(f64, f64)]) -> Option<Vec<(Nm, Nm)>> {
     let f = k.footprints.iter().find(|f| f.reference == reference)?;
-    let ring = pts
-        .iter()
-        .map(|&(x, y)| {
-            let y = if f.side == Side::Back { -y } else { y };
-            f.to_board((nm(x), nm(y)))
-        })
-        .collect();
-    Some(Polygon::new(vec![ring]))
+    Some(
+        pts.iter()
+            .map(|&(x, y)| {
+                let y = if f.side == Side::Back { -y } else { y };
+                f.to_board((nm(x), nm(y)))
+            })
+            .collect(),
+    )
 }
 
 /// The track centre lines of a route a Loop closes through (its net steps' conductors), nm.
@@ -209,6 +214,117 @@ fn area_inside(region: &Polygon, island: &Polygon, holes: &[Shape]) -> f64 {
         y += cell;
     }
     n as f64 * (mm(cell) * mm(cell))
+}
+
+/// How far a drawn `pcbc Under <REF>` rule area may stand off its region at the part's pose and still count as KiCad
+/// checking the region (§34.4.2): owner preference, a drawing tolerance well under any copper feature.
+pub const AREA_TOLERANCE_MM: f64 = 0.05;
+
+/// The name of the rule area that carries an `Under` region into KiCad's DRC.
+pub fn area_name(reference: &str) -> String {
+    format!("pcbc Under {reference}")
+}
+
+/// An `Under` KiCad can hold as a rule area: a region of the part's own (`region=`), every net (no `nets=`), and no
+/// route (a keep-out area keeps every net's copper out, and judges no Loop). The reference and the region.
+pub fn as_area(r: &pcbc_model::Requirement) -> Option<(&str, &[(f64, f64)])> {
+    match (&r.subject, &r.body) {
+        (Subject::Part { reference }, ReqBody::Under { nets: None, routes, region: Some(region), body: None, .. }) if routes.is_empty() => {
+            Some((reference.as_str(), region.as_slice()))
+        }
+        _ => None,
+    }
+}
+
+/// One `Under` region's rule area on the board: KiCad checks the region only when the area is there, at the part's
+/// pose, keeping tracks, vias, pads and copper pour out on every layer the region holds on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Area {
+    pub req: String,
+    pub reference: String,
+    /// The region's corners on the board, mm, as the part stands; None when the part is not on the board.
+    pub corners: Option<Vec<(f64, f64)>>,
+    /// The copper layers the area must cover.
+    pub layers: Vec<String>,
+    /// Why the area does not hold the region: None when it does.
+    pub off: Option<String>,
+}
+
+/// The farthest any corner of one list stands from the nearest corner of the other, both ways, mm.
+fn corner_distance(a: &[(f64, f64)], b: &[(f64, f64)]) -> f64 {
+    let one_way = |p: &[(f64, f64)], q: &[(f64, f64)]| {
+        p.iter().map(|&(x, y)| q.iter().map(|&(u, v)| (x - u).hypot(y - v)).fold(f64::INFINITY, f64::min)).fold(0.0, f64::max)
+    };
+    one_way(a, b).max(one_way(b, a))
+}
+
+/// Every `Under` KiCad can hold as a rule area, and whether the board's area named for it holds it.
+pub fn areas(design: &Design, k: &KicadBoard) -> Vec<Area> {
+    let mut out = Vec::new();
+    for r in &design.spec {
+        let Some((reference, region)) = as_area(r) else { continue };
+        let ReqBody::Under { layers, .. } = &r.body else { continue };
+        let layers: Vec<String> = layers.clone().unwrap_or_else(|| k.copper.clone());
+        let name = area_name(reference);
+        let Some(expected) = board_corners(k, reference, region).map(|c| c.iter().map(|&(x, y)| (mm(x), mm(y))).collect::<Vec<_>>()) else {
+            out.push(Area { req: r.id.clone(), reference: reference.into(), corners: None, layers, off: Some(format!("{reference} is not on {}", k.file)) });
+            continue;
+        };
+        let found: Vec<&pcbc_kicad::pcb::KZone> = k.zones.iter().filter(|z| z.rule_area.is_some() && z.name.as_deref() == Some(name.as_str())).collect();
+        let off = match found.as_slice() {
+            [] => Some(format!("{} has no rule area named {name:?}", k.file)),
+            [z] => {
+                let ra = z.rule_area.as_ref().expect("a rule area");
+                let drawn: Vec<(f64, f64)> = z.outline.first().map(|o| o.iter().map(|&(x, y)| (mm(x), mm(y))).collect()).unwrap_or_default();
+                let on = k.copper_of(&z.layers);
+                let missing: Vec<&String> = layers.iter().filter(|l| !on.contains(l)).collect();
+                let keeps: Vec<&str> = [("tracks", ra.tracks), ("vias", ra.vias), ("pads", ra.pads), ("copperpour", ra.copperpour)]
+                    .into_iter()
+                    .filter(|(_, k)| !k)
+                    .map(|(w, _)| w)
+                    .collect();
+                let d = corner_distance(&drawn, &expected);
+                if z.outline.len() != 1 || drawn.len() != expected.len() || d > AREA_TOLERANCE_MM {
+                    Some(format!("the rule area {name:?} stands {d:.3} mm off the region at {reference}'s pose ({} corners drawn, {} in the region; at most {AREA_TOLERANCE_MM} mm)", drawn.len(), expected.len()))
+                } else if !missing.is_empty() {
+                    Some(format!("the rule area {name:?} is not on {}", missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")))
+                } else if !keeps.is_empty() {
+                    Some(format!("the rule area {name:?} does not keep out {}", keeps.join(", ")))
+                } else {
+                    None
+                }
+            }
+            many => Some(format!("{} has {} rule areas named {name:?}", k.file, many.len())),
+        };
+        out.push(Area { req: r.id.clone(), reference: reference.into(), corners: Some(expected), layers, off });
+    }
+    out
+}
+
+/// `under.area` (W) for each region KiCad does not hold: the rule area to draw, its corners in board millimetres.
+pub fn area_facts(areas: &[Area]) -> Vec<pcbc_model::Fact> {
+    areas
+        .iter()
+        .filter_map(|a| {
+            let why = a.off.as_ref()?;
+            let corners = a.corners.as_ref()?;
+            let pts: Vec<String> = corners.iter().map(|(x, y)| format!("({x}, {y})")).collect();
+            Some(
+                pcbc_model::Fact::warning(
+                    "under.area",
+                    format!(
+                        "{}: {why}, so KiCad's DRC does not check the region; draw a rule area named {:?} keeping out tracks, vias, pads and copper pour on {}, at the corners {} mm",
+                        a.req,
+                        area_name(&a.reference),
+                        a.layers.join(", "),
+                        pts.join(", ")
+                    ),
+                )
+                .req(&a.req)
+                .items([area_name(&a.reference)]),
+            )
+        })
+        .collect()
 }
 
 /// The F.Fab cross-check: the body= box against the footprint's F.Fab body box (footprint frame), each side within

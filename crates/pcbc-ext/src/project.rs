@@ -171,6 +171,29 @@ pub fn read(at: &Path) -> Result<(KicadProject, Vec<Fact>), Vec<Fact>> {
     Ok((KicadProject { dir, stem, pro, pcb, sch, sheets, dru }, facts))
 }
 
+/// The KiCad locks held on the project's files, by name: KiCad holds `~<stem>.kicad_pro.lck` while any window has the
+/// project loaded, `~<stem>.kicad_pcb.lck` while the board editor has the board open, `~<stem>.kicad_sch.lck` while the
+/// schematic editor has the root sheet open (§34.2). On the pin a lock is an `flock` on that file, not the file's
+/// existence: the kernel drops it when KiCad exits or crashes, so a file left by a crash holds no lock. Each is probed
+/// as KiCad's `LOCKFILE::Inspect` probes it: opened when it exists, `try_lock` without waiting, and released at once.
+pub fn kicad_locks(dir: &Path, stem: &str) -> Vec<String> {
+    ["kicad_pro", "kicad_pcb", "kicad_sch"]
+        .iter()
+        .map(|ext| format!("~{stem}.{ext}.lck"))
+        .filter(|name| match std::fs::File::open(dir.join(name)) {
+            Ok(f) => match f.try_lock() {
+                Ok(()) => {
+                    let _ = f.unlock();
+                    false
+                }
+                Err(std::fs::TryLockError::WouldBlock) => true,
+                Err(std::fs::TryLockError::Error(_)) => false,
+            },
+            Err(_) => false,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -339,5 +362,23 @@ mod tests {
         ws.write("q.kicad_pro", b"{}\n").unwrap();
         assert_eq!(read(ws.path()).err().unwrap()[0].code, "project.stem");
         assert_eq!(read(&ws.path().join("r.kicad_pro")).err().unwrap()[0].code, "project.missing");
+    }
+
+    /// A KiCad lock counts while another open file description holds its `flock` (as KiCad's own process does), and
+    /// a lock file no one holds (left by a crash) counts as free; the probe takes nothing it keeps.
+    #[test]
+    fn a_lock_counts_while_it_is_held() {
+        let ws = crate::Workspace::new("locks").unwrap();
+        let dir = ws.path();
+        assert!(kicad_locks(dir, "p").is_empty(), "no lock file");
+        std::fs::write(dir.join("~p.kicad_pro.lck"), b"").unwrap();
+        assert!(kicad_locks(dir, "p").is_empty(), "a lock file left by a crash holds no lock");
+        let held = std::fs::File::open(dir.join("~p.kicad_pro.lck")).unwrap();
+        held.lock().unwrap();
+        std::fs::write(dir.join("~p.kicad_pcb.lck"), b"").unwrap();
+        assert_eq!(kicad_locks(dir, "p"), ["~p.kicad_pro.lck"]);
+        assert_eq!(kicad_locks(dir, "p"), ["~p.kicad_pro.lck"], "the probe released what it took");
+        held.unlock().unwrap();
+        assert!(kicad_locks(dir, "p").is_empty());
     }
 }

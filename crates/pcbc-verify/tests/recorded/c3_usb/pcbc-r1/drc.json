@@ -1,7 +1,7 @@
 {
     "$schema": "https://schemas.kicad.org/drc.v1.json",
     "coordinate_units": "mm",
-    "date": "2026-11-20T05:52:17",
+    "date": "2026-11-20T09:13:36",
     "ignored_checks": [
         {
             "description": "Track endpoint not centered on via",
@@ -1162,53 +1162,7 @@
     "unconnected_items": [],
     "violations": [
         {
-            "description": "Silkscreen clipped by board edge (rule 'silk_to_edge' clearance 0.2000 mm; actual 0.1550 mm)",
-            "items": [
-                {
-                    "description": "Rectangle on Edge.Cuts",
-                    "pos": {
-                        "x": 8.0,
-                        "y": 9.0
-                    },
-                    "uuid": "48148941-d786-590b-94a3-f02fa8f80f90"
-                },
-                {
-                    "description": "Segment of U1 on F.Silkscreen",
-                    "pos": {
-                        "x": 26.6,
-                        "y": 25.6
-                    },
-                    "uuid": "20197106-fd71-5328-a87a-95cde309df1f"
-                }
-            ],
-            "severity": "error",
-            "type": "silk_edge_clearance"
-        },
-        {
-            "description": "Silkscreen clipped by board edge (rule 'silk_to_edge' clearance 0.2000 mm; actual 0.1550 mm)",
-            "items": [
-                {
-                    "description": "Rectangle on Edge.Cuts",
-                    "pos": {
-                        "x": 8.0,
-                        "y": 9.0
-                    },
-                    "uuid": "48148941-d786-590b-94a3-f02fa8f80f90"
-                },
-                {
-                    "description": "Segment of J1 on F.Silkscreen",
-                    "pos": {
-                        "x": 22.23,
-                        "y": 41.82
-                    },
-                    "uuid": "c3823064-89c8-50f6-a8e8-2ae9ea8a46b5"
-                }
-            ],
-            "severity": "error",
-            "type": "silk_edge_clearance"
-        },
-        {
-            "description": "Silkscreen clipped by board edge (rule 'silk_to_edge' clearance 0.2000 mm; actual 0.1550 mm)",
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1550 mm)",
             "items": [
                 {
                     "description": "Rectangle on Edge.Cuts",
@@ -1231,7 +1185,30 @@
             "type": "silk_edge_clearance"
         },
         {
-            "description": "Silkscreen clipped by board edge (rule 'silk_to_edge' clearance 0.2000 mm; actual 0.1550 mm)",
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1550 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 8.0,
+                        "y": 9.0
+                    },
+                    "uuid": "48148941-d786-590b-94a3-f02fa8f80f90"
+                },
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 22.23,
+                        "y": 41.82
+                    },
+                    "uuid": "c3823064-89c8-50f6-a8e8-2ae9ea8a46b5"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1550 mm)",
             "items": [
                 {
                     "description": "Rectangle on Edge.Cuts",
@@ -1248,6 +1225,29 @@
                         "y": 25.6
                     },
                     "uuid": "4b3a578b-641c-5eaf-a915-31ab74a56c43"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1550 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 8.0,
+                        "y": 9.0
+                    },
+                    "uuid": "48148941-d786-590b-94a3-f02fa8f80f90"
+                },
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 26.6,
+                        "y": 25.6
+                    },
+                    "uuid": "20197106-fd71-5328-a87a-95cde309df1f"
                 }
             ],
             "severity": "error",
@@ -1269,7 +1269,7 @@
             "type": "footprint_type_mismatch"
         },
         {
-            "description": "Silkscreen clearance (rule 'silk_to_edge' clearance 0.2000 mm; actual 0.1300 mm)",
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1300 mm)",
             "items": [
                 {
                     "description": "Segment of U1 on F.Silkscreen",
@@ -1292,7 +1292,7 @@
             "type": "silk_overlap"
         },
         {
-            "description": "Silkscreen clearance (rule 'silk_to_edge' clearance 0.2000 mm; actual 0.1300 mm)",
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1300 mm)",
             "items": [
                 {
                     "description": "Segment of J1 on F.Silkscreen",
@@ -1315,7 +1315,7 @@
             "type": "silk_overlap"
         },
         {
-            "description": "Silkscreen clearance (rule 'silk_to_edge' clearance 0.2000 mm; actual 0.1300 mm)",
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1300 mm)",
             "items": [
                 {
                     "description": "Segment of J1 on F.Silkscreen",
@@ -1338,7 +1338,7 @@
             "type": "silk_overlap"
         },
         {
-            "description": "Silkscreen clearance (rule 'silk_to_edge' clearance 0.2000 mm; actual 0.1300 mm)",
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1300 mm)",
             "items": [
                 {
                     "description": "Segment of U1 on F.Silkscreen",
@@ -1361,7 +1361,7 @@
             "type": "silk_overlap"
         },
         {
-            "description": "Assertion failure (rule 'pcbc_canary')",
+            "description": "Assertion failure (rule 'pcbc canary: KiCad checks 0 of 16 physics requirements here (0 are GAP; Under not drawn: U1); 16, and part proving, ratings and circuit needs, are judged only by Verify physics [physics 4772e9232306]')",
             "items": [
                 {
                     "description": "Footprint C_3V3",

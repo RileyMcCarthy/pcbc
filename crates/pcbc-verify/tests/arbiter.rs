@@ -83,7 +83,9 @@ fn owned_keys_are_replaced_and_nothing_else() {
     }
 }
 
-/// Every compiled rules file, both variants, on every board, starts with the canary, on a footprint the board has.
+/// Every compiled rules file, both variants, on every board, starts with the canary, on a footprint the board has, and
+/// names every rule `pcbc <what>: <constraint> [<source>]`, its source the rule's own; the run copy's file is the block
+/// alone.
 #[test]
 fn the_canary_heads_every_compiled_rules_file() {
     for board in BOARDS {
@@ -93,13 +95,18 @@ fn the_canary_heads_every_compiled_rules_file() {
             let canary = pcbc_verify::full::canary_reference(&k);
             assert!(k.footprints.iter().any(|f| f.reference == canary));
             let groups = BTreeSet::from(["pcbc:link:x".to_string()]);
-            for which in [RulesFor::Project, RulesFor::Run(&groups)] {
-                let r = rules::compiled(&spec, &canary, which);
-                assert_eq!(r[0].name, pcbc_kicad::dru::CANARY);
-                let text = rules::text(&r);
+            for which in [RulesFor::Project(&[]), RulesFor::Run(&groups)] {
+                let r = rules::compiled(&spec, &k, which);
+                assert!(r[0].name.starts_with(pcbc_verify::canary::PREFIX), "{board}/{arm}: {}", r[0].name);
+                for rule in &r[1..] {
+                    assert!(rule.name.starts_with("pcbc ") && rule.name.ends_with(&format!(" [{}]", rule.source.lines().map(str::trim).collect::<Vec<_>>().join("; "))), "{board}/{arm}: {}", rule.name);
+                }
+                let text = rules::run_file(&r);
+                assert!(text.starts_with(&format!("(version 1)\n{}", rules::BEGIN)), "{board}/{arm}");
                 let first = text.find("(rule ").unwrap();
-                assert!(text[first..].starts_with(&format!("(rule \"{}\"", pcbc_kicad::dru::CANARY)), "{board}/{arm}");
+                assert!(text[first..].starts_with(&format!("(rule \"{}", pcbc_verify::canary::PREFIX)), "{board}/{arm}");
                 assert!(text.contains(&format!("A.Reference == '{canary}'")));
+                assert!(text.ends_with(&format!("{}\n", rules::END)));
             }
         }
     }
@@ -139,6 +146,8 @@ fn a_lowered_severity_is_restored_and_reported() {
     }
 }
 
+/// A rule the project adds outside pcbc's block is the owner's: the record lists it under `rules_outside`, and the run
+/// copy, whose file is pcbc's block alone, does not hold it.
 #[test]
 fn a_loosened_project_rule_is_replaced_and_reported() {
     for board in BOARDS {
@@ -148,6 +157,8 @@ fn a_loosened_project_rule_is_replaced_and_reported() {
     }
 }
 
+/// The owner's classes are his (§34.5): a shrunk class is no drift, and the run copy, which states every class whole,
+/// changes no verdict.
 #[test]
 fn a_shrunk_net_class_is_replaced_and_reported() {
     for arm in ARMS {

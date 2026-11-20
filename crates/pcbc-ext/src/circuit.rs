@@ -102,7 +102,7 @@ pub fn read(project: &KicadProject, cli: &KicadCli) -> Result<Read, Box<Fact>> {
     };
     let mut circuit = of(&exported, &project.sch.name)?;
     if !cached {
-        if let Err(e) = store(&cache, &key, &exported) {
+        if let Err(e) = store(&project.dir, &key, &exported) {
             circuit.facts.push(Fact::warning("sch.not_cached", format!("the circuit was exported but not cached in {}: {e}; the next command exports it again", cache.display())));
         }
     }
@@ -145,14 +145,14 @@ fn cached(cache: &Path, key: &str) -> Option<Export> {
 }
 
 /// The cache written whole: a file beside it, then renamed over it, so a reader never sees half of one.
-fn store(cache: &Path, key: &str, export: &Export) -> std::io::Result<()> {
-    let dir = cache.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(dir)?;
+fn store(project: &Path, key: &str, export: &Export) -> std::io::Result<()> {
+    let dir = crate::record::own_dir(project)?;
+    let cache = project.join(CACHE);
     let mut rest: String = export.said.lines().map(|l| format!("{SAID}{l}\n")).collect();
     rest.push_str(&export.text);
     let part: PathBuf = dir.join(format!("circuit.net.{}", std::process::id()));
     std::fs::write(&part, format!("{HEAD}{key} {}\n{rest}", sha256(rest.as_bytes())))?;
-    std::fs::rename(&part, cache)
+    std::fs::rename(&part, &cache)
 }
 
 /// KiCad's netlist export (`kicad-cli sch export netlist --format kicadsexpr`) of `sheet.sheet`, run in a fresh

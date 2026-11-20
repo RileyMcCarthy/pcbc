@@ -2,7 +2,7 @@
   "c3_usb.gate-h2h-land.physics.star": {
     "facts": {
       "arbiter.rules_differ": 1,
-      "arbiter.setting_differs": 7,
+      "arbiter.setting_differs": 18,
       "hygiene.fiducial": 3,
       "judge.entry": 7,
       "judge.sliver": 3,
@@ -25,7 +25,8 @@
       "spec.net_renamed": 8,
       "spec.netlist_changed": 19,
       "spec.unknown_net": 12,
-      "thermal.no_rise": 1
+      "thermal.no_rise": 1,
+      "under.area": 1
     },
     "verdicts": [
       [
@@ -143,7 +144,7 @@
   "c3_usb.gate.physics.star": {
     "facts": {
       "arbiter.rules_differ": 1,
-      "arbiter.setting_differs": 7,
+      "arbiter.setting_differs": 18,
       "hygiene.fiducial": 3,
       "judge.entry": 7,
       "judge.sliver": 3,
@@ -166,7 +167,8 @@
       "spec.net_renamed": 8,
       "spec.netlist_changed": 21,
       "spec.unknown_net": 12,
-      "thermal.no_rise": 1
+      "thermal.no_rise": 1,
+      "under.area": 1
     },
     "verdicts": [
       [
@@ -284,7 +286,7 @@
   "c3_usb.physics.star": {
     "facts": {
       "arbiter.rules_differ": 1,
-      "arbiter.setting_differs": 7,
+      "arbiter.setting_differs": 18,
       "hygiene.fiducial": 3,
       "judge.entry": 7,
       "judge.sliver": 3,

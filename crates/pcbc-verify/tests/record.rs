@@ -49,7 +49,7 @@ fn set(words: &[&str]) -> BTreeSet<String> {
 fn verify_json_has_one_shape() {
     let top = set(&[
         "schema", "ok", "mode", "physics", "project", "circuit", "summary", "open", "unchecked", "requirements", "verdicts", "facts", "arbiter",
-        "fast_full", "baseline", "stamp", "timing_ms",
+        "rules_outside", "fast_full", "baseline", "stamp", "timing_ms",
     ]);
     let circuit = set(&["sheets", "parts", "nets", "record", "kicad", "cached"]);
     let open = set(&["rank", "kind", "code", "req", "property", "fact", "numbers", "places", "physics", "facts"]);

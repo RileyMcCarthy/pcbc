@@ -399,9 +399,8 @@ fn circuit_json(project: &KicadProject, read: &pcbc_ext::circuit::Read, record: 
     })
 }
 
-/// `pcbc compile <project>` (§32.9): the project checked against its physics file and compiled; with
-/// `--write-rules`, the Project-variant rules, the owned project keys and `limits.md` written into the project, the
-/// files they replace kept under `.pcbc/compile/prev/`.
+/// `pcbc compile <project>` (§32.9, §34.5): the project checked against its physics file and compiled; with
+/// `--write-rules`, pcbc's namespace written into the owner's project (`rules_into`).
 pub fn compile(at: &Path, physics: Option<&Path>, write_rules: bool, json: bool) -> ExitCode {
     let opened = match open(at, physics) {
         Ok(o) => o,
@@ -418,10 +417,13 @@ pub fn compile(at: &Path, physics: Option<&Path>, write_rules: bool, json: bool)
     let spec = pcbc_verify::load(&read.circuit, &opened.physics);
     let mut facts = spec.facts.clone();
     facts.extend(opened.facts.iter().cloned());
-    let mut written: Vec<String> = Vec::new();
+    let mut wrote = Wrote::default();
     if write_rules {
         match rules_into(&opened.project, &spec) {
-            Ok(paths) => written = paths,
+            Ok(w) => {
+                facts.extend(w.facts.iter().cloned());
+                wrote = w;
+            }
             Err(f) => facts.push(*f),
         }
     }
@@ -434,6 +436,7 @@ pub fn compile(at: &Path, physics: Option<&Path>, write_rules: bool, json: bool)
     let stamp = Stamp::new("compile", VERSION, BUILD, &reads, BTreeMap::new(), BTreeMap::new())
         .with_tools(BTreeMap::from([("kicad-cli".to_string(), read.circuit.kicad.clone())]));
     let record = pcbc_check::record::status(&spec.loaded, &spec.facts);
+    let closure = pcbc_check::closure::closure(&spec.loaded, &spec.library);
     let d = &spec.design;
     if json {
         print_json(&serde_json::json!({
@@ -441,6 +444,7 @@ pub fn compile(at: &Path, physics: Option<&Path>, write_rules: bool, json: bool)
             "ok": errors == 0,
             "project": project.dir.display().to_string(),
             "physics": opened.physics.display().to_string(),
+            "closure": closure,
             "circuit": circuit_json(project, &read, record),
             "summary": {
                 "entries": d.library.len(),
@@ -456,7 +460,11 @@ pub fn compile(at: &Path, physics: Option<&Path>, write_rules: bool, json: bool)
             "requirements": d.spec,
             "registrations": spec.registrations,
             "compiled": spec.compiled,
-            "written": written,
+            "canary": wrote.canary,
+            "block": wrote.block,
+            "rules_outside": wrote.outside,
+            "project_writes": wrote.project_writes,
+            "written": wrote.paths,
             "stamp": stamp,
         }));
     } else {
@@ -465,7 +473,10 @@ pub fn compile(at: &Path, physics: Option<&Path>, write_rules: bool, json: bool)
         if let Some(c) = &spec.compiled {
             crate::print_compiled(c);
         }
-        for w in &written {
+        for w in &wrote.project_writes {
+            println!("{} {}: {} -> {}", project.pro.name, w.key, shown(&w.old), shown(&w.new));
+        }
+        for w in &wrote.paths {
             println!("wrote {w}");
         }
         println!(
@@ -480,22 +491,92 @@ pub fn compile(at: &Path, physics: Option<&Path>, write_rules: bool, json: bool)
     exit(&facts)
 }
 
-/// The compiled rules written into the project: the Project-variant `.kicad_dru` whole, the owned `.kicad_pro` keys and
-/// `limits.md`. A physics file that does not load clean with its fab profile compiles no rules (`rules.no_profile`).
-fn rules_into(p: &KicadProject, spec: &pcbc_verify::Spec) -> Result<Vec<String>, Box<Fact>> {
+/// A project value as the text output shows it.
+fn shown(v: &Option<serde_json::Value>) -> String {
+    v.as_ref().map_or_else(|| "absent".to_string(), |v| v.to_string())
+}
+
+/// What `--write-rules` did.
+#[derive(Default)]
+struct Wrote {
+    /// The canary's name: what KiCad prints on every DRC run under these rules.
+    canary: Option<String>,
+    /// The block's sha (the first 12 hex digits) and its state before the write.
+    block: Option<serde_json::Value>,
+    /// The names of the owner's rules outside the block.
+    outside: Vec<String>,
+    /// Every write into the `.kicad_pro`, made or (with the project open in KiCad) due.
+    project_writes: Vec<pcbc_verify::project::Write>,
+    /// The paths written.
+    paths: Vec<String>,
+    facts: Vec<Fact>,
+}
+
+/// Where compile keeps the sha of the block it last wrote, relative to the project's directory.
+const RULES_LAST: &str = ".pcbc/rules.last";
+
+/// pcbc's namespace written into the owner's project (§34.5): the `.kicad_dru` block, last in the file and every byte
+/// outside it kept (a block changed outside pcbc since the last write is `rules.block_changed`, and rewritten); the
+/// `pcbc:*` classes and patterns, and each fab minimum and DRC severity the project holds laxer, in the `.kicad_pro`,
+/// unless KiCad has the project open (`project.open_in_kicad`: its next settings save would revert them); and
+/// `.pcbc/compile/limits.md`. Each file is written only when it changes, whole, the one it replaces kept under
+/// `.pcbc/compile/prev/`. A physics file that does not load clean with its fab profile compiles no rules
+/// (`rules.no_profile`).
+fn rules_into(p: &KicadProject, spec: &pcbc_verify::Spec) -> Result<Wrote, Box<Fact>> {
     if spec.design.stopped || spec.design.board.is_none() {
         return Err(Box::new(Fact::error("rules.no_profile", "the physics file does not load clean with a Board() and its fab profile, so no rules are compiled for it")));
     }
     let board = p.board()?;
     let k = pcbc_kicad::pcb::read(&board.text(), &board.name)?;
-    let canary = pcbc_verify::full::canary_reference(&k);
-    let dru = pcbc_verify::rules::text(&pcbc_verify::rules::compiled(spec, &canary, pcbc_verify::rules::RulesFor::Project));
-    let owned = pcbc_verify::project::compiled(&spec.design, &spec.numbers);
-    let pro = pcbc_verify::project::merge(&String::from_utf8_lossy(&p.pro.bytes), &owned)
-        .map_err(|e| Box::new(Fact::error("kicad.malformed", format!("{}: {e}", p.pro.name))))?
-        .0;
+    let owner = pcbc_verify::project::owner_classes(&String::from_utf8_lossy(&p.pro.bytes));
+    let rules = pcbc_verify::rules::compiled(spec, &k, pcbc_verify::rules::RulesFor::Project(&owner));
+    let block = pcbc_verify::rules::block(&rules);
+    let sha = block[pcbc_verify::rules::BEGIN.len()..pcbc_verify::rules::BEGIN.len() + 12].to_string();
     let dru_name = format!("{}.kicad_dru", p.stem);
+    let old_dru = p.dru.as_ref().map(|d| String::from_utf8_lossy(&d.bytes).into_owned());
+    let last = std::fs::read_to_string(p.dir.join(RULES_LAST)).ok().map(|s| s.trim().to_string());
+    let mut wrote = Wrote { canary: rules.first().map(|r| r.name.clone()), ..Wrote::default() };
+    let state = match old_dru.as_deref().map(|t| pcbc_verify::rules::state(t, last.as_deref())) {
+        None | Some(pcbc_verify::rules::BlockState::Absent) => "absent",
+        Some(pcbc_verify::rules::BlockState::Intact) => "intact",
+        Some(pcbc_verify::rules::BlockState::Changed(why)) => {
+            wrote.facts.push(Fact::warning("rules.block_changed", format!("{dru_name}'s pcbc block changed outside pcbc: {why}; compile wrote it again")).items([dru_name.clone()]));
+            "changed"
+        }
+    };
+    wrote.block = Some(serde_json::json!({ "sha": sha, "was": state }));
+    wrote.outside = old_dru.as_deref().map(pcbc_verify::rules::outside).unwrap_or_default();
+    let dru = pcbc_verify::rules::into_file(old_dru.as_deref(), &block);
+    let (pro, writes) = pcbc_verify::project::namespace(&String::from_utf8_lossy(&p.pro.bytes), &spec.design, &spec.numbers)
+        .map_err(|e| Box::new(Fact::error("kicad.malformed", format!("{}: {e}", p.pro.name))))?;
+    let locks = pcbc_ext::project::kicad_locks(&p.dir, &p.stem);
     let limits = pcbc_verify::limits::markdown(spec);
-    let files: [(&str, &[u8]); 3] = [(dru_name.as_str(), dru.as_bytes()), (p.pro.name.as_str(), pro.as_bytes()), ("limits.md", limits.as_bytes())];
-    pcbc_ext::record::replace_whole(&p.dir, "compile", &files).map(|paths| paths.iter().map(|w| w.display().to_string()).collect())
+    let mut files: Vec<(&str, &[u8])> = Vec::new();
+    if old_dru.as_deref() != Some(dru.as_str()) {
+        files.push((dru_name.as_str(), dru.as_bytes()));
+    }
+    if !writes.is_empty() {
+        if locks.is_empty() {
+            files.push((p.pro.name.as_str(), pro.as_bytes()));
+        } else {
+            wrote.facts.push(
+                Fact::warning(
+                    "project.open_in_kicad",
+                    format!(
+                        "KiCad holds {} (the project is open in KiCad), so {} was not written, since KiCad's next settings save would revert it; the writes not made: {}",
+                        locks.join(", "),
+                        p.pro.name,
+                        writes.iter().map(|w| w.key.as_str()).collect::<Vec<_>>().join(", ")
+                    ),
+                )
+                .items(locks.clone()),
+            );
+        }
+    }
+    files.push((".pcbc/compile/limits.md", limits.as_bytes()));
+    wrote.project_writes = writes;
+    wrote.paths = pcbc_ext::record::replace_whole(&p.dir, "compile", &files)?.iter().map(|w| w.display().to_string()).collect();
+    let own = pcbc_ext::record::own_dir(&p.dir).map_err(|e| Box::new(Fact::error("stage.write", format!("{}: {e}", p.dir.join(".pcbc").display()))))?;
+    std::fs::write(own.join("rules.last"), format!("{sha}\n")).map_err(|e| Box::new(Fact::error("stage.write", format!("{}: {e}", own.join("rules.last").display()))))?;
+    Ok(wrote)
 }

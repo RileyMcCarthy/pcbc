@@ -8,6 +8,7 @@
 
 pub mod assemble;
 mod circuit;
+pub mod closure;
 mod grounds;
 pub mod init;
 mod library;

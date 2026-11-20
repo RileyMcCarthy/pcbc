@@ -607,9 +607,9 @@ fn each_mutation_is_the_violation_it_says() {
     }
 }
 
-/// A tamper changes no fast verdict, and the fast run reports it: the drift of the project's own rules, severities,
-/// exclusions and net classes, a group that lies, a net renamed on the board alone. A stale fill is seen only by
-/// KiCad's refill (full; `slow.rs`).
+/// A tamper changes no fast verdict, and the fast run reports it: a severity laxer than pcbc's and an exclusion as drift,
+/// a rule outside pcbc's block among the owner's (`rules_outside`), a group that lies, a net renamed on the board alone;
+/// a shrunk owner class is his, no drift (§34.5). A stale fill is seen only by KiCad's refill (full; `slow.rs`).
 #[test]
 fn tampers_change_no_fast_verdict_and_are_reported() {
     use common::Tamper;
@@ -623,15 +623,11 @@ fn tampers_change_no_fast_verdict_and_are_reported() {
                 let v = common::fast(b, arm, ws.path());
                 let shape = |x: &Verified| x.verdicts.iter().map(|v| serde_json::to_string(v).unwrap()).collect::<Vec<_>>();
                 assert_eq!(shape(&v), shape(&clean), "{b}/{arm} {t:?}");
-                let has = |code: &str, word: &str| v.facts.iter().any(|f| f.code == code && f.message.contains(word));
                 let seen = match t {
-                    Tamper::DruLoosen => has("arbiter.rules_differ", "(constraint clearance (min 0.01mm))"),
-                    Tamper::SeverityIgnore => has("arbiter.setting_differs", "/clearance is \"ignore\", compiled \"error\""),
-                    Tamper::Exclusion => v.facts.iter().any(|f| f.code == "arbiter.exclusion"),
-                    Tamper::NetclassShrink => has("arbiter.setting_differs", "/clearance is 0.01"),
-                    Tamper::GroupLie => has("link.hint_differs", &what.what),
+                    Tamper::GroupLie => v.facts.iter().any(|f| f.code == "link.hint_differs" && f.message.contains(&what.what)),
                     Tamper::NetRenamePcb => v.facts.iter().any(|f| f.code.starts_with("parity.") && f.is_error() && f.message.contains(&format!("{}_pcb", what.what))),
                     Tamper::StaleFill => unreachable!(),
+                    _ => common::tamper_fact(&v, t, &what),
                 };
                 assert!(seen, "{b}/{arm} {t:?}: {:#?}", v.facts.iter().filter(|f| !clean.facts.contains(f)).collect::<Vec<_>>());
             }

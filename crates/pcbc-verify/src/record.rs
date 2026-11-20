@@ -38,6 +38,8 @@ pub struct Parts<'a> {
     /// The read board's items, when the board was read.
     pub places: Option<&'a Places>,
     pub arbiter: Value,
+    /// The names of the owner's rules outside pcbc's block of the project's `.kicad_dru` (§34.5): his, never compared.
+    pub rules_outside: &'a [String],
     pub fast_full: Value,
     pub baseline: Value,
     pub stamp: &'a Stamp,
@@ -281,6 +283,7 @@ pub fn document(p: &Parts<'_>) -> Value {
         "verdicts": p.verdicts,
         "facts": p.facts,
         "arbiter": p.arbiter,
+        "rules_outside": p.rules_outside,
         "fast_full": p.fast_full,
         "baseline": p.baseline,
         "stamp": p.stamp,

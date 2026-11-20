@@ -160,9 +160,10 @@ fn nets_named(f: &Finding) -> Vec<String> {
     out
 }
 
-/// The number before " mm" after `word` in a KiCad description ("clearance 0.1300 mm; actual 0.1000 mm").
+/// The number before " mm" after the last `word` in a KiCad description ("clearance 0.1300 mm; actual 0.1000 mm"):
+/// the last, since KiCad writes its numbers after the rule's name, whose text is pcbc's and may hold the word.
 fn mm_after(d: &str, word: &str) -> Option<f64> {
-    let rest = &d[d.find(word)? + word.len()..];
+    let rest = &d[d.rfind(word)? + word.len()..];
     rest[..rest.find(" mm")?].trim().parse().ok()
 }
 
@@ -171,7 +172,7 @@ pub fn drc(bytes: &[u8], file: &str) -> Result<Drc, Box<Fact>> {
     let doc: Value =
         serde_json::from_slice(bytes).map_err(|e| Box::new(Fact::error("ext.failed", format!("kicad-cli's DRC report is not JSON: {e}"))))?;
     let doc = ordered(doc);
-    let canary_word = format!("rule '{}'", pcbc_kicad::dru::CANARY);
+    let canary_word = format!("rule '{}", crate::canary::PREFIX);
     let mut facts = Vec::new();
     let mut counts = Counts::default();
     let mut clearance_nets = BTreeSet::new();
@@ -419,7 +420,7 @@ mod tests {
         let d = drc(without, "b.kicad_pcb").unwrap();
         assert!(!d.judged && !d.counts.canary);
         assert_eq!(d.facts.iter().map(|f| f.code.as_str()).collect::<Vec<_>>(), ["verify.rules_dropped", "verify.drc"]);
-        let with = br#"{"violations":[{"type":"assertion_failure","severity":"warning","description":"Assertion failure (rule 'pcbc_canary')","items":[{"description":"Footprint C1","uuid":"c"}]},{"type":"clearance","severity":"error","description":"Clearance violation","items":[{"description":"Track [SW] on F.Cu","uuid":"u1"},{"description":"Pad 1 [GND] of C1","uuid":"u2"}]},{"type":"track_dangling","severity":"warning","description":"Track has unconnected end","items":[{"description":"Track [SW]","uuid":"u3"}]}],"unconnected_items":[{"type":"unconnected_items","severity":"error","description":"Missing connection","items":[{"description":"Pad 1 [SW]","uuid":"u4"}]}],"schematic_parity":[{"type":"net_conflict","severity":"error","description":"Pad net (SW) doesn't match net given by schematic (SWX)","items":[{"description":"Pad 1 [SW] of L1","uuid":"u5"}]}]}"#;
+        let with = br#"{"violations":[{"type":"assertion_failure","severity":"warning","description":"Assertion failure (rule 'pcbc canary: KiCad checks 8 of 16 physics requirements here (0 are GAP); 8, and part proving, ratings and circuit needs, are judged only by Verify physics [physics 0123456789ab]')","items":[{"description":"Footprint C1","uuid":"c"}]},{"type":"clearance","severity":"error","description":"Clearance violation","items":[{"description":"Track [SW] on F.Cu","uuid":"u1"},{"description":"Pad 1 [GND] of C1","uuid":"u2"}]},{"type":"track_dangling","severity":"warning","description":"Track has unconnected end","items":[{"description":"Track [SW]","uuid":"u3"}]}],"unconnected_items":[{"type":"unconnected_items","severity":"error","description":"Missing connection","items":[{"description":"Pad 1 [SW]","uuid":"u4"}]}],"schematic_parity":[{"type":"net_conflict","severity":"error","description":"Pad net (SW) doesn't match net given by schematic (SWX)","items":[{"description":"Pad 1 [SW] of L1","uuid":"u5"}]}]}"#;
         let d = drc(with, "b.kicad_pcb").unwrap();
         assert!(d.judged);
         let got: Vec<(&str, bool)> = d.facts.iter().map(|f| (f.code.as_str(), f.is_error())).collect();
@@ -434,11 +435,12 @@ mod tests {
         assert_eq!(d.counts.sch_pcb["net_conflict"], 1);
     }
 
-    /// A clearance item keeps its numbers and items, as KiCad 10.0.6 writes them on c3_usb's J1 under the gate's
-    /// rules: "clearance 0.1300 mm; actual 0.1000 mm" between B1A12 (GND) and B4A9 (VBUS).
+    /// A clearance item keeps its numbers and items, as KiCad writes them on c3_usb's J1 under the gate's rules:
+    /// "clearance 0.1300 mm; actual 0.1000 mm" between B1A12 (GND) and B4A9 (VBUS), read after the rule's name, whose
+    /// source text holds the words "clearance" and "actual" itself.
     #[test]
     fn a_clearance_item_keeps_its_numbers_and_items() {
-        let r = br#"{"violations":[{"type":"assertion_failure","severity":"warning","description":"Assertion failure (rule 'pcbc_canary')","items":[{"description":"Footprint C1","uuid":"c"}]},{"type":"clearance","severity":"error","description":"Clearance violation (rule 'pads_of_one_part:GND:VBUS' clearance 0.1300 mm; actual 0.1000 mm)","items":[{"description":"Pad B1A12 [GND] of J1 on F.Cu","uuid":"p1"},{"description":"Pad B4A9 [VBUS] of J1 on F.Cu","uuid":"p2"}]}],"unconnected_items":[],"schematic_parity":[]}"#;
+        let r = br#"{"violations":[{"type":"assertion_failure","severity":"warning","description":"Assertion failure (rule 'pcbc canary: KiCad checks 8 of 16 physics requirements here (0 are GAP); 8, and part proving, ratings and circuit needs, are judged only by Verify physics [physics 0123456789ab]')","items":[{"description":"Footprint C1","uuid":"c"}]},{"type":"clearance","severity":"error","description":"Clearance violation (rule 'pcbc pins of one part on GND and VBUS: clearance>=0.13mm [IPC-2221C Table 6-1 A7, a clearance 0.13 mm; actual voltage 5 V]' clearance 0.1300 mm; actual 0.1000 mm)","items":[{"description":"Pad B1A12 [GND] of J1 on F.Cu","uuid":"p1"},{"description":"Pad B4A9 [VBUS] of J1 on F.Cu","uuid":"p2"}]}],"unconnected_items":[],"schematic_parity":[]}"#;
         let d = drc(r, "b.kicad_pcb").unwrap();
         assert_eq!(d.clearances.len(), 1);
         let c = &d.clearances[0];
@@ -460,7 +462,7 @@ mod tests {
     /// is not KiCad's form: the report is an error and is not read, so no finding is ever read at a milder severity.
     #[test]
     fn a_report_not_in_kicads_form_is_not_read() {
-        let canary = r#"{"type":"assertion_failure","severity":"warning","description":"Assertion failure (rule 'pcbc_canary')","items":[]}"#;
+        let canary = r#"{"type":"assertion_failure","severity":"warning","description":"Assertion failure (rule 'pcbc canary: KiCad checks 8 of 16 physics requirements here (0 are GAP); 8, and part proving, ratings and circuit needs, are judged only by Verify physics [physics 0123456789ab]')","items":[]}"#;
         for bad in [
             r#"{"type":"clearance","description":"Clearance violation","items":[]}"#,
             r#"{"severity":"error","description":"Clearance violation","items":[]}"#,

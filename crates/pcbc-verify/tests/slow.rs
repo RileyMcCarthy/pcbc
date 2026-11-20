@@ -42,7 +42,8 @@ fn full_verify_on_the_corpus_matches_its_recording() {
 
 /// Each of the seven tampers on each of the twelve boards (80 runs: no link group can lie on the four pcbc arms, whose
 /// sheets resolve no Path): the verdicts equal the untampered board's, and the tamper's own drift or parity fact is
-/// there.
+/// there (a rule outside pcbc's block is listed under `rules_outside`, and a shrunk owner class is his, no drift:
+/// §34.5).
 #[test]
 #[ignore]
 fn tampers_change_no_verdict_and_are_reported_full() {

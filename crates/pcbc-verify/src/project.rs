@@ -1,9 +1,18 @@
-//! The `.kicad_pro` keys pcbc owns (§25.9.3), their compiled values, the arbiter's merge and the drift they report.
+//! What pcbc writes into a KiCad project's `.kicad_pro`, two ways (§25.9.3, §34.5).
 //!
-//! Each owned key is replaced whole in the arbiter's copy (and by `pcbc compile --write-rules` in the model's project);
-//! every other key (UI presets, teardrops, text variables, net colours) is kept. A compiled value of `None` means the
-//! key is removed, so KiCad reads its own default: that is how the copy states the pinned KiCad's ERC pin map, whose
-//! defaults pcbc does not restate.
+//! - **The arbiter's run copy** (`OWNED`, `compiled`, `merge`): every key pcbc owns is replaced whole, so KiCad judges
+//!   the copy under pcbc's policy alone; every other key (UI presets, teardrops, text variables, net colours) is kept.
+//!   A compiled value of `None` means the key is removed, so KiCad reads its own default: that is how the copy states
+//!   the pinned KiCad's ERC pin map, whose defaults pcbc does not restate.
+//! - **The owner's project** (`namespace`): pcbc writes only its own namespace. The `pcbc:<net>` classes (a track
+//!   width, at a priority below every owner class's, so it wins where both match, and no other field, so every other
+//!   field still comes from the owner's class) and one pattern each, whose text no owner pattern uses; a fab minimum
+//!   the project holds laxer than the profile's, raised to it; a DRC severity the project holds laxer than the policy's,
+//!   raised. Never `Default` or another class, another pattern, an assignment, an exclusion, any ERC setting, or a
+//!   minimum compile does not own. Each write is listed (`Write`), and drift (`drift`) is the writes compile would make.
+//!
+//! A key a project does not write holds KiCad's own default: the pinned KiCad's project for a new board
+//! (`tests/fixtures/kicad-default.kicad_pro`, made by `kicad-default.make.py`), compiled in, says what that is.
 
 use crate::severities;
 use pcbc_judge::numbers::Numbers;
@@ -11,7 +20,7 @@ use pcbc_kicad::project::{Project, ProjectError};
 use pcbc_kicad::Dec;
 use pcbc_model::{Design, Fact};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The keys pcbc owns, as JSON pointers, in the order the copy replaces them.
 pub const OWNED: &[&str] = &[
@@ -36,9 +45,19 @@ pub const OWNED: &[&str] = &[
     "/net_settings/netclass_assignments",
 ];
 
-/// The pinned KiCad's own `Default` class, as it writes it in a project it creates (`tests/fixtures/kicad-default
-/// .kicad_pro`): the fields pcbc does not compile keep these values.
-const KICAD_DEFAULT_CLASS: &str = r#"{"bus_width": 12, "clearance": 0.2, "diff_pair_gap": 0.25, "diff_pair_via_gap": 0.25, "diff_pair_width": 0.2, "line_style": 0, "microvia_diameter": 0.3, "microvia_drill": 0.1, "name": "Default", "pcb_color": "rgba(0, 0, 0, 0.000)", "priority": 2147483647, "schematic_color": "rgba(0, 0, 0, 0.000)", "track_width": 0.2, "tuning_profile": "", "via_diameter": 0.6, "via_drill": 0.3, "wire_width": 6}"#;
+/// The pinned KiCad's own project for a new board: the value of every key a project leaves out.
+const PIN_DEFAULT: &str = include_str!("../../../tests/fixtures/kicad-default.kicad_pro");
+
+fn pin_default() -> &'static Project {
+    static P: std::sync::OnceLock<Project> = std::sync::OnceLock::new();
+    P.get_or_init(|| Project::parse(PIN_DEFAULT).expect("the pin's default project parses"))
+}
+
+/// The pinned KiCad's own `Default` class, as it writes it in a project it creates: the fields pcbc does not compile
+/// keep these values.
+fn kicad_default_class() -> serde_json::Map<String, Value> {
+    pin_default().get("/net_settings/classes/0").and_then(Value::as_object).cloned().expect("the pin's Default class")
+}
 
 /// A length in mm as the project writes it: its exact decimal text (at most six places), never a float's.
 pub fn mm(v: f64) -> Value {
@@ -88,18 +107,9 @@ pub fn compiled(design: &Design, n: &Numbers) -> Vec<Owned> {
     v.into_iter().map(|(pointer, value)| Owned { pointer, value }).collect()
 }
 
-/// `Default` at the fab's floor, and `pcbc:<net>` for each net with a compiled width: its widest link's least width,
-/// with one exact pattern per class, the net's name.
-fn net_classes(design: &Design, n: &Numbers) -> (Value, Value) {
-    let base: serde_json::Map<String, Value> = serde_json::from_str(KICAD_DEFAULT_CLASS).expect("KiCad's class");
-    let mut default = base.clone();
-    if let Some(b) = &design.board {
-        default.insert("clearance".into(), mm(b.fab.limits.clearance_min.value));
-        default.insert("track_width".into(), mm(b.fab.limits.track_min.value));
-        default.insert("via_diameter".into(), mm(b.fab.via.diameter.value));
-        default.insert("via_drill".into(), mm(b.fab.via.drill.value));
-    }
-    let mut widths: std::collections::BTreeMap<&str, i64> = std::collections::BTreeMap::new();
+/// Each net with a compiled width, and its class's track width: its widest link's least width, nm.
+fn class_widths(n: &Numbers) -> BTreeMap<&str, i64> {
+    let mut widths: BTreeMap<&str, i64> = BTreeMap::new();
     for l in &n.links {
         for w in l.widths.values() {
             if let Some(min) = w.min {
@@ -108,6 +118,20 @@ fn net_classes(design: &Design, n: &Numbers) -> (Value, Value) {
             }
         }
     }
+    widths
+}
+
+/// `Default` at the fab's floor, and `pcbc:<net>` for each net with a compiled width: its widest link's least width,
+/// with one exact pattern per class, the net's name.
+fn net_classes(design: &Design, n: &Numbers) -> (Value, Value) {
+    let mut default = kicad_default_class();
+    if let Some(b) = &design.board {
+        default.insert("clearance".into(), mm(b.fab.limits.clearance_min.value));
+        default.insert("track_width".into(), mm(b.fab.limits.track_min.value));
+        default.insert("via_diameter".into(), mm(b.fab.via.diameter.value));
+        default.insert("via_drill".into(), mm(b.fab.via.drill.value));
+    }
+    let widths = class_widths(n);
     let mut classes = vec![Value::Object(default.clone())];
     let mut patterns = Vec::new();
     for (i, (net, w)) in widths.iter().enumerate() {
@@ -189,60 +213,193 @@ fn shown(v: Option<&Value>) -> String {
     }
 }
 
-/// Where a project's value differs from the compiled one: each differing leaf by its path under the key (an object's
-/// keys, an array's indices when both have one length), with both values.
-fn diffs(path: &str, have: Option<&Value>, want: Option<&Value>, out: &mut Vec<String>) {
-    match (have, want) {
-        (Some(Value::Object(h)), Some(Value::Object(w))) => {
-            let keys: std::collections::BTreeSet<&String> = h.keys().chain(w.keys()).collect();
-            for k in keys {
-                diffs(&format!("{path}/{k}"), h.get(k), w.get(k), out);
-            }
-        }
-        (Some(Value::Array(h)), Some(Value::Array(w))) if named(h) && named(w) => {
-            let by = |v: &Vec<Value>| -> BTreeMap<String, Value> {
-                v.iter().map(|x| (x["name"].as_str().unwrap_or_default().to_string(), x.clone())).collect()
-            };
-            let (h, w) = (by(h), by(w));
-            let keys: std::collections::BTreeSet<&String> = h.keys().chain(w.keys()).collect();
-            for k in keys {
-                diffs(&format!("{path}/{k}"), h.get(k), w.get(k), out);
-            }
-        }
-        (Some(Value::Array(h)), Some(Value::Array(w))) if h.len() == w.len() => {
-            for (i, (a, b)) in h.iter().zip(w).enumerate() {
-                diffs(&format!("{path}/{i}"), Some(a), Some(b), out);
-            }
-        }
-        _ if !same_opt(have, want) => out.push(format!("{} is {}, compiled {}", if path.is_empty() { "it" } else { path }, shown(have), shown(want))),
-        _ => {}
+/// One of the owner's own net classes and its clearance: what a compiled clearance rule must not lower.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwnerClass {
+    pub name: String,
+    pub clearance_mm: f64,
+}
+
+/// The owner's classes in a project's text that state a clearance (every class but pcbc's), `Default` at the pin's own
+/// when the project states none; nothing when the text is no project.
+pub fn owner_classes(text: &str) -> Vec<OwnerClass> {
+    let Ok(p) = Project::parse(text) else { return Vec::new() };
+    let classes = p.get("/net_settings/classes").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut out: Vec<OwnerClass> = classes
+        .iter()
+        .filter_map(|c| {
+            let name = c.get("name").and_then(Value::as_str)?;
+            let clearance_mm = c.get("clearance").and_then(Value::as_f64)?;
+            (!name.starts_with(CLASS_PREFIX)).then(|| OwnerClass { name: name.to_string(), clearance_mm })
+        })
+        .collect();
+    if !out.iter().any(|c| c.name == "Default") {
+        let d = kicad_default_class();
+        out.push(OwnerClass { name: "Default".into(), clearance_mm: d["clearance"].as_f64().expect("the pin's Default states a clearance") });
+    }
+    out
+}
+
+/// The prefix of every class pcbc writes into the owner's project.
+pub const CLASS_PREFIX: &str = "pcbc:";
+
+/// One write compile makes into the owner's project: the key (a JSON pointer, an array element by its name in
+/// brackets), its value before (None: absent, KiCad's default) and after (None: removed).
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Write {
+    pub key: String,
+    pub old: Option<Value>,
+    pub new: Option<Value>,
+}
+
+/// A severity's strictness: `ignore` below `warning` below `error`.
+fn strictness(s: &str) -> u8 {
+    match s {
+        "error" => 2,
+        "warning" => 1,
+        _ => 0,
     }
 }
 
-/// Every element an object with a name (net classes): compared by name, not by place.
-fn named(v: &[Value]) -> bool {
-    !v.is_empty() && v.iter().all(|x| x.get("name").is_some_and(Value::is_string))
+/// A net name as a regular expression matches it, its metacharacters escaped.
+fn escaped(net: &str) -> String {
+    net.chars().fold(String::new(), |mut out, c| {
+        if "\\.+*?()[]{}|^$".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+        out
+    })
 }
 
-fn difference(have: Option<&Value>, want: Option<&Value>) -> String {
-    let mut out = Vec::new();
-    diffs("", have, want, &mut out);
-    out.join("; ")
+/// The pattern text of `pcbc:<net>`: KiCad matches a class pattern anchored, as a regular expression and as a
+/// wildcard, so `^<net>$` matches the net alone, and no owner pattern is the bare net name in that form (KiCad keys a
+/// pattern by its text, so writing his own text would re-point his pattern, §34.5). Should an owner pattern be that
+/// text too, the expression is wrapped in a group until it is one no owner pattern uses.
+fn pattern_text(net: &str, owner: &BTreeSet<String>) -> String {
+    let mut body = escaped(net);
+    loop {
+        let text = format!("^{body}$");
+        if !owner.contains(&text) {
+            return text;
+        }
+        body = format!("({body})");
+    }
 }
 
-/// `arbiter.setting_differs`, one per owned key whose project value differs from its compiled one, with both values;
-/// `arbiter.exclusion`, one per DRC or ERC exclusion the project writes.
-pub fn drift(project: &Project, owned: &[Owned], file: &str) -> Vec<Fact> {
+/// The owner's project with pcbc's namespace written (§34.5): its new text, and every write. With no write the text is
+/// the project's own, byte for byte.
+pub fn namespace(text: &str, design: &Design, n: &Numbers) -> Result<(String, Vec<Write>), ProjectError> {
+    let mut p = Project::parse(text)?;
+    let mut writes = Vec::new();
+    let array = |p: &Project, pointer: &str| -> Vec<Value> { p.get(pointer).and_then(Value::as_array).cloned().unwrap_or_default() };
+    let ours = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).is_some_and(|s| s.starts_with(CLASS_PREFIX));
+    // The classes: the owner's as they stand, then pcbc's.
+    const CLASSES: &str = "/net_settings/classes";
+    let classes = array(&p, CLASSES);
+    let (old_ours, owner): (Vec<Value>, Vec<Value>) = classes.into_iter().partition(|c| ours(c, "name"));
+    let least = owner
+        .iter()
+        .filter(|c| c.get("name").and_then(Value::as_str) != Some("Default"))
+        .filter_map(|c| c.get("priority").and_then(Value::as_i64))
+        .fold(0, i64::min);
+    let template = kicad_default_class();
+    let widths = class_widths(n);
+    let new_ours: Vec<Value> = widths
+        .iter()
+        .map(|(net, w)| {
+            let mut c = serde_json::Map::new();
+            for k in ["pcb_color", "schematic_color", "tuning_profile"] {
+                c.insert(k.into(), template[k].clone());
+            }
+            c.insert("name".into(), Value::from(format!("{CLASS_PREFIX}{net}")));
+            c.insert("priority".into(), Value::from(least - 1));
+            c.insert("track_width".into(), mm(*w as f64 / 1e6));
+            Value::Object(c)
+        })
+        .collect();
+    let by_name = |v: &[Value], key: &str| -> BTreeMap<String, Value> { v.iter().map(|x| (x[key].as_str().unwrap_or_default().to_string(), x.clone())).collect() };
+    let (old, new) = (by_name(&old_ours, "name"), by_name(&new_ours, "name"));
+    let mut changed = false;
+    for name in old.keys().chain(new.keys()).collect::<BTreeSet<_>>() {
+        if !same_opt(old.get(name), new.get(name)) {
+            writes.push(Write { key: format!("{CLASSES}[{name}]"), old: old.get(name).cloned(), new: new.get(name).cloned() });
+            changed = true;
+        }
+    }
+    if changed {
+        p.replace(CLASSES, Value::Array(owner.iter().cloned().chain(new_ours.iter().cloned()).collect()))?;
+    }
+    // The patterns: the owner's as they stand, then one per pcbc class.
+    const PATTERNS: &str = "/net_settings/netclass_patterns";
+    let patterns = array(&p, PATTERNS);
+    let (old_ours, owner): (Vec<Value>, Vec<Value>) = patterns.into_iter().partition(|c| ours(c, "netclass"));
+    let owner_texts: BTreeSet<String> = owner.iter().filter_map(|x| x.get("pattern").and_then(Value::as_str)).map(str::to_string).collect();
+    let new_ours: Vec<Value> = widths
+        .keys()
+        .map(|net| serde_json::json!({ "netclass": format!("{CLASS_PREFIX}{net}"), "pattern": pattern_text(net, &owner_texts) }))
+        .collect();
+    let (old, new) = (by_name(&old_ours, "pattern"), by_name(&new_ours, "pattern"));
+    let mut changed = false;
+    for text in old.keys().chain(new.keys()).collect::<BTreeSet<_>>() {
+        if !same_opt(old.get(text), new.get(text)) {
+            writes.push(Write { key: format!("{PATTERNS}[{text}]"), old: old.get(text).cloned(), new: new.get(text).cloned() });
+            changed = true;
+        }
+    }
+    if changed {
+        p.replace(PATTERNS, Value::Array(owner.into_iter().chain(new_ours).collect()))?;
+    }
+    // The fab minimums the project holds laxer than the profile, raised.
+    for o in compiled(design, n).iter().filter(|o| o.pointer.starts_with("/board/design_settings/rules/")) {
+        let Some(want) = &o.value else { continue };
+        let have = p.get(o.pointer).cloned();
+        let held = have.clone().or_else(|| pin_default().get(o.pointer).cloned());
+        let laxer = match (held.as_ref().and_then(Value::as_f64), want.as_f64()) {
+            (Some(h), Some(w)) => !same(&mm(h), &mm(w)) && h < w,
+            _ => true,
+        };
+        if laxer {
+            p.replace(o.pointer, want.clone())?;
+            writes.push(Write { key: o.pointer.to_string(), old: have, new: Some(want.clone()) });
+        }
+    }
+    // The DRC severities the project holds laxer than the policy, raised.
+    for c in severities::DRC {
+        let pointer = format!("/board/design_settings/rule_severities/{}", c.key);
+        let have = p.get(&pointer).cloned();
+        let held = have.as_ref().or_else(|| pin_default().get(&pointer)).and_then(Value::as_str).unwrap_or("ignore").to_string();
+        if strictness(&held) < strictness(c.severity) {
+            p.replace(&pointer, Value::from(c.severity))?;
+            writes.push(Write { key: pointer, old: have, new: Some(Value::from(c.severity)) });
+        }
+    }
+    let text = if writes.is_empty() { text.to_string() } else { p.text() };
+    Ok((text, writes))
+}
+
+/// The value written, as a fact shows it.
+fn shown_write(v: &Option<Value>) -> String {
+    shown(v.as_ref())
+}
+
+/// `arbiter.setting_differs`, one per write compile would make into the project's namespace (§34.5), with both
+/// values; `arbiter.exclusion`, one per DRC or ERC exclusion the project writes.
+pub fn drift(project: &Project, text: &str, design: &Design, n: &Numbers, file: &str) -> Vec<Fact> {
     let mut out = Vec::new();
-    for o in owned {
-        let have = project.get(o.pointer);
-        if !same_opt(have, o.value.as_ref()) {
+    if let Ok((_, writes)) = namespace(text, design, n) {
+        for w in writes {
             out.push(
                 Fact::warning(
                     "arbiter.setting_differs",
-                    format!("{file} {}: {} (the arbiter's copy replaces it whole)", o.pointer, difference(have, o.value.as_ref())),
+                    format!(
+                        "{file} {} is {}, and pcbc compiles {} (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+                        w.key,
+                        shown_write(&w.old),
+                        shown_write(&w.new)
+                    ),
                 )
-                .items([o.pointer.to_string()]),
+                .items([w.key.clone()]),
             );
         }
     }
@@ -269,17 +426,11 @@ pub fn drift(project: &Project, owned: &[Owned], file: &str) -> Vec<Fact> {
 mod tests {
     use super::*;
 
-    fn root() -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-    }
-
-    /// The `Default` class pcbc starts from is the pinned KiCad's own.
+    /// The pin's own `Default` class is the first of its default project's classes, and pcbc's run copy starts from it.
     #[test]
     fn the_default_class_is_kicads() {
-        let p = Project::parse(&std::fs::read_to_string(root().join("tests/fixtures/kicad-default.kicad_pro")).unwrap()).unwrap();
-        let theirs = &p.get("/net_settings/classes").unwrap()[0];
-        let ours: Value = serde_json::from_str(KICAD_DEFAULT_CLASS).unwrap();
-        assert!(same(theirs, &ours), "{theirs}");
+        assert_eq!(kicad_default_class()["name"], "Default");
+        assert_eq!(kicad_default_class()["priority"], 2147483647);
     }
 
     #[test]

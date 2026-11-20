@@ -67,20 +67,32 @@ pub fn dru_text(header: &str, rules: &[Rule]) -> String {
         for l in r.source.lines() {
             out.push_str(&format!("# {l}\n"));
         }
-        out.push_str(&format!("(rule \"{}\"", r.name));
-        if let Some(sev) = &r.severity {
-            out.push_str(&format!("\n\t(severity {sev})"));
-        }
-        out.push_str(&format!("\n\t(constraint {})", r.constraint));
-        if let Some(l) = &r.layer {
-            let l = if l == "outer" || l == "inner" { l.clone() } else { format!("\"{l}\"") };
-            out.push_str(&format!("\n\t(layer {l})"));
-        }
-        if !r.condition.is_empty() {
-            out.push_str(&format!("\n\t(condition \"{}\")", r.condition.replace('"', "\\\"")));
-        }
-        out.push_str(")\n");
+        out.push_str(&rule_text(r));
     }
+    out
+}
+
+/// A string as the rules file quotes it: a double quote escaped (a backslash stays as written, so a condition's `\'`
+/// reaches KiCad's expression parser).
+fn quoted(s: &str) -> String {
+    format!("\"{}\"", s.replace('"', "\\\""))
+}
+
+/// One rule's text, ending in a newline: its name, severity, constraint, layer and condition.
+pub fn rule_text(r: &Rule) -> String {
+    let mut out = format!("(rule {}", quoted(&r.name));
+    if let Some(sev) = &r.severity {
+        out.push_str(&format!("\n\t(severity {sev})"));
+    }
+    out.push_str(&format!("\n\t(constraint {})", r.constraint));
+    if let Some(l) = &r.layer {
+        let l = if l == "outer" || l == "inner" { l.clone() } else { format!("\"{l}\"") };
+        out.push_str(&format!("\n\t(layer {l})"));
+    }
+    if !r.condition.is_empty() {
+        out.push_str(&format!("\n\t(condition {})", quoted(&r.condition)));
+    }
+    out.push_str(")\n");
     out
 }
 

@@ -3,6 +3,9 @@
 //! run that stops partway never leaves a mix of two results. All of it happens under an exclusive `flock` on
 //! `.pcbc/<stage>/lock`, so two runs of one stage on one directory never interleave. A run whose facts hold no error
 //! can also be kept as `.pcbc/<stage>/ok/`, so the last good result survives a failed one.
+//!
+//! `.pcbc/` hides itself from git (§34.2): whoever makes it writes `.pcbc/.gitignore` holding `*`, so pcbc's records
+//! and caches never show in the owner's `git status`, with no edit to his own `.gitignore` (`own_dir`).
 
 use pcbc_model::Fact;
 use std::fs::File;
@@ -40,6 +43,18 @@ impl Drop for Lock {
     }
 }
 
+/// The directory pcbc keeps in a project, `<dir>/.pcbc/`, made when absent, with `.gitignore` holding `*` so git
+/// ignores everything in it, that file included.
+pub fn own_dir(dir: &Path) -> std::io::Result<PathBuf> {
+    let own = dir.join(".pcbc");
+    std::fs::create_dir_all(&own)?;
+    let ignore = own.join(".gitignore");
+    if !ignore.exists() {
+        std::fs::write(&ignore, "*\n")?;
+    }
+    Ok(own)
+}
+
 fn parent_of(p: &Path) -> Result<(), Box<Fact>> {
     match p.parent() {
         Some(d) => std::fs::create_dir_all(d).map_err(|e| io("creating", d, e)),
@@ -50,7 +65,7 @@ fn parent_of(p: &Path) -> Result<(), Box<Fact>> {
 /// Replace `dir`'s files `files` (name relative to `dir`, bytes) whole, for `stage`, under the stage's lock. The paths
 /// written, in the order given.
 pub fn replace_whole(dir: &Path, stage: &str, files: &[(&str, &[u8])]) -> Result<Vec<PathBuf>, Box<Fact>> {
-    let own = dir.join(".pcbc").join(stage);
+    let own = own_dir(dir).map_err(|e| io("creating", &dir.join(".pcbc"), e))?.join(stage);
     let lock = own.join("lock");
     let _held = Lock::take(&lock).map_err(|e| io("locking", &lock, e))?;
     let staging = own.join("staging");
@@ -87,7 +102,7 @@ pub fn replace_whole(dir: &Path, stage: &str, files: &[(&str, &[u8])]) -> Result
 
 /// Keep a copy of `files` as the last result with no error, in `.pcbc/<stage>/ok/`.
 pub fn keep_ok(dir: &Path, stage: &str, files: &[(&str, &[u8])]) -> Result<(), Box<Fact>> {
-    let own = dir.join(".pcbc").join(stage);
+    let own = own_dir(dir).map_err(|e| io("creating", &dir.join(".pcbc"), e))?.join(stage);
     let lock = own.join("lock");
     let _held = Lock::take(&lock).map_err(|e| io("locking", &lock, e))?;
     let ok = own.join("ok");
@@ -122,6 +137,7 @@ mod tests {
         // A record in a directory of its own (verify's `.pcbc/verify/full.json`).
         replace_whole(dir, "verify", &[(".pcbc/verify/full.json", b"{}")]).unwrap();
         assert_eq!(std::fs::read(dir.join(".pcbc/verify/full.json")).unwrap(), b"{}");
+        assert_eq!(std::fs::read_to_string(dir.join(".pcbc/.gitignore")).unwrap(), "*\n");
     }
 
     /// A second writer waits for the first: under the lock the two runs' files are never a mix.

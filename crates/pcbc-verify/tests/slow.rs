@@ -475,13 +475,13 @@ fn the_parity_probes_are_kicads_answers_today() {
     let dir = root().join("tests/fixtures/parity");
     let cases: BTreeMap<String, serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(dir.join("cases.json")).unwrap()).unwrap();
     for (name, c) in cases {
-        let dir = root().join(c["project"].as_str().unwrap());
-        let board = std::fs::read_dir(&dir)
+        let project = root().join(c["project"].as_str().unwrap());
+        let board = std::fs::read_dir(&project)
             .unwrap()
             .filter_map(|e| e.unwrap().file_name().to_str()?.strip_suffix(".kicad_pro").map(str::to_string))
             .next()
             .unwrap();
-        let ws = common::copy_of(&dir, &board);
+        let ws = common::copy_of(&project, &board);
         let pcb = format!("{board}.kicad_pcb");
         let original = ws.read(&pcb).unwrap();
         let (start, end) = (c["start"].as_u64().unwrap() as usize, c["end"].as_u64().unwrap() as usize);

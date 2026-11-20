@@ -175,7 +175,7 @@ pub fn symbol_def(main: &Sexp) -> Result<SymbolDef, SymbolError> {
 
 /// What each unit of a `(symbol …)` draws: every pin it draws (the shared unit 0's on each), a number drawn twice
 /// included, and the box of its graphics, body style 1. A symbol that `extends` another draws nothing here: its drawing is in the symbol it extends.
-pub fn symbol_units(main: &Sexp) -> Vec<SymbolUnit> {
+fn symbol_units(main: &Sexp) -> Vec<SymbolUnit> {
     let name = main.arg(0).unwrap_or_default();
     // Sub-symbols NAME_<unit>_<style>: unit 0 is drawn on every unit, style 0 in both body styles; style 2 (De Morgan)
     // is not drawn.
@@ -217,7 +217,7 @@ pub fn symbol_units(main: &Sexp) -> Vec<SymbolUnit> {
 }
 
 /// `(power)` names a global net, `(power local)` one of its sheet instance; None for any other symbol.
-pub fn power_scope(main: &Sexp) -> Option<PowerScope> {
+fn power_scope(main: &Sexp) -> Option<PowerScope> {
     main.child("power").map(|p| if p.arg(0) == Some("local") { PowerScope::Local } else { PowerScope::Global })
 }
 

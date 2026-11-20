@@ -207,20 +207,14 @@ impl Sexp {
 
 /// Parse one top-level expression (a KiCad file is one list).
 pub fn parse(text: &str) -> Result<Sexp, SexpError> {
-    parse_lined(text).map(|(s, _)| s)
-}
-
-/// `parse`, and the 1-based line each list item of the top-level list starts on, in the order the list holds them:
-/// for a reader that needs the place of a file's top-level objects and not of every list (`spans`).
-pub fn parse_lined(text: &str) -> Result<(Sexp, Vec<u32>), SexpError> {
-    let mut p = Parser { text, bytes: text.as_bytes(), i: 0, line: 1, item_lines: Vec::new() };
+    let mut p = Parser { text, bytes: text.as_bytes(), i: 0, line: 1 };
     p.skip_ws();
     let out = p.expr()?;
     p.skip_ws();
     if p.i < p.bytes.len() {
         return Err(p.err("text after the closing parenthesis"));
     }
-    Ok((out, p.item_lines))
+    Ok(out)
 }
 
 /// A scan over the text's bytes. It stops only at ASCII delimiters, so every slice it takes is on a character
@@ -230,7 +224,6 @@ struct Parser<'a> {
     bytes: &'a [u8],
     i: usize,
     line: u32,
-    item_lines: Vec<u32>,
 }
 
 impl Parser<'_> {
@@ -277,9 +270,6 @@ impl Parser<'_> {
                 }
                 Some(b'(') => {
                     self.i += 1;
-                    if open.len() == 1 {
-                        self.item_lines.push(self.line);
-                    }
                     if open.len() >= MAX_DEPTH {
                         return Err(self.err(&format!("lists nested deeper than {MAX_DEPTH}")));
                     }
@@ -433,15 +423,6 @@ const MAX_DEPTH: usize = 1_000;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn item_lines_are_the_lines_of_the_top_level_lists() {
-        // A string holding a parenthesis, an escaped quote and a line break, then a nested list.
-        let text = "(kicad_sch (version 1)\n  (a \"(no \\\" list\n\")\n  (b (c)))\n";
-        let (tree, lines) = parse_lined(text).unwrap();
-        assert_eq!(tree.items().iter().filter(|c| matches!(c, Sexp::List(_))).count(), 3);
-        assert_eq!(lines, [1, 2, 4]);
-    }
 
     /// White space is `char::is_whitespace`, a no-break space too; any other character is part of an atom; a line
     /// break inside a string or an escape counts for an error's line.

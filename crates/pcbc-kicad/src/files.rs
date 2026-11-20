@@ -3,7 +3,7 @@
 //! the one filesystem walk that fills them; everything here is pure text.
 //!
 //! The board is optional: `spec`, `check` and `compile` read a project before its layout exists (the gate's given
-//! circuits, a skill's project), while `verify`, `place` and `fab` need one (`KicadProject::board`).
+//! circuits, a skill's project), while `verify` and `compile --write-rules` need one (`KicadProject::board`).
 
 use crate::sexp::Sexp;
 use pcbc_model::{Fact, ReadLog};
@@ -80,11 +80,6 @@ pub fn sheet_file_of(sheet: &Sexp) -> Option<&str> {
     sheet_property(sheet, ["Sheetfile", "Sheet file"])
 }
 
-/// The name a `(sheet …)` gives its instance: `Sheetname`, KiCad 6's `Sheet name`.
-pub fn sheet_name_of(sheet: &Sexp) -> Option<&str> {
-    sheet_property(sheet, ["Sheetname", "Sheet name"])
-}
-
 fn sheet_property<'a>(sheet: &'a Sexp, names: [&str; 2]) -> Option<&'a str> {
     sheet.children("property").find(|p| p.arg(0).is_some_and(|n| names.contains(&n))).and_then(|p| p.arg(1))
 }
@@ -128,7 +123,7 @@ mod tests {
         let v7 = crate::parse(r#"(sheet (property "Sheetname" "A") (property "Sheetfile" "a.kicad_sch"))"#).unwrap();
         let v6 = crate::parse(r#"(sheet (property "Sheet name" "A") (property "Sheet file" "a.kicad_sch"))"#).unwrap();
         for s in [&v7, &v6] {
-            assert_eq!((sheet_name_of(s), sheet_file_of(s)), (Some("A"), Some("a.kicad_sch")));
+            assert_eq!(sheet_file_of(s), Some("a.kicad_sch"));
         }
     }
 

@@ -927,6 +927,14 @@
 		(pin "2"
 			(uuid "38abf043-7182-4a60-8813-38b97e8a280a")
 		)
+		(instances
+			(project "blinky"
+				(path "/a3b7c3c8-f3f5-453f-8761-025635f021c2"
+					(reference "R1")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -995,6 +1003,14 @@
 		)
 		(pin "1"
 			(uuid "3bf433f6-697a-4f46-82b4-b2fa930e1c2e")
+		)
+		(instances
+			(project "blinky"
+				(path "/a3b7c3c8-f3f5-453f-8761-025635f021c2"
+					(reference "#PWR02")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -1101,6 +1117,14 @@
 		(pin "2"
 			(uuid "f9e29fef-8f25-47ec-8dd7-1d27dc55e76f")
 		)
+		(instances
+			(project "blinky"
+				(path "/a3b7c3c8-f3f5-453f-8761-025635f021c2"
+					(reference "D1")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:PWR_FLAG")
@@ -1169,6 +1193,14 @@
 		)
 		(pin "1"
 			(uuid "6585155e-73f1-4cea-8b88-63b8ef971f6e")
+		)
+		(instances
+			(project "blinky"
+				(path "/a3b7c3c8-f3f5-453f-8761-025635f021c2"
+					(reference "#FLG02")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -1239,6 +1271,14 @@
 		(pin "1"
 			(uuid "c76fe77b-f7ed-4ef3-8254-c9809aee083c")
 		)
+		(instances
+			(project "blinky"
+				(path "/a3b7c3c8-f3f5-453f-8761-025635f021c2"
+					(reference "#FLG01")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -1307,6 +1347,14 @@
 		)
 		(pin "1"
 			(uuid "2fa19d85-911b-48ab-8635-ea868f277a67")
+		)
+		(instances
+			(project "blinky"
+				(path "/a3b7c3c8-f3f5-453f-8761-025635f021c2"
+					(reference "#PWR01")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(sheet_instances

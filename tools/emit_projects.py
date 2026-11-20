@@ -9,8 +9,8 @@ Each board.star is drawn and placed in a copy under --work (nothing is written b
 with KiCad judging (the stages' netlist, ERC and parity checks); a stage that ends with an error stops the run. The
 projects are then assembled under the stem their sheet is named for:
 
-- `<b>.kicad_sch` is the stage's `schematic.kicad_sch`, `<b>.kicad_sym` its `pcbc.kicad_sym`; `<b>.pretty/` holds
-  the footprints of the sheet stage's `pcbc.pretty/` and of the place stage's (the board's, its fiducials' among them),
+- `<b>.kicad_sch` is the stage's `schematic.kicad_sch`, its symbols' instances under the project `<b>`;
+  `<b>.kicad_sym` its `pcbc.kicad_sym`; `<b>.pretty/` holds the footprints of the sheet stage's `pcbc.pretty/` and of the place stage's (the board's, its fiducials' among them),
   one file per name; the tables keep the nickname `pcbc` the sheet and the board name, on `${KIPRJMOD}`;
 - `<b>.kicad_pcb` is the placed `layout.kicad_pcb`, its footprints' `sheetfile` the project's sheet; `<b>.kicad_pro`
   is the placed `layout.kicad_pro` (the sheet's own project file for a given circuit), named for its stem;
@@ -71,7 +71,11 @@ def assemble(sheet_dir, dest, stem, placed_dir=None):
         if os.path.isfile(old):
             os.remove(old)
     shutil.rmtree(os.path.join(dest, f"{stem}.pretty"), ignore_errors=True)
-    write(os.path.join(dest, f"{stem}.kicad_sch"), read(os.path.join(sheet_dir, "schematic.kicad_sch")))
+    sheet = read(os.path.join(sheet_dir, "schematic.kicad_sch"))
+    instance = '\t\t\t(project "schematic"\n'
+    if sheet.count("\t(symbol\n") != sheet.count(instance):
+        sys.exit(f"{sheet_dir}: a symbol of the sheet has no instance under the stage's project")
+    write(os.path.join(dest, f"{stem}.kicad_sch"), sheet.replace(instance, f'\t\t\t(project "{stem}"\n'))
     write(os.path.join(dest, f"{stem}.kicad_sym"), read(os.path.join(sheet_dir, "pcbc.kicad_sym")))
     footprints = {}
     for lib in [sheet_dir] + ([placed_dir] if placed_dir else []):

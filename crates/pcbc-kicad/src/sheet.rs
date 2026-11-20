@@ -77,8 +77,11 @@ fn effects(out: &mut Vec<String>, ind: &str, size: f64, justify: &[String]) {
     out.push(format!("{ind})"));
 }
 
-/// One primitive, in the layout KiCad 10 saves it with.
-pub fn write_prim(p: &Prim) -> String {
+/// One primitive of the sheet `header` heads, in the layout KiCad 10 saves it with. A symbol carries its instance:
+/// its Reference and unit on the sheet's root path, under the header's project. Without it KiCad names an open pin's
+/// net by the symbol's uuid when it builds its own netlist of the sheet (its DRC parity), and by the Reference in its
+/// export, so every open pin's pad is a parity conflict (§32.12).
+pub fn write_prim(p: &Prim, header: &SheetHeader) -> String {
     let mut l: Vec<String> = Vec::new();
     match p {
         Prim::Rect(r) => {
@@ -176,6 +179,15 @@ pub fn write_prim(p: &Prim) -> String {
                 l.push(format!("\t\t\t(uuid {})", quote(u)));
                 l.push("\t\t)".into());
             }
+            let reference = s.fields.iter().find(|f| f.name == "Reference").map_or("", |f| f.value.as_str());
+            l.push("\t\t(instances".into());
+            l.push(format!("\t\t\t(project {}", quote(&header.project)));
+            l.push(format!("\t\t\t\t(path {}", quote(&format!("/{}", header.uuid))));
+            l.push(format!("\t\t\t\t\t(reference {})", quote(reference)));
+            l.push(format!("\t\t\t\t\t(unit {})", s.unit));
+            l.push("\t\t\t\t)".into());
+            l.push("\t\t\t)".into());
+            l.push("\t\t)".into());
             l.push("\t)".into());
         }
     }
@@ -209,7 +221,7 @@ pub fn sheet_text(header: &SheetHeader, libs: &[String], prims: &[Prim]) -> Stri
     }
     out.push_str("\t)\n");
     for p in sorted(prims) {
-        out.push_str(&write_prim(p));
+        out.push_str(&write_prim(p, header));
     }
     out.push_str("\t(sheet_instances\n\t\t(path \"/\"\n\t\t\t(page \"1\")\n\t\t)\n\t)\n\t(embedded_fonts no)\n)\n");
     out
@@ -297,7 +309,9 @@ fn at3(node: &Sexp, where_: &str) -> Result<((f64, f64), f64), Unmapped> {
     Ok((xy(node, where_)?, angle))
 }
 
-fn prim(node: &Sexp) -> Result<Prim, Unmapped> {
+/// One top-level primitive of the sheet `header` heads (its uuid read): a symbol's instance must be the one the
+/// writer writes, on the sheet's root path, and the first sets the header's project.
+fn prim(node: &Sexp, header: &mut SheetHeader) -> Result<Prim, Unmapped> {
     let h = node.head().unwrap_or("");
     let w = format!("({h})");
     let w = w.as_str();
@@ -355,7 +369,7 @@ fn prim(node: &Sexp) -> Result<Prim, Unmapped> {
             let (size, justify) = effects_of(one(&k, "effects", w)?, w)?;
             let label = SheetLabel { text: word(node, 1, w)?.to_string(), at, angle, size, justify, uuid: uuid(&k)? };
             // Its one field is the one the writer writes, exactly.
-            let written = parse(&write_prim(&Prim::Label(label.clone())))
+            let written = parse(&write_prim(&Prim::Label(label.clone()), header))
                 .map_err(|e| Unmapped(format!("{w}: the written label does not parse: {e}")))?;
             if written != *node {
                 return Err(Unmapped(format!("{w}: a field or token pcbc does not write")));
@@ -380,6 +394,7 @@ fn prim(node: &Sexp) -> Result<Prim, Unmapped> {
                     "uuid",
                     "property",
                     "pin",
+                    "instances",
                 ],
             )?;
             for (head, want) in [("body_style", "1"), ("exclude_from_sim", "no"), ("dnp", "no")] {
@@ -428,7 +443,7 @@ fn prim(node: &Sexp) -> Result<Prim, Unmapped> {
                 Some(m) => word(m, 1, w)?.to_string(),
                 None => String::new(),
             };
-            Prim::Symbol(SheetSymbol {
+            let symbol = Prim::Symbol(SheetSymbol {
                 lib_id: word(one(&k, "lib_id", w)?, 1, w)?.to_string(),
                 at,
                 angle,
@@ -439,7 +454,20 @@ fn prim(node: &Sexp) -> Result<Prim, Unmapped> {
                 uuid: uuid(&k)?,
                 fields,
                 pins,
-            })
+            });
+            let instances = one(&k, "instances", w)?;
+            let project = word(one(&kids(instances, w, &["project"])?, "project", w)?, 1, w)?;
+            if header.project.is_empty() {
+                header.project = project.to_string();
+            }
+            let written = parse(&write_prim(&symbol, header))
+                .map_err(|e| Unmapped(format!("{w}: the written symbol does not parse: {e}")))?;
+            if written.child("instances") != Some(instances) {
+                return Err(Unmapped(format!(
+                    "{w}: its instances are not one on the sheet's root path under the sheet's project, with its Reference and unit"
+                )));
+            }
+            symbol
         }
         other => return Err(Unmapped(format!("({other} …) at the sheet's top level is no primitive pcbc carries"))),
     })
@@ -451,8 +479,13 @@ pub fn decompile(text: &str) -> Result<(SheetHeader, Vec<String>, Vec<Prim>), Un
     if tree.head() != Some("kicad_sch") {
         return Err(Unmapped("not a kicad_sch".into()));
     }
-    let mut header =
-        SheetHeader { version: String::new(), uuid: String::new(), paper: String::new(), title: String::new() };
+    let mut header = SheetHeader {
+        version: String::new(),
+        uuid: String::new(),
+        paper: String::new(),
+        title: String::new(),
+        project: String::new(),
+    };
     let mut libs = Vec::new();
     let mut prims = Vec::new();
     for node in tree.items().iter().skip(1) {
@@ -469,7 +502,7 @@ pub fn decompile(text: &str) -> Result<(SheetHeader, Vec<String>, Vec<Prim>), Un
                 libs = node.children("symbol").map(|s| s.pretty(0)).collect();
             }
             Some("generator" | "generator_version" | "sheet_instances" | "embedded_fonts") => {}
-            Some(_) => prims.push(prim(node)?),
+            Some(_) => prims.push(prim(node, &mut header)?),
             None => return Err(Unmapped("an atom at the sheet's top level".into())),
         }
     }
@@ -741,8 +774,7 @@ mod tests {
 
     #[test]
     fn a_sheet_decompiles_to_the_primitives_it_was_written_from() {
-        let header =
-            SheetHeader { version: "20260306".into(), uuid: "u".into(), paper: "A4".into(), title: "t".into() };
+        let header = header();
         let prims = sample();
         let text = sheet_text(&header, &[], &prims);
         let (h, libs, back) = decompile(&text).unwrap();
@@ -751,6 +783,27 @@ mod tests {
         let want: Vec<Prim> = sorted(&prims).into_iter().cloned().collect();
         assert_eq!(back, want);
         assert_eq!(sheet_text(&h, &libs, &back), text);
+    }
+
+    fn header() -> SheetHeader {
+        SheetHeader { version: "20260306".into(), uuid: "u".into(), paper: "A4".into(), title: "t".into(), project: "p".into() }
+    }
+
+    /// Each symbol is written with its instance as KiCad saves one (the corpus's kicad-r1 sheets, KiCad's own save):
+    /// its Reference and unit on the root path `/<sheet uuid>` under the project. A symbol without it, or with one on
+    /// another path, does not read back.
+    #[test]
+    fn a_symbol_carries_its_instance_on_the_sheets_root_path() {
+        let text = sheet_text(&header(), &[], &sample());
+        assert!(
+            text.contains("\t\t(instances\n\t\t\t(project \"p\"\n\t\t\t\t(path \"/u\"\n\t\t\t\t\t(reference \"R1\")\n\t\t\t\t\t(unit 1)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t)\n"),
+            "{text}"
+        );
+        let block = text.find("\t\t(instances").unwrap();
+        let end = block + text[block..].find("\n\t)\n").unwrap();
+        assert!(decompile(&format!("{}{}", &text[..block - 1], &text[end..])).is_err(), "a symbol without its instance");
+        assert!(decompile(&text.replace("(path \"/u\"", "(path \"/other\"")).is_err(), "an instance off the root path");
+        assert!(decompile(&text.replace("(reference \"R1\")", "(reference \"R2\")")).is_err(), "another Reference");
     }
 
     #[test]

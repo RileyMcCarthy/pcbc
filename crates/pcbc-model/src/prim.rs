@@ -131,13 +131,16 @@ impl Prim {
     }
 }
 
-/// The sheet's header: the format version KiCad reads, the sheet's uuid, the paper and the title.
+/// The sheet's header: the format version KiCad reads, the sheet's uuid, the paper, the title, and the project its
+/// symbols' instances name (KiCad matches an instance by its path, the sheet's uuid; the project is the file's own
+/// record of whose sheet it is).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SheetHeader {
     pub version: String,
     pub uuid: String,
     pub paper: String,
     pub title: String,
+    pub project: String,
 }
 
 /// KiCad 10's schematic format version (`kicad-cli sch upgrade`, 10.0.6, writes it).

@@ -148,6 +148,22 @@ fn the_emitted_projects_carry_every_footprint_they_name() {
     }
 }
 
+/// Each emitted sheet carries every symbol's instance, on its root path under the project it is named for: without them
+/// the pinned KiCad's DRC parity names an open pin's net by the symbol's uuid where its export names it by the
+/// Reference, so every open pin's pad is a parity conflict (§32.12). `decompile` reads a symbol only with the instance
+/// the writer writes.
+#[test]
+fn the_emitted_sheets_carry_each_symbols_instance() {
+    for (dir, _star, stem) in emitted_projects() {
+        let text = std::fs::read_to_string(dir.join(format!("{stem}.kicad_sch"))).unwrap();
+        let (header, _, prims) = pcbc_kicad::sheet::decompile(&text).unwrap_or_else(|e| panic!("{}: {}", dir.display(), e.0));
+        let symbols = prims.iter().filter(|p| matches!(p, pcbc_model::prim::Prim::Symbol(_))).count();
+        assert!(symbols > 0, "{}", dir.display());
+        assert_eq!(header.project, stem, "{}", dir.display());
+        assert_eq!(text.matches("\t\t(instances\n").count(), symbols, "{}", dir.display());
+    }
+}
+
 /// pcbc writes its project files in the format KiCad 10.0.6 saves: the sheet stage's and the placer's carry the
 /// `meta.version` of a project KiCad saved (the h2h corpus's buck kicad-r1).
 #[test]

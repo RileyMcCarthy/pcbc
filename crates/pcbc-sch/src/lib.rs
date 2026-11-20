@@ -71,6 +71,8 @@ pub const FP_LIB_TABLE: &str =
     "(fp_lib_table\n\t(version 7)\n\t(lib (name \"pcbc\") (type \"KiCad\") (uri \"${KIPRJMOD}/pcbc.pretty\") (options \"\") (descr \"\"))\n)\n";
 
 pub const LIBRARY_FILE: &str = "pcbc.kicad_sym";
+/// The project the sheet is written for (`schematic.kicad_pro`): its symbols' instances name it.
+pub const PROJECT: &str = "schematic";
 
 /// The name KiCad's netlist gives each net the sheet draws: a power symbol's Value (`GND`) or a global label's text
 /// (`SW`), with no sheet path, a power symbol winning where a net carries both. The board names its pads' nets the
@@ -156,6 +158,7 @@ pub fn draw(inp: &Inputs<'_>) -> Output {
         uuid: emit::uid(inp.title, "sheet"),
         paper: packed.paper.word().into(),
         title: inp.title.into(),
+        project: PROJECT.into(),
     };
     let gen = emit::gen_text(inp.title, &readability.line(), &sheet);
     // The sheet is written from gen's primitive lines, read back: one writer, and gen is what was drawn.
@@ -185,7 +188,7 @@ pub fn draw(inp: &Inputs<'_>) -> Output {
         net::LIB_NICK
     );
     let project = format!(
-        "{{\n  \"meta\": {{\n    \"filename\": \"schematic.kicad_pro\",\n    \"version\": {}\n  }}\n}}\n",
+        "{{\n  \"meta\": {{\n    \"filename\": \"{PROJECT}.kicad_pro\",\n    \"version\": {}\n  }}\n}}\n",
         pcbc_kicad::project::PROJECT_VERSION
     );
     readability_facts(&readability, &board, &mut facts);

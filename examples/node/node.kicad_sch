@@ -5758,6 +5758,14 @@
 		(pin "1"
 			(uuid "78f126e4-2d8d-4815-81e9-885cfd8c6054")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#FLG03")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:R")
@@ -5863,6 +5871,14 @@
 		(pin "2"
 			(uuid "bed78eb0-660c-441f-8af5-9c70258ad399")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "R_TDIV")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -5931,6 +5947,14 @@
 		)
 		(pin "1"
 			(uuid "ce849913-6608-4f91-854f-589a648e0493")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR67")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -6001,6 +6025,14 @@
 		(pin "1"
 			(uuid "91b8c215-835e-4e30-8447-b1116e742710")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR16")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -6069,6 +6101,14 @@
 		)
 		(pin "1"
 			(uuid "2d718d31-beb4-40c6-875a-c1030ec065e8")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR29")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -6183,6 +6223,14 @@
 		(pin "5"
 			(uuid "12df5e9b-7fe1-4f65-8538-f2cc21c4f492")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "U2")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -6252,6 +6300,14 @@
 		(pin "1"
 			(uuid "fa24633d-3127-4894-82b7-c645efc91b4f")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR01")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -6320,6 +6376,14 @@
 		)
 		(pin "1"
 			(uuid "7ffeb672-097f-4535-88da-432e06c80d92")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR15")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -6426,6 +6490,14 @@
 		(pin "2"
 			(uuid "ef9412bc-a5a9-4fa7-8155-94c42be58819")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "C_EN")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -6495,6 +6567,14 @@
 		(pin "1"
 			(uuid "e41f9345-36d3-4aab-8c1e-48e5dda35702")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR26")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -6563,6 +6643,14 @@
 		)
 		(pin "1"
 			(uuid "2c528ea3-4ac7-4d10-8e8b-7d536e04a6e6")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR69")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -6669,6 +6757,14 @@
 		(pin "2"
 			(uuid "5f0d1434-60b4-4456-88d7-3a151f4d8da4")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "C_MCU_HF")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -6738,6 +6834,14 @@
 		(pin "1"
 			(uuid "f2c57a56-c68a-413f-8cf4-1a404393a694")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR38")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -6806,6 +6910,14 @@
 		)
 		(pin "1"
 			(uuid "49885cc3-20f0-4bf2-84fb-33c88ca8cf5c")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR63")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -6929,6 +7041,14 @@
 		(pin "8"
 			(uuid "91491b63-57ed-4980-854a-9f33fd379e9c")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "U4")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -6997,6 +7117,14 @@
 		)
 		(pin "1"
 			(uuid "805a6fd5-cd6d-4ca9-87a5-0f79786e90cd")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR14")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -7067,6 +7195,14 @@
 		(pin "1"
 			(uuid "66b4848a-74e0-40a3-89dc-24774c484f61")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR35")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -7136,6 +7272,14 @@
 		(pin "1"
 			(uuid "eade1d6f-b505-4d9e-8249-71a4c5ffbe0f")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR54")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:PWR_FLAG")
@@ -7204,6 +7348,14 @@
 		)
 		(pin "1"
 			(uuid "d83ac9c8-444c-46b5-8685-a1a712a6658a")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#FLG02")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -7311,6 +7463,14 @@
 		(pin "2"
 			(uuid "8a552557-5885-4802-809e-2cc26b340527")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "R_CC1")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:R")
@@ -7417,6 +7577,14 @@
 		(pin "2"
 			(uuid "64f85521-dfb9-4ef4-8969-a59926720ffb")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "R_G")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -7486,6 +7654,14 @@
 		(pin "1"
 			(uuid "3065186c-faa2-4f99-8782-2260886b2e99")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR20")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -7554,6 +7730,14 @@
 		)
 		(pin "1"
 			(uuid "370fb61e-195d-4ddd-84e8-a00e6c00386e")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR19")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -7661,6 +7845,14 @@
 		(pin "2"
 			(uuid "458adc6f-d0a8-4e37-8bd9-f1d66e884f6b")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "R_SCL")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:R")
@@ -7767,6 +7959,14 @@
 		(pin "2"
 			(uuid "8c3818a9-ce0f-46f4-823a-a6ed3f8c5809")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "R_SDA")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -7835,6 +8035,14 @@
 		)
 		(pin "1"
 			(uuid "66c2d773-4179-4c14-800e-af902071f44d")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR09")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -7905,6 +8113,14 @@
 		(pin "1"
 			(uuid "8d389b31-5d4d-41fb-813d-94b63d5509d6")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR50")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -7973,6 +8189,14 @@
 		)
 		(pin "1"
 			(uuid "4cbdd6ed-55da-464f-8335-92f8f5c9dd99")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR44")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -8043,6 +8267,14 @@
 		(pin "1"
 			(uuid "ea8ddd24-d022-49ab-8cd7-e408600eff05")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR57")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -8111,6 +8343,14 @@
 		)
 		(pin "1"
 			(uuid "c3ec1b43-069f-4655-8e8e-be249041e2e1")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR10")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -8217,6 +8457,14 @@
 		)
 		(pin "2"
 			(uuid "29d87af4-c04c-4820-84c3-bb2a49ca71f6")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "C_3V3_HF")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -8364,6 +8612,14 @@
 		(pin "B8"
 			(uuid "ded0b836-055e-409c-815d-8a9732aba11c")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "J1")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -8432,6 +8688,14 @@
 		)
 		(pin "1"
 			(uuid "7e2332c5-764b-4150-8596-a0d7e8a09017")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR61")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -8502,6 +8766,14 @@
 		(pin "1"
 			(uuid "5607f8ad-8bcc-4fc9-876e-1198d3611590")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR56")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -8570,6 +8842,14 @@
 		)
 		(pin "1"
 			(uuid "8e4b29ba-56a2-4edc-8b54-6a4330d00e68")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR53")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -8677,6 +8957,14 @@
 		(pin "2"
 			(uuid "3028d7eb-6dfd-46e7-8ca7-1952c54d4433")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "D1")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -8745,6 +9033,14 @@
 		)
 		(pin "1"
 			(uuid "ac7d49d9-e57d-4b26-88b0-17f03ef430d8")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR32")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -8815,6 +9111,14 @@
 		(pin "1"
 			(uuid "43113115-f8ef-422d-8b8a-145a1136784a")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR24")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -8883,6 +9187,14 @@
 		)
 		(pin "1"
 			(uuid "7e5599d2-7b7e-453d-8564-8eed0ea3db72")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR05")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -8953,6 +9265,14 @@
 		(pin "1"
 			(uuid "1f9d7505-517f-42e9-84ed-b88fa01b1090")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR46")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -9021,6 +9341,14 @@
 		)
 		(pin "1"
 			(uuid "26cc646e-8ac8-48f4-851c-a209841e752d")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR62")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -9091,6 +9419,14 @@
 		(pin "1"
 			(uuid "3409166b-1178-4409-88d9-9cf6048e0598")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR06")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -9159,6 +9495,14 @@
 		)
 		(pin "1"
 			(uuid "f0239077-e32c-434a-8f3a-bf9aac0296d5")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR41")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -9229,6 +9573,14 @@
 		(pin "1"
 			(uuid "8d27af88-8d32-4d03-8756-ef0a6dce84f3")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR30")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -9298,6 +9650,14 @@
 		(pin "1"
 			(uuid "788b79ea-0212-4f20-8407-99f2b194e744")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR12")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -9366,6 +9726,14 @@
 		)
 		(pin "1"
 			(uuid "93e5720a-9da0-4606-8832-7fe9d7d45ec1")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR66")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -9472,6 +9840,14 @@
 		)
 		(pin "2"
 			(uuid "b72655b1-8359-4a17-8100-64996020716a")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "SW_RST")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -9589,6 +9965,14 @@
 		(pin "6"
 			(uuid "bedce475-34f6-44f8-89cf-2718a693a05f")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "U3")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -9657,6 +10041,14 @@
 		)
 		(pin "1"
 			(uuid "918ebf15-0be0-442b-83e8-b2cf7711cb12")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR25")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -9727,6 +10119,14 @@
 		(pin "1"
 			(uuid "394ea9c7-2592-4e81-8377-5d587f38e861")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR33")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -9795,6 +10195,14 @@
 		)
 		(pin "1"
 			(uuid "4880024d-3a10-473f-865d-1835538816c2")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR22")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -9901,6 +10309,14 @@
 		)
 		(pin "2"
 			(uuid "bbcd33cf-19bc-4ddf-8a1d-488c4a468c85")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "R_PD")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -10017,6 +10433,14 @@
 		(pin "5"
 			(uuid "796ff198-4f23-4301-8e96-fb90fbab53fc")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "U5")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -10085,6 +10509,14 @@
 		)
 		(pin "1"
 			(uuid "fe6e35a6-5700-4890-8e76-f5c06ecf6a5e")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR03")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -10155,6 +10587,14 @@
 		(pin "1"
 			(uuid "e0ebb340-62f8-4676-8432-23a8f58e0662")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR21")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -10223,6 +10663,14 @@
 		)
 		(pin "1"
 			(uuid "fa8ace71-fd6a-4113-8369-32ea6d3573ce")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR07")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -10330,6 +10778,14 @@
 		(pin "2"
 			(uuid "2c6a7966-7b78-407f-8064-3ce051818a7b")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "C_3V3")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -10398,6 +10854,14 @@
 		)
 		(pin "1"
 			(uuid "20264f19-f8f4-460f-82ef-a35177fad00b")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR17")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -10468,6 +10932,14 @@
 		(pin "1"
 			(uuid "fa5a6ad1-414a-47c8-838a-0b2127d7d14b")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR45")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -10536,6 +11008,14 @@
 		)
 		(pin "1"
 			(uuid "94fa2750-21b0-4579-8b0e-905db911c1e0")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR39")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -10606,6 +11086,14 @@
 		(pin "1"
 			(uuid "da77a1b8-4ab0-4f79-86ee-4489abf93f2c")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR18")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -10674,6 +11162,14 @@
 		)
 		(pin "1"
 			(uuid "afe56cb8-5950-4f4a-8ce5-a8a6c83335da")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR58")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -10744,6 +11240,14 @@
 		(pin "1"
 			(uuid "e86d2dff-1fe2-4d12-86a2-3aadbf8ba371")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR02")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -10812,6 +11316,14 @@
 		)
 		(pin "1"
 			(uuid "3587a008-0c3d-4959-8cb1-d15d5c041038")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR34")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -10882,6 +11394,14 @@
 		(pin "1"
 			(uuid "d03ee35a-47f9-44a5-8502-bfc98fd66229")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR43")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -10950,6 +11470,14 @@
 		)
 		(pin "1"
 			(uuid "e77efbae-cf41-4dd2-8927-9cee3ea54eaa")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR60")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -11056,6 +11584,14 @@
 		(pin "2"
 			(uuid "99fd1d71-60c3-4a43-8402-937b081bb7c3")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "C_VBUS_HF")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -11125,6 +11661,14 @@
 		(pin "1"
 			(uuid "5587b657-6cb3-441d-86af-c1a735633f39")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR28")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -11193,6 +11737,14 @@
 		)
 		(pin "1"
 			(uuid "a839ccdd-23dc-47dd-878b-e65dc3c0d979")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR40")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -11300,6 +11852,14 @@
 		(pin "2"
 			(uuid "0fe9cb49-86ba-4120-823f-cb890817d36d")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "C_MCU")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -11369,6 +11929,14 @@
 		(pin "1"
 			(uuid "5650d79f-5445-4022-85ba-83b3316258e0")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR23")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -11437,6 +12005,14 @@
 		)
 		(pin "1"
 			(uuid "2d33b5eb-dbb5-4dee-8b86-0869e922acf0")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR37")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -11544,6 +12120,14 @@
 		(pin "2"
 			(uuid "0941e2ea-63ef-49bb-8841-38c494400434")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "C_VBUS")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -11612,6 +12196,14 @@
 		)
 		(pin "1"
 			(uuid "fa9b394b-1056-4a89-8041-b5cb57319d32")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR52")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -11682,6 +12274,14 @@
 		(pin "1"
 			(uuid "c7df0ac9-384e-4637-8713-ae14e0f00d28")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR31")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:PWR_FLAG")
@@ -11750,6 +12350,14 @@
 		)
 		(pin "1"
 			(uuid "dcb1246a-4a33-45d4-822a-740584c72246")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#FLG01")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -11854,6 +12462,14 @@
 		)
 		(pin "2"
 			(uuid "e7fc04d7-4996-4035-8422-ccd071a74522")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "R_BOOT")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -11961,6 +12577,14 @@
 		(pin "2"
 			(uuid "4cb3bfde-1080-4ddc-8ade-8c651d15a201")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "SW_BOOT")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:B2B-XH-A")
@@ -12066,6 +12690,14 @@
 		(pin "2"
 			(uuid "046da260-b8d5-4e27-8289-468a30040fdc")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "J_LOAD")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -12134,6 +12766,14 @@
 		)
 		(pin "1"
 			(uuid "87570d63-9654-4c57-8b8c-d53a5709eca7")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR11")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -12239,6 +12879,14 @@
 		(pin "2"
 			(uuid "74234518-d95a-4a97-8377-ee8ac1fe1cdb")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "C_OPA")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -12307,6 +12955,14 @@
 		)
 		(pin "1"
 			(uuid "ce01b542-9105-46cd-87b4-ef453598a7a4")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR27")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -12377,6 +13033,14 @@
 		(pin "1"
 			(uuid "96c619e8-0c74-483c-8137-f8eb964deca2")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR48")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -12445,6 +13109,14 @@
 		)
 		(pin "1"
 			(uuid "a297a99a-5bf6-4196-8438-c6cdf2819dfb")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR65")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -12552,6 +13224,14 @@
 		(pin "2"
 			(uuid "c1116914-2943-4082-8361-a4d4f3889447")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "C_BME")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -12620,6 +13300,14 @@
 		)
 		(pin "1"
 			(uuid "11d9d903-25dc-4479-8b9d-e7218b7a569e")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR64")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -12727,6 +13415,14 @@
 		(pin "2"
 			(uuid "4ed82087-15a6-4c5d-81d1-ac47f36257f8")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "R_NTC")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -12795,6 +13491,14 @@
 		)
 		(pin "1"
 			(uuid "4d4a8aed-4ea4-4bf3-8dc1-5ccff304fcba")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR59")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -12865,6 +13569,14 @@
 		(pin "1"
 			(uuid "d61bed54-5826-4b42-84fb-dbc224b6f09d")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR04")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -12933,6 +13645,14 @@
 		)
 		(pin "1"
 			(uuid "f5a65d63-637d-4e2d-85dd-30f14d86ef3c")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR49")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -13038,6 +13758,14 @@
 		)
 		(pin "2"
 			(uuid "0cc3ac06-7e21-4c2a-875f-f164784da36b")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "R_LED")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -13145,6 +13873,14 @@
 		(pin "2"
 			(uuid "799215c2-9765-420f-8a93-09d63cbc7529")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "R_CC2")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:R")
@@ -13251,6 +13987,14 @@
 		(pin "2"
 			(uuid "7e7aee4e-c7cf-405a-87a6-3e82e02dcfd3")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "R_EN")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -13319,6 +14063,14 @@
 		)
 		(pin "1"
 			(uuid "89750dca-01dd-4d07-8561-7be096822d43")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR51")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -13389,6 +14141,14 @@
 		(pin "1"
 			(uuid "71dad6a4-e4d5-4533-821e-aaf0e8fc4569")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR36")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -13458,6 +14218,14 @@
 		(pin "1"
 			(uuid "b11fdee1-21a2-4843-829b-3ab94e8e0c09")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR68")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -13526,6 +14294,14 @@
 		)
 		(pin "1"
 			(uuid "68886303-2da2-453e-8826-aa2784292898")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR55")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -13636,6 +14412,14 @@
 		(pin "3"
 			(uuid "9ab7a36c-d3d1-40ed-8d74-6fa165ad51a2")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "Q1")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -13704,6 +14488,14 @@
 		)
 		(pin "1"
 			(uuid "a742fc9a-84a0-4de7-8dee-d39e1d3a2450")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR13")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -13774,6 +14566,14 @@
 		(pin "1"
 			(uuid "734382e9-cc57-41ee-8a41-e0fe85a2c39c")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR47")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -13842,6 +14642,14 @@
 		)
 		(pin "1"
 			(uuid "f387abfd-5740-4425-8f74-a45cd5f442f6")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR08")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -14100,6 +14908,14 @@
 		(pin "53"
 			(uuid "a914ee26-2319-483d-8ddd-dddc13741632")
 		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "U1")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -14168,6 +14984,14 @@
 		)
 		(pin "1"
 			(uuid "aeff834d-7166-4158-8c0d-f1a54dd3b1b2")
+		)
+		(instances
+			(project "node"
+				(path "/424ab1ad-0128-4735-85d5-308e8692e12b"
+					(reference "#PWR42")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(sheet_instances

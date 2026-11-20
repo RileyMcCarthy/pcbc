@@ -1742,6 +1742,14 @@
 		(pin "2"
 			(uuid "b342a3c1-a622-408a-8814-631ac8e1a4e7")
 		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "C_OUT1")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -1810,6 +1818,14 @@
 		)
 		(pin "1"
 			(uuid "d8fe26f9-d6dc-4ee7-8199-f5b3b83a1e6e")
+		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#PWR15")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -1918,6 +1934,14 @@
 		(pin "2"
 			(uuid "7bd809dd-7080-42d9-8933-b8ff0307e490")
 		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "J_OUT")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -1986,6 +2010,14 @@
 		)
 		(pin "1"
 			(uuid "50edf912-0eae-4cd9-8da7-27d574902670")
+		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#PWR12")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -2091,6 +2123,14 @@
 		(pin "2"
 			(uuid "5167c02e-ac54-4afa-8ff6-f1eb6878d815")
 		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "R_EN2")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:PWR_FLAG")
@@ -2160,6 +2200,14 @@
 		(pin "1"
 			(uuid "d9d4fce2-bdbb-4f86-87cb-999548acdbcd")
 		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#FLG03")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -2228,6 +2276,14 @@
 		)
 		(pin "1"
 			(uuid "a5a30472-8bc5-4ecf-8f69-ade91d0097c1")
+		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#PWR10")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -2335,6 +2391,14 @@
 		(pin "2"
 			(uuid "7df01b64-ee69-432a-88a4-c483d9e0a24d")
 		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "C_OUT2")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:FXL0630-150-M")
@@ -2439,6 +2503,14 @@
 		)
 		(pin "2"
 			(uuid "ca2949f5-a912-43dd-8b77-fd8c9eee8772")
+		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "L1")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -2556,6 +2628,14 @@
 		(pin "6"
 			(uuid "e6997969-3b1f-43e1-83cc-69fd6d30f8a1")
 		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "U1")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -2624,6 +2704,14 @@
 		)
 		(pin "1"
 			(uuid "c92e962f-68c9-454e-84c8-6dc31b75a3fa")
+		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#PWR06")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -2729,6 +2817,14 @@
 		)
 		(pin "2"
 			(uuid "60e55f81-1e8c-462d-8d28-0e464acda6d6")
+		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "C_IN2")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -2836,6 +2932,14 @@
 		(pin "2"
 			(uuid "e4f22073-373f-4706-88f4-e711eed2aa15")
 		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "C_IN1")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:PWR_FLAG")
@@ -2904,6 +3008,14 @@
 		)
 		(pin "1"
 			(uuid "bc1fbe36-fda5-43f4-8e18-c8c25b0c4aa8")
+		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#FLG02")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -2974,6 +3086,14 @@
 		(pin "1"
 			(uuid "2c52955c-d7d3-4bbc-836a-c9702fb9de3d")
 		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#PWR02")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -3042,6 +3162,14 @@
 		)
 		(pin "1"
 			(uuid "895c517a-7560-4365-804e-f4a409659c7b")
+		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#PWR07")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -3149,6 +3277,14 @@
 		(pin "2"
 			(uuid "8866e9a2-69ed-4b9f-8226-cc10ef8e673f")
 		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "R_EN1")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -3217,6 +3353,14 @@
 		)
 		(pin "1"
 			(uuid "26997480-6774-424e-81b6-a4664dc13634")
+		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#PWR01")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -3287,6 +3431,14 @@
 		(pin "1"
 			(uuid "63cb8912-781e-4fdc-88e8-6ed724d33ce6")
 		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#PWR14")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -3355,6 +3507,14 @@
 		)
 		(pin "1"
 			(uuid "c90dcb91-1c88-4620-803a-66dffa2f61ae")
+		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#PWR04")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -3462,6 +3622,14 @@
 		(pin "2"
 			(uuid "4cec8845-46ab-4501-8bcf-ae6eadbadf1b")
 		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "C_BOOT")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -3530,6 +3698,14 @@
 		)
 		(pin "1"
 			(uuid "8be8187b-b28d-4cf0-8aef-01347a804d7b")
+		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#PWR13")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -3600,6 +3776,14 @@
 		(pin "1"
 			(uuid "b9b03f45-52e8-4c13-8384-d80b492596d7")
 		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#FLG01")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -3668,6 +3852,14 @@
 		)
 		(pin "1"
 			(uuid "14a6cc06-cb52-4ef3-84f0-e032b9085219")
+		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#PWR11")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -3738,6 +3930,14 @@
 		(pin "1"
 			(uuid "3c0d72b8-4ac6-47a9-8cf6-39dfb6c689e5")
 		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#PWR08")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -3807,6 +4007,14 @@
 		(pin "1"
 			(uuid "b319539e-511a-42dc-834c-7d0e9bf9cf47")
 		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#PWR16")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -3875,6 +4083,14 @@
 		)
 		(pin "1"
 			(uuid "31134c03-a01f-4702-83cb-4b34c10e998c")
+		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#PWR05")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -3982,6 +4198,14 @@
 		(pin "2"
 			(uuid "7f0941f7-4705-4efc-8196-1a7ec99792c8")
 		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "R_FB_TOP")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:VCC")
@@ -4051,6 +4275,14 @@
 		(pin "1"
 			(uuid "e44e2787-5c41-464b-85a3-a7463870ecd5")
 		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#PWR03")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -4119,6 +4351,14 @@
 		)
 		(pin "1"
 			(uuid "dbc67fcc-c4de-4224-8479-5dac423b08a0")
+		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "#PWR09")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -4224,6 +4464,14 @@
 		(pin "2"
 			(uuid "9f526efe-4bd3-4538-85e2-bd3c2e21dd0e")
 		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "R_FB_BOT")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:B2B-XH-A")
@@ -4328,6 +4576,14 @@
 		)
 		(pin "2"
 			(uuid "344b03ce-b1ce-4125-8d4f-df4ea39dccae")
+		)
+		(instances
+			(project "buck"
+				(path "/8b870623-5c10-47db-866a-270947bbcbae"
+					(reference "J_IN")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(sheet_instances

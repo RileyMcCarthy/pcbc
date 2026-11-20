@@ -4680,6 +4680,14 @@
 		(pin "1"
 			(uuid "c809613b-650d-46a1-88fa-f64faeb869a7")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR28")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -4748,6 +4756,14 @@
 		)
 		(pin "1"
 			(uuid "1a52aa1f-5aff-445a-8fdc-284d59dd0c74")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR03")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -4818,6 +4834,14 @@
 		(pin "1"
 			(uuid "cec8717d-8f33-49d1-8bc7-134a4bc7b5d6")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR17")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -4886,6 +4910,14 @@
 		)
 		(pin "1"
 			(uuid "c78e3b31-5a05-46ff-8907-1920dcce96ab")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR33")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -4956,6 +4988,14 @@
 		(pin "1"
 			(uuid "334e5f7b-2e8a-4630-8006-b2d1755797f5")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR19")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -5024,6 +5064,14 @@
 		)
 		(pin "1"
 			(uuid "6703c50c-5e43-41d8-8ac4-ed9bf4116c0c")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR05")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -5094,6 +5142,14 @@
 		(pin "1"
 			(uuid "5e6c9f31-648e-4727-88ac-17b709e4a3d5")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR22")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -5162,6 +5218,14 @@
 		)
 		(pin "1"
 			(uuid "63ed33a5-10ab-41b1-867c-b2026b98da0d")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR26")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -5232,6 +5296,14 @@
 		(pin "1"
 			(uuid "576522ce-01c9-474b-8375-7378fffd6f1c")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR23")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -5300,6 +5372,14 @@
 		)
 		(pin "1"
 			(uuid "23ec68e4-34f5-49aa-8df9-7f39beb18f94")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR13")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -5370,6 +5450,14 @@
 		(pin "1"
 			(uuid "3ab5b679-502b-490f-88a8-d3ca2fed6fa4")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#FLG01")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -5438,6 +5526,14 @@
 		)
 		(pin "1"
 			(uuid "97cab7fd-33eb-4ebd-8add-8e5e6e83f0b4")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR08")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -5577,6 +5673,14 @@
 		(pin "SH"
 			(uuid "9721487c-0126-4f44-817f-9d3681b5b7d1")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "J1")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:C")
@@ -5681,6 +5785,14 @@
 		(pin "2"
 			(uuid "77b2ff33-131c-44b4-816a-be38491a8106")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "C_VBUS")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -5749,6 +5861,14 @@
 		)
 		(pin "1"
 			(uuid "db04201f-b941-4f89-87c5-3ee71f8c0c83")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR12")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -5856,6 +5976,14 @@
 		(pin "2"
 			(uuid "77bee9aa-3f5b-4c70-8a76-2d30862b4ccb")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "C_3V3")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -5924,6 +6052,14 @@
 		)
 		(pin "1"
 			(uuid "acf78d21-2835-4148-8e39-7059d63d88e2")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR24")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -6031,6 +6167,14 @@
 		(pin "2"
 			(uuid "67a35706-0ba1-4080-81e0-0cc69ff1d2ad")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "C_MCU")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:R")
@@ -6137,6 +6281,14 @@
 		(pin "2"
 			(uuid "249c18e5-33fe-432d-8da2-ffb0f77453e5")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "R_CC1")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -6206,6 +6358,14 @@
 		(pin "1"
 			(uuid "9f5d8226-c575-48f0-8d9f-9b55a2faf618")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR16")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -6274,6 +6434,14 @@
 		)
 		(pin "1"
 			(uuid "b68f2353-8ef2-4f77-8464-914f5c918408")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR07")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -6379,6 +6547,14 @@
 		(pin "2"
 			(uuid "28632ebe-5325-40d6-8cc1-736c0d30fc3b")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "C_VBUS_HF")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -6448,6 +6624,14 @@
 		(pin "1"
 			(uuid "8f5881a8-7ec0-4050-86e1-205d85016476")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR09")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -6516,6 +6700,14 @@
 		)
 		(pin "1"
 			(uuid "90c95f71-544a-440e-89ba-c408c8c7744c")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR11")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -6623,6 +6815,14 @@
 		(pin "2"
 			(uuid "1c0c9652-1e3a-4ce4-8dbf-a9fadc32683b")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "C_MCU_HF")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -6691,6 +6891,14 @@
 		)
 		(pin "1"
 			(uuid "2202e4f8-3f58-4793-8d52-7796c0fcf5e4")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR27")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -6761,6 +6969,14 @@
 		(pin "1"
 			(uuid "c334282e-c7fe-422f-8084-cec1be2555f0")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR36")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -6829,6 +7045,14 @@
 		)
 		(pin "1"
 			(uuid "06827d29-b381-4140-8a3f-1a6ea22e4a98")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR21")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -6899,6 +7123,14 @@
 		(pin "1"
 			(uuid "2acd68b9-ba8c-4b79-892f-db26814a2e80")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR37")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -6967,6 +7199,14 @@
 		)
 		(pin "1"
 			(uuid "8492f84d-08ab-491f-8498-d345a26c165d")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR30")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -7081,6 +7321,14 @@
 		(pin "5"
 			(uuid "09424122-8cd5-40d7-817e-670309589805")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "U2")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -7149,6 +7397,14 @@
 		)
 		(pin "1"
 			(uuid "4c411c0b-c09c-4b3f-8c67-4d842bb760b8")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR38")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -7219,6 +7475,14 @@
 		(pin "1"
 			(uuid "0e3dacb1-4481-4bf9-8981-62453d16436a")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR14")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -7288,6 +7552,14 @@
 		(pin "1"
 			(uuid "23751868-29ae-4bf8-835f-94cc0a5d79c5")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR34")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -7356,6 +7628,14 @@
 		)
 		(pin "1"
 			(uuid "7441780f-0b37-4fb2-8e07-22b52dd9ef2b")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR02")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -7462,6 +7742,14 @@
 		(pin "2"
 			(uuid "cff415ee-d817-47ca-8a42-6ed262df4a3b")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "SW_RST")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -7531,6 +7819,14 @@
 		(pin "1"
 			(uuid "b1f7cd4b-7eda-454e-821e-f38dd4575482")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR04")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -7599,6 +7895,14 @@
 		)
 		(pin "1"
 			(uuid "70bd6232-3d99-4287-8b81-b4bfa81b9c22")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR15")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -7706,6 +8010,14 @@
 		(pin "2"
 			(uuid "1c40eb88-4bc3-4b03-87c6-e5d90d666261")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "C_3V3_HF")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:R")
@@ -7812,6 +8124,14 @@
 		(pin "2"
 			(uuid "23ebb911-e695-41f6-83a2-af99501b8b71")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "R_BOOT")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -7881,6 +8201,14 @@
 		(pin "1"
 			(uuid "6a7f6796-e39b-44a0-84f6-39e086baa3f2")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR29")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -7949,6 +8277,14 @@
 		)
 		(pin "1"
 			(uuid "e3b91cd4-df2e-430b-85ec-c8d23c8af31b")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR35")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -8053,6 +8389,14 @@
 		)
 		(pin "2"
 			(uuid "1a8b8c5b-cce6-4611-832c-a182df49f521")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "R_EN")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -8160,6 +8504,14 @@
 		(pin "2"
 			(uuid "0bd3d3e6-3372-437b-8a1f-3ea3af3528ca")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "C_EN")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:B3U-1000P")
@@ -8263,6 +8615,14 @@
 		)
 		(pin "2"
 			(uuid "303eae0b-e3ae-4bf0-8140-3e14e85e322b")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "SW_BOOT")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -8521,6 +8881,14 @@
 		(pin "53"
 			(uuid "cd656154-0038-4b9d-85b2-8ddb86462ae2")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "U1")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:R")
@@ -8627,6 +8995,14 @@
 		(pin "2"
 			(uuid "8155a69c-c6dc-43d7-8674-450ca4d1760d")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "R_CC2")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -8695,6 +9071,14 @@
 		)
 		(pin "1"
 			(uuid "e6ca723d-6ca0-452b-8d4c-0a52e037b5d8")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR18")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -8812,6 +9196,14 @@
 		(pin "6"
 			(uuid "12dabf08-0af1-4073-841c-e7a1406e0cd3")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "U3")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -8880,6 +9272,14 @@
 		)
 		(pin "1"
 			(uuid "eb5b7bf5-b3bf-4d75-80a7-adcf3bb54e36")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR32")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -8950,6 +9350,14 @@
 		(pin "1"
 			(uuid "12f4470e-8771-4461-80bf-05ed332aae9a")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR01")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -9018,6 +9426,14 @@
 		)
 		(pin "1"
 			(uuid "98ad2213-4aa0-40e4-8e0b-0b5093aa282c")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR06")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -9125,6 +9541,14 @@
 		(pin "2"
 			(uuid "ffd6f2bb-a5b3-4179-83d0-ad0d13605fdb")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "D1")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -9193,6 +9617,14 @@
 		)
 		(pin "1"
 			(uuid "d51c6c5b-bf04-4827-8db2-5be05ad131f5")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR31")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -9263,6 +9695,14 @@
 		(pin "1"
 			(uuid "e1029c0f-6350-4b43-84f8-85b6459663d8")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR25")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -9331,6 +9771,14 @@
 		)
 		(pin "1"
 			(uuid "a6a27c02-b3e1-4f6c-84fe-f1ee85a631f0")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR20")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(symbol
@@ -9437,6 +9885,14 @@
 		(pin "2"
 			(uuid "2404c178-afa1-4f91-8d24-a95d69591811")
 		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "R_LED")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(symbol
 		(lib_id "pcbc:GND")
@@ -9505,6 +9961,14 @@
 		)
 		(pin "1"
 			(uuid "a8c200e7-6e4e-4e29-89bb-1430880b61b7")
+		)
+		(instances
+			(project "c3_usb"
+				(path "/1b913b5d-d40d-42a6-8b33-842baf14985c"
+					(reference "#PWR10")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(sheet_instances

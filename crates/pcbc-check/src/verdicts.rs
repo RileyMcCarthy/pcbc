@@ -2,7 +2,7 @@
 //! will judge it, or the fact (a missing input, a subject that does not resolve) that stops it from being judged. A
 //! fact belongs to a requirement by its `req` id, never by where it was written.
 
-use pcbc_model::{Design, Fact, Property, ReqBody, Requirement, Severity, Stage, Status, Verdict};
+use pcbc_model::{Design, Fact, Property, ReqBody, Requirement, Severity, Stage, Status, Subject, Verdict};
 
 /// (property, the field that carries it or None when it always applies, stage, checker, the fact codes that block it)
 pub(crate) type Plan = (Property, Option<&'static str>, Stage, &'static str, &'static [&'static str]);
@@ -142,6 +142,49 @@ pub(crate) const UNRESOLVED: &[&str] = &[
     "timing.twice",
 ];
 
+/// The fields whose `GAP` stops a property (§32.2.6): a rail's nominal stops everything that reads the rail, and its
+/// tolerance its clearance (spacing is sized from the rail's highest voltage) and its tolerance; a land's watts, a
+/// keep-away's distance, and a barrier's voltage or insulation stop what is sized from them. A Net's kind stops only
+/// the derivation of its voltage, which no verdict of a Net carries (its clearance is the volts= it writes).
+fn stopped_by(body: &ReqBody, property: Property) -> &'static [&'static str] {
+    match (body, property) {
+        (ReqBody::Rail { .. }, Property::Clearance | Property::Tolerance) => &["nominal", "tol_pct"],
+        (ReqBody::Rail { .. }, _) => &["nominal"],
+        (ReqBody::Thermal { .. }, _) => &["watts"],
+        (ReqBody::KeepAway { .. }, _) => &["mm"],
+        (ReqBody::Isolation { .. }, Property::Clearance) => &["volts", "insulation"],
+        (ReqBody::Isolation { .. }, _) => &["volts_rms", "insulation"],
+        _ => &[],
+    }
+}
+
+/// The references of the parts a requirement names: its stations, pads, part, draws and routes.
+fn parts_named(req: &Requirement) -> Vec<&str> {
+    let mut out: Vec<&str> = match &req.subject {
+        Subject::Path { stations: pads, .. } | Subject::Loop { pads } => pads.iter().map(|p| p.part.as_str()).collect(),
+        Subject::Pad { pad } => vec![pad.part.as_str()],
+        Subject::Part { reference } => vec![reference.as_str()],
+        _ => Vec::new(),
+    };
+    match &req.body {
+        ReqBody::Path { draws, .. } => out.extend(draws.iter().map(|(p, _)| p.part.as_str())),
+        ReqBody::Under { routes, .. } => out.extend(routes.iter().flatten().map(|p| p.part.as_str())),
+        _ => {}
+    }
+    out
+}
+
+/// The fact that leaves a fitted part with no entry (`part.unbound`, `part.ambiguous`): everything that reads its entry
+/// is not checked, never passed (§32.3.2).
+fn unbound<'f>(design: &Design, reference: &str, facts: &[&'f Fact]) -> Option<&'f Fact> {
+    design.instance(reference).filter(|i| i.part.is_empty())?;
+    let part = Subject::Part { reference: reference.to_string() };
+    facts
+        .iter()
+        .copied()
+        .find(|f| matches!(f.code.as_str(), "part.unbound" | "part.ambiguous") && f.subject.as_ref() == Some(&part))
+}
+
 fn given(req: &Requirement, field: &str) -> bool {
     match (&req.body, field) {
         (ReqBody::Path { vias_max, vias, .. }, "vias") => vias_max.is_some() || vias.is_some(),
@@ -154,8 +197,8 @@ fn given(req: &Requirement, field: &str) -> bool {
     }
 }
 
-/// Every requirement's verdicts, and the ids of the requirements whose subject does not resolve (or which say what they
-/// may not), which no later stage derives anything for.
+/// Every requirement's verdicts, and the ids of the requirements whose subject does not resolve (or names a part with
+/// no entry, or which say what they may not), which no later stage derives anything for.
 pub(crate) fn of(design: &Design, merged: &[Requirement], facts: &[Fact]) -> (Vec<Verdict>, Vec<String>) {
     let mut out = Vec::new();
     let mut unresolved_ids = Vec::new();
@@ -164,14 +207,23 @@ pub(crate) fn of(design: &Design, merged: &[Requirement], facts: &[Fact]) -> (Ve
             .then(|| format!("; fab profile {} gives no calibration, so the closed form runs uncalibrated", b.fab.name))
     });
     let mut by_req: std::collections::BTreeMap<&str, Vec<&Fact>> = std::collections::BTreeMap::new();
+    let mut binding: Vec<&Fact> = Vec::new();
     for f in facts.iter().filter(|f| f.severity != Severity::Note) {
         if let Some(id) = &f.req {
             by_req.entry(id.as_str()).or_default().push(f);
         }
+        if matches!(f.code.as_str(), "part.unbound" | "part.ambiguous") {
+            binding.push(f);
+        }
     }
     for req in merged {
         let own: Vec<&Fact> = req.ids().flat_map(|id| by_req.get(id).into_iter().flatten().copied()).collect();
-        let unresolved = own.iter().copied().find(|f| UNRESOLVED.contains(&f.code.as_str()));
+        // A subject that does not resolve, or one on a part with no entry, whose pads only the entry maps.
+        let unresolved = own
+            .iter()
+            .copied()
+            .find(|f| UNRESOLVED.contains(&f.code.as_str()))
+            .or_else(|| parts_named(req).into_iter().find_map(|r| unbound(design, r, &binding)));
         if unresolved.is_some() {
             unresolved_ids.push(req.id.clone());
         }
@@ -188,12 +240,17 @@ pub(crate) fn of(design: &Design, merged: &[Requirement], facts: &[Fact]) -> (Ve
             affects: affects.clone(),
             reason,
         };
+        // The requirement's own spec.gap on a field: the field is owed, not absent.
+        let owed =
+            |field: &str| own.iter().copied().find(|f| f.code == "spec.gap" && f.items.iter().any(|i| i == field));
         let before = out.len();
         for (property, field, stage, checker, blockers) in plan(&req.body) {
-            if field.is_some_and(|f| !given(req, f)) {
+            if field.is_some_and(|f| !given(req, f) && owed(f).is_none()) {
                 continue;
             }
-            let blocked = unresolved.or_else(|| own.iter().copied().find(|f| blockers.contains(&f.code.as_str())));
+            let blocked = unresolved
+                .or_else(|| stopped_by(&req.body, *property).iter().find_map(|f| owed(f)))
+                .or_else(|| own.iter().copied().find(|f| blockers.contains(&f.code.as_str())));
             out.push(match blocked {
                 Some(f) => verdict(*property, Stage::Spec, format!("not judged: [{}] {}", f.code, f.message)),
                 None if *stage == Stage::Compile => verdict(*property, *stage, format!("not derived: {checker}")),

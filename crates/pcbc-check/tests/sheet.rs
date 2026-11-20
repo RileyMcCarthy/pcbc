@@ -1418,6 +1418,51 @@ fn a_two_terminal_part_with_an_open_pin_is_unbound_flag_or_not() {
 
 // ---- what the independent check of M2 found --------------------------------------------------------------------
 
+/// Each property a requirement's `GAP` stops ends in a verdict naming its `spec.gap` (§32.2.6): a nominal stops every
+/// property of its rail, a tolerance the rail's clearance and tolerance; a land's watts its thermal, a keep-away's mm
+/// its separation, an insulation both of a barrier's properties. A property the GAP does not reach is judged as ever.
+#[test]
+fn a_gap_ends_each_verdict_it_stops_in_its_own_fact() {
+    let head = HEAD
+        .replace("Rail(\"VIN\", nominal = 5, tol_pct = 5,", "Rail(\"VIN\", nominal = GAP, tol_pct = 5,")
+        .replace("Rail(\"3V3\", nominal = 3.3, tol_pct = 3,", "Rail(\"3V3\", nominal = 3.3, tol_pct = GAP,");
+    let p = Project::new(&[]);
+    let extra = "Thermal(\"U1.1\", watts = GAP, rise_c = 20, source = \"x\")\nKeepAway(\"3V3\", \"VIN\", mm = GAP, source = \"x\")\nIsolation(a = [\"VIN\"], b = [\"3V3\"], volts = 400, volts_rms = 283, insulation = GAP, source = \"x\")\n";
+    let r = p.check(&format!("{head}{extra}"), &sheet(&p).build()).1;
+    let of = |req: &str| -> Vec<(Property, Stage, String)> {
+        r.verdicts
+            .iter()
+            .filter(|v| v.req == req)
+            .map(|v| (v.property, v.stage, v.reason.split(": ").nth(1).unwrap_or("").to_string()))
+            .collect()
+    };
+    let gap = |s: &str| format!("[spec.gap] {s}");
+    let vin = gap("Rail(\"VIN\") nominal is GAP");
+    assert_eq!(
+        of("Rail(VIN)"),
+        [
+            (Property::Clearance, Stage::Spec, vin.clone()),
+            (Property::Tolerance, Stage::Spec, vin.clone()),
+            (Property::Ripple, Stage::Spec, vin.clone()),
+            (Property::Transient, Stage::Spec, vin),
+        ]
+    );
+    let v3 = gap("Rail(\"3V3\") tol_pct is GAP");
+    let rail = of("Rail(3V3)");
+    assert_eq!(rail[..2], [(Property::Clearance, Stage::Spec, v3.clone()), (Property::Tolerance, Stage::Spec, v3)]);
+    assert_eq!(
+        rail[2..].iter().map(|(p, s, _)| (*p, *s)).collect::<Vec<_>>(),
+        [(Property::Ripple, Stage::Verify), (Property::Transient, Stage::Verify)]
+    );
+    assert_eq!(of("Thermal(U1.1)"), [(Property::Thermal, Stage::Spec, gap("Thermal(\"U1.1\") watts is GAP"))]);
+    assert_eq!(of("KeepAway(3V3<VIN)"), [(Property::Separation, Stage::Spec, gap("KeepAway(\"3V3<VIN\") mm is GAP"))]);
+    let barrier = gap("Isolation(\"VIN|3V3\") insulation is GAP");
+    assert_eq!(
+        of("Isolation(VIN|3V3)"),
+        [(Property::Clearance, Stage::Spec, barrier.clone()), (Property::Creepage, Stage::Spec, barrier)]
+    );
+}
+
 /// Flags are a set: the same flags in another order are no drift.
 #[test]
 fn flags_in_another_order_are_no_drift() {
@@ -1429,4 +1474,40 @@ fn flags_in_another_order_are_no_drift() {
     let physics = p.physics_as_written(&format!("{HEAD}{swapped}"));
     assert!(physics.facts.is_empty(), "{:#?}", physics.facts);
     assert_eq!(pcbc_check::record::compare(&physics, &s), []);
+}
+
+/// A requirement naming a part that binds no entry is not judged, its verdicts naming the part's `part.unbound`
+/// (§32.3.2: on an unbound part everything that reads its entry is not checked, never passed).
+#[test]
+fn a_requirement_on_an_unbound_part_is_not_judged() {
+    let p = Project::new(&[]);
+    let s = sheet(&p)
+        .part(Part::new("U2", &p.symbol("LDO1")).value("LDO").footprint("lib:SOT"))
+        .net("3V3", &["U2.3"])
+        .net("VIN", &["U2.1"])
+        .net("GND", &["U2.2", "U2.4"]);
+    let text = format!(
+        "{HEAD}Path(\"3V3\", \"U2.VOUT\", \"C1.1\", amps = 0.3, temp_rise_c = 10, source = \"x\")\nThermal(\"U2.GND\", watts = 0.5, rise_c = 20, source = \"x\")\nLoop(\"C2.1\", \"U2.VIN\", \"U2.GND\", \"C2.2\", max_nh = 2, source = \"x\")\nPath(\"3V3\", \"U1.VOUT\", \"C1.1\", source = \"x\")\n"
+    );
+    let r = p.check(&text, &s.build()).1;
+    let why = "[part.unbound] U2 binds no part entry: its MPN empty, footprint \"SOT\"; a part binds by its MPN field and its Footprint field's name";
+    let on_u2: Vec<(&str, Property, Stage)> = r
+        .verdicts
+        .iter()
+        .filter(|v| v.req.contains("U2."))
+        .inspect(|v| assert!(v.reason.ends_with(why), "{}", v.reason))
+        .map(|v| (v.req.as_str(), v.property, v.stage))
+        .collect();
+    assert_eq!(
+        on_u2,
+        [
+            ("Path(3V3:U2.VOUT>C1.1)", Property::Topology, Stage::Spec),
+            ("Path(3V3:U2.VOUT>C1.1)", Property::Current, Stage::Spec),
+            ("Thermal(U2.GND)", Property::Thermal, Stage::Spec),
+            ("Loop(C2.1>U2.VIN>U2.GND>C2.2)", Property::Inductance, Stage::Spec),
+        ]
+    );
+    assert!(r.unresolved.iter().filter(|id| id.contains("U2.")).count() == 3, "{:?}", r.unresolved);
+    let bound = r.verdicts.iter().find(|v| v.req == "Path(3V3:U1.VOUT>C1.1)").unwrap();
+    assert_eq!(bound.stage, Stage::Verify, "a part that binds is judged as ever");
 }

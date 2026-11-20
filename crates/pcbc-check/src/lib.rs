@@ -40,7 +40,8 @@ pub struct Report {
     pub verdicts: Vec<Verdict>,
     /// Each part's registration against JLC's footprint for its LCSC number (direction §4d), in library order.
     pub registrations: Vec<pcbc_model::Registration>,
-    /// Requirements whose subject does not resolve, or that say what they may not: nothing is derived for them.
+    /// Requirements whose subject does not resolve, that name a part with no entry, or that say what they may not:
+    /// nothing is derived for them.
     pub unresolved: Vec<String>,
 }
 

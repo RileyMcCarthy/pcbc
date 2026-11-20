@@ -9,6 +9,7 @@
 pub mod assemble;
 mod circuit;
 mod grounds;
+pub mod init;
 mod library;
 mod paths;
 pub mod record;

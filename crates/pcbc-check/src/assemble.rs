@@ -190,7 +190,7 @@ fn misspelt_fields(part: &Part) -> Option<Fact> {
 }
 
 /// The one entry a BOM part binds to, by (MPN, footprint name); `part.unbound` or `part.ambiguous` when not one.
-fn bind<'l>(part: &Part, library: &'l Library) -> Result<&'l PartDef, Box<Fact>> {
+pub(crate) fn bind<'l>(part: &Part, library: &'l Library) -> Result<&'l PartDef, Box<Fact>> {
     let mpn = part.fields.get(MPN).map(|s| s.trim()).unwrap_or_default();
     let footprint = footprint_name(part.footprint.trim());
     let carries = format!(

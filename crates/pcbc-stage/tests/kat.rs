@@ -300,11 +300,14 @@ fn kat_vias_dangling_and_their_holes() {
     assert_eq!((fired(&r, "via_hole"), fired(&r, "via_hole_to_hole")), (3, 1), "{r:#?}");
 }
 
-/// KiCad 10.0.6 has no `track_angle` constraint: a file naming one is dropped whole, silently, so the canary is
-/// missing. pcbc judges the bend itself (direction §0.7; docs/rust-architecture.md §24.5).
+/// The pinned KiCad reads a `track_angle` constraint written in degrees and judges a corner by it: the corner of
+/// (5, 5)–(10, 5) and (10, 5)–(6, 9) is 45° (by hand: the legs leave the corner along (−5, 0) and (−4, 4), cos =
+/// 20 / (5 · 4√2) = 1/√2), under `min 100deg`, reported once from each track, and the canary shows the file was read.
+/// (KiCad 10.0.6 dropped such a file whole.) pcbc judges the bend itself (direction §0.7; docs/rust-architecture.md
+/// §24.5); whether KiCad's rule becomes a second method is decided at M4 (§32.17).
 #[test]
 #[ignore = "slow tier (kicad-cli)"]
-fn kat_track_angle_is_no_kicad_10_constraint() {
+fn kat_track_angle_reads_in_degrees() {
     let cli = KicadCli::find_pinned().unwrap_or_else(|f| panic!("[{}] {}", f.code, f.message));
     let mut b = Board::new(false);
     b.track((5.0, 5.0), (10.0, 5.0), 0.2, "F.Cu", "A");
@@ -318,7 +321,9 @@ fn kat_track_angle_is_no_kicad_10_constraint() {
     );
     let files = [("kat.kicad_pcb", text.into_bytes()), ("kat.kicad_pro", PROJECT.as_bytes().to_vec()), ("kat.kicad_dru", dru.into_bytes())];
     let r = cli.pcb_drc(&BoardFiles { board: "kat.kicad_pcb", files: files.iter().map(|(n, b)| Input { name: n, bytes: b }).collect() }, false).unwrap();
-    assert!(!r.violations.iter().any(|v| v.description.contains("pcbc_canary")), "the file was read: {:#?}", r.violations);
+    assert!(r.violations.iter().any(|v| v.description.contains("pcbc_canary")), "the file was dropped: {:#?}", r.violations);
+    let angles: Vec<&str> = r.violations.iter().filter(|v| v.kind == "track_angle").map(|v| v.description.as_str()).collect();
+    assert_eq!(angles, ["Track angle (rule 'ang' min angle 100.000°; actual 45.000°)"; 2], "{:#?}", r.violations);
 }
 
 /// KiCad reads a net as a differential pair member as `pcbc_model::pairs::dp_member` does: a rule on

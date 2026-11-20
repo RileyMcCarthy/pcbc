@@ -285,9 +285,9 @@ fn angle_pairs(r: &serde_json::Value) -> Vec<String> {
     v
 }
 
-/// §25.19 item 1: KiCad 10.0.6 reads `(constraint track_angle (min 135))`, a number without a unit, and reports the
-/// 90° corner of two tracks as `track_angle` ("min angle 135.000°; actual 90.000°"), once from each track; with the
-/// `deg` suffix (`135deg`) it reads no such rule and reports no angle.
+/// §25.19 item 1: the pinned KiCad reads `(constraint track_angle (min 135))`, a number without a unit, and reports
+/// the 90° corner of two tracks as `track_angle` ("min angle 135.000°; actual 90.000°"), once from each track; with the
+/// `deg` suffix (`135deg`) it reads the same rule. (KiCad 10.0.6 read no rule written with the suffix.)
 #[test]
 #[ignore]
 fn kat_track_angle_reads_without_a_unit() {
@@ -295,7 +295,8 @@ fn kat_track_angle_reads_without_a_unit() {
     assert_eq!(angle_pairs(&r), ["1-2", "1-2"], "{r:#}");
     assert!(r.as_array().unwrap().iter().any(|v| v["description"].as_str().unwrap().contains("actual 90.000°")), "{r:#}");
     let with_unit = angle_board(&CANARY_FREE.replace("(min 135)", "(min 135deg)"), false);
-    assert!(angle_pairs(&with_unit).is_empty(), "{with_unit:#}");
+    assert_eq!(angle_pairs(&with_unit), ["1-2", "1-2"], "{with_unit:#}");
+    assert!(with_unit.as_array().unwrap().iter().any(|v| v["description"].as_str().unwrap().contains("min angle 135.000°; actual 90.000°")), "{with_unit:#}");
 }
 
 /// KiCad's `track_angle` at a point where three tracks meet (a 10 mm leg in, one turning 90°, one running straight on):

@@ -246,6 +246,35 @@ fn stackups_match_or_are_absent() {
     assert_eq!(matched, 9);
 }
 
+/// buck limits-r1's script wrote the two solder masks' `epsilon_r` (3.8) with no material; KiCad writes `epsilon_r` only
+/// for a layer with a material, so its save of the board (the pin's, stage N) has none there. Parity compares the
+/// fab profile's stack, copper and dielectrics, with no solder mask in it, so the mask's `epsilon_r` is no input: the
+/// board read with the two values and read as KiCad saves it, without them, give the same parity facts against both
+/// profiles (§34.11.1 row N, item 4).
+#[test]
+fn a_solder_masks_epsilon_r_is_no_parity_input() {
+    let name = "buck/limits-r1/buck.kicad_pcb";
+    let text = std::fs::read_to_string(root().join(name)).unwrap();
+    let saved = text.replace("\t\t\t\t(epsilon_r 3.8)\n\t\t\t)\n\t\t\t(layer \"F.Cu\"", "\t\t\t)\n\t\t\t(layer \"F.Cu\"").replace(
+        "\t\t\t\t(epsilon_r 3.8)\n\t\t\t)\n\t\t\t(layer \"B.Paste\"",
+        "\t\t\t)\n\t\t\t(layer \"B.Paste\"",
+    );
+    let (a, b) = (pcbc_kicad::pcb::read(&text, name).unwrap(), pcbc_kicad::pcb::read(&saved, name).unwrap());
+    let masks = |k: &KicadBoard| -> Vec<Option<String>> {
+        k.stackup.as_ref().unwrap().layers.iter().filter(|l| l.kind.contains("Solder Mask")).map(|l| l.epsilon_r.map(|e| e.to_string())).collect()
+    };
+    assert_eq!((masks(&a), masks(&b)), (vec![Some("3.8".into()); 2], vec![None; 2]));
+    for spec in ["buck.star", "examples/buck/buck.star"] {
+        let refs = sheet_refs("buck", "limits-r1");
+        // The facts but for their lines, two fewer after the two removed.
+        let said = |k: &KicadBoard| -> Vec<(String, String, Vec<String>)> {
+            parity::parity(design(spec), k, &refs).into_iter().map(|f| (f.code, f.message, f.items)).collect()
+        };
+        let (x, y) = (said(&a), said(&b));
+        assert!(!x.is_empty() && x == y, "{spec}");
+    }
+}
+
 /// examples/buck is another circuit: its EN divider (R_EN1, R_EN2) against the SPEC's one R_EN, on all six boards.
 #[test]
 fn buck_example_is_not_the_h2h_circuit() {

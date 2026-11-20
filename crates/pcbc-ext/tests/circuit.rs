@@ -175,7 +175,7 @@ fn a_circuit_that_cannot_be_cached_is_said_so() {
 fn the_recordings_are_the_pinned_kicads() {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(fixtures().join("corpus")).unwrap().flatten().map(|e| e.path()).collect();
     paths.extend(std::fs::read_dir(fixtures()).unwrap().flatten().map(|e| e.path().join("kicad.net")).filter(|p| p.is_file()));
-    assert_eq!(paths.len(), 12 + 2 + 10, "the corpus's twelve projects and two given circuits, and the fixtures");
+    assert_eq!(paths.len(), 12 + 2 + 11, "the corpus's twelve projects and two given circuits, and the fixtures");
     for p in paths {
         let n = pcbc_kicad::netlist::read(&std::fs::read_to_string(&p).unwrap()).unwrap();
         assert_eq!(n.kicad(), PINNED_KICAD, "{}", p.display());

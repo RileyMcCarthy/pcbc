@@ -5214,9 +5214,10 @@ every stage builds and tests green.
   `width` and `height` now say the outline is the board's Edge.Cuts.
 - **Loaders:** `load_board`, `load_schematic`, `load_layout`, `layout_from_text`, and `load_part`'s evaluation of a
   board line (`load_library` replaces it, §32.3.2).
-- **`edit.rs` stays, generalized.** It finds a named top-level call's extent with Starlark's own parser and splices
-  bytes, keeping every other byte. `spec record` uses it to find `Netlist(…)`. Its copper-only parts (`CopperStatement`,
-  the `id=` and `link=` reading) go with draw and rip.
+- **`edit.rs` stays, generalized** (M3). It finds a named top-level call's extent with Starlark's own parser
+  (`edit::calls`) and splices bytes (`edit::splice`, `edit::put_call`), keeping every other byte. `spec record` uses it
+  to find `Netlist(…)`. Its copper-only parts (`CopperStatement`, the `id=` and `link=` reading, `remove_statements`,
+  `append_lines`) go with draw and rip; they read the same walk of the top-level calls.
 - **`Component` stays**, for part.star only, with three changes:
   - it gains `tol_pct`. `PartDef.ratings.tol_pct` already exists; today only `Resistor()` sets it;
   - it gains the pin needs (§32.3.4): `pin_reaches_v`, `pin_regulates_v`, `driven_pins`, with `needs_source`;
@@ -5416,22 +5417,52 @@ Every EasyEDA pin is `unspecified`, so ERC has no power or output conflict to fi
 **`pcbc spec init <project> [--physics F] [--fab NAME | FILE:SYMBOL]`**
 
 1. Find the project. A board is not needed. If the physics file exists, stop with `spec.exists` (E): init never
-   overwrites.
-2. Read the circuit (§32.6) and the part library.
-3. Classify each net the sheet names, in name order. KiCad-made names (`Net-(…)`, `unconnected-(…)`) get no statement.
-   The first rule that holds wins:
+   overwrites. The file is written beside its place and linked to it, so a file that appears meanwhile is not
+   overwritten either, and a write that fails (`stage.write`, the system's error) leaves no file half written.
+2. Read the circuit (§32.6) and the part library (the `components/` beside the physics file).
+3. Classify each net of the record (§32.5: every net but KiCad's lone pins), in name order. KiCad-made names (`Net-(…)`,
+   `unconnected-(…)`) get no statement. The first rule that holds wins:
    - **Ground:** a name ngspice reads as its node 0, `0` or `GND` in any case. Writes `Ground("GND")`.
      - KiCad 10.0.6's SPICE export writes the name as it stands (`C_OUT1 5V GND 22u`).
-     - ngspice-47 solves a divider to `GND` and to `gnd`, and finds a singular matrix with `/GND` or `AGND` (measured,
-       `merge/spice/`).
-   - **Rail:** writes `Rail(name, nominal = GAP, tol_pct = GAP)` when a pin on it is `power_in` or `power_out` by its
-     entry's `pin_roles` or by its type in the export. KiCad's export holds no power or flag symbol, so neither a power
-     symbol naming the net nor a `PWR_FLAG` on it is evidence (direction §0.9).
+     - ngspice-47 solves a divider referred to `0`, `GND`, `gnd`, `Gnd` and `gNd`, and finds a singular matrix with
+       `/GND`, `AGND`, `GND1`, `GNDA` and `00` (recorded by `tests/fixtures/ngspice/record.py` into `ground.txt`; the
+       design's first measurement is `merge/spice/`).
+   - **Rail:** writes `Rail(name, nominal = GAP, tol_pct = GAP)` when a pin on it is `power_in` or `power_out`: by its
+     entry's `pin_roles` where the entry declares the pin's role, else by its type in the export. The datasheet's word
+     overrules the symbol's, as in the voltage derivation (`Pin::effective_role`): a pin typed `power_in` whose entry
+     declares it an `input` is no evidence. A part out of the BOM binds no entry, so only its types count. KiCad's
+     export holds no power or flag symbol, so neither a power symbol naming the net nor a `PWR_FLAG` on it is evidence
+     (direction §0.9; `a_power_symbol_or_pwr_flag_is_no_rail_evidence`, on a sheet that draws both).
    - **Otherwise:** `Net(name, kind = GAP)`.
-4. Write `Board(fab = GAP)`, or `load(…)` and `Board(fab = NAME)` with `--fab`.
+4. Write `Board(fab = GAP)`, or `load(…)` and `Board(fab = NAME)` with `--fab`. A NAME is a fab profile of pcbc's
+   standard library (`@pcbc//fab/…`); one it lacks is a usage error (exit 2, naming the profiles it has), as `pcbc std`
+   answers a path it lacks. `FILE:SYMBOL` is written as given and loaded by check.
 5. Write the `Netlist(…)` record (§32.5).
-6. Print the evidence for each classification to stdout (`--json` gives it as data), never into the file. Each
-   unlabelled net is listed as "not stated: KiCad names it; label it to state it", with its rail evidence if it has any.
+6. Print the evidence for each classification to stdout (`--json` gives it as data, `pcbc.spec/1`), never into the
+   file. Each net KiCad names that the record holds is listed as "not stated: KiCad names it; label it to state it",
+   with its rail evidence if it has any; a lone pin's `unconnected-(…)` is an open pin, not a net to label, and is not
+   listed.
+
+The file is one header comment, `Board`, one statement per net in name order, and the record:
+
+```python
+# The physics buck.kicad_sch must meet, as `pcbc spec init` first wrote it from the sheet. Each GAP is a required value not
+# yet decided: replace it with the value and its source.
+
+Board(fab = GAP)
+
+Net("5V", kind = GAP)
+Net("BOOT", kind = GAP)
+Net("EN", kind = GAP)
+Net("FB", kind = GAP)
+Ground("GND")
+Net("SW", kind = GAP)
+Rail("VIN", nominal = GAP, tol_pct = GAP)
+
+Netlist(
+    ...
+)
+```
 
 Init never writes:
 - a number outside the record;
@@ -5440,23 +5471,24 @@ Init never writes:
 - a per-net pin comment. The pins are in the record, which check compares on every run; a comment would go stale
   silently.
 
-**Measured** with the prototype (`physics-file/proto/spec_init.py`) on the 12 sheets, the evidence re-read per arm.
-The two pcbc rows are not measured: they are the prototype's rules applied by hand to the export, which holds no power
-symbol (below); init itself is built and measured at M3.
+**Measured** with the Rust init (M3, `init_on_the_corpus`) on the pinned KiCad's exports of the 12 sheets and the
+corpus's part library, the evidence read per arm; spec.gap counted by loading what init wrote. It reproduces the
+design's table, whose two pcbc rows were the prototype's rules applied by hand.
 
 | Sheets | Ground | Rail (its evidence) | `Net(kind = GAP)` | spec.gap |
 |---|---|---|---|---|
-| buck kicad, limits (4) | GND | VIN (U1.VIN `power_in` by its entry) | 5 (5V has no evidence) | 8 |
+| buck kicad, limits (4) | GND | VIN (U1.VIN, pin 3, `power_in` by its entry) | 5 (5V has no evidence) | 8 |
 | buck pcbc (2) | GND | none (the parts are unbound and every pin `unspecified`) | 6 | 7 |
-| c3_usb kicad, limits (4) | GND | VBUS (U2.VIN), 3V3 (U2.VOUT, U1.3V3), by their entries | 8 | 13 |
+| c3_usb kicad, limits (4) | GND | VBUS (U2.VIN), 3V3 (U1.3V3, U2.VOUT), by their entries | 8 | 13 |
 | c3_usb pcbc (2) | GND | none (the parts are unbound and every pin `unspecified`) | 10 | 11 |
 
 - No symbol pin on the 12 sheets is typed `power_in` or `power_out`: every EasyEDA pin is `unspecified` (counted again
   on the nightly's exports, `tests/fixtures/circuit/corpus/`). Pin roles are the evidence. The pcbc rows were VIN, 5V
   and VBUS, 3V3 by their `power:VCC` symbols until the circuit became KiCad's export (§32.21, M1b), which holds none.
-- The prototype (Python) took 6.5–40 ms per sheet.
+- Init itself takes 0.02–0.09 ms per corpus sheet; the command on a cache hit, its file write aside, 9.7–13.9 ms, of
+  which the part library's load is 8.7–11.4 ms (22 entries; §33.3). The prototype (Python) took 6.5–40 ms per sheet.
 - The prototype is not the specification. It reads pin names from `pinfunction`, reads ground as exactly `GND` or `0`,
-  and writes an older record shape. The Rust init is held to §32.4 by hand-built sheets for each
+  and writes an older record shape. The Rust init is held to §32.4 by stated circuits and a hand-written sheet for each
   rule (§32.17, M3), not by this table alone.
 
 **`pcbc check <project> [--physics F] [--json]`** runs, in order, on a project with or without a board:
@@ -5472,9 +5504,15 @@ symbol (below); init itself is built and measured at M3.
 5. Compare the record: `spec.no_record`, `spec.netlist_changed`, `spec.net_renamed` (§32.5).
 6. Run today's checks on the Design: the spec's consistency, paths, topology, grounds, `spec.no_source`.
 
-Once the 8 global-label sheets' parts are in `components/`, the error facts of check on init's output are exactly its
-`spec.gap` facts (`init_then_check_errs_only_on_the_gaps`). Its warnings include `rail.partial` for each Rail init
-writes.
+With the 8 global-label sheets' parts in `components/` (M2), the error facts of check on init's output are exactly its
+`spec.gap` facts (`init_then_check_errs_only_on_the_gaps`, measured at M3). Its warnings include `rail.partial` for
+each Rail init writes.
+
+`--json` prints `pcbc.check/2`: board.star's `pcbc.check/1` with `board` replaced by `project` and `physics`, and the
+circuit as §32.8's record names it (`{"sheets": [{"file", "sha"}], "parts", "nets", "record", "kicad", "cached"}`;
+`record` is `equal`, `changed` or `absent`, and null when the physics file stops before the record is compared). The
+stamp reads the project file and the sheets (`project/<name>`), the physics file and what it loads, and the library,
+and names KiCad's version among its tools. Exit 0 with no error fact, else 1.
 
 ### 32.5 The netlist record and drift
 
@@ -5515,7 +5553,17 @@ Netlist(
 **`pcbc spec record <project> [--physics F]`** rewrites only that statement's bytes, or appends it, and prints the
 differences it absorbed. It finds the statement with `pcbc_lang::edit` (§32.2.7), so every other byte stays
 (`record_rewrites_only_its_statement`). It is a separate verb, so accepting a circuit change is a deliberate act that
-lands in the reviewed diff (§0.9; question 7).
+lands in the reviewed diff (§0.9; question 7). As built (M3):
+- The statement's extent runs from `Netlist` to its closing parenthesis (`edit::put_call`); the new text replaces it, its
+  final line break the file's own. With no top-level `Netlist()` the record is appended after a blank line.
+- It finds the statement by Starlark's parser and does not evaluate the file, so it rewrites a record that the
+  binder refuses (the case it exists to fix). A file that does not parse is `load.syntax` and two top-level
+  `Netlist()`s are `load.eval`, naming both lines; neither is rewritten. No file is `load.read` (`spec init` writes the
+  first).
+- What it absorbed is `record::compare` of the old record against the sheet: the drift facts check gave, or
+  `spec.no_record`. When the file stops loading before its record, the old record is not known and the output says so.
+- The file is written beside itself and renamed over itself (`stage.write` on failure); a record already equal to the
+  sheet's is not written.
 
 **Drift facts,** all errors:
 
@@ -5874,7 +5922,11 @@ pcbc lang [--json] | std [path] | explain [code] | part pins <part dir>
 - **A board** is read by `verify` and `compile --write-rules` only. The others run on a project with none.
 - **Every command that reads the circuit** (all but `lang`) runs KiCad's export on a cache miss (§32.6.3), so each needs
   kicad-cli: none is `sch.no_kicad` (E).
-- **`pcbc lang`** describes the physics table from M3.
+- **`pcbc lang`** describes the physics table from M3: `--json` gives it as `physics` (its statements, and where GAP
+  stands), and the text a section after board.star's, which stays until M8.
+- **Until M8** `check` also takes a board.star file (by its `.star` extension) and checks it as today; `check
+  board.star --physics F` is a usage error (exit 2). `compile` and `verify` take board.star until M4 moves them. `spec
+  init` and `spec record` print `pcbc.spec/1`; `check <project>` prints `pcbc.check/2` (§32.4).
 - **`place --draft` and `fab` are cut** (direction §0.9, the owner on 2026-11-18): pcbc is a physics validation tool.
   The model places, routes and makes the fab package in KiCad; pcbc checks a package (full `verify`), and never makes
   one.
@@ -6104,7 +6156,8 @@ Parked code is not kept compiling.
 - **pcbc-cli:** the removed commands, `tests/sch.rs`, `--project`.
 - **The examples' files** listed in §32.11.1, `tools/migrate_board.py` and `tools/emit_projects.py`.
 - **Codes:**
-  - the 86 of pcbc-sch, placement, draw, rip, route and stage (§32.16 row 10's 85 and S0's `sch.stacked_nets`);
+  - the 85 of pcbc-sch, placement, draw, rip and route (§32.16 row 10's 85 and S0's `sch.stacked_nets`, less
+    `stage.write`, which `pcbc_ext::record` and, from M3, `spec init` and `spec record` emit too);
   - `move.*`; `copper.*` except `copper.layer` and `copper.no_source`;
   - `cli.not_yet`;
   - the codes retired in §32.2.7, §32.3.4 and §32.7.
@@ -6156,6 +6209,8 @@ adds each new code together with its emitter, and removes each retired code with
 - `pin.unbound` also fires on an open pin of a two-terminal part, flag or not (§32.3.4).
 - `baseline.regression` also covers a requirement gone with its subject (§32.8).
 - `net.volts_not_derived` is not repeated for a net whose GAP names the cause.
+- `load.read` also names a physics file that cannot be read (`spec record` on a project with none), and `stage.write`
+  a physics file `spec init` or `spec record` could not write (M3): neither failure is a new kind of fact.
 
 ### 32.15 Where the three designs disagreed
 
@@ -6236,7 +6291,7 @@ new path in the stage named below. Its board.star original goes in M8's deletion
 
 | Existing tests | Count | Twin or move, and when |
 |---|---|---|
-| `pcbc-check/src/tests.rs` | 58 | M2: binding, resolution, spec consistency, paths, topology, grounds. M3: those that run through the CLI. Built: 51 twins in `pcbc-check/tests/sheet.rs`; none runs through the CLI. No twin for the 7 of retired codes or retired syntax (`net.ground_volts`, `rail.missing`, `net.undeclared`, `pin.unknown`, `instance.*`, a part placed by a helper) or the code-table guard, which covers both paths. |
+| `pcbc-check/src/tests.rs` | 58 | M2: binding, resolution, spec consistency, paths, topology, grounds. M3: those that run through the CLI. Built: 51 twins in `pcbc-check/tests/sheet.rs`; none of them runs through the CLI, so M3's CLI twins are of check's CLI tests in `pcbc-cli/tests/examples.rs` (determinism, the fact shape and sources, the stamp, the exit codes), in `pcbc-cli/tests/project.rs`; the rest of `examples.rs` is M6's. No twin for the 7 of retired codes or retired syntax (`net.ground_volts`, `rail.missing`, `net.undeclared`, `pin.unknown`, `instance.*`, a part placed by a helper) or the code-table guard, which covers both paths. |
 | `pcbc-lang/tests/lang.rs` | 13 | M2: `load()`, `@pcbc//`, sources, `lang.type`, `load.eval` on physics files. Built in `pcbc-lang/tests/physics.rs`: the loader's (round trip, the table's absences, listings and models, helpers and `@pcbc//`); the sheet and layout files' tests have no twin (§32.2.7) |
 | `pcbc-compile/tests/compile.rs` | 33 | M4 |
 | `pcbc-judge`: `src/tests.rs` 26, `src/links_tests.rs` 19, `tests/h2h.rs` 7 | 52 | M4: scenes from testkit sheets and board text; `h2h.rs` on the corpus physics files. `draw_tests.rs` goes with `draw.rs` at M8. |
@@ -6308,15 +6363,27 @@ new path in the stage named below. Its board.star original goes in M8's deletion
     `flags_in_another_order_are_no_drift`, `a_requirement_on_an_unbound_part_is_not_judged`,
     `a_passive_value_equal_only_as_the_same_quantity`, `a_conflict_names_the_statement_written`,
     `a_missing_net_input_names_the_physics_statement`; on the corpus, `the_files_both_tables_read_are_value_files`.
-- **M3, pcbc-lang:** `edit_replaces_only_the_named_call`.
-- **M3, pcbc-check (init and check):**
+- **M3, pcbc-lang:** `edit_replaces_only_the_named_call` (in `edit.rs`).
+- **M3, pcbc-check (init and the record's rewrite; `tests/init.rs`):**
   - `init_on_the_corpus` (§32.4's rows, evidence per arm), `init_writes_no_number_outside_the_record`,
-    `init_refuses_an_existing_file`, `init_then_check_errs_only_on_the_gaps`, `init_states_no_kicad_made_name`.
-  - Stated circuits, one per rule: `init_reads_ground_as_ngspice_does` (a recorded ngspice-47 answer: `GND`, `gnd`,
-    `0` ground; `/GND`, `AGND` not), `init_rail_evidence_from_roles_and_pin_types`, and
-    `a_power_symbol_or_pwr_flag_is_no_rail_evidence` (a sheet with both, exported: neither is in the circuit).
-  - `record_rewrites_only_its_statement` (byte equality outside the extent), `a_boardless_project_inits_and_checks`
-    (`given/buck`).
+    `init_then_check_errs_only_on_the_gaps`, `init_states_no_kicad_made_name`.
+  - One rule each, on what the export carries: `init_reads_ground_as_ngspice_does` (a stated circuit with a net of
+    each name ngspice-47 answered, `tests/fixtures/ngspice/ground.txt`: `0`, `GND`, `gnd`, `Gnd`, `gNd` ground; `/GND`,
+    `AGND`, `GND1`, `GNDA`, `00` not), `init_rail_evidence_from_roles_and_pin_types` (a stated circuit: a role declared
+    on an `unspecified` pin, a `power_out` type with no role, a `power_in` type its entry declares an input, an unbound
+    part by type, `/GND` a rail by its pins), and `a_power_symbol_or_pwr_flag_is_no_rail_evidence` (a hand-written sheet
+    with both, `tests/fixtures/circuit/power_symbols/`, exported by the pinned KiCad: neither is in the circuit).
+  - `record_rewrites_only_its_statement` (byte equality outside the extent, on the gate's file rewritten for
+    `given/buck`).
+- **M3, pcbc-cli (the commands and the CLI's twins of check's; `tests/project.rs`, on the given circuits' projects with
+  a stand-in kicad-cli writing their recorded exports):** `init_refuses_an_existing_file` and
+  `a_boardless_project_inits_and_checks` (`given/buck`; the refusal is the writer's and the project needs its export,
+  so both run the command), `init_names_a_fab_profile`, `a_physics_file_that_cannot_be_written_is_a_fact`,
+  `spec_record_absorbs_the_sheets_change`, `spec_record_appends_or_refuses`, `check_on_a_project_speaks_as_check_does`
+  (the twins of `examples.rs`'s `check_is_deterministic`, `every_fact_has_one_shape_and_the_requirements_carry_their_sources`
+  and `the_stamp_names_every_file_read`, and an exit 0 on a project with no error), `a_physics_file_named_elsewhere_is_read`,
+  `no_kicad_is_an_error`, `lang_describes_the_physics_table`; the slow tier
+  `a_boardless_project_inits_and_checks_on_the_pinned_kicad`.
 - **M4, pcbc-compile:**
   - `en_at_12v_fails_on_the_h2h_sheet_and_passes_on_the_divider`: one physics file, two sheets.
   - `a_gap_tolerance_judges_ratings_at_the_nominal` (EN fails at VIN's 12 V; U1.VIN's 30 V rating is not checked).
@@ -7395,3 +7462,185 @@ minors are fixed except where noted. Each line names the finding, then what it b
     facts. Tests are split by stage. The init evidence is per arm.
 18. *Field counts.* Placed symbols only, and the counts are corrected (§32.3.2, §32.16 row 6).
 19. *The init prototype.* Its gaps are stated, and M3 adds hand-built sheets per rule (§32.4, §32.17).
+
+## 33. The physics file, stages S0–M3 as built
+
+Written 2026-11-20 at the end of stage M3, on `6144dc0`, with the pinned KiCad nightly (10.99.0-6353-g0ef63a79e8), every
+cargo and kicad-cli run under `heavy.py`. The gate (G) did not run: it waits for the owner's answer to §32.19 question 1
+and runs separately on `285faef`; no design arm and no model-driven board design was started. §32.20, §32.21 and
+§32.22 hold S0, M1 with M1b, and M2 in detail; this section gathers what the stages built against §32, gives M3 in
+full, and lists what M4 inherits.
+
+### 33.1 What each stage built
+
+| Stage | Built | Detail |
+|---|---|---|
+| S0 | `pcbc_sch::emit` writes the BOM fields (`MPN`, `LCSC`, `Manufacturer`) and global labels, and the placer's footprints carry the same fields; the six projects emitted (`given/{buck,c3_usb}` and the four examples); the before-fixtures (`tests/fixtures/before-physics/`) | §32.20 |
+| M1 | a `.kicad_sch` reader held to kicad-cli 10.0.6, `netlist::read`, `ProjectFile` and `KicadProject` in pcbc-kicad with the board optional | §32.21; the reader went at M1b |
+| M1b | the circuit is KiCad's export: the pinned nightly (`PINNED_KICAD`, `ext.unpinned`), `circuit::of_export`, `pcbc_ext::circuit::read` and its content-keyed cache, the testkit on the circuit, the circuit fixtures; the reader and its fixtures deleted after the recorded comparison (497 differences on 18 projects, all in four explained classes) | §32.21, M1b |
+| M2 | the physics table and `load_physics` (net statements, GAP, `Netlist`), `load_library`, the 12 corpus passive entries, `assemble`, the record and its compare, `check_project`; check's and lang's twins | §32.22 |
+| M3 | `pcbc spec init`, `pcbc spec record`, `pcbc check <project>`; `edit.rs` generalized; `pcbc lang`'s physics table; the CLI's twins of check's tests | §33.2 |
+
+### 33.2 Stage M3, as built
+
+Five code commits (`1fc77cb`, `1a2dc8e`, `b1b1da3`, `19f9d60`, `d816a52`) and this text.
+- **`pcbc_lang::edit`, generalized** (§32.2.7): `calls(file, text, name)` gives each top-level call statement of a name
+  with its extent (from the name to the closing parenthesis) and line, found by Starlark's parser; `splice` replaces a
+  byte range; `put_call` replaces the one call of a name, or appends it after a blank line, and refuses a name called
+  twice (`PutError::Twice`, the lines) or a text that does not parse (`PutError::Syntax`). The copper statements of
+  draw and rip read the same walk of top-level calls.
+- **`pcbc_check::init`** (§32.4): `init(&Circuit, &Library, &Fab) -> Init { text, nets }`. Each net of the record (every
+  net but KiCad's lone pins) in name order: `Ground` when `is_ground` (`0`, or `GND` in any case), else `Rail(nominal =
+  GAP, tol_pct = GAP)` when a pin on it is `power_in` or `power_out` (the entry's declared `pin_roles` where it declares
+  the pin, else the export's type), else `Net(kind = GAP)`; a KiCad-made name gets no statement. Each net's
+  `Classified { net, statement, power_pins }` is the evidence, returned and never written. The text is a header
+  comment, `Board(fab = GAP)` or the named profile's `load` and `Board`, one statement per net, and `record::text`.
+- **The CLI** (`pcbc-cli/src/project.rs`): `pcbc spec init <project> [--physics F] [--fab NAME | FILE:SYMBOL]
+  [--json]`, `pcbc spec record <project> [--physics F] [--json]` and `pcbc check <project> [--physics F] [--json]`,
+  as §32.4, §32.5 and §32.10 now state them. The physics file is `<stem>.physics.star` beside the project file unless
+  named; the library is the `components/` beside the physics file; the circuit is `pcbc_ext::circuit::read`'s. `spec
+  init` and `spec record` print `pcbc.spec/1`, `check` prints `pcbc.check/2`. `check` takes a board.star file as
+  before, by its extension, until M8.
+- **`pcbc lang`** gives the physics table beside board.star's (`physics` in `--json`; a section of the text).
+- **Codes:** `spec.exists` (E), new, with its emitter. `load.read` and `stage.write` keep their codes and gain the
+  physics file (§32.14). `every_emitted_code_is_explained` holds both ways.
+- **The library load** (`pcbc_lang`): each land's `LCSC Part` and each directory's listing are read once per load
+  (`Shared::lcsc_part`, `Shared::list`), where the JLC-land search read and parsed every land under `components/` once
+  per entry. The reads and listings are recorded as before, so no stamp changes. It is what the init budget measured
+  (§33.3).
+- **Fixtures:** `tests/fixtures/circuit/power_symbols/` (a hand-written sheet with power symbols on +5V and GND and a
+  `PWR_FLAG` on +5V, and the pinned nightly's export by `record.py`); `tests/fixtures/ngspice/` (`record.py` and
+  `ground.txt`, ngspice-47's answer for ten names).
+
+### 33.3 Measurements
+
+**Init on the corpus** (`init_on_the_corpus`, the recorded exports, the corpus library): §32.4's table, all four rows,
+on all 12 arms; the evidence per arm exactly VIN ← U1.VIN (pin 3, power_in by its entry) on the 4 buck global-label
+sheets, VBUS ← U2.VIN and 3V3 ← U1.3V3, U2.VOUT on the 4 c3_usb ones, and none on the pcbc arms; spec.gap 8, 7, 13
+and 11. Check on init's output errs only on its spec.gap facts on the 8 global-label sheets (8 or 13 each), with
+`rail.partial` on each Rail.
+
+**What it costs** (`cargo run --release -p pcbc-cli --example init_timing -- tests/corpus/h2h-2026-11 <14 projects>`,
+median of 21, load average 4–7):
+
+| | buck, 6 arms and given | c3_usb, 6 arms and given |
+|---|---|---|
+| init alone (classification and text) | 0.024–0.038 ms | 0.053–0.087 ms |
+| the part library's load (22 entries) | 8.7–11.4 ms | 8.7–11.3 ms |
+| the command on a cache hit (walk, circuit, library, init; the write aside) | 9.7–12.8 ms | 10.6–13.9 ms |
+| the command before the library's reads were kept per load (before `1a2dc8e`) | 36.0–37.2 ms (library 34.9–35.8) | 38.1–38.5 ms (library 35.1–36.0) |
+
+The budget, init ≤ 20 ms per corpus sheet, holds for init (by 200 times) and for the whole command on a hit. Before
+`1a2dc8e` the command did not: the library load was quadratic in its entries (a sampled profile put it in
+`build::listing`, `footprint::lcsc_part` and `read_dir`). A miss adds the export, 0.5–1.1 s (§32.6.4).
+
+**The ngspice answer** (`tests/fixtures/ngspice/record.py`, ngspice-47, `ngspice -b`): a 12 V source over two 1 kΩ
+resistors referred to a node of each name solves to v(mid) = 6 V for `0`, `GND`, `gnd`, `Gnd`, `gNd`, and is a singular
+matrix for `/GND`, `AGND`, `GND1`, `GNDA`, `00`. The design's recording (`physics-design/merge/spice/`: `GND`, `gnd`
+ground; `/GND`, `AGND` not) agrees and is a subset.
+
+**Teeth.** Each rule's test was run against a mutated init or edit (`mutations.txt` in the build's scratch): `/GND`
+read as ground fails 2 init tests; entry roles ignored, 3; the export's type overruling a declared role, 2; a splice
+one byte too long, `edit_replaces_only_the_named_call` and `record_rewrites_only_its_statement`.
+
+### 33.4 Acceptance of M3 (§32.18)
+
+| Criterion | Result |
+|---|---|
+| §32.17's M3 tests | all written and passing: pcbc-lang 1 (`edit_replaces_only_the_named_call`), pcbc-check 8 (`tests/init.rs`), pcbc-cli 10 and one slow (`tests/project.rs`), as §32.17 now lists them |
+| §32.4's init table on the 12 sheets, evidence per arm | reproduced, every row and arm (§33.3) |
+| On the 8 global-label sheets, check on init's output errs only on its `spec.gap` facts | holds (`init_then_check_errs_only_on_the_gaps`) |
+| Record rewrites byte-equal outside the extent | holds (`record_rewrites_only_its_statement`; `edit_replaces_only_the_named_call`; through the CLI, `spec_record_absorbs_the_sheets_change`) |
+| Init ≤ 20 ms per corpus sheet | init 0.02–0.09 ms; the command on a cache hit 9.7–13.9 ms (§33.3) |
+| A boardless project inits and checks | `given/buck`: init writes 7 statements and the record, check errs only on its 8 gaps, its record equal; fast with the recorded export (`a_boardless_project_inits_and_checks`), slow on the pinned kicad-cli (`…_on_the_pinned_kicad`, which adds KiCad's `sch.kicad_said`) |
+| The CLI's twins of check's tests | `check_on_a_project_speaks_as_check_does` (determinism, the fact shape, sources, the stamp, exit 0 on no error); exit 1 on errors in the others |
+| Green | in a clean clone, every commit of the stage: `cargo test --workspace` 754 / 0 / 42 (passed, failed, ignored) at `1fc77cb`, `1a2dc8e` and `b1b1da3`, 762 / 0 / 42 at `19f9d60`, 772 / 0 / 43 at `d816a52`; `cargo clippy --workspace --all-targets -- -D warnings` clean at each; `every_emitted_code_is_explained` holds both ways. The slow tiers M3 touches pass on the pinned kicad-cli: pcbc-ext's `circuit` (2, with the new fixture) and pcbc-cli's `project` (1) |
+
+### 33.5 What differs from §32, and why
+
+S0, M1b and M2 differ from §32 as their sections say (§32.20, §32.21, §32.22); each was fixed in §32's text in its
+stage. The main ones, gathered:
+- **S0:** the placer's footprints carry the BOM fields too; both stages write their footprint libraries; the layout
+  learned global labels and KiCad's stacked pins (`sch.stacked_nets`).
+- **M1b:** the circuit is KiCad's export (the owner's switch), so the reader went; KiCad 11's nightly is pinned; the
+  cache's key is the project file, the sheets and KiCad's identity (launcher and kiface), not its version and not a
+  project library; fast mode runs KiCad on a miss; power symbols and `PWR_FLAG` are no init evidence; a part not on board
+  is absent; one pin on two nets is `sch.pin_on_two_nets`.
+- **M2:** Rail's `tol_pct` takes 0; GAP's fields are those whose value is a number, a word or a fab profile;
+  `NetKind::Owed`; a `Net` is a requirement only when it writes a number; `Physics` and `Library` in pcbc-model;
+  LCSC compared only where the sheet carries an `LCSC` field; an open pin is on no net.
+
+M3 (each fixed in §32's text in this commit):
+- **Rail evidence: a declared role overrules the type** (§32.4). §32 read "by its entry's `pin_roles` or by its type",
+  which leaves a pin the datasheet calls an input but the symbol types `power_in` undecided. The voltage derivation
+  already takes the declared role first (`Pin::effective_role`); init does the same, and a part out of the BOM is read by
+  its types alone.
+- **What init classifies and lists is the record's nets** (§32.4 steps 3 and 6): a lone pin's `unconnected-(…)` is an
+  open pin, not a net to label, so it is neither stated nor listed.
+- **The ground rule's evidence is ngspice's own answer, recorded in the repository** (`tests/fixtures/ngspice/`), for
+  ten names where the design measured four.
+- **`--fab NAME` that the standard library lacks is a usage error** (exit 2, naming the profiles), as `pcbc std`
+  answers an unknown path: no new code for an argument error. `FILE:SYMBOL` is written as given; check loads it.
+- **Two tests run the command, not init** (§32.17): `init_refuses_an_existing_file` (the refusal is the writer's, and
+  init itself is pure) and `a_boardless_project_inits_and_checks` (a project needs its export) are in pcbc-cli.
+- **`spec record` does not evaluate the file** (§32.5): it finds the record by the parser, so it can rewrite a record
+  the binder refuses; it refuses a file that does not parse (`load.syntax`) or a record stated twice (`load.eval`), and
+  says when the old record is not known.
+- **No new code for a write that fails:** `stage.write`, already the code of a stage's failed write, names the physics
+  file too, so M8 keeps it (§32.14's count of removed codes is 85, not 86).
+- **Writes leave nothing half written:** init links a finished file into place (never over one), record renames one
+  over the file.
+- **The JSON shapes are named:** `pcbc.spec/1`, and `pcbc.check/2` for a project, whose `circuit` is §32.8's record
+  object with `record` null when the physics file stops first (§32.4, §32.10).
+- **`check` keeps taking board.star until M8**, by its extension, since the examples' CLI tests and goldens are M6's;
+  `pcbc lang` gives both tables until M8 (§32.10).
+- **The library's load was made linear** (`1a2dc8e`): not in §32, but the M3 budget measured it.
+- **A hand-written sheet stands for one rule** (`power_symbols`), the stated circuits for the others: the testkit has
+  no power or flag symbol, since the export has none, which is the point of that rule's test.
+
+### 33.6 Tests
+
+At `d816a52`, in a clean clone, `cargo test --workspace` gives 772 passed, 0 failed, 43 ignored (the ignored are the
+slow tiers), by crate:
+
+| Crate | Passed | Ignored |
+|---|---|---|
+| pcbc-check | 158 | 0 |
+| pcbc-cli | 36 | 2 |
+| pcbc-compile | 37 | 0 |
+| pcbc-ext | 25 | 2 |
+| pcbc-geom | 25 | 0 |
+| pcbc-judge | 73 | 0 |
+| pcbc-kicad | 91 | 0 |
+| pcbc-lang | 36 | 0 |
+| pcbc-model | 18 | 0 |
+| pcbc-physics | 54 | 1 |
+| pcbc-place | 56 | 1 |
+| pcbc-sch | 31 | 4 |
+| pcbc-stage | 16 | 20 |
+| pcbc-verify | 116 | 13 |
+
+New at M3: pcbc-lang 1, pcbc-check 8, pcbc-cli 10 and 1 slow. Twins and moves still owed by §32.17: compile's, the
+judge's and verify's at M4; `examples.rs` at M6.
+
+### 33.7 Open for M4
+
+- **pcbc's board reader refuses the nightly's boards** (§32.21, M1b, Open): every footprint `kicad.malformed` on KiCad
+  11's `(transform …)` pose. Full verify cannot read the refilled board the pinned KiCad saves, and the fast tier's
+  recordings stay KiCad 10.0.6's. M4's full-mode acceptance waits on it.
+- **The edge-v2 cache hit misses 5 ms** (8.1 ms, 21 ms with the walk; §32.6.4): the walk parses each sheet for the
+  sub-sheets it names.
+- **Ten corpus passive entries carry no rating or tolerance** (§32.22, Open): their ratings will be not checked when M4
+  judges ratings on the assembled design.
+- **An unbound fitted part's V2 and ratings** are M4's to mark not checked (§32.22, Open).
+- **`compile` and `verify` take board.star**; M4 moves them to `<project> [--physics F]` and `check`'s circuit
+  object is the one `pcbc.verify/2` carries.
+- **`examples_survive_migration` (M6)** compares check JSON across `pcbc.check/1` → `/2`: its list of allowed
+  differences gains the schema and `board` → `project`, `physics` and `circuit`.
+- **Every check and init loads the whole library** (8.7–11.4 ms on 22 entries); a library of a few hundred entries
+  would be the next budget question.
+- **`spec record` and a record stated inside a function:** the parser finds no top-level `Netlist()` and appends one;
+  the load then says `load.eval` (the record twice). A record belongs in the top file (§32.5), so this is the file's
+  fault and is named, not repaired.
+- **`spec init` on a circuit with `sch.*` errors** writes the file and exits 1, naming them: the classification does not
+  depend on them, and check names them again until the sheet is fixed.

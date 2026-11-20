@@ -242,6 +242,75 @@ fn kat_save_board_changes_only_fills() {
     }
 }
 
+/// The pinned KiCad's save of each corpus board (`kicad-cli pcb upgrade`, file version 20261031, every pose a
+/// `(transform …)`) reads as the KiCad 10.0.6 original does (docs/rust-architecture.md §34.9, stage N item 1), with no
+/// fact on either: every footprint, pad, drawing, track, via, zone, fill, group and outline equal but for where they
+/// are in the file and their order (the save sorts footprints, pads, drawings, tracks and zones its own way, so each is
+/// compared by its uuid). The save adds what the original did not state, and the test takes it out after naming it: the
+/// version and generator, each dielectric's `spec_frequency` (1 GHz) and `dielectric_model` (`constant`), KiCad's
+/// defaults; and on buck limits-r1, whose script wrote the two solder masks' `epsilon_r` (3.8) with no material,
+/// those two values, which KiCad writes only for a layer with a material.
+#[test]
+#[ignore]
+fn the_pins_save_of_each_corpus_board_reads_as_its_original() {
+    let cli = KicadCli::find_pinned().unwrap_or_else(|f| panic!("[{}] {}", f.code, f.message));
+    let positions = |b: &pcbc_kicad::KicadBoard| -> String {
+        format!("{b:#?}")
+            .lines()
+            .filter(|l| !["line:", "bytes:", "file:"].iter().any(|h| l.trim_start().starts_with(h)))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    for board in BOARDS {
+        for arm in ARMS {
+            let name = format!("{board}.kicad_pcb");
+            let text = std::fs::read(corpus(board, arm).join(&name)).unwrap();
+            let ws = Workspace::new("upgrade").unwrap();
+            ws.write(&name, &text).unwrap();
+            let call = pcbc_ext::run_in(&ws, "kicad-cli", &cli.path, &["pcb", "upgrade", &name], cli.timeout).unwrap();
+            assert_eq!(call.status, Some(0), "{board}/{arm}: {}", call.stderr);
+            let original = read_board(&String::from_utf8(text).unwrap());
+            let mut saved = read_board(&String::from_utf8(ws.read(&name).unwrap()).unwrap());
+            assert_eq!((original.version, saved.version), (20260206, 20261031), "{board}/{arm}");
+            assert_eq!((original.facts.as_slice(), saved.facts.as_slice()), (&[][..], &[][..]), "{board}/{arm}");
+            (saved.version, saved.generator_version) = (original.version, original.generator_version.clone());
+            if let (Some(a), Some(b)) = (&original.stackup, &mut saved.stackup) {
+                for (x, y) in a.layers.iter().zip(&mut b.layers) {
+                    if y.spec_frequency.is_some() {
+                        assert_eq!((&x.spec_frequency, &x.dielectric_model), (&None, &None), "{board}/{arm} {}", x.name);
+                        assert_eq!((y.spec_frequency.map(|f| f.to_string()), y.dielectric_model.as_deref()), (Some("1000000000".into()), Some("constant")));
+                        (y.spec_frequency, y.dielectric_model) = (None, None);
+                    }
+                    if (board, arm) == ("buck", "limits-r1") && x.kind.contains("Solder Mask") {
+                        assert_eq!((x.epsilon_r.map(|e| e.to_string()), x.material.as_deref(), y.epsilon_r), (Some("3.8".into()), None, None), "{}", x.name);
+                        y.epsilon_r = x.epsilon_r;
+                    }
+                }
+            }
+            let mut original = original;
+            for k in [&mut original, &mut saved] {
+                k.footprints.sort_by_key(|f| f.uuid.clone());
+                for f in &mut k.footprints {
+                    f.graphics.sort_by_key(|g| g.uuid.clone());
+                    f.pads.sort_by_key(|p| p.uuid.clone());
+                }
+                k.drawings.sort_by_key(|d| d.uuid.clone());
+                k.tracks.sort_by_key(|t| t.uuid.clone());
+                k.vias.sort_by_key(|v| v.uuid.clone());
+                k.zones.sort_by_key(|z| z.uuid.clone());
+                k.groups.sort_by_key(|g| g.uuid.clone());
+                for l in &mut k.outline {
+                    l.edges.sort_by_key(|e| e.uuid.clone());
+                }
+                k.outline.sort_by_key(|l| l.edges.first().and_then(|e| e.uuid.clone()));
+            }
+            let (a, b) = (positions(&original), positions(&saved));
+            let first = a.lines().zip(b.lines()).enumerate().find(|(_, (x, y))| x != y);
+            assert!(a == b, "{board}/{arm}: the save reads otherwise, first at {first:?}");
+        }
+    }
+}
+
 /// The DRC of a small board KiCad reads with `rules`: two F.Cu tracks of one net meeting at `corner` with a third
 /// leaving the corner when `branch`. Its report.
 fn angle_board(rules: &str, branch: bool) -> serde_json::Value {

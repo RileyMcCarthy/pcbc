@@ -1,5 +1,5 @@
-//! A KiCad board as placed, read whole: any board KiCad 9 or 10 wrote, whoever edited it (docs/rust-architecture.md
-//! §25.3). Coordinates are read from KiCad's decimal text straight to nanometres; angles are exact decimals
+//! A KiCad board as placed, read whole: any board KiCad 9, 10 or the pinned 11 nightly wrote, whoever edited it
+//! (docs/rust-architecture.md §25.3, §34.9). Coordinates are read from KiCad's decimal text straight to nanometres; angles are exact decimals
 //! normalised mod 360; every object keeps its line and bytes in the file (`sexp::spans`), so a fact names its place and
 //! `patch` can edit it.
 //!
@@ -9,8 +9,10 @@
 //! anywhere else. A list is what protects against a format the reader was not written for; `kicad.version` only says
 //! that the file's version has no known-answer test here.
 //!
-//! **Frames.** A footprint's children are written in its own frame: positions relative to the footprint, unturned. A
-//! pad's angle is the exception: KiCad writes it absolute, so its local angle is the written one less the footprint's.
+//! **Frames.** A footprint's pose is `(at x y a)`, or KiCad 11's `(transform (translate x y) (rotate a) (scale sx sy))`;
+//! a footprint KiCad scales (a scale other than 1) is not read, since KiCad scales its copper. A footprint's children
+//! are written in its own frame: positions relative to the footprint, unturned. A pad's angle is the exception: KiCad
+//! writes it absolute, so its local angle is the written one less the footprint's.
 //! A footprint on the back is written as KiCad flipped it, mirrored in y within its frame; `KFootprint::to_board` turns
 //! and moves a point of the written frame onto the board, and `PadGeom::flipped` undoes the mirror, giving the pad as
 //! its library footprint draws it.
@@ -36,8 +38,9 @@ pub struct Loc {
     pub bytes: Range<usize>,
 }
 
-/// The file versions a known-answer test here was read from: KiCad 9.0 and KiCad 10.0.
-pub const KNOWN_VERSIONS: &[u32] = &[20241229, 20260206];
+/// The file versions a known-answer test here was read from: KiCad 9.0, KiCad 10.0, and the pinned KiCad 11 nightly
+/// (`pcbc_ext::PINNED_KICAD`).
+pub const KNOWN_VERSIONS: &[u32] = &[20241229, 20260206, 20261031];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct KicadBoard {
@@ -95,6 +98,10 @@ pub struct StackLayer {
     pub material: Option<String>,
     pub epsilon_r: Option<Dec>,
     pub loss_tangent: Option<Dec>,
+    /// The frequency, in hertz, `epsilon_r` and `loss_tangent` are stated at (KiCad 11).
+    pub spec_frequency: Option<Dec>,
+    /// How KiCad carries `epsilon_r` to other frequencies: `constant` or `djordjevic_sarkar` (KiCad 11).
+    pub dielectric_model: Option<String>,
 }
 
 /// The board-wide settings a verdict or the arbiter reads.
@@ -199,6 +206,9 @@ pub enum PadKind {
     ThruHole,
     NpThruHole,
     Connect,
+    /// Copper with no solder joint: KiCad 11's `non_component`, no part's pin (a test point drawn as copper, a pad of
+    /// a logo).
+    NonComponent,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -312,10 +322,12 @@ impl PadGeom {
         }
     }
 
-    /// Every geometry field in which this pad differs from `other`, compared exactly in KiCad's own units. An arc
-    /// primitive is the one exception: KiCad recomputes an arc's middle point from its centre when it flips a
-    /// footprint, so two arcs are one when their ends are equal and each one's middle point lies within
-    /// `ARC_MID_SLACK_NM` of the circle through the other's three points, on the same side of the chord.
+    /// Every geometry field in which this pad differs from `other`, compared exactly in KiCad's own units. Two
+    /// primitives are compared as the shapes they draw: KiCad recomputes an arc's middle point from its centre when it
+    /// flips a footprint, so two arcs are one when their ends are equal and each one's middle point lies within
+    /// `ARC_MID_SLACK_NM` of the circle through the other's three points, on the same side of the chord; and a
+    /// rectangle is its box, whichever two opposite corners are written (KiCad 11 writes a flipped rectangle's
+    /// corners in the other order, `tests/fixtures/kicad11/flipped.kicad_pcb`).
     pub fn differences(&self, other: &PadGeom) -> Vec<FieldDiff> {
         let mut out = Vec::new();
         let mut field = |name: &str, a: String, b: String| {
@@ -378,6 +390,10 @@ fn same_primitive(a: &Graphic, b: &Graphic) -> bool {
                 && e1 == e2
                 && mid_on_arc(*s1, *m1, *e1, *m2)
                 && mid_on_arc(*s2, *m2, *e2, *m1)
+        }
+        (Geom::Rect(p1, q1), Geom::Rect(p2, q2)) => {
+            let boxed = |p: &Pt, q: &Pt| ((p.0.min(q.0), p.1.min(q.1)), (p.0.max(q.0), p.1.max(q.1)));
+            a.width == b.width && a.fill == b.fill && boxed(p1, q1) == boxed(p2, q2)
         }
         _ => a == b,
     }
@@ -644,17 +660,21 @@ impl KicadBoard {
 struct Bad {
     field: String,
     why: String,
-    /// The value is finer than the reader holds (an unmapped value, not a malformed one).
-    finer: bool,
+    /// The value is one the reader does not map (finer than it holds, or a scaled footprint), not a malformed one.
+    unmapped: bool,
 }
 
 impl Bad {
     fn new(field: &str, why: impl Into<String>) -> Bad {
-        Bad { field: field.to_string(), why: why.into(), finer: false }
+        Bad { field: field.to_string(), why: why.into(), unmapped: false }
+    }
+
+    fn unmapped(field: &str, why: impl Into<String>) -> Bad {
+        Bad { field: field.to_string(), why: why.into(), unmapped: true }
     }
 
     fn dec(field: &str, e: DecError) -> Bad {
-        Bad { field: field.to_string(), why: e.to_string(), finer: e.is_finer() }
+        Bad { field: field.to_string(), why: e.to_string(), unmapped: e.is_finer() }
     }
 }
 
@@ -822,11 +842,12 @@ struct Reader<'a> {
     copper: Vec<String>,
 }
 
-/// One field a kind does not list, the line it is on, and whether it is copper.
+/// One field a kind does not list (or lists as drawn on a layer it maps), the line it is on, and whether it lies on a
+/// layer the reader maps (copper or Edge.Cuts).
 struct Unmapped {
     path: String,
     line: u32,
-    copper: bool,
+    mapped: bool,
 }
 
 /// What an audit found: the fields no list names, and the single fields written more than once (with the count).
@@ -865,10 +886,11 @@ impl<'a> Reader<'a> {
         Some(Span::new(self.file, line, 1))
     }
 
-    /// Every field of `node` (index `idx`) and of its nested kinds that `kind` does not list, and every single field
-    /// written more than once. An unknown object is copper when the object holding it is, or when it lies on a layer
-    /// the reader maps.
-    fn audit(&self, node: &Sexp, idx: usize, kind: &Kind, path: &str, copper: bool, out: &mut Audit) {
+    /// Every field of `node` (index `idx`) and of its nested kinds that `kind` does not list, every field it lists as
+    /// off-mapped when `mapped` (the object lies on a layer the reader maps: copper or Edge.Cuts), and every single
+    /// field written more than once. An unknown object is mapped when the object holding it is, or when it lies on a
+    /// layer the reader maps.
+    fn audit(&self, node: &Sexp, idx: usize, kind: &Kind, path: &str, mapped: bool, out: &mut Audit) {
         let line = self.lines.line(self.spans[idx].start);
         let mut atoms = 0;
         for item in node.items().iter().skip(1) {
@@ -878,20 +900,23 @@ impl<'a> Reader<'a> {
             atoms += 1;
             let word = item.text().unwrap_or_default();
             if atoms > kind.positional && !kind.flags.contains(&word) {
-                out.unmapped.push(Unmapped { path: format!("{path} {word:?}"), line, copper });
+                out.unmapped.push(Unmapped { path: format!("{path} {word:?}"), line, mapped });
             }
         }
         let mut count: Vec<(&str, usize)> = Vec::new();
         for (ci, child) in node.indexed_children(idx) {
             let head = child.head().unwrap_or("()");
+            let unmapped = |mapped: bool| Unmapped {
+                path: format!("{path}/{head}"),
+                line: self.lines.line(self.spans[ci].start),
+                mapped,
+            };
             match kind.field(head) {
-                Some(Use::Read) | Some(Use::Ignored(_)) | Some(Use::OffMapped(_)) => {}
-                Some(Use::Nested(k)) => self.audit(child, ci, k, &format!("{path}/{head}"), copper, out),
-                None => out.unmapped.push(Unmapped {
-                    path: format!("{path}/{head}"),
-                    line: self.lines.line(self.spans[ci].start),
-                    copper: copper || mapped_layer(child, &self.copper).is_some(),
-                }),
+                Some(Use::Read) | Some(Use::Ignored(_)) => {}
+                Some(Use::OffMapped(_)) if mapped => out.unmapped.push(unmapped(true)),
+                Some(Use::OffMapped(_)) => {}
+                Some(Use::Nested(k)) => self.audit(child, ci, k, &format!("{path}/{head}"), mapped, out),
+                None => out.unmapped.push(unmapped(mapped || mapped_layer(child, &self.copper).is_some())),
             }
             if kind.field(head).is_some() && !kind.repeats.contains(&head) {
                 match count.iter_mut().find(|(h, _)| *h == head) {
@@ -903,7 +928,7 @@ impl<'a> Reader<'a> {
         out.twice.extend(count.into_iter().filter(|(_, n)| *n > 1).map(|(h, n)| (format!("{path}/{h}"), n)));
     }
 
-    /// Audit an object and turn what it does not map into facts: errors on copper, warnings elsewhere. Gives the
+    /// Audit an object and turn what it does not map into facts: errors on a layer the reader maps, warnings elsewhere. Gives the
     /// unmapped fields' paths, or the first single field written more than once: KiCad writes each once and reads the
     /// last of several, so such an object is malformed and is not read.
     fn check(
@@ -911,16 +936,16 @@ impl<'a> Reader<'a> {
         node: &Sexp,
         idx: usize,
         kind: &Kind,
-        copper: bool,
+        mapped: bool,
         what: &str,
         uuid: Option<&str>,
     ) -> R<Vec<String>> {
         let mut found = Audit::default();
-        self.audit(node, idx, kind, kind.name, copper, &mut found);
+        self.audit(node, idx, kind, kind.name, mapped, &mut found);
         for u in &found.unmapped {
             let message = format!("{what} has {} that the reader does not map", u.path);
             let items = [what.to_string(), u.path.clone(), uuid.unwrap_or_default().to_string()];
-            let fact = if u.copper {
+            let fact = if u.mapped {
                 Fact::error("kicad.unmapped", format!("{message}; the verdicts that read it are not checked"))
             } else {
                 Fact::warning("kicad.unmapped", message)
@@ -965,11 +990,11 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// A value the reader cannot take: finer than a nanometre is `kicad.unmapped`, anything else `kicad.malformed`;
-    /// the object is not read.
+    /// A value the reader cannot take: one it does not map (finer than a nanometre, a scaled footprint) is
+    /// `kicad.unmapped`, anything else `kicad.malformed`; the object is not read.
     fn bad(&mut self, b: Bad, what: &str, line: u32, copper: bool) {
         let message = format!("{what}: ({} …) {}; the object is not read", b.field, b.why);
-        let fact = match (b.finer, copper) {
+        let fact = match (b.unmapped, copper) {
             (true, true) => Fact::error("kicad.unmapped", message),
             (true, false) => Fact::warning("kicad.unmapped", message),
             (false, _) => Fact::error("kicad.malformed", message),
@@ -1237,6 +1262,17 @@ fn setup(node: &Sexp) -> R<(Setup, Option<Stackup>)> {
                         material: opt_text(l, "material"),
                         epsilon_r: opt_dec(l, "epsilon_r")?,
                         loss_tangent: opt_dec(l, "loss_tangent")?,
+                        spec_frequency: opt_dec(l, "spec_frequency")?,
+                        dielectric_model: match opt_text(l, "dielectric_model") {
+                            None => None,
+                            Some(m) if m == "constant" || m == "djordjevic_sarkar" => Some(m),
+                            Some(m) => {
+                                return Err(Bad::new(
+                                    "dielectric_model",
+                                    format!("{m:?} is neither constant nor djordjevic_sarkar"),
+                                ))
+                            }
+                        },
                     })
                 })
                 .collect::<R<Vec<_>>>()?,
@@ -1250,21 +1286,22 @@ fn setup(node: &Sexp) -> R<(Setup, Option<Stackup>)> {
     Ok((s, stackup))
 }
 
-/// A `gr_*` or `fp_*` drawing; copper when it is on a copper layer.
+/// A `gr_*` or `fp_*` drawing; on a layer the reader maps when it is on a copper layer or Edge.Cuts, where what it
+/// does not map is an error.
 fn drawing(r: &mut Reader, node: &Sexp, idx: usize, kind: &Kind, what: &str) -> Option<KDrawing> {
     let loc = r.loc(idx);
     let layer = opt_text(node, "layer").unwrap_or_default();
-    let on_copper = r.copper.contains(&layer);
+    let mapped = r.copper.contains(&layer) || layer == "Edge.Cuts";
     let uuid = opt_text(node, "uuid");
     let what = format!("{what} at line {}", loc.line);
     let read = r
-        .check(node, idx, kind, on_copper, &what, uuid.as_deref())
+        .check(node, idx, kind, mapped, &what, uuid.as_deref())
         .and_then(|unmapped| Ok((unmapped, graphic(node)?, r.net(node)?)));
     match read {
         Ok((unmapped, Some(graphic), net)) => Some(KDrawing { graphic, layer, net, uuid, loc, unmapped }),
         Ok((_, None, _)) => None,
         Err(b) => {
-            r.bad(b, &what, loc.line, on_copper);
+            r.bad(b, &what, loc.line, mapped);
             None
         }
     }
@@ -1288,13 +1325,15 @@ fn footprint(r: &mut Reader, node: &Sexp, idx: usize) -> Option<KFootprint> {
             return None;
         }
     };
+    let mut defaulted = None;
     let head = (|| -> R<(Side, Pt, Angle, FootprintAttrs, Overrides, [bool; 3])> {
         let side = match text(node, "layer")?.as_str() {
             "F.Cu" => Side::Front,
             "B.Cu" => Side::Back,
             o => return Err(Bad::new("layer", format!("{o:?} is neither F.Cu nor B.Cu"))),
         };
-        let at = node.child("at").ok_or_else(|| Bad::new("at", "absent"))?;
+        let (at, angle, scale_read_as_one) = pose(node)?;
+        defaulted = scale_read_as_one;
         let attr_words = words(node, "attr");
         let has = |w: &str| attr_words.iter().any(|a| a == w);
         let attrs = FootprintAttrs {
@@ -1310,8 +1349,8 @@ fn footprint(r: &mut Reader, node: &Sexp, idx: usize) -> Option<KFootprint> {
         let atom = |w: &str| node.items().iter().any(|i| matches!(i, Sexp::Atom(a) if a == w));
         Ok((
             side,
-            pt_of(at, "at")?,
-            angle_item(at, 3, "at")?,
+            at,
+            angle,
             attrs,
             overrides(node)?,
             [
@@ -1328,8 +1367,28 @@ fn footprint(r: &mut Reader, node: &Sexp, idx: usize) -> Option<KFootprint> {
             return None;
         }
     };
-    let unknown_attrs: Vec<String> =
-        words(node, "attr").into_iter().filter(|w| !kinds::FOOTPRINT_ATTRS.contains(&w.as_str())).collect();
+    if let Some(written) = defaulted {
+        let line = node
+            .indexed_children(idx)
+            .into_iter()
+            .find(|(_, c)| c.head() == Some("transform"))
+            .map_or(loc.line, |(ci, _)| r.loc(ci).line);
+        r.facts.push(
+            Fact::warning(
+                "kicad.malformed",
+                format!(
+                    "{what}: (scale {written}) is no scale KiCad writes; KiCad reads a scale of 0 or less as 1, and \
+                     the footprint is read so"
+                ),
+            )
+            .at(r.span(line))
+            .items([what.clone(), "transform/scale".to_string(), uuid.clone().unwrap_or_default()]),
+        );
+    }
+    let unknown_attrs: Vec<String> = words(node, "attr")
+        .into_iter()
+        .filter(|w| !kinds::FOOTPRINT_ATTRS.contains(&w.as_str()) && !kinds::IGNORED_ATTRS.iter().any(|(a, _)| a == w))
+        .collect();
     for w in unknown_attrs {
         r.facts.push(
             Fact::warning("kicad.unmapped", format!("{what} has the attribute {w:?} that the reader does not map"))
@@ -1422,6 +1481,40 @@ fn footprint(r: &mut Reader, node: &Sexp, idx: usize) -> Option<KFootprint> {
     Some(fp)
 }
 
+/// A footprint's pose: `(at x y a)`, or KiCad 11's `(transform (translate x y) (rotate a) (scale sx sy))`, never both.
+/// A transform's absent rotate is 0, and its absent scale 1, as KiCad reads them. Each axis of the scale reads as the
+/// pinned KiCad reads it (`tests/fixtures/kicad11/scales.txt`): a number that is 0 or negative is 1, and the written
+/// text is given back to be reported; a word that is no number (`inf`) is malformed, since KiCad refuses the board. A
+/// scale other than 1 after that is a footprint whose copper KiCad scales, which the reader does not map: the
+/// footprint is not read.
+fn pose(node: &Sexp) -> R<(Pt, Angle, Option<String>)> {
+    let (at, transform) = (node.child("at"), node.child("transform"));
+    let t = match (at, transform) {
+        (Some(at), None) => return Ok((pt_of(at, "at")?, angle_item(at, 3, "at")?, None)),
+        (None, Some(t)) => t,
+        (Some(_), Some(_)) => return Err(Bad::new("transform", "is written beside (at …); KiCad writes one pose")),
+        (None, None) => return Err(Bad::new("at", "absent, and no (transform …)")),
+    };
+    let at = pt(t, "translate")?;
+    let angle = t.child("rotate").map(|r| angle_item(r, 1, "rotate")).transpose()?.unwrap_or(Angle::ZERO);
+    let Some(sc) = t.child("scale") else { return Ok((at, angle, None)) };
+    let one = Dec::from_int(1);
+    let axis = |i: usize| -> R<(Dec, bool)> {
+        let v = sc.items().get(i).ok_or_else(|| Bad::new("scale", "a number is missing"))?;
+        let d = v.dec().map_err(|e| Bad::dec("scale", e))?;
+        Ok(if d <= Dec::ZERO { (one, true) } else { (d, false) })
+    };
+    let ((sx, dx), (sy, dy)) = (axis(1)?, axis(2)?);
+    if sx != one || sy != one {
+        return Err(Bad::unmapped(
+            "scale",
+            format!("is {sx} {sy}: KiCad scales the footprint's copper by it, and the reader does not read a scaled footprint"),
+        ));
+    }
+    let written = (dx || dy).then(|| sc.items().iter().skip(1).filter_map(Sexp::text).collect::<Vec<_>>().join(" "));
+    Ok((at, angle, written))
+}
+
 /// Every pad of a library footprint (`.kicad_mod` text), exactly as written: what a board's pads are compared with.
 pub fn library_pads(text: &str) -> Result<Vec<PadGeom>, String> {
     let fp = sexp::parse(text).map_err(|e| format!("not an S-expression: {e}"))?;
@@ -1443,6 +1536,7 @@ fn read_pad_geom(p: &Sexp, frame: Angle) -> R<PadGeom> {
         "thru_hole" => PadKind::ThruHole,
         "np_thru_hole" => PadKind::NpThruHole,
         "connect" => PadKind::Connect,
+        "non_component" => PadKind::NonComponent,
         o => return Err(Bad::new("pad", format!("type {o:?} is not one KiCad writes"))),
     };
     let shape = match p.arg(2).unwrap_or_default() {

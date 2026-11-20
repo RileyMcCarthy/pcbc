@@ -477,17 +477,38 @@ fn every_ignored_field_has_a_reason() {
     }
 }
 
+fn fixture(path: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures").join(path)
+}
+
 /// A footprint flipped once through pcbnew (`tests/fixtures/flipped`, made by `make.py` with KiCad 10.0.6): its pads
 /// (roundrect, chamfered, trapezoid, an oval slot, and custom pads with polygon, arc, rectangle, circle and line
 /// primitives), read back through the flip rule, are its library footprint's pads; and every pad's centre and angle on the board, and every drawing's
 /// points (line, rectangle, arc, circle, polygon), are where KiCad itself put them.
 #[test]
 fn flipped_footprint_matches_library() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/flipped");
+    let b = read(&std::fs::read_to_string(fixture("flipped/flipped.kicad_pcb")).unwrap(), "flipped.kicad_pcb").unwrap();
+    assert_eq!(b.version, 20260206);
+    is_where_kicad_put_it(&b);
+}
+
+/// The same board saved by the pinned KiCad 11 nightly (`tests/fixtures/kicad11/flipped.kicad_pcb`, `record.py`), in
+/// file version 20261031 with each pose a `(transform …)`: every pad and drawing is still where KiCad 10.0.6 put them
+/// (the upgrade moved no copper), with no fact of the version.
+#[test]
+fn the_pins_save_is_where_kicad_put_it() {
+    let b = read(&std::fs::read_to_string(fixture("kicad11/flipped.kicad_pcb")).unwrap(), "flipped.kicad_pcb").unwrap();
+    assert_eq!((b.version, b.generator_version.as_deref()), (20261031, Some("10.99")));
+    is_where_kicad_put_it(&b);
+}
+
+/// The flipped fixture's board, from either save: its pads and drawings are KiCad 10.0.6's own answers
+/// (`tests/fixtures/flipped/flipped.json`).
+fn is_where_kicad_put_it(b: &KicadBoard) {
+    let dir = fixture("flipped");
     let library = library_pads(&std::fs::read_to_string(dir.join("Flip.kicad_mod")).unwrap()).unwrap();
-    let b = read(&std::fs::read_to_string(dir.join("flipped.kicad_pcb")).unwrap(), "flipped.kicad_pcb").unwrap();
     // pcbnew's fresh board draws no outline.
-    assert_eq!(codes(&b), [("kicad.outline_open".to_string(), Severity::Error, Some(1))]);
+    assert_eq!(codes(b), [("kicad.outline_open".to_string(), Severity::Error, Some(1))]);
     let answers: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join("flipped.json")).unwrap()).unwrap();
     let nm = |v: &serde_json::Value| (v[0].as_i64().unwrap(), v[1].as_i64().unwrap());
@@ -872,4 +893,369 @@ fn an_outline_that_branches_is_open() {
         ]
     );
     assert!(b.facts.iter().all(|f| f.message.contains("3 edges end there")), "{:?}", b.facts);
+}
+
+/// A footprint as the verdicts read it, without where it is in the file: its pose, attributes and every pad and drawing.
+fn as_placed(f: &KFootprint) -> String {
+    let pads: Vec<_> =
+        f.pads.iter().map(|p| (&p.geom, p.board_at, p.board_angle, &p.net, &p.uuid, &p.overrides)).collect();
+    let drawings: Vec<_> = f.graphics.iter().map(|g| (&g.graphic, &g.layer, &g.uuid)).collect();
+    format!("{} {} {:?} {:?} {:?} {:?} {pads:?} {drawings:?}", f.reference, f.lib_id, f.side, f.at, f.angle, f.attrs)
+}
+
+fn kicad11(name: &str) -> KicadBoard {
+    read(&std::fs::read_to_string(fixture("kicad11").join(name)).unwrap(), name).unwrap()
+}
+
+/// What the pinned KiCad did with each recorded case (`tests/fixtures/kicad11/scales.txt`, `record.py`).
+fn kicad_said(case: &str) -> String {
+    let text = std::fs::read_to_string(fixture("kicad11/scales.txt")).unwrap();
+    let line = text.lines().find(|l| l.starts_with(&format!("{case}: "))).unwrap_or_else(|| panic!("{case}"));
+    line[case.len() + 2..].to_string()
+}
+
+/// A footprint KiCad scales (`(scale 2 2)` on F1, which the nightly saves as written) is not read: KiCad scales its
+/// copper (its IPC-D-356 export gives each of F1's pads twice the size it gives unscaled, `scale-2_2.d356` against
+/// `flipped.d356`), so `kicad.unmapped` (E) names it at its line, and the board's other footprints read as they do
+/// unscaled.
+#[test]
+fn a_scaled_footprint_is_not_read() {
+    assert_eq!(kicad_said("(scale 2 2)"), "saved byte-equal to its input");
+    let pads = |name: &str| -> Vec<(String, (i64, i64))> {
+        let text = std::fs::read_to_string(fixture("kicad11").join(name)).unwrap();
+        text.lines()
+            .filter(|l| l.starts_with("327") || l.starts_with("317"))
+            .map(|l| {
+                let size = l.find("X0").map(|i| &l[i..]).unwrap();
+                let (x, y) = (size[1..5].parse().unwrap(), size[6..10].parse().unwrap());
+                (l[20..26].trim().to_string(), (x, y))
+            })
+            .collect()
+    };
+    let (unscaled, scaled) = (pads("flipped.d356"), pads("scale-2_2.d356"));
+    assert_eq!(unscaled.len(), 18);
+    for ((fp, a), (_, b)) in unscaled.iter().zip(&scaled) {
+        if fp == "F1" {
+            // KiCad's sizes are in 0.0001 inch, each rounded: twice, to the last digit.
+            assert!((b.0 - 2 * a.0).abs() <= 1 && (b.1 - 2 * a.1).abs() <= 1, "{fp}: {a:?} → {b:?}");
+        } else {
+            assert_eq!(a, b, "{fp}");
+        }
+    }
+    let base = kicad11("flipped.kicad_pcb");
+    let b = kicad11("scale-2_2.kicad_pcb");
+    let found: Vec<(String, Severity)> = b.facts.iter().map(|f| (f.code.clone(), f.severity)).collect();
+    assert_eq!(found, [("kicad.unmapped".into(), Severity::Error), ("kicad.outline_open".into(), Severity::Error)]);
+    let f = &b.facts[0];
+    assert_eq!(
+        (f.at.as_ref().unwrap().line, f.items.as_slice()),
+        (92, ["footprint F1".to_string(), "scale".to_string()].as_slice())
+    );
+    assert!(f.message.contains("is 2 2: KiCad scales the footprint's copper"), "{}", f.message);
+    assert_eq!(
+        b.footprints.iter().map(as_placed).collect::<Vec<_>>(),
+        base.footprints[1..].iter().map(as_placed).collect::<Vec<_>>()
+    );
+}
+
+/// A scale KiCad reads as 1 reads as 1. `(scale 1.0 1.0)` is 1, with no fact. `(scale 0 0)` and `(scale -1 1)` are
+/// no scale KiCad writes, and KiCad reads them as 1: its save of each is byte-equal to the unscaled board; so the reader
+/// reads them as 1 with `kicad.malformed` (W) at the transform. `(scale inf 1)` KiCad refuses to load ("need a number
+/// for 'scale X'"), so its footprint is malformed (E) and not read.
+#[test]
+fn a_scale_kicad_reads_as_one_reads_as_one() {
+    let base = kicad11("flipped.kicad_pcb");
+    for (case, file, warned) in [
+        ("(scale 1.0 1.0)", "scale-1.0_1.0.kicad_pcb", false),
+        ("(scale 0 0)", "scale-0_0.kicad_pcb", true),
+        ("(scale -1 1)", "scale-minus1_1.kicad_pcb", true),
+    ] {
+        assert_eq!(kicad_said(case), "saved byte-equal to flipped.kicad_pcb", "{case}");
+        let b = kicad11(file);
+        assert_eq!(
+            b.footprints.iter().map(as_placed).collect::<Vec<_>>(),
+            base.footprints.iter().map(as_placed).collect::<Vec<_>>(),
+            "{case}"
+        );
+        let mut want = vec![("kicad.outline_open".to_string(), Severity::Error, Some(1))];
+        if warned {
+            want.insert(0, ("kicad.malformed".to_string(), Severity::Warning, Some(95)));
+            assert_eq!(b.facts[0].items, ["footprint F1", "transform/scale", "e809ef4a-78ce-4b5d-ba4b-c7442af506a3"]);
+            assert!(b.facts[0].message.contains(&case[1..case.len() - 1]), "{}", b.facts[0].message);
+        }
+        assert_eq!(codes(&b), want, "{case}");
+    }
+    assert!(kicad_said("(scale inf 1)").starts_with("refused: rc 3: Failed to load board: need a number for 'scale X'"));
+    let b = kicad11("scale-inf_1.kicad_pcb");
+    assert_eq!(
+        facts(&b),
+        [("kicad.malformed".to_string(), Severity::Error), ("kicad.outline_open".to_string(), Severity::Error)]
+    );
+    assert_eq!(b.footprints.iter().map(|f| f.reference.as_str()).collect::<Vec<_>>(), ["F2", "F3"]);
+}
+
+/// KiCad 11's `non_component` pad (F1's pad 1 retyped, saved by the nightly as written) is read as such: copper with
+/// no solder joint, its geometry and place as the smd pad it was.
+#[test]
+fn a_non_component_pad_reads_as_such() {
+    assert_eq!(kicad_said("F1 pad 1 non_component"), "saved byte-equal to its input");
+    let base = kicad11("flipped.kicad_pcb");
+    let b = kicad11("non_component.kicad_pcb");
+    assert_eq!(codes(&b), [("kicad.outline_open".to_string(), Severity::Error, Some(1))]);
+    let (was, is) = (&base.footprints[0].pads[0], &b.footprints[0].pads[0]);
+    assert_eq!((was.geom.kind, is.geom.kind), (PadKind::Smd, PadKind::NonComponent));
+    assert_eq!(PadGeom { kind: PadKind::Smd, ..is.geom.clone() }, was.geom);
+    assert_eq!((is.board_at, is.board_angle), (was.board_at, was.board_angle));
+    assert_eq!(
+        b.footprints[1..].iter().map(as_placed).collect::<Vec<_>>(),
+        base.footprints[1..].iter().map(as_placed).collect::<Vec<_>>()
+    );
+}
+
+/// A pose is `(at …)` or `(transform …)`, never both (KiCad writes one); a transform with no translate is malformed,
+/// with no rotate is unturned and with no scale unscaled, as KiCad reads them; a field of a transform no list names is
+/// unmapped.
+#[test]
+fn a_footprint_pose_is_at_or_transform() {
+    let fp = |pose: &str| {
+        board(&format!(
+            "(footprint \"L:R\" (layer \"F.Cu\") (uuid \"f\") {pose} (property \"Reference\" \"R1\")
+               (pad \"1\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\") (uuid \"a\")))"
+        ))
+    };
+    let b = fp("(transform (translate 10 5) (rotate 90) (scale 1 1))");
+    assert_eq!(facts(&b), []);
+    assert_eq!((b.footprints[0].at, b.footprints[0].angle), ((10_000_000, 5_000_000), Angle::new(Dec::from_int(90))));
+    assert_eq!(b.footprints[0].pads[0].board_at, fp("(at 10 5 90)").footprints[0].pads[0].board_at);
+    let b = fp("(transform (translate 10 5))");
+    assert_eq!((facts(&b), b.footprints[0].angle), (vec![], Angle::ZERO));
+    for (pose, field) in [
+        ("(at 10 5) (transform (translate 10 5) (rotate 0) (scale 1 1))", "(transform …) is written beside (at …)"),
+        ("(transform (rotate 90) (scale 1 1))", "(translate …) absent"),
+        ("(transform (translate 10 5) (rotate 0) (scale 2))", "(scale …) a number is missing"),
+        ("(transform (translate 10 5) (translate 1 1))", "(footprint/transform/translate …) is written 2 times"),
+    ] {
+        let b = fp(pose);
+        assert_eq!(facts(&b), one("kicad.malformed", Severity::Error), "{pose}");
+        assert!(b.facts[0].message.contains(field), "{pose}: {}", b.facts[0].message);
+        assert!(b.footprints.is_empty(), "{pose}");
+    }
+    let b = fp("(transform (translate 10 5) (rotate 0) (scale 1 1) (shear 1))");
+    assert_eq!(facts(&b), one("kicad.unmapped", Severity::Warning));
+    assert_eq!(b.footprints[0].unmapped, ["footprint/transform/shear"]);
+}
+
+/// What KiCad 11's stackup adds to a dielectric layer is read: the frequency `epsilon_r` is stated at, and the model
+/// that carries it to others; a model KiCad does not write is malformed.
+#[test]
+fn a_stackup_states_the_frequency_of_its_epsilon_r() {
+    let b = kicad_stackup("(spec_frequency 1000000000) (dielectric_model djordjevic_sarkar)");
+    let core = &b.stackup.as_ref().unwrap().layers[0];
+    assert_eq!(
+        (core.epsilon_r, core.spec_frequency, core.dielectric_model.as_deref()),
+        (Some(Dec::parse("4.6").unwrap()), Some(Dec::from_int(1_000_000_000)), Some("djordjevic_sarkar"))
+    );
+    assert_eq!(facts(&b), []);
+    let b = kicad_stackup("(spec_frequency 1000000000) (dielectric_model lorentz)");
+    assert_eq!(facts(&b), one("kicad.malformed", Severity::Error));
+    assert!(b.stackup.is_none());
+}
+
+fn kicad_stackup(fields: &str) -> KicadBoard {
+    let text = format!(
+        "(kicad_pcb (version 20261031) (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))
+           (setup (stackup (layer \"dielectric 1\" (type \"core\") (thickness 1.51) (material \"FR4\") (epsilon_r 4.6) (loss_tangent 0.02) {fields})))
+           {OUTLINE})"
+    );
+    read(&text, "t.kicad_pcb").unwrap()
+}
+
+/// Every keyword KiCad 11's board grammar adds over 10.0.6 (`pcbnew/pcb.keywords` at `0ef63a79e8` less 10.0.6's: 81,
+/// none removed) has its place, so none is read without the reader saying what it does with it (§34.9): a field of a
+/// kind (read, ignored with its reason, or off-mapped), a word inside a field the kind reads or ignores whole (the field
+/// named, its use not nested), a value of a field the reader checks, or no board's token at all.
+#[test]
+fn every_kicad11_token_has_its_place() {
+    enum At {
+        /// A field of the kind.
+        Field(&'static Kind),
+        /// A word inside this field of the kind, which the reader reads or ignores whole.
+        Inside(&'static Kind, &'static str),
+        /// A value the reader checks, of this field of the kind.
+        Value(&'static Kind, &'static str),
+        /// Not a board token, for the reason.
+        Elsewhere(&'static str),
+    }
+    use kinds::*;
+    let fp_model = At::Inside(&FOOTPRINT, "model");
+    let placement = At::Inside(&ZONE, "placement");
+    let grid = At::Inside(&TOP, "grid_item");
+    let drill_map = At::Inside(&TOP, "drill_map");
+    let table = |t| At::Inside(&TOP, t);
+    let profile = At::Inside(&SETUP, "drill_symbol_profile");
+    let thieving = At::Inside(&ZONE_FILL, "thieving");
+    let constraint = At::Inside(&TOP, "constraint");
+    let chains = At::Inside(&TOP, "net_chains");
+    let ellipse = At::Inside(&TOP, "gr_ellipse_arc");
+    let ending = At::Inside(&GR, "start_shape");
+    let places: Vec<(&str, At)> = vec![
+        ("affects", grid),
+        ("all", drill_map),
+        ("arrow", At::Inside(&GR, "end_shape")),
+        ("arrow_open", ending),
+        ("assignment", profile),
+        ("background", At::Elsewhere("unwritten: the formatter writes no such token")),
+        ("body_pcb_gap", fp_model),
+        ("castellated", table("drill_chart")),
+        ("column", table("stackup_table")),
+        ("connected_routing", placement),
+        ("constant", At::Value(&STACK_LAYER, "dielectric_model")),
+        ("constraint", At::Field(&TOP)),
+        ("cursor", At::Inside(&TOP, "grid_item")),
+        ("custom_property", At::Field(&PAD)),
+        ("default_marks", At::Inside(&SETUP, "drill_symbol_profile")),
+        ("dielectric_model", At::Field(&STACK_LAYER)),
+        ("djordjevic_sarkar", At::Value(&STACK_LAYER, "dielectric_model")),
+        ("dots", thieving),
+        ("drill_chart", At::Field(&TOP)),
+        ("drill_map", At::Field(&TOP)),
+        ("drill_symbol_profile", At::Field(&SETUP)),
+        ("driving", constraint),
+        ("end_angle", ellipse),
+        ("end_shape", At::Field(&GR)),
+        ("exclude_from_sim", At::Value(&FOOTPRINT, "attr")),
+        ("extent", At::Inside(&TOP, "grid_item")),
+        ("extruded", At::Inside(&FOOTPRINT, "model")),
+        ("filter", At::Inside(&TOP, "drill_chart")),
+        ("fp_ellipse", At::Field(&FOOTPRINT)),
+        ("fp_ellipse_arc", At::Field(&FOOTPRINT)),
+        ("freeze_assignments", At::Inside(&SETUP, "drill_symbol_profile")),
+        ("gap", At::Inside(&ZONE_FILL, "thieving")),
+        ("gr_ellipse", At::Field(&TOP)),
+        ("gr_ellipse_arc", At::Field(&TOP)),
+        ("grid_item", At::Field(&TOP)),
+        ("group_by", At::Inside(&SETUP, "drill_symbol_profile")),
+        ("group_items", At::Inside(&ZONE, "placement")),
+        ("guide_cross", At::Inside(&TOP, "drill_map")),
+        ("ij", At::Inside(&TOP, "generated")),
+        ("key", At::Inside(&SETUP, "drill_symbol_profile")),
+        (
+            "kicad_footprint_lib",
+            At::Elsewhere(
+                "the head of a footprint library file (.kicad_mod), which wraps one footprint; no board holds it",
+            ),
+        ),
+        ("length", At::Inside(&GR, "end_shape")),
+        ("link", At::Inside(&ZONE, "placement")),
+        ("locked_items", At::Inside(&ZONE, "placement")),
+        ("major_radius", At::Inside(&TOP, "gr_ellipse")),
+        ("mark", At::Inside(&SETUP, "drill_symbol_profile")),
+        ("member", At::Inside(&TOP, "constraint")),
+        ("minor_radius", At::Inside(&TOP, "gr_ellipse")),
+        ("net_chain", chains),
+        ("net_chains", At::Field(&TOP)),
+        ("non_component", At::Value(&PAD, "type")),
+        ("npth", At::Inside(&TOP, "drill_map")),
+        ("other_items", At::Inside(&ZONE, "placement")),
+        ("outline_slots", At::Inside(&TOP, "drill_map")),
+        ("overall_height", At::Inside(&FOOTPRINT, "model")),
+        ("plated", At::Inside(&TOP, "drill_chart")),
+        ("polar", At::Inside(&TOP, "grid_item")),
+        ("rotation_angle", At::Inside(&TOP, "gr_ellipse")),
+        ("routing", At::Inside(&TOP, "grid_item")),
+        ("row_keys", At::Inside(&TOP, "stackup_table")),
+        ("row_shapes", At::Inside(&TOP, "drill_chart")),
+        ("sim_electrical_type", At::Field(&PAD)),
+        ("sink", At::Inside(&PAD, "sim_electrical_type")),
+        ("slots", At::Inside(&TOP, "drill_chart")),
+        ("source", At::Inside(&PAD, "sim_electrical_type")),
+        ("spacing", At::Inside(&TOP, "grid_item")),
+        ("spec_frequency", At::Field(&STACK_LAYER)),
+        ("square", At::Inside(&GR, "start_shape")),
+        ("squares", At::Inside(&ZONE_FILL, "thieving")),
+        ("stackup_table", At::Field(&TOP)),
+        ("stagger", At::Inside(&ZONE_FILL, "thieving")),
+        ("start_angle", At::Inside(&TOP, "gr_ellipse_arc")),
+        ("start_shape", At::Field(&GR)),
+        ("template", At::Inside(&TOP, "generated")),
+        ("templates", At::Inside(&TOP, "generated")),
+        ("terminal_pad", At::Inside(&TOP, "net_chains")),
+        ("thieving", At::Field(&ZONE_FILL)),
+        ("tick_interval", At::Inside(&TOP, "grid_item")),
+        ("totals", At::Inside(&TOP, "drill_chart")),
+        ("transform", At::Field(&FOOTPRINT)),
+        ("translate", At::Field(&TRANSFORM)),
+    ];
+    let words: Vec<&str> = places.iter().map(|(w, _)| *w).collect();
+    assert_eq!(words.len(), 81);
+    let mut sorted = words.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(words, sorted, "in order, each once");
+    for (word, at) in &places {
+        match at {
+            At::Field(k) => assert!(k.field(word).is_some(), "{word}: {} does not list it", k.name),
+            At::Inside(k, f) => match k.field(f) {
+                Some(Use::Read | Use::Ignored(_) | Use::OffMapped(_)) => {}
+                other => panic!("{word}: {}/{f} is {other:?}, not read or ignored whole", k.name),
+            },
+            At::Value(k, f) => {
+                let known = match *f {
+                    "type" => ["smd", "thru_hole", "np_thru_hole", "connect", "non_component"].contains(word),
+                    "attr" => IGNORED_ATTRS.iter().any(|(a, _)| a == word),
+                    _ => k.field(f).is_some() && ["constant", "djordjevic_sarkar"].contains(word),
+                };
+                assert!(known, "{word}: no value of {}/{f}", k.name);
+            }
+            At::Elsewhere(why) => assert!(why.split_whitespace().count() >= 3, "{word}"),
+        }
+    }
+    // The values the reader checks are the ones it reads: a non_component pad and the two dielectric models.
+    let pad = "(pad \"1\" non_component rect (at 0 0) (size 1 1) (layers \"F.Cu\") (uuid \"a\"))";
+    let b = board(&format!("(footprint \"L:R\" (layer \"F.Cu\") (uuid \"f\") (at 0 0) (property \"Reference\" \"R1\") (attr smd exclude_from_sim) {pad})"));
+    assert_eq!((facts(&b), b.footprints[0].pads[0].geom.kind), (vec![], PadKind::NonComponent));
+}
+
+/// What KiCad 11 adds that draws on a layer the reader maps is refused there and passed elsewhere: an ellipse (on the
+/// board or in a footprint) and a line's end shape, on copper or Edge.Cuts, are `kicad.unmapped` (E); on silk, nothing.
+/// Its other objects (a constraint, an editor grid, net chains, a drill chart or map, a stackup table) and fields (a
+/// custom property, a pad's simulation type, a zone's thieving fill) are ignored with their reasons.
+#[test]
+fn what_kicad11_draws_on_a_mapped_layer_is_refused_there() {
+    let on = |layer: &str| {
+        board(&format!(
+            "(gr_ellipse (center 5 5) (major_radius 2) (minor_radius 1) (rotation_angle 0) (stroke (width 0.1) (type solid)) (fill no) (layer \"{layer}\") (uuid \"e1\"))
+             (gr_line (start 0 0) (end 1 0) (stroke (width 0.1) (type solid)) (start_shape arrow (length 1) (width 0.5)) (layer \"{layer}\") (uuid \"l1\"))
+             (drill_map (uuid \"dm\") (layer \"{layer}\") (offset 0 0) (size 1) (span all) (outline_slots no) (guide_cross no))
+             (footprint \"L:R\" (layer \"F.Cu\") (uuid \"f\") (at 0 0) (property \"Reference\" \"R1\" (at 0 0 0) (layer \"F.SilkS\") (uuid \"p\"))
+               (fp_ellipse_arc (center 0 0) (major_radius 2) (minor_radius 1) (rotation_angle 0) (start_angle 0) (end_angle 90) (stroke (width 0.1) (type solid)) (layer \"{layer}\") (uuid \"e2\"))
+               (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (sim_electrical_type source) (custom_property \"k\" \"v\") (uuid \"a\")))
+             (constraint (type parallel) (uuid \"c\") (members (member \"l1\" whole) (member \"e1\" whole)))
+             (grid_item xy (at 0 0) (extent 10) (spacing 1) (priority 0) (affects (cursor yes) (routing no) (placement no)) (uuid \"g\"))
+             (zone (net \"A\") (layer \"F.Cu\") (uuid \"z\") (fill yes (mode thieving) (thieving (type dots) (size 1) (gap 1) (width 0.1) (stagger no) (orientation 0))) (custom_property \"k\" \"v\") (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))
+             (net_chains (net_chain (name \"N\") (members (net \"A\"))))"
+        ))
+    };
+    // On Edge.Cuts the lone line is also an open outline, which is not this test's.
+    let errors = |b: &KicadBoard| -> Vec<String> {
+        b.facts
+            .iter()
+            .filter(|f| f.code != "kicad.outline_open")
+            .map(|f| format!("{:?} {} {}", f.severity, f.code, f.items[1]))
+            .collect()
+    };
+    for layer in ["F.Cu", "Edge.Cuts"] {
+        let b = on(layer);
+        assert_eq!(
+            errors(&b),
+            [
+                "Error kicad.unmapped gr_ellipse",
+                "Error kicad.unmapped gr/start_shape",
+                "Error kicad.unmapped drill_map",
+                "Error kicad.unmapped fp_ellipse_arc"
+            ],
+            "{layer}"
+        );
+    }
+    assert_eq!(errors(&on("F.SilkS")), Vec::<String>::new());
 }

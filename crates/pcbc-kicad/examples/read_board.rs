@@ -1,6 +1,8 @@
 //! Read KiCad boards and report what the reader holds, the facts it found (grouped by code, severity and field) and
 //! how long the read takes: `cargo run --release -p pcbc-kicad --example read_board -- <board.kicad_pcb>…`.
-//! The time is the median of 21 reads of the text already in memory (parse, spans, the board, its outline).
+//! The time is the median of 21 reads of the text already in memory (parse, spans, the board, its outline). With
+//! `PCBC_DUMP_DIR` set, each board as read is also written there in its Debug form, named by its path with `/` as
+//! `__` and `.debug` added, for comparing two saves of one board (stage N's `cmp_dump.py`).
 
 use pcbc_kicad::pcb;
 use std::collections::BTreeMap;
@@ -26,6 +28,11 @@ fn main() {
                 continue;
             }
         };
+        if let Ok(dir) = std::env::var("PCBC_DUMP_DIR") {
+            let file =
+                std::path::Path::new(&dir).join(format!("{}.debug", path.trim_start_matches('/').replace('/', "__")));
+            std::fs::write(&file, format!("{b:#?}\n")).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+        }
         let pads: usize = b.footprints.iter().map(|f| f.pads.len()).sum();
         let fill_pts: usize = b.zones.iter().flat_map(|z| &z.fills).map(|f| f.pts.len()).sum();
         println!(

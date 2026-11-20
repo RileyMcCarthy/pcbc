@@ -1,5 +1,6 @@
-//! The closed field lists (§25.3): for every object kind of a KiCad 9 or 10 board, each field the reader maps, and each
-//! it ignores with the reason no verdict reads it. A field on no list is `kicad.unmapped`.
+//! The closed field lists (§25.3, §34.9): for every object kind of a KiCad 9, 10 or 11 (file version 20261031) board,
+//! each field the reader maps, and each it ignores with the reason no verdict reads it. A field on no list is
+//! `kicad.unmapped`.
 
 /// What the reader does with a field.
 #[derive(Clone, Copy, Debug)]
@@ -8,8 +9,9 @@ pub enum Use {
     Read,
     /// Not read, for the stated reason.
     Ignored(&'static str),
-    /// An object the reader knows and does not map (text, an annotation, a curve). On a layer the reader maps (copper,
-    /// Edge.Cuts) it is `kicad.unmapped`, an error: KiCad plots it there. Elsewhere it is not read, for the reason.
+    /// An object or a field the reader knows and does not map (text, an annotation, a curve, an ellipse, a line's end
+    /// shape). On a layer the reader maps (copper, Edge.Cuts) it is `kicad.unmapped`, an error: KiCad plots it there.
+    /// Elsewhere it is not read, for the reason.
     OffMapped(&'static str),
     /// Mapped, and its own fields are checked against their list.
     Nested(&'static Kind),
@@ -35,9 +37,14 @@ impl Kind {
 
 const SHEET: &str = "the drawing sheet and its title block, printed on plots";
 const FONTS: &str = "fonts and files embedded for display and 3D; no verdict reads them";
-const ANNOTATION: &str = "an annotation drawn for people (dimension, image, target, table, barcode, point)";
+const ANNOTATION: &str =
+    "an annotation drawn for people (a dimension, image, target, table, generated table, drill map, barcode or point)";
 const TEXT: &str = "text, drawn for people";
 const CURVE: &str = "a Bézier curve, drawn for people";
+const ELLIPSE: &str = "an ellipse or elliptical arc, which the geometry does not read";
+const LINE_END: &str = "an arrow, circle or square drawn at a line's end, which the geometry does not read";
+const CUSTOM: &str = "a property the owner names and sets on the object (§34.2); no verdict reads it";
+const CONSTRAINT: &str = "a geometric constraint the editor keeps between items; the items are read as they lie";
 const LIBRARY: &str = "library search text";
 const RENDER: &str = "how the editor draws it";
 
@@ -76,7 +83,18 @@ pub static TOP: Kind = Kind {
         ("table", Use::OffMapped(ANNOTATION)),
         ("barcode", Use::OffMapped(ANNOTATION)),
         ("point", Use::OffMapped(ANNOTATION)),
+        ("drill_chart", Use::OffMapped(ANNOTATION)),
+        ("stackup_table", Use::OffMapped(ANNOTATION)),
+        ("drill_map", Use::OffMapped(ANNOTATION)),
+        ("gr_ellipse", Use::OffMapped(ELLIPSE)),
+        ("gr_ellipse_arc", Use::OffMapped(ELLIPSE)),
         ("generated", Use::Ignored("a length-tuning pattern's parameters; the tracks it made are read as tracks")),
+        ("constraint", Use::Ignored(CONSTRAINT)),
+        ("grid_item", Use::Ignored("an editor grid for the cursor, routing and placement; it draws nothing")),
+        (
+            "net_chains",
+            Use::Ignored("net chains for KiCad's length tuning; pcbc compiles no rule on them (§34.4.4, stage R2)"),
+        ),
         ("embedded_fonts", Use::Ignored(FONTS)),
         ("embedded_files", Use::Ignored(FONTS)),
     ],
@@ -103,7 +121,14 @@ pub static TOP: Kind = Kind {
         "table",
         "barcode",
         "point",
+        "drill_chart",
+        "stackup_table",
+        "drill_map",
+        "gr_ellipse",
+        "gr_ellipse_arc",
         "generated",
+        "constraint",
+        "grid_item",
     ],
 };
 
@@ -142,6 +167,7 @@ pub static SETUP: Kind = Kind {
         ("aux_axis_origin", Use::Ignored("the drill and place files' origin")),
         ("grid_origin", Use::Ignored(RENDER)),
         ("pcbplotparams", Use::Ignored("plot settings for fab output; pcbc writes its own")),
+        ("drill_symbol_profile", Use::Ignored("the symbols a drill map draws, a fab drawing; no verdict reads it")),
     ],
     repeats: &[],
 };
@@ -163,7 +189,8 @@ pub static STACKUP: Kind = Kind {
 
 /// A stackup layer of several dielectric sublayers writes `addsublayer` and then each sublayer's own fields; the
 /// reader maps the first and leaves `addsublayer` unmapped, so such a stackup is a warning.
-const STACK_SUBLAYER_FIELDS: &[&str] = &["thickness", "material", "epsilon_r", "loss_tangent", "color"];
+const STACK_SUBLAYER_FIELDS: &[&str] =
+    &["thickness", "material", "epsilon_r", "loss_tangent", "spec_frequency", "dielectric_model", "color"];
 
 pub static STACK_LAYER: Kind = Kind {
     name: "layer",
@@ -175,6 +202,8 @@ pub static STACK_LAYER: Kind = Kind {
         ("material", Use::Read),
         ("epsilon_r", Use::Read),
         ("loss_tangent", Use::Read),
+        ("spec_frequency", Use::Read),
+        ("dielectric_model", Use::Read),
         ("color", Use::Ignored(RENDER)),
     ],
     repeats: STACK_SUBLAYER_FIELDS,
@@ -188,6 +217,7 @@ pub static FOOTPRINT: Kind = Kind {
         ("layer", Use::Read),
         ("uuid", Use::Read),
         ("at", Use::Read),
+        ("transform", Use::Nested(&TRANSFORM)),
         ("locked", Use::Read),
         ("placed", Use::Read),
         ("property", Use::Read),
@@ -215,6 +245,8 @@ pub static FOOTPRINT: Kind = Kind {
         ("fp_curve", Use::OffMapped(CURVE)),
         ("fp_text", Use::OffMapped(TEXT)),
         ("fp_text_box", Use::OffMapped(TEXT)),
+        ("fp_ellipse", Use::OffMapped(ELLIPSE)),
+        ("fp_ellipse_arc", Use::OffMapped(ELLIPSE)),
         ("zone", Use::Read),
         ("model", Use::Read),
         ("descr", Use::Ignored(LIBRARY)),
@@ -226,6 +258,8 @@ pub static FOOTPRINT: Kind = Kind {
         ("units", Use::Ignored("names for a multi-unit part's units, for the sheet")),
         ("component_classes", Use::Ignored("component classes for rule conditions; pcbc compiles its own rules")),
         ("group", Use::Ignored("a grouping of the footprint's own drawings in its editor")),
+        ("constraint", Use::Ignored(CONSTRAINT)),
+        ("custom_property", Use::Ignored(CUSTOM)),
         ("dimension", Use::OffMapped(ANNOTATION)),
         ("image", Use::OffMapped(ANNOTATION)),
         ("table", Use::OffMapped(ANNOTATION)),
@@ -245,9 +279,13 @@ pub static FOOTPRINT: Kind = Kind {
         "fp_curve",
         "fp_text",
         "fp_text_box",
+        "fp_ellipse",
+        "fp_ellipse_arc",
         "zone",
         "model",
         "group",
+        "constraint",
+        "custom_property",
         "dimension",
         "image",
         "table",
@@ -256,7 +294,17 @@ pub static FOOTPRINT: Kind = Kind {
     ],
 };
 
-/// The words `(attr …)` may hold.
+/// A footprint's pose in KiCad 11 (file version 20261031), in place of `(at …)`: `(transform (translate x y) (rotate a)
+/// (scale sx sy))`.
+pub static TRANSFORM: Kind = Kind {
+    name: "transform",
+    positional: 0,
+    flags: &[],
+    fields: &[("translate", Use::Read), ("rotate", Use::Read), ("scale", Use::Read)],
+    repeats: &[],
+};
+
+/// The words `(attr …)` may hold that the reader maps.
 pub const FOOTPRINT_ATTRS: &[&str] = &[
     "smd",
     "through_hole",
@@ -267,6 +315,10 @@ pub const FOOTPRINT_ATTRS: &[&str] = &[
     "dnp",
     "allow_soldermask_bridges",
 ];
+
+/// The words `(attr …)` may hold that the reader does not map, each with the reason.
+pub const IGNORED_ATTRS: &[(&str, &str)] =
+    &[("exclude_from_sim", "the part is left out of a simulation; no verdict reads it")];
 
 pub static PAD: Kind = Kind {
     name: "pad",
@@ -302,8 +354,10 @@ pub static PAD: Kind = Kind {
         ("pinfunction", Use::Ignored("the sheet's pin name, copied onto the pad; parity reads the sheet")),
         ("pintype", Use::Ignored("the sheet's pin type, copied onto the pad; parity reads the sheet")),
         ("teardrops", Use::Ignored("teardrop generation settings; the teardrops KiCad drew are zones, read as zones")),
+        ("sim_electrical_type", Use::Ignored("the pad's role in a simulation (source or sink); no verdict reads it")),
+        ("custom_property", Use::Ignored(CUSTOM)),
     ],
-    repeats: &[],
+    repeats: &["custom_property"],
 };
 
 pub static DRILL: Kind =
@@ -373,12 +427,16 @@ const GRAPHIC_FIELDS: &[(&str, Use)] = &[
     ("uuid", Use::Read),
     ("locked", Use::Ignored("an editor lock; it changes no copper")),
     ("solder_mask_margin", Use::Ignored("a mask opening on a drawing; no v1 verdict reads drawn mask")),
+    ("start_shape", Use::OffMapped(LINE_END)),
+    ("end_shape", Use::OffMapped(LINE_END)),
+    ("custom_property", Use::Ignored(CUSTOM)),
 ];
 
-pub static GR: Kind = Kind { name: "gr", positional: 0, flags: &["locked"], fields: GRAPHIC_FIELDS, repeats: &[] };
+pub static GR: Kind =
+    Kind { name: "gr", positional: 0, flags: &["locked"], fields: GRAPHIC_FIELDS, repeats: &["custom_property"] };
 
 pub static FP_GRAPHIC: Kind =
-    Kind { name: "fp", positional: 0, flags: &["locked"], fields: GRAPHIC_FIELDS, repeats: &[] };
+    Kind { name: "fp", positional: 0, flags: &["locked"], fields: GRAPHIC_FIELDS, repeats: &["custom_property"] };
 
 pub static GROUP: Kind = Kind {
     name: "group",
@@ -389,8 +447,9 @@ pub static GROUP: Kind = Kind {
         ("members", Use::Read),
         ("locked", Use::Read),
         ("lib_id", Use::Ignored("the design block it came from")),
+        ("custom_property", Use::Ignored(CUSTOM)),
     ],
-    repeats: &[],
+    repeats: &["custom_property"],
 };
 
 const TRACK_FIELDS: &[(&str, Use)] = &[
@@ -401,10 +460,11 @@ const TRACK_FIELDS: &[(&str, Use)] = &[
     ("net", Use::Read),
     ("uuid", Use::Read),
     ("locked", Use::Read),
+    ("custom_property", Use::Ignored(CUSTOM)),
 ];
 
 pub static SEGMENT: Kind =
-    Kind { name: "segment", positional: 0, flags: &["locked"], fields: TRACK_FIELDS, repeats: &[] };
+    Kind { name: "segment", positional: 0, flags: &["locked"], fields: TRACK_FIELDS, repeats: &["custom_property"] };
 
 pub static ARC: Kind = Kind {
     name: "arc",
@@ -419,8 +479,9 @@ pub static ARC: Kind = Kind {
         ("net", Use::Read),
         ("uuid", Use::Read),
         ("locked", Use::Read),
+        ("custom_property", Use::Ignored(CUSTOM)),
     ],
-    repeats: &[],
+    repeats: &["custom_property"],
 };
 
 pub static VIA: Kind = Kind {
@@ -445,8 +506,9 @@ pub static VIA: Kind = Kind {
         ("capping", Use::Ignored(VIA_PROTECTION)),
         ("filling", Use::Ignored(VIA_PROTECTION)),
         ("teardrops", Use::Ignored("teardrop generation settings; the teardrops KiCad drew are zones, read as zones")),
+        ("custom_property", Use::Ignored(CUSTOM)),
     ],
-    repeats: &[],
+    repeats: &["custom_property"],
 };
 
 const FILL_PARAMETER: &str = "a fill parameter: fast judges the saved fill, full the fill KiCad computes from it";
@@ -474,8 +536,9 @@ pub static ZONE: Kind = Kind {
         ("hatch", Use::Ignored(RENDER)),
         ("filled_areas_thickness", Use::Ignored("a KiCad 5 fill setting; KiCad 6 and later write it no")),
         ("placement", Use::Ignored("a rule area's multi-channel placement source; no verdict reads it")),
+        ("custom_property", Use::Ignored(CUSTOM)),
     ],
-    repeats: &["polygon", "filled_polygon"],
+    repeats: &["polygon", "filled_polygon", "custom_property"],
 };
 
 pub static CONNECT_PADS: Kind = Kind {
@@ -505,6 +568,7 @@ pub static ZONE_FILL: Kind = Kind {
         ("hatch_smoothing_value", Use::Ignored(FILL_PARAMETER)),
         ("hatch_border_algorithm", Use::Ignored(FILL_PARAMETER)),
         ("hatch_min_hole_area", Use::Ignored(FILL_PARAMETER)),
+        ("thieving", Use::Ignored(FILL_PARAMETER)),
     ],
     repeats: &[],
 };
@@ -549,6 +613,7 @@ pub const ALL: &[&Kind] = &[
     &STACKUP,
     &STACK_LAYER,
     &FOOTPRINT,
+    &TRANSFORM,
     &PAD,
     &DRILL,
     &PAD_OPTIONS,
@@ -583,5 +648,6 @@ pub fn ignored() -> Vec<(&'static str, &'static str, &'static str)> {
             }
         }
     }
+    out.extend(IGNORED_ATTRS.iter().map(|(w, why)| ("attr", *w, *why)));
     out
 }

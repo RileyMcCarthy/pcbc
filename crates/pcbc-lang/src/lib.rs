@@ -93,11 +93,28 @@ pub fn load_board(path: &Path) -> Design {
 /// physics table. Like `load_board` it never fails: what stops evaluation is a fact at its line, and the physics holds
 /// everything recorded up to it.
 pub fn load_physics(path: &Path) -> pcbc_model::Physics {
+    physics_at(path, None)
+}
+
+/// Load `text` as the physics file at `path` would load (its loads found beside it, its name and read as that file's),
+/// without reading or writing the file: what an edit would give before it is written (§34.3.4's `edit.invalid`).
+pub fn load_physics_text(path: &Path, text: &str) -> pcbc_model::Physics {
+    physics_at(path, Some(text))
+}
+
+fn physics_at(path: &Path, text: Option<&str>) -> pcbc_model::Physics {
     let full = normalize(&absolute(path));
     let root = full.parent().map(Path::to_path_buf).unwrap_or_default();
     let shared = shared_in(&root, path.display().to_string(), Table::Physics);
     let name = display_path(&root, &full);
-    match shared.read(&full) {
+    let read = match text {
+        Some(t) => {
+            shared.reads.borrow_mut().insert(name.clone(), pcbc_model::sha256(t.as_bytes()));
+            Ok(t.to_string())
+        }
+        None => shared.read(&full),
+    };
+    match read {
         Err(e) => {
             shared.fact(Fact::error("load.read", e).subject(pcbc_model::Subject::File { path: name.clone() }));
             shared.design.borrow_mut().stopped = true;
@@ -124,6 +141,7 @@ pub fn load_physics(path: &Path) -> pcbc_model::Physics {
         angles: state.angles,
         record: state.record,
         gaps: state.gaps,
+        statements: state.statements,
         facts: design.load_facts,
         reads,
         stopped: design.stopped,

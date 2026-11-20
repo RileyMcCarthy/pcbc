@@ -1,72 +1,621 @@
-//! Editing a Starlark file as text (docs/rust-architecture.md §32.2.7): find a named top-level call's extent and
-//! splice bytes, keeping every other byte. `pcbc spec record` rewrites the physics file's `Netlist(…)` so; `pcbc draw`
-//! appends `layout.core.star`'s copper lines and `pcbc rip` removes them by id. The file is the model's and the
-//! owner's, so only the statements a command names are touched: every other line, comment and blank stays byte for
-//! byte. Statements are found by Starlark's own parser, never by matching text.
+//! Editing a Starlark file as text (docs/rust-architecture.md §32.2.7, §34.3.4): find a top-level call's extent, its
+//! arguments and their values, and splice bytes, keeping every other byte. `pcbc spec record` rewrites the physics
+//! file's `Netlist(…)` so; `pcbc spec set`, `add` and `remove` edit one field or one statement (`set_field`,
+//! `append_statement`, `cut`); `pcbc draw` appends `layout.core.star`'s copper lines and `pcbc rip` removes them by id.
+//! The file is the model's and the owner's, so only the extent a command names is touched: every other line, comment and
+//! blank stays byte for byte. Statements are found by Starlark's own parser, never by matching text.
 
 use crate::ctx::dialect;
-use starlark::syntax::ast::{ArgumentP, AstExprP, AstLiteral, AstNoPayload, AstStmtP, CallArgsP, ExprP, StmtP};
+use pcbc_model::cite::Cite;
+use starlark::syntax::ast::{ArgumentP, AstExprP, AstLiteral, AstNoPayload, AstStmtP, BinOp, ExprP, StmtP};
 use starlark::syntax::AstModule;
 
-/// One top-level call statement, `NAME(…)` standing alone at the file's top level: where its bytes are.
+/// One top-level call statement, `NAME(…)` standing alone at the file's top level: where its bytes are, and its
+/// arguments'.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Call {
     pub name: String,
     /// Byte offsets of the call in the text: from its name to its closing parenthesis.
     pub start: usize,
     pub end: usize,
-    /// The 1-based line it starts on.
+    /// The 1-based line and column it starts on, as the loader's spans count them.
     pub line: usize,
+    pub col: usize,
+    /// The byte offset just after its opening parenthesis.
+    pub open: usize,
+    pub args: Vec<Arg>,
 }
 
-/// Each top-level call statement of `text`, in file order, with its arguments; Err with the parser's message when the
+impl Call {
+    /// Its named argument `name`.
+    pub fn arg(&self, name: &str) -> Option<&Arg> {
+        self.args.iter().find(|a| a.name.as_deref() == Some(name))
+    }
+
+    fn index(&self, name: &str) -> Option<usize> {
+        self.args.iter().position(|a| a.name.as_deref() == Some(name))
+    }
+
+    /// The byte offset of its closing parenthesis.
+    pub fn close(&self) -> usize {
+        self.end - 1
+    }
+}
+
+/// One argument of a call: positional (`name` None) or named.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Arg {
+    pub name: Option<String>,
+    /// The whole argument's bytes (`name = value`).
+    pub start: usize,
+    pub end: usize,
+    pub value: Value,
+}
+
+/// An argument's value: where its bytes are, and what form it is written in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Value {
+    pub start: usize,
+    pub end: usize,
+    pub form: Form,
+    /// Its operands when it is a `+` chain (one operand otherwise), in order.
+    pub operands: Vec<Operand>,
+    /// Whether `+ "…"` may follow it as written (a `+` chain, a name, a call, a literal, an index), where any other
+    /// form (a conditional) takes parentheses first.
+    pub appendable: bool,
+}
+
+impl Value {
+    /// The value when it is one string literal.
+    pub fn string(&self) -> Option<&str> {
+        match self.operands.as_slice() {
+            [Operand { string: Some(s), .. }] if self.form == Form::Literal => Some(&s.text),
+            _ => None,
+        }
+    }
+
+    /// Its text when every operand is a string literal: the value it evaluates to.
+    fn literal_text(&self) -> Option<String> {
+        self.operands.iter().map(|o| o.string.as_ref().map(|s| s.text.as_str())).collect()
+    }
+}
+
+/// How a value is written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Form {
+    /// A constant: a number, a string, `True`, `False`, `None`, `GAP`, or a list, tuple or dict of constants.
+    Literal,
+    /// A name bound elsewhere (a fab profile, `_S`).
+    Name(String),
+    /// Any other expression.
+    Expr,
+}
+
+/// One operand of a `+` chain.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Operand {
+    pub start: usize,
+    pub end: usize,
+    /// Its text when it is a string literal.
+    pub string: Option<Str>,
+}
+
+/// A string literal's text, and where its text stands in the file when the bytes between its quotes are that text
+/// unchanged (no escape), so an edit inside it splices those bytes and keeps the rest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Str {
+    pub text: String,
+    /// The bytes between the quotes.
+    pub inner: Option<(usize, usize)>,
+    /// The quote it is written in.
+    pub quote: String,
+}
+
+const CONSTANT_NAMES: &[&str] = &["True", "False", "None", "GAP"];
+
+fn constant(e: &AstExprP<AstNoPayload>) -> bool {
+    match &e.node {
+        ExprP::Literal(_) => true,
+        ExprP::Identifier(i) => CONSTANT_NAMES.contains(&i.node.ident.as_str()),
+        ExprP::Minus(x) | ExprP::Plus(x) => matches!(x.node, ExprP::Literal(AstLiteral::Int(_) | AstLiteral::Float(_))),
+        ExprP::Tuple(v) | ExprP::List(v) => v.iter().all(constant),
+        ExprP::Dict(v) => v.iter().all(|(k, x)| constant(k) && constant(x)),
+        _ => false,
+    }
+}
+
+const QUOTES: [&str; 4] = ["\"\"\"", "'''", "\"", "'"];
+
+fn operands(e: &AstExprP<AstNoPayload>, text: &str, out: &mut Vec<Operand>) {
+    if let ExprP::Op(a, BinOp::Add, b) = &e.node {
+        operands(a, text, out);
+        operands(b, text, out);
+        return;
+    }
+    let (start, end) = (e.span.begin().get() as usize, e.span.end().get() as usize);
+    let string = match &e.node {
+        ExprP::Literal(AstLiteral::String(s)) => {
+            let raw = &text[start..end];
+            let quote = QUOTES.into_iter().find(|q| raw.starts_with(q) && raw.ends_with(q) && raw.len() >= 2 * q.len());
+            let inner = quote.filter(|q| raw[q.len()..raw.len() - q.len()] == *s.node).map(|q| (start + q.len(), end - q.len()));
+            Some(Str { text: s.node.clone(), inner, quote: quote.unwrap_or("\"").to_string() })
+        }
+        _ => None,
+    };
+    out.push(Operand { start, end, string });
+}
+
+fn value(e: &AstExprP<AstNoPayload>, text: &str) -> Value {
+    let form = match &e.node {
+        _ if constant(e) => Form::Literal,
+        ExprP::Identifier(i) => Form::Name(i.node.ident.clone()),
+        _ => Form::Expr,
+    };
+    let mut ops = Vec::new();
+    operands(e, text, &mut ops);
+    let appendable = matches!(
+        &e.node,
+        ExprP::Op(_, BinOp::Add, _)
+            | ExprP::Identifier(_)
+            | ExprP::Call(..)
+            | ExprP::Literal(_)
+            | ExprP::Index(_)
+            | ExprP::Dot(..)
+            | ExprP::FString(_)
+    );
+    Value { start: e.span.begin().get() as usize, end: e.span.end().get() as usize, form, operands: ops, appendable }
+}
+
+/// Each top-level call statement of `text` with its arguments, in file order; Err with the parser's message when the
 /// text does not parse. `file` names the text in that message.
-fn each_call(
-    file: &str,
-    text: &str,
-    mut f: impl FnMut(Call, &CallArgsP<AstNoPayload>),
-) -> Result<(), String> {
+pub fn all_calls(file: &str, text: &str) -> Result<Vec<Call>, String> {
     let ast = AstModule::parse(file, text.to_string(), &dialect()).map_err(|e| e.to_string())?;
-    fn walk(stmt: &AstStmtP<AstNoPayload>, text: &str, f: &mut dyn FnMut(Call, &CallArgsP<AstNoPayload>)) {
+    fn walk(stmt: &AstStmtP<AstNoPayload>, ast: &AstModule, text: &str, out: &mut Vec<Call>) {
         match &stmt.node {
-            StmtP::Statements(v) => v.iter().for_each(|s| walk(s, text, f)),
+            StmtP::Statements(v) => v.iter().for_each(|s| walk(s, ast, text, out)),
             StmtP::Expression(e) => {
                 let ExprP::Call(callee, args) = &e.node else { return };
                 let ExprP::Identifier(name) = &callee.node else { return };
-                let start = e.span.begin().get() as usize;
-                let call = Call {
+                let after = callee.span.end().get() as usize;
+                let at = ast.file_span(e.span).resolve_span();
+                let args = args
+                    .args
+                    .iter()
+                    .map(|a| {
+                        let (start, end) = (a.span.begin().get() as usize, a.span.end().get() as usize);
+                        // A value's own span leaves out the parentheses around it; the argument's holds them.
+                        let (name, v, from) = match &a.node {
+                            ArgumentP::Named(n, v) => {
+                                let eq = n.span.end().get() as usize;
+                                let eq = eq + text[eq..end].find('=').map_or(0, |k| k + 1);
+                                (Some(n.node.clone()), v, eq + (text[eq..end].len() - text[eq..end].trim_start().len()))
+                            }
+                            ArgumentP::Positional(v) => (None, v, start),
+                            ArgumentP::Args(v) | ArgumentP::KwArgs(v) => (None, v, v.span.begin().get() as usize),
+                        };
+                        Arg { name, start, end, value: Value { start: from, end, ..value(v, text) } }
+                    })
+                    .collect();
+                out.push(Call {
                     name: name.node.ident.clone(),
-                    start,
+                    start: e.span.begin().get() as usize,
                     end: e.span.end().get() as usize,
-                    line: text[..start].matches('\n').count() + 1,
-                };
-                f(call, args);
+                    line: at.begin.line + 1,
+                    col: at.begin.column + 1,
+                    open: after + text[after..].find('(').map_or(0, |i| i + 1),
+                    args,
+                });
             }
             _ => {}
         }
     }
-    walk(ast.statement(), text, &mut f);
-    Ok(())
+    let mut out = Vec::new();
+    walk(ast.statement(), &ast, text, &mut out);
+    Ok(out)
 }
 
 /// Every top-level call statement named `name`, in file order; Err with the parser's message when the text does not
 /// parse.
 pub fn calls(file: &str, text: &str, name: &str) -> Result<Vec<Call>, String> {
-    let mut out = Vec::new();
-    each_call(file, text, |c, _| {
-        if c.name == name {
-            out.push(c);
-        }
-    })?;
-    Ok(out)
+    Ok(all_calls(file, text)?.into_iter().filter(|c| c.name == name).collect())
 }
 
 /// `text` with the bytes `start..end` replaced by `with`; every other byte kept.
 pub fn splice(text: &str, start: usize, end: usize, with: &str) -> String {
-    let mut out = String::with_capacity(text.len() - (end - start) + with.len());
-    out.push_str(&text[..start]);
-    out.push_str(with);
-    out.push_str(&text[end..]);
+    splice_all(text, vec![(start, end, with.to_string())])
+}
+
+/// `text` with every edit `(start, end, with)` made, the edits not overlapping (an insertion at an offset goes before a
+/// cut starting there); every byte outside them kept.
+pub fn splice_all(text: &str, mut edits: Vec<(usize, usize, String)>) -> String {
+    edits.sort_by_key(|e| (e.0, e.1));
+    let mut out = String::with_capacity(text.len() + edits.iter().map(|e| e.2.len()).sum::<usize>());
+    let mut at = 0;
+    for (a, b, with) in edits {
+        out.push_str(&text[at..a]);
+        out.push_str(&with);
+        at = b;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+/// A Starlark string literal holding `text`, in double quotes.
+pub fn quoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Whether `value` is one Starlark value as an argument takes it: it parses as the one value of a named argument, with
+/// nothing after it (no second argument, no closing parenthesis, no unparenthesised tuple).
+pub fn one_value(value: &str) -> bool {
+    let text = format!("f(x = {value})\n");
+    let Ok(found) = all_calls("value", &text) else { return false };
+    matches!(found.as_slice(), [c] if c.args.len() == 1 && c.args[0].value.start == 6 && c.args[0].value.end == 6 + value.len())
+}
+
+/// What `set_field` writes for a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum To<'a> {
+    /// This value, as Starlark text.
+    Value(&'a str),
+    /// The identifier `GAP`.
+    Gap,
+    /// No argument: the field is absent.
+    Absent,
+}
+
+/// One field to set on a call (§34.3.4's `set`).
+#[derive(Clone, Copy, Debug)]
+pub struct FieldEdit<'a> {
+    pub field: &'a str,
+    pub to: To<'a>,
+    /// The field's new citation; None drops its citation when its value changes.
+    pub cite: Option<&'a str>,
+    /// The statement's named fields, `source` aside: what a citation segment may name (`pcbc_model::cite`).
+    pub fields: &'a [&'a str],
+    /// Whether a name is this field's literal form (a fab profile is named).
+    pub names: bool,
+    /// The call's `source=`, evaluated: where its value is an expression, its text comes from the evaluation.
+    pub source: Option<&'a str>,
+}
+
+/// Why an edit is not made: what it would change is not literal text of the call. The reason names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotLiteral(pub String);
+
+/// Where each string-literal operand's text starts in `whole`, the text of the operands together: found in order, an
+/// operand after a non-literal one placed where its text occurs once. None for every operand when they cannot be placed
+/// for certain.
+fn placed(whole: &str, ops: &[Operand]) -> Vec<Option<usize>> {
+    let none = vec![None; ops.len()];
+    let mut out = none.clone();
+    let (mut pos, mut after_unknown) = (0, false);
+    for (i, op) in ops.iter().enumerate() {
+        let Some(s) = &op.string else {
+            after_unknown = true;
+            continue;
+        };
+        let at = if after_unknown {
+            let hits: Vec<usize> = whole[pos..].match_indices(s.text.as_str()).map(|(k, _)| pos + k).collect();
+            match hits.as_slice() {
+                [one] if !s.text.is_empty() => Some(*one),
+                _ => None,
+            }
+        } else {
+            whole[pos..].starts_with(s.text.as_str()).then_some(pos)
+        };
+        let Some(at) = at else { return none };
+        out[i] = Some(at);
+        pos = at + s.text.len();
+        after_unknown = false;
+    }
+    if !after_unknown && pos != whole.len() {
+        return none;
+    }
+    out
+}
+
+/// The edits one `source=` value takes: per operand, edits of its text (offsets in its text), and text to append after
+/// the value.
+struct SourceEdits<'a> {
+    value: &'a Value,
+    local: Vec<Vec<(usize, usize, String)>>,
+    append: Option<String>,
+}
+
+impl SourceEdits<'_> {
+    /// `more` at the end of the value's text: inside its last operand when that is a string literal (whose text the
+    /// value's ends with), else as one more operand.
+    fn push_end(&mut self, more: String) {
+        match self.value.operands.last().and_then(|o| o.string.as_ref()) {
+            Some(s) => {
+                let (last, len) = (self.value.operands.len() - 1, s.text.len());
+                self.local[last].push((len, len, more));
+            }
+            None => self.append = Some(more),
+        }
+    }
+
+    /// The file edits: each literal operand's text edits spliced between its quotes where the bytes there are its text
+    /// and the new text needs no escape, else the operand written again; an operand left empty taken out with its `+`;
+    /// the appended text as one more operand. `cut_whole` is the edit taking the whole argument out, for a value left
+    /// empty.
+    fn file_edits(&self, cut_whole: (usize, usize, String)) -> Vec<(usize, usize, String)> {
+        let ops = &self.value.operands;
+        let mut out = Vec::new();
+        let mut left: Vec<String> = Vec::new();
+        for (i, op) in ops.iter().enumerate() {
+            let Some(s) = &op.string else {
+                left.push(String::from("?"));
+                continue;
+            };
+            let mut text = s.text.clone();
+            let mut edits = self.local[i].clone();
+            edits.sort_by_key(|e| std::cmp::Reverse(e.0));
+            for (a, b, w) in &edits {
+                text.replace_range(*a..*b, w);
+            }
+            left.push(text.clone());
+            if edits.is_empty() {
+                continue;
+            }
+            let safe = |w: &str| !w.contains(['\\', '\n', '\r']) && !s.quote.chars().any(|q| w.contains(q));
+            match s.inner {
+                Some((inner, _)) if !text.is_empty() && edits.iter().all(|e| safe(&e.2)) => {
+                    out.extend(edits.iter().map(|(a, b, w)| (inner + a, inner + b, w.clone())));
+                }
+                _ if !text.is_empty() => out.push((op.start, op.end, quoted(&text))),
+                _ => {}
+            }
+        }
+        let empty: Vec<usize> = (0..ops.len()).filter(|i| left[*i].is_empty()).collect();
+        if empty.len() == ops.len() && self.append.is_none() {
+            return vec![cut_whole];
+        }
+        for i in empty {
+            match i {
+                _ if ops.len() == 1 => out.push((ops[0].start, ops[0].end, quoted(""))),
+                0 => out.push((ops[0].start, ops[1].start, String::new())),
+                _ => out.push((ops[i - 1].end, ops[i].end, String::new())),
+            }
+        }
+        if let Some(more) = &self.append {
+            if self.value.appendable {
+                out.push((self.value.end, self.value.end, format!(" + {}", quoted(more))));
+            } else {
+                out.push((self.value.start, self.value.start, "(".to_string()));
+                out.push((self.value.end, self.value.end, format!(") + {}", quoted(more))));
+            }
+        }
+        out
+    }
+}
+
+/// The edit taking argument `i` out of `call`, with the separator that goes with it.
+fn cut_arg(call: &Call, i: usize) -> (usize, usize, String) {
+    let a = &call.args[i];
+    let (start, end) = if i + 1 < call.args.len() {
+        (a.start, call.args[i + 1].start)
+    } else if i > 0 {
+        (call.args[i - 1].end, a.end)
+    } else {
+        (call.open, call.close())
+    };
+    (start, end, String::new())
+}
+
+/// The edit adding the arguments `new` (each `name = value`) to `call`: before its `source=`, else after its last
+/// argument, in the call's own layout (one argument per line where it writes them so).
+fn add_args(text: &str, call: &Call, new: &[String]) -> (usize, usize, String) {
+    let indent_of = |at: usize| -> Option<String> {
+        let line = text[..at].rfind('\n').map_or(0, |k| k + 1);
+        let before = &text[line..at];
+        (line > call.start && before.trim().is_empty()).then(|| before.to_string())
+    };
+    if let Some(src) = call.arg("source") {
+        let with = match indent_of(src.start) {
+            Some(indent) => new.iter().map(|n| format!("{n},\n{indent}")).collect(),
+            None => new.iter().map(|n| format!("{n}, ")).collect(),
+        };
+        return (src.start, src.start, with);
+    }
+    let Some(last) = call.args.last() else { return (call.open, call.open, new.join(", ")) };
+    match (text[last.end..call.close()].find(','), indent_of(last.start)) {
+        (Some(k), Some(indent)) => {
+            let at = last.end + k + 1;
+            (at, at, new.iter().map(|n| format!("\n{indent}{n},")).collect())
+        }
+        _ => (last.end, last.end, new.iter().map(|n| format!(", {n}")).collect()),
+    }
+}
+
+/// `text` with one field of `call` set as §34.3.4's `set` writes it: the value's bytes replaced, the argument added
+/// before `source=` (or the closing parenthesis) or taken out; and its citation —
+/// - with `cite`, the field's last segment of `source=` replaced in place where it stands in literal text, else a
+///   segment appended (a literal `source=` gains `; field: TEXT`, an expression one more operand `+ "; field: TEXT"`, a
+///   call with none `source = "field: TEXT"`), so the last segment for the field is the new one;
+/// - without, when the value changes, every segment of the field cut from the literal text holding it, and, for a new
+///   value, an empty segment `; field:` appended where the statement's part would otherwise cite it.
+///
+/// Err when the value is not literal (a name, unless `names`, or an expression), or a segment to cut stands in a name
+/// or call (`_S`), or the `source=` to read is an expression with no evaluation. Every byte outside the call is kept.
+pub fn set_field(text: &str, call: &Call, e: &FieldEdit) -> Result<String, NotLiteral> {
+    let here = format!("{}() at line {}", call.name, call.line);
+    let arg = call.index(e.field);
+    if let Some(a) = arg.map(|i| &call.args[i]) {
+        let written = &text[a.value.start..a.value.end];
+        match &a.value.form {
+            Form::Literal => {}
+            Form::Name(_) if e.names => {}
+            Form::Name(n) => return Err(NotLiteral(format!("{here}: {}= is the name {n}, bound elsewhere in the file", e.field))),
+            Form::Expr => return Err(NotLiteral(format!("{here}: {}= is the expression `{written}`", e.field))),
+        }
+    }
+    let now = arg.map(|i| &text[call.args[i].value.start..call.args[i].value.end]);
+    let new = match e.to {
+        To::Value(v) => Some(v),
+        To::Gap => Some("GAP"),
+        To::Absent => None,
+    };
+    let changed = now != new;
+    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+    let mut added: Vec<String> = Vec::new();
+    match (arg, new) {
+        (Some(i), Some(v)) if changed => edits.push((call.args[i].value.start, call.args[i].value.end, v.to_string())),
+        (Some(i), None) => edits.push(cut_arg(call, i)),
+        (None, Some(v)) => added.push(format!("{} = {v}", e.field)),
+        _ => {}
+    }
+    let source = call.index("source");
+    let marker = matches!(e.to, To::Value(_)) && changed && e.cite.is_none();
+    if e.cite.is_some() || changed {
+        match source {
+            None => {
+                if let Some(c) = e.cite {
+                    added.push(format!("source = {}", quoted(&format!("{}: {c}", e.field))));
+                }
+            }
+            Some(si) => {
+                let value = &call.args[si].value;
+                let whole = match (value.literal_text(), e.source) {
+                    (Some(t), _) => t,
+                    (None, Some(t)) => t.to_string(),
+                    (None, None) => {
+                        let written = &text[value.start..value.end];
+                        return Err(NotLiteral(format!("{here}: source= is the expression `{written}`, whose text is not known (the statement did not load)")));
+                    }
+                };
+                let at = placed(&whole, &value.operands);
+                let within = |a: usize, b: usize| -> Option<(usize, usize)> {
+                    value.operands.iter().zip(&at).enumerate().find_map(|(i, (op, p))| {
+                        let p = (*p)?;
+                        (p <= a && b <= p + op.string.as_ref()?.text.len()).then_some((i, p))
+                    })
+                };
+                let cite = Cite::read(&whole, e.fields);
+                let mine: Vec<_> = cite.segments.iter().filter(|s| s.field == e.field).collect();
+                let mut edit = SourceEdits { value, local: vec![Vec::new(); value.operands.len()], append: None };
+                let written = &text[value.start..value.end];
+                match e.cite {
+                    Some(c) => {
+                        let last = mine.last().and_then(|s| within(s.start, s.end).map(|w| (s, w)));
+                        match last {
+                            Some((s, (i, p))) => {
+                                let sep = if s.start == 0 { "" } else { "; " };
+                                edit.local[i].push((s.start - p, s.end - p, format!("{sep}{}: {c}", e.field)));
+                            }
+                            None => {
+                                let sep = if whole.trim().is_empty() { "" } else { "; " };
+                                edit.push_end(format!("{sep}{}: {c}", e.field));
+                            }
+                        }
+                    }
+                    None => {
+                        for s in &mine {
+                            // A segment that opens the text takes the next one's separator with it.
+                            let end = if s.start == 0 && s.end < whole.len() {
+                                s.end + 1 + (whole[s.end + 1..].len() - whole[s.end + 1..].trim_start().len())
+                            } else {
+                                s.end
+                            };
+                            let Some((i, p)) = within(s.start, end) else {
+                                return Err(NotLiteral(format!(
+                                    "{here}: {}'s citation \"{}\" stands in `{written}` beyond its literal text (a name or a call), so it cannot be dropped; give the new value its citation with --cite",
+                                    e.field, s.text
+                                )));
+                            };
+                            edit.local[i].push((s.start - p, end - p, String::new()));
+                        }
+                        if marker && !cite.statement.is_empty() {
+                            edit.push_end(format!("; {}:", e.field));
+                        }
+                    }
+                }
+                edits.extend(edit.file_edits(cut_arg(call, si)));
+            }
+        }
+    }
+    if !added.is_empty() {
+        edits.push(add_args(text, call, &added));
+    }
+    Ok(splice_all(text, edits))
+}
+
+/// `text` with `statement` (one statement, no line break at its end) on a line of its own after the file's last
+/// top-level statement, a blank line before it, and the 1-based line it starts on; Err with the parser's message when
+/// the text does not parse. Every byte of the text is kept.
+pub fn append_statement(file: &str, text: &str, statement: &str) -> Result<(String, usize), String> {
+    let ast = AstModule::parse(file, text.to_string(), &dialect()).map_err(|e| e.to_string())?;
+    let last = match &ast.statement().node {
+        StmtP::Statements(v) => v.last().map(|s| s.span.end().get() as usize),
+        _ => Some(ast.statement().span.end().get() as usize),
+    };
+    let at = match last {
+        Some(end) => text[end..].find('\n').map_or(text.len(), |k| end + k + 1),
+        None => 0,
+    };
+    let lead = if at == 0 {
+        ""
+    } else if text[..at].ends_with('\n') {
+        "\n"
+    } else {
+        "\n\n"
+    };
+    let line = text[..at].matches('\n').count() + lead.matches('\n').count() + 1;
+    Ok((splice(text, at, at, &format!("{lead}{statement}\n")), line))
+}
+
+/// The text with the statements at `extents` (byte ranges) taken out. A statement alone on its lines takes its lines
+/// with it (and the line break after it, and a trailing comment); one sharing a line with other code leaves the rest
+/// of the line, and the `;` that separated it.
+pub fn cut(text: &str, extents: &[(usize, usize)]) -> String {
+    let mut cuts: Vec<(usize, usize)> = extents
+        .iter()
+        .map(|&(start, end)| {
+            let line_start = text[..start].rfind('\n').map_or(0, |i| i + 1);
+            let line_end = text[end..].find('\n').map_or(text.len(), |i| end + i);
+            let before = &text[line_start..start];
+            let after = &text[end..line_end];
+            let after_code = after.split('#').next().unwrap_or("").trim().trim_start_matches(';').trim();
+            if before.trim().is_empty() && after_code.is_empty() {
+                (line_start, (line_end + 1).min(text.len()))
+            } else {
+                let trimmed = text[end..line_end].trim_start();
+                if let Some(t) = trimmed.strip_prefix(';') {
+                    (start, line_end - t.trim_start().len())
+                } else {
+                    match text[line_start..start].trim_end().strip_suffix(';') {
+                        Some(h) => (line_start + h.trim_end().len(), end),
+                        None => (start, end),
+                    }
+                }
+            }
+        })
+        .collect();
+    cuts.sort();
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for (a, b) in cuts {
+        if a < at {
+            continue;
+        }
+        out.push_str(&text[at..a]);
+        at = b;
+    }
+    out.push_str(&text[at..]);
     out
 }
 
@@ -132,79 +681,31 @@ pub struct CopperStatement {
     pub line: usize,
 }
 
-fn string_of(e: &AstExprP<AstNoPayload>) -> Option<String> {
-    match &e.node {
-        ExprP::Literal(AstLiteral::String(s)) => Some(s.node.clone()),
-        _ => None,
-    }
-}
-
 /// Every top-level copper statement of a `layout.core.star` text, in file order; Err with the parser's message when
 /// the text does not parse.
 pub fn copper_statements(text: &str) -> Result<Vec<CopperStatement>, String> {
-    let mut out = Vec::new();
-    each_call(crate::LAYOUT_CORE_FILE, text, |c, args| {
-        if c.name != "Track" && c.name != "Via" {
-            return;
-        }
-        let mut st =
-            CopperStatement { kind: c.name, id: None, net: None, link: None, start: c.start, end: c.end, line: c.line };
-        for a in &args.args {
-            match &a.node {
-                ArgumentP::Positional(x) if st.net.is_none() => st.net = string_of(x),
-                ArgumentP::Named(n, x) if n.node == "id" => st.id = string_of(x),
-                ArgumentP::Named(n, x) if n.node == "link" => st.link = string_of(x),
-                _ => {}
-            }
-        }
-        out.push(st);
-    })?;
-    Ok(out)
-}
-
-/// The text with the statements `remove` names (by their start offsets) taken out. A statement alone on its lines
-/// takes its lines with it (and the line break after it); one sharing a line with other code leaves the rest of the
-/// line.
-pub fn remove_statements(text: &str, remove: &[&CopperStatement]) -> String {
-    let mut cuts: Vec<(usize, usize)> = remove
-        .iter()
-        .map(|s| {
-            let line_start = text[..s.start].rfind('\n').map_or(0, |i| i + 1);
-            let line_end = text[s.end..].find('\n').map_or(text.len(), |i| s.end + i);
-            let before = &text[line_start..s.start];
-            let after = &text[s.end..line_end];
-            // A trailing comment on the statement's line goes with it; any other code keeps the line.
-            let after_code = after.split('#').next().unwrap_or("").trim().trim_start_matches(';').trim();
-            if before.trim().is_empty() && after_code.is_empty() {
-                (line_start, (line_end + 1).min(text.len()))
-            } else {
-                // Sharing a line: the `;` that separates it goes too, after it or else before it.
-                let rest = &text[s.end..line_end];
-                let trimmed = rest.trim_start();
-                if let Some(t) = trimmed.strip_prefix(';') {
-                    (s.start, line_end - t.trim_start().len())
-                } else {
-                    let head = text[line_start..s.start].trim_end();
-                    match head.strip_suffix(';') {
-                        Some(h) => (line_start + h.trim_end().len(), s.end),
-                        None => (s.start, s.end),
-                    }
-                }
+    let found = all_calls(crate::LAYOUT_CORE_FILE, text)?;
+    Ok(found
+        .into_iter()
+        .filter(|c| c.name == "Track" || c.name == "Via")
+        .map(|c| {
+            let named = |n: &str| c.arg(n).and_then(|a| a.value.string()).map(str::to_string);
+            CopperStatement {
+                net: c.args.iter().find(|a| a.name.is_none()).and_then(|a| a.value.string()).map(str::to_string),
+                id: named("id"),
+                link: named("link"),
+                kind: c.name,
+                start: c.start,
+                end: c.end,
+                line: c.line,
             }
         })
-        .collect();
-    cuts.sort();
-    let mut out = String::with_capacity(text.len());
-    let mut at = 0;
-    for (a, b) in cuts {
-        if a < at {
-            continue;
-        }
-        out.push_str(&text[at..a]);
-        at = b;
-    }
-    out.push_str(&text[at..]);
-    out
+        .collect())
+}
+
+/// The text with the statements `remove` names taken out, as `cut` takes them.
+pub fn remove_statements(text: &str, remove: &[&CopperStatement]) -> String {
+    cut(text, &remove.iter().map(|s| (s.start, s.end)).collect::<Vec<_>>())
 }
 
 /// The text with `lines` appended, one per line, after a line break if the text lacks a final one.
@@ -284,5 +785,124 @@ mod tests {
         assert_eq!(put_call("z", &twice, "Netlist", new), Err(PutError::Twice(vec![1, 7])));
         assert!(matches!(put_call("z", "Netlist(", "Netlist", new), Err(PutError::Syntax(m)) if m.contains("z")));
         assert_eq!(splice("abcdef", 2, 4, "XY"), "abXYef");
+    }
+
+    const RAIL: &[&str] = &["nominal", "tol_pct", "peak", "ripple_mv", "transient_mv", "step_a", "step_ns"];
+
+    /// The one top-level call of `text` and `field` set on it.
+    fn set(text: &str, field: &str, to: To, cite: Option<&str>, fields: &[&str], source: Option<&str>) -> Result<String, NotLiteral> {
+        let all = all_calls("t.star", text).unwrap();
+        let call = all.iter().find(|c| c.name != "load" && !c.name.starts_with('_')).unwrap();
+        set_field(text, call, &FieldEdit { field, to, cite, fields, names: field == "fab", source })
+    }
+
+    /// A field and its citation in a literal source= are replaced in place, so setting a value away and back with the
+    /// same citation gives the original bytes; without a citation a changed value's segment is cut and an empty one
+    /// written, since the statement's part would otherwise cite it; a GAP's segment is cut alone.
+    #[test]
+    fn a_literal_citation_is_replaced_in_place_or_dropped() {
+        let t = "# head\nRail(\"VIN\", nominal = 12, tol_pct = 0, source = \"item 2; tol_pct: old\")  # VIN\n# tail\n";
+        let away = set(t, "tol_pct", To::Value("5"), Some("new"), RAIL, None).unwrap();
+        assert_eq!(away, "# head\nRail(\"VIN\", nominal = 12, tol_pct = 5, source = \"item 2; tol_pct: new\")  # VIN\n# tail\n");
+        assert_eq!(set(&away, "tol_pct", To::Value("0"), Some("old"), RAIL, None).unwrap(), t);
+        assert_eq!(set(t, "tol_pct", To::Value("5"), None, RAIL, None).unwrap(), t.replace("tol_pct = 0", "tol_pct = 5").replace("; tol_pct: old", "; tol_pct:"));
+        assert_eq!(set(t, "nominal", To::Value("13"), None, RAIL, None).unwrap(), t.replace("12", "13").replace("old\"", "old; nominal:\""));
+        assert_eq!(set(t, "nominal", To::Value("12"), None, RAIL, None).unwrap(), t, "an unchanged value keeps its citation");
+        assert_eq!(set(t, "tol_pct", To::Gap, None, RAIL, None).unwrap(), t.replace("tol_pct = 0", "tol_pct = GAP").replace("; tol_pct: old", ""));
+    }
+
+    /// In an expression source= a new segment goes at the end of its last string literal, or is one more operand after
+    /// a name (or, after a conditional, the expression parenthesised); a value cited by the statement's part gets the
+    /// empty segment the same way; a citation standing in a name cannot be dropped, and with --cite is superseded by the
+    /// appended one.
+    #[test]
+    fn an_expression_citation_is_appended_at_its_end() {
+        let t = "_S = \"SPEC \"\nRail(\"VIN\", nominal = 12, tol_pct = GAP, source = _S + \"item 2\")\n";
+        let e = Some("SPEC item 2");
+        assert_eq!(
+            set(t, "tol_pct", To::Value("5"), Some("X"), RAIL, e).unwrap(),
+            "_S = \"SPEC \"\nRail(\"VIN\", nominal = 12, tol_pct = 5, source = _S + \"item 2; tol_pct: X\")\n"
+        );
+        assert_eq!(
+            set(t, "nominal", To::Value("13"), None, RAIL, e).unwrap(),
+            "_S = \"SPEC \"\nRail(\"VIN\", nominal = 13, tol_pct = GAP, source = _S + \"item 2; nominal:\")\n"
+        );
+        let named = "_C = \"tol_pct: from X\"\nRail(\"VIN\", nominal = 12, tol_pct = 5, source = \"item 2; \" + _C)\n";
+        let e = Some("item 2; tol_pct: from X");
+        let refused = set(named, "tol_pct", To::Value("6"), None, RAIL, e).unwrap_err();
+        assert!(refused.0.contains("\"from X\"") && refused.0.contains("--cite"), "{refused:?}");
+        assert_eq!(
+            set(named, "tol_pct", To::Value("6"), Some("Y"), RAIL, e).unwrap(),
+            "_C = \"tol_pct: from X\"\nRail(\"VIN\", nominal = 12, tol_pct = 6, source = \"item 2; \" + _C + \"; tol_pct: Y\")\n"
+        );
+        let cond = "Rail(\"VIN\", nominal = 12, tol_pct = 0, source = \"a\" if True else \"b\")\n";
+        assert_eq!(
+            set(cond, "tol_pct", To::Value("1"), Some("Z"), RAIL, Some("a")).unwrap(),
+            "Rail(\"VIN\", nominal = 12, tol_pct = 1, source = (\"a\" if True else \"b\") + \"; tol_pct: Z\")\n"
+        );
+    }
+
+    /// Only a literal is edited: an expression or a name (but a fab profile's) is refused, naming it.
+    #[test]
+    fn only_a_literal_value_is_set() {
+        let t = "h = 6\nRail(\"VIN\", nominal = 2 * h, tol_pct = h, source = \"x\")\n";
+        assert!(set(t, "nominal", To::Value("12"), Some("c"), RAIL, None).unwrap_err().0.contains("the expression `2 * h`"));
+        assert!(set(t, "tol_pct", To::Value("1"), Some("c"), RAIL, None).unwrap_err().0.contains("the name h"));
+        let b = "Board(fab = h2h)\n";
+        assert_eq!(set(b, "fab", To::Value("jlc"), Some("c"), &["fab", "ambient_c"], None).unwrap(), "Board(fab = jlc, source = \"fab: c\")\n");
+    }
+
+    /// An absent field is added before source=, in the call's layout; one written is taken out with its separator; a
+    /// source= left empty goes with its argument.
+    #[test]
+    fn a_field_is_added_and_removed_in_the_calls_layout() {
+        let path = &["amps", "temp_rise_c"];
+        let one = "Path(\"5V\", \"A.1\", \"B.1\", amps = 2, source = \"item 8\")\n";
+        assert_eq!(
+            set(one, "temp_rise_c", To::Value("10"), Some("pref"), path, None).unwrap(),
+            "Path(\"5V\", \"A.1\", \"B.1\", amps = 2, temp_rise_c = 10, source = \"item 8; temp_rise_c: pref\")\n"
+        );
+        assert_eq!(set(one, "amps", To::Absent, None, path, None).unwrap(), "Path(\"5V\", \"A.1\", \"B.1\", source = \"item 8\")\n");
+        let lines = "Pair(\n    \"P\", \"N\",\n    z_diff_ohm = 90,\n    source = \"item 2\" +\n             \"; z_diff_ohm: spec\",\n)\n";
+        let pair = &["z_diff_ohm", "gap_mm"];
+        assert_eq!(
+            set(lines, "gap_mm", To::Value("0.2"), Some("fab"), pair, None).unwrap(),
+            "Pair(\n    \"P\", \"N\",\n    z_diff_ohm = 90,\n    gap_mm = 0.2,\n    source = \"item 2\" +\n             \"; z_diff_ohm: spec; gap_mm: fab\",\n)\n"
+        );
+        assert_eq!(set(lines, "z_diff_ohm", To::Value("85"), None, pair, None).unwrap(), "Pair(\n    \"P\", \"N\",\n    z_diff_ohm = 85,\n    source = \"item 2\" +\n             \"; z_diff_ohm:\",\n)\n");
+        let only = "Thermal(\"U1.49\", watts = 0.35, source = \"watts: X\")\n";
+        assert_eq!(set(only, "watts", To::Value("0.5"), None, &["watts"], None).unwrap(), "Thermal(\"U1.49\", watts = 0.5)\n");
+        let trailing = "Board(\n    fab = f,\n)\n";
+        assert_eq!(set(trailing, "ambient_c", To::Value("40"), Some("enclosure"), &["fab", "ambient_c"], None).unwrap(), "Board(\n    fab = f,\n    ambient_c = 40,\n    source = \"ambient_c: enclosure\",\n)\n");
+    }
+
+    /// A literal with an escape is written again whole, its text kept.
+    #[test]
+    fn an_escaped_literal_is_written_again() {
+        let t = "Net(\"SW\", kind = \"switch\", volts = 12, source = \"say \\\"hi\\\"; volts: x\")\n";
+        assert_eq!(set(t, "volts", To::Value("13"), None, &["kind", "volts"], None).unwrap(), "Net(\"SW\", kind = \"switch\", volts = 13, source = \"say \\\"hi\\\"; volts:\")\n");
+    }
+
+    /// A value is one argument's value and nothing more.
+    #[test]
+    fn a_value_is_one_value() {
+        for ok in ["5", "-1.5", "\"switch\"", "(5, 6)", "[(1, 2), (3, 4)]", "{\"U1.1\": 0.5}", "GAP", "h2h_2026_11"] {
+            assert!(one_value(ok), "{ok}");
+        }
+        for bad in ["", "5, 6", "5)", "5), Path(\"x\"", "1\n2", "x = 1"] {
+            assert!(!one_value(bad), "{bad}");
+        }
+    }
+
+    /// A statement goes on its own line after the last top-level statement, a blank line before it, the bytes around
+    /// it kept; a comment after the last statement stays after it.
+    #[test]
+    fn a_statement_is_appended_after_the_last() {
+        let (out, line) = append_statement("t", "a = 1\nRail(\"X\")  # c\n# tail", "Path()").unwrap();
+        assert_eq!((out.as_str(), line), ("a = 1\nRail(\"X\")  # c\n\nPath()\n# tail", 4));
+        assert_eq!(append_statement("t", "", "Path()").unwrap(), ("Path()\n".to_string(), 1));
+        assert_eq!(append_statement("t", "a = 1", "Path()").unwrap(), ("a = 1\n\nPath()\n".to_string(), 3));
+        let cutted = cut("a = 1\n\nPath(\n  1,\n)  # it\nb = 2\n", &[(7, 19)]);
+        assert_eq!(cutted, "a = 1\n\nb = 2\n");
     }
 }

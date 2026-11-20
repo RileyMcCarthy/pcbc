@@ -24,6 +24,23 @@ pub struct StatedNet {
     pub trace: Vec<Span>,
 }
 
+/// One statement call of a physics file as evaluated (a net, requirement or board statement, bound or not): where it
+/// stands, the named fields it wrote, and its evaluated `source=`. `pcbc spec show` lists the file by these, each matched
+/// to what it states by its place (docs/rust-architecture.md §34.3.3).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Statement {
+    /// `Rail`, `Path`, `Board` …
+    pub statement: String,
+    /// The call itself.
+    pub at: Span,
+    /// The calls that made it, innermost first: empty for a call standing at the top level of its file.
+    pub trace: Vec<Span>,
+    /// The named fields it wrote, `source` aside, in the order written.
+    pub written: Vec<String>,
+    /// Its `source=`, evaluated; None when it writes none.
+    pub source: Option<String>,
+}
+
 /// A required field written `GAP`: owed, not yet decided. Each is one `spec.gap` per subject it leaves open.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Gap {
@@ -72,6 +89,8 @@ pub struct Physics {
     pub angles: Option<Angles>,
     pub record: Option<Record>,
     pub gaps: Vec<Gap>,
+    /// Every net, requirement and board statement called, in evaluation order.
+    pub statements: Vec<Statement>,
     /// What loading found: `load.*`, `lang.*`, `spec.gap`, `net.duplicate`.
     pub facts: Vec<Fact>,
     pub reads: ReadLog,

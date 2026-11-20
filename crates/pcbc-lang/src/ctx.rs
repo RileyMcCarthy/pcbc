@@ -49,6 +49,7 @@ pub(crate) struct PhysicsState {
     pub gaps: Vec<Gap>,
     pub record: Option<Record>,
     pub angles: Option<Angles>,
+    pub statements: Vec<pcbc_model::Statement>,
 }
 
 pub(crate) struct Shared {
@@ -367,6 +368,15 @@ impl Ctx {
         }
         let positional: Vec<Lit> = positional.iter().map(|v| lit(*v)).collect();
         let named: Vec<(String, Lit)> = named.iter().map(|(k, v)| (k.clone(), lit(*v))).collect();
+        if self.shared.table == Table::Physics && matches!(stmt.role, Role::Net | Role::Requirement | Role::Board) {
+            self.shared.physics.borrow_mut().statements.push(pcbc_model::Statement {
+                statement: stmt.name.to_string(),
+                at: at.clone(),
+                trace: trace.clone(),
+                written: named.iter().filter(|(k, _)| k != "source").map(|(k, _)| k.clone()).collect(),
+                source: named.iter().find(|(k, _)| k == "source").and_then(|(_, v)| v.as_str()).map(str::to_string),
+            });
+        }
         let stops = matches!(stmt.role, Role::Value | Role::PartFile | Role::Record);
         let refuse = |code: &str, message: String| -> starlark::Result<()> {
             let mut f = Fact::error(code, message).at(Some(at.clone())).trace(trace.clone());

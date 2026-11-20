@@ -3,6 +3,7 @@
 //! Everything a stage reads or writes is one of these values. Facts (§4) and verdicts (§5) are here too, so every
 //! crate speaks the same error and result language.
 
+pub mod cite;
 pub mod codes;
 pub mod compiled;
 pub mod copper;
@@ -30,7 +31,7 @@ pub use design::{Board, Bridge, BridgeKind, Design, Environment, Instance, Net, 
 pub use fab::{Assembly, FabLimits, FiducialRule, FabProfile, ImpedanceRow, StackItem, Structure, Via, ViaFill, WidthStandard};
 pub use fact::{Fact, Place, Severity};
 pub use library::Library;
-pub use physics::{Gap, Physics, Record, RecordedPart, StatedNet};
+pub use physics::{Gap, Physics, Record, RecordedPart, StatedNet, Statement};
 pub use num::{Num, Source, Unit};
 pub use part::{
     Device, Drill, FootprintGeom, JlcLand, Model3d, Pad, PartDef, PartKind, Pin, PinRole, Ratings, Registration, RegistrationStatus,

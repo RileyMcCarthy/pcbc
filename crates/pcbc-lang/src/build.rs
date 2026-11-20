@@ -109,16 +109,28 @@ fn unit_of(stmt: &Stmt, field: &str) -> Unit {
         .unwrap_or(Unit::Count)
 }
 
-/// The numbers of a statement, each with the statement's `source=`.
+/// A field's number's source: the statement's `source=` where it cites the field (its own segment or the statement's
+/// part, `pcbc_model::cite`), else none, so `spec.no_source` names the field.
+fn written(b: &Bound, cite: &Option<String>, field: &str) -> Source {
+    let fields: Vec<&str> = b.stmt.named.iter().map(|f| f.name).filter(|f| *f != "source").collect();
+    let cited = pcbc_model::cite::field(cite.as_deref(), &fields, field).is_cited();
+    Source::Written { cite: cite.clone().filter(|_| cited) }
+}
+
+/// The numbers of a statement, each with its source.
 struct Numbers<'a> {
     b: &'a Bound,
-    written: Source,
+    cite: Option<String>,
 }
 
 impl Numbers<'_> {
     fn get(&self, field: &str) -> Option<Num> {
         let unit = unit_of(self.b.stmt, field);
-        self.b.num(field).map(|v| Num::new(v, unit, self.written.clone()))
+        self.b.num(field).map(|v| Num::new(v, unit, self.written(field)))
+    }
+
+    fn written(&self, field: &str) -> Source {
+        written(self.b, &self.cite, field)
     }
 }
 
@@ -126,8 +138,8 @@ fn pad(text: &str) -> PadRef {
     PadRef::parse(text).unwrap_or_else(|| PadRef { part: text.to_string(), pin: String::new() })
 }
 
-fn count(b: &Bound, field: &str, written: &Source) -> Option<Num> {
-    b.int(field).map(|i| Num::new(i as f64, Unit::Count, written.clone()))
+fn count(n: &Numbers, field: &str) -> Option<Num> {
+    n.b.int(field).map(|i| Num::new(i as f64, Unit::Count, n.written(field)))
 }
 
 fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
@@ -139,7 +151,7 @@ fn requirement(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Built {
 /// subjects.
 fn requirements(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Result<Vec<(String, Subject)>, BuildError> {
     let cite = b.str("source").map(|s| s.trim().to_string());
-    let n = Numbers { b, written: Source::Written { cite: cite.clone() } };
+    let n = Numbers { b, cite: cite.clone() };
     let rest = b.rest_strs();
     let one = |k: &str| text(b, k);
     let mut out: Vec<(Subject, ReqBody)> = Vec::new();
@@ -185,10 +197,10 @@ fn requirements(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Result<Vec<
                 Some(Lit::Dict(d)) => {
                     let draws: Vec<(PadRef, Num)> = d
                         .iter()
-                        .filter_map(|(k, v)| Some((pad(k), Num::new(v.as_f64()?, Unit::A, n.written.clone()))))
+                        .filter_map(|(k, v)| Some((pad(k), Num::new(v.as_f64()?, Unit::A, n.written("amps")))))
                         .collect();
                     let total = draws.iter().map(|(_, a)| a.value).sum::<f64>();
-                    (Some(Num::new(pcbc_model::num::round_to(total, 9), Unit::A, n.written.clone())), draws)
+                    (Some(Num::new(pcbc_model::num::round_to(total, 9), Unit::A, n.written("amps"))), draws)
                 }
                 _ => (n.get("amps"), Vec::new()),
             };
@@ -199,7 +211,7 @@ fn requirements(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Result<Vec<
                     draws,
                     temp_rise_c: n.get("temp_rise_c"),
                     vias: b.bool("vias"),
-                    vias_max: count(b, "vias_max", &n.written),
+                    vias_max: count(&n, "vias_max"),
                     layers: b.strs("layers"),
                     em_layers: b.strs("em_layers"),
                     reference: b.str("reference").map(str::to_string),
@@ -222,7 +234,7 @@ fn requirements(ctx: &Ctx, b: &Bound, at: Span, trace: Vec<Span>) -> Result<Vec<
                 em_layers: b.strs("em_layers"),
                 reference: b.str("reference").map(str::to_string),
                 length_mm: n.get("length_mm"),
-                vias_max: count(b, "vias_max", &n.written),
+                vias_max: count(&n, "vias_max"),
             },
         )),
         "Bus" => {
@@ -560,16 +572,15 @@ fn bridge(ctx: &Ctx, b: &Bound, at: Span) -> Built {
 fn board(ctx: &Ctx, b: &Bound, at: Span) -> Built {
     let Some(Lit::Fab(fab)) = b.lit("fab") else { return Err(err("lang.type", "Board(): fab= is not a Fab()")) };
     let cite = b.str("source").map(|s| s.trim().to_string());
-    let written = Source::Written { cite: cite.clone() };
-    let num = |k: &str, unit: Unit| b.num(k).map(|v| Num::new(v, unit, written.clone()));
-    let level = |k: &str| b.int(k).map(|v| Num::new(v as f64, Unit::Count, written.clone()));
+    let num = |k: &str, unit: Unit| b.num(k).map(|v| Num::new(v, unit, written(b, &cite, k)));
+    let level = |k: &str| b.int(k).map(|v| Num::new(v as f64, Unit::Count, written(b, &cite, k)));
     let environment = Environment {
         ambient_c: num("ambient_c", Unit::C),
         pollution_degree: level("pollution_degree"),
         overvoltage_category: level("overvoltage_category"),
         altitude_m: num("altitude_m", Unit::M),
         coated: b.bool("coated"),
-        cite,
+        cite: cite.clone(),
     };
     let mut design = ctx.shared.design.borrow_mut();
     if let Some(prev) = &design.board {
@@ -585,7 +596,7 @@ fn board(ctx: &Ctx, b: &Bound, at: Span) -> Built {
     // board's source=; check's board.no_source says when it has none.
     if let Some(w) = b.str("width_standard").and_then(WidthStandard::parse) {
         fab.width_standard = w;
-        fab.width_standard_source = written.clone();
+        fab.width_standard_source = written(b, &cite, "width_standard");
     }
     design.board = Some(Board { fab, environment, at });
     Ok(Ret::None)

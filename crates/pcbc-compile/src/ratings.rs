@@ -47,7 +47,14 @@ fn judged(sure: Outcome, bound: Outcome, limit: f64, missing: &str) -> Outcome {
         (_, Outcome::Derived(b)) if !over(b.value) => {
             Outcome::Derived(b.note("the bound: no number above it is reachable, and it is within the rating"))
         }
-        (Outcome::Derived(s), Outcome::NotDerived { .. }) => Outcome::Derived(s),
+        // Within the rating at what is surely reached, with no bound: an owed tolerance (§32.9) leaves it unchecked.
+        (Outcome::Derived(s), Outcome::NotDerived { missing, reason }) => {
+            let u = s.unit.symbol();
+            Outcome::NotDerived {
+                missing,
+                reason: format!("the circuit surely reaches {} {u}, within the rating, and has no bound: {reason}", s.value),
+            }
+        }
         (Outcome::NotDerived { reason, .. }, b @ Outcome::Derived(_)) => {
             let u = unit(&b);
             let b = b.derived().expect("derived");

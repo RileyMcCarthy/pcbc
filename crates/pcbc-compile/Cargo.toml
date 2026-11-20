@@ -12,6 +12,7 @@ serde.workspace = true
 [dev-dependencies]
 pcbc-lang.workspace = true
 pcbc-check.workspace = true
+pcbc-kicad = { workspace = true, features = ["testkit"] }
 
 [lints]
 workspace = true

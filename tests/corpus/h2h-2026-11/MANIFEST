@@ -83,7 +83,7 @@ bc0693196263c990c9555dc37f1cb65c92521bcdac8f8930e4ea39b17e2cf2fb  c3_usb/kicad-r
 d24fc396b98fa262d6010f2ad81156242d03adfd5f80dfb1eff19093e59bc2ea  c3_usb/kicad-r1/c3_usb.pretty/SW_SPST_B3U-1000P.kicad_mod
 4be66ac73ddfab1c7c668e1fc4cddbab2ceb77c86fbe359a3745c457d4e1b237  c3_usb/kicad-r1/c3_usb.pretty/USB-C_SMD-TYPE-C-31-M-12_1.kicad_mod
 b3c6684477e22ed2bf95a4913a589e72ac038d16adcd6adca9dcca285bc81ae1  c3_usb/kicad-r1/c3_usb.pretty/WIFIM-SMD_ESP32-C3-MINI-1.kicad_mod
-b85fe34d3aa665e08616092e1a16f1a156f951da2a54003fb688e4e4308f2ad8  c3_usb/kicad-r1/expected.verify.json
+bce32029f982151f33a1df4c2f9eafa803bd7cffc995914673a0a36c7acc6a9a  c3_usb/kicad-r1/expected.verify.json
 756509e464b1cb9b3501ff0658b9140d3c3033e29330104007b6a5ece3d084df  c3_usb/kicad-r1/fp-lib-table
 21fe8852668cbb940103fb8ed5666ac057a48dcccc1787b1fcd1f77ff71f5e51  c3_usb/kicad-r1/sym-lib-table
 af76fcab276f8d7eb6a8c34c9df0989d660c42a3ed64743bf22b2f0f5182a092  c3_usb/kicad-r2/c3_usb.kicad_dru
@@ -98,7 +98,7 @@ bc0693196263c990c9555dc37f1cb65c92521bcdac8f8930e4ea39b17e2cf2fb  c3_usb/kicad-r
 d24fc396b98fa262d6010f2ad81156242d03adfd5f80dfb1eff19093e59bc2ea  c3_usb/kicad-r2/c3_usb.pretty/SW_SPST_B3U-1000P.kicad_mod
 4be66ac73ddfab1c7c668e1fc4cddbab2ceb77c86fbe359a3745c457d4e1b237  c3_usb/kicad-r2/c3_usb.pretty/USB-C_SMD-TYPE-C-31-M-12_1.kicad_mod
 b3c6684477e22ed2bf95a4913a589e72ac038d16adcd6adca9dcca285bc81ae1  c3_usb/kicad-r2/c3_usb.pretty/WIFIM-SMD_ESP32-C3-MINI-1.kicad_mod
-e8122830248c0f2c8608711af524f7e05b54ed84f8af3aee265a305f2d5c25f9  c3_usb/kicad-r2/expected.verify.json
+bd6d63a585e32bcaa082524ce77dd75a8706523f4f5a876db4b9276084e2c973  c3_usb/kicad-r2/expected.verify.json
 e65ab4ce610bfd90a54f0725fc75bcf1d10dff9d2426aedbdc473cf46626271e  c3_usb/kicad-r2/fp-lib-table
 f1b9b22262e438161d640dbbc89cfbce30d5492bc31ee7fb101913ccb63bd6b5  c3_usb/kicad-r2/sym-lib-table
 9a878ce385e55b6e4aa34efc3717112452d9ef6a14ec91d162ec27d5a833c0d4  c3_usb/limits-r1/c3_usb.kicad_dru
@@ -113,7 +113,7 @@ bc0693196263c990c9555dc37f1cb65c92521bcdac8f8930e4ea39b17e2cf2fb  c3_usb/limits-
 d24fc396b98fa262d6010f2ad81156242d03adfd5f80dfb1eff19093e59bc2ea  c3_usb/limits-r1/c3_usb.pretty/SW_SPST_B3U-1000P.kicad_mod
 4be66ac73ddfab1c7c668e1fc4cddbab2ceb77c86fbe359a3745c457d4e1b237  c3_usb/limits-r1/c3_usb.pretty/USB-C_SMD-TYPE-C-31-M-12_1.kicad_mod
 b3c6684477e22ed2bf95a4913a589e72ac038d16adcd6adca9dcca285bc81ae1  c3_usb/limits-r1/c3_usb.pretty/WIFIM-SMD_ESP32-C3-MINI-1.kicad_mod
-5b2567baf95d3dae73ed66bbe7d36ea2a3b2c69321dd5ffa3fee3c2588dacc83  c3_usb/limits-r1/expected.verify.json
+d538c61871b0fea0c5da150844c93ace8d8cc97fba45237d36c45452b3e1febe  c3_usb/limits-r1/expected.verify.json
 d509bc255135381138bea64c2277d5596286f8dda724a195a82662f4d576fbc9  c3_usb/limits-r1/fp-lib-table
 c5ad6940ac04adc968734c75b15dca413eb3f2c0748f553c094c4dd8ed11f53f  c3_usb/limits-r1/sym-lib-table
 9a878ce385e55b6e4aa34efc3717112452d9ef6a14ec91d162ec27d5a833c0d4  c3_usb/limits-r2/c3_usb.kicad_dru
@@ -127,7 +127,7 @@ bc0693196263c990c9555dc37f1cb65c92521bcdac8f8930e4ea39b17e2cf2fb  c3_usb/limits-
 d24fc396b98fa262d6010f2ad81156242d03adfd5f80dfb1eff19093e59bc2ea  c3_usb/limits-r2/c3_usb.pretty/SW_SPST_B3U-1000P.kicad_mod
 4be66ac73ddfab1c7c668e1fc4cddbab2ceb77c86fbe359a3745c457d4e1b237  c3_usb/limits-r2/c3_usb.pretty/USB-C_SMD-TYPE-C-31-M-12_1.kicad_mod
 b3c6684477e22ed2bf95a4913a589e72ac038d16adcd6adca9dcca285bc81ae1  c3_usb/limits-r2/c3_usb.pretty/WIFIM-SMD_ESP32-C3-MINI-1.kicad_mod
-0f6f80a7178a12669314f5f2400ba59574d3907fdb9157843b2a666fa950c750  c3_usb/limits-r2/expected.verify.json
+61326d4280a025e282e1720315251233043d62d9f9e9ac846f07b079367ce98d  c3_usb/limits-r2/expected.verify.json
 5502ac10774aa5ac55bfedb431c0f64864c992d7f9bde966d2c9ee491dda9903  c3_usb/limits-r2/fp-lib-table
 267044e27c2a12d91c2eeabf34b4ceaae22126411438ab9a206c84ba19652fdd  c3_usb/limits-r2/sym-lib-table
 80f964406a3bba5cd29a155b198155b0f759e4780c7d907547242716bae25bb2  c3_usb/pcbc-r1/c3_usb.kicad_dru

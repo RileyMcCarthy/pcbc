@@ -5,7 +5,7 @@
 //!
 //! KiCad reads a net as a pair member by its name's end (`DRC_ENGINE::MatchDpSuffix`, KiCad 10.0: from the last
 //! character back, digits and `_` skipped, the first other character `+` or `P` makes it the positive member and `-` or
-//! `N` the negative, its partner the same name with that character swapped). `pcbc-stage/tests/kat.rs` pins the reading
+//! `N` the negative, its partner the same name with that character swapped). `pcbc-verify/tests/kat_rules.rs` pins the reading
 //! on kicad-cli: a rule on `A.inDiffPair('*')` fires on the names this keeps or gives and not on others.
 
 use crate::{Design, Fact, ReqBody, Subject};
@@ -94,7 +94,7 @@ pub fn pair_labels(design: &Design) -> (BTreeMap<String, String>, Vec<Fact>) {
 mod tests {
     use super::*;
 
-    /// KiCad's MatchDpSuffix, case by case (the KAT in pcbc-stage/tests/kat.rs holds it against kicad-cli).
+    /// KiCad's MatchDpSuffix, case by case (the KAT in pcbc-verify/tests/kat_rules.rs holds it against kicad-cli).
     #[test]
     fn kicad_reads_a_pair_by_its_last_letter() {
         assert_eq!(dp_member("/USB_DP"), Some((true, "/USB_DN".into())));

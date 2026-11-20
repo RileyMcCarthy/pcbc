@@ -77,6 +77,7 @@ pub fn compile(design: &Design, verdicts: &[Verdict], unresolved: &[String]) -> 
     let ratings = ratings::check(design, &volts, &p.paths, &mut facts);
     let pin_spacing = pins::check(design, &volts, &mut facts);
     let rails = rail_budgets(&merged);
+    facts.extend(kicad_pairs(&merged));
     let compiled = Compiled {
         width_standard: board.fab.width_standard,
         width_standard_source: board.fab.width_standard_source.clone(),
@@ -91,6 +92,27 @@ pub fn compile(design: &Design, verdicts: &[Verdict], unresolved: &[String]) -> 
     };
     let verdicts = refine(&merged, verdicts, &compiled);
     Some(Output { compiled, facts, verdicts })
+}
+
+/// `pair.kicad_unrecognised` for each Pair whose nets KiCad would not read as one pair, in either order
+/// (`pcbc_model::pairs::dp_member`, KiCad's `MatchDpSuffix`).
+pub fn kicad_pairs(merged: &[Requirement]) -> Vec<Fact> {
+    let reads = |a: &str, b: &str| pcbc_model::pairs::dp_member(a).is_some_and(|(_, partner)| partner == b);
+    merged
+        .iter()
+        .filter_map(|r| match (&r.subject, &r.body) {
+            (Subject::Pair { p, n }, ReqBody::Pair { .. }) if !(reads(p, n) && reads(n, p)) => Some(
+                Fact::warning(
+                    "pair.kicad_unrecognised",
+                    format!("{}: KiCad does not read {p} and {n} as one differential pair, so its pair router and pair checks do not see it; verify judges the pair either way", r.id),
+                )
+                .req(&r.id)
+                .at(Some(r.at.clone()))
+                .items([p.clone(), n.clone()]),
+            ),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Each rail's decoupling-loop budget, L <= dV dt / dI: `transient_mv · step_ns / (1000 · step_a)` nH (mV · ns / A is

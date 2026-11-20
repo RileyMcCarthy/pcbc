@@ -305,6 +305,7 @@
       "part.no_3d": 10,
       "part.pad_gap_fab": 1,
       "part.pin_roles": 3,
+      "part.rating_not_checked": 1,
       "part.registration": 13,
       "path.no_temp_rise": 2,
       "rail.partial": 2,

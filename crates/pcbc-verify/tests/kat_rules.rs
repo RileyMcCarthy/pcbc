@@ -326,7 +326,8 @@ fn kat_track_angle_reads_in_degrees() {
     assert_eq!(angles, ["Track angle (rule 'ang' min angle 100.000°; actual 45.000°)"; 2], "{:#?}", r.violations);
 }
 
-/// KiCad reads a net as a differential pair member as `pcbc_model::pairs::dp_member` does: a rule on
+/// KiCad reads a net as a differential pair member as `pcbc_model::pairs::dp_member` does (the reading compile's
+/// `pair.kicad_unrecognised` takes): a rule on
 /// `A.inDiffPair('*')` fires on the tracks of the names pcbc keeps or gives (`/USB_DP`, `/DP`, `/X_P`, their partners),
 /// not on `/DPLUS`/`/DMINUS`, and not on a member whose partner is not on the board (`/Q_P`).
 #[test]

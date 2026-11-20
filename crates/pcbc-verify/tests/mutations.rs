@@ -719,7 +719,7 @@ Pair("USB_DP", "USB_DN", z_diff_ohm = 90, z_tol_pct = 15, uncoupled_mm = 2, skew
         ("components/Acme/J/j.kicad_sym", sym.to_string()),
         ("components/Acme/J/j.kicad_mod", module),
         ("board.kicad_pro", "{}\n".to_string()),
-        ("board.kicad_sch", "(kicad_sch (version 20250114) (generator \"eeschema\"))\n".to_string()),
+        ("board.kicad_sch", pair_sheet()),
         ("board.kicad_pcb", pcb),
     ] {
         ws.write(name, text.as_bytes()).unwrap();
@@ -734,6 +734,41 @@ Pair("USB_DP", "USB_DN", z_diff_ohm = 90, z_tol_pct = 15, uncoupled_mm = 2, skew
     ws.write("board.physics.star", format!("{physics}\n{record}").as_bytes()).unwrap();
     let cli = common::exporter(&ws.path().join("circuit.net"));
     (ws, cli)
+}
+
+/// The pair control's sheet, as KiCad reads it: J1 at (100, 100) and J2 at (150, 100), each the part's symbol with
+/// pin A (1), B (2) and G (3) 2.54 mm apart on its left, and a global label on each pin's end naming USB_DP, USB_DN
+/// and GND, the nets `pair_project`'s stated circuit gives.
+fn pair_sheet() -> String {
+    let root = "5a1e5a1e-0000-4000-8000-000000000000";
+    let font = "(effects (font (size 1.27 1.27)))";
+    let pin = |n: u32, name: &str, y: f64| format!("(pin passive line (at -5.08 {y} 0) (length 2.54) (name \"{name}\" {font}) (number \"{n}\" {font}))");
+    let lib = format!(
+        "(lib_symbols (symbol \"pcbc:J\" (exclude_from_sim no) (in_bom yes) (on_board yes) (property \"Reference\" \"J\" (at 0 0 0) {font}) (property \"Value\" \"J\" (at 0 0 0) {font}) (property \"Footprint\" \"\" (at 0 0 0) (hide yes) {font}) (property \"Datasheet\" \"\" (at 0 0 0) (hide yes) {font}) (property \"Description\" \"\" (at 0 0 0) (hide yes) {font}) (symbol \"J_1_1\" {} {} {}) (embedded_fonts no)))",
+        pin(1, "A", 2.54),
+        pin(2, "B", 0.0),
+        pin(3, "G", -2.54)
+    );
+    let mut out = format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{root}\") (paper \"A4\")\n{lib}\n");
+    for (i, (r, x)) in [("J1", 100.0), ("J2", 150.0)].into_iter().enumerate() {
+        let u = |n: usize| format!("5a1e5a1e-0000-4000-8000-{:012x}", 16 * (i + 1) + n);
+        out.push_str(&format!(
+            "(symbol (lib_id \"pcbc:J\") (at {x} 100 0) (unit 1) (body_style 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid \"{}\") (property \"Reference\" \"{r}\" (at {x} 95 0) {font}) (property \"Value\" \"J\" (at {x} 105 0) {font}) (property \"Footprint\" \"J\" (at {x} 100 0) (hide yes) {font}) (property \"Datasheet\" \"\" (at {x} 100 0) (hide yes) {font}) (property \"Description\" \"\" (at {x} 100 0) (hide yes) {font}) (property \"MPN\" \"J\" (at {x} 100 0) (hide yes) {font}) (pin \"1\" (uuid \"{}\")) (pin \"2\" (uuid \"{}\")) (pin \"3\" (uuid \"{}\")) (instances (project \"board\" (path \"/{root}\" (reference \"{r}\") (unit 1)))))\n",
+            u(0),
+            u(1),
+            u(2),
+            u(3)
+        ));
+        for (k, (net, y)) in [("USB_DP", 97.46), ("USB_DN", 100.0), ("GND", 102.54)].into_iter().enumerate() {
+            out.push_str(&format!(
+                "(global_label \"{net}\" (shape passive) (at {} {y} 180) (effects (font (size 1.27 1.27)) (justify right)) (uuid \"{}\") (property \"Intersheetrefs\" \"${{INTERSHEET_REFS}}\" (at 0 0 0) (hide yes) {font}))\n",
+                x - 5.08,
+                u(4 + k)
+            ));
+        }
+    }
+    out.push_str("(sheet_instances (path \"/\" (page \"1\")))\n(embedded_fonts no))\n");
+    out
 }
 
 /// A fast run on the pair's control.

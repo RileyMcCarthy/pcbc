@@ -505,7 +505,7 @@ fn the_parity_probes_are_kicads_answers_today() {
 }
 
 /// Tamper kind 8 (§32.8): a net-class directive label on the sheet, on each corpus board, at its first label's point.
-/// KiCad's export of the sheet gives that net the class (shown on the export the arbiter itself makes), and the run
+/// KiCad's export of the sheet gives that net the class, beside any it had (FB's `Analog` on the buck boards: "Analog,pcbc_tamper"; shown on the export the arbiter itself makes), and the run
 /// copy's project holds pcbc's classes alone (`netclass_assignments` null), so KiCad does not apply it in the run: no
 /// verdict changes, on all twelve boards.
 #[test]
@@ -521,7 +521,8 @@ fn a_sheet_net_class_changes_no_verdict_full() {
             let inputs = files.iter().map(|(name, bytes)| Input { name, bytes }).collect();
             let e = pcbc_ext::circuit::export(&k.cli, &pcbc_ext::SheetFiles { sheet: &format!("{board}.kicad_sch"), files: inputs }).unwrap();
             let c = pcbc_kicad::circuit::of_export(&pcbc_kicad::netlist::read(&e.text).unwrap());
-            assert_eq!(c.net(&net).map(|n| n.class.as_str()), Some("pcbc_tamper"), "{board}/{arm}: KiCad reads the directive on {net}");
+            let class = c.net(&net).map(|n| n.class.clone()).unwrap_or_default();
+            assert!(class.split(',').any(|k| k == "pcbc_tamper"), "{board}/{arm}: KiCad reads the directive on {net}: {class}");
             let v = verify(board, ws.path(), &k);
             let (got, want) = (serde_json::to_value(&v.verdicts).unwrap(), serde_json::to_value(&clean.verdicts).unwrap());
             assert!(got == want, "{board}/{arm}: a verdict changed: {:#?}", differences(&got, &want, 8));

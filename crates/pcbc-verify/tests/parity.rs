@@ -69,7 +69,7 @@ fn of<'a>(facts: &'a [Fact], code: &str) -> Vec<&'a Fact> {
     facts.iter().filter(|f| f.code == code).collect()
 }
 
-/// `fast_parity_equals_kicads_on_every_recorded_project`: on the twelve corpus boards and the 31 probes, every
+/// `fast_parity_equals_kicads_on_every_recorded_project`: on the twelve corpus boards and the 33 probes, every
 /// (Reference, fast code) fast parity reports KiCad's parity reports, and the other way round: `parity::differs` is
 /// empty. KiCad's counts are the recordings': 0 on the 8 global-label boards; on the pcbc arms the Footprint fields,
 /// the pads' nets and the extra footprints (§32.11.2 item 7).
@@ -87,7 +87,7 @@ fn fast_parity_equals_kicads_on_every_recorded_project() {
         }
     }
     let probes = probes();
-    assert_eq!(probes.len(), 31);
+    assert_eq!(probes.len(), 33);
     for p in &probes {
         let differs = parity::differs(&fast(&p.board, &p.arm, &p.k), &p.kicad);
         assert!(differs.is_empty(), "{}: {differs:#?}", p.name);
@@ -155,6 +155,10 @@ fn each_probe_is_the_parity_fact_its_edit_makes() {
         ("c3_nc_pad_no_net", &[("parity.pad_net", "U1.4")]),
         ("c3_nc_pad_other_unconnected", &[("parity.pad_net", "U1.4")]),
         ("c3_nc_pad_on_a_net", &[("parity.pad_net", "U1.4")]),
+        // U2's path off its symbol: KiCad still names NC pin 4's net by U2's Reference (the sheet carries its
+        // instance), so the pad's `unconnected-(U2-NC-Pad4)` holds; a pad named by the symbol's uuid does not.
+        ("c3_path_nc", &[]),
+        ("c3_path_nc_uuid_name", &[("parity.pad_net", "U2.4")]),
     ];
     let sheet_codes = [
         "parity.part_missing",

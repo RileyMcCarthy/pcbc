@@ -68,6 +68,9 @@ CASES = {
     "c3_nc_pad_no_net": [("pad", "U1", "4", None)],
     "c3_nc_pad_other_unconnected": [("pad", "U1", "4", '(net "unconnected-(U1-NC-Pad7)")')],
     "c3_nc_pad_on_a_net": [("pad", "U1", "4", '(net "GND")')],
+    "c3_path_nc": [("edit", "U2", '(path "/e265dd8d-ba87-5bee-90bc-805cbee8c2a4")', '(path "/00000000-0000-4000-8000-000000000002")')],
+    "c3_path_nc_uuid_name": [("edit", "U2", '(path "/e265dd8d-ba87-5bee-90bc-805cbee8c2a4")', '(path "/00000000-0000-4000-8000-000000000002")'),
+                             ("pad", "U2", "4", '(net "unconnected-(e265dd8d-ba87-5bee-90bc-805cbee8c2a4-Pad4)")')],
 }
 
 

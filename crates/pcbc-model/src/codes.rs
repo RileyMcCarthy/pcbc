@@ -343,6 +343,7 @@ pub const CODES: &[Code] = &[
     Code::new("impedance.em_outside_layers", E, "em_layers= names a layer that layers= does not allow."),
     Code::new("impedance.em_without_impedance", E, "em_layers= on a Path that states no z_se_ohm=: there is no impedance to check."),
     Code::new("pair.gap_from_row", N, "A Pair with no gap_mm= takes the fab profile's published differential row at its impedance: its width and gap (owner, 2026-10-31)."),
+    Code::new("pair.kicad_unrecognised", W, "A Pair whose two nets KiCad would not read as a differential pair (DRC_ENGINE::MatchDpSuffix: a name's last character other than a digit or `_` is `+` or `P` on the positive member and `-` or `N` on the negative, the names otherwise equal). KiCad's interactive pair router and its pair checks do not see it; verify judges the pair either way. Rename the sheet's labels to make KiCad see it."),
     Code::new("pair.no_tolerance", W, "A Pair has no z_tol_pct=; its impedance has no band to be judged against."),
     Code::new("pair.no_skew", W, "A Pair has no skew_ps=; skew is not checked (audit-numbers #3)."),
     Code::new("pair.no_uncoupled", W, "A Pair has no uncoupled_mm=; uncoupled length is not checked (audit-numbers #4)."),

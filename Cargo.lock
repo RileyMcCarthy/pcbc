@@ -1102,6 +1102,7 @@ name = "pcbc-compile"
 version = "0.1.0"
 dependencies = [
  "pcbc-check",
+ "pcbc-kicad",
  "pcbc-lang",
  "pcbc-model",
  "pcbc-physics",

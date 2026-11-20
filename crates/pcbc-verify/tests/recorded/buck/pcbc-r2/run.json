@@ -2,7 +2,7 @@
   "files": {
     "buck.kicad_dru": "641d4ad7a113fd250de3e448a84f7ff7e020dfbfc47689c558ac85b7b6b7f2f2",
     "buck.kicad_pcb": "9bd01ed990c7b523a5fc67788fca2ac40cc7ee55a5bcbbd07733b8d09c0f96b7",
-    "buck.kicad_pro": "5acf85d0450226599cd518a9c8179c81c0889ff2560f3ab3c0a949bec1b24db4",
+    "buck.kicad_pro": "c0435ddd7056211cd19f1f62d91ad7c5563adcd5fb16a392da7b98fe47ba298b",
     "buck.kicad_sch": "df06bb1f722f3a616da2d942115933ee4eaabb0399397d89c03b5da99c03ea71"
   },
   "tool": {

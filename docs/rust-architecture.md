@@ -3123,6 +3123,9 @@ existing `BoardGroup` writer. `copy_is_the_project_byte_for_byte_but_its_groups`
   - `footprint_filters_mismatch`: library metadata;
   - `missing_tuning_profile`, `tuning_profile_track_geometries` and `net_chain_tuning_profiles`: lengths are the
     rules' Path rules.
+- **Ignored, because pcbc compiles no rule on what they check:** `net_chain_return_path` and `net_chain_stub_length`
+  judge a KiCad net chain against its own limits, which no physics requirement names; net chains are candidates at
+  stage R2 (§34.4.4), and a check becomes an error when a rule on it is compiled.
 - **Reported at KiCad's default, never counted:** `isolated_copper`, `track_dangling`, `track_not_centered_on_via`.
 - **Errors where KiCad's default is milder** (25, against the fixture below):
   - copper and holes: `connection_width`, `copper_sliver`, `copper_outside_board`, `hole_to_hole`,

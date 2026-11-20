@@ -26,6 +26,7 @@ const PARITY: &str =
 const SILK: &str = "a fab limit (silk and text minimums, the profile's numbers)";
 const NO_DEFECT: &str = "reported at KiCad's default and never counted: copper KiCad leaves or draws that carries no current is no defect of the board";
 const TUNING: &str = "ignored: lengths are the compiled rules' Path rules";
+const NET_CHAIN: &str = "ignored: a net chain and its limits are KiCad's own, on which pcbc compiles no rule (§34.4.4: a candidate at stage R2); no physics requirement names them";
 
 /// Every DRC check of the pinned KiCad, in key order.
 pub const DRC: &[Check] = &[
@@ -78,8 +79,8 @@ pub const DRC: &[Check] = &[
     c("missing_courtyard", "error", "a part with no courtyard cannot be held apart from its neighbours"),
     c("missing_footprint", "error", PARITY),
     c("missing_tuning_profile", "ignore", TUNING),
-    c("net_chain_return_path", "error", COPPER),
-    c("net_chain_stub_length", "error", COPPER),
+    c("net_chain_return_path", "ignore", NET_CHAIN),
+    c("net_chain_stub_length", "ignore", NET_CHAIN),
     c("net_chain_tuning_profiles", "ignore", TUNING),
     c("net_conflict", "error", PARITY),
     c("nonmirrored_text_on_back_layer", "error", SILK),
@@ -176,6 +177,8 @@ mod tests {
                 "lib_footprint_issues",
                 "lib_footprint_mismatch",
                 "missing_tuning_profile",
+                "net_chain_return_path",
+                "net_chain_stub_length",
                 "net_chain_tuning_profiles",
                 "track_not_centered_on_via",
                 "tuning_profile_track_geometries"

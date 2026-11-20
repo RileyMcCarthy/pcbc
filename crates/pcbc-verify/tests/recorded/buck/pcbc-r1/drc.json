@@ -1,7 +1,7 @@
 {
     "$schema": "https://schemas.kicad.org/drc.v1.json",
     "coordinate_units": "mm",
-    "date": "2026-11-20T03:14:23",
+    "date": "2026-11-20T04:50:45",
     "ignored_checks": [
         {
             "description": "Track endpoint not centered on via",
@@ -14,6 +14,14 @@
         {
             "description": "Footprint doesn't match symbol's footprint filters",
             "key": "footprint_filters_mismatch"
+        },
+        {
+            "description": "Net chain stub length out of range",
+            "key": "net_chain_stub_length"
+        },
+        {
+            "description": "Net chain routed without continuous copper on the required reference layer",
+            "key": "net_chain_return_path"
         },
         {
             "description": "Net chain nets do not have consistent tuning profile assignment",
@@ -432,10 +440,10 @@
                 {
                     "description": "Segment of J_OUT on F.Silkscreen",
                     "pos": {
-                        "x": 10.57,
-                        "y": 15.43
+                        "x": 6.43,
+                        "y": 8.07
                     },
-                    "uuid": "798236c7-1543-5b46-8dad-94b25aed5db9"
+                    "uuid": "5a3c0a24-c301-5753-a3cb-90731d66c386"
                 }
             ],
             "severity": "error",
@@ -455,10 +463,10 @@
                 {
                     "description": "Segment of J_OUT on F.Silkscreen",
                     "pos": {
-                        "x": 6.43,
-                        "y": 8.07
+                        "x": 10.57,
+                        "y": 15.43
                     },
-                    "uuid": "5a3c0a24-c301-5753-a3cb-90731d66c386"
+                    "uuid": "798236c7-1543-5b46-8dad-94b25aed5db9"
                 }
             ],
             "severity": "error",

@@ -27,9 +27,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-/// The board-file versions each kicad-cli major version reads, newest first known: the version its own saves write
-/// (KiCad 9: the `kicad9_net_numbers_resolve` fixture; KiCad 10: the corpus and every board kicad-cli 10.0.6 saves).
-const NEWEST_READ: &[(u32, u32)] = &[(9, 20241229), (10, 20260206)];
+/// The newest board-file version each kicad-cli release series (major.minor) reads: the version its own saves write
+/// (9.0: the `kicad9_net_numbers_resolve` fixture; 10.0: the corpus and every board kicad-cli 10.0.6 saves; 10.99, the
+/// nightlies before 11.0, of which the pin is one: `tests/fixtures/kicad11/`, the boards the pin saved).
+const NEWEST_READ: &[((u32, u32), u32)] = &[((9, 0), 20241229), ((10, 0), 20260206), ((10, 99), 20261031)];
+
+/// The newest board-file version a kicad-cli of this version reads, when its series is known.
+fn newest_read(version: &str) -> Option<u32> {
+    let mut parts = version.split(['.', '-']).map(|p| p.trim().parse::<u32>().ok());
+    let series = (parts.next()??, parts.next()??);
+    NEWEST_READ.iter().find(|(s, _)| *s == series).map(|(_, v)| *v)
+}
 
 /// The spec: board.star loaded, checked and compiled, and the numbers the judge enforces.
 pub struct Spec {
@@ -313,10 +321,6 @@ pub fn local_clearances(n: &Numbers, k: &KicadBoard) -> Vec<Fact> {
     out
 }
 
-fn major(version: &str) -> Option<u32> {
-    version.split('.').next()?.trim().parse().ok()
-}
-
 /// The verdicts judged on the board (§25.8), with the facts that judging them finds.
 fn refined(spec: &Spec, j: &Judge, k: &KicadBoard, kicad: &pcbc_judge::verdicts::Kicad, fill: &Fill, facts: &mut Vec<Fact>) -> Vec<Verdict> {
     let (v, f) = crate::verdicts::judge(&spec.design, &spec.verdicts, j, k, kicad, fill);
@@ -590,8 +594,7 @@ fn a_tool(arbiter: &dyn Arbiter, k: &KicadBoard, facts: &mut Vec<Fact>) -> Optio
             return None;
         }
     };
-    let newest = major(&tool.version).and_then(|m| NEWEST_READ.iter().find(|(v, _)| *v == m).map(|(_, f)| *f));
-    if let Some(n) = newest.filter(|n| k.version > *n) {
+    if let Some(n) = newest_read(&tool.version).filter(|n| k.version > *n) {
         facts.push(
             Fact::error(
                 "arbiter.tool_older",
@@ -722,4 +725,26 @@ fn read_back(
     }
     rec.kicad = counts;
     (facts, info, fills)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each kicad-cli series reads what its own saves write: KiCad 9.0 20241229, 10.0 20260206, and the 10.99 nightlies
+    /// (the pin, `10.99.0-6353-g0ef63a79e8`) 20261031, the version of every board in `tests/fixtures/kicad11/`; a
+    /// series it does not know makes no claim, so KiCad is run.
+    #[test]
+    fn each_kicad_reads_what_it_saves() {
+        assert_eq!(newest_read(pcbc_ext::PINNED_KICAD), Some(20261031));
+        let saved = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/kicad11/flipped.kicad_pcb"),
+        )
+        .unwrap();
+        assert_eq!(pcbc_kicad::pcb::read(&saved, "flipped.kicad_pcb").unwrap().version, 20261031);
+        assert_eq!(newest_read("10.0.6"), Some(20260206));
+        assert_eq!(newest_read("9.0.3"), Some(20241229));
+        assert_eq!((newest_read("11.0.0"), newest_read("10.99")), (None, Some(20261031)));
+        assert_eq!(newest_read("nightly"), None);
+    }
 }

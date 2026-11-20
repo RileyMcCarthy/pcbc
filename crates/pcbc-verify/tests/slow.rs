@@ -314,6 +314,31 @@ fn the_pins_save_of_each_corpus_board_reads_as_its_original() {
     }
 }
 
+/// Full verify of each corpus project whose board the pin saved (`kicad-cli pcb upgrade`, file version 20261031), on the
+/// pin itself: KiCad is run (the pin reads what it saves), the refilled board it saves is read, no `kicad.*` fact is
+/// given, and every verdict equals the 10.0.6 original's on its recorded answers (§34.11.1 row N, item 3).
+#[test]
+#[ignore]
+fn full_verify_runs_kicad_on_the_board_the_pin_saved() {
+    let cli = KicadCli::find_pinned().unwrap_or_else(|f| panic!("[{}] {}", f.code, f.message));
+    for board in BOARDS {
+        for arm in ARMS {
+            let ws = project_copy(board, arm);
+            let name = format!("{board}.kicad_pcb");
+            let call = pcbc_ext::run_in(&ws, "kicad-cli", &cli.path, &["pcb", "upgrade", &name], cli.timeout).unwrap();
+            assert_eq!(call.status, Some(0), "{board}/{arm}: {}", call.stderr);
+            let v = verify(board, ws.path(), &kicad());
+            let a = v.arbiter.as_ref().expect("the arbiter ran");
+            assert!(a.ran && a.kicad.canary && a.outputs.contains_key("refilled.kicad_pcb"), "{board}/{arm}");
+            let kicad_facts: Vec<&String> = v.facts.iter().filter(|f| f.code.starts_with("kicad.") || f.code == "arbiter.tool_older").map(|f| &f.message).collect();
+            assert!(kicad_facts.is_empty(), "{board}/{arm}: {kicad_facts:#?}");
+            let original = verify(board, &corpus(board, arm), &recorded(board, arm));
+            let (x, y) = (serde_json::to_value(&v.verdicts).unwrap(), serde_json::to_value(&original.verdicts).unwrap());
+            assert!(x == y, "{board}/{arm}: {:#?}", differences(&x, &y, 8));
+        }
+    }
+}
+
 /// The DRC of a small board KiCad reads with `rules`: two F.Cu tracks of one net meeting at `corner` with a third
 /// leaving the corner when `branch`. Its report.
 fn angle_board(rules: &str, branch: bool) -> serde_json::Value {

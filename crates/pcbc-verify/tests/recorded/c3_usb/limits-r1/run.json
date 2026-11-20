@@ -2,12 +2,12 @@
   "files": {
     "c3_usb.kicad_dru": "a2d5c5085809612e5f08dda6656824b4c6b12ed15bbbb9fe6f976e763d46505e",
     "c3_usb.kicad_pcb": "5d684c419993e0ee3aae3fd0075e6a64d087b3f1be3f3a598c84e056d477739d",
-    "c3_usb.kicad_pro": "396a7b0617976fd94c71cbcc807d768ede59770b3be87d205cbfc33c40573122",
+    "c3_usb.kicad_pro": "de3b40f0b98886fc9ec4e3e6ab67b82d617fbc9bc634b12eaf7b1bf83b5e5c1e",
     "c3_usb.kicad_sch": "6e628d2d9d17d6c26c40f22acb0f73cd153caf3d024df5db8bc54d54eed3ce0a"
   },
   "tool": {
     "path": "/opt/homebrew/bin/kicad-cli",
     "tool": "kicad-cli",
-    "version": "10.0.6"
+    "version": "10.99.0-6353-g0ef63a79e8"
   }
 }

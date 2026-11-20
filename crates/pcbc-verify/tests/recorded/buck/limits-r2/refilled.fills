@@ -1,7 +1,7 @@
 (kicad_pcb
-	(version 20260206)
+	(version 20261031)
 	(generator "pcbnew")
-	(generator_version "10.0")
+	(generator_version "10.99")
 	(general
 		(thickness 1.6)
 		(legacy_teardrops no)
@@ -58,6 +58,8 @@
 				(material "FR4")
 				(epsilon_r 4.6)
 				(loss_tangent 0.02)
+				(spec_frequency 1000000000)
+				(dielectric_model constant)
 			)
 			(layer "B.Cu"
 				(type "copper")
@@ -106,6 +108,8 @@
 			(dashed_line_dash_ratio 12)
 			(dashed_line_gap_ratio 3)
 			(svgprecision 4)
+			(pngdpi 300)
+			(pngantialias yes)
 			(plotframeref no)
 			(mode 1)
 			(useauxorigin no)

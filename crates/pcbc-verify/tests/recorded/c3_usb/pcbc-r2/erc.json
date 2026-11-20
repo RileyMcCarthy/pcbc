@@ -1,7 +1,7 @@
 {
     "$schema": "https://schemas.kicad.org/erc.v1.json",
     "coordinate_units": "mm",
-    "date": "2026-11-13T01:34:15",
+    "date": "2026-11-20T03:15:17",
     "ignored_checks": [
         {
             "description": "Global label only appears once in the schematic",
@@ -37,28 +37,43 @@
         "warning",
         "exclusion"
     ],
-    "kicad_version": "10.0.6",
+    "kicad_version": "10.99.0",
     "sheets": [
         {
             "path": "/",
             "uuid_path": "/13300dbf-021f-5403-ab94-52fd426b70fb",
             "violations": [
                 {
+                    "description": "Item not annotated: C_3V3_HF?",
+                    "items": [
+                        {
+                            "description": "Symbol C_3V3_HF [C]",
+                            "pos": {
+                                "x": 200.66,
+                                "y": 33.02
+                            },
+                            "uuid": "49916538-cd46-5d52-8419-687d1fb3c23e"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "unannotated"
+                },
+                {
                     "description": "Pins of type Unspecified and Power output are connected",
                     "items": [
                         {
                             "description": "Symbol J1 Pin 4 [EH, Unspecified, Line]",
                             "pos": {
-                                "x": 0.254,
-                                "y": 1.0033
+                                "x": 25.4,
+                                "y": 100.33
                             },
                             "uuid": "ec1a35a0-b581-51b8-b798-29f6cc28875e"
                         },
                         {
                             "description": "Symbol #FLG001 Pin 1 [pwr, Power output, Line]",
                             "pos": {
-                                "x": 0.2032,
-                                "y": 1.0033
+                                "x": 20.32,
+                                "y": 100.33
                             },
                             "uuid": "9f6023e9-b27f-538d-b7ff-a6aba362809d"
                         }
@@ -72,16 +87,16 @@
                         {
                             "description": "Symbol J1 Pin 3 [EH, Unspecified, Line]",
                             "pos": {
-                                "x": 0.254,
-                                "y": 1.0287
+                                "x": 25.4,
+                                "y": 102.87
                             },
                             "uuid": "3fc755ab-7488-561c-a19f-155236f20f84"
                         },
                         {
                             "description": "Symbol J1 Pin 4 [EH, Unspecified, Line]",
                             "pos": {
-                                "x": 0.254,
-                                "y": 1.0033
+                                "x": 25.4,
+                                "y": 100.33
                             },
                             "uuid": "ec1a35a0-b581-51b8-b798-29f6cc28875e"
                         }
@@ -95,16 +110,16 @@
                         {
                             "description": "Symbol J1 Pin 2 [EH, Unspecified, Line]",
                             "pos": {
-                                "x": 0.254,
-                                "y": 1.0541
+                                "x": 25.4,
+                                "y": 105.41
                             },
                             "uuid": "4935c8ab-6dc8-5a94-a8f5-ec8662fd4ac9"
                         },
                         {
                             "description": "Symbol J1 Pin 3 [EH, Unspecified, Line]",
                             "pos": {
-                                "x": 0.254,
-                                "y": 1.0287
+                                "x": 25.4,
+                                "y": 102.87
                             },
                             "uuid": "3fc755ab-7488-561c-a19f-155236f20f84"
                         }
@@ -118,16 +133,16 @@
                         {
                             "description": "Symbol J1 Pin 1 [EH, Unspecified, Line]",
                             "pos": {
-                                "x": 0.254,
-                                "y": 1.0795
+                                "x": 25.4,
+                                "y": 107.95
                             },
                             "uuid": "e2128d4d-79be-51d7-889c-a2cfde06d06d"
                         },
                         {
                             "description": "Symbol #PWR001 Hidden pin 1 [GND, Power input, Line]",
                             "pos": {
-                                "x": 0.2286,
-                                "y": 1.0795
+                                "x": 22.86,
+                                "y": 107.95
                             },
                             "uuid": "fa78b9fd-409d-51b3-8558-62115ba3f006"
                         }
@@ -141,16 +156,16 @@
                         {
                             "description": "Symbol J1 Pin A1B12 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4318,
-                                "y": 0.8001
+                                "x": 43.18,
+                                "y": 80.01
                             },
                             "uuid": "a9a70cc8-de8f-5fcf-b1a2-449c61beee1e"
                         },
                         {
                             "description": "Symbol #PWR002 Hidden pin 1 [GND, Power input, Line]",
                             "pos": {
-                                "x": 0.4826,
-                                "y": 0.8001
+                                "x": 48.26,
+                                "y": 80.01
                             },
                             "uuid": "208e7c3a-e10c-5759-b918-37902dc7c091"
                         }
@@ -164,16 +179,16 @@
                         {
                             "description": "Symbol J1 Pin A4B9 [VBUS, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4318,
-                                "y": 0.8255
+                                "x": 43.18,
+                                "y": 82.55
                             },
                             "uuid": "aefde951-fafb-5e75-8cd9-0178ca1d868a"
                         },
                         {
                             "description": "Symbol #PWR021 Hidden pin 1 [VCC, Power input, Line]",
                             "pos": {
-                                "x": 0.5334,
-                                "y": 0.8255
+                                "x": 53.34,
+                                "y": 82.55
                             },
                             "uuid": "c65d0631-57f5-55f3-a909-5b2f8ea2cd7f"
                         }
@@ -187,16 +202,16 @@
                         {
                             "description": "Symbol J1 Pin A5 [CC1, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4318,
-                                "y": 0.8763
+                                "x": 43.18,
+                                "y": 87.63
                             },
                             "uuid": "b6470e15-2ded-5b81-bc3d-6b72aee59942"
                         },
                         {
                             "description": "Symbol R_CC1 Pin 1 [1, Passive, Line]",
                             "pos": {
-                                "x": 0.5588,
-                                "y": 0.8763
+                                "x": 55.88,
+                                "y": 87.63
                             },
                             "uuid": "9c6a5366-9e17-526d-9b4d-5a3855f7aae1"
                         }
@@ -210,16 +225,16 @@
                         {
                             "description": "Symbol J1 Pin B7 [DN2, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4318,
-                                "y": 0.9017
+                                "x": 43.18,
+                                "y": 90.17
                             },
                             "uuid": "cebe66ef-6a8b-5648-95bc-36fe6af637fb"
                         },
                         {
                             "description": "Symbol U3 Pin 3 [I/O2, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4318,
-                                "y": 1.27
+                                "x": 43.18,
+                                "y": 127.0
                             },
                             "uuid": "04f2a16e-98d6-593e-b1a1-a7cd6247075c"
                         }
@@ -233,16 +248,16 @@
                         {
                             "description": "Symbol J1 Pin A6 [DP1, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4318,
-                                "y": 0.9271
+                                "x": 43.18,
+                                "y": 92.71
                             },
                             "uuid": "96b80f85-a38a-52d4-bf4c-d5a0a8ac5129"
                         },
                         {
                             "description": "Symbol J1 Pin B6 [DP2, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4318,
-                                "y": 0.9779
+                                "x": 43.18,
+                                "y": 97.79
                             },
                             "uuid": "67d9f79d-4dce-57e1-9054-486e3371ac82"
                         }
@@ -256,16 +271,16 @@
                         {
                             "description": "Symbol J1 Pin A7 [DN1, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4318,
-                                "y": 0.9525
+                                "x": 43.18,
+                                "y": 95.25
                             },
                             "uuid": "5475b1cf-043d-5a60-b96b-00fa8b58538e"
                         },
                         {
                             "description": "Symbol J1 Pin B7 [DN2, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4318,
-                                "y": 0.9017
+                                "x": 43.18,
+                                "y": 90.17
                             },
                             "uuid": "cebe66ef-6a8b-5648-95bc-36fe6af637fb"
                         }
@@ -279,16 +294,16 @@
                         {
                             "description": "Symbol J1 Pin B6 [DP2, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4318,
-                                "y": 0.9779
+                                "x": 43.18,
+                                "y": 97.79
                             },
                             "uuid": "67d9f79d-4dce-57e1-9054-486e3371ac82"
                         },
                         {
                             "description": "Symbol U3 Pin 1 [I/O1, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4318,
-                                "y": 1.2192
+                                "x": 43.18,
+                                "y": 121.92
                             },
                             "uuid": "bc34d044-9730-58d1-a8e0-24cca904a395"
                         }
@@ -302,16 +317,16 @@
                         {
                             "description": "Symbol J1 Pin B5 [CC2, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4318,
-                                "y": 1.0287
+                                "x": 43.18,
+                                "y": 102.87
                             },
                             "uuid": "748b8a96-f027-5bce-93f5-93592df5b274"
                         },
                         {
                             "description": "Symbol R_CC2 Pin 1 [1, Passive, Line]",
                             "pos": {
-                                "x": 0.6096,
-                                "y": 1.0287
+                                "x": 60.96,
+                                "y": 102.87
                             },
                             "uuid": "a745dd9f-7608-58ce-aa1e-b4436d79bc41"
                         }
@@ -325,16 +340,16 @@
                         {
                             "description": "Symbol J1 Pin B4A9 [VBUS, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4318,
-                                "y": 1.0541
+                                "x": 43.18,
+                                "y": 105.41
                             },
                             "uuid": "c5add028-0d01-5e1a-814c-8f80e46c3689"
                         },
                         {
                             "description": "Symbol #PWR022 Hidden pin 1 [VCC, Power input, Line]",
                             "pos": {
-                                "x": 0.5334,
-                                "y": 1.0541
+                                "x": 53.34,
+                                "y": 105.41
                             },
                             "uuid": "2c2f8ae7-e455-56a3-a1d9-d1f84c65efd7"
                         }
@@ -348,16 +363,16 @@
                         {
                             "description": "Symbol J1 Pin B1A12 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4318,
-                                "y": 1.0795
+                                "x": 43.18,
+                                "y": 107.95
                             },
                             "uuid": "02264e47-7404-57a5-8089-4207170c7ea1"
                         },
                         {
                             "description": "Symbol #PWR003 Hidden pin 1 [GND, Power input, Line]",
                             "pos": {
-                                "x": 0.4826,
-                                "y": 1.0795
+                                "x": 48.26,
+                                "y": 107.95
                             },
                             "uuid": "afebc36c-1ab3-5d92-b66f-097a71643622"
                         }
@@ -371,16 +386,16 @@
                         {
                             "description": "Symbol U3 Pin 1 [I/O1, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4318,
-                                "y": 1.2192
+                                "x": 43.18,
+                                "y": 121.92
                             },
                             "uuid": "bc34d044-9730-58d1-a8e0-24cca904a395"
                         },
                         {
                             "description": "Symbol U3 Pin 6 [I/O1, Unspecified, Line]",
                             "pos": {
-                                "x": 0.6604,
-                                "y": 1.2192
+                                "x": 66.04,
+                                "y": 121.92
                             },
                             "uuid": "83d0249f-bba6-50e0-b1a5-c8e4a6b24562"
                         }
@@ -394,16 +409,16 @@
                         {
                             "description": "Symbol U3 Pin 2 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4318,
-                                "y": 1.2446
+                                "x": 43.18,
+                                "y": 124.46
                             },
                             "uuid": "5c180147-ea17-5a0c-893e-2c415f7b844c"
                         },
                         {
                             "description": "Symbol #PWR004 Hidden pin 1 [GND, Power input, Line]",
                             "pos": {
-                                "x": 0.3048,
-                                "y": 1.2446
+                                "x": 30.48,
+                                "y": 124.46
                             },
                             "uuid": "3823d0d7-2a1f-578e-b475-fdb9440616db"
                         }
@@ -417,16 +432,16 @@
                         {
                             "description": "Symbol U3 Pin 3 [I/O2, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4318,
-                                "y": 1.27
+                                "x": 43.18,
+                                "y": 127.0
                             },
                             "uuid": "04f2a16e-98d6-593e-b1a1-a7cd6247075c"
                         },
                         {
                             "description": "Symbol U3 Pin 4 [I/O2, Unspecified, Line]",
                             "pos": {
-                                "x": 0.6604,
-                                "y": 1.27
+                                "x": 66.04,
+                                "y": 127.0
                             },
                             "uuid": "4ee3ddaa-33b9-592f-878d-8cf2d97456ac"
                         }
@@ -440,16 +455,16 @@
                         {
                             "description": "Symbol U3 Pin 5 [VBUS, Unspecified, Line]",
                             "pos": {
-                                "x": 0.6604,
-                                "y": 1.2446
+                                "x": 66.04,
+                                "y": 124.46
                             },
                             "uuid": "d2d59dc1-ea08-550d-a009-3cfc575f388b"
                         },
                         {
                             "description": "Symbol #PWR023 Hidden pin 1 [VCC, Power input, Line]",
                             "pos": {
-                                "x": 0.8128,
-                                "y": 1.2446
+                                "x": 81.28,
+                                "y": 124.46
                             },
                             "uuid": "e0bfa2e4-1a7f-5c7f-ab0c-ced6c324d2ee"
                         }
@@ -463,16 +478,16 @@
                         {
                             "description": "Symbol D1 Pin 2 [K, Unspecified, Line]",
                             "pos": {
-                                "x": 1.1938,
-                                "y": 1.2065
+                                "x": 119.38,
+                                "y": 120.65
                             },
                             "uuid": "7bf1c2e5-c92f-51a3-8f76-c04eae158eb0"
                         },
                         {
                             "description": "Symbol #PWR020 Hidden pin 1 [GND, Power input, Line]",
                             "pos": {
-                                "x": 1.1684,
-                                "y": 1.2065
+                                "x": 116.84,
+                                "y": 120.65
                             },
                             "uuid": "3fce2db5-bbe7-5397-b447-f42b7c1321de"
                         }
@@ -486,16 +501,16 @@
                         {
                             "description": "Symbol SW_RST Pin 2 [2, Unspecified, Line]",
                             "pos": {
-                                "x": 1.2573,
-                                "y": 1.0287
+                                "x": 125.73,
+                                "y": 102.87
                             },
                             "uuid": "51d9a81a-c2e3-5f92-80c0-d4ad9cfda4ce"
                         },
                         {
                             "description": "Symbol #PWR013 Hidden pin 1 [GND, Power input, Line]",
                             "pos": {
-                                "x": 1.2319,
-                                "y": 1.0287
+                                "x": 123.19,
+                                "y": 102.87
                             },
                             "uuid": "2ea2bf76-6f70-5d7f-847f-2078fd3c2706"
                         }
@@ -509,16 +524,16 @@
                         {
                             "description": "Symbol D1 Pin 1 [A, Unspecified, Line]",
                             "pos": {
-                                "x": 1.2954,
-                                "y": 1.2065
+                                "x": 129.54,
+                                "y": 120.65
                             },
                             "uuid": "3140c204-354f-5cdf-9c02-d0fbee841124"
                         },
                         {
                             "description": "Symbol R_LED Pin 2 [2, Passive, Line]",
                             "pos": {
-                                "x": 1.397,
-                                "y": 1.2065
+                                "x": 139.7,
+                                "y": 120.65
                             },
                             "uuid": "9ff129c1-6919-53e0-b9e9-7c6108717199"
                         }
@@ -532,16 +547,16 @@
                         {
                             "description": "Symbol SW_RST Pin 1 [1, Unspecified, Line]",
                             "pos": {
-                                "x": 1.4351,
-                                "y": 1.0287
+                                "x": 143.51,
+                                "y": 102.87
                             },
                             "uuid": "a037b191-679f-544d-aa0c-928512df9e9b"
                         },
                         {
                             "description": "Symbol C_EN Pin 1 [1, Passive, Line]",
                             "pos": {
-                                "x": 1.4732,
-                                "y": 1.0287
+                                "x": 147.32,
+                                "y": 102.87
                             },
                             "uuid": "cc5c0af4-2fa1-528c-9f27-eb8825c33e29"
                         }
@@ -555,16 +570,16 @@
                         {
                             "description": "Symbol SW_BOOT Pin 1 [1, Unspecified, Line]",
                             "pos": {
-                                "x": 1.4732,
-                                "y": 1.4097
+                                "x": 147.32,
+                                "y": 140.97
                             },
                             "uuid": "1291e4cc-ed52-513b-8743-d2477839aa20"
                         },
                         {
                             "description": "Symbol R_BOOT Pin 2 [2, Passive, Line]",
                             "pos": {
-                                "x": 1.4732,
-                                "y": 1.3843
+                                "x": 147.32,
+                                "y": 138.43
                             },
                             "uuid": "d12d6994-2fcb-50a0-ab44-1beb3c0d30a5"
                         }
@@ -578,16 +593,16 @@
                         {
                             "description": "Symbol SW_BOOT Pin 2 [2, Unspecified, Line]",
                             "pos": {
-                                "x": 1.4732,
-                                "y": 1.5875
+                                "x": 147.32,
+                                "y": 158.75
                             },
                             "uuid": "74395336-c58d-50fd-bba6-07a71e8b17fd"
                         },
                         {
                             "description": "Symbol #PWR014 Hidden pin 1 [GND, Power input, Line]",
                             "pos": {
-                                "x": 1.4732,
-                                "y": 1.5875
+                                "x": 147.32,
+                                "y": 158.75
                             },
                             "uuid": "d55a0c7c-8837-5ba8-b563-1583061cbc25"
                         }
@@ -601,16 +616,16 @@
                         {
                             "description": "Symbol U2 Pin 1 [VIN, Unspecified, Line]",
                             "pos": {
-                                "x": 1.4986,
-                                "y": 0.3048
+                                "x": 149.86,
+                                "y": 30.48
                             },
                             "uuid": "fad096ef-ef48-563a-a5d3-2587710be686"
                         },
                         {
                             "description": "Symbol U2 Pin 3 [EN, Unspecified, Line]",
                             "pos": {
-                                "x": 1.4986,
-                                "y": 0.3556
+                                "x": 149.86,
+                                "y": 35.56
                             },
                             "uuid": "4a5ae54f-02b4-5314-b903-46a38209d0ae"
                         }
@@ -624,16 +639,16 @@
                         {
                             "description": "Symbol U2 Pin 2 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.4986,
-                                "y": 0.3302
+                                "x": 149.86,
+                                "y": 33.02
                             },
                             "uuid": "868a76a2-a7f6-5825-b30e-5cfa00646f90"
                         },
                         {
                             "description": "Symbol #PWR009 Hidden pin 1 [GND, Power input, Line]",
                             "pos": {
-                                "x": 1.4478,
-                                "y": 0.3556
+                                "x": 144.78,
+                                "y": 35.56
                             },
                             "uuid": "299e283b-e230-5dff-932e-add4624a0b0f"
                         }
@@ -647,16 +662,16 @@
                         {
                             "description": "Symbol U2 Pin 3 [EN, Unspecified, Line]",
                             "pos": {
-                                "x": 1.4986,
-                                "y": 0.3556
+                                "x": 149.86,
+                                "y": 35.56
                             },
                             "uuid": "4a5ae54f-02b4-5314-b903-46a38209d0ae"
                         },
                         {
                             "description": "Symbol #PWR025 Hidden pin 1 [VCC, Power input, Line]",
                             "pos": {
-                                "x": 1.4732,
-                                "y": 0.4064
+                                "x": 147.32,
+                                "y": 40.64
                             },
                             "uuid": "fede980d-cc84-5d96-aaf2-c8217bf97862"
                         }
@@ -670,16 +685,16 @@
                         {
                             "description": "Symbol U1 Pin 1 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.5748,
-                                "y": 0.8255
+                                "x": 157.48,
+                                "y": 82.55
                             },
                             "uuid": "df98548b-26c2-53b5-b012-2abde90486d2"
                         },
                         {
                             "description": "Symbol #PWR015 Hidden pin 1 [GND, Power input, Line]",
                             "pos": {
-                                "x": 1.5494,
-                                "y": 0.8255
+                                "x": 154.94,
+                                "y": 82.55
                             },
                             "uuid": "a1c7a431-c1f2-5f1a-8b34-c9f0410bff9a"
                         }
@@ -693,16 +708,16 @@
                         {
                             "description": "Symbol U1 Pin 2 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.5748,
-                                "y": 0.8509
+                                "x": 157.48,
+                                "y": 85.09
                             },
                             "uuid": "645141ff-32be-50f7-b577-fe9dc538d1f7"
                         },
                         {
                             "description": "Symbol #PWR015 Hidden pin 1 [GND, Power input, Line]",
                             "pos": {
-                                "x": 1.5494,
-                                "y": 0.8255
+                                "x": 154.94,
+                                "y": 82.55
                             },
                             "uuid": "a1c7a431-c1f2-5f1a-8b34-c9f0410bff9a"
                         }
@@ -716,16 +731,16 @@
                         {
                             "description": "Symbol U1 Pin 3 [3V3, Unspecified, Line]",
                             "pos": {
-                                "x": 1.5748,
-                                "y": 0.8763
+                                "x": 157.48,
+                                "y": 87.63
                             },
                             "uuid": "e74a1bcf-041f-58ff-aa82-aca007837dcf"
                         },
                         {
                             "description": "Symbol #PWR029 Hidden pin 1 [VCC, Power input, Line]",
                             "pos": {
-                                "x": 1.4986,
-                                "y": 0.8763
+                                "x": 149.86,
+                                "y": 87.63
                             },
                             "uuid": "8ed6e4d1-3ae0-5c3a-a942-8a4d5b0afeed"
                         }
@@ -739,16 +754,16 @@
                         {
                             "description": "Symbol U1 Pin 8 [EN, Unspecified, Line]",
                             "pos": {
-                                "x": 1.5748,
-                                "y": 1.0033
+                                "x": 157.48,
+                                "y": 100.33
                             },
                             "uuid": "1ba068ac-0a45-5829-ae2b-da4a9120c939"
                         },
                         {
                             "description": "Symbol R_EN Pin 2 [2, Passive, Line]",
                             "pos": {
-                                "x": 1.4732,
-                                "y": 1.0033
+                                "x": 147.32,
+                                "y": 100.33
                             },
                             "uuid": "9b94a055-9a9b-5e8b-a9e2-2b071c326c00"
                         }
@@ -762,16 +777,16 @@
                         {
                             "description": "Symbol U1 Pin 11 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.5748,
-                                "y": 1.0795
+                                "x": 157.48,
+                                "y": 107.95
                             },
                             "uuid": "29f4de9d-cf9c-58e5-b052-82373b6e74b9"
                         },
                         {
                             "description": "Symbol #PWR016 Hidden pin 1 [GND, Power input, Line]",
                             "pos": {
-                                "x": 1.524,
-                                "y": 1.0795
+                                "x": 152.4,
+                                "y": 107.95
                             },
                             "uuid": "3b96abd2-5559-5489-b648-c1afc67e673c"
                         }
@@ -785,16 +800,16 @@
                         {
                             "description": "Symbol U1 Pin 14 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.5748,
-                                "y": 1.1557
+                                "x": 157.48,
+                                "y": 115.57
                             },
                             "uuid": "477c1166-8577-546c-8cee-1bb9f1a2f5e9"
                         },
                         {
                             "description": "Symbol #PWR016 Hidden pin 1 [GND, Power input, Line]",
                             "pos": {
-                                "x": 1.524,
-                                "y": 1.0795
+                                "x": 152.4,
+                                "y": 107.95
                             },
                             "uuid": "3b96abd2-5559-5489-b648-c1afc67e673c"
                         }
@@ -808,16 +823,16 @@
                         {
                             "description": "Symbol U1 Pin 16 [IO10, Unspecified, Line]",
                             "pos": {
-                                "x": 1.5748,
-                                "y": 1.2065
+                                "x": 157.48,
+                                "y": 120.65
                             },
                             "uuid": "ec0b68d7-97c4-5654-9c99-65b46d787514"
                         },
                         {
                             "description": "Symbol R_LED Pin 1 [1, Passive, Line]",
                             "pos": {
-                                "x": 1.4732,
-                                "y": 1.2065
+                                "x": 147.32,
+                                "y": 120.65
                             },
                             "uuid": "e310f164-26a7-5877-84a5-7e5615d1d9a7"
                         }
@@ -831,16 +846,16 @@
                         {
                             "description": "Symbol U1 Pin 23 [IO9, Unspecified, Line]",
                             "pos": {
-                                "x": 1.5748,
-                                "y": 1.3843
+                                "x": 157.48,
+                                "y": 138.43
                             },
                             "uuid": "8630a44c-d4bc-5600-80fb-f8a63555f9b0"
                         },
                         {
                             "description": "Symbol R_BOOT Pin 2 [2, Passive, Line]",
                             "pos": {
-                                "x": 1.4732,
-                                "y": 1.3843
+                                "x": 147.32,
+                                "y": 138.43
                             },
                             "uuid": "d12d6994-2fcb-50a0-ab44-1beb3c0d30a5"
                         }
@@ -854,16 +869,16 @@
                         {
                             "description": "Symbol U1 Pin 26 [IO18, Unspecified, Line]",
                             "pos": {
-                                "x": 1.5748,
-                                "y": 1.4605
+                                "x": 157.48,
+                                "y": 146.05
                             },
                             "uuid": "13a34f7e-e7fe-56cd-af41-6471b9154e6c"
                         },
                         {
                             "description": "Symbol U3 Pin 4 [I/O2, Unspecified, Line]",
                             "pos": {
-                                "x": 0.6604,
-                                "y": 1.27
+                                "x": 66.04,
+                                "y": 127.0
                             },
                             "uuid": "4ee3ddaa-33b9-592f-878d-8cf2d97456ac"
                         }
@@ -877,16 +892,16 @@
                         {
                             "description": "Symbol U2 Pin 5 [VOUT, Unspecified, Line]",
                             "pos": {
-                                "x": 1.7526,
-                                "y": 0.3048
+                                "x": 175.26,
+                                "y": 30.48
                             },
                             "uuid": "45e44af5-4383-5393-964f-6c9d043487cf"
                         },
                         {
                             "description": "Symbol C_3V3 Pin 1 [1, Passive, Line]",
                             "pos": {
-                                "x": 1.8542,
-                                "y": 0.3048
+                                "x": 185.42,
+                                "y": 30.48
                             },
                             "uuid": "a8cd4143-9b7d-5beb-9168-335f231dfcde"
                         }
@@ -900,16 +915,16 @@
                         {
                             "description": "Symbol U1 Pin 53 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 0.8001
+                                "x": 180.34,
+                                "y": 80.01
                             },
                             "uuid": "c40d0010-5455-5fff-873d-137d9ef07335"
                         },
                         {
                             "description": "Symbol #PWR017 Hidden pin 1 [GND, Power input, Line]",
                             "pos": {
-                                "x": 1.8288,
-                                "y": 0.8001
+                                "x": 182.88,
+                                "y": 80.01
                             },
                             "uuid": "2a4125d2-4d06-5886-b1a0-928b069a80a2"
                         }
@@ -923,16 +938,16 @@
                         {
                             "description": "Symbol U1 Pin 52 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 0.8255
+                                "x": 180.34,
+                                "y": 82.55
                             },
                             "uuid": "fc1418aa-e93d-577b-a94c-f0c7ede75b48"
                         },
                         {
                             "description": "Symbol U1 Pin 53 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 0.8001
+                                "x": 180.34,
+                                "y": 80.01
                             },
                             "uuid": "c40d0010-5455-5fff-873d-137d9ef07335"
                         }
@@ -946,16 +961,16 @@
                         {
                             "description": "Symbol U1 Pin 51 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 0.8509
+                                "x": 180.34,
+                                "y": 85.09
                             },
                             "uuid": "0d2bdc01-f42b-5019-9f6e-983e80eb0c40"
                         },
                         {
                             "description": "Symbol U1 Pin 52 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 0.8255
+                                "x": 180.34,
+                                "y": 82.55
                             },
                             "uuid": "fc1418aa-e93d-577b-a94c-f0c7ede75b48"
                         }
@@ -969,16 +984,16 @@
                         {
                             "description": "Symbol U1 Pin 50 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 0.8763
+                                "x": 180.34,
+                                "y": 87.63
                             },
                             "uuid": "923c66c4-ee20-55dd-b30b-0c6d7f1da02a"
                         },
                         {
                             "description": "Symbol U1 Pin 51 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 0.8509
+                                "x": 180.34,
+                                "y": 85.09
                             },
                             "uuid": "0d2bdc01-f42b-5019-9f6e-983e80eb0c40"
                         }
@@ -992,16 +1007,16 @@
                         {
                             "description": "Symbol U1 Pin 49 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 0.9017
+                                "x": 180.34,
+                                "y": 90.17
                             },
                             "uuid": "b6d849b4-c781-5e4b-98b0-f1c8d2b9b03a"
                         },
                         {
                             "description": "Symbol U1 Pin 50 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 0.8763
+                                "x": 180.34,
+                                "y": 87.63
                             },
                             "uuid": "923c66c4-ee20-55dd-b30b-0c6d7f1da02a"
                         }
@@ -1015,16 +1030,16 @@
                         {
                             "description": "Symbol U1 Pin 48 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 0.9271
+                                "x": 180.34,
+                                "y": 92.71
                             },
                             "uuid": "81ae4598-7b45-54ca-bc13-036768df7501"
                         },
                         {
                             "description": "Symbol U1 Pin 49 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 0.9017
+                                "x": 180.34,
+                                "y": 90.17
                             },
                             "uuid": "b6d849b4-c781-5e4b-98b0-f1c8d2b9b03a"
                         }
@@ -1038,16 +1053,16 @@
                         {
                             "description": "Symbol U1 Pin 47 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 0.9525
+                                "x": 180.34,
+                                "y": 95.25
                             },
                             "uuid": "ba243e67-4c87-59e6-8ab8-e2d8f9586c77"
                         },
                         {
                             "description": "Symbol U1 Pin 48 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 0.9271
+                                "x": 180.34,
+                                "y": 92.71
                             },
                             "uuid": "81ae4598-7b45-54ca-bc13-036768df7501"
                         }
@@ -1061,16 +1076,16 @@
                         {
                             "description": "Symbol U1 Pin 46 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 0.9779
+                                "x": 180.34,
+                                "y": 97.79
                             },
                             "uuid": "526082a9-4f7b-54ca-ac49-c8fc1859de53"
                         },
                         {
                             "description": "Symbol U1 Pin 47 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 0.9525
+                                "x": 180.34,
+                                "y": 95.25
                             },
                             "uuid": "ba243e67-4c87-59e6-8ab8-e2d8f9586c77"
                         }
@@ -1084,16 +1099,16 @@
                         {
                             "description": "Symbol U1 Pin 45 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.0033
+                                "x": 180.34,
+                                "y": 100.33
                             },
                             "uuid": "e0f95064-22d8-5649-895b-21d256f02034"
                         },
                         {
                             "description": "Symbol U1 Pin 46 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 0.9779
+                                "x": 180.34,
+                                "y": 97.79
                             },
                             "uuid": "526082a9-4f7b-54ca-ac49-c8fc1859de53"
                         }
@@ -1107,16 +1122,16 @@
                         {
                             "description": "Symbol U1 Pin 44 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.0287
+                                "x": 180.34,
+                                "y": 102.87
                             },
                             "uuid": "3d1709d8-1b55-51f6-86d5-1fdaebb8e455"
                         },
                         {
                             "description": "Symbol U1 Pin 45 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.0033
+                                "x": 180.34,
+                                "y": 100.33
                             },
                             "uuid": "e0f95064-22d8-5649-895b-21d256f02034"
                         }
@@ -1130,16 +1145,16 @@
                         {
                             "description": "Symbol U1 Pin 43 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.0541
+                                "x": 180.34,
+                                "y": 105.41
                             },
                             "uuid": "b124879c-0745-55a4-a3ef-3f1c5b4c48d3"
                         },
                         {
                             "description": "Symbol U1 Pin 44 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.0287
+                                "x": 180.34,
+                                "y": 102.87
                             },
                             "uuid": "3d1709d8-1b55-51f6-86d5-1fdaebb8e455"
                         }
@@ -1153,16 +1168,16 @@
                         {
                             "description": "Symbol U1 Pin 42 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.0795
+                                "x": 180.34,
+                                "y": 107.95
                             },
                             "uuid": "89b10cab-f339-5b5e-a051-452f322aba2c"
                         },
                         {
                             "description": "Symbol U1 Pin 43 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.0541
+                                "x": 180.34,
+                                "y": 105.41
                             },
                             "uuid": "b124879c-0745-55a4-a3ef-3f1c5b4c48d3"
                         }
@@ -1176,16 +1191,16 @@
                         {
                             "description": "Symbol U1 Pin 41 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.1049
+                                "x": 180.34,
+                                "y": 110.49
                             },
                             "uuid": "a81ab0d9-1062-53f6-9f20-f8fe31b7e0d2"
                         },
                         {
                             "description": "Symbol U1 Pin 42 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.0795
+                                "x": 180.34,
+                                "y": 107.95
                             },
                             "uuid": "89b10cab-f339-5b5e-a051-452f322aba2c"
                         }
@@ -1199,16 +1214,16 @@
                         {
                             "description": "Symbol U1 Pin 40 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.1303
+                                "x": 180.34,
+                                "y": 113.03
                             },
                             "uuid": "b93e2750-10d1-5604-86ab-4595457e812a"
                         },
                         {
                             "description": "Symbol U1 Pin 41 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.1049
+                                "x": 180.34,
+                                "y": 110.49
                             },
                             "uuid": "a81ab0d9-1062-53f6-9f20-f8fe31b7e0d2"
                         }
@@ -1222,16 +1237,16 @@
                         {
                             "description": "Symbol U1 Pin 39 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.1557
+                                "x": 180.34,
+                                "y": 115.57
                             },
                             "uuid": "8a48eaf1-3bb1-51d6-90bc-d41270bb4e14"
                         },
                         {
                             "description": "Symbol U1 Pin 40 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.1303
+                                "x": 180.34,
+                                "y": 113.03
                             },
                             "uuid": "b93e2750-10d1-5604-86ab-4595457e812a"
                         }
@@ -1245,16 +1260,16 @@
                         {
                             "description": "Symbol U1 Pin 38 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.1811
+                                "x": 180.34,
+                                "y": 118.11
                             },
                             "uuid": "bf13bfbd-d3cc-5d2f-9926-cb9a65beba27"
                         },
                         {
                             "description": "Symbol U1 Pin 39 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.1557
+                                "x": 180.34,
+                                "y": 115.57
                             },
                             "uuid": "8a48eaf1-3bb1-51d6-90bc-d41270bb4e14"
                         }
@@ -1268,16 +1283,16 @@
                         {
                             "description": "Symbol U1 Pin 37 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.2065
+                                "x": 180.34,
+                                "y": 120.65
                             },
                             "uuid": "f7d51e4f-5ad9-58ee-8129-7a2f71dd81e1"
                         },
                         {
                             "description": "Symbol U1 Pin 38 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.1811
+                                "x": 180.34,
+                                "y": 118.11
                             },
                             "uuid": "bf13bfbd-d3cc-5d2f-9926-cb9a65beba27"
                         }
@@ -1291,16 +1306,16 @@
                         {
                             "description": "Symbol U1 Pin 36 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.2319
+                                "x": 180.34,
+                                "y": 123.19
                             },
                             "uuid": "6b8cad32-4584-5842-9d25-6b8ddb7f2738"
                         },
                         {
                             "description": "Symbol U1 Pin 37 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.2065
+                                "x": 180.34,
+                                "y": 120.65
                             },
                             "uuid": "f7d51e4f-5ad9-58ee-8129-7a2f71dd81e1"
                         }
@@ -1314,16 +1329,16 @@
                         {
                             "description": "Symbol U1 Pin 27 [IO19, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 1.4605
+                                "x": 180.34,
+                                "y": 146.05
                             },
                             "uuid": "cd7036e1-1f19-5917-ae55-c3db0cfd75e9"
                         },
                         {
                             "description": "Symbol U3 Pin 6 [I/O1, Unspecified, Line]",
                             "pos": {
-                                "x": 0.6604,
-                                "y": 1.2192
+                                "x": 66.04,
+                                "y": 121.92
                             },
                             "uuid": "83d0249f-bba6-50e0-b1a5-c8e4a6b24562"
                         }

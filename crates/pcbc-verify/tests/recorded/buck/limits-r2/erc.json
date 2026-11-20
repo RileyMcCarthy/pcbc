@@ -1,7 +1,7 @@
 {
     "$schema": "https://schemas.kicad.org/erc.v1.json",
     "coordinate_units": "mm",
-    "date": "2026-11-13T01:33:27",
+    "date": "2026-11-20T03:14:16",
     "ignored_checks": [
         {
             "description": "Global label only appears once in the schematic",
@@ -37,28 +37,43 @@
         "warning",
         "exclusion"
     ],
-    "kicad_version": "10.0.6",
+    "kicad_version": "10.99.0",
     "sheets": [
         {
             "path": "/",
             "uuid_path": "/abc67b34-52f3-54cd-bac8-7e711e925a93",
             "violations": [
                 {
+                    "description": "Item not annotated: C_BOOT?",
+                    "items": [
+                        {
+                            "description": "Symbol C_BOOT [C]",
+                            "pos": {
+                                "x": 147.32,
+                                "y": 76.2
+                            },
+                            "uuid": "0ddd5bbe-dcf5-50df-a2b1-2e6288527214"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "unannotated"
+                },
+                {
                     "description": "Pins of type Unspecified and Passive are connected",
                     "items": [
                         {
                             "description": "Symbol J_IN Pin 1 [1, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4445,
-                                "y": 0.7493
+                                "x": 44.45,
+                                "y": 74.93
                             },
                             "uuid": "d6f70e47-7921-5d66-aa7a-fff39c692849"
                         },
                         {
                             "description": "Symbol C_IN2 Pin 1 [Passive, Line]",
                             "pos": {
-                                "x": 0.5842,
-                                "y": 0.7239
+                                "x": 58.42,
+                                "y": 72.39
                             },
                             "uuid": "e62e4d4b-62e6-5918-a4dd-a5cc9422fd09"
                         }
@@ -72,16 +87,16 @@
                         {
                             "description": "Symbol J_IN Pin 2 [2, Unspecified, Line]",
                             "pos": {
-                                "x": 0.4445,
-                                "y": 0.7747
+                                "x": 44.45,
+                                "y": 77.47
                             },
                             "uuid": "533ae729-00bc-57f7-ab73-bfe1383228ca"
                         },
                         {
                             "description": "Symbol C_IN2 Pin 2 [Passive, Line]",
                             "pos": {
-                                "x": 0.5842,
-                                "y": 0.8001
+                                "x": 58.42,
+                                "y": 80.01
                             },
                             "uuid": "c94a4307-28c1-5334-8570-760ba619b5de"
                         }
@@ -95,16 +110,16 @@
                         {
                             "description": "Symbol U1 Pin 1 [GND, Unspecified, Line]",
                             "pos": {
-                                "x": 1.016,
-                                "y": 0.7366
+                                "x": 101.6,
+                                "y": 73.66
                             },
                             "uuid": "8328a924-0ca5-59b3-86b8-17049a575f24"
                         },
                         {
                             "description": "Symbol C_IN1 Pin 2 [Passive, Line]",
                             "pos": {
-                                "x": 0.6985,
-                                "y": 0.8001
+                                "x": 69.85,
+                                "y": 80.01
                             },
                             "uuid": "56d44033-1391-527a-a7fd-bb21506e8a0a"
                         }
@@ -118,16 +133,16 @@
                         {
                             "description": "Symbol U1 Pin 2 [SW, Unspecified, Line]",
                             "pos": {
-                                "x": 1.016,
-                                "y": 0.762
+                                "x": 101.6,
+                                "y": 76.2
                             },
                             "uuid": "593ce99d-9fc8-5379-9de6-c7c7b4210bf9"
                         },
                         {
                             "description": "Symbol C_BOOT Pin 2 [Passive, Line]",
                             "pos": {
-                                "x": 1.4732,
-                                "y": 0.8001
+                                "x": 147.32,
+                                "y": 80.01
                             },
                             "uuid": "98df63a7-19c6-52fb-9281-4258514aad06"
                         }
@@ -141,16 +156,16 @@
                         {
                             "description": "Symbol U1 Pin 3 [VIN, Unspecified, Line]",
                             "pos": {
-                                "x": 1.016,
-                                "y": 0.7874
+                                "x": 101.6,
+                                "y": 78.74
                             },
                             "uuid": "826b5ec3-dfba-55b0-b6ac-70e62adbc37b"
                         },
                         {
                             "description": "Symbol R_EN Pin 1 [Passive, Line]",
                             "pos": {
-                                "x": 0.8128,
-                                "y": 0.6731
+                                "x": 81.28,
+                                "y": 67.31
                             },
                             "uuid": "594f036e-a0cd-58d3-bef3-3e2b5cd18e38"
                         }
@@ -164,16 +179,16 @@
                         {
                             "description": "Symbol U1 Pin 6 [BOOT, Unspecified, Line]",
                             "pos": {
-                                "x": 1.27,
-                                "y": 0.7366
+                                "x": 127.0,
+                                "y": 73.66
                             },
                             "uuid": "0fc0c9e7-55d4-59f4-9642-7ee37e59d2d3"
                         },
                         {
                             "description": "Symbol C_BOOT Pin 1 [Passive, Line]",
                             "pos": {
-                                "x": 1.4732,
-                                "y": 0.7239
+                                "x": 147.32,
+                                "y": 72.39
                             },
                             "uuid": "5ec96708-9008-5b22-8c02-1a58dbd79dff"
                         }
@@ -187,16 +202,16 @@
                         {
                             "description": "Symbol U1 Pin 5 [EN, Unspecified, Line]",
                             "pos": {
-                                "x": 1.27,
-                                "y": 0.762
+                                "x": 127.0,
+                                "y": 76.2
                             },
                             "uuid": "88c8fecf-d66a-55cf-8236-96637a2fc096"
                         },
                         {
                             "description": "Symbol R_EN Pin 2 [Passive, Line]",
                             "pos": {
-                                "x": 0.8128,
-                                "y": 0.7493
+                                "x": 81.28,
+                                "y": 74.93
                             },
                             "uuid": "29ace2fe-7123-5ef3-932e-77ca86df407b"
                         }
@@ -210,16 +225,16 @@
                         {
                             "description": "Symbol U1 Pin 4 [FB, Unspecified, Line]",
                             "pos": {
-                                "x": 1.27,
-                                "y": 0.7874
+                                "x": 127.0,
+                                "y": 78.74
                             },
                             "uuid": "21300ac6-6e48-5298-921b-a9ec1bc0a3f5"
                         },
                         {
                             "description": "Symbol R_FB_BOT Pin 1 [Passive, Line]",
                             "pos": {
-                                "x": 2.2352,
-                                "y": 0.7874
+                                "x": 223.52,
+                                "y": 78.74
                             },
                             "uuid": "1cc7fcf6-7c0e-50dd-9390-9e844d81ec00"
                         }
@@ -233,16 +248,16 @@
                         {
                             "description": "Symbol L1 Pin 1 [1, Unspecified, Line]",
                             "pos": {
-                                "x": 1.7018,
-                                "y": 0.635
+                                "x": 170.18,
+                                "y": 63.5
                             },
                             "uuid": "30935c66-3888-5acc-baaa-804b5bb07760"
                         },
                         {
                             "description": "Symbol C_BOOT Pin 2 [Passive, Line]",
                             "pos": {
-                                "x": 1.4732,
-                                "y": 0.8001
+                                "x": 147.32,
+                                "y": 80.01
                             },
                             "uuid": "98df63a7-19c6-52fb-9281-4258514aad06"
                         }
@@ -256,16 +271,16 @@
                         {
                             "description": "Symbol L1 Pin 2 [2, Unspecified, Line]",
                             "pos": {
-                                "x": 1.8034,
-                                "y": 0.635
+                                "x": 180.34,
+                                "y": 63.5
                             },
                             "uuid": "7670c80b-431d-5a1d-b20c-8daa23153a3b"
                         },
                         {
                             "description": "Symbol C_OUT1 Pin 1 [Passive, Line]",
                             "pos": {
-                                "x": 1.905,
-                                "y": 0.7239
+                                "x": 190.5,
+                                "y": 72.39
                             },
                             "uuid": "c3411f53-b100-5c6d-a3f8-4d027b17eba7"
                         }
@@ -279,16 +294,16 @@
                         {
                             "description": "Symbol J_OUT Pin 1 [1, Unspecified, Line]",
                             "pos": {
-                                "x": 2.4511,
-                                "y": 0.7493
+                                "x": 245.11,
+                                "y": 74.93
                             },
                             "uuid": "4c3d4c24-b491-58ec-b00d-63df2555d51a"
                         },
                         {
                             "description": "Symbol R_FB_TOP Pin 1 [Passive, Line]",
                             "pos": {
-                                "x": 2.2352,
-                                "y": 0.6604
+                                "x": 223.52,
+                                "y": 66.04
                             },
                             "uuid": "8aa54bf7-c000-5dde-a8d2-24712c16bbd7"
                         }
@@ -302,16 +317,16 @@
                         {
                             "description": "Symbol J_OUT Pin 2 [2, Unspecified, Line]",
                             "pos": {
-                                "x": 2.4511,
-                                "y": 0.7747
+                                "x": 245.11,
+                                "y": 77.47
                             },
                             "uuid": "7c0985ad-ceb7-5f34-93d5-103c74d93e62"
                         },
                         {
                             "description": "Symbol R_FB_BOT Pin 2 [Passive, Line]",
                             "pos": {
-                                "x": 2.2352,
-                                "y": 0.8636
+                                "x": 223.52,
+                                "y": 86.36
                             },
                             "uuid": "fd623cd7-9ae8-5611-9709-acc5ca6f1fb7"
                         }

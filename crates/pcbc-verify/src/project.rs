@@ -2,7 +2,7 @@
 //!
 //! Each owned key is replaced whole in the arbiter's copy (and by `pcbc compile --write-rules` in the model's project);
 //! every other key (UI presets, teardrops, text variables, net colours) is kept. A compiled value of `None` means the
-//! key is removed, so KiCad reads its own default: that is how the copy states KiCad 10.0.6's ERC pin map, whose
+//! key is removed, so KiCad reads its own default: that is how the copy states the pinned KiCad's ERC pin map, whose
 //! defaults pcbc does not restate.
 
 use crate::severities;
@@ -36,7 +36,7 @@ pub const OWNED: &[&str] = &[
     "/net_settings/netclass_assignments",
 ];
 
-/// KiCad 10.0.6's own `Default` class, as it writes it in a project it creates (`tests/fixtures/kicad10-default
+/// The pinned KiCad's own `Default` class, as it writes it in a project it creates (`tests/fixtures/kicad-default
 /// .kicad_pro`): the fields pcbc does not compile keep these values.
 const KICAD_DEFAULT_CLASS: &str = r#"{"bus_width": 12, "clearance": 0.2, "diff_pair_gap": 0.25, "diff_pair_via_gap": 0.25, "diff_pair_width": 0.2, "line_style": 0, "microvia_diameter": 0.3, "microvia_drill": 0.1, "name": "Default", "pcb_color": "rgba(0, 0, 0, 0.000)", "priority": 2147483647, "schematic_color": "rgba(0, 0, 0, 0.000)", "track_width": 0.2, "tuning_profile": "", "via_diameter": 0.6, "via_drill": 0.3, "wire_width": 6}"#;
 
@@ -265,10 +265,10 @@ mod tests {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
     }
 
-    /// The `Default` class pcbc starts from is KiCad 10.0.6's own.
+    /// The `Default` class pcbc starts from is the pinned KiCad's own.
     #[test]
     fn the_default_class_is_kicads() {
-        let p = Project::parse(&std::fs::read_to_string(root().join("tests/fixtures/kicad10-default.kicad_pro")).unwrap()).unwrap();
+        let p = Project::parse(&std::fs::read_to_string(root().join("tests/fixtures/kicad-default.kicad_pro")).unwrap()).unwrap();
         let theirs = &p.get("/net_settings/classes").unwrap()[0];
         let ours: Value = serde_json::from_str(KICAD_DEFAULT_CLASS).unwrap();
         assert!(same(theirs, &ours), "{theirs}");

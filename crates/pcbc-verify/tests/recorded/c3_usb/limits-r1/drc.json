@@ -1,7 +1,7 @@
 {
     "$schema": "https://schemas.kicad.org/drc.v1.json",
     "coordinate_units": "mm",
-    "date": "2026-11-13T01:33:56",
+    "date": "2026-11-20T03:14:53",
     "ignored_checks": [
         {
             "description": "Track endpoint not centered on via",
@@ -14,6 +14,10 @@
         {
             "description": "Footprint doesn't match symbol's footprint filters",
             "key": "footprint_filters_mismatch"
+        },
+        {
+            "description": "Net chain nets do not have consistent tuning profile assignment",
+            "key": "net_chain_tuning_profiles"
         },
         {
             "description": "Footprint not found in libraries",
@@ -33,7 +37,7 @@
         "warning",
         "exclusion"
     ],
-    "kicad_version": "10.0.6",
+    "kicad_version": "10.99.0",
     "schematic_parity": [],
     "source": "c3_usb.kicad_pcb",
     "unconnected_items": [],
@@ -65,47 +69,24 @@
             "description": "Clearance violation (rule 'pads_of_one_part:GND:VBUS' clearance 0.1300 mm; actual 0.1000 mm)",
             "items": [
                 {
-                    "description": "Pad B1A12 [GND] of J1 on F.Cu",
-                    "pos": {
-                        "x": 130.3,
-                        "y": 93.73
-                    },
-                    "uuid": "d54535ab-00fb-444e-9905-2a0e0f601570"
-                },
-                {
                     "description": "Pad B4A9 [VBUS] of J1 on F.Cu",
                     "pos": {
                         "x": 129.5,
                         "y": 93.73
                     },
                     "uuid": "7051f15d-1b1a-4585-83f8-17d32bed2003"
+                },
+                {
+                    "description": "Pad B1A12 [GND] of J1 on F.Cu",
+                    "pos": {
+                        "x": 130.3,
+                        "y": 93.73
+                    },
+                    "uuid": "d54535ab-00fb-444e-9905-2a0e0f601570"
                 }
             ],
             "severity": "error",
             "type": "clearance"
-        },
-        {
-            "description": "Silkscreen clipped by board edge (rule 'silk_to_edge' clearance 0.2000 mm; actual 0.1750 mm)",
-            "items": [
-                {
-                    "description": "Rectangle on Edge.Cuts",
-                    "pos": {
-                        "x": 110.0,
-                        "y": 68.7
-                    },
-                    "uuid": "91e49d0a-904c-438c-8466-4dc0090f41f3"
-                },
-                {
-                    "description": "Segment of U1 on F.Silkscreen",
-                    "pos": {
-                        "x": 113.4,
-                        "y": 69.0
-                    },
-                    "uuid": "de4d4cf2-81d1-43c2-872c-df2fe0764b03"
-                }
-            ],
-            "severity": "error",
-            "type": "silk_edge_clearance"
         },
         {
             "description": "Silkscreen clipped by board edge (rule 'silk_to_edge' clearance 0.2000 mm; actual 0.1750 mm)",
@@ -154,6 +135,29 @@
             "type": "silk_edge_clearance"
         },
         {
+            "description": "Silkscreen clipped by board edge (rule 'silk_to_edge' clearance 0.2000 mm; actual 0.1750 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 110.0,
+                        "y": 68.7
+                    },
+                    "uuid": "91e49d0a-904c-438c-8466-4dc0090f41f3"
+                },
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 113.4,
+                        "y": 69.0
+                    },
+                    "uuid": "de4d4cf2-81d1-43c2-872c-df2fe0764b03"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
             "description": "Footprint component type doesn't match footprint pads (expected 'Through hole'; actual 'SMD')",
             "items": [
                 {
@@ -187,12 +191,12 @@
             "description": "Assertion failure (rule 'track_angles')",
             "items": [
                 {
-                    "description": "Track [GND] on F.Cu, length 0.6280 mm",
+                    "description": "Track [GND] on F.Cu, length 0.2263 mm",
                     "pos": {
-                        "x": 115.4,
-                        "y": 87.05
+                        "x": 112.6,
+                        "y": 76.64
                     },
-                    "uuid": "5c836e85-bd0f-44a6-8730-a7b68c867b25"
+                    "uuid": "25d5ad25-ad76-4050-abd6-1031f706cd95"
                 }
             ],
             "severity": "error",
@@ -217,12 +221,12 @@
             "description": "Assertion failure (rule 'track_angles')",
             "items": [
                 {
-                    "description": "Track [GND] on F.Cu, length 1.0328 mm",
+                    "description": "Track [GND] on F.Cu, length 0.4620 mm",
                     "pos": {
-                        "x": 128.65,
-                        "y": 91.49
+                        "x": 123.096853,
+                        "y": 91.373618
                     },
-                    "uuid": "ce34b73b-a3aa-4305-968f-e3013417b9a3"
+                    "uuid": "4d6f0416-e8a0-4958-a9b1-bb430b0ed14b"
                 }
             ],
             "severity": "error",
@@ -232,12 +236,12 @@
             "description": "Assertion failure (rule 'track_angles')",
             "items": [
                 {
-                    "description": "Track [GND] on F.Cu, length 0.4620 mm",
+                    "description": "Track [GND] on F.Cu, length 0.6280 mm",
                     "pos": {
-                        "x": 123.096853,
-                        "y": 91.373618
+                        "x": 115.4,
+                        "y": 87.05
                     },
-                    "uuid": "4d6f0416-e8a0-4958-a9b1-bb430b0ed14b"
+                    "uuid": "5c836e85-bd0f-44a6-8730-a7b68c867b25"
                 }
             ],
             "severity": "error",
@@ -292,21 +296,6 @@
             "description": "Assertion failure (rule 'track_angles')",
             "items": [
                 {
-                    "description": "Track [GND] on F.Cu, length 0.2263 mm",
-                    "pos": {
-                        "x": 112.6,
-                        "y": 76.64
-                    },
-                    "uuid": "25d5ad25-ad76-4050-abd6-1031f706cd95"
-                }
-            ],
-            "severity": "error",
-            "type": "assertion_failure"
-        },
-        {
-            "description": "Assertion failure (rule 'track_angles')",
-            "items": [
-                {
                     "description": "Track [GND] on F.Cu, length 0.8807 mm",
                     "pos": {
                         "x": 123.7,
@@ -322,12 +311,12 @@
             "description": "Assertion failure (rule 'track_angles')",
             "items": [
                 {
-                    "description": "Track [USB_DP] on F.Cu, length 2.2627 mm",
+                    "description": "Track [GND] on F.Cu, length 1.0328 mm",
                     "pos": {
-                        "x": 126.85,
-                        "y": 92.2
+                        "x": 128.65,
+                        "y": 91.49
                     },
-                    "uuid": "6c91f85b-b84d-4076-8440-40b9bf0fa484"
+                    "uuid": "ce34b73b-a3aa-4305-968f-e3013417b9a3"
                 }
             ],
             "severity": "error",
@@ -343,6 +332,21 @@
                         "y": 92.98
                     },
                     "uuid": "95c07bd5-accd-4c33-8924-9b0246b38b81"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Assertion failure (rule 'track_angles')",
+            "items": [
+                {
+                    "description": "Track [USB_DP] on F.Cu, length 2.2627 mm",
+                    "pos": {
+                        "x": 126.85,
+                        "y": 92.2
+                    },
+                    "uuid": "6c91f85b-b84d-4076-8440-40b9bf0fa484"
                 }
             ],
             "severity": "error",
@@ -377,6 +381,213 @@
             ],
             "severity": "error",
             "type": "assertion_failure"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1225 mm)",
+            "items": [
+                {
+                    "description": "Segment of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 121.4,
+                        "y": 90.19
+                    },
+                    "uuid": "61fe94db-d9c0-4d40-a066-2fa096c0b44d"
+                },
+                {
+                    "description": "Pad 3 [VBUS] of U2 on F.Cu",
+                    "pos": {
+                        "x": 122.2,
+                        "y": 90.65
+                    },
+                    "uuid": "438d84c1-ff1d-438a-8f9d-334ed6aaef97"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1225 mm)",
+            "items": [
+                {
+                    "description": "Segment of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 121.4,
+                        "y": 90.19
+                    },
+                    "uuid": "61fe94db-d9c0-4d40-a066-2fa096c0b44d"
+                },
+                {
+                    "description": "Pad 2 [GND] of U2 on F.Cu",
+                    "pos": {
+                        "x": 122.2,
+                        "y": 91.6
+                    },
+                    "uuid": "12816218-a944-4655-aa13-c3d9cf34b245"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1225 mm)",
+            "items": [
+                {
+                    "description": "Segment of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 121.4,
+                        "y": 90.19
+                    },
+                    "uuid": "61fe94db-d9c0-4d40-a066-2fa096c0b44d"
+                },
+                {
+                    "description": "Pad 1 [VBUS] of U2 on F.Cu",
+                    "pos": {
+                        "x": 122.2,
+                        "y": 92.55
+                    },
+                    "uuid": "716a71c9-a254-4fe4-8656-26eec205bdfe"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1225 mm)",
+            "items": [
+                {
+                    "description": "Segment of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 120.4,
+                        "y": 92.99
+                    },
+                    "uuid": "9918fbbe-7bee-4329-9e07-dc6e8edd271d"
+                },
+                {
+                    "description": "Pad 4 [unconnected-(U2-NC-Pad4)] of U2 on F.Cu",
+                    "pos": {
+                        "x": 119.6,
+                        "y": 90.65
+                    },
+                    "uuid": "a4663377-a4e3-4b15-87ce-2b86a598ab86"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1225 mm)",
+            "items": [
+                {
+                    "description": "Segment of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 120.4,
+                        "y": 92.99
+                    },
+                    "uuid": "9918fbbe-7bee-4329-9e07-dc6e8edd271d"
+                },
+                {
+                    "description": "Pad 5 [3V3] of U2 on F.Cu",
+                    "pos": {
+                        "x": 119.6,
+                        "y": 92.55
+                    },
+                    "uuid": "b59baf4d-2b8e-4f7c-845c-62f6250a4525"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1315 mm)",
+            "items": [
+                {
+                    "description": "Arc of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 122.3,
+                        "y": 93.38
+                    },
+                    "uuid": "6075db48-5ac6-4a96-88ed-c9541b20e595"
+                },
+                {
+                    "description": "PTH pad 4 [GND] of J1",
+                    "pos": {
+                        "x": 122.77,
+                        "y": 94.49
+                    },
+                    "uuid": "5d83a314-5b7b-470a-8256-d9c0944a8bce"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1290 mm)",
+            "items": [
+                {
+                    "description": "Circle of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 122.3,
+                        "y": 93.05
+                    },
+                    "uuid": "f2b668a8-fbb7-4cc5-9337-6eb0bc6b5637"
+                },
+                {
+                    "description": "Pad 1 [VBUS] of U2 on F.Cu",
+                    "pos": {
+                        "x": 122.2,
+                        "y": 92.55
+                    },
+                    "uuid": "716a71c9-a254-4fe4-8656-26eec205bdfe"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1069 mm)",
+            "items": [
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 122.63,
+                        "y": 97.58
+                    },
+                    "uuid": "a322c537-c821-4027-9190-466ea2a06eec"
+                },
+                {
+                    "description": "PTH pad 4 [GND] of J1",
+                    "pos": {
+                        "x": 122.77,
+                        "y": 94.49
+                    },
+                    "uuid": "5d83a314-5b7b-470a-8256-d9c0944a8bce"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0773 mm)",
+            "items": [
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 122.63,
+                        "y": 97.58
+                    },
+                    "uuid": "a322c537-c821-4027-9190-466ea2a06eec"
+                },
+                {
+                    "description": "PTH pad 3 [GND] of J1",
+                    "pos": {
+                        "x": 122.77,
+                        "y": 98.67
+                    },
+                    "uuid": "f5c89164-ce65-4aeb-9878-36fce85000e3"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
         },
         {
             "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0773 mm)",
@@ -448,211 +659,27 @@
             "type": "silk_over_copper"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1069 mm)",
+            "description": "Silkscreen clearance (rule 'silk_to_edge' clearance 0.2000 mm; actual 0.1250 mm)",
             "items": [
                 {
-                    "description": "Segment of J1 on F.Silkscreen",
+                    "description": "Segment of U1 on F.Silkscreen",
                     "pos": {
-                        "x": 122.63,
-                        "y": 97.58
+                        "x": 113.4,
+                        "y": 69.0
                     },
-                    "uuid": "a322c537-c821-4027-9190-466ea2a06eec"
+                    "uuid": "de4d4cf2-81d1-43c2-872c-df2fe0764b03"
                 },
                 {
-                    "description": "PTH pad 4 [GND] of J1",
+                    "description": "Rectangle on Edge.Cuts",
                     "pos": {
-                        "x": 122.77,
-                        "y": 94.49
+                        "x": 110.0,
+                        "y": 68.7
                     },
-                    "uuid": "5d83a314-5b7b-470a-8256-d9c0944a8bce"
+                    "uuid": "91e49d0a-904c-438c-8466-4dc0090f41f3"
                 }
             ],
             "severity": "error",
-            "type": "silk_over_copper"
-        },
-        {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0773 mm)",
-            "items": [
-                {
-                    "description": "Segment of J1 on F.Silkscreen",
-                    "pos": {
-                        "x": 122.63,
-                        "y": 97.58
-                    },
-                    "uuid": "a322c537-c821-4027-9190-466ea2a06eec"
-                },
-                {
-                    "description": "PTH pad 3 [GND] of J1",
-                    "pos": {
-                        "x": 122.77,
-                        "y": 98.67
-                    },
-                    "uuid": "f5c89164-ce65-4aeb-9878-36fce85000e3"
-                }
-            ],
-            "severity": "error",
-            "type": "silk_over_copper"
-        },
-        {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1225 mm)",
-            "items": [
-                {
-                    "description": "Segment of U2 on F.Silkscreen",
-                    "pos": {
-                        "x": 120.4,
-                        "y": 92.99
-                    },
-                    "uuid": "9918fbbe-7bee-4329-9e07-dc6e8edd271d"
-                },
-                {
-                    "description": "Pad 5 [3V3] of U2 on F.Cu",
-                    "pos": {
-                        "x": 119.6,
-                        "y": 92.55
-                    },
-                    "uuid": "b59baf4d-2b8e-4f7c-845c-62f6250a4525"
-                }
-            ],
-            "severity": "error",
-            "type": "silk_over_copper"
-        },
-        {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1225 mm)",
-            "items": [
-                {
-                    "description": "Segment of U2 on F.Silkscreen",
-                    "pos": {
-                        "x": 120.4,
-                        "y": 92.99
-                    },
-                    "uuid": "9918fbbe-7bee-4329-9e07-dc6e8edd271d"
-                },
-                {
-                    "description": "Pad 4 [unconnected-(U2-NC-Pad4)] of U2 on F.Cu",
-                    "pos": {
-                        "x": 119.6,
-                        "y": 90.65
-                    },
-                    "uuid": "a4663377-a4e3-4b15-87ce-2b86a598ab86"
-                }
-            ],
-            "severity": "error",
-            "type": "silk_over_copper"
-        },
-        {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1225 mm)",
-            "items": [
-                {
-                    "description": "Segment of U2 on F.Silkscreen",
-                    "pos": {
-                        "x": 121.4,
-                        "y": 90.19
-                    },
-                    "uuid": "61fe94db-d9c0-4d40-a066-2fa096c0b44d"
-                },
-                {
-                    "description": "Pad 1 [VBUS] of U2 on F.Cu",
-                    "pos": {
-                        "x": 122.2,
-                        "y": 92.55
-                    },
-                    "uuid": "716a71c9-a254-4fe4-8656-26eec205bdfe"
-                }
-            ],
-            "severity": "error",
-            "type": "silk_over_copper"
-        },
-        {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1225 mm)",
-            "items": [
-                {
-                    "description": "Segment of U2 on F.Silkscreen",
-                    "pos": {
-                        "x": 121.4,
-                        "y": 90.19
-                    },
-                    "uuid": "61fe94db-d9c0-4d40-a066-2fa096c0b44d"
-                },
-                {
-                    "description": "Pad 2 [GND] of U2 on F.Cu",
-                    "pos": {
-                        "x": 122.2,
-                        "y": 91.6
-                    },
-                    "uuid": "12816218-a944-4655-aa13-c3d9cf34b245"
-                }
-            ],
-            "severity": "error",
-            "type": "silk_over_copper"
-        },
-        {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1225 mm)",
-            "items": [
-                {
-                    "description": "Segment of U2 on F.Silkscreen",
-                    "pos": {
-                        "x": 121.4,
-                        "y": 90.19
-                    },
-                    "uuid": "61fe94db-d9c0-4d40-a066-2fa096c0b44d"
-                },
-                {
-                    "description": "Pad 3 [VBUS] of U2 on F.Cu",
-                    "pos": {
-                        "x": 122.2,
-                        "y": 90.65
-                    },
-                    "uuid": "438d84c1-ff1d-438a-8f9d-334ed6aaef97"
-                }
-            ],
-            "severity": "error",
-            "type": "silk_over_copper"
-        },
-        {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1315 mm)",
-            "items": [
-                {
-                    "description": "Arc of U2 on F.Silkscreen",
-                    "pos": {
-                        "x": 122.3,
-                        "y": 93.380001
-                    },
-                    "uuid": "6075db48-5ac6-4a96-88ed-c9541b20e595"
-                },
-                {
-                    "description": "PTH pad 4 [GND] of J1",
-                    "pos": {
-                        "x": 122.77,
-                        "y": 94.49
-                    },
-                    "uuid": "5d83a314-5b7b-470a-8256-d9c0944a8bce"
-                }
-            ],
-            "severity": "error",
-            "type": "silk_over_copper"
-        },
-        {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1290 mm)",
-            "items": [
-                {
-                    "description": "Circle of U2 on F.Silkscreen",
-                    "pos": {
-                        "x": 122.3,
-                        "y": 93.05
-                    },
-                    "uuid": "f2b668a8-fbb7-4cc5-9337-6eb0bc6b5637"
-                },
-                {
-                    "description": "Pad 1 [VBUS] of U2 on F.Cu",
-                    "pos": {
-                        "x": 122.2,
-                        "y": 92.55
-                    },
-                    "uuid": "716a71c9-a254-4fe4-8656-26eec205bdfe"
-                }
-            ],
-            "severity": "error",
-            "type": "silk_over_copper"
+            "type": "silk_overlap"
         },
         {
             "description": "Silkscreen clearance (rule 'silk_to_edge' clearance 0.2000 mm; actual 0.1250 mm)",
@@ -687,29 +714,6 @@
                         "y": 85.6
                     },
                     "uuid": "146ffae7-29f5-4287-88de-a2ba7d80b0c3"
-                },
-                {
-                    "description": "Rectangle on Edge.Cuts",
-                    "pos": {
-                        "x": 110.0,
-                        "y": 68.7
-                    },
-                    "uuid": "91e49d0a-904c-438c-8466-4dc0090f41f3"
-                }
-            ],
-            "severity": "error",
-            "type": "silk_overlap"
-        },
-        {
-            "description": "Silkscreen clearance (rule 'silk_to_edge' clearance 0.2000 mm; actual 0.1250 mm)",
-            "items": [
-                {
-                    "description": "Segment of U1 on F.Silkscreen",
-                    "pos": {
-                        "x": 113.4,
-                        "y": 69.0
-                    },
-                    "uuid": "de4d4cf2-81d1-43c2-872c-df2fe0764b03"
                 },
                 {
                     "description": "Rectangle on Edge.Cuts",

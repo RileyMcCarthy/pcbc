@@ -1,7 +1,7 @@
 {
     "$schema": "https://schemas.kicad.org/drc.v1.json",
     "coordinate_units": "mm",
-    "date": "2026-11-13T01:33:12",
+    "date": "2026-11-20T03:13:57",
     "ignored_checks": [
         {
             "description": "Track endpoint not centered on via",
@@ -14,6 +14,10 @@
         {
             "description": "Footprint doesn't match symbol's footprint filters",
             "key": "footprint_filters_mismatch"
+        },
+        {
+            "description": "Net chain nets do not have consistent tuning profile assignment",
+            "key": "net_chain_tuning_profiles"
         },
         {
             "description": "Footprint not found in libraries",
@@ -33,7 +37,7 @@
         "warning",
         "exclusion"
     ],
-    "kicad_version": "10.0.6",
+    "kicad_version": "10.99.0",
     "schematic_parity": [],
     "source": "buck.kicad_pcb",
     "unconnected_items": [],
@@ -54,53 +58,168 @@
             "type": "assertion_failure"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0750 mm)",
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0798 mm)",
             "items": [
                 {
-                    "description": "Segment of L1 on F.Silkscreen",
+                    "description": "Reference field of C_IN2",
                     "pos": {
-                        "x": 121.597,
-                        "y": 109.84
+                        "x": 111.5,
+                        "y": 105.2
                     },
-                    "uuid": "5a003503-a5e6-4b4d-b65d-f6965489513e"
+                    "uuid": "2f97ff91-ebf1-4a3e-9001-778826f2004d"
                 },
                 {
-                    "description": "Pad 2 [5V] of L1 on F.Cu",
+                    "description": "Pad [<no net>] of FID1 on F.Cu",
                     "pos": {
-                        "x": 121.147,
-                        "y": 111.8
+                        "x": 111.3,
+                        "y": 103.5
                     },
-                    "uuid": "c8565190-459a-47d3-afb7-acc715337956"
+                    "uuid": "61597412-9692-4840-9c42-e875fe9f5630"
                 }
             ],
             "severity": "error",
             "type": "silk_over_copper"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0750 mm)",
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0474 mm)",
             "items": [
                 {
-                    "description": "Segment of L1 on F.Silkscreen",
+                    "description": "Segment of R_FB_TOP on F.Silkscreen",
                     "pos": {
-                        "x": 121.597,
-                        "y": 113.76
+                        "x": 109.029999,
+                        "y": 107.956359
                     },
-                    "uuid": "dd30636c-60c0-4ad8-8985-342b88afbd4c"
+                    "uuid": "f001cbbd-725d-4210-978e-331ab601767b"
                 },
                 {
-                    "description": "Pad 2 [5V] of L1 on F.Cu",
+                    "description": "Pad 2 [FB] of R_FB_TOP on F.Cu",
                     "pos": {
-                        "x": 121.147,
-                        "y": 111.8
+                        "x": 108.649999,
+                        "y": 108.62
                     },
-                    "uuid": "c8565190-459a-47d3-afb7-acc715337956"
+                    "uuid": "e66d7967-32af-4aa0-9f12-528923a4270d"
                 }
             ],
             "severity": "error",
             "type": "silk_over_copper"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0750 mm)",
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0474 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_FB_TOP on F.Silkscreen",
+                    "pos": {
+                        "x": 109.029999,
+                        "y": 107.956359
+                    },
+                    "uuid": "f001cbbd-725d-4210-978e-331ab601767b"
+                },
+                {
+                    "description": "Pad 1 [5V] of R_FB_TOP on F.Cu",
+                    "pos": {
+                        "x": 108.649999,
+                        "y": 107.6
+                    },
+                    "uuid": "17c89e2d-5256-467c-8de9-2bf029ff302f"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1464 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_IN2 on F.Silkscreen",
+                    "pos": {
+                        "x": 111.815,
+                        "y": 108.611252
+                    },
+                    "uuid": "18db2ea1-d982-4356-8e58-72418a1151c0"
+                },
+                {
+                    "description": "Pad 2 [GND] of C_IN2 on F.Cu",
+                    "pos": {
+                        "x": 112.55,
+                        "y": 107.4
+                    },
+                    "uuid": "122ed071-d654-4435-9003-5160e2f3de17"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1464 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_IN2 on F.Silkscreen",
+                    "pos": {
+                        "x": 111.815,
+                        "y": 108.611252
+                    },
+                    "uuid": "18db2ea1-d982-4356-8e58-72418a1151c0"
+                },
+                {
+                    "description": "Pad 1 [VIN] of C_IN2 on F.Cu",
+                    "pos": {
+                        "x": 112.55,
+                        "y": 109.3
+                    },
+                    "uuid": "735c4c03-e3cf-4ae9-b15b-c9b534585960"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1464 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_IN2 on F.Silkscreen",
+                    "pos": {
+                        "x": 113.285,
+                        "y": 108.611252
+                    },
+                    "uuid": "ddcaf6d4-3ce8-479e-bc53-b92f3727602c"
+                },
+                {
+                    "description": "Pad 2 [GND] of C_IN2 on F.Cu",
+                    "pos": {
+                        "x": 112.55,
+                        "y": 107.4
+                    },
+                    "uuid": "122ed071-d654-4435-9003-5160e2f3de17"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1464 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_IN2 on F.Silkscreen",
+                    "pos": {
+                        "x": 113.285,
+                        "y": 108.611252
+                    },
+                    "uuid": "ddcaf6d4-3ce8-479e-bc53-b92f3727602c"
+                },
+                {
+                    "description": "Pad 1 [VIN] of C_IN2 on F.Cu",
+                    "pos": {
+                        "x": 112.55,
+                        "y": 109.3
+                    },
+                    "uuid": "735c4c03-e3cf-4ae9-b15b-c9b534585960"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0250 mm)",
             "items": [
                 {
                     "description": "Segment of L1 on F.Silkscreen",
@@ -123,7 +242,237 @@
             "type": "silk_over_copper"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0750 mm)",
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0474 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_FB_BOT on F.Silkscreen",
+                    "pos": {
+                        "x": 109.006359,
+                        "y": 109.17
+                    },
+                    "uuid": "e546ab42-d918-485f-9ce4-9797b7173c73"
+                },
+                {
+                    "description": "Pad 1 [FB] of R_FB_BOT on F.Cu",
+                    "pos": {
+                        "x": 108.65,
+                        "y": 109.55
+                    },
+                    "uuid": "6b5d1a60-8a8d-415d-a0d0-1013d669266f"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0474 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_FB_BOT on F.Silkscreen",
+                    "pos": {
+                        "x": 109.006359,
+                        "y": 109.17
+                    },
+                    "uuid": "e546ab42-d918-485f-9ce4-9797b7173c73"
+                },
+                {
+                    "description": "Pad 2 [GND] of R_FB_BOT on F.Cu",
+                    "pos": {
+                        "x": 109.67,
+                        "y": 109.55
+                    },
+                    "uuid": "d7534bb4-b171-419a-9a3f-96d7481e1317"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0474 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_FB_BOT on F.Silkscreen",
+                    "pos": {
+                        "x": 109.006359,
+                        "y": 109.93
+                    },
+                    "uuid": "3cd22864-307d-4948-a656-7130d8280fdf"
+                },
+                {
+                    "description": "Pad 1 [FB] of R_FB_BOT on F.Cu",
+                    "pos": {
+                        "x": 108.65,
+                        "y": 109.55
+                    },
+                    "uuid": "6b5d1a60-8a8d-415d-a0d0-1013d669266f"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0474 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_FB_BOT on F.Silkscreen",
+                    "pos": {
+                        "x": 109.006359,
+                        "y": 109.93
+                    },
+                    "uuid": "3cd22864-307d-4948-a656-7130d8280fdf"
+                },
+                {
+                    "description": "Pad 2 [GND] of R_FB_BOT on F.Cu",
+                    "pos": {
+                        "x": 109.67,
+                        "y": 109.55
+                    },
+                    "uuid": "d7534bb4-b171-419a-9a3f-96d7481e1317"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0474 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_FB_TOP on F.Silkscreen",
+                    "pos": {
+                        "x": 108.269999,
+                        "y": 107.956359
+                    },
+                    "uuid": "e35fb1d8-83ed-44f5-8ab3-467c2b1d28fb"
+                },
+                {
+                    "description": "Pad 2 [FB] of R_FB_TOP on F.Cu",
+                    "pos": {
+                        "x": 108.649999,
+                        "y": 108.62
+                    },
+                    "uuid": "e66d7967-32af-4aa0-9f12-528923a4270d"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0474 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_FB_TOP on F.Silkscreen",
+                    "pos": {
+                        "x": 108.269999,
+                        "y": 107.956359
+                    },
+                    "uuid": "e35fb1d8-83ed-44f5-8ab3-467c2b1d28fb"
+                },
+                {
+                    "description": "Pad 1 [5V] of R_FB_TOP on F.Cu",
+                    "pos": {
+                        "x": 108.649999,
+                        "y": 107.6
+                    },
+                    "uuid": "17c89e2d-5256-467c-8de9-2bf029ff302f"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0474 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_EN on F.Silkscreen",
+                    "pos": {
+                        "x": 107.88,
+                        "y": 107.446359
+                    },
+                    "uuid": "3cf33a47-f41d-4134-9c32-f649b2e044d6"
+                },
+                {
+                    "description": "Pad 1 [VIN] of R_EN on F.Cu",
+                    "pos": {
+                        "x": 107.5,
+                        "y": 107.09
+                    },
+                    "uuid": "c797982b-8d8e-4cdb-ae2e-7fe247aaf8c1"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0474 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_EN on F.Silkscreen",
+                    "pos": {
+                        "x": 107.88,
+                        "y": 107.446359
+                    },
+                    "uuid": "3cf33a47-f41d-4134-9c32-f649b2e044d6"
+                },
+                {
+                    "description": "Pad 2 [EN] of R_EN on F.Cu",
+                    "pos": {
+                        "x": 107.5,
+                        "y": 108.11
+                    },
+                    "uuid": "79408a88-a84d-4bc9-a0aa-8409ce2b47fa"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0474 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_EN on F.Silkscreen",
+                    "pos": {
+                        "x": 107.12,
+                        "y": 107.446359
+                    },
+                    "uuid": "706924bc-6886-4701-a02a-e524fb903177"
+                },
+                {
+                    "description": "Pad 1 [VIN] of R_EN on F.Cu",
+                    "pos": {
+                        "x": 107.5,
+                        "y": 107.09
+                    },
+                    "uuid": "c797982b-8d8e-4cdb-ae2e-7fe247aaf8c1"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0474 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_EN on F.Silkscreen",
+                    "pos": {
+                        "x": 107.12,
+                        "y": 107.446359
+                    },
+                    "uuid": "706924bc-6886-4701-a02a-e524fb903177"
+                },
+                {
+                    "description": "Pad 2 [EN] of R_EN on F.Cu",
+                    "pos": {
+                        "x": 107.5,
+                        "y": 108.11
+                    },
+                    "uuid": "79408a88-a84d-4bc9-a0aa-8409ce2b47fa"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0250 mm)",
             "items": [
                 {
                     "description": "Segment of L1 on F.Silkscreen",
@@ -146,76 +495,7 @@
             "type": "silk_over_copper"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1000 mm)",
-            "items": [
-                {
-                    "description": "Segment of C_BOOT on F.Silkscreen",
-                    "pos": {
-                        "x": 109.142164,
-                        "y": 113.74
-                    },
-                    "uuid": "4bd93a10-3e56-4576-b92d-ff0aa63a5b2a"
-                },
-                {
-                    "description": "Pad 2 [SW] of C_BOOT on F.Cu",
-                    "pos": {
-                        "x": 109.73,
-                        "y": 114.1
-                    },
-                    "uuid": "60bf75cc-c5ba-4385-b878-5c81ae6b863c"
-                }
-            ],
-            "severity": "error",
-            "type": "silk_over_copper"
-        },
-        {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1000 mm)",
-            "items": [
-                {
-                    "description": "Segment of C_BOOT on F.Silkscreen",
-                    "pos": {
-                        "x": 109.142164,
-                        "y": 113.74
-                    },
-                    "uuid": "4bd93a10-3e56-4576-b92d-ff0aa63a5b2a"
-                },
-                {
-                    "description": "Pad 1 [BOOT] of C_BOOT on F.Cu",
-                    "pos": {
-                        "x": 108.77,
-                        "y": 114.1
-                    },
-                    "uuid": "56d495f4-9b54-405e-9d42-c498597f4196"
-                }
-            ],
-            "severity": "error",
-            "type": "silk_over_copper"
-        },
-        {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1000 mm)",
-            "items": [
-                {
-                    "description": "Segment of C_BOOT on F.Silkscreen",
-                    "pos": {
-                        "x": 109.142164,
-                        "y": 114.46
-                    },
-                    "uuid": "4132b9fb-21ea-4050-98dd-1e10b07e0e07"
-                },
-                {
-                    "description": "Pad 1 [BOOT] of C_BOOT on F.Cu",
-                    "pos": {
-                        "x": 108.77,
-                        "y": 114.1
-                    },
-                    "uuid": "56d495f4-9b54-405e-9d42-c498597f4196"
-                }
-            ],
-            "severity": "error",
-            "type": "silk_over_copper"
-        },
-        {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1000 mm)",
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0486 mm)",
             "items": [
                 {
                     "description": "Segment of C_BOOT on F.Silkscreen",
@@ -238,276 +518,391 @@
             "type": "silk_over_copper"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1000 mm)",
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0486 mm)",
             "items": [
                 {
-                    "description": "Segment of R_EN on F.Silkscreen",
+                    "description": "Segment of C_BOOT on F.Silkscreen",
                     "pos": {
-                        "x": 107.12,
-                        "y": 107.446359
+                        "x": 109.142164,
+                        "y": 114.46
                     },
-                    "uuid": "706924bc-6886-4701-a02a-e524fb903177"
+                    "uuid": "4132b9fb-21ea-4050-98dd-1e10b07e0e07"
                 },
                 {
-                    "description": "Pad 1 [VIN] of R_EN on F.Cu",
+                    "description": "Pad 1 [BOOT] of C_BOOT on F.Cu",
                     "pos": {
-                        "x": 107.5,
-                        "y": 107.09
+                        "x": 108.77,
+                        "y": 114.1
                     },
-                    "uuid": "c797982b-8d8e-4cdb-ae2e-7fe247aaf8c1"
+                    "uuid": "56d495f4-9b54-405e-9d42-c498597f4196"
                 }
             ],
             "severity": "error",
             "type": "silk_over_copper"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1000 mm)",
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0486 mm)",
             "items": [
                 {
-                    "description": "Segment of R_EN on F.Silkscreen",
+                    "description": "Segment of C_BOOT on F.Silkscreen",
                     "pos": {
-                        "x": 107.12,
-                        "y": 107.446359
+                        "x": 109.142164,
+                        "y": 113.74
                     },
-                    "uuid": "706924bc-6886-4701-a02a-e524fb903177"
+                    "uuid": "4bd93a10-3e56-4576-b92d-ff0aa63a5b2a"
                 },
                 {
-                    "description": "Pad 2 [EN] of R_EN on F.Cu",
+                    "description": "Pad 2 [SW] of C_BOOT on F.Cu",
                     "pos": {
-                        "x": 107.5,
-                        "y": 108.11
+                        "x": 109.73,
+                        "y": 114.1
                     },
-                    "uuid": "79408a88-a84d-4bc9-a0aa-8409ce2b47fa"
+                    "uuid": "60bf75cc-c5ba-4385-b878-5c81ae6b863c"
                 }
             ],
             "severity": "error",
             "type": "silk_over_copper"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1000 mm)",
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0486 mm)",
             "items": [
                 {
-                    "description": "Segment of R_EN on F.Silkscreen",
+                    "description": "Segment of C_BOOT on F.Silkscreen",
                     "pos": {
-                        "x": 107.88,
-                        "y": 107.446359
+                        "x": 109.142164,
+                        "y": 113.74
                     },
-                    "uuid": "3cf33a47-f41d-4134-9c32-f649b2e044d6"
+                    "uuid": "4bd93a10-3e56-4576-b92d-ff0aa63a5b2a"
                 },
                 {
-                    "description": "Pad 1 [VIN] of R_EN on F.Cu",
+                    "description": "Pad 1 [BOOT] of C_BOOT on F.Cu",
                     "pos": {
-                        "x": 107.5,
-                        "y": 107.09
+                        "x": 108.77,
+                        "y": 114.1
                     },
-                    "uuid": "c797982b-8d8e-4cdb-ae2e-7fe247aaf8c1"
+                    "uuid": "56d495f4-9b54-405e-9d42-c498597f4196"
                 }
             ],
             "severity": "error",
             "type": "silk_over_copper"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1000 mm)",
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1464 mm)",
             "items": [
                 {
-                    "description": "Segment of R_EN on F.Silkscreen",
+                    "description": "Segment of C_IN1 on F.Silkscreen",
                     "pos": {
-                        "x": 107.88,
-                        "y": 107.446359
+                        "x": 111.815,
+                        "y": 111.538748
                     },
-                    "uuid": "3cf33a47-f41d-4134-9c32-f649b2e044d6"
+                    "uuid": "768677f0-671c-4eee-9e77-37e4dc7f3f43"
                 },
                 {
-                    "description": "Pad 2 [EN] of R_EN on F.Cu",
+                    "description": "Pad 2 [GND] of C_IN1 on F.Cu",
                     "pos": {
-                        "x": 107.5,
-                        "y": 108.11
+                        "x": 112.55,
+                        "y": 112.75
                     },
-                    "uuid": "79408a88-a84d-4bc9-a0aa-8409ce2b47fa"
+                    "uuid": "67574db0-4962-4672-8911-7e07a1c75aa1"
                 }
             ],
             "severity": "error",
             "type": "silk_over_copper"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1000 mm)",
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1464 mm)",
             "items": [
                 {
-                    "description": "Segment of R_FB_TOP on F.Silkscreen",
+                    "description": "Segment of C_IN1 on F.Silkscreen",
                     "pos": {
-                        "x": 108.269999,
-                        "y": 107.956359
+                        "x": 111.815,
+                        "y": 111.538748
                     },
-                    "uuid": "e35fb1d8-83ed-44f5-8ab3-467c2b1d28fb"
+                    "uuid": "768677f0-671c-4eee-9e77-37e4dc7f3f43"
                 },
                 {
-                    "description": "Pad 1 [5V] of R_FB_TOP on F.Cu",
+                    "description": "Pad 1 [VIN] of C_IN1 on F.Cu",
                     "pos": {
-                        "x": 108.649999,
-                        "y": 107.6
+                        "x": 112.55,
+                        "y": 110.85
                     },
-                    "uuid": "17c89e2d-5256-467c-8de9-2bf029ff302f"
+                    "uuid": "19a9e146-25f5-4cbb-80ba-deb3570991d3"
                 }
             ],
             "severity": "error",
             "type": "silk_over_copper"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1000 mm)",
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1464 mm)",
             "items": [
                 {
-                    "description": "Segment of R_FB_TOP on F.Silkscreen",
+                    "description": "Segment of C_IN1 on F.Silkscreen",
                     "pos": {
-                        "x": 108.269999,
-                        "y": 107.956359
+                        "x": 113.285,
+                        "y": 111.538748
                     },
-                    "uuid": "e35fb1d8-83ed-44f5-8ab3-467c2b1d28fb"
+                    "uuid": "8b9eaa86-3c63-4205-a549-f7400272593f"
                 },
                 {
-                    "description": "Pad 2 [FB] of R_FB_TOP on F.Cu",
+                    "description": "Pad 2 [GND] of C_IN1 on F.Cu",
                     "pos": {
-                        "x": 108.649999,
-                        "y": 108.62
+                        "x": 112.55,
+                        "y": 112.75
                     },
-                    "uuid": "e66d7967-32af-4aa0-9f12-528923a4270d"
+                    "uuid": "67574db0-4962-4672-8911-7e07a1c75aa1"
                 }
             ],
             "severity": "error",
             "type": "silk_over_copper"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1000 mm)",
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1464 mm)",
             "items": [
                 {
-                    "description": "Segment of R_FB_TOP on F.Silkscreen",
+                    "description": "Segment of C_IN1 on F.Silkscreen",
                     "pos": {
-                        "x": 109.029999,
-                        "y": 107.956359
+                        "x": 113.285,
+                        "y": 111.538748
                     },
-                    "uuid": "f001cbbd-725d-4210-978e-331ab601767b"
+                    "uuid": "8b9eaa86-3c63-4205-a549-f7400272593f"
                 },
                 {
-                    "description": "Pad 1 [5V] of R_FB_TOP on F.Cu",
+                    "description": "Pad 1 [VIN] of C_IN1 on F.Cu",
                     "pos": {
-                        "x": 108.649999,
-                        "y": 107.6
+                        "x": 112.55,
+                        "y": 110.85
                     },
-                    "uuid": "17c89e2d-5256-467c-8de9-2bf029ff302f"
+                    "uuid": "19a9e146-25f5-4cbb-80ba-deb3570991d3"
                 }
             ],
             "severity": "error",
             "type": "silk_over_copper"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1000 mm)",
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0250 mm)",
             "items": [
                 {
-                    "description": "Segment of R_FB_TOP on F.Silkscreen",
+                    "description": "Segment of L1 on F.Silkscreen",
                     "pos": {
-                        "x": 109.029999,
-                        "y": 107.956359
+                        "x": 121.597,
+                        "y": 113.76
                     },
-                    "uuid": "f001cbbd-725d-4210-978e-331ab601767b"
+                    "uuid": "dd30636c-60c0-4ad8-8985-342b88afbd4c"
                 },
                 {
-                    "description": "Pad 2 [FB] of R_FB_TOP on F.Cu",
+                    "description": "Pad 2 [5V] of L1 on F.Cu",
                     "pos": {
-                        "x": 108.649999,
-                        "y": 108.62
+                        "x": 121.147,
+                        "y": 111.8
                     },
-                    "uuid": "e66d7967-32af-4aa0-9f12-528923a4270d"
+                    "uuid": "c8565190-459a-47d3-afb7-acc715337956"
                 }
             ],
             "severity": "error",
             "type": "silk_over_copper"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1000 mm)",
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1464 mm)",
             "items": [
                 {
-                    "description": "Segment of R_FB_BOT on F.Silkscreen",
+                    "description": "Segment of C_OUT2 on F.Silkscreen",
                     "pos": {
-                        "x": 109.006359,
-                        "y": 109.17
+                        "x": 126.335,
+                        "y": 111.111252
                     },
-                    "uuid": "e546ab42-d918-485f-9ce4-9797b7173c73"
+                    "uuid": "fdaac975-7395-49ea-b807-91bd9d23aa19"
                 },
                 {
-                    "description": "Pad 1 [FB] of R_FB_BOT on F.Cu",
+                    "description": "Pad 1 [5V] of C_OUT2 on F.Cu",
                     "pos": {
-                        "x": 108.65,
-                        "y": 109.55
+                        "x": 125.6,
+                        "y": 111.8
                     },
-                    "uuid": "6b5d1a60-8a8d-415d-a0d0-1013d669266f"
+                    "uuid": "c468441b-3170-4087-bdb7-5ee8dcfd9afa"
                 }
             ],
             "severity": "error",
             "type": "silk_over_copper"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1000 mm)",
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1464 mm)",
             "items": [
                 {
-                    "description": "Segment of R_FB_BOT on F.Silkscreen",
+                    "description": "Segment of C_OUT2 on F.Silkscreen",
                     "pos": {
-                        "x": 109.006359,
-                        "y": 109.17
+                        "x": 126.335,
+                        "y": 111.111252
                     },
-                    "uuid": "e546ab42-d918-485f-9ce4-9797b7173c73"
+                    "uuid": "fdaac975-7395-49ea-b807-91bd9d23aa19"
                 },
                 {
-                    "description": "Pad 2 [GND] of R_FB_BOT on F.Cu",
+                    "description": "Pad 2 [GND] of C_OUT2 on F.Cu",
                     "pos": {
-                        "x": 109.67,
-                        "y": 109.55
+                        "x": 125.6,
+                        "y": 109.9
                     },
-                    "uuid": "d7534bb4-b171-419a-9a3f-96d7481e1317"
+                    "uuid": "d4b51a66-6af6-49e3-aca5-ab529c8b60c8"
                 }
             ],
             "severity": "error",
             "type": "silk_over_copper"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1000 mm)",
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1464 mm)",
             "items": [
                 {
-                    "description": "Segment of R_FB_BOT on F.Silkscreen",
+                    "description": "Segment of C_OUT2 on F.Silkscreen",
                     "pos": {
-                        "x": 109.006359,
-                        "y": 109.93
+                        "x": 124.865,
+                        "y": 111.111252
                     },
-                    "uuid": "3cd22864-307d-4948-a656-7130d8280fdf"
+                    "uuid": "a549d3e4-a85b-4a22-9993-967365c5d54f"
                 },
                 {
-                    "description": "Pad 1 [FB] of R_FB_BOT on F.Cu",
+                    "description": "Pad 1 [5V] of C_OUT2 on F.Cu",
                     "pos": {
-                        "x": 108.65,
-                        "y": 109.55
+                        "x": 125.6,
+                        "y": 111.8
                     },
-                    "uuid": "6b5d1a60-8a8d-415d-a0d0-1013d669266f"
+                    "uuid": "c468441b-3170-4087-bdb7-5ee8dcfd9afa"
                 }
             ],
             "severity": "error",
             "type": "silk_over_copper"
         },
         {
-            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1000 mm)",
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1464 mm)",
             "items": [
                 {
-                    "description": "Segment of R_FB_BOT on F.Silkscreen",
+                    "description": "Segment of C_OUT2 on F.Silkscreen",
                     "pos": {
-                        "x": 109.006359,
-                        "y": 109.93
+                        "x": 124.865,
+                        "y": 111.111252
                     },
-                    "uuid": "3cd22864-307d-4948-a656-7130d8280fdf"
+                    "uuid": "a549d3e4-a85b-4a22-9993-967365c5d54f"
                 },
                 {
-                    "description": "Pad 2 [GND] of R_FB_BOT on F.Cu",
+                    "description": "Pad 2 [GND] of C_OUT2 on F.Cu",
                     "pos": {
-                        "x": 109.67,
-                        "y": 109.55
+                        "x": 125.6,
+                        "y": 109.9
                     },
-                    "uuid": "d7534bb4-b171-419a-9a3f-96d7481e1317"
+                    "uuid": "d4b51a66-6af6-49e3-aca5-ab529c8b60c8"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1464 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_OUT1 on F.Silkscreen",
+                    "pos": {
+                        "x": 124.235,
+                        "y": 111.111252
+                    },
+                    "uuid": "515c3a4d-5114-43b3-a8de-4e633c14ad90"
+                },
+                {
+                    "description": "Pad 1 [5V] of C_OUT1 on F.Cu",
+                    "pos": {
+                        "x": 123.5,
+                        "y": 111.8
+                    },
+                    "uuid": "dc7e03ab-c925-41a4-932c-0bc1927ef5c3"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1464 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_OUT1 on F.Silkscreen",
+                    "pos": {
+                        "x": 124.235,
+                        "y": 111.111252
+                    },
+                    "uuid": "515c3a4d-5114-43b3-a8de-4e633c14ad90"
+                },
+                {
+                    "description": "Pad 2 [GND] of C_OUT1 on F.Cu",
+                    "pos": {
+                        "x": 123.5,
+                        "y": 109.9
+                    },
+                    "uuid": "61f88def-caf7-4954-ab94-caa58560b22c"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1464 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_OUT1 on F.Silkscreen",
+                    "pos": {
+                        "x": 122.765,
+                        "y": 111.111252
+                    },
+                    "uuid": "41550753-7b17-4c9b-a4f6-1432b4d0c0eb"
+                },
+                {
+                    "description": "Pad 1 [5V] of C_OUT1 on F.Cu",
+                    "pos": {
+                        "x": 123.5,
+                        "y": 111.8
+                    },
+                    "uuid": "dc7e03ab-c925-41a4-932c-0bc1927ef5c3"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.1464 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_OUT1 on F.Silkscreen",
+                    "pos": {
+                        "x": 122.765,
+                        "y": 111.111252
+                    },
+                    "uuid": "41550753-7b17-4c9b-a4f6-1432b4d0c0eb"
+                },
+                {
+                    "description": "Pad 2 [GND] of C_OUT1 on F.Cu",
+                    "pos": {
+                        "x": 123.5,
+                        "y": 109.9
+                    },
+                    "uuid": "61f88def-caf7-4954-ab94-caa58560b22c"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'silk_to_mask' clearance 0.1500 mm; actual 0.0250 mm)",
+            "items": [
+                {
+                    "description": "Segment of L1 on F.Silkscreen",
+                    "pos": {
+                        "x": 121.597,
+                        "y": 109.84
+                    },
+                    "uuid": "5a003503-a5e6-4b4d-b65d-f6965489513e"
+                },
+                {
+                    "description": "Pad 2 [5V] of L1 on F.Cu",
+                    "pos": {
+                        "x": 121.147,
+                        "y": 111.8
+                    },
+                    "uuid": "c8565190-459a-47d3-afb7-acc715337956"
                 }
             ],
             "severity": "error",

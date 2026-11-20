@@ -166,8 +166,10 @@ fn a_lying_link_group_is_reported_not_trusted() {
 }
 
 /// KiCad's recorded answers read back as facts on every board: the canary in every run, c3_usb pcbc-r1's schematic
-/// parity 25 net conflicts, 19 footprint-symbol mismatches and 2 extra footprints, every DRC, ERC, parity and
-/// unconnected finding a fact of its code, and nothing else of KiCad's.
+/// parity 53 net conflicts, 19 footprint-symbol mismatches and 2 extra footprints, every DRC, ERC, parity and
+/// unconnected finding a fact of its code, and nothing else of KiCad's. Of the 53, 28 are the pinned KiCad's own
+/// (KiCad 10.0.6 gave 25): "Pad missing net given by schematic (unconnected-(…))", a pad with no net whose sheet pin
+/// is on no net.
 #[test]
 fn recorded_kicad_answers_become_facts() {
     for board in BOARDS {
@@ -184,7 +186,7 @@ fn recorded_kicad_answers_become_facts() {
             assert_eq!(a.outputs.keys().collect::<Vec<_>>(), ["drc.json", "erc.json", "netlist.net", "refilled.kicad_pcb"]);
             if (board, arm) == ("c3_usb", "pcbc-r1") {
                 let want: BTreeMap<String, usize> =
-                    [("extra_footprint", 2), ("footprint_symbol_mismatch", 19), ("net_conflict", 25)].into_iter().map(|(k, n)| (k.to_string(), n)).collect();
+                    [("extra_footprint", 2), ("footprint_symbol_mismatch", 19), ("net_conflict", 53)].into_iter().map(|(k, n)| (k.to_string(), n)).collect();
                 assert_eq!(a.kicad.sch_pcb, want);
             }
         }
@@ -257,7 +259,7 @@ fn the_stamp_names_every_input_and_changes_with_each() {
         assert!(reads.iter().any(|r| *r == want), "{want}: {reads:?}");
     }
     assert!(reads.iter().any(|r| r.ends_with("buck.star")), "{reads:?}");
-    assert_eq!(v.stamp.tools["kicad-cli"], "10.0.6");
+    assert_eq!(v.stamp.tools["kicad-cli"], pcbc_ext::PINNED_KICAD);
     // A changed project file (a comment in the rules file, which changes nothing else) changes the stamp.
     let ws = project_copy(board, arm);
     let dru = format!("{board}.kicad_dru");

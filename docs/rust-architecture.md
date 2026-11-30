@@ -10498,9 +10498,21 @@ Tests, in `test_window.py`'s `TheWxWindow` (never shown): `test_many_errors_say_
 All five fail on the committed plugin (`git archive HEAD`), and each fix taken out alone fails its test (six mutations:
 no cap, no tab switch, no centring, no wrap, no clamp to the display, the native alert back). `test_live_window`'s
 dialog test now stands in for `ask` rather than `wx.MessageBox`. Measured with the window shown, a fake session and no
-KiCad: the numbers above; the Remove question centred on the window, offset (0, 0). Not measured: the notes' wrap,
-which is NSTextView's (`HitTestPos` is not implemented on macOS), and these screens inside KiCad, for the next GUI
-pass. The plugin's suite on 484313d with only these changes (`git archive`, `PCBC_LIVE=1` under `heavy.py`): 115
+KiCad: the numbers above; the Remove question centred on the window, offset (0, 0).
+
+In KiCad 10.99.0-6353-g0ef63a79e8 on 2026-11-29 (owner/MaD_Edge in the PCB editor, the plugin as installed): the P
+tile opened the window inside the built-in display's work area, its left edge on screen. The banners said the first
+three `part.unbound` errors, then "and 165 more error(s) in the physics file: Show all errors", with every button and
+both tabs at their size. Show all errors listed "The physics file has 168 error(s) no row shows:", centred on the
+window. With the Findings tab selected, P in the PCB editor brought the window back on the Physics tab with its rows.
+Remove on Board asked centred on the window (centres within 2 px); No removed nothing. Add's description wrapped
+inside the dialog for Angles (242 characters) and Under (478, seven lines), the dialog as wide and taller. The notes'
+wrap, which no test measures (NSTextView's; `HitTestPos` is not implemented on macOS), was seen in §37.14's GUI check:
+a two-line stop wrapped above the status bar. Not checked: the Remove question with the window on the other display
+(both were on the built-in one), and the Physics tab after an actual Sync (the Findings tab was selected by hand).
+Seen, not fixed: Add's entry hint "net, REF:NUMBER or part, Enter" is cut at "REF:NUMBE" in its narrow box. KiCad quit
+with the board's changes discarded, and MaD_Edge was restored byte-identical (sha256 of its 93 files). The plugin's
+suite on 484313d with only these changes (`git archive`, `PCBC_LIVE=1` under `heavy.py`): 115
 tests, 112 pass, one skipped (`test_package`'s protoc check), and the two that fail on 484313d too (they assume no
 pcbc at the searched paths, and `~/.cargo/bin/pcbc` is installed). ruff is clean on the changed files.
 

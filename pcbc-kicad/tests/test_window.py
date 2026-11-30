@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 import pynng
 from google.protobuf import descriptor_pool, empty_pb2, message_factory
@@ -76,9 +77,23 @@ class Owner:
         self.messages.append(text)
 
 
+@contextlib.contextmanager
+def a_machine_with_no_pcbc(home):
+    """The machine as one with no pcbc installed, for `session.find_pcbc`: `~` is `home` (an empty directory),
+    `$PCBC_BIN` is unset and `/usr/local/bin/pcbc` reads as absent, so only a path a test saves is found. The owner's
+    machine has pcbc at `~/.cargo/bin/pcbc` (CHECKLIST.md step 0.1)."""
+    is_file = os.path.isfile
+    env = {k: v for k, v in os.environ.items() if k != "PCBC_BIN"}
+    env["HOME"] = home
+    with mock.patch.dict(os.environ, env, clear=True), mock.patch("os.path.isfile", lambda p: p != "/usr/local/bin/pcbc" and is_file(p)):
+        yield
+
+
 class TheHandOver(unittest.TestCase):
     def setUp(self):
         self.project = tempfile.mkdtemp(prefix="pcbc-kicad-window-", dir=os.environ.get("PCBC_SCRATCH"))
+        self.home = os.path.join(self.project, "home")
+        os.makedirs(self.home)
 
     def tearDown(self):
         shutil.rmtree(self.project, ignore_errors=True)
@@ -130,28 +145,24 @@ class TheHandOver(unittest.TestCase):
         """Item 14's stored half: Locate pcbc's choice is saved under `GetPluginSettingsPath` and found first by the
         next process, ahead of `$PCBC_BIN`; with nothing found, every path tried is named."""
         kicad = Headless(self.project)
-        found, why = session.find_pcbc(kicad)
-        self.assertIsNone(found)
-        self.assertTrue(why.startswith("no pcbc binary at "), why)
-        chosen = os.path.join(self.project, "bin", "pcbc")
-        os.makedirs(os.path.dirname(chosen))
-        with open(chosen, "w", encoding="utf-8") as f:
-            f.write("")
-        session.save_pcbc(kicad, chosen)
-        os.environ["PCBC_BIN"], before = sys.executable, os.environ.get("PCBC_BIN")
-        try:
+        with a_machine_with_no_pcbc(self.home):
+            found, why = session.find_pcbc(kicad)
+            self.assertIsNone(found)
+            self.assertEqual(why, f"no pcbc binary at {self.home}/.cargo/bin/pcbc, /usr/local/bin/pcbc")
+            chosen = os.path.join(self.project, "bin", "pcbc")
+            os.makedirs(os.path.dirname(chosen))
+            with open(chosen, "w", encoding="utf-8") as f:
+                f.write("")
+            session.save_pcbc(kicad, chosen)
+            os.environ["PCBC_BIN"] = sys.executable
             self.assertEqual(session.find_pcbc(Headless(self.project)), (chosen, None))
-        finally:
-            if before is None:
-                del os.environ["PCBC_BIN"]
-            else:
-                os.environ["PCBC_BIN"] = before
 
     def test_with_no_pcbc_the_window_offers_locate_and_runs_nothing(self):
         """Item 14: with no pcbc at the searched paths the window opens, says which paths it tried, offers Locate
         pcbc, and every button that would run pcbc stops with the same words."""
         kicad = Headless(self.project)
-        found, why = session.find_pcbc(kicad)
+        with a_machine_with_no_pcbc(self.home):
+            found, why = session.find_pcbc(kicad)
         s = session.Session(kicad, self.project, "buck", found, why=why)
         self.assertIsNone(s.refresh())
         self.assertEqual(s.banners(), [(f"{why}: Locate pcbc", "locate")])
